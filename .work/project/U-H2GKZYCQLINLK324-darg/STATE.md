@@ -54,3 +54,11 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: ramp-toe seam (#9) merged; S4 in rework after review (W gates restored)
 - 2026-12-16 drive: owner answered the S4 sheet: W gates revised as astra recommended; feel 'carry on' with notes for S5a; grid, left-hand drive, midtones, rubble and free camera kept
 - 2026-12-16 drive: S4 merged (PR #17); opened S5a U-YBIF2NZT4IYC7AO6, S5b U-UDMA444MQHUP43DM, S5c U-MECBQ66COWG2SLAR
+- 2026-12-16 drive: owner prefers an open differential per axle for S5a's drift question, with a lockable mode wanted for the 4x4; the S5a designer measures both modes once S5c's revision reports (parallelism 1)
+- 2026-12-16 owner: drive parallelism is 3, set in the untracked AGENTS.local.md; a third line, C3, opened on branch c3 (project darg-c3, U-ICF7XXGQ3VCBUY5G)
+- 2026-12-16 drive: S5a driveline round 4 under astra review (c962d5b); S5c round 6 FIX (P2a through-crossing), designer relaunched; s5-decisions braking question rewritten from confirmed comparison
+- 2026-12-16 drive: owner answered s5-decisions (all 10); S5a and S5b released with the answers; S5a round-5 designer folds them in with astra's round-5 fixes; S5c round 7 under astra review (1e36025); S5b design update waits for a slot
+- 2026-12-16 drive: S5a design approved by astra (round 8, 6d97b9a); pi Sonnet coder started on PLAN steps 1-3. S5c P2a redesign (1196b9c) under astra round 9
+- 2026-12-16 drive: S5a step 1–3 code review returned FIX (coupled-brake inertia model, non-finite brake torque); fix brief queued. mise-tools coder (U-BPGDJI4J7UYABJIC) started.
+- 2026-12-16 drive: mise task U-BPGDJI4J7UYABJIC merged (PR #53): node, actionlint and shellcheck pinned, mise.lock with CI in locked mode, every hook and CI task through mise run. S5c round 11 FIX, gated on the owner's tunnel-scope sheet. S5a code fixes in their third round (consistent coupled-braking model).
+- 2026-12-16 drive: owner answered the S5c tunnel sheet (deep and body-through crossings only; 240 Hz × 8 physics only); S5c criterion narrowed and Neon's design fix round 11 started. S5a braking reference in its fifth round (single grip-clamped balance, shaft-speed engine braking).

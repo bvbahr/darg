@@ -5,8 +5,9 @@ shopt -s inherit_errexit
 
 # goosew is a third-party Goose compiler that targets WebAssembly. This task learns what a browser
 # build would meet (backlog B-6FX6H4Z5KAKNEGJ6); it gates nothing, and its failures are the findings.
-# Needs curl, tar, sha256sum and node (26 is goosew's documented runner, 26.12.1 the version tried). It needs neither the pinned
-# Goose nor its submodule, so it can run where the checks cannot: `mise exec node@26.12.1 -- bash mise-tasks/shadow-wasm`.
+# Needs curl, tar and sha256sum from the host, and node from mise.toml (26 is goosew's documented runner,
+# 26.12.1 the version tried). It needs neither the pinned Goose nor its submodule, so it can run where the
+# checks cannot: `mise run shadow-wasm`.
 
 # shellcheck source=/dev/null
 source toolchain/goosew

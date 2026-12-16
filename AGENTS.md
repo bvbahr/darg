@@ -5,6 +5,8 @@ SPDX-License-Identifier: EUPL-1.2
 
 # Agent rules for darg
 
+@AGENTS.local.md holds what this host can carry (parallelism among it), untracked.
+
 Work here runs through dev-proc (`.work/`): run `dp status` before changing code, and keep the unit's `STATE.md` current in the same commits as the code it describes. [PILLARS.md](PILLARS.md) holds the rules every change is held to, with the reasons; read it before changing code.
 
 Adhere to `agent-herder.local.toml`, which sets which model codes, plans and reviews.
