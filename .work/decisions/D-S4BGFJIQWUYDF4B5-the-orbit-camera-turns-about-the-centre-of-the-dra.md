@@ -15,7 +15,7 @@ refs:
 S2 owns an orbit view of the assembled 4x4, and its CI proof must show the vehicle, not only a non-blank frame.
 
 ## Decision
-The orbit turns about the centre of the vehicle's drawn bounds, not its mass centre, because main loads the look and not the assembly. Its tuning is a content document that reuses the free camera's bindings, and the switch goes round free, chase and orbit rather than taking a key per camera. The smoke is a test_gl_ test in package main that builds the stage and picks the camera through main's own functions, so the vehicle's centre is projected by the camera that drew it and the clear colour comes from the scene, instead of checking a captured PPM.
+The orbit turns about the centre of the vehicle's drawn bounds, not its mass centre, because main loads the look and not the assembly. Its tuning is a content document that shares the free camera's bindings, and one switch goes round the cameras rather than taking a key per camera. The CI proof is a test in package main (see the ref) that goes through main's own choices, so the vehicle's centre is projected by the camera that drew it and the clear colour comes from the scene, instead of checking a captured file.
 
 ## Why
 The view frames what is drawn. A check through main's own functions cannot drift from what main shows.

@@ -1,5 +1,6 @@
 ---
 status: accepted
+importance: structural
 date: 2026-12-16
 read_if:
   - you add a draw that blends or a colour to the render contract

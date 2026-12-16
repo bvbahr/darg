@@ -16,10 +16,10 @@ refs:
 Skelly-assets' export is mostly uniform but not wholly: the body node is body:compound for most models, not all, and the manifest (4.6 MB) lists paths the packer derives from ids.
 
 ## Decision
-The GLB reader takes the body node's name from the sidecar, not a constant. A model's GLB path is assets/models/<id>.glb and its sidecar must say so. The placements path is vehicles/<id>.placements.json by the packer's convention, not read from the manifest.
+The GLB reader takes the body node's name from the sidecar, not a constant. A model's GLB path is assets/models/<id>.glb. The placements path is vehicles/<id>.placements.json by the packer's convention, not read from the manifest. The two loaders differ in what they check: the assembly loader (`model_path`) also requires the sidecar's file and the manifest's path to agree with that convention, while the look loader (`VehicleLook.load`) derives the path and checks neither.
 
 ## Why
-A constant node name fails on the models that differ, and a path the sidecar can contradict would let one pack file be read as another. Deriving the placements path avoids parsing the manifest for what the packer fixes.
+A constant node name fails on the models that differ. In the assembly, a path the sidecar or manifest can contradict would let one pack file be read as another. Deriving the placements path avoids parsing the manifest for what the packer fixes.
 
 ## Consequences
-- A later release that moves a file or renames a node is a load error naming the file, to be revisited with the pin bump.
+- A later release that moves a file is a load error in the assembly loader and a missing file in the look loader; a consistent rename of a node is followed through the sidecar and is not an error. Revisit with the pin bump.

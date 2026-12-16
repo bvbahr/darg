@@ -15,10 +15,10 @@ refs:
 S4 will build the 4x4's bodies; S2 had to prove that Box3D reads back the golden for the 742-box chassis. The import boundary (D-UNQS4ACRPKGABQ33) lets only src/sim reach the binding.
 
 ## Decision
-The hand-off is production code, create in src/sim/rigid_body, not test scaffolding: a dynamic body, a hull shape per box with the shape def's update-body-mass off, then the mass data set last. Tests outside sim reach it through a fixture module in sim. Each shape's density is the rigid's mass over the sum of box volumes.
+The hand-off from assembled mass data to a Box3D body is production code in src/sim (`create`), not test scaffolding, so S4 builds the body the same way the test proved. The body's mass is the assembly's override, not Box3D's sum over shapes. Tests outside sim reach it through a fixture module in sim. Each shape carries a density at which the boxes would weigh the rigid's mass (`mean_density`).
 
 ## Why
-The binding bounds a shape's density and checks the mass it would add, so a density near the real one passes; and if a Box3D update ran by mistake, the body would land near the right mass instead of far off. With every shape added with the update off, the order of shapes and mass data does not matter.
+The binding bounds a shape's density and checks the mass it would add, so a density near the real one passes; and if a Box3D update ran by mistake, the body would land near the right mass instead of far off (L-TZDGHK2MIBRSVCAG).
 
 ## Consequences
 - S4 calls create rather than rewriting the hand-off.

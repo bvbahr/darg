@@ -19,6 +19,8 @@ refs:
 - skelly's rolling radius is taken on the placed collision: for an upright wheel the depth of the lowest sidecar box below the hub, 0.375 m.
 - The container wants chunks of four bytes, accessors aligned to their component size in view and buffer, and a BIN chunk at most three bytes past the buffer; the scene root and the node holding the mesh are checked, as an ancestor's transform would move the mesh off the sidecar's boxes.
 - The pack is GNU tar with directory entries (3649 files).
+- A placements site names its model by `part`, and the export is an assembly of parts, not one model. A body node's rotation is a -90 degree turn about y in the models that carry it, which must be applied or the part lies 90 degrees off its sidecar; the models without a rotation make that nonuniform, hence the sidecar's node.
+- The golden's four hubs are at y = 0.368 m against the 0.375 m rolling radius (the real-pack test), so the assembled pose sits 7 mm into level ground. S4's spawn must take that up in the suspension's rest position rather than treat the assembly as resting on the ground.
 
 ## Why it matters
 Each is a place where reading skelly by what the design assumed gave a wrong or silently loose result. A pin bump should re-check them against the real files, since the tests run on the fetched pack.
