@@ -1,6 +1,6 @@
-// How the world looks: the window, the light, and the colours and sizes of what is drawn, loaded from
-// content/scene.json. The cameras are their own documents. Colours are sRGB from 0 to 1, as a colour picker gives
-// them; lengths are metres in the frame of sim/frame.
+// How the world looks: the window, the light and the colours of what is drawn, and which vehicle the program drives
+// from where, loaded from content/scene.json. The cameras are their own documents. Colours are sRGB from 0 to 1, as a
+// colour picker gives them.
 import "std/vecmath"
 import "content/reader"
 
@@ -21,26 +21,18 @@ pub struct Checker {
     pub shade: f32,   // the share of light every other square loses, 0 to 1
 }
 
-pub struct StandIn {
-    pub size:   vecmath::Vec3,   // width (x), height (y) and length (z) of its box
-    pub nose:   f32,             // the height of its front as a share of its height, so its heading shows
-    pub albedo: vecmath::Vec3,
-}
-
-// A vehicle of the pack, standing still where the scene puts it, to be looked at.
-pub struct Showcase {
-    pub vehicle:     Str,             // its id in the pack: lowercase letters, digits and underscores
-    pub at:          vecmath::Vec3,   // where its origin, on the ground between its wheels, stands
-    pub yaw_degrees: f32,             // its heading, turned from +z as sim/frame turns a yaw
+// What the program drives and where it first puts it, when the command line names no other start.
+pub struct Drive {
+    pub vehicle: Str,   // its id in the pack: lowercase letters, digits and underscores
+    pub start:   Str,   // the id of a start of the course, which the course is checked for
 }
 
 pub struct Scene {
-    pub window:   Window,
-    pub light:    Light,
-    pub checker:  Checker,
-    pub sky:      vecmath::Vec3,
-    pub stand_in: StandIn,
-    pub showcase: Showcase,
+    pub window:  Window,
+    pub light:   Light,
+    pub checker: Checker,
+    pub sky:     vecmath::Vec3,
+    pub drive:   Drive,
 }
 
 pub let DOCUMENT = "scene"
@@ -49,12 +41,11 @@ pub let DOCUMENT = "scene"
 pub fn Scene.parse(allocator: *mut mem::Allocator, text: Str) -> Scene | reader::LoadError {
     let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
     let scene = Scene(
-        window   = Window.read(&mut root, mut allocator) orelse return,
-        light    = Light.read(&mut root, mut allocator) orelse return,
-        checker  = Checker.read(&mut root, mut allocator) orelse return,
-        sky      = mut root.vec3("sky", 0.0, 1.0) orelse return,
-        stand_in = StandIn.read(&mut root, mut allocator) orelse return,
-        showcase = Showcase.read(&mut root, mut allocator) orelse return,
+        window  = Window.read(&mut root, mut allocator) orelse return,
+        light   = Light.read(&mut root, mut allocator) orelse return,
+        checker = Checker.read(&mut root, mut allocator) orelse return,
+        sky     = mut root.vec3("sky", 0.0, 1.0) orelse return,
+        drive   = Drive.read(&mut root, mut allocator) orelse return,
     )
     root.finish() orelse return
     return scene
@@ -95,24 +86,15 @@ fn Checker.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Ch
     return checker
 }
 
-fn StandIn.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> StandIn | reader::Invalid {
-    let mut section = mut root.section(mut allocator, "stand_in") orelse return
-    let stand_in = StandIn(
-        size   = mut section.vec3("size", 0.01, 100.0) orelse return,
-        nose   = mut section.float("nose", 0.05, 1.0) orelse return,
-        albedo = mut section.vec3("albedo", 0.0, 1.0) orelse return,
+fn Drive.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Drive | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "drive") orelse return
+    let drive = Drive(
+        vehicle = mut section.pack_id("vehicle") orelse return,
+        start   = mut section.text("start") orelse return,
     )
+    if drive.start == "" {
+        return section.breaks("start", "name a start of the course")
+    }
     section.finish() orelse return
-    return stand_in
-}
-
-fn Showcase.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Showcase | reader::Invalid {
-    let mut section = mut root.section(mut allocator, "showcase") orelse return
-    let showcase = Showcase(
-        vehicle     = mut section.pack_id("vehicle") orelse return,
-        at          = mut section.vec3("at", -1000.0, 1000.0) orelse return,
-        yaw_degrees = mut section.float("yaw_degrees", -360.0, 360.0) orelse return,
-    )
-    section.finish() orelse return
-    return showcase
+    return drive
 }

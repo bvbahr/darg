@@ -8,7 +8,7 @@ import "content/materials"
 import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
-import "sim/targets"
+import "sim/course_fixture"
 
 // The content that ships is the content the program starts on, so a key added to a loader and not to its file,
 // or a key name SDL does not know, fails here.
@@ -140,8 +140,8 @@ struct Dense {
             "vehicle_tuning: steering is missing",
         ]),
         Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
-        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
-            "tuning: input is missing",
+        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"input\":{", "}}"), refusal = [
+            "tuning: steering is missing",
             "scene: window is missing",
             "controls: keys is missing",
             "world_settings: gravity is missing",
@@ -307,6 +307,51 @@ fn test_an_orbit_view_names_the_orbit_camera_and_its_turn() {
     }
 }
 
+// A run opens in the chase view, which is the view that drives, when no -view says otherwise.
+fn test_the_default_view_is_the_chase_camera() {
+    let opened = Opening.named(DEFAULT_VIEW) orelse panic("the default view is refused")
+    assert(opened as Opening.Chase)
+}
+
+// The 4x4 is put at the -start the command line names, or the scene's when it names none, and at none the course lacks.
+#alloc fn test_the_car_is_started_where_the_command_line_or_the_scene_says() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_fixture::course_of(&mut allocator, [], [
+        course_fixture::start(&mut allocator, "first", 0.0, 0.0, 0.0, 0.0),
+        course_fixture::start(&mut allocator, "second", 5.0, 0.0, 0.0, 90.0),
+    ])
+    let drive = scene::Drive(vehicle = "classic_4x4", start = "second")
+    assert(start_of(&course, none, drive) == some(1), "the scene's start is where a run without -start begins")
+    assert(start_of(&course, some("first"), drive) == some(0), "-start overrides the scene's")
+    assert(start_of(&course, some("third"), drive) == none)
+    assert(start_of(&course, none, scene::Drive(vehicle = "classic_4x4", start = "third")) == none)
+}
+
+// The command line is read into the options a run starts with: -start names the start the 4x4 is put at, which the
+// course may not have, and -handbrake is the scripted command's handbrake, held in the frames -frames runs; nothing
+// asked leaves the scene's start, no script and the chase view; an argument it does not know is refused with status 2.
+#alloc fn test_the_command_line_names_the_start_and_the_scripted_handbrake() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let plain = Options.read(&mut allocator, []) orelse err { panic(err.said) }
+    assert(plain.start == none and plain.script == none and (plain.opening as Opening.Chase))
+    let asked = Options.read(&mut allocator, ["-start", "s5b_kerbs_slow", "-frames", "3", "-throttle", "1", "-handbrake", "1"]) orelse err {
+        panic(err.said)
+    }
+    assert(asked.start == some("s5b_kerbs_slow"))
+    let script = asked.script orelse panic("-frames makes a script")
+    assert(script.frames == 3 and script.command.throttle == 1.0 and script.command.handbrake == 1.0 and script.command.brake == 0.0)
+    let course = course_fixture::course_of(&mut allocator, [], [course_fixture::start(&mut allocator, "first", 0.0, 0.0, 0.0, 0.0)])
+    let drive  = scene::Drive(vehicle = "classic_4x4", start = "first")
+    assert(start_of(&course, asked.start, drive) == none, "a start the course does not have is refused")
+    let _ = Options.read(&mut allocator, ["-handbreak", "1"]) orelse err {
+        assert(err.status == 2, err.said)
+        return
+    }
+    panic("a flag the program does not have was accepted")
+}
+
 fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
     let mut clock = Clock.start(some(Script(frames = 3, frame_hz = 4, command = command::IDLE)))
     let first = mut clock.tick()
@@ -336,18 +381,36 @@ fn steps_of_frames(frames: int) -> int {
     return total
 }
 
-// How many frames the orbit view is drawn for before it is read back: more than one, so a frame that only the
-// first draw gets right, or that the swap loses, fails.
-let ORBIT_FRAMES = 3
+// How many frames a view is drawn for before it is read back: more than one, so a frame that only the first draw
+// gets right, or that the swap loses, fails.
+let DRAWN_FRAMES = 3
 
-// The orbit view draws the showcased vehicle into the window as the program does: after a few frames, the pixel
-// the vehicle's centre projects to is not the sky the frame is cleared to, and differs from the same frame drawn
-// without the vehicle, where the road shows through; and some pixel of the frame, wherever the view leaves it, is
-// that sky, so the scene's sky colour is visible. So a window left blank, cleared to the sky and nothing drawn,
-// fails, and so do a black one and one drawn without the vehicle. A complete, upright readback is not proved here:
-// the orientation of what is read back is checked by src/render/screen_gl_test.pmr's text test. It runs on
-// `mise run smoke`'s display, where Mesa draws in software.
-#alloc fn test_gl_the_orbit_view_draws_the_showcased_vehicle() {
+// How many steps the car is driven before it is drawn: it has settled on its springs and its wheels turn.
+let DRIVEN_STEPS = 120
+
+// The metres the car must have moved from where it was launched before it is drawn, so that a frame that draws it
+// where it was launched fails.
+let MOVED_LEAST: f32 = 0.1
+
+// How near the middle of the viewport, in normalized device coordinates (the viewport is 2 across), the orbit view's
+// centre of the moved car falls, and how far from it the launch's centre must fall to tell the two apart.
+let ORBIT_CENTRED_WITHIN: f32 = 0.005
+let ORBIT_APART_LEAST: f32    = 0.02
+
+// The share of the frame the driven car covers in the chase view and in the orbit view, bounded from both sides: a car
+// drawn at none of its parts, or at the wrong body so that it floats off or sinks into the road, covers less, and one
+// drawn huge or everywhere covers more.
+let CAR_SHARE_LEAST = 0.02
+let CAR_SHARE_MOST  = 0.15
+
+// The chase view and the orbit view draw the driven car into the window as the program does: after the car has driven a
+// few steps, so that it is not where it was launched, the pixel the car's centre projects to is not the sky the frame
+// is cleared to, and differs from the same frame drawn without the car, where the road shows through; the car covers a
+// bounded share of the frame; and some pixel of the frame, wherever the view leaves it, is that sky, so the scene's sky
+// colour is visible. So a window left blank, a black one and one drawn without the car fail, in each view. A complete,
+// upright readback is not proved here: the orientation of what is read back is checked by
+// src/render/screen_gl_test.pmr's text test. It runs on `mise run smoke`'s display, where Mesa draws in software.
+#alloc fn test_gl_the_chase_and_orbit_views_draw_the_driven_car() {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
     if not (#alloc render::has_display(&mut setup)) then return
@@ -357,10 +420,9 @@ let ORBIT_FRAMES = 3
     let mut packed        = mut pack_arena.allocator()
     let fetched = classic_fixture::fetched(&mut packed) orelse return
     let content = Content.load(&mut setup, "content")   orelse err { panic("${err}") }
-    let loaded  = vehicle_load::Loaded.load(&mut files, &fetched, content.scene.showcase.vehicle) orelse err {
-        panic("${err}")
-    }
-    let vehicle = loaded.assembled
+    let inputs  = classic_fixture::RigInputs.read(&mut files, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut setup) orelse err { panic("${err}") }
+    let vehicle = inputs.assembled
     let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
     let course = {
         let mut files = mut course_arena.allocator()
@@ -369,83 +431,146 @@ let ORBIT_FRAMES = 3
             panic("${err}")
         }
     }
-    let viewer = opened_with(&course, content.tunings(), Opening.Orbit) orelse panic("the orbit view does not open")
+    let started  = start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
+    let settings = world_files::load_world_settings(&mut setup, "content") orelse err { panic("${err}") }
+    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
+    let mut bodies      = mut world_arena.allocator()
+    let drove = #alloc Drove.driven(&mut bodies, settings, content.tuning.step_hz, course, made.vehicle, started)
+    let world = drove.world
+    let car   = drove.car
 
     let window = content.scene.window
-    let own view = #alloc sdl3::GlWindow.open(&mut setup, "orbit_test", window.width, window.height, hidden = true, vsync = false) orelse err {
+    let own view = #alloc sdl3::GlWindow.open(&mut setup, "chase_test", window.width, window.height, hidden = true, vsync = false) orelse err {
         panic("${err}")
     }
-    // The same scene with nothing showcased, to draw the frame without the vehicle.
+    // The same scene with no car, to draw the frame without it.
     let nothing = assembly::Assembly(
         models  = Array[assembly::Model].with_cap(&mut setup, 0),
         parts   = Array[assembly::Placed].with_cap(&mut setup, 0),
-        chassis = loaded.assembled.chassis,
+        chassis = vehicle.chassis,
         wheels  = Array[assembly::RoadWheel].with_cap(&mut setup, 0),
     )
     let own renderer = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
-    let kept_bytes  = stage::kept_bytes(&vehicle, &course) + stage::kept_bytes(&nothing, &course)
-    let build_bytes = stage::build_bytes(&vehicle, &course) + stage::build_bytes(&nothing, &course)
+    let kept_bytes  = stage::kept_bytes(&vehicle, &world.course) + stage::kept_bytes(&nothing, &world.course)
+    let build_bytes = stage::build_bytes(&vehicle, &world.course) + stage::build_bytes(&nothing, &world.course)
     let mut stage_arena = #alloc mem::Arena.create(kept_bytes, name = "stages")
     let mut mesh_arena  = #alloc mem::Arena.create(build_bytes, name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &vehicle, &course)
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &vehicle, made.fittings, &world.course)
     }
     let own bare = {
         let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &nothing, &course)
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &nothing, made.fittings, &world.course)
     }
-    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(&vehicle, &course))
+    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(&vehicle, &world.course))
     let poses = {
-        let scripted = targets::Targets.of(&mut setup, &course, content.tuning.step_hz)
-        let mut held = Array[pose::Pose].with_len(&mut setup, scripted.count())
-        for i in 0..scripted.count() {
-            set held[i] = scripted.pose_at(i, 0)
-        }
+        let mut held = Array[pose::Pose].with_len(&mut setup, world.targets.len())
+        course_world::target_poses_at(&world, 1.0, &mut held)
         held
     }
-    let at     = world::World.at_spawn(content.tuning).pose_at(0.0)
-    let size   = sdl3::drawable_size(&view)
-    let frame  = render::Frame(width = size.w, height = size.h)
-    let camera = camera_of(viewer, &shown, content, at, frame)
-    let drawn  = Drawn(view = &view, frame = frame, camera = camera, at = at, targets = poses)
-    let centre = pixel_of(vecmath::project(camera.view_projection, shown.showcase_centre()), frame)
+    assert(vecmath::length(car.chassis.position - drove.from.chassis.position) > MOVED_LEAST, "the car has not moved from where it was launched")
+    assert(car.wheels[0].rotation != drove.from.wheels[0].rotation, "the wheels have not turned from where they were launched")
+    let size  = sdl3::drawable_size(&view)
+    let frame = render::Frame(width = size.w, height = size.h)
+    let sky   = render::Colour.srgb(content.scene.sky).encoded() * 255.0
 
-    // One capture at a time, in room for the largest frame Ppm.read takes: the frame without the vehicle is read
-    // first and only its centre kept, then the frame with it is read into the same room.
+    // One capture at a time, in room for the largest frame Ppm.read takes: the frame without the car is read first and
+    // its pixels kept beside the car's, then the frame with it is read into the same room.
     let mut capture_arena = #alloc mem::Arena.create(render::ppm_bytes(), name = "capture")
-    let road = {
+    let mut road_arena    = #alloc mem::Arena.create(render::ppm_bytes(), name = "road")
+    for opening in [Opening.Chase, Opening.Orbit] {
+        let viewer = opened_with(&world.course, content.tunings(), opening) orelse panic("the view does not open")
+        let seen   = viewer.placed_behind(car.chassis, content.tunings())
+        let wanted = if opening as Opening.Orbit then camera_rig::Shown.Orbit else camera_rig::Shown.Chase
+        assert(seen.shown == wanted, "the opening asked for does not show the view it names")
+        let camera = camera_of(seen, &shown, content, car.chassis, frame)
+        let drawn  = Drawn(view = &view, frame = frame, camera = camera, car = car, targets = poses)
+        let centre = pixel_of(vecmath::project(camera.view_projection, shown.centre_at(car.chassis)), frame)
+        if opening as Opening.Orbit {
+            // The orbit camera turns about the moved car's centre, whichever camera `camera_of` was to pick: the centre
+            // projects to the middle of the viewport, and the centre where the car was launched does not, so a chase
+            // camera standing in for it, or an orbit about the launch, fails.
+            let now      = vecmath::project(camera.view_projection, shown.centre_at(car.chassis))
+            let launched = vecmath::project(camera.view_projection, shown.centre_at(drove.from.chassis))
+            assert(abs(now.x) < ORBIT_CENTRED_WITHIN and abs(now.y) < ORBIT_CENTRED_WITHIN, "orbit: the moved car's centre projects to ${now.x}, ${now.y}, not the viewport's middle")
+            assert(abs(launched.x) > ORBIT_APART_LEAST or abs(launched.y) > ORBIT_APART_LEAST, "orbit: the launch centre projects to ${launched.x}, ${launched.y}, too near the middle to tell the car's move")
+        }
+        mut road_arena.free_all()
+        mut capture_arena.free_all()
+        let mut road_allocator = mut road_arena.allocator()
+        let road = #alloc drawn.read_back(&mut road_allocator, &bare, &mut renderer, &mut list)
         let mut capture = mut capture_arena.allocator()
-        colour_at(#alloc drawn.read_back(&mut capture, &bare, &mut renderer, &mut list), frame, centre)
+        let image = #alloc drawn.read_back(&mut capture, &shown, &mut renderer, &mut list)
+        let share = differing_share(image, road, frame)
+        let name  = if seen.shown == camera_rig::Shown.Orbit then "orbit" else "chase"
+        assert(not shows(image, frame, centre, sky), "${name}: the car's centre, at ${centre.x}, ${centre.y}, shows the sky")
+        assert(
+            not shows(image, frame, centre, colour_at(road, frame, centre)),
+            "${name}: the car's centre, at ${centre.x}, ${centre.y}, shows what the frame without the car shows",
+        )
+        assert(some_pixel_shows(image, frame, sky), "${name}: no pixel matches the scene's sky colour; check the camera tuning, scenery, clear colour and readback")
+        assert(share >= CAR_SHARE_LEAST and share <= CAR_SHARE_MOST, "${name}: the car covers ${share} of the frame")
     }
-    mut capture_arena.free_all()
-    let mut capture = mut capture_arena.allocator()
-    let image = #alloc drawn.read_back(&mut capture, &shown, &mut renderer, &mut list)
-
-    let sky = render::Colour.srgb(content.scene.sky).encoded() * 255.0
-    assert(not shows(image, frame, centre, sky), "the vehicle's centre, at ${centre.x}, ${centre.y}, shows the sky")
-    assert(
-        not shows(image, frame, centre, road),
-        "the vehicle's centre, at ${centre.x}, ${centre.y}, shows what the frame without the vehicle shows",
-    )
-    assert(some_pixel_shows(image, frame, sky), "no pixel matches the scene's sky colour; check the orbit tuning, scenery, clear colour and readback")
     stage::close(own bare)
     stage::close(own shown)
     render::close(own renderer)
     sdl3::close(own view)
+    course_world::destroy(world)
 }
 
-// One orbit frame of the test, to draw with and without the showcased vehicle.
+// The course in its world, with the car launched at its start `started` and driven for DRIVEN_STEPS steps, and where
+// the car's bodies stood when it was launched and stand then.
+struct Drove {
+    world: course_world::CourseWorld,
+    from:  car::Poses,
+    car:   car::Poses,
+}
+
+#alloc fn Drove.driven(
+    allocator: *mut mem::Allocator,
+    settings:  world_settings::WorldSettings,
+    step_hz:   int,
+    course:    course::Course,
+    vehicle:   car::Vehicle,
+    started:   int,
+) -> Drove {
+    let mut world  = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err { panic("${err}") }
+    let mut driven = #alloc driven_car::DrivenCar.launched(&mut world, vehicle, world.course.starts[started]) orelse err {
+        panic("${err}")
+    }
+    let from = driven.poses_at(1.0)
+    for _ in 0..DRIVEN_STEPS {
+        #alloc driven_car::step(&mut driven, &mut world, command::Command(throttle = 0.5, brake = 0.0, steer = 0.0, handbrake = 0.0))
+    }
+    return Drove(world = world, from = from, car = driven.poses_at(1.0))
+}
+
+// The share of the pixels of `frame` that differ between `image` and `other`, two reads of it.
+fn differing_share(image: render::Ppm, other: render::Ppm, frame: render::Frame) -> f32 {
+    let mut differing = 0
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            let at = Pixel(x = x, y = y)
+            if colour_at(image, frame, at) != colour_at(other, frame, at) {
+                set differing += 1
+            }
+        }
+    }
+    return f32(differing) / f32(frame.width * frame.height)
+}
+
+// One frame of the test, to draw with and without the car.
 struct Drawn {
     view:    *sdl3::GlWindow,
     frame:   render::Frame,
     camera:  render::Camera,
-    at:      pose::Pose,
+    car:     car::Poses,
     targets: []pose::Pose,
 }
 
-// Draws `stage` under `drawn` for ORBIT_FRAMES frames into the window and reads the last back.
+// Draws `stage` under `drawn` for DRAWN_FRAMES frames into the window and reads the last back.
 #alloc fn read_back(
     drawn:     Drawn,
     allocator: *mut mem::Allocator,
@@ -453,11 +578,11 @@ struct Drawn {
     renderer:  *mut render::Renderer,
     list:      *mut render::DrawList,
 ) -> render::Ppm {
-    for frame in 0..ORBIT_FRAMES {
+    for frame in 0..DRAWN_FRAMES {
         if frame > 0 {
             sdl3::swap(drawn.view)
         }
-        #alloc stage.draw(mut renderer, drawn.frame, drawn.camera, drawn.at, drawn.targets, mut list) orelse err {
+        #alloc stage.draw(mut renderer, drawn.frame, drawn.camera, drawn.car, drawn.targets, mut list) orelse err {
             panic("${err}")
         }
     }

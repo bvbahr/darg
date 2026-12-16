@@ -81,3 +81,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: step-rate merged (#58; 912 tests, smoke 6 on pomar), closed and pruned, sheet applied; game-drive opened (U-RXJJOVERLMXDAJMY, carrying B-35XHUQF5BZS4SHNT) and its coder started; mise-tasks finalizing after astra round 3
 - 2026-12-16 drive: mise-tasks finalized by its coder (pomar merged in, 912 tests), astra round 4 launched
 - 2026-12-16 drive: mise-tasks merged (#55; 912 tests, smoke 6 through mise on pomar) and closed; locked install vs global tools recorded as B-BHJBRNZXU6N4I4XP (p1); game-drive through astra round 3, merging pomar
+- 2026-12-16 drive: game-drive merged (#64) and closed; pomar 0.1.1 bump through astra, PR #67; next tuning-integration

@@ -1,15 +1,5 @@
 // The tuning values the simulation and the input bindings run on, loaded from content/tuning.json.
-import "std/vecmath"
 import "content/reader"
-
-// What the stand-in primitive does until a physics world replaces it.
-pub struct StandIn {
-    pub spawn:       vecmath::Vec3,   // metres, in the frame of sim/frame
-    pub accel:       f32,             // m/s2 at full throttle
-    pub brake_decel: f32,             // m/s2 at full brake
-    pub top_speed:   f32,             // m/s
-    pub turn_rate:   f32,             // rad/s at full steer
-}
 
 pub struct Input {
     pub stick_deadzone:         f32,   // share of a stick's travel that reads as zero
@@ -29,7 +19,6 @@ pub struct Steering {
 
 pub struct Tuning {
     pub step_hz:  int,
-    pub stand_in: StandIn,
     pub input:    Input,
     pub steering: Steering,
 }
@@ -44,19 +33,11 @@ pub let STEP_HZ_LEAST = 8
 pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reader::LoadError {
     let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
     let step_hz = mut root.integer("step_hz", STEP_HZ_LEAST, 1000)    orelse return
-    let mut stand_in = mut root.section(mut allocator, "stand_in")    orelse return
     let mut input    = mut root.section(mut allocator, "input")       orelse return
     let mut steering = mut root.section(mut allocator, "steering")    orelse return
     let tuning = Tuning(
-        step_hz  = step_hz,
-        stand_in = StandIn(
-            spawn       = mut stand_in.vec3("spawn", -1000.0, 1000.0) orelse return,
-            accel       = mut stand_in.float("accel", 0.0, 100.0) orelse return,
-            brake_decel = mut stand_in.float("brake_decel", 0.0, 100.0) orelse return,
-            top_speed   = mut stand_in.float("top_speed", 0.0, 200.0) orelse return,
-            turn_rate   = mut stand_in.float("turn_rate", 0.0, 10.0) orelse return,
-        ),
-        input = Input(
+        step_hz = step_hz,
+        input   = Input(
             stick_deadzone         = mut input.float("stick_deadzone", 0.0, 0.9) orelse return,
             trigger_deadzone       = mut input.float("trigger_deadzone", 0.0, 0.9) orelse return,
             key_steer_rise_seconds = mut input.float("key_steer_rise_seconds", 0.01, 10.0) orelse return,
@@ -71,7 +52,6 @@ pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reade
         ),
     )
     root.finish()     orelse return
-    stand_in.finish() orelse return
     input.finish()    orelse return
     steering.finish() orelse return
     return tuning

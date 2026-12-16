@@ -7,18 +7,18 @@ import "content/scene"
 
 // The vehicle the shipped scene shows loads in what LOAD_BYTES keeps, the pack read in an arena of its own, as main
 // does, which fails at its cap: the 4x4, 72 parts from its models, whatever the pack holds beyond them left out.
-#alloc fn test_the_showcased_vehicle_loads_in_the_bytes_asked_for() {
+#alloc fn test_the_driven_vehicle_loads_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let text  = os::read_text(&mut scratch, "content/scene.json") orelse err { panic("${err}") }
     let shown = scene::Scene.parse(&mut scratch, text)            orelse err { panic("${err}") }
-    assert(shown.showcase.vehicle == vehicle_load::CLASSIC_4X4, "the counts below are the 4x4's")
+    assert(shown.drive.vehicle == vehicle_load::CLASSIC_4X4, "the counts below are the 4x4's")
     let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
     let mut allocator = mut arena.allocator()
     let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
     let mut packed    = mut packs.allocator()
     let fetched = classic_fixture::fetched(&mut packed) orelse return
-    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, shown.showcase.vehicle) orelse err {
+    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, shown.drive.vehicle) orelse err {
         panic("${err}")
     }
     assert(loaded.assembled.parts.len() == 72)

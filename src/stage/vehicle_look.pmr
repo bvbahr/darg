@@ -1,13 +1,13 @@
-// The showcased vehicle on the stage: each primitive of each model it is assembled from uploaded once, as a piece,
-// and drawn for every part that places the model, standing where the scene puts the vehicle. It draws the parts
-// the vehicle is assembled from, which are the parts the physics weighs.
+// The driven vehicle on the stage: each primitive of each model it is assembled from uploaded once, as a piece, and
+// drawn for every part that places the model, on the body the part moves with. It draws the parts the vehicle is
+// assembled from, which are the parts the physics weighs: a road wheel's parts turn and steer with its wheel's
+// body, whose origin is its hub, and every other part, the stowed spare included, rides the chassis.
 import "std/math32"
 import "std/vecmath"
 import "content/assembly"
 import "content/glb"
-import "content/scene"
 import "render/render"
-import "sim/pose"
+import "sim/car"
 
 // One primitive of a model on the GPU, in its colour.
 own struct Piece {
@@ -18,7 +18,8 @@ own struct Piece {
 // A piece where a part puts it.
 struct PieceAt {
     piece: int,             // index into Stage.pieces
-    local: vecmath::Mat4,   // from the model's frame to the vehicle's, which a body's pose then moves
+    wheel: ?int,            // the wheel's index in car::Poses.wheels whose body it moves with; none: the chassis'
+    local: vecmath::Mat4,   // from the model's frame to its body's, which the body's pose then moves
 }
 
 // The colour a primitive is drawn in. glTF's alpha counts only in its blended mode: an opaque material hides what
@@ -26,12 +27,6 @@ struct PieceAt {
 fn colour_of(primitive: glb::Primitive) -> render::Colour {
     let alpha = if primitive.blend then primitive.colour.w else 1.0
     return render::Colour.linear(vecmath::Vec4.from_xyz(vecmath::xyz(primitive.colour), alpha))
-}
-
-// The transform from the vehicle's frame to the world that the showcase stands it at.
-fn standing(showcase: scene::Showcase) -> vecmath::Mat4 {
-    let at = pose::Pose(position = showcase.at, yaw = showcase.yaw_degrees * (math32::PI / 180.0))
-    return render::placing(at, vecmath::ONE3)
 }
 
 // The first piece of each model, in the order the pieces are uploaded: model by model, primitive by primitive. One
@@ -47,23 +42,44 @@ fn firsts(allocator: *mut mem::Allocator, vehicle: *assembly::Assembly) -> Array
     return out
 }
 
-// Every piece where its part puts it, in the vehicle's frame, part by part.
-fn pieces_at(allocator: *mut mem::Allocator, vehicle: *assembly::Assembly) -> Array[PieceAt] {
+// The index among `wheels`, the road wheels' fittings in the order of car::Poses.wheels, of the wheel `part` is a part
+// of, if it is one: the part that is fitted where a road wheel is.
+fn wheel_of(part: assembly::Placed, wheels: [car::WHEELS]Str) -> ?int {
+    return wheels.index_of_where({ fitting => fitting == part.fitting })
+}
+
+// The hub of the road wheel fitted at `fitting`, in the vehicle's frame.
+fn hub_of(vehicle: *assembly::Assembly, fitting: Str) -> vecmath::Vec3 {
+    let at = vehicle.wheels.index_of_where({ body =>
+        body.fitting == fitting
+    }) orelse panic("the road wheel ${fitting} has no body")
+    return vehicle.wheels[at].hub
+}
+
+// Every piece where its part puts it on its body, part by part: a wheel's parts about the hub, which is the origin of
+// the wheel's body, and the rest in the vehicle's frame, which is the chassis'. `wheels` are the road wheels' fittings
+// in the order of car::Poses.wheels.
+fn pieces_at(allocator: *mut mem::Allocator, vehicle: *assembly::Assembly, wheels: [car::WHEELS]Str) -> Array[PieceAt] {
     let first = firsts(mut allocator, vehicle)
     let mut out = Array[PieceAt].with_cap(mut allocator, shown_count(vehicle))
     for part in vehicle.parts {
-        let local = part.transform()
+        let wheel = wheel_of(part, wheels)
+        let local = if wheel != none {
+            vecmath::Mat4.translation(vecmath::ZERO3 - hub_of(vehicle, part.fitting)) * part.transform()
+        } else {
+            part.transform()
+        }
         for piece in first[part.model]..first[part.model + 1] {
-            mut out.push(mut allocator, PieceAt(piece = piece, local = local))
+            mut out.push(mut allocator, PieceAt(piece = piece, wheel = wheel, local = local))
         }
     }
     return out
 }
 
-// The centre of the box that holds every piece where its part puts it, with the vehicle standing at `standing`:
-// the middle of what is drawn, which the orbit camera turns about. A vehicle with nothing to draw has no box, so
-// its centre is where the showcase stands it, and the orbit still turns about the showcase.
-fn centre_of(vehicle: *assembly::Assembly, standing: vecmath::Mat4) -> vecmath::Vec3 {
+// The centre of the box that holds every piece where its part puts it, in the vehicle's frame: the middle of what is
+// drawn, which the orbit camera turns about. A vehicle with nothing to draw has no box, so its centre is the
+// vehicle's origin.
+fn centre_of(vehicle: *assembly::Assembly) -> vecmath::Vec3 {
     let mut low  = vecmath::Vec3.splat(math32::INF)
     let mut high = vecmath::Vec3.splat(-math32::INF)
     for part in vehicle.parts {
@@ -78,8 +94,8 @@ fn centre_of(vehicle: *assembly::Assembly, standing: vecmath::Mat4) -> vecmath::
             }
         }
     }
-    if low.x > high.x then return vecmath::transform_point(standing, vecmath::ZERO3)
-    return vecmath::transform_point(standing, (low + high) * 0.5)
+    if low.x > high.x then return vecmath::ZERO3
+    return (low + high) * 0.5
 }
 
 // How many pieces the parts show: a model's primitives for each part that places it.
