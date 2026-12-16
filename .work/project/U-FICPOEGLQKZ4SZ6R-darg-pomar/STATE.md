@@ -23,7 +23,6 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - The branch `pomar` forks darg's main at 17a8933. Owner (pomar kickoff sheet, carry-over): the inherited Goose units retire here, their transferable designs, tests and acceptance carried into pomar units; the language-free decisions hold; the backlog is adapted item by item.
 
 ## Next
-- Carry-over: open the pomar milestone 1 with the Goose milestone's acceptance and a slice plan adapted from its PLAN.md and the inherited designs; retire the inherited units; adapt the backlog.
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
 
@@ -43,3 +42,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 Kickoff sheet answered and applied: D-DZYKDUKDU4SMWJHG (supersedes the Goose kickoff record), D-ZGDPJIVDXUXGOJBF, D-75UCGDI4NJ6HMGKU, D-L2CXEDKE2I65SMW6.
 - 2026-12-16 Carry-over: the inherited Goose units retired on this branch (project U-H2GKZYCQLINLK324, milestone U-CYOKJ7DQOPD7RTFN, slices U-5JUORIEVP4L6RN6Z, U-76UT6GGOXOEKRJB3, U-I4HYVZ3DFSQPMYEO, U-QF2JELBWUYJK2ZYU, task U-3G55MK4JJQXQBAJU); they continue on main, and dp dig <id> shows them here.
+- 2026-12-16 Carry-over done: milestone U-OTZ33ADLNWQZB23E opened with the Goose milestone's acceptance and an adapted plan, slices U-AX4RWFYEIX2RPTSY (S1) and U-EYDT2WWLGYPPFMZW (Box3D binding) in initialize, backlog adapted (B-6FX6H4Z5KAKNEGJ6 rewritten for pomar, B-5CH27PXD6MLYRGBK retargeted, B-VN3NRNMD6OFT6CKY noted, the rest kept).
