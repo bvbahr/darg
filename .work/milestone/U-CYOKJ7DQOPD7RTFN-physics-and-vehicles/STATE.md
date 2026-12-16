@@ -43,3 +43,4 @@ The kickoff decisions bind: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CS
 - 2026-12-16 drive: S2 delivered (PR #5, 4x4 assembly import) and closed; records D-ACWQZXRLGCVWNY6P, D-S67DLKNZNYBBPKGY, D-IY3CWO2YAVLHSFOH, D-EP52ZWMXUKWJNOT6, D-DP6IB4CYJS2KLGGY, L-H2CW5SSIRP6KKUPV; S4's backlog B-XDY2FUMSUMPSJWJZ, B-F3YF7NW2EAHG2A63, B-4CXOEEAQKL5E33GB, B-VVJ5FONJFQAM35TB
 - 2026-12-16 drive: S2's merge of main approved on review; its nit, the showroom's ground colour asserted and refused out of range, added on PR #5
 - 2026-12-16 drive: task/grid-moire delivered (PR #10, analytically filtered grid) and closed; records D-QA3UJYZJ32ROJGN7, L-7VSUWN3PNTPOVQBU; backlog B-4F2B7H3NTP5Y2XAJ
+- 2026-12-16 task/dynamic-props closed: course props as dynamic bodies, reset to their authored pose (D-YSJDWFH3TAOY6YOA)
