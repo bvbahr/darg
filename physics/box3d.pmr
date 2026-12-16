@@ -253,7 +253,8 @@ pub struct BoxHull {
 #link("b3Body_GetAngularVelocity")               pub extern fn body_get_angular_velocity(body: BodyId) -> vecmath::Vec3
 #link("b3Body_SetLinearVelocity") pub #alloc extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
 #link("b3Body_SetAngularVelocity") pub #alloc extern fn body_set_angular_velocity(body: BodyId, velocity: vecmath::Vec3)
-#link("b3Body_GetMassData")                      pub extern fn body_get_mass_data(body: BodyId) -> MassData
+#link("b3Body_GetWorldCenter")                   pub extern fn body_get_world_center(body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetMassData")                      pub extern fn body_get_mass_data   (body: BodyId) -> MassData
 #link("b3Body_SetMassData")                      pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
 #link("b3Body_GetWorldInverseRotationalInertia") pub extern fn body_get_world_inverse_inertia(body: BodyId) -> Matrix3
 #link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
@@ -374,8 +375,12 @@ pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecm
 #link("b3CreateHullShape")   #alloc extern fn raw_create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
 #link("b3CreateSphereShape") #alloc extern fn raw_create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
 
-// Destroys the shape; with `update_body_mass` the body's mass is worked out again from the shapes left.
-#link("b3DestroyShape") pub #alloc extern fn destroy_shape(shape: ShapeId, update_body_mass: bool)
+// Box3D's own arithmetic for a shape's mass and for shifting an inertia, pure functions of their arguments: what
+// `b3UpdateBodyMassData` is made of, called here to learn what a shape would do to a body before it is attached.
+#link("b3ComputeHullMass")   extern fn raw_compute_hull_mass  (hull: *HullData, density: f32)    -> MassData
+#link("b3ComputeSphereMass") extern fn raw_compute_sphere_mass(sphere: *Sphere, density: f32)    -> MassData
+#link("b3Steiner")           extern fn raw_steiner            (mass: f32, origin: vecmath::Vec3) -> Matrix3
+#link("b3Body_GetType")      extern fn raw_body_get_type      (body: BodyId)                     -> i32
 
 // The densest material a shape may be made of, in kg/m^3: osmium, the densest element, is about 22 600, so this is four
 // times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a box of MAX_SHAPE_SIZE half
@@ -383,26 +388,15 @@ pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecm
 // 8e14 and 3e21 at most, where f32 overflows at 3.4e38 and a density past 1e22 would take it there.
 pub let MAX_DENSITY: f32 = 1.0e5
 
-fn density_is_supported(density: f32) -> bool {
-    return (density >= 0.0) and (density <= MAX_DENSITY)
-}
+// The lightest material a shape may have, short of none (a density of 0 is a shape with no mass): a thousandth of a kg/m^3,
+// below the thinnest gas there is (hydrogen is 0.09). It keeps a shape's mass from underflowing in f32 on the way to a
+// reciprocal that overflows, as a density of 1e-37 does. What it cannot do alone is bound the mass, for a shape may be as
+// small as it likes, so the reciprocal of the mass the body comes to is checked where that mass is known, before the
+// shape is attached (`body_takes_mass`).
+pub let MIN_DENSITY: f32 = 1.0e-3
 
-// Whether Box3D's mass of this hull at this density stays finite in f32, worked out as b3ComputeHullMass does: the mass
-// is density times volume, and the inertia about the body's origin is density times the central inertia plus the
-// volume times the squared distance of the centroid. A hull's own numbers can each be finite and still overflow once
-// scaled, so the scaled ones are what is checked, which holds whatever the hull's fields were changed to; a bound on
-// the volume and inertia of a hull inside MAX_SHAPE_SIZE would also hold for a hull made well, but leaves a changed
-// one to be caught by a second set of constants.
-fn hull_mass_is_finite(hull: *HullData, density: f32) -> bool {
-    let inertia = hull.central_inertia
-    let mass    = density * hull.volume
-    let c       = hull.center
-    let lever   = mass * ((c.x * c.x) + (c.y * c.y) + (c.z * c.z))
-    let entries = [inertia.cx.x, inertia.cx.y, inertia.cx.z, inertia.cy.x, inertia.cy.y, inertia.cy.z, inertia.cz.x, inertia.cz.y, inertia.cz.z]
-    for entry in entries {
-        if not math32::is_finite(density * entry) { return false }
-    }
-    return math32::is_finite(mass) and math32::is_finite(lever)
+fn density_is_supported(density: f32) -> bool {
+    return (density == 0.0) or ((density >= MIN_DENSITY) and (density <= MAX_DENSITY))
 }
 
 fn matrix_is_finite(m: Matrix3) -> bool {
@@ -416,10 +410,8 @@ fn determinant(m: Matrix3) -> f32 {
 
 // Whether the mass Box3D holds for a body is one the solver can use: the mass, the centre of mass, the inertia tensor and
 // the inverse inertia in the world frame that the solver turns the body with all finite, and the determinant of the
-// tensor finite too. The inverse is read as well as the determinant worked out because `b3InvertT` takes that
-// determinant and, when it overflows with every entry of the tensor finite, scales cross products by its reciprocal: the
-// inverse comes out all zero (a body that never turns) or NaN. The determinant, not a positive inverse, is what is
-// required, as a body with its rotation locked has an inverse inertia of zero in the world and is none the worse.
+// tensor finite too. The determinant, not a positive inverse, is what is required, as a body with its rotation locked has
+// an inverse inertia of zero in the world and is none the worse.
 fn body_mass_is_usable(body: BodyId) -> bool {
     let mass    = #unsafe body_get_mass_data(body)
     let inverse = #unsafe body_get_world_inverse_inertia(body)
@@ -427,38 +419,65 @@ fn body_mass_is_usable(body: BodyId) -> bool {
     return finite and math32::is_finite(determinant(mass.inertia))
 }
 
-// Makes the guarantee where Box3D finishes: the shape just attached to `body` stays only if the mass Box3D worked out for
-// the body with it is usable (`body_mass_is_usable`), and a shape Box3D itself refused, the null id, is none. The bounds
-// on a shape alone cannot see what Box3D does next, which is to add the inertias of every shape on the body, each shifted
-// to the common centre (they add past f32 for two heavy shapes far apart), and to invert the sum (whose determinant
-// overflows for a single shape of the largest size). A static or kinematic body takes no mass from its shapes
-// (`b3UpdateBodyMassData` returns before it adds any), so its mass reads zero and the shape stays. A shape that is
-// refused is destroyed with the body's mass worked out again, which gives back the mass of the shapes that were there
-// before, as it is the same sum without the one.
-#alloc fn keep_shape_if_mass_is_usable(body: BodyId, shape: ShapeId) -> ?ShapeId {
+fn matrix_sum(a: Matrix3, b: Matrix3) -> Matrix3 {
+    return Matrix3(cx = a.cx + b.cx, cy = a.cy + b.cy, cz = a.cz + b.cz)
+}
+
+fn mass_data_is_finite(data: MassData) -> bool {
+    return math32::is_finite(data.mass) and is_finite3(data.center) and matrix_is_finite(data.inertia)
+}
+
+// Whether `body` keeps a mass the solver can use once a shape of mass data `added` is on it, decided before the shape is
+// attached so that a refusal leaves the body as it was: Box3D, once it has the shape, moves the body's centre of mass and
+// its linear velocity with it, which cannot be taken back. The sum is `b3UpdateBodyMassData`'s, in its f32 arithmetic and
+// its own Steiner shift, from the body's mass data as it stands (taken as one shape: its inertia is about its centre of
+// mass, as every shape's is about its own): the mass, whose reciprocal must be finite, the centre, the inertia shifted to
+// it, and that inertia's determinant, which `b3InvertT` takes and, when it overflows with every entry finite, scales cross
+// products by its reciprocal into an inverse inertia of zero (a body that never turns) or NaN. The order Box3D sums the
+// shapes in is not reproduced, so a result within rounding of the limit may differ from Box3D's; the same check is made
+// of what Box3D did after the attach (`attached`). A body that is not dynamic takes no mass from its shapes, as does a
+// shape of no mass; the numbers of the shape itself are checked whatever the body is.
+fn body_takes_mass(body: BodyId, added: MassData) -> bool {
+    if not mass_data_is_finite(added) {
+        return false
+    }
+    if (#unsafe raw_body_get_type(body) != BODY_DYNAMIC) or (added.mass == 0.0) {
+        return true
+    }
+    let have    = #unsafe body_get_mass_data(body)
+    let mass    = have.mass + added.mass
+    let inverse = 1.0 / mass
+    let centre  = ((have.center * have.mass) + (added.center * added.mass)) * inverse
+    let shifted = matrix_sum(matrix_sum(have.inertia, #unsafe raw_steiner(have.mass, centre - have.center)), matrix_sum(added.inertia, #unsafe raw_steiner(added.mass, centre - added.center)))
+    return math32::is_finite(mass) and math32::is_finite(inverse) and is_finite3(centre) and matrix_is_finite(shifted) and math32::is_finite(determinant(shifted))
+}
+
+// The shape Box3D made, none if it made none (the null id). On a body whose mass is Box3D's from its shapes the mass it
+// comes to is read back, which `body_takes_mass` has already judged and which is therefore a check on that and not a guard.
+fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
     if shape.index1 == 0 {
         return none
     }
-    if body_mass_is_usable(body) {
-        return shape
-    }
-    #alloc #unsafe destroy_shape(shape, true)
-    return none
+    assert(body_mass_is_usable(body), "Box3D made a body with a mass the solver cannot use")
+    return shape
 }
 
-// The shape calls take a definition whose density is in 0 to MAX_DENSITY, a hull that `hull_is_supported` passes as it
-// is now, not as it was made (its fields are public), and a sphere of a radius and centre within MAX_SHAPE_SIZE, and
-// are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build. Those bounds are the first
-// line. The second is on the body: the shape is none, and not on the body, if the mass the body comes to with it is not
-// usable (see `keep_shape_if_mass_is_usable`), so a body that has a shape through these calls has a finite mass, centre,
-// inertia and inverse inertia, and a finite determinant of the inertia. That holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves
-// it by default: with it off Box3D has not yet worked the mass out, and `body_set_mass_data` is the caller's own.
+// The shape calls take a definition whose density is 0 or in MIN_DENSITY to MAX_DENSITY, a hull that `hull_is_supported`
+// passes as it is now, not as it was made (its fields are public), and a sphere of a radius and centre within
+// MAX_SHAPE_SIZE, and are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build. Those
+// bounds are the first line. The second is on the body: the shape is none, and the body untouched, if the mass the body
+// would come to with it is not usable (`body_takes_mass`), so a body that has a shape through these calls has a finite mass,
+// centre, inertia and inverse inertia, a finite determinant of the inertia and a mass whose reciprocal is finite. That
+// holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves it by default: with it off Box3D has
+// not yet worked the mass out, and `body_set_mass_data` is the caller's own.
 #alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
-    if not (density_is_supported(def.density) and hull_is_supported(hull) and hull_mass_is_finite(hull, def.density)) {
+    if not (density_is_supported(def.density) and hull_is_supported(hull)) {
         return none
     }
-    let shape = #alloc #unsafe raw_create_hull_shape(body, def, hull)
-    return #alloc keep_shape_if_mass_is_usable(body, shape)
+    if not body_takes_mass(body, #unsafe raw_compute_hull_mass(hull, def.density)) {
+        return none
+    }
+    return attached(body, #alloc #unsafe raw_create_hull_shape(body, def, hull))
 }
 
 #alloc pub fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ?ShapeId {
@@ -466,8 +485,10 @@ fn body_mass_is_usable(body: BodyId) -> bool {
     if not (sized and density_is_supported(def.density)) {
         return none
     }
-    let shape = #alloc #unsafe raw_create_sphere_shape(body, def, sphere)
-    return #alloc keep_shape_if_mass_is_usable(body, shape)
+    if not body_takes_mass(body, #unsafe raw_compute_sphere_mass(sphere, def.density)) {
+        return none
+    }
+    return attached(body, #alloc #unsafe raw_create_sphere_shape(body, def, sphere))
 }
 
 // Wheel joints
@@ -601,13 +622,15 @@ pub struct MeshData { pub version: u64 }
 
 // A mesh shape on `body`, none when the density or any scale is outside the bounds of the other shapes or when Box3D
 // refuses it. A mesh takes no part in a body's mass (`b3ComputeShapeMass` gives zero for it, whatever the body's type), so
-// it cannot make the mass unusable by itself; the body is still checked, as for the other shapes, so the guarantee of
-// `create_hull_shape` is one for every shape call.
+// it cannot make the mass unusable, and there is none to check.
 #alloc pub fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ?ShapeId {
     let sized = is_supported_size(scale.x) and is_supported_size(scale.y) and is_supported_size(scale.z)
     if not (sized and density_is_supported(def.density)) {
         return none
     }
     let shape = #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale)
-    return #alloc keep_shape_if_mass_is_usable(body, shape)
+    if shape.index1 == 0 {
+        return none
+    }
+    return shape
 }

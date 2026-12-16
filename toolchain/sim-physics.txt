@@ -99,7 +99,11 @@ extern b3RevoluteJoint_GetMotorSpeed
 extern b3RevoluteJoint_GetMotorTorque
 extern b3RevoluteJoint_SetMaxMotorTorque
 extern b3RevoluteJoint_GetMaxMotorTorque
-extern b3DestroyShape
+extern b3ComputeHullMass
+extern b3ComputeSphereMass
+extern b3Steiner
+extern b3Body_GetType
+extern b3Body_GetWorldCenter
 extern b3Body_GetWorldInverseRotationalInertia
 extern b3DefaultQueryFilter
 extern b3World_CastRay
