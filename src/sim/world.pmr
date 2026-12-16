@@ -41,6 +41,11 @@ pub fn pose_at(w: *World, alpha: f32) -> pose::Pose {
     return pose::blend(w.previous, w.current, alpha)
 }
 
+// How fast it moves along its heading, in m/s, as the last step left it.
+pub fn speed(w: *World) -> f32 {
+    return w.speed
+}
+
 // Whole steps taken so far.
 pub fn ticks(w: *World) -> int {
     return w.ticks

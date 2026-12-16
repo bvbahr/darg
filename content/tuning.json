@@ -8,7 +8,11 @@
     "turn_rate": 1.5
   },
   "input": {
-    "stick_deadzone": 0.15
+    "stick_deadzone": 0.15,
+    "trigger_deadzone": 0.05,
+    "key_steer_rise_seconds": 0.35,
+    "key_steer_fall_seconds": 0.2,
+    "key_lock_half_speed": 20.0
   },
   "steering": {
     "hertz": 10.0,

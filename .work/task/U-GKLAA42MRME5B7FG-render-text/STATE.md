@@ -5,17 +5,14 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - Trigger deadzone beside the stick's, rescaled to reach 1; a pad pulled out reads as all zeros
-  - Keyboard steering at a rate to the lock and back, less lock with speed, from content/tuning.json; seconds and speed as arguments
-  - content/controls.json binds handbrake, reset, restart, overlay, the chase camera's turn, zoom and recentre, and any reload key Q7 settles; each reset or restart press is kept until exactly one step takes it
-  - bindings_test holds each rule with a mutation that fails it
+  - A licensed bitmap font as content, its licence in REUSE; render tests place and clip text; a test_gl_ check draws a line of it
   - Its PR into pomar merges after an astra review and green CI, with a learning on the five dimensions
 ---
 
-# task/input
+# task/render-text
 
 ## Purpose
-Keys and pad into a command a person can drive with (S4 PLAN, input).
+A screen-space layer of rectangles and glyphs in the render contract (S4 PLAN, render-text).
 
 ## Scope
 In: TODO

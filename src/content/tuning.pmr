@@ -12,7 +12,11 @@ pub struct StandIn {
 }
 
 pub struct Input {
-    pub stick_deadzone: f32,   // share of a stick's travel that reads as zero
+    pub stick_deadzone:         f32,   // share of a stick's travel that reads as zero
+    pub trigger_deadzone:       f32,   // share of a trigger's travel that reads as zero
+    pub key_steer_rise_seconds: f32,   // for a steering key to take the wheel from centre to full lock
+    pub key_steer_fall_seconds: f32,   // for the wheel to come back to centre once the keys are let go
+    pub key_lock_half_speed:    f32,   // m/s at which the lock the keys reach has shrunk to half
 }
 
 // What a steered wheel's joint does about the angle it is told: darg's own, not the vehicle's.
@@ -48,7 +52,13 @@ pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reade
             top_speed   = mut stand_in.float("top_speed", 0.0, 200.0) orelse return,
             turn_rate   = mut stand_in.float("turn_rate", 0.0, 10.0) orelse return,
         ),
-        input    = Input(stick_deadzone = mut input.float("stick_deadzone", 0.0, 0.9) orelse return),
+        input = Input(
+            stick_deadzone         = mut input.float("stick_deadzone", 0.0, 0.9) orelse return,
+            trigger_deadzone       = mut input.float("trigger_deadzone", 0.0, 0.9) orelse return,
+            key_steer_rise_seconds = mut input.float("key_steer_rise_seconds", 0.01, 10.0) orelse return,
+            key_steer_fall_seconds = mut input.float("key_steer_fall_seconds", 0.01, 10.0) orelse return,
+            key_lock_half_speed    = mut input.float("key_lock_half_speed", 0.1, 200.0) orelse return,
+        ),
         steering = Steering(
             hertz         = mut steering.float("hertz", 0.1, 100.0) orelse return,
             damping_ratio = mut steering.float("damping_ratio", 0.0, 10.0) orelse return,

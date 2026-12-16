@@ -5,15 +5,15 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - 'Over std/json values: member by member, arrays of objects by id, else whole; refusals by full path for unknown keys and ids, keys given twice, ids given twice, type changes'
-  - Tests for each rule and refusal, at the top, nested and inside arrays
-  - Its PR into pomar merges after an astra review and green CI, with a learning on the five dimensions
+  - src/sim/drivetrain.pmr pure; drivetrain_test against hand-worked numbers, each with a mutation
+  - Wired into car.pmr for the game path; the fixture's constant drive and raw brake untouched
+  - Its PR into pomar merges after rig's, an astra review and green CI, with a learning on the five dimensions
 ---
 
-# task/override-merge
+# task/drivetrain
 
 ## Purpose
-The pure merge of a partial document over a base (S4 PLAN, override-merge).
+The engine curve through an automatic gearbox at the motors (S4 PLAN, drivetrain).
 
 ## Scope
 In: TODO
