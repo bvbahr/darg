@@ -105,7 +105,9 @@ pub #impl(core::fmt) fn format(err: UnevenDrive, w: *mut string::Writer) {
     write(mut w, "the road wheel ${err.fitting} would be driven with another torque than the front left wheel's, which the constant drive gives every wheel alike")
 }
 
-// What the rig makes: the car W's seam builds, and which fitting of the vehicle is the wheel at each place.
+// What the rig makes: the car W's seam builds, and which fitting of the vehicle is the wheel at each place. It keeps
+// nothing of the typed vehicle or the assembly it was derived from: whatever it holds that they own is copied into the
+// allocator it was derived in, so the arena they were loaded into may be freed once it is derived.
 pub struct Rig {
     pub vehicle:  car::Vehicle,
     pub fittings: [car::WHEELS]Str,   // in the order of suspension::PLACES
@@ -188,8 +190,11 @@ pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, asse
         mount_of(places[3], shares[3]),
     ]
     return Rig(
-        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere, train = some(train_of(mut allocator, typed, places, tuned))),
-        fittings = [places[0].wheel.fitting, places[1].wheel.fitting, places[2].wheel.fitting, places[3].wheel.fitting],
+        vehicle  = car::Vehicle(spec = spec, chassis = clone(mut allocator, assembled.chassis), mounts = mounts, contact = wheel::Contact.Sphere, train = some(train_of(mut allocator, typed, places, tuned))),
+        fittings = [
+            clone(mut allocator, places[0].wheel.fitting), clone(mut allocator, places[1].wheel.fitting),
+            clone(mut allocator, places[2].wheel.fitting), clone(mut allocator, places[3].wheel.fitting),
+        ],
     )
 }
 
@@ -382,10 +387,10 @@ fn train_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, places: [c
     let legs: Array[drivetrain::Leg] = places.iter().map_into_array(mut allocator, { seat => leg_of(typed, seat) })
     return drivetrain::Train(
         drive = drivetrain::Drive(
-            curve         = typed.engine.torque_curve,
+            curve         = clone(mut allocator, typed.engine.torque_curve),
             idle_revs     = typed.engine.idle_revs,
             redline_revs  = typed.engine.redline_revs,
-            ratios        = typed.gearbox.ratios,
+            ratios        = clone(mut allocator, typed.gearbox.ratios),
             reverse_ratio = typed.gearbox.reverse_ratio,
         ),
         legs          = legs,

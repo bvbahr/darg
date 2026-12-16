@@ -45,6 +45,7 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- the rig keeps nothing of the vehicle arena (clones the chassis boxes, engine curve, gearbox ratios, fittings); classic_rig_test test_the_rig_outlives_the_arena_the_vehicle_was_loaded_into frees and overwrites the arena, fails with the curve left a view
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:

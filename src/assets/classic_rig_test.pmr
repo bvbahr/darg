@@ -1,6 +1,7 @@
 import "std/vecmath"
 import "content/assembly"
 import "content/vehicle"
+import "assets/vehicle_load"
 import "sim/suspension"
 import "assets/classic_fixture"
 
@@ -110,6 +111,45 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
 }
 
 // The assembly and the typed vehicle list the wheels in an order of their own; the fitting id is what joins them.
+// The game derives the rig and then frees the arena the vehicle was loaded into: nothing the rig holds points into it. The
+// arena is freed and written over, and the rig reads as it did, the chassis' boxes, the engine's curve and the gearbox's
+// ratios, which the typed vehicle and the assembly own, among it.
+#alloc fn test_the_rig_outlives_the_arena_the_vehicle_was_loaded_into() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut loads     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut files     = mut loads.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut files, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    // the same car, loaded again where the arena's freeing does not reach, is what it must still read as
+    let reference = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let want      = classic_fixture::derive(&reference, &mut allocator) orelse err { panic("${err}") }
+    mut loads.free_all()
+    let mut over = Array[u8].with_len(&mut files, vehicle_load::LOAD_BYTES / 2)
+    for mut byte in &mut over {
+        set *byte = 0x5a
+    }
+    let train = made.vehicle.train orelse panic("the 4x4 has a train")
+    let kept  = want.vehicle.train orelse panic("the 4x4 has a train")
+    assert(train.drive.curve.len() > 1 and train.drive.curve.len() == kept.drive.curve.len(), "the engine's curve")
+    for i in 0..train.drive.curve.len() {
+        assert(train.drive.curve[i] == kept.drive.curve[i], "the engine's curve, point ${i}")
+    }
+    assert(train.drive.ratios.len() > 1 and train.drive.ratios.len() == kept.drive.ratios.len(), "the gearbox's ratios")
+    for i in 0..train.drive.ratios.len() {
+        assert(train.drive.ratios[i] == kept.drive.ratios[i], "the gearbox's ratio ${i}")
+    }
+    assert(made.vehicle.chassis.boxes.len() == 742 and want.vehicle.chassis.boxes.len() == 742, "the chassis has 742 boxes")
+    for i in 0..742 {
+        let box = made.vehicle.chassis.boxes[i]
+        assert(box.min == want.vehicle.chassis.boxes[i].min and box.max == want.vehicle.chassis.boxes[i].max, "the chassis' box ${i}")
+    }
+    for place in suspension::PLACES {
+        assert(made.fittings[int(place)] == want.fittings[int(place)], "the fitting at ${int(place)}")
+    }
+}
+
 #alloc fn test_the_order_the_wheels_are_listed_in_changes_nothing() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
