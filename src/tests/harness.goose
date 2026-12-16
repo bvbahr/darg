@@ -19,6 +19,11 @@ fn check(name: const u8[:], passed: bool) {
     }
 }
 
+// Prints a measured quantity as `name = value`, pass or fail, so a finding is copied straight from a run.
+fn measure(name: const u8[:], value: f64) {
+    print("     ", name, " = ", value);
+}
+
 // Replaces `from` with `to` in a copy of the valid document `valid` and expects `Load` to refuse it
 // with an error naming `mentions`.
 fn refuses<Load>(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
