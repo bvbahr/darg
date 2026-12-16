@@ -124,7 +124,8 @@ pub struct WheelState {
     pub travel:             f32,                              // how far above the spring's free position along the suspension
     pub off_line:           f32,                              // how far the hub lies off the suspension line, in metres
     pub angular_separation: f32,                              // how far the axle is from square to the suspension, in radians
-    pub spin_speed:         f32,                              // the joint's, positive rolls forward
+    pub spin_speed:         f32,                              // the joint's, positive rolls forward: relative to the chassis, so a locked wheel reads zero even as it pitches with it
+    pub pitch_speed:        f32,                              // the wheel body's own angular velocity about the world's x, in radians per second: its absolute spin
     pub steering_angle:     f32,
     pub load_estimate:      f32,                              // an estimate of the ground's push on the wheel, in newtons, from its suspension: see `suspension_estimate`
     pub load_valid:         bool,                             // false while the suspension is on a stop, where the spring does not carry the load
@@ -253,6 +254,7 @@ pub fn read(wheel: *Wheel, gravity: f32, period: f32, before: f32) -> WheelState
     let travel    = vecmath::dot(apart, line)
     let off_line  = vecmath::length(apart - (line * travel))
     let axle      = vecmath::rotate(body.q * wheel.frame_b.q, vecmath::AXIS_Z)
+    let body_spin = #unsafe box3d::body_get_angular_velocity(wheel.body)
 
     let mut state = WheelState(
         hub                = body.p,
@@ -261,6 +263,7 @@ pub fn read(wheel: *Wheel, gravity: f32, period: f32, before: f32) -> WheelState
         off_line           = off_line,
         angular_separation = asin(clamp(vecmath::dot(axle, line), -1.0, 1.0)),
         spin_speed         = #unsafe box3d::wheel_joint_get_spin_speed(wheel.joint),
+        pitch_speed        = body_spin.x,
         steering_angle     = #unsafe box3d::wheel_joint_get_steering_angle(wheel.joint),
         load_estimate      = 0.0,
         load_valid         = true,
