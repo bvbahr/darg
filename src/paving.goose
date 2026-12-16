@@ -25,6 +25,9 @@ import vec;
 let SAME_POINT: f32 = 0.0001;
 // No region: the element is built alone.
 let NONE: i64 = -1;
+// Face normals closer than this (the sine of the angle between them) are parallel: the f32 error of
+// a corner a hundred metres out, far below any angle written.
+let PARALLEL: f32 = 0.00001;
 // No vertex made yet.
 let NO_VERTEX: i32 = -1;
 
@@ -63,10 +66,18 @@ struct Slab {
 
 // A face of a profile's solid that stands flush against a region's edge: the profile's `face`th side
 // face, its upper edge along the top of a slab of the region rooted at slab `root`.
+//
+// The face's four corners are snapped to where the slabs' own vertices are, exactly: its upper edge's
+// ends onto the slabs' top edge (or their corner, when one is as near as the join's tolerance), its
+// lower edge's straight below at the slabs' bottom. The join accepts a face within a tolerance in each
+// direction, and the mesh welds vertices by distance in all three; snapping makes the seam closed by
+// construction.
 struct Joint {
     element: i64,
     root:    i64,
     face:    i64,
+    top:     float3[2],
+    bottom:  f32[2],
 }
 
 // Finds the course's paved regions and triangulates them into `p`. The error is empty on success; a
@@ -118,6 +129,8 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
     }
     let crowded = apart(c, joints);
     guard crowded.len == 0 else { return crowded; }
+    let beside = clear_of_slabs(c, slabs, parent, joints);
+    guard beside.len == 0 else { return beside; }
     for a in slabs.len {
         guard root(parent, a) == a else { continue; }
         var members: Slab[>..] = [];
@@ -158,11 +171,11 @@ fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i:
         var flush:    f32 = 0.0;
         var stranded: f32 = 0.0;
         var contact = NONE;
+        var against: i64[>..] = [];
         for s in slabs.len {
             guard abs(slabs[s].top - top[0].y) <= SAME_POINT else { continue; }
             guard dot(slab_centre(slabs[s]) - top[0], across(top[0], top[1])) * side < 0.0 else { continue; }
-            var along: f32 = 0.0;
-            for m in 4 { along += run_along(top[0], top[1], slabs[s].corners[m], slabs[s].corners[(m + 1) % 4]); }
+            let along = along_edge(slabs[s], top[0], top[1]);
             guard along > SAME_POINT else { continue; }
             guard size_of(parent, root(parent, s)) > 1 else {
                 stranded += along;
@@ -172,6 +185,7 @@ fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i:
                 return str(at, "meets two paved regions along one edge");
             }
             contact = s;
+            against.push(s);
             flush += along;
             guard wall != NONE else {
                 return str(at, "its edge at the top of \"", c.elements[slabs[s].element].id,
@@ -198,12 +212,45 @@ fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i:
         }
         guard region == NONE || region == root(parent, contact) else { return str(at, "meets two paved regions"); }
         region = root(parent, contact);
-        joints.push(Joint { element: i, root: region, face: wall });
+        let first, first_bottom = snapped(slabs, against, top[0], top[1], top[0]);
+        let second, second_bottom = snapped(slabs, against, top[0], top[1], top[1]);
+        joints.push(Joint { element: i, root: region, face: wall, top: [first, second],
+                            bottom: [first_bottom, second_bottom] });
     }
     guard !(alone && region != NONE) else {
         return str(at, "meets a paved region and a slab of none: the mesh would step against the hull");
     }
     return "";
+}
+
+// How far slab `s`'s top edges run along the segment `from` to `to`.
+fn along_edge(s: Slab, from: float3, to: float3) -> f32 {
+    var along: f32 = 0.0;
+    for m in 4 { along += run_along(from, to, s.corners[m], s.corners[(m + 1) % 4]); }
+    return along;
+}
+
+// The point of the top edges of the slabs `against` (indices into `slabs`) that run along the segment
+// `from` to `to`, nearest to `p`, and that slab's bottom: a slab's corner where `p` is past the edge's
+// end, so that a corner is never missed by a hair.
+fn snapped(slabs: const Slab[:], against: const i64[:], from: float3, to: float3, p: float3) -> float3, f32 {
+    var best = p;
+    var bottom: f32 = 0.0;
+    var nearest = course::MAX_EXTENT;
+    for s in against {
+        for m in 4 {
+            let q = slabs[s].corners[m];
+            let r = slabs[s].corners[(m + 1) % 4];
+            guard run_along(from, to, q, r) > SAME_POINT else { continue; }
+            let t = clamp(dot(p - q, r - q) / dot(r - q, r - q), 0.0, 1.0);
+            let at = if t <= 0.0 { q } else if t >= 1.0 { r } else { q + (r - q) * t };
+            guard length(at - p) < nearest else { continue; }
+            best = at;
+            bottom = slabs[s].bottom;
+            nearest = length(at - p);
+        }
+    }
+    return best, bottom;
 }
 
 // The segment of the outline next to point `v` that is a vertical face under it, or NONE: one whose
@@ -225,9 +272,8 @@ fn apart(c: const course::Course&, joints: const Joint[:]) -> u8[] {
     for a in joints.len {
         for b in a + 1..joints.len {
             guard joints[a].root == joints[b].root && joints[a].element != joints[b].element else { continue; }
-            guard touches(solid(c, c.elements[joints[a].element]), solid(c, c.elements[joints[b].element])) else {
-                continue;
-            }
+            guard !separated(solid(c, c.elements[joints[a].element]), solid(c, c.elements[joints[b].element]), SAME_POINT)
+                  else { continue; }
             return str("course: ", course::place(c, c.elements[joints[b].element].origin), ": touches profile \"",
                        c.elements[joints[a].element].id, "\", which is joined to the same paved region: write one profile");
         }
@@ -235,9 +281,74 @@ fn apart(c: const course::Course&, joints: const Joint[:]) -> u8[] {
     return "";
 }
 
-// The two solids, each a prism of its outline across its width, are closer than a point: no face
-// normal and no pair of edge directions separates them.
-fn touches(a: const float3[:], b: const float3[:]) -> bool {
+// A joined profile meets its region's slabs only at its toe: against a slab beside the toe it would
+// share a face with it, and the mesh would carry both faces on one edge. Meeting along a line or at
+// a point, as a rise does the slab beside the one it stands against, is a seam like any other.
+fn clear_of_slabs(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], joints: const Joint[:]) -> u8[] {
+    for j in joints {
+        let profile = solid(c, c.elements[j.element]);
+        for s in slabs.len {
+            guard root(parent, s) == j.root else { continue; }
+            var toe = false;
+            for k in joints {
+                toe = toe || k.element == j.element && abs(slabs[s].top - k.top[0].y) <= SAME_POINT
+                             && along_edge(slabs[s], k.top[0], k.top[1]) > SAME_POINT;
+            }
+            guard toe || !meets_in_a_face(profile, slab_solid(slabs[s])) else {
+                return str("course: ", course::place(c, c.elements[j.element].origin), ": touches slab \"",
+                           c.elements[slabs[s].element].id, "\" of its paved region beside its toe");
+            }
+        }
+    }
+    return "";
+}
+
+// Slab `s` as a prism like a profile's: its top's corners, then the same below.
+fn slab_solid(s: Slab) -> float3[>..] {
+    var corners: float3[>..] = [];
+    corners.append(s.corners);
+    for corner in s.corners { corners.push(at_height(corner, s.bottom)); }
+    return corners;
+}
+
+// Some face of one solid and some face of the other lie in a plane and overlap there by more than a
+// point.
+fn meets_in_a_face(a: const float3[:], b: const float3[:]) -> bool {
+    for fa in a.len / 2 + 2 {
+        for fb in b.len / 2 + 2 {
+            if faces_overlap(face_outline(a, a.len / 2, fa), face_outline(b, b.len / 2, fb)) { return true; }
+        }
+    }
+    return false;
+}
+
+// The convex polygons `a` and `b` are in one plane and overlap there by more than a point.
+fn faces_overlap(a: const float3[:], b: const float3[:]) -> bool {
+    let na = normalize(face_normal(a));
+    let nb = normalize(face_normal(b));
+    guard length(cross(na, nb)) <= PARALLEL && abs(dot(b[0] - a[0], na)) <= SAME_POINT else { return false; }
+    for polygon in [a, b] {
+        for k in polygon.len {
+            let axis = normalize(cross(na, polygon[(k + 1) % polygon.len] - polygon[k]));
+            let ra = extent(a, axis);
+            let rb = extent(b, axis);
+            if min(ra.y, rb.y) - max(ra.x, rb.x) <= SAME_POINT { return false; }
+        }
+    }
+    return true;
+}
+
+// The area vector of a planar polygon, wound either way.
+fn face_normal(polygon: const float3[:]) -> float3 {
+    var n = float3_0;
+    for k in polygon.len { n += cross(polygon[k], polygon[(k + 1) % polygon.len]); }
+    return n;
+}
+
+// The two solids, each a prism of its outline across its width, are apart by more than `margin`
+// (a negative margin lets them overlap by that much): some face normal or pair of edge directions
+// separates them.
+fn separated(a: const float3[:], b: const float3[:], margin: f32) -> bool {
     let na = a.len / 2;
     let nb = b.len / 2;
     var directions_a: float3[>..] = [a[na] - a[0]];
@@ -259,9 +370,9 @@ fn touches(a: const float3[:], b: const float3[:]) -> bool {
         let unit = normalize(axis);
         let ra = extent(a, unit);
         let rb = extent(b, unit);
-        if ra.x > rb.y + SAME_POINT || rb.x > ra.y + SAME_POINT { return false; }
+        if ra.x > rb.y + margin || rb.x > ra.y + margin { return true; }
     }
-    return true;
+    return false;
 }
 
 // The range of `points` along `axis`.
@@ -457,7 +568,7 @@ fn add_region(p: Paving&, c: const course::Course&, members: const Slab[:], join
             p.members.push(j.element);
             p.region_of[j.element] = r;
         }
-        let top = toe_top(c, j);
+        let top = j.top;
         corners.append(top);
         seams.push(top[0]);
         seams.push(top[1]);
@@ -513,12 +624,20 @@ fn add_region(p: Paving&, c: const course::Course&, members: const Slab[:], join
     p.regions.push(region);
 }
 
-// The ends of the upper edge of the joined face `j`.
-fn toe_top(c: const course::Course&, j: Joint) -> float3[2] {
-    let corners = solid(c, c.elements[j.element]);
+// The corners of profile `e`'s solid with each joined face's four snapped to the slabs' vertices.
+fn snapped_solid(c: const course::Course&, e: i64, joints: const Joint[:]) -> float3[>..] {
+    var corners = solid(c, c.elements[e]);
     let n = corners.len / 2;
-    let up = upper_end(corners, n, j.face);
-    return [corners[up], corners[n + up]];
+    for j in joints {
+        guard j.element == e else { continue; }
+        let up = upper_end(corners, n, j.face);
+        let down = if up == j.face { (j.face + 1) % n } else { j.face };
+        for side in 2 {
+            corners[side * n + up] = j.top[side];
+            corners[side * n + down] = at_height(j.top[side], j.bottom[side]);
+        }
+    }
+    return corners;
 }
 
 // The wall under the slab edge whose middle is `middle` is where a joined face stands: `seams` holds
@@ -539,7 +658,7 @@ fn against_a_face(seams: const float3[:], middle: float3) -> bool {
 // fan from its centre over its corners and every vertex of the region that lies on its edges, so that
 // it shares its seams with the slabs' as they do with each other.
 fn add_profile(p: Paving&, c: const course::Course&, region: Region&, e: i64, joints: const Joint[:]) {
-    let corners = solid(c, c.elements[e]);
+    let corners = snapped_solid(c, e, joints);
     let n = corners.len / 2;
     var inside = float3_0;
     for q in corners { inside += q / corners.len as f32; }

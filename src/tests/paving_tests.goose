@@ -31,6 +31,7 @@ fn run() {
     the_lanes_are_one_region(lanes, p);
     regions_are_closed_slabs("the lanes fixture", lanes, p);
     profiles_are_joined_flush();
+    ramps_meet_their_region_only_at_the_toe();
 
     var turned = course::Course { .. };
     harness::check("paving: the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
@@ -108,14 +109,70 @@ fn kicker(width: const u8[:], points: const u8[:], x: const u8[:]) -> u8[] {
                " },\n      \"position\": [", x, ", 0.0, 46.0]");
 }
 
+// The ramps fixture's rise, as written and moved 0.08 mm out with its bottom 0.08 mm up, which the
+// join accepts and the mesh must still close over; its east slab as written and run alongside the
+// rise; and its rise as a bridge to two more slabs, a second region, beyond its far end.
+let RISE_AS_WRITTEN = "\"points\": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [2.0, 0.0, 10.0]";
+let RISE_OFF_BY_A_HAIR = "\"points\": [[0.0, -0.49992], [6.0, -0.49992], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [2.0, 0.0, 10.00008]";
+let EAST_AS_WRITTEN = "\"half_extents\": [2.0, 0.25, 5.0] },\n      \"position\": [6.0, -0.25, 5.0]";
+let EAST_ALONGSIDE_THE_RISE = "\"half_extents\": [2.0, 0.25, 8.0] },\n      \"position\": [6.0, -0.25, 8.0]";
+
+// The rise cut down to a plain bar of 3 m, and two slabs after it.
+fn bridge_to_a_region() -> u8[] {
+    return str("\"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.0], [0.0, 0.0]] },\n      ",
+               "\"position\": [2.0, 0.0, 10.0] },\n",
+               "    { \"id\": \"far_a\", \"material\": \"dry\",\n",
+               "      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.5] },\n",
+               "      \"position\": [2.0, -0.25, 15.5] },\n",
+               "    { \"id\": \"far_b\", \"material\": \"dry\",\n",
+               "      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.5] },\n",
+               "      \"position\": [6.0, -0.25, 15.5]");
+}
+
+// Written other ways, the ramps fixture's profiles are refused, or joined with the seam closed.
+fn ramps_meet_their_region_only_at_the_toe() {
+    refuses_in("a joined profile beside a slab of its region", "ramps_slabs.json", EAST_AS_WRITTEN,
+               EAST_ALONGSIDE_THE_RISE, "touches slab \"east\" of its paved region beside its toe");
+    refuses_in("a profile with contacts at both ends in two regions", "ramps_slabs.json", RISE_AS_WRITTEN,
+               bridge_to_a_region(), "meets two paved regions");
+
+    var c = course::Course { .. };
+    let err = loaded("ramps_slabs.json", RISE_AS_WRITTEN, RISE_OFF_BY_A_HAIR, c);
+    harness::check(str("paving: a rise moved 0.08 mm out and its bottom 0.08 mm up still joins ", err), err.len == 0);
+    var p = paving::Paving { .. };
+    harness::check("paving: the rise moved by a hair paves", paving::pave(c, p).len == 0);
+    let open = open_edge(c, p);
+    harness::check(str("paving: the rise moved by a hair leaves the mesh closed ", open), open.len == 0);
+}
+
 // Loads the lanes fixture with the lane kicker's shape and position replaced by `to`, and expects it
 // refused with an error naming `mentions`.
 fn refuses_kicker(name: const u8[:], to: const u8[:], mentions: const u8[:]) {
-    let from = kicker("2.0", LANE_KICKER_POINTS, "8.0");
+    refuses_in(name, "lanes.json", kicker("2.0", LANE_KICKER_POINTS, "8.0"), to, mentions);
+}
+
+// Loads the lanes fixture, or the ramps fixture if `file` is its part, with `from` replaced by `to`
+// in that part, and expects it refused with an error naming `mentions`.
+fn refuses_in(name: const u8[:], file: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
+    var c = course::Course { .. };
+    let err = loaded(file, from, to, c);
+    harness::check(str("paving: ", name, ": the mutation applies"), err != NOT_APPLIED);
+    harness::check(str("paving: ", name, ": refused naming ", mentions), find(err, mentions) >= 0);
+    if find(err, mentions) < 0 { print("     got: ", err); }
+}
+
+let NOT_APPLIED = "the mutation does not apply";
+
+// Loads the course whose part is `file`, with `from` replaced by `to` in that part: the lanes fixture
+// for lanes.json, the ramps fixture for ramps_slabs.json. The error is NOT_APPLIED where `from` is
+// not in it.
+fn loaded(file: const u8[:], from: const u8[:], to: const u8[:], c: course::Course&) -> u8[] {
     var applied = true;
+    let directory = if file == "lanes.json" { "src/tests/fixtures/lanes/" } else { "src/tests/fixtures/paving/" };
+    let root = if file == "lanes.json" { "course.json" } else { "ramps.json" };
     fn mutated(path: const u8[:], text: u8[>..]&) -> bool {
         guard read_file(path, text) else { return false; }
-        guard path == "src/tests/fixtures/lanes/lanes.json" else { return true; }
+        guard path == str(directory, file) else { return true; }
         var once: u8[>..] = [];
         applied = applied && find(text, from) >= 0;
         format_replaced(once, text, from, to);
@@ -123,11 +180,8 @@ fn refuses_kicker(name: const u8[:], to: const u8[:], mentions: const u8[:]) {
         text.append(once);
         return true;
     }
-    var c = course::Course { .. };
-    let err = course_load::load("src/tests/fixtures/lanes/", "course.json", c, mutated);
-    harness::check(str("paving: ", name, ": the mutation applies"), applied);
-    harness::check(str("paving: ", name, ": refused naming ", mentions), find(err, mentions) >= 0);
-    if find(err, mentions) < 0 { print("     got: ", err); }
+    let err = course_load::load(directory, root, c, mutated);
+    return if applied { err } else { NOT_APPLIED };
 }
 
 // The ids of the elements in any region, each followed by a space.
@@ -139,24 +193,32 @@ fn members(c: const course::Course&, p: const paving::Paving&) -> u8[] {
     return ids;
 }
 
-// Every edge of a region's triangles is crossed once each way, so the mesh is closed, wound one way
-// and has no vertex on another triangle's edge; its tops and its bottoms each add up to its slabs'.
-fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: const paving::Paving&) {
-    var open:      u8[>..] = [];
-    var misplaced: u8[>..] = [];
+// Where a region's mesh is open, if anywhere: some edge of its triangles is not crossed once each way.
+fn open_edge(c: const course::Course&, p: const paving::Paving&) -> u8[] {
     for r in p.regions {
-        let first = c.elements[p.members[r.first_member]].id;
-        let corners = paving::region_vertices(p, r);
         let triangles = p.triangles[r.first_triangle..r.first_triangle + r.triangle_count];
         for t in triangles {
             for k in 3 {
                 let a = corner(t, k);
                 let b = corner(t, (k + 1) % 3);
-                if (crossings(triangles, a, b) != 1 || crossings(triangles, b, a) != 1) && open.len == 0 {
-                    open.append(str("the region of ", first, " at vertex ", a));
+                if crossings(triangles, a, b) != 1 || crossings(triangles, b, a) != 1 {
+                    return str("the region of ", c.elements[p.members[r.first_member]].id, " at vertex ", a);
                 }
             }
         }
+    }
+    return "";
+}
+
+// Every edge of a region's triangles is crossed once each way, so the mesh is closed, wound one way
+// and has no vertex on another triangle's edge; its tops and its bottoms each add up to its slabs'.
+fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: const paving::Paving&) {
+    let open = open_edge(c, p);
+    var misplaced: u8[>..] = [];
+    for r in p.regions {
+        let first = c.elements[p.members[r.first_member]].id;
+        let corners = paving::region_vertices(p, r);
+        let triangles = p.triangles[r.first_triangle..r.first_triangle + r.triangle_count];
         // Each slab's top as its volume over its height in the world, whichever way it is turned.
         var written: f32 = 0.0;
         // A joined profile adds its own level faces, and not to the slabs' sums.
