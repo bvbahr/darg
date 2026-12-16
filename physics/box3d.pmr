@@ -837,3 +837,15 @@ pub struct MeshData { pub version: u64 }
     }
     return shape
 }
+
+// ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------
+
+// Puts a body at `position` turned by `rotation` at once. Its velocities are not touched: a body that was moving goes
+// on moving, from where it is put, so a body that is to stay where it is put has none to begin with. A body it was
+// touching is not moved by the jump.
+#link("b3Body_SetTransform") pub #alloc extern fn body_set_transform(body: BodyId, position: vecmath::Vec3, rotation: vecmath::Quat)
+
+// Gives a body the velocity that carries it from where it is to `target` in `time_step` seconds, the linear one from
+// the centres and the angular one from the difference of the two rotations, which is exact only for a small angle. A
+// sleeping body is woken if `wake`, and left asleep if it is not, or when the move is too slow to wake it.
+#link("b3Body_SetTargetTransform") pub #alloc extern fn body_set_target_transform(body: BodyId, target: Transform, time_step: f32, wake: bool)

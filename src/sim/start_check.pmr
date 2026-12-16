@@ -32,21 +32,26 @@ fn check(world: *course_world::CourseWorld, start: course::Start, allocator: *mu
 fn check_ground(world: *course_world::CourseWorld, start: course::Start, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
     let place = start.position
     let hits  = queries::cast_down(world.physics.id, place.x, place.z)
-    let where = fmt(mut allocator, "(${Fixed.from(place.x, 1)}, ${Fixed.from(place.z, 1)})")
     if hits.found == 0 {
-        return refuse(start, fmt(mut allocator, "has no ground under it at ${where}"))
+        return refuse(start, fmt(mut allocator, "has no ground under it at ${where(place, mut allocator)}"))
     }
     if hits.found > queries::FOUND_MOST {
-        return refuse(start, fmt(mut allocator, "has more than ${queries::FOUND_MOST} shapes under it at ${where}"))
+        return refuse(start, fmt(mut allocator, "has more than ${queries::FOUND_MOST} shapes under it at ${where(place, mut allocator)}"))
     }
     let ground = hits.items[0]
     if abs(ground.point.y - place.y) > GROUND_TOLERANCE {
-        return refuse(start, fmt(mut allocator, "is at y ${Fixed.from(place.y, 3)} where the ground at ${where} is ${Fixed.from(ground.point.y, 3)} m"))
+        return refuse(start, fmt(mut allocator, "is at y ${Fixed.from(place.y, 3)} where the ground at ${where(place, mut allocator)} is ${Fixed.from(ground.point.y, 3)} m"))
     }
     let slope = math::rad_to_deg(f64(acos(min(ground.normal.y, 1.0))))
     if slope > SLOPE_MOST {
-        return refuse(start, fmt(mut allocator, "has ground that slopes ${Fixed.from(slope, 1)} degrees at ${where}, over the ${SLOPE_MOST} a start may be on"))
+        return refuse(start, fmt(mut allocator, "has ground that slopes ${Fixed.from(slope, 1)} degrees at ${where(place, mut allocator)}, over the ${SLOPE_MOST} a start may be on"))
     }
+}
+
+// Where a start stands, for a refusal. Nothing is formatted for a start that passes: a check that succeeds takes no
+// memory, however many starts there are.
+fn where(place: vecmath::Vec3, allocator: *mut mem::Allocator) -> Str {
+    return fmt(mut allocator, "(${Fixed.from(place.x, 1)}, ${Fixed.from(place.z, 1)})")
 }
 
 // Refuses a start whose envelope, at the start's place and heading, overlaps an element.

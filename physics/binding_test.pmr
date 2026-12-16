@@ -864,3 +864,89 @@ fn test_contact_types_match_c() {
         #cast(usize, &manifold.friction_impulse), #cast(usize, &manifold.rolling_impulse), #cast(usize, &manifold.point_count),
     ])
 }
+
+// ---- moving a kinematic body -------------------------------------------------------------------------------------------
+
+let STEP: f32 = 1.0 / 60.0
+
+// A kinematic box of unit half extents at the origin of `world`.
+#alloc fn kinematic_box(world: WorldId) -> BodyId {
+    let mut body_def = #unsafe default_body_def()
+    set body_def.body_type = BODY_KINEMATIC
+    let body               = #alloc #unsafe create_body(world, &body_def)
+    let shape_def          = #unsafe default_shape_def()
+    let made               = (BoxHull.of_box(1.0, 1.0, 1.0))       orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(body, &shape_def, &made.base) orelse panic("the hull shape was refused")
+    return body
+}
+
+fn turned() -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.5)
+}
+
+// A body set to a transform is exactly there, still when the step after it is taken, and was given no velocity to
+// leave with.
+#alloc fn test_set_transform_puts_a_body_there_and_leaves_it_there() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let there     = vecmath::Vec3(3.0, 4.0, -5.0)
+    #alloc #unsafe body_set_transform(body, there, turned())
+    let placed = #unsafe body_get_transform(body)
+    assert(placed.p == there)
+    assert(placed.q == turned())
+    assert(#unsafe body_get_linear_velocity(body) == vecmath::ZERO3)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert((#unsafe body_get_position(body)) == there)
+    assert(abs(vecmath::dot(#unsafe body_get_rotation(body), turned())) > 0.999999)
+    #unsafe destroy_world(world)
+}
+
+// A body given a target carries the velocity that reaches it in the time given, and a step of that time arrives.
+#alloc fn test_set_target_transform_gives_the_velocity_that_arrives() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let target = Transform(p = vecmath::Vec3(0.5, 0.0, 1.0), q = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.02))
+    #alloc #unsafe body_set_target_transform(body, target, STEP, true)
+    let velocity = #unsafe body_get_linear_velocity(body)
+    assert(abs(velocity.x - (0.5 / STEP)) < 0.001)
+    assert(abs(velocity.z - (1.0 / STEP)) < 0.001)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(vecmath::distance(#unsafe body_get_position(body), target.p) < 0.0001)
+    assert(abs(vecmath::dot(#unsafe body_get_rotation(body), target.q)) > 0.99999)
+    #unsafe destroy_world(world)
+}
+
+// A sleeping body is left asleep by a target set without `wake` and woken by one set with it.
+#alloc fn test_set_target_transform_wakes_a_sleeping_body_only_when_asked() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let target    = Transform(p = vecmath::Vec3(5.0, 0.0, 0.0), q = vecmath::Quat.identity())
+    #alloc #unsafe body_set_awake(body, false)
+    #alloc #unsafe body_set_target_transform(body, target, STEP, false)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(not (#unsafe body_is_awake(body)))
+    assert((#unsafe body_get_position(body)) == vecmath::ZERO3)
+    #alloc #unsafe body_set_target_transform(body, target, STEP, true)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(#unsafe body_is_awake(body))
+    assert(vecmath::distance(#unsafe body_get_position(body), target.p) < 0.001)
+    #unsafe destroy_world(world)
+}
+
+// A body set to a transform keeps the velocity it had, and carries on from where it was put.
+#alloc fn test_set_transform_keeps_the_velocity_of_a_moving_body() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let moving    = vecmath::Vec3(2.0, 0.0, 0.0)
+    #alloc #unsafe body_set_linear_velocity(body, moving)
+    let there = vecmath::Vec3(10.0, 0.0, 0.0)
+    #alloc #unsafe body_set_transform(body, there, vecmath::Quat.identity())
+    assert(#unsafe body_get_linear_velocity(body) == moving)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(abs((#unsafe body_get_position(body)).x - (10.0 + (2.0 * STEP))) < 0.0001)
+    #unsafe destroy_world(world)
+}

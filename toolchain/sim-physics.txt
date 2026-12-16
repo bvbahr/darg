@@ -117,3 +117,5 @@ extern b3SetLogFcn   # Box3D logs through b3Log, whose default is printf: a writ
 extern b3CreateMesh
 extern b3DestroyMesh
 extern b3CreateMeshShape
+extern b3Body_SetTransform          # read at the pin (body.c 1088): writes the body's transform, centre and inertia and moves its shapes' proxies in the broad phase; no clock, file, environment, randomness or thread
+extern b3Body_SetTargetTransform    # read at the pin (body.c 1234): sets the body's velocities from the move, waking its solver set (b3WakeSolverSet) if asked; the same

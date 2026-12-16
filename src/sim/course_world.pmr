@@ -1,11 +1,22 @@
-// The course in a Box3D world: one static body for each element, in the course's order, and the world's own
-// lifetime and the pose of every body, each step and the one before it, so a frame between two steps can blend
-// them. Building the world from the content is sim/course_build.
+// The course in a Box3D world: one static body for each element and one kinematic body for each scripted target,
+// each in the course's order, and the world's own lifetime and the pose of every body, each step and the one before
+// it, so a frame between two steps can blend them. Building the world from the content is sim/course_build.
+//
+// A target is moved by its path (sim/targets) and by nothing else. Before each step the world sets each target to
+// where its path has it at the step about to be taken, so the step's own result is the pose the path gives:
+// - a target that collides is given the velocity that carries it there in the step's time (b3Body_SetTargetTransform),
+//   so what it strikes feels the speed it comes with, and it arrives within what the solver's integration of that
+//   velocity leaves;
+// - one that does not is put there outright (b3Body_SetTransform), exactly, and its shape's filter lets it touch
+//   nothing: no contact is made with it, no ray or overlap query finds it, and it takes no part in the solve. A
+//   sensor shape would still be paired with what it overlaps and report events, which scenery has no use for.
 import "std/vecmath"
 import "content/course"
 import "sim/body_pose"
 import "sim/physics_world"
+import "sim/pose"
 import "sim/queries"
+import "sim/targets"
 import "../../physics/box3d"
 
 // A body of the world: what Box3D calls it and where it has been.
@@ -16,11 +27,15 @@ pub struct Body {
     pub current:  body_pose::BodyPose,
 }
 
-// The world the course is built into. `bodies[i]` is the body of `course.elements[i]`.
+// The world the course is built into. `bodies[i]` is the body of `course.elements[i]` and `targets[i]` the body of
+// `course.targets[i]`.
 pub struct CourseWorld {
     pub physics: physics_world::PhysicsWorld,
     pub course:  course::Course,
     pub bodies:  Array[Body],
+    pub targets: Array[Body],
+    pub paths:   targets::Targets,   // where each target is at each step
+    pub ticks:   int,                // whole steps taken
 }
 
 // A body at rest at the pose Box3D says it was made with.
@@ -29,13 +44,33 @@ pub fn Body.at_rest(id: box3d::BodyId, shape: box3d::ShapeId) -> Body {
     return Body(id = id, shape = shape, previous = pose, current = pose)
 }
 
-// Advances the world by one fixed step and takes the new poses.
+// Advances the world by one fixed step, with each target set to where its path has it at the end of the step, and
+// takes the new poses.
 pub #alloc fn step(world: *mut CourseWorld) {
+    let next = world.ticks + 1
+    for i, target in &world.targets {
+        let there = body_pose::BodyPose.of(world.paths.pose_at(i, next))
+        if world.course.targets[i].collides {
+            #alloc #unsafe box3d::body_set_target_transform(target.id, box3d::Transform(p = there.position, q = there.rotation), physics_world::period(&world.physics), true)
+        } else {
+            #alloc #unsafe box3d::body_set_transform(target.id, there.position, there.rotation)
+        }
+    }
     #alloc physics_world::step(&world.physics)
     for mut body in &mut world.bodies {
         set body.previous = body.current
         set body.current  = pose_of(body.id)
     }
+    for mut target in &mut world.targets {
+        set target.previous = target.current
+        set target.current  = pose_of(target.id)
+    }
+    set world.ticks = next
+}
+
+// Whole steps taken so far.
+pub fn ticks(world: *CourseWorld) -> int {
+    return world.ticks
 }
 
 // The pose of the body of element `index` when the frame sits `alpha` of the way from the previous step to the
@@ -43,6 +78,15 @@ pub #alloc fn step(world: *mut CourseWorld) {
 pub fn pose_at(world: *CourseWorld, index: int, alpha: f32) -> body_pose::BodyPose {
     let body = world.bodies[index]
     return body_pose::blend(body.previous, body.current, alpha)
+}
+
+// Writes into `out`, one for each target in the course's order, the pose to draw it at when the frame sits `alpha`
+// of the way from the previous step to the current one: the body's, upright, as a heading.
+pub fn target_poses_at(world: *CourseWorld, alpha: f32, mut out: []mut pose::Pose) {
+    assert(out.len() == world.targets.len(), "one pose for each target")
+    for i, target in &world.targets {
+        set out[i] = body_pose::heading_of(body_pose::blend(target.previous, target.current, alpha))
+    }
 }
 
 // The element a shape of this world belongs to, if it is one of the course's.

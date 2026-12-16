@@ -17,6 +17,16 @@ import "sim/pose"
 // the solver's clamp and the range where its small-angle velocity is exact.
 pub let TARGET_TURN_RATE_DEG = 90.0
 
+// The most a collidable target turns in one step, in degrees. Box3D clamps a body's turn to 45 degrees a step, but
+// well before that it integrates the angular velocity it derives from two poses with an error: that velocity is
+// 2 sin(theta / 2) / dt and the rotation it integrates to is 2 atan(sin(theta / 2)), which differs from theta by
+// about theta^3 / 8 radians a step, 0.04 degrees at 10 and a tenth of a degree at 14. That is for one solver
+// substep; with n of them the angle integrated is 2n atan(sin(theta / 2) / n), which is closer to theta, so this is
+// the worst case. A step's error is corrected
+// by the next step's velocity, which is taken from where the body is, so it does not add up; 10 degrees keeps it
+// inside the tenth of a degree a target's heading is held to.
+pub let TURN_STEP_MOST_DEG = 10.0
+
 // One stretch of a path: a move along a segment, or a turn in place at a waypoint, each a whole number of steps
 // long. Angles are radians about +y.
 enum Stage {
@@ -91,6 +101,81 @@ pub fn pose_at(path: *Path, tick: int) -> pose::Pose {
         }
     }
     return sample(path.stages[path.stages.len() - 1], 1.0)
+}
+
+// Where a walk of a path has got to: the stage it is in and the steps it has taken in it.
+pub struct Walk {
+    stage: int,
+    taken: int,
+}
+
+pub fn Walk.begin() -> Walk {
+    return Walk(stage = 0, taken = 0)
+}
+
+// The pose at the next step of the round, from step 1 to the one at which it ends, and then none. It is the pose
+// `pose_at` gives at that step, found from where the walk is and not from the start: a stage's last step is the
+// first of the next stage, and a round's last is where it began (or, once, where it stays).
+pub fn next(walk: *mut Walk, path: *Path) -> ?pose::Pose {
+    if walk.stage == path.stages.len() {
+        return none
+    }
+    let stage = path.stages[walk.stage]
+    let steps = steps_of_stage(stage)
+    set walk.taken += 1
+    if walk.taken < steps {
+        return some(sample(stage, f64(walk.taken) / f64(steps)))
+    }
+    let last = walk.stage + 1 == path.stages.len()
+    let pose = if not last {
+        sample(path.stages[walk.stage + 1], 0.0)
+    } else if path.mode == course::Mode.Once {
+        sample(stage, 1.0)
+    } else {
+        sample(path.stages[0], 0.0)
+    }
+    set walk.stage += 1
+    set walk.taken = 0
+    return some(pose)
+}
+
+// What the solver would make of a path: the fastest velocity it is given, in metres a second, and whether the world's
+// speed clamp would meet it, and the most a heading turns in a step, in radians.
+pub struct Reach {
+    pub speed:  f32,
+    pub capped: bool,
+    pub turn:   f64,
+}
+
+// Walks the path once round and finds the velocity Box3D derives from each pair of successive poses, as
+// b3Body_SetTargetTransform does (body.c: the f32 reciprocal of the step times the difference of the centres) and
+// compares it as the solver's clamp does (solver.c, b3IntegratePositionsTask: dot(v, v) > maximumLinearSpeed squared,
+// both in f32). The poses are the f32 ones the world is given, far from the origin their spacing is a large part of a
+// slow step, so the average speed of a stage is not what the solver sees. A heading's turn is likewise the wrapped
+// difference of two successive f32 yaws. The body is taken to be where the last pose put it, as it is to within the
+// rounding of the step.
+pub fn reach(path: *Path, step_seconds: f32, maximum_linear_speed: f32) -> Reach {
+    let inverse = 1.0 / step_seconds
+    let cap     = maximum_linear_speed * maximum_linear_speed
+    let mut most    = Reach(speed = 0.0, capped = false, turn = 0.0)
+    let mut fastest = 0.0
+    let mut walk    = Walk.begin()
+    let mut here    = pose_at(path, 0)
+    loop {
+        let there    = next(&mut walk, path) orelse break
+        let velocity = vecmath::Vec3(inverse * (there.position.x - here.position.x), inverse * (there.position.y - here.position.y), inverse * (there.position.z - here.position.z))
+        let squared  = vecmath::dot(velocity, velocity)
+        if squared > cap {
+            set most.capped = true
+        }
+        if squared > fastest {
+            set fastest    = squared
+            set most.speed = vecmath::length(velocity)
+        }
+        set most.turn = max(most.turn, abs(math::wrap_angle(f64(there.yaw) - f64(here.yaw))))
+        set here      = there
+    }
+    return most
 }
 
 // The whole steps a stretch of `seconds` takes at `step_hz`: the nearest, and never none.

@@ -3,6 +3,12 @@
 import "../../physics/box3d"
 import "content/world_settings"
 
+// The category of the shape of a course's element, and of a scripted target's: a query about the course asks for the
+// first only, so a target is never taken for the ground. Whatever else is in the world is in the default category,
+// which is the first.
+pub let CATEGORY_ELEMENT: u64 = 1
+pub let CATEGORY_TARGET: u64  = 2
+
 // A Box3D world, its settings and the step it takes.
 pub struct PhysicsWorld {
     pub id:       box3d::WorldId,
@@ -42,7 +48,12 @@ pub #alloc fn PhysicsWorld.create(settings: world_settings::WorldSettings, step_
     set def.worker_count          = u32(settings.workers)
     #unsafe box3d::set_log_function(log_to_diagnostics)
     let id = #alloc #unsafe box3d::create_world(&def)
-    return PhysicsWorld(id = id, settings = settings, step_seconds = 1.0 / f32(step_hz))
+    return PhysicsWorld(id = id, settings = settings, step_seconds = step_seconds_of(step_hz))
+}
+
+// The seconds one step takes at `step_hz`, as the world is stepped by it.
+pub fn step_seconds_of(step_hz: int) -> f32 {
+    return 1.0 / f32(step_hz)
 }
 
 // Ends the world and everything in it.
