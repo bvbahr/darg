@@ -6,6 +6,7 @@
 // text is not there); the shipped course is only checked to load, and for what the owner's rulings put in it.
 module darg::tests::course_tests;
 
+import darg::app::files;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::course_read;
@@ -211,7 +212,10 @@ fn void a_part_that_is_not_json_is_refused() @test
 {
 	refuses("a part that is not JSON", "ground.json", "\"materials\": [", "\"materials\": [[", "course: ground.json: json:");
 	refuses("a root with more after it", "course.json", "{\n  \"format\": 1,", "[], {\n  \"format\": 1,", "course: course.json: json:");
-	refuses("a part that is an array", "ground.json", "{\n  \"materials\"", "[], {\n  \"materials\"", "course: ground.json: json:");
+	@pool()
+	{
+		refuses_texts("a part that is an array", fixtures::fixture_course_texts().rewritten("ground.json", "[]"), "course: ground.json: the document must be an object");
+	};
 	refuses("a record that is not an object", "ground.json", "\"markers\": [", "\"markers\": [7, ", "ground.json: markers[0] must be an object");
 }
 
@@ -233,7 +237,13 @@ fn void an_unknown_key_is_refused() @test
 fn void a_missing_key_is_refused() @test
 {
 	refuses("a root key is missing", "course.json", "  \"envelope\": { \"min\": [-1.1, 0.05, -2.6], \"max\": [1.1, 2.0, 2.2] },\n", "", "envelope is missing");
-	refuses("a part array is missing", "ground.json", "  \"markers\": [\n", "  \"marker\": [\n", "ground.json: marker is not a known key");
+	refuses(
+		"a part array is missing",
+		"ground.json",
+		"  \"markers\": [\n    { \"id\": \"line\", \"color\": [0.95, 0.95, 0.95],\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.0025, 0.1] },\n      \"position\": [0.0, 0.0025, -5.0] }\n  ],\n",
+		"",
+		"course: ground.json: markers is missing"
+	);
 	refuses("a material key is missing", "ground.json", "\"friction\": 0.65, ", "", "materials[0] \"dirt\".friction is missing");
 	refuses("an element key is missing", "ground.json", ",\n      \"position\": [10.0, 0.0, 0.0] }", " }", "elements[1] \"ramp\".position is missing");
 	refuses("a start key is missing", "ground.json", "\"note\": \"on the slab, facing +z\", ", "", "starts[0] \"start\".note is missing");
@@ -247,7 +257,8 @@ fn void a_value_of_the_wrong_type_is_refused() @test
 	refuses("a name is a number", "course.json", "\"name\": \"fixture\"", "\"name\": 7", "name must be a text of 1 to 40 characters");
 	refuses("a name is too long", "course.json", "\"name\": \"fixture\"", "\"name\": \"a name of more than forty characters, long\"", "name must be a text of 1 to 40 characters");
 	refuses("a position has two numbers", "ground.json", SLAB_POSITION, "\"position\": [0.0, -0.5]", "elements[0] \"slab\".position must have 3 numbers, got 2");
-	refuses("a number is beyond f32", "ground.json", "\"speed\": 5.0", "\"speed\": 1e999", "targets[0] \"mover\".waypoints[0].speed is out of range");
+	refuses("a number is beyond double", "ground.json", "\"speed\": 5.0", "\"speed\": 1e999", "targets[0] \"mover\".waypoints[0].speed is out of range, got 1e999");
+	refuses("a number is beyond f32", "ground.json", "\"speed\": 5.0", "\"speed\": 1e40", "targets[0] \"mover\".waypoints[0].speed is out of range, got 1e+40");
 	refuses("the format is another", "course.json", "\"format\": 1", "\"format\": 2", "format must be 1, got 2");
 	refuses("the envelope is inside out", "course.json", "\"max\": [1.1, 2.0, 2.2]", "\"max\": [1.1, 0.0, 2.2]", "envelope.min must be below envelope.max on every axis");
 	refuses("the camera looks straight down", "course.json", "\"pitch_deg\": -25.0", "\"pitch_deg\": -90.0", "camera.pitch_deg must be between -90 and 90, got -90");
@@ -293,6 +304,13 @@ fn void a_material_that_is_undefined_or_out_of_range_is_refused() @test
 	);
 	refuses("friction is negative", "ground.json", "\"friction\": 0.65", "\"friction\": -1.0", "materials[0] \"dirt\".friction must be from 0 to 2, got -1");
 	refuses("friction is beyond 2", "ground.json", "\"friction\": 0.65", "\"friction\": 3.0", "friction must be from 0 to 2, got 3");
+	refuses(
+		"rolling resistance is beyond 1",
+		"ground.json",
+		"\"rolling_resistance\": 0.0, \"color\": [0.45",
+		"\"rolling_resistance\": 1.5, \"color\": [0.45",
+		"materials[0] \"dirt\".rolling_resistance must be from 0 to 1, got 1.5"
+	);
 	refuses("restitution is beyond 1", "ground.json", "\"friction\": 0.65, \"restitution\": 0.0", "\"friction\": 0.65, \"restitution\": 1.5", "materials[0] \"dirt\".restitution must be from 0 to 1");
 	refuses("a colour channel is beyond 1", "ground.json", "\"color\": [0.45, 0.33, 0.22]", "\"color\": [1.5, 0.33, 0.22]", "materials[0] \"dirt\".color must have every channel from 0 to 1");
 }
@@ -324,7 +342,71 @@ fn void a_course_of_255_materials_loads_and_one_of_256_is_refused() @test
 			"ground.json",
 			DIRT_MATERIAL_END,
 			string::tformat("%s%s", DIRT_MATERIAL_END, many_materials(254)),
-			"course: the course has 256 materials; a paved region's mesh takes at most 255"
+			"course: ground.json: materials[255] \"concrete\".makes more than 255 materials in the course; a paved region's mesh takes at most that many"
+		);
+	};
+}
+
+// The limit is on the course, not on a part: 255 materials in one part and one more in the next are refused at the one
+// that makes the 256th, by file and record.
+fn void materials_across_parts_count_together() @test
+{
+	@pool()
+	{
+		fixtures::CourseTexts both = fixtures::fixture_course_texts().mutated("course.json", "[\"ground.json\"]", "[\"ground.json\", \"duplicate.json\"]")
+			.mutated("duplicate.json", "\"id\": \"slab\"", "\"id\": \"slab_again\"");
+		fixtures::CourseTexts full = both.mutated("ground.json", DIRT_MATERIAL_END, string::tformat("%s%s", DIRT_MATERIAL_END, many_materials(253)));
+		course::Course loaded;
+		defer loaded.free();
+		fixtures::read_course(full, &loaded);
+		assert(loaded.materials.len() == 255);
+		fixtures::CourseTexts over = full.mutated(
+			"duplicate.json",
+			"\"materials\": []",
+			"\"materials\": [{ \"id\": \"one_more\", \"friction\": 0.5, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }]"
+		);
+		refuses_texts("a material in a second part past the limit", over, "course: duplicate.json: materials[0] \"one_more\".makes more than 255 materials in the course");
+	};
+}
+
+// Sixteen legal ids of 40 bytes, and a reference to none of them: the message lists what fits and counts the rest.
+fn void a_refusal_listing_many_long_material_ids_fits_its_message() @test
+{
+	@pool()
+	{
+		String ids = "";
+		for (long i = 0; i < 16; i++) ids = string::tformat(
+			"%s,\n    { \"id\": \"material_%02d_of_the_longest_ids_it_may_be\", \"friction\": 0.5, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }",
+			ids,
+			i
+		);
+		fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", DIRT_MATERIAL_END, string::tformat("%s%s", DIRT_MATERIAL_END, ids))
+			.mutated("ground.json", "\"material\": \"concrete\",\n", "\"material\": \"none_of_them\",\n");
+		refuses_texts("an undefined material among many long ids", texts, "defined: concrete, dirt, material_00_of_the_longest_ids_it_may_be, ");
+		refuses_texts("the same, counting the rest", texts, ", and ");
+	};
+}
+
+// The limit on bodies is on the course too, and names the record that goes past it.
+fn void a_course_of_more_than_2000_bodies_is_refused_at_the_record_that_passes_it() @test
+{
+	@pool()
+	{
+		String markers = "";
+		for (long i = 0; i < 11; i++)
+		{
+			markers = string::tformat(
+				"%s{ \"id\": \"m%d\", \"color\": [0.9, 0.9, 0.9], \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.0025, 0.1] }, \"position\": [0.0, 0.0025, -5.0], \"repeat\": { \"count\": 200, \"step\": [0.0, 0.0, 0.1] } },\n    ",
+				markers,
+				i
+			);
+		}
+		refuses(
+			"more bodies than the course holds",
+			"ground.json",
+			"\"markers\": [\n    { \"id\": \"line\"",
+			string::tformat("\"markers\": [\n    %s{ \"id\": \"line\"", markers),
+			"markers[9] \"m9\".makes more than 2000 elements, markers, targets and props in the course"
 		);
 	};
 }
@@ -465,6 +547,20 @@ fn void a_record_beyond_the_extent_or_repeated_badly_is_refused() @test
 		"repeat.count must be from 2 to 200, got 201"
 	);
 	refuses(
+		"a repeat of 2.5",
+		"ground.json",
+		MARKER_POSITION,
+		"\"position\": [0.0, 0.0025, -5.0], \"repeat\": { \"count\": 2.5, \"step\": [0.0, 0.0, 1.0] } }",
+		"markers[0] \"line\".repeat.count must be an integer"
+	);
+	refuses(
+		"a repeat of 1e300",
+		"ground.json",
+		MARKER_POSITION,
+		"\"position\": [0.0, 0.0025, -5.0], \"repeat\": { \"count\": 1e300, \"step\": [0.0, 0.0, 1.0] } }",
+		"markers[0] \"line\".repeat.count must be an integer"
+	);
+	refuses(
 		"a repeat that does not move",
 		"ground.json",
 		MARKER_POSITION,
@@ -535,7 +631,7 @@ fn void a_start_that_is_malformed_is_refused() @test
 		"ground.json",
 		"    { \"id\": \"start\", \"note\": \"on the slab, facing +z\", \"position\": [0.0, 0.0, -10.0], \"yaw_deg\": 0.0, \"speed\": 0.0 }\n",
 		"",
-		"course: the course has no start"
+		"course: course.json: the course has no start in any of its 1 parts"
 	);
 	refuses("a start is 600 m out", "ground.json", START_POSITION, "\"position\": [0.0, 0.0, -600.0]", "starts[0] \"start\".reaches 600.0 m");
 }
@@ -704,5 +800,28 @@ fn void the_shipped_orbit_target_does_not_collide() @test
 			}
 		}
 		assert(found);
+	};
+}
+
+// The app's own reading of the shipped course from its files, which is the one place the part names are taken from the
+// manifest and paired with the texts: every part is found, in the order the manifest lists them. The tests run from the
+// checkout, where `content` is.
+fn void the_app_reads_every_part_of_the_shipped_course_from_its_files() @test
+{
+	@pool()
+	{
+		course::Course from_files;
+		defer from_files.free();
+		content::Refusal refusal;
+		assert(files::read_course("content/course", &from_files, &refusal), "%s", refusal.message());
+		course::Course embedded;
+		defer embedded.free();
+		fixtures::read_course(fixtures::shipped_course_texts(), &embedded);
+		assert(from_files.manifest.part_count == 8);
+		assert(from_files.elements.len() == embedded.elements.len() && from_files.markers.len() == embedded.markers.len());
+		assert(from_files.targets.len() == embedded.targets.len() && from_files.props.len() == embedded.props.len());
+		assert(from_files.starts.len() == embedded.starts.len() && from_files.materials.len() == embedded.materials.len());
+		foreach (i, element : from_files.elements) assert(from_files.place(element.origin) == embedded.place(embedded.elements[i].origin), "element %d", i);
+		assert(!files::read_course("content/absent", &from_files, &refusal) && refusal.message().contains("cannot read content/absent/course.json"), "%s", refusal.message());
 	};
 }

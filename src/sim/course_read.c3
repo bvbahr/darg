@@ -25,8 +25,9 @@ import std::sort;
 const String ROOT_FILE = "course.json";
 const String ID_RULE = "^[a-z][a-z0-9_]{0,39}$";
 const String PART_RULE = "^[a-z][a-z0-9_]{0,39}\\.json$";
-// How many material ids a message lists before it says how many more there are.
-const usz LISTED_MATERIALS = 16;
+// How many bytes of material ids a message lists before it says how many more there are: with the longest file name,
+// record and id it names, the rest of the message is under 250 bytes of content::MESSAGE_CAPACITY.
+const usz LISTED_MATERIAL_BYTES = 200;
 
 const String[] ROOT_KEYS = { "format", "name", "envelope", "camera", "parts" };
 const String[] ENVELOPE_KEYS = { "min", "max" };
@@ -243,6 +244,10 @@ fn void? Loader.parse_material(&self, content::Node* node, Record record)
 	reader.only_keys(node, scope, MATERIAL_KEYS)!;
 	Origin* first = first_with(self.course.materials, record.id);
 	if (first) return self.already_defined(scope, record.id, *first)~;
+	if ((usz)self.course.materials.len() >= course::MAX_MESH_MATERIALS)
+	{
+		return reader.refuse("%smakes more than %d materials in the course; a paved region's mesh takes at most that many", scope, course::MAX_MESH_MATERIALS)~;
+	}
 	self.course.materials.push(
 		{
 			.id = course::label(record.id),
@@ -363,7 +368,7 @@ fn void? Loader.parse_target(&self, content::Node* node, Record record)
 		if (far > course::MAX_EXTENT) return self.beyond_extent(scope, far)~;
 	}
 	self.check_unique(scope, record.id)!;
-	self.check_count()!;
+	self.check_count(scope)!;
 	self.course.targets.push(
 		{
 			.id = course::label(record.id),
@@ -602,7 +607,7 @@ fn void? Loader.check_body(&self, String scope, String id, Shape shape, pose::Tr
 		far = math::max(far, (transform.position + transform.rotation.rotate_vec3(point)).length());
 	}
 	if (far > course::MAX_EXTENT) return self.beyond_extent(scope, far)~;
-	self.check_count()!;
+	self.check_count(scope)!;
 }
 
 // Elements, markers, targets and props share one namespace: they are all named in messages and overlays.
@@ -631,10 +636,10 @@ macro Origin* first_with(list, String id)
 	return null;
 }
 
-fn void? Loader.check_count(&self)
+fn void? Loader.check_count(&self, String scope)
 {
 	usz bodies = (usz)(self.course.elements.len() + self.course.markers.len() + self.course.targets.len() + self.course.props.len());
-	if (bodies >= course::MAX_BODIES) return self.reader.refuse("the course has more than %d elements, markers, targets and props", course::MAX_BODIES)~;
+	if (bodies >= course::MAX_BODIES) return self.reader.refuse("%smakes more than %d elements, markers, targets and props in the course", scope, course::MAX_BODIES)~;
 }
 
 fn fault Loader.already_defined(&self, String scope, String id, Origin first)
@@ -666,10 +671,10 @@ fn void? Loader.resolve(&self)
 		Prop* prop = self.course.props.get_ref(i);
 		prop.material = self.material_index(prop.material_id.str(), prop.origin)!;
 	}
-	if (self.course.starts.len() == 0) return self.refusal.refuse("course: the course has no start")~;
-	if ((usz)self.course.materials.len() > course::MAX_MESH_MATERIALS)
+	if (self.course.starts.len() == 0)
 	{
-		return self.refusal.refuse("course: the course has %d materials; a paved region's mesh takes at most %d", self.course.materials.len(), course::MAX_MESH_MATERIALS)~;
+		self.open(ROOT_FILE, 0);
+		return self.reader.refuse("the course has no start in any of its %d parts", self.course.manifest.part_count)~;
 	}
 }
 
@@ -684,8 +689,15 @@ fn usz? Loader.material_index(&self, String id, Origin origin)
 	for (sz i = 0; i < (sz)count; i++) defined[i] = self.course.materials.get_ref(i).id.str();
 	quicksort(defined, &compare_names);
 	String listed = "";
-	for (usz i = 0; i < math::min(count, LISTED_MATERIALS); i++) listed = string::tformat(i == 0 ? "%s%s" : "%s, %s", listed, defined[i]);
-	if (count > LISTED_MATERIALS) listed = string::tformat("%s, and %d more", listed, count - LISTED_MATERIALS);
+	usz shown = 0;
+	foreach (name : defined)
+	{
+		String longer = shown == 0 ? name : string::tformat("%s, %s", listed, name);
+		if (longer.len > LISTED_MATERIAL_BYTES) break;
+		listed = longer;
+		shown++;
+	}
+	if (shown < count) listed = string::tformat("%s, and %d more", listed, count - shown);
 	self.open(self.course.manifest.parts[origin.part].str(), origin.part);
 	return self.reader.refuse("%s.material \"%s\" is not defined; defined: %s", origin.text.str(), id, listed)~;
 }

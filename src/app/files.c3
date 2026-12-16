@@ -22,12 +22,14 @@ fn bool read_course(String directory, course::Course* loaded, content::Refusal* 
 	course::Manifest manifest;
 	if (!course_read::read_manifest(root_text, &manifest, refusal)) return false;
 	course_read::PartText[] parts = mem::talloc_array(course_read::PartText, (sz)manifest.part_count);
-	foreach (i, name : manifest.part_names())
+	// By index: a name is viewed in the manifest's own label, which a loop variable would copy.
+	for (usz i = 0; i < manifest.part_count; i++)
 	{
-		String part_path = string::tformat("%s/%s", directory, name.str());
+		String name = manifest.parts[i].str();
+		String part_path = string::tformat("%s/%s", directory, name);
 		String? part_text = read(part_path);
 		if (catch part_text) return unreadable(part_path, refusal);
-		parts[i] = { .name = name.str(), .text = part_text };
+		parts[i] = { .name = name, .text = part_text };
 	}
 	return course_read::load(root_text, parts, loaded, refusal);
 }

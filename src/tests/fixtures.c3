@@ -75,6 +75,15 @@ fn CourseTexts CourseTexts.mutated(&self, String file, String from, String to)
 	return { .root = self.root, .parts = parts };
 }
 
+// The same texts with the whole text of the file `file` replaced by `text`.
+fn CourseTexts CourseTexts.rewritten(&self, String file, String text)
+{
+	if (file == course_read::ROOT_FILE) return { .root = text, .parts = self.parts };
+	course_read::PartText[] parts = mem::talloc_array(course_read::PartText, (sz)self.parts.len);
+	foreach (i, part : self.parts) parts[i] = { .name = part.name, .text = part.name == file ? text : part.text };
+	return { .root = self.root, .parts = parts };
+}
+
 fn course_read::PartText[] part_list(course_read::PartText ...texts)
 {
 	course_read::PartText[] kept = mem::talloc_array(course_read::PartText, (sz)texts.len);

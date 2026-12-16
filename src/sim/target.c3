@@ -123,8 +123,18 @@ fn Move Path.move_of(&self, usz m)
 	usz segment = out ? m : 2 * (self.count - 1) - 1 - m;
 	Waypoint from = self.waypoints[segment];
 	Waypoint to = self.waypoints[(segment + 1) % self.count];
-	double seconds = (double)(to.position - from.position).length() / (double)from.speed;
+	double seconds = length_of(to.position - from.position) / (double)from.speed;
 	return out ? { .from = from.position, .to = to.position, .seconds = seconds } : { .from = to.position, .to = from.position, .seconds = seconds };
+}
+
+// The length of `v`, squared in double: a displacement of 1e-30 m squares to zero in f32, and a segment of zero seconds
+// would divide by zero in `pose_at`.
+fn double length_of(frame::Vec3 v)
+{
+	double x = (double)v.x;
+	double y = (double)v.y;
+	double z = (double)v.z;
+	return math::sqrt(x * x + y * y + z * z);
 }
 
 // The turn in radians from move `m`'s heading to the next move's, in (-pi, pi].
