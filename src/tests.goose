@@ -11,10 +11,24 @@ import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3
 
 import tests.harness;
 import tests.input_tests;
+import tests.landing_tests;
 import tests.look_tests;
+import tests.obstacle_tests;
 import tests.pose_tests;
+import tests.brake_tests;
+import tests.bump_tests;
+import tests.carspec_tests;
+import tests.drive_tests;
+import tests.grip_tests;
+import tests.rest_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
+import tests.stability_tests;
+import tests.steering_tests;
+import tests.tilt_tests;
+import tests.wheel_axis_tests;
+import tests.wheel_motor_tests;
+import tests.wheel_shape_tests;
 
 fn main() {
     tuning_tests::run();
@@ -22,5 +36,19 @@ fn main() {
     sim_tests::run();
     pose_tests::run();
     input_tests::run();
+    wheel_axis_tests::run();
+    wheel_motor_tests::run();
+    carspec_tests::run();
+    rest_tests::run();
+    drive_tests::run();
+    brake_tests::run();
+    steering_tests::run();
+    bump_tests::run();
+    grip_tests::run();
+    landing_tests::run();
+    stability_tests::run();
+    wheel_shape_tests::run();
+    obstacle_tests::run();
+    tilt_tests::run();
     harness::finish();
 }
