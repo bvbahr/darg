@@ -1,0 +1,20 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "j1_kicker", "material": "concrete", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 1.22], [-5.5, 0.02]]}, "position": [40, 0, 0]},
+    {"id": "j1_table", "material": "concrete", "shape": {"kind": "box", "half_extents": [8.0, 0.86, 5.0]}, "position": [40.0, 0.36, 17.0]},
+    {"id": "j1_down_ramp", "material": "concrete", "shape": {"kind": "profile", "width": 16, "points": [[22, -0.48], [27.5, -0.48], [27.5, 0.02], [22, 1.22]]}, "position": [40, 0, 0]},
+    {"id": "j2_kicker", "material": "concrete", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 2.02], [-5.5, 0.02]]}, "position": [64, 0, 0]}
+  ],
+  "markers": [
+    {"id": "j1_landing_tick", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [8, 0.0025, 0.15]}, "position": [40, 0.0225, 30], "repeat": {"count": 10, "step": [0, 0, 10]}},
+    {"id": "j2_landing_tick", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [8, 0.0025, 0.15]}, "position": [64, 0.0225, 20], "repeat": {"count": 11, "step": [0, 0, 10]}}
+  ],
+  "starts": [
+    {"id": "s5b_jump_j1_standing", "note": "J1 table-top from rest: about 85 km/h at the lip", "position": [40, 0.02, -145], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_jump_j2_standing", "note": "J2 big air from rest: about 85 km/h at the lip", "position": [64, 0.02, -145], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_jump_j1_70", "note": "J1 fly-by at 70 km/h: clears the gap onto the table", "position": [40, 0.02, -40], "yaw_deg": 0.0, "speed": 19.4},
+    {"id": "s5b_jump_j2_100", "note": "J2 fly-by at 100 km/h: lands about 55.6 m past the lip", "position": [64, 0.02, -40], "yaw_deg": 0.0, "speed": 27.8}
+  ],
+  "targets": []
+}

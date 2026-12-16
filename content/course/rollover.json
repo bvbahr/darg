@@ -1,0 +1,12 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "roll_rail_west", "material": "concrete", "shape": {"kind": "box", "half_extents": [0.5, 0.385, 30.0]}, "position": [-68.5, -0.115, 190.0]},
+    {"id": "roll_rail_east", "material": "concrete", "shape": {"kind": "box", "half_extents": [0.5, 0.385, 30.0]}, "position": [-51.5, -0.115, 190.0]}
+  ],
+  "markers": [],
+  "starts": [
+    {"id": "s5b_rollover_rig", "note": "60 km/h into the ice lane: slide into a rail and trip", "position": [-60, 0.02, 125], "yaw_deg": 0.0, "speed": 16.7}
+  ],
+  "targets": []
+}

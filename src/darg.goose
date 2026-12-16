@@ -12,6 +12,8 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import bindings;
+import course;
+import course_load;
 import devices;
 import look;
 import os;
@@ -25,6 +27,7 @@ let WINDOW_WIDTH = 1280;
 let WINDOW_HEIGHT = 720;
 let DEFAULT_TUNING = "content/tuning.json";
 let DEFAULT_LOOK = "content/look.json";
+let DEFAULT_COURSE = "content/course/course.json";
 let USAGE = "usage: darg [--frames N] [--screenshot PATH]";
 
 struct Options { frames: i64, screenshot: u8[>..] }
@@ -36,13 +39,16 @@ fn main() {
     guard tuning_err.len == 0 else { abort(tuning_err); }
     let l, look_err = look::read(DEFAULT_LOOK);
     guard look_err.len == 0 else { abort(look_err); }
+    var c = course::Course { .. };
+    let course_err = course_load::read(DEFAULT_COURSE, c);
+    guard course_err.len == 0 else { abort(course_err); }
 
     guard gfx::open(TITLE, WINDOW_WIDTH, WINDOW_HEIGHT, gfx::WINDOW_RESIZABLE) else {
         abort(str("gfx: ", gfx::error()));
     }
     defer gfx::close();
 
-    var world = sim::create(t);
+    var world = sim::create(t, c);
     defer sim::destroy(world);
     var clock = stepper::create(t.step_hz);
     var scene = view::create(l, world);

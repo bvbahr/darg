@@ -9,6 +9,7 @@
 
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
+import tests.course_tests;
 import tests.harness;
 import tests.input_tests;
 import tests.look_tests;
@@ -19,6 +20,7 @@ import tests.tuning_tests;
 fn main() {
     tuning_tests::run();
     look_tests::run();
+    course_tests::run();
     sim_tests::run();
     pose_tests::run();
     input_tests::run();

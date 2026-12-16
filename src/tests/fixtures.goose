@@ -6,11 +6,24 @@
 
 namespace fixtures;
 
+import course;
+import course_load;
 import os;
 import tuning;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
+let COURSE_DIRECTORY = "src/tests/fixtures/course/";
+let COURSE_ROOT = "course.json";
+
+// The fixture course: a slab with a ramp on it, a marker, a start and a target.
+fn read_course(c: course::Course&) -> u8[] {
+    return course_load::read(str(COURSE_DIRECTORY, COURSE_ROOT), c);
+}
+
+fn read_text(path: const u8[:], text: u8[>..]&) -> bool {
+    return read_file(path, text);
+}
 
 // The fixture at `path` as text, for a test to mutate.
 fn text(path: const u8[:]) -> u8[] {

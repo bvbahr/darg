@@ -1,0 +1,14 @@
+{
+  "materials": [],
+  "elements": [],
+  "markers": [],
+  "starts": [
+    {"id": "s5c_yard", "note": "the prop yard's centre", "position": [-190, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5c_arena_a", "note": "arena, head on to s5c_arena_b 90 m away", "position": [160, 0.02, 105], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5c_arena_b", "note": "arena, head on to s5c_arena_a 90 m away", "position": [160, 0.02, 195], "yaw_deg": 180, "speed": 0.0},
+    {"id": "s5c_arena_c", "note": "arena, side on to the line between a and b", "position": [110, 0.02, 150], "yaw_deg": 90, "speed": 0.0}
+  ],
+  "targets": [
+    {"id": "tgt_crossing", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "pingpong", "waypoints": [{"position": [-30, 0.72, 120], "speed": 6.0}, {"position": [30, 0.72, 120], "speed": 6.0}]}
+  ]
+}

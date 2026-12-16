@@ -20,14 +20,22 @@ In: the course as JSON parts (static boxes, hulls, extruded profiles, materials,
 Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, input bindings for driving.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
+Built on S1 (`slice/toolchain-loop-ci`): forward is +z (`src/frame.goose`), content is checked by `src/content.goose`,
+drawing goes through `src/render.goose`, the follow camera's tuning lives in `content/look.json`. DESIGN.md's
+"Assumed from S1" predates that and is read against it.
 
 ## Next
-Code waits on S1 (PR #1) merging; then implement DESIGN.md.
+The free camera with its own command boundary, then the physics tests of DESIGN section 4 (targets, world build,
+census, seams, drops, friction, determinism) and screenshots.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
+  `src/tests/course_tests.goose` refuses one mutation of the fixture course per row of DESIGN's rules table, including
+  the physics stage (coplanar hull, interior and on-face hull points, a start floating, buried, sloped, over no ground
+  and with its envelope in an element).
+- The shipped course (`content/course/`, nine files, DESIGN section 2) loads and passes every check; `sim::create`
+  builds it into a world with multiply friction mixing and moves its targets by step count; darg draws it from the
+  bodies' hulls (`src/mesh.goose`).
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -40,7 +48,8 @@ Code waits on S1 (PR #1) merging; then implement DESIGN.md.
 - [ ] decision: the proving ground is a multi-part JSON course whose drawn geometry is built from the collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar
 - [ ] decision: a scripted target is simulation state, a pure function of the step count, and the free camera is view state with its own command boundary
 - [ ] learning: Goose's `return ... from` labelled return cannot be shared across modules; shared content checks use `exception::throw`
-- [ ] backlog: S1's command.goose says forward is -z, the vehicle frame (S2, glTF) says +z; reconcile before S4
+- [ ] learning: `goose check` treats every non-generic function as a root, so a content check that nothing calls yet (a throw outside any handler) fails the check; add a check with its first caller
+- [ ] learning: Goose string `match` patterns are not supported (integer constants only); name-to-enum lookups are if-chains
 - [ ] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format
 - [ ] backlog: seam test fallback if butt-joined box tops bump a wheel: one hull per paved region with per-shape materials
 
@@ -50,3 +59,5 @@ Code waits on S1 (PR #1) merging; then implement DESIGN.md.
 - 2026-12-16 design written in DESIGN.md: format, layout, camera and target, tests, risks; open questions for the owner
 - 2026-12-16 Lead calls after astra review: keep every feature (the rollover rig is the only repeatable tip test); grip starts at the realistic values (ice 0.12) and is revisited after the first drive; friction mixing is multiply with the tyre's own friction, shared with W. Owner asked test speed and layout (sheet /opt/coding/share/darg/s3-ground/s3-ground.ask.json).
 - 2026-12-16 Owner (s3-ground sheet): road speed 100 km/h, layout as separate zones off one straight; DESIGN.md settled accordingly
+- 2026-12-16 Execute on S1's branch: the course format, its three-stage loader and refusal tests against a fixture course
+- 2026-12-16 The course replaces S1's ground box: built into the world, drawn, its content shipped (written once by a throwaway script, hand-owned now)

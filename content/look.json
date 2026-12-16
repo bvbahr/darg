@@ -5,8 +5,8 @@
     "height": 2.5,
     "fov_degrees": 60.0,
     "smoothing": 0.25,
-    "near": 0.1,
-    "far": 300.0
+    "near": 0.25,
+    "far": 700.0
   },
   "light": {
     "toward": [-0.5, 1.0, -0.8],
@@ -14,10 +14,9 @@
     "sky": [0.55, 0.68, 0.82],
     "sky_tint": 0.5
   },
-  "ground": {
-    "color": [0.36, 0.4, 0.33],
-    "grid_color": [0.22, 0.25, 0.2],
-    "grid_spacing": 1.0
+  "grid": {
+    "color": [0.25, 0.25, 0.25],
+    "spacing": 1.0
   },
   "box": {
     "color": [0.9, 0.48, 0.16]
