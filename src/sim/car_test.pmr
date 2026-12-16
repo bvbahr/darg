@@ -1,10 +1,8 @@
-// The car's sharing of the ground's force over its wheels (`car::share_out`): what it keeps and what it leaves.
-import "std/vecmath"
-import "../../physics/box3d"
-import "sim/car"
-import "sim/wheel"
+fn up_gravity() -> vecmath::Vec3 {
+    return vecmath::Vec3(0.0, -10.0, 0.0)
+}
 
-fn pushing(estimate: f32, normal: vecmath::Vec3) -> wheel::WheelState {
+fn state_of(load: f32) -> wheel::WheelState {
     return wheel::WheelState(
         hub                = vecmath::ZERO3,
         velocity           = vecmath::ZERO3,
@@ -13,49 +11,62 @@ fn pushing(estimate: f32, normal: vecmath::Vec3) -> wheel::WheelState {
         angular_separation = 0.0,
         spin_speed         = 0.0,
         steering_angle     = 0.0,
-        load_estimate      = estimate,
-        normal             = normal,
-        load               = 0.0,
-        friction           = vecmath::ZERO3,
+        load               = load,
+        load_valid         = true,
         penetration        = 0.0,
-        grounded           = estimate > 0.0,
+        grounded           = true,
         ground             = [wheel::CONTACT_SHAPES]box3d::ShapeId(fill = wheel::NO_SHAPE),
         grounds            = 0,
     )
 }
 
-fn near(a: f32, b: f32) -> bool {
-    return abs(a - b) <= 0.001
+fn test_a_force_along_up_is_the_load_and_the_rest_the_friction() {
+    let found = resultant_of(vecmath::Vec3(300.0, 16000.0, -200.0), up_gravity(), chassis_touched = false)
+    assert(found.available)
+    assert(abs(found.load - 16000.0) < 0.01)
+    assert(abs(found.friction.x - 300.0) < 0.01)
+    assert(abs(found.friction.z + 200.0) < 0.01)
+    assert(abs(found.friction.y) < 0.01)
 }
 
-fn test_the_force_is_shared_in_proportion_to_what_box3d_says_each_wheel_pushed() {
-    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
-    let states = [pushing(300.0, up), pushing(100.0, up), pushing(100.0, up), pushing(500.0, up)]
-    let shared = car::share_out(states, vecmath::Vec3(0.0, 1000.0, 0.0))
-    assert(near(shared[0].load, 300.0) and near(shared[1].load, 100.0) and near(shared[2].load, 100.0) and near(shared[3].load, 500.0))
+fn test_a_touch_on_the_chassis_makes_the_resultant_unavailable() {
+    let found = resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), up_gravity(), chassis_touched = true)
+    assert(not found.available)
+    assert(found.load == 0.0)
 }
 
-fn test_a_wheels_part_is_its_load_along_its_normal_and_its_friction_across_it() {
-    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
-    let states = [pushing(1.0, up), pushing(1.0, up), pushing(1.0, up), pushing(1.0, up)]
-    let shared = car::share_out(states, vecmath::Vec3(400.0, 1000.0, -800.0))
-    assert(near(shared[2].load, 250.0))
-    assert(near(shared[2].friction.x, 100.0) and near(shared[2].friction.y, 0.0) and near(shared[2].friction.z, -200.0))
+fn test_no_gravity_leaves_no_up_and_the_resultant_unavailable() {
+    assert(not resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), vecmath::ZERO3, chassis_touched = false).available)
 }
 
-fn test_a_wheel_on_a_slope_takes_its_load_along_its_own_normal() {
-    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
-    let tilted = vecmath::normalize(vecmath::Vec3(0.0, 1.0, 1.0))
-    let states = [pushing(1.0, tilted), pushing(0.0, up), pushing(0.0, up), pushing(0.0, up)]
-    let shared = car::share_out(states, vecmath::Vec3(0.0, 100.0, 0.0))
-    assert(near(shared[0].load, 100.0 * tilted.y))
-    assert(near(vecmath::dot(shared[0].friction, tilted), 0.0))
-    assert(near(shared[1].load, 0.0))
+fn test_a_tilted_gravity_makes_up_the_loads_direction() {
+    let slope = vecmath::Vec3(6.0, -8.0, 0.0)
+    let found = resultant_of(vecmath::Vec3(-600.0, 800.0, 100.0), slope, chassis_touched = false)
+    assert(found.available)
+    assert(abs(found.load - 1000.0) < 0.01)
+    assert(abs(found.friction.z - 100.0) < 0.01)
 }
 
-fn test_a_car_whose_wheels_pushed_nothing_is_left_with_no_load() {
-    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
-    let states = [pushing(0.0, up), pushing(0.0, up), pushing(0.0, up), pushing(0.0, up)]
-    let shared = car::share_out(states, vecmath::Vec3(0.0, 1000.0, 0.0))
-    assert(near(shared[0].load, 0.0) and near(shared[3].load, 0.0))
+fn test_the_resultants_load_is_shared_by_the_suspensions_readings() {
+    let wheels = [state_of(5.0), state_of(5.0), state_of(3.0), state_of(2.0)]
+    let found  = share_load(wheels, Resultant(available = true, load = 1500.0, friction = vecmath::ZERO3))
+    assert(found.available)
+    assert(abs(found.loads[0] - 500.0) < 0.01)
+    assert(abs(found.loads[2] - 300.0) < 0.01)
+    assert(abs(found.loads[3] - 200.0) < 0.01)
+}
+
+fn test_a_load_that_is_shared_among_swapped_axles_goes_to_the_other_axle() {
+    let front = share_load([state_of(6.0), state_of(6.0), state_of(4.0), state_of(4.0)], Resultant(available = true, load = 2000.0, friction = vecmath::ZERO3))
+    let swap  = share_load([state_of(4.0), state_of(4.0), state_of(6.0), state_of(6.0)], Resultant(available = true, load = 2000.0, friction = vecmath::ZERO3))
+    assert(front.loads[0] > front.loads[2])
+    assert(swap.loads[0] < swap.loads[2])
+}
+
+fn test_nothing_is_shared_where_the_resultant_is_unavailable_or_the_suspensions_read_nothing() {
+    let wheels = [state_of(5.0), state_of(5.0), state_of(5.0), state_of(5.0)]
+    assert(not share_load(wheels, UNAVAILABLE).available)
+    let unread = share_load([state_of(0.0), state_of(0.0), state_of(0.0), state_of(0.0)], Resultant(available = true, load = 1000.0, friction = vecmath::ZERO3))
+    assert(not unread.available)
+    assert(unread.loads[0] == 0.0)
 }

@@ -101,6 +101,30 @@ let PEDAL_TO: f32    = 2.5
 
 // Whether a wheel locks under the pedal is recorded and not asserted: the rear's pedal torque is within a few per cent of what
 // its tyre holds, so it slips at the limit whatever the step. The front's spin follows the road at 240 Hz.
+// How far the front axle's share of the load may be from the Mah/L transfer's, as a share of the weight: the box car's
+// transfer is 0.14 of the weight, and axles of equal or swapped loads are off by all of it or by twice that. A fifth of the
+// transfer is left for the pitch's own error and the deceleration's (0.002 measured); the bound is checked to be under
+// half the transfer.
+let TRANSFER_BOUND: f32 = 0.03
+
+// The front axle's share of the wheels' loads (`wheel::WheelState.load`), over the samples from `from` to `to` seconds.
+fn front_share_of_load(trace: Array[scenario_fixture::Sample], from: f32, to: f32) -> f32 {
+    let mut front: f32 = 0.0
+    let mut all: f32   = 0.0
+    for sample in trace {
+        if (sample.time >= from) and (sample.time <= to) {
+            for place in suspension::PLACES {
+                let load = sample.wheels[int(place)].load
+                set all  = all + load
+                if suspension::is_front(place) {
+                    set front = front + load
+                }
+            }
+        }
+    }
+    return front / all
+}
+
 pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
@@ -113,6 +137,13 @@ pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture:
     let ending = scenario_fixture::at_time(run.trace, PEDAL_TO)
     scenario_fixture::record("W3.2 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.2 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, PEDAL_SHARE)
+    let measured = (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time)
+    let weight   = theory_fixture::total_mass(&spec) * run.scenario.gravity
+    let carried  = theory_fixture::front_load_braking(&spec, run.scenario.gravity, measured) / weight
+    let transfer = theory_fixture::load_transfer_per_acceleration(&spec) * measured / weight
+    scenario_fixture::record("W3.2 the transfer from the front axle to the rear, as a share of the weight", transfer)
+    scenario_fixture::check(&mut report, "W3.2 the load bound is under half the transfer, so that equal or swapped axles fail it", TRANSFER_BOUND < (0.5 * transfer))
+    scenario_fixture::near(&mut report, "W3.2 the front axle's share of the suspensions' loads, braking", front_share_of_load(run.trace, PEDAL_FROM, PEDAL_TO), carried, TRANSFER_BOUND / carried)
     scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&spec, run.scenario.gravity))
     let rear_coarse  = spin_of(run.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
     let rear_fine    = spin_of(fine.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)

@@ -150,45 +150,98 @@ fn total_mass(spec: *car_spec::CarSpec) -> f32 {
     return spec.chassis.mass_kg + (f32(WHEELS) * spec.tyre.mass_kg)
 }
 
-// What the last step, of `period` seconds, did to each wheel; `before` is the car's momentum before it (`momentum`), and
-// `gravity` the world's.
-//
-// The load and the friction are the car's momentum measured, because Box3D keeps no per-step figure of the contact force
-// that is right (`wheel::gather_contacts`). Wheels are all that touch the ground, so over a step what the car's momentum
-// gained beyond gravity's share is the ground's impulse on its wheels, normal and friction together and exact to the
-// arithmetic; `share_out` splits it.
-pub fn read(car: *Car, before: vecmath::Vec3, gravity: vecmath::Vec3, period: f32) -> [WHEELS]wheel::WheelState {
-    let states = [
-        wheel::read(&car.wheels[int(suspension::Place.FrontLeft)], period),
-        wheel::read(&car.wheels[int(suspension::Place.FrontRight)], period),
-        wheel::read(&car.wheels[int(suspension::Place.RearLeft)], period),
-        wheel::read(&car.wheels[int(suspension::Place.RearRight)], period),
-    ]
-    let impulse = (momentum(car) - before) - (gravity * (total_mass(&car.spec) * period))
-    return share_out(states, impulse / period)
+// What a step begins from, which what it did is read against: take it before the step.
+pub struct Beginning {
+    pub momentum: vecmath::Vec3,
+    pub travels:  [WHEELS]f32,
 }
 
-// Splits the ground's force on the car over its wheels in proportion to what Box3D says each pushed (`load_estimate`), and
-// each part into the load along the wheel's normal and the friction across it. What this attributes: the sums over the
-// wheels are the force, to the arithmetic, in the load's and friction's separate parts only where the normals agree. What
-// it cannot: one wheel against another. The shares are Box3D's, which are as right as the wheels' estimates are alike in
-// error (steady and equal on a rolling car, W1); and every wheel carries the one friction-to-load ratio, which a wheel
-// slipping more than another does not. A car off the ground, whose wheels pushed nothing, is left with no load.
-pub fn share_out(states: [WHEELS]wheel::WheelState, force: vecmath::Vec3) -> [WHEELS]wheel::WheelState {
-    let mut shared      = states
-    let mut pushed: f32 = 0.0
-    for state in states {
-        set pushed = pushed + state.load_estimate
+pub fn beginning(car: *Car) -> Beginning {
+    return Beginning(
+        momentum = momentum(car),
+        travels  = [
+            wheel::travel_of(&car.wheels[int(suspension::Place.FrontLeft)]),
+            wheel::travel_of(&car.wheels[int(suspension::Place.FrontRight)]),
+            wheel::travel_of(&car.wheels[int(suspension::Place.RearLeft)]),
+            wheel::travel_of(&car.wheels[int(suspension::Place.RearRight)]),
+        ],
+    )
+}
+
+// What the last step, of `period` seconds from `begun`, did to each wheel, under gravity `gravity`.
+pub fn read(car: *Car, begun: Beginning, gravity: vecmath::Vec3, period: f32) -> [WHEELS]wheel::WheelState {
+    let pull = vecmath::length(gravity)
+    return [
+        wheel::read(&car.wheels[int(suspension::Place.FrontLeft)], pull, period, begun.travels[int(suspension::Place.FrontLeft)]),
+        wheel::read(&car.wheels[int(suspension::Place.FrontRight)], pull, period, begun.travels[int(suspension::Place.FrontRight)]),
+        wheel::read(&car.wheels[int(suspension::Place.RearLeft)], pull, period, begun.travels[int(suspension::Place.RearLeft)]),
+        wheel::read(&car.wheels[int(suspension::Place.RearRight)], pull, period, begun.travels[int(suspension::Place.RearRight)]),
+    ]
+}
+
+// The ground's whole force on the car in a step, which is the only force that Box3D lets be measured: its per-contact
+// impulses are not kept right (`wheel::gather_contacts`), so no one wheel's friction is read, and a wheel's load is the
+// suspension's.
+pub struct Resultant {
+    pub available: bool,            // false where the reading's premise fails: see `resultant`
+    pub load:      f32,             // newtons along up, against gravity: the sum of the normal forces on level ground
+    pub friction:  vecmath::Vec3,   // newtons across up: the sum of the friction forces on level ground
+}
+
+pub let UNAVAILABLE = Resultant(available = false, load = 0.0, friction = vecmath::ZERO3)
+
+// The ground's force on the car over a step of `period` seconds, from the car's momentum before it (`before`, from
+// `momentum`) and after, less gravity's impulse. Vertical momentum less the weight is the total normal force and the
+// horizontal momentum the total friction, on ground that is level (up is against gravity, so a slope fixture that tilts
+// gravity is level in its terms). It holds only while the wheels alone touch anything: a contact on the chassis would be
+// read as the wheels', so the reading is unavailable then, and where gravity is zero, which leaves no up to say.
+pub fn resultant(car: *Car, begun: Beginning, gravity: vecmath::Vec3, period: f32) -> Resultant {
+    let force = ((momentum(car) - begun.momentum) - (gravity * (total_mass(&car.spec) * period))) / period
+    return resultant_of(force, gravity, chassis_is_touched(car))
+}
+
+// `resultant` of a measured force, the car's gravity, and whether the chassis touched anything.
+pub fn resultant_of(force: vecmath::Vec3, gravity: vecmath::Vec3, chassis_touched: bool) -> Resultant {
+    let pull = vecmath::length(gravity)
+    if chassis_touched or not (pull > 0.0) {
+        return UNAVAILABLE
     }
-    if pushed <= 0.0 {
-        return shared
+    let up   = gravity / -pull
+    let load = vecmath::dot(force, up)
+    return Resultant(available = true, load = load, friction = force - (up * load))
+}
+
+// The resultant's load shared out by the wheels' suspension loads: each wheel's share of what the suspensions read, of the
+// newtons the ground pushes the car up with. Unavailable (all zero, false) where the resultant is, or where no suspension
+// reads a load to share by.
+pub struct SharedLoad {
+    pub available: bool,
+    pub loads:     [WHEELS]f32,
+}
+
+pub fn share_load(wheels: [WHEELS]wheel::WheelState, resultant: Resultant) -> SharedLoad {
+    let mut read: f32 = 0.0
+    for state in wheels {
+        set read = read + state.load
     }
-    for i in 0..WHEELS {
-        let part               = force * (states[i].load_estimate / pushed)
-        set shared[i].load     = vecmath::dot(part, states[i].normal)
-        set shared[i].friction = part - (states[i].normal * shared[i].load)
+    if not resultant.available or not (read > 0.0) {
+        return SharedLoad(available = false, loads = [0.0, 0.0, 0.0, 0.0])
     }
-    return shared
+    let scale = resultant.load / read
+    return SharedLoad(available = true, loads = [wheels[0].load * scale, wheels[1].load * scale, wheels[2].load * scale, wheels[3].load * scale])
+}
+
+// Whether anything touches the chassis: the wheels do not (their joints turn it off), so what does is not a wheel's.
+pub fn chassis_is_touched(car: *Car) -> bool {
+    let null = box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = wheel::NO_SHAPE,
+        shape_id_b     = wheel::NO_SHAPE,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+    let mut contacts = [1]box3d::ContactData(fill = null)
+    return #unsafe box3d::body_get_contact_data(car.chassis, &mut contacts[0], 1) > 0
 }
 
 // Whether the chassis touches a wheel: the joints turn that contact off, so this is the check that they do.

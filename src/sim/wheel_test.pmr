@@ -1,0 +1,20 @@
+fn Spring.stiff() -> Spring {
+    return Spring(stiffness = 60000.0, damping = 7000.0, lower = -0.05, upper = 0.15, mass_kg = 25.0)
+}
+
+fn test_a_wheel_at_rest_carries_its_springs_force_and_its_own_weight() {
+    let load = suspension_load(Spring.stiff(), 0.07, 0.0, 10.0)
+    assert(abs(load - ((60000.0 * 0.07) + 250.0)) < 0.01)
+}
+
+fn test_the_damper_adds_to_the_load_while_the_suspension_compresses_and_takes_from_it_while_it_extends() {
+    let steady     = suspension_load(Spring.stiff(), 0.07, 0.0, 10.0)
+    let compressed = suspension_load(Spring.stiff(), 0.07, 0.1, 10.0)
+    let extending  = suspension_load(Spring.stiff(), 0.07, -0.1, 10.0)
+    assert(abs((compressed - steady) - 700.0) < 0.01)
+    assert(abs((steady - extending) - 700.0) < 0.01)
+}
+
+fn test_no_gravity_leaves_the_springs_force_alone() {
+    assert(abs(suspension_load(Spring.stiff(), 0.07, 0.0, 0.0) - 4200.0) < 0.01)
+}

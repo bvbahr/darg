@@ -58,9 +58,9 @@ pub struct Scenario {
     pub config:  Config,
     pub world:   physics_world::PhysicsWorld,
     pub car:     car::Car,
-    pub gravity: f32,             // the magnitude of the settings' gravity, whichever way the slope tilts it
+    pub gravity: f32,              // the magnitude of the settings' gravity, whichever way the slope tilts it
     pub tick:    int,
-    pub before:  vecmath::Vec3,   // the car's momentum before the last step, which the ground's impulse is measured from
+    pub began:   car::Beginning,   // what the last step began from, which its ground's impulse and the wheels' travels are measured from
 }
 
 // The settings of a scenario's world.
@@ -126,7 +126,7 @@ pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car
     let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
         panic("the car was refused: ${err}")
     }
-    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, before = car::momentum(&car))
+    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, began = car::beginning(&car))
 }
 
 pub fn destroy(scenario: *Scenario) {
@@ -149,20 +149,28 @@ pub struct Sample {
     pub at:                 vecmath::Vec3,
     pub turn:               vecmath::Quat,
     pub velocity:           vecmath::Vec3,
-    pub spin:               vecmath::Vec3,   // the chassis' angular velocity
+    pub spin:               vecmath::Vec3,    // the chassis' angular velocity
     pub wheels:             [car::WHEELS]wheel::WheelState,
-    pub chassis_on_a_wheel: bool,            // whether the chassis touches a wheel, which its joints turn off
+    pub resultant:          car::Resultant,   // the ground's force on the car in the step that ended here
+    pub chassis_on_a_wheel: bool,             // whether the chassis touches a wheel, which its joints turn off
 }
 
 pub fn sample(scenario: *Scenario) -> Sample {
     let at = #unsafe box3d::body_get_transform(scenario.car.chassis)
+    // The starting sample is of no step.
+    let resultant = if scenario.tick == 0 {
+        car::UNAVAILABLE
+    } else {
+        car::resultant(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world))
+    }
     return Sample(
         time               = time(scenario),
         at                 = at.p,
         turn               = at.q,
         velocity           = #unsafe box3d::body_get_linear_velocity(scenario.car.chassis),
         spin               = #unsafe box3d::body_get_angular_velocity(scenario.car.chassis),
-        wheels             = car::read(&scenario.car, scenario.before, scenario.world.settings.gravity, physics_world::period(&scenario.world)),
+        wheels             = car::read(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world)),
+        resultant          = resultant,
         chassis_on_a_wheel = car::chassis_touches_a_wheel(&scenario.car),
     )
 }
@@ -170,7 +178,7 @@ pub fn sample(scenario: *Scenario) -> Sample {
 // One step under `commands`.
 pub #alloc fn step(scenario: *mut Scenario, commands: [car::WHEELS]wheel::WheelCommand) {
     #alloc car::apply_wheels(&mut scenario.car, commands)
-    set scenario.before = car::momentum(&scenario.car)
+    set scenario.began = car::beginning(&scenario.car)
     #alloc physics_world::step(&scenario.world)
     set scenario.tick = scenario.tick + 1
 }

@@ -13,6 +13,7 @@
 //
 // Steering is on for every wheel, the unsteered ones held straight with limits of zero, because the joint warm-starts
 // the spin motor twice when it is off (the spin then accelerates at twice its torque over the inertia).
+import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
@@ -42,6 +43,49 @@ pub struct Wheel {
     pub frame_b: box3d::Transform,   // and on the wheel
     pub radius:  f32,
     pub told:    WheelCommand,       // what the motors were last set to
+    pub spring:  Spring,
+}
+
+// The suspension as the joint's soft constraint acts on the reduced mass: a spring of `m_eff (2 pi f)^2` and a damper of
+// `2 zeta m_eff (2 pi f)` from the joint's hertz and damping ratio (L-IC5C5BYVPS33XTCL; W1 holds the travel to it), the
+// travel the stops hold the wheel to, and the wheel's mass.
+pub struct Spring {
+    pub stiffness: f32,   // newtons per metre
+    pub damping:   f32,   // newton seconds per metre
+    pub lower:     f32,   // the stops, along the suspension from the free position
+    pub upper:     f32,
+    pub mass_kg:   f32,
+}
+
+pub fn Spring.of(corner: suspension::Corner, mass_kg: f32) -> Spring {
+    let omega = 2.0 * math32::PI * corner.joint_hertz
+    return Spring(
+        stiffness = corner.reduced_mass * omega * omega,
+        damping   = 2.0 * corner.joint_damping_ratio * corner.reduced_mass * omega,
+        lower     = corner.lower,
+        upper     = corner.upper,
+        mass_kg   = mass_kg,
+    )
+}
+
+// How close to a stop the travel may come before the stop may be carrying part of the load: the soft limit acts from the
+// stop, so a millimetre short of it is the spring's alone.
+let STOP_MARGIN: f32 = 0.001
+
+// What the ground pushes the wheel up the suspension with, in newtons, from the spring and damper's force on the wheel
+// (stiffness times the travel, damping times the travel's rate) and the wheel's own weight under `gravity`. It leaves out
+// what the wheel's own acceleration along the suspension takes of the ground's push (its mass times that acceleration:
+// a wheel of 25 kg riding a 1 m/s2 bump carries 25 N), the tyre's friction force's part along the suspension where the
+// chassis is tilted, and the joint's lateral constraint forces; and it is not the load while a stop carries part of it,
+// which `load_valid` says.
+//
+// It is the load only for a car at rest, where it is within a tenth of a per cent of the sprung weight and the wheel's own,
+// and it is the shares between the wheels that hold on a rolling car, not the newtons: the contact's push-out acts in the
+// solver's biased stage and its relax stage takes it back, so a rolling car sits deeper on its springs than the force it
+// is carrying (the travel is 0.081 m against 0.062 m at rest, and the springs read 28 % over the resultant at 15 m/s, 14 %
+// at 5 m/s). A rolling car's load in newtons is the resultant's, shared by these (`car::share_load`).
+pub fn suspension_load(spring: Spring, travel: f32, rate: f32, gravity: f32) -> f32 {
+    return ((spring.stiffness * travel) + (spring.damping * rate)) + (spring.mass_kg * gravity)
 }
 
 // The most shapes a wheel's contacts are told apart by.
@@ -56,10 +100,8 @@ pub struct WheelState {
     pub angular_separation: f32,                              // how far the axle is from square to the suspension, in radians
     pub spin_speed:         f32,                              // the joint's, positive rolls forward
     pub steering_angle:     f32,
-    pub load_estimate:      f32,                              // newtons, Box3D's, good only to compare wheels by: see `gather_contacts`
-    pub normal:             vecmath::Vec3,                    // the way the ground pushes the wheel, a unit vector, zero where it does not
-    pub load:               f32,                              // newtons the ground pushes the wheel along `normal`: `car::read` sets it
-    pub friction:           vecmath::Vec3,                    // newtons the ground pushes the wheel across `normal`, in the world: `car::read` sets it
+    pub load:               f32,                              // the suspension's reading of the ground's push on the wheel, in newtons: see `suspension_load`
+    pub load_valid:         bool,                             // false while the suspension is on a stop, where the spring does not carry the load
     pub penetration:        f32,                              // how far the tyre is into what it stands on, in metres, zero if clear
     pub grounded:           bool,
     pub ground:             [CONTACT_SHAPES]box3d::ShapeId,   // what the wheel bears on, the first `grounds` of them
@@ -123,7 +165,7 @@ pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::
     set def.upper_steering_limit     = if steered then spec.steering.limit_radians  else 0.0
     set def.target_steering_angle    = 0.0
     let joint                        = #alloc #unsafe box3d::create_wheel_joint(world.id, &def)
-    return Wheel(body = body, shape = shape, joint = joint, chassis = chassis, frame_a = frame_a, frame_b = frame_b, radius = spec.tyre.radius, told = FREE)
+    return Wheel(body = body, shape = shape, joint = joint, chassis = chassis, frame_a = frame_a, frame_b = frame_b, radius = spec.tyre.radius, told = FREE, spring = Spring.of(corner, spec.tyre.mass_kg))
 }
 
 // The tyre as a body's mass: a disc about the axle, which is the body's x.
@@ -159,9 +201,21 @@ pub #alloc fn roll_with(wheel: *Wheel, velocity: vecmath::Vec3) {
     #alloc #unsafe box3d::body_set_angular_velocity(wheel.body, vecmath::Vec3(velocity.z / wheel.radius, 0.0, 0.0))
 }
 
-// What the step just taken, of `period` seconds, did to the wheel, short of its load and friction: those are the car's to
-// say (`car::read`), because only the whole car's momentum measures them.
-pub fn read(wheel: *Wheel, period: f32) -> WheelState {
+// How far the suspension is compressed now: `WheelState.travel`.
+pub fn travel_of(wheel: *Wheel) -> f32 {
+    let chassis = #unsafe box3d::body_get_transform(wheel.chassis)
+    let body    = #unsafe box3d::body_get_transform(wheel.body)
+    let line    = vecmath::rotate(chassis.q * wheel.frame_a.q, vecmath::AXIS_X)
+    return vecmath::dot(body.p - (chassis.p + vecmath::rotate(chassis.q, wheel.frame_a.p)), line)
+}
+
+// What the step just taken, of `period` seconds, did to the wheel, under gravity of `gravity` metres per second squared;
+// `before` is the travel at its start (`travel_of`).
+//
+// The load is the step's mean, from the travel's mean and its change over the step, not from the wheel's velocity: at
+// the end of a step a tyre that rolls has a velocity that its contact has not yet taken back (W1 reads a wheel at 15 m/s
+// going down at 0.8 m/s with its travel constant), so a velocity-based damper force is wrong by more than the load.
+pub fn read(wheel: *Wheel, gravity: f32, period: f32, before: f32) -> WheelState {
     let chassis = #unsafe box3d::body_get_transform(wheel.chassis)
     let body    = #unsafe box3d::body_get_transform(wheel.body)
 
@@ -182,39 +236,36 @@ pub fn read(wheel: *Wheel, period: f32) -> WheelState {
         angular_separation = asin(clamp(vecmath::dot(axle, line), -1.0, 1.0)),
         spin_speed         = #unsafe box3d::wheel_joint_get_spin_speed(wheel.joint),
         steering_angle     = #unsafe box3d::wheel_joint_get_steering_angle(wheel.joint),
-        load_estimate      = 0.0,
-        normal             = vecmath::ZERO3,
         load               = 0.0,
-        friction           = vecmath::ZERO3,
+        load_valid         = true,
         penetration        = 0.0,
         grounded           = false,
         ground             = [CONTACT_SHAPES]box3d::ShapeId(fill = NO_SHAPE),
         grounds            = 0,
     )
-    gather_contacts(wheel, period, &mut state)
+    gather_contacts(wheel, &mut state)
+    if state.grounded {
+        set state.load = suspension_load(wheel.spring, 0.5 * (before + travel), (travel - before) / period, gravity)
+        set state.load_valid = (travel > (wheel.spring.lower + STOP_MARGIN)) and (travel < (wheel.spring.upper - STOP_MARGIN))
+    }
     return state
 }
 
 let CONTACT_CAPACITY = 8
 
-// Box3D's solver adds a contact's running normal impulse to its total twice in each sub-step, once after the solve and once
-// after the relax.
-let SOLVES_PER_SUB_STEP = 2
-
-// Adds up the wheel's contacts: which of its manifold points bore on something, how hard Box3D says they pushed, the way
-// they pushed, and how far into the ground the deepest went.
+// Which shapes the wheel bears on and how far into them the deepest of its points went. A point bears when it is in the
+// ground or Box3D's total says it pushed (a speculative point can push, so the total alone is not proof of touching).
 //
-// What Box3D says is `load_estimate`, which is not a load, and Box3D keeps no figure that is one. A sub-step applies the
-// final relaxed running impulse (the solver warm starts each sub-step by applying the previous one, then applies the solve's
-// and the relax's changes), but the only per-step figures kept are the last sub-step's running impulse and a total of the
+// The contact force is not read here, because Box3D keeps no figure of it that is right. A sub-step applies the final
+// relaxed running impulse (the solver warm starts each sub-step by applying the previous one, then applies the solve's and
+// the relax's changes), but the only per-step figures kept are the last sub-step's running impulse and a total of the
 // biased iterate after each solve with the relaxed one after each relax. The last sub-step's reads nothing on a wheel that
 // rolls, at 15 m/s on every step (W1); a candidate is that Box3D finds a separation by turning the contact's anchor with the
 // wheel but applies the impulse at the anchor as it was, so a rolling tyre's point rises off the ground within the step and
 // turns speculative. The total, halved over the step, agrees with the weight where the contact is steady and is 26 % over
 // the car's momentum on a rolling car: the biased iterate after the solve and the relaxed one differ there, and the total
-// cannot say by how much. So the estimate says only which wheel pushed how much more than another,
-// and `car::read` takes the load from the car's momentum and splits it by this.
-fn gather_contacts(wheel: *Wheel, period: f32, state: *mut WheelState) {
+// cannot say by how much, nor whether alike for two wheels. The wheel's load is the suspension's (`suspension_load`).
+fn gather_contacts(wheel: *Wheel, state: *mut WheelState) {
     let null = box3d::ContactData(
         contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
         shape_id_a     = NO_SHAPE,
@@ -224,25 +275,18 @@ fn gather_contacts(wheel: *Wheel, period: f32, state: *mut WheelState) {
     )
     let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
     let found = int(#unsafe box3d::body_get_contact_data(wheel.body, &mut contacts[0], i32(CONTACT_CAPACITY)))
-    let mut pushing = vecmath::ZERO3
     for i in 0..found {
         let data       = contacts[i]
         let wheel_is_a = same_shape(data.shape_id_a, wheel.shape)
         let other      = if wheel_is_a then data.shape_id_b else data.shape_id_a
-        // A manifold's normal points from the contact's first shape to its second, so the push on the wheel is along it when
-        // the wheel is the second, against it when the first.
-        let pushed: f32 = if wheel_is_a then -1.0 else 1.0
         let mut bears = false
         for index in 0..int(data.manifold_count) {
             let manifold = #unsafe box3d::manifold_at(data, index)
             for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
                 let point = manifold.points[slot]
                 if point.separation < 0.0 or point.total_normal_impulse > 0.0 {
-                    let estimate            = point.total_normal_impulse / (f32(SOLVES_PER_SUB_STEP) * period)
-                    set state.load_estimate = state.load_estimate + estimate
-                    set pushing             = pushing + (manifold.normal * (pushed * estimate))
-                    set state.penetration   = max(state.penetration, -point.separation)
-                    set bears               = true
+                    set state.penetration = max(state.penetration, -point.separation)
+                    set bears             = true
                 }
             }
         }
@@ -253,8 +297,5 @@ fn gather_contacts(wheel: *Wheel, period: f32, state: *mut WheelState) {
                 set state.grounds               = state.grounds + 1
             }
         }
-    }
-    if state.load_estimate > 0.0 {
-        set state.normal = vecmath::normalize(pushing)
     }
 }
