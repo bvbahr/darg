@@ -79,7 +79,7 @@ Release binary for the owner's display (binary.txt): `ELF 64-bit LSB pie executa
 - [ ] learning: friction (pomar): `pomar fmt` realigns `=` columns of neighbouring lets on every edit, and `fmt --check` in spike.sh catches it.
 - [ ] learning: performance (Mesa/Xvfb, not pomar): clear to glFinish for two 36-vertex boxes at 800x600 on llvmpipe takes 0.25 to 0.55 ms a frame. Xvfb has no vblank, so vsync does not throttle (about 2,600 frames a second in the default mode). pomar's own share is not measurable at this size.
 - [ ] learning: SDL3 (not pomar): SDL turns SIGINT into its quit event, so the default loop ends cleanly under `timeout -s INT`. Escape works through the same poll path, but no key could be injected under Xvfb (no xdotool), so it is untested.
-- [ ] backlog: Before a pomar bump, regenerate or check vendor/sdl3 against the SDL3 version the line targets, or pin libsdl3 >= 3.4 for the renderer. Decide which before the renderer calls anything past 3.2.
+- [x] backlog: Before a pomar bump, regenerate or check vendor/sdl3 against the SDL3 version the line targets, or pin libsdl3 >= 3.4 for the renderer. Decide which before the renderer calls anything past 3.2. → owner decided: D-GLYVNFVVMUSZ3XRD
 
 ## Log
 - 2026-12-16 initialized

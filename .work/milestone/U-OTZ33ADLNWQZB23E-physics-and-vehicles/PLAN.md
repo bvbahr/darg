@@ -19,7 +19,7 @@ Every slice ends with a pull request into `pomar`, the pomar CI job green, an as
 - Pin pomar v0.1.0 (tag, commit, release tarball digest) and fetch it into a cache outside the repo, locally under /scratch and on the runner.
 - A fixed-step sim with a stand-in primitive, moved by its own integration (Box3D arrives with B), behind an input-command boundary: devices become commands, and the sim never reads a device.
 - A CPU-only test entry (`pomar test`) that never opens a window or polls input, and runs with no display and no GPU.
-- Blocking checks (`pomar check --deny-warnings`, `pomar fmt --check`, reuse lint, dp check) in a pre-commit hook and in a pomar CI job of its own on every pull request into `pomar`. PILLARS.md links each pillar to what enforces it.
+- Blocking checks (`pomar check --deny-warnings`, `pomar fmt --check`, reuse lint, dp check) in pre-commit and pre-push hooks, and all but dp check in a pomar CI job of its own on every pull request into `pomar`. PILLARS.md links each pillar to what enforces it.
 - The window part (render loop interpolating between steps, the shared transform, render and camera contract, keyboard and gamepad) is the slice's last step, on SDL3 3.2.10 or later and GL 3.3 core as the spike proved them; CI builds the graphical program, since only the link catches a binding function the installed SDL3 lacks.
 
 **B, Box3D binding proof** (U-EYDT2WWLGYPPFMZW)
