@@ -186,11 +186,13 @@ fn unplug(pad: VirtualPad) {
 
     // the restart is its own, taken exactly once, and a key repeating while held is not pressed again
     #alloc push_key(sdl3::SCANCODE_BACKSPACE, repeat = false)
-    #alloc push_key(sdl3::SCANCODE_BACKSPACE, repeat = true)
     assert((#alloc mut inputs.pump()) == Wish.Play)
     let restart = mut inputs.take_presses()
     assert(restart.restart)
     assert(not restart.reset)
+    assert(not mut inputs.take_presses().restart)
+    #alloc push_key(sdl3::SCANCODE_BACKSPACE, repeat = true)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
     assert(not mut inputs.take_presses().restart)
     #alloc push_key(sdl3::SCANCODE_R, repeat = true)
     assert((#alloc mut inputs.pump()) == Wish.Play)

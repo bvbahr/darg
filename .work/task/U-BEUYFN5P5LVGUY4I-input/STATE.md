@@ -52,3 +52,4 @@ Review, then game-drive wires the presses, the chassis speed and the chase view.
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 input bindings, controls and tests done; presses latched, not yet acted on
 - 2026-12-16 review fixes: Backspace restart, tuning fixture apart from shipped, keyboard press tests
+- 2026-12-16 re-review: Backspace repeat tested after the first take; stick assertions at the fixture's 25 m/s
