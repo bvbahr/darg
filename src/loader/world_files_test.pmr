@@ -1,9 +1,7 @@
 import "std/vecmath"
 import "content/course"
-import "content/materials"
 import "content/world_settings"
 import "loader/course_files"
-import "loader/documents"
 import "loader/shipped_rate_fixture"
 import "sim/census"
 import "sim/course_build"
@@ -69,20 +67,6 @@ let PAVED_REGIONS = 3
     let regions = census::regions_of(world.course, &mut allocator)
     census::check(&world, regions.slice(0, regions.len()), &mut allocator) orelse err { panic("${err}") }
     course_world::destroy(world)
-}
-
-// The course's surface frictions are the factors of content/materials.json, which are stated there once more than the
-// course needs: one of them is wrong the day they differ.
-#alloc fn test_the_course_surfaces_are_the_materials_documents_factors() {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let loaded = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let text     = documents::read_document(&mut allocator, "content/materials.json")     orelse err { panic("${err}") }
-    let document = materials::Materials.parse(&mut allocator, text)                       orelse err { panic("${err}") }
-    for material in loaded.materials {
-        let factor = materials::surface(&document, material.id) orelse panic("materials.json has no surface ${material.id}")
-        assert(abs(factor - material.friction) < 0.0001)
-    }
 }
 
 // The slabs a slider is let go on, one for each grip the course has: the four braking lanes and the base's dirt. No

@@ -42,3 +42,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 removed content/materials.json: its surfaces map repeated the course's materials and its tyre the typed vehicle's (D-7RVAN5YMEFSG4HGJ); one source for each surface figure

@@ -4,7 +4,6 @@ import "assets/classic_fixture"
 import "content/assembly"
 import "content/chase_camera"
 import "content/free_camera"
-import "content/materials"
 import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
@@ -18,25 +17,6 @@ import "sim/course_fixture"
     let content = Content.load(&mut allocator, "content") orelse err { panic("${err}") }
     let _ = devices::Bound.resolve(&mut allocator, content.controls, content.camera) orelse err { panic("${err}") }
     assert(content.vehicle_tuning.resistance.rolling_resistance > 0.0, "the vehicle tuning is the one the rig reads")
-}
-
-// The documents the physics runs on are not the program's yet, so they are loaded here: a key added to a
-// loader and not to its file fails. The figures are content, so only that dry asphalt, the surface the others
-// are factors of, is there; the identity of its factor is tested on synthetic documents.
-#alloc fn test_the_shipped_world_settings_and_materials_load() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let settings = shipped_text(&mut allocator, world_settings::DOCUMENT)
-    let _ = world_settings::WorldSettings.parse(&mut allocator, settings) orelse err { panic("${err}") }
-    let surfaces = shipped_text(&mut allocator, materials::DOCUMENT)
-    let loaded   = materials::Materials.parse(&mut allocator, surfaces) orelse err { panic("${err}") }
-    assert(materials::surface(&loaded, "asphalt_dry") != none)
-}
-
-fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
-    return Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
-        panic("${err}")
-    })
 }
 
 // The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes
@@ -96,11 +76,11 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
 }
 
 // A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
-// tuning, scene, controls, world settings, materials, the free, chase and orbit cameras and the vehicle tuning, refuses it with once
+// tuning, scene, controls, world settings, the free, chase and orbit cameras and the vehicle tuning, refuses it with once
 // it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [9]Str,
+    refusal: [8]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -122,7 +102,6 @@ struct Dense {
             "scene:  appears more than once",
             "controls:  appears more than once",
             "world_settings:  appears more than once",
-            "materials:  appears more than once",
             "free_camera:  appears more than once",
             "chase_camera:  appears more than once",
             "orbit_camera:  appears more than once",
@@ -133,7 +112,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys.back is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -145,7 +123,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -156,7 +133,6 @@ struct Dense {
             "scene: window.width is missing",
             "controls: keys is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -167,19 +143,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys.forward is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
-            "free_camera: tuning is missing",
-            "chase_camera: pitch_deg is missing",
-            "orbit_camera: yaw_deg is missing",
-            "vehicle_tuning: steering is missing",
-        ]),
-        // A table of as many surfaces as fit: the one shape that reads every member of an object.
-        Dense(text = members(&mut scratch, "{\"tyre\":{\"lateral\":0.5,\"longitudinal\":0.5},\"surfaces\":{", "}}"), refusal = [
-            "tuning: step_hz is missing",
-            "scene: window is missing",
-            "controls: keys is missing",
-            "world_settings: gravity is missing",
-            "",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -208,12 +171,11 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [9]Str = [
+let TOP_MISSING: [8]Str = [
     "tuning: step_hz is missing",
     "scene: window is missing",
     "controls: keys is missing",
     "world_settings: gravity is missing",
-    "materials: tyre is missing",
     "free_camera: tuning is missing",
     "chase_camera: pitch_deg is missing",
     "orbit_camera: yaw_deg is missing",
@@ -238,15 +200,12 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
             }
         }
         4 => {
-            let _ = materials::Materials.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
-        }
-        5 => {
             let _ = free_camera::FreeCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        6 => {
+        5 => {
             let _ = chase_camera::ChaseCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        7 => {
+        6 => {
             let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
         else => {

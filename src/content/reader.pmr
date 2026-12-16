@@ -116,24 +116,6 @@ pub fn integer(r: *mut Reader, key: Str, min: int, max: int) -> int | Invalid {
     return number
 }
 
-// One member of an object of numbers: its name and its value.
-pub struct Entry {
-    pub name:  Str,
-    pub value: f32,
-}
-
-// The members of the object under `key`, all numbers from min to max, in the order of the document: a table
-// whose names are the content's to choose, where the loaders above read keys the code names.
-pub fn entries(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64) -> Array[Entry] | Invalid {
-    let mut table = mut r.section(mut allocator, key) orelse return
-    let mut out   = Array[Entry].with_cap(mut allocator, json::len(&table.members))
-    json::members(&table.members, { name, _ =>
-        let value = mut table.float(name, min, max) orelse return
-        mut out.push(mut allocator, Entry(name = name, value = value))
-    })
-    return out
-}
-
 // The array of three numbers under `key`, each from min to max.
 pub fn vec3(r: *mut Reader, key: Str, min: f64, max: f64) -> vecmath::Vec3 | Invalid {
     let value = mut r.member(key)           orelse return
