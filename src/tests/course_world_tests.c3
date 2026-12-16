@@ -300,19 +300,49 @@ fn void paving_triangles_are_probed_on_the_shipped_course() @test
 	every_paving_triangle_is_probed("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
 }
 
-// At every metre of a grid (offset so that it meets no authored edge), the world's surface is a single one: no two
-// shapes are within a millimetre in height with different materials.
-fn void the_census_finds_no_flicker(String name, fixtures::CourseTexts texts, String start, float x0, float x1, float z0, float z1)
+// The ground the base element spans, from its authored points and where it stands (the base is not turned).
+struct Footprint
+{
+	float x0;
+	float x1;
+	float z0;
+	float z1;
+}
+
+fn Footprint footprint_of(course::Course* course, String id)
+{
+	foreach (&element : course.elements)
+	{
+		if (element.id.str() != id) continue;
+		Footprint span = { math::FLOAT_MAX, -math::FLOAT_MAX, math::FLOAT_MAX, -math::FLOAT_MAX };
+		foreach (p : course.points_of(element.shape))
+		{
+			frame::Vec3 at = p + element.transform.position;
+			span.x0 = math::min(span.x0, at.x);
+			span.x1 = math::max(span.x1, at.x);
+			span.z0 = math::min(span.z0, at.z);
+			span.z1 = math::max(span.z1, at.z);
+		}
+		return span;
+	}
+	unreachable("the course has no element %s", id);
+}
+
+// At every metre of a grid over the base (offset so that it meets no authored edge), the world has ground, and its
+// surface is a single one: no two shapes are within a millimetre in height with different materials.
+fn void the_census_finds_no_flicker(String name, fixtures::CourseTexts texts, String start)
 {
 	Scene scene;
 	scene.open(texts, start);
 	defer scene.close();
+	Footprint base = footprint_of(&scene.course, "base");
 	int points = 0;
-	for (float x = x0 + CENSUS_OFFSET; x < x1; x += CENSUS_STEP)
+	for (float x = base.x0 + CENSUS_OFFSET; x < base.x1; x += CENSUS_STEP)
 	{
-		for (float z = z0 + CENSUS_OFFSET; z < z1; z += CENSUS_STEP)
+		for (float z = base.z0 + CENSUS_OFFSET; z < base.z1; z += CENSUS_STEP)
 		{
 			Column column = column_at(scene.sim.world, x, z);
+			assert(column.count > 0, "%s: no ground at (%g, %g) of the base", name, x, z);
 			for (usz i = 0; i < column.count; i++)
 			{
 				for (usz j = i + 1; j < column.count; j++)
@@ -327,12 +357,19 @@ fn void the_census_finds_no_flicker(String name, fixtures::CourseTexts texts, St
 			points++;
 		}
 	}
-	assert(points > 100, "%s: the census held %d points", name, points);
+	// A grid of every metre over the whole footprint, less the metre each side loses to the offset.
+	int least = (int)((base.x1 - base.x0 - CENSUS_STEP) * (base.z1 - base.z0 - CENSUS_STEP));
+	assert(points >= least, "%s: the census held %d points, under the %d the base's footprint holds", name, points, least);
 }
 
 fn void the_census_on_the_lanes() @test
 {
-	the_census_finds_no_flicker("lanes", fixtures::lanes_course_texts(), "run_up", -12.0f, 12.0f, -12.0f, 64.0f);
+	the_census_finds_no_flicker("lanes", fixtures::lanes_course_texts(), "run_up");
+}
+
+fn void the_census_on_the_shipped_course() @test
+{
+	the_census_finds_no_flicker("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
 }
 
 // Cubes dropped on the lanes come to rest on the surface, never below it.
@@ -363,31 +400,5 @@ fn void dropped_cubes_rest_on_the_surface() @test
 	{
 		float rest = physics::body_get_position(cube).y - CUBE_HALF - tops[i];
 		assert(math::abs(rest) < REST_TOLERANCE, "cube %d rests %g from its surface", i, rest);
-	}
-}
-
-// A body let go on flat ground at a speed stops after v^2 / (2 mu g), where mu is the product of its friction (1.0) and
-// the surface's.
-fn void a_sliding_body_stops_by_the_surfaces_grip() @test
-{
-	Scene scene;
-	scene.open(fixtures::lanes_course_texts(), "run_up");
-	defer scene.close();
-	float[4] lanes = { 8.0f, 4.0f, 0.0f, -4.0f };
-	float[4] frictions = { 0.9f, 0.55f, 0.4f, 0.12f };
-	float speed = 6.0f;
-	float gravity = -scene.tuning.gravity.y;
-	BodyId[4] cubes;
-	foreach (i, x : lanes)
-	{
-		RayResult ground = ground_at(scene.sim.world, x, 2.0f);
-		cubes[i] = sim_scene::drop_cube(scene.sim.world, { x, ground.point.y + CUBE_HALF + 0.001f, 2.0f }, { 0.0f, 0.0f, speed });
-	}
-	scene.run(7.0f);
-	foreach (i, cube : cubes)
-	{
-		float travelled = physics::body_get_position(cube).z - 2.0f;
-		float expected = speed * speed / (2.0f * frictions[i] * gravity);
-		assert(math::abs(travelled - expected) < 0.1f * expected, "the cube on lane %d stopped after %g m, not %g", i, travelled, expected);
 	}
 }

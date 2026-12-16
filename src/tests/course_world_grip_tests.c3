@@ -84,6 +84,8 @@ fn void a_cube_holds_where_friction_beats_the_slope_and_slides_where_it_loses() 
 	course_world_tests::Scene scene;
 	scene.open(fixtures::slide_course_texts(), "start");
 	defer scene.close();
+	// The shipped dirt factor, not the fixture's old one: the slide is asserted only above 1.25 times it.
+	assert(friction_of(&scene.course, "steep") == shipped_friction("dirt"), "the fixture's dirt is not the shipped dirt");
 	String[2] ramps = { "steep", "gentle" };
 	BodyId[2] cubes;
 	frame::Vec3[2] dropped;
@@ -96,7 +98,20 @@ fn void a_cube_holds_where_friction_beats_the_slope_and_slides_where_it_loses() 
 		dropped[i] = at + (frame::Vec3) { 0.0f, 0.002f, 0.0f } + (frame::Vec3) { 0.0f, 1.0f, 0.0f } * (sim_scene::CUBE_HALF / cosine);
 		cubes[i] = sim_scene::drop_cube(scene.sim.world, dropped[i], { 0.0f, 0.0f, 0.0f });
 	}
-	scene.run(3.0f);
+	// Stepped, so that a cube that passes below the surface at any moment is seen: its centre is never under the ground.
+	float lowest = math::FLOAT_MAX;
+	int steps = (int)(3.0f * scene.tuning.step_hz);
+	for (int s = 0; s < steps; s++)
+	{
+		world::step(scene.sim.world, &scene.sim.settings);
+		foreach (cube : cubes)
+		{
+			physics::Vec3 now = physics::body_get_position(cube);
+			RayResult below = course_world_tests::ground_at(scene.sim.world, now.x, now.z);
+			if (below.hit) lowest = math::min(lowest, now.y - below.point.y);
+		}
+	}
+	assert(lowest > 0.0f, "a cube's centre was %g under the surface", -lowest);
 	int held = 0;
 	int slid = 0;
 	foreach (i, id : ramps)
@@ -104,48 +119,144 @@ fn void a_cube_holds_where_friction_beats_the_slope_and_slides_where_it_loses() 
 		float mu = friction_of(&scene.course, id);
 		float slope = slope_of(&scene.course, id);
 		physics::Vec3 now = physics::body_get_position(cubes[i]);
-		frame::Vec3 where = { now.x, now.y, now.z };
-		float moved = (where - dropped[i]).length();
+		frame::Vec3 moved = (frame::Vec3) { now.x, now.y, now.z } - dropped[i];
+		// Both ramps rise along +z or -z, so the slope's direction is the ramp's z: the travel downhill is measured
+		// along the surface, the horizontal travel over the cosine, which a cube falling through the ramp does not make.
+		float cosine = math::cos(math::atan(slope));
+		float downhill = math::abs(moved.z) / cosine;
+		float across = math::sqrt(moved.x * moved.x + moved.z * moved.z);
 		if (slope < HOLDS_BELOW * mu)
 		{
-			assert(moved < 0.05f, "the cube on \"%s\" (slope %g, mu %g) moved %g m, and should have held", id, slope, mu, moved);
+			assert(across < 0.05f, "the cube on \"%s\" (slope %g, mu %g) moved %g m, and should have held", id, slope, mu, across);
 			held++;
 		}
 		else if (slope > SLIDES_ABOVE * mu)
 		{
-			assert(moved > 1.0f, "the cube on \"%s\" (slope %g, mu %g) moved only %g m, and should have slid", id, slope, mu, moved);
+			assert(downhill >= 1.0f, "the cube on \"%s\" (slope %g, mu %g) went only %g m downhill, and should have slid", id, slope, mu, downhill);
 			slid++;
 		}
 	}
 	assert(held == 1 && slid == 1, "the fixture gives %d holds and %d slides, one of each is wanted", held, slid);
 }
 
-// The shipped grip lanes: a cube let go at 10 m/s on each stops after v^2 / (2 mu g) with the lane's own friction.
-fn void a_cube_stops_on_each_shipped_lane_by_its_friction() @test
+// The material of the shipped course `id`, as shipped.
+fn float shipped_friction(String id)
+{
+	course::Course shipped;
+	defer shipped.free();
+	sim_scene::load_shipped(&shipped);
+	foreach (&material : shipped.materials)
+	{
+		if (material.id.str() == id) return material.friction;
+	}
+	unreachable("the shipped course has no material %s", id);
+}
+
+// The fixture materials that stand for a shipped one (D-G56RCNKVLOCELJNC).
+struct Pair
+{
+	String fixture;
+	String shipped;
+}
+
+const Pair[] PAIRS = {
+	{ "dirt", "dirt" },
+	{ "dry", "asphalt_dry" },
+	{ "wet", "asphalt_wet" },
+	{ "loose", "loose_gravel" },
+	{ "ice", "ice" },
+	{ "concrete", "concrete" },
+};
+
+// The fixture's texts with the friction of each material of the file `file` replaced by the shipped factor of its pair,
+// each replacement shown to have applied; a material with no shipped pair is refused.
+fn fixtures::CourseTexts with_shipped_factors(fixtures::CourseTexts texts, String file)
+{
+	course::Course fixture;
+	defer fixture.free();
+	fixtures::read_course(texts, &fixture);
+	fixtures::CourseTexts replaced = texts;
+	foreach (&material : fixture.materials)
+	{
+		String shipped_id = "";
+		foreach (pair : PAIRS)
+		{
+			if (pair.fixture == material.id.str()) shipped_id = pair.shipped;
+		}
+		assert(shipped_id.len > 0, "the fixture's material \"%s\" has no shipped pair", material.id.str());
+		float factor = shipped_friction(shipped_id);
+		replaced = replaced.mutated(
+			file,
+			string::tformat("\"id\": \"%s\", \"friction\": %g", material.id.str(), material.friction),
+			string::tformat("\"id\": \"%s\", \"friction\": %g", material.id.str(), factor)
+		);
+	}
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(replaced, &loaded);
+	foreach (&material : loaded.materials)
+	{
+		foreach (pair : PAIRS)
+		{
+			if (pair.fixture == material.id.str()) assert(material.friction == shipped_friction(pair.shipped), "the factor of \"%s\" was not replaced", material.id.str());
+		}
+	}
+	return replaced;
+}
+
+// The speed of the stopping checks, and where a body is let go.
+const float SLIDE_SPEED = 8.0f;
+
+// A flat box let go at 8 m/s along +z on the surface of each of `ids` at `xs`, from `from`, stops after v^2 / (2 mu g)
+// within 10 %, mu the friction the course records for the element (a cube tips over where the friction nears 1, and what
+// is measured is the slide).
+fn void stopping_distances_hold(course_world_tests::Scene* scene, String[] ids, float[] xs, float from)
+{
+	float gravity = -scene.tuning.gravity.y;
+	BodyId[8] boxes;
+	foreach (i, id : ids)
+	{
+		RayResult ground = course_world_tests::ground_at(scene.sim.world, xs[i], from);
+		assert(ground.hit);
+		assert(scene.sim.course.elements[element_named(&scene.course, id)].shape.index1 == ground.shape_id.index1, "the ground at x %g is not the top of \"%s\"", xs[i], id);
+		boxes[i] = sim_scene::drop_box(scene.sim.world, { xs[i], ground.point.y + FLAT_HALF_HEIGHT + 0.001f, from }, { 0.0f, 0.0f, SLIDE_SPEED }, 0.2f, FLAT_HALF_HEIGHT, 0.2f, solid::ELEMENT);
+	}
+	scene.run(12.0f);
+	foreach (i, id : ids)
+	{
+		float expected = SLIDE_SPEED * SLIDE_SPEED / (2.0f * friction_of(&scene.course, id) * gravity);
+		float travelled = physics::body_get_position(boxes[i]).z - from;
+		assert(math::abs(travelled - expected) < 0.1f * expected, "the body on \"%s\" stopped after %g m, not %g", id, travelled, expected);
+	}
+}
+
+// The lanes fixture under the shipped factors: dry, wet, loose, ice and, on its base, dirt.
+fn void a_body_stops_on_each_slab_of_the_lanes_by_the_shipped_factor() @test
+{
+	course_world_tests::Scene scene;
+	scene.open(with_shipped_factors(fixtures::lanes_course_texts(), "lanes.json"), "run_up");
+	defer scene.close();
+	String[5] ids = { "lane_dry", "lane_wet", "lane_loose", "lane_ice", "base" };
+	// The base is bare at x = -14, clear of every lane.
+	float[5] xs = { 8.0f, 4.0f, 0.0f, -4.0f, -14.0f };
+	assert(friction_of(&scene.course, "base") == shipped_friction("dirt"));
+	stopping_distances_hold(&scene, ids[..], xs[..], 2.0f);
+}
+
+// The shipped course's grip slabs and its bare base, with the shipped factors as shipped.
+fn void a_body_stops_on_each_shipped_slab_by_its_factor() @test
 {
 	course_world_tests::Scene scene;
 	scene.open(fixtures::shipped_course_texts(), "s5a_standing_runup");
 	defer scene.close();
-	String[4] lanes = { "lane_dry", "lane_wet", "lane_loose", "lane_ice" };
-	float speed = 10.0f;
-	float from = 20.0f;
-	float gravity = -scene.tuning.gravity.y;
-	BodyId[4] cubes;
-	foreach (i, id : lanes)
+	String[5] ids = { "lane_dry", "lane_wet", "lane_loose", "lane_ice", "base" };
+	float[5] xs = { -9.0f, -3.0f, 3.0f, 9.0f, -150.0f };
+	foreach (i, id : ids)
 	{
 		float x = scene.course.elements[element_named(&scene.course, id)].transform.position.x;
-		RayResult ground = physics::world_cast_ray_closest(scene.sim.world, { x, course::MAX_EXTENT, from }, { 0.0f, -2.0f * course::MAX_EXTENT, 0.0f }, solid::seeing(solid::ELEMENT));
-		assert(ground.hit);
-		// A flat box: a cube tips over where the friction nears 1, and what is measured is the slide.
-		cubes[i] = sim_scene::drop_box(scene.sim.world, { x, ground.point.y + FLAT_HALF_HEIGHT + 0.001f, from }, { 0.0f, 0.0f, speed }, 0.2f, FLAT_HALF_HEIGHT, 0.2f);
+		if (id != "base") assert(x == xs[i], "\"%s\" is at x %g, not %g", id, x, xs[i]);
 	}
-	scene.run(10.0f);
-	foreach (i, id : lanes)
-	{
-		float expected = speed * speed / (2.0f * friction_of(&scene.course, id) * gravity);
-		float travelled = physics::body_get_position(cubes[i]).z - from;
-		assert(math::abs(travelled - expected) < 0.1f * expected, "the cube on \"%s\" stopped after %g m, not %g", id, travelled, expected);
-	}
+	stopping_distances_hold(&scene, ids[..], xs[..], 20.0f);
 }
 
 fn String many_materials(int count)

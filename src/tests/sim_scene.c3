@@ -38,11 +38,12 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 // A loose cube of friction 1.0 (the reference tyre of the friction rule), CUBE_HALF to a side's half, at `at`, moving at `velocity`.
 const float CUBE_HALF = 0.1f;
 
-fn physics::BodyId drop_cube(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity) => drop_box(world, at, velocity, CUBE_HALF, CUBE_HALF, CUBE_HALF);
+fn physics::BodyId drop_cube(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity, ulong sees = solid::EVERYTHING) => drop_box(world, at, velocity, CUBE_HALF, CUBE_HALF, CUBE_HALF, sees);
 
 // A box of the same friction and density with half-extents `hx`, `hy`, `hz`. A flat one slides where a cube would tip
-// over on a surface of friction near 1.
-fn physics::BodyId drop_box(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity, float hx, float hy, float hz)
+// over on a surface of friction near 1. It collides with the categories in `sees`, all of them unless a test keeps its
+// many bodies from meeting one another.
+fn physics::BodyId drop_box(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity, float hx, float hy, float hz, ulong sees = solid::EVERYTHING)
 {
 	physics::BodyDef body_def = physics::default_body_def();
 	body_def.body_type = physics::BodyType.DYNAMIC;
@@ -55,6 +56,7 @@ fn physics::BodyId drop_box(physics::WorldId world, frame::Vec3 at, frame::Vec3 
 	shape_def.base_material.friction = 1.0f;
 	shape_def.base_material.restitution = 0.0f;
 	shape_def.filter.category_bits = solid::PROP;
+	shape_def.filter.mask_bits = sees;
 	physics::create_hull_shape(body, &shape_def, &box.base);
 	return body;
 }

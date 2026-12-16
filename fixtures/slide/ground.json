@@ -1,6 +1,6 @@
 {
   "materials": [
-    { "id": "dirt", "friction": 0.65, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.45, 0.33, 0.22] }
+    { "id": "dirt", "friction": 0.839, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.45, 0.33, 0.22] }
   ],
   "elements": [
     { "id": "slab", "material": "dirt",
