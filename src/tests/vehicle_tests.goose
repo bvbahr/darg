@@ -100,6 +100,12 @@ fn an_unsound_cart_is_refused() {
     let valid = fixtures::text(fixtures::CART_PATH);
     refuses(valid, "a drive round a loop", "\"drive\": { \"from\": \"engine\" }", "\"drive\": { \"from\": \"rear_axle\" }",
             "round a loop");
+    refuses(valid, "a fitting resting on itself", "{ \"id\": \"engine\", \"part\": \"cart_engine\", \"at\": [0, 0.5, 1], \"supportedBy\": [\"body\"] }",
+            "{ \"id\": \"engine\", \"part\": \"cart_engine\", \"at\": [0, 0.5, 1], \"supportedBy\": [\"engine\"] }",
+            "fittings[engine].supportedBy: the support runs round a cycle, engine -> engine");
+    refuses(valid, "supports round a cycle of fittings", "\"at\": [0, 0.6, 0], \"supportedBy\": []",
+            "\"at\": [0, 0.6, 0], \"supportedBy\": [\"transfer\"]",
+            "the support runs round a cycle, body -> transfer -> gearbox -> engine -> body");
     refuses(valid, "a drive from no fitting", "\"drive\": { \"from\": \"engine\" }", "\"drive\": { \"from\": \"motor\" }",
             "gearbox].drive.from names motor, which is no other fitting");
     refuses(valid, "an output the split does not have", "\"output\": \"front\"", "\"output\": \"middle\"",

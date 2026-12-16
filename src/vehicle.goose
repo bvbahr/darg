@@ -125,6 +125,7 @@ fn read(v: Vehicle&, a: assembly::Assembly&, vehicles: json::Node&, vehicle: con
         let next = part(p, v, a, i, fittings, items, scope);
         p.parts.push(next);
     }
+    supports_end(p, a, scope);
     admit(p, a, scope);
     plan(v, p, scope);
     roll(v, p, a, scope);
@@ -349,6 +350,55 @@ fn suspension(s: json::Node&, scope: const u8[:]) -> Suspension {
     content::only_keys(s, scope, ["kind", "articulationMetres", "pivot"]);
     return Suspension.Bogie { articulation: content::positive(s, scope, "articulationMetres"),
                               pivot: content::vector(s, scope, "pivot") };
+}
+
+// --- the support graph, checked as skelly checks it (`vehicleBlueprint.ts`, `supportProblems`) -----
+
+// A fitting on the depth-first walk of the support graph, and the next of its supports to follow.
+struct Climb { fitting: i64, next: i64 }
+
+// Every chain of supports ends: no fitting rests, however far down its chain, on itself. The roles that
+// pass down the chains (`rest_on`) would otherwise settle on a build skelly refuses. A support that names
+// no fitting was refused as it was read.
+fn supports_end(p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
+    var climbing: bool[>..] = [];
+    var ended:    bool[>..] = [];
+    for i in p.parts.len {
+        climbing.push(false);
+        ended.push(false);
+    }
+    var path: Climb[>..] = [];
+    for start in p.parts.len {
+        guard !ended[start] else { continue; }
+        climbing[start] = true;
+        path.push(Climb { fitting: start, next: 0 });
+        while path.len > 0 {
+            let top = path.len - 1;
+            let at = path[top];
+            let supports = p.parts[at.fitting].supports;
+            if at.next == supports.count {
+                climbing[at.fitting] = false;
+                ended[at.fitting] = true;
+                path.pop();
+                continue;
+            }
+            path[top].next++;
+            let on = p.supports[supports.first + at.next];
+            if climbing[on] {
+                var cycle: u8[>..] = [];
+                var from = top;
+                while path[from].fitting != on { from--; }
+                for k in from..path.len { cycle.append(str(a.fittings[path[k].fitting].id, " -> ")); }
+                cycle.append(a.fittings[on].id);
+                exception::throw(str(scope, "fittings[", a.fittings[on].id, "].supportedBy: the support runs round a cycle, ",
+                                     cycle));
+            }
+            if !ended[on] {
+                climbing[on] = true;
+                path.push(Climb { fitting: on, next: 0 });
+            }
+        }
+    }
 }
 
 // --- the drive's links, admitted as skelly admits them (`vehicleDriveline.ts`, `admitDrive`) -------
