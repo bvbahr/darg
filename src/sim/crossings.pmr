@@ -632,14 +632,13 @@ fn flight_of(paces: []Pace) -> Flight {
         if pace.distance <= 0.0 {
             set crest = pace
         }
-        if pace.distance >= -probes::FELT {
-            if left == none and not pace.grounded {
-                set left    = some(pace.distance)
-                set rise    = pace.height - before.height
-                set started = before.distance
-            } else if left != none and landed == none and pace.grounded {
-                set landed = some(pace.distance)
-            }
+        // a departure is one within the window about the crossing; a touchdown is looked for as far as the run goes
+        if left == none and not pace.grounded and abs(pace.distance) <= probes::FELT {
+            set left    = some(pace.distance)
+            set rise    = pace.height - before.height
+            set started = before.distance
+        } else if left != none and landed == none and pace.grounded {
+            set landed = some(pace.distance)
         }
         set before = pace
     }
@@ -704,6 +703,8 @@ pub fn compare(runs: Runs) -> Strayed {
     // the surface takes a wheel up a ramp as it goes, so the launch is what the course's wheel rose by in its launch step
     // beyond what the twin's did over the same stretch of the way
     let launch = if let at = rolled.left {
+        // the twin's height is held at its ends, which would make a launch of the clamp
+        assert(rolled.started >= runs.twin[0].distance and at <= runs.twin[runs.twin.len() - 1].distance)
         rolled.rise - (twin_height(runs.twin, at) - twin_height(runs.twin, rolled.started))
     } else {
         0.0

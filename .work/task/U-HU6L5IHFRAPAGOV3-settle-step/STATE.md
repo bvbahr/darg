@@ -84,9 +84,11 @@ wheel left the ground and the twin's did not. Each is named by the shape the whe
 - the base onto the hills, climbing (`hill_g05` 0.1, g10 11.2, g20 37.1, g30 41.4, g45 75.9, g60 99.6, g100 144.4) and the hills onto the base (g05 9.1, g10 20.4, g20 29.9): g05, g10 and g20 climbing (the base onto the hill) also have a launch of 44.3 and a flight of 184.0, 136.8, 48.6, thrown; g30 to g100 are none, none
 - side slopes onto the base (`cross_g10` 20.4, `g20` 29.9) and the base onto `cross_g30` (41.4) and back (46.3): none in launch or flight
 - compound (the window holds the ridge's other foot, 0.5 m or 0.8 m away, so the stray is the profile's, not one foot's): the base onto `w1_ridge_01` and `w1_ridge_16` seam 0.5, launch 57.7, flight 176.6 both; `w2_ridge_01` and `w2_ridge_12` 45.3, 7.9, 31.1 both
-The launch is 44.3 mm to 0.05 mm over slopes of 0.05 to 0.2, measured as the course's wheel's rise in its launch step
-(44.35 mm at `j1_table`, the twin's over the same stretch 0.0005 mm), with the wheel at 3.14 m/s up at the end of the
-step. A full step at 3.14 m/s is 52 mm, so 44.3 mm is 85% of it (a mean of 2.66 m/s over the step); 3.14 m/s is near the
+The launch of the thrown ways (the jump toes `j1`, humps, causeway ramps, ledge 05 and hills g05 to g20 climbing) is
+44.31 to 44.37 mm over slopes of 0.05 to 0.2; the 0.2-slope ledge crests rolled up (`ledge_20_ramp`, `ledge_40_ramp`
+onto their tops) read 42.3 mm, outside that. It is measured as the course's wheel's rise in its launch step. The
+measured example behind the 85%: at `j1_table` the course's wheel rises 44.35 mm in the step (the twin's over the same
+stretch 0.0005 mm) and is at 3.14 m/s up at the end of it. A full step at 3.14 m/s is 52 mm, so 44.35 mm is 85% of it (a mean of 2.66 m/s over the step); 3.14 m/s is near the
 sim's contact push-out speed (`contact.speed` 3.0 in `content/world_settings.json`, Box3D's `contact_speed`), which
 fits a push-out of the wheel out of the next shape at about that speed. That is a fit, not isolated. What is observed,
 of the launch, before and not in it: the course's wheel settles 5.1 mm lower on the box than the twin's on the mesh (0.38888
