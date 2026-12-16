@@ -77,7 +77,7 @@ struct FixtureModel {
 }
 
 let FIXTURE_PART_BODY  = """{"node": "body:compound", "massKg": MASS, "centreOfMass": [1, 0.5, 0.5], "collision": [{"min": [0.5, 0, 0], "max": [1.5, 1, 1]}]}"""
-let FIXTURE_WHEEL_BODY = """{"node": "body:compound", "massKg": MASS, "centreOfMass": [0, 0, 0], "collision": [{"min": [-0.1, -0.4, -0.4], "max": [0.1, 0.4, 0.4]}]}"""
+let FIXTURE_WHEEL_BODY = """{"node": "body:compound", "massKg": MASS, "centreOfMass": [0, 0, 0], "collision": [{"min": [-0.1, -0.4, -0.4], "max": [0.3, 0.4, 0.4]}]}"""
 let FIXTURE_SLOT       = """"stowage": {"slots": [{"id": "wheel", "accepts": ["x"], "frame": {"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}]}"""
 let FIXTURE_SEAT       = """"stowage": {"seats": [{"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}]}"""
 
@@ -89,21 +89,33 @@ fn body_of(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
     return template.replace(mut allocator, "MASS", fmt(mut allocator, "${model.mass}"))
 }
 
-fn sidecar_text(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
-    let stowage = if model.id == "truck_carrier" {
-        fmt(mut allocator, ", ${FIXTURE_SLOT}")
-    } else if model.id == "truck_wheel" {
-        fmt(mut allocator, ", ${FIXTURE_SEAT}")
-    } else {
-        ""
+// The stowage a model carries, the same in its sidecar and in vehicles.json: the carrier's slot and the wheel's seat.
+fn stowage_of(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    return if model.id == {
+        "truck_carrier" => fmt(mut allocator, ", ${FIXTURE_SLOT}")
+        "truck_wheel"   => fmt(mut allocator, ", ${FIXTURE_SEAT}")
+        else            => ""
     }
-    return fmt(mut allocator, "{\"id\": \"${model.id}\", \"file\": \"assets/models/${model.id}.glb\", \"parts\": {\"body\": ${body_of(mut allocator, model)}}${stowage}}")
+}
+
+fn sidecar_text(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    return fmt(mut allocator, "{\"id\": \"${model.id}\", \"file\": \"assets/models/${model.id}.glb\", \"parts\": {\"body\": ${body_of(mut allocator, model)}}${stowage_of(mut allocator, model)}}")
+}
+
+// The entry of vehicles.json for a model.
+fn declared_entry(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    return sidecar_text(mut allocator, model)
+}
+
+// The entry of the manifest for a model.
+fn listed_entry(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    return fmt(mut allocator, "{\"id\": \"${model.id}\", \"path\": \"assets/models/${model.id}.glb\", \"massKg\": ${model.mass}}")
 }
 
 fn models_json(allocator: *mut mem::Allocator) -> Str {
     let mut text = String.with_cap(mut allocator, 1024)
     for index, model in FIXTURE_MODELS {
-        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}{\"id\": \"${model.id}\", \"file\": \"assets/models/${model.id}.glb\", \"parts\": {\"body\": ${body_of(mut allocator, model)}}}"))
+        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}${declared_entry(mut allocator, model)}"))
     }
     return text.as_str()
 }
@@ -111,7 +123,7 @@ fn models_json(allocator: *mut mem::Allocator) -> Str {
 fn manifest_json(allocator: *mut mem::Allocator) -> Str {
     let mut text = String.with_cap(mut allocator, 1024)
     for index, model in FIXTURE_MODELS {
-        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}{\"id\": \"${model.id}\", \"path\": \"assets/models/${model.id}.glb\", \"massKg\": ${model.mass}}"))
+        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}${listed_entry(mut allocator, model)}"))
     }
     return fmt(mut allocator, "{\"models\": [${text.as_str()}], \"vehicles\": [{\"id\": \"truck\", \"path\": \"${FIXTURE_PLACEMENTS_PATH}\"}]}")
 }
@@ -140,10 +152,11 @@ fn placements_json() -> Str {
 
 // The fixture's texts and files, which a test spoils one place of before it assembles them.
 struct Fixture {
-    vehicles:   Str,
-    manifest:   Str,
-    placements: Str,
-    pack:       Array[assembly::PackFile],
+    vehicles:    Str,
+    manifest:    Str,
+    placements:  Str,
+    pack:        Array[assembly::PackFile],
+    typed_wheel: Str,   // the wheel's sidecar the typed vehicle's radius is read from
 }
 
 fn Fixture.valid(allocator: *mut mem::Allocator) -> Fixture {
@@ -153,7 +166,7 @@ fn Fixture.valid(allocator: *mut mem::Allocator) -> Fixture {
         mut pack.push(mut allocator, assembly::PackFile(path = assembly::sidecar_path(mut allocator, model.id), bytes = sidecar_text(mut allocator, model).as_bytes()))
         mut pack.push(mut allocator, assembly::PackFile(path = assembly::model_path(mut allocator, model.id), bytes = glb_fixture::valid_bytes(mut allocator)))
     }
-    return Fixture(vehicles = vehicles, manifest = manifest_json(mut allocator), placements = placements_json(), pack = pack)
+    return Fixture(vehicles = vehicles, manifest = manifest_json(mut allocator), placements = placements_json(), pack = pack, typed_wheel = sidecar_text(mut allocator, FIXTURE_MODELS[9]))
 }
 
 // The fixture with `from` read as `to` in one place of the file called `file`: vehicles.json, the manifest, the
@@ -194,8 +207,9 @@ fn Fixture.without(allocator: *mut mem::Allocator, path: Str) -> Fixture {
 }
 
 fn blueprint_of(allocator: *mut mem::Allocator, fixture: *Fixture) -> vehicle::Vehicle {
-    let wheel = sidecar_text(mut allocator, FIXTURE_MODELS[9])
-    return vehicle::Vehicle.parse(mut allocator, fixture.vehicles, "truck", wheel) orelse err { panic("${err}") }
+    return vehicle::Vehicle.parse(mut allocator, fixture.vehicles, "truck", fixture.typed_wheel) orelse err {
+        panic("${err}")
+    }
 }
 
 // The assembly of `fixture`, or the refusal's text.
@@ -278,10 +292,17 @@ fn assembled(fixture: *Fixture, allocator: *mut mem::Allocator) -> assembly::Ass
     let far_wheel  = built.wheels[1]
     assert(near_wheel.fitting == "front_near" and far_wheel.fitting == "front_far")
     assert(near(near_wheel.hub.x, -0.7) and near(far_wheel.hub.x, 0.7))
-    assert(near(near_wheel.radius, 0.4) and near(near_wheel.width, 0.2))
+    assert(near(near_wheel.radius, 0.4) and near(near_wheel.width, 0.4))
     assert(near(near_wheel.body.mass_kg, 20.0) and near(near_wheel.body.inertia.x, 20.0 * 0.16 / 2.0))
-    assert(near(near_wheel.body.inertia.y, 20.0 * (3.0 * 0.16 + 0.04) / 12.0))
-    assert(near(near_wheel.body.boxes[0].max.y, 0.4))
+    assert(near(near_wheel.body.inertia.y, 20.0 * (3.0 * 0.16 + 0.16) / 12.0))
+    // the box reaches 0.1 to one side of the hub and 0.3 to the other: the far wheel's is the near one's reflected in x
+    let near_box = near_wheel.body.boxes[0]
+    let far_box  = far_wheel.body.boxes[0]
+    assert(near(near_box.min.x, -0.1) and near(near_box.max.x, 0.3))
+    assert(near(far_box.min.x, -0.3) and near(far_box.max.x, 0.1))
+    assert(near(far_box.min.y, near_box.min.y) and near(far_box.max.y, near_box.max.y))
+    assert(near(far_box.min.z, near_box.min.z) and near(far_box.max.z, near_box.max.z))
+    assert(near(far_wheel.body.inertia.x, near_wheel.body.inertia.x))
 }
 
 #alloc fn test_every_fitting_is_drawn_with_the_turn_of_its_site() {
@@ -421,17 +442,148 @@ fn assembled(fixture: *Fixture, allocator: *mut mem::Allocator) -> assembly::Ass
     assert(refusal_of(&mut arena, &fixture) == "vehicles.json: fittings \"carrier\".mirror must be false for a part that holds a wheel")
 }
 
+// The refusal of the fixture with `from` read as `to` in the pack's file `file` and in vehicles.json alike, which
+// is the one change skelly's two sources can agree on, for the parity checks to let it by.
+fn refusal_agreed(arena: *mut mem::Arena, from: Str, to: Str, file: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let mut fixture   = Fixture.valid(&mut allocator)
+    mut fixture.edit(&mut allocator, from, to, file)
+    mut fixture.edit(&mut allocator, from, to, "vehicles")
+    return refusal_of(mut arena, &fixture)
+}
+
+let FIXTURE_SLOT_FRAME = """"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]"""
+let FIXTURE_SEAT_FRAME = """"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]"""
+let FIXTURE_CARRIER    = "things/truck_carrier.model.json"
+let FIXTURE_WHEEL_FILE = "things/truck_wheel.model.json"
+
 #alloc fn test_a_carrier_without_the_wheel_slot_is_refused() {
     let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
-    assert(refusal_edited(&mut arena, "\"slots\": [{\"id\": \"wheel\"", "\"slots\": [{\"id\": \"rack\"", "things/truck_carrier.model.json") == "things/truck_carrier.model.json: stowage.slots must have the slot wheel")
+    assert(refusal_agreed(&mut arena, "\"slots\": [{\"id\": \"wheel\"", "\"slots\": [{\"id\": \"rack\"", FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots must have the slot wheel")
 }
 
 #alloc fn test_a_slot_that_faces_away_from_the_wheels_seat_is_refused() {
     let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
-    assert(refusal_edited(&mut arena, "\"normal\": [1, 0, 0]", "\"normal\": [-1, 0, 0]", "things/truck_carrier.model.json") == "things/truck_carrier.model.json: stowage.slots[0].frame must face the way the wheel's seat does, at its origin")
+    assert(refusal_agreed(&mut arena, """"position": [0.3, 0, 0], "normal": [1, 0, 0]""", """"position": [0.3, 0, 0], "normal": [-1, 0, 0]""", FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must face the way the wheel's seat does, at its origin")
 }
 
 #alloc fn test_a_wheel_that_has_no_seat_is_refused() {
     let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
-    assert(refusal_edited(&mut arena, "\"seats\"", "\"unseated\"", "things/truck_wheel.model.json") == "things/truck_wheel.model.json: stowage.seats must have the one seat of the wheel")
+    assert(refusal_agreed(&mut arena, "\"seats\"", "\"unseated\"", FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: stowage.seats must have the one seat of the wheel")
+}
+
+#alloc fn test_a_slot_with_a_horizontal_up_is_refused_though_both_frames_match() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let sideways = """"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 1]"""
+    assert(refusal_agreed(&mut arena, FIXTURE_SLOT_FRAME, sideways, FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+}
+
+#alloc fn test_a_slot_with_no_up_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let absent = """"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 0]"""
+    assert(refusal_agreed(&mut arena, FIXTURE_SLOT_FRAME, absent, FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+}
+
+#alloc fn test_a_slot_with_no_normal_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let absent = """"position": [0.3, 0, 0], "normal": [0, 0, 0], "up": [0, 1, 0]"""
+    assert(refusal_agreed(&mut arena, FIXTURE_SLOT_FRAME, absent, FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+}
+
+#alloc fn test_a_seat_with_a_horizontal_up_is_refused_by_the_wheels_file() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let sideways = """"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 1]"""
+    assert(refusal_agreed(&mut arena, FIXTURE_SEAT_FRAME, sideways, FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: stowage.seats[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+}
+
+#alloc fn test_a_slot_that_takes_another_standard_than_the_wheels_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_agreed(&mut arena, "\"standard\": \"x\"", "\"standard\": \"y\"", FIXTURE_WHEEL_FILE) == "things/truck_carrier.model.json: stowage.slots[0].accepts must take the standard y of truck_wheel's seat")
+}
+
+#alloc fn test_vehicles_json_that_moves_the_slot_is_refused_naming_the_model_and_field() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, """"position": [0.3, 0, 0]""", """"position": [0.4, 0, 0]""", "vehicles") == "vehicles.json: models \"truck_carrier\".stowage.slots[0].frame must be the sidecar's")
+}
+
+#alloc fn test_a_sidecar_that_moves_the_slot_is_refused_the_same_way() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, """"position": [0.3, 0, 0]""", """"position": [0.4, 0, 0]""", FIXTURE_CARRIER) == "vehicles.json: models \"truck_carrier\".stowage.slots[0].frame must be the sidecar's")
+}
+
+#alloc fn test_vehicles_json_that_renames_the_slot_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"slots\": [{\"id\": \"wheel\"", "\"slots\": [{\"id\": \"rack\"", "vehicles") == "vehicles.json: models \"truck_carrier\".stowage.slots[0].id must be wheel, the sidecar's")
+}
+
+#alloc fn test_vehicles_json_that_changes_what_the_slot_accepts_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, """"accepts": ["x"]""", """"accepts": ["y"]""", "vehicles") == "vehicles.json: models \"truck_carrier\".stowage.slots[0].accepts must be the sidecar's")
+}
+
+#alloc fn test_vehicles_json_that_changes_the_seat_standard_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"standard\": \"x\"", "\"standard\": \"y\"", "vehicles") == "vehicles.json: models \"truck_wheel\".stowage.seats[0].standard must be x, the sidecar's")
+}
+
+#alloc fn test_vehicles_json_that_moves_the_seat_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, FIXTURE_SEAT_FRAME, """"standard": "x", "frame": {"position": [0.1, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]""", "vehicles") == "vehicles.json: models \"truck_wheel\".stowage.seats[0].frame must be the sidecar's")
+}
+
+#alloc fn test_vehicles_json_without_the_seat_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, """, "stowage": {"seats": [{"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}]}""", "", "vehicles") == "vehicles.json: models \"truck_wheel\".stowage.seats must have the sidecar's 1 seats, not 0")
+}
+
+#alloc fn test_a_wheel_that_moved_with_vehicles_json_but_not_the_typed_radius_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let lower = """"min": [-0.1, -0.5, -0.4]"""
+    assert(refusal_agreed(&mut arena, """"min": [-0.1, -0.4, -0.4]""", lower, FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: parts.body.collision must reach 0.4 below the hub, the typed vehicle's radius, not 0.5")
+}
+
+#alloc fn test_a_wheel_whose_collision_stays_above_the_hub_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let raised = """"min": [-0.1, 0.1, -0.4]"""
+    assert(refusal_agreed(&mut arena, """"min": [-0.1, -0.4, -0.4]""", raised, FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: parts.body.collision must reach below the hub")
+}
+
+#alloc fn test_a_spinning_fitting_that_is_stowed_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut fixture   = Fixture.valid(&mut allocator)
+    mut fixture.edit(&mut allocator, """"at": [-0.7, 0.4, 1.3], "spin": true,""", """"at": [-0.7, 0.4, 1.3], "spin": true, "stowed": {"wheel": "truck_wheel"},""", "vehicles")
+    mut fixture.edit(&mut allocator, """{"id": "front_near", "part": "truck_wheel", "at": [-0.7, 0.4, 1.3]}""", """{"id": "front_near", "part": "truck_wheel", "at": [-0.7, 0.4, 1.3], "stowed": {"wheel": "truck_wheel"}}""", "placements")
+    assert(refusal_of(&mut arena, &fixture) == "vehicles.json: fittings \"front_near\".stowed must be absent for a spinning fitting, which is a body of its own")
+}
+
+let FIXTURE_COPY = FixtureModel(id = "truck_plate", mass = 99.0)
+
+#alloc fn test_a_model_declared_twice_in_vehicles_json_is_refused_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let copy = declared_entry(&mut allocator, FIXTURE_COPY)
+    let last = declared_entry(&mut allocator, FIXTURE_MODELS[9])
+    let want = "vehicles.json: models \"truck_plate\".id must be declared once"
+    assert(refusal_edited(&mut arena, """"models": [""", fmt(&mut allocator, "\"models\": [${copy},"), "vehicles") == want)
+    assert(refusal_edited(&mut arena, last, fmt(&mut allocator, "${last},${copy}"), "vehicles") == want)
+}
+
+#alloc fn test_a_model_listed_twice_in_the_manifest_is_refused_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let copy = listed_entry(&mut allocator, FIXTURE_COPY)
+    let want = "manifest.json: models \"truck_plate\".id must be listed once"
+    assert(refusal_edited(&mut arena, """{"models": [""", fmt(&mut allocator, "{\"models\": [${copy},"), "manifest") == want)
+    assert(refusal_edited(&mut arena, "], \"vehicles\"", fmt(&mut allocator, ",${copy}], \"vehicles\""), "manifest") == want)
+}
+
+#alloc fn test_a_vehicle_listed_twice_in_the_manifest_is_refused_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let other  = """{"id": "truck", "path": "vehicles/other.placements.json"}"""
+    let listed = """{"id": "truck", "path": "vehicles/truck.placements.json"}"""
+    let want   = "manifest.json: vehicles \"truck\".id must be listed once"
+    assert(refusal_edited(&mut arena, listed, fmt(&mut allocator, "${other}, ${listed}"), "manifest") == want)
+    assert(refusal_edited(&mut arena, listed, fmt(&mut allocator, "${listed}, ${other}"), "manifest") == want)
 }

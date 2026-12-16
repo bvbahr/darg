@@ -42,24 +42,28 @@ pub fn check_sites(allocator: *mut mem::Allocator, document: Str, sites: Array[p
 
 // The manifest lists the vehicle `blueprint` at the path the placements were read from.
 pub fn check_manifest_path(allocator: *mut mem::Allocator, blueprint: Str, path: Str, manifest: Str) -> Nothing | reader::LoadError {
-    let mut root    = reader::Reader.open(mut allocator, MANIFEST_DOCUMENT, manifest) orelse return
-    let mut entries = mut root.objects(mut allocator, "vehicles") orelse return
+    let mut root         = reader::Reader.open(mut allocator, MANIFEST_DOCUMENT, manifest) orelse return
+    let mut entries      = mut root.objects(mut allocator, "vehicles") orelse return
+    let mut listed: ?Str = none
     for mut entry in &mut entries {
         let id = mut entry.text("id") orelse return
         if id != blueprint {
             continue
         }
-        let listed = mut entry.text("path") orelse return
-        if listed != path {
-            return reader::Invalid(document = MANIFEST_DOCUMENT, section = fmt(mut allocator, "vehicles \"${id}\""), key = "path", why = reader::Why.Rule(must = fmt(mut allocator, "be ${path}, where the placements were read")))
+        if listed != none {
+            return reader::Invalid(document = MANIFEST_DOCUMENT, section = fmt(mut allocator, "vehicles \"${id}\""), key = "id", why = reader::Why.Rule(must = "be listed once"))
         }
-        return
+        set listed = some(mut entry.text("path") orelse return)
     }
-    return reader::Invalid(document = MANIFEST_DOCUMENT, section = "", key = "vehicles", why = reader::Why.Rule(must = fmt(mut allocator, "list the vehicle ${blueprint}")))
+    let at = listed orelse return reader::Invalid(document = MANIFEST_DOCUMENT, section = "", key = "vehicles", why = reader::Why.Rule(must = fmt(mut allocator, "list the vehicle ${blueprint}")))
+    if at != path {
+        return reader::Invalid(document = MANIFEST_DOCUMENT, section = fmt(mut allocator, "vehicles \"${blueprint}\""), key = "path", why = reader::Why.Rule(must = fmt(mut allocator, "be ${path}, where the placements were read")))
+    }
 }
 
 // Every sidecar against skelly's `models` entry of the same id, and the mass and path of each against the
-// manifest's. Only the part of each document the assembly takes is compared; stowage is read from the sidecar.
+// manifest's. Only the part of each document the assembly takes is compared: the body and the stowage. A model
+// declared twice is refused, whichever of its entries agrees with the sidecar.
 pub fn check_models(allocator: *mut mem::Allocator, sidecars: Array[sidecar::Sidecar], vehicles: Str, manifest: Str) -> Nothing | reader::LoadError {
     let declared = declared_models(mut allocator, vehicles, sidecars) orelse return
     for index in 0..sidecars.len() {
@@ -84,6 +88,7 @@ struct Declared {
     mass_kg: f32,
     centre:  vecmath::Vec3,
     boxes:   Array[sidecar::Box],
+    stowage: sidecar::Stowage,
 }
 
 // What the manifest says of a model.
@@ -113,6 +118,57 @@ fn agree_with_skelly(allocator: *mut mem::Allocator, model: *sidecar::Sidecar, d
             return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "parts.body.collision[${index}]"), "be the sidecar's")
         }
     }
+    agree_on_stowage(mut allocator, model, declared) orelse return
+}
+
+// The slots and seats of skelly's entry against the sidecar's: the same ones, in the same order, with the same
+// standards and frames, for the spare's pose and what fits where come from them.
+fn agree_on_stowage(allocator: *mut mem::Allocator, model: *sidecar::Sidecar, declared: *Declared) -> Nothing | reader::Invalid {
+    let have = model.stowage
+    let said = declared.stowage
+    if said.slots.len() != have.slots.len() {
+        return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, "stowage.slots", fmt(mut allocator, "have the sidecar's ${have.slots.len()} slots, not ${said.slots.len()}"))
+    }
+    if said.seats.len() != have.seats.len() {
+        return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, "stowage.seats", fmt(mut allocator, "have the sidecar's ${have.seats.len()} seats, not ${said.seats.len()}"))
+    }
+    for index in 0..have.slots.len() {
+        let key = fmt(mut allocator, "stowage.slots[${index}]")
+        if said.slots[index].id != have.slots[index].id {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "${key}.id"), fmt(mut allocator, "be ${have.slots[index].id}, the sidecar's"))
+        }
+        if not same_texts(said.slots[index].accepts, have.slots[index].accepts) {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "${key}.accepts"), "be the sidecar's")
+        }
+        if differ(said.slots[index].frame, have.slots[index].frame) {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "${key}.frame"), "be the sidecar's")
+        }
+    }
+    for index in 0..have.seats.len() {
+        let key = fmt(mut allocator, "stowage.seats[${index}]")
+        if said.seats[index].standard != have.seats[index].standard {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "${key}.standard"), fmt(mut allocator, "be ${have.seats[index].standard}, the sidecar's"))
+        }
+        if differ(said.seats[index].frame, have.seats[index].frame) {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, model.id, fmt(mut allocator, "${key}.frame"), "be the sidecar's")
+        }
+    }
+}
+
+fn differ(a: sidecar::Frame, b: sidecar::Frame) -> bool {
+    return a.position != b.position or a.normal != b.normal or a.upward != b.upward
+}
+
+fn same_texts(a: Array[Str], b: Array[Str]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for index in 0..a.len() {
+        if a[index] != b[index] {
+            return false
+        }
+    }
+    return true
 }
 
 // The `models` entries of vehicles.json that the sidecars name, in the sidecars' order.
@@ -123,6 +179,10 @@ fn declared_models(allocator: *mut mem::Allocator, text: Str, sidecars: Array[si
     for mut entry in &mut entries {
         let id    = mut entry.text("id")        orelse return
         let index = sidecar_index(sidecars, id) orelse continue
+        if found[index] != none {
+            return model_differs(mut allocator, VEHICLES_DOCUMENT, id, "id", "be declared once")
+        }
+        let stowage = sidecar::Stowage.read(mut allocator, mut entry) orelse return
         let mut body = {
             let mut parts = mut entry.section(mut allocator, "parts") orelse return
             mut parts.section(mut allocator, "body") orelse return
@@ -141,6 +201,7 @@ fn declared_models(allocator: *mut mem::Allocator, text: Str, sidecars: Array[si
             mass_kg = mut body.float("massKg", 0.0, 1000000.0) orelse return,
             centre  = mut body.vec3("centreOfMass", -1000.0, 1000.0) orelse return,
             boxes   = read,
+            stowage = stowage,
         ))
     }
     let mut out = Array[Declared].with_cap(mut allocator, sidecars.len())
@@ -157,8 +218,11 @@ fn listed_models(allocator: *mut mem::Allocator, text: Str, sidecars: Array[side
     let mut entries               = mut root.objects(mut allocator, "models") orelse return
     let mut found: Array[?Listed] = sidecars.iter().map_into_array(mut allocator, { _ => none })
     for mut entry in &mut entries {
-        let id           = mut entry.text("id")        orelse return
-        let index        = sidecar_index(sidecars, id) orelse continue
+        let id    = mut entry.text("id")        orelse return
+        let index = sidecar_index(sidecars, id) orelse continue
+        if found[index] != none {
+            return model_differs(mut allocator, MANIFEST_DOCUMENT, id, "id", "be listed once")
+        }
         set found[index] = some(Listed(
             path    = mut entry.text("path") orelse return,
             mass_kg = mut entry.float("massKg", 0.0, 1000000.0) orelse return,

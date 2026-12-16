@@ -222,23 +222,25 @@ fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicl
     assert(chassis.boxes.len() == 742)
 }
 
-#alloc fn test_the_chassis_and_the_four_wheels_are_skellys_1687_kilograms_about_one_centre() {
+#alloc fn test_the_whole_build_of_72_parts_is_skellys_1687_kilograms_about_one_centre() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let fetched = Fetched.find(&mut allocator) orelse return
     let car     = classic_4x4(&mut allocator, &fetched)
     let built   = assembled_4x4(&mut allocator, &fetched, &car)
-    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 5)
-    mut pieces.push(&mut allocator, mass::Piece(mass_kg = built.chassis.mass_kg, centre = built.chassis.centre, boxes = built.chassis.boxes))
-    for wheel in built.wheels {
-        let boxes: Array[sidecar::Box] = wheel.body.boxes.iter().map_into_array(&mut allocator, { box =>
-            sidecar::Box(min = box.min + wheel.hub, max = box.max + wheel.hub)
-        })
-        mut pieces.push(&mut allocator, mass::Piece(mass_kg = wheel.body.mass_kg, centre = wheel.body.centre + wheel.hub, boxes = boxes))
-    }
+    // skelly spreads each part's mass over its own boxes, wheels and spare included, so the whole row is the
+    // 72 parts each placed as drawn, and not the chassis and the wheels as one piece each
+    assert(built.parts.len() == 72)
+    let pieces: Array[mass::Piece] = built.parts.iter().map_into_array(&mut allocator, { part =>
+        mass::Piece.place(&mut allocator, built.models[part.model].sidecar.body, part.at, part.turn)
+    })
     let whole = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
     assert(within(whole.mass_kg, 1687.0, 0.1))
     assert(within(whole.centre.x, -0.023, 0.001) and within(whole.centre.y, 0.641, 0.001) and within(whole.centre.z, 0.083, 0.001))
+    assert(within_percent(whole.inertia.x, 3068.0))
+    assert(within_percent(whole.inertia.y, 3206.0))
+    assert(within_percent(whole.inertia.z, 655.0))
+    assert(whole.boxes.len() == 750)
 }
 
 #alloc fn test_the_four_road_wheels_are_bodies_of_their_own_at_their_hubs() {

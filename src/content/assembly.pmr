@@ -105,7 +105,10 @@ pub fn Assembly.build(allocator: *mut mem::Allocator, car: *vehicle::Vehicle, bl
         let turn  = if fitted.mirror then mass::Turn.Mirrored else mass::Turn.None
         mut parts.push(mut allocator, Placed(fitting = fitted.id, model = model, at = fitted.at, turn = turn))
         if let wheel = road_wheel_of(car, fitted.id) {
-            mut wheels.push(mut allocator, RoadWheel.of(mut allocator, wheel, models[model], turn))
+            if let _ = fitted.wheel {
+                return reader::Invalid(document = parity::VEHICLES_DOCUMENT, section = fmt(mut allocator, "fittings \"${fitted.id}\""), key = "stowed", why = reader::Why.Rule(must = "be absent for a spinning fitting, which is a body of its own"))
+            }
+            mut wheels.push(mut allocator, RoadWheel.of(mut allocator, wheel, models[model], turn) orelse return)
             continue
         }
         mut pieces.push(mut allocator, mass::Piece.place(mut allocator, models[model].sidecar.body, fitted.at, turn))
@@ -162,9 +165,18 @@ fn road_wheel_of(car: *vehicle::Vehicle, fitting: Str) -> ?vehicle::Wheel {
     return none
 }
 
-// The road wheel `wheel`, whose model is `model`: a body about its hub.
-fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Model, turn: mass::Turn) -> RoadWheel {
-    let piece = mass::Piece.place(mut allocator, model.sidecar.body, vecmath::ZERO3, turn)
+// The road wheel `wheel`, whose model is `model`: a body about its hub. Its rolling radius is the depth of its
+// lowest box below the hub, which must be the typed vehicle's: that radius was read from a sidecar of its own, so
+// a pack and a vehicles.json that moved together would leave it stale, and the disc's inertia with it.
+fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Model, turn: mass::Turn) -> RoadWheel | reader::Invalid {
+    let piece  = mass::Piece.place(mut allocator, model.sidecar.body, vecmath::ZERO3, turn)
+    let radius = -piece.boxes.iter().fold(piece.boxes[0].min.y, { low, box => min(low, box.min.y) })
+    if radius <= 0.0 {
+        return reader::Invalid(document = sidecar_path(mut allocator, model.id), section = "parts.body", key = "collision", why = reader::Why.Rule(must = "reach below the hub"))
+    }
+    if abs(radius - wheel.radius) > RADIUS_TOLERANCE {
+        return reader::Invalid(document = sidecar_path(mut allocator, model.id), section = "parts.body", key = "collision", why = reader::Why.Rule(must = fmt(mut allocator, "reach ${wheel.radius} below the hub, the typed vehicle's radius, not ${radius}")))
+    }
     let width = {
         let mut low  = piece.boxes[0].min.x
         let mut high = piece.boxes[0].max.x
@@ -177,35 +189,60 @@ fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Mo
     return RoadWheel(
         fitting = wheel.fitting,
         hub     = wheel.at,
-        radius  = wheel.radius,
+        radius  = radius,
         width   = width,
         body    = mass::Rigid(
             mass_kg = piece.mass_kg,
             centre  = piece.centre,
-            inertia = mass::disc_inertia(piece.mass_kg, wheel.radius, width),
+            inertia = mass::disc_inertia(piece.mass_kg, radius, width),
             boxes   = piece.boxes,
         ),
     )
 }
 
+// How far the two radii of a wheel may differ: the same box corners through two paths of f32 arithmetic.
+let RADIUS_TOLERANCE: f32 = 0.00001
+let FRAME_TOLERANCE: f32  = 0.0001
+
 // Where the wheel `item`, held by `holder`, sits: skelly's `seatedPose` of a wheel in the holder's slot is a half
-// turn about up and the slot's position, when the wheel's seat is at its origin and the two frames face the same
-// way. Any other seating is refused, for no part of this vehicle needs it.
+// turn about up and the slot's position, when the wheel's seat is at its origin, the slot takes the wheel's
+// standard, and the two frames face the same way with up vertical and the normal horizontal: a half turn about
+// the world's up then turns the wheel's face to the slot's. Any other seating is refused, for no part of this
+// vehicle needs it.
 fn seat(allocator: *mut mem::Allocator, holder: vehicle::Fitted, model: Model, item: Model) -> vecmath::Vec3 | reader::Invalid {
     let sidecar_file = sidecar_path(mut allocator, model.id)
+    let seat_file    = sidecar_path(mut allocator, item.id)
     if holder.mirror {
         return reader::Invalid(document = parity::VEHICLES_DOCUMENT, section = fmt(mut allocator, "fittings \"${holder.id}\""), key = "mirror", why = reader::Why.Rule(must = "be false for a part that holds a wheel"))
     }
-    let slot = model.sidecar.slots.index_of_where({ slot => slot.id == placements::WHEEL_SLOT }) orelse {
+    let slot_at = model.sidecar.stowage.slots.index_of_where({ slot => slot.id == placements::WHEEL_SLOT }) orelse {
         return reader::Invalid(document = sidecar_file, section = "stowage", key = "slots", why = reader::Why.Rule(must = fmt(mut allocator, "have the slot ${placements::WHEEL_SLOT}")))
     }
-    if item.sidecar.seats.len() != 1 {
-        return reader::Invalid(document = sidecar_path(mut allocator, item.id), section = "stowage", key = "seats", why = reader::Why.Rule(must = "have the one seat of the wheel"))
+    if item.sidecar.stowage.seats.len() != 1 {
+        return reader::Invalid(document = seat_file, section = "stowage", key = "seats", why = reader::Why.Rule(must = "have the one seat of the wheel"))
     }
-    let slot_frame = model.sidecar.slots[slot].frame
-    let seat_frame = item.sidecar.seats[0]
-    if slot_frame.normal != seat_frame.normal or slot_frame.upward != seat_frame.upward or seat_frame.position != vecmath::ZERO3 {
-        return reader::Invalid(document = sidecar_file, section = fmt(mut allocator, "stowage.slots[${slot}]"), key = "frame", why = reader::Why.Rule(must = "face the way the wheel's seat does, at its origin"))
+    let slot         = model.sidecar.stowage.slots[slot_at]
+    let seat         = item.sidecar.stowage.seats[0]
+    let slot_section = fmt(mut allocator, "stowage.slots[${slot_at}]")
+    if not slot.accepts.contains(seat.standard) {
+        return reader::Invalid(document = sidecar_file, section = slot_section, key = "accepts", why = reader::Why.Rule(must = fmt(mut allocator, "take the standard ${seat.standard} of ${item.id}'s seat")))
     }
-    return holder.at + slot_frame.position
+    if not upright(slot.frame) {
+        return reader::Invalid(document = sidecar_file, section = slot_section, key = "frame", why = reader::Why.Rule(must = "have a vertical up and a horizontal unit normal, the one pose a wheel is seated in"))
+    }
+    if not upright(seat.frame) {
+        return reader::Invalid(document = seat_file, section = "stowage.seats[0]", key = "frame", why = reader::Why.Rule(must = "have a vertical up and a horizontal unit normal, the one pose a wheel is seated in"))
+    }
+    if slot.frame.normal != seat.frame.normal or slot.frame.upward != seat.frame.upward or seat.frame.position != vecmath::ZERO3 {
+        return reader::Invalid(document = sidecar_file, section = slot_section, key = "frame", why = reader::Why.Rule(must = "face the way the wheel's seat does, at its origin"))
+    }
+    return holder.at + slot.frame.position
+}
+
+// A frame whose up is the world's and whose normal is a unit direction in the horizontal plane.
+fn upright(frame: sidecar::Frame) -> bool {
+    let flat     = frame.normal.x * frame.normal.x + frame.normal.z * frame.normal.z
+    let vertical = abs(frame.upward.x) < FRAME_TOLERANCE and abs(frame.upward.y - 1.0) < FRAME_TOLERANCE and abs(frame.upward.z) < FRAME_TOLERANCE
+    let level    = abs(frame.normal.y) < FRAME_TOLERANCE and abs(flat - 1.0) < FRAME_TOLERANCE
+    return vertical and level
 }
