@@ -9,6 +9,10 @@
 // Not bound, on purpose: the contact filter and pre-solve callbacks (D-PV3AU6XJN4FGTJT5), which are
 // b3World_SetCustomFilterCallback and b3World_SetPreSolveCallback; Box3D's own task system is used, so no task
 // callbacks either. Contact data joins this file with the slice that first calls it.
+//
+// A function declared here is also named, by its C symbol, in the audited list of toolchain/sim-boundary.json: the
+// simulation may import this module, so the list is what keeps a clock, a file or a thread from it, and a declaration
+// the list lacks is refused by mise-tasks/boundary.
 module darg::physics;
 
 // ---- world ----

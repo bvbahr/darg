@@ -33,6 +33,7 @@ fn void the_fixture_is_read() @test
 	tuning::Tuning loaded = fixtures::read_tuning();
 	assert(loaded.step_hz == 60);
 	assert(loaded.gravity.y == -9.81f);
+	assert(loaded.sub_steps == 4 && loaded.workers == 2);
 	assert(loaded.vehicle.blueprint.str() == "classic_4x4");
 	assert(loaded.vehicle.start.str() == "start");
 	assert(loaded.vehicle.steering.max_torque == 1500.0f);
@@ -42,11 +43,30 @@ fn void the_fixture_is_read() @test
 	assert(loaded.stand_in.push == 10.0f && loaded.stand_in.brake == 16.0f && loaded.stand_in.rolling_drag == 0.6f);
 }
 
+fn void the_solver_limits_are_accepted_at_the_bound_and_refused_above_it() @test
+{
+	@pool()
+	{
+		String text = fixtures::replaced(fixtures::replaced(fixtures::tuning_text(), "\"sub_steps\": 4", "\"sub_steps\": 1000"), "\"workers\": 2", "\"workers\": 32");
+		tuning::Tuning loaded;
+		content::Refusal refusal;
+		assert(tuning::load(text, &loaded, &refusal), "%s", refusal.message());
+		assert(loaded.sub_steps == tuning::MAX_SUB_STEPS && loaded.workers == tuning::MAX_WORKERS);
+	};
+	refuses("one sub-step beyond the solver's limit", "\"sub_steps\": 4", "\"sub_steps\": 1001", "sub_steps must be from 1 to 1000");
+}
+
 fn void a_value_out_of_range_is_refused() @test
 {
 	refuses("step_hz is zero", "\"step_hz\": 60", "\"step_hz\": 0", "step_hz");
 	refuses("step_hz is not a whole number", "\"step_hz\": 60", "\"step_hz\": 60.5", "step_hz must be an integer");
 	refuses("step_hz is beyond the fastest step", "\"step_hz\": 60", "\"step_hz\": 1001", "step_hz must be from 1 to");
+	refuses("no solver sub-steps", "\"sub_steps\": 4", "\"sub_steps\": 0", "sub_steps must be from 1 to");
+	refuses("a negative count of solver sub-steps", "\"sub_steps\": 4", "\"sub_steps\": -1", "sub_steps must be from 1 to");
+	refuses("a fractional count of solver sub-steps", "\"sub_steps\": 4", "\"sub_steps\": 4.5", "sub_steps must be an integer");
+	refuses("no workers", "\"workers\": 2", "\"workers\": 0", "workers must be from 1 to 32");
+	refuses("a negative worker count", "\"workers\": 2", "\"workers\": -1", "workers must be from 1 to 32");
+	refuses("more workers than Box3D runs", "\"workers\": 2", "\"workers\": 33", "workers must be from 1 to 32");
 	refuses("the blueprint is empty", "\"blueprint\": \"classic_4x4\"", "\"blueprint\": \"\"", "vehicle.blueprint");
 	refuses("the start is a number", "\"start\": \"start\"", "\"start\": 3", "vehicle.start");
 	refuses("the chassis friction is negative", "\"chassis_friction\": 0.5", "\"chassis_friction\": -0.5", "vehicle.chassis_friction");

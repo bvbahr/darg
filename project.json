@@ -4,13 +4,19 @@
   "version": "0.0.1",
   "warnings": [ "no-unused" ],
   "dependency-search-paths": [ "vendor" ],
-  "sources": [ "src/sim/**", "src/loop/**", "src/input/**", "src/view/**", "src/model/**" ],
+  "sources": [ "src/sim/**", "src/physics/**", "src/loop/**", "src/input/**", "src/view/**", "src/model/**" ],
+  "linked-libraries": [ "box3d", "m" ],
   "cpu": "generic",
   "opt": "O1",
   "targets": {
     "darg": {
       "type": "executable",
       "sources": [ "src/app/**", "src/gl/**" ],
+      "dependencies": [ "sdl3", "opengl" ]
+    },
+    "showroom": {
+      "type": "executable",
+      "sources": [ "src/showroom/**", "src/gl/**", "src/sources/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
     "render-check": {
@@ -24,15 +30,13 @@
     },
     "tests": {
       "type": "test",
-      "sources": [ "src/tests/*", "src/physics/**", "src/app/files.c3" ],
+      "sources": [ "src/tests/*", "src/app/files.c3" ],
       "c-sources": [ "physics/probe/**" ],
-      "c-include-dirs": [ "physics/box3d/include" ],
-      "linked-libraries": [ "box3d", "m" ]
+      "c-include-dirs": [ "physics/box3d/include" ]
     },
     "teardown-test": {
       "type": "test",
-      "sources": [ "src/tests/teardown/**", "src/physics/**" ],
-      "linked-libraries": [ "box3d", "m" ]
+      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3" ]
     }
   }
 }

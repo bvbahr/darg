@@ -9,13 +9,16 @@ a standalone compilation (-O0, a static library) that is not the game's build (-
 macro that only callers outside src/sim expand: its expansion is in the caller's compilation, which has no counterpart
 here.
 
-The simulation's modules alone (src/sim, with the standard library they use, and nothing of app, input, view, loop or
-the tests) are compiled by the pinned c3c with nothing stripped, one section for each function and datum, and the
+The simulation's modules alone (src/sim and the physics binding it imports, src/physics, with the standard library they
+use, and nothing of app, input, view, loop or the tests) are compiled by the pinned c3c with nothing stripped, one section for each function and datum, and the
 compiler's builtins an error. Each function of the simulation is then a root, the rest is discarded by the linker as
 what no root reaches, and what is left must stay within the audited list:
 
-- the C functions the result leaves undefined (nm -D) must each be named in AUDITED_C, with why it is safe: a clock,
-  time, random, file, environment, thread or process function is not, and neither is any function not yet read;
+- the C functions the result leaves undefined (nm -D) must each be named in AUDITED_C, with why it is safe, or be a Box3D
+  function on the audited list of toolchain/sim-boundary.json (`physics_allowed`, which `boundary` reads too): a clock,
+  time, random, file, environment, thread or process function is not, and neither is any function not yet read. A list
+  that also names something in `physics_refused` (the clock, scheduling, files, recording, the profile and the dumps, the
+  contact filter and the pre-solve callback) is itself refused, so a listing cannot admit them;
 - the functions it keeps of the standard library may not belong to a module the simulation may not reach.
 
 Two things keep the reading honest: the panic function is replaced with one that returns nothing, since the standard
@@ -30,7 +33,8 @@ so that the host's core count does not change the run.
 
 The build and its objects live in a new directory made under WORK_DIR, which is removed afterwards and is all that is.
 
-Usage: sim-symbols [SIM_DIR [WORK_PARENT]]   (default: src/sim, DARG_OUT/sim-symbols)
+Usage: sim-symbols [--config FILE] [--physics DIR] [SIM_DIR [WORK_PARENT]]
+Default: toolchain/sim-boundary.json, src/physics, src/sim, DARG_OUT/sim-symbols
 """
 import json
 import os
@@ -65,12 +69,19 @@ AUDITED_C = {
     "__tls_get_addr": "the address of a thread-local variable (the temporary allocator), which reads no thread's state",
 }
 
-def forbidden_kept() -> dict:
+def physics_lists(config: dict):
+    """The Box3D functions the list admits and the ones it refuses by name, from the list `boundary` reads too."""
+    allowed = {name for group in config["physics_allowed"] for name in group["names"]}
+    refused = {entry["name"]: entry["why"] for entry in config["physics_refused"]}
+    return allowed, refused
+
+
+def forbidden_kept(config: dict) -> dict:
     """The symbol prefixes of the modules `boundary` also refuses (toolchain/sim-boundary.json), each with why. A
     module's symbols are its path with dots; where only part of a module is forbidden (std::io's files, not its pure
     formatter, which std::core::string formats into a buffer with) the entry names the prefixes."""
     prefixes = {}
-    for entry in json.loads((ROOT / "toolchain" / "sim-boundary.json").read_text())["forbidden"]:
+    for entry in config["forbidden"]:
         for prefix in entry.get("kept_prefixes", [entry["module"].replace("::", ".") + "."]):
             prefixes[prefix] = entry["why"]
     return prefixes
@@ -101,7 +112,7 @@ def symbols(command, kinds) -> list:
     return found
 
 
-def link(sim: Path, work: Path) -> Path:
+def link(sim: Path, physics: Path, work: Path) -> Path:
     """The simulation compiled alone and linked so that only what its functions reach is left; a refusal is printed."""
     (work / "panic.c3").write_text(PANIC_STUB)
     (work / "exports.map").write_text(VERSION_SCRIPT)
@@ -114,7 +125,7 @@ def link(sim: Path, work: Path) -> Path:
         "strip-unused": False,
         "function-sections": True,
         "data-sections": True,
-        "sources": [f"{sim.resolve()}/**", str(work / "panic.c3")],
+        "sources": [f"{sim.resolve()}/**", f"{physics.resolve()}/**", str(work / "panic.c3")],
         "targets": {"sim": {"type": "static-lib"}},
     }
     (work / "project.json").write_text(json.dumps(project, indent=2))
@@ -142,14 +153,17 @@ def link(sim: Path, work: Path) -> Path:
     return library
 
 
-def problems(library: Path):
+def problems(library: Path, config: dict):
+    allowed, refused = physics_lists(config)
     roots = [s for s in symbols(["nm", "--defined-only", str(library)], "TW") if s.startswith(SIM_PREFIX)]
     if not roots:
         yield f"no function of {SIM_PREFIX}* is in the linked simulation: the check read nothing of it"
     for name in sorted(set(symbols(["nm", "-D", "--undefined-only", str(library)], "UwvV"))):
-        if name not in AUDITED_C:
-            yield f"the compiled simulation calls {name}, which is not an audited C function (AUDITED_C in mise-tasks/sim-symbols)"
-    forbidden = forbidden_kept()
+        if name in refused:
+            yield f"the compiled simulation calls {name}, which is refused whatever the list says ({refused[name]})"
+        elif name not in AUDITED_C and name not in allowed:
+            yield f"the compiled simulation calls {name}, which is not an audited C function (AUDITED_C in mise-tasks/sim-symbols, physics_allowed in toolchain/sim-boundary.json)"
+    forbidden = forbidden_kept(config)
     for name in sorted(set(symbols(["nm", "--defined-only", str(library)], "tTwW"))):
         for prefix, why in forbidden.items():
             if name.startswith(prefix):
@@ -157,12 +171,27 @@ def problems(library: Path):
 
 
 def main(argv) -> int:
+    config_path = ROOT / "toolchain" / "sim-boundary.json"
+    physics = ROOT / "src" / "physics"
+    while argv and argv[0] in ("--config", "--physics"):
+        option, value, argv = argv[0], Path(argv[1]), argv[2:]
+        if option == "--config":
+            config_path = value
+        else:
+            physics = value
+    config = json.loads(config_path.read_text())
+    allowed, refused = physics_lists(config)
+    conflicts = sorted(allowed & refused.keys())
+    for name in conflicts:
+        print(f"sim-symbols: policy conflict: {name} is listed in physics_allowed and also refused ({refused[name]})", file=sys.stderr)
+    if conflicts:
+        return 2
     sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
     parent = Path(argv[1]) if argv[1:] else Path(os.environ["DARG_OUT"]) / "sim-symbols"
     parent.mkdir(parents=True, exist_ok=True)
     # A directory of this run's own under the parent, which is all that is removed: the parent may hold anything.
     with tempfile.TemporaryDirectory(dir=parent, prefix="run-") as work:
-        found = list(problems(link(sim, Path(work))))
+        found = list(problems(link(sim, physics, Path(work)), config))
     for line in found:
         print(f"sim-symbols: {line}")
     return 1 if found else 0

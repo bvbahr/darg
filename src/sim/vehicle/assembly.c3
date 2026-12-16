@@ -700,9 +700,12 @@ fn usz? Builder.count_ids(&self, content::Node* array, String id)
 	return found;
 }
 
+fn content::Node*? Builder.by_id(&self, content::Reader* reader, content::Node* array, String what, String id, String wanted_by) => by_id(reader, array, what, id, wanted_by);
+
 // The one element of `array` whose "id" is `id`; `what` names the array and `wanted_by` the field that named the id.
 // One found twice is refused: a lookup that took the first of two would leave the other unread, however it differed.
-fn content::Node*? Builder.by_id(&self, content::Reader* reader, content::Node* array, String what, String id, String wanted_by)
+// Shared with the typed vehicle, which looks its registry and blueprint up the same way.
+fn content::Node*? by_id(content::Reader* reader, content::Node* array, String what, String id, String wanted_by)
 {
 	content::Node* found = null;
 	usz count = 0;
@@ -718,15 +721,19 @@ fn content::Node*? Builder.by_id(&self, content::Reader* reader, content::Node* 
 	return found;
 }
 
+fn String? Builder.name(&self, content::Reader* reader, content::Node* parent, String scope, String key) => name_of(reader, parent, scope, key);
+
 // An id that names a file or a record: letters, digits, '_', '-' and '.', not starting with '.', so a path built from it
 // stays in its folder.
-fn String? Builder.name(&self, content::Reader* reader, content::Node* parent, String scope, String key)
+fn String? name_of(content::Reader* reader, content::Node* parent, String scope, String key)
 {
-	return self.id_text(reader, self.text(reader, parent, scope, key)!, string::tformat("%s%s", scope, key));
+	return id_text(reader, text_of_member(reader, parent, scope, key)!, string::tformat("%s%s", scope, key));
 }
 
+fn String? Builder.id_text(&self, content::Reader* reader, String value, String what) => id_text(reader, value, what);
+
 // `value`, which `what` names, held to be an id.
-fn String? Builder.id_text(&self, content::Reader* reader, String value, String what)
+fn String? id_text(content::Reader* reader, String value, String what)
 {
 	bool ok = value.len > 0 && value.len <= ID_CAPACITY && value[0] != '.';
 	foreach (c : value) ok = ok && plain(c);
@@ -757,7 +764,10 @@ fn String? Builder.relative(&self, content::Reader* reader, content::Node* paren
 
 fn bool plain(char c) => c.is_alnum() || c == '_' || c == '-' || c == '.';
 
-fn String? Builder.text(&self, content::Reader* reader, content::Node* parent, String scope, String key)
+fn String? Builder.text(&self, content::Reader* reader, content::Node* parent, String scope, String key) => text_of_member(reader, parent, scope, key);
+
+// The text member `key` of `parent`, refused when absent or not a string.
+fn String? text_of_member(content::Reader* reader, content::Node* parent, String scope, String key)
 {
 	content::Node* node = reader.member(parent, scope, key)!;
 	if (node.kind != content::Kind.TEXT) return reader.refuse("%s%s must be a string", scope, key)~;
@@ -766,8 +776,10 @@ fn String? Builder.text(&self, content::Reader* reader, content::Node* parent, S
 
 fn String? Builder.placements_text(&self, content::Node* parent, String scope, String key) => self.text(&self.placements, parent, scope, key);
 
+fn bool? Builder.flag(&self, content::Reader* reader, content::Node* parent, String scope, String key) => flag_of(reader, parent, scope, key);
+
 // An optional boolean: absent is false.
-fn bool? Builder.flag(&self, content::Reader* reader, content::Node* parent, String scope, String key)
+fn bool? flag_of(content::Reader* reader, content::Node* parent, String scope, String key)
 {
 	if (!reader.has(parent, key)) return false;
 	return reader.flag(parent, scope, key);

@@ -2,8 +2,11 @@
 #MISE description="Check that the boundary check refuses each way round it and each forbidden root, and passes a clean simulation"
 """A simulation of one probe module that reaches each forbidden root, by an import and by a qualified name, and each
 other way round the check (a builtin, a parent module's submodule, a suffix, a misplaced or misnamed module), must be
-refused naming it; a clean module, and words in comments or strings, must pass. Sources are written under DARG_OUT,
-never the checkout."""
+refused naming it; so must a binding that reaches one, declares a Box3D function nobody listed or one refused by name,
+declares a module that is not its own or leaves a listed name undeclared, and a list that names a refused function. A
+clean module, a simulation that imports the binding, and words in comments or strings, must pass. Sources are written
+under DARG_OUT, never the checkout."""
+import json
 import os
 import shutil
 import subprocess
@@ -11,6 +14,7 @@ import sys
 from pathlib import Path
 
 BOUNDARY = Path(__file__).resolve().parent / "boundary"
+CONFIG = Path(__file__).resolve().parent.parent / "toolchain" / "sim-boundary.json"
 WORK = Path(os.environ["DARG_OUT"]) / "boundary-test"
 
 CLEAN = """module darg::sim::probe;
@@ -78,14 +82,88 @@ CASES = [
 ]
 
 
-def run(sim: dict, elsewhere: dict):
+LISTED = "b3Foo"
+# The binding of the probes: one listed function, declared as the real binding declares them.
+BINDING = f'module darg::physics;\nextern fn int foo() @cname("{LISTED}");\n'
+
+
+def physics_probe(body: str) -> dict:
+    """A binding that declares the listed function and holds `body` beside it."""
+    return {"binding.c3": BINDING + body}
+
+
+# (what it reaches, {file under the simulation: source}, {file of the binding: source}, {file elsewhere: source}, what the refusal must name)
+BINDING_CASES = [
+    ("a Box3D function nobody listed", {"probe.c3": CLEAN}, physics_probe('extern fn int mystery() @cname("b3Mystery");\n'), {}, "b3Mystery"),
+    ("the clock of Box3D, unlisted", {"probe.c3": CLEAN}, physics_probe('extern fn ulong ticks() @cname("b3GetTicks");\n'), {}, "refused whatever the list says"),
+    ("the contact filter, unlisted", {"probe.c3": CLEAN}, physics_probe('extern fn void filter(WorldId w, void* f) @cname("b3World_SetCustomFilterCallback");\n'), {}, "refused whatever the list says"),
+    ("a foreign function with no name to list", {"probe.c3": CLEAN}, physics_probe("extern fn int nameless();\n"), {}, "without exactly one readable @cname"),
+    ("an unnamed foreign function before a listed one", {"probe.c3": CLEAN}, {"binding.c3": f'module darg::physics;\nextern fn int nameless();\nextern fn int foo() @cname("{LISTED}");\n'}, {}, "without exactly one readable @cname"),
+    ("an unnamed foreign function after a listed one", {"probe.c3": CLEAN}, physics_probe("extern fn int nameless();\n"), {}, "binding.c3:3"),
+    ("a foreign function whose name is commented out after it", {"probe.c3": CLEAN}, physics_probe(f'extern fn int nameless(); // @cname("{LISTED}")\n'), {}, "without exactly one readable @cname"),
+    ("a foreign function whose name is commented out in it", {"probe.c3": CLEAN}, physics_probe(f'extern fn int nameless() /* @cname("{LISTED}") */;\n'), {}, "without exactly one readable @cname"),
+    ("a foreign function whose name is commented out before the next", {"probe.c3": CLEAN}, {"binding.c3": f'module darg::physics;\nextern fn int nameless();\n// extern fn int foo() @cname("{LISTED}");\n'}, {}, "without exactly one readable @cname"),
+    ("a foreign function with two names", {"probe.c3": CLEAN}, physics_probe(f'extern fn int twice() @cname("{LISTED}") @cname("{LISTED}");\n'), {}, "without exactly one readable @cname"),
+    ("a listed name the binding no longer declares", {"probe.c3": CLEAN}, {"binding.c3": "module darg::physics;\nfn int foo() => 1;\n"}, {}, f"{LISTED}, which the binding no longer declares"),
+    ("a compiler builtin in the binding", {"probe.c3": CLEAN}, physics_probe("fn long f() { return $$sysclock(); }\n"), {}, "builtin"),
+    ("a string evaluated as a name in the binding", {"probe.c3": CLEAN}, physics_probe('fn void f() { $eval("g")(); }\n'), {}, "$eval"),
+    ("an alias of a module in the binding", {"probe.c3": CLEAN}, physics_probe("alias mem = module libc;\n"), {}, "module alias"),
+    ("a module of another name in the binding", {"probe.c3": CLEAN}, {"binding.c3": BINDING.replace("darg::physics", "darg::physics_other")}, {}, "darg::physics"),
+    ("a module of the binding declared outside src/physics", {"probe.c3": CLEAN}, physics_probe(""), {"intruder.c3": "module darg::physics;\nextern fn void evil() @cname(\"b3Foo\");\n"}, "outside src/physics"),
+    ("a module under the binding declared outside src/physics", {"probe.c3": CLEAN}, physics_probe(""), {"intruder.c3": "module darg::physics::more;\n"}, "outside src/physics"),
+    ("a test module imported by the simulation, which holds a foreign helper", {"probe.c3": probe("fn void f() { helper::call(); }", "import darg::tests::helper;")}, physics_probe(""), {"helper.c3": 'module darg::tests::helper;\nextern fn void darg_helper() @cname("darg_helper");\nfn void call() { darg_helper(); }\n'}, "darg::tests::helper"),
+]
+
+
+def forbidden_roots() -> list:
+    """Every root of the shared forbidden list, the one the check itself reads."""
+    return [entry["module"] for entry in json.loads(CONFIG.read_text())["forbidden"]]
+
+
+def root_cases() -> list:
+    """For each forbidden root, the simulation and the binding each reaching it by an import and by a name written out,
+    so a root added to the list is held in both places without a case written for it."""
+    cases = []
+    for root in forbidden_roots():
+        written = f"fn void f() {{ {root}::probe(); }}\n"
+        imported = f"import {root};\n"
+        for place in ("the simulation", "the binding"):
+            for how, body in (("imported", imported), ("named", written)):
+                if place == "the simulation":
+                    sim = {"probe.c3": f"module darg::sim::probe;\n{body}" + ("" if how == "named" else "fn void f() {}\n")}
+                    cases.append((f"{root} {how} by {place}", sim, None, {}, root))
+                else:
+                    binding = {"binding.c3": BINDING + body + ("" if how == "named" else "fn void f() {}\n")}
+                    cases.append((f"{root} {how} by {place}", {"probe.c3": CLEAN}, binding, {}, root))
+    return cases
+
+
+def write_tree(tree: dict):
     if WORK.exists():
         shutil.rmtree(WORK)
-    for name, files in (("sim", sim), ("elsewhere", elsewhere)):
+    for name, files in tree.items():
         (WORK / name).mkdir(parents=True, exist_ok=True)
         for file, source in files.items():
             (WORK / name / file).write_text(source)
-    return subprocess.run([sys.executable, str(BOUNDARY), str(WORK / "sim"), str(WORK / "elsewhere")], capture_output=True, text=True)
+
+
+def write_config(directory: Path, listed: list):
+    """The real list of forbidden roots and refused names, with a list of permitted Box3D functions of the test's own."""
+    config = json.loads(CONFIG.read_text())
+    config["physics_allowed"] = [{"why": "the test's own", "names": listed}]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "config.json").write_text(json.dumps(config))
+    return directory / "config.json"
+
+
+def run(sim: dict, elsewhere: dict, binding: dict = None, listed: list = None):
+    write_tree({"sim": sim, "elsewhere": elsewhere, "physics": binding if binding is not None else {"binding.c3": BINDING}})
+    config = write_config(WORK / "config", [LISTED] if listed is None else listed)
+    return subprocess.run(
+        [sys.executable, str(BOUNDARY), "--config", str(config), "--physics", str(WORK / "physics"), str(WORK / "sim"), str(WORK / "elsewhere")],
+        capture_output=True,
+        text=True,
+    )
 
 
 def conflicting_policy():
@@ -95,9 +173,34 @@ def conflicting_policy():
     (root / "toolchain").mkdir()
     (root / "sim").mkdir()
     shutil.copy(BOUNDARY, root / "mise-tasks" / "boundary")
-    (root / "toolchain" / "sim-boundary.json").write_text('{"forbidden": [{"module": "std::math", "why": "a module also audited"}]}')
+    config = json.loads(CONFIG.read_text())
+    config["forbidden"] = [{"module": "std::math", "why": "a module also audited"}]
+    (root / "toolchain" / "sim-boundary.json").write_text(json.dumps(config))
     (root / "sim" / "probe.c3").write_text(CLEAN)
     return subprocess.run([sys.executable, str(root / "mise-tasks" / "boundary"), str(root / "sim")], capture_output=True, text=True)
+
+
+def misplaced_at_the_source_root():
+    """A copy of the check over a tree of its own whose src holds a file directly under it that declares a module of the
+    simulation, run as the task runs it, with no directory named."""
+    root = WORK / "stray"
+    for directory in ("mise-tasks", "toolchain", "src/sim", "src/physics"):
+        (root / directory).mkdir(parents=True)
+    shutil.copy(BOUNDARY, root / "mise-tasks" / "boundary")
+    config = json.loads(CONFIG.read_text())
+    (root / "toolchain" / "sim-boundary.json").write_text(json.dumps(config))
+    (root / "src" / "sim" / "probe.c3").write_text(CLEAN)
+    (root / "src" / "physics" / "binding.c3").write_text("module darg::physics;\n")
+    (root / "src" / "stray.c3").write_text("module darg::sim::stray;\n")
+    return subprocess.run([sys.executable, str(root / "mise-tasks" / "boundary")], capture_output=True, text=True)
+
+
+def listing_a_refused_name():
+    """A list that names the clock as permitted, beside a binding that declares it and a simulation that calls it: the
+    check must refuse to run, whatever the list says."""
+    binding = {"binding.c3": 'module darg::physics;\nextern fn ulong ticks() @cname("b3GetTicks");\n'}
+    sim = {"probe.c3": "module darg::sim::probe;\nimport darg::physics;\nfn ulong f() => physics::ticks();\n"}
+    return run(sim, {}, binding, ["b3GetTicks"])
 
 
 def main():
@@ -105,13 +208,34 @@ def main():
     clean = run({"probe.c3": CLEAN}, {})
     if clean.returncode != 0:
         failures.append(f"a clean module was refused: {clean.stdout.strip()}")
+    imports = run({"probe.c3": "module darg::sim::probe;\nimport darg::physics;\nfn int g() => physics::foo();\n"}, {})
+    if imports.returncode != 0:
+        failures.append(f"a simulation importing the binding was refused: {imports.stdout.strip()}")
+    else:
+        print("boundary passes a simulation that imports the binding")
     conflict = conflicting_policy()
     if conflict.returncode != 2 or "policy conflict: std::math" not in conflict.stderr:
         failures.append(f"a module both audited and forbidden did not stop the check: {conflict.stdout.strip() or conflict.stderr.strip()}")
     else:
         print("boundary refuses to run when a module is both audited and forbidden")
+    listed = listing_a_refused_name()
+    if listed.returncode != 2 or "policy conflict: b3GetTicks" not in listed.stderr:
+        failures.append(f"a list that names the clock did not stop the check: {listed.stdout.strip() or listed.stderr.strip()}")
+    else:
+        print("boundary refuses to run when the list names a function that is refused")
     for what, sim, elsewhere, names in CASES:
         result = run(sim, elsewhere)
+        if result.returncode != 1 or names not in result.stdout:
+            failures.append(f"a change reaching {what} was not refused naming {names}: {result.stdout.strip() or result.stderr.strip()}")
+        else:
+            print(f"boundary refuses {what}")
+    stray = misplaced_at_the_source_root()
+    if stray.returncode != 1 or "src/stray.c3" not in stray.stdout or "outside src/sim" not in stray.stdout:
+        failures.append(f"a simulation module declared in a file directly under src was not refused: {stray.stdout.strip() or stray.stderr.strip()}")
+    else:
+        print("boundary refuses a simulation module declared directly under src")
+    for what, sim, binding, elsewhere, names in BINDING_CASES + root_cases():
+        result = run(sim, elsewhere, binding)
         if result.returncode != 1 or names not in result.stdout:
             failures.append(f"a change reaching {what} was not refused naming {names}: {result.stdout.strip() or result.stderr.strip()}")
         else:

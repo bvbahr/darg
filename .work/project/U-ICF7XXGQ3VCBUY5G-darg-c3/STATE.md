@@ -65,3 +65,10 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: GLB reader (#47), free camera (#52) and S2 sources (#54) merged; S2 PR 4 and PR 6 started; W PR 1 coded and reviewed, fixes queued; paving in second fix round
 - 2026-12-16 hook: the pre-commit check ignores the staged copy's mise.toml, since a mise shim on PATH (python3, after a host install) read it from the copy and refused it as untrusted
 - 2026-12-16 host: a global python shim (20:25) re-applies mise's env, so DARG_CACHE now keeps a value already set and the pre-commit check trusts its staged copy
+- 2026-12-16 drive: W PR 1 merged (#56) after a host python shim broke the checks (fixed a229593); S2 PR 6 ready as #57; paving re-review 3; S2 PR 4 fixing load shares
+- 2026-12-16 drive: S2 PR 6 merged (#57, build task conflict resolved, smoke passed on rerun after an xvfb-run cleanup flake); paving round 4 on lone slabs by actual geometry; S2 PR 4 load-share fix in re-review 3
+- 2026-12-16 drive: S2 PR 4 ready by astra (round 4), PR #59 in CI; paving round 8 on the burial rule for a lone slab's support
+- 2026-12-16 drive: S2 PR 4 merged (#59); S2 PR 5 (mass through B) and W PR 2 (shared fixture) started; paving round 8 in astra re-review
+- 2026-12-16 drive: paving ready after astra's 11th round, PR #60 in CI; S2 PR 5 fixing its review; W PR 2 coding
+- 2026-12-16 drive: PR 5 order test in astra re-review 2, W PR 2 fixing nine review findings, paving CI retry pending
+- 2026-12-16 drive: PR 5 ready as #61; PRs 60 and 61 blocked on Docker Hub pull auth failures, retry at 22:10; W PR 2 fixing re-review 1 (tub height, braking note)

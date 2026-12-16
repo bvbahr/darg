@@ -31,14 +31,16 @@ fn Sim create(Tuning* tuning)
 // The length of one fixed step: the rate comes from the tuning and nowhere else.
 fn double Sim.step_seconds(&self) => 1.0 / self.tuning.step_hz;
 
-// Advances the world by one fixed step under `command`. A pedal or steer beyond its range is its limit.
+// Advances the world by one fixed step under `command`. A pedal, the lever or the steer beyond its range is its limit.
+// The stand-in has no handbrake: the vehicle's is the 4x4's.
 fn void Sim.step(&self, command::Command command)
 {
 	tuning::StandIn* body = &self.tuning.stand_in;
 	float dt = (float)self.step_seconds();
-	float throttle = math::clamp(command.throttle, 0.0f, 1.0f);
-	float brake = math::clamp(command.brake, 0.0f, 1.0f);
-	float steer = math::clamp(command.steer, -1.0f, 1.0f);
+	command::Command held = command.clamped();
+	float throttle = held.throttle;
+	float brake = held.brake;
+	float steer = held.steer;
 
 	frame::Vec3 position = self.body.current.position;
 	frame::Vec3 push = (frame::FORWARD * throttle + frame::RIGHT * steer) * body.push;

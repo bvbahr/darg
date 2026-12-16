@@ -1,0 +1,99 @@
+---
+phase: execute
+parent: U-VZCXZTHN4IJ3PDPF
+owner:
+  - BR
+  - claude
+created: 2026-12-16
+success_criteria:
+  - A first PR into c3, merged before any scenario, lets src/sim import the Box3D binding and nothing that reaches a device, a renderer, the filesystem, a clock or a thread. The binding may declare only the Box3D functions on one audited, fail-closed list that the source check and the compiled check both read. The clock, timing, sleep, file, recording, profile and dump calls are refused by name, and a list naming one is itself refused by both checks. Foreign declarations are refused in the simulation and allowed in the binding only for listed names, while B's foreign test helpers stay usable from the tests and unreachable from the simulation. No file outside src/physics declares a `darg::physics` module, and S1's syntax refusals still hold in src/physics. Negative tests, compiled cases reached from an exported simulation function, fail both checks in `mise run check` and CI, and the test target still builds with B's helpers
+  - Apart from the exceptions this criterion lists, every world darg creates, in the game and in the tests, comes from one constructor that installs the validated world settings and the owner's tyre friction rule (D-G56RCNKVLOCELJNC). A check refuses raw world creation anywhere but the constructor, the binding's declaration and three of B's controls in physics_friction_tests.c3 (the default-mixing world, the post-creation world, and the worker probe whose definition carries its thread-noting rule), and refuses friction-callback replacement anywhere but the binding's declaration, the post-creation control and W3.4's default-mixing control. B's rule-in-the-definition test and ordinary tests, B's physics_world_tests among them, use the constructor, and each prohibition has its own negative test, a raw creation in W3.4's control among them. Invalid sub-step and worker counts are refused with tests, by the content loader. A test shows a world built by the constructor mixes friction as the product
+  - S1's command carries a handbrake from 0 to 1, clamped, idle at 0, with tests, and the simulation keeps taking input only as a command (D-F3G7J4PTL2L7V7IN)
+  - The box car carries skelly's golden mass distribution, its off-centre centre included, so W2.1's centred control and W3.2's lighter-rear gate run as written (D-DU42U7DAXOV6LMZ7). Its tyre friction is read from skelly's pinned content, not copied
+  - A headless test in the C3 test entry and in CI drives the box car on four wheel joints through joint frames, steering, braking, suspension travel, a grip change and a landing from a drop, as scenarios W0 to W12, each with a pass condition and every Goose gate at d4e4fb3 carried with its observable and setup; pomar's different measures run only beside them, and W2.4's gate is carried by S4 as the owner placed it, never dropped
+  - Every gate holds as the Gate matrix below states it, at its rate, its threshold unchanged; a measured figure is printed beside its gate and never asserted; a gate the car fails at its threshold goes to the owner with the run
+  - Each prediction that depends on the tyre's friction, W3.4's default-mixing control among them, is recomputed under the tyre read from skelly and the product rule, with no contact filter or pre-solve callback (D-PV3AU6XJN4FGTJT5), and printed beside the gate it feeds
+  - W9 asserts that a repeated run, and a run with 4 workers against 1, give every transform component bit for bit at every step at 60 Hz with 4 sub-steps; concurrency of the friction callback is shown by B's 400-box probe, apart from that determinism
+  - Each claim of the Goose learnings on Box3D (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN, L-4PMAVJAW3V3UP36J, L-ZKHGBSKAS25GP6BY) is confirmed or contradicted through this line's binding by the test DESIGN.md names for it
+  - The findings (what works, what misbehaves, which joint and solver settings matter) are recorded as learnings holding reasons, evidence and cues, any failure that argues for cast-based wheels is stated with its test (D-NX224MMW3L42D7YP), and a five-dimension learning covers the slice for the C3 evaluation
+  - Each owner question in DESIGN.md has the owner's ruling recorded before the work it gates, the settings location before PR 1, the chassis geometry before PR 2 builds the shared fixture, and the others before the scenario they touch (D-5JO7DWGY6YPT64RZ)
+---
+
+# slice/wheel-joint-fixture
+
+## Purpose
+Find out on this line whether Box3D wheel joints, reached through C3's own binding, give a car that grips, steers, brakes, rides its suspension and lands without blowing up, at the gates the Goose milestone set, before S4's 4x4 depends on them. On the way, deliver the shared pieces wave A waits on: the boundary, the world constructor and the handbrake.
+
+## Scope
+In:
+- the first PR: the physics import boundary with its negative tests, the world settings in content and one world constructor that installs them and the tyre friction rule, and the handbrake on S1's command;
+- the box car fixture on skelly's golden mass distribution, its tyre read from skelly's content, the wheel seam (build, apply, read) the scenarios drive, the harness and its predictions;
+- scenarios W0 to W12 at the rates the Gate matrix sets, workers at 1 and 4;
+- the learnings and the cast-based switch evidence.
+
+Out:
+- the production world's lifetime, poses and interpolation (S3);
+- the render contract and the mass test (S2);
+- the 4x4, the handbrake's keys and gamepad button, and moving the scenarios onto the 4x4 (S4); W2.4's drivetrain gates unless the owner places them in W;
+- the vehicle reader of skelly's content (S2), beyond the one tyre item W needs if S2's has not landed;
+- contact filters and pre-solve callbacks (D-PV3AU6XJN4FGTJT5);
+- comparisons with Goose's wrapper and its defaults.
+
+## Context & constraints
+- B (U-UR4PEQBYMDFSU67J) supplies the binding, `physics::product_friction` and the tests' step entry. B is merged into c3 (#43), so PR 1 starts from c3.
+- The C3 line has no box car. W builds one again: until S4 moves the scenarios onto the 4x4, it is their only regression guard.
+- The owner rules each divergence between the Goose and pomar lines and gives no default (D-5JO7DWGY6YPT64RZ). DESIGN.md lists them as questions, and the owner has ruled all five (DESIGN.md, Owner questions).
+- The game steps at 240 Hz in 8 sub-steps (D-WLIIH7NBQGAYV46D). Tests reach that step through one shared entry, and the gates' rates are D-2DG5BJ2GEKOAFV5T's.
+- No cornerstone decisions before the milestone closes.
+
+## Gate matrix
+As "What parity fixes" in the milestone's PLAN.md states it, held unchanged:
+
+The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, and the rates D-2DG5BJ2GEKOAFV5T sets for the gates it changed are fixed on this line. No owner default below changes them. That decision's classification, held as it stands:
+- W2.1 drift: gated at the game's step (0.5 degrees, 1 m); the 60 Hz run and the centred control measured.
+- W3.2: the lag gated at both rates at 0.8 of skelly's pedal (0.2 at 60 Hz, 0.1 at the game's step); the full pedal gated at both rates on what it does (the lighter rear locks, the other three roll).
+- W6 lean: the 15 m/s ridge gated at the game's step (30 degrees) and measured at 60 Hz; the small ridge and 6 m/s gated at 60 Hz; the structural checks gated at every rate run.
+- W6.1 speed after the small ridge: gated at 60 Hz (0.6 to 1.0); the game's step measured.
+- W11.1 wall at 60 Hz: with continuous collision gated as before; without it, gated on the chassis passing the far face by more than 0.1 m and the tyres not.
+- W11.2 strip: gated at the game's step (0.8 to 1.05); 60 Hz measured.
+- W11.3 step at 60 Hz, continuous collision on and off: gated on its bounded outcomes.
+- W7 grip patch: 0.35 in both scenarios.
+
+Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
+
+## Next
+PR 1 (boundary, world settings and constructor, handbrake) is built on w-work and awaits review and merge into c3. PR 2 is next (the shared fixture); the tyre reader is agreed with S2 before it. All five owner questions are ruled (DESIGN.md, Owner questions).
+
+## Evidence
+<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Boundary criterion (PR 1): the audited list is `physics_allowed` (100 C names in 6 grouped, reasoned entries) and `physics_refused` in toolchain/sim-boundary.json, read by `boundary` and by `sim-symbols`. `mise run check` passes: boundary-test 139 refusals (the forbidden roots generated for the simulation and the binding) plus the pass cases (a simulation importing the binding), sim-symbols-test its refusals, the compiled foreign-helper case and a pass case, each with a binding or list that names a refused function stopping both checks (exit 2).
+- Constructor criterion (PR 1): `darg::sim::world::create` and `step` (src/sim/world.c3); `sub_steps` in 1..1000 (the bound well under where Box3D's 16-bit solver sync indices wrap) and `workers` in 1..32 are accepted at the bound and refused outside it by the tuning loader (7 refusals and one acceptance in tuning_tests.c3); `mise-tasks/world-routes` refuses raw creation and rule replacement outside the constructor, the binding and the controls of physics_friction_tests.c3, shown by world-routes-test (8 refusals, 2 passes). The tyre-over-a-patch product mix (0.775 on 0.4 gives about 0.31) is tested through the constructor.
+- On c3 after the rebase: `mise run test` 204 passed in the tests target, 1 in teardown-test; `mise run test-sources` 38 passed; `mise run check` exits 0.
+- Review of PR 1 (astra): ready on re-review; six findings fixed in the commit after the rebase onto c3 (an extern is read within its own declaration and comments excluded, the sub-step limit, the foreign-helper compiled case, the forbidden roots generated for the simulation and the binding, files directly under src scanned, wording); the five points I raised are resolved: the car fixture keeps an explicit one-worker override, the allocator hooks stay in the teardown test, no friction_callback field route, MAX_WORKERS stays a tested mechanism limit beside MAX_SUB_STEPS, and the friction literals stay as named PR 1 regression inputs while PR 2 uses the tyre reader.
+- Handbrake criterion: `Command.handbrake` (0 released to 1 pulled, idle 0) and `Command.clamped` in src/sim/command.c3, which `Sim.step` now clamps through; src/tests/sim_tests.c3 holds the range, IDLE, the omitted field and the stand-in ignoring it.
+
+## Harvest
+<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
+     - [ ] decision: …   → record decision
+     - [ ] learning: …   → record learning
+     - [ ] backlog: …    → record backlog
+     - [ ] process: …    → retrospective (change the process, or drop it)
+-->
+- [ ] learning: c3c 0.8.7 has no `int.max`, `INT_MAX` or `int.maxof`; a largest int is a constant of one's own (tuning.c3 LARGEST_INT)
+- [ ] decision: the allocator hooks (b3SetAllocator, b3GetByteCount) are declared by the teardown test itself, not the binding, so the audited list names only what the game may reach
+- [ ] decision: world creation is routed by names, not by the friction-callback field, since raw creation is already confined and a read of Box3D's default is harmless
+- [ ] process: the pre-commit hook runs the whole check (minutes), past the 120 s tool limit; commits must run in the background or be grouped
+- [ ] process: the harness's secret-echo guard blocks `grep -r`, `cat` of mise config and `env | rg`, and a blocked chain runs nothing
+
+## Log
+- 2026-12-16 initialized; designed from the Goose W at 267ec4e^, its tests at d4e4fb3 and pomar's W at d5a9434^
+- 2026-12-16 revised after review: the boundary as one audited fail-closed list, the golden mass distribution required, the constructor enforced, the scenario and learning inventory completed, owner questions with their costs put on the dert sheet c3-w-questions
+- 2026-12-16 revised after re-review: foreign declarations refused only in the simulation and the binding, the constructor's exceptions stated, Goose's observables and gates kept with pomar's measures beside them, the questions narrowed to the five parity leaves open
+- 2026-12-16 revised after third review: predictions on Goose's standing height, W6.3's crossing conditions in full, the constructor's exceptions narrowed against merged B, the code-constants option held at compile time
+- 2026-12-16 design reviewed ready; the sheet c3-w-questions is with the owner
+- 2026-12-16 owner ruled all five, each the recommended option: settings in content/tuning.json, Goose's tub with probes, whole-car squat, spin-down torque off the rear margin, W2.4 to S4; execute begins with PR 1
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 PR 1: the handbrake on S1's command, clamped through one `Command.clamped`
+- 2026-12-16 PR 1 rebased onto c3 (S2's reader, S3's camera) and reviewed; the six findings fixed in one commit
+- 2026-12-16 PR 1: the audited physics list, the settings and constructor, and the route check, with their negative tests
+- 2026-12-16 sdl3 builds Box3D from the checkout, so a mise shim on PATH finds its versions

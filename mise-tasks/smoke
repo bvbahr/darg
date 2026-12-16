@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, or a render check that fails"
+#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
 DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the ground's hue with its grid
 below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check, which
-reads its own frame and must pass. Each program must print its start line, naming GL_VERSION (Mesa gives a newer
-context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are never
-uploaded (D-P4AFTHHRZTOZCRY4).
+reads its own frame and must pass. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
+its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
+(src/view/coverage.c3); the same judgement is run on the frame with only the four road wheels and on the frame with no
+part, and it must refuse both, or it proves nothing. Each program must print its start line, naming GL_VERSION (Mesa
+gives a newer context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are
+never uploaded (D-P4AFTHHRZTOZCRY4).
 """
 import json
 import os
@@ -23,6 +26,10 @@ SHOTS = OUT / "smoke"
 FRAMES = "240"
 # The body fills a few thousand pixels at the distance the camera follows from; this many say it is drawn at all.
 BODY_PIXELS = 500
+# What the showroom exits with when its frame does not show the vehicle (EXIT_REFUSED in src/showroom/main.c3).
+SHOWROOM_REFUSED = 3
+# The frame criterion 7's floor is set for; the display below gives the window exactly this.
+FRAME_SIZE = (1280, 720)
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -43,10 +50,11 @@ def run(program, *arguments):
     return result
 
 
-def start_problem(program, result):
-    """Why a program's run is not accepted: it failed, or did not say what GL it got and an sRGB framebuffer."""
-    if result.returncode != 0:
-        return f"{program} exited {result.returncode}"
+def start_problem(program, result, exits=0):
+    """Why a program's run is not accepted: it did not exit with `exits`, or did not say what GL it got and an sRGB
+    framebuffer."""
+    if result.returncode != exits:
+        return f"{program} exited {result.returncode}, not {exits}"
     found = START_LINE.search(result.stdout)
     if not found:
         return f"{program} printed no start line naming GL_VERSION and the framebuffer's encoding"
@@ -55,17 +63,71 @@ def start_problem(program, result):
     return None
 
 
+CHECK_LINE = re.compile(r"^showroom check, .*?: (\d+\.\d+) of the (\d+)x(\d+) frame changed", re.MULTILINE)
+
+
+def check_problem(program, result, exits):
+    """Why a showroom check is not accepted: as `start_problem`, or it judged a frame that is not the 1280x720 one the floor
+    is set for, whatever window the display gave it."""
+    problem = start_problem(program, result, exits)
+    if problem:
+        return problem
+    found = CHECK_LINE.search(result.stdout)
+    if not found:
+        return f"{program} printed no check line"
+    size = (int(found.group(2)), int(found.group(3)))
+    if size != FRAME_SIZE:
+        return f"{program} judged a {size[0]}x{size[1]} frame, not {FRAME_SIZE[0]}x{FRAME_SIZE[1]}"
+    return None
+
+
+def same_check(program, result, reference):
+    """Why a showroom run that gives one angle of the start view and leaves the other to the document did not judge the same
+    frame as the run that gives neither."""
+    found, wanted = CHECK_LINE.search(result.stdout), CHECK_LINE.search(reference.stdout)
+    if found and wanted and found.group(0) != wanted.group(0):
+        return f"{program} changed {found.group(1)} of the frame, not the {wanted.group(1)} of the document's own start view"
+    return None
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     bmp = SHOTS / "frame.bmp"
     bmp.unlink(missing_ok=True)
+    showroom_bmp = SHOTS / "showroom.bmp"
+    showroom_bmp.unlink(missing_ok=True)
     game = run("darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
     check = run("render-check")
-    failures = [problem for problem in (start_problem("darg", game), start_problem("render-check", check)) if problem]
+    # The showroom reads the pinned sources, which the fetch has verified before anything runs.
+    subprocess.run([str(ROOT / "mise-tasks" / "vehicle-sources")], check=True)
+    showroom = run("showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
+    # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
+    wheels = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "wheels")
+    nothing = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "none")
+    # Giving the start view's own yaw, or its own pitch, alone must change nothing: each angle is the document's until given.
+    start = json.loads((ROOT / "content" / "showroom.json").read_text())["orbit"]
+    yawed = run("showroom", "--content", str(ROOT / "content"), "--check", "--yaw", str(start["yaw_degrees"]))
+    pitched = run("showroom", "--content", str(ROOT / "content"), "--check", "--pitch", str(start["pitch_degrees"]))
+    failures = [
+        problem
+        for problem in (
+            start_problem("darg", game),
+            start_problem("render-check", check),
+            check_problem("showroom", showroom, 0),
+            check_problem("showroom with only the road wheels", wheels, SHOWROOM_REFUSED),
+            check_problem("showroom with no part", nothing, SHOWROOM_REFUSED),
+            check_problem("showroom given its start yaw alone", yawed, 0),
+            check_problem("showroom given its start pitch alone", pitched, 0),
+            same_check("showroom given its start yaw alone", yawed, showroom),
+            same_check("showroom given its start pitch alone", pitched, showroom),
+        )
+        if problem
+    ]
     if failures:
         for failure in failures:
             print(f"smoke: {failure}")
         return 1
+    Image.open(showroom_bmp).convert("RGB").save(SHOTS / "showroom.png")
     image = Image.open(bmp).convert("RGB")
     image.save(SHOTS / "frame.png")
     problems = frame_problems(image, json.loads((ROOT / "content" / "look.json").read_text()))
@@ -74,7 +136,10 @@ def main():
         for problem in problems:
             print(f"  {problem}")
         return 1
-    print(f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them, and render-check passed")
+    print(
+        f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them, render-check passed, "
+        "and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
+    )
     return 0
 
 

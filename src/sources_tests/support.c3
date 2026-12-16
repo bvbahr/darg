@@ -16,6 +16,9 @@ const String VEHICLE = "classic_4x4";
 // The classic 4x4 as skelly's own code assembles it at the pinned commit (tools/skelly-golden).
 fn String golden_text() => (String)$embed("../../fixtures/classic_4x4_golden.json");
 
+// The vehicle tuning the game ships, whose stand-ins must cite the commit the sources pin.
+fn String shipped_vehicle_tuning_text() => (String)$embed("../../content/vehicle_tuning.json");
+
 // The pins and the cache the environment names, as `mise run test-sources` leaves them verified.
 fn void open(pins::Pins* pins, cache::Cache* sources)
 {

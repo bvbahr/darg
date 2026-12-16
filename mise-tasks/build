@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Build every windowed program (the game, the render check) into DARG_OUT/bin"
+#MISE description="Build every windowed program (the game, the showroom, the render check) into DARG_OUT/bin"
 set -euo pipefail
 shopt -s inherit_errexit
 
+# Every program links Box3D, built from the pinned submodule, as the simulation's world is made of it.
+"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
-for target in darg render-check; do
-	c3c build "$target" --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"
+for target in darg showroom render-check; do
+	c3c build "$target" --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"
 done

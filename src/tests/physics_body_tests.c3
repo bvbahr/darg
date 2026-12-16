@@ -7,6 +7,7 @@
 module darg::tests::physics_body_tests;
 
 import darg::physics;
+import darg::sim::world;
 import darg::tests::physics_scene;
 import darg::tests::physics_step;
 import std::math;
@@ -65,13 +66,14 @@ fn void a_kinematic_body_reaches_the_pose_it_is_aimed_at_each_step() @test
 {
 	WorldId world = physics_step::game_world();
 	Box target = physics_scene::add_box(world, BodyType.KINEMATIC, { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f });
-	float time_step = 1.0f / physics_step::game_step_hz();
+	world::Settings game = physics_step::game_settings();
+	float time_step = 1.0f / game.step_hz;
 	for (int i = 1; i <= TARGET_STEPS; i++)
 	{
 		float turn = QUARTER_TURN_STEP * i;
 		Transform pose = { { STEP_DISTANCE * i, 1.0f, 0.0f }, { { 0.0f, yaw_part(turn), 0.0f }, yaw_whole(turn) } };
 		physics::body_set_target_transform(target.body, pose, time_step, true);
-		physics::world_step(world, time_step, physics_step::SUB_STEPS);
+		world::step(world, &game);
 		Transform reached = physics::body_get_transform(target.body);
 		assert(math::abs(
 			reached.p.x - pose.p.x

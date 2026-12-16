@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Build and run the showroom on the pinned vehicle sources, fetching and verifying them first; arguments after -- go to it (--yaw D, --pitch D, --frames N, --screenshot FILE.bmp)"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# The showroom reads the cache the fetch keeps, so it runs only after the fetch has verified every pinned source.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+"$tasks/vehicle-sources"
+mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
+c3c build showroom --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"
+exec "$DARG_OUT/bin/showroom" "$@"
