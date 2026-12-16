@@ -1,0 +1,73 @@
+// A dynamic Box3D body made from a content::mass::Rigid: a hull shape for each collision box, and the body's mass
+// data (mass, centre of mass, inertia) the rigid's own, set last. The shapes carry no say in the mass: each is
+// created without the body-mass update, which Box3D otherwise runs on every shape and which replaces an override
+// with what the shapes add up to (b3CreateShape, shape.c 297-305 at the pin: `updateBodyMass` true recomputes,
+// false only marks the mass dirty), and `b3Body_SetMassData` then clears the mark. So the order is part of the
+// contract: shapes first, mass data last, and a shape added after it keeps the override only with the flag off.
+import "std/vecmath"
+import "content/mass"
+import "../../physics/box3d"
+
+// A box that is not a hull the binding takes, or a shape it will not attach.
+pub error Refused { box: int, what: Str }
+
+pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+    write(mut w, "box ${err.box} ${err.what}")
+}
+
+// A dynamic body defined by `body_def`, with a shape of `shape_def` for each box of `rigid` and the rigid's mass
+// data. The boxes are in the frame of the body's origin, as the rigid's are. A refusal leaves the body in `world`
+// with the shapes before the refused one, so the caller destroys the world.
+pub #alloc fn create(world: box3d::WorldId, body_def: box3d::BodyDef, shape_def: box3d::ShapeDef, rigid: *mass::Rigid) -> box3d::BodyId | Refused {
+    let mut body_def = body_def
+    set body_def.body_type = box3d::BODY_DYNAMIC
+    let body               = #alloc #unsafe box3d::create_body(world, &body_def)
+
+    // A density at which the shapes would weigh what the rigid does, as a body of no mass override would: the
+    // binding bounds a shape's density, and one in range keeps its checks on the mass the shapes could give.
+    let mut shape_def = shape_def
+    set shape_def.density          = mean_density(rigid)
+    set shape_def.update_body_mass = false
+    for i, box in rigid.boxes {
+        let hull = (box3d::BoxHull.of_offset_box(half(box.min.x, box.max.x), half(box.min.y, box.max.y), half(box.min.z, box.max.z), (box.min + box.max) * 0.5)) orelse {
+            return Refused(box = i, what = "is not a box Box3D takes")
+        }
+        let _ = (#alloc box3d::create_hull_shape(body, &shape_def, &hull.base)) orelse {
+            return Refused(box = i, what = "gives the body a mass Box3D cannot use")
+        }
+    }
+    #unsafe box3d::body_set_mass_data(body, mass_data_of(rigid))
+    return body
+}
+
+fn half(low: f32, high: f32) -> f32 {
+    return (high - low) * 0.5
+}
+
+// The rigid's mass over the volume of its boxes, overlaps counted once for each box that holds them; zero for a
+// rigid of no volume, which the binding takes for a massless shape.
+fn mean_density(rigid: *mass::Rigid) -> f32 {
+    let mut volume: f64 = 0.0
+    for box in rigid.boxes {
+        let size = box.max - box.min
+        set volume += f64(size.x) * f64(size.y) * f64(size.z)
+    }
+    return if volume > 0.0 {
+        f32(f64(rigid.mass_kg) / volume)
+    } else {
+        0.0
+    }
+}
+
+// Box3D's mass data of the rigid: the inertia is the diagonal about the centre of mass, in the body's axes.
+pub fn mass_data_of(rigid: *mass::Rigid) -> box3d::MassData {
+    return box3d::MassData(
+        mass    = rigid.mass_kg,
+        center  = rigid.centre,
+        inertia = box3d::Matrix3(
+            cx = vecmath::Vec3(rigid.inertia.x, 0.0, 0.0),
+            cy = vecmath::Vec3(0.0, rigid.inertia.y, 0.0),
+            cz = vecmath::Vec3(0.0, 0.0, rigid.inertia.z),
+        ),
+    )
+}

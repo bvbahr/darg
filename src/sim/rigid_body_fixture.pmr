@@ -1,0 +1,64 @@
+// What a test outside sim/ may ask of a rigid body in Box3D, which only sim/ may reach: the rigid built into a world
+// of its own, a block added to it afterwards with the mass update on or off, and the mass data read back, the world
+// ended. The tests of the hand-off on the classic 4x4's chassis (assets/pack_test) and on a small body
+// (sim/mass_hand_off_test) read the same way.
+import "std/vecmath"
+import "content/mass"
+import "sim/rigid_body"
+import "../../physics/box3d"
+
+// What is done to the body after it is built.
+pub enum Afterwards {
+    Nothing,
+    BlockWithMassUpdate,      // a shape added with Box3D's body-mass update on, which recomputes from the shapes
+    BlockWithoutMassUpdate,   // the same with it off, which only marks the mass dirty
+}
+
+// A block of 1 m3 at 1000 kg per m3 centred `BLOCK_OFFSET` metres along x from the body's origin.
+pub let BLOCK_KG     = 1000.0
+pub let BLOCK_OFFSET = 10.0
+
+// Box3D's mass data of a body, the inertia as its diagonal and the largest term it holds off the diagonal.
+pub struct Readback {
+    pub mass_kg:      f32,
+    pub centre:       vecmath::Vec3,
+    pub inertia:      vecmath::Vec3,
+    pub off_diagonal: f32,
+}
+
+// The mass data a body made from `rigid` reads back after `afterwards`.
+pub #alloc fn read_back(rigid: *mass::Rigid, afterwards: Afterwards) -> Readback | rigid_body::Refused {
+    let mut def = #unsafe box3d::default_world_def()
+    set def.gravity      = vecmath::ZERO3
+    set def.worker_count = 1
+    let world            = #alloc #unsafe box3d::create_world(&def)
+    let body             = #alloc rigid_body::create(world, #unsafe box3d::default_body_def(), #unsafe box3d::default_shape_def(), rigid) orelse err {
+        #unsafe box3d::destroy_world(world)
+        return err
+    }
+    if afterwards as Afterwards.{
+        Nothing                => {}
+        BlockWithMassUpdate    => #alloc add_block(body, update_body_mass = true)
+        BlockWithoutMassUpdate => #alloc add_block(body, update_body_mass = false)
+    }
+    let read = #unsafe box3d::body_get_mass_data(body)
+    #unsafe box3d::destroy_world(world)
+    return Readback(
+        mass_kg      = read.mass,
+        centre       = read.center,
+        inertia      = vecmath::Vec3(read.inertia.cx.x, read.inertia.cy.y, read.inertia.cz.z),
+        off_diagonal = largest_off_diagonal(read.inertia),
+    )
+}
+
+#alloc fn add_block(body: box3d::BodyId, update_body_mass: bool) {
+    let hull = (box3d::BoxHull.of_offset_box(0.5, 0.5, 0.5, vecmath::Vec3(BLOCK_OFFSET, 0.0, 0.0))) orelse panic("the block was refused")
+    let mut def = #unsafe box3d::default_shape_def()
+    set def.density          = BLOCK_KG
+    set def.update_body_mass = update_body_mass
+    let _ = #alloc box3d::create_hull_shape(body, &def, &hull.base) orelse panic("the block was not attached")
+}
+
+fn largest_off_diagonal(m: box3d::Matrix3) -> f32 {
+    return max(max(max(abs(m.cx.y), abs(m.cx.z)), max(abs(m.cy.x), abs(m.cy.z))), max(abs(m.cz.x), abs(m.cz.y)))
+}
