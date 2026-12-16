@@ -31,7 +31,7 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1 to W12 (the owner's calls on the parity run and restated bounds first).
+First PR is up as a draft into pomar, review 8 clean; once it merges, W0 then W1 to W12 wait on the owner's calls on the sheet: the parity run and the restated bounds.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -58,8 +58,8 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - [ ] learning: Box3D: friction mixing is a world callback set at creation; b3World_Get* exist for gravity, workers and maximum speed but not for contact tuning, so the contact settings are not read back by a test
 - [ ] backlog: the handbrake has no device binding yet (S4); to_command always sends 0
 - [ ] backlog: whether darg runs more than one worker is W9's call; the shipped world settings say 1
-- [ ] - [ ] learning: a hand-copied lexer drifts from the compiler's (six review rounds each found one: a raw string's first newline, a bare CR, a malformed \x escape, comments inside directives); a check that must agree with the compiler should take the compiler's own account (emitted C and its #line files) as a backstop, not copy more of its lexer
-- [ ] - [ ] decision: refine D-UNQS4ACRPKGABQ33: tools/check-imports guards against accidental reach and against pomar bumps, not against source deliberately obfuscated to fool it (bare CRs in comments, malformed escapes, triple-quoted newlines); the lexical check is the fast first line that names file and line, the pomar-output backstop (the admitted files built alone by pomar into C, none pruned, held to the lists) is the authority, and code review is the defence against adversarial source
+- [ ] learning: a hand-copied lexer drifts from the compiler's (six review rounds each found one: a raw string's first newline, a bare CR, a malformed \x escape, comments inside directives); a check that must agree with the compiler should take the compiler's own account (emitted C and its #line files) as a backstop, not copy more of its lexer
+- [ ] decision: refine D-UNQS4ACRPKGABQ33: tools/check-imports guards against accidental reach and against pomar bumps, not against source deliberately obfuscated to fool it (bare CRs in comments, malformed escapes, triple-quoted newlines); the lexical check is the fast first line that names file and line, the pomar-output backstop (the admitted files built alone by pomar into C, none pruned, held to the lists) is the authority, and code review is the defence against adversarial source
 
 ## Log
 - 2026-12-16 initialized
@@ -81,3 +81,4 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - 2026-12-16 merged origin/pomar (S2's first PR); the backstop's first catch was a new emitted runtime function, rt_str_eq (string equality, read in rt.c), now on the list; reader's NotABool and flag came from both sides and are one
 - 2026-12-16 astra's re-review 7: the weakening env seam removed from the check (a separate fixture driver patches it); the backstop builds unpruned (POMAR_KEEP_ALL), in a fresh folder, with only the listed std, fail-closed on any non-zero exit or missing shard, debug and release, no test run; rt_test_want admitted to the tests' build only (harness line); libm and formatter symbols the unpruned C declares are on the list
 - 2026-12-16 merged origin/pomar again (S3's content/course folder module): the backstop's main imports a folder module by its folder, and the map runtime and atan2 the unpruned C declares are read and listed
+- 2026-12-16 re-review 8 nits: rt_test_want is not emitted by a zero-match test build (checked: the backstop passes without it), so its harness exception is gone; shard check described precisely; doubled Harvest checkboxes fixed

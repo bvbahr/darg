@@ -91,8 +91,3 @@ emitted ceil
 emitted floor
 emitted log
 emitted atan2
-
-# What only the test program pomar generates calls: its harness reads the process's arguments to pick the tests
-# to run and arranges for a hung test's output to be flushed on a signal (rt/rt.c, rt_test_want). A simulation
-# program has no business with either, so the backstop admits it in the tests' build alone.
-harness rt_test_want

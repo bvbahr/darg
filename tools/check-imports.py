@@ -277,10 +277,9 @@ def read_tokens(path):
 
 
 def read_allowed(path):
-    """The list's std modules, foreign functions, emitted symbols and harness symbols, each with its line:
-    `std/name`, `extern symbol`, `emitted symbol` (what pomar's code generator calls in any program) and
-    `harness symbol` (what only the generated test program calls)."""
-    modules, externs, emitted, harness = {}, {}, {}, {}
+    """The list's std modules, foreign functions and emitted symbols, each with its line:
+    `std/name`, `extern symbol` and `emitted symbol` (what pomar's code generator calls)."""
+    modules, externs, emitted = {}, {}, {}
     with open(path, encoding="utf-8") as file:
         for number, line in enumerate(file, 1):
             words = line.split("#", 1)[0].split()
@@ -288,11 +287,9 @@ def read_allowed(path):
                 externs[words[1]] = number
             elif len(words) == 2 and words[0] == "emitted":
                 emitted[words[1]] = number
-            elif len(words) == 2 and words[0] == "harness":
-                harness[words[1]] = number
             elif words:
                 modules[" ".join(words)] = number
-    return modules, externs, emitted, harness
+    return modules, externs, emitted
 
 
 def read_physics(path):
@@ -464,11 +461,13 @@ NO_TEST = "none-of-the-tests"   # a filter no test matches: the test program is 
 
 def emitted_c(folder, name):
     """What the C pomar made of one build (folder/name.N.c) declares as foreign (declared by an extern, defined
-    in no shard, by the name it links to) and names in #line directives; or why the shards are not all there."""
+    in no shard, by the name it links to) and names in #line directives; or why the shards cannot be read.
+    Pomar writes shards numbered from 0 without a gap, so a gap or none at all is refused; a missing last shard
+    leaves no trace, and the build's exit status, required by the caller, is what guards it."""
     shards = glob.glob(os.path.join(folder, name + ".*.c"))
     numbers = sorted(int(os.path.basename(s)[len(name) + 1 : -2]) for s in shards)
     if not numbers or numbers != list(range(len(numbers))):
-        return None, None, f"its C has the shards {numbers}, not every one from 0" if numbers else "it made no C"
+        return None, None, f"its shards are numbered {numbers}, and pomar writes them from 0 without a gap" if numbers else "it made no C"
     declared, defined, named = {}, set(), {}
     for path in sorted(shards):
         with open(path, encoding="utf-8", errors="replace") as file:
@@ -537,7 +536,7 @@ def stage_program(stage, project, files, physics, entries, std_modules, std):
             subprocess.run(["ar", "rcs", os.path.join(stage, library), stubs + ".o"], check=True, capture_output=True)
 
 
-def backstop(project, build, pomar, allowed, externs, entries, emitted, harness):
+def backstop(project, build, pomar, allowed, externs, entries, emitted):
     """The refusals of the backstop: pomar's debug and release builds of the admitted files as one program and
     as their tests, into C, none of it pruned and none of it run (the test filter matches no test). Anything
     but a clean exit and every shard of the C is a refusal."""
@@ -567,7 +566,7 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted, harness)
                 if not inside.startswith(("src" + os.sep, "physics" + os.sep, "std" + os.sep)):
                     refusals.append(f"{path}: pomar's {name} ({shard}) names it, which the lexical check did not admit")
             for symbol, shard in sorted(foreign.items()):
-                if symbol not in set(externs) | set(entries["extern"]) | set(emitted) | (set(harness) if kind == "tests" else set()):
+                if symbol not in set(externs) | set(entries["extern"]) | set(emitted):
                     refusals.append(
                         f"{symbol}: pomar's {name} ({shard}) declares it as a foreign function; "
                         "the lexical check read no declaration of it, and no list names it"
@@ -662,7 +661,7 @@ def main():
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
-    allowed, externs, emitted, harness = read_allowed(args.allow)
+    allowed, externs, emitted = read_allowed(args.allow)
     std = os.path.join(args.pomar, "std")
     refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
     physics_entries = {"module": {}, "library": {}, "extern": {}}
@@ -698,7 +697,7 @@ def main():
     if args.build and not refusals:
         refusals += backstop(
             args.project, args.build, args.pomar, allowed, externs,
-            physics_entries, emitted, harness,
+            physics_entries, emitted,
         )
     for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
         print(refusal, file=sys.stderr)
