@@ -40,6 +40,14 @@ jobs:
         with:
           version: 2026.12.2
 
+      # The vehicle sources are kept by digest, so a cache keyed by their pin file is never stale; a miss
+      # fetches them from GitHub. They are never committed, and never uploaded as an artifact.
+      - name: Restore the pinned vehicle sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/darg/cache
+          key: vehicle-sources-${{ hashFiles('toolchain/vehicle-sources.json') }}
+
       - name: Build the pinned Goose and typecheck, format-check and licence-lint everything
         run: mise run check
 

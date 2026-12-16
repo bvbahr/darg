@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+#MISE description="Fetch the pinned vehicle sources into DARG_CACHE, each verified by its sha256"
+"""Fetches what toolchain/vehicle-sources.json pins: skelly's vehicle content and its release pin at one
+skelly commit, and the skelly-assets release's manifest and packs. Each file is verified against its
+pinned sha256 and kept under DARG_CACHE/sha256/<digest>/, a pack extracted there; nothing is written
+into the checkout, as the assets' licence is not the repo's (D-JO7PNQYUUANSDMVD).
+
+It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
+is built on one release, so a skelly commit whose release pin names another release than darg's is
+refused before anything else is fetched (D-VI6GHHVTED4CSCEW).
+
+DARG_VEHICLE_SOURCES names another pin file, which the task's own test uses."""
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tarfile
+import tempfile
+import urllib.request
+
+PINS = os.environ.get("DARG_VEHICLE_SOURCES", "toolchain/vehicle-sources.json")
+CACHE = os.path.join(os.environ["DARG_CACHE"], "sha256")
+# A download that stalls this long has failed.
+TIMEOUT_SECONDS = 60
+PACK_SUFFIX = ".tar.gz"
+
+
+class Refusal(Exception):
+    pass
+
+
+def main() -> int:
+    with open(PINS, encoding="utf-8") as f:
+        pins = json.load(f)
+    assets, skelly = pins["skelly_assets"], pins["skelly"]
+    os.makedirs(CACHE, exist_ok=True)
+    try:
+        release = fetch_file(raw_url(skelly, skelly["release"]["path"]), skelly["release"]["sha256"])
+        with open(release, encoding="utf-8") as f:
+            check_agreement(json.load(f), assets, skelly["commit"])
+        fetch_file(raw_url(skelly, skelly["vehicles"]["path"]), skelly["vehicles"]["sha256"])
+        fetch_file(release_url(assets, "manifest.json"), assets["manifest"])
+        for pack, digest in assets["packs"].items():
+            fetch_pack(release_url(assets, pack + PACK_SUFFIX), digest, pack)
+    except Refusal as refusal:
+        print(f"vehicle-sources: {refusal}", file=sys.stderr)
+        return 1
+    print(f"vehicle sources: skelly {skelly['commit']} on skelly-assets {assets['tag']}, in {CACHE}")
+    return 0
+
+
+def raw_url(skelly: dict, path: str) -> str:
+    return f"https://raw.githubusercontent.com/{skelly['repository']}/{skelly['commit']}/{path}"
+
+
+def release_url(assets: dict, name: str) -> str:
+    return f"https://github.com/{assets['repository']}/releases/download/{assets['tag']}/{name}"
+
+
+def check_agreement(release: dict, assets: dict, commit: str) -> None:
+    """skelly's release pin names darg's release, and the same digest for every file darg takes from it."""
+    where = f"skelly {commit} tools/skelly-assets/release.json"
+    for key in ("repository", "tag", "commit"):
+        if release.get(key) != assets[key]:
+            raise Refusal(f"{where} has {key} {release.get(key)!r}, but darg pins skelly-assets {key} {assets[key]!r}")
+    digests = release.get("sha256", {})
+    wanted = {"manifest.json": assets["manifest"]}
+    wanted.update({pack + PACK_SUFFIX: digest for pack, digest in assets["packs"].items()})
+    for name, digest in wanted.items():
+        if digests.get(name) != digest:
+            raise Refusal(f"{where} has sha256 {digests.get(name)!r} for {name}, but darg pins {digest}")
+
+
+def fetch_file(url: str, digest: str) -> str:
+    """The file at `url`, verified, as DARG_CACHE/sha256/<digest>/<its name>."""
+    name = url.rsplit("/", 1)[1]
+    entry = os.path.join(CACHE, digest)
+    if not os.path.isdir(entry):
+        with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
+            folder = os.path.join(partial, "entry")
+            os.mkdir(folder)
+            download(url, digest, os.path.join(folder, name))
+            publish(folder, entry)
+    return os.path.join(entry, name)
+
+
+def fetch_pack(url: str, digest: str, pack: str) -> None:
+    """The pack archive at `url`, verified and extracted as DARG_CACHE/sha256/<digest>/<pack>/."""
+    entry = os.path.join(CACHE, digest)
+    if os.path.isdir(entry):
+        return
+    with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
+        archive = os.path.join(partial, "archive")
+        download(url, digest, archive)
+        tree = os.path.join(partial, "tree")
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar.getmembers():
+                if member.name != pack and not member.name.startswith(pack + "/"):
+                    raise Refusal(f"{url} holds {member.name}, outside its pack {pack}/")
+            # The data filter refuses links out of the tree, absolute paths and device files.
+            tar.extractall(tree, filter="data")
+        publish(tree, entry)
+
+
+def download(url: str, digest: str, path: str) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "darg-vehicle-sources"})
+    sha = hashlib.sha256()
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response, open(path, "wb") as out:
+        while chunk := response.read(1 << 20):
+            sha.update(chunk)
+            out.write(chunk)
+    if sha.hexdigest() != digest:
+        raise Refusal(f"{url} has sha256 {sha.hexdigest()}, but darg pins {digest}")
+
+
+def publish(path: str, entry: str) -> None:
+    """Moves a verified `path` to its cache entry whole, so a reader never sees half of one. Another run
+    may have published the same digest first, which is the same content."""
+    try:
+        os.rename(path, entry)
+    except OSError:
+        if not os.path.isdir(entry):
+            raise
+        shutil.rmtree(path, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

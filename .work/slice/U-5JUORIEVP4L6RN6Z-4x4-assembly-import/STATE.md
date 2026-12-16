@@ -26,10 +26,11 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Code waits on S1 (PR #1) merging: then implement DESIGN.md (pins and fetch first, then GLB reader, assembly golden, orbit view).
+Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges. Next: the GLB reader, then the assembly and its golden, the typed vehicle, the orbit view and the render smoke test in CI.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Criterion 1: `toolchain/vehicle-sources.json` pins skelly-assets v0.19.0 (c371682c, sha256 of manifest.json and the skelly.ground-vehicles pack) and skelly 2fef84e1 (sha256 of vehicles.json and release.json); `mise run vehicle-sources` fetches, verifies and extracts them into `$DARG_CACHE/sha256/<digest>/` (`/scratch/agent2/darg/cache` here, an actions/cache-keyed folder in CI); `mise run vehicle-sources-test` (in `mise run check`) shows a pin pair whose tag, commit, manifest or pack digest disagree with skelly's release.json refused, naming the field.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -61,3 +62,4 @@ Code waits on S1 (PR #1) merging: then implement DESIGN.md (pins and fetch first
 - 2026-12-16 Owner (s2-import sheet): spare keeps its mass and collision on the chassis, only four wheels roll; inertia and driving values come from skelly, whose main has them (vehicles.json in skelly.ground-vehicles, items schema, driveSpike carModel's assembled inertia), so the gap list and the inertia method are to be redone from there.
 - 2026-12-16 redesign: read skelly origin/main 2fef84e1 and skelly-assets origin/main through git; DESIGN.md now takes the driving values and inertia from skelly's vehicles.json and `assembledVehicle` (skelly figure 3068 / 3206 / 655 whole, 2879 / 2972 / 582 chassis, 1687.0 kg dry), adds the skelly content pin, and lists what skelly still lacks
 - 2026-12-16 lead: recorded D-VI6GHHVTED4CSCEW (skelly-assets release plus skelly content, superseding D-QK4BZOW25UVCVYZ7); criteria now name skelly's assembledVehicle golden and the typed driving values; the 4x4 weighs skelly's dry 1687.0 kg
+- 2026-12-16 vehicle sources pinned and fetched by digest outside the repo; a skelly commit built on another release is refused
