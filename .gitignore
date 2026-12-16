@@ -1,4 +1,5 @@
-# This host only (agent-herder.local.toml, mise.local.toml).
+# This host only (agent-herder.local.toml, mise.local.toml, AGENTS.local.md).
 *.local.toml
+/AGENTS.local.md
 # Agents' worktrees of this repo.
 /.claude/worktrees/
