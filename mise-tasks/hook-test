@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+#MISE description="Check that the pre-commit hook hands the checks Box3D at the revision the commit's gitlink names, whatever the checkout has out, and that a gitlink the record does not name, or one the checkout lacks, blocks the commit"
+# Real commits in a throwaway repository under DARG_OUT with a real submodule: the hook is the repository's own
+# copy of .githooks/pre-commit and the pin check is the real mise-tasks/pins. Only what needs the network or a
+# toolchain is stood in for: mise runs its command as given, dp passes, and the repository's mise-tasks/check runs
+# the pin check on the hook's copy after logging the Box3D revision it finds there, so the log says what the
+# copy held even where the check then refuses.
+set -euo pipefail
+shopt -s inherit_errexit
+
+root=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+mkdir -p "$DARG_OUT"
+# Its own directory per run, removed when the run ends, so runs never meet each other's repositories.
+work=$(mktemp -d "$DARG_OUT/hook-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# A hook, a rebase or a commit running this task has exported the repository it works on (GIT_DIR,
+# GIT_INDEX_FILE, ...); every git command here would act on that one instead of the throwaway repository.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep '^GIT_' || true)
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+mkdir -p "$work/bin" "$work/sub" "$work/repo"
+
+cat > "$work/bin/mise" << 'STUB'
+#!/usr/bin/env bash
+[[ $1 == x && $2 == -- ]] || { echo "mise stand-in: called as mise $*" >&2; exit 1; }
+shift 2
+exec "$@"
+STUB
+cat > "$work/bin/dp" << 'STUB'
+#!/usr/bin/env bash
+[[ $* == "check --staged" ]] || { echo "dp stand-in: called as dp $*" >&2; exit 1; }
+STUB
+chmod +x "$work/bin/mise" "$work/bin/dp"
+export PATH=$work/bin:$PATH
+export SNAPSHOT_LOG=$work/snapshot.log
+: > "$SNAPSHOT_LOG"
+
+failed=0
+fail() {
+    echo "hook-test: $*" >&2
+    failed=1
+}
+git() { command git -c commit.gpgSign=false -c protocol.file.allow=always "$@"; }
+
+# The sources Box3D is pinned at: two revisions, each a CMakeLists.txt naming itself.
+sub=$work/sub
+git init --quiet "$sub"
+for name in one two; do
+    echo "$name" > "$sub/CMakeLists.txt"
+    git -C "$sub" add CMakeLists.txt
+    git -C "$sub" commit --quiet --message "$name"
+    declare "$name=$(git -C "$sub" rev-parse HEAD)"
+done
+absent=$(printf 'a%.0s' {1..40})
+
+# A repository holding what the hook and the checks read: the hook, the pin check and its record naming `one`, a
+# check that logs what the hook's copy holds and runs the pin check, and the submodule.
+repo=$work/repo
+git init --quiet "$repo"
+mkdir "$repo/.githooks" "$repo/mise-tasks" "$repo/toolchain"
+cp "$root/.githooks/pre-commit" "$repo/.githooks/pre-commit"
+cp "$root/mise-tasks/pins" "$repo/mise-tasks/pins"
+printf '{"commit": "%s"}\n' "$one" > "$repo/toolchain/box3d.json"
+cat > "$repo/mise-tasks/check" << 'STUB'
+#!/usr/bin/env bash
+cat physics/box3d/CMakeLists.txt >> "$SNAPSHOT_LOG" 2> /dev/null || echo none >> "$SNAPSHOT_LOG"
+exec python3 mise-tasks/pins --box3d-only
+STUB
+chmod +x "$repo/.githooks/pre-commit" "$repo/mise-tasks/check" "$repo/mise-tasks/pins"
+git -C "$repo" submodule add --quiet "$sub" physics/box3d
+git -C "$repo/physics/box3d" checkout --quiet "$one"
+git -C "$repo" config core.hooksPath "$repo/.githooks"
+git -C "$repo" add --all
+export DARG_OUT=$work/out
+
+# Commits with the hook, the checkout and the gitlink at the revisions named; the log has what the hook's copy held.
+attempt() {   # attempt WHAT CHECKOUT GITLINK ok|refused LOGGED [SAYS]
+    local what=$1 checkout=$2 linked=$3 want=$4 logged=$5 says=${6:-} got=ok
+    git -C "$repo/physics/box3d" checkout --quiet "$checkout"
+    git -C "$repo" update-index --add --cacheinfo "160000,$linked,physics/box3d"
+    echo "$what" > "$repo/marker"   # a commit needs a change of its own, whichever way the last one went
+    git -C "$repo" add marker
+    : > "$SNAPSHOT_LOG"
+    git -C "$repo" commit --quiet --message "$what" > "$work/out.log" 2>&1 || got=refused
+    if [[ $got != "$want" ]]; then
+        fail "$what: the commit was $got, wanted $want: $(< "$work/out.log")"
+    elif [[ $(< "$SNAPSHOT_LOG") != "$logged" ]]; then
+        fail "$what: the hook's copy held Box3D $(< "$SNAPSHOT_LOG"), wanted $logged"
+    elif [[ -n $says ]] && ! grep --quiet --fixed-strings -- "$says" "$work/out.log"; then
+        fail "$what: the refusal did not say \`$says\`: $(< "$work/out.log")"
+    else
+        echo "pre-commit $what"
+    fi
+}
+
+attempt "passes with the checkout and the gitlink at the recorded revision" "$one" "$one" ok one
+attempt "hands the checks the gitlink's sources while the checkout has another revision out" "$two" "$one" ok one
+attempt "refuses a gitlink the record does not name, handing the checks its sources" "$one" "$two" refused two "is pinned at $two, not the recorded $one"
+attempt "refuses a gitlink the checkout lacks" "$one" "$absent" refused "" "has no commit $absent"
+
+exit "$failed"

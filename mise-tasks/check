@@ -16,6 +16,7 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/sim-symbols-test"
 "$tasks/pins"
 "$tasks/pins-test"
+"$tasks/hook-test"
 "$tasks/unbound"
 "$tasks/unbound-test"
 "$tasks/sdl3"
