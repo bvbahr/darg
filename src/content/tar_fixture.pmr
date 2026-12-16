@@ -42,6 +42,7 @@ pub fn seal(bytes: *mut Array[u8], at: int) {
         set sum += int(bytes[index])
     }
     put_octal(mut bytes, at + 148, 7, sum)
+    set bytes[at + 154] = 0
     set bytes[at + 155] = c' '
 }
 
