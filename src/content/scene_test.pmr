@@ -2,7 +2,6 @@
 pub let VALID = """
 {
   "window": { "width": 640, "height": 480 },
-  "camera": { "offset": [0.0, 4.0, -10.0], "fov_degrees": 60.0, "near": 0.1, "far": 300.0 },
   "light": { "towards": [0.0, 1.0, 0.0], "ambient": 0.2 },
   "checker": { "cell": 5.0, "shade": 0.1 },
   "sky": [0.5, 0.6, 0.7],
@@ -32,7 +31,6 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let scene = Scene.valid(&mut arena)
     assert(scene.window.width == 640)
-    assert(scene.camera.offset.z == -10.0)
     assert(scene.checker.cell == 5.0 and scene.checker.shade == 0.1)
     assert(scene.stand_in.size.z == 4.0)
     assert(scene.showcase.vehicle == "classic_4x4" and scene.showcase.at.z == 5.0 and scene.showcase.yaw_degrees == 45.0)
@@ -61,38 +59,15 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(message == "scene: sky must be from 0.0 to 1.0")
 }
 
-#alloc fn test_a_camera_straight_above_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.0, 5.0, 0.0]")
-    assert(message == "scene: camera.offset must lean off straight up or down")
-}
-
-#alloc fn test_a_camera_straight_below_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.05, -5.0, 0.0]")
-    assert(message == "scene: camera.offset must lean off straight up or down")
-}
-
-#alloc fn test_a_camera_on_the_stand_in_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.0, 0.0, 0.0]")
-    assert(message == "scene: camera.offset must be at least 0.5 long")
-}
-
-#alloc fn test_a_far_plane_at_the_near_plane_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "\"near\": 0.1, \"far\": 300.0", "\"near\": 10.0, \"far\": 10.0")
-    assert(message == "scene: camera.far must be from 20.0 to 100000.0")
-}
-
 #alloc fn test_a_light_with_no_direction_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let message = refusal(&mut arena, "[0.0, 1.0, 0.0]", "[0.0, 0.0, 0.0]")
     assert(message == "scene: light.towards must be at least 0.1 long")
 }
 
-#alloc fn test_an_unknown_camera_key_is_refused() {
+// The cameras are their own documents: a camera left in the scene is not a key it has.
+#alloc fn test_a_camera_left_in_the_scene_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "\"near\": 0.1,", "\"near\": 0.1, \"zoom\": 2.0,")
-    assert(message == "scene: camera.zoom is not a key this document has")
+    let message = refusal(&mut arena, "\"light\": {", "\"camera\": { \"fov_degrees\": 60.0 }, \"light\": {")
+    assert(message == "scene: camera is not a key this document has")
 }

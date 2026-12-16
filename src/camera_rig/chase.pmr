@@ -1,0 +1,99 @@
+// Where the chase camera is about the body it follows, and what it does with a frame's turn and zoom. It stands
+// behind the body's heading, eases round after it as it turns, and keeps what the player turned or zoomed by hand
+// until it is recentred. Pure, so it runs headless and is tested without a window.
+import "std/math32"
+import "std/vecmath"
+import "content/chase_camera"
+import "input/bindings"
+import "render/render"
+import "sim/body_pose"
+
+// The chase camera's state between frames. What follows the body is the eased heading alone: the camera's place
+// is the body's now, so a body that jumps takes the camera with it and only the swing round is eased.
+pub struct Chase {
+    pub heading:  f32,   // radians about +y, as a body's (see sim/frame): the heading the camera has eased to
+    pub turn:     f32,   // radians the player has turned its look from that heading, as the heading is turned
+    pub pitch:    f32,   // radians above the horizon it looks
+    pub distance: f32,   // m behind the body's look-at point
+}
+
+pub #impl(op::eq) fn equals(a: Chase, b: Chase) -> bool {
+    return a.heading == b.heading and a.turn == b.turn and a.pitch == b.pitch and a.distance == b.distance
+}
+
+// The camera straight behind `body` at the tuned rest pose, as a start or a reset places it: no easing from
+// wherever it was.
+pub fn Chase.behind(tuning: chase_camera::ChaseCamera, body: body_pose::BodyPose) -> Chase {
+    return Chase(heading = heading_of(body, 0.0), turn = 0.0, pitch = radians(tuning.pitch_deg), distance = tuning.distance)
+}
+
+// The camera as a program opens it, before any body is followed: at the rest pose behind a heading of +z, which
+// it eases from to the body's.
+pub fn Chase.opening(tuning: chase_camera::ChaseCamera) -> Chase {
+    return Chase.behind(tuning, body_pose::BodyPose(position = vecmath::ZERO3, rotation = vecmath::Quat.identity()))
+}
+
+// What the devices say to the chase camera when they say nothing.
+pub let STILL = bindings::ChaseView(mouse_dx = 0.0, mouse_dy = 0.0, stick_x = 0.0, stick_y = 0.0, wheel = 0, zoom = 0.0, recentre = false)
+
+// The camera after `seconds` of `view`, following `body`. Recentring takes the turn, pitch and distance back to
+// the rest pose and ignores the rest of the frame's view. Otherwise a drag turns the camera as the orbit view is
+// turned (the body turns with the drag), the stick as a game's camera stick does (the camera goes the stick's
+// way), and the wheel and the zoom buttons bring it in or out within the tuned range. All the while the heading
+// eases to the body's.
+pub fn advance(chase: Chase, view: bindings::ChaseView, body: body_pose::BodyPose, seconds: f32, tuning: chase_camera::ChaseCamera) -> Chase {
+    let heading = eased_heading(chase.heading, heading_of(body, chase.heading), seconds, tuning)
+    if view.recentre {
+        return Chase.behind(tuning, body).following(heading)
+    }
+    let drag  = radians(tuning.look_degrees_per_pixel)
+    let stick = radians(tuning.stick_look_degrees_per_second) * seconds
+    let steps = f32(view.wheel) + (view.zoom * tuning.zoom_steps_per_second * seconds)
+    let pitch = chase.pitch - (view.mouse_dy * drag) - (view.stick_y * stick)
+    return Chase(
+        heading  = heading,
+        turn     = chase.turn - (view.mouse_dx * drag) + (view.stick_x * stick),
+        pitch    = clamp(pitch, radians(tuning.pitch_lowest_deg), radians(tuning.pitch_highest_deg)),
+        distance = clamp(chase.distance / pow(tuning.zoom_step, steps), tuning.distance_min, tuning.distance_max),
+    )
+}
+
+// Where the camera looks: above the body's origin by the tuned height, in the world's up so a body that rolls
+// does not toss the camera.
+pub fn target(body: body_pose::BodyPose, tuning: chase_camera::ChaseCamera) -> vecmath::Vec3 {
+    return body.position + vecmath::Vec3(0.0, tuning.look_height, 0.0)
+}
+
+// Where the camera stands when it follows `body`.
+pub fn eye(chase: Chase, body: body_pose::BodyPose, tuning: chase_camera::ChaseCamera) -> vecmath::Vec3 {
+    return target(body, tuning) - (looking_along(chase.heading + chase.turn, chase.pitch) * chase.distance)
+}
+
+// What the renderer draws the camera with, following `body`, on a screen `aspect` wide per unit high.
+pub fn drawn(chase: Chase, body: body_pose::BodyPose, tuning: chase_camera::ChaseCamera, aspect: f32) -> render::Camera {
+    let lens = render::Lens(fov = radians(tuning.fov_deg), near = tuning.near, far = tuning.far)
+    return render::Camera.looking(chase.eye(body, tuning), target(body, tuning), lens, aspect)
+}
+
+// `chase` with its heading set, which a recentre keeps eased.
+fn following(chase: Chase, heading: f32) -> Chase {
+    return Chase(heading = heading, turn = chase.turn, pitch = chase.pitch, distance = chase.distance)
+}
+
+// The heading `from` after `seconds` of easing towards `wanted`, the shorter way round, closing the same share of
+// the gap whatever the frame time.
+fn eased_heading(from: f32, wanted: f32, seconds: f32, tuning: chase_camera::ChaseCamera) -> f32 {
+    let share = 1.0 - exp(-seconds / tuning.heading_ease_seconds)
+    return from + (math32::wrap_angle(wanted - from) * share)
+}
+
+// The heading `body` faces: the direction its nose points, flattened onto the ground. A body standing on its
+// nose or tail has none, and `otherwise` is kept.
+fn heading_of(body: body_pose::BodyPose, otherwise: f32) -> f32 {
+    let nose = vecmath::rotate(body.rotation, vecmath::AXIS_Z)
+    if (nose.x * nose.x) + (nose.z * nose.z) < NOSE_SHORTEST * NOSE_SHORTEST then return otherwise
+    return atan2(nose.x, nose.z)
+}
+
+// The least of the nose's unit length that must lie along the ground for it to give a heading.
+let NOSE_SHORTEST = 0.01

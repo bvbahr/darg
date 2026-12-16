@@ -1,0 +1,208 @@
+import "std/math32"
+import "std/vecmath"
+import "content/chase_camera"
+import "input/bindings"
+import "sim/body_pose"
+import "sim/pose"
+
+fn chase_tuned(arena: *mut mem::Arena) -> chase_camera::ChaseCamera {
+    return chase_camera::ChaseCamera.valid(mut arena)
+}
+
+fn idle_view() -> bindings::ChaseView {
+    return STILL
+}
+
+// A body standing upright at (x, 0, z) heading `yaw` radians.
+fn standing(x: f32, z: f32, yaw: f32) -> body_pose::BodyPose {
+    return body_pose::BodyPose.of(pose::Pose(position = vecmath::Vec3(x, 0.0, z), yaw = yaw))
+}
+
+// The camera after `frames` frames of `view`, each `seconds` long.
+fn run(chase: Chase, view: bindings::ChaseView, body: body_pose::BodyPose, frames: int, seconds: f32, tuning: chase_camera::ChaseCamera) -> Chase {
+    let mut now = chase
+    for _ in 0..frames {
+        set now = now.advance(view, body, seconds, tuning)
+    }
+    return now
+}
+
+// At rest it stands behind the body along its heading, above it, at the set distance from where it looks.
+#alloc fn test_at_rest_it_sits_behind_and_above_at_the_set_distance() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning   = chase_tuned(&mut arena)
+    let facing_z = standing(3.0, 5.0, 0.0)
+    let behind   = Chase.behind(tuning, facing_z)
+    let eye      = behind.eye(facing_z, tuning)
+    assert(close_to(eye.x, 3.0) and eye.z < 5.0 and eye.y > tuning.look_height)
+    assert(close_to(vecmath::distance(eye, target(facing_z, tuning)), tuning.distance))
+    let facing_x = standing(3.0, 5.0, math32::PI / 2.0)
+    let eye_x    = Chase.behind(tuning, facing_x).eye(facing_x, tuning)
+    assert(eye_x.x < 3.0 and close_to(eye_x.z, 5.0) and eye_x.y > tuning.look_height)
+}
+
+// Whatever the heading and turn, the body's look-at point is drawn in the middle of the screen.
+#alloc fn test_the_followed_point_projects_to_the_middle_of_the_screen() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning       = chase_tuned(&mut arena)
+    let yaws: [3]f32 = [0.0, 1.0, -2.5]
+    for yaw in yaws {
+        let body   = standing(-4.0, 2.0, yaw)
+        let turned = Chase.behind(tuning, body).following(yaw + 0.7)
+        let camera = turned.drawn(body, tuning, 16.0 / 9.0)
+        let seen   = vecmath::project(camera.view_projection, target(body, tuning))
+        assert(abs(seen.x) < 0.0001 and abs(seen.y) < 0.0001 and seen.z < 1.0)
+    }
+}
+
+// After a quarter turn of the car it eases round to behind it: part of the way at first, then all of it, and the
+// shorter way round whichever side of the half turn the headings lie on.
+#alloc fn test_after_a_quarter_turn_of_the_car_it_eases_round_to_behind() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning  = chase_tuned(&mut arena)
+    let quarter = math32::PI / 2.0
+    let turned  = standing(0.0, 0.0, quarter)
+    let start   = Chase.behind(tuning, standing(0.0, 0.0, 0.0))
+    let first   = run(start, idle_view(), turned, 1, 0.1, tuning)
+    assert(first.heading > 0.0 and first.heading < quarter)
+    let settled = run(start, idle_view(), turned, 200, 0.1, tuning)
+    assert(close_to(settled.heading, quarter))
+    let eye = settled.eye(turned, tuning)
+    assert(eye.x < 0.0 and close_to(eye.z, 0.0))
+    let across = run(Chase.behind(tuning, standing(0.0, 0.0, 3.0)), idle_view(), standing(0.0, 0.0, -3.0), 1, 0.1, tuning)
+    assert(across.heading > 3.0)
+}
+
+// The easing closes the same share of the gap in a second however the second is cut into frames.
+#alloc fn test_the_easing_does_not_depend_on_the_frame_rate() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let turned = standing(0.0, 0.0, 1.0)
+    let start  = Chase.behind(tuning, standing(0.0, 0.0, 0.0))
+    let coarse = run(start, idle_view(), turned, 4, 0.25, tuning)
+    let fine   = run(start, idle_view(), turned, 100, 0.01, tuning)
+    assert(close_to(coarse.heading, fine.heading))
+}
+
+// A body that leaves the ground plane (standing on its tail) gives no heading: the camera keeps the one it had.
+#alloc fn test_a_body_standing_on_its_tail_keeps_the_camera_heading() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let start  = Chase.behind(tuning, standing(0.0, 0.0, 0.7))
+    let tail   = body_pose::BodyPose(position = vecmath::ZERO3, rotation = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, -math32::PI / 2.0))
+    assert(close_to(run(start, idle_view(), tail, 10, 0.1, tuning).heading, 0.7))
+}
+
+// A drag to the right turns the camera as the orbit view is turned, the car turning with the drag (the camera
+// goes left about it); the stick to the right goes the stick's way (the camera goes right about it). Up and down
+// part the same way.
+#alloc fn test_a_drag_and_a_stick_turn_it_in_opposite_senses() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let body   = standing(0.0, 0.0, 0.0)
+    let rest   = Chase.behind(tuning, body)
+    let mut drag = idle_view()
+    set drag.mouse_dx = 100.0
+    set drag.mouse_dy = 50.0
+    let mut stick = idle_view()
+    set stick.stick_x = 1.0
+    set stick.stick_y = 1.0
+    let dragged       = rest.advance(drag, body, 0.0, tuning)
+    let pushed        = rest.advance(stick, body, 0.1, tuning)
+    // the car faces +z, so its right is -x
+    assert(dragged.eye(body, tuning).x > 0.0 and pushed.eye(body, tuning).x < 0.0)
+    assert(dragged.turn < 0.0 and pushed.turn > 0.0)
+    assert(close_to(dragged.turn, -radians(tuning.look_degrees_per_pixel) * 100.0))
+    assert(close_to(pushed.turn, radians(tuning.stick_look_degrees_per_second) * 0.1))
+    // dragging down looks down, so the camera goes up; the stick up sends the camera up, so it looks down
+    assert(dragged.pitch < rest.pitch and pushed.pitch < rest.pitch)
+    assert(close_to(dragged.pitch, rest.pitch - (radians(tuning.look_degrees_per_pixel) * 50.0)))
+    let mut pulled = idle_view()
+    set pulled.mouse_dy = -50.0
+    assert(rest.advance(pulled, body, 0.0, tuning).pitch > rest.pitch)
+    set pulled.mouse_dy = 0.0
+    set pulled.stick_y  = -1.0
+    assert(rest.advance(pulled, body, 0.1, tuning).pitch > rest.pitch)
+}
+
+// The turn is kept as the car goes on turning: the camera stays the same angle off the car's heading.
+#alloc fn test_a_turn_persists_as_the_car_turns() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let body   = standing(0.0, 0.0, 0.0)
+    let mut drag = idle_view()
+    set drag.mouse_dx = 200.0
+    let turned        = Chase.behind(tuning, body).advance(drag, body, 0.0, tuning)
+    let round         = standing(10.0, 4.0, 1.2)
+    let later         = run(turned, idle_view(), round, 200, 0.1, tuning)
+    assert(close_to(later.turn, turned.turn) and close_to(later.heading, 1.2))
+    assert(close_to(later.heading + later.turn, 1.2 + turned.turn))
+}
+
+// The wheel, and the zoom buttons for as long as they are held, bring it in and out and stop at the tuned limits.
+#alloc fn test_zoom_stops_at_both_limits() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let body   = standing(0.0, 0.0, 0.0)
+    let rest   = Chase.behind(tuning, body)
+    let mut notch = idle_view()
+    set notch.wheel = 1
+    let one         = rest.advance(notch, body, 0.0, tuning)
+    assert(close_to(one.distance, tuning.distance / tuning.zoom_step))
+    set notch.wheel = 100
+    assert(rest.advance(notch, body, 0.0, tuning).distance == tuning.distance_min)
+    set notch.wheel = -100
+    assert(rest.advance(notch, body, 0.0, tuning).distance == tuning.distance_max)
+    let mut held = idle_view()
+    set held.zoom = 1.0
+    assert(run(rest, held, body, 100, 0.1, tuning).distance == tuning.distance_min)
+    set held.zoom = -1.0
+    assert(run(rest, held, body, 100, 0.1, tuning).distance == tuning.distance_max)
+    assert(rest.advance(idle_view(), body, 0.1, tuning).distance == tuning.distance)
+}
+
+// The pitch stays in the tuned range however far it is dragged.
+#alloc fn test_the_pitch_stays_in_the_tuned_range() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let body   = standing(0.0, 0.0, 0.0)
+    let rest   = Chase.behind(tuning, body)
+    let mut drag = idle_view()
+    set drag.mouse_dy = 100000.0
+    assert(close_to(rest.advance(drag, body, 0.0, tuning).pitch, radians(tuning.pitch_lowest_deg)))
+    set drag.mouse_dy = -100000.0
+    assert(close_to(rest.advance(drag, body, 0.0, tuning).pitch, radians(tuning.pitch_highest_deg)))
+}
+
+// Recentring takes back the turn, the pitch and the distance, in one frame, and does not send the heading after
+// the body any faster than it already goes.
+#alloc fn test_recentre_restores_heading_and_distance() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let body   = standing(0.0, 0.0, 0.0)
+    let rest   = Chase.behind(tuning, body)
+    let mut by_hand = idle_view()
+    set by_hand.mouse_dx = 300.0
+    set by_hand.mouse_dy = 80.0
+    set by_hand.wheel    = 3
+    let away             = rest.advance(by_hand, body, 0.0, tuning)
+    assert(away.turn != 0.0 and away.pitch != rest.pitch and away.distance != rest.distance)
+    let mut press = by_hand
+    set press.recentre = true
+    assert(away.advance(press, body, 0.1, tuning) == rest)
+    let car   = standing(0.0, 0.0, 1.0)
+    let eased = away.advance(press, car, 0.1, tuning)
+    assert(eased.turn == 0.0 and eased.pitch == rest.pitch and eased.distance == rest.distance)
+    assert(eased.heading == run(rest, idle_view(), car, 1, 0.1, tuning).heading)
+}
+
+// Following reads the body's pose as it is given, so a pose blended between two steps is followed smoothly: the
+// camera's place is the body's, and only the swing round is eased.
+#alloc fn test_the_camera_goes_with_the_body_at_once() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = chase_tuned(&mut arena)
+    let rest   = Chase.behind(tuning, standing(0.0, 0.0, 0.0))
+    let there  = standing(50.0, -30.0, 0.0)
+    let moved  = rest.advance(idle_view(), there, 0.016, tuning)
+    assert(vecmath::length(moved.eye(there, tuning) - rest.eye(standing(0.0, 0.0, 0.0), tuning) - vecmath::Vec3(50.0, 0.0, -30.0)) < 0.0001)
+}
