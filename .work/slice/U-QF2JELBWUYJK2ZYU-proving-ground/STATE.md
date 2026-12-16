@@ -24,7 +24,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Owner calls out (test speed, layout) on /opt/coding/share/darg/s3-ground/s3-ground.ask.json; code waits for S1's merge either way.
+Code waits on S1 (PR #1) merging; then implement DESIGN.md.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -49,3 +49,4 @@ Owner calls out (test speed, layout) on /opt/coding/share/darg/s3-ground/s3-grou
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 design written in DESIGN.md: format, layout, camera and target, tests, risks; open questions for the owner
 - 2026-12-16 Lead calls after astra review: keep every feature (the rollover rig is the only repeatable tip test); grip starts at the realistic values (ice 0.12) and is revisited after the first drive; friction mixing is multiply with the tyre's own friction, shared with W. Owner asked test speed and layout (sheet /opt/coding/share/darg/s3-ground/s3-ground.ask.json).
+- 2026-12-16 Owner (s3-ground sheet): road speed 100 km/h, layout as separate zones off one straight; DESIGN.md settled accordingly

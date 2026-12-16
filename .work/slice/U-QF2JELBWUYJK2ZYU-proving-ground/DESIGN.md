@@ -227,8 +227,7 @@ vehicles and later props in. Everything is within 330 m of the origin.
 | rollover rig | x -70..-50, z 120..250 | lead-in 40 m, ice lane 60 m, run-out 30 m, no other element within 25 m of the rails | rollover and recovery |
 
 ### Run-up and braking straight: the arithmetic
-g = 9.81 m/s^2. Road speed is taken as 100 km/h = 27.78 m/s, v^2 = 771.6 m^2/s^2 (an assumption for the owner:
-open question 1; the drivetrain does not exist until S4). Stopping distance on a surface with effective friction mu
+g = 9.81 m/s^2. Road speed is 100 km/h = 27.78 m/s (the owner's call), v^2 = 771.6 m^2/s^2. Stopping distance on a surface with effective friction mu
 is d = v^2 / (2 mu g), the limit with every tyre at its grip and no reaction time.
 
 | surface | mu | decel (m/s^2) | from 100 km/h | from 60 km/h (16.67 m/s) | from 50 km/h (13.89 m/s) |
@@ -560,17 +559,13 @@ imposed (D-VYHUNOROGJHUMLAJ leaves mork's suite budget behind).
   path and needs no vehicle.
 
 ## Risks & open questions
-For the owner (taste, not decided here):
-1. **Road speed.** The straight is sized for 100 km/h. At 130 km/h (36.1 m/s) a 400 m straight needs 3.3 m/s^2 of
-   acceleration from rest, dry braking is 74 m, loose 166 m: the braking zone grows to 330 m. Which top speed matters?
-2. **A test range or a circuit.** The layout is zones off one straight, each isolated, for repeatability. A circuit that
-   connects them (a loop road with the obstacles beside it) feels more like a place to drive but makes tests drive
-   to the feature instead of starting at it. Which feel does the owner want to judge the 4x4 on?
-3. **Which features matter most**, so that effort is spent there: rubble (hand-owned content from a throwaway script),
-   the causeway pits (a trap by design, recovery is S4's reset), the jump heights and flight distances, the
-   rollover rig. Cut any that do not earn their place.
-4. **Grip values.** 0.55 wet, 0.40 loose and 0.12 ice are realistic; a game might want ice at 0.2 (less punishing).
-   Numbers are content and change in one line.
+Settled (s3-ground sheet and the lead's calls):
+1. **Road speed** is 100 km/h (owner), so the straight and the 200 m braking zone stand as sized.
+2. **Layout** is separate zones off one straight (owner), so each test starts at its feature.
+3. **Features:** all stay (lead); the rollover rig is the only repeatable rollover test.
+4. **Grip** starts realistic, ice at 0.12 (lead), revisited after the owner's first drive.
+
+Still open, defaults hold unless the owner says otherwise:
 5. **Targets turn instantly at waypoints.** Fine as scenery; if S5c wants a believable second vehicle path, say so now.
 6. **Drawing.** A world-space 10 m checker in the ground's shader (a render-only mechanism, helps perceive speed), the
    colours above, and whether markers should be in the first drawing: yes by default.
