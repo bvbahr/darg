@@ -18,8 +18,8 @@ pub struct Fetched {
 }
 
 // What the offline checkout may lack: the cache, its files and the unpacked pack, which is NotFetched. A pin that
-// does not read or a file that does not open is a failure wherever the tests run.
-fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::NotFetched {
+// does not read, a path of the wrong kind or a file that does not open is a failure wherever the tests run.
+fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::Refused {
     let cache = cache::Cache.open(mut allocator)                          orelse return
     cache::require(&cache, mut allocator, sources.skelly.vehicles)        orelse return
     cache::require(&cache, mut allocator, sources.skelly.release)         orelse return
@@ -32,7 +32,7 @@ fn Fetched.find(allocator: *mut mem::Allocator) -> ?Fetched {
     let pin     = os::read_text(mut allocator, "toolchain/vehicle-sources.json") orelse err { panic("${err}") }
     let sources = sources::Sources.parse(mut allocator, pin) orelse err { panic("${err}") }
     return Fetched.present(mut allocator, sources) orelse err {
-        if os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
+        if not (err as cache::NotFetched) or os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
             panic("${err}")
         }
         println("skipped: ${err}")

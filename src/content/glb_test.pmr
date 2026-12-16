@@ -521,6 +521,10 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"1.0\"") == wanted)
     assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"3.0\"") == wanted)
     assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"20\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"2.\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"2.invalid\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"2.0.1\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"2.-1\"") == wanted)
 }
 
 #alloc fn test_a_later_two_point_x_version_is_read() {

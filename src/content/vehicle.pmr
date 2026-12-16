@@ -205,6 +205,12 @@ fn read_blueprint(allocator: *mut mem::Allocator, root: *mut reader::Reader, id:
         let mut entries = mut blueprint.objects(mut allocator, "fittings") orelse return
         let mut out     = Array[Fitting].with_cap(mut allocator, entries.len())
         for mut entry in &mut entries {
+            let id = mut entry.text("id") orelse return
+            for fitting in out {
+                if fitting.id == id {
+                    return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the fitting ${id} once"))
+                }
+            }
             let spin          = if entry.has("spin") then mut entry.flag("spin") orelse return else false
             let drive: ?Drive = if entry.has("drive") {
                 some(Drive.read(mut allocator, mut entry) orelse return)
@@ -212,7 +218,7 @@ fn read_blueprint(allocator: *mut mem::Allocator, root: *mut reader::Reader, id:
                 none
             }
             mut out.push(mut allocator, Fitting(
-                id      = mut entry.text("id") orelse return,
+                id      = id,
                 part    = mut entry.text("part") orelse return,
                 at      = mut entry.vec3("at", -100.0, 100.0) orelse return,
                 spin    = spin,
@@ -255,6 +261,9 @@ fn follow(train: Drivetrain, allocator: *mut mem::Allocator, fittings: Array[Fit
     let mut any = false
     for mut axle in mut axles {
         let link = drive_of(fittings, axle.fitting) orelse continue
+        if link.output != none {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the axle ${axle.fitting} turned by a shaft, which has the output, not by an output of its own"))
+        }
         if front == some(link.from) {
             set axle.fed_by = some(Output.Front)
         } else if rear == some(link.from) {

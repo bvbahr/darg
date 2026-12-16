@@ -324,3 +324,23 @@ fn inverted(axis: int) -> Str {
         else => "\"min\": [-0.09, -0.375, 0.5], \"max\": [0.09, 0.375, 0.375]"
     }
 }
+
+#alloc fn test_an_axle_link_with_an_output_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"drive\": {\"from\": \"front_shaft\"}", "\"drive\": {\"from\": \"front_shaft\", \"output\": \"rear\"}")
+    assert(message == "vehicles.json: vehicleBlueprints must have the axle front_axle turned by a shaft, which has the output, not by an output of its own")
+}
+
+#alloc fn test_two_fittings_of_one_id_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    // the rear shaft renamed to the front shaft's id, and its axle following it: both axles would resolve to the front output
+    let renamed = VEHICLES.replace(&mut allocator, "\"id\": \"rear_shaft\"", "\"id\": \"front_shaft\"")
+    let text    = renamed.replace(&mut allocator, "\"from\": \"rear_shaft\"", "\"from\": \"front_shaft\"")
+    assert(renamed != VEHICLES and text != renamed)
+    if let _ = Vehicle.parse(&mut allocator, text, "truck", WHEEL_SIDECAR) {
+        panic("loads")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "vehicles.json: vehicleBlueprints must have the fitting front_shaft once")
+    }
+}

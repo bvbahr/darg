@@ -49,6 +49,7 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - [ ] learning: glTF/skelly: skelly's driving blocks carry non-driving keys beside the driving ones (drops, obstruction, engineVoice, tyreVoice); they are set aside by name so a new driving key is still refused
 - [ ] learning: glTF/skelly: the drivetrain is wired in the blueprint's `drive` links (engine, gearbox, transfer case, a front and a rear shaft on the transfer case's outputs, an axle per shaft), not in the parts, so a typed vehicle that ignores them is the same vehicle for any wiring
 - [ ] learning: pomar toolchain: a file named by its digest proves nothing about its contents, so a cache is verified on every hit, under the lock; the cached copy a CI cache restores is no more trusted
+- [ ] learning: pomar friction: an id the resolver looks fittings up by must be unique at read, or a renamed fitting resolves to another; and "absent" and "wrong kind" are different outcomes of a path check, only the first may skip a test
 - [ ] learning: glTF: the container wants chunks of four bytes, accessors at their component size both in their view and in the buffer, and a BIN chunk at most three bytes past the buffer; scene, root and the node that holds the mesh are checked, as an ancestor's transform would move the mesh off the sidecar's boxes
 - [ ] decision: the GLB reader takes the body node's name from the sidecar, not a constant
 - [ ] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it (the density tests then cover it)
@@ -68,3 +69,4 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - 2026-12-16 review (astra) 7: offline skip only on NotFetched; a bad pin or an I/O failure fails
 - 2026-12-16 review (astra) 3+4: GLB reader checks chunk/accessor alignment, BIN padding, asset.version 2.x, one mesh, one scene root with the body below it and nothing above it moving it
 - 2026-12-16 review (astra) 2+5: drive links read and resolved to driven axles and wheels (tests on a fixture and on the real 4x4); ascending torque curve, transfer shares and box corners checked
+- 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)

@@ -216,7 +216,7 @@ fn read_nodes(doc: *Doc, allocator: *mut mem::Allocator) -> Body | Refused {
 fn check_asset(doc: *Doc, allocator: *mut mem::Allocator) -> Nothing | Refused {
     let asset   = doc.member(mut allocator, &doc.root, "", "asset")   orelse return
     let version = doc.text(mut allocator, &asset, "asset", "version") orelse return
-    if not (version.starts_with("2.") and version.len() > 2) {
+    if not is_two_point_x(version) {
         return doc.refuse(mut allocator, "asset", "version", Fault.Must(want = "2.0 or a later 2.x"))
     }
     if let minimum = json::get(&asset, "minVersion") {
@@ -224,6 +224,20 @@ fn check_asset(doc: *Doc, allocator: *mut mem::Allocator) -> Nothing | Refused {
             return doc.refuse(mut allocator, "asset", "minVersion", Fault.Must(want = "2.0"))
         }
     }
+}
+
+// `2.` and a decimal minor version, as glTF writes its version.
+fn is_two_point_x(version: Str) -> bool {
+    if not version.starts_with("2.") or version.len() == 2 {
+        return false
+    }
+    for index in 2..version.len() {
+        let digit = version.byte_at(index)
+        if digit < c'0' or digit > c'9' {
+            return false
+        }
+    }
+    return true
 }
 
 // The scene is one root, and the body node is it or below it, with nothing above that moves it: the exporter
