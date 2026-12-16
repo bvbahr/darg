@@ -19,7 +19,7 @@ the verified cache (mise-tasks/vehicle-sources). It has no glTF reader, no tar r
 | gzip / inflate | `std::compression::gzip`, `inflate` | no: the game reads the extracted tree (below) |
 | tar | none (zip only) | no reader written |
 | sha256 | `std::hash::sha256`, streaming | no: the fetch is the one verifier (below) |
-| JSON | `std::encoding::json` | no: it keeps the last of two equal keys silently; darg's `content` reader refuses them, and is reused |
+| JSON | `std::encoding::json` | no: it keeps the last of two equal keys silently; darg's `content` reader keeps every member and refuses a repeated key where a reader asks it to (below), and is reused |
 | file reads, mmap | `std::io::file` | yes, app side only (src/app/files.c3) |
 | spawn | `std::os::process` | no |
 
@@ -41,8 +41,7 @@ not hash them again.
   the path the sidecar's `file` names, which must agree with the manifest's path (pomar D-TYZO6KTWMNTXDHV7).
 - Where the cache is comes in as arguments (`--pins`, `--cache`) from the mise task for the showroom, and from
   `DARG_CACHE` for the sources tests; the windowed game reads no vehicle source until S4.
-- Cue: `darg::app::sources` (new, src/app or the shared GL tree below) locates and reads; the readers take text and
-  bytes.
+- Cue: `darg::sources` (src/sources, below) locates and reads; the readers take text and bytes.
 
 ## Where the pieces live
 - **Pure readers on the simulation's side** (src/sim/vehicle/): `assembly` (placements, blueprint, sidecars,
@@ -56,13 +55,23 @@ not hash them again.
   attaches the assembly's boxes to a body it is given and sets the mass data; the world's lifetime is S3's.
 - **The view side** (src/view): `colour` (sRGB to linear, exact transfer), `transform` (placements with mirror,
   normal matrix, front face), `scene` (the draw order), `orbit` (the showroom camera). Pure and tested headless.
-- **GL shared by every entry** (src/gl, listed in each windowed target, never in `tests`): the window and context
-  request, the framebuffer check, mesh upload and the draw list. src/app keeps the game's loop; src/showroom the
-  showroom's; `render-check` is a third small entry (as Goose's src/render_check.goose).
+- **Reading the cache** (src/sources, `darg::sources`, a non-GL root): the pin file, the entries' links resolved
+  once, and the files read into memory. It is listed in the showroom's target and in `sources-tests`, never in
+  `tests` and never in `src/sim`; it links no SDL or GL, so the cache tests need no window. The boundary already
+  refuses the filesystem to the simulation, so nothing more is needed there.
+- **GL shared by every windowed entry** (src/gl, listed in each windowed target, never in a test target): the window
+  and context request, the encode check, mesh upload and the draw list. src/app keeps only the game's loop and its
+  devices; src/showroom the showroom's; src/render_check the third small entry (as Goose's src/render_check.goose).
+- **Build and checks for the new programs**: three windowed targets in project.json (`darg`, `showroom`,
+  `render-check`). `mise-tasks/compile` already typechecks every target; `mise-tasks/build` builds and links all
+  three; `mise-tasks/sdl3` builds the objects of each windowed target and checks the union of their undefined `SDL_`
+  symbols against the minimum SDL3, and `mise-tasks/sdl3-test` gains a case of a symbol only the showroom calls; CI's
+  windowed build links all three against the minimum SDL3. Each lands in the PR that adds the target (1 for
+  `render-check`, 6 for `showroom`).
 - **Tests**: `tests` stays file-free with fixtures embedded (`$embed`, src/tests/fixtures.c3); a second test
-  target, `sources-tests` (`mise run test-sources`, depending on the fetch), holds every test that reads the pinned
-  cache, so `mise run test` still runs anywhere the compiler does. CI already has the network the fetch needs (the
-  check runs `vehicle-sources-test`).
+  target, `sources-tests` (`mise run test-sources`, depending on the fetch; sources src/sources and the readers),
+  holds every test that reads the pinned cache, so `mise run test` still runs anywhere the compiler does. CI gains
+  its step; it already has the network the fetch needs (the check runs `vehicle-sources-test`).
 
 ## The GLB subset reader
 Goose's subset and refusals carry whole: GLB 2.0 with exactly JSON then BIN, one buffer without a uri, one mesh
@@ -74,10 +83,20 @@ takes: the body node is the one the sidecar names, not a constant; accessors ali
 BIN chunk at most three bytes past the buffer; the scene root and the mesh node's ancestors checked, since an
 ancestor's transform would move the mesh off the sidecar's boxes.
 - **Why strict**: a changed export becomes a named load error rather than a part drawn wrong.
-- **Arithmetic**: every offset, length and count is held inside what contains it before it is added or multiplied,
-  as Goose's reader learnt; C3 integers wrap rather than trap, so the order of checks is what holds the bound. JSON
-  numbers arrive as doubles from `content`, so an integer key is refused unless it is whole and within a double's
-  exact range (`content::MAX_EXACT_INTEGER`) before it becomes an index.
+- **Repeated keys**: `content`'s `Reader.member` returns the first of two equal keys, and only `only_keys` refuses a
+  repeat, so a reader that skips `only_keys` would take one of two conflicting offsets silently. glTF objects may
+  carry keys the reader tolerates and ignores (`extras`, `extensions`, `name`, `asset.generator`), so not every
+  object can list its keys exhaustively; every object the GLB reader reads therefore goes through a repeated-key
+  check of its own, the tolerated keys included. Tests repeat `byteOffset`, `byteLength`, `count`, `bufferView` and
+  `indices` with conflicting values and require each refused by name.
+- **Arithmetic**: C3 integers wrap rather than trap, so the order of checks is what holds each bound, as Goose's
+  reader learnt. A JSON number arrives as a double from `content`; an integer key is refused unless it is whole,
+  not negative, within a double's exact range (`content::MAX_EXACT_INTEGER`) and within the width of the integer it
+  is narrowed to (u32 for counts and indices, usz for offsets), all before the narrowing. Each bound is then checked
+  by subtraction or division before any sum or product is formed: an offset against the container's length less
+  the span (`offset <= length - span`, after `span <= length`), a count against the length divided by the element
+  size, an index against the vertex count. Tests hold the largest and smallest value of each key's width, a
+  negative, a fraction and a value one past each bound.
 - **Whole or nothing**: a model is read aside and handed over complete, so a refusal leaves nothing half-read.
 - **Mirroring** happens at draw (the placement's reflection and the per-draw front face), not by copying a
   reflected twin: one upload per model and primitive serves both sides.
@@ -85,8 +104,16 @@ ancestor's transform would move the mesh off the sidecar's boxes.
   Goose's glb_tests (24 malformed variants and 19 bound and shape refusals) plus pomar's three.
 
 ## Assembly, skelly's rule and the golden
-Kept as the Goose line built it (D-S67DLKNZNYBBPKGY, D-VI6GHHVTED4CSCEW, L-H2CW5SSIRP6KKUPV): the blueprint's
-71 fittings plus the stowed spare on one chassis, four road wheels apart; sites the blueprint does not fit dropped
+Kept as the Goose line built it (D-S67DLKNZNYBBPKGY, D-VI6GHHVTED4CSCEW, L-H2CW5SSIRP6KKUPV). The partitions, as
+the golden holds them:
+
+| partition | fittings | stowed | boxes |
+|---|---|---|---|
+| whole build | 71 | 1 (the spare) | 750 |
+| chassis body | 67 (the 71 less the four road wheels) | 1 (the spare, rigid kit) | 742 |
+| each road wheel | 1 | 0 | 2 (tyre, rim) |
+
+Sites the blueprint does not fit dropped
 only when they name no skelly item; each part's mass spread over its boxes by volume, cuboid plus parallel axis
 about the build's centre, diagonal only; parity checked both ways (L-DQOAUKJRYRUWI3BL: each fact both sources
 describe is read from both, and ids resolved by are unique at read).
@@ -110,14 +137,34 @@ the 4x4 is checked against the golden's `driving` section. skelly's recursive wa
 rule against it, unlike Goose.
 
 ## Mass through B, set last
-The chassis body gets the 742 boxes as offset box hulls (`b3MakeOffsetBoxHull`, one extern added to B's
-src/physics/calls.c3; B's layout tests already cover the hull struct), each created with the shape def's
-`updateBodyMass` off, then `body_set_mass_data` with the assembly's figures. Read back through
-`body_get_mass_data`, they equal what was set; a control adds one shape with the update on after the override and
-shows the figures replaced (pomar L-TZDGHK2MIBRSVCAG). Why: Box3D recomputes from shapes whenever a shape is added
-with the update on, so the order and the flag together decide what the body weighs (L-6JJLEMEGT4QHZDLX).
-- This test needs the pinned cache and B's library, so it runs in `sources-tests`; a hand-made two-box body in
-  `tests` covers the flag and order without the cache.
+The chassis body gets its 742 boxes as offset box hulls, each created with the shape def's `updateBodyMass` off,
+then `body_set_mass_data` with the assembly's figures. Why: Box3D recomputes from shapes whenever a shape is added
+with the update on, so the order and the flag together decide what the body weighs (L-6JJLEMEGT4QHZDLX, pomar
+L-TZDGHK2MIBRSVCAG).
+
+Box3D stores and returns the mass data it is given whatever shapes the body holds (src/body.c at the pin), so a
+read-back alone passes with no shape attached. The test therefore proves the shapes separately:
+- **Count**: `b3Body_GetShapeCount` is the chassis partition's 742.
+- **Placement**: for representative boxes chosen to be asymmetric (a mirrored far-side part, the stowed spare at
+  its seat, the box farthest from the centre, a part off the centreline), the hull Box3D holds (`b3Shape_GetHull`,
+  its points read through the hull's own offsets) spans the expected minimum and maximum corners. The expected
+  corners are computed in the test from the sidecar's box, the site's `at` and its mirror, written out there and not
+  through the assembly's placing code.
+- **Mass from the shapes, independently**: a second body takes the same 742 hulls with the update on and each
+  shape's density set to its part's mass over the part's total box volume, which is skelly's rule (mass by box
+  volume, cuboid plus parallel axis) done by Box3D's own arithmetic. Its mass must match the golden's chassis mass.
+  Its centre is the boxes' volume centroid, not skelly's (skelly averages the parts' exported centres, which a
+  part's boxes need not balance on), so its inertia is moved from its own centre to the golden's centre by the
+  parallel-axis term before its diagonal is compared with the golden's. Both within the golden's tolerances, the
+  f32 share of them to be confirmed against the rounding observed. A box left out, misplaced or of the wrong size
+  moves these figures.
+- **Read-back and order**: the first body reads back exactly the mass data set; a control then adds one shape with
+  the update on and shows the figures replaced.
+- **Externs this adds to B's src/physics/calls.c3**, in PR 5: `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`,
+  `b3Body_GetShapes`, `b3Shape_GetHull`, `b3Shape_SetDensity`; reading a hull's points needs a layout test of the
+  point offset beside B's existing `HullData` layout, as the C header reaches them through an inline function.
+- The cache-reading parts run in `sources-tests`; a hand-made body of two offset boxes in `tests` covers the count,
+  the hull corners, the flag and the order without the cache.
 - It waits on W's first PR (the physics import boundary); the rest of S2 does not.
 
 ## The render contract's extension (owned here, S3 draws with it)
@@ -135,20 +182,34 @@ with the update on, so the order and the flag together decide what the body weig
   model's primitives share one placement, so sorting by placement origin cannot order its panes
   (D-YWWE2DED6BWR7HIY).
 
-## The framebuffer that encodes once
-**Decision, with its evidence still to take**: the window's default framebuffer, requested sRGB-capable
-(`SDL_GL_FRAMEBUFFER_SRGB_CAPABLE`), with `GL_FRAMEBUFFER_SRGB` enabled; the shader writes linear light and GL
-encodes on write and blends in linear. At start the renderer reads the back buffer's
-`GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING` and refuses to start unless it is `GL_SRGB`, logging it beside
-GL_VERSION. There is no fallback path, so no untested one.
+## One verified sRGB encode
+**What is held, whatever does it** (criterion 6): light and blending are linear, the frame is encoded to sRGB
+exactly once, the renderer verifies at start that the path it draws through does that encode and refuses to start
+otherwise, and the render check's two overlapping half-opaque panes read sRGB (188, 0, 137) within 2. A double
+encode, a missing encode or blending in sRGB all miss that ((127, 0, 64) blended in sRGB). Which GL path does the
+encode is the slice's decision record (D-YWWE2DED6BWR7HIY asks for it); the criterion does not change with it.
+
+**The path proposed**: the window's default framebuffer, requested sRGB-capable
+(`SDL_GL_FRAMEBUFFER_SRGB_CAPABLE`), with `GL_FRAMEBUFFER_SRGB` enabled; the shader writes linear light, GL encodes
+on write and blends in linear. Its start check reads the back buffer's `GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING`
+and requires `GL_SRGB`, logging it beside GL_VERSION.
 - **Why not pomar's half-float frame** (D-PLQFWLXNSOCVDPO6): pomar chose it because its binding had no query to
   confirm the grant. C3's vendored GL binding has `getFramebufferAttachmentParameteriv` and `checkFramebufferStatus`,
   so the grant can be checked, and the sRGB frame needs no second target, no resize handling and no full-screen
   pass, which costs a measurable share of a frame under llvmpipe (L-TT4KOVHUOS4ALAVL).
-- **The evidence the record needs** (first PR): the encoding the query returns under Xvfb on Mesa llvmpipe, on
-  this host and in CI, and on the owner's GPU; and the render check's panes at sRGB (188, 0, 137) within 2, which a
-  double encode, a missing encode or blending in sRGB all miss ((127, 0, 64) blended in sRGB). If Mesa under Xvfb
-  does not grant an sRGB visual, the slice takes the half-float frame instead and the record says so.
+- **The other path**, if the grant fails: pomar's linear half-float target and one encode pass into a plain window
+  framebuffer, its start check `checkFramebufferStatus` complete on an `RGBA16F` attachment and the window's encoding
+  `GL_LINEAR` with `GL_FRAMEBUFFER_SRGB` off. It meets the same criterion. The renderer carries one path, never both,
+  so neither is an untested fallback.
+- **Evidence, and what it gates**:
+  - Mesa llvmpipe under Xvfb, on this host and in CI: the start check's line and the panes. This gates PR 1, which
+    merges on whichever path these grant; if Mesa under Xvfb refuses the sRGB grant, PR 1 takes the half-float
+    path.
+  - The owner's own GPU and display: **the owner's to give**, from a run of the game whose start line names the
+    encoding, returned on the dert sheet that carries PR 6's showroom shots. It does not gate PR 1; it gates the
+    slice's close and the decision record. If the owner's GPU refuses the grant, the game refuses to start there with
+    the reason, and before the slice closes the renderer moves to the half-float path, a change inside src/gl that
+    CI then exercises; the record states the refusal as its reason.
 - **Capture**: `save_bmp` reads the back buffer with `GL_FRAMEBUFFER_SRGB` off, since whether a read converts is a
   driver's reading of the spec; the panes' bytes are what prove it.
 - S1's shader-side encode (`toSrgb` in src/app/render.c3) and its disabled sRGB go, as blending after the shader
@@ -158,9 +219,24 @@ GL_VERSION. There is no fallback path, so no untested one.
 `mise run smoke` (S1's, Xvfb and `LIBGL_ALWAYS_SOFTWARE`) grows to run the showroom and `render-check` beside the
 game. Each entry prints GL_VERSION and the framebuffer's encoding at start, and the smoke requires both, as Mesa
 gives a newer context than asked (L-TT4KOVHUOS4ALAVL). Each capture is a BMP turned to PNG under DARG_OUT, never
-uploaded (D-P4AFTHHRZTOZCRY4). The subject check is Goose's: the frame must differ from the same view drawn without
-its subject over at least half the share the subject covers, so a flat fill, a missing vehicle or an empty draw
-fails. Frame times under llvmpipe are noted only as floors.
+uploaded (D-P4AFTHHRZTOZCRY4). Frame times under llvmpipe are noted only as floors.
+
+**The showroom's subject check**, with its bounds fixed beforehand, never taken from the frame it judges:
+- **Camera**: content/showroom.json's start (distance 7 m, yaw 35, pitch 15, fov 45), at 1280x720; that file is the
+  Goose line's unchanged, so the Goose figure below was taken at the same view.
+- **Rule**: the showroom frame and the same view drawn without its subject (ground and sky alone) are compared
+  pixel by pixel; a pixel counts as changed when any channel differs by more than 2. The changed share is judged.
+- **Floor**: 0.06, a fixed number, half the 0.12 the Goose line measured for the vehicle at this view with another
+  renderer (src/render_check.goose at d4e4fb3, `VEHICLE_SHARE`). Half leaves room for this renderer's differences
+  while a vehicle missing most of its parts falls below it (Goose saw 0.004 with the fittings dropped).
+- **Ceiling**: the share of the frame inside the projection of the subject's bounding box, computed on the CPU
+  through `view::orbit`'s matrices from the assembly's box extents. A changed share above it means something other
+  than the subject changed (the ground or sky drawn differently), and is refused too.
+- **Shown refusing**: render-check runs the same comparison with the subject removed (changed share 0) and with only
+  the four road wheels drawn, and requires both refused; with either accepted the check proves nothing.
+- If the owner takes the showcase, the floor stays: Goose's figure is of the simulated parts, and the showcase
+  differs from it by seven parts of 77 (the spare and the six fluid sites); the changed share it gives is reported
+  beside the floor, and a share below 0.06 goes to the owner with the frame rather than to a new floor.
 
 ## The showroom, its own entry
 Kept (D-P4AFTHHRZTOZCRY4): `showroom`, a target with no simulation, reading content/showroom.json (already here;
@@ -172,28 +248,33 @@ placement, limits, zoom, and the showroom document's refusals.
 **Where the owner's answer lands** (sheet c3-s2-showroom, D-5JO7DWGY6YPT64RZ): one function builds the showroom's
 subject, a list of (model id, placement) pairs, which the mesh upload, the draw list and the smoke's subject check
 take whatever it holds. Either answer fits:
-- the simulated parts: the list is the assembly's 71 fittings and the stowed spare at its seat, the same list the
-  mass came from and S4 will draw;
+- the simulated parts: the list is the assembly's whole build, its 71 fittings (the chassis' 67 and the four road
+  wheels) and the stowed spare at its seat, the same parts the mass came from and S4 will draw;
 - the release's showcase: the list is the placements' 77 sites (the six fluids included, no spare), placed from
   `at` and `mirror` alone; the assembly still runs for the golden, and S4 draws the simulated list itself.
-Nothing upstream of that function changes with the answer; the showroom PR waits on it, no earlier PR does.
+Nothing upstream of that function changes with the answer: PRs 1 to 5 and the gate to execute go ahead without it,
+and only PR 6 waits on it. Either way the fetch still fetches and verifies both skelly documents (the vehicles and
+the release, mise-tasks/vehicle-sources), and the assembly still reads them for the golden; the showcase only spares the showroom's own
+drawing from reading skelly's content.
 
 ## Pull requests
 In this order, each with its tests, its STATE.md update and the C3 CI green:
 1. **Render contract** (S3's drawing waits on it): src/gl split out of src/app; meshes, linear colour, mirrored
-   placements, blend order; the sRGB framebuffer with its check and decision record; `render-check` with the panes
-   and the mirror winding; the smoke reading GL_VERSION and the encoding. Needs no vehicle source.
-2. **GLB reader**: src/model/glb.c3 and its fixture tests; the boundary forbids `darg::model` to the simulation.
-   Independent of 1.
-3. **Sources and assembly**: `darg::app::sources`, the `sources-tests` target and `mise run test-sources` (and its
-   CI step), the assembly, skelly's rule in f64, the golden, the parity refusals; every pack GLB the 4x4 uses read
-   through 2.
+   placements, blend order; the verified encode on the path Mesa grants; `render-check` (its target, build and SDL3
+   symbol check) with the panes and the mirror winding; the smoke reading GL_VERSION and the encoding. Needs no
+   vehicle source.
+2. **GLB reader**: src/model/glb.c3 and its fixture tests, repeated keys and integer bounds included; the boundary
+   forbids `darg::model` to the simulation. Independent of 1.
+3. **Sources and assembly**: src/sources, the `sources-tests` target and `mise run test-sources` (and its CI step),
+   the assembly, skelly's rule in f64, the golden, the parity refusals; every pack GLB the 4x4 uses read through 2.
 4. **Typed vehicle and cited tuning**: on 3.
-5. **Mass through B**: after B merges and W's first PR; the offset box extern, `darg::sim::chassis`, the read-back
-   and the control.
-6. **Showroom**: after 1 to 3 and the owner's answer; the orbit, the subject, the smoke's showroom run, shots on
-   dert for the owner.
-The slice's five-dimension learning closes it.
+5. **Mass through B**: after B merges and W's first PR; the five externs, `darg::sim::chassis`, the shape count,
+   the hull corners, the mass from the shapes, the read-back and the control.
+6. **Showroom**: after 1 to 3 and the owner's answer; the target with its build and SDL3 symbol check, the orbit,
+   the subject, the smoke's showroom run and its subject check, shots on dert for the owner with the encoding line
+   from the owner's GPU asked for beside them.
+The owner's GPU evidence and, if it moves the path, the change inside src/gl come before the close; the slice's
+decision record on the encode and its five-dimension learning close it.
 
 ## Alternatives considered
 - Read the gzip archive in C3 (std's gzip plus a tar reader of ours), as pomar did: lost; std has no tar, and the
@@ -201,14 +282,15 @@ The slice's five-dimension learning closes it.
 - Verify each read file's sha256 in C3 at load: lost; a second verifier of one rule, cheap but not needed while
   every reading task depends on the fetch. Recorded as what C3 made possible.
 - std's JSON reader: lost; it keeps a duplicated key's last value silently.
-- Pomar's half-float frame and encode pass: the fallback if the sRGB grant is not given (above).
+- Pomar's half-float frame and encode pass: not proposed while the sRGB grant can be confirmed, and the path taken
+  instead where it is not (above), under the same criterion.
 - One test target reading the cache: lost; the plain tests would stop running without the network.
 - A reflected copy of each mirrored model (Goose's twin): lost; the per-draw front face draws both from one upload.
 
 ## Risks & open questions
 - **The owner's showroom question** is open; only PR 6 waits on it.
-- **Mesa's sRGB visual under Xvfb** is unconfirmed until PR 1 runs the query; the half-float frame is the named
-  fallback.
+- **Mesa's sRGB visual under Xvfb** is unconfirmed until PR 1 runs the query, and the owner's GPU until the owner
+  runs it; either refusal moves the renderer to the half-float path, under the same criterion.
 - **The JSON reader at 4.6 MB** (manifest.json): `content` keeps every node in the temporary allocator; the
   manifest is the largest document it will have read, and its cost is measured in PR 3. Nesting is 9 deep at most
   in vehicles.json, inside `content::MAX_DEPTH` (16).
