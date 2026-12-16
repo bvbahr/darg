@@ -22,8 +22,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
-      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt.
-      image: debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt. Pulled from ECR
+      # Public's mirror of Docker's official images: the same digest, without Docker Hub's anonymous pull limit,
+      # which the hosted runners share with everyone on their addresses.
+      image: public.ecr.aws/docker/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       # Everything darg fetches or builds goes under a path the runner can write. The runner context is not
       # available to job-level env, so the path is exported here for every later step.
