@@ -22,6 +22,7 @@ Find out early whether Box3D wheel joints, called from pomar, give a car that gr
 
 ## Scope
 In: the first pull request, which S2, S3 and S4 build on: the physics import boundary, the shared world settings with the friction callback, and the handbrake on S1's command; the box car spec as one removable file; the wheel seam (build, apply, read); the binding calls these need, added to B's module with layout tests; the harness; scenarios W0 to W12 with computed bounds; the findings as learnings set against the Goose run.
+Order: the first PR (merged), then the wheel-seam binding calls (child task), then W0 and W1 to W12, which wait on the owner's calls on the sheet `drive-calls/pomar-m1-wave-a.ask.json` (the parity run and the restated bounds).
 Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is headless); the course (S3); the cast-based wheel itself (only the evidence for it).
 
 ## Context & constraints
@@ -31,7 +32,6 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-First PR is up as a draft into pomar, review 8 clean; once it merges, W0 then W1 to W12 wait on the owner's calls on the sheet: the parity run and the restated bounds.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
