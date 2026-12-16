@@ -5,14 +5,15 @@
 #   spike.sh build               a debug build and the release binary in $OUT/dist
 #   spike.sh capture EVIDENCE    runs the release binary headless and writes PNG frames and clip.gif to EVIDENCE
 #
-# POMAR names the compiler; OUT is where builds, captures and temporary files go.
+# POMAR names the compiler; OUT is where builds, caches, captures and temporary files go.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 OUT="${OUT:-/scratch/$USER/darg/sdl3-gl-spike}"
 POMAR="${POMAR:-$OUT/toolchain/pomar-0.1.0-linux-x64/bin/pomar}"
 release="$OUT/dist/darg-sdl3-gl-spike"
 export TMPDIR="$OUT/tmp"
-mkdir -p "$TMPDIR" "$OUT/build" "$OUT/dist"
+export XDG_CACHE_HOME="$OUT/cache"   # pomar's compiled C objects, and Mesa's shader cache
+mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$OUT/build" "$OUT/dist"
 
 case "${1:-}" in
 check)
