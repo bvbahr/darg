@@ -3,7 +3,7 @@
 // (placing, or any other, a mirror included) in a colour, drawn under a View by Renderer.draw.
 //
 // Colours are Colour values: linear light with an alpha, made from sRGB or from linear content. The light is
-// worked out in linear light and encoded to sRGB on the way to the framebuffer.
+// worked out and blended in linear light, in a LinearFrame, and encoded to sRGB once on the way to the window.
 import "std/vecmath"
 import "vendor/gl"
 
@@ -22,7 +22,6 @@ void main() {
 
 """
 
-// The shader's encode is sRGB's transfer function, the same as colour.pmr's encode.
 let FRAGMENT = """
 #version 330 core
 in vec3 v_normal;
@@ -30,15 +29,38 @@ uniform vec4 colour;
 uniform vec3 light_towards;
 uniform float ambient;
 out vec4 result;
+void main() {
+    float diffuse = max(dot(normalize(v_normal), light_towards), 0.0);
+    vec3 lit = colour.rgb * (ambient + ((1.0 - ambient) * diffuse));
+    result = vec4(lit, colour.a);
+}
+
+"""
+
+// The encoding pass: one triangle over the whole window, each pixel the linear frame's encoded.
+let ENCODE_VERTEX = """
+#version 330 core
+void main() {
+    vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4((corner * 2.0) - 1.0, 0.0, 1.0);
+}
+
+"""
+
+// encode is sRGB's transfer function, the same as colour.pmr's. Light past white has no tone mapping to bring it
+// back yet, so it clips.
+let ENCODE_FRAGMENT = """
+#version 330 core
+uniform sampler2D linear_frame;
+out vec4 result;
 vec3 encode(vec3 linear) {
     vec3 low = linear * 12.92;
     vec3 high = (1.055 * pow(linear, vec3(1.0 / 2.4))) - 0.055;
     return mix(high, low, vec3(lessThanEqual(linear, vec3(0.0031308))));
 }
 void main() {
-    float diffuse = max(dot(normalize(v_normal), light_towards), 0.0);
-    vec3 lit = colour.rgb * (ambient + ((1.0 - ambient) * diffuse));
-    result = vec4(encode(lit), colour.a);
+    vec3 linear = texelFetch(linear_frame, ivec2(gl_FragCoord.xy), 0).rgb;
+    result = vec4(encode(clamp(linear, 0.0, 1.0)), 1.0);
 }
 
 """
@@ -65,7 +87,7 @@ pub struct Frame {
 // What GL reported wrong after a frame, as glGetError gives it.
 pub error GlError { code: u32 }
 
-// The shader that draws every mesh, and where its inputs go.
+// The shaders that draw every mesh and encode the frame, where their inputs go, and the frame they draw into.
 pub own struct Renderer {
     program:            u32,
     model_at:           i32,
@@ -74,13 +96,22 @@ pub own struct Renderer {
     colour_at:          i32,
     light_at:           i32,
     ambient_at:         i32,
+    encoding:           u32,   // the encoding pass's program
+    corners:            u32,   // an empty vertex array, as GL needs one bound to draw the triangle
+    linear:             own LinearFrame,
 }
 
-// Compiles the shader.
+// Compiles the shaders.
 // needs: the window's GL context current
 // cost: allocates the uniform names, and the compiler's log on failure, in allocator
 pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl::ShaderFailed {
-    let program = #alloc gl::program(mut allocator, VERTEX, FRAGMENT) orelse return
+    let program  = #alloc gl::program(mut allocator, VERTEX, FRAGMENT) orelse return
+    let encoding = #alloc gl::program(mut allocator, ENCODE_VERTEX, ENCODE_FRAGMENT) orelse err {
+        #unsafe gl::delete_program(program)
+        return err
+    }
+    #unsafe gl::use_program(encoding)
+    #unsafe gl::uniform1i(gl::uniform(mut allocator, encoding, "linear_frame"), 0)   // texture unit 0
     return Renderer(
         program            = program,
         model_at           = gl::uniform(mut allocator, program, "model"),
@@ -89,16 +120,21 @@ pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl
         colour_at          = gl::uniform(mut allocator, program, "colour"),
         light_at           = gl::uniform(mut allocator, program, "light_towards"),
         ambient_at         = gl::uniform(mut allocator, program, "ambient"),
+        encoding           = encoding,
+        corners            = #alloc gl::gen_vertex_array(),
+        linear             = #alloc LinearFrame.open(),
     )
 }
 
-// Draws a frame of `list` under `view`, failing if GL reported an error while it was drawn: clears it to the sky,
-// draws the opaque draws, then blends the translucent ones over them, farthest first. Leaves the list in the
-// order it was drawn.
+// Draws a frame of `list` under `view` into the window, failing if GL reported an error while it was drawn:
+// clears it to the sky, draws the opaque draws, then blends the translucent ones over them, farthest first.
+// Leaves the list in the order it was drawn. A frame with no pixels, as a minimized window's, draws nothing.
 // needs: the window's GL context current
-pub fn draw(renderer: *Renderer, frame: Frame, view: View, list: *mut DrawList) -> Nothing | GlError {
+pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut DrawList) -> Nothing | GlError {
+    if frame.width == 0 or frame.height == 0 then return
     let towards = vecmath::normalize(view.light.towards)
-    let sky     = view.sky.encoded()
+    let sky     = view.sky.linear
+    #alloc mut renderer.linear.bind(frame)
     #unsafe gl::viewport(0, 0, #cast(i32, frame.width), #cast(i32, frame.height))
     #unsafe gl::clear_color(sky.x, sky.y, sky.z, 1.0)
     #unsafe gl::enable(gl::DEPTH_TEST)
@@ -125,6 +161,7 @@ pub fn draw(renderer: *Renderer, frame: Frame, view: View, list: *mut DrawList) 
     #unsafe gl::disable(gl::BLEND)
     #unsafe gl::depth_mask(1)
     #unsafe gl::front_face(gl::CCW)
+    renderer.encode_frame()
 
     let code = gl::error_code()
     if code != 0 {
@@ -152,8 +189,22 @@ fn put(renderer: *Renderer, draw: Draw) {
     }
 }
 
-// Frees the shader.
+// Encodes the linear frame into the window, which is then the framebuffer bound, as a capture reads it.
+fn encode_frame(renderer: *Renderer) {
+    #unsafe gl::bind_framebuffer(gl::FRAMEBUFFER, 0)
+    #unsafe gl::disable(gl::DEPTH_TEST)
+    #unsafe gl::disable(gl::CULL_FACE)
+    #unsafe gl::use_program(renderer.encoding)
+    #unsafe gl::active_texture(gl::TEXTURE0)
+    #unsafe gl::bind_texture(gl::TEXTURE_2D, renderer.linear.colour)
+    #unsafe gl::bind_vertex_array(renderer.corners)
+    gl::draw(gl::TRIANGLES, 0, 3)
+}
+
+// Frees the shaders and the frame.
 pub fn close(renderer: own Renderer) {
     #unsafe gl::delete_program(renderer.program)
-    #unsafe forget(own renderer)
+    #unsafe gl::delete_program(renderer.encoding)
+    #unsafe gl::delete_vertex_arrays(1, &renderer.corners)
+    close(own renderer.linear)
 }

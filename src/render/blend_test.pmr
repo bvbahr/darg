@@ -1,0 +1,59 @@
+import "std/os"
+import "std/vecmath"
+import "vendor/sdl3"
+
+// The test_gl_ tests draw through GL, so they need a display. Where there is none, as in CI's headless tests,
+// they are skipped; tools/smoke runs them by that prefix on a virtual one, where a skip is a failure.
+#alloc fn has_display(allocator: *mut mem::Allocator) -> bool {
+    if os::getenv(mut allocator, "DISPLAY") != none or os::getenv(mut allocator, "WAYLAND_DISPLAY") != none {
+        return true
+    }
+    if os::getenv(mut allocator, "DARG_REQUIRE_DISPLAY") != none {
+        panic("DARG_REQUIRE_DISPLAY is set, but there is no display")
+    }
+    println("skipped: no display")
+    return false
+}
+
+// Half-transparent white over black is half the light of white, which sRGB encodes as 188 of 255: blending in
+// the encoded values instead would give 128.
+#alloc fn test_gl_half_white_over_black_blends_in_linear_light() {
+    let mut fixtures  = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc has_display(&mut allocator)) then return
+    let own window = #alloc sdl3::GlWindow.open(&mut allocator, "blend_test", 16, 16, hidden = true, vsync = false) orelse err {
+        panic("${err}")
+    }
+    let own renderer = #alloc Renderer.open(&mut allocator) orelse err { panic("${err}") }
+    let own screen   = #alloc Mesh.upload(screen_square())
+    let frame = Frame(width = 16, height = 16)
+    let view  = View(
+        sky    = Colour.linear(vecmath::Vec4(0.0, 0.0, 0.0, 1.0)),
+        camera = Camera(view_projection = vecmath::Mat4.identity()),
+        light  = Light(towards = vecmath::AXIS_Z, ambient = 1.0),
+    )
+    let mut list = DrawList.with_cap(&mut allocator, 1)
+    mut list.add(&screen, vecmath::Mat4.identity(), Colour.linear(vecmath::Vec4(1.0, 1.0, 1.0, 0.5)))
+    #alloc mut renderer.draw(frame, view, &mut list) orelse err { panic("${err}") }
+    let image = Ppm.read(&mut allocator, frame)      orelse err { panic("${err}") }
+
+    let half = Colour.linear(vecmath::Vec4(0.5, 0.5, 0.5, 1.0)).encoded().x * 255.0
+    for value in image.pixels {
+        assert(abs(f32(value) - half) <= 1.0, "half white over black is ${value}, not ${half}")
+    }
+    close(own screen)
+    close(own renderer)
+    sdl3::close(own window)
+}
+
+// Two triangles that fill the screen when drawn with no transform and no projection, facing it.
+fn screen_square() -> [36]f32 {
+    return [
+        -1.0, -1.0, 0.0, 0.0, 0.0, 1.0,
+         1.0, -1.0, 0.0, 0.0, 0.0, 1.0,
+         1.0,  1.0, 0.0, 0.0, 0.0, 1.0,
+        -1.0, -1.0, 0.0, 0.0, 0.0, 1.0,
+         1.0,  1.0, 0.0, 0.0, 0.0, 1.0,
+        -1.0,  1.0, 0.0, 0.0, 0.0, 1.0,
+    ]
+}

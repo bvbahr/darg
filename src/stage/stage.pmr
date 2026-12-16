@@ -102,7 +102,7 @@ fn Vertices.of(allocator: *mut mem::Allocator, look: scene::Scene) -> Vertices {
 
 // Draws one frame with the stand-in at `at`, the camera keeping the scene's offset from it, through `list`, which
 // holds draws_most of the vehicle the stage was built with.
-pub fn draw(stage: *Stage, renderer: *render::Renderer, frame: render::Frame, at: pose::Pose, list: *mut render::DrawList) -> Nothing | render::GlError {
+pub #alloc fn draw(stage: *Stage, renderer: *mut render::Renderer, frame: render::Frame, at: pose::Pose, list: *mut render::DrawList) -> Nothing | render::GlError {
     let look   = stage.look
     let lens   = render::Lens(fov = look.camera.fov_degrees * (math32::PI / 180.0), near = look.camera.near, far = look.camera.far)
     let aspect = f32(frame.width) / f32(max(frame.height, 1))
@@ -119,7 +119,7 @@ pub fn draw(stage: *Stage, renderer: *render::Renderer, frame: render::Frame, at
         let piece = &stage.pieces[shown.piece]
         mut list.add(&piece.mesh, shown.transform, piece.colour)
     }
-    return renderer.draw(frame, view, mut list)
+    return #alloc mut renderer.draw(frame, view, mut list)
 }
 
 // Frees the meshes.

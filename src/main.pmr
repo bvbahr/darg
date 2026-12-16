@@ -110,7 +110,7 @@ struct Content {
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
     mut vehicle_arena.free_all()
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &renderer, &shown, &mut list, content, options)
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
@@ -123,7 +123,7 @@ struct Content {
     capture_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
     inputs:        *mut devices::Devices,
-    renderer:      *render::Renderer,
+    renderer:      *mut render::Renderer,
     shown:         *stage::Stage,
     list:          *mut render::DrawList,
     content:       Content,
@@ -149,7 +149,7 @@ struct Content {
         let at    = state.pose_at(alpha)
         let size  = sdl3::drawable_size(view)
         let frame = render::Frame(width = size.w, height = size.h)
-        shown.draw(renderer, frame, at, mut list) orelse return
+        #alloc shown.draw(mut renderer, frame, at, mut list) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()

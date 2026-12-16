@@ -3,7 +3,7 @@ import "std/vecmath"
 // The colour part of the contract: red, green and blue in linear light, where light adds up, and alpha, the share
 // of what lies behind that the colour hides. Content gives colours two ways, each with its constructor: darg's own
 // look as a colour picker gives them, in sRGB (D-BME2TSTSRWPAP4GA), and the vehicle's export as glTF gives them,
-// linear. The framebuffer holds sRGB, so the shader encodes what it works out in linear light on the way out.
+// linear. The window holds sRGB, so the encoding pass encodes the frame drawn in linear light on the way out.
 pub struct Colour {
     pub linear: vecmath::Vec3,   // red, green and blue, from 0 to 1
     pub alpha:  f32,             // 1 hides what is behind; less lets it show through
@@ -24,13 +24,13 @@ pub fn translucent(colour: Colour) -> bool {
     return colour.alpha < 1.0
 }
 
-// The sRGB components of the colour, as the framebuffer holds them.
+// The sRGB components of the colour, as the window holds them.
 pub fn encoded(colour: Colour) -> vecmath::Vec3 {
     return vecmath::Vec3(encode(colour.linear.x), encode(colour.linear.y), encode(colour.linear.z))
 }
 
 // sRGB's transfer function (IEC 61966-2-1) each way, one component at a time: a straight segment near black, a
-// power curve above it. The shader's ENCODE is the same function.
+// power curve above it. The encoding pass's encode is the same function.
 fn decode(component: f32) -> f32 {
     if component <= 0.04045 then return component / 12.92
     return pow((component + 0.055) / 1.055, 2.4)
