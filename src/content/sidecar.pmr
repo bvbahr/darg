@@ -91,7 +91,10 @@ pub fn Stowage.read(allocator: *mut mem::Allocator, owner: *mut reader::Reader) 
         if stowage.has("slots") {
             let mut entries = mut stowage.objects(mut allocator, "slots") orelse return
             for mut entry in &mut entries {
-                let id      = mut entry.text("id") orelse return
+                let id = mut entry.text("id") orelse return
+                if slots.contains_where({ slot => slot.id == id }) {
+                    return entry.breaks("id", fmt(mut allocator, "be unique, not ${id} again"))
+                }
                 let accepts = mut entry.texts(mut allocator, "accepts") orelse return
                 mut slots.push(mut allocator, Slot(id = id, accepts = accepts, frame = Frame.read(mut allocator, mut entry) orelse return))
             }

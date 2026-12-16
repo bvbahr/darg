@@ -91,3 +91,4 @@ Second PR (branch pomar-s2-assembly), `tools/pomar test src` 369 passed, `tools/
 - 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)
 - 2026-12-16 execute: assembly rule (placements, sidecar stowage, parity checks, mass, assembly) with tests on the real 4x4 and on a synthetic truck; glb_fixture shared by the GLB and assembly tests
 - 2026-12-16 review (astra) of PR 16: stowage parity, wheel radius from the boxes, seating convention and standards, whole-build golden in pomar, duplicate entries, stowed spinning fitting, asymmetric mirror test
+- 2026-12-16 re-review (astra) of PR 16: radius compared exactly, a slot id declared twice refused at read, the seat's position checked against the wheel's own frame

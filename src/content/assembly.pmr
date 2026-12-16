@@ -174,7 +174,7 @@ fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Mo
     if radius <= 0.0 {
         return reader::Invalid(document = sidecar_path(mut allocator, model.id), section = "parts.body", key = "collision", why = reader::Why.Rule(must = "reach below the hub"))
     }
-    if abs(radius - wheel.radius) > RADIUS_TOLERANCE {
+    if radius != wheel.radius {
         return reader::Invalid(document = sidecar_path(mut allocator, model.id), section = "parts.body", key = "collision", why = reader::Why.Rule(must = fmt(mut allocator, "reach ${wheel.radius} below the hub, the typed vehicle's radius, not ${radius}")))
     }
     let width = {
@@ -200,9 +200,7 @@ fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Mo
     )
 }
 
-// How far the two radii of a wheel may differ: the same box corners through two paths of f32 arithmetic.
-let RADIUS_TOLERANCE: f32 = 0.00001
-let FRAME_TOLERANCE: f32  = 0.0001
+let FRAME_TOLERANCE: f32 = 0.0001
 
 // Where the wheel `item`, held by `holder`, sits: skelly's `seatedPose` of a wheel in the holder's slot is a half
 // turn about up and the slot's position, when the wheel's seat is at its origin, the slot takes the wheel's
@@ -233,8 +231,11 @@ fn seat(allocator: *mut mem::Allocator, holder: vehicle::Fitted, model: Model, i
     if not upright(seat.frame) {
         return reader::Invalid(document = seat_file, section = "stowage.seats[0]", key = "frame", why = reader::Why.Rule(must = "have a vertical up and a horizontal unit normal, the one pose a wheel is seated in"))
     }
-    if slot.frame.normal != seat.frame.normal or slot.frame.upward != seat.frame.upward or seat.frame.position != vecmath::ZERO3 {
-        return reader::Invalid(document = sidecar_file, section = slot_section, key = "frame", why = reader::Why.Rule(must = "face the way the wheel's seat does, at its origin"))
+    if seat.frame.position != vecmath::ZERO3 {
+        return reader::Invalid(document = seat_file, section = "stowage.seats[0]", key = "frame", why = reader::Why.Rule(must = "be at the wheel's origin"))
+    }
+    if slot.frame.normal != seat.frame.normal or slot.frame.upward != seat.frame.upward {
+        return reader::Invalid(document = sidecar_file, section = slot_section, key = "frame", why = reader::Why.Rule(must = "face the way the wheel's seat does"))
     }
     return holder.at + slot.frame.position
 }

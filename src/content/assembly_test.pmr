@@ -464,7 +464,7 @@ let FIXTURE_WHEEL_FILE = "things/truck_wheel.model.json"
 
 #alloc fn test_a_slot_that_faces_away_from_the_wheels_seat_is_refused() {
     let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
-    assert(refusal_agreed(&mut arena, """"position": [0.3, 0, 0], "normal": [1, 0, 0]""", """"position": [0.3, 0, 0], "normal": [-1, 0, 0]""", FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must face the way the wheel's seat does, at its origin")
+    assert(refusal_agreed(&mut arena, """"position": [0.3, 0, 0], "normal": [1, 0, 0]""", """"position": [0.3, 0, 0], "normal": [-1, 0, 0]""", FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must face the way the wheel's seat does")
 }
 
 #alloc fn test_a_wheel_that_has_no_seat_is_refused() {
@@ -472,10 +472,41 @@ let FIXTURE_WHEEL_FILE = "things/truck_wheel.model.json"
     assert(refusal_agreed(&mut arena, "\"seats\"", "\"unseated\"", FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: stowage.seats must have the one seat of the wheel")
 }
 
-#alloc fn test_a_slot_with_a_horizontal_up_is_refused_though_both_frames_match() {
+#alloc fn test_frames_that_match_with_a_horizontal_up_are_refused_though_both_sources_agree() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut fixture   = Fixture.valid(&mut allocator)
+    let slot_up = """"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 1]"""
+    let seat_up = """"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 1]"""
+    for file in [FIXTURE_CARRIER, "vehicles"] {
+        mut fixture.edit(&mut allocator, FIXTURE_SLOT_FRAME, slot_up, file)
+    }
+    for file in [FIXTURE_WHEEL_FILE, "vehicles"] {
+        mut fixture.edit(&mut allocator, FIXTURE_SEAT_FRAME, seat_up, file)
+    }
+    assert(refusal_of(&mut arena, &fixture) == "things/truck_carrier.model.json: stowage.slots[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+}
+
+#alloc fn test_a_seat_that_is_not_at_the_wheels_origin_is_refused_by_the_wheels_file() {
     let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
-    let sideways = """"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 0, 1]"""
-    assert(refusal_agreed(&mut arena, FIXTURE_SLOT_FRAME, sideways, FIXTURE_CARRIER) == "things/truck_carrier.model.json: stowage.slots[0].frame must have a vertical up and a horizontal unit normal, the one pose a wheel is seated in")
+    let moved = """"standard": "x", "frame": {"position": [0.1, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]"""
+    assert(refusal_agreed(&mut arena, FIXTURE_SEAT_FRAME, moved, FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: stowage.seats[0].frame must be at the wheel's origin")
+}
+
+#alloc fn test_a_wheel_slot_declared_twice_is_refused_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let first  = """{"id": "wheel", "accepts": ["x"], "frame": {"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}"""
+    let second = """{"id": "wheel", "accepts": ["x"], "frame": {"position": [0.5, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}"""
+    let want   = "things/truck_carrier.model.json: stowage.slots[1].id must be unique, not wheel again"
+    assert(refusal_agreed(&mut arena, first, fmt(&mut allocator, "${first}, ${second}"), FIXTURE_CARRIER) == want)
+    assert(refusal_agreed(&mut arena, first, fmt(&mut allocator, "${second}, ${first}"), FIXTURE_CARRIER) == want)
+}
+
+#alloc fn test_a_stale_radius_inside_a_hundredth_of_a_millimetre_is_still_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let deeper = """"min": [-0.1, -0.400005, -0.4]"""
+    assert(refusal_agreed(&mut arena, """"min": [-0.1, -0.4, -0.4]""", deeper, FIXTURE_WHEEL_FILE) == "things/truck_wheel.model.json: parts.body.collision must reach 0.4 below the hub, the typed vehicle's radius, not 0.400005")
 }
 
 #alloc fn test_a_slot_with_no_up_is_refused() {
