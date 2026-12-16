@@ -95,3 +95,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: W PR 7 re-review ready (W6.3 with the owner); W PR 6 impulse share now pomar's whole-car observable (0.584 against pomar's 0.614), in astra re-review 2; W PR 8 (W8 landing) started
 - 2026-12-16 drive: W PR 5 re-review 3 ready, PR #69 open, merging once CI passes
 - 2026-12-16 drive: S3 PR 4 support now needs a pressing contact, the face inventory is pinned; in astra re-review 3; W PR 9 (W9 stability) started
+- 2026-12-17 drive: merged W PR 5 (#69, W3 brakes on the fitted-box wheel); S3 PR 4 re-review 3 ready (one STATE line, then merge c3); W PR 6 merging c3 and rerunning W5 on the fitted inertia; briefly four workers while two short follow-ups run
