@@ -48,3 +48,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: spike U-N7KCLZ2K4L2NWWTC closed (4 learnings); S1 and B coding, wave A designs being written (3 slots)
 - 2026-12-16 drive: S1 merged (PR #4) and closed; wave A designs merged (PR #6); B in final fixes; W and S2 first PRs started (3 slots)
 - 2026-12-16 drive: B merged (PR #7); S2 first PR merged (PR #12) after three astra rounds; W first PR in its seventh round (import checker vs pomar's lexer, adding a pomar-output backstop); S3 first PR fixing review; S2 render extension started (Opus)
+- 2026-12-16 drive: S3 first PR merged (#13); S2 assembly (#16) and render (#15) in review; W re-review 8 ready, nits pending; Box3D seam calls promoted to U-EVIQYBQBJ67DTHDT
