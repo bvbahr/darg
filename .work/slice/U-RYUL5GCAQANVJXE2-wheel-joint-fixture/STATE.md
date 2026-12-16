@@ -96,3 +96,4 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 - 2026-12-16 PR 1: the handbrake on S1's command, clamped through one `Command.clamped`
 - 2026-12-16 PR 1 rebased onto c3 (S2's reader, S3's camera) and reviewed; the six findings fixed in one commit
 - 2026-12-16 PR 1: the audited physics list, the settings and constructor, and the route check, with their negative tests
+- 2026-12-16 sdl3 builds Box3D from the checkout, so a mise shim on PATH finds its versions
