@@ -27,12 +27,13 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - W3.2 stays at both rates and is re-derived for the scale.
   - Proof: G5 (provisional); tuning validation and partial override tests; a reload with a new scale rebuilds the car with it.
   - Mutation: scale ignored; skelly's 900/850 against G5; no lock samples.
-- [ ] **4. Per-axle differential.**
-  - `vehicle.differential` in tuning (`"open"` | `"locked"`, validated at load, shipped default `"open"`), copied onto `rig::Rig`, rebuilt on F5 reload. `car::Car` holds per-axle `DiffAxle` state (`twist`, `prev_driven`, `prev_dir`), cleared on `car::place`, wheel braking and undriven axles. No driver control or `command::Command` field in S5a (D-F3G7J4PTL2L7V7IN).
-  - Open mode enforces the carrier speed ceiling (`2·redline − w_other` on the faster wheel, `max(w_slow, redline)` on the slower wheel) and caps the slower wheel's motor torque to the faster wheel's previous-step `physics::spin_torque`. Locked mode runs the critically damped 15 Hz torsional axle shaft PI controller (`LOCK_HZ`, `LOCK_MAX_TORQUE`), coupling `ω_L = ω_R` while driving and coasting.
-  - Validation, partial override, F5 reload and reset tests. The drift baseline (`baseline_tests::drifts_under_full_throttle`) stays green as G4's open-diff regression guard.
-  - G4 in both modes and G4b (split grip 0.12/0.9, zero grip 0.0/0.9, R30 cornering at 36 km/h), provisional on today's gearbox; step 5 reruns them with the new gearbox and engine braking.
-  - Mutation: open mode against G4's locked bound; locked coupling disabled (`K_p = K_i = 0`) against G4 locked; independent motors (open torque coupling removed) against G4b (a) open; open mode against G4b (c) locked.
+- [ ] **4. Driveline: unified torque/brake seam, typed centre coupling, and per-axle differential.**
+  - `wheel::Command` separates signed `drive_torque` (applied via equal-and-opposite `physics::apply_torque` on wheel and chassis across all 8 sub-steps) from `brake_torque` (Box3D spin motor at speed 0).
+  - `rig::Rig` copies skelly's typed `Vehicle.outputs` / `Vehicle.coupled_legs` as power-dual gain vectors. `vehicle.differential` in tuning (`"open"` | `"locked"`, validated at load, shipped default `"open"`), copied onto `rig::Rig`, rebuilt on F5 reload. No driver control or `command::Command` field in S5a (D-F3G7J4PTL2L7V7IN).
+  - `car::Car` computes one signed gearbox output torque (with the predictive free-wheel-inertia redline limiter; engine braking joins in step 5), applies the passive torsional `Coupling` primitive (`COUPLING_HZ = 15.0` Hz, `ω_n·dt = 0.3927 < 2(√2−1)`, trapezoidal twist update with discrete energy-budget clamp) for each typed centre coupling and (in `locked` mode) each driven axle. Couplings stay engaged under wheel brakes and clear only on `car::place`.
+  - Validation, partial override, F5 reload and reset tests. The drift baseline (`baseline_tests::drifts_under_full_throttle`, which asserted signed bounds for independent motors) flips into G4's coupled-driveline calibration, and the 900/850 parity stop updates for the coupled transfer case.
+  - G4 (calibration, with measured yaw rate ≤ 0.01 rad/s after 1 s) and G4b (physical invariants — open torque equality across split grip/transitions/reverse/carrier limiting, zero-grip impulse balance & post-spin-up acceleration, signed initial split-grip response on slabs, lock speed error & passivity under braking/coast/unloading/grip recovery/saturation, centre coupling speed error/redistribution/passivity — separate from Coulomb-tyre trajectory calibrations), provisional on redline-aware `best_gear`; step 5 reruns them with the new gearbox and engine braking.
+  - Isolated mutations against the full reference drivetrain: open torque asymmetry (`35 / 65` axle split) against G4b (a) open; centre coupling bypass (`centre_bypass = true`) against G4b (d); explicit axle-lock bypass (`lock_bypass = true`, no division by zero) against G4 locked and G4b (a, f) locked.
 - [ ] **5. Gearbox and engine braking.**
   - Brake torque, curve, and the typed shift (manual time, or automatic margin) pass from the typed vehicle through the rig. `vehicle_tuning` gains the 0.05 bench margin as a stand-in citing `spikeWorld.ts:69–80`, the fallback for a manual-typed vehicle only. Tuning gains `vehicle.shift_interruption`, default false.
   - The gearbox becomes its own state: held gear, shift state, inhibit. It runs skelly's automatic rule with pullIn and the limiter, the over-rev guard on planar road speed, and the precedence in DESIGN approach 3. A reset puts it in 1st, idle, inhibit cleared.
@@ -111,5 +112,5 @@ None today. Under question 4 (b), the slip-curve spike.
   - progressive slide is the owner's question 4, with step 9's consequences for either answer.
 - **Grip patches.** G6, G7.
 - **Drag, ranges, gearing.** Steps 2 and 5; low range is read, and S5b selects it.
-- **Per-axle differential and drift.** G4, G4b, and the measured open/locked/independent figures reported to the owner.
+- **Driveline and drift.** G4 (calibration), G4b (physical invariants and calibrations for open diff, mechanical lock, and centre coupling), and the measured figures reported to the owner on an informational dert sheet.
 - **The owner's road feel.** Step 10's s5a-feel sheet.

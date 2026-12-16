@@ -26,7 +26,7 @@ Make the 4x4 right on paved ground at road speed: acceleration, braking and corn
   - air drag; engine braking;
   - the gearbox mechanism, its state transitions, and the interface S5b builds on (held gear, shift state, inhibit);
   - the reverse latch on planar speed;
-  - the per-axle differential (`open` default, `locked` mode), the brake override, the steering aid and the shift interruption, as tuning-switched mechanisms gated in both settings;
+  - the coupled driveline (unified signed engine output, separate wheel brakes, typed centre coupling, and per-axle differential: `open` default, `locked` mode), the brake override, the steering aid and the shift interruption, as tuning-switched mechanisms gated in both settings;
   - gates G1–G10 on paved ground and the grip patches;
   - the drift answer and the owner's s5a-feel sheet;
   - B-XOIRITSN4EDKGIRA and B-5OBP6ABKE24XUF6S, both dropped when S5a closes.
@@ -62,7 +62,7 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Held for the owner's four remaining answers (DESIGN, "For the owner", on the s5a-decisions sheet): 1 braking, darg override, ABS later or skelly parity; 2 character, skelly's curve or a slower car, the shift interruption, and where 1st at 80 km/h was seen; 3 steering, less scrub or unrestricted recovery, aid on keys, both or none; 4 progressive slide, deferred or in S5a's acceptance. The load-split assist has been replaced by the per-axle differential (open default, locked mode); measured figures go back to the owner after review.
+Held for the owner's four remaining answers (DESIGN, "For the owner", on the s5a-decisions sheet): 1 braking, darg override, ABS later or skelly parity (now noting that coupled front/rear shafts stop 900/850 straight in 63.3 m); 2 character, skelly's curve or a slower car, the shift interruption, and where 1st at 80 km/h was seen; 3 steering, less scrub or unrestricted recovery, aid on keys, both or none; 4 progressive slide, deferred or in S5a's acceptance. The load-split assist has been replaced by the coupled driveline (typed centre coupling + open/locked per-axle differential); the drift comparison goes on the dert sheet as an informational record.
 PLAN steps 1–8 can start without the answers; step 9 takes them.
 
 ## Evidence
@@ -105,21 +105,29 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
   - Wet 0.55 from 100 km/h: every wheel locks; 87.3 m; heading under 0.05°; 1st shown at 95–97 km/h.
   - Loose 0.4 from 100 km/h: every wheel locks; 117.7 m.
   - Ice 0.12 from 50 km/h: every wheel locks; still sliding at 15 s, 99 m on.
-- **Per-axle differential probe (`U-YBIF2NZT4IYC7AO6_diff_probe`)**, game step (240 Hz × 8), uniform dry 0.9 unless stated; reproduced by `mise x -- /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe`:
+- **Coupled driveline probe (`U-YBIF2NZT4IYC7AO6_diff_probe`)**, game step (240 Hz × 8), uniform dry 0.9 unless stated; built with `mise x -- goose build -o /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/probe_src/U-YBIF2NZT4IYC7AO6_diff_probe.goose` and reproduced by `mise x -- /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe`:
 
-  | Case | Independent (today) | Open diff | Locked diff |
+  | Case | Independent (today) | Open diff + centre coupling | Locked diff + centre coupling |
   |---|---|---|---|
-  | 9 s full throttle, heading / x | −0.969°, −2.23 m | −0.977°, −2.25 m | −0.475°, −0.73 m |
-  | 9 s throttle 0.3, heading / x | −0.039°, −0.009 m | −0.039°, −0.009 m | −0.012°, −0.008 m |
-  | Split grip 0.12 / 0.9, 5 s (z / x / v / hdg) | 25.2 m, 8.40 m, 28.9 km/h, +47.2° | 19.7 m, 0.12 m, 23.6 km/h, +0.26° | 19.3 m, 11.16 m, 15.2 km/h, −70.7° (spun) |
-  | Split grip 0.0 / 0.9, 5 s (z / x / v / hdg) | 17.9 m, 5.96 m, 16.1 km/h, +55.6° | 10.4 m, 0.12 m, 8.6 km/h, +0.61° | 17.1 m, 9.76 m, 16.6 km/h, −82.0° (spun) |
-  | Split grip 0.3 / 0.9, 5 s (z / x / v / hdg) | 37.5 m, 10.31 m, 49.4 km/h, +31.6° | 30.5 m, 0.11 m, 40.7 km/h, −0.10° | 30.2 m, 18.83 m, 36.2 km/h, +131.2° (spun) |
-  | Steady corner R30 at 36 km/h (R / U / ω_in:ω_out F) | 30.27 m, 0.03°, 26.02:27.34 | 30.27 m, 0.03°, 26.02:27.34 | 40.81 m, 1.27°, 26.95:26.95 |
-  | Steady corner R30 at 46 km/h (R / U / ω_in:ω_out F) | 31.08 m, 0.16°, 33.30:34.96 | 31.08 m, 0.16°, 33.30:34.96 | 47.03 m, 1.75°, 34.37:34.37 |
-  | Limit corner half-lock 72 km/h (R / a_lat / ω_in:ω_out F) | 60.15 m, 6.40 m/s², 53.65:52.63 | 60.31 m, 6.39 m/s², 54.04:52.65 | 63.33 m, 6.13 m/s², 52.72:52.72 |
-  | Step cost (2160 steps) | 253.9 μs/step | 256.5 μs/step (+1.0 %) | 255.4 μs/step (+0.6 %) |
+  | 9 s full throttle, hdg / x / max \|yr\| (>1 s) | −0.969°, −2.23 m, 0.0063 rad/s | −0.560°, −1.10 m, 0.0024 rad/s | −0.482°, −0.67 m, 0.0027 rad/s |
+  | 9 s throttle 0.3, hdg / x / max \|yr\| (>1 s) | −0.039°, −0.009 m, 0.0004 rad/s | −0.039°, −0.009 m, 0.0004 rad/s | −0.002°, −0.005 m, 0.0006 rad/s |
+  | L/R split 0.12 / 0.9, 0.5 s (on slabs: hdg / x) | +1.67°, +0.04 m | +0.57°, +0.01 m | +6.50°, +0.01 m |
+  | L/R split 0.12 / 0.9, 5 s (z / x / v / hdg) | 25.2 m, 8.40 m, 28.9 km/h, +47.2° | 20.1 m, 0.14 m, 24.5 km/h, +0.24° | 18.9 m, 10.66 m, 15.7 km/h, −31.7° (crossed seam) |
+  | L/R split 0.0 / 0.9, 5 s (z / x / v / a_[3,5s]) | 17.9 m, 5.96 m, 16.1 km/h, +0.0001 m/s² | 10.8 m, 0.13 m, 9.30 km/h, −0.0035 m/s² | 18.8 m, 10.10 m, 18.2 km/h, +0.0013 m/s² |
+  | L/R split 0.3 / 0.9, 5 s (z / x / v / hdg) | 37.5 m, 10.31 m, 49.4 km/h, +31.6° | 32.6 m, 0.03 m, 43.4 km/h, −0.28° | 37.6 m, 13.42 m, 36.2 km/h, +175.0° (crossed seam) |
+  | L/R split 0.12 / 0.9 reverse, 3 s (z / v / hdg) | — | −6.00 m, 12.0 km/h, −0.22° | — |
+  | F/R split 0.12 / 0.9, 1.5 s (v / rear share / Δω_p) | 9.71 km/h, 50.0 %, 786.7 rad/s (bypass) | 15.50 km/h, 77.6 %, 8.46 rad/s max (0.08 steady) | — |
+  | F/R split 0.0 / 0.9, 1.5 s (v / rear share / Δω_p) | 7.06 km/h, 50.0 %, 1005.7 rad/s (bypass) | 13.46 km/h, 81.2 %, 8.93 rad/s max (<0.01 steady) | — |
+  | Unloaded front axle, 0.4 s (v / rear share / Δω_p) | 1.57 km/h, 50.0 %, 424.7 rad/s (bypass) | 2.66 km/h, 88.6 %, 8.96 rad/s max (0.56 steady) | — |
+  | Steady corner R30 at 36 km/h (R / U / ω_in:ω_out F) | 30.27 m, 0.03°, 26.02:27.34 | 30.57 m, 0.08°, 25.97:27.31 | 41.11 m, 1.30°, 26.81:26.81 |
+  | Steady corner R30 at 46 km/h (R / U / ω_in:ω_out F) | 31.08 m, 0.16°, 33.30:34.96 | 31.35 m, 0.20°, 33.25:34.92 | 47.25 m, 1.76°, 34.29:34.29 |
+  | Limit corner half-lock 72 km/h (R / a_lat / ω_in:ω_out F) | 60.15 m, 6.40 m/s², 53.65:52.63 | 60.04 m, 6.38 m/s², 53.43:52.42 | 62.21 m, 6.16 m/s², 53.14:53.14 |
+  | Step cost (2160 steps, warmed up; indicative) | 258.7 μs/step | 256.0 μs/step (~0 %) | 256.3 μs/step (~0 %) |
 
-  - On split grip 0.12 / 0.9, open diff wheel speeds at 5 s are FL 371.4, FR 17.5, RL 363.8, RR 17.5 rad/s; locked diff wheel speeds are 194.48 rad/s on all four wheels.
+  - **Open torque equality, transitions & impulse balance:** `max |τ_L − τ_R| = 0.0 N·m` across all 8 sub-steps; dry → 0.12/0.9 → dry recovers from `w_FL = 241.6 / w_FR = 19.0 rad/s` to `41.74 / 41.64 rad/s` (25.6 → 55.3 km/h) with no latch-up; on 0.0/0.9 split, `J_fl = 945.8 N·m·s` vs `I_w·ω_fl = 836.3 N·m·s` (remainder is Box3D normal-load rolling resistance), `v = 9.30 km/h`, `a_[3,5s] = −0.0035 m/s²`.
+  - **Lock & centre passivity / stress:** split-grip braking (0.12/0.9 from 60 km/h, lock stays engaged): `max |Δω| = 2.04 rad/s`, `e_net = (−17.2, −11.3, −1.45) J`; unloading → grip recovery → coast: `max |Δω_f| = 2.21 rad/s`, `e_net = (−17.0, −0.40, −17.9) J`; torque saturation (`300 N·m`, 477 saturated steps): `e_net = (−74 973, −81 034, −1.76) J`, `max_step_e = 0.0`; F/R split & unloaded front: `e_net_c = −59.7` to `−79.7 J`, `max_step_e < 5e-6 J`.
+  - **Braking with centre coupling + engine braking (100 km/h dry):** skelly 900/850 stops straight in `63.3 m` (`max |hdg| = 0.37°`, `max |x| = 0.20 m`); reference 1000/600 stops in `68.5 m` (`max |hdg| = 0.25°`, `max |x| = 0.15 m`).
+  - **Isolated mutations:** open `35/65` split on 0.12/0.9 pulls `+2.22°` at 0.5 s (`+15.4°` at 5 s); `centre_bypass = true` gives `max_prop_err = 787–1006 rad/s` and `50.0 %` rear share; `lock_bypass = true` gives `max |Δω| = 353.6 rad/s` on split grip and `−0.56° / −1.10 m` on launch.
   - On uniform dry W2.1 `constant_drive` (490 N·m, no wheelspin): −0.223°, −0.21 m (test).
 - **Steer sweeps, front slip where lateral acceleration stops rising:** about 2.2° on dry at 36 km/h, 1.7° on wet at 72, 0.9° on ice at 36.
 - **Held key for 4 s, then release: today's key against a 3° window** (steady lateral acceleration, then the front slip at its largest, the settling time after release, and the heading overshoot after release):
@@ -203,7 +211,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, the typed automatic margin or, for a manual-typed vehicle, the 5 % bench fallback, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
 - [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
 - [ ] decision: reverse is a latch in the sim, entered under `reverse_below` of planar speed with the brake held and the throttle off, held while they stay so, cleared by release, throttle or reset
-- [ ] decision: the per-axle differential (`open` default, `locked` mode) replaces independent per-wheel spin motors in `car.goose`; the brake override, the steering aid and the shift interruption remain darg tuning-switched mechanisms gated in both settings, with owner questions 1–3 picking their shipped defaults
+- [ ] decision: the coupled driveline (one signed engine output through the gearbox, typed centre coupling, and open/locked per-axle differentials via equal-and-opposite `apply_torque` across all 8 sub-steps, with wheel brakes applied separately via Box3D's spin motor) replaces independent per-wheel spin motors in `car.goose`; the brake override, the steering aid and the shift interruption remain darg tuning-switched mechanisms gated in both settings, with owner questions 1–3 picking their shipped defaults
 - [ ] decision: the steering aid stays on the input side (D-F3G7J4PTL2L7V7IN) and keeps the key's steer within a window of the front axle's course, applied once to the summed command, in the tangent-scaled command space
 - [ ] decision: the tyre stays Coulomb unless the slip-curve spike passes its invariant gates with re-derived calibrations (owner question 4)
 - [ ] learning: equal drive torques do not give equal ground forces; the 4x4's full-throttle drift builds during wheelspin, and W2.1's constant drive does not show it
@@ -215,6 +223,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - [ ] backlog: ABS as an alternative to brake balance, for steering under full pedal on low grip
 - [ ] backlog: tell S5b that drag changes J1's lip speed (B-FT6UP4XCLR5DH2AK) and that the gearbox interface is ready for its in-air inhibit and low-range selector
 - [ ] backlog: S5b driver lock control (key, optional speed refusal, HUD), on the low-range pattern
+- [ ] backlog: cross-slice note for S5b (and S5c): with open differentials, redline limiting acts on shaft/carrier speed rather than the fastest individual wheel (update S5b R8.5's fastest-rim assertion and low-range motor-target check); recheck S5b's climb and landing predictions after centre coupling; include differential and centre-coupling state in S5c's reset and isolation checks
 
 ## Log
 - 2026-12-16 initialized
@@ -226,3 +235,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 design revised for astra's fourth FIX review: G1's provisional form at step 2; neutral first in the aid's targets; G8's countersteer checked frame by frame
 - 2026-12-16 design revised for astra's fifth FIX review: the countersteer oracle uses each pipeline's own target and a piecewise deadline across centre; held for the owner's answers
 - 2026-12-16 design revised: replaced rejected load-split assist with per-axle differential (open default, locked mode), measured via U-YBIF2NZT4IYC7AO6_diff_probe, updated G4/G4b and removed drift owner question
+- 2026-12-16 design revised for astra's FIX review of 7b09b08: unified signed engine output and separate wheel brakes via apply_torque + spin_motor, added skelly's typed centre coupling, passive energy-bounded torsional couplings (Jury stability + stored-twist energy clamp, engaged under brakes), separated physical invariants from trajectory calibrations, ran isolated mutations, and logged S5b/S5c cross-slice note in Harvest
