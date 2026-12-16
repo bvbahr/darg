@@ -155,9 +155,8 @@ fn hits_a_wall(spec: carspec::Spec, continuous: bool) {
         harness::within(str(name, "ground speed at the end"), motion::ground_speed(last), 0.0, 5.0);
     } else {
         // The control (finding): without continuous collision a part of the car reaches past the far face.
-        harness::within(str(name, "finding: tyres' furthest reach past the far face"), reach.tyre_max - far, -100.0, 0.5);
-        harness::within(str(name, "finding: chassis' furthest reach past the far face"), reach.chassis_max - far, -100.0, 0.5);
-        harness::check(str(name, "finding: something went through the wall"), reach.tyre_max > far || reach.chassis_max > far);
+        harness::within(str(name, "finding: chassis' furthest reach past the far face"), reach.chassis_max - far, 0.1, 0.5);
+        harness::within(str(name, "finding: tyres' furthest reach past the far face"), reach.tyre_max - far, -0.05, 0.0);
     }
 }
 
