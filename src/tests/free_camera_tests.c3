@@ -147,7 +147,7 @@ fn void a_diagonal_is_no_faster() @test
 	assert(near(camera.position.length(), reach), "forward, right and up together fly no faster than one");
 
 	// Pitched, forward is no longer at right angles to up, so a diagonal of the two is longer than one axis where they
-	// point apart (forward and down, looking down) and shorter where they point together: it flies the displacement's own
+	// point together (forward and down, looking down) and shorter where they point apart: it flies the displacement's own
 	// length, and never more than the one speed, the way down and the way up alike.
 	float[4] pitches = { -60.0f, -30.0f, 30.0f, 60.0f };
 	frame::Vec3[5] moves = { { 0.0f, -1.0f, 1.0f }, { 0.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { -1.0f, -1.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } };
@@ -382,6 +382,39 @@ fn void riding_holds_a_fixed_place_in_the_targets_frame() @test
 	}
 }
 
+// What a look changes of the place held in the target's frame is only what it moves: a look held against the pitch limit
+// changes neither the offset nor the turn, and a turn of the yaw changes the turn alone. Compared exactly, as a place
+// taken anew from the world every frame would differ in the last bits.
+fn void a_look_changes_only_what_it_moves_of_the_place_held_while_riding() @test
+{
+	look::Look look = fixtures::read_look();
+	course::Course course;
+	test_course(&course);
+	defer course.free();
+	pose::Pose carried = pose::at_rest(at({ 10.0f, 1.0f, -4.0f }, turn(0.7f) * quaternion::from_axis_angle{float}({ 1.0f, 0.0f, 0.0f }, 0.35f)));
+	carried.advance(at({ 14.0f, 1.5f, 3.0f }, turn(2.1f) * quaternion::from_axis_angle{float}({ 0.0f, 0.0f, 1.0f }, -0.2f)));
+	free_camera::Camera camera = level(&look.free_camera, &course);
+	camera.position = { 2.0f, 5.0f, -9.0f };
+	camera.yaw = 0.9f;
+	pose::Transform[1] targets = { carried.between(0.0f) };
+	camera.advance({ .follow = 1 }, SECONDS, &course, &targets);
+	frame::Vec3 offset = camera.offset;
+	float turned_from = camera.turn;
+
+	float limit = math::deg_to_rad(look.free_camera.pitch_limit_degrees);
+	for (int i = 0; i <= 200; i++)
+	{
+		targets[0] = carried.between(math::min((float)i / 100.0f, 1.0f));
+		camera.advance({ .look = { 0.0f, 0.5f } }, SECONDS, &course, &targets);
+		assert((camera.offset - offset).length() == 0.0f && camera.turn == turned_from, "a look up changes neither the offset nor the turn, at frame %d", i);
+	}
+	assert(near(camera.pitch, limit), "the look was held against the pitch limit");
+
+	camera.advance({ .look = { 0.25f, 0.5f } }, SECONDS, &course, &targets);
+	assert((camera.offset - offset).length() == 0.0f, "a turn of the yaw leaves the offset as it was");
+	assert(near(camera.turn, turned_from + 0.25f), "and adds its own to the turn");
+}
+
 // The shipped course seen from the shipped free camera's home (the owner's ruling on the home pose): the base's four
 // top corners are all inside the view of a wide screen, so the whole course is seen at once.
 fn void home_shows_the_whole_base() @test
@@ -460,7 +493,8 @@ fn void the_triggers_raise_and_lower_outside_their_own_deadzone() @test
 	float zone = tuning.input.trigger_deadzone;
 	assert(close(bound({ .raise = 1.0f }).move, { 0.0f, 1.0f, 0.0f }), "a full raise trigger flies up");
 	assert(close(bound({ .lower = 1.0f }).move, { 0.0f, -1.0f, 0.0f }), "a full lower trigger flies down");
-	assert(close(bound({ .raise = zone * 0.5f, .lower = zone * 0.5f }).move, { }), "triggers at rest, inside their deadzone, fly nowhere");
+	assert(close(bound({ .raise = zone * 0.5f }).move, { }), "a raise trigger at rest, inside its deadzone, flies nowhere");
+	assert(close(bound({ .lower = zone * 0.5f }).move, { }), "and so does a lower trigger");
 	float partial = zone + (1.0f - zone) * 0.5f;
 	assert(close(bound({ .raise = partial }).move, { 0.0f, 0.5f, 0.0f }), "a raise trigger past its deadzone rescales from zero");
 	assert(close(bound({ .lower = partial }).move, { 0.0f, -0.5f, 0.0f }), "and so does a lower trigger");

@@ -90,10 +90,12 @@ fn void Camera.advance(&self, Command command, float seconds, course::Course* co
 	float rate = self.speed * (command.fast ? tuning.fast_multiplier : 1.0f);
 	self.position += displacement * rate * seconds;
 
-	// Riding keeps its place in the target's frame as it was taken, and takes it anew only from a command that moves
-	// or turns the camera: a place recomputed from the world every frame would drift by the round trip's rounding.
-	bool moved = command.move.length() > 0.0f || command.look.length() > 0.0f;
-	if (self.following != NONE && moved) self.hold(targets[self.following]);
+	// Riding keeps its place in the target's frame as it was taken, and each half of it is taken anew only from what
+	// changed it: the offset from a translation and the turn from a change of yaw. A look held against the pitch limit
+	// changes neither, and a place recomputed from the world every frame would drift by the round trip's rounding.
+	if (self.following == NONE) return;
+	if (displacement.length() > 0.0f) self.hold_offset(targets[self.following]);
+	if (self.yaw != yaw_before) self.hold_turn(targets[self.following]);
 }
 
 // Where the camera looks, at unit length.
@@ -155,10 +157,20 @@ fn void Camera.ride(&self, pose::Transform target)
 	self.yaw = heading(target) + self.turn;
 }
 
-// Takes the camera's place in the target's frame from where it is.
+// Takes the camera's place and its turn in the target's frame from where it is and where it looks.
 fn void Camera.hold(&self, pose::Transform target)
 {
+	self.hold_offset(target);
+	self.hold_turn(target);
+}
+
+fn void Camera.hold_offset(&self, pose::Transform target)
+{
 	self.offset = target.rotation.conjugate().rotate_vec3(self.position - target.position);
+}
+
+fn void Camera.hold_turn(&self, pose::Transform target)
+{
 	self.turn = self.yaw - heading(target);
 }
 
