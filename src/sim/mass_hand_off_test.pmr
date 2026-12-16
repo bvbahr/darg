@@ -69,3 +69,19 @@ fn is_the_rigids(read: rigid_body_fixture::Readback, rigid: mass::Rigid) -> bool
     }
     panic("the body was made")
 }
+
+// Eight point masses of 900 000 kg at the corners of a cube 900 m from its centre, in a box that holds them: the mass,
+// the box and each inertia term are finite, and the product of the terms is not.
+#alloc fn test_a_rigid_whose_inertia_overflows_in_the_solver_is_refused_by_name() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut boxes     = Array[sidecar::Box].with_cap(&mut allocator, 1)
+    mut boxes.push(&mut allocator, box_of(vecmath::Vec3(-900.0, -900.0, -900.0), vecmath::Vec3(900.0, 900.0, 900.0)))
+    let rigid = mass::Rigid(mass_kg = 7.2e6, centre = vecmath::ZERO3, inertia = vecmath::Vec3(1.1664e13, 1.1664e13, 1.1664e13), boxes = boxes)
+    let _ = #alloc rigid_body_fixture::read_back(&rigid, rigid_body_fixture::Afterwards.Nothing) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said == "mass data gives the body an inertia or a centre the solver cannot use", said)
+        return
+    }
+    panic("the body was made")
+}

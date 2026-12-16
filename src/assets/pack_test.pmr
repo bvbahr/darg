@@ -275,3 +275,58 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.BlockWithoutMassUpdate)
     assert(is_the_assemblys(read, built.chassis), "the body reads ${read.mass_kg} kg")
 }
+
+#alloc fn test_the_whole_build_of_72_parts_is_skellys_1687_kilograms_about_one_centre() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    // skelly spreads each part's mass over its own boxes, wheels and spare included, so the whole row is the
+    // 72 parts each placed as drawn, and not the chassis and the wheels as one piece each
+    assert(built.parts.len() == 72)
+    let pieces: Array[mass::Piece] = built.parts.iter().map_into_array(&mut allocator, { part =>
+        mass::Piece.place(&mut allocator, built.models[part.model].sidecar.body, part.at, part.turn)
+    })
+    let whole = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    assert(within(whole.mass_kg, 1687.0, 0.1))
+    assert(within(whole.centre.x, -0.023, 0.001) and within(whole.centre.y, 0.641, 0.001) and within(whole.centre.z, 0.083, 0.001))
+    assert(within_percent(whole.inertia.x, 3068.0))
+    assert(within_percent(whole.inertia.y, 3206.0))
+    assert(within_percent(whole.inertia.z, 655.0))
+    assert(whole.boxes.len() == 750)
+}
+
+#alloc fn test_the_four_road_wheels_are_bodies_of_their_own_at_their_hubs() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    assert(built.wheels.len() == 4)
+    for wheel in built.wheels {
+        assert(within(wheel.body.mass_kg, 26.6, 0.1) and near(wheel.radius, 0.375) and near(wheel.width, 0.1875))
+        assert(near(wheel.body.centre.x, 0.0) and near(wheel.body.centre.y, 0.0) and near(wheel.body.centre.z, 0.0))
+        assert(within_percent(wheel.body.inertia.x, 1.870))
+        assert(within_percent(wheel.body.inertia.y, 1.013) and within_percent(wheel.body.inertia.z, 1.013))
+        assert(wheel.body.boxes.len() == 2)
+    }
+    // near on the left (x -0.743) and far on the right, the front axle ahead
+    assert(near(built.wheels[0].hub.x, -0.743) and near(built.wheels[1].hub.x, 0.743))
+    assert(near(built.wheels[0].hub.z, 1.34) and near(built.wheels[3].hub.z, -1.2))
+}
+
+#alloc fn test_the_spare_is_kit_on_the_chassis_seated_in_its_carrier() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    // the 71 fittings and the spare wheel the carrier holds, drawn
+    assert(built.parts.len() == 72)
+    let spare = built.parts[built.parts.index_of_where({ part =>
+        part.fitting == "wheel_205r16"
+    }) orelse panic("no spare")]
+    assert(spare.turn == mass::Turn.HalfTurn)
+    assert(near(spare.at.x, -0.44875) and near(spare.at.y, 1.25) and near(spare.at.z, -1.73625))
+}

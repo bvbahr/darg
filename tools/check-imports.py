@@ -574,6 +574,17 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted):
     return refusals
 
 
+def fixture_verdict(imported, importer):
+    """Why importer may not import a fixture, or None. A fixture module (`*_fixture`) builds what a test needs, such
+    as a world, and is nothing the shipped program may reach, so only a test or another fixture imports one."""
+    if imported is None or not os.path.basename(imported).endswith("_fixture"):
+        return None
+    importer_stem = os.path.splitext(os.path.basename(importer))[0]
+    if importer_stem.endswith(("_test", "_fixture")):
+        return None
+    return "a fixture is for tests: import it from a _test or _fixture file"
+
+
 def verdict(imported, importer, project, allowed, physics):
     """Why the simulation's file importer may not import imported, or None when it may."""
     if imported is None:
@@ -686,6 +697,7 @@ def main():
                 if protected
                 else spelling_verdict(imported, path, args.project, physics)
             )
+            why = why or fixture_verdict(imported, path)
             if why:
                 written = "an unreadable path" if imported is None else f'"{imported}"'
                 refusals.append(f"{path}:{line}: import {written}: {why}")

@@ -732,3 +732,57 @@ struct Hinge {
     assert(#unsafe revolute_joint_get_target_angle(hinge.joint) == 0.75, "the target angle did not read back")
     #unsafe destroy_world(hinge.world)
 }
+
+// ---- mass data ------------------------------------------------------------------------------------------------------
+
+fn diagonal_inertia(x: f32, y: f32, z: f32) -> Matrix3 {
+    return Matrix3(cx = vecmath::Vec3(x, 0.0, 0.0), cy = vecmath::Vec3(0.0, y, 0.0), cz = vecmath::Vec3(0.0, 0.0, z))
+}
+
+// Eight point masses of 900 000 kg at the corners of a cube 900 m from its centre: 7.2e6 kg, and about each axis
+// 8 * 9e5 * (900^2 + 900^2) = 1.17e13, whose product is past what an f32 holds, though each term and the mass are finite.
+fn eight_heavy_corners() -> MassData {
+    return MassData(mass = 7.2e6, center = vecmath::ZERO3, inertia = diagonal_inertia(1.1664e13, 1.1664e13, 1.1664e13))
+}
+
+// Whether `set_mass_data` turns `data` down.
+fn refuses(body: BodyId, data: MassData) -> bool {
+    if let _ = set_mass_data(body, data) {
+        return false
+    } else _ {
+        return true
+    }
+}
+
+#alloc fn test_mass_data_whose_inertia_overflows_in_the_solver_is_refused_and_leaves_the_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    assert(refuses(body, eight_heavy_corners()), "mass data of an overflowing inertia was taken")
+    assert(same_snapshot(snapshot_of(body), before), "the refused mass data changed the body")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_mass_data_a_hundredth_of_the_inertia_is_taken_whole() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    // 90 m corners: 8 * 9e5 * 2 * 90^2 = 1.1664e11, whose product is 1.6e33
+    let data = MassData(mass = 7.2e6, center = vecmath::Vec3(0.0, 1.0, 0.0), inertia = diagonal_inertia(1.1664e11, 1.1664e11, 1.1664e11))
+    set_mass_data(body, data) orelse err { panic("${err}") }
+    let read = #unsafe body_get_mass_data(body)
+    assert(same_mass(read, data), "the body reads ${read.mass} kg")
+    let inverse = #unsafe body_get_world_inverse_inertia(body)
+    assert(math32::is_finite(inverse.cx.x) and math32::is_finite(inverse.cy.y) and math32::is_finite(inverse.cz.z), "the solver's inverse inertia is not finite")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_mass_data_that_is_not_a_mass_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    let unit  = diagonal_inertia(1.0, 1.0, 1.0)
+    assert(refuses(body, MassData(mass = -1.0, center = vecmath::ZERO3, inertia = unit)), "a negative mass was taken")
+    assert(refuses(body, MassData(mass = 1.0e-39, center = vecmath::ZERO3, inertia = unit)), "a mass with no reciprocal was taken")
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(-1.0, 1.0, 1.0))), "an inertia of negative determinant was taken")
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::Vec3(3.0e38, 0.0, 0.0), inertia = unit)), "a centre whose move overflows the body's velocity was taken")
+    #unsafe destroy_world(world)
+}

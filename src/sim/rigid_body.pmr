@@ -9,9 +9,12 @@ import "content/mass"
 import "../../physics/box3d"
 
 // A box that is not a hull the binding takes, or a shape it will not attach.
-pub error Refused { box: int, what: Str }
+pub error BoxRefused { box: int, what: Str }
 
-pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+// What the body cannot be made from: a box, or the mass data the solver could not use.
+pub error Refused = BoxRefused | box3d::UnusableMass
+
+pub #impl(core::fmt) fn format(err: BoxRefused, w: *mut string::Writer) {
     write(mut w, "box ${err.box} ${err.what}")
 }
 
@@ -30,13 +33,13 @@ pub #alloc fn create(world: box3d::WorldId, body_def: box3d::BodyDef, shape_def:
     set shape_def.update_body_mass = false
     for i, box in rigid.boxes {
         let hull = (box3d::BoxHull.of_offset_box(half(box.min.x, box.max.x), half(box.min.y, box.max.y), half(box.min.z, box.max.z), (box.min + box.max) * 0.5)) orelse {
-            return Refused(box = i, what = "is not a box Box3D takes")
+            return BoxRefused(box = i, what = "is not a box Box3D takes")
         }
         let _ = (#alloc box3d::create_hull_shape(body, &shape_def, &hull.base)) orelse {
-            return Refused(box = i, what = "gives the body a mass Box3D cannot use")
+            return BoxRefused(box = i, what = "gives the body a mass Box3D cannot use")
         }
     }
-    #unsafe box3d::body_set_mass_data(body, mass_data_of(rigid))
+    box3d::set_mass_data(body, mass_data_of(rigid)) orelse return
     return body
 }
 

@@ -255,7 +255,7 @@ pub struct BoxHull {
 #link("b3Body_SetAngularVelocity") pub #alloc extern fn body_set_angular_velocity(body: BodyId, velocity: vecmath::Vec3)
 #link("b3Body_GetWorldCenter")                   pub extern fn body_get_world_center(body: BodyId) -> vecmath::Vec3
 #link("b3Body_GetMassData")                      pub extern fn body_get_mass_data   (body: BodyId) -> MassData
-#link("b3Body_SetMassData")                      pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
+#link("b3Body_SetMassData")                      extern fn raw_body_set_mass_data(body: BodyId, mass_data: MassData)
 #link("b3Body_GetWorldInverseRotationalInertia") pub extern fn body_get_world_inverse_inertia(body: BodyId) -> Matrix3
 #link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")                          pub extern fn body_is_awake(body: BodyId) -> bool
@@ -545,7 +545,14 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
         return false
     }
 
-    // body.c:972-981: the determinant, and when it is positive the inverse (b3InvertT) turned into the world frame.
+    return centre_and_inertia_are_usable(body, centre, inertia)
+}
+
+// What both b3UpdateBodyMassData (body.c:972-995) and b3Body_SetMassData (body.c:1863-1889 at the pin) go on to work out
+// from a body's new centre of mass and inertia, replayed in f32: the determinant, when it is positive the inverse
+// (b3InvertT) turned into the world frame, the centre of mass in the world, and the linear velocity that moving it adds
+// for the body's spin. Each result must be finite.
+fn centre_and_inertia_are_usable(body: BodyId, centre: vecmath::Vec3, inertia: Matrix3) -> bool {
     let det = determinant(inertia)
     if not math32::is_finite(det) { return false }
     let rotation = #unsafe body_get_rotation(body)
@@ -559,7 +566,6 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
         }
     }
 
-    // body.c:985-995: the centre in the world, and the linear velocity that moving it adds for the body's spin.
     let origin       = #unsafe body_get_position(body)
     let old_centre   = #unsafe body_get_world_center(body)
     let spin         = #unsafe body_get_angular_velocity(body)
@@ -569,6 +575,34 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
     let delta_linear = cross3(spin, new_centre - old_centre)
     let moved        = velocity + delta_linear
     return is_finite3(offset) and is_finite3(new_centre) and is_finite3(delta_linear) and is_finite3(moved)
+}
+
+// A mass data the solver cannot use: Box3D takes whatever b3Body_SetMassData is given, and its asserts are gone from a
+// release build.
+pub error UnusableMass { what: Str }
+
+pub #impl(core::fmt) fn format(err: UnusableMass, w: *mut string::Writer) {
+    write(mut w, "mass data ${err.what}")
+}
+
+// `data` as `body`'s mass, centre and inertia, or the body untouched when Box3D would turn it into something not finite:
+// the mass and its reciprocal (body.c:1859, 1867), and what `centre_and_inertia_are_usable` replays. A mass below zero
+// or an inertia of negative determinant is refused too, the two things Box3D asserts of it (body.c:1840-1842, 1877).
+// Shapes added afterwards keep it only with the shape def's `update_body_mass` off.
+pub fn set_mass_data(body: BodyId, data: MassData) -> Nothing | UnusableMass {
+    if not (mass_data_is_finite(data) and data.mass >= 0.0) {
+        return UnusableMass(what = "is not finite, or has a mass below zero")
+    }
+    if data.mass > 0.0 and not math32::is_finite(1.0 / data.mass) {
+        return UnusableMass(what = "has a mass whose reciprocal is not finite")
+    }
+    if determinant(data.inertia) < 0.0 {
+        return UnusableMass(what = "has an inertia of negative determinant")
+    }
+    if not centre_and_inertia_are_usable(body, data.center, data.inertia) {
+        return UnusableMass(what = "gives the body an inertia or a centre the solver cannot use")
+    }
+    #unsafe raw_body_set_mass_data(body, data)
 }
 
 // The shape Box3D made, none if it made none (the null id). On a body whose mass is Box3D's from its shapes the mass it
@@ -588,7 +622,7 @@ fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
 // would come to with it is not usable (`body_takes_mass`), so a body that has a shape through these calls has a finite mass,
 // centre, inertia and inverse inertia, a finite determinant of the inertia and a mass whose reciprocal is finite. That
 // holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves it by default: with it off Box3D has
-// not yet worked the mass out, and `body_set_mass_data` is the caller's own.
+// not yet worked the mass out, and `set_mass_data` is the caller's own.
 #alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
     if not (density_is_supported(def.density) and hull_is_supported(hull)) {
         return none
