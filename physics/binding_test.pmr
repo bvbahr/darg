@@ -48,6 +48,16 @@ use box3d
 #link("probe_size_tree_stats")            extern fn probe_size_tree_stats           ()                          -> usize
 #link("probe_size_mesh_def")              extern fn probe_size_mesh_def             ()                          -> usize
 #link("probe_mesh_def_offsets")           extern fn probe_mesh_def_offsets          (out: *mut usize)           -> i32
+#link("probe_size_capsule")               extern fn probe_size_capsule              ()                          -> usize
+#link("probe_capsule_offsets")            extern fn probe_capsule_offsets           (out: *mut usize)           -> i32
+#link("probe_size_contact_id")            extern fn probe_size_contact_id           ()                          -> usize
+#link("probe_contact_id_offsets")         extern fn probe_contact_id_offsets        (out: *mut usize)           -> i32
+#link("probe_size_contact_data")          extern fn probe_size_contact_data         ()                          -> usize
+#link("probe_contact_data_offsets")       extern fn probe_contact_data_offsets      (out: *mut usize)           -> i32
+#link("probe_size_manifold")              extern fn probe_size_manifold             ()                          -> usize
+#link("probe_manifold_offsets")           extern fn probe_manifold_offsets          (out: *mut usize)           -> i32
+#link("probe_size_manifold_point")        extern fn probe_size_manifold_point       ()                          -> usize
+#link("probe_manifold_point_offsets")     extern fn probe_manifold_point_offsets    (out: *mut usize)           -> i32
 
 // ---- definitions ----------------------------------------------------------------------------------------------
 
@@ -797,4 +807,146 @@ fn test_mesh_def_matches_c() {
         clock_wise_winding = false,
     )
     assert((#alloc #unsafe create_mesh(&def, none, 0)) == none)
+}
+
+// ---- capsules and contacts -----------------------------------------------------------------------------------------
+
+fn no_offsets() -> [MAX_LEAVES]usize {
+    return [MAX_LEAVES]usize(fill = 0)
+}
+
+// Each field of a struct sits where C has it, in declaration order: `mine` are the fields' addresses from `base`.
+fn assert_fields_match_c(name: Str, size: int, c_size: usize, count: i32, c: [MAX_LEAVES]usize, base: usize, mine: []usize) {
+    assert_size(name, size, c_size)
+    assert(int(count) == mine.len(), "${name}: C lists ${count} fields, the mirror ${mine.len()}")
+    for i, address in mine {
+        assert(address - base == c[i], "${name}: field ${i} is ${address - base} bytes in, ${c[i]} in C")
+    }
+}
+
+fn test_capsule_matches_c() {
+    let mut offsets = no_offsets()
+    let count = #unsafe probe_capsule_offsets(&mut offsets[0])
+    let value = Capsule(center1 = vecmath::ZERO3, center2 = vecmath::ZERO3, radius = 0.0)
+    let base  = #cast(usize, &value)
+    assert_fields_match_c("Capsule", #sizeof(Capsule), #unsafe probe_size_capsule(), count, offsets, base, [#cast(usize, &value.center1), #cast(usize, &value.center2), #cast(usize, &value.radius)])
+}
+
+fn test_contact_types_match_c() {
+    let mut id_c = no_offsets()
+    let id_count = #unsafe probe_contact_id_offsets(&mut id_c[0])
+    let id       = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0)
+    let id_base  = #cast(usize, &id)
+    assert_fields_match_c("ContactId", #sizeof(ContactId), #unsafe probe_size_contact_id(), id_count, id_c, id_base, [#cast(usize, &id.index1), #cast(usize, &id.world0), #cast(usize, &id.padding), #cast(usize, &id.generation)])
+
+    let mut data_c = no_offsets()
+    let data_count = #unsafe probe_contact_data_offsets(&mut data_c[0])
+    let data       = ContactData(contact_id = id, shape_id_a = ShapeId(index1 = 0, world0 = 0, generation = 0), shape_id_b = ShapeId(index1 = 0, world0 = 0, generation = 0), manifolds = none, manifold_count = 0)
+    let data_base  = #cast(usize, &data)
+    assert_fields_match_c("ContactData", #sizeof(ContactData), #unsafe probe_size_contact_data(), data_count, data_c, data_base, [#cast(usize, &data.contact_id), #cast(usize, &data.shape_id_a), #cast(usize, &data.shape_id_b), #cast(usize, &data.manifolds), #cast(usize, &data.manifold_count)])
+
+    let point = ManifoldPoint(anchor_a = vecmath::ZERO3, anchor_b = vecmath::ZERO3, separation = 0.0, base_separation = 0.0, normal_impulse = 0.0, total_normal_impulse = 0.0, normal_velocity = 0.0, feature_id = 0, triangle_index = 0, persisted = false)
+    let mut point_c = no_offsets()
+    let point_count = #unsafe probe_manifold_point_offsets(&mut point_c[0])
+    let point_base  = #cast(usize, &point)
+    assert_fields_match_c("ManifoldPoint", #sizeof(ManifoldPoint), #unsafe probe_size_manifold_point(), point_count, point_c, point_base, [
+        #cast(usize, &point.anchor_a), #cast(usize, &point.anchor_b), #cast(usize, &point.separation), #cast(usize, &point.base_separation),
+        #cast(usize, &point.normal_impulse), #cast(usize, &point.total_normal_impulse), #cast(usize, &point.normal_velocity),
+        #cast(usize, &point.feature_id), #cast(usize, &point.triangle_index), #cast(usize, &point.persisted),
+    ])
+
+    let manifold = Manifold(points = [4]ManifoldPoint(fill = point), normal = vecmath::ZERO3, twist_impulse = 0.0, friction_impulse = vecmath::ZERO3, rolling_impulse = vecmath::ZERO3, point_count = 0)
+    let mut manifold_c = no_offsets()
+    let manifold_count = #unsafe probe_manifold_offsets(&mut manifold_c[0])
+    let manifold_base  = #cast(usize, &manifold)
+    assert_fields_match_c("Manifold", #sizeof(Manifold), #unsafe probe_size_manifold(), manifold_count, manifold_c, manifold_base, [
+        #cast(usize, &manifold.points), #cast(usize, &manifold.normal), #cast(usize, &manifold.twist_impulse),
+        #cast(usize, &manifold.friction_impulse), #cast(usize, &manifold.rolling_impulse), #cast(usize, &manifold.point_count),
+    ])
+}
+
+// ---- moving a kinematic body -------------------------------------------------------------------------------------------
+
+let STEP: f32 = 1.0 / 60.0
+
+// A kinematic box of unit half extents at the origin of `world`.
+#alloc fn kinematic_box(world: WorldId) -> BodyId {
+    let mut body_def = #unsafe default_body_def()
+    set body_def.body_type = BODY_KINEMATIC
+    let body               = #alloc #unsafe create_body(world, &body_def)
+    let shape_def          = #unsafe default_shape_def()
+    let made               = (BoxHull.of_box(1.0, 1.0, 1.0))       orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(body, &shape_def, &made.base) orelse panic("the hull shape was refused")
+    return body
+}
+
+fn turned() -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.5)
+}
+
+// A body set to a transform is exactly there, still when the step after it is taken, and was given no velocity to
+// leave with.
+#alloc fn test_set_transform_puts_a_body_there_and_leaves_it_there() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let there     = vecmath::Vec3(3.0, 4.0, -5.0)
+    #alloc #unsafe body_set_transform(body, there, turned())
+    let placed = #unsafe body_get_transform(body)
+    assert(placed.p == there)
+    assert(placed.q == turned())
+    assert(#unsafe body_get_linear_velocity(body) == vecmath::ZERO3)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert((#unsafe body_get_position(body)) == there)
+    assert(abs(vecmath::dot(#unsafe body_get_rotation(body), turned())) > 0.999999)
+    #unsafe destroy_world(world)
+}
+
+// A body given a target carries the velocity that reaches it in the time given, and a step of that time arrives.
+#alloc fn test_set_target_transform_gives_the_velocity_that_arrives() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let target = Transform(p = vecmath::Vec3(0.5, 0.0, 1.0), q = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.02))
+    #alloc #unsafe body_set_target_transform(body, target, STEP, true)
+    let velocity = #unsafe body_get_linear_velocity(body)
+    assert(abs(velocity.x - (0.5 / STEP)) < 0.001)
+    assert(abs(velocity.z - (1.0 / STEP)) < 0.001)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(vecmath::distance(#unsafe body_get_position(body), target.p) < 0.0001)
+    assert(abs(vecmath::dot(#unsafe body_get_rotation(body), target.q)) > 0.99999)
+    #unsafe destroy_world(world)
+}
+
+// A sleeping body is left asleep by a target set without `wake` and woken by one set with it.
+#alloc fn test_set_target_transform_wakes_a_sleeping_body_only_when_asked() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let target    = Transform(p = vecmath::Vec3(5.0, 0.0, 0.0), q = vecmath::Quat.identity())
+    #alloc #unsafe body_set_awake(body, false)
+    #alloc #unsafe body_set_target_transform(body, target, STEP, false)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(not (#unsafe body_is_awake(body)))
+    assert((#unsafe body_get_position(body)) == vecmath::ZERO3)
+    #alloc #unsafe body_set_target_transform(body, target, STEP, true)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(#unsafe body_is_awake(body))
+    assert(vecmath::distance(#unsafe body_get_position(body), target.p) < 0.001)
+    #unsafe destroy_world(world)
+}
+
+// A body set to a transform keeps the velocity it had, and carries on from where it was put.
+#alloc fn test_set_transform_keeps_the_velocity_of_a_moving_body() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let moving    = vecmath::Vec3(2.0, 0.0, 0.0)
+    #alloc #unsafe body_set_linear_velocity(body, moving)
+    let there = vecmath::Vec3(10.0, 0.0, 0.0)
+    #alloc #unsafe body_set_transform(body, there, vecmath::Quat.identity())
+    assert(#unsafe body_get_linear_velocity(body) == moving)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(abs((#unsafe body_get_position(body)).x - (10.0 + (2.0 * STEP))) < 0.0001)
+    #unsafe destroy_world(world)
 }

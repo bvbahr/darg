@@ -39,7 +39,7 @@ pub let PART = """
   "elements": [ELEMENTS],
   "markers": [],
   "starts": [STARTS],
-  "targets": []
+  "targets": [TARGETS]
 }
 """
 
@@ -76,12 +76,30 @@ pub fn start(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, ya
 
 // The fixture course with `elements` and `starts`, each record written out as JSON; a course needs a start.
 pub fn course_of(allocator: *mut mem::Allocator, elements: []Str, starts: []Str) -> course::Course {
+    return course_with_targets(mut allocator, elements, starts, [])
+}
+
+// The same with `targets` as well.
+pub fn course_with_targets(allocator: *mut mem::Allocator, elements: []Str, starts: []Str, targets: []Str) -> course::Course {
     let joined_elements = str::join(elements, mut allocator, ", ")
     let joined_starts   = str::join(starts, mut allocator, ", ")
-    let part = PART.replace(mut allocator, "ELEMENTS", joined_elements).replace(mut allocator, "STARTS", joined_starts)
+    let joined_targets  = str::join(targets, mut allocator, ", ")
+    let part            = PART.replace(mut allocator, "ELEMENTS", joined_elements).replace(mut allocator, "STARTS", joined_starts).replace(mut allocator, "TARGETS", joined_targets)
     let root            = course::Root.parse(mut allocator, ROOT)               orelse err { panic("${err}") }
     let one             = course::Part.parse(mut allocator, "slabs.json", part) orelse err { panic("${err}") }
     return course::Course.assemble(mut allocator, root, [one])                  orelse err { panic("${err}") }
+}
+
+// A scripted target, a box `half` high, wide and long, that goes through `waypoints` (see `waypoint`) in `mode`, and
+// collides if `collides`.
+pub fn target(allocator: *mut mem::Allocator, id: Str, mode: Str, collides: bool, half: f32, waypoints: []Str) -> Str {
+    let listed = str::join(waypoints, mut allocator, ", ")
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"dirt\", \"mode\": \"${mode}\", \"collides\": ${collides}, \"shape\": { \"kind\": \"box\", \"half_extents\": [${half}, ${half}, ${half}] }, \"waypoints\": [${listed}] }")
+}
+
+// A waypoint at (`x`, `z`), `height` up, to be passed at `speed`.
+pub fn waypoint(allocator: *mut mem::Allocator, x: f32, height: f32, z: f32, speed: f32) -> Str {
+    return fmt(mut allocator, "{ \"position\": [${x}, ${height}, ${z}], \"speed\": ${speed} }")
 }
 
 pub fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {

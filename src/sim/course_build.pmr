@@ -1,13 +1,17 @@
 // Stage three of loading the course: building it into a physics world, and the checks only a world can make. Each
-// element becomes a static body with one hull shape, made from the same points the drawing is made from, and each
-// start is checked against the ground under it and the space around it. A refusal names the file and the record,
+// element becomes a static body and each target a kinematic one, with one hull shape each, made from the same points
+// the drawing is made from, and each start is checked against the ground under it and the space around it. A refusal names the file and the record,
 // as the content's own do, and leaves no world behind.
+import "std/math"
 import "std/vecmath"
 import "content/course"
 import "content/world_settings"
+import "sim/body_pose"
 import "sim/course_world"
 import "sim/physics_world"
 import "sim/start_check"
+import "sim/target_path"
+import "sim/targets"
 import "../../physics/box3d"
 
 // How far an authored point of a hull may be from the built hull's vertex that stands for it, in metres: Box3D keeps
@@ -18,13 +22,33 @@ let VERTEX_TOLERANCE = 0.0001
 // it may have been thinned.
 let HULL_MOST = 128
 
-// The world for `course`, stepped `step_hz` times a second under `settings`, with every element built in and every
-// start checked. The caller destroys it.
+// The bytes `build` takes from its allocator for `course`, whatever the course holds, a refusal included: the bodies
+// of its elements and of its targets, each array past an alignment, the targets' paths, and the text of the one
+// refusal that ends a build (the longest, a start's, is a few hundred bytes with the id of the record it names). A
+// build that succeeds writes no text.
+pub fn world_bytes(course: *course::Course) -> int {
+    let bodies = (course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)
+    return bodies + (2 * ALIGN_MOST) + targets::targets_bytes(course) + REFUSAL_BYTES
+}
+
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes of the text of one refusal.
+let REFUSAL_BYTES = 1024
+
+// The world for `course`, stepped `step_hz` times a second under `settings`, with every element and target built in
+// and every start checked. The caller destroys it.
 pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
+    let paths = targets::Targets.of(mut allocator, &course, step_hz)
+    check_reach(&course, &paths, settings, step_hz, mut allocator) orelse return
     let mut world = course_world::CourseWorld(
         physics = #alloc physics_world::PhysicsWorld.create(settings, step_hz),
         course  = course,
         bodies  = Array[course_world::Body].with_cap(mut allocator, course.elements.len()),
+        targets = Array[course_world::Body].with_cap(mut allocator, course.targets.len()),
+        paths   = paths,
+        ticks   = 0,
     )
     #alloc populate(&mut world, mut allocator) orelse err {
         course_world::destroy(world)
@@ -37,10 +61,55 @@ pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::Wo
     return world
 }
 
+// Refuses a collidable target the world could not carry along its path. Box3D clamps a body's linear speed to the
+// world's maximum and its turn to 45 degrees a step, silently, so a target held to either would fall behind the path
+// it is drawn on and strike what it meets with the wrong speed; and it integrates a turn with an error that grows
+// with the angle of the step (sim/target_path). A target that does not collide is put at its pose and is not asked.
+fn check_reach(course: *course::Course, paths: *targets::Targets, settings: world_settings::WorldSettings, step_hz: int, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let turn_most = math::deg_to_rad(target_path::TURN_STEP_MOST_DEG)
+    for i, target in course.targets {
+        if not target.collides {
+            continue
+        }
+        let reach = paths.reach(i, physics_world::step_seconds_of(step_hz), settings.maximum_linear_speed)
+        if reach.capped {
+            return refuse(target.origin, fmt(mut allocator, "moves at ${Fixed.from(f64(reach.speed), 6)} m/s between two of its poses, over the world's maximum_linear_speed of ${Fixed.from(f64(settings.maximum_linear_speed), 6)} m/s, so it could not follow its path"))
+        }
+        if reach.turn > turn_most {
+            return refuse(target.origin, fmt(mut allocator, "turns ${Fixed.from(math::rad_to_deg(reach.turn), 6)} degrees in a step, over the ${Fixed.from(target_path::TURN_STEP_MOST_DEG, 6)} a step may turn, at ${step_hz} steps a second"))
+        }
+    }
+}
+
 #alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
     for element in world.course.elements {
-        let body = #alloc add_element(world, element, index_of_material(world.course, element.material), mut allocator) orelse return
+        let making = Making(
+            body_type = box3d::BODY_STATIC,
+            position  = element.position,
+            rotation  = course::rotation_of(element.rotation_deg),
+            category  = physics_world::CATEGORY_ELEMENT,
+            touches   = true,
+            origin    = element.origin,
+            shape     = element.shape,
+            material  = element.material,
+        )
+        let body = #alloc add_body(world, making, mut allocator) orelse return
         mut world.bodies.push(mut allocator, body)
+    }
+    for i, target in world.course.targets {
+        let start  = body_pose::BodyPose.of(world.paths.pose_at(i, 0))
+        let making = Making(
+            body_type = box3d::BODY_KINEMATIC,
+            position  = start.position,
+            rotation  = start.rotation,
+            category  = physics_world::CATEGORY_TARGET,
+            touches   = target.collides,
+            origin    = target.origin,
+            shape     = target.shape,
+            material  = target.material,
+        )
+        let body = #alloc add_body(world, making, mut allocator) orelse return
+        mut world.targets.push(mut allocator, body)
     }
 }
 
@@ -51,16 +120,37 @@ fn index_of_material(course: course::Course, id: Str) -> int {
     }) orelse panic("material ${id} is not defined")
 }
 
-#alloc fn add_element(world: *course_world::CourseWorld, element: course::Element, material: int, allocator: *mut mem::Allocator) -> course_world::Body | course::Refused {
+// A body to make: where it stands, what it is made of and how its shape meets others.
+struct Making {
+    body_type: i32,
+    position:  vecmath::Vec3,
+    rotation:  vecmath::Quat,
+    category:  u64,
+    touches:   bool,   // false: the shape's filter lets it touch nothing
+    origin:    course::Origin,
+    shape:     course::Shape,
+    material:  Str,
+}
+
+// The body, with its one shape. A target is moved by its path alone, which Box3D must not put to sleep: a body nothing
+// pushes sleeps, and a script that stops (a `once` path at its end) and starts again would find it asleep.
+#alloc fn add_body(world: *course_world::CourseWorld, making: Making, allocator: *mut mem::Allocator) -> course_world::Body | course::Refused {
     let mut body_def = #unsafe box3d::default_body_def()
-    set body_def.position = element.position
-    set body_def.rotation = course::rotation_of(element.rotation_deg)
-    let body              = #alloc #unsafe box3d::create_body(world.physics.id, &body_def)
-    let shape_def         = surface_of(world.course.materials[material], material)
-    let form              = element.shape
-    let shape             = if form as course::Shape.{
-        Box  => #alloc add_box(body, shape_def, element, form.half_extents)           orelse return
-        Hull => #alloc add_hull(body, shape_def, element, form.points, mut allocator) orelse return
+    set body_def.body_type    = making.body_type
+    set body_def.position     = making.position
+    set body_def.rotation     = making.rotation
+    set body_def.enable_sleep = making.body_type == box3d::BODY_STATIC
+    let body                  = #alloc #unsafe box3d::create_body(world.physics.id, &body_def)
+    let material              = index_of_material(world.course, making.material)
+    let mut shape_def = surface_of(world.course.materials[material], material)
+    set shape_def.filter.category_bits = making.category
+    if not making.touches {
+        set shape_def.filter.mask_bits = 0
+    }
+    let form  = making.shape
+    let shape = if form as course::Shape.{
+        Box  => #alloc add_box(body, shape_def, making.origin, form.half_extents)           orelse return
+        Hull => #alloc add_hull(body, shape_def, making.origin, form.points, mut allocator) orelse return
     }
     return course_world::Body.at_rest(body, shape)
 }
@@ -75,28 +165,28 @@ fn surface_of(material: course::Material, index: int) -> box3d::ShapeDef {
 }
 
 // A box the binding takes (sizes and mass within its bounds), or the element is refused.
-#alloc fn add_box(body: box3d::BodyId, def: box3d::ShapeDef, element: course::Element, half_extents: vecmath::Vec3) -> box3d::ShapeId | course::Refused {
+#alloc fn add_box(body: box3d::BodyId, def: box3d::ShapeDef, origin: course::Origin, half_extents: vecmath::Vec3) -> box3d::ShapeId | course::Refused {
     let hull = (box3d::BoxHull.of_box(half_extents.x, half_extents.y, half_extents.z)) orelse {
-        return refuse(element, "box is not one Box3D takes")
+        return refuse(origin, "box is not one Box3D takes")
     }
     return (#alloc box3d::create_hull_shape(body, &def, &hull.base)) orelse {
-        return refuse(element, "box has a mass Box3D cannot use")
+        return refuse(origin, "box has a mass Box3D cannot use")
     }
 }
 
 // A hull of the element's points, which Box3D must accept whole: every point one of its vertices and no limit
 // reached.
-#alloc fn add_hull(body: box3d::BodyId, def: box3d::ShapeDef, element: course::Element, points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> box3d::ShapeId | course::Refused {
+#alloc fn add_hull(body: box3d::BodyId, def: box3d::ShapeDef, origin: course::Origin, points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> box3d::ShapeId | course::Refused {
     let hull = #alloc #unsafe box3d::create_hull(&points[0], i32(points.len()), i32(HULL_MOST)) orelse {
-        return refuse(element, "points do not form a hull Box3D accepts")
+        return refuse(origin, "points do not form a hull Box3D accepts")
     }
     if let cause = unaccepted(hull, points, mut allocator) {
         #unsafe box3d::destroy_hull(hull)
-        return refuse(element, cause)
+        return refuse(origin, cause)
     }
     let shape = #alloc box3d::create_hull_shape(body, &def, hull)
     #unsafe box3d::destroy_hull(hull)
-    return shape orelse refuse(element, "hull has a mass Box3D cannot use")
+    return shape orelse refuse(origin, "hull has a mass Box3D cannot use")
 }
 
 // Why the built hull is not the author's hull, if it is not.
@@ -123,6 +213,6 @@ fn is_vertex(hull: *box3d::HullData, point: vecmath::Vec3) -> bool {
     return false
 }
 
-fn refuse(element: course::Element, what: Str) -> course::Refused {
-    return course::Refused(file = element.origin.file, at = element.origin.at, what = what)
+fn refuse(origin: course::Origin, what: Str) -> course::Refused {
+    return course::Refused(file = origin.file, at = origin.at, what = what)
 }

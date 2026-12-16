@@ -6,6 +6,7 @@ import "content/materials"
 import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
+import "sim/targets"
 
 // The content that ships is the content the program starts on, so a key added to a loader and not to its file,
 // or a key name SDL does not know, fails here.
@@ -352,7 +353,9 @@ let ORBIT_FRAMES = 3
     let poses = {
         let scripted = targets::Targets.of(&mut setup, &course, content.tuning.step_hz)
         let mut held = Array[pose::Pose].with_len(&mut setup, scripted.count())
-        scripted.poses_at(0, 0.0, &mut held)
+        for i in 0..scripted.count() {
+            set held[i] = scripted.pose_at(i, 0)
+        }
         held
     }
     let at     = world::World.at_spawn(content.tuning).pose_at(0.0)

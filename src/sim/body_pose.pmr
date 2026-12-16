@@ -1,6 +1,7 @@
 // Where a body of the physics world is and how it is turned: what a drawn body is placed by, and what is blended
 // between two steps. sim/pose keeps the stand-in's single yaw; a body of the course turns every way.
 import "std/vecmath"
+import "sim/pose"
 
 pub struct BodyPose {
     pub position: vecmath::Vec3,
@@ -18,4 +19,16 @@ pub fn blend(previous: BodyPose, current: BodyPose, alpha: f32) -> BodyPose {
         position = vecmath::lerp(previous.position, current.position, alpha),
         rotation = vecmath::slerp(previous.rotation, current.rotation, alpha),
     )
+}
+
+// The body pose of a heading and place on the ground plane: `at.yaw` about +y, the way sim/frame turns a heading.
+pub fn BodyPose.of(at: pose::Pose) -> BodyPose {
+    return BodyPose(position = at.position, rotation = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, at.yaw))
+}
+
+// The heading a body turned about +y alone is facing, as the pose a drawing is placed by. A turn about any other
+// axis is not a heading and is not read: only a body that stays upright (a scripted target) is drawn from one.
+pub fn heading_of(body: BodyPose) -> pose::Pose {
+    let q = body.rotation
+    return pose::Pose(position = body.position, yaw = atan2(2.0 * ((q.w * q.y) + (q.x * q.z)), 1.0 - (2.0 * ((q.y * q.y) + (q.z * q.z)))))
 }

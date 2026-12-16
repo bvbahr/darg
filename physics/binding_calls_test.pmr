@@ -166,6 +166,81 @@ fn unsupported_sizes() -> [7]f32 {
     #unsafe destroy_world(world)
 }
 
+// A capsule's mass is a cylinder's and a sphere's, about the middle of its centres; one whose centres are within a slop
+// of each other is the sphere Box3D makes of it.
+#alloc fn test_capsules_weigh_what_they_are_and_take_the_supported_sizes_and_no_others() {
+    let world       = #alloc new_world(vecmath::ZERO3)
+    let shape_def   = #unsafe default_shape_def()
+    let radius: f32 = 0.5
+    let length: f32 = 2.0
+    let body        = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let capsule     = Capsule(center1 = vecmath::Vec3(0.0, 1.0, 0.0), center2 = vecmath::Vec3(0.0, 1.0 + length, 0.0), radius = radius)
+    assert((#alloc create_capsule_shape(body, &shape_def, &capsule)) != none, "the capsule was refused")
+    let mass     = #unsafe body_get_mass_data(body)
+    let expected = shape_def.density * PI * radius * radius * (length + ((4.0 / 3.0) * radius))
+    assert(near(mass.mass, expected, 0.001 * expected), "the capsule weighs ${mass.mass}, not ${expected}")
+    assert(near(mass.center.y, 1.0 + (0.5 * length), 0.001), "the capsule's centre of mass is at y ${mass.center.y}")
+
+    // Its centres a millimetre apart, it is a sphere.
+    let round_body = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let nearly     = Capsule(center1 = vecmath::ZERO3, center2 = vecmath::Vec3(0.0, 0.001, 0.0), radius = radius)
+    assert((#alloc create_capsule_shape(round_body, &shape_def, &nearly)) != none, "the near-sphere capsule was refused")
+    let sphere_mass = (4.0 / 3.0) * PI * radius * radius * radius * shape_def.density
+    let round_mass  = #unsafe body_get_mass_data(round_body)
+    assert(near(round_mass.mass, sphere_mass, 0.001 * sphere_mass), "the near-sphere weighs ${round_mass.mass}, not ${sphere_mass}")
+
+    let still = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    for size in unsupported_sizes() {
+        let too_big = Capsule(center1 = vecmath::ZERO3, center2 = vecmath::Vec3(0.0, 1.0, 0.0), radius = size)
+        assert((#alloc create_capsule_shape(still, &shape_def, &too_big)) == none, "a capsule of radius ${size} was made")
+    }
+    for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF] {
+        let off = Capsule(center1 = vecmath::Vec3(0.0, far, 0.0), center2 = vecmath::ZERO3, radius = 1.0)
+        assert((#alloc create_capsule_shape(still, &shape_def, &off)) == none, "a capsule with a centre ${far} up was made")
+        let other = Capsule(center1 = vecmath::ZERO3, center2 = vecmath::Vec3(far, 0.0, 0.0), radius = 1.0)
+        assert((#alloc create_capsule_shape(still, &shape_def, &other)) == none, "a capsule with its other centre ${far} along was made")
+    }
+    #unsafe destroy_world(world)
+}
+
+// ---- contacts ---------------------------------------------------------------------------------------------------------------
+
+// What a body's contact data says: a box resting on the ground has one touching contact, which bore on it, and one in
+// the air has none.
+#alloc fn test_a_resting_body_reads_a_loaded_contact_and_a_falling_one_none() {
+    let world       = #alloc new_world(vecmath::Vec3(0.0, -10.0, 0.0))
+    let shape_def   = #unsafe default_shape_def()
+    let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
+    let ground_hull = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let box_hull = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let resting  = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
+    let _ = #alloc create_hull_shape(resting, &shape_def, &box_hull.base)
+    let flying = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(10.0, 100.0, 0.0))
+    let _ = #alloc create_hull_shape(flying, &shape_def, &box_hull.base)
+    #alloc run(world, 30)
+
+    let mut contacts = [4]ContactData(fill = ContactData(
+        contact_id     = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        shape_id_b     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        manifolds      = none,
+        manifold_count = 0,
+    ))
+    let found = #unsafe body_get_contact_data(resting, &mut contacts[0], 4)
+    assert(found == 1, "the resting box has ${found} touching contacts")
+    // Box3D's force estimate is half the total (physics_world.c: the solve and relax passes each add to it), which for a box
+    // at rest is its weight over the step: its mass (a cubic metre of the default density) times 10 m/s2
+    // times 1/60 s.
+    let impulse      = 0.5 * (#unsafe total_normal_impulse(contacts[0]))
+    let resting_mass = #unsafe body_get_mass_data(resting)
+    let weight       = resting_mass.mass * 10.0 * SEAM_STEP
+    println("the resting box's contact pushed ${Fixed.from(f64(impulse), 2)} N s in a step, its weight's ${Fixed.from(f64(weight), 2)}")
+    assert(near(impulse, weight, 0.1 * weight), "the resting box's contact bore ${impulse}, its weight over a step is ${weight}")
+    assert((#unsafe body_get_contact_data(flying, &mut contacts[0], 4)) == 0, "the box in the air has a touching contact")
+    #unsafe destroy_world(world)
+}
+
 // ---- tampered hulls -------------------------------------------------------------------------------------------------------
 
 let TAMPERINGS = [
