@@ -2,7 +2,9 @@
 #MISE description="Check that the SDL3 check refuses a call to a function SDL 3.2.10 lacks and passes one it has"
 """Compiles two probes against the vendored binding: one calls getSystemPageSize, declared there and absent from SDL
 3.2.10, and must be refused naming it; one calls init, which 3.2.10 has, and must pass. A required call the objects
-lack, and an object directory with no objects, must be refused too. Written under DARG_OUT."""
+lack, and an object directory with no objects, must be refused too, as must a directory of two objects whose second
+alone makes the missing call, and that the default run's list of programs holds the game, the showroom and the render
+check. Written under DARG_OUT."""
 import os
 import shutil
 import subprocess
@@ -54,6 +56,26 @@ def main():
         failures.append(f"an empty object directory gave {result.returncode}: {result.stdout.strip()}{result.stderr.strip()}")
     else:
         print("sdl3 check, no objects: refused")
+    # A call only the second of two programs makes is refused too, naming that program's object: the showroom is held to
+    # the minimum as the game is, though the game does not call what it calls.
+    pair = WORK / "pair"
+    shutil.rmtree(pair, ignore_errors=True)
+    pair.mkdir(parents=True)
+    shutil.copy(probe("present", PROBES["present"][0]), pair / "first.o")
+    shutil.copy(probe("lacking", PROBES["lacking"][0]), pair / "second.o")
+    result = subprocess.run([sys.executable, str(SDL3), str(pair)], capture_output=True, text=True)
+    if result.returncode != 1 or "SDL_GetSystemPageSize" not in result.stdout or "second.o" not in result.stdout or "first.o" in result.stdout:
+        failures.append(f"two objects, the second lacking a call, gave {result.returncode}: {result.stdout.strip()}{result.stderr.strip()}")
+    else:
+        print("sdl3 check, a call only the second object makes: refused, naming it")
+    # The default run checks the objects of every windowed program project.json declares: dropping one from that list would
+    # leave it unchecked, and the explicit objects above would not show it.
+    targets = subprocess.run([sys.executable, str(SDL3), "--targets"], capture_output=True, text=True).stdout.split()
+    missing = [program for program in ("darg", "showroom", "render-check") if program not in targets]
+    if missing:
+        failures.append(f"the default run does not check {', '.join(missing)}; it checks {', '.join(targets)}")
+    else:
+        print("sdl3 check, default run: the game, the showroom and the render check are all checked")
     for failure in failures:
         print(f"sdl3-test: {failure}", file=sys.stderr)
     return 1 if failures else 0
