@@ -358,7 +358,7 @@ fn reads_props() {
     var c = course::Course { .. };
     let err = fixtures::read_course(c);
     harness::check(str("the fixture course loads with its props ", err), err.len == 0);
-    harness::check("a prop's id, material and place are read", c.props.len == 2 && c.props[0].id == "crate"
+    harness::check("a prop's id, material and place are read", c.props.len == 3 && c.props[0].id == "crate"
                    && c.props[0].material == 0 && c.props[1].material == 1
                    && c.props[0].transform.p == float3 { -12.0, 0.3, 0.0 });
     harness::check("a prop's weight is the one of mass and density it gave", c.props[0].mass == 20.0
@@ -372,7 +372,7 @@ fn reads_props() {
                                 "\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 3, \"step\": [1.0, 0.0, 0.0] }",
                                 "", "");
     harness::check("course: a repeated prop loads as numbered instances a step apart", repeated.len == 0
-                   && c.props.len == 4 && c.props[1].id == "cone_01" && c.props[3].id == "cone_03"
+                   && c.props.len == 5 && c.props[1].id == "cone_01" && c.props[3].id == "cone_03"
                    && c.props[3].transform.p == float3 { -3.0, 0.0, 8.0 });
 }
 

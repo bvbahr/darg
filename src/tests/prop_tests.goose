@@ -20,6 +20,7 @@ import vec;
 
 let CRATE = 0;
 let CONE = 1;
+let WEDGE = 2;
 // The cone is a frustum of a 0.5 m square base, a 0.2 m square top and 0.6 m height: 0.078 m^3.
 let CONE_VOLUME:    f32 = 0.078;
 let MASS_TOLERANCE: f64 = 0.001;
@@ -41,6 +42,7 @@ fn run() {
     rests_where_it_was_put(t, c);
     is_knocked_by_a_moving_body(t, c);
     resets_to_its_authored_pose(t, c);
+    resets_while_asleep(t, c);
     is_drawn_between_its_steps(t, c);
 }
 
@@ -51,6 +53,9 @@ fn weighs_what_it_was_authored_to(t: tuning::Tuning, c: const course::Course&) {
                   MASS_TOLERANCE);
     harness::near("the cone's mass in kilograms, its density over its volume", physics::mass(sim::prop_body(s, CONE)),
                   400.0 * CONE_VOLUME, MASS_TOLERANCE * 10.0);
+    // A mass over a shape that is not a box: the wedge's volume is a triangular prism's, not its bounding box's.
+    harness::near("the wedge's mass in kilograms, as authored on a profile", physics::mass(sim::prop_body(s, WEDGE)),
+                  40.0, MASS_TOLERANCE);
 }
 
 // A prop placed on the ground, and not touched, stays where it is.
@@ -100,6 +105,7 @@ fn resets_to_its_authored_pose(t: tuning::Tuning, c: const course::Course&) {
     for i in c.props.len {
         let authored = c.props[i].transform;
         let body = sim::prop_body(s, i);
+        harness::check(str("after the reset the ", c.props[i].id, " is awake"), physics::is_awake(body));
         harness::check(str("after the reset the ", c.props[i].id, " is at its authored pose"),
                        same(physics::transform(body), authored));
         harness::check(str("and stands still: ", c.props[i].id),
@@ -113,18 +119,59 @@ fn resets_to_its_authored_pose(t: tuning::Tuning, c: const course::Course&) {
                    && length(physics::position(sim::prop_body(s, CONE)) - c.props[CONE].transform.p) <= SETTLED);
 }
 
-// A prop is drawn at the pose of its body at the step's end, and half way to it halfway from the step before.
+// A prop reset while asleep, and away from its authored place, wakes and goes back.
+fn resets_while_asleep(t: tuning::Tuning, c: const course::Course&) {
+    var s = sim::create(t, c);
+    defer sim::destroy(s);
+    for _ in REST_STEPS { sim::step(s, command::IDLE); }
+    let body = sim::prop_body(s, CONE);
+    harness::check("the cone, at rest for 3 s, is asleep", !physics::is_awake(body));
+    let authored = c.props[CONE].transform;
+    physics::set_transform(body, authored.p + float3 { 0.0, 0.0, 3.0 }, authored.q);
+    physics::set_awake(body, false);
+    harness::check("and still asleep where it was moved to", !physics::is_awake(body));
+    sim::reset_props(s);
+    harness::check("a sleeping prop is awake after the reset", physics::is_awake(body));
+    harness::check("and back at its authored pose", same(physics::transform(body), authored));
+}
+
+// A prop is drawn at the pose its body had before the last step when `alpha` is 0 and at the pose it has
+// after it when `alpha` is 1, and between the two at 0.5: the position half way and the rotation half way
+// round. The cone is thrown spinning, so both move. The expected poses are the body's, read around the step.
 fn is_drawn_between_its_steps(t: tuning::Tuning, c: const course::Course&) {
     var s = sim::create(t, c);
     defer sim::destroy(s);
-    for _ in KNOCK_STEPS { sim::step(s, command::IDLE); }
-    let body = physics::position(sim::prop_body(s, CRATE));
-    harness::check("the crate is drawn at its body's pose at the end of the step",
-                   length(sim::prop_pose(s, CRATE, 1.0).p - body) <= SETTLED / 100.0);
-    let before = sim::prop_pose(s, CRATE, 0.0).p;
-    harness::check("and half way to it half way from the step before",
-                   length(sim::prop_pose(s, CRATE, 0.5).p - (before + body) * 0.5) <= SETTLED / 100.0);
-    harness::check("while it moves, the step before is behind it", body.z - before.z > SETTLED);
+    let body = sim::prop_body(s, CONE);
+    physics::set_linear_velocity(body, float3 { 1.0, 5.0, 0.0 });
+    physics::set_angular_velocity(body, float3 { 2.0, 0.0, 0.0 });
+    for _ in THROWN_STEPS { sim::step(s, command::IDLE); }
+    let before = physics::transform(body);
+    sim::step(s, command::IDLE);
+    let after = physics::transform(body);
+    harness::check("the cone moves and turns in the last step",
+                   length(after.p - before.p) > SETTLED && abs(dot4(before.q, after.q)) < 1.0 - 1e-7);
+    harness::check("drawn at alpha 0 it is where its body was before the step", same(sim::prop_pose(s, CONE, 0.0), before));
+    harness::check("drawn at alpha 1 it is where its body is after the step", same(sim::prop_pose(s, CONE, 1.0), after));
+    // The turn in one step is under a tenth of a radian, where a normalised mean of the two rotations is the
+    // half way one to within f32 rounding.
+    let sum = physics::Quat { x: before.q.x + sign(dot4(before.q, after.q)) * after.q.x,
+                              y: before.q.y + sign(dot4(before.q, after.q)) * after.q.y,
+                              z: before.q.z + sign(dot4(before.q, after.q)) * after.q.z,
+                              w: before.q.w + sign(dot4(before.q, after.q)) * after.q.w };
+    let norm = sqrt(dot4(sum, sum));
+    let middle = physics::Transform { p: (before.p + after.p) * 0.5,
+                                      q: physics::Quat { x: sum.x / norm, y: sum.y / norm, z: sum.z / norm,
+                                                         w: sum.w / norm } };
+    harness::check("and at alpha 0.5 it is half way, in position and in rotation",
+                   same(sim::prop_pose(s, CONE, 0.5), middle));
+}
+
+fn dot4(a: physics::Quat, b: physics::Quat) -> f32 {
+    return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+}
+
+fn sign(x: f32) -> f32 {
+    return if x < 0.0 { -1.0 } else { 1.0 };
 }
 
 fn same(a: physics::Transform, b: physics::Transform) -> bool {
