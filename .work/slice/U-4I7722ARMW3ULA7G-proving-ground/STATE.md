@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -46,3 +46,4 @@ Initialize: the lead reviews the revised criteria and DESIGN.md. Once S1 and B h
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S3 (U-QF2JELBWUYJK2ZYU), adapted to pomar: S1's content module, B's binding, W's world settings, and grip as surface factors under the milestone's friction rule
 - 2026-12-16 design review (astra): S3 owns the sim's world and poses; target orientation policy; collecting ray and overlap queries with fixtures; probe split into collision and planar friction; dry reference circle; camera framing; seam baseline and pass after fallback; readers take bytes; figures corrected
+- 2026-12-16 phase initialize → execute
