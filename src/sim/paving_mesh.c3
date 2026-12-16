@@ -187,16 +187,16 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 		add_profile(slabs.course, mesh, e, seated.array_view(), &ridges);
 		@pool()
 		{
-			frame::Vec3[] solid = snapped_solid(slabs.course, e, seated.array_view());
-			paving_join::keep_clear_of_hulls(slabs, e, solid, emitted_triangles(mesh, first, solid, seated.array_view(), e))!;
+			paving_join::keep_clear_of_hulls(slabs, e, emitted_triangles(slabs.course, mesh, first, seated.array_view(), e))!;
 		};
 	}
 }
 
 // The points, three to a triangle, of the triangles of the mesh from `first` on, which are profile `e`'s faces as
 // emitted, and of the two triangles of each joined face of `e`, which the region's walls carry in their place.
-fn frame::Vec3[] emitted_triangles(Mesh* mesh, sz first, frame::Vec3[] solid, Joint[] joints, sz e)
+fn frame::Vec3[] emitted_triangles(course::Course* course, Mesh* mesh, sz first, Joint[] joints, sz e)
 {
+	frame::Vec3[] solid = snapped_solid(course, e, joints);
 	List{frame::Vec3} points;
 	points.tinit();
 	for (sz t = first; t < mesh.triangles.len(); t++)

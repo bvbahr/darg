@@ -230,10 +230,9 @@ fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 
 // The profile `e` as the mesh emits it rests on every slab of no region it touches or touches none: `triangles` (three
 // points to each) are what the physics will see, and not the solid the course wrote, which may be a tolerance off it, nor
-// a hull of chosen corners, which leaves out the vertices a fan reaches; `solid` is the profile's snapped corners, which
-// `supports` looks at. Called with the triangles the profile's faces emitted, so that no snap or fan makes a contact
-// never looked at.
-fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid, frame::Vec3[] triangles)
+// a hull of chosen corners, which leaves out the vertices a fan reaches. Nothing else is read: the support too is
+// judged on these points, so that no snap or fan makes a contact never looked at.
+fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] triangles)
 {
 	for (sz s = 0; s < (sz)slabs.slabs.len; s++)
 	{
@@ -242,7 +241,7 @@ fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid, frame::Vec
 		{
 			Slab* slab = &slabs.slabs[s];
 			frame::Vec3[] box = slab.solid();
-			if (!comes_near(triangles, box) || supports(slab, solid)) continue;
+			if (!comes_near(triangles, box) || supports(slab, triangles)) continue;
 			for (sz k = 0; k + 2 < (sz)triangles.len; k += 3)
 			{
 				if (paving_geometry::triangle_apart_from_box(triangles[k], triangles[k + 1], triangles[k + 2], box, paving_geometry::SAME_POINT)) continue;
