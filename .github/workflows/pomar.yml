@@ -46,12 +46,24 @@ jobs:
           tools/test-check-imports
           tools/test-hooks
 
+      # The vehicle's sources are fetched by digest and never committed (their licence forbids it); the tests of
+      # them skip where nothing was fetched, and the variable makes that a failure here. The unpack is
+      # temporary, until the tar reader reads the archive itself.
+      - name: Fetch the vehicle sources
+        run: |
+          tools/fetch-vehicle
+          tools/unpack-vehicle-pack
+
       - name: Headless tests
+        env:
+          DARG_REQUIRE_VEHICLE_SOURCES: "1"
         run: tools/pomar test src
 
       # The program ships as a release build, so the tests run as one too: the boundary tests size arenas for
       # the largest content a release build must take.
       - name: Headless tests, release build
+        env:
+          DARG_REQUIRE_VEHICLE_SOURCES: "1"
         run: tools/pomar test src --release
 
       # Links against SDL3, so a call to a function the installed 3.2.10 lacks fails here.

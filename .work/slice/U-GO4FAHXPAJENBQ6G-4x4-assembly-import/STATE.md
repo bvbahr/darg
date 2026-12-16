@@ -60,3 +60,4 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - 2026-12-16 execute: GLB subset reader (bytes in, node named by the sidecar), one test per refusal; std/bin joins the reviewed list
 - 2026-12-16 execute: pin file reader and the release.json agreement check, with the cache of fetched files
 - 2026-12-16 execute: typed vehicle, sidecar reader, vehicle tuning with citations, tests on the real fetched sources (skipping where unfetched, failing in CI)
+- 2026-12-16 execute: CI fetches and unpacks the vehicle sources and requires them in the tests
