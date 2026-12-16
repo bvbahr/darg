@@ -1,9 +1,10 @@
-// darg: the vehicle playground. Opens a window on the proving ground, seen by the free camera or by one that
-// chases the stand-in, which the keyboard and a gamepad drive, until the window is closed or a quit key pressed.
+// darg: the vehicle playground. Opens a window on the proving ground, seen by the free camera, by one that chases
+// the stand-in, which the keyboard and a gamepad drive, or by one that orbits the showcased vehicle, until the
+// window is closed or a quit key pressed.
 //
 //   darg                                    play, with the content in ./content
-//   darg -view start:s5b_kerbs_slow         play, the free camera starting behind that start (also home, chase
-//                                           and follow:<target>)
+//   darg -view start:s5b_kerbs_slow         play, the free camera starting behind that start (also home, chase,
+//                                           follow:<target>, orbit, and orbit:<yaw>,<pitch> in degrees)
 //   darg -frames 240 -capture out -every 8  240 frames on a fixed frame clock, driven by a scripted command
 //                                           (-throttle, -brake, -steer) and seen from -view, every 8th frame
 //                                           written to out/ as PPM and its step, blend and pose printed, so a
@@ -18,6 +19,7 @@ import "camera_rig/camera_rig"
 import "content/controls"
 import "content/course"
 import "content/free_camera"
+import "content/orbit_camera"
 import "content/reader"
 import "content/scene"
 import "content/tuning"
@@ -53,6 +55,8 @@ enum Opening {
     Chase,
     Start { id: Str },
     Follow { id: Str },
+    Orbit,
+    OrbitTurned { yaw_deg: f32, pitch_deg: f32 },
 }
 
 // How the program runs, from the command line.
@@ -78,6 +82,7 @@ struct Content {
     scene:    scene::Scene,
     controls: controls::Controls,
     camera:   free_camera::FreeCamera,
+    orbit:    orbit_camera::OrbitCamera,
 }
 
 // The course's folder in the content folder.
@@ -105,7 +110,7 @@ let COURSE_FOLDER = "course"
         let folder = fmt(&mut files, "${options.content}/${COURSE_FOLDER}")
         course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse return
     }
-    let opened = opened_with(&course, content.camera.tuning, options.opening) orelse return UnknownView(view = options.view)
+    let opened = opened_with(&course, content.tunings(), options.opening) orelse return UnknownView(view = options.view)
     if let folder = options.capture {
         os::make_dir_all(folder) orelse return
     }
@@ -174,7 +179,7 @@ let COURSE_FOLDER = "course"
 }
 
 // The loop: read the devices, step the world for the time that passed, move the camera shown by the frame's
-// time, draw the world blended between its last two steps, show it. The devices drive, or fly the free camera,
+// time, draw the world blended between its last two steps, show it. The devices drive, or move the camera shown,
 // as the camera shown says; a script drives whatever is shown and leaves the camera where it opened.
 #alloc fn run(
     capture_arena: *mut mem::Arena,
@@ -221,12 +226,10 @@ let COURSE_FOLDER = "course"
         let alpha = steps.alpha()
         let at    = state.pose_at(alpha)
         course_world::target_poses_at(course_world, alpha, mut poses)
-        set viewer = viewer.advance(looked, f32(seconds), free, course_world.course, poses)
+        set viewer = viewer.advance(looked, f32(seconds), content.tunings(), course_world.course, poses)
         let size   = sdl3::drawable_size(view)
         let frame  = render::Frame(width = size.w, height = size.h)
-        let aspect = f32(frame.width) / f32(max(frame.height, 1))
-        let camera = if viewer.drives() then shown.chase_camera(at, aspect) else viewer.free.drawn(free, aspect)
-        #alloc shown.draw(mut renderer, frame, camera, at, poses, mut list) orelse return
+        #alloc shown.draw(mut renderer, frame, camera_of(viewer, shown, content, at, frame), at, poses, mut list) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()
@@ -241,6 +244,17 @@ let COURSE_FOLDER = "course"
         if let script = options.script {
             if drawn >= script.frames then break
         }
+    }
+}
+
+// What the camera `viewer` shows draws `frame` with: the chase camera after the stand-in at `at`, the free camera
+// where it flies, or the orbit camera about the showcased vehicle `shown` stands.
+fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: Content, at: pose::Pose, frame: render::Frame) -> render::Camera {
+    let aspect = f32(frame.width) / f32(max(frame.height, 1))
+    return if viewer.shown == {
+        camera_rig::Shown.Free  => viewer.free.drawn(content.camera.tuning, aspect)
+        camera_rig::Shown.Chase => shown.chase_camera(at, aspect)
+        camera_rig::Shown.Orbit => viewer.orbit.drawn(content.orbit, shown.showcase_centre(), aspect)
     }
 }
 
@@ -295,7 +309,13 @@ fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartE
         scene    = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
         controls = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
         camera   = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
+        orbit    = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
     )
+}
+
+// The tuning of the rig's cameras that keep a state.
+fn tunings(content: Content) -> camera_rig::Tunings {
+    return camera_rig::Tunings(free = content.camera.tuning, orbit = content.orbit)
 }
 
 // The text of content document `document` in `folder`.
@@ -306,11 +326,13 @@ fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | doc
 // The furthest an allocator may start an allocation past the end of the one before.
 let ALIGN_MOST = 64
 
+// The documents Content.load reads.
+let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, orbit_camera::DOCUMENT]
+
 // The bytes Content.load takes at most from the content folder `folder`.
 fn content_bytes(folder: Str) -> int {
-    let documents = [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT]
     let mut bytes = 0
-    for document in documents {
+    for document in DOCUMENTS {
         set bytes += document_bytes(folder, document)
     }
     return bytes
@@ -334,14 +356,14 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
     let steer = mut flags.add_float(mut allocator, "steer", 0.0, "with -frames, the scripted steer, -1 left to 1 right")
     let capture  = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder, and print each one's step, blend and pose")
     let every    = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
-    let view     = mut flags.add_str(mut allocator, "view", "home", "the camera to open with: home, chase, start:<id> or follow:<target id>")
+    let view     = mut flags.add_str(mut allocator, "view", "home", "the camera to open with: home, chase, start:<id>, follow:<target id>, orbit or orbit:<yaw>,<pitch>")
     mut flags.parse_or_exit(mut allocator, os::args())
     if (every.get(&flags) < 1) or (frames.get(&flags) < 0) or (frame_hz.get(&flags) <= 0.0) {
         eprintln("darg: -every wants 1 or more, -frames 0 or more and -frame-hz more than 0")
         os::exit(2)
     }
     let opening = Opening.named(view.get(&flags)) orelse {
-        eprintln("darg: -view wants home, chase, start:<id> or follow:<target id>, got ", view.get(&flags))
+        eprintln("darg: -view wants home, chase, start:<id>, follow:<target id>, orbit or orbit:<yaw>,<pitch> in degrees, got ", view.get(&flags))
         os::exit(2)
     }
     let script = if frames.get(&flags) == 0 {
@@ -365,30 +387,54 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
 
 // The opening -view names, if it is one.
 fn Opening.named(view: Str) -> ?Opening {
-    if view == "home" then return some(Opening.Home)
-    if view == "chase" then return some(Opening.Chase)
-    let cut = view.split_once(":") orelse return none
+    let cut = view.split_once(":") orelse {
+        return if view == {
+            "home"  => some(Opening.Home)
+            "chase" => some(Opening.Chase)
+            "orbit" => some(Opening.Orbit)
+            else    => none
+        }
+    }
     if cut.after == "" then return none
-    if cut.before == "start" then return some(Opening.Start(id = cut.after))
-    if cut.before == "follow" then return some(Opening.Follow(id = cut.after))
-    return none
+    return if cut.before == {
+        "start"  => some(Opening.Start(id = cut.after))
+        "follow" => some(Opening.Follow(id = cut.after))
+        "orbit"  => Opening.turned(cut.after)
+        else     => none
+    }
+}
+
+// The orbit opening that `angles`, a yaw and a pitch in degrees with a comma between, names, if they are angles: a
+// yaw within a turn either way and a pitch within a quarter turn, which the orbit camera then holds to its range.
+fn Opening.turned(angles: Str) -> ?Opening {
+    let cut   = angles.split_once(",")   orelse return none
+    let yaw   = cut.before.parse_float() orelse return none
+    let pitch = cut.after.parse_float()  orelse return none
+    if not (abs(yaw) <= 360.0 and abs(pitch) <= 90.0) then return none   // NaN fails both
+    return some(Opening.OrbitTurned(yaw_deg = f32(yaw), pitch_deg = f32(pitch)))
 }
 
 // The viewer `opening` opens with, the free camera at home unless it names another; none when it names a start or
-// a target `course` does not have.
-fn opened_with(course: *course::Course, tuning: free_camera::Tuning, opening: Opening) -> ?camera_rig::Viewer {
-    let home = camera_rig::View.home(*course, tuning)
-    let free = camera_rig::Shown.Free
+// a target `course` does not have. The cameras it does not show open where their tuning puts them.
+fn opened_with(course: *course::Course, tunings: camera_rig::Tunings, opening: Opening) -> ?camera_rig::Viewer {
+    let home  = camera_rig::View.home(*course, tunings.free)
+    let orbit = camera_rig::Orbit.opening(tunings.orbit)
+    let free  = camera_rig::Shown.Free
     return if opening as Opening.{
-        Home  => some(camera_rig::Viewer(shown = free, free = home))
-        Chase => some(camera_rig::Viewer(shown = camera_rig::Shown.Chase, free = home))
+        Home  => some(camera_rig::Viewer(shown = free, free = home, orbit = orbit))
+        Chase => some(camera_rig::Viewer(shown = camera_rig::Shown.Chase, free = home, orbit = orbit))
         Start => {
             let index = course.starts.index_of_where({ start => start.id == opening.id }) orelse return none
-            some(camera_rig::Viewer(shown = free, free = camera_rig::View.at_start(*course, tuning, index)))
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.at_start(*course, tunings.free, index), orbit = orbit))
         }
         Follow => {
             let index = course.targets.index_of_where({ target => target.id == opening.id }) orelse return none
-            some(camera_rig::Viewer(shown = free, free = camera_rig::View.following(*course, tuning, index)))
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.following(*course, tunings.free, index), orbit = orbit))
+        }
+        Orbit       => some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, orbit = orbit))
+        OrbitTurned => {
+            let turned = camera_rig::Orbit.turned(tunings.orbit, opening.yaw_deg, opening.pitch_deg)
+            some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, orbit = turned))
         }
     }
 }

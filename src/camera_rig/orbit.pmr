@@ -1,0 +1,57 @@
+// Where the orbit camera is about the centre it looks at, and what it does with a frame's command. It turns with
+// the looks and zooms with the moves forward and back and the wheel; the other moves mean nothing to it. Pure, so
+// it runs headless and is tested without a window.
+import "std/vecmath"
+import "content/orbit_camera"
+import "render/render"
+
+// The orbit camera's state between frames: the direction it looks in and how far back along it from the centre
+// it stands. The centre is not part of it: it is whatever the camera is drawn about.
+pub struct Orbit {
+    pub yaw:      f32,   // radians about +y, as a body's, see sim/frame
+    pub pitch:    f32,   // radians above the horizon
+    pub distance: f32,   // metres from the centre
+}
+
+pub #impl(op::eq) fn equals(a: Orbit, b: Orbit) -> bool {
+    return a.yaw == b.yaw and a.pitch == b.pitch and a.distance == b.distance
+}
+
+// The camera where the tuning opens it.
+pub fn Orbit.opening(tuning: orbit_camera::OrbitCamera) -> Orbit {
+    return Orbit.turned(tuning, tuning.yaw_deg, tuning.pitch_deg)
+}
+
+// The camera turned to `yaw_deg` and `pitch_deg` at the tuning's opening distance, its pitch held to the tuned
+// range.
+pub fn Orbit.turned(tuning: orbit_camera::OrbitCamera, yaw_deg: f32, pitch_deg: f32) -> Orbit {
+    return Orbit(yaw = radians(yaw_deg), pitch = held(radians(pitch_deg), tuning), distance = tuning.distance)
+}
+
+// The camera after `seconds` of `command`. A wheel notch away from the player, or a second of full forward,
+// brings it in by the tuned step as often as the tuning says; home sends it back where it opened.
+pub fn advance(orbit: Orbit, command: Command, seconds: f32, tuning: orbit_camera::OrbitCamera) -> Orbit {
+    if command.home then return Orbit.opening(tuning)
+    let steps = f32(command.speed_steps) + (command.move_forward * tuning.zoom_steps_per_second * seconds)
+    return Orbit(
+        yaw      = orbit.yaw - command.look_right,
+        pitch    = held(orbit.pitch + command.look_up, tuning),
+        distance = clamp(orbit.distance / pow(tuning.zoom_step, steps), tuning.distance_min, tuning.distance_max),
+    )
+}
+
+// Where the camera stands when it looks at `centre`.
+pub fn eye(orbit: Orbit, centre: vecmath::Vec3) -> vecmath::Vec3 {
+    return centre - (looking_along(orbit.yaw, orbit.pitch) * orbit.distance)
+}
+
+// What the renderer draws the camera with, looking at `centre`, on a screen `aspect` wide per unit high.
+pub fn drawn(orbit: Orbit, tuning: orbit_camera::OrbitCamera, centre: vecmath::Vec3, aspect: f32) -> render::Camera {
+    let lens = render::Lens(fov = radians(tuning.fov_deg), near = tuning.near, far = tuning.far)
+    return render::Camera.looking(orbit.eye(centre), centre, lens, aspect)
+}
+
+// `pitch` held to the tuned range.
+fn held(pitch: f32, tuning: orbit_camera::OrbitCamera) -> f32 {
+    return clamp(pitch, radians(tuning.pitch_lowest_deg), radians(tuning.pitch_highest_deg))
+}
