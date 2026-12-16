@@ -15,7 +15,7 @@ A kicker at a lane's end must not drop a wheel onto it: a hull against a paved r
 
 ## Scope
 In: paving.goose joins a profile whose face stands flush against a region's edge into the region's mesh, and refuses one that meets the edge without standing flush.
-Out: a profile that meets only a lone slab (hull to hull, 0.4 mm, as the shipped jumps); a profile joining two regions into one.
+Out: a profile that meets only a lone slab (hull to hull, 0.4 mm, as the shipped jumps) stays a hull; a profile bridging a region and a lone slab, or two regions, is refused rather than merged; two joined profiles that touch are refused.
 
 ## Context & constraints
 The region's mesh stays closed with shared seam vertices (D-PZVM2FTP3H7WUILL); the course's JSON stays the one source.
@@ -39,11 +39,14 @@ Draft PR open for review; the unit closes at finalize after the merge.
 ## Evidence
 - Drop of a wheel at 14 m/s from the lanes fixture's dry lane onto the lane kicker's toe (a 2 m wide kicker on a 4 m lane): 5.49 mm before, 0.55 mm after (bound 3 mm).
 - `mise run test`: 1442 ok, 0 failed (1435 ok and 1 failed before); `mise run check` passes.
-- Mutations, each failing the named assertion: the walls under the joined face left in (the lanes' region is not closed, at vertex 28); the bottom check loosened to 1 m ("a profile's face is not as thick as the region"); the vertical check loosened to 1 m ("is not vertical"); the coverage check loosened to 10 m ("hangs over the region's edge"); the join not made (the roll drops 5.49 mm, and the lane kicker is not in the region); the profile's level faces left out of the area sums (bottoms 852 m2, not 840).
+- Review (astra) fixes: contacts are classified per outline vertex, not per segment, so a descending ramp joins and a pointed one is refused; a ramp bridging a region and a lone slab is refused; two joined profiles that touch are refused (SAT test with a point of tolerance).
+- Why refuse touching profiles and not run them through pinch separation: touching profiles have coincident side faces, which a mesh would have to cancel into one solid (a union of prisms); refusing costs the designer one wider profile and keeps paving a triangulation of slabs plus their own flush faces.
+- `mise run test` after the review fixes: 1460 ok, 0 failed.
+- Mutations, each failing the named assertion: the walls under the joined face left in (the lanes' region is not closed, at vertex 28); the bottom check loosened to 1 m ("a profile's face is not as thick as the region"); the vertical check loosened to 1 m (the slanted toe is accepted); the coverage check loosened to 10 m ("hangs over the region's edge"); the join not made (the roll drops 5.49 mm, and the lane kicker is not in the region); the profile's level faces left out of the area sums (bottoms 852 m2, not 840); the wall searched on one side of the vertex only (the descent is refused: the ramps fixture does not load); the lone-slab tolerance widened (the region-and-lone-slab toe is not refused); the touch check skipped (the twin kickers are accepted); a missing wall accepted (the slanted and the pointed toes are accepted); the profile's edges not cut at the region's vertices (the spanning profile's region is not closed, at vertex 2).
 
 ## Harvest
-- [ ] learning: a profile joined to a region is a closed solid whose toe face is internal, so the slab's wall under the toe is dropped and the ring's edge vertices are cut at the toe's corners; a fan from the face's centre keeps cut edges free of degenerate triangles
-- [ ] backlog: a profile that meets two regions, or a lone slab and a region, is refused or left a hull; joining it into one region would merge them
+- [ ] learning: a profile joined to a region is a closed solid whose toe face is internal, so the slab's wall under the toe is dropped and the ring's edge vertices are cut at the toe's corners; a fan from the face's centre keeps cut edges free of degenerate triangles; contacts are found from the outline's vertices, since a segment's height order misses a descent's wall and a pointed toe
+- [ ] backlog: a profile bridging a region and a lone slab, or two regions, or two touching profiles, is refused at load; joining them into one region or one solid would lift the refusals
 
 ## Log
 - 2026-12-16 initialized

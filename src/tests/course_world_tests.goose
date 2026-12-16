@@ -98,6 +98,9 @@ fn run() {
     harness::check("the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
     holds_its_rules("the turned fixture", t, turned);
     seams_are_level(t, lanes);
+    var ramps = course::Course { .. };
+    harness::check("the ramps fixture loads", course_load::read(fixtures::RAMPS_PATH, ramps).len == 0);
+    corner_rise_is_level(t, ramps);
     shipped_seams_are_level(t, shipped);
     grip_stops_a_slide(t, lanes);
 }
@@ -428,6 +431,15 @@ fn seams_are_level(t: tuning::Tuning, c: const course::Course&) {
     roll(t, world, "from the kicker's approach onto its toe", float3 { 15.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
     // The other kicker's toe is at the end of a lane, which paving joins into the lane's mesh.
     roll(t, world, "from a lane's end onto a kicker's toe", float3 { 8.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
+}
+
+// A rise as wide as its slab, at the region's corner, is as level a seam as a narrower one.
+fn corner_rise_is_level(t: tuning::Tuning, c: const course::Course&) {
+    let world = physics::create_world(sim::world_def(t));
+    defer physics::destroy(world);
+    var bodies: physics::Body[>..] = [];
+    course_world::build(world, c, bodies);
+    roll(t, world, "from a slab onto a rise as wide as it", float3 { 2.0, 0.0, 6.0 }, frame::FORWARD, 6.0);
 }
 
 // The same over the shipped course's own seams: the straight, the skid pad's tiles, the rollover

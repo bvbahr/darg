@@ -39,6 +39,23 @@ fn run() {
                    p.regions.len == 1 && members(turned, p) == "upright rolled swapped ");
     regions_are_closed_slabs("the turned fixture", turned, p);
 
+    var spanned = course::Course { .. };
+    let spanned_err = course_load::read(fixtures::TURNED_SPANNING_PATH, spanned);
+    harness::check(str("paving: the turned fixture with a spanning profile loads ", spanned_err), spanned_err.len == 0);
+    harness::check("paving: the turned fixture with a spanning profile paves", paving::pave(spanned, p).len == 0);
+    harness::check(str("paving: a profile whose toe spans an upright and a rolled slab is joined: ", members(spanned, p)),
+                   p.regions.len == 1 && members(spanned, p) == "upright rolled swapped spanning ");
+    regions_are_closed_slabs("the turned fixture with a spanning profile", spanned, p);
+
+    var ramps = course::Course { .. };
+    let ramps_err = course_load::read(fixtures::RAMPS_PATH, ramps);
+    harness::check(str("paving: the ramps fixture loads ", ramps_err), ramps_err.len == 0);
+    harness::check("paving: the ramps fixture paves", paving::pave(ramps, p).len == 0);
+    harness::check(str("paving: a rise as wide as its slab, at the region's corner, and a descent narrower than ",
+                       "its slab are joined: ", members(ramps, p)),
+                   p.regions.len == 1 && members(ramps, p) == "west east corner_rise descent ");
+    regions_are_closed_slabs("the ramps fixture", ramps, p);
+
     var ring = course::Course { .. };
     harness::check("paving: the ring fixture loads", course_load::read(fixtures::RING_PATH, ring).len == 0);
     harness::check("paving: the ring fixture paves", paving::pave(ring, p).len == 0);
@@ -62,21 +79,39 @@ fn the_lanes_are_one_region(c: const course::Course&, p: const paving::Paving&) 
 // The lanes fixture's lane kicker, as written, is joined into the lane's region; written another way
 // it is refused, rather than left a hull against the mesh, which a wheel would drop 5 mm onto.
 fn profiles_are_joined_flush() {
-    let kicker = "\"points\": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]";
-    refuses_kicker("a profile's face is not as thick as the region", kicker,
-                   "\"points\": [[-6.0, -0.38], [0.0, -0.38], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]",
+    refuses_kicker("a profile's face is not as thick as the region",
+                   kicker("2.0", "[[-6.0, -0.38], [0.0, -0.38], [0.0, 1.02], [-6.0, 0.02]]", "8.0"),
                    "reaches -0.38 m, but the slab's bottom is at -0.48");
-    refuses_kicker("a profile's face is not vertical", kicker,
-                   "\"points\": [[-5.5, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]",
-                   "is not vertical");
-    refuses_kicker("a profile's face hangs over the region's edge", kicker,
-                   "\"points\": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [9.5, 0.0, 46.0]",
-                   "only 1.5 m of it stands against the region's edge");
+    refuses_kicker("a profile's toe has no vertical face",
+                   kicker("2.0", "[[-5.5, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]]", "8.0"),
+                   "has no vertical face under it");
+    refuses_kicker("a pointed profile's toe, its lowest vertex, is on the region's edge",
+                   kicker("2.0", "[[-6.0, 0.02], [0.0, 0.02], [0.0, 1.02]]", "8.0"),
+                   "has no vertical face under it");
+    refuses_kicker("a profile's face hangs over the region's edge",
+                   kicker("2.0", LANE_KICKER_POINTS, "9.5"), "only 1.5 m of it stands against the region's edge");
+    // From the lane's end to the approach slab of the other kicker, which is no region's.
+    refuses_kicker("a profile's toe spans a region and a slab of none", kicker("7.0", LANE_KICKER_POINTS, "11.5"),
+                   "meets a paved region and a slab of none");
+    refuses_kicker("two profiles side by side along one lane edge",
+                   str(kicker("2.0", LANE_KICKER_POINTS, "7.0"), " },\n    { \"id\": \"twin\", \"material\": \"dry\",\n      ",
+                       kicker("2.0", LANE_KICKER_POINTS, "9.0")),
+                   "touches profile \"lane_kicker\"");
 }
 
-// Loads the lanes fixture with the lane kicker's `from` replaced by `to`, and expects it refused with
-// an error naming `mentions`.
-fn refuses_kicker(name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
+let LANE_KICKER_POINTS = "[[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]]";
+
+// The lane kicker's shape and position as the fixture writes them, with the given width, outline
+// (written as JSON) and x.
+fn kicker(width: const u8[:], points: const u8[:], x: const u8[:]) -> u8[] {
+    return str("\"shape\": { \"kind\": \"profile\", \"width\": ", width, ", \"points\": ", points,
+               " },\n      \"position\": [", x, ", 0.0, 46.0]");
+}
+
+// Loads the lanes fixture with the lane kicker's shape and position replaced by `to`, and expects it
+// refused with an error naming `mentions`.
+fn refuses_kicker(name: const u8[:], to: const u8[:], mentions: const u8[:]) {
+    let from = kicker("2.0", LANE_KICKER_POINTS, "8.0");
     var applied = true;
     fn mutated(path: const u8[:], text: u8[>..]&) -> bool {
         guard read_file(path, text) else { return false; }

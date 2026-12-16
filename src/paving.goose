@@ -116,6 +116,8 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
         let err = join(c, slabs, parent, i, joints);
         guard err.len == 0 else { return err; }
     }
+    let crowded = apart(c, joints);
+    guard crowded.len == 0 else { return crowded; }
     for a in slabs.len {
         guard root(parent, a) == a else { continue; }
         var members: Slab[>..] = [];
@@ -132,10 +134,13 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
     return "";
 }
 
-// Finds the faces of profile element `i` that stand flush against the top edge of a slab in a region
-// (two slabs or more) and adds them to `joints`. Where its face meets such an edge but is not flush
-// the error says why: another height, a sloped face, a thickness other than the region's, an overhang
-// past the edge, or a second region.
+// Classifies every contact profile element `i` makes with slab tops and adds the faces that stand
+// flush against a region (two slabs or more) to `joints`. A contact is an edge of the profile across
+// its width, level at a slab's height and along the slab's top edge with the slab on the other side
+// from the profile. Against a region it needs a vertical face of the profile straight down from the
+// edge to the region's bottom, covering all of the edge; a profile that meets a region any other
+// way, or a region together with a slab of no region, whose mesh it would then step against, is
+// refused. A profile that meets only slabs of no region stays a hull against hulls.
 fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i: i64, joints: Joint[>..]&) -> u8[] {
     let e = c.elements[i];
     let corners = solid(c, e);
@@ -143,49 +148,127 @@ fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i:
     var centre = float3_0;
     for q in corners { centre += q / corners.len as f32; }
     var region = NONE;
-    for k in n {
-        let up = upper_end(corners, n, k);
-        let down = lower_end(corners, n, k);
-        let top = [corners[up], corners[n + up]];
+    var alone = false;
+    let at = str("course: ", course::place(c, e.origin), ": ");
+    for v in n {
+        let top = [corners[v], corners[n + v]];
         guard abs(top[0].y - top[1].y) <= SAME_POINT else { continue; }
         let side = dot(centre - top[0], across(top[0], top[1]));
-        var flush: f32 = 0.0;
-        var face_region = NONE;
+        let wall = wall_face(corners, n, v);
+        var flush:    f32 = 0.0;
+        var stranded: f32 = 0.0;
+        var contact = NONE;
         for s in slabs.len {
             guard abs(slabs[s].top - top[0].y) <= SAME_POINT else { continue; }
-            guard size_of(parent, root(parent, s)) > 1 else { continue; }
             guard dot(slab_centre(slabs[s]) - top[0], across(top[0], top[1])) * side < 0.0 else { continue; }
             var along: f32 = 0.0;
             for m in 4 { along += run_along(top[0], top[1], slabs[s].corners[m], slabs[s].corners[(m + 1) % 4]); }
             guard along > SAME_POINT else { continue; }
-            guard face_region == NONE || face_region == root(parent, s) else {
-                return str("course: ", course::place(c, e.origin), ": meets two paved regions along one edge");
+            guard size_of(parent, root(parent, s)) > 1 else {
+                stranded += along;
+                continue;
             }
-            let face = str("course: ", course::place(c, e.origin), ": its face at the top of \"",
-                           c.elements[slabs[s].element].id, "\"");
-            guard abs(corners[down].y - slabs[s].bottom) <= SAME_POINT && abs(corners[n + down].y - slabs[s].bottom) <= SAME_POINT
+            guard contact == NONE || root(parent, contact) == root(parent, s) else {
+                return str(at, "meets two paved regions along one edge");
+            }
+            contact = s;
+            flush += along;
+            guard wall != NONE else {
+                return str(at, "its edge at the top of \"", c.elements[slabs[s].element].id,
+                           "\" has no vertical face under it: it cannot stand flush against the slab's end");
+            }
+            let low = if wall == v { (v + 1) % n } else { wall };
+            guard abs(corners[low].y - slabs[s].bottom) <= SAME_POINT && abs(corners[n + low].y - slabs[s].bottom) <= SAME_POINT
                   else {
-                return str(face, " reaches ", corners[down].y, " m, but the slab's bottom is at ", slabs[s].bottom,
+                return str(at, "its face at the top of \"", c.elements[slabs[s].element].id, "\" reaches ",
+                           corners[low].y, " m, but the slab's bottom is at ", slabs[s].bottom,
                            " m: a profile's face against a paved region is as thick as the region");
             }
-            guard level_below(corners[up], corners[down]) && level_below(corners[n + up], corners[n + down]) else {
-                return str(face, " is not vertical: it cannot stand flush against the slab's end");
-            }
-            face_region = root(parent, s);
-            flush += along;
         }
-        guard face_region != NONE else { continue; }
+        guard contact == NONE || stranded <= SAME_POINT else {
+            return str(at, "its edge meets a paved region and a slab of none: the mesh would step against the hull");
+        }
+        guard contact != NONE else {
+            alone = alone || stranded > SAME_POINT;
+            continue;
+        }
         guard abs(flush - length(top[1] - top[0])) <= SAME_POINT else {
-            return str("course: ", course::place(c, e.origin), ": its face at the top of a paved region is ",
-                       length(top[1] - top[0]), " m along, but only ", flush, " m of it stands against the region's edge");
+            return str(at, "its face at the top of a paved region is ", length(top[1] - top[0]), " m along, but only ",
+                       flush, " m of it stands against the region's edge");
         }
-        guard region == NONE || region == face_region else {
-            return str("course: ", course::place(c, e.origin), ": meets two paved regions");
-        }
-        region = face_region;
-        joints.push(Joint { element: i, root: face_region, face: k });
+        guard region == NONE || region == root(parent, contact) else { return str(at, "meets two paved regions"); }
+        region = root(parent, contact);
+        joints.push(Joint { element: i, root: region, face: wall });
+    }
+    guard !(alone && region != NONE) else {
+        return str(at, "meets a paved region and a slab of none: the mesh would step against the hull");
     }
     return "";
+}
+
+// The segment of the outline next to point `v` that is a vertical face under it, or NONE: one whose
+// other end is straight below `v` at both sides of the width.
+fn wall_face(corners: const float3[:], n: i64, v: i64) -> i64 {
+    for w in [(v + 1) % n, (v + n - 1) % n] {
+        if corners[w].y < corners[v].y - SAME_POINT && level_below(corners[v], corners[w])
+           && level_below(corners[n + v], corners[n + w]) {
+            return if w == (v + 1) % n { v } else { w };
+        }
+    }
+    return NONE;
+}
+
+// Two joined profiles must stand apart: where their solids touch, their side faces coincide and share
+// vertices in a mesh that would carry four triangles on an edge. Written as one wider profile they are
+// one solid.
+fn apart(c: const course::Course&, joints: const Joint[:]) -> u8[] {
+    for a in joints.len {
+        for b in a + 1..joints.len {
+            guard joints[a].root == joints[b].root && joints[a].element != joints[b].element else { continue; }
+            guard touches(solid(c, c.elements[joints[a].element]), solid(c, c.elements[joints[b].element])) else {
+                continue;
+            }
+            return str("course: ", course::place(c, c.elements[joints[b].element].origin), ": touches profile \"",
+                       c.elements[joints[a].element].id, "\", which is joined to the same paved region: write one profile");
+        }
+    }
+    return "";
+}
+
+// The two solids, each a prism of its outline across its width, are closer than a point: no face
+// normal and no pair of edge directions separates them.
+fn touches(a: const float3[:], b: const float3[:]) -> bool {
+    let na = a.len / 2;
+    let nb = b.len / 2;
+    var directions_a: float3[>..] = [a[na] - a[0]];
+    var directions_b: float3[>..] = [b[nb] - b[0]];
+    var axes:         float3[>..] = [];
+    for k in na { directions_a.push(a[(k + 1) % na] - a[k]); }
+    for k in nb { directions_b.push(b[(k + 1) % nb] - b[k]); }
+    for d in directions_a {
+        for f in directions_b { axes.push(cross(d, f)); }
+    }
+    for d in directions_a {
+        for f in directions_a { axes.push(cross(d, f)); }
+    }
+    for d in directions_b {
+        for f in directions_b { axes.push(cross(d, f)); }
+    }
+    for axis in axes {
+        guard length(axis) > SAME_POINT * SAME_POINT else { continue; }
+        let unit = normalize(axis);
+        let ra = extent(a, unit);
+        let rb = extent(b, unit);
+        if ra.x > rb.y + SAME_POINT || rb.x > ra.y + SAME_POINT { return false; }
+    }
+    return true;
+}
+
+// The range of `points` along `axis`.
+fn extent(points: const float3[:], axis: float3) -> float2 {
+    var r = float2 { dot(points[0], axis), dot(points[0], axis) };
+    for q in points { r = float2 { min(r.x, dot(q, axis)), max(r.y, dot(q, axis)) }; }
+    return r;
 }
 
 // How many slabs are rooted at `r` in the union-find `parent`.
@@ -205,14 +288,10 @@ fn solid(c: const course::Course&, e: course::Element) -> float3[>..] {
     return corners;
 }
 
-// The end of the outline's `k`th segment that is higher in the world, and the other, as indices of the
-// first side's points.
+// The end of the outline's `k`th segment that is higher in the world, as an index of the first side's
+// points.
 fn upper_end(corners: const float3[:], n: i64, k: i64) -> i64 {
     return if corners[(k + 1) % n].y > corners[k].y { (k + 1) % n } else { k };
-}
-
-fn lower_end(corners: const float3[:], n: i64, k: i64) -> i64 {
-    return if corners[(k + 1) % n].y > corners[k].y { k } else { (k + 1) % n };
 }
 
 // `low` is straight below `high`.

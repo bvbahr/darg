@@ -1,0 +1,25 @@
+{
+  "materials": [
+    { "id": "dry", "friction": 0.9, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.42, 0.42, 0.43] },
+    { "id": "wet", "friction": 0.55, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.22, 0.25, 0.32] }
+  ],
+  "elements": [
+    { "id": "west", "material": "dry",
+      "shape": { "kind": "box", "half_extents": [2.0, 0.25, 5.0] },
+      "position": [2.0, -0.25, 5.0] },
+    { "id": "east", "material": "dry",
+      "shape": { "kind": "box", "half_extents": [2.0, 0.25, 5.0] },
+      "position": [6.0, -0.25, 5.0] },
+    { "id": "corner_rise", "material": "wet",
+      "shape": { "kind": "profile", "width": 4.0, "points": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },
+      "position": [2.0, 0.0, 10.0] },
+    { "id": "descent", "material": "wet",
+      "shape": { "kind": "profile", "width": 2.0, "points": [[-6.0, -0.5], [0.0, -0.5], [0.0, 0.0], [-6.0, -0.4]] },
+      "position": [6.0, 0.0, 0.0] }
+  ],
+  "markers": [],
+  "starts": [
+    { "id": "west", "note": "on the west slab", "position": [2.0, 0.0, 5.0], "yaw_deg": 0.0, "speed": 0.0 }
+  ],
+  "targets": []
+}
