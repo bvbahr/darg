@@ -77,9 +77,9 @@ fn refuses_a_skewed_driveline(r: rig::Rig) {
     harness::check("G4: a shaft that turns one wheel of an axle is refused", rig::unsupported_driveline(one_wheel).len > 0);
 }
 
-// A tuning's differential reaches the rig read from it, as an F5 reload reads one (darg::refusal_of and
-// drive read the tuning through rig::read): locked where the tuning says locked, open for the shipped one,
-// and the typed couplings unchanged by it.
+// A tuning's differential reaches the rig read from it through `rig::read`, the path an F5 reload takes
+// (darg::refusal_of and drive read the tuning through it; no host reload is run here): locked where the tuning
+// says locked, open for the shipped one, and the typed couplings unchanged by it.
 fn carries_the_differential_through_the_rig() {
     let valid = fixtures::text(fixtures::TUNING_PATH);
     let t, err = tuning::load_overridden(valid, "{\"vehicle\": {\"differential\": \"locked\"}}");
@@ -118,7 +118,8 @@ let I_B: f32 = 0.5;
 // begun, held over the step, the shafts' speeds at its end, the twist finished): every step's work done on the
 // pair plus the change of the twist's energy is at most zero, so the pair's energy never grows; the torque on
 // the two is equal and opposite; the angular momentum is conserved; and the speed difference falls to nothing,
-// crossing zero once at most and by no more than the critically damped spring's e^-2 (0.135) of where it began.
+// crossing zero once at most (counted outside a deadband of a thousandth of where it began, past which it is
+// the float's noise) and by no more than the critically damped spring's e^-2 (0.135) of where it began.
 fn the_free_pair_is_passive_and_stable() {
     let i_red = coupling::reduced(I_A, I_B);
     for hz in RATES {
@@ -132,6 +133,7 @@ fn the_free_pair_is_passive_and_stable() {
         var worst_momentum:         f32 = 0.0;
         var largest_after_crossing: f32 = 0.0;
         var crossed = false;
+        var crossings = 0;
         var energy = 0.5 * I_A * wa * wa + 0.5 * I_B * wb * wb;
         let start = energy;
         let first = wb - wa;
@@ -146,7 +148,9 @@ fn the_free_pair_is_passive_and_stable() {
             worst_step = max(worst_step, after - before);
             worst_total = max(worst_total, after - (start + 0.0));
             worst_momentum = max(worst_momentum, abs(I_A * wa + I_B * wb - momentum));
-            if (wb - wa) * first < 0.0 { crossed = true; }
+            let across = (wb - wa) * first < 0.0;
+            if abs(wb - wa) > 0.001 * abs(first) && across != crossed { crossings++; }
+            if abs(wb - wa) > 0.001 * abs(first) { crossed = across; }
             if crossed { largest_after_crossing = max(largest_after_crossing, abs(wb - wa)); }
         }
         harness::within(str("G4b: free pair, the most energy a step adds to the shafts and the twist at ", hz, " Hz, J"), worst_step, -1000.0, 0.001);
@@ -154,6 +158,7 @@ fn the_free_pair_is_passive_and_stable() {
         harness::within(str("G4b: free pair, the angular momentum drift at ", hz, " Hz, N m s"), worst_momentum, 0.0, 0.0005);
         harness::within(str("G4b: free pair, the speed difference past its zero crossing at ", hz, " Hz, as a share of the start's"),
                         largest_after_crossing / abs(first), 0.0, 0.14);
+        harness::within(str("G4b: free pair, the times the speed difference crosses zero at ", hz, " Hz"), crossings, 0, 1);
         harness::within(str("G4b: free pair, the speed difference at the end at ", hz, " Hz, rad/s"), abs(wb - wa), 0.0, 0.01);
     }
 }

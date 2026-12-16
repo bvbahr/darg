@@ -46,8 +46,10 @@ fn turns_at_a_standstill(r: rig::Rig) {
     harness::within("W5.1 chassis displacement", length(trace[trace.len - 1].at.p - trace[0].at.p), 0.0, 0.02);
 }
 
-// A step that gives the front wheels the left one's angle, as parallel steering does.
+// A step that gives the front wheels the left one's angle, as parallel steering does, and is otherwise
+// `scenario::step`'s: the air's drag too, so the comparison with Ackermann changes nothing but the angle.
 fn step_parallel(s: scenario::Scenario&, controls: car::Controls) {
+    physics::apply_force_to_center(s.car.chassis, car::drag(s.car), false);
     var commands = car::plan(s.car, controls, s.config.step);
     let left, _ = rig::steering_angles(s.car.rig, controls.steer);
     commands[rig::FRONT_RIGHT].steer_angle = left;
