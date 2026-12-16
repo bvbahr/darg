@@ -403,9 +403,87 @@ fn matrix_is_finite(m: Matrix3) -> bool {
     return is_finite3(m.cx) and is_finite3(m.cy) and is_finite3(m.cz)
 }
 
-// The determinant of a tensor as Box3D's b3Det takes it, in f32: the first column dotted with the cross of the others.
+// Box3D's vector arithmetic, in the order of its operations (math_functions.h): the replay below has to round as it does.
+fn cross3(a: vecmath::Vec3, b: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+fn dot3(a: vecmath::Vec3, b: vecmath::Vec3) -> f32 {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn mul_add(a: vecmath::Vec3, s: f32, b: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(a.x + s * b.x, a.y + s * b.y, a.z + s * b.z)
+}
+
+// b3Det: the first column dotted with the cross of the others.
 fn determinant(m: Matrix3) -> f32 {
-    return vecmath::dot(m.cx, vecmath::cross(m.cy, m.cz))
+    return dot3(m.cx, cross3(m.cy, m.cz))
+}
+
+// b3MulMV, b3MulMM and b3Transpose.
+fn mul_matrix_vector(m: Matrix3, a: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(m.cx.x * a.x + m.cy.x * a.y + m.cz.x * a.z, m.cx.y * a.x + m.cy.y * a.y + m.cz.y * a.z, m.cx.z * a.x + m.cy.z * a.y + m.cz.z * a.z)
+}
+
+fn mul_matrices(a: Matrix3, b: Matrix3) -> Matrix3 {
+    return Matrix3(cx = mul_matrix_vector(a, b.cx), cy = mul_matrix_vector(a, b.cy), cz = mul_matrix_vector(a, b.cz))
+}
+
+fn transpose(m: Matrix3) -> Matrix3 {
+    return Matrix3(cx = vecmath::Vec3(m.cx.x, m.cy.x, m.cz.x), cy = vecmath::Vec3(m.cx.y, m.cy.y, m.cz.y), cz = vecmath::Vec3(m.cx.z, m.cy.z, m.cz.z))
+}
+
+// b3MakeMatrixFromQuat.
+fn matrix_of(q: vecmath::Quat) -> Matrix3 {
+    let xx = q.x * q.x
+    let yy = q.y * q.y
+    let zz = q.z * q.z
+    let xy = q.x * q.y
+    let xz = q.x * q.z
+    let xw = q.x * q.w
+    let yz = q.y * q.z
+    let yw = q.y * q.w
+    let zw = q.z * q.w
+    return Matrix3(
+        cx = vecmath::Vec3(1.0 - 2.0 * (yy + zz), 2.0 * (xy + zw), 2.0 * (xz - yw)),
+        cy = vecmath::Vec3(2.0 * (xy - zw), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + xw)),
+        cz = vecmath::Vec3(2.0 * (xz + yw), 2.0 * (yz - xw), 1.0 - 2.0 * (xx + yy)),
+    )
+}
+
+// b3RotateVector.
+fn rotate(q: vecmath::Quat, v: vecmath::Vec3) -> vecmath::Vec3 {
+    let axis = vecmath::Vec3(q.x, q.y, q.z)
+    let t1   = cross3(axis, v)
+    let t2   = mul_add(t1, q.w, v)
+    let t3   = cross3(axis, t2)
+    return mul_add(v, 2.0, t3)
+}
+
+// FLT_MIN, which b3InvertT tests the determinant against (times a thousand).
+let SMALLEST_NORMAL: f32 = 1.17549435e-38
+
+// b3InvertT (math_functions.h:900-910), step for step: the three cross products first, whose overflow a finite
+// determinant does not rule out, then the determinant test, the reciprocal and the scaling. None when any of them, or the
+// result, is not finite.
+fn inverted(m: Matrix3) -> ?Matrix3 {
+    let yz  = cross3(m.cy, m.cz)
+    let zx  = cross3(m.cz, m.cx)
+    let xy  = cross3(m.cx, m.cy)
+    let det = dot3(m.cx, yz)
+    if not (is_finite3(yz) and is_finite3(zx) and is_finite3(xy) and math32::is_finite(det)) {
+        return none
+    }
+    if not (abs(det) > 1000.0 * SMALLEST_NORMAL) {
+        return Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3)
+    }
+    let inverse_det = 1.0 / det
+    let out         = Matrix3(cx = yz * inverse_det, cy = zx * inverse_det, cz = xy * inverse_det)
+    if not (math32::is_finite(inverse_det) and matrix_is_finite(out)) {
+        return none
+    }
+    return out
 }
 
 // Whether the mass Box3D holds for a body is one the solver can use: the mass, the centre of mass, the inertia tensor and
@@ -429,14 +507,15 @@ fn mass_data_is_finite(data: MassData) -> bool {
 
 // Whether `body` keeps a mass the solver can use once a shape of mass data `added` is on it, decided before the shape is
 // attached so that a refusal leaves the body as it was: Box3D, once it has the shape, moves the body's centre of mass and
-// its linear velocity with it, which cannot be taken back. The sum is `b3UpdateBodyMassData`'s, in its f32 arithmetic and
-// its own Steiner shift, from the body's mass data as it stands (taken as one shape: its inertia is about its centre of
-// mass, as every shape's is about its own): the mass, whose reciprocal must be finite, the centre, the inertia shifted to
-// it, and that inertia's determinant, which `b3InvertT` takes and, when it overflows with every entry finite, scales cross
-// products by its reciprocal into an inverse inertia of zero (a body that never turns) or NaN. The order Box3D sums the
-// shapes in is not reproduced, so a result within rounding of the limit may differ from Box3D's; the same check is made
-// of what Box3D did after the attach (`attached`). A body that is not dynamic takes no mass from its shapes, as does a
-// shape of no mass; the numbers of the shape itself are checked whatever the body is.
+// its linear velocity with it, which cannot be taken back. So what `b3UpdateBodyMassData` (body.c:939-995 at the pin)
+// does with the combined data is replayed here line for line in f32, and every intermediate and result must be finite;
+// a property of the numbers that Box3D then happens to compute from (a finite determinant, say, which does not make the
+// cross products it is built from finite) is not what is asked. The body's own mass data stands for the shapes it has,
+// as one shape whose inertia is about its centre of mass, as every shape's is about its own; the order Box3D sums the
+// shapes in is not reproduced, so a result within rounding of a limit may differ from Box3D's, and the same reading is
+// made of what Box3D did after the attach (`attached`). A body that is not dynamic takes no mass from its shapes
+// (body.c:889-912), as does a shape of no mass (body.c:958-961); the numbers of the shape itself are checked whatever
+// the body is.
 fn body_takes_mass(body: BodyId, added: MassData) -> bool {
     if not mass_data_is_finite(added) {
         return false
@@ -444,12 +523,52 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
     if (#unsafe raw_body_get_type(body) != BODY_DYNAMIC) or (added.mass == 0.0) {
         return true
     }
-    let have    = #unsafe body_get_mass_data(body)
-    let mass    = have.mass + added.mass
-    let inverse = 1.0 / mass
-    let centre  = ((have.center * have.mass) + (added.center * added.mass)) * inverse
-    let shifted = matrix_sum(matrix_sum(have.inertia, #unsafe raw_steiner(have.mass, centre - have.center)), matrix_sum(added.inertia, #unsafe raw_steiner(added.mass, centre - added.center)))
-    return math32::is_finite(mass) and math32::is_finite(inverse) and is_finite3(centre) and matrix_is_finite(shifted) and math32::is_finite(determinant(shifted))
+    let have = #unsafe body_get_mass_data(body)
+
+    // body.c:940-941, 948-952: the mass, the sum of the shapes' centres weighted by it, its reciprocal and the centre. A
+    // mass that is not positive is not one Box3D takes a centre from (body.c:948), and is refused.
+    let mass         = have.mass + added.mass
+    let weighted     = mul_add(mul_add(vecmath::ZERO3, have.mass, have.center), added.mass, added.center)
+    let inverse_mass = 1.0 / mass
+    let centre       = weighted * inverse_mass
+    if not ((mass > 0.0) and math32::is_finite(mass) and math32::is_finite(inverse_mass) and is_finite3(weighted) and is_finite3(centre)) {
+        return false
+    }
+
+    // body.c:964-966: each shape's inertia, shifted to the centre by b3Steiner, summed.
+    let shift_have  = #unsafe raw_steiner(have.mass, centre - have.center)
+    let shift_added = #unsafe raw_steiner(added.mass, centre - added.center)
+    let first       = matrix_sum(have.inertia, shift_have)
+    let second      = matrix_sum(added.inertia, shift_added)
+    let inertia     = matrix_sum(first, second)
+    if not (matrix_is_finite(shift_have) and matrix_is_finite(shift_added) and matrix_is_finite(first) and matrix_is_finite(second) and matrix_is_finite(inertia)) {
+        return false
+    }
+
+    // body.c:972-981: the determinant, and when it is positive the inverse (b3InvertT) turned into the world frame.
+    let det = determinant(inertia)
+    if not math32::is_finite(det) { return false }
+    let rotation = #unsafe body_get_rotation(body)
+    if det > 0.0 {
+        let local  = (inverted(inertia)) orelse return false
+        let matrix = matrix_of(rotation)
+        let turned = mul_matrices(matrix, local)
+        let world  = mul_matrices(turned, transpose(matrix))
+        if not (matrix_is_finite(matrix) and matrix_is_finite(turned) and matrix_is_finite(world)) {
+            return false
+        }
+    }
+
+    // body.c:985-995: the centre in the world, and the linear velocity that moving it adds for the body's spin.
+    let origin       = #unsafe body_get_position(body)
+    let old_centre   = #unsafe body_get_world_center(body)
+    let spin         = #unsafe body_get_angular_velocity(body)
+    let velocity     = #unsafe body_get_linear_velocity(body)
+    let offset       = rotate(rotation, centre)
+    let new_centre   = origin + offset
+    let delta_linear = cross3(spin, new_centre - old_centre)
+    let moved        = velocity + delta_linear
+    return is_finite3(offset) and is_finite3(new_centre) and is_finite3(delta_linear) and is_finite3(moved)
 }
 
 // The shape Box3D made, none if it made none (the null id). On a body whose mass is Box3D's from its shapes the mass it

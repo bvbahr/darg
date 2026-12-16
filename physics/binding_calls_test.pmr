@@ -368,6 +368,26 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
     #unsafe destroy_world(world)
 }
 
+// An inertia whose determinant is finite but whose inverse is not: the diagonal (1e20, 1e20, 1e-10) has a determinant of 1e30,
+// but the cross product b3InvertT forms first, of the two large columns, is 1e40, past f32. The body is empty and spinning,
+// and is left exactly so.
+#alloc fn test_an_inertia_with_a_finite_determinant_and_an_overflowing_cross_product_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(1.0, 2.0, 3.0))
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.0, 4.0))
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
+    set hull.base.volume          = 1.0
+    set hull.base.central_inertia = Matrix3(cx = vecmath::Vec3(1.0e20, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0e20, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0e-10))
+    let shape_def                 = #unsafe default_shape_def()
+    let before                    = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "an inertia that Box3D cannot invert was attached")
+    assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
+    // The same tensor a little smaller is inverted whole, so it is the cross product that was the reason.
+    set hull.base.central_inertia = Matrix3(cx = vecmath::Vec3(1.0e15, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0e15, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0e-10))
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) != none, "an inertia of (1e15, 1e15, 1e-10) was refused")
+    #unsafe destroy_world(world)
+}
+
 // A static body takes no mass from its shapes, so the largest box at the greatest density is attached to it as it was.
 #alloc fn test_a_static_body_takes_the_largest_box_at_the_greatest_density() {
     let world  = #alloc new_world(vecmath::ZERO3)
