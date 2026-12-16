@@ -1,0 +1,63 @@
+import "sim/course_build"
+import "sim/course_fixture"
+
+let SEAM_WITHIN = 0.003
+
+fn start_in_the_middle(allocator: *mut mem::Allocator) -> Str {
+    return course_fixture::start(mut allocator, "mark", 0.0, 0.0, -5.0, 0.0)
+}
+
+#alloc fn world_of(allocator: *mut mem::Allocator, slabs: []Str) -> course_world::CourseWorld {
+    let course = course_fixture::course_of(mut allocator, slabs, [start_in_the_middle(mut allocator)])
+    return #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+}
+
+// The seam of the fixture's two slabs, found by the probe that finds the shipped course's.
+fn the_seam(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -> Seam {
+    let found = seams(world.course, mut allocator)
+    assert(found.len() == 1)
+    return found[0]
+}
+
+#alloc fn test_two_slabs_butted_at_one_height_are_one_seam_across_their_shared_edge() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let world = #alloc world_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 10.0, 6.0, 10.0),
+    ])
+    let seam = the_seam(&world, &mut allocator)
+    assert(seam.at == 0.0)
+    assert(seam.across == 0.0)
+    assert(seam.direction == 1.0)
+    assert(seam.approach == 20.0)
+    course_world::destroy(world)
+}
+
+// The probe's control: a wheel rolled over the middle of one slab, where there is no seam, shows nothing.
+#alloc fn test_a_wheel_rolling_over_the_middle_of_one_slab_strays_nothing() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut world     = #alloc world_of(&mut allocator, [course_fixture::slab(&mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 20.0)])
+    let middle = Seam(off = 0, onto = 0, axis = 1, at = 0.0, across = 0.0, direction = 1.0, top = 0.0, approach = 20.0)
+    let rolled = #alloc roll(&mut world, middle)
+    assert(rolled.displacement <= SEAM_WITHIN)
+    course_world::destroy(world)
+}
+
+// What the fallback of DESIGN is for: boxes butted at one height are felt by a wheel at speed, far above what one
+// slab shows. The shipped course measures the same at every one of its seams.
+#alloc fn test_a_fast_wheel_is_thrown_by_the_seam_of_two_butted_boxes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut world     = #alloc world_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 10.0, 6.0, 10.0),
+    ])
+    let rolled = #alloc roll(&mut world, the_seam(&world, &mut allocator))
+    println("two butted boxes: the wheel strays ${rolled.displacement * 1000.0} mm")
+    assert(rolled.displacement > (10.0 * SEAM_WITHIN))
+    course_world::destroy(world)
+}

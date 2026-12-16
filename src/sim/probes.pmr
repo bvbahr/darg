@@ -1,0 +1,229 @@
+// What a course is asked of when it is judged, built for the tests that judge it: a slider that shows how far a
+// surface lets a body slide, and a wheel-sized sphere that shows whether a seam between slabs is felt. Each is a
+// body put into the course's own world, which the probe steps, so what it finds is what a vehicle would meet.
+import "std/vecmath"
+import "content/course"
+import "sim/course_world"
+import "sim/physics_world"
+import "sim/queries"
+import "../../physics/box3d"
+
+// ---- the slider ----------------------------------------------------------------------------------------------------
+
+// A low, broad box with its rotation locked on every axis, so it slides and cannot tip or roll, and friction is the
+// only thing that slows it. Its own friction is 1.0, the reference tyre of the friction rule, so the surface's
+// factor is the whole of the grip.
+let SLIDER_HALF         = vecmath::Vec3(0.5, 0.05, 0.5)
+let SLIDER_DENSITY: f32 = 200.0
+
+// The slider is at rest below this speed, in m/s.
+let REST_SPEED = 0.01
+
+// The longest a slide is followed, in seconds.
+let SLIDE_SECONDS: f32 = 60.0
+
+// How far above the ground the slider is put down, in metres, so it lands rather than starts inside it.
+let DROP = 0.001
+
+// The distance, in metres along +z, a slider put on the ground under (`x`, `z`) at `speed` slides before it stops.
+pub #alloc fn slide(world: *mut course_world::CourseWorld, x: f32, z: f32, speed: f32) -> f32 {
+    let ground = queries::cast_down(world.physics.id, x, z)
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type              = box3d::BODY_DYNAMIC
+    set def.position               = vecmath::Vec3(x, ground.items[0].point.y + SLIDER_HALF.y + DROP, z)
+    set def.linear_velocity        = vecmath::Vec3(0.0, 0.0, speed)
+    set def.motion_locks.angular_x = true
+    set def.motion_locks.angular_y = true
+    set def.motion_locks.angular_z = true
+    let body                       = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    let hull                       = #unsafe box3d::make_box_hull(SLIDER_HALF.x, SLIDER_HALF.y, SLIDER_HALF.z)
+    let mut shape = physics_world::shape_def(1.0)
+    set shape.density = SLIDER_DENSITY
+    let _ = #alloc #unsafe box3d::create_hull_shape(body, &shape, &hull.base)
+    let steps = int(SLIDE_SECONDS / physics_world::period(&world.physics))
+    for _ in 0..steps {
+        #alloc course_world::step(mut world)
+        if vecmath::length(#unsafe box3d::body_get_linear_velocity(body)) < REST_SPEED {
+            break
+        }
+    }
+    return (#unsafe box3d::body_get_position(body)).z - z
+}
+
+// ---- the seam ------------------------------------------------------------------------------------------------------
+
+// A wheel's size, in metres, and the speed it rolls at, in m/s: the 4x4's wheel, and the speed the DESIGN tests.
+pub let WHEEL_RADIUS: f32 = 0.375
+let WHEEL_SPEED: f32      = 14.0
+let WHEEL_DENSITY: f32    = 200.0
+
+// How far before the seam the wheel is put down, in metres: room for it to settle before its height is taken.
+let APPROACH: f32 = 5.0
+
+// Its settled height is the mean between these distances before the seam; the seam is felt within FELT of it.
+let BASELINE_FROM: f32 = 3.0
+let BASELINE_TO: f32   = 1.5
+let FELT: f32          = 1.0
+
+let ROLL_SECONDS: f32 = 3.0
+
+// Two heights this close are one, and two edges this close are one seam, in metres.
+let LEVEL: f32 = 0.001
+
+// The narrowest a shared edge may be to count as a seam, in metres: a wheel's own width.
+let SEAM_WIDTH: f32 = 0.3
+
+// The highest a top may be for a seam in it to be driven over, in metres: walls and the like are not.
+let DRIVABLE: f32 = 0.1
+
+// The two ground axes, as indices into a plan.
+let AXIS_X = 0
+let AXIS_Z = 1
+
+// What of an element matters to a seam: the plan of a box that is not turned, and the height of its top.
+struct Plan {
+    min: [2]f32,
+    max: [2]f32,
+    top: f32,
+}
+
+// Where two slabs of one height meet, and the line a wheel is rolled across: off the slab with the most room along
+// the axis, across the middle of the edge they share.
+pub struct Seam {
+    pub off:       int,   // the element it rolls off
+    pub onto:      int,
+    pub axis:      int,
+    pub at:        f32,   // where the slabs meet along the axis
+    pub across:    f32,   // the middle of their shared edge, on the other axis
+    pub direction: f32,   // 1.0 along the axis, -1.0 against it
+    pub top:       f32,
+    pub approach:  f32,   // the room on the slab it rolls off, along the axis
+}
+
+// How the wheel crossed: its height before the seam, and the furthest it strayed from it near the seam.
+pub struct Rolled {
+    pub baseline:     f32,
+    pub displacement: f32,
+}
+
+// Every seam of the course: two elements that are boxes, not turned, with tops at one height, whose edges meet
+// along a stretch at least a wheel wide, and one of which has the room to run the wheel up to the other.
+pub fn seams(course: course::Course, allocator: *mut mem::Allocator) -> Array[Seam] {
+    let mut found = Array[Seam].with_cap(mut allocator, 64)
+    for i, first in course.elements {
+        let a = plan_of(first) orelse continue
+        for j in (i + 1)..course.elements.len() {
+            let b = plan_of(course.elements[j]) orelse continue
+            if (abs(a.top - b.top) > LEVEL) or (a.top > DRIVABLE) {
+                continue
+            }
+            for axis in [AXIS_X, AXIS_Z] {
+                if let seam = Seam.between(i, a, j, b, axis) {
+                    mut found.push(mut allocator, seam)
+                }
+            }
+        }
+    }
+    return found
+}
+
+fn plan_of(element: course::Element) -> ?Plan {
+    if element.rotation_deg != vecmath::ZERO3 {
+        return none
+    }
+    let form = element.shape
+    if form as course::Shape.{
+        Box => {
+            let at   = element.position
+            let half = form.half_extents
+            return some(Plan(min = [at.x - half.x, at.z - half.z], max = [at.x + half.x, at.z + half.z], top = at.y + half.y))
+        }
+        Hull => return none
+    }
+}
+
+// The seam of `a` (element `i`) and `b` (element `j`) where their edges meet along `axis`, if they do.
+fn Seam.between(i: int, a: Plan, j: int, b: Plan, axis: int) -> ?Seam {
+    let side   = 1 - axis
+    let low    = max(a.min[side], b.min[side])
+    let high   = min(a.max[side], b.max[side])
+    let a_ends = abs(a.max[axis] - b.min[axis]) <= LEVEL
+    let b_ends = abs(b.max[axis] - a.min[axis]) <= LEVEL
+    if ((high - low) < SEAM_WIDTH) or not (a_ends or b_ends) {
+        return none
+    }
+    let at       = if a_ends then a.max[axis] else a.min[axis]
+    let run_a    = a.max[axis] - a.min[axis]
+    let run_b    = b.max[axis] - b.min[axis]
+    let a_is_off = run_a >= run_b
+    // `a` ends where `b` begins, so rolling from `a` to `b` runs along the axis
+    let along    = a_is_off == a_ends
+    let approach = if a_is_off then run_a else run_b
+    if approach < (APPROACH + WHEEL_RADIUS) {
+        return none
+    }
+    return some(Seam(
+        off       = if a_is_off then i else j,
+        onto      = if a_is_off then j else i,
+        axis      = axis,
+        at        = at,
+        across    = (low + high) / 2.0,
+        direction = if along then 1.0 else -1.0,
+        top       = a.top,
+        approach  = approach,
+    ))
+}
+
+// A point of the ground plane at `along` the seam's axis and `across` it, at height `y`.
+fn point_on(seam: Seam, along: f32, y: f32) -> vecmath::Vec3 {
+    if seam.axis == AXIS_X {
+        return vecmath::Vec3(along, y, seam.across)
+    }
+    return vecmath::Vec3(seam.across, y, along)
+}
+
+// The distance of a position past the seam along the way the wheel rolls, in metres.
+fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
+    let along = if seam.axis == AXIS_X then position.x else position.z
+    return (along - seam.at) * seam.direction
+}
+
+// Rolls a wheel-sized sphere across `seam`, from `APPROACH` before it at WHEEL_SPEED, and reports how far its
+// height strays from its settled height within FELT of the seam.
+pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam) -> Rolled {
+    let way   = point_on(seam, seam.direction, 0.0) - point_on(seam, 0.0, 0.0)
+    let start = point_on(seam, seam.at - (seam.direction * APPROACH), seam.top + WHEEL_RADIUS + DROP)
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type        = box3d::BODY_DYNAMIC
+    set def.position         = start
+    set def.linear_velocity  = way * WHEEL_SPEED
+    set def.angular_velocity = vecmath::cross(vecmath::Vec3(0.0, 1.0, 0.0), way) * (WHEEL_SPEED / WHEEL_RADIUS)
+    let body                 = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    let mut shape = physics_world::shape_def(1.0)
+    set shape.density = WHEEL_DENSITY
+    let ball          = box3d::Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
+    let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &ball)
+    let mut sum: f32      = 0.0
+    let mut samples       = 0
+    let mut baseline: f32 = 0.0
+    let mut strayed: f32  = 0.0
+    let steps = int(ROLL_SECONDS / physics_world::period(&world.physics))
+    for _ in 0..steps {
+        #alloc course_world::step(mut world)
+        let position = #unsafe box3d::body_get_position(body)
+        let distance = past(seam, position)
+        if (distance >= -BASELINE_FROM) and (distance <= -BASELINE_TO) {
+            set sum      = sum + position.y
+            set samples  = samples + 1
+            set baseline = sum / f32(samples)
+        }
+        if (distance >= -FELT) and (distance <= FELT) {
+            set strayed = max(strayed, abs(position.y - baseline))
+        }
+        if distance > FELT {
+            break
+        }
+    }
+    assert(samples > 0)
+    return Rolled(baseline = baseline, displacement = strayed)
+}

@@ -40,6 +40,11 @@ pub fn destroy(world: PhysicsWorld) {
     #unsafe box3d::destroy_world(world.id)
 }
 
+// The seconds one step of the world takes.
+pub fn period(world: *PhysicsWorld) -> f32 {
+    return world.step_seconds
+}
+
 // Advances the world by one fixed step.
 pub #alloc fn step(world: *PhysicsWorld) {
     #alloc #unsafe box3d::world_step(world.id, world.step_seconds, i32(world.settings.sub_steps))

@@ -1,0 +1,121 @@
+// Stage three of loading the course: building it into a physics world, and the checks only a world can make. Each
+// element becomes a static body with one hull shape, made from the same points the drawing is made from, and each
+// start is checked against the ground under it and the space around it. A refusal names the file and the record,
+// as the content's own do, and leaves no world behind.
+import "std/vecmath"
+import "content/course"
+import "content/world_settings"
+import "sim/course_world"
+import "sim/physics_world"
+import "sim/start_check"
+import "../../physics/box3d"
+
+// How far an authored point of a hull may be from the built hull's vertex that stands for it, in metres: Box3D keeps
+// the points it is given, so anything further is a point it dropped.
+let VERTEX_TOLERANCE = 0.0001
+
+// The most vertices, faces or edges a Box3D hull has (B3_MAX_HULL_VERTICES and the others); one that reaches
+// it may have been thinned.
+let HULL_MOST = 128
+
+// The world for `course`, stepped `step_hz` times a second under `settings`, with every element built in and every
+// start checked. The caller destroys it.
+pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
+    let mut world = course_world::CourseWorld(
+        physics = #alloc physics_world::PhysicsWorld.create(settings, step_hz),
+        course  = course,
+        bodies  = Array[course_world::Body].with_cap(mut allocator, course.elements.len()),
+    )
+    #alloc populate(&mut world, mut allocator) orelse err {
+        course_world::destroy(world)
+        return err
+    }
+    start_check::check_all(&world, mut allocator) orelse err {
+        course_world::destroy(world)
+        return err
+    }
+    return world
+}
+
+#alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    for element in world.course.elements {
+        let body = #alloc add_element(world, element, index_of_material(world.course, element.material), mut allocator) orelse return
+        mut world.bodies.push(mut allocator, body)
+    }
+}
+
+// The index of the course's material called `id`, which assembly has seen is there.
+fn index_of_material(course: course::Course, id: Str) -> int {
+    return course.materials.index_of_where({ material =>
+        material.id == id
+    }) orelse panic("material ${id} is not defined")
+}
+
+#alloc fn add_element(world: *course_world::CourseWorld, element: course::Element, material: int, allocator: *mut mem::Allocator) -> course_world::Body | course::Refused {
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.position = element.position
+    set body_def.rotation = course::rotation_of(element.rotation_deg)
+    let body              = #alloc #unsafe box3d::create_body(world.physics.id, &body_def)
+    let shape_def         = surface_of(world.course.materials[material], material)
+    let form              = element.shape
+    let shape             = if form as course::Shape.{
+        Box  => #alloc add_box(body, shape_def, form.half_extents)
+        Hull => #alloc add_hull(body, shape_def, element, form.points, mut allocator) orelse return
+    }
+    return course_world::Body.at_rest(body, shape)
+}
+
+// A shape definition whose surface is `material`, which the user material id gives back from a query.
+fn surface_of(material: course::Material, index: int) -> box3d::ShapeDef {
+    let mut def = physics_world::shape_def(material.friction)
+    set def.base_material.restitution        = material.restitution
+    set def.base_material.rolling_resistance = material.rolling_resistance
+    set def.base_material.user_material_id   = u64(index)
+    return def
+}
+
+#alloc fn add_box(body: box3d::BodyId, def: box3d::ShapeDef, half_extents: vecmath::Vec3) -> box3d::ShapeId {
+    let hull = #unsafe box3d::make_box_hull(half_extents.x, half_extents.y, half_extents.z)
+    return #alloc #unsafe box3d::create_hull_shape(body, &def, &hull.base)
+}
+
+// A hull of the element's points, which Box3D must accept whole: every point one of its vertices and no limit
+// reached.
+#alloc fn add_hull(body: box3d::BodyId, def: box3d::ShapeDef, element: course::Element, points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> box3d::ShapeId | course::Refused {
+    let hull = #alloc #unsafe box3d::create_hull(&points[0], i32(points.len()), i32(HULL_MOST)) orelse {
+        return refuse(element, "points do not form a hull Box3D accepts")
+    }
+    if let cause = unaccepted(hull, points, mut allocator) {
+        #unsafe box3d::destroy_hull(hull)
+        return refuse(element, cause)
+    }
+    let shape = #alloc #unsafe box3d::create_hull_shape(body, &def, hull)
+    #unsafe box3d::destroy_hull(hull)
+    return shape
+}
+
+// Why the built hull is not the author's hull, if it is not.
+fn unaccepted(hull: *box3d::HullData, points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> ?Str {
+    if hull.vertex_count >= i32(HULL_MOST) or hull.face_count >= i32(HULL_MOST) or hull.edge_count >= i32(HULL_MOST) {
+        return some(fmt(mut allocator, "hull has ${hull.vertex_count} vertices, ${hull.face_count} faces and ${hull.edge_count} edges, Box3D's limit is ${HULL_MOST} of each; split the element"))
+    }
+    for i, point in points {
+        if not is_vertex(hull, point) {
+            return some(fmt(mut allocator, "point ${i} is not a vertex of the hull (interior, or on a face or edge)"))
+        }
+    }
+    return none
+}
+
+fn is_vertex(hull: *box3d::HullData, point: vecmath::Vec3) -> bool {
+    for i in 0..int(hull.vertex_count) {
+        if vecmath::distance(#unsafe box3d::hull_point(hull, i), point) <= VERTEX_TOLERANCE {
+            return true
+        }
+    }
+    return false
+}
+
+fn refuse(element: course::Element, what: Str) -> course::Refused {
+    return course::Refused(file = element.origin.file, at = element.origin.at, what = what)
+}

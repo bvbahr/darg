@@ -1,0 +1,95 @@
+// The census of the course's surfaces: a ray down at every point of a grid, collecting everything it crosses. Two
+// things must hold at every point. The ground is there, so nothing is a hole to fall through. And the two highest
+// shapes are not level with each other unless they are one material, so a contact never has two manifolds with
+// two frictions for one tyre (DESIGN: two flat layers, ground and paved).
+import "content/course"
+import "sim/course_world"
+import "sim/queries"
+
+// A rectangle of the course's plan, sampled every `step` metres.
+pub struct Region {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_z: f32,
+    pub max_z: f32,
+    pub step:  f32,
+}
+
+// The grid step over the whole course, and over a surface laid above the ground, where tyres and seams are, in
+// metres. Everything else is a broad flat the coarse step is enough for.
+let COARSE = 4.0
+let FINE   = 1.0
+
+// The height above which an element's top is a surface laid on the ground, in metres.
+let LAID = 0.01
+
+// How far the grid is moved off the region's edge, in metres, so no ray lands on the 0.5 m lattice the slabs'
+// edges are on, where two slabs share an edge and a ray could pass between them.
+let OFFSET = 0.25
+
+// How close two tops are before they count as level, in metres.
+let LEVEL = 0.001
+
+// Checks every grid point of every region, or says which one fails.
+pub fn check(world: *course_world::CourseWorld, regions: []Region, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    for region in regions {
+        let columns = 1 + int((region.max_x - region.min_x - OFFSET) / region.step)
+        let rows    = 1 + int((region.max_z - region.min_z - OFFSET) / region.step)
+        for column in 0..columns {
+            for row in 0..rows {
+                let x = region.min_x + OFFSET + (f32(column) * region.step)
+                let z = region.min_z + OFFSET + (f32(row) * region.step)
+                check_point(world, x, z, mut allocator) orelse return
+            }
+        }
+    }
+}
+
+fn check_point(world: *course_world::CourseWorld, x: f32, z: f32, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let hits  = queries::cast_down(world.physics.id, x, z)
+    let where = fmt(mut allocator, "(${Fixed.from(x, 2)}, ${Fixed.from(z, 2)})")
+    if hits.found == 0 {
+        return course::Refused(file = course::ROOT_FILE, at = "census", what = fmt(mut allocator, "finds no ground under ${where}, a hole to fall through"))
+    }
+    if hits.found > queries::FOUND_MOST {
+        return course::Refused(file = course::ROOT_FILE, at = "census", what = fmt(mut allocator, "finds more than ${queries::FOUND_MOST} shapes under ${where}"))
+    }
+    if hits.found == 1 {
+        return
+    }
+    let top    = hits.items[0]
+    let second = hits.items[1]
+    if ((top.point.y - second.point.y) < LEVEL) and (top.material != second.material) {
+        let upper = world.course.elements[course_world::element_of(world, top.shape) orelse panic("a shape that is no element")]
+        let lower = world.course.elements[course_world::element_of(world, second.shape) orelse panic("a shape that is no element")]
+        let what  = fmt(mut allocator, "is level with element \"${lower.id}\" (${lower.origin.file} ${lower.origin.at}) under ${where}, and they are made of ${world.course.materials[int(top.material)].id} and ${world.course.materials[int(second.material)].id}")
+        return course::Refused(file = upper.origin.file, at = upper.origin.at, what = what)
+    }
+}
+
+// The regions to census for `course`: the plan the course's boxes cover at the coarse step, and each box laid on the
+// ground at the fine one.
+pub fn regions_of(course: course::Course, allocator: *mut mem::Allocator) -> Array[Region] {
+    let mut regions = Array[Region].with_cap(mut allocator, course.elements.len() + 1)
+    let mut whole   = Region(min_x = 0.0, max_x = 0.0, min_z = 0.0, max_z = 0.0, step = COARSE)
+    for element in course.elements {
+        let form = element.shape
+        if form as course::Shape.{
+            Box => {
+                let at          = element.position
+                let half        = form.half_extents
+                let plan        = Region(min_x = at.x - half.x, max_x = at.x + half.x, min_z = at.z - half.z, max_z = at.z + half.z, step = FINE)
+                set whole.min_x = min(whole.min_x, plan.min_x)
+                set whole.max_x = max(whole.max_x, plan.max_x)
+                set whole.min_z = min(whole.min_z, plan.min_z)
+                set whole.max_z = max(whole.max_z, plan.max_z)
+                if (at.y + half.y) > LAID {
+                    mut regions.push(mut allocator, plan)
+                }
+            }
+            Hull => {}
+        }
+    }
+    mut regions.push(mut allocator, whole)
+    return regions
+}
