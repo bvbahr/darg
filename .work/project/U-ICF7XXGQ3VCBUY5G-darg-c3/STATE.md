@@ -46,3 +46,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 drive: carry-over running (Goose code removal; inherited units and records); SDL3/GL spike U-CW75WD46AEWFTAMM started (parallelism 3)
 - 2026-12-16 drive: SDL3/GL spike U-CW75WD46AEWFTAMM delivered and closed: C3 0.8.7 with the unmodified vendor bindings draws a lit, depth-tested box on SDL 3.2.10 under Mesa; no binding fix needed
+- 2026-12-16 Carry-over: inherited Goose units retired without finalize (project U-H2GKZYCQLINLK324, milestone U-CYOKJ7DQOPD7RTFN, slices U-YBIF2NZT4IYC7AO6, U-UDMA444MQHUP43DM, U-MECBQ66COWG2SLAR); they continue on main
