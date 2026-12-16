@@ -26,6 +26,7 @@ import tests.stability_tests;
 import tests.steering_tests;
 import tests.wheel_axis_tests;
 import tests.wheel_motor_tests;
+import tests.wheel_shape_tests;
 
 fn main() {
     tuning_tests::run();
@@ -44,5 +45,6 @@ fn main() {
     grip_tests::run();
     landing_tests::run();
     stability_tests::run();
+    wheel_shape_tests::run();
     harness::finish();
 }
