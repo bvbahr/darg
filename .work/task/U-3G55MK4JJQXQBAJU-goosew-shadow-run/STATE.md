@@ -24,9 +24,11 @@ Shadow only: nothing here gates a pull request. goosew is third-party (Apache-2.
 
 
 ## Next
-Add shadow-wasm.yml, toolchain/goosew and mise-tasks/shadow-wasm from DESIGN.md once S1 (PR #1) merges, as its own PR.
+Open the pull request for the job and watch its first run on GitHub (the workflow has only run locally, through `mise exec node@26 -- bash mise-tasks/shadow-wasm`).
 
 ## Evidence
+Job added against main at `2af785a`. `mise run shadow-wasm` from an empty build dir: the digest check passed, and all six steps are red on main as it now is. The no-physics build, green in the spike, now fails on `src/content.goose` (S1's `exception::throw` in `share`, `between`, `direction`, `color`): `error: call requires an enclosing nonlocal return target`, 8 times. `check tests.goose` and the physics build fail on `apply_force_to_center` as before; `check darg.goose` fails on `src/render.goose:160` (`r.cz`, goosew's `mat` has no such member). A tampered cached archive is refused and removed. `float3` needs no source change: the staged copy adds `import vec;`, so darg's sources are untouched.
+
 Pin: release `v2026.6-4`, asset `goose-to-wasm-v2026.6-4-linux-x64.tar.gz`, sha256 `aa139a0d5998bedd1c5a1320d0f75e711ad1877dcd0c7f751a0dadbc18cd908c` (computed on the downloaded bytes; GitHub's release digest says the same). `goosew --version`: `goose-to-wasm v2026.6-4 (Goose v2026.6)`. `node --version`: `v26.12.1`.
 
 **Packages: goosew has no package fetching.** On the unmodified sources:
@@ -60,7 +62,8 @@ DESIGN.md has the job, the pin file and the task; the task was run end to end fr
 - [ ] learning: goosew's `stdlib-web` physics is a pure-JS box-only engine with 18 of the C package's 502 `gs_phys_*` functions, no forces, joints or raycasts. darg's whole headless suite passes on it once a force is emulated (47 checks), but it is not Box3D, so it cannot stand in for the 4x4's physics or share its tuning.
 - [ ] learning: goosew's `--target c` emits C but does not build or link a package's CMake target (`undefined reference to 'gs_phys_create_world'`), and its Wasm host imports refuse by-value structs and handles (`host imports accept numeric, bool, slice and reference parameters only`); Box3D reaching the browser through goosew would need a hand-written `const T&` binding layer.
 - [ ] learning: source differences goosew shows in darg's own code: `float3` needs `import vec;` (tuning.goose), the web gfx has no gamepad (`gamepad_axis`, `AXIS_*`), and physics has no `apply_force_to_center`. The tuning, stepper and bindings tests (36 checks) run unchanged under Node 26.
-- [ ] backlog: add the goosew shadow job (DESIGN.md: `toolchain/goosew`, `mise-tasks/shadow-wasm`, `.github/workflows/shadow-wasm.yml`) once S1's branch has merged and `ci.yml` is stable.
+- [x] backlog: add the goosew shadow job (`toolchain/goosew`, `mise-tasks/shadow-wasm`, `.github/workflows/shadow-wasm.yml`).
+- [ ] learning: on main (`2af785a`) goosew v2026.6-4 also refuses S1's `content.goose` (`call requires an enclosing nonlocal return target` on `exception::throw` in guard-else bodies) and `render.goose` (`mat` has no `cz`), so the no-physics tests no longer build; the shadow run is fully red until goosew or darg moves.
 - [ ] backlog: B-6FX6H4Z5KAKNEGJ6 notes: record the goosew route (browser build through `stdlib-web` gfx and JS physics) beside the Emscripten route, with the physics gap above as the deciding factor; decide whether a browser sim must be Box3D.
 - [ ] backlog: try Box3D to Wasm bound as goosew host imports (route b above), a bounded spike, if the browser build proceeds.
 - [ ] backlog: when the W slice adds wheel joints, the shadow run will fail on them; decide then whether the sim keeps a physics-free test entry that goosew can run.
@@ -69,3 +72,4 @@ DESIGN.md has the job, the pin file and the task; the task was run end to end fr
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 shadow run done: goosew v2026.6-4 pinned (sha256 aa139a0d5998); tuning, stepper and bindings tests run under Node; physics and gfx do not build unmodified; CI job designed in DESIGN.md
+- 2026-12-16 shadow job added (workflow, pin, task); first local run all red on main (content.goose exceptions)

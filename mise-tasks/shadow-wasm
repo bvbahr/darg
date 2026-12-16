@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+#MISE description="Shadow-run the headless tests through goosew (Wasm under Node); informational, never a gate"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# goosew is a third-party Goose compiler that targets WebAssembly. This task learns what a browser
+# build would meet (backlog B-6FX6H4Z5KAKNEGJ6); it gates nothing, and its failures are the findings.
+# Needs curl, tar, sha256sum and node (26 is goosew's documented runner). It needs neither the pinned
+# Goose nor its submodule, so it can run where the checks cannot: `mise exec node@26 -- bash mise-tasks/shadow-wasm`.
+
+# shellcheck source=/dev/null
+source toolchain/goosew
+downloads=$DARG_BUILD/goosew-downloads
+archive=goose-to-wasm-$GOOSEW_TAG-linux-x64
+tarball=$downloads/$archive.tar.gz
+unpacked=$DARG_BUILD/goosew/$GOOSEW_TAG
+root=$unpacked/$archive
+stage=$DARG_BUILD/shadow-wasm
+summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+
+# The archive is third-party code. It is checked against the pinned digest on every run, cached or
+# fresh, and unpacked anew from the checked bytes, so nothing unverified is ever run: a stale or
+# tampered cache entry is refused here, not trusted.
+mkdir -p "$downloads"
+if [[ ! -f $tarball ]]; then
+    curl --fail --silent --show-error --location --output "$tarball" \
+        "https://github.com/mewhhaha/goose-to-wasm/releases/download/$GOOSEW_TAG/$archive.tar.gz"
+fi
+if ! echo "$GOOSEW_SHA256  $tarball" | sha256sum --check --strict --quiet; then
+    rm -f "$tarball"
+    echo "shadow-wasm: $tarball is not the pinned $GOOSEW_SHA256; removed" >&2
+    exit 1
+fi
+rm -rf "$unpacked"
+mkdir -p "$unpacked"
+tar -xzf "$tarball" -C "$unpacked"
+
+# goosew cannot fetch a package (its stdlib-web carries browser stand-ins for physics and gfx), so the
+# sources are staged as a copy, with each package import turned into a plain import; the checkout is
+# never touched. goosew keeps float3 in `vec`, so a file that uses it without importing `vec` gets
+# that import (Goose accepts a repeated import, upstream's `vec` is the same module).
+rm -rf "$stage"
+mkdir -p "$stage"
+cp -r src content "$stage/"
+(
+    cd "$stage/src"
+    sed -E -i 's/^import ([a-z_]+) from "[^"]+";/import \1;/' ./*.goose
+    for f in $(grep -l 'float3' ./*.goose); do
+        grep -q '^import vec;' "$f" || sed -i '0,/^import /s//import vec;\nimport /' "$f"
+    done
+    # The entry point without the tests that need physics: tuning, stepper and bindings.
+    cat > tests_without_physics.goose <<'EOF'
+import tests.harness;
+import tests.input_tests;
+import tests.tuning_tests;
+
+fn main() {
+    tuning_tests::run();
+    input_tests::run();
+    harness::finish();
+}
+EOF
+)
+
+cat > "$stage/run.mjs" <<'EOF'
+import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+const [root, wasm, tuning] = process.argv.slice(2);
+const { runGoose } = await import(pathToFileURL(`${root}/host/web/index.js`).href);
+const result = await runGoose(await readFile(wasm), {
+    args: [wasm], files: { "content/tuning.json": await readFile(tuning, "utf8") },
+});
+process.stdout.write(result.stdout);
+process.stderr.write(result.stderr ?? "");
+process.exitCode = result.exitCode ?? 1;
+EOF
+
+goosew=$root/bin/goosew
+web=(--stdlib "$root/stdlib-web")
+failed=0
+
+{
+    echo "## goosew shadow run ($GOOSEW_TAG, sha256 ${GOOSEW_SHA256:0:12}, node $(node --version))"
+    echo
+    echo "| step | result |"
+    echo "| --- | --- |"
+} >> "$summary"
+
+# One step: its output is kept in a log, its result is a row, its tail is quoted under the table.
+: > "$stage/details.md"
+step() {
+    local name=$1; shift
+    local log=$stage/${name// /_}.log
+    if "$@" > "$log" 2>&1; then
+        echo "| $name | ok |" >> "$summary"
+    else
+        echo "| $name | FAILED |" >> "$summary"
+        failed=1
+    fi
+    {
+        echo
+        echo "<details><summary>$name</summary>"
+        echo
+        echo '```'
+        tail -n 15 "$log"
+        echo '```'
+        echo "</details>"
+    } >> "$stage/details.md"
+}
+
+cd "$stage"
+step "check tests.goose"                    "$goosew" --check "${web[@]}" src/tests.goose
+step "check darg.goose"                     "$goosew" --check "${web[@]}" src/darg.goose
+step "build tests without physics"          "$goosew" "${web[@]}" -O2 -o without_physics.wasm src/tests_without_physics.goose
+step "run tests without physics under node" node run.mjs "$root" without_physics.wasm content/tuning.json
+step "build tests.goose"                    "$goosew" "${web[@]}" -O2 -o tests.wasm src/tests.goose
+step "run tests.goose under node"           node run.mjs "$root" tests.wasm content/tuning.json
+
+cat "$stage/details.md" >> "$summary"
+# The status only colours the job; the workflow lets it fail without failing the pull request.
+exit "$failed"
