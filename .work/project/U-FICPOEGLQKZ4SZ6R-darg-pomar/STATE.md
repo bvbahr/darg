@@ -70,3 +70,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: S3 delivered and closed (#34, 5d2e947); per-wheel load ready after astra round 5, finalizing; W8-W12 in re-review fixes; settle-step measuring the shipped box-hull crossings
 - 2026-12-16 drive: per-wheel load measure delivered (#32, 285647e); W5-W7 started (U-LXENMVKB3UVHYFT4); settle-step back for review fixes
 - 2026-12-16 drive: W8-W12 delivered (#33, fb8cab9); owner answered S4 design and S2 showcase, applied; owner paused new starts; S2 finalize (#29) rebasing; settle-step finalizing
+- 2026-12-16 drive: settle-step delivered (#35, adf9a32); S2 delivered and closed (#29, da54a6e) on the owner's accept-showcase; W5-W7 in review fixes; new starts paused by the owner
