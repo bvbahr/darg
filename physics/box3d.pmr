@@ -1,0 +1,259 @@
+// Box3D, bound through extern with no C of its own: the calls the wheel-joint proof and W0 make, and the
+// structs they pass. Box3D is the revision pinned in physics/box3d, built by physics/box3d.sh into
+// physics/lib/libbox3d.a, single precision, so b3Pos is a b3Vec3 and a b3WorldTransform a b3Transform.
+//
+// Layout is C's, field for field; box3d_test.pmr compares sizes, offsets and default values with C's, so a
+// Box3D bump that moves a field fails there. Names drop the b3 prefix and follow pomar's: `b3Body_GetPosition` is
+// `body_get_position`, `b3WheelJointDef.suspensionHertz` is `suspension_hertz`.
+//
+// What the C side gives that pomar writes as another type:
+// - an enum (`b3BodyType`) is an `i32`, which is what C's enum is on x86-64 SysV; `BODY_STATIC` and the like are its values
+// - a `float` triple and quadruple are std/vecmath's Vec3 and Quat, whose layouts are b3Vec3's and b3Quat's
+// - a callback or an opaque pointer the proof leaves null is a `?*u8`; the friction callback is typed
+// - the `B3_INLINE` math helpers (`b3MakeRot`, vector and quaternion functions) are not symbols: std/vecmath has them
+//
+// Calls that allocate are `#alloc`; every call is `#unsafe`. A safe layer over this is the wheel seam's, not this file's.
+import "std/vecmath"
+
+#library("physics/lib/libbox3d.a")
+#library("pthread")
+#library("m")
+
+pub let BODY_STATIC: i32    = 0
+pub let BODY_KINEMATIC: i32 = 1
+pub let BODY_DYNAMIC: i32   = 2
+
+pub struct WorldId { pub index1: u16, pub generation: u16 }
+pub struct BodyId  { pub index1: i32, pub world0: u16, pub generation: u16 }
+pub struct ShapeId { pub index1: i32, pub world0: u16, pub generation: u16 }
+pub struct JointId { pub index1: i32, pub world0: u16, pub generation: u16 }
+
+pub struct Transform { pub p: vecmath::Vec3, pub q: vecmath::Quat }
+pub struct Matrix3   { pub cx: vecmath::Vec3, pub cy: vecmath::Vec3, pub cz: vecmath::Vec3 }
+pub struct Aabb      { pub lower_bound: vecmath::Vec3, pub upper_bound: vecmath::Vec3 }
+pub struct Plane     { pub normal: vecmath::Vec3, pub offset: f32 }
+pub struct MassData  { pub mass: f32, pub center: vecmath::Vec3, pub inertia: Matrix3 }
+pub struct Sphere    { pub center: vecmath::Vec3, pub radius: f32 }
+
+pub struct Capacity {
+    pub static_shape_count:  i32,
+    pub dynamic_shape_count: i32,
+    pub static_body_count:   i32,
+    pub dynamic_body_count:  i32,
+    pub contact_count:       i32,
+}
+
+pub struct WorldDef {
+    pub gravity:                  vecmath::Vec3,
+    pub restitution_threshold:    f32,
+    pub hit_event_threshold:      f32,
+    pub contact_hertz:            f32,
+    pub contact_damping_ratio:    f32,
+    pub contact_speed:            f32,
+    pub maximum_linear_speed:     f32,
+    pub friction_callback:        ?*#unsafe fn(f32, u64, f32, u64) -> f32,
+    pub restitution_callback:     ?*#unsafe fn(f32, u64, f32, u64) -> f32,
+    pub enable_sleep:             bool,
+    pub enable_continuous:        bool,
+    pub worker_count:             u32,
+    pub enqueue_task:             ?*u8,
+    pub finish_task:              ?*u8,
+    pub user_task_context:        ?*u8,
+    pub user_data:                ?*u8,
+    pub create_debug_shape:       ?*u8,
+    pub destroy_debug_shape:      ?*u8,
+    pub user_debug_shape_context: ?*u8,
+    pub capacity:                 Capacity,
+    pub internal_value:           i32,
+}
+
+pub struct MotionLocks {
+    pub linear_x:  bool,
+    pub linear_y:  bool,
+    pub linear_z:  bool,
+    pub angular_x: bool,
+    pub angular_y: bool,
+    pub angular_z: bool,
+}
+
+pub struct BodyDef {
+    pub body_type:                i32,
+    pub position:                 vecmath::Vec3,
+    pub rotation:                 vecmath::Quat,
+    pub linear_velocity:          vecmath::Vec3,
+    pub angular_velocity:         vecmath::Vec3,
+    pub linear_damping:           f32,
+    pub angular_damping:          f32,
+    pub gravity_scale:            f32,
+    pub sleep_threshold:          f32,
+    pub safety_factor:            f32,
+    pub name:                     ?*u8,
+    pub user_data:                ?*u8,
+    pub motion_locks:             MotionLocks,
+    pub enable_sleep:             bool,
+    pub is_awake:                 bool,
+    pub is_bullet:                bool,
+    pub is_enabled:               bool,
+    pub allow_fast_rotation:      bool,
+    pub enable_contact_recycling: bool,
+    pub internal_value:           i32,
+}
+
+pub struct Filter { pub category_bits: u64, pub mask_bits: u64, pub group_index: i32 }
+
+pub struct SurfaceMaterial {
+    pub friction:           f32,
+    pub restitution:        f32,
+    pub rolling_resistance: f32,
+    pub tangent_velocity:   vecmath::Vec3,
+    pub user_material_id:   u64,
+    pub custom_color:       u32,
+    pub padding:            u32,
+}
+
+pub struct ShapeDef {
+    pub name:                       ?*u8,
+    pub user_data:                  ?*u8,
+    pub materials:                  ?*SurfaceMaterial,
+    pub material_count:             i32,
+    pub base_material:              SurfaceMaterial,
+    pub density:                    f32,
+    pub explosion_scale:            f32,
+    pub filter:                     Filter,
+    pub enable_custom_filtering:    bool,
+    pub is_sensor:                  bool,
+    pub enable_sensor_events:       bool,
+    pub enable_contact_events:      bool,
+    pub enable_hit_events:          bool,
+    pub enable_pre_solve_events:    bool,
+    pub invoke_contact_creation:    bool,
+    pub update_body_mass:           bool,
+    pub enable_speculative_contact: bool,
+    pub internal_value:             i32,
+}
+
+pub struct JointDef {
+    pub user_data:                ?*u8,
+    pub body_id_a:                BodyId,
+    pub body_id_b:                BodyId,
+    pub local_frame_a:            Transform,
+    pub local_frame_b:            Transform,
+    pub force_threshold:          f32,
+    pub torque_threshold:         f32,
+    pub constraint_hertz:         f32,
+    pub constraint_damping_ratio: f32,
+    pub draw_scale:               f32,
+    pub collide_connected:        bool,
+    pub internal_value:           i32,
+}
+
+pub struct WheelJointDef {
+    pub base:                     JointDef,
+    pub enable_suspension_spring: bool,
+    pub suspension_hertz:         f32,
+    pub suspension_damping_ratio: f32,
+    pub enable_suspension_limit:  bool,
+    pub lower_suspension_limit:   f32,
+    pub upper_suspension_limit:   f32,
+    pub enable_spin_motor:        bool,
+    pub max_spin_torque:          f32,
+    pub spin_speed:               f32,
+    pub enable_steering:          bool,
+    pub steering_hertz:           f32,
+    pub steering_damping_ratio:   f32,
+    pub target_steering_angle:    f32,
+    pub max_steering_torque:      f32,
+    pub enable_steering_limit:    bool,
+    pub lower_steering_limit:     f32,
+    pub upper_steering_limit:     f32,
+}
+
+// b3BoxHull: a hull and the arrays its offsets index, in one value. `&hull.base` is what b3CreateHullShape takes,
+// so the hull must stay in a local or a struct while the shape is made (Box3D copies it).
+pub struct HullData {
+    pub version:           u64,
+    pub hash:              u64,
+    pub aabb:              Aabb,
+    pub surface_area:      f32,
+    pub volume:            f32,
+    pub inner_radius:      f32,
+    pub center:            vecmath::Vec3,
+    pub central_inertia:   Matrix3,
+    pub vertex_count:      i32,
+    pub vertex_offset:     i32,
+    pub point_offset:      i32,
+    pub edge_count:        i32,
+    pub edge_offset:       i32,
+    pub face_count:        i32,
+    pub plane_offset:      i32,
+    pub face_offset:       i32,
+    pub soa_vertex_offset: i32,
+    pub soa_normal_offset: i32,
+    pub byte_count:        i32,
+}
+
+pub struct HullVertex   { pub edge: u8 }
+pub struct HullHalfEdge { pub next: u8, pub twin: u8, pub origin: u8, pub face: u8 }
+pub struct HullFace     { pub edge: u8 }
+
+pub struct BoxHull {
+    pub base:         HullData,
+    pub box_vertices: [8]HullVertex,
+    pub box_points:   [8]vecmath::Vec3,
+    pub box_edges:    [24]HullHalfEdge,
+    pub box_planes:   [6]Plane,
+    pub box_faces:    [6]HullFace,
+    pub padding:      [2]u8,
+    pub vx:           [8]f32,
+    pub vy:           [8]f32,
+    pub vz:           [8]f32,
+    pub nx:           [8]f32,
+    pub ny:           [8]f32,
+    pub nz:           [8]f32,
+}
+
+// World
+#link("b3DefaultWorldDef") pub extern fn default_world_def() -> WorldDef
+#link("b3CreateWorld")     pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
+#link("b3DestroyWorld")    pub extern fn destroy_world(world: WorldId)
+#link("b3World_IsValid")   pub extern fn world_is_valid(world: WorldId) -> bool
+#link("b3World_Step")      pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
+
+// Bodies
+#link("b3DefaultBodyDef")         pub extern fn default_body_def() -> BodyDef
+#link("b3CreateBody")             pub #alloc extern fn create_body(world: WorldId, def: *BodyDef) -> BodyId
+#link("b3Body_GetPosition")       pub extern fn body_get_position       (body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetRotation")       pub extern fn body_get_rotation       (body: BodyId) -> vecmath::Quat
+#link("b3Body_GetTransform")      pub extern fn body_get_transform      (body: BodyId) -> Transform
+#link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetMassData")       pub extern fn body_get_mass_data      (body: BodyId) -> MassData
+#link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
+#link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
+#link("b3Body_IsAwake")           pub extern fn body_is_awake(body: BodyId) -> bool
+
+// Shapes
+#link("b3DefaultShapeDef")   pub extern fn default_shape_def() -> ShapeDef
+#link("b3MakeBoxHull")       pub extern fn make_box_hull    (hx: f32, hy: f32, hz: f32) -> BoxHull
+#link("b3CreateHullShape")   pub #alloc extern fn create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
+#link("b3CreateSphereShape") pub #alloc extern fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
+
+// Wheel joints
+#link("b3DefaultWheelJointDef")                 pub extern fn default_wheel_joint_def() -> WheelJointDef
+#link("b3CreateWheelJoint") pub #alloc extern fn create_wheel_joint(world: WorldId, def: *WheelJointDef) -> JointId
+#link("b3Joint_GetLocalFrameA")                 pub extern fn joint_get_local_frame_a(joint: JointId) -> Transform
+#link("b3Joint_GetLocalFrameB")                 pub extern fn joint_get_local_frame_b(joint: JointId) -> Transform
+#link("b3Joint_WakeBodies")                     pub #alloc extern fn joint_wake_bodies(joint: JointId)
+#link("b3WheelJoint_EnableSuspension") pub extern fn wheel_joint_enable_suspension(joint: JointId, enable: bool)
+#link("b3WheelJoint_SetSuspensionHertz") pub extern fn wheel_joint_set_suspension_hertz(joint: JointId, hertz: f32)
+#link("b3WheelJoint_GetSuspensionHertz")        pub extern fn wheel_joint_get_suspension_hertz(joint: JointId) -> f32
+#link("b3WheelJoint_SetSuspensionDampingRatio") pub extern fn wheel_joint_set_suspension_damping_ratio(joint: JointId, ratio: f32)
+#link("b3WheelJoint_GetSuspensionDampingRatio") pub extern fn wheel_joint_get_suspension_damping_ratio(joint: JointId) -> f32
+#link("b3WheelJoint_EnableSuspensionLimit")     pub extern fn wheel_joint_enable_suspension_limit(joint: JointId, enable: bool)
+#link("b3WheelJoint_SetSuspensionLimits")       pub extern fn wheel_joint_set_suspension_limits(joint: JointId, lower: f32, upper: f32)
+#link("b3WheelJoint_EnableSpinMotor") pub extern fn wheel_joint_enable_spin_motor(joint: JointId, enable: bool)
+#link("b3WheelJoint_SetSpinMotorSpeed") pub extern fn wheel_joint_set_spin_motor_speed(joint: JointId, speed: f32)
+#link("b3WheelJoint_GetSpinMotorSpeed")         pub extern fn wheel_joint_get_spin_motor_speed(joint: JointId) -> f32
+#link("b3WheelJoint_SetMaxSpinTorque") pub extern fn wheel_joint_set_max_spin_torque(joint: JointId, torque: f32)
+#link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque(joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed     (joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque    (joint: JointId) -> f32

@@ -15,3 +15,15 @@ in_hook() {
         "$@"
     fi
 }
+
+# A snapshot holds no submodule, which tools/check reads (its licences). add_submodules SNAPSHOT REVISION gives it
+# the checkout's Box3D at the revision the snapshot's gitlink names, whatever the checkout has out. REVISION is
+# empty when the snapshot has no such gitlink, as in history from before Box3D.
+add_submodules() {
+    local snapshot=$1 revision=$2 submodule=$repo/physics/box3d
+    [[ -n $revision ]] || return 0
+    git -C "$submodule" cat-file -e "$revision^{commit}" 2>/dev/null \
+        || { echo "physics/box3d has no commit $revision; run: git submodule update --init" >&2; exit 1; }
+    mkdir -p "$snapshot/physics/box3d"
+    git -C "$submodule" archive "$revision" | tar --extract --directory "$snapshot/physics/box3d"
+}

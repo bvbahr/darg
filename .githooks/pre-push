@@ -59,6 +59,7 @@ for commit in "${commits[@]}"; do
     echo "pre-push: checking $(git log -1 --format='%h %s' "$commit")" >&2
     snapshot=$(mktemp -d "$TMPDIR/pre-push.XXXXXX")
     git archive "$commit" | tar --extract --directory "$snapshot"
+    add_submodules "$snapshot" "$(git ls-tree "$commit" physics/box3d | awk '$1 == "160000" { print $3 }')"
     "$snapshot/tools/check"
     (cd "$snapshot" && dp check)
     rm -rf "$snapshot"

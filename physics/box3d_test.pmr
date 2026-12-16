@@ -1,0 +1,604 @@
+// The binding's proof, headless. Two halves:
+//
+// 1. The definitions agree with C's: pomar's mirrors have C's size, the same default values leaf for leaf, and a
+//    value pomar writes into any leaf is the value C reads from that field by name.
+// 2. A car stands on the ground and drives: a chassis on four wheel joints, stepped as W will step it.
+//
+// probe/layout_probe.c is test-only C that reads Box3D's structs by field name. It is not the binding's adapter.
+#c_source("probe/layout_probe.c", include = "box3d/include")
+
+#link("probe_world_def_size")          extern fn probe_world_def_size         ()                          -> usize
+#link("probe_world_def_default")       extern fn probe_world_def_default      (out: *mut f64)             -> i32
+#link("probe_world_def_read")          extern fn probe_world_def_read         (value: *u8, out: *mut f64) -> i32
+#link("probe_body_def_size")           extern fn probe_body_def_size          ()                          -> usize
+#link("probe_body_def_default")        extern fn probe_body_def_default       (out: *mut f64)             -> i32
+#link("probe_body_def_read")           extern fn probe_body_def_read          (value: *u8, out: *mut f64) -> i32
+#link("probe_shape_def_size")          extern fn probe_shape_def_size         ()                          -> usize
+#link("probe_shape_def_default")       extern fn probe_shape_def_default      (out: *mut f64)             -> i32
+#link("probe_shape_def_read")          extern fn probe_shape_def_read         (value: *u8, out: *mut f64) -> i32
+#link("probe_wheel_joint_def_size")    extern fn probe_wheel_joint_def_size   ()                          -> usize
+#link("probe_wheel_joint_def_default") extern fn probe_wheel_joint_def_default(out: *mut f64)             -> i32
+#link("probe_wheel_joint_def_read")    extern fn probe_wheel_joint_def_read   (value: *u8, out: *mut f64) -> i32
+#link("probe_box_hull_size")           extern fn probe_box_hull_size          ()                          -> usize
+#link("probe_box_hull_default")        extern fn probe_box_hull_default       (out: *mut f64)             -> i32
+#link("probe_box_hull_read")           extern fn probe_box_hull_read          (value: *u8, out: *mut f64) -> i32
+#link("probe_size_world_id")           extern fn probe_size_world_id          ()                          -> usize
+#link("probe_size_body_id")            extern fn probe_size_body_id           ()                          -> usize
+#link("probe_size_shape_id")           extern fn probe_size_shape_id          ()                          -> usize
+#link("probe_size_joint_id")           extern fn probe_size_joint_id          ()                          -> usize
+#link("probe_size_transform")          extern fn probe_size_transform         ()                          -> usize
+#link("probe_size_mass_data")          extern fn probe_size_mass_data         ()                          -> usize
+#link("probe_size_sphere")             extern fn probe_size_sphere            ()                          -> usize
+#link("probe_size_hull_data")          extern fn probe_size_hull_data         ()                          -> usize
+
+// ---- definitions ----------------------------------------------------------------------------------------------
+
+let MAX_LEAVES = 64
+
+// How one leaf of a definition is stored, so that it can be read as a number and rewritten.
+enum Kind { F32, I32, U32, U16, U64, U8, Flag, Pointer }
+
+// A leaf: where it is, and what is stored there.
+struct Slot { kind: Kind, address: usize }
+
+fn slot[T](kind: Kind, field: *mut T) -> Slot {
+    return Slot(kind = kind, address = #cast(usize, field))
+}
+
+fn read(slot: Slot) -> f64 {
+    let at = slot.address
+    if slot.kind == {
+        Kind.F32     => return f64(*#cast(*f32, at))
+        Kind.I32     => return f64(*#cast(*i32, at))
+        Kind.U32     => return f64(*#cast(*u32, at))
+        Kind.U16     => return f64(*#cast(*u16, at))
+        Kind.U64     => return f64(*#cast(*u64, at))
+        Kind.U8      => return f64(*#cast(*u8, at))
+        Kind.Flag    => return if *#cast(*bool, at) then 1.0 else 0.0
+        Kind.Pointer => return f64(pointer_bits(at))
+    }
+}
+
+// The bits of the pointer stored at `at`, copied out as bytes: the slot holds a live optional pointer or function
+// pointer, which pomar's aliasing rules keep from being read as an integer.
+fn pointer_bits(at: usize) -> usize {
+    let mut bits: usize = 0
+    #unsafe mem::copy(mut #cast(*mut u8, &mut bits), #cast(*u8, at), #sizeof(usize))
+    return bits
+}
+
+// Stores `bits` into the pointer slot at `at`, as bytes.
+fn set_pointer_bits(at: usize, bits: usize) {
+    let mut source = bits
+    #unsafe mem::copy(mut #cast(*mut u8, at), #cast(*u8, &mut source), #sizeof(usize))
+}
+
+// Moves the leaf to a value of its own, found by `step`, that is not the one it had. Each step is distinct, so two
+// leaves of one default never end up equal. A float is halved and raised (Box3D's FLT_MAX defaults would swallow an
+// addition) and a 64-bit integer moves in its high half (read as a double, a low bit is lost); a flag flips and a
+// pointer becomes a made-up address.
+fn nudge(slot: Slot, step: int) {
+    let at = slot.address
+    if slot.kind == {
+        Kind.F32     => set *#cast(*mut f32, at) = (*#cast(*f32, at) * 0.5) + f32(step) + 0.25
+        Kind.I32     => set *#cast(*mut i32, at) = wrapping_add(*#cast(*i32, at), i32(step))
+        Kind.U32     => set *#cast(*mut u32, at) = wrapping_add(*#cast(*u32, at), u32(step))
+        Kind.U16     => set *#cast(*mut u16, at) = wrapping_add(*#cast(*u16, at), u16(step))
+        Kind.U64     => set *#cast(*mut u64, at) = wrapping_add(*#cast(*u64, at), u64(step) << 32)
+        Kind.U8      => set *#cast(*mut u8, at) = wrapping_add(*#cast(*u8, at), u8(step))
+        Kind.Flag    => set *#cast(*mut bool, at) = not *#cast(*bool, at)
+        Kind.Pointer => set_pointer_bits(at, 0x1000 + #cast(usize, step * 16))
+    }
+}
+
+fn assert_size(name: Str, mine: int, c: usize) {
+    assert(mine == int(c), "${name}: the mirror is ${mine} bytes, C's is ${c}")
+}
+
+// Compares the leaves of a definition pomar made with Box3D's own default, read in C: `c_default` holds C's values
+// and `c_count` how many leaves C listed. Returns pomar's values, for the round trip.
+fn check_defaults(name: Str, slots: []Slot, c_count: i32, c_default: []f64) -> [MAX_LEAVES]f64 {
+    assert(slots.len() <= MAX_LEAVES)
+    assert(int(c_count) == slots.len(), "${name}: C lists ${c_count} leaves, the mirror ${slots.len()}")
+    let mut mine = [MAX_LEAVES]f64(fill = 0.0)
+    for i, slot in slots {
+        set mine[i] = slot.read()
+        assert(mine[i] == c_default[i], "${name}: leaf ${i} defaults to ${mine[i]} here, ${c_default[i]} in C")
+    }
+    return mine
+}
+
+// Each leaf in turn set to a value of its own, the rest left as Box3D made them: C must read that value from the
+// field of that name and every other field unchanged. One at a time, so that two leaves of the same default (two
+// flags, both true) cannot stand in for each other. `pristine` is a second copy of the default, to put back.
+fn check_each_leaf(name: Str, slots: []Slot, value: *mut u8, pristine: *u8, size: int, before: []f64, read: *fn(*u8, *mut f64) -> i32) {
+    let mut c_read = [MAX_LEAVES]f64(fill = 0.0)
+    for i, slot in slots {
+        nudge(slot, i + 1)
+        let mine = slot.read()
+        assert(mine != before[i], "${name}: leaf ${i} did not move")
+        assert(int(read(value, &mut c_read[0])) == slots.len())
+        for j in 0..slots.len() {
+            let expected = if j == i then mine else before[j]
+            assert(c_read[j] == expected, "${name}: moving leaf ${i} made C read ${c_read[j]} for leaf ${j}, expected ${expected}")
+        }
+        #unsafe mem::copy(mut value, pristine, size)
+    }
+}
+
+fn world_def_slots(d: *mut WorldDef) -> [27]Slot {
+    return [
+        slot(Kind.F32, &mut d.gravity.x), slot(Kind.F32, &mut d.gravity.y), slot(Kind.F32, &mut d.gravity.z),
+        slot(Kind.F32,     &mut d.restitution_threshold), slot(Kind.F32,     &mut d.hit_event_threshold),
+        slot(Kind.F32,     &mut d.contact_hertz), slot(        Kind.F32,     &mut d.contact_damping_ratio),
+        slot(Kind.F32,     &mut d.contact_speed), slot(        Kind.F32,     &mut d.maximum_linear_speed),
+        slot(Kind.Pointer, &mut d.friction_callback), slot(    Kind.Pointer, &mut d.restitution_callback),
+        slot(Kind.Flag,    &mut d.enable_sleep), slot(         Kind.Flag,    &mut d.enable_continuous),
+        slot(Kind.U32, &mut d.worker_count),
+        slot(Kind.Pointer, &mut d.enqueue_task), slot(      Kind.Pointer, &mut d.finish_task),
+        slot(Kind.Pointer, &mut d.user_task_context), slot( Kind.Pointer, &mut d.user_data),
+        slot(Kind.Pointer, &mut d.create_debug_shape), slot(Kind.Pointer, &mut d.destroy_debug_shape),
+        slot(Kind.Pointer, &mut d.user_debug_shape_context),
+        slot(Kind.I32, &mut d.capacity.static_shape_count), slot(Kind.I32, &mut d.capacity.dynamic_shape_count),
+        slot(Kind.I32, &mut d.capacity.static_body_count), slot(Kind.I32, &mut d.capacity.dynamic_body_count),
+        slot(Kind.I32, &mut d.capacity.contact_count),
+        slot(Kind.I32, &mut d.internal_value),
+    ]
+}
+
+fn body_def_slots(d: *mut BodyDef) -> [34]Slot {
+    return [
+        slot(Kind.I32, &mut d.body_type),
+        slot(Kind.F32, &mut d.position.x), slot(Kind.F32, &mut d.position.y), slot(Kind.F32, &mut d.position.z),
+        slot(Kind.F32, &mut d.rotation.x), slot(Kind.F32, &mut d.rotation.y), slot(Kind.F32, &mut d.rotation.z),
+        slot(Kind.F32, &mut d.rotation.w),
+        slot(Kind.F32, &mut d.linear_velocity.x), slot(Kind.F32, &mut d.linear_velocity.y),
+        slot(Kind.F32, &mut d.linear_velocity.z),
+        slot(Kind.F32, &mut d.angular_velocity.x), slot(Kind.F32, &mut d.angular_velocity.y),
+        slot(Kind.F32, &mut d.angular_velocity.z),
+        slot(Kind.F32, &mut d.linear_damping), slot(Kind.F32, &mut d.angular_damping),
+        slot(Kind.F32, &mut d.gravity_scale), slot(Kind.F32, &mut d.sleep_threshold), slot(Kind.F32, &mut d.safety_factor),
+        slot(Kind.Pointer, &mut d.name), slot(                  Kind.Pointer, &mut d.user_data),
+        slot(Kind.Flag,    &mut d.motion_locks.linear_x), slot( Kind.Flag,    &mut d.motion_locks.linear_y),
+        slot(Kind.Flag,    &mut d.motion_locks.linear_z), slot( Kind.Flag,    &mut d.motion_locks.angular_x),
+        slot(Kind.Flag,    &mut d.motion_locks.angular_y), slot(Kind.Flag,    &mut d.motion_locks.angular_z),
+        slot(Kind.Flag, &mut d.enable_sleep), slot(Kind.Flag, &mut d.is_awake), slot(Kind.Flag, &mut d.is_bullet),
+        slot(Kind.Flag, &mut d.is_enabled), slot(Kind.Flag, &mut d.allow_fast_rotation),
+        slot(Kind.Flag, &mut d.enable_contact_recycling),
+        slot(Kind.I32, &mut d.internal_value),
+    ]
+}
+
+fn shape_def_slots(d: *mut ShapeDef) -> [28]Slot {
+    return [
+        slot(Kind.Pointer, &mut d.name), slot(Kind.Pointer, &mut d.user_data), slot(Kind.Pointer, &mut d.materials),
+        slot(Kind.I32, &mut d.material_count),
+        slot(Kind.F32, &mut d.base_material.friction), slot(Kind.F32, &mut d.base_material.restitution),
+        slot(Kind.F32, &mut d.base_material.rolling_resistance),
+        slot(Kind.F32, &mut d.base_material.tangent_velocity.x), slot(Kind.F32, &mut d.base_material.tangent_velocity.y),
+        slot(Kind.F32, &mut d.base_material.tangent_velocity.z),
+        slot(Kind.U64, &mut d.base_material.user_material_id), slot(Kind.U32, &mut d.base_material.custom_color),
+        slot(Kind.U32, &mut d.base_material.padding),
+        slot(Kind.F32, &mut d.density), slot(Kind.F32, &mut d.explosion_scale),
+        slot(Kind.U64, &mut d.filter.category_bits), slot(Kind.U64, &mut d.filter.mask_bits),
+        slot(Kind.I32, &mut d.filter.group_index),
+        slot(Kind.Flag, &mut d.enable_custom_filtering), slot(Kind.Flag, &mut d.is_sensor),
+        slot(Kind.Flag, &mut d.enable_sensor_events), slot(   Kind.Flag, &mut d.enable_contact_events),
+        slot(Kind.Flag, &mut d.enable_hit_events), slot(      Kind.Flag, &mut d.enable_pre_solve_events),
+        slot(Kind.Flag, &mut d.invoke_contact_creation), slot(Kind.Flag, &mut d.update_body_mass),
+        slot(Kind.Flag, &mut d.enable_speculative_contact),
+        slot(Kind.I32, &mut d.internal_value),
+    ]
+}
+
+fn frame_slots(f: *mut Transform) -> [7]Slot {
+    return [
+        slot(Kind.F32, &mut f.p.x), slot(Kind.F32, &mut f.p.y), slot(Kind.F32, &mut f.p.z),
+        slot(Kind.F32, &mut f.q.x), slot(Kind.F32, &mut f.q.y), slot(Kind.F32, &mut f.q.z), slot(Kind.F32, &mut f.q.w),
+    ]
+}
+
+fn body_id_slots(id: *mut BodyId) -> [3]Slot {
+    return [slot(Kind.I32, &mut id.index1), slot(Kind.U16, &mut id.world0), slot(Kind.U16, &mut id.generation)]
+}
+
+fn wheel_joint_def_slots(d: *mut WheelJointDef) -> [45]Slot {
+    let id_a    = body_id_slots(&mut d.base.body_id_a)
+    let id_b    = body_id_slots(&mut d.base.body_id_b)
+    let frame_a = frame_slots(&mut d.base.local_frame_a)
+    let frame_b = frame_slots(&mut d.base.local_frame_b)
+    return [
+        slot(Kind.Pointer, &mut d.base.user_data),
+        id_a[0], id_a[1], id_a[2], id_b[0], id_b[1], id_b[2],
+        frame_a[0], frame_a[1], frame_a[2], frame_a[3], frame_a[4], frame_a[5], frame_a[6],
+        frame_b[0], frame_b[1], frame_b[2], frame_b[3], frame_b[4], frame_b[5], frame_b[6],
+        slot(Kind.F32, &mut d.base.force_threshold), slot( Kind.F32,  &mut d.base.torque_threshold),
+        slot(Kind.F32, &mut d.base.constraint_hertz), slot(Kind.F32,  &mut d.base.constraint_damping_ratio),
+        slot(Kind.F32, &mut d.base.draw_scale), slot(      Kind.Flag, &mut d.base.collide_connected),
+        slot(Kind.I32, &mut d.base.internal_value),
+        slot(Kind.Flag, &mut d.enable_suspension_spring), slot(Kind.F32,  &mut d.suspension_hertz),
+        slot(Kind.F32,  &mut d.suspension_damping_ratio), slot(Kind.Flag, &mut d.enable_suspension_limit),
+        slot(Kind.F32,  &mut d.lower_suspension_limit), slot(  Kind.F32,  &mut d.upper_suspension_limit),
+        slot(Kind.Flag, &mut d.enable_spin_motor), slot(Kind.F32, &mut d.max_spin_torque), slot(Kind.F32, &mut d.spin_speed),
+        slot(Kind.Flag, &mut d.enable_steering), slot(       Kind.F32,  &mut d.steering_hertz),
+        slot(Kind.F32,  &mut d.steering_damping_ratio), slot(Kind.F32,  &mut d.target_steering_angle),
+        slot(Kind.F32,  &mut d.max_steering_torque), slot(   Kind.Flag, &mut d.enable_steering_limit),
+        slot(Kind.F32,  &mut d.lower_steering_limit), slot(  Kind.F32,  &mut d.upper_steering_limit),
+    ]
+}
+
+// The box hull's arrays are listed at their last element, as the probe does.
+fn box_hull_slots(h: *mut BoxHull) -> [48]Slot {
+    return [
+        slot(Kind.U64, &mut h.base.version), slot(           Kind.U64, &mut h.base.hash),
+        slot(Kind.F32, &mut h.base.aabb.lower_bound.x), slot(Kind.F32, &mut h.base.aabb.lower_bound.y),
+        slot(Kind.F32, &mut h.base.aabb.lower_bound.z), slot(Kind.F32, &mut h.base.aabb.upper_bound.x),
+        slot(Kind.F32, &mut h.base.aabb.upper_bound.y), slot(Kind.F32, &mut h.base.aabb.upper_bound.z),
+        slot(Kind.F32, &mut h.base.surface_area), slot(Kind.F32, &mut h.base.volume), slot(Kind.F32, &mut h.base.inner_radius),
+        slot(Kind.F32, &mut h.base.center.x), slot(Kind.F32, &mut h.base.center.y), slot(Kind.F32, &mut h.base.center.z),
+        slot(Kind.F32, &mut h.base.central_inertia.cx.x), slot(Kind.F32, &mut h.base.central_inertia.cy.y),
+        slot(Kind.F32, &mut h.base.central_inertia.cz.z),
+        slot(Kind.I32, &mut h.base.vertex_count), slot(Kind.I32, &mut h.base.vertex_offset), slot(Kind.I32, &mut h.base.point_offset),
+        slot(Kind.I32, &mut h.base.edge_count), slot(Kind.I32, &mut h.base.edge_offset), slot(Kind.I32, &mut h.base.face_count),
+        slot(Kind.I32, &mut h.base.plane_offset), slot(Kind.I32, &mut h.base.face_offset),
+        slot(Kind.I32, &mut h.base.soa_vertex_offset), slot(Kind.I32, &mut h.base.soa_normal_offset),
+        slot(Kind.I32, &mut h.base.byte_count),
+        slot(Kind.U8, &mut h.box_vertices[7].edge),
+        slot(Kind.F32, &mut h.box_points[7].x), slot(Kind.F32, &mut h.box_points[7].y), slot(Kind.F32, &mut h.box_points[7].z),
+        slot(Kind.U8,  &mut h.box_edges[23].next), slot(    Kind.U8,  &mut h.box_edges[23].twin),
+        slot(Kind.U8,  &mut h.box_edges[23].origin), slot(  Kind.U8,  &mut h.box_edges[23].face),
+        slot(Kind.F32, &mut h.box_planes[5].normal.x), slot(Kind.F32, &mut h.box_planes[5].normal.y),
+        slot(Kind.F32, &mut h.box_planes[5].normal.z), slot(Kind.F32, &mut h.box_planes[5].offset),
+        slot(Kind.U8,  &mut h.box_faces[5].edge), slot(     Kind.U8,  &mut h.padding[1]),
+        slot(Kind.F32, &mut h.vx[7]), slot(Kind.F32, &mut h.vy[7]), slot(Kind.F32, &mut h.vz[7]),
+        slot(Kind.F32, &mut h.nx[7]), slot(Kind.F32, &mut h.ny[7]), slot(Kind.F32, &mut h.nz[7]),
+    ]
+}
+
+fn read_world_def(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_world_def_read(value, mut out)
+}
+
+fn test_world_def_matches_c() {
+    assert_size("WorldDef", #sizeof(WorldDef), #unsafe probe_world_def_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_world_def_default(&mut c[0])
+    let pristine = #unsafe default_world_def()
+    let mut value = #unsafe default_world_def()
+    let slots  = world_def_slots(&mut value)
+    let before = check_defaults("WorldDef", slots, c_count, c)
+    check_each_leaf("WorldDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(WorldDef), before, read_world_def)
+}
+
+fn read_body_def(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_body_def_read(value, mut out)
+}
+
+fn test_body_def_matches_c() {
+    assert_size("BodyDef", #sizeof(BodyDef), #unsafe probe_body_def_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_body_def_default(&mut c[0])
+    let pristine = #unsafe default_body_def()
+    let mut value = #unsafe default_body_def()
+    let slots  = body_def_slots(&mut value)
+    let before = check_defaults("BodyDef", slots, c_count, c)
+    check_each_leaf("BodyDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(BodyDef), before, read_body_def)
+}
+
+fn read_shape_def(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_shape_def_read(value, mut out)
+}
+
+fn test_shape_def_matches_c() {
+    assert_size("ShapeDef", #sizeof(ShapeDef), #unsafe probe_shape_def_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_shape_def_default(&mut c[0])
+    let pristine = #unsafe default_shape_def()
+    let mut value = #unsafe default_shape_def()
+    let slots  = shape_def_slots(&mut value)
+    let before = check_defaults("ShapeDef", slots, c_count, c)
+    check_each_leaf("ShapeDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(ShapeDef), before, read_shape_def)
+}
+
+fn read_wheel_joint_def(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_wheel_joint_def_read(value, mut out)
+}
+
+fn test_wheel_joint_def_matches_c() {
+    assert_size("WheelJointDef", #sizeof(WheelJointDef), #unsafe probe_wheel_joint_def_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_wheel_joint_def_default(&mut c[0])
+    let pristine = #unsafe default_wheel_joint_def()
+    let mut value = #unsafe default_wheel_joint_def()
+    let slots  = wheel_joint_def_slots(&mut value)
+    let before = check_defaults("WheelJointDef", slots, c_count, c)
+    check_each_leaf("WheelJointDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(WheelJointDef), before, read_wheel_joint_def)
+}
+
+fn read_box_hull(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_box_hull_read(value, mut out)
+}
+
+fn test_box_hull_matches_c() {
+    assert_size("BoxHull", #sizeof(BoxHull), #unsafe probe_box_hull_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_box_hull_default(&mut c[0])
+    let pristine = #unsafe make_box_hull(0.5, 1.0, 1.5)
+    let mut value = #unsafe make_box_hull(0.5, 1.0, 1.5)
+    let slots  = box_hull_slots(&mut value)
+    let before = check_defaults("BoxHull", slots, c_count, c)
+    check_each_leaf("BoxHull", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(BoxHull), before, read_box_hull)
+}
+
+fn test_small_types_have_c_sizes() {
+    assert_size("WorldId", #sizeof(WorldId), #unsafe probe_size_world_id())
+    assert_size("BodyId", #sizeof(BodyId), #unsafe probe_size_body_id())
+    assert_size("ShapeId", #sizeof(ShapeId), #unsafe probe_size_shape_id())
+    assert_size("JointId", #sizeof(JointId), #unsafe probe_size_joint_id())
+    assert_size("Transform", #sizeof(Transform), #unsafe probe_size_transform())
+    assert_size("MassData", #sizeof(MassData), #unsafe probe_size_mass_data())
+    assert_size("Sphere", #sizeof(Sphere), #unsafe probe_size_sphere())
+    assert_size("HullData", #sizeof(HullData), #unsafe probe_size_hull_data())
+}
+
+// ---- the car ------------------------------------------------------------------------------------------------------
+//
+// A chassis on four wheel joints, set up as W will set up a vehicle. Box3D's solver slides a wheel along frame A's x
+// axis and spins it about frame B's z axis, so the frames turn x to world up and z to the axle (world x): the
+// 120 degree turn about (1, 1, 1), the quaternion (0.5, 0.5, 0.5, 0.5), that takes x to y, y to z and z to x. The car faces +z, and the wheels start at their
+// joints' anchors, so the springs begin free and the chassis sinks onto them.
+
+let GRAVITY: f32   = -9.81
+let TIME_STEP: f32 = 1.0 / 60.0
+let SUB_STEPS: i32 = 4
+let SETTLE_STEPS   = 180
+let TAU: f32       = 6.2831855
+
+let CHASSIS_MASS: f32       = 1000.0
+let CHASSIS_HALF            = vecmath::Vec3(0.9, 0.2, 1.8)
+let WHEEL_MASS: f32         = 20.0
+let WHEEL_RADIUS: f32       = 0.35
+let WHEEL_HALF_TRACK: f32   = 1.3
+let WHEEL_HALF_BASE: f32    = 1.4
+let SUSPENSION_HERTZ: f32   = 8.0
+let SUSPENSION_DAMPING: f32 = 2.0
+let SUSPENSION_LIMIT: f32   = 0.15
+let SPIN_SPEED: f32         = 5.0
+let SPIN_TORQUE: f32        = 200.0
+
+struct Car {
+    world:   WorldId,
+    chassis: BodyId,
+    wheels:  [4]BodyId,
+    joints:  [4]JointId,
+}
+
+fn axes_to_world() -> vecmath::Quat {
+    return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
+}
+
+// Wheel i's anchor on the chassis, which is also where the wheel starts: wheels 0 and 1 are the front pair.
+fn wheel_anchor(i: int) -> vecmath::Vec3 {
+    let x = if (i % 2) == 0 then -WHEEL_HALF_TRACK else WHEEL_HALF_TRACK
+    let z = if i < 2        then WHEEL_HALF_BASE   else -WHEEL_HALF_BASE
+    return vecmath::Vec3(x, 0.0, z)
+}
+
+// A solid box: the mass and the inertia about its centre.
+fn MassData.of_box(mass: f32, half: vecmath::Vec3) -> MassData {
+    let k = mass / 3.0
+    return MassData(
+        mass    = mass,
+        center  = vecmath::ZERO3,
+        inertia = Matrix3(
+            cx = vecmath::Vec3(k * ((half.y * half.y) + (half.z * half.z)), 0.0, 0.0),
+            cy = vecmath::Vec3(0.0, k * ((half.x * half.x) + (half.z * half.z)), 0.0),
+            cz = vecmath::Vec3(0.0, 0.0, k * ((half.x * half.x) + (half.y * half.y))),
+        ),
+    )
+}
+
+fn MassData.of_sphere(mass: f32, radius: f32) -> MassData {
+    let i = 0.4 * mass * radius * radius
+    return MassData(
+        mass    = mass,
+        center  = vecmath::ZERO3,
+        inertia = Matrix3(cx = vecmath::Vec3(i, 0.0, 0.0), cy = vecmath::Vec3(0.0, i, 0.0), cz = vecmath::Vec3(0.0, 0.0, i)),
+    )
+}
+
+#alloc fn Car.build(sleeping: bool) -> Car {
+    let mut world_def = #unsafe default_world_def()
+    set world_def.gravity      = vecmath::Vec3(0.0, GRAVITY, 0.0)
+    set world_def.enable_sleep = sleeping
+    set world_def.worker_count = 1
+    let world                  = #alloc #unsafe create_world(&world_def)
+    let shape_def              = #unsafe default_shape_def()
+
+    let mut ground_def = #unsafe default_body_def()
+    set ground_def.body_type = BODY_STATIC
+    set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
+    let ground               = #alloc #unsafe create_body(world, &ground_def)
+    let ground_hull          = #unsafe make_box_hull(50.0, 1.0, 50.0)
+    let _ = #alloc #unsafe create_hull_shape(ground, &shape_def, &ground_hull.base)
+
+    // A mass is set after the shapes: adding a shape afterwards would recompute it.
+    let mut chassis_def = #unsafe default_body_def()
+    set chassis_def.body_type = BODY_DYNAMIC
+    set chassis_def.position  = vecmath::Vec3(0.0, WHEEL_RADIUS, 0.0)
+    let chassis               = #alloc #unsafe create_body(world, &chassis_def)
+    let chassis_hull          = #unsafe make_box_hull(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)
+    let _ = #alloc #unsafe create_hull_shape(chassis, &shape_def, &chassis_hull.base)
+    #unsafe body_set_mass_data(chassis, MassData.of_box(CHASSIS_MASS, CHASSIS_HALF))
+
+    let mut wheels = [4]BodyId(fill = chassis)
+    let mut joints = [4]JointId(fill = JointId(index1 = 0, world0 = 0, generation = 0))
+    for i in 0..4 {
+        let anchor = wheel_anchor(i)
+        let mut wheel_def = #unsafe default_body_def()
+        set wheel_def.body_type           = BODY_DYNAMIC
+        set wheel_def.position            = vecmath::Vec3(anchor.x, WHEEL_RADIUS, anchor.z)
+        set wheel_def.allow_fast_rotation = true
+        let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
+        let sphere                        = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
+        let _ = #alloc #unsafe create_sphere_shape(wheel, &shape_def, &sphere)
+        #unsafe body_set_mass_data(wheel, MassData.of_sphere(WHEEL_MASS, WHEEL_RADIUS))
+        set wheels[i] = wheel
+
+        let mut joint_def = #unsafe default_wheel_joint_def()
+        set joint_def.base.body_id_a           = chassis
+        set joint_def.base.body_id_b           = wheel
+        set joint_def.base.local_frame_a       = Transform(p = anchor, q = axes_to_world())
+        set joint_def.base.local_frame_b       = Transform(p = vecmath::ZERO3, q = axes_to_world())
+        set joint_def.enable_suspension_spring = true
+        set joint_def.suspension_hertz         = SUSPENSION_HERTZ
+        set joint_def.suspension_damping_ratio = SUSPENSION_DAMPING
+        set joint_def.enable_suspension_limit  = true
+        set joint_def.lower_suspension_limit   = -SUSPENSION_LIMIT
+        set joint_def.upper_suspension_limit   = SUSPENSION_LIMIT
+        set joint_def.max_spin_torque          = SPIN_TORQUE
+        set joints[i]                          = #alloc #unsafe create_wheel_joint(world, &joint_def)
+    }
+    return Car(world = world, chassis = chassis, wheels = wheels, joints = joints)
+}
+
+#alloc fn step(car: Car, steps: int) {
+    for _ in 0..steps {
+        #alloc #unsafe world_step(car.world, TIME_STEP, SUB_STEPS)
+    }
+}
+
+// Sets the spin motors going. They do not wake a sleeping car.
+fn set_motors(car: Car) {
+    for joint in car.joints {
+        #unsafe wheel_joint_set_spin_motor_speed(joint, SPIN_SPEED)
+        #unsafe wheel_joint_enable_spin_motor(joint, true)
+    }
+}
+
+#alloc fn drive(car: Car) {
+    #alloc #unsafe body_set_awake(car.chassis, true)
+    set_motors(car)
+}
+
+fn destroy(car: Car) {
+    #unsafe destroy_world(car.world)
+    assert(not #unsafe world_is_valid(car.world), "the world is still valid after it was destroyed")
+}
+
+// How far wheel i has moved up its joint's axis from the anchor: the wheel joint has no getter for it, so it is the
+// two frames' origins in the world, projected on frame A's x axis in the world.
+fn travel(car: Car, i: int) -> f32 {
+    let chassis    = #unsafe body_get_transform(car.chassis)
+    let wheel      = #unsafe body_get_transform(car.wheels[i])
+    let frame_a    = #unsafe joint_get_local_frame_a(car.joints[i])
+    let frame_b    = #unsafe joint_get_local_frame_b(car.joints[i])
+    let on_chassis = chassis.p + vecmath::rotate(chassis.q, frame_a.p)
+    let on_wheel   = wheel.p + vecmath::rotate(wheel.q, frame_b.p)
+    let axis       = vecmath::rotate(chassis.q, vecmath::rotate(frame_a.q, vecmath::AXIS_X))
+    return vecmath::dot(on_wheel - on_chassis, axis)
+}
+
+// The static sag the spring predicts at wheel i, with the chassis level: the spring carries a quarter of the chassis
+// and its stiffness is the soft constraint's, `m_eff (2 pi f)^2` on the joint's reduced mass (the two bodies' inverse
+// masses plus the anchors' lever arms about the axis, from the mass data Box3D reports back).
+fn predicted_sag(car: Car, i: int) -> f32 {
+    let chassis      = #unsafe body_get_mass_data(car.chassis)
+    let wheel        = #unsafe body_get_mass_data(car.wheels[i])
+    let frame_a      = #unsafe joint_get_local_frame_a(car.joints[i])
+    let axis         = vecmath::rotate(frame_a.q, vecmath::AXIS_X)
+    let lever        = vecmath::cross(frame_a.p - chassis.center, axis)
+    let turning      = ((lever.x * lever.x) / chassis.inertia.cx.x) + ((lever.y * lever.y) / chassis.inertia.cy.y) + ((lever.z * lever.z) / chassis.inertia.cz.z)
+    let reduced_mass = 1.0 / ((1.0 / chassis.mass) + (1.0 / wheel.mass) + turning)
+    let omega        = TAU * SUSPENSION_HERTZ
+    return ((chassis.mass / 4.0) * -GRAVITY) / (reduced_mass * omega * omega)
+}
+
+fn speed(car: Car) -> f32 {
+    return vecmath::length(#unsafe body_get_linear_velocity(car.chassis))
+}
+
+#alloc fn test_the_car_settles_on_its_springs() {
+    let car = #alloc Car.build(false)
+    #alloc step(car, SETTLE_STEPS)
+    assert(speed(car) < 0.01, "the chassis still moves at ${speed(car)} m/s after 3 s")
+    for i in 0..4 {
+        let measured  = travel(car, i)
+        let predicted = predicted_sag(car, i)
+        println("wheel ${i}: travel ${Fixed.from(f64(measured), 4)} m, predicted ${Fixed.from(f64(predicted), 4)} m")
+        assert(abs(measured - predicted) <= (0.2 * predicted), "wheel ${i} travel ${measured} m, the spring predicts ${predicted} m")
+    }
+    destroy(car)
+}
+
+#alloc fn test_spin_motors_drive_the_car() {
+    let car = #alloc Car.build(false)
+    #alloc step(car, SETTLE_STEPS)
+    let start = #unsafe body_get_position(car.chassis)
+    #alloc drive(car)
+    #alloc step(car, 120)
+    for i in 0..4 {
+        let spin = #unsafe wheel_joint_get_spin_speed(car.joints[i])
+        println("wheel ${i}: spin ${Fixed.from(f64(spin), 3)} rad/s of ${SPIN_SPEED}")
+        assert(abs(spin - SPIN_SPEED) <= (0.05 * SPIN_SPEED), "wheel ${i} spins at ${spin} rad/s, the target is ${SPIN_SPEED}")
+    }
+    let end   = #unsafe body_get_position(car.chassis)
+    let moved = end.z - start.z
+    println("the car moved ${Fixed.from(f64(moved), 3)} m along +z")
+    assert(moved > 0.5, "the car moved ${moved} m along +z")
+    destroy(car)
+}
+
+// Box3D's behaviour, which the wake call is there for: a settled car sleeps, setting the motors does not wake it, and
+// waking it makes the motors drive it.
+#alloc fn test_a_sleeping_car_needs_waking_to_drive() {
+    let car = #alloc Car.build(true)
+    #alloc step(car, SETTLE_STEPS)
+    assert(not #unsafe body_is_awake(car.chassis), "the settled car is still awake")
+    let start = #unsafe body_get_position(car.chassis)
+    set_motors(car)
+    #alloc step(car, 60)
+    assert(not #unsafe body_is_awake(car.chassis), "setting the motors woke the car")
+    let still = #unsafe body_get_position(car.chassis)
+    assert(abs(still.z - start.z) < 0.001, "the sleeping car moved ${still.z - start.z} m")
+    #alloc drive(car)
+    assert(#unsafe body_is_awake(car.chassis), "the car is asleep after it was woken")
+    #alloc step(car, 120)
+    let end   = #unsafe body_get_position(car.chassis)
+    let moved = end.z - start.z
+    println("woken, the car moved ${Fixed.from(f64(moved), 3)} m along +z")
+    assert(moved > 0.5, "the woken car moved ${moved} m along +z")
+    destroy(car)
+}
+
+fn same_bits(a: Transform, b: Transform) -> bool {
+    let a_bits = [a.p.x, a.p.y, a.p.z, a.q.x, a.q.y, a.q.z, a.q.w]
+    let b_bits = [b.p.x, b.p.y, b.p.z, b.q.x, b.q.y, b.q.z, b.q.w]
+    for i, value in a_bits {
+        if #bitcast(u32, value) != #bitcast(u32, b_bits[i]) { return false }
+    }
+    return true
+}
+
+// The car, settled and driven, and where every body ends up.
+#alloc fn run_and_collect() -> [5]Transform {
+    let car = #alloc Car.build(false)
+    #alloc step(car, SETTLE_STEPS)
+    #alloc drive(car)
+    #alloc step(car, 120)
+    let mut ends = [5]Transform(fill = Transform(p = vecmath::ZERO3, q = vecmath::Quat.identity()))
+    set ends[0] = #unsafe body_get_transform(car.chassis)
+    for i in 0..4 {
+        set ends[i + 1] = #unsafe body_get_transform(car.wheels[i])
+    }
+    destroy(car)
+    return ends
+}
+
+#alloc fn test_two_runs_end_bit_for_bit_alike() {
+    let first  = #alloc run_and_collect()
+    let second = #alloc run_and_collect()
+    for i, end in first {
+        assert(same_bits(end, second[i]), "body ${i} ends differently on the second run")
+    }
+}

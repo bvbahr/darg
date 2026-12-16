@@ -10,6 +10,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib"
 snapshot=$(mktemp -d "$TMPDIR/pre-commit.XXXXXX")
 trap 'rm -rf "$snapshot"' EXIT
 in_hook git checkout-index --all --prefix="$snapshot/"
+add_submodules "$snapshot" "$(in_hook git ls-files --stage physics/box3d | awk '$1 == "160000" { print $2 }')"
 "$snapshot/tools/check"
 
 in_hook dp check --staged

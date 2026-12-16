@@ -11,6 +11,10 @@ if [[ -z ${DARG_BUILD:-} ]]; then
         DARG_BUILD=${XDG_CACHE_HOME:-$HOME/.cache}/darg
     fi
 fi
+# Absolute, whatever it was given as: paths derived from it are used from other directories (a symlink's target
+# is read from the link's own).
+mkdir -p "$DARG_BUILD"
+DARG_BUILD=$(cd "$DARG_BUILD" && pwd)
 export DARG_BUILD
 
 # Where tools/pomar keeps the pinned pomar: one unpacked copy per archive digest, shared by every checkout.

@@ -17,6 +17,7 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 mkdir -p "$work/bin"
 cat >"$work/bin/dp" <<EOF
 #!/usr/bin/env bash
+[[ \$* == "check --staged" ]] && exit 0
 [[ \$* == check ]] || { echo "dp stand-in: called as dp \$*" >&2; exit 1; }
 [[ \$PWD == "\$TMPDIR"/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
 cat marker >>"$work/dp.log"
@@ -145,5 +146,81 @@ expect "a commit that cannot be walked" fails run_hook origin "$remote" \
 
 expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :side
 checked "a deletion"
+
+# The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
+# checkout has out. A second clone has a two-revision toy submodule, and a tools/check that logs the revision it
+# finds in the snapshot; the checkout is kept at the other revision, so a hook that read the checkout would log it.
+sub=$work/sub
+git init --quiet --initial-branch=main "$sub"
+for name in one two; do
+    echo "$name" >"$sub/REV"
+    git -C "$sub" add REV
+    git -C "$sub" commit --quiet --message "$name"
+    declare "$name=$(git -C "$sub" rev-parse HEAD)"
+done
+absent=$(printf 'a%.0s' {1..40})
+
+second=$work/with-submodule
+git init --quiet --initial-branch=main "$second"
+echo pre-tooling >"$second/marker"
+git -C "$second" add --all
+git -C "$second" commit --quiet --no-verify --message pre-tooling
+tar --directory "$repo" --exclude=.git --exclude=physics/box3d --create . | tar --directory "$second" --extract --no-same-owner
+cat >"$second/tools/check" <<'STUB'
+#!/usr/bin/env bash
+cat "$(dirname "${BASH_SOURCE[0]}")/../physics/box3d/REV" >>"$SUBMODULE_LOG" 2>/dev/null || echo none >>"$SUBMODULE_LOG"
+STUB
+export SUBMODULE_LOG=$work/submodule.log
+: >"$SUBMODULE_LOG"
+echo base >"$second/marker"
+git -C "$second" add --all
+git -C "$second" commit --quiet --no-verify --message base
+git -C "$second" config core.hooksPath "$second/.githooks"
+git clone --quiet "$sub" "$second/physics/box3d"
+pin() { git -C "$second" update-index --add --cacheinfo "160000,$1,physics/box3d"; }   # pin REVISION: the next commit's gitlink
+in_second() { (cd "$second" && "$@"); }
+checkout() { git -C "$second/physics/box3d" checkout --quiet "$1"; }                   # the submodule's own checkout
+logged() {   # logged WHAT REVISIONNAME...: the revisions the checks found since the last call, in any order
+    local what=$1 got want
+    shift
+    got=$(sort "$SUBMODULE_LOG")
+    want=$(printf '%s\n' "$@" | sort)
+    [[ $got == "$want" ]] || fail "$what: the checks found [${got//$'\n'/ }], wanted [${want//$'\n'/ }]"
+    : >"$SUBMODULE_LOG"
+}
+second_commit() {   # second_commit NAME: commits the index, its marker naming it
+    echo "$1" >"$second/marker"
+    git -C "$second" add marker
+    git -C "$second" commit --quiet --no-verify --message "$1"
+}
+
+# pre-commit: the gitlink in the index, not the checkout.
+checkout "$two"
+pin "$one"
+expect "pre-commit with the checkout at another revision" ok in_second .githooks/pre-commit
+logged "pre-commit, gitlink one, checkout two" one
+checkout "$one"
+pin "$two"
+expect "pre-commit with the other revision pinned" ok in_second .githooks/pre-commit
+logged "pre-commit, gitlink two, checkout one" two
+
+# pre-push: each outgoing commit's own gitlink.
+git init --quiet --bare "$work/with-submodule.git"
+git -C "$second" remote add origin "$work/with-submodule.git"
+git -C "$second" push --quiet --no-verify origin main
+: >"$SUBMODULE_LOG"
+pin "$one"
+second_commit pinned-one
+pin "$two"
+second_commit pinned-two
+checkout "$one"
+expect "pushing commits that pin two revisions" ok git -C "$second" push --quiet origin main
+logged "pushing two gitlinks" one two
+
+# A gitlink the checkout cannot supply blocks the push, and says how to mend it.
+pin "$absent"
+second_commit pinned-absent
+expect "pushing a gitlink the checkout lacks" fails git -C "$second" push --quiet origin main
+grep --quiet 'git submodule update --init' "$work/out" || fail "the missing submodule revision was not explained"
 
 exit "$failed"
