@@ -304,7 +304,7 @@ pub struct BoxHull {
 
 // What the sub-steps of the last step pushed along the normals of every manifold point of a contact, in newton seconds:
 // above zero when some point took an impulse in the step (a speculative point can too, so it is not proof the shapes
-// touched), zero for a contact that was only near. Box3D's own force estimate is half of this over the step's length
+// touched), zero when no point received a normal impulse. Box3D's own force estimate is half of this over the step's length
 // (physics_world.c): the solve and relax passes each add to the total, and need not add the same.
 pub #unsafe fn total_normal_impulse(data: ContactData) -> f32 {
     let manifolds = data.manifolds orelse return 0.0

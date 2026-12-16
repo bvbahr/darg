@@ -316,6 +316,9 @@ fn travel(corner: Corner) -> f32 {
         let impulse  = wheel_impulse(corner)
         assert(is_finite3(chassis) and is_finite3(hub), "the roll left finite numbers after ${taken} steps")
         assert(math32::is_finite(spinning) and math32::is_finite(impulse), "the wheel's spin ${spinning} or contact impulse ${impulse} is not finite after ${taken} steps")
+        // The joint holds the wheel under the chassis point every step, the run-up included: a wheel left behind is a rig that came apart, however finite.
+        assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
+        assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${taken} steps")
         if chassis.z >= finish {
             break
         }
@@ -327,9 +330,6 @@ fn travel(corner: Corner) -> f32 {
             set hub_highest = max(hub_highest, hub.y)
             set spin        = spin + spinning
             set trail       = max(trail, abs(hub.z - chassis.z))
-            // The joint holds the wheel under the chassis point once the launch has died away: a wheel left behind is a rig that came apart, however finite.
-            assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
-            assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${taken} steps")
             if impulse <= 0.0 {
                 set lost = lost + 1
             }
