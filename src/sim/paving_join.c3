@@ -274,11 +274,16 @@ fn bool comes_near(frame::Vec3[] profile, frame::Vec3[] slab)
 }
 
 // A slab that is no region's holds the profile whose emitted `triangles` (three points to each) these are up only if every
-// vertex is inside the slab's four side planes and above its floor's plane: the box is convex, so the profile then lies in
-// its side-and-floor prism, and whatever of it is buried there harms nothing. That it does not come up through the ride
-// surface is no part of this: `keep_ride_surface_clear` holds every slab of none to that, support or not. Any other
-// contact with a paved region is a hull against a mesh. All of it is plane tests from the slab's own oriented box, to
-// within SAME_POINT.
+// vertex is inside the slab's four side planes and above its floor's plane, and no triangle facing up at all (any positive
+// share of the slab's up) has a vertex below its top face's plane: the box is convex, so the profile then lies in its
+// side-and-floor prism and its top stays under the ride surface, and whatever of the profile is buried there harms
+// neither. Any other contact with a paved region is a hull against a mesh. All of it is plane tests from the slab's own
+// oriented box, to within SAME_POINT.
+//
+// `keep_ride_surface_clear` is the other half and holds every slab of none, support or not, against every region's ride
+// surface; it cannot stand in for the third condition. It tests by SAT with a margin along a triangle's normal, and a
+// face nearly vertical or nearly flat to the slab's top enters it by far less along that normal than the slab rises
+// over the profile's toe, while the plane test here has no such blind spot.
 fn bool supports(Slab* slab, frame::Vec3[] triangles)
 {
 	frame::Vec3 up = (slab.corners[1] - slab.corners[0]).cross(slab.corners[2] - slab.corners[1]);
@@ -286,6 +291,15 @@ fn bool supports(Slab* slab, frame::Vec3[] triangles)
 	foreach (p : triangles)
 	{
 		if (!inside_sides(slab, p) || (p - slab.bottoms[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
+	}
+	for (sz k = 0; k + 2 < (sz)triangles.len; k += 3)
+	{
+		frame::Vec3 normal = (triangles[k + 1] - triangles[k]).cross(triangles[k + 2] - triangles[k]);
+		if (!(normal.dot(up) > 0.0f)) continue;
+		for (sz m = k; m < k + 3; m++)
+		{
+			if ((triangles[m] - slab.corners[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
+		}
 	}
 	return true;
 }

@@ -673,17 +673,39 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 			box_element("through_rise", "[2.0, 0.625, 3.5]", "[1.9, -0.125, 13.0]"),
 			turned_box_element("tilted_support", "[2.0, 0.125, 3.5]", "[1.9, -0.37488, 13.0]", "[0.0, 0.0, 0.0012]"),
 		};
-		// The first comes up through the ride surface, which no slab of none may; the second does not hold the rise up.
-		String[2] under_ids = { "through_rise", "corner_rise" };
-		String[2] under_causes = { "rises through the ride surface of the paved region of", "touches slab \"tilted_support\", which is no region's, as well as a paved region" };
+		String[2] under_causes = {
+			"touches slab \"through_rise\", which is no region's, as well as a paved region",
+			"touches slab \"tilted_support\", which is no region's, as well as a paved region"
+		};
 		foreach (k, slab : under)
 		{
 			refuses(
 				"a slab of none that does not hold the rise up",
 				ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", slab), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
 				RAMPS_FILE,
-				under_ids[k],
+				"corner_rise",
 				under_causes[k]
+			);
+		}
+		// A support whose near-vertical face (normal y 0.0008, under the ride surface's slope) is entered by 0.48 mm, and one
+		// whose face is entered by 0.08 mm along its normal though the support stands 40 mm above the toe: the overlap
+		// along a normal, within SAT's margin, sees neither, and the plane test on the support's top does.
+		String[2] steep_supports = {
+			box_element("support", "[2.0, 0.6, 3.5]", "[1.9, 0.0, 13.5]"),
+			box_element("support", "[2.0, 0.3, 3.5]", "[1.9, -0.26, 13.5]"),
+		};
+		String[2] steep_points = {
+			"[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0008, 1.0], [0.0, 0.0]]",
+			"[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.002, 1.0], [0.0, 0.0]]",
+		};
+		foreach (k, slab : steep_supports)
+		{
+			refuses(
+				"a slab of none rising above a steep face's toe",
+				ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", slab), "3.8", steep_points[k], "[1.9, 0.0, 10.0]")),
+				RAMPS_FILE,
+				"corner_rise",
+				"touches slab \"support\", which is no region's, as well as a paved region"
 			);
 		}
 		// A slab pitched 0.0043 degrees, level within the weld on top, whose near side retreats going down: seen from above
@@ -909,15 +931,10 @@ fn void a_buried_profile_is_held_up_by_a_slab_of_none_under_three_conditions() @
 			"\"half_extents\": [20.0, 0.515, 40.0] },\n      \"position\": [0.0, -0.485, 20.0]", // a top above the ride surface's start
 		};
 		String[3] names = { "a base that stops short of the kicker's footprint", "a base whose floor is above the kicker's", "a base whose top is above the ride surface" };
-		String[3] ids = { "lane_kicker", "lane_kicker", "base" };
-		String[3] causes = {
-			"touches slab \"base\", which is no region's, as well as a paved region",
-			"touches slab \"base\", which is no region's, as well as a paved region",
-			"rises through the ride surface of the paved region of",
-		};
 		foreach (k, mutated : bases)
 		{
-			refuses(names[k], fixtures::lanes_course_texts().mutated("lanes.json", base, mutated), "lanes.json", ids[k], causes[k]);
+			refuses(names[k], fixtures::lanes_course_texts()
+				.mutated("lanes.json", base, mutated), "lanes.json", "lane_kicker", "touches slab \"base\", which is no region's, as well as a paved region");
 		}
 	};
 }
