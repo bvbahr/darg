@@ -26,7 +26,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Rebased onto main after S1 merged. Every criterion has its evidence; next is the owner's look at the showroom shots and review, then finalize.
+Draft PR https://github.com/bvbahr/darg/pull/5 came back FIX from review (/opt/coding/share/darg/agent-herder/darg.s2-review.01M9YFQYAB9K3AFTXSN401EAAN.5.md). To fix, each with a test shown to fail without it: (1) verify a warm cache against the pins, files and extracted packs; (2) GLB bounds checked without overflowing i64; (3) GLB shapes: arrays, positive counts, every corner's winding, no empty primitive; (4) one-to-one placement parity, duplicate sites refused, parity refusals tested on mutated sources; (5) support cycles refused as skelly does; (6) render smoke proves the foreground drew; (7) glass blended in linear colour, encoded once, sorted by geometry, with an overlap check; (8) citations' fields validated; (9) golden inertia tolerance tightened.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
