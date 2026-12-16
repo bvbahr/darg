@@ -74,3 +74,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: PR 5 ready as #61; PRs 60 and 61 blocked on Docker Hub pull auth failures, retry at 22:10; W PR 2 fixing re-review 1 (tub height, braking note)
 - 2026-12-16 drive: W PR 2 ready as #62 (CI held by Docker Hub); started W PR 3 (W0, W1) on c3-w-pr2 and S3 PR 4 (world) on c3-s3-paving
 - 2026-12-16 drive: PRs 60–62 CI still blocked by Docker Hub; registry question on sheet drive-calls/c3-ci-registry; W PR 3 fixing five review findings, W PR 4 (W2) and S3 PR 4 (world) coding
+- 2026-12-16 drive: owner chose ECR Public for CI's image, PR 63 in CI; W PR 3 ready on re-review (c3-w-pr3 ffbf99c), waits on #62; S3 PR 4 (world) complete and in astra review; W PR 4 (W2) rebasing onto W PR 3
