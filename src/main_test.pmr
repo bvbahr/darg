@@ -1,4 +1,6 @@
 import "std/json"
+import "content/materials"
+import "content/world_settings"
 
 // The content that ships is the content the program starts on, so a key added to a loader and not to its file,
 // or a key name SDL does not know, fails here.
@@ -7,6 +9,25 @@ import "std/json"
     let mut allocator = mut arena.allocator()
     let content = Content.load(&mut allocator, "content")            orelse err { panic("${err}") }
     let _ = devices::Bound.resolve(&mut allocator, content.controls) orelse err { panic("${err}") }
+}
+
+// The documents the physics runs on are not the program's yet, so they are loaded here: a key added to a
+// loader and not to its file fails. Dry asphalt is the reference every other surface is a factor of, so its
+// factor is 1.0 whatever the tyre's grip; nothing else about the figures is asserted, since they are content.
+#alloc fn test_the_shipped_world_settings_and_materials_load() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let settings = shipped_text(&mut allocator, world_settings::DOCUMENT)
+    let _ = world_settings::WorldSettings.parse(&mut allocator, settings) orelse err { panic("${err}") }
+    let surfaces = shipped_text(&mut allocator, materials::DOCUMENT)
+    let loaded   = materials::Materials.parse(&mut allocator, surfaces) orelse err { panic("${err}") }
+    assert(materials::surface(&loaded, "asphalt_dry") == some(1.0))
+}
+
+fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
+    return Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
+        panic("${err}")
+    })
 }
 
 // The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes
@@ -69,7 +90,7 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
 // tuning, scene and controls, refuses it with once it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [3]Str,
+    refusal: [5]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -90,27 +111,45 @@ struct Dense {
             "tuning:  appears more than once",
             "scene:  appears more than once",
             "controls:  appears more than once",
+            "world_settings:  appears more than once",
+            "materials:  appears more than once",
         ]),
         Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
             "tuning: step_hz is missing",
             "scene: window is missing",
             "controls: keys.back is missing",
+            "world_settings: gravity is missing",
+            "materials: tyre is missing",
         ]),
         Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
         Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
             "tuning: input is missing",
             "scene: window is missing",
             "controls: keys is missing",
+            "world_settings: gravity is missing",
+            "materials: tyre is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
             "scene: window.width is missing",
             "controls: keys is missing",
+            "world_settings: gravity is missing",
+            "materials: tyre is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
             "scene: window is missing",
             "controls: keys.forward is missing",
+            "world_settings: gravity is missing",
+            "materials: tyre is missing",
+        ]),
+        // A table of as many surfaces as fit: the one shape that reads every member of an object.
+        Dense(text = members(&mut scratch, "{\"tyre\":{\"lateral\":0.5,\"longitudinal\":0.5},\"surfaces\":{", "}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window is missing",
+            "controls: keys is missing",
+            "world_settings: gravity is missing",
+            "",
         ]),
     ]
     let mut densest = 0
@@ -122,7 +161,7 @@ struct Dense {
             let tree = json::Value.parse(&mut allocator, case.text) orelse err { panic("${err}") }
             assert(json::kind(&tree) == json::Kind.Object)
         }
-        for loader in 0..3 {
+        for loader in 0..5 {
             let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
             let mut allocator = mut arena.allocator()
             let refusal = refusal_of(&mut allocator, &mut scratch, loader, case.text)
@@ -135,16 +174,34 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [3]Str = ["tuning: step_hz is missing", "scene: window is missing", "controls: keys is missing"]
+let TOP_MISSING: [5]Str = [
+    "tuning: step_hz is missing",
+    "scene: window is missing",
+    "controls: keys is missing",
+    "world_settings: gravity is missing",
+    "materials: tyre is missing",
+]
 
 // What loader number `loader` refuses text with, written in `words`; empty when it loads.
 fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader: int, text: Str) -> Str {
-    if loader == 0 {
-        let _ = tuning::Tuning.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
-    } else if loader == 1 {
-        let _ = scene::Scene.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
-    } else {
-        let _ = controls::Controls.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+    if loader == {
+        0 => {
+            let _ = tuning::Tuning.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        1 => {
+            let _ = scene::Scene.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        2 => {
+            let _ = controls::Controls.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        3 => {
+            let _ = world_settings::WorldSettings.parse(mut allocator, text) orelse err {
+                return fmt(mut words, "${err}")
+            }
+        }
+        else => {
+            let _ = materials::Materials.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
     }
     return ""
 }

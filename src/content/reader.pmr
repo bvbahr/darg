@@ -14,6 +14,7 @@ pub enum Why {
     NotAnInteger,
     NotAnArray,
     NotAString,
+    NotABool,
     NotStrings,
     WrongLength { want: int },
     OutOfRange { min: f64, max: f64 },
@@ -58,6 +59,7 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
         NotAnInteger => mut w.put_str(" must be an integer")
         NotAnArray   => mut w.put_str(" must be an array")
         NotAString   => mut w.put_str(" must be a string")
+        NotABool     => mut w.put_str(" must be true or false")
         NotStrings   => mut w.put_str(" must be an array of strings")
         WrongLength  => write(mut w, " must have ${why.want} numbers")
         OutOfRange   => write(mut w, " must be from ${why.min} to ${why.max}")
@@ -107,6 +109,30 @@ pub fn integer(r: *mut Reader, key: Str, min: int, max: int) -> int | Invalid {
         return r.invalid(key, Why.OutOfRange(min = f64(min), max = f64(max)))
     }
     return number
+}
+
+// The true or false under `key`.
+pub fn flag(r: *mut Reader, key: Str) -> bool | Invalid {
+    let value = mut r.member(key) orelse return
+    return json::as_bool(&value)  orelse r.invalid(key, Why.NotABool)
+}
+
+// One member of an object of numbers: its name and its value.
+pub struct Entry {
+    pub name:  Str,
+    pub value: f32,
+}
+
+// The members of the object under `key`, all numbers from min to max, in the order of the document: a table
+// whose names are the content's to choose, where the loaders above read keys the code names.
+pub fn floats(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64) -> Array[Entry] | Invalid {
+    let mut table = mut r.section(mut allocator, key) orelse return
+    let mut out   = Array[Entry].with_cap(mut allocator, json::len(&table.members))
+    json::members(&table.members, { name, _ =>
+        let value = mut table.float(name, min, max) orelse return
+        mut out.push(mut allocator, Entry(name = name, value = value))
+    })
+    return out
 }
 
 // The array of three numbers under `key`, each from min to max.
