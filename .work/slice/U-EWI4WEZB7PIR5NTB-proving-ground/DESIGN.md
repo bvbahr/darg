@@ -63,21 +63,29 @@ test, with no C adapter unless a test shows the ABI needs one. Owners, one per e
 | call | owner | S3's use |
 |---|---|---|
 | `b3DestroyHull`, `b3CreateHullShape`, `b3ComputeHullMass`, `b3MakeBoxHull`, `b3Body_SetTransform`, `b3Body_SetAwake`, `b3Body_IsAwake`, velocity setters, `b3Shape_SetFriction` | B (already bound) | used as they are |
-| `b3CreateHull`; `b3Shape_GetHull` and the layout test of the hull's point offset | S3 PR 3 | hulls from authored points; the authored-point and drawn-corner checks. S2's design lists the accessor in its PR 5; S3's PR 3 lands first and needs it for PR 4, so it is S3's and S2's PR 5 uses it (S2's list is trimmed when S2's design is next revised) |
+| `b3CreateHull`; `b3Shape_GetHull` and the layout test of the hull's point offset | S3 PR 3 | hulls from authored points; the authored-point and drawn-corner checks. S2's PR 5 takes the accessor and its layout test from S3's PR 3 and depends on it for them |
 | `b3CreateMesh`, `b3DestroyMesh`, `b3CreateMeshShape`, the mesh definition and data, the shape def's material list | S3 PR 3 | paved regions; teardown |
 | `b3World_CastRay` with its result callback, `b3World_CastRayClosest`, `b3World_OverlapShape` with its callback and a sphere proxy, `b3DefaultQueryFilter` | S3 PR 3 | census, starts, drops, triangle probes, seam clearance |
 | `b3Body_SetTargetTransform`, `b3Body_EnableSleep` | S3 PR 3 | targets |
-| `b3Body_SetName`, `b3Body_GetName`, `b3Body_GetType`, `b3Shape_GetBody`, `b3Shape_GetSurfaceMaterial` | S3 PR 3 | the read-backs the body assertions need: a body named by its record, of the right type, a hit's shape on the right body with the right friction |
-| `b3SetAllocator`, `b3GetByteCount` | S3 PR 3, test-only | the teardown test |
+| `b3Body_SetName`, `b3Body_GetName`, `b3Body_GetType`, `b3Shape_GetBody`, `b3Shape_GetMeshSurfaceMaterial` | S3 PR 3 | the read-backs the body assertions need: a body named by its record, of the right type, a hit's shape on the right body, and the material of the triangle hit (below) |
+| `b3SetAllocator`, `b3GetByteCount` | S3 PR 3, test-only | the teardown test, in its own process |
+- **A triangle's material is read through the hit, not the shape.** `b3Shape_GetSurfaceMaterial` answers a mesh's
+  material zero whatever triangle was hit, so a probe would pass on the wrong material. A probe takes the material
+  index from the ray result's `userMaterialId` (the build sets each material's user id to its index in the shape's list) and reads
+  that index's friction back through `b3Shape_GetMeshSurfaceMaterial`, then compares both with the course record
+  the triangle was paved from. The tests hit a triangle of a nonzero index, and on the 255-material course the
+  triangle of the 255th.
 | `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`, `b3Body_GetShapes`, `b3Shape_SetDensity` | S2 PR 5 | none |
 | `b3Body_GetContactData` and the manifold types, `b3Joint_GetConstraintForce` | W | none |
 - **Against W's audited list, whichever lands first.** If W's first PR is in when PR 3 starts, PR 3 adds each extern
   to the list in the commit that declares it (the source check refuses an unlisted declaration), the test-only pair
   where W's ruling on the binding's surface puts test-only calls, and its tests make worlds through `world::create`
-  and step through W's shared entry. If PR 3 lands first, its tests use B's step helper as B's do; W's first PR then
-  audits and lists every function the binding declares at that point, PR 3's among them, and moves PR 3's tests to
-  the constructor and the shared entry with B's. Either way no S3 code calls `physics::create_world`: W's check
-  refuses it outside src/sim/world.c3.
+  and step through W's shared entry. If PR 3 lands first, there is no constructor yet and B's step helper gives only
+  a world definition, so PR 3's tests make their worlds as B's tests do now: `physics::create_world` on that
+  definition with the friction rule installed, in src/tests only, a temporary test-only path. W's first PR then
+  audits and lists every function the binding declares at that point, PR 3's among them, and migrates PR 3's tests
+  to the constructor and the shared entry with B's. Either way no code outside src/tests calls
+  `physics::create_world`, and after W's first PR none outside src/sim/world.c3 and W's listed binding tests.
 - The ray and overlap callbacks are the line's second C-to-C3 callback after B's friction rule; they run on the
   caller's thread during the query and reach state only through the context pointer, which the slice's learning
   records as FFI evidence. A mistake in their signature shows only at run time, so each is tested with a known
@@ -109,12 +117,21 @@ S3's checks use a reference body of friction 1.0, so the effective grip they pre
   data after. A stage-3 refusal during the build tears down the half-built world the same way before the refusal is
   returned, so a failed build leaves nothing behind and the caller's course untouched.
 - **Teardown order is tested, not assumed.** C3's safety checks cannot see a native free, and a destroy that merely
-  succeeds proves no order. The teardown test installs a recording allocator through `b3SetAllocator` and, at each
-  free of a mesh the simulation built, records whether that mesh's world is still valid; it asserts every such free
-  happens with its world already gone, and that Box3D's byte count returns to its value before the build. It runs
-  for a normal destroy, for a build refused at stage 3 (a start off the ground), and for a replacement: a second
-  simulation built and checked while the first is live, then the first destroyed, the second stepped afterwards and
-  destroyed last. The allocator is global, so the test restores Box3D's own before it ends.
+  succeeds proves no order.
+  - The simulation makes and frees its meshes through one owner (cue: `course_world` mesh store) that keeps each
+    mesh with the world it was made for. The store takes an optional observer, none in the game, told of each mesh
+    with its world as it is created, so a build that is refused later has registered its meshes too.
+  - Box3D's allocation callbacks are unsynchronized process globals and its byte count covers every allocation, so
+    restoring them proves nothing for a test running beside it. The teardown test therefore runs in a process of its
+    own: a target of its own (cue: `teardown-test`, src/tests/teardown), excluded from the `tests` target, run by
+    its own mise task after the ordinary tests, in the check and in CI.
+  - In that process it installs a recording allocator through `b3SetAllocator`, registers each mesh through the
+    observer, and records at every free whether the freed block is a registered mesh and whether its world is still
+    valid. It requires every registered mesh freed exactly once, each with its world already gone, and Box3D's byte
+    count back at its value before the first build.
+  - It runs a normal destroy, a build refused at stage 3 (a start off the ground, after the paving is built), and a
+    replacement: a second simulation built and checked while the first is live, the first destroyed, the second
+    stepped afterwards and destroyed last.
 - **Bodies in a fixed order**: elements (a paved region one body, named by its first slab), targets, props
   (D-YSJDWFH3TAOY6YOA), then whatever S4 adds. Static bodies keep no pose; every moving body has a `pose::Pose`
   held beside its record, so the renderer reads poses and never the world.
@@ -208,7 +225,8 @@ the rollover rig and a moving target go to the owner on dert, and the owner's ve
 | course_tests | course_tests.c3: loads, reads back, every refusal, props' refusals, the 255 boundary | stage 3 rows only |
 | paving_tests | paving_tests.c3: regions closed and covering their slabs, joins, refusals, the closure check | none |
 | target_tests | target_tests.c3: once, loop, pingpong, periods, at most pi/8 a step | none |
-| course_world_tests | course_world_tests.c3: bodies are records, drawn is collided, census, drops, grip, seams, teardown | yes |
+| course_world_tests | course_world_tests.c3: bodies are records, drawn is collided, census, drops, grip, seams | yes |
+| (none: the Goose line had no native mesh to free) | teardown/, its own target and process: mesh freed once, after its world | yes |
 | prop_tests | prop_tests.c3: weight, rest, pushed, reset, reset asleep, drawn between steps | yes |
 | sim_tests (targets, determinism) | sim_tests.c3, extended: target against its path, replay | yes |
 | free_camera_tests | free_camera_tests.c3: flight, frame-rate independence, limits, starts, home, riding, bindings | none |
@@ -222,11 +240,12 @@ Each with its tests, its STATE.md update and the C3 CI job green, after an indep
 (below) gate the PRs named; no PR starts on a question before its ruling.
 1. **Course as content**: `darg::sim::course` stages 1 and 2, the manifest reader and the in-memory part
    collection, the app's file reading, the prefixed refusals in S1's reader, the course and props refusal tests,
-   the 255 boundary, the target paths and their tests. Starts now; waits on questions 1 (a start and markers of the
-   shipped course) and 2 (a key of the format and the paths' motion).
+   the 255 boundary, the target paths and their tests. Starts after rulings 1 (a start and markers of the shipped course)
+   and 2 (a key of the format and the paths' motion).
 2. **Paving** (after 1): regions, joins, the closure check, the paving tests.
-3. **Box3D calls for the course** (after B merges; with W's list if W is in, otherwise before it): the externs S3
-   owns, their layout tests, and a headless use of each.
+3. **Box3D calls for the course** (B is merged, so it can start; with W's list if W is in, otherwise before it on
+   the temporary test-only world path above): the externs S3 owns, their layout tests, and a headless use of each.
+   S2's PR 5 depends on it for the hull accessor and its layout test.
 4. **The world** (after W's first PR, and 1 to 3): `sim::create(tuning, course)` through `world::create`, the build
    with its stage-3 refusals, ownership and the teardown test, the body order, pose records, kinematic targets, the
    stand-in as a body, the world tests. S4 starts from this PR, so it goes first once W lands.
@@ -260,21 +279,28 @@ sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first op
    R 15, 30 and 45 about (160, 0) each cross the wet stripe or meet the ice patch.
    - a. Add pomar's dry circle, R 20 about (125, 0), its start `s5a_skidpad_dry_r20` and its ticks. Cost: a content
      edit to handling.json and one start, which the census and start checks cover; the shipped course then differs
-     from Goose's, and the circle crosses tgt_orbit's square at x = 130.
+     from Goose's, and tgt_orbit's path crosses the circle twice, on its west side at (130, -19.4) and (130, 19.4).
    - b. Keep Goose's pad. Cost: none now; S5a's steady cornering has no circle with one surface under it, so its
      limit is read across surfaces or on a circle S5a lays then.
 2. **Targets that do not collide** (gates PR 1, the format and the paths, and PR 4). Two separate choices: whether a
    target can be made non-contact, and whether a non-contact target moves differently.
+   Where tgt_orbit meets the skid pad: its centre runs a square of half-side 30 about the pad's centre (160, 0),
+   between 30 m (mid-sides) and 30 x sqrt 2 = 42.43 m (corners) from it. Its path is tangent to the R 30 circle at
+   the four mid-sides, so a car on R 30 meets it head on if their timing coincides. It never reaches R 45 or R 15
+   by centre; at the corners it passes 2.57 m inside R 45, less than its own corner reach (about 2.5 m) plus a car's
+   half-width, so a car on R 45 can be clipped there, a clearance risk rather than a crossing. The dry circle of
+   question 1, if added, is crossed twice, at (130, -19.4) and (130, 19.4).
    - a. A `collides` key (default true); a non-contact target filters out every contact but moves exactly as a
-     collidable one, turning in place at pi/8 a step; tgt_orbit non-contact. Cost: one format key with its refusals
-     and one filter; a car on a circle tgt_orbit crosses passes through it.
-   - b. Pomar's whole: the key, and a non-contact target set by transform that snaps its heading at waypoints.
-     Cost: the key and filter of (a), plus a second way to move a body and a second accuracy check; its paths are
-     no longer Goose's in time.
-   - c. Goose's: every target collidable. Cost: none in code; tgt_orbit's square (x 130 to 190, z -30 to 30) touches
-     the R 30 circle at four points and crosses R 45 (and the dry circle if question 1 adds it), so a skid-pad run
-     on those circles can be struck by it and S5a times its runs around the target or stops it.
-3. **The ground's pattern** (gates PR 7; changes criterion 10 if the checker is chosen).
+     collidable one, turning in place at pi/8 a step; tgt_orbit made non-contact. Cost: one format key with its
+     refusals and one filter; a car on R 30, near R 45's corners or on the dry circle passes through it.
+   - b. Pomar's: the key, and a non-contact target set by transform each step whose heading snaps at waypoints;
+     tgt_orbit made non-contact, as pomar's content has it. Collidable targets keep this line's pi/8 turn (pomar's
+     90 degrees a second dwell is not part of this option). Cost: the key and filter of (a), plus a second way to
+     move a body and a second accuracy check; non-contact paths no longer match Goose's in time.
+   - c. Goose's: every target collidable, tgt_orbit included. Cost: none in code; S5a's runs on R 30 and the dry
+     circle can be struck where the paths meet and on R 45 clipped at the corners, so S5a times its runs around the
+     target or stops it.
+3. **The ground's pattern** (gates PR 7; changes success criterion 11 if the checker is chosen).
    - a. Keep the 1 m analytic grid already built (D-QA3UJYZJ32ROJGN7). Cost: none in code; S3 adds its retained
      checks (no moire within 1 %, pixel-by-pixel within 0.006).
    - b. Pomar's 10 m world-space checker instead. This is an acceptance change, not only a shader: the grid's
@@ -304,5 +330,5 @@ nearest-surface clearance after settling, which the gate was set on), and depth 
 - **The census, drop and seam tests' run time** at 240 Hz over about 150 elements is four times Goose's steps, and
   each seam sample bisects about twelve overlaps; it is measured, and the tests' world is shared across checks as
   Goose's was.
-- **The recording allocator is global** to Box3D: the teardown test must restore it on every path, and no other
-  test may run a world while it is installed.
+- **The recording allocator is global** to Box3D and unsynchronized, which is why the teardown test has a process
+  of its own; a test that installs an allocator inside the ordinary run would be a defect to refuse in review.
