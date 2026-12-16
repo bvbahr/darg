@@ -6,7 +6,6 @@ owner:
   - lead review
 created: 2026-12-16
 success_criteria:
-  - the owner confirms the ISC annotation of physics/box3d/samples/earcut.h in REUSE.toml, or names another licence
   - Box3D's samples (physics/box3d/samples) are outside REUSE coverage by a mechanism REUSE itself honours, with the reason beside it, and the earcut.h annotation question is gone
   - tools/reuse lint (with submodules) passes, and a sample file with no notice no longer fails it
   - The pull request into pomar is merged after an astra review
