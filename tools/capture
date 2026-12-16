@@ -9,7 +9,7 @@ shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-evidence=${1:?usage: tools/capture EVIDENCE}
+evidence=$(realpath --canonicalize-missing "${1:?usage: tools/capture EVIDENCE}")
 frame_hz=144
 every=5   # 2 1/12 steps apart, so the captured frames walk through twelve blend weights; the clip runs in real time
 frames=$DARG_BUILD/capture/frames

@@ -1,7 +1,8 @@
 # The system packages darg builds with on Debian 13, one per line: what CI's container installs and what
-# tools/install-packages installs for a developer. `name=version` locks a package that decides what the
-# program runs against; a bare name is only a tool, held in place by the container image's digest
-# (.github/workflows/pomar.yml).
+# tools/install-packages installs for a developer. `name=version` locks a package; a bare name is not locked
+# and takes whatever version Debian 13's archive serves on the day `apt-get update` runs, compiler and Mesa
+# included. The container image's digest (.github/workflows/pomar.yml) fixes only the starting filesystem,
+# not the package indexes fetched after it, so bare-named packages can change between runs.
 #
 # SDL3 3.2.10 is what the renderer spike proved (U-N7KCLZ2K4L2NWWTC). A bump of its version is a change of
 # its own, since the archive drops a version when it ships a fix, and CI fails until the line is edited.
