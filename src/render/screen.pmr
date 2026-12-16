@@ -1,0 +1,142 @@
+import "content/font"
+
+// The screen-space layer of the contract: flat rectangles and glyphs placed in pixels of the frame, drawn over the
+// scene after it, in linear light like it (a Colour's alpha blends them). A Screen holds what one frame shows
+// in this layer, as a DrawList holds the scene's; the renderer draws it in the order it was added, each quad over the
+// ones before. Positions are pixels from the frame's top left corner, x to the right and y down.
+//
+// Everything is a quad drawn from the font's sheet (GlyphAtlas): a glyph from its cell, a rectangle from the sheet's
+// cell of ink, so one shader and one draw call cover them and a quad that is added is drawn exactly as added. A
+// text is laid out and clipped here, in whole pixels, and not by the GPU, so what a frame shows is what the tests
+// read.
+pub struct Screen {
+    atlas:     *GlyphAtlas,
+    pub quads: Array[Quad],
+    vertices:  Array[f32],   // what the renderer builds of the quads each frame, kept to be reused
+}
+
+// An area of the frame in pixels.
+pub struct Rect {
+    pub x:      int,
+    pub y:      int,
+    pub width:  int,
+    pub height: int,
+}
+
+// A part of the sheet in texels from its top left corner; fractional where a clip cuts a magnified glyph part way
+// through a texel, which the sheet's nearest sampling then shows as the pixels left of it.
+pub struct Texels {
+    pub left:   f32,
+    pub top:    f32,
+    pub right:  f32,
+    pub bottom: f32,
+}
+
+// A rectangle of the frame filled with a part of the sheet, in a colour whose alpha is multiplied by the
+// sheet's coverage.
+pub struct Quad {
+    pub at:     Rect,
+    pub from:   Texels,
+    pub colour: Colour,
+}
+
+// Floats a quad takes once built for the GPU: two triangles of three vertices, each its place in the frame (2), its
+// place in the sheet (2) and its colour (4).
+let SCREEN_VERTEX_FLOATS = 8
+let QUAD_FLOATS          = 6 * SCREEN_VERTEX_FLOATS
+
+// The bytes Screen.with_cap takes for `most` quads.
+pub fn screen_bytes(most: int) -> int {
+    return (most * (#sizeof(Quad) + (QUAD_FLOATS * #sizeof(f32)))) + (2 * ALIGN_MOST)
+}
+
+// An empty layer with room for `most` quads, drawn from `atlas`, which must outlive the layer's use.
+// cost: screen_bytes(most) in allocator
+pub fn Screen.with_cap(allocator: *mut mem::Allocator, atlas: *GlyphAtlas, most: int) -> Screen {
+    return Screen(
+        atlas    = atlas,
+        quads    = Array[Quad].with_cap(mut allocator, most),
+        vertices = Array[f32].with_cap(mut allocator, most * QUAD_FLOATS),
+    )
+}
+
+// Empties the layer for the next frame, keeping its room.
+pub fn clear(screen: *mut Screen) {
+    mut screen.quads.clear()
+}
+
+// Adds `area` filled with `colour`. An area with no pixels adds nothing.
+// panics: the layer has no room left
+pub fn rect(screen: *mut Screen, area: Rect, colour: Colour) {
+    if area.width <= 0 or area.height <= 0 then return
+    let ink  = screen.atlas.font.cell_origin(screen.atlas.font.glyph_count())
+    let size = screen.atlas.font.cell
+    mut screen.push(Quad(at = area, from = Texels(left = f32(ink.x), top = f32(ink.y), right = f32(ink.x + size.width), bottom = f32(ink.y + size.height)), colour = colour))
+}
+
+// Adds `text` with its first glyph's top left corner at `x`, `y`, each pixel of the font `scale` pixels square,
+// in `colour`: a glyph after another to the right, and a line feed starting a line below at `x`. A code point
+// the font has no glyph for is drawn as its fallback glyph. Only what lies within `clip` is added, if there is one;
+// a glyph cut by it is cut to the pixel.
+// panics: scale is below 1, or the layer has no room left for the glyphs
+pub fn text(screen: *mut Screen, text: Str, x: int, y: int, scale: int, colour: Colour, clip: ?Rect = none) {
+    assert(scale >= 1, "a text is drawn at a scale of 1 or more, not ${scale}")
+    let font = &screen.atlas.font
+    let mut pen_x = x
+    let mut pen_y = y
+    text.chars({ code =>
+        if code == c'\n' {
+            set pen_x = x
+            set pen_y += font.cell.height * scale
+        } else {
+            mut screen.glyph(font.glyph_of(code), Rect(x = pen_x, y = pen_y, width = font.cell.width * scale, height = font.cell.height * scale), scale, colour, clip)
+            set pen_x += font.cell.width * scale
+        }
+    })
+}
+
+// The size `text` takes drawn at `scale`, from the first glyph's left edge and the first line's top to the last
+// glyph's right edge and the last line's bottom.
+pub fn measure(font: *font::Font, text: Str, scale: int) -> font::Size {
+    let mut widest = 0
+    let mut line   = 0
+    let mut lines  = 1
+    text.chars({ code =>
+        if code == c'\n' {
+            set widest = max(widest, line)
+            set line   = 0
+            set lines += 1
+        } else {
+            set line += 1
+        }
+    })
+    return font::Size(width = max(widest, line) * font.cell.width * scale, height = lines * font.cell.height * scale)
+}
+
+// The part of `area` that lies inside `clip`, if any of it does.
+pub fn intersect(area: Rect, clip: Rect) -> ?Rect {
+    let left   = max(area.x, clip.x)
+    let top    = max(area.y, clip.y)
+    let right  = min(area.x + area.width, clip.x + clip.width)
+    let bottom = min(area.y + area.height, clip.y + clip.height)
+    if right <= left or bottom <= top then return none
+    return Rect(x = left, y = top, width = right - left, height = bottom - top)
+}
+
+// Adds glyph `glyph` of the font filling `area`, which is the glyph's cell magnified by `scale`, cut to `clip`.
+fn glyph(screen: *mut Screen, glyph: int, area: Rect, scale: int, colour: Colour, clip: ?Rect) {
+    let shown = if let clip = clip then (area.intersect(clip) orelse return) else area
+    let cell  = screen.atlas.font.cell_origin(glyph)
+    let from  = f32(cell.x) + (f32(shown.x - area.x) / f32(scale))
+    let above = f32(cell.y) + (f32(shown.y - area.y) / f32(scale))
+    mut screen.push(Quad(
+        at     = shown,
+        from   = Texels(left = from, top = above, right = from + (f32(shown.width) / f32(scale)), bottom = above + (f32(shown.height) / f32(scale))),
+        colour = colour,
+    ))
+}
+
+// panics: the layer has no room left
+fn push(screen: *mut Screen, quad: Quad) {
+    assert(mut screen.quads.try_push(quad), "a screen layer takes no more than it was made with room for")
+}

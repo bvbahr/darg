@@ -1,0 +1,72 @@
+// A complete chase camera document, for the tests of every module that runs on it.
+pub let CHASE_VALID = """
+{
+  "pitch_deg": -12.0,
+  "distance": 7.5,
+  "look_height": 1.4,
+  "pitch_lowest_deg": -70.0,
+  "pitch_highest_deg": -2.0,
+  "distance_min": 3.5,
+  "distance_max": 25.0,
+  "heading_ease_seconds": 0.4,
+  "look_degrees_per_pixel": 0.12,
+  "stick_look_degrees_per_second": 120.0,
+  "zoom_step": 1.15,
+  "zoom_steps_per_second": 6.0,
+  "fov_deg": 55.0,
+  "near": 0.1,
+  "far": 1200.0
+}
+"""
+
+// The CHASE_VALID fixture, loaded.
+pub fn ChaseCamera.valid(arena: *mut mem::Arena) -> ChaseCamera {
+    let mut allocator = mut arena.allocator()
+    return ChaseCamera.parse(&mut allocator, CHASE_VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that CHASE_VALID with `from` replaced by `to` draws.
+fn chase_refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = CHASE_VALID.replace(&mut allocator, from, to)
+    assert(text != CHASE_VALID, "the edit did not apply")
+    if let _ = ChaseCamera.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_the_valid_chase_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let chase = ChaseCamera.valid(&mut arena)
+    assert(chase.pitch_deg == -12.0 and chase.distance == 7.5 and chase.look_height == 1.4)
+    assert(chase.heading_ease_seconds == 0.4 and chase.zoom_step == 1.15 and chase.far == 1200.0)
+}
+
+#alloc fn test_a_chase_distance_range_short_of_the_distance_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(chase_refusal(&mut arena, "\"distance_max\": 25.0", "\"distance_max\": 5.0") == "chase_camera: distance must be from distance_min to distance_max")
+    assert(chase_refusal(&mut arena, "\"distance_min\": 3.5", "\"distance_min\": 30.0") == "chase_camera: distance_min must be at most distance_max")
+}
+
+#alloc fn test_a_chase_pitch_range_that_leaves_no_up_or_the_wrong_way_round_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(chase_refusal(&mut arena, "\"pitch_lowest_deg\": -70.0", "\"pitch_lowest_deg\": -89.0") == "chase_camera: pitch_lowest_deg must be from -87.0 to 87.0")
+    assert(chase_refusal(&mut arena, "\"pitch_lowest_deg\": -70.0", "\"pitch_lowest_deg\": 0.0") == "chase_camera: pitch_lowest_deg must be at most pitch_highest_deg")
+    assert(chase_refusal(&mut arena, "\"pitch_deg\": -12.0", "\"pitch_deg\": 10.0") == "chase_camera: pitch_deg must be from pitch_lowest_deg to pitch_highest_deg")
+}
+
+// The followed point stands at the distance, so a lens that clips any distance in range is refused.
+#alloc fn test_a_chase_lens_that_clips_the_followed_point_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(chase_refusal(&mut arena, "\"near\": 0.1", "\"near\": 5.0") == "chase_camera: near must be below distance_min")
+    assert(chase_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 5.0") == "chase_camera: far must be above distance_max")
+    assert(chase_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 25.0") == "chase_camera: far must be above distance_max")
+}
+
+#alloc fn test_a_missing_and_an_unknown_chase_key_are_refused_by_name() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(chase_refusal(&mut arena, "\"look_height\": 1.4,", "") == "chase_camera: look_height is missing")
+    assert(chase_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 1200.0, \"roll_deg\": 0.0") == "chase_camera: roll_deg is not a key this document has")
+}

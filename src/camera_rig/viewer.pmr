@@ -1,9 +1,12 @@
 // Which camera the screen shows: the free camera, the one that chases what is driven, or the one that orbits the
 // showcased vehicle. The keys and the gamepad mean one or another, never two, since the free camera flies with the
 // keys and the triggers that drive: what the devices say goes to the camera shown, and the others hold still.
+import "content/chase_camera"
 import "content/course"
 import "content/free_camera"
 import "content/orbit_camera"
+import "input/bindings"
+import "sim/body_pose"
 import "sim/pose"
 
 // In the order the switch goes through them, from the last back to the first.
@@ -17,12 +20,14 @@ pub enum Shown {
 pub struct Viewer {
     pub shown: Shown,
     pub free:  View,
+    pub chase: Chase,
     pub orbit: Orbit,
 }
 
 // The tuning of the cameras that keep a state.
 pub struct Tunings {
     pub free:  free_camera::Tuning,
+    pub chase: chase_camera::ChaseCamera,
     pub orbit: orbit_camera::OrbitCamera,
 }
 
@@ -36,18 +41,25 @@ pub fn switched(viewer: Viewer, command: Command) -> Viewer {
         Shown.Chase => Shown.Orbit
         Shown.Orbit => Shown.Free
     }
-    return Viewer(shown = shown, free = viewer.free, orbit = viewer.orbit)
+    return Viewer(shown = shown, free = viewer.free, chase = viewer.chase, orbit = viewer.orbit)
 }
 
 // The viewer after `seconds` of `command`: the camera shown advanced by it if it keeps a state, and the others
-// held still; the chase camera follows the driven alone. The switch is switched's, read already. `targets` are
-// as View.advance takes them.
+// held still; the chase camera takes the chase view instead of a command, see followed. The switch is switched's,
+// read already. `targets` are as View.advance takes them.
 pub fn advance(viewer: Viewer, command: Command, seconds: f32, tunings: Tunings, course: course::Course, targets: []pose::Pose) -> Viewer {
     return if viewer.shown == {
-        Shown.Free  => Viewer(shown = viewer.shown, free = viewer.free.advance(command, seconds, tunings.free, course, targets), orbit = viewer.orbit)
+        Shown.Free  => Viewer(shown = viewer.shown, free = viewer.free.advance(command, seconds, tunings.free, course, targets), chase = viewer.chase, orbit = viewer.orbit)
         Shown.Chase => viewer
-        Shown.Orbit => Viewer(shown = viewer.shown, free = viewer.free, orbit = viewer.orbit.advance(command, seconds, tunings.orbit))
+        Shown.Orbit => Viewer(shown = viewer.shown, free = viewer.free, chase = viewer.chase, orbit = viewer.orbit.advance(command, seconds, tunings.orbit))
     }
+}
+
+// The viewer after `seconds` of the chase view `view`, the chase camera following `body` if it is the one shown,
+// and every camera held still otherwise.
+pub fn followed(viewer: Viewer, view: bindings::ChaseView, body: body_pose::BodyPose, seconds: f32, tunings: Tunings) -> Viewer {
+    if viewer.shown != Shown.Chase then return viewer
+    return Viewer(shown = viewer.shown, free = viewer.free, chase = viewer.chase.advance(view, body, seconds, tunings.chase), orbit = viewer.orbit)
 }
 
 // Whether what the devices say drives: only while the chase camera is shown.

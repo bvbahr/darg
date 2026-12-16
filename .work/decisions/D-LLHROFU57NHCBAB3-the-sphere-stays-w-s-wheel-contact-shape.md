@@ -4,7 +4,6 @@ date: 2026-12-16
 read_if:
   - changing the wheel's contact shape
 refs:
-  - .work/slice/U-OMJTIPX336RZR5EK-wheel-joint-fixture/DESIGN.md
   - physics/wheel_contact_test.pmr#attach
 ---
 

@@ -1,0 +1,17 @@
+{
+  "pitch_deg": -12.0,
+  "distance": 7.5,
+  "look_height": 1.4,
+  "pitch_lowest_deg": -70.0,
+  "pitch_highest_deg": -2.0,
+  "distance_min": 3.5,
+  "distance_max": 25.0,
+  "heading_ease_seconds": 0.4,
+  "look_degrees_per_pixel": 0.12,
+  "stick_look_degrees_per_second": 120.0,
+  "zoom_step": 1.15,
+  "zoom_steps_per_second": 6.0,
+  "fov_deg": 55.0,
+  "near": 0.1,
+  "far": 1200.0
+}

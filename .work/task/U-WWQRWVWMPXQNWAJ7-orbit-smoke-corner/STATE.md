@@ -1,0 +1,54 @@
+---
+phase: execute
+parent: U-OTZ33ADLNWQZB23E
+owner:
+  - claude
+created: 2026-12-16
+success_criteria:
+  - the corner is chosen from the scene's own sky or horizon, or a retuning that moves it fails with the reason stated in the tuning's own test
+  - The PR into pomar is merged after an astra review, with a learning on the five dimensions
+---
+
+# task/orbit-smoke-corner
+
+## Purpose
+The orbit smoke's sky check holds when the orbit camera is retuned or scenery stands behind the showcase, or fails naming the tuning, not a test assumption.
+
+## Scope
+In: TODO
+Out: TODO
+
+## Context & constraints
+TODO: what is already true, what must stay true, resources available.
+
+### Origin
+Promoted from backlog: B-2GOSRM6PNZ6K6DDA Make the orbit smoke's corner check robust to retuning and scenery
+
+### Why
+The smoke's top-left corner is sky only for the shipped orbit opening, so retuning content/orbit_camera.json or putting scenery behind the showcase can fail it (D-S4BGFJIQWUYDF4B5); it names the corner, but the cause is then a test assumption.
+
+### Done-when
+- the corner is chosen from the scene's own sky or horizon, or a retuning that moves it fails with the reason stated in the tuning's own test
+
+### Notes
+TODO
+
+
+## Next
+<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
+     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+
+## Evidence
+<!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+## Harvest
+<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
+     - [ ] decision: …   → record decision
+     - [ ] learning: …   → record learning
+     - [ ] backlog: …    → record backlog
+     - [ ] process: …    → retrospective (change the process, or drop it)
+-->
+
+## Log
+- 2026-12-16 initialized
+- 2026-12-16 phase initialize → execute

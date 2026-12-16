@@ -1,5 +1,6 @@
 import "std/json"
 import "std/vecmath"
+import "content/chase_camera"
 import "content/glb"
 import "content/free_camera"
 import "content/materials"
@@ -94,11 +95,11 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
 }
 
 // A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
-// tuning, scene, controls, world settings, materials, the free camera, the orbit camera and the vehicle tuning, refuses it with once
+// tuning, scene, controls, world settings, materials, the free, chase and orbit cameras and the vehicle tuning, refuses it with once
 // it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [8]Str,
+    refusal: [9]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -122,6 +123,7 @@ struct Dense {
             "world_settings:  appears more than once",
             "materials:  appears more than once",
             "free_camera:  appears more than once",
+            "chase_camera:  appears more than once",
             "orbit_camera:  appears more than once",
             "vehicle_tuning:  appears more than once",
         ]),
@@ -132,6 +134,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
@@ -143,6 +146,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
@@ -153,6 +157,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
@@ -163,6 +168,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
@@ -174,6 +180,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "",
             "free_camera: tuning is missing",
+            "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
@@ -200,13 +207,14 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [8]Str = [
+let TOP_MISSING: [9]Str = [
     "tuning: step_hz is missing",
     "scene: window is missing",
     "controls: keys is missing",
     "world_settings: gravity is missing",
     "materials: tyre is missing",
     "free_camera: tuning is missing",
+    "chase_camera: pitch_deg is missing",
     "orbit_camera: yaw_deg is missing",
     "vehicle_tuning: steering is missing",
 ]
@@ -235,6 +243,9 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
             let _ = free_camera::FreeCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
         6 => {
+            let _ = chase_camera::ChaseCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        7 => {
             let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
         else => {

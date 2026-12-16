@@ -1,0 +1,120 @@
+import "vendor/gl"
+
+let SCREEN_VERTEX = """
+#version 330 core
+layout(location = 0) in vec2 a_position;
+layout(location = 1) in vec2 a_texel;
+layout(location = 2) in vec4 a_colour;
+uniform vec2 frame_size;
+out vec2 v_texel;
+out vec4 v_colour;
+void main() {
+    gl_Position = vec4((a_position.x / frame_size.x * 2.0) - 1.0, 1.0 - (a_position.y / frame_size.y * 2.0), 0.0, 1.0);
+    v_texel = a_texel;
+    v_colour = a_colour;
+}
+
+"""
+
+// The colour is linear light, blended into the linear frame, so the text's colour is encoded to sRGB once with
+// the scene and a translucent panel mixes with what it covers in linear light too.
+let SCREEN_FRAGMENT = """
+#version 330 core
+in vec2 v_texel;
+in vec4 v_colour;
+uniform sampler2D sheet;
+out vec4 result;
+void main() {
+    float coverage = texture(sheet, v_texel / vec2(textureSize(sheet, 0))).r;
+    result = vec4(v_colour.rgb, v_colour.a * coverage);
+}
+
+"""
+
+// The shader that draws a Screen, and the buffer its quads are streamed through every frame.
+own struct ScreenPass {
+    program:       u32,
+    frame_size_at: i32,
+    vao:           u32,
+    vbo:           u32,
+}
+
+// Compiles the shader.
+// needs: the window's GL context current
+// cost: the allocator holds the uniform names, and the compiler's log on failure
+#alloc fn ScreenPass.open(allocator: *mut mem::Allocator) -> own ScreenPass | gl::ShaderFailed {
+    let program = #alloc gl::program(mut allocator, SCREEN_VERTEX, SCREEN_FRAGMENT) orelse return
+    #unsafe gl::use_program(program)
+    #unsafe gl::uniform1i(gl::uniform(mut allocator, program, "sheet"), 0)   // texture unit 0
+    let vao = #alloc gl::gen_vertex_array()
+    let vbo = #alloc gl::gen_buffer()
+    #unsafe gl::bind_vertex_array(vao)
+    #unsafe gl::bind_buffer(gl::ARRAY_BUFFER, vbo)
+    let stride = SCREEN_VERTEX_FLOATS * 4
+    gl::attrib_f32(0, 2, stride,  0)
+    gl::attrib_f32(1, 2, stride,  8)
+    gl::attrib_f32(2, 4, stride, 16)
+    return ScreenPass(program = program, frame_size_at = gl::uniform(mut allocator, program, "frame_size"), vao = vao, vbo = vbo)
+}
+
+// Draws `screen`'s quads over the frame bound, which is `frame` pixels, blended in the order they were added.
+// needs: the window's GL context current
+#alloc fn draw(pass: *ScreenPass, frame: Frame, screen: *mut Screen) {
+    if screen.quads.len() == 0 then return
+    mut screen.build_vertices()
+    #unsafe gl::disable(gl::DEPTH_TEST)
+    #unsafe gl::disable(gl::CULL_FACE)
+    #unsafe gl::enable(gl::BLEND)
+    #unsafe gl::blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA)
+    #unsafe gl::use_program(pass.program)
+    #unsafe gl::uniform2f(pass.frame_size_at, f32(frame.width), f32(frame.height))
+    #unsafe gl::active_texture(gl::TEXTURE0)
+    #unsafe gl::bind_texture(gl::TEXTURE_2D, screen.atlas.texture)
+    #unsafe gl::bind_vertex_array(pass.vao)
+    #unsafe gl::bind_buffer(gl::ARRAY_BUFFER, pass.vbo)
+    #alloc gl::buffer_f32(gl::ARRAY_BUFFER, screen.vertices, gl::DYNAMIC_DRAW)
+    gl::draw(gl::TRIANGLES, 0, screen.quads.len() * 6)
+    #unsafe gl::disable(gl::BLEND)
+}
+
+// Frees the shader and the buffer.
+fn close(pass: own ScreenPass) {
+    #unsafe gl::delete_program(pass.program)
+    #unsafe gl::delete_vertex_arrays(1, &pass.vao)
+    #unsafe gl::delete_buffers(1, &pass.vbo)
+    #unsafe forget(own pass)
+}
+
+// Lays the quads out as the vertices the shader reads, two triangles for each, in the order of the quads.
+fn build_vertices(screen: *mut Screen) {
+    mut screen.vertices.clear()
+    for quad in screen.quads {
+        let left               = f32(quad.at.x)
+        let top                = f32(quad.at.y)
+        let right              = f32(quad.at.x + quad.at.width)
+        let bottom             = f32(quad.at.y + quad.at.height)
+        let corners: [4]Corner = [
+            Corner(x = left,  y = top,    sheet_x = quad.from.left,  sheet_y = quad.from.top),
+            Corner(x = right, y = top,    sheet_x = quad.from.right, sheet_y = quad.from.top),
+            Corner(x = right, y = bottom, sheet_x = quad.from.right, sheet_y = quad.from.bottom),
+            Corner(x = left,  y = bottom, sheet_x = quad.from.left,  sheet_y = quad.from.bottom),
+        ]
+        let order: [6]int = [0, 1, 2, 0, 2, 3]
+        for index in order {
+            let corner = corners[index]
+            let rgb    = quad.colour.linear
+            let floats: [SCREEN_VERTEX_FLOATS]f32 = [corner.x, corner.y, corner.sheet_x, corner.sheet_y, rgb.x, rgb.y, rgb.z, quad.colour.alpha]
+            for value in floats {
+                assert(mut screen.vertices.try_push(value), "the vertices have room for every quad")
+            }
+        }
+    }
+}
+
+// One corner of a quad: where it is in the frame and where in the sheet.
+struct Corner {
+    x:       f32,
+    y:       f32,
+    sheet_x: f32,
+    sheet_y: f32,
+}

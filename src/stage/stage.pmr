@@ -2,7 +2,6 @@
 // standing still beside it, all drawn through the render contract under a camera the caller places. How it all
 // looks comes from the scene document, the course's shapes and colours from the course, and the vehicle's from
 // the pack.
-import "std/math32"
 import "std/vecmath"
 import "assets/vehicle_look"
 import "content/course"
@@ -98,14 +97,6 @@ pub #alloc fn Stage.build(
 // The middle of the showcased vehicle as it is drawn, in the world: where the orbit camera looks.
 pub fn showcase_centre(stage: *Stage) -> vecmath::Vec3 {
     return stage.centre
-}
-
-// The camera the scene places: it keeps the scene's offset from the stand-in at `at` and looks at it, on a frame
-// `aspect` wide per unit high.
-pub fn chase_camera(stage: *Stage, at: pose::Pose, aspect: f32) -> render::Camera {
-    let camera = stage.look.camera
-    let lens   = render::Lens(fov = camera.fov_degrees * (math32::PI / 180.0), near = camera.near, far = camera.far)
-    return render::Camera.looking(at.position + camera.offset, at.position, lens, aspect)
 }
 
 // Draws one frame under `camera` through `list`, which holds draws_most of the vehicle and the course the stage

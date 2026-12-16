@@ -64,3 +64,4 @@ PR into pomar, green CI, merge
 - 2026-12-16 rig, mounts and place, vehicle tuning, steering section, golden shares and tests written; launch tests moved to 240/8
 - 2026-12-16 merged origin/pomar (input, override-merge: tuning.json keeps both sides); astra's seven fixes
 - 2026-12-16 phase execute → finalize
+- 2026-12-16 merged origin/pomar (chase camera #41, render text #40): main.pmr's Content and DOCUMENTS and main_test's loader tables keep the chase camera and the vehicle tuning both

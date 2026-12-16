@@ -1,0 +1,77 @@
+// The chase camera's values, loaded from content/chase_camera.json: where it stands behind what it follows, how
+// fast it swings round after it, how far a drag, the stick and the zoom may take it, and what it sees. Its
+// bindings are controls.json's, which input resolves; this document holds only the camera's own figures. The
+// camera is view state, not simulation state, so its document is apart from the tuning the simulation runs on.
+import "content/free_camera"
+import "content/reader"
+
+// Angles are in degrees; the pitch is the camera's look above the horizon, so one below zero looks down on what
+// it follows from above it.
+pub struct ChaseCamera {
+    pub pitch_deg:                     f32,   // the pitch it stands at when not turned by hand
+    pub distance:                      f32,   // m behind what it follows, when not zoomed by hand
+    pub look_height:                   f32,   // m above the followed body's origin that it looks at
+    pub pitch_lowest_deg:              f32,   // the farthest it may look down
+    pub pitch_highest_deg:             f32,   // the farthest it may look up
+    pub distance_min:                  f32,   // m, the nearest it may zoom
+    pub distance_max:                  f32,   // m, the farthest
+    pub heading_ease_seconds:          f32,   // s, the time constant of its swing round to the heading it follows
+    pub look_degrees_per_pixel:        f32,   // a drag's turn for each pixel the mouse moves
+    pub stick_look_degrees_per_second: f32,   // the stick's turn at full deflection
+    pub zoom_step:                     f32,   // how much one wheel notch scales the distance
+    pub zoom_steps_per_second:         f32,   // the notches a second the zoom buttons give
+    pub fov_deg:                       f32,   // vertical field of view
+    pub near:                          f32,   // m, the nearest depth drawn
+    pub far:                           f32,   // m, the farthest
+}
+
+pub let DOCUMENT = "chase_camera"
+
+// Reads the text of the chase camera's document whole, or says which key is wrong.
+pub fn ChaseCamera.parse(allocator: *mut mem::Allocator, text: Str) -> ChaseCamera | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let limit = f64(free_camera::PITCH_LIMIT_MOST)
+    let chase = ChaseCamera(
+        pitch_deg                     = mut root.float("pitch_deg", -limit, limit) orelse return,
+        distance                      = mut root.float("distance", 0.01, 10000.0) orelse return,
+        look_height                   = mut root.float("look_height", 0.0, 100.0) orelse return,
+        pitch_lowest_deg              = mut root.float("pitch_lowest_deg", -limit, limit) orelse return,
+        pitch_highest_deg             = mut root.float("pitch_highest_deg", -limit, limit) orelse return,
+        distance_min                  = mut root.float("distance_min", 0.01, 10000.0) orelse return,
+        distance_max                  = mut root.float("distance_max", 0.01, 10000.0) orelse return,
+        heading_ease_seconds          = mut root.float("heading_ease_seconds", 0.01, 10.0) orelse return,
+        look_degrees_per_pixel        = mut root.float("look_degrees_per_pixel", 0.001, 10.0) orelse return,
+        stick_look_degrees_per_second = mut root.float("stick_look_degrees_per_second", 1.0, 1000.0) orelse return,
+        zoom_step                     = mut root.float("zoom_step", 1.001, 10.0) orelse return,
+        zoom_steps_per_second         = mut root.float("zoom_steps_per_second", 0.1, 100.0) orelse return,
+        fov_deg                       = mut root.float("fov_deg", 1.0, 170.0) orelse return,
+        near                          = mut root.float("near", 0.001, 100.0) orelse return,
+        far                           = mut root.float("far", 1.0, 100000.0) orelse return,
+    )
+    agreeing(&root, chase) orelse return
+    root.finish()          orelse return
+    return chase
+}
+
+// Whether the values of `chase` agree with each other: each range the right way round, the rest pose in its
+// range and the depth range around every distance the camera may stand at, so the followed point is never clipped.
+fn agreeing(root: *reader::Reader, chase: ChaseCamera) -> Nothing | reader::Invalid {
+    if chase.pitch_lowest_deg > chase.pitch_highest_deg {
+        return root.breaks("pitch_lowest_deg", "be at most pitch_highest_deg")
+    }
+    if chase.pitch_deg < chase.pitch_lowest_deg or chase.pitch_deg > chase.pitch_highest_deg {
+        return root.breaks("pitch_deg", "be from pitch_lowest_deg to pitch_highest_deg")
+    }
+    if chase.distance_min > chase.distance_max {
+        return root.breaks("distance_min", "be at most distance_max")
+    }
+    if chase.distance < chase.distance_min or chase.distance > chase.distance_max {
+        return root.breaks("distance", "be from distance_min to distance_max")
+    }
+    if chase.near >= chase.distance_min {
+        return root.breaks("near", "be below distance_min")
+    }
+    if chase.far <= chase.distance_max {
+        return root.breaks("far", "be above distance_max")
+    }
+}
