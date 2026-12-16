@@ -1,0 +1,370 @@
+// What a wheel's contact shape does to a loaded, sprung wheel at the 4x4's speeds (task U-XFJAABKFC6CK4LMK, from
+// B-HZ26FXG2CLKK63SO): one corner of the 4x4 (its road wheel on a Box3D wheel joint, carrying its share of the chassis) is
+// rolled over flat ground at three speeds, at three step rates, for each shape that can be the wheel's contact, and
+// every run says how far the chassis point rises and falls and in how many steps the wheel bore on nothing.
+//
+// Measured, not judged: the tests assert only that a run is well formed (finite, the wheel on the ground before the roll,
+// the distance covered), never a limit on the figures, which are for W and the owner to read. Each test prints one table
+// row per run; the rows are the task's Evidence, and
+//
+//     physics/box3d.sh build && tools/pomar test physics --run wheel_contact -v
+//
+// prints them again.
+//
+// The shapes are the ones Box3D at the pin offers for a wheel. A rounded hull is not among them: a hull has no radius
+// (b3HullData has an inner radius only, b3ShapeDef none), and the shape types are capsule, compound, height field, hull,
+// mesh and sphere, so there is nothing to round a cylinder with.
+//
+// The rig is the wheel seam's, for one wheel (DESIGN.md of U-OMJTIPX336RZR5EK): a chassis point the 4x4's chassis mass
+// over four, locked against turning and sideways, on a wheel joint whose frames turn x to up and z to the axle, whose spring
+// is derived from the wanted body frequency and damping on the joint's reduced mass. The chassis point is held at the
+// roll's speed along the road, as a car's whole mass holds it, so what moves it vertically is the wheel alone; the wheel
+// rolls free, with no motor.
+import "std/math32"
+import "std/vecmath"
+import "box3d"
+
+use box3d
+
+// ---- the 4x4's corner (DESIGN.md "The box car", "Suspension"; skelly's figures as S2's golden has them) ------------------
+
+let GRAVITY: f32                  = -9.81
+let CHASSIS_MASS: f32             = 1580.6 / 4.0   // the chassis body's mass (not the whole car's) over its four wheels
+let WHEEL_RADIUS: f32             = 0.375          // S2's rolling radius
+let WHEEL_WIDTH: f32              = 0.1875
+let WHEEL_MASS: f32               = 26.6
+let WHEEL_SPIN_INERTIA: f32       = 1.870          // a disc of the tyre: m r^2 / 2
+let WHEEL_TRANSVERSE_INERTIA: f32 = 1.013          // m (3 r^2 + w^2) / 12
+let TYRE_FRICTION: f32            = 0.775          // the mean of skelly's 0.75 lateral and 0.80 longitudinal
+let GROUND_FRICTION: f32          = 1.0
+let BODY_HERTZ: f32               = 2.0            // skelly's RAYCAST_TUNING ride
+let BODY_DAMPING: f32             = 0.7
+let TRAVEL: f32                   = 0.2            // droop and bump from static, from the 0.4 m of articulation
+let SUB_STEPS: i32                = 4              // DESIGN's: the world keeps 4
+let TAU: f32                      = 6.2831855
+
+// How far above the wheel's anchor the chassis point sits: arbitrary, as the chassis has no shape and the anchor lies on
+// the suspension axis through it, so no lever arm is made of it.
+let CHASSIS_ABOVE_ANCHOR: f32 = 0.3
+
+// ---- the roll ------------------------------------------------------------------------------------------------------------
+
+let RATES          = [60, 120, 240]
+let SPEEDS: [3]f32 = [5.0, 15.0, 30.0]   // a crawl, a track and a road speed of the 4x4, in m/s
+
+let SETTLE_SECONDS: f32 = 1.0
+let RUN_UP_SECONDS: f32 = 2.0     // rolled before the measure begins: the spring's ring from the launch is gone by then
+let DISTANCE: f32       = 100.0   // metres measured
+// The ground is a box this long from its middle; the roll starts near its far end: at 30 m/s the run-up and the measure
+// cover 160 m.
+let GROUND_HALF_LENGTH: f32 = 150.0
+let START_Z: f32            = -145.0
+// How far past its stops the suspension may be seen: the stops are soft.
+let TRAVEL_SLACK: f32 = 0.05
+let CONTACT_CAPACITY  = 8
+// How far along the road the hub may lie from the chassis point before the wheel counts as left behind. The joint holds
+// it there, but a faceted wheel dragged at a held speed stretches it (the table's trail column, 0.47 m at most); a wheel
+// that is off the joint falls behind by the run-up's distance at least.
+let HUB_TRAIL_LIMIT: f32 = 2.0
+
+enum WheelShape { Cylinder, Capsule, Sphere }
+
+fn name_of(shape: WheelShape) -> Str {
+    return if shape == {
+        WheelShape.Cylinder => "cylinder hull, 32 sides"
+        WheelShape.Capsule  => "capsule along the axle"
+        WheelShape.Sphere   => "sphere"
+    }
+}
+
+struct Corner {
+    world:   WorldId,
+    chassis: BodyId,
+    wheel:   BodyId,
+    rate:    int,
+}
+
+// What one roll measured over the distance.
+struct Measured {
+    steps:         int,
+    chassis_swing: f32,   // the chassis point's vertical peak to peak, in metres
+    hub_swing:     f32,   // the wheel's centre's, in metres
+    lost_steps:    int,   // steps in which no contact of the wheel bore on anything
+    hub_trail:     f32,   // the most the hub lay behind or ahead of the chassis point along the road, in metres
+    spin_ratio:    f32,   // the wheel's mean spin over the speed it rolls at over its radius: 1 is rolling without slip
+}
+
+// ---- the corner's numbers, computed from the spec ---------------------------------------------------------------------------
+
+// The joint's reduced mass: the wheel joint's spring is a soft constraint on it. Both anchors lie on the suspension axis
+// through their body's centre, so no turning adds to it.
+fn reduced_mass() -> f32 {
+    return 1.0 / ((1.0 / CHASSIS_MASS) + (1.0 / WHEEL_MASS))
+}
+
+// The spring and damper the body feels are the joint's scaled by the reduced mass over the chassis mass.
+fn joint_scale() -> f32 {
+    return sqrt(CHASSIS_MASS / reduced_mass())
+}
+
+// How far the wheel sits above the spring's free position under the chassis's weight.
+fn static_sag() -> f32 {
+    let omega = TAU * BODY_HERTZ
+    return -GRAVITY / (omega * omega)
+}
+
+fn product(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+    return friction_a * friction_b
+}
+
+// ---- building ---------------------------------------------------------------------------------------------------------------
+
+fn shape_def(friction: f32) -> ShapeDef {
+    let mut def = #unsafe default_shape_def()
+    set def.base_material.friction = friction
+    return def
+}
+
+fn disc_inertia() -> MassData {
+    // The wheel's body is turned so that its y is the axle (see `Corner.build`), so the spin is about y.
+    return MassData(
+        mass    = WHEEL_MASS,
+        center  = vecmath::ZERO3,
+        inertia = Matrix3(
+            cx = vecmath::Vec3(WHEEL_TRANSVERSE_INERTIA, 0.0, 0.0),
+            cy = vecmath::Vec3(0.0, WHEEL_SPIN_INERTIA, 0.0),
+            cz = vecmath::Vec3(0.0, 0.0, WHEEL_TRANSVERSE_INERTIA),
+        ),
+    )
+}
+
+// The chassis point has no shape: a mass, and an inertia nothing turns it with.
+fn point_mass() -> MassData {
+    return MassData(
+        mass    = CHASSIS_MASS,
+        center  = vecmath::ZERO3,
+        inertia = Matrix3(cx = vecmath::Vec3(1.0, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0)),
+    )
+}
+
+// The wheel's contact shape, about its body's y axis, which is the axle.
+#alloc fn attach(wheel: BodyId, shape: WheelShape) {
+    let def = shape_def(TYRE_FRICTION)
+    if shape == {
+        WheelShape.Cylinder => {
+            let hull = (#alloc create_cylinder(WHEEL_WIDTH, WHEEL_RADIUS, -0.5 * WHEEL_WIDTH, CYLINDER_MAX_SIDES)) orelse panic("Box3D made no cylinder")
+            let _ = #alloc create_hull_shape(wheel, &def, hull) orelse panic("the cylinder hull was refused")
+            #unsafe destroy_hull(hull)
+        }
+        WheelShape.Capsule => {
+            let capsule = Capsule(center1 = vecmath::Vec3(0.0, -0.5 * WHEEL_WIDTH, 0.0), center2 = vecmath::Vec3(0.0, 0.5 * WHEEL_WIDTH, 0.0), radius = WHEEL_RADIUS)
+            let _ = #alloc create_capsule_shape(wheel, &def, &capsule) orelse panic("the capsule was refused")
+        }
+        WheelShape.Sphere => {
+            let sphere = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
+            let _ = #alloc create_sphere_shape(wheel, &def, &sphere) orelse panic("the sphere was refused")
+        }
+    }
+    // The shapes' own densities stand for nothing: the wheel weighs what the 4x4's does.
+    #unsafe body_set_mass_data(wheel, disc_inertia())
+}
+
+// A turn about z of a quarter circle, which takes the wheel body's y to the world's x.
+fn axle_to_x() -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::Vec3(0.0, 0.0, 1.0), -0.25 * TAU)
+}
+
+// The frames' turn: x to up, z to the axle (the 120 degree turn about (1, 1, 1)).
+fn axes_to_world() -> vecmath::Quat {
+    return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
+}
+
+#alloc fn Corner.build(shape: WheelShape, rate: int) -> Corner {
+    let mut world_def = #unsafe default_world_def()
+    set world_def.gravity           = vecmath::Vec3(0.0, GRAVITY, 0.0)
+    set world_def.enable_sleep      = false
+    set world_def.worker_count      = 1
+    set world_def.friction_callback = product
+    let world                       = #alloc #unsafe create_world(&world_def)
+
+    // The ground: a long, wide box with its top at y 0.
+    let mut ground_def = #unsafe default_body_def()
+    set ground_def.body_type = BODY_STATIC
+    set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
+    let ground               = #alloc #unsafe create_body(world, &ground_def)
+    let ground_hull          = (BoxHull.of_box(5.0, 1.0, GROUND_HALF_LENGTH)) orelse panic("the box hull was refused")
+    let ground_shape         = shape_def(GROUND_FRICTION)
+    let _ = #alloc create_hull_shape(ground, &ground_shape, &ground_hull.base) orelse panic("the ground was refused")
+
+    // The anchor is where the spring is free, the sag below where the wheel rests: its hub at the wheel's radius.
+    let anchor_height = WHEEL_RADIUS - static_sag()
+    let mut chassis_def = #unsafe default_body_def()
+    set chassis_def.body_type    = BODY_DYNAMIC
+    set chassis_def.position     = vecmath::Vec3(0.0, anchor_height + CHASSIS_ABOVE_ANCHOR, START_Z)
+    set chassis_def.motion_locks = MotionLocks(linear_x = true, linear_y = false, linear_z = false, angular_x = true, angular_y = true, angular_z = true)
+    let chassis                  = #alloc #unsafe create_body(world, &chassis_def)
+    #unsafe body_set_mass_data(chassis, point_mass())
+
+    let mut wheel_def = #unsafe default_body_def()
+    set wheel_def.body_type           = BODY_DYNAMIC
+    set wheel_def.position            = vecmath::Vec3(0.0, WHEEL_RADIUS, START_Z)
+    set wheel_def.rotation            = axle_to_x()
+    set wheel_def.allow_fast_rotation = true
+    let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
+    #alloc attach(wheel, shape)
+
+    let sag = static_sag()
+    let mut joint_def = #unsafe default_wheel_joint_def()
+    set joint_def.base.body_id_a     = chassis
+    set joint_def.base.body_id_b     = wheel
+    set joint_def.base.local_frame_a = Transform(p = vecmath::Vec3(0.0, -CHASSIS_ABOVE_ANCHOR, 0.0), q = axes_to_world())
+    // Frame B in the world is the wheel's turn times its own: the same axes as frame A's.
+    set joint_def.base.local_frame_b       = Transform(p = vecmath::ZERO3, q = vecmath::conjugate(axle_to_x()) * axes_to_world())
+    set joint_def.enable_suspension_spring = true
+    set joint_def.suspension_hertz         = BODY_HERTZ * joint_scale()
+    set joint_def.suspension_damping_ratio = BODY_DAMPING * joint_scale()
+    set joint_def.enable_suspension_limit  = true
+    set joint_def.lower_suspension_limit   = sag - TRAVEL
+    set joint_def.upper_suspension_limit   = sag + TRAVEL
+    let _ = #alloc #unsafe create_wheel_joint(world, &joint_def)
+    return Corner(world = world, chassis = chassis, wheel = wheel, rate = rate)
+}
+
+// ---- stepping and reading --------------------------------------------------------------------------------------------------
+
+#alloc fn step(corner: Corner) {
+    #alloc #unsafe world_step(corner.world, 1.0 / f32(corner.rate), SUB_STEPS)
+}
+
+fn chassis_position(corner: Corner) -> vecmath::Vec3 {
+    return #unsafe body_get_position(corner.chassis)
+}
+
+fn is_finite3(v: vecmath::Vec3) -> bool {
+    return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
+}
+
+// What the sub-steps of the last step pushed along the normals of every contact of the wheel: above zero when some
+// manifold point bore on something. A contact that is only near and was not pushed on adds nothing.
+fn wheel_impulse(corner: Corner) -> f32 {
+    let mut contacts = [CONTACT_CAPACITY]ContactData(fill = ContactData(
+        contact_id     = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        shape_id_b     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        manifolds      = none,
+        manifold_count = 0,
+    ))
+    let found = #unsafe body_get_contact_data(corner.wheel, &mut contacts[0], i32(CONTACT_CAPACITY))
+    let mut total: f32 = 0.0
+    for i in 0..int(found) {
+        set total = total + #unsafe total_normal_impulse(contacts[i])
+    }
+    return total
+}
+
+// How far above its anchor the wheel is. The wheel joint has no getter for it; the chassis is never turned and both frames
+// sit on the suspension axis, so it is the hub's height over the anchor, the chassis point less CHASSIS_ABOVE_ANCHOR.
+fn travel(corner: Corner) -> f32 {
+    let chassis = #unsafe body_get_position(corner.chassis)
+    let hub     = #unsafe body_get_position(corner.wheel)
+    return hub.y - (chassis.y - CHASSIS_ABOVE_ANCHOR)
+}
+
+// Settles the wheel on its spring, then sets the chassis point and the wheel rolling at `speed` along +z.
+#alloc fn settle_and_launch(corner: Corner, speed: f32) {
+    for _ in 0..int(SETTLE_SECONDS * f32(corner.rate)) {
+        #alloc step(corner)
+    }
+    assert(wheel_impulse(corner) > 0.0, "the wheel stands on nothing after the settle")
+    let sag  = static_sag()
+    let drop = travel(corner)
+    assert(abs(drop - sag) <= (0.2 * sag), "the wheel rests ${drop} m above its anchor, the spring's sag is ${sag} m")
+    #alloc #unsafe body_set_linear_velocity(corner.wheel, vecmath::Vec3(0.0, 0.0, speed))
+    #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::Vec3(speed / WHEEL_RADIUS, 0.0, 0.0))
+    #alloc hold_speed(corner, speed)
+}
+
+// The chassis point keeps the roll's speed along the road, whatever the wheel gives it: the whole car's mass does.
+#alloc fn hold_speed(corner: Corner, speed: f32) {
+    let rising = #unsafe body_get_linear_velocity(corner.chassis)
+    #alloc #unsafe body_set_linear_velocity(corner.chassis, vecmath::Vec3(0.0, rising.y, speed))
+}
+
+// Rolls the corner from rest for `RUN_UP_SECONDS` and then `DISTANCE` metres more, and measures the second stretch.
+#alloc fn roll(corner: Corner, speed: f32) -> Measured {
+    #alloc settle_and_launch(corner, speed)
+    let start  = chassis_position(corner).z + (RUN_UP_SECONDS * speed)
+    let finish = start + DISTANCE
+    // A run that makes no headway ends here, and fails below on the distance.
+    let step_cap = int((RUN_UP_SECONDS + (DISTANCE / speed)) * f32(corner.rate) * 1.5)
+    let mut steps       = 0
+    let mut taken       = 0
+    let mut lost        = 0
+    let mut spin: f32   = 0.0
+    let mut trail: f32  = 0.0
+    let mut lowest      = math32::INF
+    let mut highest     = math32::NEG_INF
+    let mut hub_lowest  = math32::INF
+    let mut hub_highest = math32::NEG_INF
+    for _ in 0..step_cap {
+        #alloc hold_speed(corner, speed)
+        #alloc step(corner)
+        set taken    = taken + 1
+        let chassis  = chassis_position(corner)
+        let hub      = #unsafe body_get_position(corner.wheel)
+        let spinning = (#unsafe body_get_angular_velocity(corner.wheel)).x
+        let impulse  = wheel_impulse(corner)
+        assert(is_finite3(chassis) and is_finite3(hub), "the roll left finite numbers after ${taken} steps")
+        assert(math32::is_finite(spinning) and math32::is_finite(impulse), "the wheel's spin ${spinning} or contact impulse ${impulse} is not finite after ${taken} steps")
+        // The joint holds the wheel under the chassis point every step, the run-up included: a wheel left behind is a rig that came apart, however finite.
+        assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
+        assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${taken} steps")
+        if chassis.z >= finish {
+            break
+        }
+        if chassis.z >= start {
+            set steps       = steps + 1
+            set lowest      = min(lowest, chassis.y)
+            set highest     = max(highest, chassis.y)
+            set hub_lowest  = min(hub_lowest, hub.y)
+            set hub_highest = max(hub_highest, hub.y)
+            set spin        = spin + spinning
+            set trail       = max(trail, abs(hub.z - chassis.z))
+            if impulse <= 0.0 {
+                set lost = lost + 1
+            }
+        }
+    }
+    assert(steps > 0, "the measured stretch held no step")
+    assert(chassis_position(corner).z >= finish, "the roll covered ${chassis_position(corner).z - START_Z} of ${(RUN_UP_SECONDS * speed) + DISTANCE} m")
+    return Measured(steps = steps, chassis_swing = highest - lowest, hub_swing = hub_highest - hub_lowest, lost_steps = lost, hub_trail = trail, spin_ratio = (spin / f32(steps)) * (WHEEL_RADIUS / speed))
+}
+
+// ---- the table ---------------------------------------------------------------------------------------------------------------
+
+fn millimetres(metres: f32) -> Fixed {
+    return Fixed.from(f64(metres * 1000.0), 3)
+}
+
+#alloc fn measure(shape: WheelShape) {
+    for rate in RATES {
+        for speed in SPEEDS {
+            let corner   = #alloc Corner.build(shape, rate)
+            let measured = #alloc roll(corner, speed)
+            println("| ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_ratio), 3)} |")
+            #unsafe destroy_world(corner.world)
+        }
+    }
+}
+
+#alloc fn test_wheel_contact_cylinder_hull() {
+    #alloc measure(WheelShape.Cylinder)
+}
+
+#alloc fn test_wheel_contact_capsule() {
+    #alloc measure(WheelShape.Capsule)
+}
+
+#alloc fn test_wheel_contact_sphere() {
+    #alloc measure(WheelShape.Sphere)
+}

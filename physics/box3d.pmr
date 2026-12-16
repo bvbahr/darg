@@ -35,6 +35,44 @@ pub struct Aabb      { pub lower_bound: vecmath::Vec3, pub upper_bound: vecmath:
 pub struct Plane     { pub normal: vecmath::Vec3, pub offset: f32 }
 pub struct MassData  { pub mass: f32, pub center: vecmath::Vec3, pub inertia: Matrix3 }
 pub struct Sphere    { pub center: vecmath::Vec3, pub radius: f32 }
+pub struct Capsule   { pub center1: vecmath::Vec3, pub center2: vecmath::Vec3, pub radius: f32 }
+
+pub struct ContactId { pub index1: i32, pub world0: u16, pub padding: i16, pub generation: u32 }
+
+// What one contact point did in a step. `total_normal_impulse` is what the sub-steps pushed along the normal in all:
+// above zero, the point had an interaction in the step; a speculative point (near, not touching) can deliver impulses
+// too, so it does not prove the shapes touched.
+pub struct ManifoldPoint {
+    pub anchor_a:             vecmath::Vec3,
+    pub anchor_b:             vecmath::Vec3,
+    pub separation:           f32,
+    pub base_separation:      f32,
+    pub normal_impulse:       f32,
+    pub total_normal_impulse: f32,
+    pub normal_velocity:      f32,
+    pub feature_id:           u32,
+    pub triangle_index:       i32,
+    pub persisted:            bool,
+}
+
+pub struct Manifold {
+    pub points:           [4]ManifoldPoint,
+    pub normal:           vecmath::Vec3,
+    pub twist_impulse:    f32,
+    pub friction_impulse: vecmath::Vec3,
+    pub rolling_impulse:  vecmath::Vec3,
+    pub point_count:      i32,
+}
+
+// A touching contact of a body. `manifolds` points into Box3D's own storage, valid until the world next steps: read
+// it with `total_normal_impulse` and do not keep it.
+pub struct ContactData {
+    pub contact_id:     ContactId,
+    pub shape_id_a:     ShapeId,
+    pub shape_id_b:     ShapeId,
+    pub manifolds:      ?*Manifold,
+    pub manifold_count: i32,
+}
 
 pub struct Capacity {
     pub static_shape_count:  i32,
@@ -260,6 +298,26 @@ pub struct BoxHull {
 #link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")                          pub extern fn body_is_awake(body: BodyId) -> bool
 
+// The contacts of a body that touch, up to `capacity` of them written to `data`, and how many were written. Only the
+// manifolds a touching contact holds are there; a contact whose shapes are apart is not.
+#link("b3Body_GetContactData") pub extern fn body_get_contact_data(body: BodyId, data: *mut ContactData, capacity: i32) -> i32
+
+// What the sub-steps of the last step pushed along the normals of every manifold point of a contact, in newton seconds:
+// above zero when some point took an impulse in the step (a speculative point can too, so it is not proof the shapes
+// touched), zero when no point received a normal impulse. Box3D's own force estimate is half of this over the step's length
+// (physics_world.c): the solve and relax passes each add to the total, and need not add the same.
+pub #unsafe fn total_normal_impulse(data: ContactData) -> f32 {
+    let manifolds = data.manifolds orelse return 0.0
+    let mut total: f32 = 0.0
+    for i in 0..int(data.manifold_count) {
+        let manifold = *#cast(*Manifold, #cast(usize, manifolds) + usize(i * #sizeof(Manifold)))
+        for p in 0..min(int(manifold.point_count), manifold.points.len()) {
+            set total = total + manifold.points[p].total_normal_impulse
+        }
+    }
+    return total
+}
+
 // Shapes
 #link("b3DefaultShapeDef")   pub extern fn default_shape_def() -> ShapeDef
 #link("b3MakeBoxHull")       extern fn raw_make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
@@ -372,15 +430,17 @@ pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecm
     return hull
 }
 
-#link("b3CreateHullShape")   #alloc extern fn raw_create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
-#link("b3CreateSphereShape") #alloc extern fn raw_create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
+#link("b3CreateHullShape")    #alloc extern fn raw_create_hull_shape   (body: BodyId, def: *ShapeDef, hull: *HullData)   -> ShapeId
+#link("b3CreateSphereShape")  #alloc extern fn raw_create_sphere_shape (body: BodyId, def: *ShapeDef, sphere: *Sphere)   -> ShapeId
+#link("b3CreateCapsuleShape") #alloc extern fn raw_create_capsule_shape(body: BodyId, def: *ShapeDef, capsule: *Capsule) -> ShapeId
 
 // Box3D's own arithmetic for a shape's mass and for shifting an inertia, pure functions of their arguments: what
 // `b3UpdateBodyMassData` is made of, called here to learn what a shape would do to a body before it is attached.
-#link("b3ComputeHullMass")   extern fn raw_compute_hull_mass  (hull: *HullData, density: f32)    -> MassData
-#link("b3ComputeSphereMass") extern fn raw_compute_sphere_mass(sphere: *Sphere, density: f32)    -> MassData
-#link("b3Steiner")           extern fn raw_steiner            (mass: f32, origin: vecmath::Vec3) -> Matrix3
-#link("b3Body_GetType")      extern fn raw_body_get_type      (body: BodyId)                     -> i32
+#link("b3ComputeHullMass")    extern fn raw_compute_hull_mass   (hull: *HullData, density: f32)    -> MassData
+#link("b3ComputeSphereMass")  extern fn raw_compute_sphere_mass (sphere: *Sphere, density: f32)    -> MassData
+#link("b3ComputeCapsuleMass") extern fn raw_compute_capsule_mass(capsule: *Capsule, density: f32)  -> MassData
+#link("b3Steiner")            extern fn raw_steiner             (mass: f32, origin: vecmath::Vec3) -> Matrix3
+#link("b3Body_GetType")       extern fn raw_body_get_type       (body: BodyId)                     -> i32
 
 // The densest material a shape may be made of, in kg/m^3: osmium, the densest element, is about 22 600, so this is four
 // times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a box of MAX_SHAPE_SIZE half
@@ -608,6 +668,27 @@ fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
         return none
     }
     return attached(body, #alloc #unsafe raw_create_sphere_shape(body, def, sphere))
+}
+
+// Box3D's linear slop, B3_LINEAR_SLOP at a length unit of one metre, which the binding never changes.
+let LINEAR_SLOP: f32 = 0.005
+
+// A capsule whose centres and radius are within the bounds of a sphere's, or none. Box3D makes a sphere of one whose
+// centres are within a slop of each other (b3CreateCapsuleShape), so that is what its mass is replayed from.
+#alloc pub fn create_capsule_shape(body: BodyId, def: *ShapeDef, capsule: *Capsule) -> ?ShapeId {
+    let sized = is_supported_size(capsule.radius) and is_supported_point(capsule.center1) and is_supported_point(capsule.center2)
+    if not (sized and density_is_supported(def.density)) {
+        return none
+    }
+    let between = capsule.center2 - capsule.center1
+    if dot3(between, between) <= (LINEAR_SLOP * LINEAR_SLOP) {
+        let round = Sphere(center = (capsule.center1 + capsule.center2) * 0.5, radius = capsule.radius)
+        return #alloc create_sphere_shape(body, def, &round)
+    }
+    if not body_takes_mass(body, #unsafe raw_compute_capsule_mass(capsule, def.density)) {
+        return none
+    }
+    return attached(body, #alloc #unsafe raw_create_capsule_shape(body, def, capsule))
 }
 
 // Wheel joints

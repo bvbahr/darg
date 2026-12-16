@@ -101,6 +101,9 @@ extern b3RevoluteJoint_SetMaxMotorTorque
 extern b3RevoluteJoint_GetMaxMotorTorque
 extern b3ComputeHullMass
 extern b3ComputeSphereMass
+extern b3ComputeCapsuleMass
+extern b3CreateCapsuleShape
+extern b3Body_GetContactData
 extern b3Steiner
 extern b3Body_GetType
 extern b3Body_GetWorldCenter
