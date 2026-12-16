@@ -27,10 +27,11 @@ std/json's Value keeps every member of a repeated key (`Obj { keys, vals }`, as 
 Review, then the PR into pomar.
 
 ## Evidence
-- Criteria 1 and 2: `tools/pomar test src --run override` runs 35 tests in `src/content/override_test.pmr`, each rule and refusal at the top, in a section and inside an array element; the whole suite `tools/pomar test src` 734 passed, 0 failed; `tools/check` clean.
+- Criteria 1 and 2: `tools/pomar test src --run override` runs 49 tests in `src/content/override_test.pmr`, each rule and refusal at the top, in a section and inside an array element, including repeats in the base and in replacing values, quoted paths and the two-id reverse-order merge; the whole suite `tools/pomar test src` 747 passed, 0 failed; `tools/check` clean.
 
 ## Harvest
 - [ ] decision: an array merges by id only where the base array is non-empty and every entry is an object with a string `id`; otherwise it replaces whole. An override entry of a by-id array without an id is refused (NotKeyed), so a forgotten id never silently replaces the array. refs: src/content/override.pmr
+- [ ] decision: a key given twice is refused in the base too, where the merge rebuilds the object, rather than kept in the result: json::put replaces a member, and keeping repeats would mean building Value.Obj by hand for a case the loader refuses anyway. Repeats in a base object nothing merges into pass through untouched for the loader. Whole-replacing values are checked recursively for repeated keys and ids. Paths quote any key that is no plain name, and every id, as JSON. refs: src/content/override.pmr
 - [ ] learning: std/json keeps duplicate keys, so "a key given twice" is detectable on a parsed Value, in the override as in reader.pmr; the merge and the reader each walk `json::members` for it. dimension: correctness
 - [ ] backlog: reader.pmr's duplicate-key walk and override.pmr's are two copies of one check; fold them once a third caller exists
 
@@ -38,3 +39,4 @@ Review, then the PR into pomar.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 merge and tests written; suite and check green
+- 2026-12-16 review fixes: base and replacing values checked for repeats, paths quoted, non-string ids named
