@@ -86,7 +86,7 @@ fn String replaced_once(String text, String from, String to)
 	return string::tformat("%s%s%s", text[:at], to, text[at + from.len..]);
 }
 
-// The document `node` was read from, written compactly.
+// `node` written compactly.
 fn String formatted(content::Node* node)
 {
 	List{char} out;
@@ -94,3 +94,68 @@ fn String formatted(content::Node* node)
 	write(node, &out);
 	return (String)out.array_view();
 }
+
+// The object `object` written compactly with its member `key` given the JSON `value`, where it has one, and with the member
+// added at the end where it has none. With `again` the member is added at the end whatever it had, which gives a key twice.
+fn String record_with(content::Node* object, String key, String value, bool again = false)
+{
+	List{char} out;
+	out.tinit();
+	out.push('{');
+	bool replaced = false;
+	foreach (i, member : object.members)
+	{
+		if (i > 0) out.push(',');
+		out.push('"');
+		put(&out, member.key);
+		put(&out, "\":");
+		if (!again && !replaced && member.key == key)
+		{
+			put(&out, value);
+			replaced = true;
+		}
+		else
+		{
+			write(member.value, &out);
+		}
+	}
+	if (again || !replaced)
+	{
+		if (object.members.len() > 0) out.push(',');
+		put(&out, string::tformat("\"%s\":%s", key, value));
+	}
+	out.push('}');
+	return (String)out.array_view();
+}
+
+// The document `text`, parsed in the temporary allocator.
+fn content::Node* parsed(String document, String text)
+{
+	content::Refusal refusal;
+	content::Reader reader = { .document = document, .refusal = &refusal };
+	return reader.parse(text)!!;
+}
+
+// The member `key` of `object`, null where it has none.
+fn content::Node* get(content::Node* object, String key)
+{
+	foreach (member : object.members)
+	{
+		if (member.key == key) return member.value;
+	}
+	return null;
+}
+
+// The element of `array` whose "id" is `id`.
+fn content::Node* element(content::Node* array, String id)
+{
+	foreach (element : array.items)
+	{
+		content::Node* held = get(element, "id");
+		if (held && held.text == id) return element;
+	}
+	unreachable("the document has no such element");
+}
+
+// `text` as a JSON string.
+fn String quoted(String text) => string::tformat("\"%s\"", text);

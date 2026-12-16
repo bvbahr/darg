@@ -75,8 +75,12 @@ fn bool locate(Allocator allocator, Pins* pins, Cache* cache, content::Refusal* 
 			refusal.refuse("cannot read %s", pins::PATH);
 			return false;
 		}
-		if (!pins::read((String)text, pins, refusal)) return false;
-		return open(allocator, folder, pins, cache, refusal);
+		// Both outputs are published together, once the cache has opened against the pins that were read.
+		Pins read;
+		if (!pins::read((String)text, &read, refusal)) return false;
+		if (!open(allocator, folder, &read, cache, refusal)) return false;
+		*pins = read;
+		return true;
 	};
 }
 

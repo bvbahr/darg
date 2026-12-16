@@ -9,10 +9,12 @@
 // The build is skelly's dry one: the blueprint's fittings and the kit stowed in their slots. The release also places
 // the vehicle's fluids, which are not skelly parts but vessel contents, and they are left out.
 //
-// Text goes in and values come out: the documents are given as text, and the files of a pack (the placements and the
-// sidecars) are asked for by pack and path through `Documents.fetch`, so the simulation reads no file and the
-// cache's layout is the caller's alone (src/sources). What a model's GLB holds is not read here: the simulation works
-// from the sidecars' boxes and a model only says where its GLB is and which node of it is the body.
+// Text goes in and values come out, with nothing asked for on the way: the documents and the pack files they lead to
+// (the placements and the sidecars) are all given as text. `needs` reads the two registries and says which pack files
+// the vehicle leads to, the caller (src/sources) fetches them, and `assemble` is then handed all of it. The simulation
+// reads no file and calls nothing that can, and the cache's layout is the caller's alone. What a model's GLB holds is
+// not read here: the simulation works from the sidecars' boxes and a model only says where its GLB is and which node of
+// it is the body.
 module darg::sim::assembly;
 
 import darg::sim::content;
@@ -49,18 +51,41 @@ const String[] MODEL_PARITY_KEYS = { "parts", "stowage", "file" };
 const mass::Vec3[3] IDENTITY = { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } };
 const mass::Vec3[3] REFLECTION = { { -1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } };
 
-// A pack file's bytes, in the temporary allocator, or a fault if the pack has no such file.
-alias Fetch = fn char[]?(void* context, String pack, String path);
+// A model's sidecar, as the release holds it in its pack at `sidecar_path(id)`.
+struct Sidecar
+{
+	String id;
+	String text;
+}
 
-// What a vehicle is assembled from: skelly's registry and the release's manifest, as text, and where the pack files they
-// name are to be had.
+// What a vehicle is assembled from: skelly's registry and the release's manifest, the vehicle's placements and the
+// sidecar of each model it draws, all as text.
 struct Documents
 {
 	String vehicles;
 	String manifest;
-	Fetch fetch;
-	void* context;
+	String placements;
+	Sidecar[] sidecars;
 }
+
+// A model whose sidecar the vehicle needs, and the pack the manifest says it is in.
+struct Wanted
+{
+	Text id;
+	Text pack;
+}
+
+// The pack files a vehicle leads to: its placements, at `placements_path` of `placements_pack`, and the sidecar of each model
+// of its parts and of the kit stowed in them.
+struct Needs
+{
+	Text placements_pack;
+	Text placements_path;
+	List{Wanted} models;
+}
+
+// Where a model's sidecar is inside its pack.
+fn String sidecar_path(String id) => string::tformat("things/%s.model.json", id);
 
 // An id or a path, held where it is so that an assembly owns no string.
 struct Text
@@ -210,6 +235,10 @@ struct Builder
 	content::Node* models;
 	content::Node* manifest_models;
 	content::Node* sites;
+	content::Node* blueprint_fittings;
+	String blueprint_scope;
+	String placements_pack;
+	String placements_path;
 	List{Model} built_models;
 	List{mass::Box} built_model_boxes;
 	List{Fitting} fittings;
@@ -217,7 +246,7 @@ struct Builder
 	List{mass::Box} boxes;
 }
 
-fn Assembly? stage(Documents* documents, String vehicle, content::Refusal* refusal)
+fn Builder new_builder(Documents* documents, content::Refusal* refusal)
 {
 	Builder b = { .documents = documents, .refusal = refusal, .vehicles = { VEHICLES, refusal }, .manifest = { MANIFEST, refusal } };
 	b.built_models.tinit();
@@ -225,34 +254,97 @@ fn Assembly? stage(Documents* documents, String vehicle, content::Refusal* refus
 	b.fittings.tinit();
 	b.stowed.tinit();
 	b.boxes.tinit();
-	if (vehicle.len == 0 || vehicle.len > ID_CAPACITY) return b.vehicles.refuse("the vehicle's id must be of 1 to %d characters", ID_CAPACITY)~;
+	return b;
+}
 
-	content::Node* registry = b.vehicles.parse(documents.vehicles)!;
-	b.vehicles.require_object(registry)!;
-	content::Node* release = b.manifest.parse(documents.manifest)!;
-	b.manifest.require_object(release)!;
-	b.items = b.array(&b.vehicles, registry, "", "items")!;
-	b.models = b.array(&b.vehicles, registry, "", "models")!;
-	b.manifest_models = b.array(&b.manifest, release, "", "models")!;
+// Reads the two registries and finds the vehicle's blueprint and where the release says its placements are.
+fn void? Builder.begin(&self, String vehicle)
+{
+	if (vehicle.len == 0 || vehicle.len > ID_CAPACITY) return self.vehicles.refuse("the vehicle's id must be of 1 to %d characters", ID_CAPACITY)~;
+	content::Node* registry = self.vehicles.parse(self.documents.vehicles)!;
+	self.vehicles.require_object(registry)!;
+	self.vehicles.unique_keys(registry, "")!;
+	content::Node* release = self.manifest.parse(self.documents.manifest)!;
+	self.manifest.require_object(release)!;
+	self.manifest.unique_keys(release, "")!;
+	self.items = self.array(&self.vehicles, registry, "", "items")!;
+	self.models = self.array(&self.vehicles, registry, "", "models")!;
+	self.manifest_models = self.array(&self.manifest, release, "", "models")!;
 
-	// Where the release says the vehicle's placements are, read as a document of their own.
-	content::Node* listed = b.by_id(&b.manifest, b.array(&b.manifest, release, "", "vehicles")!, "vehicles", vehicle, "the vehicle names")!;
+	content::Node* listed = self.by_id(&self.manifest, self.array(&self.manifest, release, "", "vehicles")!, "vehicles", vehicle, "the vehicle names")!;
 	String listed_scope = string::tformat("vehicles[%s].", vehicle);
-	String pack = b.name(&b.manifest, listed, listed_scope, "pack")!;
-	String path = b.relative(&b.manifest, listed, listed_scope, "path")!;
-	String placements_text = (String)b.read(pack, path)!;
-	b.placements = { string::tformat("%s/%s", pack, path), refusal };
-	content::Node* placed = b.placements.parse(placements_text)!;
+	self.manifest.unique_keys(listed, listed_scope)!;
+	self.placements_pack = self.name(&self.manifest, listed, listed_scope, "pack")!;
+	self.placements_path = self.relative(&self.manifest, listed, listed_scope, "path")!;
+
+	content::Node* blueprints = self.array(&self.vehicles, registry, "", "vehicleBlueprints")!;
+	content::Node* blueprint = self.by_id(&self.vehicles, blueprints, "vehicleBlueprints", vehicle, "the vehicle names")!;
+	self.blueprint_scope = string::tformat("vehicleBlueprints[%s].", vehicle);
+	self.vehicles.only_keys(blueprint, self.blueprint_scope, BLUEPRINT_KEYS)!;
+	self.blueprint_fittings = self.array(&self.vehicles, blueprint, self.blueprint_scope, "fittings")!;
+}
+
+// Says which pack files `vehicle` leads to: where its placements are, and each model of its parts and of the kit stowed in
+// them, with the pack the manifest puts it in. Nothing is read of the files themselves. `needs.models` is initialised
+// by the caller, and what is found lives in the temporary allocator, so this is called inside the caller's `@pool`.
+fn bool needs(Documents* documents, String vehicle, Needs* needs, content::Refusal* refusal)
+{
+	refusal.len = 0;
+	Builder b = new_builder(documents, refusal);
+	if (catch b.discover(vehicle, needs)) return false;
+	return true;
+}
+
+fn void? Builder.discover(&self, String vehicle, Needs* needs)
+{
+	self.begin(vehicle)!;
+	needs.placements_pack = text_of(self.placements_pack);
+	needs.placements_path = text_of(self.placements_path);
+	foreach (i, fitting : self.blueprint_fittings.items)
+	{
+		String scope = string::tformat("%sfittings[%d].", self.blueprint_scope, i);
+		String part = self.name(&self.vehicles, fitting, scope, "part")!;
+		self.want(needs, part, string::tformat("%spart names", scope))!;
+		if (!self.vehicles.optional(fitting, "stowed")) continue;
+		content::Node* stowed = self.vehicles.object(fitting, scope, "stowed")!;
+		self.vehicles.unique_keys(stowed, string::tformat("%sstowed.", scope))!;
+		foreach (entry : stowed.members)
+		{
+			if (entry.value.kind != content::Kind.TEXT) return self.vehicles.refuse("%sstowed.%s must be a text", scope, content::shorten(entry.key))~;
+			String item = self.id_text(&self.vehicles, entry.value.text, string::tformat("%sstowed.%s", scope, content::shorten(entry.key)))!;
+			self.id_text(&self.vehicles, entry.key, string::tformat("%sstowed.%s", scope, content::shorten(entry.key)))!;
+			self.want(needs, item, string::tformat("%sstowed.%s names", scope, content::shorten(entry.key)))!;
+		}
+	}
+}
+
+// Adds the model of item `item_id` to what is needed, once.
+fn void? Builder.want(&self, Needs* needs, String item_id, String wanted_by)
+{
+	content::Node* item = self.by_id(&self.vehicles, self.items, "items", item_id, wanted_by)!;
+	String model_id = self.item_model_id(item, item_id)!;
+	foreach (&other : needs.models)
+	{
+		if (other.id.str() == model_id) return;
+	}
+	content::Node* entry = self.by_id(&self.manifest, self.manifest_models, "models", model_id, "a part's model names")!;
+	String pack = self.name(&self.manifest, entry, string::tformat("models[%s].", model_id), "pack")!;
+	needs.models.push({ .id = text_of(model_id), .pack = text_of(pack) });
+}
+
+fn Assembly? stage(Documents* documents, String vehicle, content::Refusal* refusal)
+{
+	Builder b = new_builder(documents, refusal);
+	b.begin(vehicle)!;
+
+	// The placements, read as a document of their own.
+	b.placements = { string::tformat("%s/%s", b.placements_pack, b.placements_path), refusal };
+	content::Node* placed = b.placements.parse(documents.placements)!;
 	b.placements.require_object(placed)!;
 	b.placements.only_keys(placed, "", PLACEMENT_KEYS)!;
 	b.sites = b.array(&b.placements, placed, "", "sites")!;
 
-	content::Node* blueprints = b.array(&b.vehicles, registry, "", "vehicleBlueprints")!;
-	content::Node* blueprint = b.by_id(&b.vehicles, blueprints, "vehicleBlueprints", vehicle, "the vehicle names")!;
-	String blueprint_scope = string::tformat("vehicleBlueprints[%s].", vehicle);
-	b.vehicles.only_keys(blueprint, blueprint_scope, BLUEPRINT_KEYS)!;
-	content::Node* fittings = b.array(&b.vehicles, blueprint, blueprint_scope, "fittings")!;
-	foreach (i, fitting : fittings.items) b.fit(fitting, blueprint_scope, (usz)i)!;
+	foreach (i, fitting : b.blueprint_fittings.items) b.fit(fitting, b.blueprint_scope, (usz)i)!;
 	foreach (site : b.sites.items) b.check_site(site)!;
 
 	return {
@@ -283,6 +375,7 @@ fn void? Builder.fit(&self, content::Node* fitting, String blueprint_scope, usz 
 
 	// The release must place the same part at the same point, mirrored alike, holding the same kit.
 	content::Node* site = self.by_id(&self.placements, self.sites, "sites", id, string::tformat("%s fits", scope))!;
+	self.placements.unique_keys(site, string::tformat("sites[%s].", id))!;
 	foreach (key : SITE_PARITY_KEYS)
 	{
 		if (!same(self.vehicles.optional(site, key), self.vehicles.optional(fitting, key)))
@@ -292,8 +385,7 @@ fn void? Builder.fit(&self, content::Node* fitting, String blueprint_scope, usz 
 	}
 
 	content::Node* item = self.by_id(&self.vehicles, self.items, "items", part, string::tformat("%spart names", scope))!;
-	String model_id = self.name(&self.vehicles, item, string::tformat("items[%s].", part), "model")!;
-	usz model = self.model(model_id)!;
+	usz model = self.item_model(item, part)!;
 
 	mass::Vec3[3] columns = mirror ? REFLECTION : IDENTITY;
 	Model* source = &self.built_models[(sz)model];
@@ -355,17 +447,22 @@ struct Frame
 fn void? Builder.stow(&self, usz owner, content::Node* stowed, String scope)
 {
 	Fitting fitting = self.fittings[(sz)owner];
-	String owner_id = self.built_models[(sz)fitting.model].id.str();
+	// Held here: reading a model below can grow the list this id sits in.
+	Text owner_text = self.built_models[(sz)fitting.model].id;
+	String owner_id = owner_text.str();
+	self.vehicles.unique_keys(stowed, scope)!;
 	foreach (entry : stowed.members)
 	{
-		String slot_id = entry.key;
-		if (entry.value.kind != content::Kind.TEXT) return self.vehicles.refuse("%s%s must be a text", scope, slot_id)~;
-		String item_id = entry.value.text;
+		String entry_scope = string::tformat("%s%s", scope, content::shorten(entry.key));
+		String slot_id = self.id_text(&self.vehicles, entry.key, entry_scope)!;
+		if (entry.value.kind != content::Kind.TEXT) return self.vehicles.refuse("%s must be a text", entry_scope)~;
+		String item_id = self.id_text(&self.vehicles, entry.value.text, entry_scope)!;
 		content::Node* owner_model = self.registered_model(owner_id)!;
 		content::Node* slot = self.port(owner_model, "slots", "id", slot_id, owner_id)!;
-		content::Node* item = self.by_id(&self.vehicles, self.items, "items", item_id, string::tformat("%s%s names", scope, slot_id))!;
-		usz model = self.model(self.name(&self.vehicles, item, string::tformat("items[%s].", item_id), "model")!)!;
-		String model_id = self.built_models[(sz)model].id.str();
+		content::Node* item = self.by_id(&self.vehicles, self.items, "items", item_id, string::tformat("%s names", entry_scope))!;
+		usz model = self.item_model(item, item_id)!;
+		Text model_text = self.built_models[(sz)model].id;
+		String model_id = model_text.str();
 		content::Node* seat = self.accepted_seat(self.registered_model(model_id)!, slot, model_id, slot_id)!;
 
 		Frame slot_frame = self.frame(slot, string::tformat("models[%s].stowage.slots[%s].", owner_id, slot_id))!;
@@ -429,13 +526,19 @@ fn content::Node*? Builder.port(&self, content::Node* model, String kind, String
 {
 	String scope = string::tformat("models[%s].stowage.", model_id);
 	content::Node* stowage = self.vehicles.object(model, string::tformat("models[%s].", model_id), "stowage")!;
+	self.vehicles.unique_keys(stowage, scope)!;
 	content::Node* ports = self.vehicles.member(stowage, scope, kind)!;
+	content::Node* match = null;
 	foreach (port : ports.items)
 	{
 		content::Node* found = self.vehicles.optional(port, key);
-		if (found && found.kind == content::Kind.TEXT && found.text == value) return port;
+		if (!found || found.kind != content::Kind.TEXT || found.text != value) continue;
+		if (match) return self.vehicles.refuse("%s%s has more than one with %s %s", scope, kind, key, value)~;
+		match = port;
 	}
-	return self.vehicles.refuse("%s%s has none with %s %s", scope, kind, key, value)~;
+	if (!match) return self.vehicles.refuse("%s%s has none with %s %s", scope, kind, key, value)~;
+	self.vehicles.unique_keys(match, string::tformat("%s%s[%s].", scope, kind, value))!;
+	return match;
 }
 
 // The first of the item model's seats whose standard the slot accepts.
@@ -443,6 +546,7 @@ fn content::Node*? Builder.accepted_seat(&self, content::Node* model, content::N
 {
 	String scope = string::tformat("models[%s].stowage.", model_id);
 	content::Node* stowage = self.vehicles.object(model, string::tformat("models[%s].", model_id), "stowage")!;
+	self.vehicles.unique_keys(stowage, scope)!;
 	content::Node* seats = self.vehicles.member(stowage, scope, "seats")!;
 	content::Node* accepts = self.vehicles.member(slot, string::tformat("slot %s.", slot_id), "accepts")!;
 	foreach (seat : seats.items)
@@ -451,7 +555,9 @@ fn content::Node*? Builder.accepted_seat(&self, content::Node* model, content::N
 		if (!standard || standard.kind != content::Kind.TEXT) continue;
 		foreach (word : accepts.items)
 		{
-			if (word.kind == content::Kind.TEXT && word.text == standard.text) return seat;
+			if (word.kind != content::Kind.TEXT || word.text != standard.text) continue;
+			self.vehicles.unique_keys(seat, string::tformat("%sseats[%s].", scope, standard.text))!;
+			return seat;
 		}
 	}
 	return self.vehicles.refuse("%sseats has none that slot %s accepts", scope, slot_id)~;
@@ -468,11 +574,11 @@ fn usz? Builder.model(&self, String id)
 	}
 	content::Node* entry = self.by_id(&self.manifest, self.manifest_models, "models", id, "a part's model names")!;
 	String entry_scope = string::tformat("models[%s].", id);
+	self.manifest.unique_keys(entry, entry_scope)!;
 	String pack = self.name(&self.manifest, entry, entry_scope, "pack")!;
-	String sidecar_path = string::tformat("things/%s.model.json", id);
-	String where = string::tformat("%s/%s", pack, sidecar_path);
+	String where = string::tformat("%s/%s", pack, sidecar_path(id));
 	content::Reader reader = { where, self.refusal };
-	content::Node* sidecar = reader.parse((String)self.read(pack, sidecar_path)!)!;
+	content::Node* sidecar = reader.parse(self.sidecar_text(id)!)!;
 	reader.require_object(sidecar)!;
 	reader.only_keys(sidecar, "", SIDECAR_KEYS)!;
 	if (self.name(&reader, sidecar, "", "id")! != id) return reader.refuse("id is not %s", id)~;
@@ -495,6 +601,7 @@ fn usz? Builder.model(&self, String id)
 	Model model = { .id = text_of(id), .pack = text_of(pack), .file = text_of(file), .first_box = (usz)self.built_model_boxes.len() };
 	mass::Vec3 moment = { };
 	content::Node* parts = reader.object(sidecar, "", "parts")!;
+	reader.unique_keys(parts, "parts.")!;
 	foreach (part : parts.members)
 	{
 		String scope = string::tformat("parts.%s.", part.key);
@@ -529,17 +636,39 @@ fn usz? Builder.model(&self, String id)
 	return (usz)self.built_models.len() - 1;
 }
 
-fn content::Node*? Builder.registered_model(&self, String id) => self.by_id(&self.vehicles, self.models, "models", id, "the part's model names");
-
-// --- reading ----------------------------------------------------------------------------------------------------
-
-// The file of a pack, which the caller's `fetch` finds.
-fn char[]? Builder.read(&self, String pack, String path)
+fn content::Node*? Builder.registered_model(&self, String id)
 {
-	char[]? bytes = self.documents.fetch(self.documents.context, pack, path);
-	if (catch bytes) return self.vehicles.refuse("cannot read %s/%s", pack, path)~;
-	return bytes;
+	content::Node* model = self.by_id(&self.vehicles, self.models, "models", id, "the part's model names")!;
+	self.vehicles.unique_keys(model, string::tformat("models[%s].", id))!;
+	return model;
 }
+
+// The text of model `id`'s sidecar, which the caller was to give once.
+fn String? Builder.sidecar_text(&self, String id)
+{
+	String found;
+	usz count;
+	foreach (sidecar : self.documents.sidecars)
+	{
+		if (sidecar.id != id) continue;
+		found = sidecar.text;
+		count++;
+	}
+	if (count == 0) return self.manifest.refuse("models[%s]: its sidecar was not given", id)~;
+	if (count > 1) return self.manifest.refuse("models[%s]: its sidecar is given twice", id)~;
+	return found;
+}
+
+// The id of the model of `item`, which is item `item_id` of skelly's registry.
+fn String? Builder.item_model_id(&self, content::Node* item, String item_id)
+{
+	String scope = string::tformat("items[%s].", item_id);
+	self.vehicles.unique_keys(item, scope)!;
+	return self.name(&self.vehicles, item, scope, "model");
+}
+
+// The index of the model of `item`, read the first time a fitting names it.
+fn usz? Builder.item_model(&self, content::Node* item, String item_id) => self.model(self.item_model_id(item, item_id)!);
 
 // The array at `key` of `parent`.
 fn content::Node*? Builder.array(&self, content::Reader* reader, content::Node* parent, String scope, String key)
@@ -583,10 +712,15 @@ fn content::Node*? Builder.by_id(&self, content::Reader* reader, content::Node* 
 // stays in its folder.
 fn String? Builder.name(&self, content::Reader* reader, content::Node* parent, String scope, String key)
 {
-	String value = self.text(reader, parent, scope, key)!;
+	return self.id_text(reader, self.text(reader, parent, scope, key)!, string::tformat("%s%s", scope, key));
+}
+
+// `value`, which `what` names, held to be an id.
+fn String? Builder.id_text(&self, content::Reader* reader, String value, String what)
+{
 	bool ok = value.len > 0 && value.len <= ID_CAPACITY && value[0] != '.';
 	foreach (c : value) ok = ok && plain(c);
-	if (!ok) return reader.refuse("%s%s must be an id of up to %d letters, digits, _, - and .", scope, key, ID_CAPACITY)~;
+	if (!ok) return reader.refuse("%s must be an id of up to %d letters, digits, _, - and .", what, ID_CAPACITY)~;
 	return value;
 }
 

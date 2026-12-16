@@ -70,6 +70,16 @@ fn void the_classic_4x4_loads_from_the_pinned_sources_and_every_glb_it_draws_rea
 		assert(vehicle::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
 		defer loaded.free(mem);
 
+		// The pack files the vehicle leads to are the ones it draws: a sidecar for each model, and no other.
+		assembly::Documents gathered;
+		assert(vehicle::gather(&sources, support::VEHICLE, &gathered, &refusal), "%s", refusal.message());
+		assert(gathered.sidecars.len == MODELS);
+		foreach (&model : loaded.assembly.models)
+		{
+			bool given;
+			foreach (sidecar : gathered.sidecars) given = given || sidecar.id == model.id.str();
+			assert(given, "no sidecar was gathered for %s", model.id.str());
+		}
 		assert((usz)loaded.assembly.models.len() == MODELS, "the 4x4 draws %d models, not %d", loaded.assembly.models.len(), MODELS);
 		assert(loaded.meshes.len == (usz)loaded.assembly.models.len());
 		foreach (i, &mesh : loaded.meshes)
