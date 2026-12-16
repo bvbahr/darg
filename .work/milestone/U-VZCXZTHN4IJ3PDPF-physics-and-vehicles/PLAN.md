@@ -17,7 +17,7 @@ The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, an
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Steps
-- [ ] Wave 0: S1 (delivered, pull request #37 awaiting merge) and B side by side. B's PR merges after S1's, as it joins S1's CI job and hooks.
+- [ ] Wave 0: S1 merged (#37, 1f0e014) and B side by side; B delivered, pull request #43 pending merge. B's PR merges after S1's, as it joins S1's CI job and hooks.
 - [x] The owner's calls that shape wave A (tyre friction, contact callbacks, parity default; sheet c3-m1-calls) answered and recorded before S2, S3 and W open.
 - [ ] Wave A, after S1 and B: S2, S3 and W in parallel. What draws waits on S1's window step.
 - [ ] S4, the first owner drive.
