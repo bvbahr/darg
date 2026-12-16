@@ -567,7 +567,8 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the second the least share was at"), shares.when)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the front-left hub rose"), shares.lift_front)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the rear-right hub rose"), shares.lift_rear)
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees"), greatest_tilt(trace))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, one sub-step"), greatest_tilt(trace))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, shipped step"), greatest_tilt(shipped.run.trace))
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the second of the first of them"), contacts.first)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
@@ -578,7 +579,7 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
         scenario_fixture::check(mut report, "W6.3 the reference run is the diagonal crossing, on the steps' own contacts", is_clean(counted))
         scenario_fixture::check(mut report, "W6.3 the shipped run is the same crossing", is_clean(seen))
         scenario_fixture::within(mut report, "W6.3 the least share of its static load any wheel keeps, from the contact loads of one sub-step", shares.least, LOAD_KEPT, 1.0e9)
-        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt in degrees", greatest_tilt(trace), 0.0, TILT_MOST)
+        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt at the shipped step in degrees", greatest_tilt(shipped.run.trace), 0.0, TILT_MOST)
     }
     scenario_fixture::destroy(&single.run.scenario)
     scenario_fixture::destroy(&shipped.run.scenario)
