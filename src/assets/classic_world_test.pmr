@@ -237,7 +237,9 @@ struct Rest {
     )
 }
 
-// DESIGN's recovery: within 2 mm of the pose placed at, no body moving at 0.1 m/s or turning at 0.1 rad/s.
+// DESIGN's recovery: within 2 mm of the pose placed at, no body moving at 0.1 m/s or turning at 0.1 rad/s. The heading within
+// 0.1 degrees is a guard on the pose beyond DESIGN: one step at 0.1 rad/s turns a body about 0.024 degrees at 240 Hz, so a
+// heading that far off is no residual spin's.
 fn is_at_rest(rest: Rest) -> bool {
     return rest.chassis_apart < 0.002 and rest.hub_apart < 0.002 and rest.heading_off < 0.1 and rest.fastest < 0.1 and rest.fastest_turning < 0.1
 }
@@ -262,7 +264,7 @@ fn is_at_rest(rest: Rest) -> bool {
         assert(road_wheel.told == wheel::FREE)
     }
     let rest = #alloc Rest.after_a_step(&mut scenario, placed, TURN)
-    assert(is_at_rest(rest), "a step after recovery the chassis is ${rest.chassis_apart} m and a hub ${rest.hub_apart} m from where they were put, the quickest body moves at ${rest.fastest} m/s and turns at ${rest.fastest_turning} rad/s")
+    assert(is_at_rest(rest), "a step after recovery the chassis is ${rest.chassis_apart} m and a hub ${rest.hub_apart} m from where they were put, the heading is ${rest.heading_off} degrees off, the quickest body moves at ${rest.fastest} m/s and turns at ${rest.fastest_turning} rad/s")
     scenario_fixture::destroy(&scenario)
 }
 
@@ -279,6 +281,8 @@ fn is_at_rest(rest: Rest) -> bool {
     let placed = #alloc rig::recover(&mut scenario.car, vecmath::Vec3(1.0, 0.0, 2.0), TURN)
     #alloc scenario_fixture::restore_wheel_spins(&scenario, spins)
     let rest = #alloc Rest.after_a_step(&mut scenario, placed, TURN)
+    // it is the spin that fails the predicate, not some other bound
+    assert(rest.fastest_turning >= 0.1, "wheels left spinning turn at only ${rest.fastest_turning} rad/s")
     assert(not is_at_rest(rest), "wheels left spinning still read as at rest: they turn at ${rest.fastest_turning} rad/s")
     scenario_fixture::destroy(&scenario)
 }
