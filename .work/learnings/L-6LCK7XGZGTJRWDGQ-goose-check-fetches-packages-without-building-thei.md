@@ -4,8 +4,6 @@ read_if:
   - you change CI or the checks
   - you set up a host to build darg
 refs:
-  - toolchain/apt-packages.txt
-  - .github/workflows/ci.yml
 ---
 
 # L-6LCK7XGZGTJRWDGQ goose check fetches packages without building their C

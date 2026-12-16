@@ -5,11 +5,6 @@ read_if:
   - sizing the 4x4's suspension travel
   - measuring lateral acceleration in a test
 refs:
-  - src/tests/steering_tests.goose
-  - src/tests/grip_tests.goose
-  - src/tests/bump_tests.goose
-  - src/tests/motion.goose#mean_acceleration
-  - src/rig.goose#steering_angles
 ---
 
 # L-ZKHGBSKAS25GP6BY What the box car on joint wheels showed about driving

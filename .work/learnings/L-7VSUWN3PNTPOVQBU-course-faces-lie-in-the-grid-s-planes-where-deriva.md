@@ -3,7 +3,6 @@ date: 2026-12-16
 read_if:
   - you draw a pattern from world coordinates on the course's geometry
 refs:
-  - src/render.goose#FRAGMENT_SHADER
 ---
 
 # L-7VSUWN3PNTPOVQBU Course faces lie in the grid's planes, where derivatives are noise

@@ -4,9 +4,6 @@ read_if:
   - a goosew shadow run fails
   - writing Goose that should also build for the browser
 refs:
-  - mise-tasks/shadow-wasm
-  - src/content.goose
-  - src/render.goose
 ---
 
 # L-42JVNNJKBDIE2DDE What goosew refuses in darg's own sources

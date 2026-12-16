@@ -3,7 +3,6 @@ date: 2026-12-16
 read_if:
   - sampling a surface to drop or probe on
 refs:
-  - src/tests/course_world_tests.goose#place_drops
 ---
 
 # L-DY6Z4GAN47CUAWG3 A drop test needs samples off a hill's crest

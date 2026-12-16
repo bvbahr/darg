@@ -4,7 +4,6 @@ read_if:
   - pushes to a pull request start no CI run
   - a slice branch lives long beside main
 refs:
-  - .github/workflows/ci.yml
 ---
 
 # L-2YCOL7CEIZYZ6R2A A conflicting pull request gets no CI run

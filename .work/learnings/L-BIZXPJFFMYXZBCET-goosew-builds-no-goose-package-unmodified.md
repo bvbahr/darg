@@ -4,8 +4,6 @@ read_if:
   - building darg with goosew or for the browser
   - importing a package by URL
 refs:
-  - mise-tasks/shadow-wasm
-  - toolchain/goosew
 ---
 
 # L-BIZXPJFFMYXZBCET goosew builds no Goose package unmodified

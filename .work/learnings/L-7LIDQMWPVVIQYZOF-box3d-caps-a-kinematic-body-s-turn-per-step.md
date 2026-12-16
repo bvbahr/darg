@@ -4,8 +4,6 @@ read_if:
   - moving a kinematic body along a scripted path
   - a kinematic body lags the pose it is drawn at
 refs:
-  - src/target.goose#pose_at
-  - src/tests/sim_tests.goose
 ---
 
 # L-7LIDQMWPVVIQYZOF Box3D caps a kinematic body's turn per step

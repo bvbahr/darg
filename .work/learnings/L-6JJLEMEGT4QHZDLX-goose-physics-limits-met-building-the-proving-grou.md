@@ -6,9 +6,6 @@ read_if:
   - physics::check aborts far from the cause
   - setting a body's mass, centre or inertia
 refs:
-  - src/course_world.goose#region_body
-  - src/course_load.goose
-  - src/tests/course_world_tests.goose
 ---
 
 # L-6JJLEMEGT4QHZDLX goose_physics limits met building the proving ground

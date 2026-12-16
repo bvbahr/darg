@@ -5,10 +5,6 @@ read_if:
   - a car sinks on landing or passes through a thin obstacle
   - relying on replay determinism
 refs:
-  - src/tests/landing_tests.goose
-  - src/tests/stability_tests.goose
-  - src/tests/obstacle_tests.goose
-  - src/sim.goose
 ---
 
 # L-FPJ7IBNPAAUNB2AN Which solver settings matter for joint-wheeled cars

@@ -5,11 +5,6 @@ read_if:
   - reading wheel load, spin or joint error
   - an unsteered wheel's torque looks doubled
 refs:
-  - src/wheel.goose#joint_def
-  - src/wheel.goose#read
-  - src/suspension.goose
-  - src/tests/wheel_axis_tests.goose
-  - src/tests/wheel_motor_tests.goose
 ---
 
 # L-7GPZS5R3EZML2HV3 How Box3D's wheel joint behaves as Goose exposes it

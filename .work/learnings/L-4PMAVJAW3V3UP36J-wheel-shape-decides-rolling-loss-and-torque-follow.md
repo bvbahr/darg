@@ -4,8 +4,6 @@ read_if:
   - choosing the 4x4's wheel collision shape
   - a car loses speed or wanders for no clear reason
 refs:
-  - src/tests/wheel_shape_tests.goose
-  - src/wheel.goose#add_tyre
 ---
 
 # L-4PMAVJAW3V3UP36J Wheel shape decides rolling loss and torque following

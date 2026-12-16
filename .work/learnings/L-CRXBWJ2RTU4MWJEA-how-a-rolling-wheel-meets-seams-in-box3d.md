@@ -4,8 +4,6 @@ read_if:
   - joining surfaces a wheel rolls across
   - a wheel jumps or drops at an edge between bodies
 refs:
-  - src/tests/course_world_tests.goose#seams_are_level
-  - src/paving.goose
 ---
 
 # L-CRXBWJ2RTU4MWJEA How a rolling wheel meets seams in Box3D

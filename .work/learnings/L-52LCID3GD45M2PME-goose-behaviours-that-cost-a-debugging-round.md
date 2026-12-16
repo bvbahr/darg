@@ -4,7 +4,6 @@ read_if:
   - you write Goose, above all content loading or validation
   - a Goose error makes no sense
 refs:
-  - src/content.goose
 ---
 
 # L-52LCID3GD45M2PME Goose behaviours that cost a debugging round

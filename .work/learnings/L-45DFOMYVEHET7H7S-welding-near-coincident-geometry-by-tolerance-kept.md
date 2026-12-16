@@ -4,8 +4,6 @@ read_if:
   - joining meshes or solids whose corners are nearly coincident
   - tempted to widen or narrow a weld tolerance to close a seam
 refs:
-  - src/paving.goose#ridge
-  - src/paving.goose#closed
 ---
 
 # L-45DFOMYVEHET7H7S Welding near-coincident geometry by tolerance kept failing review; construction plus a closure check held

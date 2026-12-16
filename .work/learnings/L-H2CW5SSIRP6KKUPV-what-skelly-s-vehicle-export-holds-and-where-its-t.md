@@ -4,9 +4,7 @@ read_if:
   - you read skelly's or skelly-assets' content or code
   - you place, pose or weigh a part from the release
 refs:
-  - src/assembly.goose#model
-  - src/assembly.goose#rolling_radius
-  - src/glb.goose
+  - skelly:packages/deadvox/docs/vehicles.md
 ---
 
 # L-H2CW5SSIRP6KKUPV What skelly's vehicle export holds and where its traps are
