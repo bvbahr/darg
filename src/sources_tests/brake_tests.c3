@@ -42,7 +42,8 @@ const float LOCKING_TORQUE = 3000.0f;
 const float PATCH_FRICTION = 0.4f;
 const float PATCH_START = -2.0f;
 const float PATCH_LENGTH = 6.0f;
-// The patch stands this far above the ground, so that a wheel is on one or the other and never both.
+// The patch stands this far above the ground; a tyre may touch both, inside the solver's slop, so the occupancy of each window is
+// printed beside its figure.
 const float PATCH_RAISE = 0.002f;
 
 // ---- the locked stop ----
@@ -67,15 +68,18 @@ fn void a_locked_car_slides_to_a_stop() @test
 		float a = theory::grip_acceleration(&rig.spec, mixed);
 		List{harness::Sample} trace = scenario.drive(FULL_BRAKE, scenario.steps_for(2.2f));
 		// The distance to a stop, from where the car stops: the first sample at which it has.
-		harness::Sample stopped = trace[trace.len() - 1];
+		harness::Sample stopped;
+		bool found;
 		foreach (&sample : trace)
 		{
 			if (motion::speed(sample) < 0.05f)
 			{
 				stopped = *sample;
+				found = true;
 				break;
 			}
 		}
+		harness::check("W3.1 the car is seen to stop: a sample with speed under 0.05 m/s", found);
 		float distance = (maths::vector(stopped.chassis.p) - maths::vector(start.chassis.p)).length();
 		harness::measure("W3.1 the friction the world mixes", mixed);
 		harness::within("W3.1 stopping distance as a share of v^2 / 2 mu g", distance / (ROLL_SPEED * ROLL_SPEED / (2.0f * a)), 0.9f, 1.1f);
@@ -287,28 +291,57 @@ fn void the_handbrake_locks_the_rear_alone() @test
 
 // ---- the patch ----
 
-// What a window of a run saw of where the tyres stood: wheel-steps on the patch, on the ground, and in all.
+// Where the tyres stood at one sample: wheels touching the patch and wheels touching the ground. The first sample of a run is
+// the start, before any step has completed, and has no contacts to count: `stepped` is false for it and its counts are not
+// added into a window's occupancy.
 struct Occupancy
 {
 	int on_patch;
 	int on_ground;
+	bool stepped;
 }
 
-// The mean deceleration over the part of `trace` where the chassis's z is from `from_z` to `to_z`, and the occupancy over it.
-fn float decelerates(List{harness::Sample}* trace, List{Occupancy}* seen, float from_z, float to_z, Occupancy* window, int* steps)
+// What a window of a run holds: its samples (the start among them when it falls inside), the completed steps among those and
+// the wheel-steps of them on the patch and on the ground, and the mean deceleration from its first sample to its last.
+struct Window
 {
+	int samples;
+	int steps;
+	int on_patch;
+	int on_ground;
+	float deceleration;
+}
+
+// The window of `trace` of the samples that `inside` (by chassis z or by time) accepts. A window of fewer than two samples at
+// different times has no deceleration to read: that fails by name and never reads a missing sample.
+fn Window window_over(List{harness::Sample}* trace, List{Occupancy}* seen, String name, float from, float to, bool by_time)
+{
+	Window window;
 	harness::Sample* first;
 	harness::Sample* last;
 	foreach (i, &sample : *trace)
 	{
-		if (sample.chassis.p.z < from_z || sample.chassis.p.z > to_z) continue;
+		float where = by_time ? sample.time : sample.chassis.p.z;
+		if (where < from - 1.0e-4f || where > to + 1.0e-4f) continue;
 		if (!first) first = sample;
 		last = sample;
+		window.samples++;
+		if (!(*seen)[i].stepped) continue;
+		window.steps++;
 		window.on_patch += (*seen)[i].on_patch;
 		window.on_ground += (*seen)[i].on_ground;
-		(*steps)++;
 	}
-	return (motion::speed(first) - motion::speed(last)) / (last.time - first.time);
+	harness::check(string::tformat("W3.4 %s: the window has two samples at different times to read a deceleration from", name), first != null && last.time > first.time);
+	window.deceleration = (motion::speed(first) - motion::speed(last)) / (last.time - first.time);
+	return window;
+}
+
+// Prints what the tyres stood on over `window`.
+fn void print_occupancy(Window* window, String name, String which)
+{
+	harness::measure(string::tformat("W3.4 %s, %s window: samples, the start included when inside it", name, which), (float)window.samples);
+	harness::measure(string::tformat("W3.4 %s, %s window: wheel-steps touching the patch, of %d completed", name, which, window.steps * spec::WHEELS), (float)window.on_patch);
+	harness::measure(string::tformat("W3.4 %s, %s window: wheel-steps touching the ground", name, which), (float)window.on_ground);
 }
 
 // The pedal from 10 m/s over a patch of lesser grip laid in `scenario`'s world, and either the deceleration while all four
@@ -323,15 +356,18 @@ fn float patch_deceleration(harness::Scenario* scenario, bool on_patch, String n
 	BodyId patch = scenario.add_slab({ 0.0f, -0.5f + PATCH_RAISE, 0.5f * (PATCH_START + end) }, { 20.0f, 0.5f, 0.5f * PATCH_LENGTH }, PATCH_FRICTION);
 	scenario.roll_at(PATCH_SPEED);
 	wheel::Command[spec::WHEELS] commands = driver::commands(spec, FULL_BRAKE);
+	// The run starts with the start itself, as Goose's does: the car is rolling and its first window position may be 0.
 	List{harness::Sample} trace;
 	trace.tinit();
 	List{Occupancy} seen;
 	seen.tinit();
+	trace.push(scenario.sample());
+	seen.push({ });
 	int steps = scenario.steps_for(1.5f);
 	for (int i = 0; i < steps; i++)
 	{
 		trace.push(scenario.step(commands));
-		Occupancy here;
+		Occupancy here = { .stepped = true };
 		foreach (&wheel : scenario.car.wheels)
 		{
 			if (scenario.touches(wheel.body, patch)) here.on_patch++;
@@ -341,25 +377,28 @@ fn float patch_deceleration(harness::Scenario* scenario, bool on_patch, String n
 	}
 	float rear_z = spec.wheels[2].hub.z;
 	float front_z = spec.wheels[0].hub.z;
-	Occupancy window;
-	int window_steps;
-	float figure;
 	if (on_patch)
 	{
 		// The chassis z at which all four wheels stand on the patch, the first moments of the braking left out.
-		figure = decelerates(&trace, &seen, PATCH_START - rear_z + 0.3f, end - front_z - 0.2f, &window, &window_steps);
-		harness::measure(string::tformat("W3.4 %s: window steps on the patch", name), (float)window_steps);
-		harness::measure(string::tformat("W3.4 %s: wheel-steps touching the patch in the window, of %d", name, window_steps * spec::WHEELS), (float)window.on_patch);
-		harness::measure(string::tformat("W3.4 %s: wheel-steps touching the ground in the window", name), (float)window.on_ground);
-		return figure;
+		Window window = window_over(&trace, &seen, name, PATCH_START - rear_z + 0.3f, end - front_z - 0.2f, false);
+		print_occupancy(&window, name, "on-patch");
+		return window.deceleration;
 	}
-	// Past the patch: the last wheel has left it, and the locked wheels have 0.3 s to spin up.
+	// Past the patch: the last wheel has left it, and the locked wheels have 0.3 s to spin up. Goose finds the exit the same
+	// way, and if no sample shows one it reads at 0.3 s and 0.8 s from the start, so a car that never left would pass there on
+	// the figures of its first moments (a blind spot this carries as far as its own figure goes); this requires the exit and
+	// the whole window after it.
 	float left;
 	foreach (&sample : trace)
 	{
 		if (sample.chassis.p.z + rear_z > end && left == 0.0f) left = sample.time;
 	}
-	return (motion::speed(motion::at_time(&trace, left + 0.3f)) - motion::speed(motion::at_time(&trace, left + 0.8f))) / 0.5f;
+	harness::check(string::tformat("W3.4 %s: the car is seen to leave the patch", name), left > 0.0f);
+	harness::check(string::tformat("W3.4 %s: the run lasts to the end of the window after the exit", name), trace[trace.len() - 1].time >= left + 0.8f - 1.0e-4f);
+	Window window = window_over(&trace, &seen, name, left + 0.3f, left + 0.8f, true);
+	print_occupancy(&window, name, "after-patch");
+	harness::measure(string::tformat("W3.4 %s: the time the last wheel left the patch", name), left);
+	return window.deceleration;
 }
 
 // W3.4: the pedal over a patch of 0.4 slows the car at the friction the product rule makes of it, 0.775 x 0.4, and past it at
