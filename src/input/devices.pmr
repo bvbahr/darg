@@ -212,7 +212,69 @@ pub #alloc fn Devices.open(allocator: *mut mem::Allocator, bound: Bound) -> own 
 // Takes the names the content binds now, which a reload resolved whole before it let go of the old ones. What the devices
 // hold, the gamepad in use and the presses waiting are not the names' and stay.
 pub fn rebind(devices: *mut Devices, bound: Bound) {
-    set devices.bound = bound
+    set devices.looking = looking_after(devices.looking, devices.bound.pad.look, bound.pad.look)
+    set devices.bound   = bound
+}
+
+// Whether the mouse's look button is held after the binding moves from the button `was` to `now`: a held button that
+// is no longer the look button is no longer looking, as its release would not be read as the look button's; hold_pointer
+// then lets the pointer go. The new button's state is not known until it is pressed.
+fn looking_after(looking: bool, was: u8, now: u8) -> bool {
+    return looking and was == now
+}
+
+// Whether `a` and `b` bind every key, axis, button and mouse button to the same codes.
+pub fn same_names(a: Bound, b: Bound) -> bool {
+    return (same_codes(a.keys.forward, b.keys.forward) and
+        same_codes(a.keys.back, b.keys.back) and
+        same_codes(a.keys.left, b.keys.left) and
+        same_codes(a.keys.right, b.keys.right) and
+        same_codes(a.keys.handbrake, b.keys.handbrake) and
+        same_codes(a.keys.reset, b.keys.reset) and
+        same_codes(a.keys.restart, b.keys.restart) and
+        same_codes(a.keys.overlay, b.keys.overlay) and
+        same_codes(a.keys.recentre, b.keys.recentre) and
+        same_codes(a.keys.quit, b.keys.quit) and
+        a.axes.steer == b.axes.steer and
+        a.axes.accelerate == b.axes.accelerate and
+        a.axes.brake == b.axes.brake and
+        a.axes.turn_x == b.axes.turn_x and
+        a.axes.turn_y == b.axes.turn_y and
+        a.buttons.handbrake == b.buttons.handbrake and
+        a.buttons.reset == b.buttons.reset and
+        a.buttons.restart == b.buttons.restart and
+        a.buttons.recentre == b.buttons.recentre and
+        a.buttons.zoom_in == b.buttons.zoom_in and
+        a.buttons.zoom_out == b.buttons.zoom_out and
+        same_codes(a.camera.forward, b.camera.forward) and
+        same_codes(a.camera.back, b.camera.back) and
+        same_codes(a.camera.left, b.camera.left) and
+        same_codes(a.camera.right, b.camera.right) and
+        same_codes(a.camera.rise, b.camera.rise) and
+        same_codes(a.camera.sink, b.camera.sink) and
+        same_codes(a.camera.fast, b.camera.fast) and
+        same_codes(a.camera.home, b.camera.home) and
+        same_codes(a.camera.previous_start, b.camera.previous_start) and
+        same_codes(a.camera.next_start, b.camera.next_start) and
+        same_codes(a.camera.follow, b.camera.follow) and
+        same_codes(a.camera.switch, b.camera.switch) and
+        a.pad.move_x == b.pad.move_x and
+        a.pad.move_y == b.pad.move_y and
+        a.pad.look_x == b.pad.look_x and
+        a.pad.look_y == b.pad.look_y and
+        a.pad.rise == b.pad.rise and
+        a.pad.sink == b.pad.sink and
+        a.pad.fast == b.pad.fast and
+        a.pad.switch == b.pad.switch and
+        a.pad.look == b.pad.look)
+}
+
+fn same_codes(a: Array[i32], b: Array[i32]) -> bool {
+    if a.len() != b.len() then return false
+    for i in 0..a.len() {
+        if a[i] != b[i] then return false
+    }
+    return true
 }
 
 // Drains SDL's events: opens a gamepad plugged in while none is in use, moves to another when the one in use is

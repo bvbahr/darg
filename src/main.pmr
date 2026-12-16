@@ -100,7 +100,7 @@ struct Script {
     let options = Options.parse(&mut setup)
     let request = session::Request(folder = options.content, over = options.tuning_override, start = options.start)
     if options.print_tuning {
-        println(session::effective_text(&mut setup, request) orelse return)
+        println(#alloc session::effective_text(&mut setup, request) orelse return)
         return
     }
     let mut capture_arena = #alloc mem::Arena.create(capture_bytes(options.capture), name = "capture")
@@ -235,17 +235,17 @@ struct Read {
             bindings::NO_PRESSES
         }
         // a reset or a restart reads the content again first, and is taken only when it was read
-        let taken = #alloc session::reloading(mut drive, pressed)
+        let taken = #alloc session::reloading(mut drive, pressed, session::Frame(frame_hz = clock.frame_hz, ticks = frame_time.ticks, steps = steps, taking = taking))
+        set steps = taken.steps
         if taken.reloaded {
             devices::rebind(mut inputs, drive.now.bound)
-            set steps = clock.counting(drive.now.content.tuning.step_hz)
         }
         if let said = taken.refusal {
             eprintln("darg: the content was not read again: ", said)
         }
         let content = drive.now.content
         let turn    = pilot::Turn(
-            steps    = taking,
+            steps    = taken.taking,
             pressed  = taken.pressed,
             readings = inputs.readings(),
             scripted = scripted,
@@ -254,7 +254,7 @@ struct Read {
             tunings  = content.tunings(),
         )
         set viewer = #alloc pilot::frame(&mut drive.pilot, &mut drive.now.world, viewer, turn)
-        set stepped += taking
+        set stepped += taken.taking
         let alpha  = steps.alpha()
         let bodies = driven_car::poses_at(&drive.pilot.driven, alpha)
         let at     = body_pose::heading_of(bodies.chassis)
@@ -317,8 +317,7 @@ struct FrameTime {
 
 // The stepper that counts the ticks this clock gives.
 fn counting(clock: *Clock, step_hz: int) -> stepper::Stepper {
-    if let frame_hz = clock.frame_hz then return stepper::Stepper.on(step_hz, frame_hz)
-    return stepper::Stepper.at(step_hz)
+    return session::counting(clock.frame_hz, step_hz)
 }
 
 // The time since the last tick.

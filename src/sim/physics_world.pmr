@@ -18,8 +18,8 @@ pub struct PhysicsWorld {
 
 // How two shapes in contact mix their frictions: their product. A tyre carries the vehicle's grip and a
 // surface a factor of it, so a surface that grips half as well as the reference road halves any vehicle's grip,
-// which Box3D's default, the geometric mean, would only cut to its square root. The figures are content
-// (content/materials.json); this is the rule. Box3D calls it on its worker threads, so it reads nothing but
+// which Box3D's default, the geometric mean, would only cut to its square root. The figures are content (the
+// tyre's from the typed vehicle, a surface's from the course's content/course/surfaces.json); this is the rule. Box3D calls it on its worker threads, so it reads nothing but
 // its arguments.
 pub fn mix_friction(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
     return friction_a * friction_b

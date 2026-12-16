@@ -1,5 +1,6 @@
 // A tuning override as a file of its own for the tests that lay one on the shipped content: the override is read from a
-// file, as the program reads it. It reads nothing of the loader, so the tests of the loader modules may use it.
+// file, as the program reads it. It reads nothing of the loader, so the tests of the loader modules may use it. The same
+// for a folder of its own holding a copy of the shipped content, which a test may spoil.
 import "std/os"
 
 // The override's JSON `text` written to a file of its own, and the file's path. The caller removes it with `removed`.
@@ -11,4 +12,42 @@ pub fn written(allocator: *mut mem::Allocator, name: Str, text: Str) -> Str {
 
 pub fn removed(path: Str) {
     os::remove_file(path) orelse err { panic("${err}") }
+}
+
+// A folder of its own holding the shipped content: the documents and the course's parts. The caller removes it with
+// `os::remove_all`.
+pub fn copied(allocator: *mut mem::Allocator, name: Str) -> Str {
+    let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
+    os::make_dir_all(fmt(mut allocator, "${folder}/course")) orelse err { panic("${err}") }
+    for place in ["", "course/"] {
+        let from = fmt(mut allocator, "content/${place}")
+        for entry in os::read_dir(mut allocator, from.trim_suffix("/")) orelse err { panic("${err}") } {
+            if not entry.is_dir {
+                os::copy_file(mut allocator, fmt(mut allocator, "${from}${entry.name}"), fmt(mut allocator, "${folder}/${place}${entry.name}")) orelse err {
+                    panic("${err}")
+                }
+            }
+        }
+    }
+    return folder
+}
+
+// The file `path` of `folder` with `old` in it replaced by `new`; `old` must be there.
+pub fn spoiled(allocator: *mut mem::Allocator, folder: Str, path: Str, old: Str, new: Str) {
+    let file = fmt(mut allocator, "${folder}/${path}")
+    let text = Str.from_bytes(os::read_file(mut allocator, file) orelse err { panic("${err}") })
+    assert(text.contains(old), old)
+    os::write_file(file, text.replace(mut allocator, old, new).as_bytes()) orelse err { panic("${err}") }
+}
+
+// The file `path` of `folder` as the shipped content has it.
+pub fn mended(allocator: *mut mem::Allocator, folder: Str, path: Str) {
+    os::copy_file(mut allocator, fmt(mut allocator, "content/${path}"), fmt(mut allocator, "${folder}/${path}")) orelse err {
+        panic("${err}")
+    }
+}
+
+// The file `file` holding `text`, whatever it held.
+pub fn rewritten(file: Str, text: Str) {
+    os::write_file(file, text.as_bytes()) orelse err { panic("${err}") }
 }

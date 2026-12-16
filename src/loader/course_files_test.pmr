@@ -1,3 +1,4 @@
+import "std/os"
 import "std/vecmath"
 import "content/course"
 import "loader/override_fixture"
@@ -82,6 +83,23 @@ let RUBBLE_HIGHEST = 0.201
     }) orelse panic("no dirt")]
     assert(ice.friction == 0.2)
     assert(dirt.friction == 0.839, "the surfaces the override does not name keep their figures")
+}
+
+// A course whose parts leave out surfaces.json is refused, since an override of course/surfaces.json would apply to
+// nothing and the surface grip would come from a document the tuning does not name.
+#alloc fn test_a_course_that_leaves_out_the_surfaces_document_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = override_fixture::copied(&mut allocator, "nosurfaces")
+    override_fixture::spoiled(&mut allocator, folder, "course/course.json", "\"surfaces.json\", ", "")
+    let _ = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        let said    = fmt(&mut allocator, "${err}")
+        let refused = err as NoSurfaces
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        assert(refused and said.starts_with("course/course.json: parts [road.json"), said)
+        return
+    }
+    panic("a course without its surfaces document loads")
 }
 
 // An override of a surface the course lacks is refused by the course's load, naming the override, the document and the path.

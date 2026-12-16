@@ -24,6 +24,7 @@ import "sim/course_build"
 import "sim/course_world"
 import "sim/driven_car"
 import "sim/rig"
+import "sim/stepper"
 
 // The vehicle the program was started with, loaded once: its typed form and its assembly, which the rig is derived
 // from again at each reload, and the text of the source they were read from.
@@ -78,7 +79,7 @@ pub error TooBig {
 }
 
 pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
-    write(mut w, "${err.what} needs ${err.needs} bytes, a generation holds ${err.have}: restart to size it")
+    write(mut w, "${err.what} need ${err.needs} bytes, more than the ${err.have} the program keeps for a generation's world, a limit of the program (session::WORLD_MOST) and not of the content folder")
 }
 
 // Why a load was refused.
@@ -157,8 +158,11 @@ pub struct Drive {
     words:     mem::Arena,          // the text of the last refusal
 }
 
-// The bytes the text of a refusal takes at most: a path of the longest a file may be and the words about it.
-let WORDS_MOST = 64 * mem::KB
+// The bytes the text of a refusal takes at most. A refusal quotes a path made of keys of a document, which is at most
+// reader::DOCUMENT_MOST bytes, up to four times (the override's, the document's and the explanation), each byte written as
+// at most six when escaped, and fmt grows a text by doubling, leaving the smaller ones behind in an arena: 128 documents'
+// worth is that with room to spare. The arena holds address space until it is used.
+let WORDS_MOST = 128 * reader::DOCUMENT_MOST
 
 // The drive the program opens with: a first generation, read and built as a reload does, with the car launched at
 // its start. Refused as a reload is, as it has no live generation to leave.
@@ -207,27 +211,57 @@ pub #alloc fn reload(drive: *mut Drive) -> ?Str {
 // What the presses of a frame ask of the drive: a reset or a restart reads the content again before it places the car.
 // A reload that is refused takes the press with it, so the car that is there is not put back by a press that read
 // nothing.
+//
+// The steps of the frame are the new world's own: a world that steps at another rate than the one before it counts the
+// frame's `ticks` again from its own stepper, and not at the count the old rate gave, which would advance the new world
+// by as many steps as the old one took in the same time.
 pub struct Taken {
     pub pressed:  bindings::Presses,
     pub reloaded: bool,
-    pub refusal:  ?Str,   // why the content was not read again, as reload says it
+    pub refusal:  ?Str,               // why the content was not read again, as reload says it
+    pub steps:    stepper::Stepper,   // what counts the frame's steps from here on
+    pub taking:   int,                // the steps the frame takes
 }
 
-pub #alloc fn reloading(drive: *mut Drive, pressed: bindings::Presses) -> Taken {
+// The frame as the world before the press counted it: `ticks` of a clock that ticks `frame_hz` (the real clock when none),
+// which `steps` counted into `taking` steps.
+pub struct Frame {
+    pub frame_hz: ?int,
+    pub ticks:    int,
+    pub steps:    stepper::Stepper,
+    pub taking:   int,
+}
+
+// The stepper counting a clock of `frame_hz` ticks a second (the real clock's when none) into steps of `step_hz`.
+pub fn counting(frame_hz: ?int, step_hz: int) -> stepper::Stepper {
+    if let hz = frame_hz then return stepper::Stepper.on(step_hz, hz)
+    return stepper::Stepper.at(step_hz)
+}
+
+pub #alloc fn reloading(drive: *mut Drive, pressed: bindings::Presses, frame: Frame) -> Taken {
     if not (pressed.reset or pressed.restart) {
-        return Taken(pressed = pressed, reloaded = false, refusal = none)
+        return Taken(pressed = pressed, reloaded = false, refusal = none, steps = frame.steps, taking = frame.taking)
     }
     let refusal = #alloc reload(mut drive)
     if refusal != none {
-        return Taken(pressed = bindings::NO_PRESSES, reloaded = false, refusal = refusal)
+        return Taken(pressed = bindings::NO_PRESSES, reloaded = false, refusal = refusal, steps = frame.steps, taking = frame.taking)
     }
-    return Taken(pressed = pressed, reloaded = true, refusal = none)
+    let mut fresh = counting(frame.frame_hz, drive.now.content.tuning.step_hz)
+    let taking = mut fresh.advance_ticks(frame.ticks)
+    return Taken(pressed = pressed, reloaded = true, refusal = none, steps = fresh, taking = taking)
 }
 
 // The effective tuning of what `request` asks for, as JSON in the shape of an override: every tuning document after the
-// override, which `-print-tuning` prints. The documents are read as a load reads them, so it is refused as a load is.
-pub fn effective_text(allocator: *mut mem::Allocator, request: Request) -> Str | Refused {
-    let source = tuning_source::Source.open(mut allocator, request.folder, request.over) orelse return
-    let all    = tuning_source::effective(&source, mut allocator) orelse return
+// override, which `-print-tuning` prints. What is printed is what the game would run: the documents, laid on by the
+// override, are loaded through their loaders, the names resolved and the course loaded, and refused as a load is. That
+// work is done in an arena of its own, as a generation's; the text is in `allocator`.
+pub #alloc fn effective_text(allocator: *mut mem::Allocator, request: Request) -> Str | Refused {
+    let mut arena   = #alloc mem::Arena.create(generation_bytes(request.folder), name = "print")
+    let mut scratch = mut arena.allocator()
+    let source  = tuning_source::Source.open(&mut scratch, request.folder, request.over)            orelse return
+    let content = content_files::Content.load(&mut scratch, &source)                                orelse return
+    let _ = devices::Bound.resolve(&mut scratch, content.controls, content.camera)                  orelse return
+    let _ = course_files::load_course(&mut scratch, &source, content.camera.tuning.pitch_limit_deg) orelse return
+    let all = tuning_source::effective(&source, &mut scratch)                                       orelse return
     return json::encode_indent(mut allocator, all, 2)
 }
