@@ -1,0 +1,678 @@
+// The GLB subset skelly-assets' exporter writes, read from bytes in memory and refused, naming the file and the
+// field, for anything outside it: a changed export is then a load error and not a model that is quietly wrong
+// (D-VYHUNOROGJHUMLAJ). It touches no file; whoever has the bytes names them.
+//
+// The subset: glTF 2.0 in a container of exactly a JSON chunk and a BIN chunk, each a multiple of four bytes
+// long, one buffer with no uri that the BIN chunk holds but for at most three bytes of padding; one scene of one
+// root, with the node named by the part's sidecar below it (or the root itself) holding the one mesh, with a zero
+// translation and a unit rotation, and nothing above it that moves it, and any other node a bare transform
+// (the exporter leaves empty `.stow` nodes); the mesh of 1 to PRIMITIVES_MOST triangle primitives, each with
+// exactly POSITION and NORMAL (float VEC3), unsigned 32-bit indices, tightly packed and aligned to the four bytes
+// of their components, and a material that is a
+// base colour, opaque or blended. Everything else in the file (names, extras, KHR_materials_sheen) is not read.
+import "std/bin"
+import "std/json"
+import "std/math"
+import "std/math32"
+import "std/vecmath"
+
+// What is wrong with a field.
+pub enum Fault {
+    Missing,
+    NotSupported,   // outside the subset the exporter writes
+    Must { want: Str },
+    PastEnd,        // reaches past what holds it
+    NotFinite,
+    IndexPast { index: int, vertices: int },
+    Winding { triangle: int },
+}
+
+// Prints as `file: field fault`.
+pub error Refused { file: Str, field: Str, fault: Fault }
+
+pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+    mut w.put_str(err.file)
+    mut w.put_str(": ")
+    mut w.put_str(err.field)
+    let fault = err.fault
+    if fault as Fault.{
+        Missing      => mut w.put_str(" is missing")
+        NotSupported => mut w.put_str(" is not in the subset the exporter writes")
+        Must         => write(mut w, " must be ${fault.want}")
+        PastEnd      => mut w.put_str(" reaches past what holds it")
+        NotFinite    => mut w.put_str(" is not a finite number")
+        IndexPast    => write(mut w, " has the index ${fault.index}, at or past its ${fault.vertices} vertices")
+        Winding      => write(mut w, " has triangle ${fault.triangle} wound against its normals")
+    }
+}
+
+// One drawable part of a model, in the model's frame (the body node's rotation applied), metres.
+pub struct Primitive {
+    pub positions: Array[f32],      // x, y, z of each vertex
+    pub normals:   Array[f32],      // the same
+    pub indices:   Array[u32],      // three to a triangle, counterclockwise seen from outside
+    pub colour:    vecmath::Vec4,   // linear RGBA
+    pub blend:     bool,            // drawn blended, after the opaque ones
+}
+
+pub struct Model {
+    pub primitives: Array[Primitive],
+}
+
+pub let PRIMITIVES_MOST = 8
+
+// How far from a unit quaternion the body's rotation may be (the exporter writes it as decimal text), and from
+// zero its translation.
+let UNIT_TOLERANCE = 0.001
+let ZERO_TOLERANCE = 0.000001
+
+let MAGIC              = 0x46546C67   // "glTF", read little endian
+let VERSION            = 2
+let CHUNK_JSON         = 0x4E4F534A   // "JSON"
+let CHUNK_BIN          = 0x004E4942   // "BIN\0"
+let HEADER_BYTES       = 12
+let CHUNK_HEADER_BYTES = 8
+let CHUNK_ALIGN        = 4
+let PADDING_MOST       = 3            // what a BIN chunk may hold past its buffer, to reach a multiple of four
+
+let NODES_MOST    = 64
+let TRIANGLES     = 4
+let VEC3_FLOATS   = 3
+let COLOUR_FLOATS = 4
+let QUAT_FLOATS   = 4
+
+// Top-level lists of what the subset has none of; an empty one is the same as none.
+let UNUSED_LISTS: Array[Str] = ["extensionsRequired", "textures", "images", "samplers", "skins"]
+// What a material may not point at, directly or in its metallic-roughness block.
+let TEXTURE_KEYS: Array[Str]     = ["normalTexture", "occlusionTexture", "emissiveTexture"]
+let PBR_TEXTURE_KEYS: Array[Str] = ["baseColorTexture", "metallicRoughnessTexture"]
+
+// Reads `bytes`, the contents of the file called `file`, as a model whose mesh is on the node called `node`
+// (the sidecar's `node`), and so in the part's frame.
+pub fn Model.parse(allocator: *mut mem::Allocator, file: Str, node: Str, bytes: []u8) -> Model | Refused {
+    let chunks = Chunks.split(mut allocator, file, bytes)      orelse return
+    let root   = json::Value.parse(mut allocator, chunks.json) orelse return Refused(file = file, field = "the JSON chunk", fault = Fault.Must(want = "JSON"))
+    if json::kind(&root) != json::Kind.Object {
+        return Refused(file = file, field = "the JSON chunk", fault = Fault.Must(want = "an object"))
+    }
+    let mut doc = Doc(file = file, node = node, root = root, buffer = [])
+    for key in UNUSED_LISTS {
+        doc.forbid_listed(mut allocator, &doc.root, "", key) orelse return
+    }
+    set doc.buffer = doc.read_buffer(mut allocator, chunks.binary) orelse return
+    doc.check_asset(mut allocator)             orelse return
+    let body = doc.read_nodes(mut allocator)   orelse return
+    doc.check_scene(mut allocator, body.node)  orelse return
+    return doc.read_model(mut allocator, body) orelse return
+}
+
+// The two chunks of the container, the JSON as text and the buffer's bytes.
+struct Chunks {
+    json:   Str,
+    binary: []u8,
+}
+
+// One chunk's type, contents and where the next begins.
+struct Chunk {
+    kind: int,
+    data: []u8,
+    next: int,
+}
+
+fn Chunks.split(allocator: *mut mem::Allocator, file: Str, bytes: []u8) -> Chunks | Refused {
+    if bytes.len() < HEADER_BYTES {
+        return Refused(file = file, field = "the header", fault = Fault.PastEnd)
+    }
+    if int(bin::u32le(bytes, 0)) != MAGIC {
+        return Refused(file = file, field = "the magic", fault = Fault.Must(want = "glTF"))
+    }
+    if int(bin::u32le(bytes, 4)) != VERSION {
+        return Refused(file = file, field = "the version", fault = Fault.Must(want = fmt(mut allocator, "${VERSION}")))
+    }
+    if int(bin::u32le(bytes, 8)) != bytes.len() {
+        return Refused(file = file, field = "the length", fault = Fault.Must(want = fmt(mut allocator, "the file's, ${bytes.len()}")))
+    }
+    let first = Chunk.read(mut allocator, file, bytes, HEADER_BYTES, 0) orelse return
+    if first.kind != CHUNK_JSON {
+        return Refused(file = file, field = "chunks[0]", fault = Fault.Must(want = "the JSON chunk"))
+    }
+    if first.next >= bytes.len() {
+        return Refused(file = file, field = "the BIN chunk", fault = Fault.Missing)
+    }
+    let second = Chunk.read(mut allocator, file, bytes, first.next, 1) orelse return
+    if second.kind != CHUNK_BIN {
+        return Refused(file = file, field = "chunks[1]", fault = Fault.Must(want = "the BIN chunk"))
+    }
+    if second.next < bytes.len() {
+        return Refused(file = file, field = "chunks[2]", fault = Fault.NotSupported)
+    }
+    return Chunks(json = Str.from_bytes(first.data), binary = second.data)
+}
+
+fn Chunk.read(allocator: *mut mem::Allocator, file: Str, bytes: []u8, at: int, index: int) -> Chunk | Refused {
+    let start = at + CHUNK_HEADER_BYTES
+    if start > bytes.len() {
+        return Refused(file = file, field = fmt(mut allocator, "chunks[${index}]"), fault = Fault.PastEnd)
+    }
+    let length = int(bin::u32le(bytes, at))
+    if (length % CHUNK_ALIGN) != 0 {
+        return Refused(file = file, field = fmt(mut allocator, "chunks[${index}]"), fault = Fault.Must(want = "a multiple of 4 bytes long"))
+    }
+    if length > bytes.len() - start {
+        return Refused(file = file, field = fmt(mut allocator, "chunks[${index}]"), fault = Fault.PastEnd)
+    }
+    return Chunk(kind = int(bin::u32le(bytes, at + 4)), data = bytes.slice(start, start + length), next = start + length)
+}
+
+// The file being read: its name, its JSON and the buffer its accessors point into.
+struct Doc {
+    file:   Str,
+    node:   Str,   // the body node's name
+    root:   json::Value,
+    buffer: []u8,
+}
+
+// The body node: which node it is, the mesh it holds and the turn its rotation makes.
+struct Body {
+    node: int,
+    mesh: int,
+    turn: vecmath::Mat4,
+}
+
+fn read_buffer(doc: *Doc, allocator: *mut mem::Allocator, binary: []u8) -> []u8 | Refused {
+    let buffers = doc.list(mut allocator, &doc.root, "", "buffers", 1, 1) orelse return
+    let buffer  = doc.element(mut allocator, &buffers, 0, "buffers")      orelse return
+    doc.forbid(mut allocator, &buffer, "buffers[0]", "uri")               orelse return
+    let length = doc.integer(mut allocator, &buffer, "buffers[0]", "byteLength", 1, binary.len()) orelse return
+    if binary.len() - length > PADDING_MOST {
+        return doc.refuse(mut allocator, "buffers[0]", "byteLength", Fault.Must(want = fmt(mut allocator, "from ${binary.len() - PADDING_MOST} to ${binary.len()}, the BIN chunk's length less its padding")))
+    }
+    return binary.slice(0, length)
+}
+
+fn read_nodes(doc: *Doc, allocator: *mut mem::Allocator) -> Body | Refused {
+    let nodes = doc.list(mut allocator, &doc.root, "", "nodes", 1, NODES_MOST) orelse return
+    let mut body: ?Body = none
+    for index in 0..json::len(&nodes) {
+        let node = doc.element(mut allocator, &nodes, index, "nodes") orelse return
+        let path = fmt(mut allocator, "nodes[${index}]")
+        doc.forbid(mut allocator, &node, path, "matrix") orelse return
+        doc.forbid(mut allocator, &node, path, "scale")  orelse return
+        doc.forbid(mut allocator, &node, path, "skin")   orelse return
+        let is_body = if let name = json::get(&node, "name") then json::as_str(&name) == some(doc.node) else false
+        if is_body {
+            if body != none {
+                return doc.refuse(mut allocator, path, "name", Fault.Must(want = "the only node of its name"))
+            }
+            set body = some(doc.read_body(mut allocator, &node, path, index) orelse return)
+        } else if json::get(&node, "mesh") != none {
+            return doc.refuse(mut allocator, path, "mesh", Fault.NotSupported)
+        }
+    }
+    return body orelse Refused(file = doc.file, field = "nodes", fault = Fault.Must(want = fmt(mut allocator, "an array with a node named ${doc.node}")))
+}
+
+// The file says it is glTF 2.0 or a later 2.x, and needs nothing newer than 2.0 to be read.
+fn check_asset(doc: *Doc, allocator: *mut mem::Allocator) -> Nothing | Refused {
+    let asset   = doc.member(mut allocator, &doc.root, "", "asset")   orelse return
+    let version = doc.text(mut allocator, &asset, "asset", "version") orelse return
+    if not is_two_point_x(version) {
+        return doc.refuse(mut allocator, "asset", "version", Fault.Must(want = "2.0 or a later 2.x"))
+    }
+    if let minimum = json::get(&asset, "minVersion") {
+        if json::as_str(&minimum) != some("2.0") {
+            return doc.refuse(mut allocator, "asset", "minVersion", Fault.Must(want = "2.0"))
+        }
+    }
+}
+
+// `2.` and a decimal minor version, as glTF writes its version.
+fn is_two_point_x(version: Str) -> bool {
+    if not version.starts_with("2.") or version.len() == 2 {
+        return false
+    }
+    for index in 2..version.len() {
+        let digit = version.byte_at(index)
+        if digit < c'0' or digit > c'9' {
+            return false
+        }
+    }
+    return true
+}
+
+// The scene is one root, and the body node is it or below it, with nothing above that moves it: the exporter
+// writes the mesh in the part's frame, which the sidecar's boxes are in, and an ancestor's transform would
+// put the mesh off them.
+fn check_scene(doc: *Doc, allocator: *mut mem::Allocator, body: int) -> Nothing | Refused {
+    let scenes = doc.list(mut allocator, &doc.root, "", "scenes", 1, 1)        orelse return
+    let _ = doc.integer(mut allocator, &doc.root, "", "scene", 0, 0)           orelse return
+    let scene = doc.element(mut allocator, &scenes, 0, "scenes")               orelse return
+    let tops  = doc.list(mut allocator, &scene, "scenes[0]", "nodes", 1, 1)    orelse return
+    let nodes = doc.list(mut allocator, &doc.root, "", "nodes", 1, NODES_MOST) orelse return
+    let first = json::at(&tops, 0) orelse return doc.refuse(mut allocator, "scenes[0]", "nodes", Fault.PastEnd)
+    let top   = doc.whole(mut allocator, &first, "scenes[0]", "nodes", 0, json::len(&nodes) - 1) orelse return
+
+    // The tree under the root: each node has one parent and is reached once.
+    let mut parent = Array[int].with_cap(mut allocator, json::len(&nodes))
+    for _ in 0..json::len(&nodes) {
+        mut parent.push(mut allocator, -1)
+    }
+    let mut pending = Array[int].with_cap(mut allocator, json::len(&nodes))
+    mut pending.push(mut allocator, top)
+    while pending.len() > 0 {
+        let at = pending[pending.len() - 1]
+        mut pending.pop()
+        let node     = doc.element(mut allocator, &nodes, at, "nodes") orelse return
+        let path     = fmt(mut allocator, "nodes[${at}]")
+        let children = json::get(&node, "children") orelse continue
+        if json::kind(&children) != json::Kind.Array {
+            return doc.refuse(mut allocator, path, "children", Fault.Must(want = "an array"))
+        }
+        for index in 0..json::len(&children) {
+            let entry = json::at(&children, index) orelse return doc.refuse(mut allocator, path, "children", Fault.PastEnd)
+            let child = doc.whole(mut allocator, &entry, path, "children", 0, json::len(&nodes) - 1) orelse return
+            if child == top or parent[child] != -1 {
+                return doc.refuse(mut allocator, path, "children", Fault.Must(want = "a tree, each node under one parent"))
+            }
+            set parent[child] = at
+            mut pending.push(mut allocator, child)
+        }
+    }
+    if body != top and parent[body] == -1 {
+        return doc.refuse(mut allocator, fmt(mut allocator, "nodes[${body}]"), "", Fault.Must(want = "below the scene's root"))
+    }
+    let mut above = if body == top then -1 else parent[body]
+    while above != -1 {
+        let node = doc.element(mut allocator, &nodes, above, "nodes")                orelse return
+        doc.check_still(mut allocator, &node, fmt(mut allocator, "nodes[${above}]")) orelse return
+        set above = if above == top then -1 else parent[above]
+    }
+}
+
+// A node above the body does not move it: no translation or turn.
+fn check_still(doc: *Doc, allocator: *mut mem::Allocator, node: *json::Value, path: Str) -> Nothing | Refused {
+    if json::get(node, "translation") != none {
+        let translation = doc.floats(mut allocator, node, path, "translation", VEC3_FLOATS) orelse return
+        for part in translation {
+            if abs(part) > ZERO_TOLERANCE {
+                return doc.refuse(mut allocator, path, "translation", Fault.Must(want = "(0, 0, 0), as it is above the body"))
+            }
+        }
+    }
+    if json::get(node, "rotation") != none {
+        let r = doc.floats(mut allocator, node, path, "rotation", QUAT_FLOATS) orelse return
+        if abs(r[0]) > ZERO_TOLERANCE or abs(r[1]) > ZERO_TOLERANCE or abs(r[2]) > ZERO_TOLERANCE or abs(r[3] - 1.0) > ZERO_TOLERANCE {
+            return doc.refuse(mut allocator, path, "rotation", Fault.Must(want = "(0, 0, 0, 1), as it is above the body"))
+        }
+    }
+}
+
+// The body node's mesh, and its rotation as the turn that puts the mesh in the part's frame. Its translation
+// must be zero: the sidecar's boxes and centre are in that frame, so an offset would put the mesh off them.
+fn read_body(doc: *Doc, allocator: *mut mem::Allocator, node: *json::Value, path: Str, index: int) -> Body | Refused {
+    let mesh        = doc.integer(mut allocator, node, path, "mesh", 0, 0)              orelse return
+    let translation = doc.floats(mut allocator, node, path, "translation", VEC3_FLOATS) orelse return
+    for part in translation {
+        if abs(part) > ZERO_TOLERANCE {
+            return doc.refuse(mut allocator, path, "translation", Fault.Must(want = "(0, 0, 0)"))
+        }
+    }
+    let r        = doc.floats(mut allocator, node, path, "rotation", QUAT_FLOATS) orelse return
+    let rotation = vecmath::Quat(r[0], r[1], r[2], r[3])
+    if abs(vecmath::length(rotation) - 1.0) > UNIT_TOLERANCE {
+        return doc.refuse(mut allocator, path, "rotation", Fault.Must(want = "a unit quaternion"))
+    }
+    return Body(node = index, mesh = mesh, turn = vecmath::Mat4.from_quat(vecmath::normalize(rotation)))
+}
+
+fn read_model(doc: *Doc, allocator: *mut mem::Allocator, body: Body) -> Model | Refused {
+    let meshes    = doc.list(mut allocator, &doc.root, "", "meshes", 1, 1) orelse return
+    let mesh      = doc.element(mut allocator, &meshes, body.mesh, fmt(mut allocator, "nodes[${body.node}].mesh")) orelse return
+    let mesh_path = fmt(mut allocator, "meshes[${body.mesh}]")
+    let listed    = doc.list(mut allocator, &mesh, mesh_path, "primitives", 1, PRIMITIVES_MOST) orelse return
+    let mut primitives = Array[Primitive].with_cap(mut allocator, json::len(&listed))
+    for index in 0..json::len(&listed) {
+        let primitive = doc.element(mut allocator, &listed, index, fmt(mut allocator, "${mesh_path}.primitives")) orelse return
+        let path      = fmt(mut allocator, "${mesh_path}.primitives[${index}]")
+        mut primitives.push(mut allocator, doc.read_primitive(mut allocator, &primitive, path, body.turn) orelse return)
+    }
+    return Model(primitives = primitives)
+}
+
+fn read_primitive(doc: *Doc, allocator: *mut mem::Allocator, primitive: *json::Value, path: Str, turn: vecmath::Mat4) -> Primitive | Refused {
+    doc.forbid(mut allocator, primitive, path, "targets")                orelse return
+    let mode = doc.integer(mut allocator, primitive, path, "mode", 0, 6) orelse return
+    if mode != TRIANGLES {
+        return doc.refuse(mut allocator, path, "mode", Fault.Must(want = fmt(mut allocator, "${TRIANGLES}, triangles")))
+    }
+    let attributes      = doc.member(mut allocator, primitive, path, "attributes") orelse return
+    let attributes_path = fmt(mut allocator, "${path}.attributes")
+    doc.allow_attributes(mut allocator, &attributes, attributes_path) orelse return
+    let at_positions = doc.integer(mut allocator, &attributes, attributes_path, "POSITION", 0, ACCESSORS_MOST) orelse return
+    let at_normals = doc.integer(mut allocator, &attributes, attributes_path, "NORMAL", 0, ACCESSORS_MOST) orelse return
+    let at_indices   = doc.integer(mut allocator, primitive, path, "indices", 0, ACCESSORS_MOST) orelse return
+
+    let positions = doc.read_floats(mut allocator, at_positions, fmt(mut allocator, "${attributes_path}.POSITION")) orelse return
+    let normals   = doc.read_floats(mut allocator, at_normals, fmt(mut allocator, "${attributes_path}.NORMAL"))     orelse return
+    if normals.len() != positions.len() {
+        return doc.refuse(mut allocator, attributes_path, "NORMAL", Fault.Must(want = fmt(mut allocator, "as many as POSITION, ${positions.len() / VEC3_FLOATS}")))
+    }
+    let indices = doc.read_indices(mut allocator, at_indices, fmt(mut allocator, "${path}.indices"), positions.len() / VEC3_FLOATS) orelse return
+    doc.check_winding(mut allocator, path, positions, normals, indices) orelse return
+    let paint = doc.read_paint(mut allocator, doc.integer(mut allocator, primitive, path, "material", 0, MATERIALS_MOST) orelse return, fmt(mut allocator, "${path}.material")) orelse return
+    return Primitive(
+        positions = turned(mut allocator, positions, turn),
+        normals   = turned(mut allocator, normals, turn),
+        indices   = indices,
+        colour    = paint.colour,
+        blend     = paint.blend,
+    )
+}
+
+// The attributes are exactly POSITION and NORMAL: texture coordinates, joints and weights are refused by name.
+fn allow_attributes(doc: *Doc, allocator: *mut mem::Allocator, attributes: *json::Value, path: Str) -> Nothing | Refused {
+    if json::kind(attributes) != json::Kind.Object {
+        return doc.refuse(mut allocator, path, "", Fault.Must(want = "an object"))
+    }
+    json::members(attributes, { key, _ =>
+        if key != "POSITION" and key != "NORMAL" {
+            return doc.refuse(mut allocator, path, key, Fault.NotSupported)
+        }
+    })
+}
+
+// A vertex attribute's floats, the three of each vertex.
+fn read_floats(doc: *Doc, allocator: *mut mem::Allocator, accessor: int, path: Str) -> Array[f32] | Refused {
+    let span = doc.locate(mut allocator, accessor, path, Layout.Vec3Float) orelse return
+    let mut floats = Array[f32].with_cap(mut allocator, span.count * VEC3_FLOATS)
+    for index in 0..(span.count * VEC3_FLOATS) {
+        let value = bin::f32le(doc.buffer, span.first + (index * FLOAT_BYTES))
+        if not math32::is_finite(value) {
+            return doc.refuse(mut allocator, path, "", Fault.NotFinite)
+        }
+        mut floats.push(mut allocator, value)
+    }
+    return floats
+}
+
+fn read_indices(doc: *Doc, allocator: *mut mem::Allocator, accessor: int, path: Str, vertices: int) -> Array[u32] | Refused {
+    let span = doc.locate(mut allocator, accessor, path, Layout.ScalarUint) orelse return
+    if (span.count % 3) != 0 {
+        return doc.refuse(mut allocator, path, "", Fault.Must(want = "whole triangles, a multiple of 3"))
+    }
+    let mut indices = Array[u32].with_cap(mut allocator, span.count)
+    for index in 0..span.count {
+        let value = bin::u32le(doc.buffer, span.first + (index * UINT_BYTES))
+        if int(value) >= vertices {
+            return doc.refuse(mut allocator, path, "", Fault.IndexPast(index = int(value), vertices = vertices))
+        }
+        mut indices.push(mut allocator, value)
+    }
+    return indices
+}
+
+// Each triangle's winding agrees with its normals, which the drawing's culling and the mirror's flip rely on.
+fn check_winding(doc: *Doc, allocator: *mut mem::Allocator, path: Str, positions: []f32, normals: []f32, indices: []u32) -> Nothing | Refused {
+    for triangle in 0..(indices.len() / 3) {
+        let a       = int(indices[triangle * 3])
+        let b       = int(indices[(triangle * 3) + 1])
+        let c       = int(indices[(triangle * 3) + 2])
+        let face    = cross(vertex(positions, b) - vertex(positions, a), vertex(positions, c) - vertex(positions, a))
+        let outward = vertex(normals, a) + vertex(normals, b) + vertex(normals, c)
+        if vecmath::dot(face, outward) < 0.0 {
+            return doc.refuse(mut allocator, path, "", Fault.Winding(triangle = triangle))
+        }
+    }
+}
+
+fn vertex(floats: []f32, index: int) -> vecmath::Vec3 {
+    return vecmath::Vec3(floats[index * 3], floats[(index * 3) + 1], floats[(index * 3) + 2])
+}
+
+fn cross(a: vecmath::Vec3, b: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3((a.y * b.z) - (a.z * b.y), (a.z * b.x) - (a.x * b.z), (a.x * b.y) - (a.y * b.x))
+}
+
+// `floats` as vertices turned by the body's rotation.
+fn turned(allocator: *mut mem::Allocator, floats: []f32, turn: vecmath::Mat4) -> Array[f32] {
+    let mut out = Array[f32].with_cap(mut allocator, floats.len())
+    for index in 0..(floats.len() / 3) {
+        let at = vecmath::xyz(vecmath::transform(turn, vecmath::Vec4.from_xyz(vertex(floats, index), 0.0)))
+        mut out.push(mut allocator, at.x)
+        mut out.push(mut allocator, at.y)
+        mut out.push(mut allocator, at.z)
+    }
+    return out
+}
+
+// How an accessor's elements are stored: the glTF component type and type the subset allows, and their width.
+enum Layout { Vec3Float, ScalarUint }
+
+let COMPONENT_FLOAT = 5126
+let COMPONENT_UINT  = 5125
+let FLOAT_BYTES     = 4
+let COMPONENT_BYTES = 4   // of both layouts
+let UINT_BYTES      = 4
+
+fn component(layout: Layout) -> int {
+    return if layout == {
+        Layout.Vec3Float  => COMPONENT_FLOAT
+        Layout.ScalarUint => COMPONENT_UINT
+    }
+}
+
+fn kind(layout: Layout) -> Str {
+    return if layout == {
+        Layout.Vec3Float  => "VEC3"
+        Layout.ScalarUint => "SCALAR"
+    }
+}
+
+fn width(layout: Layout) -> int {
+    return if layout == {
+        Layout.Vec3Float  => VEC3_FLOATS * FLOAT_BYTES
+        Layout.ScalarUint => UINT_BYTES
+    }
+}
+
+fn describe(layout: Layout) -> Str {
+    return if layout == {
+        Layout.Vec3Float  => "5126, a 32-bit float"
+        Layout.ScalarUint => "5125, an unsigned 32-bit integer"
+    }
+}
+
+// Where an accessor's elements are in the buffer.
+struct Span {
+    first: int,   // the byte of the first element
+    count: int,
+}
+
+// The accessor `index`, checked against `layout` and against the buffer, as the elements `path` names.
+fn locate(doc: *Doc, allocator: *mut mem::Allocator, index: int, path: Str, layout: Layout) -> Span | Refused {
+    let accessors = doc.list(mut allocator, &doc.root, "", "accessors", 1, ACCESSORS_MOST) orelse return
+    let accessor  = doc.element(mut allocator, &accessors, index, path) orelse return
+    let at        = fmt(mut allocator, "accessors[${index}]")
+    doc.forbid(mut allocator, &accessor, at, "sparse") orelse return
+    let component = doc.integer(mut allocator, &accessor, at, "componentType", 0, 65536) orelse return
+    if component != layout.component() {
+        return doc.refuse(mut allocator, at, "componentType", Fault.Must(want = layout.describe()))
+    }
+    let kind = doc.text(mut allocator, &accessor, at, "type") orelse return
+    if kind != layout.kind() {
+        return doc.refuse(mut allocator, at, "type", Fault.Must(want = layout.kind()))
+    }
+    let count  = doc.integer(mut allocator, &accessor, at, "count", 1, BUFFER_MOST)               orelse return
+    let offset = doc.optional_integer(mut allocator, &accessor, at, "byteOffset", 0, BUFFER_MOST) orelse return
+    let view   = doc.read_view(mut allocator, doc.integer(mut allocator, &accessor, at, "bufferView", 0, BUFFER_MOST) orelse return, at) orelse return
+    if (offset % COMPONENT_BYTES) != 0 {
+        return doc.refuse(mut allocator, at, "byteOffset", Fault.Must(want = "a multiple of 4, the size of its component"))
+    }
+    if ((view.first + offset) % COMPONENT_BYTES) != 0 {
+        return doc.refuse(mut allocator, at, "", Fault.Must(want = "placed at a multiple of 4 bytes into the buffer"))
+    }
+    if offset + (count * layout.width()) > view.length {
+        return doc.refuse(mut allocator, at, "", Fault.PastEnd)
+    }
+    return Span(first = view.first + offset, count = count)
+}
+
+// A buffer view, tightly packed: where it begins and how long it is.
+struct View {
+    first:  int,
+    length: int,
+}
+
+fn read_view(doc: *Doc, allocator: *mut mem::Allocator, index: int, referenced_from: Str) -> View | Refused {
+    let views = doc.list(mut allocator, &doc.root, "", "bufferViews", 1, ACCESSORS_MOST) orelse return
+    let view  = doc.element(mut allocator, &views, index, fmt(mut allocator, "${referenced_from}.bufferView")) orelse return
+    let at    = fmt(mut allocator, "bufferViews[${index}]")
+    doc.forbid(mut allocator, &view, at, "byteStride") orelse return
+    let buffer = doc.integer(mut allocator, &view, at, "buffer", 0, BUFFER_MOST) orelse return
+    if buffer != 0 {
+        return doc.refuse(mut allocator, at, "buffer", Fault.Must(want = "0, the file's one buffer"))
+    }
+    let first  = doc.optional_integer(mut allocator, &view, at, "byteOffset", 0, BUFFER_MOST) orelse return
+    let length = doc.integer(mut allocator, &view, at, "byteLength", 1, BUFFER_MOST)          orelse return
+    if first + length > doc.buffer.len() {
+        return doc.refuse(mut allocator, at, "", Fault.PastEnd)
+    }
+    return View(first = first, length = length)
+}
+
+// A material's base colour and whether it blends.
+struct Paint {
+    colour: vecmath::Vec4,
+    blend:  bool,
+}
+
+fn read_paint(doc: *Doc, allocator: *mut mem::Allocator, index: int, referenced_from: Str) -> Paint | Refused {
+    let materials = doc.list(mut allocator, &doc.root, "", "materials", 1, MATERIALS_MOST) orelse return
+    let material  = doc.element(mut allocator, &materials, index, referenced_from)         orelse return
+    let path      = fmt(mut allocator, "materials[${index}]")
+    for key in TEXTURE_KEYS {
+        doc.forbid(mut allocator, &material, path, key) orelse return
+    }
+    if let flag = json::get(&material, "doubleSided") {
+        if json::as_bool(&flag) != some(false) {
+            return doc.refuse(mut allocator, path, "doubleSided", Fault.NotSupported)
+        }
+    }
+    let pbr      = doc.member(mut allocator, &material, path, "pbrMetallicRoughness") orelse return
+    let pbr_path = fmt(mut allocator, "${path}.pbrMetallicRoughness")
+    for key in PBR_TEXTURE_KEYS {
+        doc.forbid(mut allocator, &pbr, pbr_path, key) orelse return
+    }
+    let factor = doc.floats(mut allocator, &pbr, pbr_path, "baseColorFactor", COLOUR_FLOATS) orelse return
+    for part in factor {
+        if part < 0.0 or part > 1.0 {
+            return doc.refuse(mut allocator, pbr_path, "baseColorFactor", Fault.Must(want = "from 0 to 1"))
+        }
+    }
+    return Paint(colour = vecmath::Vec4(factor[0], factor[1], factor[2], factor[3]), blend = doc.blends(mut allocator, &material, path) orelse return)
+}
+
+// Whether the material blends: its alphaMode is BLEND. Absent and OPAQUE are the same; MASK has no use here.
+fn blends(doc: *Doc, allocator: *mut mem::Allocator, material: *json::Value, path: Str) -> bool | Refused {
+    if json::get(material, "alphaMode") == none {
+        return false
+    }
+    let mode = doc.text(mut allocator, material, path, "alphaMode") orelse return
+    return if mode == {
+        "OPAQUE" => false
+        "BLEND"  => true
+        "MASK"   => return doc.refuse(mut allocator, path, "alphaMode", Fault.NotSupported)
+        else     => return doc.refuse(mut allocator, path, "alphaMode", Fault.Must(want = "OPAQUE or BLEND"))
+    }
+}
+
+// The most the lists of a file may have: more than any model of the pack, and a bound on what one reads. A model
+// has one mesh.
+let MATERIALS_MOST = 64
+let ACCESSORS_MOST = 1024
+let BUFFER_MOST    = 1073741824
+
+// The refusal of the field `key` of the object at `path`, or of the object itself when `key` is empty.
+fn refuse(doc: *Doc, allocator: *mut mem::Allocator, path: Str, key: Str, fault: Fault) -> Refused {
+    let field = if key == "" then path else if path == "" then key else fmt(mut allocator, "${path}.${key}")
+    return Refused(file = doc.file, field = field, fault = fault)
+}
+
+fn member(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str) -> json::Value | Refused {
+    return json::get(object, key) orelse doc.refuse(mut allocator, path, key, Fault.Missing)
+}
+
+fn integer(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str, min: int, max: int) -> int | Refused {
+    let value = doc.member(mut allocator, object, path, key)     orelse return
+    return doc.whole(mut allocator, &value, path, key, min, max) orelse return
+}
+
+// The integer under `key` when there is one, else 0, the glTF default of every such field.
+fn optional_integer(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str, min: int, max: int) -> int | Refused {
+    let value = json::get(object, key) orelse return 0
+    return doc.whole(mut allocator, &value, path, key, min, max) orelse return
+}
+
+fn whole(doc: *Doc, allocator: *mut mem::Allocator, value: *json::Value, path: Str, key: Str, min: int, max: int) -> int | Refused {
+    let number = json::as_int(value) orelse return doc.refuse(mut allocator, path, key, Fault.Must(want = "an integer"))
+    if number < min or number > max {
+        return doc.refuse(mut allocator, path, key, Fault.Must(want = fmt(mut allocator, "from ${min} to ${max}")))
+    }
+    return number
+}
+
+fn text(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str) -> Str | Refused {
+    let value = doc.member(mut allocator, object, path, key) orelse return
+    return json::as_str(&value) orelse doc.refuse(mut allocator, path, key, Fault.Must(want = "text"))
+}
+
+// The array under `key`, of `min` to `max` elements.
+fn list(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str, min: int, max: int) -> json::Value | Refused {
+    let value = doc.member(mut allocator, object, path, key) orelse return
+    if json::kind(&value) != json::Kind.Array {
+        return doc.refuse(mut allocator, path, key, Fault.Must(want = "an array"))
+    }
+    if json::len(&value) < min or json::len(&value) > max {
+        return doc.refuse(mut allocator, path, key, Fault.Must(want = if min == max {
+            fmt(mut allocator, "${min} long")
+        } else {
+            fmt(mut allocator, "from ${min} to ${max} long")
+        }))
+    }
+    return value
+}
+
+// The element `index` of `list`, as named by the field `referenced_from`.
+fn element(doc: *Doc, allocator: *mut mem::Allocator, list: *json::Value, index: int, referenced_from: Str) -> json::Value | Refused {
+    return json::at(list, index) orelse doc.refuse(mut allocator, referenced_from, "", Fault.PastEnd)
+}
+
+// Exactly `count` finite numbers under `key`.
+fn floats(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str, count: int) -> Array[f32] | Refused {
+    let value = doc.list(mut allocator, object, path, key, count, count) orelse return
+    let mut out = Array[f32].with_cap(mut allocator, count)
+    for index in 0..count {
+        let part   = json::at(&value, index) orelse return doc.refuse(mut allocator, path, key, Fault.PastEnd)
+        let number = json::as_f64(&part)     orelse return doc.refuse(mut allocator, path, key, Fault.Must(want = "numbers"))
+        if not math::is_finite(number) {
+            return doc.refuse(mut allocator, path, key, Fault.NotFinite)
+        }
+        mut out.push(mut allocator, f32(number))
+    }
+    return out
+}
+
+// `key` is not there.
+fn forbid(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str) -> Nothing | Refused {
+    if json::get(object, key) != none {
+        return doc.refuse(mut allocator, path, key, Fault.NotSupported)
+    }
+}
+
+// `key` is not there, or is an empty array.
+fn forbid_listed(doc: *Doc, allocator: *mut mem::Allocator, object: *json::Value, path: Str, key: Str) -> Nothing | Refused {
+    let value = json::get(object, key) orelse { return }
+    if json::kind(&value) != json::Kind.Array or json::len(&value) > 0 {
+        return doc.refuse(mut allocator, path, key, Fault.NotSupported)
+    }
+}

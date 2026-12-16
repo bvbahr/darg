@@ -1,0 +1,54 @@
+// What skelly-assets' sidecar of a model (`things/<id>.model.json`) says of the one part the assembly takes
+// from it: the node of the GLB that holds the mesh, and the mass, centre and collision boxes the mesh is
+// placed against, all in the model's frame. The rest of the sidecar (anchors, stowage, motion) is not read, and
+// not refused, for it is not ours.
+import "std/vecmath"
+import "content/reader"
+
+pub struct Box {
+    pub min: vecmath::Vec3,
+    pub max: vecmath::Vec3,
+}
+
+pub struct Body {
+    pub node:           Str,             // the node of the GLB that holds the mesh
+    pub mass_kg:        f32,
+    pub centre_of_mass: vecmath::Vec3,   // metres
+    pub boxes:          Array[Box],
+}
+
+pub struct Sidecar {
+    pub id:   Str,
+    pub body: Body,
+}
+
+// Reads the text of the sidecar called `document`.
+pub fn Sidecar.parse(allocator: *mut mem::Allocator, document: Str, text: Str) -> Sidecar | reader::LoadError {
+    let mut root  = reader::Reader.open(mut allocator, document, text) orelse return
+    let mut parts = mut root.section(mut allocator, "parts")           orelse return
+    let mut body  = mut parts.section(mut allocator, "body")           orelse return
+    let mut boxes = mut body.objects(mut allocator, "collision")       orelse return
+    if boxes.len() == 0 {
+        return body.breaks("collision", "have a box")
+    }
+    let mut read = Array[Box].with_cap(mut allocator, boxes.len())
+    for mut box in &mut boxes {
+        let corner = Box(
+            min = mut box.vec3("min", -1000.0, 1000.0) orelse return,
+            max = mut box.vec3("max", -1000.0, 1000.0) orelse return,
+        )
+        if corner.min.x > corner.max.x or corner.min.y > corner.max.y or corner.min.z > corner.max.z {
+            return box.breaks("max", "be at or above min on every axis")
+        }
+        mut read.push(mut allocator, corner)
+    }
+    return Sidecar(
+        id   = mut root.text("id") orelse return,
+        body = Body(
+            node           = mut body.text("node") orelse return,
+            mass_kg        = mut body.float("massKg", 0.0, 1000000.0) orelse return,
+            centre_of_mass = mut body.vec3("centreOfMass", -1000.0, 1000.0) orelse return,
+            boxes          = read,
+        ),
+    )
+}

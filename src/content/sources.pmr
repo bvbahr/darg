@@ -1,0 +1,123 @@
+// The two pinned sources of the vehicle and the check that they agree (D-VI6GHHVTED4CSCEW): skelly-assets, whose
+// pack holds the models, and skelly, whose vehicles.json holds the driving values. Each file is named by a digest
+// that tools/fetch-vehicle verifies on download; skelly's release.json names the release of the assets it was
+// written against, and a skelly commit that names another one is refused.
+import "content/reader"
+
+pub let DOCUMENT = "vehicle-sources"
+
+// A file of a release or a commit: its name in the release or its path in the commit, and the digest that names it.
+pub struct File {
+    pub source: Str,
+    pub sha256: Str,
+}
+
+pub struct Assets {
+    pub repository: Str,
+    pub tag:        Str,
+    pub commit:     Str,
+    pub manifest:   File,
+    pub pack:       File,
+}
+
+pub struct Skelly {
+    pub repository: Str,
+    pub commit:     Str,
+    pub vehicles:   File,
+    pub release:    File,
+}
+
+pub struct Sources {
+    pub assets: Assets,
+    pub skelly: Skelly,
+}
+
+// Prints as `file: field is found, the pin has pinned`.
+pub error Disagrees { file: Str, field: Str, found: Str, pinned: Str }
+
+pub error Refused = reader::LoadError | Disagrees
+
+pub #impl(core::fmt) fn format(err: Disagrees, w: *mut string::Writer) {
+    write(mut w, "${err.file}: ${err.field} is ${err.found}, the pin has ${err.pinned}")
+}
+
+// Reads the text of the pin file whole, or says which key is wrong.
+pub fn Sources.parse(allocator: *mut mem::Allocator, text: Str) -> Sources | reader::LoadError {
+    let mut root   = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let mut assets = mut root.section(mut allocator, "assets")          orelse return
+    let mut skelly = mut root.section(mut allocator, "skelly")          orelse return
+    let sources = Sources(
+        assets = Assets(
+            repository = mut assets.text("repository") orelse return,
+            tag        = mut assets.text("tag") orelse return,
+            commit     = mut assets.commit() orelse return,
+            manifest   = mut assets.file(mut allocator, "manifest", "name") orelse return,
+            pack       = mut assets.file(mut allocator, "pack", "name") orelse return,
+        ),
+        skelly = Skelly(
+            repository = mut skelly.text("repository") orelse return,
+            commit     = mut skelly.commit() orelse return,
+            vehicles   = mut skelly.file(mut allocator, "vehicles", "path") orelse return,
+            release    = mut skelly.file(mut allocator, "release", "path") orelse return,
+        ),
+    )
+    assets.finish() orelse return
+    skelly.finish() orelse return
+    root.finish()   orelse return
+    return sources
+}
+
+// Checks the text of skelly's release.json against the pin: the assets' repository, tag and commit, and the
+// digests of the two files of them the pin holds. Its other members are skelly's, and are not read.
+pub fn check_release(allocator: *mut mem::Allocator, sources: *Sources, text: Str) -> Nothing | Refused {
+    let mut release = reader::Reader.open(mut allocator, RELEASE_FILE, text) orelse return
+    let assets = &sources.assets
+    mut release.agree("repository", "repository", assets.repository) orelse return
+    mut release.agree("tag", "tag", assets.tag)                      orelse return
+    mut release.agree("commit", "commit", assets.commit)             orelse return
+    let mut digests = mut release.section(mut allocator, "sha256")   orelse return
+    for file in [assets.manifest, assets.pack] {
+        mut digests.agree(file.source, fmt(mut allocator, "sha256.${file.source}"), file.sha256) orelse return
+    }
+}
+
+let RELEASE_FILE = "release.json"
+
+fn agree(r: *mut reader::Reader, key: Str, field: Str, pinned: Str) -> Nothing | Refused {
+    let found = mut r.text(key) orelse return
+    if found != pinned {
+        return Disagrees(file = RELEASE_FILE, field = field, found = found, pinned = pinned)
+    }
+}
+
+fn commit(r: *mut reader::Reader) -> Str | reader::Invalid {
+    let commit = mut r.text("commit") orelse return
+    if not is_hex(commit, 40) {
+        return r.breaks("commit", "be 40 lowercase hexadecimal digits")
+    }
+    return commit
+}
+
+fn file(r: *mut reader::Reader, allocator: *mut mem::Allocator, key: Str, locator: Str) -> File | reader::Invalid {
+    let mut section = mut r.section(mut allocator, key) orelse return
+    let source = mut section.text(locator)              orelse return
+    let sha256 = mut section.text("sha256")             orelse return
+    if not is_hex(sha256, 64) {
+        return section.breaks("sha256", "be 64 lowercase hexadecimal digits")
+    }
+    section.finish() orelse return
+    return File(source = source, sha256 = sha256)
+}
+
+fn is_hex(text: Str, length: int) -> bool {
+    if text.len() != length {
+        return false
+    }
+    for index in 0..length {
+        let digit = text.byte_at(index)
+        if not ((digit >= c'0' and digit <= c'9') or (digit >= c'a' and digit <= c'f')) {
+            return false
+        }
+    }
+    return true
+}

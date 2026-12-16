@@ -13,6 +13,7 @@ std/math      # scalar functions and constants
 std/math32    # the same in f32; imports std/math
 std/vecmath   # vectors, quaternions and matrices
 std/json      # parses and writes JSON text held in memory; reads no file itself
+std/bin       # reads and writes numbers in byte buffers; imports nothing, panics on an access past the buffer
 
 # The prelude, which every file has without an import, and what it imports.
 std/core      # the builtin functions
@@ -66,6 +67,7 @@ emitted rt_parse_float
 emitted rt_parse_int
 emitted rt_record_pointer_store
 emitted rt_str_cmp
+emitted rt_str_eq
 emitted rt_str_find
 emitted rt_test_want
 emitted rt_w_bool

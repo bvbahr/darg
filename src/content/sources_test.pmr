@@ -1,0 +1,138 @@
+import "content/reader"
+
+let MANIFEST = "bf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77"
+let PACK     = "b0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f"
+let COMMIT   = "c371682caf56293d8bbe6c313b83dcf63e338826"
+
+let VALID = """
+{
+  "assets": {
+    "repository": "roobie/skelly-assets",
+    "tag": "v0.19.0",
+    "commit": "c371682caf56293d8bbe6c313b83dcf63e338826",
+    "manifest": { "name": "manifest.json", "sha256": "bf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77" },
+    "pack": { "name": "skelly.ground-vehicles.tar.gz", "sha256": "b0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f" }
+  },
+  "skelly": {
+    "repository": "roobie/skelly",
+    "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+    "vehicles": { "path": "packages/mods/skelly.ground-vehicles/vehicles.json", "sha256": "4a29863bb6f3a999d5f379dcb423fe4c6734a28b8665519bd082cb7d210d8080" },
+    "release": { "path": "tools/skelly-assets/release.json", "sha256": "5cdfec312cd4de7810a18064e151e6c5bfadc6fd7334b28bf76c4f5a16940573" }
+  }
+}
+"""
+
+// What skelly's release.json holds of the release; the real one lists every pack, and the check reads these.
+let RELEASE_TEXT = """
+{
+  "repository": "roobie/skelly-assets",
+  "tag": "v0.19.0",
+  "commit": "c371682caf56293d8bbe6c313b83dcf63e338826",
+  "sha256": {
+    "manifest.json": "bf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77",
+    "skelly.aircraft.tar.gz": "782728785dc489b7a6a173d1d37f2bb43af9c856ca8e7bfb98ddedd02262f9c0",
+    "skelly.ground-vehicles.tar.gz": "b0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f"
+  }
+}
+"""
+
+// The message of the pin file with the one place that reads `from` read as `to`.
+fn refusal_of_pin(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    assert(VALID.count_matches(from) == 1, "the mutation applies once")
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    if let _ = sources::Sources.parse(&mut allocator, text) {
+        panic("the spoiled pin loads")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+// The message of the release check against the pin, with the release's `from` read as `to`.
+fn refusal_of_release(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    assert(RELEASE_TEXT.count_matches(from) == 1, "the mutation applies once")
+    let mut allocator = mut arena.allocator()
+    let sources = sources::Sources.parse(&mut allocator, VALID) orelse err { panic("${err}") }
+    let text    = RELEASE_TEXT.replace(&mut allocator, from, to)
+    if let _ = sources::check_release(&mut allocator, &sources, text) {
+        panic("the spoiled release passes")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_the_pin_reads() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let sources = sources::Sources.parse(&mut allocator, VALID) orelse err { panic("${err}") }
+    assert(sources.assets.tag == "v0.19.0")
+    assert(sources.assets.commit == COMMIT)
+    assert(sources.assets.manifest.sha256 == MANIFEST)
+    assert(sources.assets.pack.source == "skelly.ground-vehicles.tar.gz")
+    assert(sources.skelly.vehicles.source == "packages/mods/skelly.ground-vehicles/vehicles.json")
+}
+
+#alloc fn test_a_release_that_agrees_passes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let sources = sources::Sources.parse(&mut allocator, VALID)    orelse err { panic("${err}") }
+    sources::check_release(&mut allocator, &sources, RELEASE_TEXT) orelse err { panic("${err}") }
+}
+
+#alloc fn test_a_release_of_another_tag_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_release(&mut arena, "\"tag\": \"v0.19.0\"", "\"tag\": \"v0.20.0\"") == "release.json: tag is v0.20.0, the pin has v0.19.0")
+}
+
+#alloc fn test_a_release_of_another_commit_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let other   = "d371682caf56293d8bbe6c313b83dcf63e338826"
+    let message = refusal_of_release(&mut arena, COMMIT, other)
+    assert(message == "release.json: commit is d371682caf56293d8bbe6c313b83dcf63e338826, the pin has c371682caf56293d8bbe6c313b83dcf63e338826")
+}
+
+#alloc fn test_a_release_of_another_repository_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_release(&mut arena, "roobie/skelly-assets", "someone/skelly-assets")
+    assert(message == "release.json: repository is someone/skelly-assets, the pin has roobie/skelly-assets")
+}
+
+#alloc fn test_a_release_with_another_manifest_digest_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let other   = "cf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77"
+    let message = refusal_of_release(&mut arena, MANIFEST, other)
+    assert(message == "release.json: sha256.manifest.json is cf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77, the pin has bf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77")
+}
+
+#alloc fn test_a_release_with_another_pack_digest_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let other   = "c0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f"
+    let message = refusal_of_release(&mut arena, PACK, other)
+    assert(message == "release.json: sha256.skelly.ground-vehicles.tar.gz is c0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f, the pin has b0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f")
+}
+
+#alloc fn test_a_release_without_the_pack_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_release(&mut arena, "\"skelly.ground-vehicles.tar.gz\"", "\"skelly.ground-vehicles.smooth.tar.gz\"")
+    assert(message == "release.json: sha256.skelly.ground-vehicles.tar.gz is missing")
+}
+
+#alloc fn test_a_pin_missing_a_key_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_pin(&mut arena, "\"tag\": \"v0.19.0\",", "") == "vehicle-sources: assets.tag is missing")
+}
+
+#alloc fn test_a_pin_with_a_key_it_does_not_know_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_pin(&mut arena, "\"tag\": \"v0.19.0\",", "\"tag\": \"v0.19.0\", \"branch\": \"main\",") == "vehicle-sources: assets.branch is not a key this document has")
+}
+
+#alloc fn test_a_commit_that_is_not_a_full_hash_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_pin(&mut arena, "\"2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5\"", "\"2fef84e1\"") == "vehicle-sources: skelly.commit must be 40 lowercase hexadecimal digits")
+}
+
+#alloc fn test_a_digest_that_is_not_sha256_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_pin(&mut arena, MANIFEST, "BF36AB") == "vehicle-sources: assets.manifest.sha256 must be 64 lowercase hexadecimal digits")
+}
