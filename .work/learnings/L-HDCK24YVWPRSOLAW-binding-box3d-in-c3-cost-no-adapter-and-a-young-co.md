@@ -20,5 +20,14 @@ What surprised, in the order it cost time:
 - The toolchain needs `cmake`, `g++` and `make` besides the C compiler: Box3D's project declares C++.
 - Under the pre-commit hook the checked copy has no `.git` and no submodule, so the pin check takes the gitlink from `DARG_BOX3D_GITLINK` and the hook unpacks the submodule's revision into the copy (pomar's L-CGUCS3W43FKCOZMN again).
 
+## The five dimensions
+Each finding says what causes it. No Goose or pomar figure measured the same way is claimed: the Goose line reaches Box3D through goose_physics' own binding, so its cost has no like-for-like number here.
+
+- Toolchain: Box3D's build needs cmake, g++ and make and takes about 3 s wall (Box3D's CMake, not C3). The `-C` typecheck links no C, so a missing symbol shows only in the test build (c3c).
+- Development friction: the 0.8.7 surprises above, each found from a compile error that named it (C3, young compiler). The pin and unbound checks and the hook's snapshot cost more edits than the binding itself (git and the hook, not C3).
+- FFI: no adapter, the ABI held for every class tried (C3's extern, C's layout). The layout test needing field names beside offsets is a gap in position-pairing tests, not in either language.
+- Correctness: 63 tests pass, a world with a four-wheel chassis ends bit-for-bit alike on two runs, and the production friction rule runs on 4 worker threads in 10 of 10 runs (Box3D's workers calling C3).
+- Performance: nothing measured beyond the build time and library size above; the step's cost arrives with the slices that run a vehicle.
+
 ## Why it matters
 The milestone's main FFI risk is cleared for what W, S3 and S4 call: world, body, shapes, wheel joint, step and friction mixing. The next binding to extend (meshes, ray casts, contact data) costs a declaration and a layout line each, and the layout test fails when a Box3D bump changes one of them. What the C3 evaluation weighs is the compiler's youth, not the FFI: the 0.8.7 surprises above are its price, and each was found by a compile error naming it, none by a wrong result at run time.
