@@ -1,0 +1,164 @@
+// The drive of a car, pure: the engine's torque curve through an automatic gearbox to the driven wheels' motors
+// (DESIGN.md "The drivetrain, basic", D-FPHPJDPBSYO2GXX2). It reads no body and touches no seam: the wheels' spins and
+// the pedals go in, what each driven wheel's motor is told comes out, so the car layer decides where it is applied.
+//
+// One shaft speed, the driven wheels' mean spin through their final drives, sets the revs. Each step the gearbox takes
+// the gear that gives the most torque at the output without passing the redline, or reverse for a reversing throttle.
+// Each motor targets the redline's spin through its gearing, which no wheel reaches, so the curve's torque is the limit.
+import "std/math32"
+import "std/vecmath"
+import "sim/command"
+
+// The engine and the gearbox: what the revs and the torque come of. The engine's figures are revolutions per minute and
+// newton metres.
+pub struct Drive {
+    pub curve:         Array[vecmath::Vec2],   // revolutions per minute, newton metres, rising in revolutions
+    pub idle_revs:     f32,
+    pub redline_revs:  f32,
+    pub ratios:        Array[f32],             // forward, lowest gear first
+    pub reverse_ratio: f32,
+}
+
+// What one driven wheel's motor takes of the engine.
+pub struct Leg {
+    pub final_drive: f32,
+    pub share:       f32,   // of the engine's torque, which the legs' shares add up to
+}
+
+// The gear the gearbox is in.
+pub enum Gear {
+    Reverse,
+    Forward { index: int },   // into the drive's ratios
+}
+
+pub #impl(op::eq) fn equals(a: Gear, b: Gear) -> bool {
+    return if a as Gear.{
+        Reverse => if b as Gear.{
+            Reverse => true
+            Forward => false
+        }
+        Forward => if b as Gear.{
+            Reverse => false
+            Forward => a.index == b.index
+        }
+    }
+}
+
+// What one driven wheel's motor is told: a spin it cannot reach and the torque that limits it, as the wheel seam takes
+// them. The spin is negative to drive backwards.
+pub struct Motor {
+    pub spin_speed:  f32,   // radians per second
+    pub spin_torque: f32,   // newton metres
+}
+
+// The pedals the drive answers to: the throttle from -1, full reverse, to 1, and the brake from 0 to 1.
+pub struct Pedals {
+    pub throttle: f32,
+    pub brake:    f32,
+}
+
+// A unit conversion, not a figure.
+let REVS_PER_RADIAN_PER_SECOND = 60.0 / (2.0 * math32::PI)
+
+// The engine's torque at `revs`, along its curve and held at the curve's ends beyond them.
+pub fn engine_torque(drive: *Drive, revs: f32) -> f32 {
+    let first = drive.curve[0]
+    if revs <= first.x {
+        return first.y
+    }
+    for index in 1..drive.curve.len() {
+        let below = drive.curve[index - 1]
+        let above = drive.curve[index]
+        if revs <= above.x {
+            return below.y + ((above.y - below.y) * (revs - below.x) / (above.x - below.x))
+        }
+    }
+    return drive.curve[drive.curve.len() - 1].y
+}
+
+// The ratio of `gear`.
+pub fn ratio_of(drive: *Drive, gear: Gear) -> f32 {
+    return if gear as Gear.{
+        Reverse => drive.reverse_ratio
+        Forward => drive.ratios[gear.index]
+    }
+}
+
+// The engine's revs in a gear of `ratio` with the gearbox's output turning at `shaft` radians per second, whichever way:
+// held at idle below it, as a slipping clutch holds them.
+pub fn revs(drive: *Drive, ratio: f32, shaft: f32) -> f32 {
+    return max(drive.idle_revs, abs(shaft) * ratio * REVS_PER_RADIAN_PER_SECOND)
+}
+
+// The gearbox's output speed the wheels show: the legs' mean spin through their final drives, 0 for no leg. `spins` are
+// the legs' wheels' spins in radians per second, forward positive.
+pub fn shaft_speed(legs: []Leg, spins: []f32) -> f32 {
+    if legs.len() == 0 {
+        return 0.0
+    }
+    let mut sum: f32 = 0.0
+    for index, leg in legs {
+        set sum = sum + (spins[index] * leg.final_drive)
+    }
+    return sum / f32(legs.len())
+}
+
+// The forward gear for an output at `shaft`: of the gears that keep the engine within its redline, the one that gives the
+// most torque at the output, and the top gear when none does.
+pub fn best_gear(drive: *Drive, shaft: f32) -> Gear {
+    let mut best      = drive.ratios.len() - 1
+    let mut most: f32 = -1.0
+    for index, ratio in drive.ratios {
+        let at = revs(drive, ratio, shaft)
+        if at > drive.redline_revs {
+            continue
+        }
+        let torque = engine_torque(drive, at) * ratio
+        if torque > most {
+            set most = torque
+            set best = index
+        }
+    }
+    return Gear.Forward(index = best)
+}
+
+// The gear for a throttle with the output at `shaft`: reverse for a reversing throttle, else the best forward gear.
+pub fn shift(drive: *Drive, shaft: f32, throttle: f32) -> Gear {
+    return if throttle < 0.0 {
+        Gear.Reverse
+    } else {
+        best_gear(drive, shaft)
+    }
+}
+
+// What the motor of `leg` is told in `gear` for a `throttle` from -1 to 1 with the output at `shaft`: the redline's spin
+// through the gear and the leg's final drive, and the throttle's share of the curve's torque at the revs the shaft gives,
+// through the same gearing and the leg's share. With no throttle the motor is told nothing.
+pub fn motor(drive: *Drive, leg: Leg, gear: Gear, throttle: f32, shaft: f32) -> Motor {
+    let ratio   = ratio_of(drive, gear)
+    let gearing = ratio * leg.final_drive
+    if throttle == 0.0 {
+        return Motor(spin_speed = 0.0, spin_torque = 0.0)
+    }
+    let redline = drive.redline_revs / REVS_PER_RADIAN_PER_SECOND / gearing
+    return Motor(
+        spin_speed = if throttle < 0.0 {
+            -redline
+        } else {
+            redline
+        },
+        spin_torque = abs(throttle) * engine_torque(drive, revs(drive, ratio, shaft)) * gearing * leg.share,
+    )
+}
+
+// The pedals for a command at forward `speed`: the brake pedal alone, with the throttle off, drives backwards once the car
+// is slower than `reverse_below`, as a game's single brake pedal does; above it, or with the throttle on, it brakes.
+pub fn pedals(command: command::Command, speed: f32, reverse_below: f32) -> Pedals {
+    let held      = command::clamped(command)
+    let reversing = held.brake > 0.0 and held.throttle == 0.0 and speed < reverse_below
+    return if reversing {
+        Pedals(throttle = -held.brake, brake = 0.0)
+    } else {
+        Pedals(throttle = held.throttle, brake = held.brake)
+    }
+}

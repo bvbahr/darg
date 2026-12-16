@@ -1,0 +1,198 @@
+// The figures are the classic 4x4's at skelly's pin: an engine of 700 to 5200 revs a minute with its curve's five knots,
+// five forward gears and a reverse, a final drive of 3.5 on each driven wheel and a quarter of the engine's torque to
+// each of the four. Every expectation is worked by hand from them: a revolution a minute is 2 pi / 60 = 0.10472
+// radians a second.
+import "std/vecmath"
+import "sim/command"
+
+fn near(a: f32, b: f32, within: f32) -> bool {
+    return abs(a - b) < within
+}
+
+#alloc fn Drive.classic(allocator: *mut mem::Allocator) -> Drive {
+    let mut curve = Array[vecmath::Vec2].with_cap(mut allocator, 5)
+    mut curve.push(mut allocator, vecmath::Vec2(700.0, 280.0))
+    mut curve.push(mut allocator, vecmath::Vec2(1800.0, 360.0))
+    mut curve.push(mut allocator, vecmath::Vec2(3000.0, 400.0))
+    mut curve.push(mut allocator, vecmath::Vec2(4200.0, 370.0))
+    mut curve.push(mut allocator, vecmath::Vec2(5200.0, 290.0))
+    let ratios: [5]f32 = [2.9, 1.9, 1.4, 1.0, 0.8]
+    let mut gears = Array[f32].with_cap(mut allocator, 5)
+    mut gears.extend(mut allocator, ratios)
+    return Drive(curve = curve, idle_revs = 700.0, redline_revs = 5200.0, ratios = gears, reverse_ratio = 2.6)
+}
+
+let LEG   = Leg(final_drive = 3.5, share = 0.25)
+let FIRST = Gear.Forward(index = 0)
+
+// The middle of 700 to 1800 is 320, of 1800 to 3000 is 380, of 4200 to 5200 is 330, and a knot is its own torque.
+#alloc fn test_the_curve_is_a_straight_line_between_its_knots() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(near(engine_torque(&drive, 1250.0), 320.0, 0.001))
+    assert(near(engine_torque(&drive, 2400.0), 380.0, 0.001))
+    assert(near(engine_torque(&drive, 4700.0), 330.0, 0.001))
+    assert(near(engine_torque(&drive, 3000.0), 400.0, 0.001))
+}
+
+#alloc fn test_the_curve_holds_its_ends_beyond_them() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(near(engine_torque(&drive, 500.0), 280.0, 0.001))
+    assert(near(engine_torque(&drive, 6000.0), 290.0, 0.001))
+}
+
+// An output at 100 rad/s through the first gear turns the engine 290 rad/s: 2769.3 revs a minute, whichever way it turns.
+#alloc fn test_the_revs_are_the_shafts_through_the_gear_whichever_way_it_turns() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(near(revs(&drive, 2.9, 100.0), 2769.3, 0.1))
+    assert(near(revs(&drive, 2.9, -100.0), 2769.3, 0.1))
+}
+
+// 10 rad/s through the first gear is 277 revs a minute, under the idle of 700, which the clutch holds.
+#alloc fn test_the_clutch_holds_the_revs_at_idle() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(revs(&drive, 2.9, 10.0) == 700.0)
+    assert(revs(&drive, 2.9, 0.0) == 700.0)
+}
+
+// Wheels at 10 and 20 rad/s through final drives of 3.5 and 4.0 turn the shaft (35 + 80) / 2 = 57.5; no legs, none.
+fn test_the_shaft_is_the_legs_mean_spin_through_their_final_drives() {
+    let legs = [Leg(final_drive = 3.5, share = 0.5), Leg(final_drive = 4.0, share = 0.5)]
+    assert(near(shaft_speed(legs, [10.0, 20.0]), 57.5, 0.0001))
+    assert(shaft_speed([], []) == 0.0)
+}
+
+// At a stand the engine idles in every gear and the first gives the most torque: 280 x 2.9 = 812.
+#alloc fn test_the_car_pulls_away_in_first() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(best_gear(&drive, 0.0) == FIRST)
+}
+
+// The first gear reaches the redline of 5200 at 5200 / (2.9 x 9.5493) = 187.8 rad/s: 187 holds it, 188.6 changes up.
+#alloc fn test_the_gearbox_changes_up_at_the_redline() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(best_gear(&drive, 187.0) == FIRST)
+    assert(best_gear(&drive, 188.6) == Gear.Forward(index = 1))
+}
+
+// At 250 rad/s the first turns the engine 6923 and the second 4536, so the second; at 290 the second turns it 5262 and
+// the third 3877, so the third.
+#alloc fn test_the_gearbox_takes_the_lowest_gear_within_the_redline() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(best_gear(&drive, 250.0) == Gear.Forward(index = 1))
+    assert(best_gear(&drive, 290.0) == Gear.Forward(index = 2))
+}
+
+// At 1000 rad/s even the fifth turns the engine 7639, past the redline, and is held.
+#alloc fn test_the_top_gear_is_held_past_the_redline() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(best_gear(&drive, 1000.0) == Gear.Forward(index = 4))
+}
+
+// A reversing throttle takes reverse at any speed; a throttle of 0 or more takes the best forward gear.
+#alloc fn test_a_reversing_throttle_takes_reverse() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(shift(&drive, 0.0, -0.2) == Gear.Reverse)
+    assert(shift(&drive, 0.0, 0.0) == FIRST)
+    assert(shift(&drive, 290.0, 1.0) == Gear.Forward(index = 2))
+}
+
+// The launch in first from a stand at full throttle: 5200 revs through 2.9 x 3.5 = 10.15 is 544.54 / 10.15 = 53.64
+// rad/s, and the idle torque 280 x 10.15 / 4 = 710.5 newton metres a wheel.
+#alloc fn test_the_launch_in_first_gives_the_idle_torque_through_the_gearing() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive  = #alloc Drive.classic(&mut allocator)
+    let launch = motor(&drive, LEG, FIRST, 1.0, 0.0)
+    assert(near(launch.spin_speed, 53.64, 0.01))
+    assert(near(launch.spin_torque, 710.5, 0.01))
+}
+
+// Half the throttle is half the torque and the same target: 355.25.
+#alloc fn test_the_throttle_scales_the_torque_and_not_the_target() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    let half  = motor(&drive, LEG, FIRST, 0.5, 0.0)
+    assert(near(half.spin_speed, 53.64, 0.01))
+    assert(near(half.spin_torque, 355.25, 0.01))
+}
+
+// With the first gear's revs at 3000 (an output of 3000 / (2.9 x 9.5493) = 108.33 rad/s), where the curve is 400, the
+// torque is 400 x 10.15 / 4 = 1015.
+#alloc fn test_the_torque_is_the_curves_at_the_revs_the_shaft_gives() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(near(motor(&drive, LEG, FIRST, 1.0, 108.33).spin_torque, 1015.0, 0.5))
+}
+
+// Reverse at full throttle from a stand: 544.54 / (2.6 x 3.5 = 9.1) = 59.84 rad/s backwards, and 280 x 9.1 / 4 = 637.
+#alloc fn test_reverse_drives_backwards_through_its_ratio() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive   = #alloc Drive.classic(&mut allocator)
+    let reverse = motor(&drive, LEG, Gear.Reverse, -1.0, 0.0)
+    assert(near(reverse.spin_speed, -59.84, 0.01))
+    assert(near(reverse.spin_torque, 637.0, 0.01))
+}
+
+// With the throttle off the motor is told nothing: it turns free.
+#alloc fn test_no_throttle_leaves_the_motor_free() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    let free  = motor(&drive, LEG, FIRST, 0.0, 50.0)
+    assert(free.spin_speed == 0.0)
+    assert(free.spin_torque == 0.0)
+}
+
+fn pedal(throttle: f32, brake: f32) -> command::Command {
+    return command::Command(throttle = throttle, brake = brake, steer = 0.0, handbrake = 0.0)
+}
+
+// The brake pedal alone, slower than 1 m/s, drives backwards with its size, also when the car rolls backwards.
+fn test_the_brake_pedal_reverses_below_the_speed() {
+    let slow = pedals(pedal(0.0, 0.6), 0.5, 1.0)
+    assert(near(slow.throttle, -0.6, 0.0001))
+    assert(slow.brake == 0.0)
+    assert(near(pedals(pedal(0.0, 0.6), -2.0, 1.0).throttle, -0.6, 0.0001))
+}
+
+// At 1 m/s and above the pedal brakes: the speed that is reverse_below is not below it.
+fn test_the_brake_pedal_brakes_from_the_speed() {
+    let at = pedals(pedal(0.0, 0.6), 1.0, 1.0)
+    assert(at.throttle == 0.0)
+    assert(near(at.brake, 0.6, 0.0001))
+    assert(near(pedals(pedal(0.0, 1.0), 20.0, 1.0).brake, 1.0, 0.0001))
+}
+
+// The throttle on, a slow car does not reverse: the pedals pass as they are, and the car layer lets the brake win.
+fn test_the_throttle_on_keeps_both_pedals() {
+    let both = pedals(pedal(0.5, 0.3), 0.0, 1.0)
+    assert(near(both.throttle, 0.5, 0.0001))
+    assert(near(both.brake, 0.3, 0.0001))
+}
+
+// A command out of range is held to it before it is read: a brake of 3 is a full one.
+fn test_the_pedals_come_of_a_command_held_to_its_range() {
+    assert(near(pedals(pedal(0.0, 3.0), 0.0, 1.0).throttle, -1.0, 0.0001))
+    assert(near(pedals(pedal(2.0, 0.0), 0.0, 1.0).throttle, 1.0, 0.0001))
+}

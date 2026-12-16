@@ -16,16 +16,17 @@ success_criteria:
 The engine curve through an automatic gearbox at the motors (S4 PLAN, drivetrain).
 
 ## Scope
-In: TODO
-Out: TODO
+In: src/sim/drivetrain.pmr and its test; the pedals group of content/vehicle_tuning.json (the reverse speed); after rig merges, wiring the module into src/sim/car.pmr for the game path.
+Out: the fixture paths (constant torque per wheel, raw brake), low range, clutch and shift time, engine braking, gears by the driver (slice DESIGN, "The drivetrain, basic").
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
+The module takes its figures as a Drive (curve, idle, redline, ratios) and a Leg per driven wheel (final drive, share), which the wiring builds from the typed vehicle (src/content/vehicle.pmr#Vehicle); it names no figure itself. It follows D-FPHPJDPBSYO2GXX2 on main, the Goose line's drive.
+The blueprint's gearbox is `shift: manual` with shiftSimSeconds 0.25 where the design takes an automatic one (driver shifting is out of S4's scope); the figures used are the blueprint's ratios.
 
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's merge.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -41,3 +42,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 drivetrain.pmr written pure with drivetrain_test; the pedals tuning group reads from content/vehicle_tuning.json

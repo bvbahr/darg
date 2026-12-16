@@ -22,10 +22,16 @@ pub struct Resistance {
     pub cites:              Str,
 }
 
+pub struct Pedals {
+    pub reverse_below: f32,   // metres per second of forward speed under which the brake pedal drives backwards
+    pub cites:         Str,
+}
+
 pub struct VehicleTuning {
     pub steering:   Steering,
     pub suspension: Suspension,
     pub resistance: Resistance,
+    pub pedals:     Pedals,
 }
 
 pub let DOCUMENT = "vehicle_tuning"
@@ -36,6 +42,7 @@ pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> Vehicle
     let mut steering   = mut root.section(mut allocator, "steering")        orelse return
     let mut suspension = mut root.section(mut allocator, "suspension")      orelse return
     let mut resistance = mut root.section(mut allocator, "resistance")      orelse return
+    let mut pedals     = mut root.section(mut allocator, "pedals")          orelse return
     let tuning = VehicleTuning(
         steering = Steering(
             lock_radians = mut steering.float("lock_radians", 0.0, 1.5) orelse return,
@@ -53,10 +60,15 @@ pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> Vehicle
             rolling_resistance = mut resistance.float("rolling_resistance", 0.0, 1.0) orelse return,
             cites              = mut resistance.cites() orelse return,
         ),
+        pedals = Pedals(
+            reverse_below = mut pedals.float("reverse_below_metres_per_second", 0.0, 100.0) orelse return,
+            cites         = mut pedals.cites() orelse return,
+        ),
     )
     steering.finish()   orelse return
     suspension.finish() orelse return
     resistance.finish() orelse return
+    pedals.finish()     orelse return
     return tuning
 }
 

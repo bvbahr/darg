@@ -2,7 +2,8 @@ let TUNING = """
 {
   "steering": {"lock_radians": 0.5, "cites": "contactModel.ts, MAX_STEER_RADIANS"},
   "suspension": {"frequency_hz": 2.0, "damping_ratio": 0.7, "parked_length_metres": 0.15, "cites": "raycastModel.ts, RAYCAST_TUNING"},
-  "resistance": {"drag_coefficient": 0.45, "air_density": 1.2, "rolling_resistance": 0.015, "cites": "driveline.ts, RESISTANCE"}
+  "resistance": {"drag_coefficient": 0.45, "air_density": 1.2, "rolling_resistance": 0.015, "cites": "driveline.ts, RESISTANCE"},
+  "pedals": {"reverse_below_metres_per_second": 1.0, "cites": "D-FPHPJDPBSYO2GXX2"}
 }
 """
 
@@ -24,6 +25,8 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(abs(tuning.suspension.damping_ratio - 0.7) < 0.00001)
     assert(abs(tuning.resistance.rolling_resistance - 0.015) < 0.00001)
     assert(tuning.resistance.cites == "driveline.ts, RESISTANCE")
+    assert(abs(tuning.pedals.reverse_below - 1.0) < 0.00001)
+    assert(tuning.pedals.cites == "D-FPHPJDPBSYO2GXX2")
 }
 
 #alloc fn test_a_value_without_its_citation_is_refused() {
@@ -35,6 +38,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 #alloc fn test_a_value_out_of_range_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"lock_radians\": 0.5", "\"lock_radians\": 3") == "vehicle_tuning: steering.lock_radians must be from 0.0 to 1.5")
+    assert(refusal(&mut arena, "\"reverse_below_metres_per_second\": 1.0", "\"reverse_below_metres_per_second\": -1.0") == "vehicle_tuning: pedals.reverse_below_metres_per_second must be from 0.0 to 100.0")
 }
 
 #alloc fn test_a_key_it_does_not_know_is_refused() {

@@ -14,5 +14,9 @@
     "air_density": 1.2,
     "rolling_resistance": 0.015,
     "cites": "skelly 2fef84e1, packages/deadvox/src/debug/driveSpike/driveline.ts, RESISTANCE"
+  },
+  "pedals": {
+    "reverse_below_metres_per_second": 1.0,
+    "cites": "darg's own, D-FPHPJDPBSYO2GXX2: below this forward speed the brake pedal drives backwards"
   }
 }
