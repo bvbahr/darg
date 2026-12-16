@@ -44,6 +44,7 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - PR 1, headless: mise run test 57 passed, 0 failed (new: the sRGB transfer, mirrored normals and winding judged by a projected triangle's signed area, the draw order); mise run check, mise run build, mise run sdl3 and mise run smoke pass
 - Criterion 6 not yet whole: the owner's native render-check result (start line and panes) is owed, and the showroom frames wait for PR 6
 - PR 1 after review: the encoding is queried on GL_BACK_LEFT and smoke still reads SRGB; render-check gains an opaque linear midtone (0.5 expected at 188, read 187) and with a shader-side encode restored (the old toSrgb before the framebuffer's) it reads (223, 0, 0) and fails; the look's colours are decoded once at load (a loaded midtone is tested); the mirrored-centre test lists the plain draw first and expects [1, 0]; mise run test 78 passed (B's tests included)
+- PR 1 CI smoke fix: in a debian:trixie container at the workflow's digest with libsdl3-0 3.2.10, xvfb and Mesa 25.0.7, render-check with the sRGB-capable request failed (createWindow, Invalid window driver data, also with SDL_VIDEO_DRIVER=x11; the XDG_RUNTIME_DIR line is only the Wayland probe); without the request it prints the same start line with encoding SRGB and the six probes pass (187, 0, 136 and the rest as above)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -55,7 +56,8 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - [x] decision: the path that encodes sRGB once, recorded as D-U5HTVHZ7CQKPLU7G with PR 1's evidence under Mesa (D-YWWE2DED6BWR7HIY asks for it); the owner's GPU result is still to be added to it before the slice closes
 - [ ] decision: the game reads the fetch's extracted tree by pinned digest and does not verify again, though C3's std could hash and gunzip (D-HPCNBJNQ2VAZGZYY leaves it to the line)
 - [ ] decision: the showroom draws exactly the simulated parts, by the owner's ruling (D-5JO7DWGY6YPT64RZ)
-- [ ] learning: Mesa 25.0.7 llvmpipe under Xvfb grants an sRGB-capable window framebuffer through SDL_GL_FRAMEBUFFER_SRGB_CAPABLE and reports GL_SRGB for the back buffer's colour encoding; a half-opaque blend lands one step under the ideal (187, 136 for 188, 137), inside the check's 2
+- [ ] learning: in debian:trixie with libSDL3 3.2.10 and Mesa 25.0.7 under Xvfb, asking SDL for SDL_GL_FRAMEBUFFER_SRGB_CAPABLE makes createWindow fail with "Invalid window driver data" (it passed on this host); without the request the default visual is granted sRGB, so the start check, not the request, is what decides
+- [ ] learning: Mesa 25.0.7 llvmpipe under Xvfb grants an sRGB window framebuffer by default and reports GL_SRGB for the back buffer's colour encoding; a half-opaque blend lands one step under the ideal (187, 136 for 188, 137), inside the check's 2
 - [ ] learning: C3 0.8.7 traps for the render code: foreach over an initializer list needs a typed array, Quat has no ==, List len() is sz not usz, and a usz index into a List needs a cast
 - [ ] backlog: mise run sdl3-test probes explicit objects, so it does not show the default run refusing a symbol only render-check calls; give it a case once a second windowed target has a call of its own (PR 6's showroom)
 - [ ] process: the pre-commit hook's check rebuilds the format tool and every vehicle-sources scenario, so a commit takes minutes
@@ -68,4 +70,5 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - 2026-12-16 Design reviewed ready after three astra rounds (darg.s2-design-review, -rereview, -rereview2); the read-back is held to the f32 data supplied
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner ruled showroom-subject = simulated-parts (c3-s2-showroom sheet); DESIGN's subject spot resolved to it; PR 5's `b3Shape_GetHull` and hull-point layout test come from S3's PR 3
+- 2026-12-16 CI smoke failed on PR 1 (run 49868414361): the window asked SDL for an sRGB-capable visual, which SDL 3.2.10's X11 window cannot create in the CI container; the request is dropped and the start check still reads the grant
 - 2026-12-16 PR 1 review (astra, five findings) fixed: GL_BACK_LEFT, midtone probe, colours decoded at load, mirrored-centre test, tolerance comment; rebased onto c3 at 4e51480 (B merged)

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The window and the GL context every windowed entry (the game, the render check) draws into, and the check that the
-// frame is encoded to sRGB exactly once: the window's own framebuffer is requested sRGB-capable, and a start that does not
-// get one is refused, so no entry draws into a frame whose encoding it has not seen (D-YWWE2DED6BWR7HIY).
+// frame is encoded to sRGB exactly once: the window's own framebuffer must be sRGB-encoded, and a start that does not get
+// one is refused, so no entry draws into a frame whose encoding it has not seen (D-YWWE2DED6BWR7HIY). The window does not
+// ask for an sRGB-capable visual: SDL 3.2.10's X11 window then fails to create under Xvfb with Mesa 25.0 (CI's
+// container), while the default visual is granted sRGB there, which the start check reads.
 module darg::gl::context;
 
 import opengl;
@@ -66,8 +68,7 @@ fn void Context.close(&self)
 	sdl3::quit();
 }
 
-// The GL 3.3 core context with a 24-bit depth buffer, double buffering and an sRGB-capable framebuffer, which the renderer
-// draws with.
+// The GL 3.3 core context with a 24-bit depth buffer, and double buffering, which the renderer draws with.
 fn bool request_attributes()
 {
 	// c3fmt off
@@ -75,8 +76,7 @@ fn bool request_attributes()
 		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, CONTEXT_MINOR)
 		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE)
 		&& sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, DEPTH_BITS)
-		&& sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1)
-		&& sdlgl::setAttribute(SdlGLAttr.FRAMEBUFFER_SRGB_CAPABLE, 1);
+		&& sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
 	// c3fmt on
 }
 
