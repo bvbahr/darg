@@ -340,13 +340,13 @@ struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear
 
 // A stop's course: the time and the path to rest, and whether either axle locked: wanted more than its grip
 // after the centre coupling moved what it could. (An axle at its grip with the rest carried still rolls.)
-struct Stop { time: f32, distance: f32, front_saturated: bool, rear_saturated: bool }
+struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool }
 
 // A car braked from `speed` with `s`, step by step, by G6's force balance. Each axle wants
 // `D = (pedal + its engine braking) / r + its rolling resistance` and its tyres can give `L = mu N`, the load
 // `N` moving by `m a h / L` with the deceleration `a` the balance solves for. An axle that wants more than
-// it can give passes the excess to the other by the centre coupling, up to its cap, and is locked only by what
-// the coupling cannot move: at its grip with the rest carried, it still rolls. The air pulls outside the
+// it can give passes the excess to the other by the centre coupling, as much as the other has headroom for and
+// the cap allows, and is locked only by what the coupling cannot move: at its grip with the rest carried, it still rolls. The air pulls outside the
 // tyres, whether or not the wheels lock, and a locked axle's wheels add no inertia to the mass.
 fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
     let m = rig::total_mass(r);
@@ -355,7 +355,7 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
     let lever = m * centre_height(r) / rig::wheelbase(r);
     let wheel = tyre(r).inertia.x / (radius * radius);
     let engine_front = front_driven_share(r);
-    var out = Stop { time: 0.0, distance: 0.0, front_saturated: false, rear_saturated: false };
+    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false };
     var v = speed;
     for _ in MAX_STEPS {
         guard v > STOPPED else { return out; }
@@ -372,18 +372,22 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
             let limit_rear = s.mu * rear_load;
             let excess_front = max(0.0, want_front - limit_front);
             let excess_rear = max(0.0, want_rear - limit_rear);
-            let give_front = min(excess_front, s.centre_force);
-            let give_rear = min(excess_rear, s.centre_force);
+            let room_front = max(0.0, limit_front - want_front);
+            let room_rear = max(0.0, limit_rear - want_rear);
+            // What moves is the least of the donor's excess, the receiver's headroom and the cap.
+            let give_front = min(min(excess_front, room_rear), s.centre_force);
+            let give_rear = min(min(excess_rear, room_front), s.centre_force);
             let force_front = min(want_front + give_rear, limit_front);
             let force_rear = min(want_rear + give_front, limit_rear);
-            // An axle at its grip is locked only by the demand left once the coupling has moved what it can.
-            front_locked = want_front - limit_front - give_front + give_rear > 0.0;
-            rear_locked = want_rear - limit_rear - give_rear + give_front > 0.0;
+            // An axle is locked when its demand is still over its grip once the coupling has moved what it can:
+            // its own, or the other's that fills its headroom to the grip with some left over.
+            front_locked = excess_front > give_front || (give_rear > 0.0 && excess_rear > give_rear && give_rear >= room_front);
+            rear_locked = excess_rear > give_rear || (give_front > 0.0 && excess_front > give_front && give_front >= room_rear);
             let mass = m + (if front_locked { 0.0 } else { 2.0 * wheel }) + (if rear_locked { 0.0 } else { 2.0 * wheel });
             a = (force_front + force_rear + drag_force(s.air, v)) / mass;
         }
-        out.front_saturated = out.front_saturated || front_locked;
-        out.rear_saturated = out.rear_saturated || rear_locked;
+        out.front_locked = out.front_locked || front_locked;
+        out.rear_locked = out.rear_locked || rear_locked;
         out.distance += v * STEP - 0.5 * a * STEP * STEP;
         v -= a * STEP;
         out.time += STEP;

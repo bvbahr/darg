@@ -188,7 +188,7 @@ fn stops_by_closed_form(r: rig::Rig) {
     let closed = theory::effective_mass(r) / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / a);
     let stop = theory::stop(r, GRAVITY, reference, ROAD_SPEED);
     harness::near("theory: the dry 1000/600 stop from 100 km/h, m", stop.distance, closed, 0.005);
-    harness::check("theory: neither axle reaches its grip on dry at 1000/600", !stop.front_saturated && !stop.rear_saturated);
+    harness::check("theory: neither axle locks on dry at 1000/600", !stop.front_locked && !stop.rear_locked);
     harness::within("theory: its time to rest, s", stop.time, 4.5, 5.6);
     // Wet, both axles slide, the tyres hold mu m g and the air adds to it over the mass without a spinning
     // wheel's: dv/dx = -(mu g + k v2 / m) / v, so x = m / (2 k) ln(1 + k v0^2 / (m mu g)).
@@ -197,18 +197,18 @@ fn stops_by_closed_form(r: rig::Rig) {
     let slide = theory::stop(r, GRAVITY, sliding, ROAD_SPEED);
     let slid = m / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / (m * wet * GRAVITY));
     harness::near("theory: the wet stop from 100 km/h, both axles sliding, m", slide.distance, slid, 0.005);
-    harness::check("theory: both axles reach their grip on wet", slide.front_saturated && slide.rear_saturated);
+    harness::check("theory: both axles lock on wet", slide.front_locked && slide.rear_locked);
     // Engine braking in a held gear adds its force to the pedal's: dry, 3rd, it shortens the stop.
     var braked = reference;
     braked.braking = BRAKING_NM;
     harness::check("theory: engine braking shortens the dry stop", theory::stop(r, GRAVITY, braked, ROAD_SPEED).distance < stop.distance);
     // A rear that the pedal alone would lock hands its excess to the front through the centre coupling, up to
-    // the cap: skelly's 900/850 is not at the grip on dry, so shift the balance rearward to saturate one axle.
+    // the cap: skelly's 900/850 coupled is not locked on dry (uncoupled its rear is, below), so shift the balance rearward to saturate one axle.
     var rearward = reference;
     rearward.front_pedal = 1000.0;
     rearward.rear_pedal = 2400.0;
     let uncoupled = theory::stop(r, GRAVITY, rearward, ROAD_SPEED);
-    harness::check("theory: a rear-heavy balance saturates only the rear", uncoupled.rear_saturated && !uncoupled.front_saturated);
+    harness::check("theory: a rear-heavy balance locks only the rear", uncoupled.rear_locked && !uncoupled.front_locked);
     var coupled = rearward;
     coupled.centre_force = 5000.0;
     let carried = theory::stop(r, GRAVITY, coupled, ROAD_SPEED);
@@ -225,11 +225,22 @@ fn stops_by_closed_form(r: rig::Rig) {
     let transferred = theory::stop(r, GRAVITY, skelly, ROAD_SPEED);
     harness::near("theory: the coupled 900/850 stop, all rolling, m", transferred.distance, rolling, 0.002);
     harness::near("theory: the coupled 900/850 stop against the 67.60 m worked by hand, m", transferred.distance, 67.60, 0.002);
-    harness::check("theory: the coupled 900/850 stop locks neither axle", !transferred.front_saturated && !transferred.rear_saturated);
+    harness::check("theory: the coupled 900/850 stop locks neither axle", !transferred.front_locked && !transferred.rear_locked);
     skelly.centre_force = 0.0;
     let alone = theory::stop(r, GRAVITY, skelly, ROAD_SPEED);
-    harness::check("theory: uncoupled, the 900/850 rear locks", alone.rear_saturated);
+    harness::check("theory: uncoupled, the 900/850 rear locks", alone.rear_locked);
     harness::measure("theory: the uncoupled 900/850 stop, m", alone.distance);
+    // 900/1400 per wheel: the rear's excess (3,988 N) is more than the front's headroom (3,016 N), so the
+    // coupling cannot carry it all, both axles lock, and the stop is the both-sliding closed form's, 54.483 m.
+    var heavy = skelly;
+    heavy.front_pedal = 1800.0;
+    heavy.rear_pedal = 2800.0;
+    heavy.centre_force = 5000.0;
+    let both = theory::stop(r, GRAVITY, heavy, ROAD_SPEED);
+    let both_form = m / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / (m * dry * GRAVITY));
+    harness::near("theory: the coupled 900/1400 stop, both axles locked, m", both.distance, both_form, 0.002);
+    harness::near("theory: the coupled 900/1400 stop against the 54.483 m worked by hand, m", both.distance, 54.483, 0.002);
+    harness::check("theory: the coupled 900/1400 stop locks both axles", both.front_locked && both.rear_locked);
 }
 
 fn friction_circle(r: rig::Rig) {

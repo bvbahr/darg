@@ -63,7 +63,7 @@ fn stops_straight(r: rig::Rig, name: const u8[:]) {
     harness::within(str("G5: the largest lateral displacement, ", name, ", m"), g.lateral, 0.0, MAX_LATERAL);
     harness::check(str("G5: no wheel locks, ", name), !g.locked);
     harness::check(str("G5: every wheel has ", MIN_LOCK_SECONDS, " s of lock samples, ", name), !g.short);
-    harness::check(str("G5: the model has neither axle at its grip, ", name), !model.front_saturated && !model.rear_saturated);
+    harness::check(str("G5: the model locks neither axle, ", name), !model.front_locked && !model.rear_locked);
 }
 
 fn measured(r: rig::Rig) -> Gate {
