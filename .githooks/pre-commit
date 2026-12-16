@@ -6,7 +6,21 @@ shopt -s inherit_errexit
 
 # Git exports the repository it is committing to, and the checks run git in other repositories (the
 # compiler submodule, the fetched packages, the sibling repos decisions cite), which these would point
-# back at this one. Both find this repository again from the working directory.
+# back at this one. Both find this repository again from the working directory. GIT_INDEX_FILE names
+# what is being committed, which is not always the index, so it stays for the commands that read that.
 unset GIT_DIR GIT_WORK_TREE
-env -u GIT_INDEX_FILE mise run check
-dp check --staged
+staged_index=${GIT_INDEX_FILE:-}
+unset GIT_INDEX_FILE
+in_commit() {
+    if [[ -n $staged_index ]]; then GIT_INDEX_FILE=$staged_index "$@"; else "$@"; fi
+}
+
+# The checks run on a copy of what is being committed, so an unstaged edit can neither hide a broken
+# staged file nor break a good one. The copy is rewritten in place each time, keyed by checkout.
+mise run toolchain
+snapshot=$(mise x -- printenv DARG_OUT)/staged
+rm -rf "$snapshot"
+in_commit git checkout-index --all --prefix="$snapshot/"
+mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
+
+in_commit dp check --staged
