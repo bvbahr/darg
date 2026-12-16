@@ -36,7 +36,7 @@ First PR (this one): the course content and its loader, the target path and the 
 - wiring the camera to the devices (key and axis names resolved by input/devices, the mouse look button and wheel read, the frame loop calling camera_rig::advance) waits on drawing.
 
 ## Evidence
-- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr, 52 tests).
+- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr, 59 tests; the reader's new record, list and flag functions are covered through them).
 - The shipped course loads and has 100..400 elements, 3 targets and over 30 starts (src/loader/course_files_test.pmr).
 - Target path: position and heading error before, at, during and after each waypoint type, a collidable dwell at 90 degrees a second, a snapping non-contact heading, period and return of loop and ping-pong (src/sim/target_path_test.pmr).
 - Free camera: 12 m in 1 s, fast, clamps, wheel steps, determinism, start wrap and offset, home, follow, and the home pose framing the base's eight corners inside 0.9 of the half-field at 60 degrees and 4:3 (src/camera_rig/view_test.pmr, bindings_test.pmr).
