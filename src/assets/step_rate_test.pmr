@@ -258,24 +258,28 @@ fn is_within_budget(cost: *Cost) -> bool {
     assert(failed == drive_fixture::DRIVEN_LABEL, "the bound that failed is ${failed}")
 }
 
-// W8's tyre sink is bounded at the shipped rate: a shallow landing that passes every other bound and sinks the tyre just over
-// the bound fails on the sink alone, and one just under it passes.
-#alloc fn test_a_shallow_landing_that_sinks_the_tyre_over_the_bound_fails_the_landing_gate_on_the_sink_alone() {
+// W8's tyre sink is bounded at the shipped rate at every drop, the 2 m one included (the owner's answer, 2026-12-16): a
+// landing that passes every other bound and sinks the tyre just over the bound fails on the sink alone, and one just under it
+// passes, from the shallowest drop and from 2 m.
+#alloc fn test_a_landing_that_sinks_the_tyre_over_the_bound_fails_the_landing_gate_on_the_sink_alone() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let shipped = step_rate_fixture::config_at(step_rate::CHOSEN)
-    let under   = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, shipped, landing_fixture::SINK_BOUND - 0.001)
-    assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds")
-    let over = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, shipped, landing_fixture::SINK_BOUND + 0.001)
-    assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds")
-    let failed = over.first_failed orelse panic("no bound failed")
-    assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::candidate_name(&mut allocator, shipped, landing_fixture::HEIGHTS[0])), "the bound that failed is ${failed}")
+    for height in landing_fixture::HEIGHTS {
+        let under = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, landing_fixture::SINK_BOUND - 0.001)
+        assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds from ${height} m")
+        let over = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, landing_fixture::SINK_BOUND + 0.001)
+        assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds from ${height} m")
+        let failed = over.first_failed orelse panic("no bound failed")
+        assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::candidate_name(&mut allocator, shipped, height)), "the bound that failed is ${failed}")
+    }
 }
 
 // W6 run 2 on the 4x4 at W's step (S4 DESIGN, section 4: "W's bounds (60/4)"): the 4x4 does not meet W's bound on the stroke's
-// end, from 5 mm short to the stop's 30 mm give: its wheel's travel goes 31.7 mm past it. The miss is the owner's to settle and
-// W's bound is not loosened: it is pinned as a known failure, held while the overshoot stays within 35 mm and the lean, the
-// finiteness, the meeting and the hubs' return all hold, and it fails if the car comes to meet the bound.
+// end, from 5 mm short to the stop's 30 mm give: its wheel's travel goes 31.7 mm past it. W's bound is not loosened and the
+// miss is a tracked exception (the owner's answer, 2026-12-16), pinned as a known failure, held while the travel is more than
+// 30 mm and at most 35 mm past the stroke's end and the lean, the finiteness, the meeting and the hubs' return all hold. It
+// fails if the car comes to meet the bound: a return inside 30 mm calls for a review of the exception.
 #alloc fn test_the_4x4_misses_the_stroke_s_end_bound_over_the_ridge_at_the_control_rate_by_the_pinned_figure() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()

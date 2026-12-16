@@ -15,16 +15,17 @@ import "assets/classic_fixture"
 // a speed or at rest (S4 DESIGN section 1). Where nothing was fetched the tests say so and pass (assets/classic_fixture).
 
 let SETTLE_SECONDS: f32 = 5.0
-// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past a
-// millimetre: the contact's softness, which W1.1 allows 5 mm, is far under that on a car that was put down at rest.
+// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past 1.25 mm
+// (the owner's limit for the 4x4's rest penetration): the contact's softness, which W1.1 allows 5 mm, is far under that on a
+// car that was put down at rest.
 let HUB_BOUND: f32         = 0.001
 let FRAME_BOUND: f32       = 0.002
-let PENETRATION_BOUND: f32 = 0.001
+let PENETRATION_BOUND: f32 = 0.00125
 // W1.1's travel share, and the lean the Goose line held the same check to (it measured 0.0007 degrees).
 let TRAVEL_SHARE: f32       = 0.2
 let LEAN_BOUND_DEGREES: f32 = 0.02
 // How far a spring may be from where it began in the first ten steps after a placement: a car at rest moves none by more than
-// 2 mm, and a launch to the bound the step-rate task found for the shipped rate (DESIGN's 2 mm is missed at every candidate).
+// 2 mm, and a launch by up to 2.5 mm (the owner's answer, 2026-12-16).
 let TRAVEL_MOVED_STANDING: f32 = 0.002
 let TRAVEL_MOVED_LAUNCHED: f32 = step_rate_fixture::LAUNCH_TRAVEL_MOST
 // A launch at the speed of a cruise, 60 km/h, turned thirty degrees off the course's axis.
@@ -110,10 +111,8 @@ fn assert_level_at_its_sites(made: *rig::Rig, rest: *Settled, what: Str) {
 }
 
 // W1.1 on the one ground of a world, at zero rolling resistance as DESIGN section 1 and section 4 name, at W's step and at the
-// shipped one: the hub, frame, sag and lean bounds hold at both, and the tyre's penetration is each wheel's own. Every wheel
-// misses the millimetre, by 0.05 to 0.14 mm at either rate: each miss is pinned as a known failure (the bound is not loosened;
-// why the tyre rests that deep is not found), held to the figures it was found at, until the owner decides.
-let PENETRATION_KNOWN_MOST: f32 = 0.0013
+// shipped one: the hub, frame, sag and lean bounds hold at both, and so does the tyre's penetration, each wheel's own, up to
+// 1.25 mm (the owner's answer, 2026-12-16; the wheels rest 1.05 to 1.14 mm deep at either rate, why is not found).
 
 #alloc fn test_the_4x4_rests_in_the_ground_by_a_millimetre_at_each_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
@@ -129,8 +128,7 @@ let PENETRATION_KNOWN_MOST: f32 = 0.0013
         for place in suspension::PLACES {
             let label = fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps: ${made.fittings[int(place)]}'s tyre into the ground, in metres")
             let depth = rest.end.wheels[int(place)].penetration
-            scenario_fixture::known_to_miss(&mut report, label, depth, 0.0, PENETRATION_BOUND)
-            scenario_fixture::within(&mut report, label, depth, 0.0, PENETRATION_KNOWN_MOST)
+            scenario_fixture::within(&mut report, label, depth, 0.0, PENETRATION_BOUND)
         }
     }
     scenario_fixture::finish(&report)
@@ -195,7 +193,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
     let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     println("launch: the furthest any spring moved in ten steps, in metres = ${moved}")
-    assert(moved < TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
+    assert(moved <= TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
     scenario_fixture::destroy(&scenario)
 }
 

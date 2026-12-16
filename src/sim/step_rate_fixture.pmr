@@ -58,9 +58,9 @@ pub #alloc fn rides_the_road_unsunk(vehicle: car::Vehicle, mode: scenario_fixtur
 }
 
 // A launch at the speed of a cruise, 60 km/h (the course's s5a_cruise_60), turned thirty degrees off the course's axis, sets
-// no spring moving by more than this from where it began in the first ten steps. DESIGN holds a launch to 2 mm; the production
-// 4x4 at 240 Hz in 8 sub-steps reaches 2.12 mm from the fixture below, every wheel alike, so the bound is the figure
-// DESIGN's sentence should state. Why it moves at all is not established (the contact's softness is a hypothesis).
+// the largest change in any wheel's suspension travel in the first ten steps up to 2.5 mm, inclusive (the owner's answer,
+// 2026-12-16; a standing start keeps 2 mm). The production 4x4 at 240 Hz in 8 sub-steps moves 2.12 mm from the fixture below,
+// every wheel alike. Why it moves at all is not established (the contact's softness is a hypothesis).
 pub let LAUNCH_SPEED: f32       = 16.7
 pub let LAUNCH_YAW: f32         = 0.5235988
 pub let LAUNCH_AT               = vecmath::ZERO3
@@ -94,7 +94,7 @@ pub #alloc fn launch_travel_moved(vehicle: car::Vehicle, config: scenario_fixtur
 // Over the 0.20 m ridge at 15 m/s the chassis' up leans from the world's by at most 30 degrees, pitch and roll together, and
 // the structure W6 holds a car to stands, the stop's give of 30 mm included. The stroke's end reached within 5 mm is W's
 // attainment, which the 4x4 does reach at 60/4 but past the upper allowance, 31.7 mm against 30 (pinned,
-// assets/step_rate_test), and falls short of at the rate that is chosen: it is not asked of that rate, pending the owner's yes.
+// assets/step_rate_test), and falls short of at the rate that is chosen: it is not asked of that rate (the owner's answer, 2026-12-16).
 pub let RIDGE_LEAN_MOST: f32 = 30.0
 
 // The car at `config` holds every gate that picks the rate, each by its own fixture's bounds, with no rolling resistance
