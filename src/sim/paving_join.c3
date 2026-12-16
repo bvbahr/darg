@@ -199,9 +199,9 @@ fn void? keep_joined_apart(Slabs* slabs, Joint[] joints)
 // volume and touches none it does not stand against. Touching one along a face, a line or at a point would put the
 // profile's own edge on the slab's, where the mesh carries the profile's faces and the slab's walls on one edge: four
 // triangles. This looks at the solids and not at the joints found, so a contact that found no toe is not missed. Slabs
-// of no region are hulls like the profiles, and a profile that is joined keeps off them as well: it may bury itself in
-// one, as a region sits in the dirt, but it does not stand against one, where it would bridge a region and a hull.
-// Every comparison is made in scratch of its own, and only of the slabs whose bounds come near the profile's.
+// of no region are hulls like the profiles, and a profile that is joined keeps off them as well (`keep_clear_of_hulls`,
+// once the mesh has snapped its toes). Every comparison is made in scratch of its own, and only of the slabs whose
+// bounds come near the profile's.
 fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 {
 	// The joints are in the order of their profiles' elements.
@@ -220,10 +220,28 @@ fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 			{
 				@pool()
 				{
-					if (!comes_near(profile, slabs.slabs[s].solid())) continue;
+					if (slabs.size_of(slabs.root(s)) <= 1 || !comes_near(profile, slabs.slabs[s].solid())) continue;
 					keep_clear_of(slabs, i, profile, mine, s)!;
 				};
 			}
+		};
+	}
+}
+
+// The profile `e` as it will stand in the mesh, `solid` with its toes' corners snapped to the region's vertices, rests on
+// every slab of no region it touches or touches none: the physics sees this solid, and not the one the course wrote,
+// which may be a tolerance off it. Called once the toes are seated, so that no snap makes a contact never looked at.
+fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid)
+{
+	for (sz s = 0; s < (sz)slabs.slabs.len; s++)
+	{
+		if (slabs.size_of(slabs.root(s)) > 1) continue;
+		@pool()
+		{
+			Slab* slab = &slabs.slabs[s];
+			frame::Vec3[] prism = slab.solid();
+			if (!comes_near(solid, prism) || paving_geometry::separated(solid, prism, paving_geometry::SAME_POINT) || supports(slab, solid)) continue;
+			return slabs.refuse_element(e, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
 		};
 	}
 }
@@ -293,14 +311,7 @@ fn void? keep_clear_of(Slabs* slabs, sz i, frame::Vec3[] profile, Joint[] mine, 
 		frame::Vec3[] prism = slab.solid();
 		bool overlapping = !paving_geometry::separated(profile, prism, -paving_geometry::SAME_POINT);
 		bool touching = !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT);
-		if (slabs.size_of(root) <= 1)
-		{
-			if (mine.len > 0 && touching && !supports(slab, profile))
-			{
-				return slabs.refuse_element(i, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
-			}
-		}
-		else if (!joined && touching)
+		if (!joined && touching)
 		{
 			return slabs.refuse_element(i, "touches slab \"%s\" of a paved region without standing flush against its edge", slabs.id_of(slab.element))~;
 		}

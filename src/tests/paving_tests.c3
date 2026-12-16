@@ -625,6 +625,16 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 			"corner_rise",
 			"touches slab \"far_a\", which is no region's, as well as a paved region"
 		);
+		// A toe that passes the join's tolerance by 0.09 mm and is clear of a slab of none by 0.14 mm as written is snapped
+		// to the region's edge, where its lower edge lies on the slab's top and the slab does not hold the rise up.
+		String tucked = box_element("tucked", "[1.0, 0.25, 0.5]", "[1.9, -0.75, 9.50003]");
+		refuses(
+			"a toe snapped onto a slab of none",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", tucked), "3.8", "[[0.00009, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[1.9, 0.0, 10.00008]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"tucked\", which is no region's, as well as a paved region"
+		);
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",

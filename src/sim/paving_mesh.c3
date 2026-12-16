@@ -181,7 +181,14 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 		foreach (v : chain) ridges.bottom.push(mesh.below[v]);
 		ridges.starts.push(ridges.top.len());
 	}
-	foreach (e : profiles) add_profile(slabs.course, mesh, e, seated.array_view(), &ridges);
+	foreach (e : profiles)
+	{
+		@pool()
+		{
+			paving_join::keep_clear_of_hulls(slabs, e, snapped_solid(slabs.course, e, seated.array_view()))!;
+		};
+		add_profile(slabs.course, mesh, e, seated.array_view(), &ridges);
+	}
 }
 
 // Each slab's outline: its corners in order, and between two the corners of the others that lie on that edge, so a
