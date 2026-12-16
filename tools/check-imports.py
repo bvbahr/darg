@@ -377,13 +377,13 @@ def verdict(imported, importer, project, allowed, physics):
     if imported.startswith("std/"):
         return None if imported in allowed else f"{imported} is not a reviewed std module"
     relative = imported.startswith("../") or imported.startswith("./")
-    if relative:
-        here = os.path.relpath(os.path.dirname(importer), project)
-        logical = os.path.normpath(os.path.join(here, imported))
+    here = os.path.relpath(os.path.dirname(importer), project)
+    logical = os.path.normpath(os.path.join(here, imported) if relative else imported)
+    # The binding lies outside the project folder, so only a path from the importer reaches it.
+    if relative or logical in physics:
         spelling = os.path.relpath(os.path.join(project, logical), os.path.dirname(importer))
         canonical = spelling if spelling.startswith("../") else "./" + spelling
     else:
-        logical = os.path.normpath(imported)
         canonical = logical
     if logical in physics:
         here = os.path.relpath(importer, project).split(os.sep, 1)[0]
