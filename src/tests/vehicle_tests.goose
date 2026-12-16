@@ -92,6 +92,8 @@ fn the_cart_takes_its_roles_from_its_links() {
                    && v.ratios[v.gearbox.ratios.first + 2] == 1.0);
     harness::check("vehicle: each axle's suspension and anti-roll bar are read", v.hangers.len == 2 && v.bars.len == 1
                    && a.fittings[v.bars[0].fitting].id == "front_axle" && v.bars[0].stiffness == 5000.0);
+    // Its wheels' axles are 0.3 m up and roll on 0.25 m, so they hang 0.05 m clear of y = 0.
+    harness::check("vehicle: the cart stands with its wheels on the ground", abs(vehicle::standing_height(v) + 0.05) < EXACT);
 }
 
 fn an_unsound_cart_is_refused() {
@@ -118,6 +120,10 @@ fn an_unsound_cart_is_refused() {
     refuses(valid, "an unknown suspension", "\"kind\": \"solid\"", "\"kind\": \"coil\"", "suspension.kind must be solid or bogie");
     refuses(valid, "a cart without an engine", "\"engine\": {", "\"engineVoice\": {", "no part has an engine");
     refuses(valid, "an unknown rating key", "\"finalDrive\": 5,", "\"finalDrive\": 5, \"locker\": true,", "vehicle.locker is not a known key");
+
+    var unspun: u8[>..] = [];
+    format_replaced(unspun, valid, "\"spin\": true", "\"spin\": false");
+    refuses(unspun, "a cart with no road wheels", "[\"wheel\"]", "[\"structure\"]", "no part is a road wheel");
 }
 
 fn refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {

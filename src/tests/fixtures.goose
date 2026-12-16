@@ -15,6 +15,7 @@ let TRIANGLE_PATH = "src/tests/fixtures/triangle.gltf.json";
 let GOLDEN_PATH = "src/tests/fixtures/classic_4x4_golden.json";
 let CART_PATH = "src/tests/fixtures/cart.json";
 let VEHICLE_TUNING_PATH = "src/tests/fixtures/vehicle_tuning.json";
+let SHOWROOM_PATH = "src/tests/fixtures/showroom.json";
 
 // The fixture at `path` as text, for a test to mutate.
 fn text(path: const u8[:]) -> u8[] {

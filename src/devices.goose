@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// Reads the keyboard and the first gamepad through gfx. This is the only file that touches a device.
+// Reads the keyboard, the mouse and the first gamepad through gfx. This is the only file that touches a
+// device.
 
 namespace devices;
 
@@ -21,4 +22,13 @@ fn poll() -> bindings::Readings {
         accelerate: gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_RIGHT_TRIGGER),
         brake:      gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_LEFT_TRIGGER),
     };
+}
+
+// What the mouse did this frame to look a thing over: how far it was dragged with the left button held,
+// in pixels, and how many steps the wheel turned, away from the viewer positive.
+struct Pointer { drag: float2, wheel: f32 }
+
+fn pointer() -> Pointer {
+    return Pointer { drag: if gfx::mouse_down(gfx::MOUSE_LEFT) { gfx::mouse_delta() } else { float2_0 },
+                     wheel: gfx::mouse_wheel() };
 }

@@ -15,6 +15,7 @@ import tests.harness;
 import tests.input_tests;
 import tests.look_tests;
 import tests.pose_tests;
+import tests.showroom_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
 import tests.vehicle_tests;
@@ -28,5 +29,6 @@ fn main() {
     glb_tests::run();
     assembly_tests::run();
     vehicle_tests::run();
+    showroom_tests::run();
     harness::finish();
 }

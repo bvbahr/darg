@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Build and run the showroom; arguments after -- go to it (--yaw D, --pitch D, --frames N, --screenshot PATH)"
+#MISE depends=["build", "vehicle-sources"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+exec "$DARG_OUT/showroom" "$@"

@@ -11,8 +11,9 @@ cmake = "3.31.6"
 uv = "0.13.6"
 
 [env]
-# The root files Goose compiles: the windowed game and the headless tests. Each is checked and pinned alone.
-DARG_ENTRY_POINTS = "src/darg.goose src/tests.goose"
+# The root files Goose compiles: the windowed game, the windowed showroom and the headless tests. Each is
+# checked and pinned alone.
+DARG_ENTRY_POINTS = "src/darg.goose src/showroom.goose src/tests.goose"
 # Every build artefact and cache lives under DARG_BUILD, never in the checkout: /scratch/$USER/darg on a host
 # with a scratch volume, and CI points it at a runner-writable path.
 DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg') }}"

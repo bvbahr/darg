@@ -130,6 +130,14 @@ fn read(v: Vehicle&, a: assembly::Assembly&, vehicles: json::Node&, vehicle: con
     roll(v, p, a, scope);
 }
 
+// How far the vehicle's frame must rise for it to stand on level ground at y = 0: until its lowest road
+// wheel touches.
+fn standing_height(v: Vehicle&) -> f32 {
+    var lowest: f32 = INF;
+    for w in v.wheels { lowest = min(lowest, w.axle.y - w.radius); }
+    return -lowest;
+}
+
 // --- each part's links and ratings ---------------------------------------------------------------
 
 // A fitting's links and its part's ratings, as read; a rating that is positive by skelly's schema is 0
@@ -640,6 +648,7 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
                               mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg,
                               brake: Brake { 0.0, 0.0 } });
     }
+    guard v.wheels.len > 0 else { exception::throw(str(scope, "fittings: no part is a road wheel, so nothing rolls")); }
 
     // A brake works at the hub: it holds the wheels resting on its own part, and nothing further down the
     // chain, shared evenly among them (skelly's `brakesOf`).
