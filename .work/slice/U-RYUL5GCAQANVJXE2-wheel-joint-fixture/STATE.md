@@ -6,16 +6,17 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - A first PR into c3, merged before any scenario, lets src/sim import the Box3D binding and nothing that reaches a device, a renderer or the filesystem, directly or through the binding, and a negative test per forbidden root fails the boundary checks in `mise run check` and CI
-  - Every world darg creates, in the game and in the tests, comes from one constructor that installs the world settings read from content and the owner's tyre friction rule (D-G56RCNKVLOCELJNC), and a test shows a world built by it mixes friction as the product
+  - A first PR into c3, merged before any scenario, lets src/sim import the Box3D binding and nothing that reaches a device, a renderer, the filesystem, a clock or a thread. The binding may declare only the Box3D functions on one audited, fail-closed list that the source check and the compiled check both read. The clock, timing, sleep, file, recording, profile and dump calls are refused by name, no file outside src/physics declares a `darg::physics` module, and S1's syntax refusals still hold in src/physics. Negative tests fail both checks, compiled symbols as well as imports, in `mise run check` and CI
+  - Every world darg creates, in the game and in the tests, comes from one constructor that installs the validated world settings from content and the owner's tyre friction rule (D-G56RCNKVLOCELJNC). A check refuses raw world creation or callback installation outside it and the listed binding tests, with a negative test. The content loader refuses invalid sub-step and worker counts, with tests. A test shows a world built by the constructor mixes friction as the product
   - S1's command carries a handbrake from 0 to 1, clamped, idle at 0, with tests, and the simulation keeps taking input only as a command (D-F3G7J4PTL2L7V7IN)
-  - A headless test in the C3 test entry and in CI drives a box car on four wheel joints through joint frames, steering, braking, suspension travel, a grip change and a landing from a drop, as scenarios W0 to W12, each with a pass condition
+  - The box car carries skelly's golden mass distribution, its off-centre centre included, so W2.1's centred control and W3.2's lighter-rear gate run as written (D-DU42U7DAXOV6LMZ7). Its tyre friction is read from skelly's pinned content, not copied
+  - A headless test in the C3 test entry and in CI drives the box car on four wheel joints through joint frames, steering, braking, suspension travel, a grip change and a landing from a drop, as scenarios W0 to W12, each with a pass condition and every Goose gate at d4e4fb3 carried or placed by the owner
   - Every gate holds as the Gate matrix below states it, at its rate, its threshold unchanged; a measured figure is printed beside its gate and never asserted; a gate the car fails at its threshold goes to the owner with the run
-  - Each prediction that depends on the tyre's friction is recomputed under 0.775 and the product rule, with no contact filter or pre-solve callback (D-PV3AU6XJN4FGTJT5), and printed beside the gate it feeds
-  - W9 runs the drive with 1 and with 4 workers and compares the results
-  - The Goose learnings on Box3D (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN, L-4PMAVJAW3V3UP36J, L-ZKHGBSKAS25GP6BY) are each confirmed or contradicted through this line's binding by a named test
-  - The findings (what works, what misbehaves, which joint and solver settings matter) are recorded as learnings, any failure that argues for cast-based wheels is stated with its test (D-NX224MMW3L42D7YP), and a five-dimension learning covers the slice for the C3 evaluation
-  - Each Goose/pomar divergence DESIGN.md lists has the owner's ruling recorded before the scenario it touches is written (D-5JO7DWGY6YPT64RZ)
+  - Each prediction that depends on the tyre's friction, W3.4's default-mixing control among them, is recomputed under the tyre read from skelly and the product rule, with no contact filter or pre-solve callback (D-PV3AU6XJN4FGTJT5), and printed beside the gate it feeds
+  - W9 asserts that a repeated run, and a run with 4 workers against 1, give every transform component bit for bit at every step at 60 Hz with 4 sub-steps; concurrency of the friction callback is shown by B's 400-box probe, apart from that determinism
+  - Each claim of the Goose learnings on Box3D (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN, L-4PMAVJAW3V3UP36J, L-ZKHGBSKAS25GP6BY) is confirmed or contradicted through this line's binding by the test DESIGN.md names for it
+  - The findings (what works, what misbehaves, which joint and solver settings matter) are recorded as learnings holding reasons, evidence and cues, any failure that argues for cast-based wheels is stated with its test (D-NX224MMW3L42D7YP), and a five-dimension learning covers the slice for the C3 evaluation
+  - Each owner question in DESIGN.md has the owner's ruling recorded before the work it gates, questions 1 and 2 before PR 1 and the others before the scenario they touch (D-5JO7DWGY6YPT64RZ)
 ---
 
 # slice/wheel-joint-fixture
@@ -26,14 +27,15 @@ Find out on this line whether Box3D wheel joints, reached through C3's own bindi
 ## Scope
 In:
 - the first PR: the physics import boundary with its negative tests, the world settings in content and one world constructor that installs them and the tyre friction rule, and the handbrake on S1's command;
-- the box car fixture, the wheel seam (build, apply, read) the scenarios drive, the harness and its predictions;
+- the box car fixture on skelly's golden mass distribution, its tyre read from skelly's content, the wheel seam (build, apply, read) the scenarios drive, the harness and its predictions;
 - scenarios W0 to W12 at the rates the Gate matrix sets, workers at 1 and 4;
 - the learnings and the cast-based switch evidence.
 
 Out:
 - the production world's lifetime, poses and interpolation (S3);
 - the render contract and the mass test (S2);
-- the 4x4, the handbrake's keys and gamepad button, and moving the scenarios onto the 4x4 (S4);
+- the 4x4, the handbrake's keys and gamepad button, and moving the scenarios onto the 4x4 (S4); W2.4's drivetrain gates unless the owner places them in W;
+- the vehicle reader of skelly's content (S2), beyond the one tyre item W needs if S2's has not landed;
 - contact filters and pre-solve callbacks (D-PV3AU6XJN4FGTJT5);
 - comparisons with Goose's wrapper and its defaults.
 
@@ -60,7 +62,7 @@ The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, an
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Next
-The owner rules the questions in DESIGN.md's "Owner questions". After B merges, the first PR is planned and built.
+Held on the owner: the questions in DESIGN.md's "Owner questions" are on the dert sheet gpc21:/opt/coding/share/darg/c3-w/c3-w-questions.ask.json. settings-location and binding-surface gate PR 1; the rest gate only the scenario they touch. Once those two are ruled and B merges, PR 1 is planned and built, and the tyre reader is agreed with S2 before PR 2.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -75,3 +77,4 @@ The owner rules the questions in DESIGN.md's "Owner questions". After B merges, 
 
 ## Log
 - 2026-12-16 initialized; designed from the Goose W at 267ec4e^, its tests at d4e4fb3 and pomar's W at d5a9434^
+- 2026-12-16 revised after review: the boundary as one audited fail-closed list, the golden mass distribution required, the constructor enforced, the scenario and learning inventory completed, owner questions with their costs put on the dert sheet c3-w-questions
