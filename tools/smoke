@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Builds darg and draws a few frames of it headless, driving forward and turning, so CI sees the window, the GL
+# context, the shader and the content come up and go down cleanly. Run from anywhere.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+"$repo/tools/build"
+cd "$repo"
+"$repo/tools/headless" "$DARG_BUILD/out/darg" -frames 30 -throttle 1 -steer 0.5

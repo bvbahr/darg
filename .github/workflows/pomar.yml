@@ -1,6 +1,7 @@
 # The pomar line's own CI (D-DZYKDUKDU4SMWJHG): every pull request into pomar runs the static checks, the
-# headless tests and a build of the graphical program, in a Debian 13 container so that SDL3 is the 3.2.10 the
-# renderer spike proved. dp check is not here (D-WO4W2ON33AWJCDHG); it runs in the local hooks.
+# headless tests, a build of the graphical program and a few frames of it on a virtual display, in a Debian 13
+# container so that SDL3 is the 3.2.10 the renderer spike proved. dp check is not here (D-WO4W2ON33AWJCDHG);
+# it runs in the local hooks.
 name: pomar
 
 on:
@@ -45,6 +46,7 @@ jobs:
       - name: Build the graphical program
         run: tools/build
 
-      # Loads the tuning and names the SDL3 it linked; needs no display.
-      - name: Start the program
-        run: $DARG_BUILD/out/darg
+      # Opens the window on a virtual display, draws a few frames through Mesa's software renderer and exits 0,
+      # so the GL context, the shader, the content and the shutdown are proved on every pull request.
+      - name: Draw a few frames headless
+        run: tools/smoke

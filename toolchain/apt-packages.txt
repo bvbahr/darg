@@ -14,3 +14,11 @@ curl
 ca-certificates
 python3
 python3-venv
+# tools/headless opens darg's window on a virtual display, where Mesa draws in software: xvfb-run needs xauth,
+# and Mesa's llvmpipe driver comes in libgl1-mesa-dri, which a bare install leaves out.
+xvfb
+xauth
+libgl1
+libgl1-mesa-dri
+# tools/frames-to-media turns captured frames into PNG and GIF.
+python3-pil
