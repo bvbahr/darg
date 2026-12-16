@@ -61,6 +61,8 @@ owner's look at the screenshots, then finalize.
   every step to an eighth; `src/tests/sim_tests.goose` runs `src/tests/fixtures/turns/` (an L out and back) and
   finds the body within 0.0029 rad and 1 mm of its drawn pose through the quarter and half turns (mutation: a half
   turn per step misses by 2.36 rad).
+- The struck cube is held to more than 1 m across the ground from where it was dropped (mutation: a target that is
+  only a sensor fails it).
 - Seams, a 0.375 m ball at 14 m/s, worst change of clearance after settling; bound 3 mm. Lanes fixture: run-up to dry
   lane 95.3 mm before, 0.18 mm after; run-up to ice lane 95.3 / 0.18; across the four lanes 283 / 0.18; approach to
   kicker toe 0.37 / 0.37. Shipped course: run-up to dry lane 76.3 / 0.18; run-up to ice lane 76.1 / 0.18; across its
@@ -132,3 +134,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Review finding 2: a slab's top is its upper face in the world, however the box is turned
 - 2026-12-16 Review finding 3: slabs touching only at a corner keep their vertices apart there
 - 2026-12-16 Review finding 4: targets turn in place within Box3D's rotation cap, body and drawing agree
+- 2026-12-16 Review finding 5: the strike is measured from the cube's drop point

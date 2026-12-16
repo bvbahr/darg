@@ -29,6 +29,8 @@ let TARGET_TOLERANCE: f32 = 0.001;
 // order, so a step of an eighth of a turn falls about 0.003 rad short (theta^3 / 24 and the sub-steps'
 // own); the next step aims at the path again, so it never adds up. Turning past Box3D's cap, a half turn a step misses by 2.4 rad.
 let TURN_TOLERANCE: f32 = 0.004;
+// Across the ground from where it was dropped: a cube left alone settles in place, well within this.
+let STRUCK_DISTANCE: f32 = 1.0;
 
 fn run() {
     let t = fixtures::read_tuning();
@@ -167,6 +169,7 @@ fn targets_and_cubes_replay_exactly(t: tuning::Tuning, c: const course::Course&)
     defer sim::destroy(b);
     let in_a = drop_in_the_targets_way(a, c);
     let in_b = drop_in_the_targets_way(b, c);
+    let spawn = physics::position(in_a);
     for _ in TARGET_STEPS {
         sim::step(a, command::IDLE);
         sim::step(b, command::IDLE);
@@ -175,7 +178,9 @@ fn targets_and_cubes_replay_exactly(t: tuning::Tuning, c: const course::Course&)
                    same(physics::transform(sim::target_body(a, 0)), physics::transform(sim::target_body(b, 0))));
     harness::check("and a box the target struck at the same pose",
                    same(physics::transform(in_a), physics::transform(in_b)));
-    harness::check("which the target did strike", length(physics::position(in_a) - c.targets[0].path.waypoints[0].position) > 1.0);
+    let pushed = physics::position(in_a) - spawn;
+    harness::check(str("which the target did strike: it was pushed ", STRUCK_DISTANCE, " m from where it was dropped"),
+                   length(float3 { pushed.x, 0.0, pushed.z }) > STRUCK_DISTANCE);
 }
 
 // A box on the ground between the first target's first two waypoints.
