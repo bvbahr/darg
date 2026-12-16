@@ -1,0 +1,2 @@
+// A fixture may use another.
+import "sim/world_fixture"

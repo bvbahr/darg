@@ -1,0 +1,11 @@
+// A binding may import a module the list names, spelled as pomar opens it from here, and no other physics file.
+import "std/vecmath"
+import "./exact"
+import "./helper"
+import "exact"
+import "../physics/exact"
+import "./exact_test"
+
+#library("physics/lib/libbody.a")
+
+#link("b3Made") pub extern fn made() -> vecmath::Vec3

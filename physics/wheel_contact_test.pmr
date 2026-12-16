@@ -223,7 +223,7 @@ fn point_mass() -> MassData {
         }
     }
     // The shapes' own densities stand for nothing: the wheel weighs what the 4x4's does.
-    #unsafe body_set_mass_data(wheel, disc_inertia())
+    set_mass_data(wheel, disc_inertia()) orelse err { panic("the wheel's mass was refused: ${err}") }
 }
 
 // A turn about z of a quarter circle, which takes the wheel body's y to the world's x.
@@ -260,7 +260,7 @@ fn axes_to_world() -> vecmath::Quat {
     set chassis_def.position     = vecmath::Vec3(0.0, anchor_height + CHASSIS_ABOVE_ANCHOR, START_Z)
     set chassis_def.motion_locks = MotionLocks(linear_x = true, linear_y = false, linear_z = false, angular_x = true, angular_y = true, angular_z = true)
     let chassis                  = #alloc #unsafe create_body(world, &chassis_def)
-    #unsafe body_set_mass_data(chassis, point_mass())
+    set_mass_data(chassis, point_mass()) orelse err { panic("the chassis' mass was refused: ${err}") }
 
     let mut wheel_def = #unsafe default_body_def()
     set wheel_def.body_type           = BODY_DYNAMIC

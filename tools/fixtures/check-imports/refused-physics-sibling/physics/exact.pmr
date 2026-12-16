@@ -1,0 +1,4 @@
+// A listed module is read as the binding is: it may import std on the reviewed list and a listed sibling, no more.
+import "std/os"
+import "./body"
+pub fn sign() -> int { return 1 }

@@ -1,0 +1,67 @@
+// The exact arithmetic behind the binding's inertia checks, through what it offers. A module of its own: exact is imported
+// by box3d, never a test sibling of it.
+import "exact"
+
+use exact
+
+// 2^53 - 1 twice is 2^106 - 2^54 + 1: the 53 bits of each factor fill the product's 106.
+let MOST_BITS: f64 = 9007199254740991.0
+let TWO_106: f64   = 8.112963841460668e31
+let TWO_54: f64    = 18014398509481984.0
+
+fn test_the_terms_of_a_product_add_up_exactly() {
+    // A product of full 53-bit values, whose error a fused multiply-add rounds differently from two operations: the terms
+    // are exact products and no rounded one, so they add up to it whatever is fused.
+    let terms = product_terms(MOST_BITS, MOST_BITS, 1.0)
+    assert(sign_of_sum([terms[0], terms[1], terms[2], terms[3], -TWO_106, TWO_54, -1.0]) == 0, "(2^53 - 1)^2 is not 2^106 - 2^54 + 1")
+    assert(sign_of_sum([terms[0], terms[1], terms[2], terms[3], -TWO_106, TWO_54]) == 1, "(2^53 - 1)^2 is not above 2^106 - 2^54")
+    assert(sign_of_sum([terms[0], terms[1], terms[2], terms[3], -TWO_106, TWO_54, -2.0]) == -1, "(2^53 - 1)^2 is not below 2^106 - 2^54 + 2")
+}
+
+fn test_the_terms_of_a_negative_product_are_scaled_exactly() {
+    let terms = product_terms(MOST_BITS, MOST_BITS, -2.0)
+    assert(sign_of_sum([terms[0], terms[1], terms[2], terms[3], 2.0 * TWO_106, -2.0 * TWO_54, 2.0]) == 0, "-2 (2^53 - 1)^2 is not -2^107 + 2^55 - 2")
+}
+
+fn test_the_sign_of_a_sum_is_not_lost_to_rounding() {
+    let tiny = 8.673617379884035e-19   // 2^-60
+    assert(sign_of_sum([1.0, tiny, -1.0]) == 1, "a sum of 2^-60 is not positive")
+    assert(sign_of_sum([1.0, -1.0]) == 0, "1 - 1 is not zero")
+    assert(sign_of_sum([1.0, -1.0, -tiny]) == -1, "a sum of -2^-60 is not negative")
+}
+
+fn test_a_sum_of_as_many_terms_as_it_keeps_apart_is_exact() {
+    // 24 terms, each of a different order of magnitude so that none merges with another: the last one decides the sign
+    let mut terms = [MAX_TERMS]f64(fill = 0.0)
+    let mut size  = 1.0
+    for i in 0..MAX_TERMS {
+        set terms[i] = size
+        set size     = size * 1.0e-10
+    }
+    assert(sign_of_sum(terms) == 1, "the sum of 24 positive terms is not positive")
+    set terms[0]             = -1.0
+    set terms[MAX_TERMS - 1] = -terms[MAX_TERMS - 1]
+    assert(sign_of_sum(terms) == -1, "the sum of -1 and smaller terms is not negative")
+}
+
+// Two integer vectors u and v: the tensor u u^T + v v^T of two point masses, whose entries are whole numbers under 2^24, so
+// exact in f32, and whose determinant is exactly zero, though the f64 determinant of its entries is -10240.
+fn two_points(moment_z_more: f32) -> bool {
+    return is_positive_semi_definite(5522756.0, 5490000.0, 6886001.0 + moment_z_more, 778800.0, -933234.0, -6148200.0)
+}
+
+fn test_a_tensor_with_a_determinant_of_exactly_zero_is_semi_definite_whatever_its_size() {
+    assert(two_points(0.0), "two point masses are positive semi-definite")
+}
+
+fn test_a_tensor_a_whole_number_either_side_of_singular_is_told_apart() {
+    assert(two_points(1.0), "a tensor with a determinant of 2.97e13 is positive semi-definite")
+    assert(not two_points(-1.0), "a tensor with a determinant of -2.97e13 is not")
+}
+
+fn test_a_tensor_with_an_entry_that_is_not_finite_is_not_semi_definite() {
+    let infinity     = #bitcast(f32, u32(0x7F800000))
+    let not_a_number = #bitcast(f32, u32(0x7FC00000))
+    assert(not is_positive_semi_definite(infinity, 1.0, 1.0, 0.0, 0.0, 0.0), "an infinite moment passed")
+    assert(not is_positive_semi_definite(1.0, 1.0, 1.0, not_a_number, 0.0, 0.0), "a product that is not a number passed")
+}

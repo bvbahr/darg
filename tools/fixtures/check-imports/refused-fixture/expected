@@ -1,0 +1,3 @@
+src/main.pmr:2: import "sim/world_fixture": a fixture is for tests: import it from a _test file or a fixture module
+src/sim/world.pmr:2: import "sim/world_fixture": a fixture is for tests: import it from a _test file or a fixture module
+src/sim/car/helper_fixture.pmr:2: import "sim/world_fixture": a fixture is for tests: import it from a _test file or a fixture module
