@@ -26,12 +26,13 @@ The blueprint's gearbox is `shift: manual` with shiftSimSeconds 0.25 where the d
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's merge.
+Both parts are done and reviewed; what is left is the lead's merge into pomar. The overlay that reads `Car.gear` is a later task.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - drivetrain_test: 19 tests against hand-worked classic_4x4 numbers (engine 700-5200 rpm, ratios 2.9/1.9/1.4/1/0.8, reverse 2.6, final drive 3.5, share 0.25), every test failed by a named mutation of drivetrain.pmr (run one by one in batches, see the task report); tools/pomar test src 717 passed, 0 failed; tools/check clean
 - Part 2: src/assets/classic_drive_test.pmr drives the rig's 4x4 through car::drive in the world. Held throttle from rest: first change up at wheel spin 53.65 +-1.5 rad/s, speed above 20 m/s in 14 s, gear never goes back. Mutation (gear fixed to first) fails it: 'stayed in gear 0'. Brake with throttle held: 19.96 m/s falls over 2 s; mutation (brake not passed on) rises to 26.8 m/s and fails it.
+- Review fixes: the brake alone at 5 m/s brakes (mutation: speed read as 0 fails 'the gearbox reversed'); from rest it takes reverse with negative motor targets and goes backwards (mutation: speed read as 100 fails 'not reverse'); the climb asserts consecutive gears, decision-time spins 53.65/81.89/111.12 within 0.05 (measured gains 0.0005, 0.004, 0.01) and gear 3 at 44.9 m/s after 14 s (mutation: shaft read 1% high fails it); recover and launch reset Car.gear (mutation: reset removed fails 'a recovery left the gearbox in gear 1').
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -50,3 +51,4 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
 - 2026-12-16 drivetrain.pmr written pure with drivetrain_test; the pedals tuning group reads from content/vehicle_tuning.json
 - 2026-12-16 review fixes: 4th/5th torque crossover and the inclusive redline pinned in drivetrain_test
 - 2026-12-16 Part 2: wired the drivetrain into car.pmr (car::drive) and rig.pmr (train_of), world tests added.
+- 2026-12-16 Review fixes of the wiring: reverse tests, consecutive shifts with measured tolerance, gear reset in recover and launch.

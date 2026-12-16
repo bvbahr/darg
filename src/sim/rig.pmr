@@ -436,16 +436,23 @@ fn mount_of(seat: Seat, share: f32) -> suspension::Mount {
 // before does not carry into the new one. It returns where the five bodies stand, which the caller draws from before the
 // first step as it does after.
 pub #alloc fn launch(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32, speed: f32) -> car::Poses {
-    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    #alloc release(mut car)
     return #alloc car::place(car, chassis_at(car, ground, yaw), frame::heading(yaw) * speed)
 }
 
 // A car put back at `ground` and `yaw` at rest: every body stood still and every wheel told nothing, so that what held
-// before the recovery, a throttle or a brake or a steer, does not carry on. Whatever else of a drive is held (the gearbox's
-// gear, a keyboard's steering) is held by their owners, who clear it too. The authored speed of a start is not replayed.
+// before the recovery, a throttle or a brake or a steer, does not carry on, and the gearbox back in its first gear. Whatever
+// else of a drive is held (a keyboard's steering) is held by its owner, who clears it too. The authored speed of a start is
+// not replayed.
 pub #alloc fn recover(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32) -> car::Poses {
-    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    #alloc release(mut car)
     return #alloc car::place(car, chassis_at(car, ground, yaw), vecmath::ZERO3)
+}
+
+// Tells every wheel nothing and puts the gearbox back in the first gear, which the car's own drive holds.
+#alloc fn release(car: *mut car::Car) {
+    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    set car.gear = drivetrain::Gear.Forward(index = 0)
 }
 
 // The chassis' pose when the car stands on `ground` turned by `yaw`: its origin the placement offset above the ground.
