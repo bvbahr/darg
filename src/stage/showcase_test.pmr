@@ -77,6 +77,18 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(near(centre_of(&vehicle, standing(showcase)), vecmath::Vec3(10.65, 0.7, -5.0)))
 }
 
+// A vehicle with nothing to draw is centred where the showcase stands it, not on a box of no pieces.
+#alloc fn test_nothing_showcased_is_centred_where_the_showcase_stands() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let nothing = vehicle_look::VehicleLook(
+        parts = Array[glb::Model].with_cap(&mut allocator, 0),
+        sites = Array[vehicle_look::PartAt].with_cap(&mut allocator, 0),
+    )
+    let showcase = scene::Showcase(vehicle = "fixture", at = vecmath::Vec3(10.0, 0.0, -5.0), yaw_degrees = 90.0)
+    assert(near(centre_of(&nothing, standing(showcase)), vecmath::Vec3(10.0, 0.0, -5.0)))
+}
+
 // glTF's alpha is the colour's only where the material is blended.
 #alloc fn test_only_a_blended_material_is_translucent() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")

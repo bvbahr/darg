@@ -60,7 +60,8 @@ fn pieces_at(allocator: *mut mem::Allocator, vehicle: *vehicle_look::VehicleLook
 }
 
 // The centre of the box that holds every piece where its site puts it, with the vehicle standing at `standing`:
-// the middle of what is drawn, which the orbit camera turns about.
+// the middle of what is drawn, which the orbit camera turns about. A vehicle with nothing to draw has no box, so
+// its centre is where the showcase stands it, and the orbit still turns about the showcase.
 fn centre_of(vehicle: *vehicle_look::VehicleLook, standing: vecmath::Mat4) -> vecmath::Vec3 {
     let mut low  = vecmath::Vec3.splat(math32::INF)
     let mut high = vecmath::Vec3.splat(-math32::INF)
@@ -75,6 +76,7 @@ fn centre_of(vehicle: *vehicle_look::VehicleLook, standing: vecmath::Mat4) -> ve
             }
         }
     }
+    if low.x > high.x then return vecmath::transform_point(standing, vecmath::ZERO3)
     return vecmath::transform_point(standing, (low + high) * 0.5)
 }
 
