@@ -161,8 +161,10 @@ read-back alone passes with no shape attached. The test therefore proves the sha
   - its inertia, moved by the parallel-axis term from its own centre to the golden's centre (adding
     M(|d|²I − d dᵀ), d the offset between the centres), to the golden's diagonal.
 
-  All within the golden's tolerances, the f32 share of them to be confirmed against the rounding observed. A box
-  left out, misplaced or of the wrong size moves these figures.
+  The centre and the inertia are within the golden's own tolerances. Box3D sums 742 shape masses in floats and misses
+  the mass by 1.1e-6 of it (0.0017 kg against the golden's 0.001), where the same masses summed in doubles agree to
+  4e-12, so the mass is held to the golden's 0.001 kg plus 2e-6 of itself for the float sum, and the doubles' sum to
+  0.001 kg alone. A box left out, misplaced or of the wrong size moves these figures.
 - **Read-back and order**: the first body, whose mass data was set last, reads back exactly the f32 mass data it was
   given, since Box3D stores what it is handed; those figures agree with the golden's chassis mass, centre and inertia
   within the golden's tolerances (the golden's centre is held here, where it was set); a control then adds one shape with
@@ -294,7 +296,7 @@ In this order, each with its tests, its STATE.md update and the C3 CI green:
 3. **Sources and assembly**: src/sources, the `sources-tests` target and `mise run test-sources` (and its CI step),
    the assembly, skelly's rule in f64, the golden, the parity refusals; every pack GLB the 4x4 uses read through 2.
 4. **Typed vehicle and cited tuning**: on 3.
-5. **Mass through B**: after B merges and W's first PR; the five externs, `darg::sim::chassis`, the shape count,
+5. **Mass through B**: after B merges and W's first PR; the four externs, `darg::sim::chassis`, the shape count,
    the hull corners, the mass from the shapes, the read-back and the control.
 6. **Showroom**: after 1 to 3; the target with its build and SDL3 symbol check, the orbit,
    the subject, the smoke's showroom run and its subject check, shots on dert for the owner, with the native
