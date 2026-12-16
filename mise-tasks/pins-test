@@ -8,6 +8,8 @@ Box3D's sources are shown the same way in repositories built under DARG_OUT, eac
 edited, sources with a file the revision lacks (tracked or ignored), another commit checked out, a record naming
 another revision, no sources, no gitlink, a git that cannot run, and the hook's copy that has no repository."""
 import json
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -53,11 +55,25 @@ def run(manifest):
     return subprocess.run([sys.executable, str(PINS), "--manifest", str(manifest)], capture_output=True, text=True)
 
 
-GIT_IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+# The repositories here are the test's own, so no setting of the developer's reaches them: no user or system config
+# (a signing key, a hooks path, a template of hooks), an identity given outright, and no hook run.
+GIT_ISOLATION = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@t",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@t",
+}
+GIT_NO_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"]
+
+
+def isolated(env=None):
+    return {**os.environ, **GIT_ISOLATION, **(env or {})}
 
 
 def git(*args, cwd, env=None):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env={**os.environ, **GIT_IDENTITY, **(env or {})}).stdout.strip()
+    return subprocess.run(["git", *GIT_NO_HOOKS, *args], cwd=cwd, check=True, capture_output=True, text=True, env=isolated(env)).stdout.strip()
 
 
 def commit_all(repository, message):
@@ -122,7 +138,7 @@ def unstage_the_gitlink(root, sources, revision):
 
 
 def pins_box3d(root, env=None):
-    return subprocess.run([sys.executable, str(root / "mise-tasks" / "pins"), "--box3d-only"], cwd=root, capture_output=True, text=True, env={**os.environ, **(env or {})})
+    return subprocess.run([sys.executable, str(root / "mise-tasks" / "pins"), "--box3d-only"], cwd=root, capture_output=True, text=True, env=isolated(env))
 
 
 # name: (edit of the checkout, what the refusal must say); the checkouts are real repositories with a real submodule
@@ -176,6 +192,41 @@ def box3d_failures():
     return failures
 
 
+def hostile_config_failures():
+    """The Box3D cases again with a global git config that signs every commit with a signer that fails and runs a
+    hook that fails on every commit: the suite must not feel it. A commit made without the isolation is shown to fail
+    under that config first, so the config is known to bite."""
+    hooks = WORK / "hostile-hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n")
+    (hooks / "pre-commit").chmod(0o755)
+    hostile = WORK / "hostile-gitconfig"
+    hostile.write_text(f"[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /bin/false\n[core]\n\thooksPath = {hooks}\n")
+    probe = WORK / "hostile-probe"
+    shutil.rmtree(probe, ignore_errors=True)
+    probe.mkdir()
+    plain = {**os.environ, **{k: v for k, v in GIT_ISOLATION.items() if k.startswith("GIT_A") or k.startswith("GIT_COMMITTER")}, "GIT_CONFIG_GLOBAL": str(hostile)}
+    subprocess.run(["git", "init", "-q"], cwd=probe, check=True, env=plain)
+    (probe / "f").write_text("f\n")
+    subprocess.run(["git", "add", "f"], cwd=probe, check=True, env=plain)
+    unguarded = subprocess.run(["git", "commit", "-q", "-m", "m"], cwd=probe, capture_output=True, env=plain)
+    if unguarded.returncode == 0:
+        return ["the hostile git config does not stop an unisolated commit, so it shows nothing"]
+    saved = os.environ.get("GIT_CONFIG_GLOBAL")
+    os.environ["GIT_CONFIG_GLOBAL"] = str(hostile)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures = box3d_failures()
+    finally:
+        if saved is None:
+            del os.environ["GIT_CONFIG_GLOBAL"]
+        else:
+            os.environ["GIT_CONFIG_GLOBAL"] = saved
+    if not failures:
+        print("pins check cases give the same answers under a global git config that signs and hooks every commit")
+    return [f"under a hostile global git config: {failure}" for failure in failures]
+
+
 def main():
     WORK.mkdir(parents=True, exist_ok=True)
     real = json.loads((ROOT / "toolchain" / "vendor.json").read_text())
@@ -196,6 +247,7 @@ def main():
         else:
             print(f"pins check refuses a manifest where {name}")
     failures += box3d_failures()
+    failures += hostile_config_failures()
     for failure in failures:
         print(f"pins-test: {failure}", file=sys.stderr)
     return 1 if failures else 0
