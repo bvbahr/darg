@@ -30,8 +30,7 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Render PR (branch pomar-s2-render): astra's review fixes are in and the placements module is one, shared with the merged assembly PR; re-review, then merge. Then, for criterion 5: the orbit view on S3's camera rig and the CI smoke run that reads back the framebuffer's centre and corner. The Box3D mass hand-off needs `b3MakeOffsetBoxHull` in physics/box3d.pmr and W's import boundary (merged), so it is the next assembly PR.
-
+Render (#15) and assembly (#16) are merged. Now, in parallel: the Box3D mass hand-off (criterion 3; #18 merged, so b3MakeOffsetBoxHull is bound) and the orbit view on S3's camera rig with the CI smoke run that reads back the framebuffer's centre and corner (criterion 5).
 Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (the real-4x4 figures are constants in src/assets/pack_test.pmr, taken from DESIGN.md; no derivative of the assets is committed), and whether the temporary unpack stays until B lands.
 
 ## Evidence
