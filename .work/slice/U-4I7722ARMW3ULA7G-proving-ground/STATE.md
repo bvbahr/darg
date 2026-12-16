@@ -29,7 +29,7 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
-First PR (this one): the course content and its loader, the target path and the free camera, all headless. What comes next waits on others:
+First PR (this one): the course content and its loader, the target path and the free camera, all headless. The second PR builds the course into the sim's Box3D world, draws it and wires the camera, and waits on W's world settings (U-OMJTIPX336RZR5EK) and S2's render extension (U-GO4FAHXPAJENBQ6G):
 - the sim's Box3D world, the build stage, census, seam, probes and the start checks wait on W's first PR (U-OMJTIPX336RZR5EK: import boundary, world settings, friction callback), then on this slice's second PR;
 - the friction tests wait on W's friction callback;
 - drawing the course waits on S2's render extension (U-GO4FAHXPAJENBQ6G: colour) and S1's window;
@@ -69,3 +69,4 @@ First PR (this one): the course content and its loader, the target path and the 
 - 2026-12-16 review findings 2 and 6 fixed: load_course takes the camera's pitch limit and refuses a home pitch beyond it, View.home holds to the limit as well, and the framing test projects the loaded base and walls
 - 2026-12-16 review finding 5 fixed: the rubble's heights are set from the rotated vertices (the generator was a throwaway; content/course/rough.json regenerated with the same random draws), and a loader test pins the world-space tops
 - 2026-12-16 re-review (astra) fixes: the path is whole steps by construction with load-time speed (0.1..60) and round (a day) bounds; the framing test rotates before translating; the generator is committed as tools/course-gen (deterministic offline aid, run again to byte-identical output; the JSON remains the maintained source)
+- 2026-12-16 DESIGN: the half-step error bound states its one-step minimum, and that the turn rate is nominal too
