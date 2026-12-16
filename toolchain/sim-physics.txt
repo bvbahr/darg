@@ -109,6 +109,7 @@ extern b3DefaultQueryFilter
 extern b3World_CastRay
 extern b3World_OverlapShape
 extern b3CreateHull
+extern b3Shape_GetHull
 extern b3SetLogFcn   # Box3D logs through b3Log, whose default is printf: a write-only diagnostic, as sim-std.txt keeps for printing. Reachable from b3CreateHull (a hull past a limit, hull.c), b3World_CastRay (a fraction overshoot, sphere.c) and the like; sim/physics_world routes it to the diagnostic sink
 extern b3CreateMesh
 extern b3DestroyMesh

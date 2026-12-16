@@ -1,0 +1,38 @@
+// Which camera the screen shows: the free camera, or the one that chases what is driven. The keys and the
+// gamepad mean one or the other, never both, since the free camera flies with the keys and the triggers that
+// drive: what the devices say goes to the camera shown, and the other holds still.
+import "content/course"
+import "content/free_camera"
+import "sim/pose"
+
+pub enum Shown {
+    Free,
+    Chase,
+}
+
+// The camera shown, and the free camera's view, which it keeps while the chase camera is shown.
+pub struct Viewer {
+    pub shown: Shown,
+    pub free:  View,
+}
+
+// The viewer switched to the other camera when `command` asks. A frame switches first, so all it reads goes to
+// the camera it then shows: driving when that is the chase camera (drives), the free camera otherwise (advance).
+pub fn switched(viewer: Viewer, command: Command) -> Viewer {
+    if not command.switch then return viewer
+    let shown = if viewer.shown == Shown.Free then Shown.Chase else Shown.Free
+    return Viewer(shown = shown, free = viewer.free)
+}
+
+// The viewer after `seconds` of `command`: the free camera advanced by it if that is the one shown, and held
+// still otherwise, since the chase camera follows the driven alone. The switch is switched's, read already.
+// `targets` are as View.advance takes them.
+pub fn advance(viewer: Viewer, command: Command, seconds: f32, tuning: free_camera::Tuning, course: course::Course, targets: []pose::Pose) -> Viewer {
+    if viewer.shown == Shown.Chase then return viewer
+    return Viewer(shown = viewer.shown, free = viewer.free.advance(command, seconds, tuning, course, targets))
+}
+
+// Whether what the devices say drives: only while the chase camera is shown.
+pub fn drives(viewer: Viewer) -> bool {
+    return viewer.shown == Shown.Chase
+}

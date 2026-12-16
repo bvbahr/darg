@@ -1,0 +1,254 @@
+import "std/vecmath"
+
+// The surface of a convex hull, worked out from its points alone, so a course element is drawn from the same
+// points that build its physics shape: a box from its eight corners, a hull or a profile from its authored points.
+//
+// The surface is built a point at a time, each new point replacing the triangles it sees with a fan from their
+// rim, so it is a closed triangulation by construction: every edge is shared by exactly two triangles, once each
+// way, whatever the rounding. Only the shading then asks what is flat: neighbouring triangles that lie in one
+// plane are lit as one face.
+
+// A point nearer a triangle's plane than this, in metres, lies in it, for shading only. The course's own checks
+// hold two points this close to be one (content/course/shape.pmr).
+let PLANE_SLACK = 0.0001
+
+// One triangle of a hull's surface: its corners, as indices of the hull's points, counterclockwise seen from
+// outside, and the outward normal of the flat face it is part of.
+pub struct HullTriangle {
+    pub corners: [3]int,
+    pub normal:  vecmath::Vec3,
+}
+
+// A triangle of the surface while it is built, and whether the point being added sees it.
+struct Triangle {
+    corners: [3]int,
+    seen:    bool,
+}
+
+// An edge of the rim of what a new point sees, from `start` to `end` as the triangle it leaves wound it.
+struct Edge {
+    start: int,
+    end:   int,
+}
+
+// The triangles of a hull of `count` points: a closed triangulation of V vertices has 2V - 4, and a hull's
+// vertices are among its points.
+pub fn hull_triangles_most(count: int) -> int {
+    return max(4, (2 * count) - 4)
+}
+
+// The bytes hull_triangles takes for a hull of `count` points.
+pub fn hull_bytes(count: int) -> int {
+    let triangles = hull_triangles_most(count)
+    let surface   = triangles * (#sizeof(Triangle) + #sizeof(HullTriangle) + #sizeof(int) + #sizeof(Wide))
+    let rim       = count * (#sizeof(Edge) + #sizeof(bool))
+    return surface + rim + (6 * ALIGN_MOST)
+}
+
+// The triangles of the convex hull of `points`, which must make a solid (content/course checks it), each with the
+// normal of its flat face. A point inside the hull, or on it within rounding, is a corner of none.
+// panics: the points lie in one plane
+// cost: hull_bytes(points.len()) in allocator
+pub fn hull_triangles(allocator: *mut mem::Allocator, points: []vecmath::Vec3) -> Array[HullTriangle] {
+    let most = hull_triangles_most(points.len())
+    let mut surface = Array[Triangle].with_cap(mut allocator, most)
+    let mut rim     = Array[Edge].with_cap(mut allocator, points.len())
+    let first = first_solid(points)
+    mut surface.extend_as(mut allocator, tetrahedron(first), { corners => Triangle(corners = corners, seen = false) })
+    for added in 0..points.len() {
+        if first.contains(added) then continue
+        for mut triangle in &mut surface {
+            set triangle.seen = orient(points, triangle.corners, points[added]) > 0.0
+        }
+        mut rim.clear()
+        for triangle in surface {
+            if not triangle.seen then continue
+            for side in 0..3 {
+                let edge = Edge(start = triangle.corners[side], end = triangle.corners[(side + 1) % 3])
+                if not surface[across(surface, edge)].seen {
+                    mut rim.push(mut allocator, edge)
+                }
+            }
+        }
+        let _ = mut surface.remove_where({ triangle => triangle.seen })
+        mut surface.extend_as(mut allocator, rim, { edge =>
+            Triangle(corners = [edge.start, edge.end, added], seen = false)
+        })
+    }
+    assert(surface.len() == (2 * corners_used(mut allocator, surface, points.len())) - 4, "a hull's surface is closed")
+    return shaded(mut allocator, points, surface)
+}
+
+// Four of the points that make a solid, wound so that the fourth lies behind the first three: the first along the
+// list, the farthest from it, the farthest from the line through those, and the farthest from their plane.
+// panics: the points lie in one plane
+fn first_solid(points: []vecmath::Vec3) -> [4]int {
+    let a    = 0
+    let b    = farthest(points, { point => vecmath::length(point - points[a]) })
+    let c    = farthest(points, { point => vecmath::length(vecmath::cross(points[b] - points[a], point - points[a])) })
+    let d    = farthest(points, { point => f32(abs(orient(points, [a, b, c], point))) })
+    let side = orient(points, [a, b, c], points[d])
+    assert(side != 0.0, "the points of a hull make a solid")
+    return if side > 0.0 then [a, c, b, d] else [a, b, c, d]
+}
+
+// The four faces of the tetrahedron of `first`, whose fourth corner lies behind the first three, each wound
+// counterclockwise from outside.
+fn tetrahedron(first: [4]int) -> [4][3]int {
+    return [
+        [first[0], first[1], first[2]],
+        [first[0], first[3], first[1]],
+        [first[1], first[3], first[2]],
+        [first[2], first[3], first[0]],
+    ]
+}
+
+// The index of the point farthest by `distance`, the first of equals.
+fn farthest(points: []vecmath::Vec3, distance: #block(point: vecmath::Vec3) -> f32) -> int {
+    let mut best = 0
+    for index, point in points {
+        if distance(point) > distance(points[best]) {
+            set best = index
+        }
+    }
+    return best
+}
+
+// Six times the volume of the tetrahedron of `corners` and `point`: positive when the point lies on the side the
+// corners wind counterclockwise about, in front of them. Worked in f64, where the differences of f32 points are
+// exact, so a box's corners, on a coarse grid, give exactly zero in their face planes and no sliver of a face
+// is taken for a turn.
+fn orient(points: []vecmath::Vec3, corners: [3]int, point: vecmath::Vec3) -> f64 {
+    return dot(twice_area(points, corners), Wide.between(points[corners[0]], point))
+}
+
+// The index of the triangle of `surface` that has `edge` the other way round.
+// panics: none has, as a closed surface always does
+fn across(surface: []Triangle, edge: Edge) -> int {
+    return surface.index_of_where({ triangle => winds(triangle.corners, edge.end, edge.start) }) orelse {
+        panic("a hull's surface is closed")
+    }
+}
+
+// Whether `corners` go from `start` straight to `end`.
+fn winds(corners: [3]int, start: int, end: int) -> bool {
+    for side in 0..3 {
+        if corners[side] == start and corners[(side + 1) % 3] == end then return true
+    }
+    return false
+}
+
+// How many of `count` points are corners of the surface.
+// cost: count bools in allocator
+fn corners_used(allocator: *mut mem::Allocator, surface: []Triangle, count: int) -> int {
+    let mut used = Array[bool].with_len(mut allocator, count)
+    for triangle in surface {
+        for corner in triangle.corners {
+            set used[corner] = true
+        }
+    }
+    return used.count_where({ is_used => is_used })
+}
+
+// The surface's triangles, each with the normal of the flat face it is part of: neighbours across an edge are one
+// face when each lies in the other's plane, and a face's normal is its triangles' areas summed as vectors.
+// cost: the triangles, a face index and a normal sum for each, in allocator
+fn shaded(allocator: *mut mem::Allocator, points: []vecmath::Vec3, surface: []Triangle) -> Array[HullTriangle] {
+    let mut face = Array[int].with_cap(mut allocator, surface.len())
+    for index in 0..surface.len() {
+        mut face.push(mut allocator, index)
+    }
+    for index, triangle in surface {
+        for side in 0..3 {
+            let other = across(surface, Edge(start = triangle.corners[side], end = triangle.corners[(side + 1) % 3]))
+            if flat(points, triangle.corners, surface[other].corners) and flat(points, surface[other].corners, triangle.corners) {
+                let low        = min(root(face, index), root(face, other))
+                let high       = max(root(face, index), root(face, other))
+                set face[high] = low
+            }
+        }
+    }
+    let mut area = Array[Wide].with_len(mut allocator, surface.len())
+    for index, triangle in surface {
+        let face_of       = root(face, index)
+        set area[face_of] = plus(area[face_of], twice_area(points, triangle.corners))
+    }
+    let out: Array[HullTriangle] = surface.iter().map_indexed_into_array(mut allocator, { index, triangle =>
+        HullTriangle(corners = triangle.corners, normal = lit_normal(surface, face, area, index))
+    })
+    return out
+}
+
+// The outward normal triangle `index` is lit with: its face's, or, for a sliver of no area in a face of its own,
+// that of a neighbour's face, so no normal is made from a zero vector.
+// panics: the triangle and its three neighbours have no area, which no solid's surface has
+fn lit_normal(surface: []Triangle, face: []int, area: []Wide, index: int) -> vecmath::Vec3 {
+    let own_face = area[root(face, index)]
+    if length(own_face) > 0.0 then return unit(own_face)
+    let corners = surface[index].corners
+    for side in 0..3 {
+        let other     = across(surface, Edge(start = corners[side], end = corners[(side + 1) % 3]))
+        let neighbour = area[root(face, other)]
+        if length(neighbour) > 0.0 then return unit(neighbour)
+    }
+    panic("a triangle of a solid's surface borders one with an area")
+}
+
+// The face a triangle is part of: the triangle its links lead to, each link to a lower index.
+fn root(face: []int, index: int) -> int {
+    let mut at = index
+    while face[at] != at {
+        set at = face[at]
+    }
+    return at
+}
+
+// Whether every corner of `other` lies in the plane of `corners`; a triangle of no area has no plane, and none
+// does.
+fn flat(points: []vecmath::Vec3, corners: [3]int, other: [3]int) -> bool {
+    let normal = twice_area(points, corners)
+    let size   = length(normal)
+    if size == 0.0 then return false
+    let on = points[corners[0]]
+    for corner in other {
+        if abs(dot(normal, Wide.between(on, points[corner]))) > (PLANE_SLACK * size) then return false
+    }
+    return true
+}
+
+// A vector worked in f64, as orient works, so a sliver's area and plane survive that f32 would round away.
+struct Wide {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+// The vector from `from` to `to`.
+fn Wide.between(from: vecmath::Vec3, to: vecmath::Vec3) -> Wide {
+    return Wide(x = f64(to.x) - f64(from.x), y = f64(to.y) - f64(from.y), z = f64(to.z) - f64(from.z))
+}
+
+// The triangle's normal, as long as twice its area.
+fn twice_area(points: []vecmath::Vec3, corners: [3]int) -> Wide {
+    let u = Wide.between(points[corners[0]], points[corners[1]])
+    let v = Wide.between(points[corners[0]], points[corners[2]])
+    return Wide(x = (u.y * v.z) - (u.z * v.y), y = (u.z * v.x) - (u.x * v.z), z = (u.x * v.y) - (u.y * v.x))
+}
+
+fn dot(a: Wide, b: Wide) -> f64 {
+    return (a.x * b.x) + (a.y * b.y) + (a.z * b.z)
+}
+
+fn plus(a: Wide, b: Wide) -> Wide {
+    return Wide(x = a.x + b.x, y = a.y + b.y, z = a.z + b.z)
+}
+
+fn length(vector: Wide) -> f64 {
+    return sqrt(dot(vector, vector))
+}
+
+// `vector`, not of zero length, at unit length in f32.
+fn unit(vector: Wide) -> vecmath::Vec3 {
+    let size = length(vector)
+    return vecmath::Vec3(f32(vector.x / size), f32(vector.y / size), f32(vector.z / size))
+}

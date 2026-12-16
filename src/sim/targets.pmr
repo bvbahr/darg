@@ -1,0 +1,45 @@
+// The course's scripted targets together, as the simulation hands them to what draws them: each one's pose between
+// two steps, from its path alone (sim/target_path), so they need no state of their own and keep step with the
+// world by its count of steps.
+import "content/course"
+import "sim/pose"
+import "sim/target_path"
+
+pub struct Targets {
+    paths: Array[target_path::Path],   // in the course's order of targets
+}
+
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Targets.of takes for `course`'s targets, and an array of a pose for each.
+pub fn targets_bytes(course: *course::Course) -> int {
+    let mut bytes = (course.targets.len() * (#sizeof(target_path::Path) + #sizeof(pose::Pose))) + (2 * ALIGN_MOST)
+    for target in course.targets {
+        set bytes += target_path::path_bytes(target.waypoints.len())
+    }
+    return bytes
+}
+
+// The paths of `course`'s targets for a simulation stepping `step_hz` times a second.
+// cost: targets_bytes(course), less its poses, in allocator
+pub fn Targets.of(allocator: *mut mem::Allocator, course: *course::Course, step_hz: int) -> Targets {
+    let paths: Array[target_path::Path] = course.targets.iter().map_into_array(mut allocator, { target =>
+        target_path::Path.build(mut allocator, target.waypoints, target.mode, step_hz, target.collides)
+    })
+    return Targets(paths = paths)
+}
+
+// Writes into `out`, one for each target in the course's order, the pose `alpha` of the way from step `ticks` - 1
+// to step `ticks`, as a frame sits between them; at step 0 every target is where it starts.
+pub fn poses_at(targets: *Targets, ticks: int, alpha: f32, mut out: []mut pose::Pose) {
+    assert(out.len() == targets.paths.len(), "one pose for each target")
+    for i, path in targets.paths {
+        set out[i] = pose::blend(target_path::pose_at(&path, max(ticks - 1, 0)), target_path::pose_at(&path, ticks), alpha)
+    }
+}
+
+// How many targets there are.
+pub fn count(targets: *Targets) -> int {
+    return targets.paths.len()
+}

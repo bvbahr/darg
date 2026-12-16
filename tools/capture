@@ -1,23 +1,33 @@
 #!/usr/bin/env bash
 # Captures darg headless as evidence: a release build drives the stand-in forward through a turn on a fixed
-# 144 Hz frame clock against the 60 Hz step, so every frame blends between steps at a different weight. Writes
-# PNG stills, clip.gif and frames.tsv (each captured frame's step, blend weight and pose) to EVIDENCE.
+# 144 Hz frame clock against the 60 Hz step, so every frame blends between steps at a different weight. Each view
+# (darg's -view, chase by default) is opened in turn and written to its own folder of EVIDENCE: PNG stills,
+# clip.gif and frames.tsv (each captured frame's step, blend weight and pose). contact.png sets one still of
+# every view side by side, so the views compare at a glance.
 #
-#   tools/capture EVIDENCE
+#   tools/capture EVIDENCE [VIEW...]
 set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-evidence=$(realpath --canonicalize-missing "${1:?usage: tools/capture EVIDENCE}")
+evidence=$(realpath --canonicalize-missing "${1:?usage: tools/capture EVIDENCE [VIEW...]}")
+shift
+views=("${@:-chase}")
 frame_hz=144
 every=5   # 2 1/12 steps apart, so the captured frames walk through twelve blend weights; the clip runs in real time
 frames=$DARG_BUILD/capture/frames
 
 "$repo/tools/build" --release
-rm -rf "$frames"
-mkdir -p "$evidence"
 cd "$repo"
-"$repo/tools/headless" "$DARG_BUILD/out/darg" -frames 576 -frame-hz "$frame_hz" -throttle 1 -steer 0.35 \
-    -capture "$frames" -every "$every" >"$evidence/frames.tsv"
-python3 -I "$repo/tools/frames-to-media" "$frames" "$evidence" $((1000 * every / frame_hz))
+folders=()
+for view in "${views[@]}"; do
+    folder=$evidence/${view//:/-}
+    rm -rf "$frames"
+    mkdir -p "$folder"
+    "$repo/tools/headless" "$DARG_BUILD/out/darg" -view "$view" -frames 576 -frame-hz "$frame_hz" -throttle 1 \
+        -steer 0.35 -capture "$frames" -every "$every" >"$folder/frames.tsv"
+    python3 -I "$repo/tools/frames-to-media" "$frames" "$folder" $((1000 * every / frame_hz))
+    folders+=("$folder")
+done
+python3 -I "$repo/tools/contact-sheet" "$evidence/contact.png" "${folders[@]}"

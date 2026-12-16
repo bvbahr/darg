@@ -1,9 +1,15 @@
 // The render contract: what anything drawn goes through, so the stand-in, the vehicle and the course share one
 // camera, one light and one way of placing a mesh. A frame is a DrawList of meshes, each at a transform
-// (placing, or any other, a mirror included) in a colour, drawn under a View by Renderer.draw.
+// (placing, or any other, a mirror included) in a colour, drawn under a View by Renderer.draw. A draw may be laid
+// in the view's checker, squares of the world's ground plane shaded in turn, so the ground's own motion shows
+// against a surface of one colour.
 //
 // Colours are Colour values: linear light with an alpha, made from sRGB or from linear content. The light is
 // worked out and blended in linear light, in a LinearFrame, and encoded to sRGB once on the way to the window.
+//
+// Depth is written on a logarithmic scale of the distance ahead, not the projection's own, which spends nearly all
+// its precision by the near plane: from a camera over the whole course, a surface 2 cm over another would
+// otherwise share its depth and show through it in stripes.
 import "std/vecmath"
 import "vendor/gl"
 
@@ -15,9 +21,14 @@ uniform mat4 model;
 uniform mat3 normal_matrix;
 uniform mat4 view_projection;
 out vec3 v_normal;
+out vec3 v_world;
+out float v_ahead;
 void main() {
+    vec4 world = model * vec4(a_position, 1.0);
     v_normal = normal_matrix * a_normal;
-    gl_Position = view_projection * model * vec4(a_position, 1.0);
+    v_world = world.xyz;
+    gl_Position = view_projection * world;
+    v_ahead = 1.0 + gl_Position.w;
 }
 
 """
@@ -25,14 +36,21 @@ void main() {
 let FRAGMENT = """
 #version 330 core
 in vec3 v_normal;
+in vec3 v_world;
+in float v_ahead;
 uniform vec4 colour;
+uniform float depth_scale;
+uniform float checker_cell;
+uniform float checker_shade;
 uniform vec3 light_towards;
 uniform float ambient;
 out vec4 result;
 void main() {
     float diffuse = max(dot(normalize(v_normal), light_towards), 0.0);
-    vec3 lit = colour.rgb * (ambient + ((1.0 - ambient) * diffuse));
+    float odd = mod(floor(v_world.x / checker_cell) + floor(v_world.z / checker_cell), 2.0);
+    vec3 lit = colour.rgb * (ambient + ((1.0 - ambient) * diffuse)) * (1.0 - (checker_shade * odd));
     result = vec4(lit, colour.a);
+    gl_FragDepth = log2(v_ahead) * depth_scale;
 }
 
 """
@@ -71,11 +89,18 @@ pub struct Light {
     pub ambient: f32,             // the share of light that faces turned away from it still get, 0 to 1
 }
 
-// What a frame is seen under: the sky it is cleared to, the camera and the light.
+// The squares a checkered draw is laid in, aligned with the world's x and z axes.
+pub struct Checker {
+    pub cell:  f32,   // the side of a square, in metres
+    pub shade: f32,   // the share of light every other square loses, 0 to 1
+}
+
+// What a frame is seen under: the sky it is cleared to, the camera, the light and the checker.
 pub struct View {
-    pub sky:    Colour,
-    pub camera: Camera,
-    pub light:  Light,
+    pub sky:     Colour,
+    pub camera:  Camera,
+    pub light:   Light,
+    pub checker: Checker,
 }
 
 // A frame's size in pixels.
@@ -96,6 +121,9 @@ pub own struct Renderer {
     colour_at:          i32,
     light_at:           i32,
     ambient_at:         i32,
+    depth_scale_at:     i32,
+    checker_cell_at:    i32,
+    checker_shade_at:   i32,
     encoding:           u32,   // the encoding pass's program
     corners:            u32,   // an empty vertex array, as GL needs one bound to draw the triangle
     linear:             own LinearFrame,
@@ -120,6 +148,9 @@ pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl
         colour_at          = gl::uniform(mut allocator, program, "colour"),
         light_at           = gl::uniform(mut allocator, program, "light_towards"),
         ambient_at         = gl::uniform(mut allocator, program, "ambient"),
+        depth_scale_at     = gl::uniform(mut allocator, program, "depth_scale"),
+        checker_cell_at    = gl::uniform(mut allocator, program, "checker_cell"),
+        checker_shade_at   = gl::uniform(mut allocator, program, "checker_shade"),
         encoding           = encoding,
         corners            = #alloc gl::gen_vertex_array(),
         linear             = #alloc LinearFrame.open(),
@@ -144,7 +175,9 @@ pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut
     #unsafe gl::use_program(renderer.program)
     gl::uniform_mat4(renderer.view_projection_at, view.camera.view_projection.elements)
     #unsafe gl::uniform3f(renderer.light_at, towards.x, towards.y, towards.z)
-    #unsafe gl::uniform1f(renderer.ambient_at, view.light.ambient)
+    #unsafe gl::uniform1f(renderer.ambient_at,      view.light.ambient)
+    #unsafe gl::uniform1f(renderer.depth_scale_at,  1.0 / log2(1.0 + view.camera.far))   // far is 1
+    #unsafe gl::uniform1f(renderer.checker_cell_at, view.checker.cell)
 
     mut list.order(view.camera)
     let mut blending = false
@@ -156,7 +189,7 @@ pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut
             #unsafe gl::depth_mask(0)
             set blending = true
         }
-        renderer.put(draw)
+        renderer.put(draw, view.checker)
     }
     #unsafe gl::disable(gl::BLEND)
     #unsafe gl::depth_mask(1)
@@ -169,14 +202,15 @@ pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut
     }
 }
 
-// Draws one mesh, its front faces the ones its transform leaves facing out.
-fn put(renderer: *Renderer, draw: Draw) {
+// Draws one mesh, its front faces the ones its transform leaves facing out, laid in `checker` if it is checkered.
+fn put(renderer: *Renderer, draw: Draw, checker: Checker) {
     let normals = normal_matrix(draw.transform)
     let colour  = draw.colour.linear
     let front   = winding(draw.transform)
     gl::uniform_mat4(renderer.model_at, draw.transform.elements)
     #unsafe gl::uniform_matrix3fv(renderer.normal_matrix_at, 1, 0, &normals[0])
     #unsafe gl::uniform4f(renderer.colour_at, colour.x, colour.y, colour.z, draw.colour.alpha)
+    #unsafe gl::uniform1f(renderer.checker_shade_at, if draw.checkered then checker.shade else 0.0)
     #unsafe gl::front_face(if front == {
         Winding.CounterClockwise => gl::CCW
         Winding.Clockwise        => gl::CW

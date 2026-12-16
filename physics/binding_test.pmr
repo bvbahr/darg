@@ -720,6 +720,24 @@ fn test_hull_points_read_where_box3d_keeps_them() {
     assert(hull == none)
 }
 
+// A shape gives back the hull it was made from, corner for corner in its own frame, as its own copy that outlives
+// the hull it was made from.
+#alloc fn test_a_hull_shape_keeps_the_hull_it_was_made_from() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body_def  = #unsafe default_body_def()
+    let body      = #alloc #unsafe create_body(world, &body_def)
+    let shape_def = #unsafe default_shape_def()
+    let made      = (BoxHull.of_box(1.0, 2.0, 3.0)) orelse panic("the box hull was refused")
+    let shape     = (#alloc create_hull_shape(body, &shape_def, &made.base)) orelse panic("the hull shape was refused")
+    let kept      = #unsafe shape_get_hull(shape)
+    assert(kept.vertex_count == 8)
+    for i in 0..8 {
+        assert(#unsafe hull_point(kept, i) == made.box_points[i])
+    }
+    #unsafe destroy_world(world)
+}
+
 // ---- meshes ----------------------------------------------------------------------------------------------------
 
 // Where C has each field of a mesh definition, in declaration order, and how many fields that is.

@@ -35,7 +35,20 @@ pub struct Path {
     mode:    course::Mode,
 }
 
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Path.build takes for a target of `waypoints` waypoints at most: its legs and turns, each at most two a
+// waypoint, a ping-pong going back the way it came, and a stage and its end for each.
+pub fn path_bytes(waypoints: int) -> int {
+    let legs   = 2 * waypoints
+    let stages = 2 * legs
+    let route  = legs * (#sizeof(course::Leg) + #sizeof(course::Turn))
+    return route + (stages * (#sizeof(Stage) + #sizeof(int))) + (4 * ALIGN_MOST)
+}
+
 // The path of a target through `waypoints`, in `mode`, which turns in place at each waypoint if `collides`.
+// cost: path_bytes(waypoints.len()) in allocator
 // A loop and a ping-pong turn at the end of a round as well, back to where it began. The content checks keep
 // a round to PERIOD_MOST seconds, so its steps fit an int at any rate a simulation steps at.
 pub fn Path.build(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode, step_hz: int, collides: bool) -> Path {

@@ -1,5 +1,5 @@
 // The free camera's values and bindings, loaded from content/free_camera.json: how it flies, what it sees and
-// which keys and gamepad axes move it, by the names SDL gives them. The names stay text here, as in controls:
+// which keys, gamepad axes and buttons and mouse button move it, by the names SDL gives them. The names stay text here, as in controls:
 // the content side knows no device library. The camera is view state, not simulation state, so its document is
 // apart from the tuning the simulation runs on.
 import "std/vecmath"
@@ -34,9 +34,11 @@ pub struct Keys {
     pub previous_start: Array[Str],
     pub next_start:     Array[Str],
     pub follow:         Array[Str],
+    pub switch:         Array[Str],   // between the free camera and the one that chases what is driven
 }
 
-// The gamepad axis or button of each action, by SDL's name (leftx, righttrigger, rightshoulder, ...).
+// The gamepad axis of each move and look and the button of each hold or press, by SDL's name (leftx,
+// righttrigger, rightshoulder, ...).
 pub struct Gamepad {
     pub move_x: Str,
     pub move_y: Str,
@@ -45,12 +47,19 @@ pub struct Gamepad {
     pub rise:   Str,
     pub sink:   Str,
     pub fast:   Str,
+    pub switch: Str,
+}
+
+// The mouse button held to look around: left, middle, right, x1 or x2.
+pub struct Mouse {
+    pub look: Str,
 }
 
 pub struct FreeCamera {
     pub tuning:  Tuning,
     pub keys:    Keys,
     pub gamepad: Gamepad,
+    pub mouse:   Mouse,
 }
 
 pub let DOCUMENT = "free_camera"
@@ -65,6 +74,7 @@ pub fn FreeCamera.parse(allocator: *mut mem::Allocator, text: Str) -> FreeCamera
         tuning  = Tuning.read(&mut root, mut allocator) orelse return,
         keys    = Keys.read(&mut root, mut allocator) orelse return,
         gamepad = Gamepad.read(&mut root, mut allocator) orelse return,
+        mouse   = Mouse.read(&mut root, mut allocator) orelse return,
     )
     root.finish() orelse return
     return camera
@@ -113,6 +123,7 @@ fn Keys.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Keys 
         previous_start = mut section.texts(mut allocator, "previous_start") orelse return,
         next_start     = mut section.texts(mut allocator, "next_start") orelse return,
         follow         = mut section.texts(mut allocator, "follow") orelse return,
+        switch         = mut section.texts(mut allocator, "switch") orelse return,
     )
     section.finish() orelse return
     return keys
@@ -128,7 +139,15 @@ fn Gamepad.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Ga
         rise   = mut section.text("rise") orelse return,
         sink   = mut section.text("sink") orelse return,
         fast   = mut section.text("fast") orelse return,
+        switch = mut section.text("switch") orelse return,
     )
     section.finish() orelse return
     return gamepad
+}
+
+fn Mouse.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Mouse | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "mouse") orelse return
+    let mouse = Mouse(look = mut section.text("look") orelse return)
+    section.finish() orelse return
+    return mouse
 }
