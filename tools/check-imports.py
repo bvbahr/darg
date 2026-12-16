@@ -33,6 +33,9 @@ import sys
 PROTECTED = ("sim", "content")
 # An import path is read the way pomar's lexer reads a plain string: no escape, no raw, triple-quoted or
 # interpolated form, no space, so what this check reads is the path pomar opens.
+# A directive's name, its string and then a comma: #library("m", linux = "elsewhere") links another library on
+# another platform, a name no list read. Per-platform overrides are one more token for the lists to refuse.
+OVERRIDE = re.compile(r'\s*\(\s*"(?:[^"\\\n]|\\.)*"\s*,')
 IMPORT_PATH = re.compile(r"[A-Za-z0-9_./-]+")
 # The tree whose modules may import the physics binding.
 PHYSICS_IMPORTERS = ("sim",)
@@ -93,6 +96,8 @@ def _scan(text, i, out, closing):
             i += 1
             while i < n and _word_byte(text, i):
                 i += 1
+            if OVERRIDE.match(text, i):
+                out.append(("override", text[start:i], _line(text, start)))   # before it: its string follows it
             out.append(("directive", text[start:i], _line(text, start)))
         elif c == "{":
             depth += 1
@@ -217,7 +222,8 @@ def test_siblings(base):
 
 
 def read_tokens(path):
-    with open(path, encoding="utf-8") as file:
+    # newline="": pomar ends a // comment at \n only, and reads a bare \r as part of it
+    with open(path, encoding="utf-8", newline="") as file:
         return tokens(file.read())
 
 
@@ -352,6 +358,8 @@ def check_physics(entries, list_name, project, allowed):
                     linked.add(name)
                     if name not in entries["library"]:
                         refusals.append(f"{path}:{line}: #library {name or '(unreadable)'}: not on {list_name}")
+                elif kind == "override":
+                    refusals.append(f"{path}:{line}: {value}: a platform override links a library no list names")
                 elif kind == "directive" and value in FOREIGN_SOURCES:
                     refusals.append(f"{path}:{line}: {value}: a physics module may not bring in foreign code")
     for symbol, number in entries["extern"].items():

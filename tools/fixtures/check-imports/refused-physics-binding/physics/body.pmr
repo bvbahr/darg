@@ -10,6 +10,8 @@ import "./helper"
 
 #library("physics/lib/libbody.a")
 #library("SDL3")
+// A listed name with a platform override: pomar links "unreviewed" on Linux, which no list read.
+#library("body_unused", linux = "unreviewed")
 #c_source("clock.c")
 
 #link("b3Made") pub extern fn made() -> i32

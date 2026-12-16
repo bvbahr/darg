@@ -5,6 +5,7 @@ src/alias.pmr:7: import an unreadable path: write it as a plain one-line "..." o
 src/alias.pmr:8: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
 src/first.pmr:3: import "link/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
 src/content/leak.pmr:2: import "../../physics/body": only sim/ may import the physics binding
+src/sim/bare_cr.pmr:2: import "std/os": std/os is not a reviewed std module
 src/sim/reach.pmr:3: import "../../physics/other": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:4: import "../../physics/body_test": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:5: import "../input/bindings": a simulation module may import only std, sim/, content/ and the listed physics binding
