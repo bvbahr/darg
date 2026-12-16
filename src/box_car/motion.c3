@@ -37,6 +37,8 @@ fn float lean_degrees(Transform at) => math::acos(math::clamp(maths::rotate(at.q
 
 fn bool finite3(physics::Vec3 v) => math::is_finite(v.x) && math::is_finite(v.y) && math::is_finite(v.z);
 
+fn bool finite_vector(float[<3>] v) => math::is_finite(v.x) && math::is_finite(v.y) && math::is_finite(v.z);
+
 fn bool finite_at(Transform at) => finite3(at.p) && math::is_finite(at.q.v.x) && math::is_finite(at.q.v.y) && math::is_finite(at.q.v.z) && math::is_finite(at.q.s);
 
 // Whether every number of the sample is finite, the chassis's and each wheel's: a world that has blown up fails this.
@@ -45,17 +47,12 @@ fn bool finite(harness::Sample* sample)
 	bool ok = finite_at(sample.chassis) && finite3(sample.velocity) && finite3(sample.angular_velocity);
 	foreach (i, state : sample.wheels)
 	{
-		ok = ok && finite_at(
-			sample.bodies[i]
-		) && finite3(
-			sample.body_velocities[i]
-		) && math::is_finite(
-			state.travel
-		) && math::is_finite(
-			state.spin_speed
-		) && math::is_finite(
-			state.steering_angle
-		) && math::is_finite(state.load) && math::is_finite(state.separation) && math::is_finite(state.angular_separation) && math::is_finite(state.step_impulse);
+		ok = ok && finite_at(sample.bodies[i]);
+		ok = ok && finite3(sample.body_velocities[i]) && finite3(sample.body_angular_velocities[i]);
+		ok = ok && finite_vector(state.friction_force);
+		ok = ok && math::is_finite(state.travel) && math::is_finite(state.spin_speed) && math::is_finite(state.steering_angle);
+		ok = ok && math::is_finite(state.load) && math::is_finite(state.separation) && math::is_finite(state.angular_separation);
+		ok = ok && math::is_finite(state.step_impulse);
 	}
 	return ok;
 }

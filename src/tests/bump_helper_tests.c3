@@ -223,6 +223,36 @@ fn void a_sample_is_finite_until_a_figure_of_it_is_not() @test
 	harness::Sample velocity = sample;
 	velocity.velocity.y = nan;
 	assert(!motion::finite(&velocity), "a chassis velocity at NaN passed");
+	// A wheel's spin about its transverse axes is read apart from its spin speed, which is the joint's.
+	harness::Sample transverse = sample;
+	transverse.body_angular_velocities[1].x = nan;
+	assert(motion::finite(&sample) && !motion::finite(&transverse), "a wheel's transverse spin at NaN passed beside a finite spin speed %g", transverse.wheels[1].spin_speed);
+	// Its friction force is read apart from its load: a finite normal impulse leaves a NaN friction impulse seen.
+	harness::Sample friction = sample;
+	friction.wheels[2].load = 1000.0f;
+	friction.wheels[2].friction_force.z = nan;
+	assert(!motion::finite(&friction), "a friction force at NaN passed beside a finite load of %g", friction.wheels[2].load);
+	friction.wheels[2].friction_force = { 1.0f, 2.0f, 3.0f };
+	assert(motion::finite(&friction), "a finite friction force failed");
+}
+
+// The friction a driven wheel is pushed with is read from its contact: forward along z, and absent from a car at rest.
+fn void a_driven_wheels_friction_force_is_read_from_its_contact() @test
+{
+	car::Rig rig = shipped_rig();
+	harness::Scenario scenario = harness::create(&rig, harness::defaults());
+	defer scenario.destroy();
+	command::Command idle;
+	List{harness::Sample} rest = ground::run_from_start(&scenario, 60, driver::commands(&rig.spec, idle));
+	harness::Sample settled = rest[rest.len() - 1];
+	command::Command throttle = { .throttle = 0.5f };
+	List{harness::Sample} driven = ground::run_from_start(&scenario, 30, driver::commands(&rig.spec, throttle));
+	harness::Sample pushed = driven[driven.len() - 1];
+	foreach (i, state : pushed.wheels)
+	{
+		assert(state.friction_force.z > 100.0f, "wheel %d is pushed forward by %g N of friction under throttle", (int)i, state.friction_force.z);
+		assert(math::abs(settled.wheels[i].friction_force.z) < 100.0f, "wheel %d at rest is pushed by %g N of friction", (int)i, settled.wheels[i].friction_force.z);
+	}
 }
 
 fn void the_tub_hangs_its_height_over_a_level_ground_and_its_corner_over_a_tilted_one() @test

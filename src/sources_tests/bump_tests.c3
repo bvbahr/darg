@@ -72,7 +72,10 @@ const float SLAB_HALF_DEPTH = 0.5f;
 // The design's bound on the chassis's lean over any ridge or slab.
 const float MAX_LEAN = 30.0f;
 
-const float BIG = 1000.0f;
+// Goose's bound where a gate has no other side, and the start of a running extremum: two figures that happen to agree in Goose,
+// kept apart so that moving one never moves the other.
+const float BOUND = 100.0f;
+const float EXTREMUM = 100.0f;
 
 // ---- the runs ----
 
@@ -152,7 +155,7 @@ struct Whole
 
 fn Whole whole(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace)
 {
-	Whole w = { .finite = true, .in_tub = { -BIG, -BIG, -BIG, -BIG }, .in_fender = { -BIG, -BIG, -BIG, -BIG } };
+	Whole w = { .finite = true, .in_tub = { -EXTREMUM, -EXTREMUM, -EXTREMUM, -EXTREMUM }, .in_fender = { -EXTREMUM, -EXTREMUM, -EXTREMUM, -EXTREMUM } };
 	foreach (&sample : trace)
 	{
 		w.finite = w.finite && motion::finite(sample);
@@ -171,7 +174,7 @@ fn Whole whole(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] tra
 
 fn float most(float[spec::WHEELS] values)
 {
-	float largest = -BIG;
+	float largest = -EXTREMUM;
 	foreach (value : values) largest = math::max(largest, value);
 	return largest;
 }
@@ -179,7 +182,7 @@ fn float most(float[spec::WHEELS] values)
 // The filter has work for every wheel: each tyre's sphere overlaps the tub at some point of the run, and no contact comes of it.
 fn void overlaps_each_tyre(Whole* w, String name)
 {
-	foreach (i, depth : w.in_tub) harness::within(string::tformat("W6.2 deepest the corner %d tyre's sphere is inside the tub, %s", (int)i, name), depth, 0.0f, BIG);
+	foreach (i, depth : w.in_tub) harness::within(string::tformat("W6.2 deepest the corner %d tyre's sphere is inside the tub, %s", (int)i, name), depth, 0.0f, BOUND);
 }
 
 // The structural checks of a run; its lean is measured, and held to MAX_LEAN by `stays_upright` where the run's step keeps the
@@ -249,7 +252,7 @@ fn void a_small_ridge_is_crossed_and_recovered_from() @test
 		stays_upright(&w, "small ridge");
 		harness::measure("W6.1 measured, Goose's box car prints it: deepest a tyre's sphere is inside the tub", most(w.in_tub));
 		harness::measure("W6.1 measured, Goose's box car prints it: deepest a tyre's sphere is inside a fender probe", most(w.in_fender));
-		float clearance = BIG;
+		float clearance = EXTREMUM;
 		float pitch;
 		foreach (&sample : samples)
 		{
@@ -257,13 +260,16 @@ fn void a_small_ridge_is_crossed_and_recovered_from() @test
 			pitch = math::max(pitch, math::abs(motion::degrees(motion::pitch(sample))));
 		}
 		harness::measure("W6.1 tub clearance at rest", motion::tub_clearance(spec, &rest));
-		harness::within("W6.1 lowest tub clearance over the ridge", clearance, 0.10f, BIG);
+		harness::within("W6.1 lowest tub clearance over the ridge", clearance, 0.10f, BOUND);
 		harness::within("W6.1 largest pitch in degrees", pitch, 0.0f, 4.0f);
 		// A coasting car loses the energy of the wheel's blow on the ridge, beyond what the same car loses coasting as far on flat
 		// ground, its control.
 		harness::within("W6.1 speed after the ridge as a share of the flat coast's", kept_speed(&rig, &probes, harness::defaults(), samples, "60 Hz"), 0.6f, 1.0f);
 		List{harness::Sample} game = ridge_run(&rig, &probes, harness::the_games(), SMALL_RIDGE, SLOW, 7.0f);
 		harness::measure("W6.1 the game's step: speed after the ridge as a share of the flat coast's", kept_speed(&rig, &probes, harness::the_games(), game.array_view(), "the game's step"));
+		// The structural checks hold at every rate a ridge is run at.
+		Whole at_game = check_whole(spec, &probes, game.array_view(), "small ridge at the game's step", 0.01f);
+		stays_upright(&at_game, "small ridge at the game's step");
 		recovers(spec, samples, &rest);
 	};
 }
@@ -338,6 +344,13 @@ fn void recovers(spec::Spec* spec, harness::Sample[] trace, harness::Sample* res
 	harness::check("W6.1 the trace runs 2 s past the ridge", settled.time >= left + 2.0f - 1.0e-4f);
 	harness::within("W6.1 height 2 s after the ridge, from static", math::abs(settled.chassis.p.y - height), 0.0f, 0.01f);
 	harness::within("W6.1 vertical speed 2 s after the ridge", math::abs(settled.velocity.y), 0.0f, 0.02f);
+	harness::within("W6.1 times the height crossed static after the ridge", (float)height_crossings(trace, left, height), 0.0f, 3.0f);
+}
+
+// How many times the chassis's height changed side of `height` from the sample at time `left` on, the side it was on taken from the
+// first sample of the trace, as Goose has it: a side change between the start and `left` counts at the first sample after `left`.
+fn int height_crossings(harness::Sample[] trace, float left, float height)
+{
 	int crossings;
 	bool above = trace[0].chassis.p.y > height;
 	foreach (&sample : trace)
@@ -350,7 +363,7 @@ fn void recovers(spec::Spec* spec, harness::Sample[] trace, harness::Sample* res
 			above = now;
 		}
 	}
-	harness::within("W6.1 times the height crossed static after the ridge", (float)crossings, 0.0f, 3.0f);
+	return crossings;
 }
 
 // The first sample at or after `seconds`, or the last.
@@ -368,7 +381,7 @@ fn harness::Sample* at_time(harness::Sample[] trace, float seconds)
 // How far the worst wheel's travel went past its upper limit.
 fn float over_upper(spec::Spec* spec, float[spec::WHEELS] peak)
 {
-	float over = -BIG;
+	float over = -EXTREMUM;
 	foreach (value : peak) over = math::max(over, value - theory::upper_travel(spec));
 	return over;
 }
@@ -390,12 +403,12 @@ fn void the_bump_stop_holds_and_the_filter_has_work() @test
 		List{harness::Sample} slow_trace = ridge_run(&rig, &probes, harness::defaults(), BIG_RIDGE, FAST, 4.0f);
 		harness::Sample[] slow = slow_trace.array_view();
 		harness::check("W6.2 the car crossed the ridge at 6 m/s", crossed(spec, slow));
-		harness::within("W6.2 finding: largest peak travel at 6 m/s over any wheel's own upper limit", over_upper(spec, peak_travel(slow)), -BIG, STOP_OVERSHOOT);
+		harness::within("W6.2 finding: largest peak travel at 6 m/s over any wheel's own upper limit", over_upper(spec, peak_travel(slow)), -BOUND, STOP_OVERSHOOT);
 		harness::within("W6.2 hub's rise at 6 m/s: the car is thrown up by", peak_hub_rise(slow, &rest)[FRONT_LEFT], BIG_RIDGE, 0.5f);
 		Whole at_six = check_whole(spec, &probes, slow, "6 m/s over the big ridge", 0.03f);
 		stays_upright(&at_six, "6 m/s");
 		overlaps_each_tyre(&at_six, "6 m/s");
-		harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 6 m/s", most(at_six.in_fender), 0.0f, BIG);
+		harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 6 m/s", most(at_six.in_fender), 0.0f, BOUND);
 
 		List{harness::Sample} fast_trace = ridge_run(&rig, &probes, harness::defaults(), BIG_RIDGE, STOP_SPEED, 3.0f);
 		harness::Sample[] fast = fast_trace.array_view();
@@ -405,7 +418,7 @@ fn void the_bump_stop_holds_and_the_filter_has_work() @test
 		// At this speed the joint is pulled apart far past the 3 cm the design allowed; W8 and W9 look at the settings.
 		Whole at_fifteen = check_whole(spec, &probes, fast, "15 m/s over the big ridge", 0.3f);
 		overlaps_each_tyre(&at_fifteen, "15 m/s");
-		harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 15 m/s", most(at_fifteen.in_fender), 0.0f, BIG);
+		harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 15 m/s", most(at_fifteen.in_fender), 0.0f, BOUND);
 
 		// The design's structural check: the big ridge at the game's step, its finest, stays finite with no tyre through the ground.
 		List{harness::Sample} fine_trace = ridge_run(&rig, &probes, harness::the_games(), BIG_RIDGE, STOP_SPEED, 3.0f);
@@ -416,12 +429,12 @@ fn void the_bump_stop_holds_and_the_filter_has_work() @test
 		stays_upright(&at_game, game);
 		overlaps_each_tyre(&at_game, game);
 		harness::measure("W6.2 structural, measured, Goose's box car prints it: deepest a tyre's sphere is inside a fender probe, the game's step", most(at_game.in_fender));
-		float lowest = BIG;
+		float lowest = EXTREMUM;
 		foreach (&sample : fine)
 		{
 			foreach (body : sample.bodies) lowest = math::min(lowest, body.p.y);
 		}
-		harness::within("W6.2 structural: a tyre sinks into the ground at the game's step by", spec.tyre_radius - lowest, -BIG, MAX_SINK);
+		harness::within("W6.2 structural: a tyre sinks into the ground at the game's step by", spec.tyre_radius - lowest, -BOUND, MAX_SINK);
 	};
 }
 
@@ -649,5 +662,119 @@ fn void the_crossings_are_read_at_other_throttles() @test
 			measure_crossing(&rig, &probes, harness::defaults(), CROSS_GENTLE, pedal, string::tformat("0.08 m at a throttle of %g", pedal));
 			measure_crossing(&rig, &probes, harness::defaults(), CROSS_HEIGHT, pedal, string::tformat("0.15 m at a throttle of %g", pedal));
 		}
+	};
+}
+
+// ---- Goose's conventions, on traces made by hand ----
+
+// `count` samples at 60 Hz, each of the time its tick has (Goose's arithmetic), the chassis at `height` and every wheel carrying
+// `load`.
+fn List{harness::Sample} traced(int count, float height, float load)
+{
+	List{harness::Sample} trace;
+	trace.tinit();
+	for (int tick = 0; tick < count; tick++)
+	{
+		harness::Sample sample = { .tick = tick, .time = harness::time_of(tick, 60) };
+		sample.chassis.p.y = height;
+		foreach (&state : sample.wheels) state.load = load;
+		trace.push(sample);
+	}
+	return trace;
+}
+
+// The height's crossings of its static value count from the sample the car left the ridge at, against the side the trace began
+// on: the three-against-four case is what the gate's bound of three turns on.
+fn void the_height_crossings_count_against_the_side_the_trace_began_on() @test
+{
+	@pool()
+	{
+		float static_height = 1.0f;
+		// Begins above, is below by the time the ridge is left (a change before `left` that counts at the first sample after it),
+		// then above, below: three. One more above makes four.
+		float[] heights = { 1.2f, 0.8f, 0.8f, 0.8f, 1.2f, 0.8f };
+		List{harness::Sample} trace = traced((int)heights.len, 1.0f, 0.0f);
+		foreach (i, height : heights) trace[i].chassis.p.y = height;
+		float left = trace[2].time;
+		assert(height_crossings(
+			trace.array_view(),
+			left,
+			static_height
+		) == 3, "a trace that begins above, is below at the ridge's end, then above and below crosses %d times, not 3", height_crossings(trace.array_view(), left, static_height));
+		trace.push(trace[0]);
+		trace[trace.len() - 1].time = harness::time_of(6, 60);
+		trace[trace.len() - 1].chassis.p.y = 1.2f;
+		assert(height_crossings(trace.array_view(), left, static_height) == 4, "one more crossing reads %d, not 4", height_crossings(trace.array_view(), left, static_height));
+		// A trace that begins below and is above at the ridge's end counts that change too: three, the same as above begun above.
+		trace[0].chassis.p.y = 0.8f;
+		trace[1].chassis.p.y = 1.2f;
+		trace[2].chassis.p.y = 1.2f;
+		trace[3].chassis.p.y = 1.2f;
+		trace[4].chassis.p.y = 0.8f;
+		trace[5].chassis.p.y = 1.2f;
+		trace[6].chassis.p.y = 0.8f;
+		assert(height_crossings(trace.array_view(), left, static_height) == 4, "the mirrored trace crosses %d times, not 4", height_crossings(trace.array_view(), left, static_height));
+	};
+}
+
+// A crossing's windows begin CLIMB_SETTLE or more after it does, so what a wheel carries during the climb's blow is not read, and
+// at 60 Hz a crossing from tick 65 to tick 83 has a window beginning at tick 71, Goose's arithmetic having 71 steps 0.1 s or
+// more after 65.
+fn void a_crossing_has_no_window_before_the_climb_has_settled() @test
+{
+	@pool()
+	{
+		List{harness::Sample} trace = traced(40, 1.0f, 1000.0f);
+		harness::Sample rest = traced(1, 1.0f, 1000.0f)[0];
+		// A wheel with no load for the climb's first tenth of a second: not read.
+		for (int tick = 0; tick < 6; tick++) trace[tick].wheels[2].load = 0.0f;
+		Crossing crossing = { .from = trace[0].time, .to = trace[39].time, .first = 0, .last = 39 };
+		Shares shares = lightest_share(trace.array_view(), &crossing, &rest);
+		assert(shares.windows > 0 && shares.lightest > 0.99f, "the climb's own samples were read: %d windows, the lightest share %g", shares.windows, shares.lightest);
+		// The same wheel with no load from the first sample a window may begin at is read.
+		for (int tick = 6; tick < 40; tick++) trace[tick].wheels[2].load = 0.0f;
+		shares = lightest_share(trace.array_view(), &crossing, &rest);
+		assert(shares.lightest == 0.0f && shares.wheel == 2, "a wheel without load after the settle reads %g on wheel %d", shares.lightest, (int)shares.wheel);
+	};
+}
+
+fn void a_window_begins_at_the_tick_goose_has_it_begin_at() @test
+{
+	@pool()
+	{
+		List{harness::Sample} trace = traced(90, 1.0f, 1000.0f);
+		harness::Sample rest = traced(1, 1.0f, 1000.0f)[0];
+		for (int tick = 71; tick < 83; tick++) trace[tick].wheels[1].load = 0.0f;
+		Crossing crossing = { .from = trace[65].time, .to = trace[83].time, .first = 65, .last = 83 };
+		Shares shares = lightest_share(trace.array_view(), &crossing, &rest);
+		assert(shares.windows == 1, "the crossing from tick 65 to 83 has %d windows, not the one at tick 71", shares.windows);
+		assert(shares.lightest == 0.0f && shares.wheel == 1, "the window at tick 71 reads %g on wheel %d", shares.lightest, (int)shares.wheel);
+		// A window one step earlier is not read: tick 70 is less than 0.1 s after tick 65, so a wheel unloaded at tick 70 alone shows
+		// in no window.
+		for (int tick = 71; tick < 83; tick++) trace[tick].wheels[1].load = 1000.0f;
+		trace[70].wheels[3].load = 0.0f;
+		shares = lightest_share(trace.array_view(), &crossing, &rest);
+		assert(shares.windows == 1 && shares.lightest > 0.999f, "a window at tick 70 was read: %d windows, the lightest share %g", shares.windows, shares.lightest);
+	};
+}
+
+// The lightest wheel is the one with the least share of its own static load, not the one with the least load.
+fn void the_lightest_wheel_is_read_against_its_own_static_load() @test
+{
+	@pool()
+	{
+		List{harness::Sample} trace = traced(40, 1.0f, 0.0f);
+		harness::Sample rest = traced(1, 1.0f, 0.0f)[0];
+		float[spec::WHEELS] statics = { 1000.0f, 2000.0f, 3000.0f, 4000.0f };
+		float[spec::WHEELS] loads = { 500.0f, 1800.0f, 900.0f, 3600.0f };
+		for (sz i = 0; i < spec::WHEELS; i++) rest.wheels[i].load = statics[i];
+		foreach (&sample : trace)
+		{
+			for (sz i = 0; i < spec::WHEELS; i++) sample.wheels[i].load = loads[i];
+		}
+		Crossing crossing = { .from = trace[0].time, .to = trace[39].time, .first = 0, .last = 39 };
+		Shares shares = lightest_share(trace.array_view(), &crossing, &rest);
+		assert(shares.wheel == 2, "the lightest wheel is %d, not the third, the least of its own static load", (int)shares.wheel);
+		assert(math::abs(shares.lightest - 0.3f) < 0.0001f, "its share is %g, not 900 over 3000", shares.lightest);
 	};
 }
