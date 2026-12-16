@@ -50,6 +50,9 @@ Second PR (branch pomar-s2-assembly), `tools/pomar test src` 369 passed, `tools/
 - Refusals: src/content/assembly_test.pmr, one test per rule and refusal on a synthetic truck (site vs blueprint part/at/mirror/stowed, leftover sites, vehicles.json and manifest against the sidecar, absent pack files, sidecar id/file, GLB failure named by its file, mirrored holder, bad slot and seat frames).
 - Review (astra) of PR 16, all seven fixed: stowage (slots, seats, standards, frames) compared between vehicles.json and the sidecar; wheel radius derived from the boxes and checked against the typed vehicle; seating needs a vertical up, a horizontal unit normal and a slot that takes the seat's standard; the whole build asserted in pomar; duplicate model, manifest model and manifest vehicle entries refused in both orders; a spinning fitting that is stowed refused; the mirror test uses an asymmetric wheel box and asserts the reflected bounds.
 
+Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and release, `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean, `tools/smoke` passes under Xvfb and Mesa llvmpipe:
+- Criterion 5, orbit view: camera_rig::Orbit holds yaw, pitch and distance about the showcased vehicle's centre, view state on the camera rig and never in the sim; it is third in the switch's round (Tab or the gamepad's back: free, chase, orbit), the looks turn it within its pitch range, the wheel and the forward moves zoom it within its distances, home sends it back (orbit_test, viewer_test). Its opening, ranges, zoom and lens are content/orbit_camera.json, each refusal tested (orbit_camera_test). The centre is the middle of the box round every piece as the stage draws it (showcase centre_of, tested with a mirrored site). `-view orbit` and `-view orbit:<yaw>,<pitch>` open on it for scripted runs (main_test).
+
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
 - [ ] learning: pomar friction: a local allocator is passed as `&mut allocator` and a `*mut` parameter as `mut allocator`; `fn Type.make` is for constructors only, value functions are plain; interpolated Str needs `fmt(allocator, ...)` even in an expected message; the first error batch stops further checks, so fixes arrive in waves
@@ -87,6 +90,9 @@ Second PR (branch pomar-s2-assembly), `tools/pomar test src` 369 passed, `tools/
 - [ ] decision: the placements path is `vehicles/<id>.placements.json` by the packer's convention, not read from the 4.6 MB manifest; revisit if the pack ever moves them
 - [ ] backlog: draw what a site stows (the spare wheel on its carrier) by the assembly's seating rule (src/content/assembly.pmr `seat`), made to take a placements Site and the two sidecars so the look and the assembly share it rather than the look keeping a second copy
 - [ ] backlog: the orbit view of criterion 5 on S3's camera rig, and the CI smoke that reads back the framebuffer's centre (not the clear colour) and corner (the clear colour)
+- [ ] decision: the orbit camera turns about the centre of the vehicle's drawn bounds, not its mass centre: main loads the look and not the assembly, and the view frames what is drawn
+- [ ] decision: the orbit camera's tuning is a content document of its own (content/orbit_camera.json) that reuses the free camera's bindings, and the switch goes round free, chase and orbit rather than taking a key per camera
+- [ ] learning: pomar friction (orbit PR): `x as E.V` does not take an optional, so a `?Opening` is unwrapped first; an `if ... then` with no else must leave, so a call goes in a block; a test file's VALID fixture collides with another's in the same folder (names are package-wide), so the orbit's is ORBIT_VALID
 
 ## Log
 - 2026-12-16 initialized
@@ -112,3 +118,4 @@ Second PR (branch pomar-s2-assembly), `tools/pomar test src` 369 passed, `tools/
 - 2026-12-16 re-review (astra) of PR 16: radius compared exactly, a slot id declared twice refused at read, the seat's position checked against the wheel's own frame
 - 2026-12-16 execute: one placements module for the assembly and the vehicle's look, with the stricter of each PR's refusals
 - 2026-12-16 re-review (astra) of PR 15: site count checked before readers are made (Reader.records); the loading budget's comments say measured, not bounded
+- 2026-12-16 execute: orbit camera on the rig (content/orbit_camera.json, `-view orbit`)

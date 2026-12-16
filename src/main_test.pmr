@@ -1,6 +1,7 @@
 import "std/json"
 import "content/free_camera"
 import "content/materials"
+import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
 
@@ -84,7 +85,7 @@ fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
 fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
     let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
     os::make_dir_all(folder) orelse err { panic("${err}") }
-    for document in [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT] {
+    for document in DOCUMENTS {
         let shipped = Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
             panic("${err}")
         })
@@ -97,11 +98,11 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
 }
 
 // A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
-// tuning, scene, controls, world settings, materials and the free camera, refuses it with once it has read the
-// whole tree.
+// tuning, scene, controls, world settings, materials, the free camera and the orbit camera, refuses it with once
+// it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [6]Str,
+    refusal: [7]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -125,6 +126,7 @@ struct Dense {
             "world_settings:  appears more than once",
             "materials:  appears more than once",
             "free_camera:  appears more than once",
+            "orbit_camera:  appears more than once",
         ]),
         Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
             "tuning: step_hz is missing",
@@ -133,6 +135,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
         Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
@@ -142,6 +145,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
@@ -150,6 +154,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
@@ -158,6 +163,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         // A table of as many surfaces as fit: the one shape that reads every member of an object.
         Dense(text = members(&mut scratch, "{\"tyre\":{\"lateral\":0.5,\"longitudinal\":0.5},\"surfaces\":{", "}}"), refusal = [
@@ -167,6 +173,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
     ]
     let mut densest = 0
@@ -178,7 +185,7 @@ struct Dense {
             let tree = json::Value.parse(&mut allocator, case.text) orelse err { panic("${err}") }
             assert(json::kind(&tree) == json::Kind.Object)
         }
-        for loader in 0..6 {
+        for loader in 0..case.refusal.len() {
             let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
             let mut allocator = mut arena.allocator()
             let refusal = refusal_of(&mut allocator, &mut scratch, loader, case.text)
@@ -191,13 +198,14 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [6]Str = [
+let TOP_MISSING: [7]Str = [
     "tuning: step_hz is missing",
     "scene: window is missing",
     "controls: keys is missing",
     "world_settings: gravity is missing",
     "materials: tyre is missing",
     "free_camera: tuning is missing",
+    "orbit_camera: yaw_deg is missing",
 ]
 
 // What loader number `loader` refuses text with, written in `words`; empty when it loads.
@@ -220,8 +228,11 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
         4 => {
             let _ = materials::Materials.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        else => {
+        5 => {
             let _ = free_camera::FreeCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        else => {
+            let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
     }
     return ""
@@ -258,6 +269,22 @@ fn close(allocator: *mut mem::Allocator, text: *mut String, tail: Str) -> Str {
     }
     mut text.push_str(mut allocator, tail)
     return text.as_str()
+}
+
+// -view orbit opens the orbit camera where its tuning puts it, and orbit:<yaw>,<pitch> turns it, in degrees;
+// anything else after orbit: is refused, NaN and angles past a turn included.
+fn test_an_orbit_view_names_the_orbit_camera_and_its_turn() {
+    let opened = Opening.named("orbit") orelse panic("orbit is refused")
+    assert(opened as Opening.Orbit)
+    let turned = Opening.named("orbit:-90,-30.5") orelse panic("orbit:-90,-30.5 is refused")
+    if turned as Opening.OrbitTurned {
+        assert(turned.yaw_deg == -90.0 and turned.pitch_deg == -30.5)
+    } else {
+        panic("orbit:-90,-30.5 is not a turned orbit")
+    }
+    for refused in ["orbit:", "orbit:90", "orbit:90,", "orbit:a,b", "orbit:nan,0", "orbit:400,0", "orbit:0,95", "orbits"] {
+        assert(Opening.named(refused) == none, refused)
+    }
 }
 
 fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {

@@ -48,7 +48,7 @@ pub fn View.following(course: course::Course, tuning: free_camera::Tuning, index
 
 // The unit direction the camera looks along.
 pub fn forward(view: View) -> vecmath::Vec3 {
-    return vecmath::Vec3(sin(view.yaw) * cos(view.pitch), sin(view.pitch), cos(view.yaw) * cos(view.pitch))
+    return looking_along(view.yaw, view.pitch)
 }
 
 // The unit direction to the camera's right, level with the ground.

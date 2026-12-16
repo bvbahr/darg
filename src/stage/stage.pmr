@@ -17,6 +17,7 @@ pub own struct Stage {
     course:   own CourseLook,
     pieces:   Array[own Piece],
     shown:    Array[PieceAt],
+    centre:   vecmath::Vec3,   // the middle of the showcased vehicle as drawn, in the world
 }
 
 // The furthest an allocator may start an array past the end of the one before.
@@ -90,7 +91,13 @@ pub #alloc fn Stage.build(
         course   = #alloc CourseLook.upload(mut kept, mut scratch, course),
         pieces   = own pieces,
         shown    = pieces_at(mut kept, vehicle, standing(look.showcase)),
+        centre   = centre_of(vehicle, standing(look.showcase)),
     )
+}
+
+// The middle of the showcased vehicle as it is drawn, in the world: where the orbit camera looks.
+pub fn showcase_centre(stage: *Stage) -> vecmath::Vec3 {
+    return stage.centre
 }
 
 // The camera the scene places: it keeps the scene's offset from the stand-in at `at` and looks at it, on a frame

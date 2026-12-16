@@ -1,0 +1,99 @@
+import "std/math32"
+import "std/vecmath"
+import "content/orbit_camera"
+
+fn orbit_tuned(arena: *mut mem::Arena) -> orbit_camera::OrbitCamera {
+    return orbit_camera::OrbitCamera.valid(mut arena)
+}
+
+fn close_to(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.0001
+}
+
+// A camera looking along +z and down within the valid tuning's range, `distance` from the centre.
+fn Orbit.along_z(distance: f32) -> Orbit {
+    return Orbit(yaw = 0.0, pitch = -0.5, distance = distance)
+}
+
+#alloc fn test_the_orbit_opens_where_its_tuning_says() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning  = orbit_tuned(&mut arena)
+    let opening = Orbit.opening(tuning)
+    assert(close_to(opening.yaw, radians(250.0)) and close_to(opening.pitch, radians(-16.0)) and opening.distance == 8.5)
+}
+
+// The camera stands back from the centre along the way it looks: looking along +z it is behind the centre in z,
+// looking down it is above it.
+#alloc fn test_the_eye_stands_back_from_the_centre_along_the_look() {
+    let centre = vecmath::Vec3(1.0, 2.0, 3.0)
+    let level  = Orbit(yaw = 0.0, pitch = 0.0, distance = 5.0)
+    assert(vecmath::length(level.eye(centre) - vecmath::Vec3(1.0, 2.0, -2.0)) < 0.0001)
+    let down = Orbit(yaw = 0.0, pitch = -math32::PI / 2.0, distance = 5.0)
+    assert(vecmath::length(down.eye(centre) - vecmath::Vec3(1.0, 7.0, 3.0)) < 0.0001)
+}
+
+// Whatever the turn, the centre is drawn in the middle of the screen, nearer than the far plane.
+#alloc fn test_the_centre_projects_to_the_middle_of_the_screen() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning       = orbit_tuned(&mut arena)
+    let centre       = vecmath::Vec3(-4.0, 0.9, 4.0)
+    let yaws: [4]f32 = [0.0, 90.0, 200.0, -45.0]
+    for yaw in yaws {
+        let camera = Orbit.turned(tuning, yaw, -30.0).drawn(tuning, centre, 16.0 / 9.0)
+        let seen   = vecmath::project(camera.view_projection, centre)
+        assert(abs(seen.x) < 0.0001 and abs(seen.y) < 0.0001 and seen.z < 1.0)
+    }
+}
+
+// The looks turn the camera as they turn the free camera's view, and its pitch stays in the tuned range.
+#alloc fn test_the_looks_turn_the_orbit_within_its_pitch_range() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = orbit_tuned(&mut arena)
+    let mut look = IDLE
+    set look.look_right = 0.25
+    set look.look_up    = -0.1
+    let turned          = Orbit.turned(tuning, 0.0, -30.0).advance(look, 0.0, tuning)
+    assert(close_to(turned.yaw, -0.25) and close_to(turned.pitch, radians(-30.0) - 0.1))
+    set look.look_up = -10.0
+    assert(close_to(Orbit.turned(tuning, 0.0, -30.0).advance(look, 0.0, tuning).pitch, radians(tuning.pitch_lowest_deg)))
+    set look.look_up = 10.0
+    assert(close_to(Orbit.turned(tuning, 0.0, -30.0).advance(look, 0.0, tuning).pitch, radians(tuning.pitch_highest_deg)))
+    assert(close_to(Orbit.turned(tuning, 0.0, 60.0).pitch, radians(tuning.pitch_highest_deg)))
+}
+
+// A wheel notch away brings the camera in by the tuned step, and a second of full forward by as many steps as
+// the tuning gives a second; back and toward the player take it out. It never passes the tuned distances.
+#alloc fn test_the_wheel_and_the_moves_zoom_within_the_tuned_distances() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = orbit_tuned(&mut arena)
+    let mut zoom = IDLE
+    set zoom.speed_steps = 1
+    assert(close_to(Orbit.along_z(10.0).advance(zoom, 0.0, tuning).distance, 10.0 / tuning.zoom_step))
+    set zoom.speed_steps = -2
+    assert(close_to(Orbit.along_z(10.0).advance(zoom, 0.0, tuning).distance, 10.0 * tuning.zoom_step * tuning.zoom_step))
+    set zoom.speed_steps  = 0
+    set zoom.move_forward = 1.0
+    let forward           = Orbit.along_z(10.0).advance(zoom, 0.5, tuning).distance
+    assert(close_to(forward, 10.0 / pow(tuning.zoom_step, tuning.zoom_steps_per_second * 0.5)))
+    set zoom.speed_steps = 1000
+    assert(Orbit.along_z(10.0).advance(zoom, 0.0, tuning).distance == tuning.distance_min)
+    set zoom.speed_steps = -1000
+    assert(Orbit.along_z(10.0).advance(zoom, 0.0, tuning).distance == tuning.distance_max)
+}
+
+// The moves to the side and up, the speed key and the jumps but home mean nothing to the orbit camera.
+#alloc fn test_only_the_looks_the_zoom_and_home_move_the_orbit() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let tuning = orbit_tuned(&mut arena)
+    let mut other = IDLE
+    set other.move_right = 1.0
+    set other.move_up    = 1.0
+    set other.fast       = true
+    set other.next_start = 1
+    set other.follow     = 1
+    let orbit            = Orbit.along_z(10.0)
+    assert(orbit.advance(other, 1.0, tuning) == orbit)
+    let mut home = IDLE
+    set home.home = true
+    assert(orbit.advance(home, 1.0, tuning) == Orbit.opening(tuning))
+}
