@@ -3,8 +3,8 @@
 # Each test commit writes its name into a file `marker`; dp is a stand-in that fails unless it is called as
 # `dp check` inside a copy the hook made, and logs the marker it finds there, so the log says which commits were
 # checked, each as committed. CI has no dev-proc. mise is a stand-in too: the throwaway clone's configuration is
-# not trusted, so it runs its command as given, with the tools this run already has, and checks that an install is
-# locked and trusts only the copy it runs in.
+# not trusted, so it runs its command as given, with the tools this run already has, and asserts how a hook resolves
+# the tools of a copy (see its body) and logs what it was given, which the pin-bump test reads.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -22,21 +22,33 @@ cat >"$work/bin/dp" <<EOF
 #!/usr/bin/env bash
 [[ \$* == "check --staged" ]] && exit 0
 [[ \$* == check ]] || { echo "dp stand-in: called as dp \$*" >&2; exit 1; }
-[[ \$PWD == "\$TMPDIR"/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
+[[ \$PWD == "\$TMPDIR"/hook.*/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
 cat marker >>"$work/dp.log"
 EOF
-cat >"$work/bin/mise" <<EOF
+cat >"$work/bin/mise" <<'EOF'
 #!/usr/bin/env bash
-if [[ \$* == "install --locked" ]]; then
-    [[ \${MISE_TRUSTED_CONFIG_PATHS:-} == "\$PWD" && \$PWD == "\$TMPDIR"/pre-* ]] \\
-        || { echo "mise stand-in: install in \$PWD, trusting \${MISE_TRUSTED_CONFIG_PATHS:-nothing}" >&2; exit 1; }
-    tail -n 1 mise.toml >>"$work/installs.log"
+# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, with an empty
+# global config of the hook's own; the install logs what it installs from (the marker, the last line of mise.toml and
+# a sum of mise.lock and the pipx lock) and the check that it ran in the same copy.
+in_copy() {
+    [[ ${MISE_TRUSTED_CONFIG_PATHS:-} == "$PWD" && $PWD == "$TMPDIR"/hook.*/pre-* ]] \
+        && [[ ${MISE_GLOBAL_CONFIG_FILE:-} == "$TMPDIR"/hook.*/no-global-config.toml && -f $MISE_GLOBAL_CONFIG_FILE && ! -s $MISE_GLOBAL_CONFIG_FILE ]] \
+        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}, global config ${MISE_GLOBAL_CONFIG_FILE:-none}" >&2; exit 1; }
+}
+if [[ $* == "install --locked" ]]; then
+    in_copy
+    echo "install $(<marker) $(tail -n 1 mise.toml) $(cat mise.lock .mise/locks/*/*/uv.lock | cksum | cut -d' ' -f1) $PWD" >>"$STUB_LOG"
     exit 0
 fi
-[[ \$1 == x && \$2 == -- ]] || { echo "mise stand-in: called as mise \$*" >&2; exit 1; }
+if [[ $* == "x -- mise-tasks/check" ]]; then
+    in_copy
+    echo "check $(<marker) $PWD" >>"$STUB_LOG"
+fi
+[[ $1 == x && $2 == -- ]] || { echo "mise stand-in: called as mise $*" >&2; exit 1; }
 shift 2
-exec "\$@"
+exec "$@"
 EOF
+export STUB_LOG=$work/mise.log
 chmod +x "$work/bin/dp" "$work/bin/mise"
 export PATH=$work/bin:$PATH
 touch "$work/dp.log"
@@ -162,24 +174,39 @@ expect "a commit that cannot be walked" fails run_hook origin "$remote" \
 expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :side
 checked "a deletion"
 
-# Each commit is checked with the tools its own pins name, so a branch that bumps a pin is pushed in one go: the
-# commits before the bump are installed from their mise.toml, the bump and what follows from theirs. The mise stand-in
-# logs the last line of the mise.toml it installs from, and that it was trusted for this copy and locked.
+# Each commit is checked with the tools its own pins name, so a branch that bumps a pin is pushed in one go: each
+# commit is installed from its own mise.toml, mise.lock and pipx lock, and checked in that same copy. The stand-in
+# logged, per marker, what it installed from, and where the check after it ran.
 lockfiles=("$clone"/.mise/locks/*/*/uv.lock)
+pipx_lock=${lockfiles[0]#"$clone"/}
 unbumped=$(tail -n 1 "$clone/mise.toml")
 git -C "$clone" switch --quiet -c bump main
 commit before-the-bump
-for pin in mise.toml mise.lock "${lockfiles[0]#"$clone"/}"; do
+for pin in mise.toml mise.lock "$pipx_lock"; do
     echo "# a bumped pin" >>"$clone/$pin"
 done
 commit the-bump
 commit after-the-bump
 git -C "$clone" switch --quiet main
-: >"$work/installs.log"
+: >"$work/mise.log"
 expect "pushing a branch that bumps a pin" ok git -C "$clone" push --quiet origin bump
-[[ $(tail -n 3 "$work/installs.log") == "$unbumped"$'\n# a bumped pin\n# a bumped pin' ]] \
-    || fail "the commits were not each installed from their own pins: $(<"$work/installs.log")"
+for marker in before-the-bump the-bump after-the-bump; do
+    revision=$(git -C "$clone" log --format=%H --grep="^$marker\$" bump)
+    last=$unbumped
+    [[ $marker == before-the-bump ]] || last="# a bumped pin"
+    sum=$({ git -C "$clone" show "$revision:mise.lock"; git -C "$clone" show "$revision:$pipx_lock"; } | cksum | cut -d' ' -f1)
+    installed=$(grep --only-matching "^install $marker .*" "$work/mise.log" || true)
+    [[ $installed == "install $marker $last $sum "* ]] \
+        || fail "$marker was not installed from its own pins (wanted '$last' and sum $sum): ${installed:-nothing}"
+    copy=${installed##* }
+    [[ $(grep --only-matching "^check $marker .*" "$work/mise.log" || true) == "check $marker $copy" ]] \
+        || fail "$marker was not checked in the copy it was installed in, $copy"
+done
 : >"$work/dp.log"
+
+# Whatever a hook made is gone when it exits, whether its checks passed or failed.
+leftovers=$(find "$TMPDIR" -maxdepth 1 -name 'hook.*')
+[[ -z $leftovers ]] || fail "hook runs left their scratch behind: $leftovers"
 
 # A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the
 # real ones, of the last commit before the move, pushed from a checkout at main so that its own hooks are the ones run.

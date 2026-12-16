@@ -16,17 +16,21 @@ in_hook() {
     fi
 }
 
-# The copies the hooks check live under TMPDIR, which mise sets and makes (mise.toml), read here in the checkout.
+# Everything a hook run makes lives in scratch, a folder of its own under TMPDIR (which mise sets and makes, mise.toml,
+# read here in the checkout); the trap removes it when the hook exits, however it exits.
 tmpdir=$(mise x -- printenv TMPDIR)
+scratch=$(mktemp -d "$tmpdir/hook.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
 
 # run_checks SNAPSHOT runs the checks of a copy of a commit with the tools that copy pins, not the checkout's: a commit
 # that bumps a pin is checked with the bump, and the commits either side of it with theirs. mise trusts only the
 # configuration it is told to, so the copy is trusted for this run alone, and installs its tools locked, from the
-# cache the checkout shares (a new pin costs one install). The user's own global tools stay out of it: under
-# --locked they would be refused for want of a lock. A copy from before mise has the checks as scripts of its own,
-# with their own tools.
+# cache the checkout shares (a new pin costs one install, and so network access on the first push of it). The user's
+# own global tools stay out of it: under --locked they would be refused for want of a lock. That makes the hook run
+# each checked commit's own mise configuration and check, so it trusts the commits it checks, as running them does.
+# A copy from before mise has the checks as scripts of its own, with their own tools.
 run_checks() {
-    local snapshot=$1 global=$tmpdir/no-global-config.toml
+    local snapshot=$1 global=$scratch/no-global-config.toml
     if [[ -x $snapshot/mise-tasks/check ]]; then
         : >"$global"
         (
