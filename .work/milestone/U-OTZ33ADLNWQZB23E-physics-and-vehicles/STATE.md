@@ -41,3 +41,4 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Log
 - 2026-12-16 initialized
+- 2026-12-16 carry-over review: PLAN keeps S3's props extension and seam fallback, has W's predictions recomputed, restores the separate go/no-go at close, takes retired units from dp dig only; the spike's result recorded
