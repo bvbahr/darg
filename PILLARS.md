@@ -41,6 +41,7 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | The simulation reaches no device, window, renderer, clock or file | Two checks against our own code reaching these by accident (not against code written to evade them): `mise-tasks/boundary` refuses the routes it names (an allowlist of what `src/sim` may import, module aliases, `$$` builtins, `@syscall`, `$eval`, `$expand`, `@export`, `@init`, `@finalizer`, extern, the `rand` macros) and names the source line, shown by `mise-tasks/boundary-test`; `mise-tasks/sim-symbols` compiles `src/sim` alone and keeps only what its functions reach, whose undefined C functions are an audited list and which keeps no forbidden module of the standard library, shown by `mise-tasks/sim-symbols-test`. Both read the forbidden modules from `toolchain/sim-boundary.json` |
 | The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
 | Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
+| Box3D's contact filter and pre-solve callback stay unbound (D-PV3AU6XJN4FGTJT5) | `mise-tasks/unbound`, shown by `mise-tasks/unbound-test` |
 | Licences | `reuse --include-submodules lint` |
 | The vehicle sources | `mise-tasks/vehicle-sources-test` |
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |

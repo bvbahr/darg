@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+#MISE description="Check that the unbound check refuses each way of naming Box3D's contact filter or pre-solve callback, and passes the real sources and sources that only mention them in comments"
+"""Each case is a physics source written under DARG_OUT; the check must refuse it naming the file and the symbol, or
+pass it. The real physics sources must pass."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+UNBOUND = ROOT / "mise-tasks" / "unbound"
+WORK = Path(os.environ["DARG_OUT"]) / "unbound-test"
+
+FILTER = "b3World_SetCustomFilterCallback"
+PRE_SOLVE = "b3World_SetPreSolveCallback"
+
+# name: (files written, whether the check passes, what a refusal must say)
+CASES = {
+    "an extern of the contact filter": ({"a.c3": f'extern fn void f(WorldId w) @cname("{FILTER}");'}, False, f"a.c3 names {FILTER}"),
+    "an extern of the pre-solve callback": ({"a.c3": f'extern fn void f(WorldId w) @cname("{PRE_SOLVE}");'}, False, f"a.c3 names {PRE_SOLVE}"),
+    "the name split over two string literals on two lines": ({"a.c3": f'extern fn void f() @cname("{FILTER[:17]}"\n\t"{FILTER[17:]}");'}, False, f"a.c3 names {FILTER}"),
+    "the name in another file of a subdirectory": ({"deep/b.c3": f'const String S = "{PRE_SOLVE}";'}, False, f"deep/b.c3 names {PRE_SOLVE}"),
+    "the name in an interface file": ({"a.c3i": f'extern fn void f() @cname("{FILTER}");'}, False, f"a.c3i names {FILTER}"),
+    "the name after a comment on the same line": ({"a.c3": f'/* c */ extern fn void f() @cname("{FILTER}"); // {PRE_SOLVE}'}, False, f"names {FILTER}"),
+    "a string that holds a comment marker before the name": ({"a.c3": f'const String S = "// x"; extern fn void f() @cname("{FILTER}");'}, False, f"names {FILTER}"),
+    "the names in a line comment": ({"a.c3": f"// {FILTER} and {PRE_SOLVE} are not bound\nfn void f() {{}}"}, True, ""),
+    "the names in a block comment": ({"a.c3": f"/* {FILTER}\n/* nested {PRE_SOLVE} */ */\nfn void f() {{}}"}, True, ""),
+    "the friction callback, which is bound": ({"a.c3": 'extern fn void f() @cname("b3World_SetFrictionCallback");'}, True, ""),
+}
+
+
+def run(directory: Path):
+    return subprocess.run([sys.executable, str(UNBOUND), str(directory)], capture_output=True, text=True)
+
+
+def main():
+    failures = []
+    real = run(ROOT / "src" / "physics")
+    if real.returncode != 0:
+        failures.append(f"the physics sources were refused: {real.stdout.strip()}")
+    else:
+        print("unbound passes the physics sources")
+    for name, (files, passes, says) in CASES.items():
+        shutil.rmtree(WORK, ignore_errors=True)
+        for file, source in files.items():
+            (WORK / file).parent.mkdir(parents=True, exist_ok=True)
+            (WORK / file).write_text(source)
+        result = run(WORK)
+        if passes and result.returncode != 0:
+            failures.append(f"{name}: refused: {result.stdout.strip()}")
+        elif not passes and (result.returncode != 1 or says not in result.stdout):
+            failures.append(f"{name}: gave {result.returncode}, not a refusal saying `{says}`: {result.stdout.strip()}{result.stderr.strip()}")
+        else:
+            print(f"unbound {'passes' if passes else 'refuses'} {name}")
+    shutil.rmtree(WORK, ignore_errors=True)
+    for failure in failures:
+        print(f"unbound-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

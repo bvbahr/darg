@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+#MISE description="Check that no physics declaration names Box3D's contact filter or pre-solve callback"
+"""Box3D calls a contact filter and a pre-solve callback from inside the solver, on its worker threads, once per contact
+pair, and darg binds neither (D-PV3AU6XJN4FGTJT5): no C3 function is to run there. A name of either C symbol anywhere in
+the physics sources, outside a comment, is refused: an extern, an alias of it or a string that names it, also when
+the name is broken over lines or set in two string literals.
+
+Usage: unbound [DIR]   (DIR is the physics sources to scan in place of src/physics, for the tests)
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FORBIDDEN = ("b3World_SetCustomFilterCallback", "b3World_SetPreSolveCallback")
+
+
+def without_comments(source: str) -> str:
+    """The source with its // and /* */ comments (which nest, in C3) blanked, and its strings kept as they are."""
+    kept = []
+    i = 0
+    depth = 0
+    while i < len(source):
+        pair = source[i : i + 2]
+        if depth:
+            if pair == "/*":
+                depth += 1
+                i += 2
+            elif pair == "*/":
+                depth -= 1
+                i += 2
+            else:
+                i += 1
+        elif pair == "//":
+            while i < len(source) and source[i] != "\n":
+                i += 1
+        elif pair == "/*":
+            depth = 1
+            i += 2
+        elif source[i] in "\"'`":
+            quote = source[i]
+            start = i
+            i += 1
+            while i < len(source) and source[i] != quote:
+                i += 2 if source[i] == "\\" and quote != "`" else 1
+            i += 1
+            kept.append(source[start:i])
+        else:
+            kept.append(source[i])
+            i += 1
+    return "".join(kept)
+
+
+def problems(directory: Path):
+    for path in sorted(directory.rglob("*")):
+        if path.suffix not in (".c3", ".c3i", ".c3t") or not path.is_file():
+            continue
+        # Whitespace and quotes are dropped, so a name set in two string literals, or broken over lines, is found.
+        squeezed = "".join(ch for ch in without_comments(path.read_text()) if not ch.isspace() and ch != '"')
+        for name in FORBIDDEN:
+            if name in squeezed:
+                yield f"{path.relative_to(directory).as_posix()} names {name}, which is not bound (D-PV3AU6XJN4FGTJT5)"
+
+
+def main(argv):
+    directory = Path(argv[0]) if argv else ROOT / "src" / "physics"
+    if not directory.is_dir():
+        print(f"unbound: {directory} is not a directory")
+        return 1
+    found = list(problems(directory))
+    for problem in found:
+        print(f"unbound: {problem}")
+    return 1 if found else 0
+
+
+sys.exit(main(sys.argv[1:]))
