@@ -2,7 +2,10 @@
 // with a 35 degree inner lock and a tyre of 0.78, kept as data for one thing: W1 to W3 run on it once more, recorded and
 // never judged, so the pomar line's figures stand beside the Goose line's at the same inputs. Removable with the test
 // that names it, and with the box car.
+import "std/vecmath"
 import "content/car_spec"
+import "sim/box_car_fixture"
+import "sim/car"
 
 pub let TEXT = """
 {
@@ -11,8 +14,6 @@ pub let TEXT = """
     "centre": [0.0, 0.65, 0.034],
     "inertia": [2994.0, 3101.0, 581.0],
     "friction": 0.5,
-    "tub_half": [0.6, 0.3, 2.2],
-    "tub_at": [0.0, 0.62, -0.2],
     "cites": "the Goose box car's chassis: S2's aggregate of the 4x4 with the spare as rigid kit (whole car 1785.0 kg), x zeroed"
   },
   "tyre": {
@@ -57,8 +58,16 @@ pub let TEXT = """
 }
 """
 
+// The Goose box car's tub, wider than the box car's.
+pub let TUB = box_car_fixture::Tub(half = vecmath::Vec3(0.6, 0.3, 2.2), at = vecmath::Vec3(0.0, 0.62, -0.2))
+
 #alloc pub fn spec(allocator: *mut mem::Allocator) -> car_spec::CarSpec {
     return car_spec::CarSpec.parse(mut allocator, TEXT) orelse err {
         panic("the Goose box car's spec is refused: ${err}")
     }
+}
+
+pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
+    let spec = #alloc spec(mut allocator)
+    return car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB))
 }

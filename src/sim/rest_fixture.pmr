@@ -7,6 +7,7 @@ import "../../physics/box3d"
 import "content/car_spec"
 import "sim/car"
 import "sim/command"
+import "sim/physics_world"
 import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
@@ -17,8 +18,9 @@ let REST_SECONDS: f32 = 5.0
 let DRIFT_BOUND: f32 = 0.005
 // Travel is the spring's sag; a fifth either way allows for the contact's softness and the joint's own.
 let TRAVEL_SHARE: f32 = 0.2
-// A tyre may sink as deep as the contact softens by, a few millimetres.
-let PENETRATION_BOUND: f32 = 0.005
+// A tyre's separation from the ground, its hub's height less its radius, is within the contact's softness of zero either way:
+// 5 mm.
+let SEPARATION_BOUND: f32 = 0.005
 // The loads must hold up the weight; a fiftieth for the contact's softness.
 let LOAD_SHARE: f32 = 0.02
 // The front share is the chassis' centre's, to a hundredth of the car's weight.
@@ -29,39 +31,42 @@ let SQUARE_BOUND: f32   = 0.005
 
 // ---- the car let stand --------------------------------------------------------------------------------------------------------
 
-// The worst of each of the wheels' figures that has a bound on its own.
+// The worst of each of the wheels' figures that has a bound on its own. The ground is the plane y = 0, so a wheel's separation
+// from it is its hub's height less its radius, which is negative when the tyre is in the ground; the worst is the largest in
+// magnitude.
 struct Worst {
-    penetration: f32,
-    off_line:    f32,
-    square:      f32,
+    separation: f32,
+    off_line:   f32,
+    square:     f32,
 }
 
-fn worst_of(sample: scenario_fixture::Sample) -> Worst {
-    let mut penetration: f32 = 0.0
-    let mut off_line: f32    = 0.0
-    let mut square: f32      = 0.0
+fn worst_of(sample: scenario_fixture::Sample, radius: f32) -> Worst {
+    let mut separation: f32 = 0.0
+    let mut off_line: f32   = 0.0
+    let mut square: f32     = 0.0
     for place in suspension::PLACES {
-        let state       = sample.wheels[int(place)]
-        set penetration = max(penetration, state.penetration)
-        set off_line    = max(off_line, state.off_line)
-        set square      = max(square, state.angular_separation)
+        let state      = sample.wheels[int(place)]
+        set separation = max(separation, abs(state.hub.y - radius))
+        set off_line   = max(off_line, state.off_line)
+        set square     = max(square, abs(state.angular_separation))
     }
-    return Worst(penetration = penetration, off_line = off_line, square = square)
+    return Worst(separation = separation, off_line = off_line, square = square)
 }
 
-pub #alloc fn settles_at_rest(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run     = #alloc held(&mut arena, spec, command::IDLE, scenario_fixture::Config.standard(), 0.0, REST_SECONDS)
+    let run = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.standard(), 0.0, REST_SECONDS)
     let gravity = run.scenario.gravity
     let first   = run.trace[0]
     let end     = scenario_fixture::last(run.trace)
 
     scenario_fixture::within(&mut report, "W1 rest: drift of the chassis' height", end.at.y - first.at.y, -DRIFT_BOUND, DRIFT_BOUND)
 
-    let worst = worst_of(end)
+    let worst = worst_of(end, spec.tyre.radius)
     scenario_fixture::within(&mut report, "W1 rest: the axle furthest from square", worst.square, 0.0, SQUARE_BOUND)
-    scenario_fixture::within(&mut report, "W1 rest: the deepest penetration", worst.penetration, 0.0, PENETRATION_BOUND)
+    scenario_fixture::within(&mut report, "W1 rest: the tyre furthest from the ground, hub height less radius", worst.separation, 0.0, SEPARATION_BOUND)
     scenario_fixture::within(&mut report, "W1 rest: the hub furthest off its suspension line", worst.off_line, 0.0, OFF_LINE_BOUND)
     let mut loads: f32 = 0.0
     let mut front: f32 = 0.0
@@ -69,9 +74,9 @@ pub #alloc fn settles_at_rest(spec: car_spec::CarSpec, mode: scenario_fixture::M
         let state  = end.wheels[int(place)]
         let corner = suspension::Corner.derive(&spec, place, gravity)
         scenario_fixture::near(&mut report, "W1 rest: travel of a wheel against its sag", state.travel, corner.sag, TRAVEL_SHARE)
-        set loads = loads + state.load
+        set loads = loads + state.load_estimate
         if suspension::is_front(place) {
-            set front = front + state.load
+            set front = front + state.load_estimate
         }
     }
     scenario_fixture::near(&mut report, "W1 rest: the loads sum to the car's weight", loads, theory_fixture::total_mass(&spec) * gravity, LOAD_SHARE)
@@ -85,6 +90,65 @@ pub #alloc fn settles_at_rest(spec: car_spec::CarSpec, mode: scenario_fixture::M
     }
     scenario_fixture::check(&mut report, "W1 rest: the chassis touches no wheel", not touched)
     scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// ---- the load, on a rolling run -------------------------------------------------------------------------------------------------
+
+// The seam's load is an estimate (see `wheel::gather_contacts`), and rest cannot check it: at rest the two running impulses it
+// averages are the same. It is checked on a car let drop and rolling, where they differ, against the whole car's momentum:
+// the only vertical forces on the car are its weight and the ground's push, so over a window the loads' impulse less the
+// weight's is the change of the car's vertical momentum.
+let MOMENTUM_FROM_HEIGHT: f32 = 0.05
+let MOMENTUM_SECONDS: f32     = 1.5
+let ROLLING_SPEED: f32        = 15.0
+let WINDOW_STEPS              = 6
+struct Agreement {
+    worst: f32,
+    mean:  f32,
+}
+
+fn loads_of(sample: scenario_fixture::Sample) -> f32 {
+    let mut total: f32 = 0.0
+    for state in sample.wheels {
+        set total = total + state.load_estimate
+    }
+    return total
+}
+
+// How far the loads' impulse in each window of the trace is from the car's vertical momentum change, as a share of the weight's
+// impulse over the window: the worst window's and the mean.
+fn momentum_agreement(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, period: f32) -> Agreement {
+    let weight  = theory_fixture::total_mass(spec) * gravity
+    let windows = (trace.len() - 1) / WINDOW_STEPS
+    let mut worst: f32 = 0.0
+    let mut total: f32 = 0.0
+    for window in 0..windows {
+        let first = window * WINDOW_STEPS
+        let last  = first + WINDOW_STEPS
+        let mut applied: f32 = 0.0
+        for index in (first + 1)..(last + 1) {
+            set applied = applied + ((loads_of(trace[index]) - weight) * period)
+        }
+        let change = scenario_fixture::momentum(trace[last], spec).y - scenario_fixture::momentum(trace[first], spec).y
+        let error  = abs(applied - change) / (weight * period * f32(WINDOW_STEPS))
+        set worst  = max(worst, error)
+        set total  = total + error
+    }
+    return Agreement(worst = worst, mean = total / f32(windows))
+}
+
+// Recorded, not judged: the estimate disagrees with the momentum by far more than a tolerance would allow, and no bound is
+// tuned until its cause is found. Nothing that needs the loads of a moving car (W5) may rely on them before they agree.
+pub #alloc fn load_matches_the_momentum(vehicle: car::Vehicle) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let start = scenario_fixture::Start(hang = MOMENTUM_FROM_HEIGHT, speed = ROLLING_SPEED)
+    let run   = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), start, car::wheel_commands(&spec, command::IDLE), MOMENTUM_SECONDS)
+    let found = momentum_agreement(run.trace, &spec, run.scenario.gravity, physics_world::period(&run.scenario.world))
+    scenario_fixture::record("W1 load: mean disagreement with the vertical momentum, as a share of the weight's impulse", found.mean)
+    scenario_fixture::record("W1 load: worst window's disagreement with the vertical momentum, as a share of the weight's impulse", found.worst)
     scenario_fixture::destroy(&run.scenario)
 }
 
@@ -127,10 +191,11 @@ fn first_undershoot(trace: Array[scenario_fixture::Sample], rest: f32) -> Unders
 
 // The chassis let drop 5 cm onto its springs: the first undershoot below the rest height gives the damping by its log
 // decrement, and the time to it the frequency, as a half period of the damped ring.
-pub #alloc fn rings_down(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn rings_down(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run = #alloc held(&mut arena, spec, command::IDLE, scenario_fixture::Config.standard(), RING_FROM, REST_SECONDS)
+    let run   = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.standard(), RING_FROM, REST_SECONDS)
     let end   = scenario_fixture::last(run.trace)
     let rest  = end.at.y
     let start = run.trace[0].at.y - rest
@@ -168,12 +233,12 @@ fn asleep(car: *car::Car) -> bool {
 // A resting car goes to sleep within three seconds, and a throttle on it, through the seam, wakes it and moves it. A motor
 // set straight on the joint does not wake the sleeping island; the control records that this is so, which is why the seam
 // wakes the bodies itself.
-pub #alloc fn sleeps_and_wakes(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
-    let mut report = scenario_fixture::Report.begin(mode)
-    let config = scenario_fixture::Config(step_hz = scenario_fixture::STEP_HZ, sub_steps = 0, sleep = true, ground_friction = 1.0, slope = 0.0, mixing = scenario_fixture::Mixing.Product)
+pub #alloc fn sleeps_and_wakes(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report    = scenario_fixture::Report.begin(mode)
     let mut allocator = mut arena.allocator()
-    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, spec, config, 0.0)
+    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, scenario_fixture::Config.standard(), 0.0)
     let idle  = car::wheel_commands(&spec, command::IDLE)
     let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, idle, SLEEPS_WITHIN)
     scenario_fixture::check(&mut report, "W1 sleep: a resting car sleeps within three seconds", asleep(&scenario.car))
@@ -209,14 +274,15 @@ let FREE_ROLL_SECONDS: f32 = 3.0
 let FREE_ROLL_SHARE: f32   = 0.2
 
 fn on_a_slope() -> scenario_fixture::Config {
-    return scenario_fixture::Config(step_hz = scenario_fixture::STEP_HZ, sub_steps = 0, sleep = false, ground_friction = 1.0, slope = SLOPE, mixing = scenario_fixture::Mixing.Product)
+    let standard = scenario_fixture::Config.standard()
+    return scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = SLOPE, mixing = standard.mixing)
 }
 
 // The handbrake's rear torque holds the car on 15 degrees: the grip of its two wheels is far more than the slope's pull.
-pub #alloc fn holds_on_a_slope(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn holds_on_a_slope(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run = #alloc held(&mut arena, spec, command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 1.0), on_a_slope(), 0.0, SLOPE_SECONDS)
+    let run = #alloc held(&mut arena, vehicle, command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 1.0), on_a_slope(), 0.0, SLOPE_SECONDS)
     let end = scenario_fixture::last(run.trace)
     scenario_fixture::within(&mut report, "W1 slope: how far the handbrake lets the car slip in five seconds", abs(end.at.z - run.trace[0].at.z), 0.0, HOLD_BOUND)
     scenario_fixture::finish(&report)
@@ -224,10 +290,11 @@ pub #alloc fn holds_on_a_slope(spec: car_spec::CarSpec, mode: scenario_fixture::
 }
 
 // Free, the car rolls down at the slope's pull over its effective mass, the wheels' spin taken as inertia: g sin(slope) M / M_eff.
-pub #alloc fn rolls_down_a_slope(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn rolls_down_a_slope(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run          = #alloc held(&mut arena, spec, command::IDLE, on_a_slope(), 0.0, FREE_ROLL_SECONDS)
+    let run          = #alloc held(&mut arena, vehicle, command::IDLE, on_a_slope(), 0.0, FREE_ROLL_SECONDS)
     let end          = scenario_fixture::last(run.trace)
     let acceleration = run.scenario.gravity * sin(SLOPE) * theory_fixture::total_mass(&spec) / theory_fixture::effective_mass(&spec)
     let distance     = end.at.z - run.trace[0].at.z
@@ -240,8 +307,8 @@ pub #alloc fn rolls_down_a_slope(spec: car_spec::CarSpec, mode: scenario_fixture
 // ---- the run ------------------------------------------------------------------------------------------------------------------------
 
 // The car from `hang` above its rest under `command`, held for `seconds`.
-#alloc fn held(arena: *mut mem::Arena, spec: car_spec::CarSpec, command: command::Command, config: scenario_fixture::Config, hang: f32, seconds: f32) -> scenario_fixture::Run {
+#alloc fn held(arena: *mut mem::Arena, vehicle: car::Vehicle, command: command::Command, config: scenario_fixture::Config, hang: f32, seconds: f32) -> scenario_fixture::Run {
     let mut allocator = mut arena.allocator()
-    let commands = car::wheel_commands(&spec, command)
-    return #alloc scenario_fixture::Run.held(&mut allocator, spec, config, scenario_fixture::Start(hang = hang, speed = 0.0), commands, seconds)
+    let commands = car::wheel_commands(&vehicle.spec, command)
+    return #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, scenario_fixture::Start(hang = hang, speed = 0.0), commands, seconds)
 }

@@ -6,6 +6,7 @@
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
+import "content/mass"
 import "sim/command"
 import "sim/physics_world"
 import "sim/rigid_body"
@@ -20,16 +21,23 @@ pub struct Car {
     pub wheels:  [WHEELS]wheel::Wheel,
 }
 
-// What the car's spec cannot be made into.
+// What a car is made from: its spec, and its chassis as a rigid, which is whatever shapes the car's source puts on the body.
+// The spec says what the suspension and the drive need of the chassis; the rigid is what Box3D collides.
+pub struct Vehicle {
+    pub spec:    car_spec::CarSpec,
+    pub chassis: mass::Rigid,
+}
+
+// What the car cannot be made into.
 pub error Refused = rigid_body::Refused
 
 // A car with its chassis' origin at `at`, unturned, on ground whose top is at the origin's height less `hang`: the wheels
 // are at their static height under it, and `hang` below that when the car is let down from above.
-pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, allocator: *mut mem::Allocator, spec: car_spec::CarSpec, at: vecmath::Vec3, hang: f32) -> Car | Refused {
-    let rigid = car_spec::chassis_rigid(&spec, mut allocator)
+pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, vehicle: Vehicle, at: vecmath::Vec3, hang: f32) -> Car | Refused {
+    let spec = vehicle.spec
     let mut body_def = #unsafe box3d::default_body_def()
     set body_def.position = at
-    let chassis           = (#alloc rigid_body::create(world.id, body_def, physics_world::shape_def(spec.chassis.friction), &rigid)) orelse return
+    let chassis           = (#alloc rigid_body::create(world.id, body_def, physics_world::shape_def(spec.chassis.friction), &vehicle.chassis)) orelse return
     return Car(
         spec    = spec,
         chassis = chassis,

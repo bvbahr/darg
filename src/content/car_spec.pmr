@@ -6,18 +6,14 @@
 // The chassis' origin is on the ground between the axles; x is the car's left, y up and z forward, and the car is the
 // same left and right, so every figure is of the left side or the whole.
 import "std/vecmath"
-import "content/mass"
 import "content/materials"
 import "content/reader"
-import "content/sidecar"
 
 pub struct Chassis {
     pub mass_kg:  f32,             // the chassis body's, the wheels' not counted
     pub centre:   vecmath::Vec3,   // of mass
     pub inertia:  vecmath::Vec3,   // about the centre: pitch (x), yaw (y), roll (z)
     pub friction: f32,
-    pub tub_half: vecmath::Vec3,   // half extents of the one box the body collides with
-    pub tub_at:   vecmath::Vec3,   // its centre
     pub cites:    Str,
 }
 
@@ -113,16 +109,18 @@ pub fn CarSpec.parse(allocator: *mut mem::Allocator, text: Str) -> CarSpec | rea
     return spec
 }
 
+// The least a chassis' inertia about an axis may be, in kg m^2: the suspension divides by the pitch and the roll, so a
+// zero would be a division by zero, and a body of no inertia about an axis spins without limit.
+let MIN_INERTIA: f64 = 0.001
+
 // Each group reads its section of the document and ends it, so a key the group does not know is refused.
 fn Chassis.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> Chassis | reader::Invalid {
     let mut r = mut root.section(mut allocator, "chassis") orelse return
     let chassis = Chassis(
         mass_kg  = mut r.float("mass_kg", 1.0, 100000.0) orelse return,
         centre   = mut r.vec3("centre", -10.0, 10.0) orelse return,
-        inertia  = mut r.vec3("inertia", 0.0, 1000000.0) orelse return,
+        inertia  = mut r.vec3("inertia", MIN_INERTIA, 1000000.0) orelse return,
         friction = mut r.float("friction", 0.0, 4.0) orelse return,
-        tub_half = mut r.vec3("tub_half", 0.0, 10.0) orelse return,
-        tub_at   = mut r.vec3("tub_at", -10.0, 10.0) orelse return,
         cites    = mut r.cites() orelse return,
     )
     r.finish() orelse return
@@ -242,11 +240,4 @@ pub fn total_mass(spec: *CarSpec) -> f32 {
 // The friction of a tyre's shape: Box3D's is one number, so the mean of the tyre's two.
 pub fn tyre_friction(spec: *CarSpec) -> f32 {
     return materials::friction(spec.tyre.grip)
-}
-
-// The chassis as the rigid the hand-off to Box3D takes: its mass data and the one box it collides with.
-pub fn chassis_rigid(spec: *CarSpec, allocator: *mut mem::Allocator) -> mass::Rigid {
-    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, 1)
-    mut boxes.push(mut allocator, sidecar::Box(min = spec.chassis.tub_at - spec.chassis.tub_half, max = spec.chassis.tub_at + spec.chassis.tub_half))
-    return mass::Rigid(mass_kg = spec.chassis.mass_kg, centre = spec.chassis.centre, inertia = spec.chassis.inertia, boxes = boxes)
 }

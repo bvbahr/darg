@@ -2,6 +2,10 @@
 // tyre's friction, that the pedal's torque short of it slows the car as its torque says, that the handbrake locks the rear
 // alone, and that a patch of lesser grip gives the friction the product rule makes of it. Every scenario starts with the car
 // rolling, its chassis' velocity set and each wheel's spin with it.
+//
+// A car's deceleration alone does not say which wheels lock: another set of wheels could give nearly the same force. So
+// where a scenario says wheels lock or roll, each wheel's own spin is held against the road's speed in the window in which
+// the car moves, a locked wheel's surface speed a small share of the road's and a rolling one's within 3 % of it.
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
@@ -21,6 +25,63 @@ let HANDBRAKE  = command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, hand
 // A brake torque above what any tyre's grip holds: every wheel locks.
 let LOCKING_TORQUE: f32 = 3000.0
 
+// A wheel is locked when its surface moves at under a twentieth of the road's speed, and it is on the road only while the car
+// moves faster than a metre a second, since the share of a stopped car's speed is nothing to read.
+let LOCKED_BOUND: f32  = 0.05
+let ROLLING_ABOVE: f32 = 1.0
+// The brake has locked a wheel, or the pedal has slowed the car to its steady rate, by 0.3 s.
+let LOCKS_BY: f32 = 0.3
+// A wheel's spin follows the road at a quarter of the step to 3 %, the same as under the throttle (W2).
+let SPIN_BOUND: f32 = 0.03
+let FINE_STEP_HZ    = 240
+
+// Which wheels a measure looks at.
+enum Which {
+    All,
+    Front,
+    Rear,
+}
+
+fn includes(which: Which, place: suspension::Place) -> bool {
+    return if which == {
+        Which.All   => true
+        Which.Front => suspension::is_front(place)
+        Which.Rear  => not suspension::is_front(place)
+    }
+}
+
+// The most the surface of any of the wheels moves, as a share of the road's speed, over the samples from `from` to `to`
+// seconds in which the car is rolling: nothing for a locked wheel and one for a wheel that rolls.
+fn surface_share(trace: Array[scenario_fixture::Sample], radius: f32, which: Which, from: f32, to: f32) -> f32 {
+    let mut worst: f32 = 0.0
+    for sample in trace {
+        if (sample.time >= from) and (sample.time <= to) and (scenario_fixture::speed(sample) > ROLLING_ABOVE) {
+            for place in suspension::PLACES {
+                if includes(which, place) {
+                    set worst = max(worst, abs(sample.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(sample)))
+                }
+            }
+        }
+    }
+    return worst
+}
+
+// The most the spin of any of the wheels differs from the road's, as a share of the road's, over the samples from `from` to
+// `to` seconds in which the car is rolling.
+fn spin_error(trace: Array[scenario_fixture::Sample], radius: f32, which: Which, from: f32, to: f32) -> f32 {
+    let mut worst: f32 = 0.0
+    for sample in trace {
+        if (sample.time >= from) and (sample.time <= to) and (scenario_fixture::speed(sample) > ROLLING_ABOVE) {
+            for place in suspension::PLACES {
+                if includes(which, place) {
+                    set worst = max(worst, abs((sample.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(sample)) - 1.0))
+                }
+            }
+        }
+    }
+    return worst
+}
+
 // ---- W3.1, locked ----------------------------------------------------------------------------------------------------------------
 
 // The car stops within a tenth of the distance grip gives.
@@ -36,17 +97,19 @@ let STOPPED_BELOW: f32 = 0.05
 let HOLD_SECONDS: f32  = 2.0
 let HOLD_BOUND: f32    = 0.02
 
-pub #alloc fn locks_and_slides(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn locks_and_slides(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena   = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut report  = scenario_fixture::Report.begin(mode)
-    let mut locking = spec
-    set locking.axles.front.pedal_brake_nm = LOCKING_TORQUE
-    set locking.axles.rear.pedal_brake_nm  = LOCKING_TORQUE
+    let mut locking = vehicle
+    set locking.spec.axles.front.pedal_brake_nm = LOCKING_TORQUE
+    set locking.spec.axles.rear.pedal_brake_nm  = LOCKING_TORQUE
     let run = #alloc rolling(&mut arena, locking, FULL_PEDAL, scenario_fixture::Config.standard(), ROLL_SPEED, 5.0)
-    let start                              = run.trace[0]
+    let start                                   = run.trace[0]
     let a = theory_fixture::grip_acceleration(&spec, run.scenario.gravity, run.scenario.config.ground_friction)
-    let stopped                            = first_stopped(run.trace)
+    let stopped                                 = first_stopped(run.trace)
     scenario_fixture::within(&mut report, "W3.1 stopping distance as a share of v^2 / 2 mu g", vecmath::length(stopped.at - start.at) / (ROLL_SPEED * ROLL_SPEED / (2.0 * a)), 1.0 - DISTANCE_SHARE, 1.0 + DISTANCE_SHARE)
+    scenario_fixture::within(&mut report, "W3.1 the surface of the fastest wheel as a share of the road's speed, from the tenth of a second the brake takes to lock", surface_share(run.trace, spec.tyre.radius, Which.All, LOCKS_BY, stopped.time), 0.0, LOCKED_BOUND)
     scenario_fixture::within(&mut report, "W3.1 heading change in degrees", abs(scenario_fixture::degrees(scenario_fixture::heading(stopped))), 0.0, HEADING_BOUND)
     scenario_fixture::within(&mut report, "W3.1 lateral displacement", abs(stopped.at.x), 0.0, LATERAL_BOUND)
     let dive  = -scenario_fixture::degrees(theory_fixture::squat(&spec, a, run.scenario.gravity))
@@ -76,21 +139,15 @@ fn first_stopped(trace: Array[scenario_fixture::Sample]) -> scenario_fixture::Sa
 let PEDAL_SHARE: f32 = 0.08
 let PEDAL_FROM: f32  = 0.3
 let PEDAL_TO: f32    = 2.5
-// A wheel's spin follows the road at a quarter of the step to 3 %, the same as under the throttle (W2): a front wheel's does.
-// The rear's pedal torque is within a few per cent of what its tyre holds, so it slips at the limit whatever the step, which
-// is recorded.
-let SPIN_BOUND: f32    = 0.03
-let FINE_STEP_HZ       = 240
-let ROLLING_ABOVE: f32 = 1.0
 
-let FRONT: [2]suspension::Place = [suspension::Place.FrontLeft, suspension::Place.FrontRight]
-let REAR: [2]suspension::Place  = [suspension::Place.RearLeft, suspension::Place.RearRight]
-
-pub #alloc fn brakes_by_the_pedal(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+// Whether a wheel locks under the pedal is recorded and not asserted: the rear's pedal torque is within a few per cent of what
+// its tyre holds, so it slips at the limit whatever the step. The front's spin follows the road at 240 Hz.
+pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run    = #alloc rolling(&mut arena, spec, FULL_PEDAL, scenario_fixture::Config.standard(), ROLL_SPEED, PEDAL_TO)
-    let fine   = #alloc rolling(&mut arena, spec, FULL_PEDAL, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), ROLL_SPEED, PEDAL_TO)
+    let run = #alloc rolling(&mut arena, vehicle, FULL_PEDAL, scenario_fixture::Config.standard(), ROLL_SPEED, PEDAL_TO)
+    let fine   = #alloc rolling(&mut arena, vehicle, FULL_PEDAL, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), ROLL_SPEED, PEDAL_TO)
     let total  = 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)
     let a      = theory_fixture::brake_deceleration(&spec, total)
     let begin  = scenario_fixture::at_time(run.trace, PEDAL_FROM)
@@ -98,27 +155,14 @@ pub #alloc fn brakes_by_the_pedal(spec: car_spec::CarSpec, mode: scenario_fixtur
     scenario_fixture::record("W3.2 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.2 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, PEDAL_SHARE)
     let radius = spec.tyre.radius
-    scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of its torque", theory_fixture::rear_brake_margin(&spec, run.scenario.gravity))
-    scenario_fixture::record("W3.2 rear wheels' spin lag behind v / R at 60 Hz, as a share", spin_lag(run.trace, radius, REAR))
-    scenario_fixture::record("W3.2 rear wheels' spin lag behind v / R at 240 Hz, as a share", spin_lag(fine.trace, radius, REAR))
-    scenario_fixture::record("W3.2 front wheels' spin lag behind v / R at 60 Hz, as a share", spin_lag(run.trace, radius, FRONT))
-    scenario_fixture::within(&mut report, "W3.2 front wheels' spin lag behind v / R at 240 Hz, as a share", spin_lag(fine.trace, radius, FRONT), 0.0, SPIN_BOUND)
+    scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&spec, run.scenario.gravity))
+    scenario_fixture::record("W3.2 rear wheels' spin lag behind v / R at 60 Hz, as a share", spin_error(run.trace, radius, Which.Rear, PEDAL_FROM, PEDAL_TO))
+    scenario_fixture::record("W3.2 rear wheels' spin lag behind v / R at 240 Hz, as a share", spin_error(fine.trace, radius, Which.Rear, PEDAL_FROM, PEDAL_TO))
+    scenario_fixture::record("W3.2 front wheels' spin lag behind v / R at 60 Hz, as a share", spin_error(run.trace, radius, Which.Front, PEDAL_FROM, PEDAL_TO))
+    scenario_fixture::within(&mut report, "W3.2 front wheels' spin lag behind v / R at 240 Hz, as a share", spin_error(fine.trace, radius, Which.Front, PEDAL_FROM, PEDAL_TO), 0.0, SPIN_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
     scenario_fixture::destroy(&fine.scenario)
-}
-
-// The most the spin of any of `places` falls behind the road's, as a share of the road's, while the car is rolling.
-fn spin_lag(trace: Array[scenario_fixture::Sample], radius: f32, places: [2]suspension::Place) -> f32 {
-    let mut worst: f32 = 0.0
-    for sample in trace {
-        if (sample.time >= PEDAL_FROM) and (scenario_fixture::speed(sample) > ROLLING_ABOVE) {
-            for place in places {
-                set worst = max(worst, abs((sample.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(sample)) - 1.0))
-            }
-        }
-    }
-    return worst
 }
 
 // ---- W3.3, the handbrake ---------------------------------------------------------------------------------------------------------
@@ -128,15 +172,22 @@ let HANDBRAKE_FROM: f32  = 0.3
 let HANDBRAKE_TO: f32    = 1.5
 let SWING_BOUND: f32     = 15.0
 
-pub #alloc fn brakes_by_the_handbrake(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+// The handbrake holds the rear wheels and leaves the front rolling.
+pub #alloc fn brakes_by_the_handbrake(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run = #alloc rolling(&mut arena, spec, HANDBRAKE, scenario_fixture::Config.standard(), ROLL_SPEED, HANDBRAKE_TO)
+    let run    = #alloc rolling(&mut arena, vehicle, HANDBRAKE, scenario_fixture::Config.standard(), ROLL_SPEED, HANDBRAKE_TO)
+    let fine   = #alloc rolling(&mut arena, vehicle, HANDBRAKE, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), ROLL_SPEED, HANDBRAKE_TO)
     let a      = theory_fixture::rear_lock_deceleration(&spec, run.scenario.gravity)
     let begin  = scenario_fixture::at_time(run.trace, HANDBRAKE_FROM)
     let ending = scenario_fixture::at_time(run.trace, HANDBRAKE_TO)
     scenario_fixture::record("W3.3 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.3 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, HANDBRAKE_SHARE)
+    let radius = spec.tyre.radius
+    scenario_fixture::within(&mut report, "W3.3 the rear wheels' surface as a share of the road's speed", surface_share(run.trace, radius, Which.Rear, LOCKS_BY, HANDBRAKE_TO), 0.0, LOCKED_BOUND)
+    scenario_fixture::record("W3.3 front wheels' spin error against v / R at 60 Hz, as a share", spin_error(run.trace, radius, Which.Front, HANDBRAKE_FROM, HANDBRAKE_TO))
+    scenario_fixture::within(&mut report, "W3.3 front wheels' spin error against v / R at 240 Hz, as a share", spin_error(fine.trace, radius, Which.Front, HANDBRAKE_FROM, HANDBRAKE_TO), 0.0, SPIN_BOUND)
     let mut swing: f32 = 0.0
     for sample in run.trace {
         set swing = max(swing, abs(scenario_fixture::degrees(scenario_fixture::heading(sample))))
@@ -144,6 +195,7 @@ pub #alloc fn brakes_by_the_handbrake(spec: car_spec::CarSpec, mode: scenario_fi
     scenario_fixture::within(&mut report, "W3.3 largest heading change in degrees", swing, 0.0, SWING_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
+    scenario_fixture::destroy(&fine.scenario)
 }
 
 // ---- W3.4 and W4, the patch -------------------------------------------------------------------------------------------------------
@@ -157,8 +209,14 @@ let PATCH_LENGTH: f32 = 6.0
 // is the more, so every wheel locks on it.
 let PATCH_SHARE: f32    = 0.12
 let RECOVERY_SHARE: f32 = 0.12
-let RECOVERY_FROM: f32  = 0.3
-let RECOVERY_TO: f32    = 0.8
+// A deceleration is measured over a window of at least six steps, a tenth of a second at the shipped step: the length DESIGN
+// measures the car's momentum over.
+let WINDOW_STEPS = 6
+// The pedal's deceleration is back within 0.3 s of the last wheel leaving the patch, and holds for the half second after.
+let RECOVERY_DEADLINE: f32 = 0.3
+let RECOVERY_HOLDS: f32    = 0.5
+// The patch window holds a wheel locked after the window's first few steps, in which it is still locking.
+let SETTLES_STEPS = 6
 
 // The slabs a patch run lays, one ground shape for each: before, the patch and after. They share their edges, and no two overlap.
 struct Slabs {
@@ -205,60 +263,75 @@ struct Crossing {
 }
 
 // The pedal from `PATCH_SPEED` over a patch, under the rule `mixing` joins the tyre's friction and the patch's by.
-#alloc fn crossing(arena: *mut mem::Arena, spec: car_spec::CarSpec, mixing: scenario_fixture::Mixing) -> Crossing {
+#alloc fn crossing(arena: *mut mem::Arena, vehicle: car::Vehicle, mixing: scenario_fixture::Mixing) -> Crossing {
     let mut allocator = mut arena.allocator()
-    let config = scenario_fixture::Config(step_hz = scenario_fixture::STEP_HZ, sub_steps = 0, sleep = false, ground_friction = 1.0, slope = 0.0, mixing = mixing)
-    let world  = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
-    let start  = spec.axles.front.z + PATCH_LEAD
-    let slabs  = Slabs(
+    let spec     = vehicle.spec
+    let standard = scenario_fixture::Config.standard()
+    let config   = scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = mixing)
+    let world    = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
+    let start    = spec.axles.front.z + PATCH_LEAD
+    let slabs    = Slabs(
         before = #alloc scenario_fixture::add_ground(&world, -500.0, start, config.ground_friction),
         patch  = #alloc scenario_fixture::add_ground(&world, start, start + PATCH_LENGTH, PATCH_FRICTION),
         after  = #alloc scenario_fixture::add_ground(&world, start + PATCH_LENGTH, 1100.0, config.ground_friction),
     )
-    let mut scenario = #alloc scenario_fixture::Scenario.stand_on(&mut allocator, world, spec, config, 0.0)
+    let mut scenario = #alloc scenario_fixture::Scenario.stand_on(world, vehicle, config, 0.0)
     #alloc scenario_fixture::roll(&scenario, PATCH_SPEED)
     let commands = car::wheel_commands(&spec, FULL_PEDAL)
     let trace    = #alloc scenario_fixture::run(&mut allocator, &mut scenario, commands, 3.0)
     return Crossing(run = scenario_fixture::Run(scenario = scenario, trace = trace), slabs = slabs)
 }
 
-// The mean deceleration from the first sample for which `first` holds to the last for which `inside` does, and how many
-// samples there were.
-struct Window {
-    deceleration: f32,
-    steps:        int,
+// A run of consecutive samples, `first` the index of the first, `steps` how many.
+struct Span {
+    first: int,
+    steps: int,
 }
 
-fn patch_window(trace: Array[scenario_fixture::Sample], patch: box3d::ShapeId) -> Window {
-    let mut first = trace[0]
-    let mut last  = trace[0]
-    let mut steps = 0
-    for sample in trace {
-        if all_on_only(sample, patch) {
-            if steps == 0 {
-                set first = sample
+// The index of its last sample; of an empty span, its first, so that indexing by it stays inside the trace.
+fn last_index(span: Span) -> int {
+    return if span.steps > 0 then span.first + span.steps - 1 else span.first
+}
+
+// The longest run of consecutive samples in which every wheel bears on `shape` and on nothing else: a deceleration measured
+// across a sample in which a wheel is on two shapes, or on another, is not the one shape's.
+fn longest_on(trace: Array[scenario_fixture::Sample], shape: box3d::ShapeId) -> Span {
+    let mut best      = Span(first = 0, steps = 0)
+    let mut run_first = 0
+    let mut run_steps = 0
+    for index in 0..trace.len() {
+        if all_on_only(trace[index], shape) {
+            if run_steps == 0 {
+                set run_first = index
             }
-            set last  = sample
-            set steps = steps + 1
+            set run_steps = run_steps + 1
+            if run_steps > best.steps {
+                set best = Span(first = run_first, steps = run_steps)
+            }
+        } else {
+            set run_steps = 0
         }
     }
-    return Window(deceleration = (scenario_fixture::speed(first) - scenario_fixture::speed(last)) / (last.time - first.time), steps = steps)
+    return best
 }
 
-// The deceleration from `RECOVERY_FROM` to `RECOVERY_TO` seconds after the last wheel leaves the patch for the far slab.
-fn recovery_window(trace: Array[scenario_fixture::Sample], after: box3d::ShapeId) -> Window {
-    let mut arrived: f32 = -1.0
-    for sample in trace {
-        if (arrived < 0.0) and all_on_only(sample, after) {
-            set arrived = sample.time
+// The mean deceleration from sample `first` to sample `last`.
+fn deceleration_over(trace: Array[scenario_fixture::Sample], first: int, last: int) -> f32 {
+    if last <= first {
+        return 0.0
+    }
+    return (scenario_fixture::speed(trace[first]) - scenario_fixture::speed(trace[last])) / (trace[last].time - trace[first].time)
+}
+
+// Whether some window of `WINDOW_STEPS` steps that begins in `span` and ends by sample `deadline` slows the car by `expected`
+// to within `share`.
+fn slows_by(trace: Array[scenario_fixture::Sample], span: Span, deadline: int, expected: f32, share: f32) -> bool {
+    for first in span.first..(deadline - WINDOW_STEPS + 1) {
+        if abs(deceleration_over(trace, first, first + WINDOW_STEPS) - expected) <= expected * share {
+            return true
         }
     }
-    if arrived < 0.0 {
-        return Window(deceleration = 0.0, steps = 0)
-    }
-    let begin  = scenario_fixture::at_time(trace, arrived + RECOVERY_FROM)
-    let ending = scenario_fixture::at_time(trace, arrived + RECOVERY_TO)
-    return Window(deceleration = (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), steps = int((ending.time - begin.time) * 60.0))
+    return false
 }
 
 fn mixed_steps(trace: Array[scenario_fixture::Sample]) -> f32 {
@@ -271,33 +344,53 @@ fn mixed_steps(trace: Array[scenario_fixture::Sample]) -> f32 {
     return count
 }
 
-pub #alloc fn brakes_on_a_patch(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+pub #alloc fn brakes_on_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let crossed  = #alloc crossing(&mut arena, spec, scenario_fixture::Mixing.Product)
-    let control  = #alloc crossing(&mut arena, spec, scenario_fixture::Mixing.Default)
+    let crossed  = #alloc crossing(&mut arena, vehicle, scenario_fixture::Mixing.Product)
+    let control  = #alloc crossing(&mut arena, vehicle, scenario_fixture::Mixing.Default)
+    let trace    = crossed.run.trace
     let gravity  = crossed.run.scenario.gravity
     let total    = 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)
     let patch_mu = car_spec::tyre_friction(&spec) * PATCH_FRICTION
-    let on_patch = patch_window(crossed.run.trace, crossed.slabs.patch)
-    let after    = recovery_window(crossed.run.trace, crossed.slabs.after)
+    let pedal    = theory_fixture::brake_deceleration(&spec, total)
     scenario_fixture::record("W3.4 effective friction on the patch", patch_mu)
-    scenario_fixture::record("W3.4 steps with all four wheels on the patch only", f32(on_patch.steps))
-    scenario_fixture::near(&mut report, "W3.4 deceleration on the patch", on_patch.deceleration, patch_mu * gravity, PATCH_SHARE)
-    scenario_fixture::near(&mut report, "W3.4 deceleration after the patch", after.deceleration, theory_fixture::brake_deceleration(&spec, total), RECOVERY_SHARE)
-    scenario_fixture::record("W3.4 steps in which a wheel bears on two shapes", mixed_steps(crossed.run.trace))
-    scenario_fixture::record("W3.4 control, Box3D's default mixing: deceleration on the patch", patch_window(control.run.trace, control.slabs.patch).deceleration)
+
+    // On the patch: the pedal's torque is more than the patch holds, so the wheels lock and the car slows at the patch's grip.
+    let on_patch = longest_on(trace, crossed.slabs.patch)
+    scenario_fixture::record("W3.4 samples with all four wheels on the patch only, in one run", f32(on_patch.steps))
+    scenario_fixture::check(&mut report, "W3.4 the patch window is at least six steps", on_patch.steps >= WINDOW_STEPS)
+    scenario_fixture::near(&mut report, "W3.4 deceleration on the patch", deceleration_over(trace, on_patch.first, last_index(on_patch)), patch_mu * gravity, PATCH_SHARE)
+    let locked_from = trace[on_patch.first + SETTLES_STEPS].time
+    scenario_fixture::within(&mut report, "W3.4 the surface of the fastest wheel on the patch as a share of the road's speed", surface_share(trace, spec.tyre.radius, Which.All, locked_from, trace[last_index(on_patch)].time), 0.0, LOCKED_BOUND)
+
+    // After it: within the deadline the pedal's deceleration is back and holds, on the far slab alone.
+    let after    = longest_on(trace, crossed.slabs.after)
+    let hold     = after.first + int(((RECOVERY_DEADLINE + RECOVERY_HOLDS) * f32(crossed.run.scenario.config.step_hz)) + 0.5)
+    let deadline = after.first + int((RECOVERY_DEADLINE * f32(crossed.run.scenario.config.step_hz)) + 0.5)
+    scenario_fixture::check(&mut report, "W3.4 the far slab holds all four wheels, alone, for the deadline and the half second after", last_index(after) >= hold)
+    scenario_fixture::check(&mut report, "W3.4 the pedal's deceleration is back by the deadline", slows_by(trace, after, deadline, pedal, RECOVERY_SHARE))
+    scenario_fixture::near(&mut report, "W3.4 deceleration in the half second after the deadline", deceleration_over(trace, deadline, min(hold, last_index(after))), pedal, RECOVERY_SHARE)
+    scenario_fixture::record("W3.4 steps in which a wheel bears on two shapes", mixed_steps(trace))
+    scenario_fixture::record("W3.4 control, Box3D's default mixing: deceleration on the patch", control_deceleration(control))
     scenario_fixture::record("W3.4 control: the geometric mean's prediction", sqrt(car_spec::tyre_friction(&spec) * PATCH_FRICTION) * gravity)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&crossed.run.scenario)
     scenario_fixture::destroy(&control.run.scenario)
 }
 
+// The control's deceleration over its longest run on the patch.
+fn control_deceleration(control: Crossing) -> f32 {
+    let on_patch = longest_on(control.run.trace, control.slabs.patch)
+    return deceleration_over(control.run.trace, on_patch.first, last_index(on_patch))
+}
+
 // ---- the runs --------------------------------------------------------------------------------------------------------------------
 
-// A car of `spec` rolling at `speed`, held under `command` for `seconds`.
-#alloc fn rolling(arena: *mut mem::Arena, spec: car_spec::CarSpec, command: command::Command, config: scenario_fixture::Config, speed: f32, seconds: f32) -> scenario_fixture::Run {
+// A car of `vehicle` rolling at `speed`, held under `command` for `seconds`.
+#alloc fn rolling(arena: *mut mem::Arena, vehicle: car::Vehicle, command: command::Command, config: scenario_fixture::Config, speed: f32, seconds: f32) -> scenario_fixture::Run {
     let mut allocator = mut arena.allocator()
-    let commands = car::wheel_commands(&spec, command)
-    return #alloc scenario_fixture::Run.held(&mut allocator, spec, config, scenario_fixture::Start(hang = 0.0, speed = speed), commands, seconds)
+    let commands = car::wheel_commands(&vehicle.spec, command)
+    return #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, scenario_fixture::Start(hang = 0.0, speed = speed), commands, seconds)
 }

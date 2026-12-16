@@ -1,8 +1,12 @@
 // The box car of the wheel joint fixture (W, DESIGN.md "The box car"): the 4x4's figures as S2's golden has them, on a
 // chassis that is one tub and four sphere wheels, so that what a scenario measures is the wheel seam and not the 4x4's
-// geometry. One removable file: the scenarios take a car spec as data, so deleting this file and the test that names it
-// leaves them standing.
+// geometry. One removable file: the scenarios take a vehicle as data, a spec and the chassis' rigid, so deleting this file
+// and the tests that name it leaves them standing.
+import "std/vecmath"
 import "content/car_spec"
+import "content/mass"
+import "content/sidecar"
+import "sim/car"
 
 pub let TEXT = """
 {
@@ -11,9 +15,7 @@ pub let TEXT = """
     "centre": [0.0, 0.659, 0.084],
     "inertia": [2879.0, 2972.0, 582.0],
     "friction": 0.5,
-    "tub_half": [0.30, 0.30, 2.2],
-    "tub_at": [0.0, 0.62, -0.2],
-    "cites": "S2's golden of the 4x4 (chassis 1580.6 kg without its four wheels, whole car 1687.0 kg), x zeroed, inertia by S2's box method; the tub is the box car's own, sized to clear the tyres and put where the 4x4's body is"
+    "cites": "S2's golden of the 4x4 (chassis 1580.6 kg without its four wheels, whole car 1687.0 kg), x zeroed, inertia by S2's box method"
   },
   "tyre": {
     "mass_kg": 26.6,
@@ -52,11 +54,32 @@ pub let TEXT = """
     "torque_per_wheel": 490.0,
     "traction_torque_per_wheel": 2762.0,
     "target_speed": 40.0,
-    "cites": "skelly's classic_4x4 engine peak 400 N m through third gear 1.4 and high range with final drive 3.5, over four wheels, 400 x 4.9 / 4 = 490 N m, constant as a joint motor takes it; the traction run asks for 3.5 times it, 2762 N m, beyond what the tyre holds"
+    "cites": "skelly's classic_4x4 engine peak 400 N m over four wheels: 400 x 1.4 x 3.5 / 4 = 490 N m in third gear and high range with final drive 3.5, constant as a joint motor takes it; the traction run is first gear in low range, 400 x 2.9 x 2.7213 x 3.5 / 4 = 2762 N m, beyond what the tyre holds"
   }
 }
 """
 
+// The box the chassis collides with: the tub, sized to clear the tyres and put where the 4x4's body is.
+pub struct Tub {
+    pub half: vecmath::Vec3,   // half extents
+    pub at:   vecmath::Vec3,   // its centre, in the chassis' frame
+}
+
+pub let TUB = Tub(half = vecmath::Vec3(0.30, 0.30, 2.2), at = vecmath::Vec3(0.0, 0.62, -0.2))
+
 #alloc pub fn spec(allocator: *mut mem::Allocator) -> car_spec::CarSpec {
     return car_spec::CarSpec.parse(mut allocator, TEXT) orelse err { panic("the box car's spec is refused: ${err}") }
+}
+
+// The chassis of `spec` as a rigid whose one box is `tub`: the mass data the spec states, the shape the box car gives it.
+pub #alloc fn chassis_of(allocator: *mut mem::Allocator, spec: *car_spec::CarSpec, tub: Tub) -> mass::Rigid {
+    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, 1)
+    mut boxes.push(mut allocator, sidecar::Box(min = tub.at - tub.half, max = tub.at + tub.half))
+    return mass::Rigid(mass_kg = spec.chassis.mass_kg, centre = spec.chassis.centre, inertia = spec.chassis.inertia, boxes = boxes)
+}
+
+// The box car: its spec and its tub.
+pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
+    let spec = #alloc spec(mut allocator)
+    return car::Vehicle(spec = spec, chassis = #alloc chassis_of(mut allocator, &spec, TUB))
 }

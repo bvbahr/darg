@@ -19,7 +19,6 @@ pub let STEP_HZ = 60
 pub struct Config {
     pub step_hz:         int,
     pub sub_steps:       int,   // 0 keeps the shipped settings'
-    pub sleep:           bool,
     pub ground_friction: f32,
     pub slope:           f32,   // radians; the car rolls down it, towards +z
     pub mixing:          Mixing,
@@ -32,13 +31,13 @@ pub enum Mixing {
 }
 
 pub fn Config.standard() -> Config {
-    return Config(step_hz = STEP_HZ, sub_steps = 0, sleep = false, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product)
+    return Config(step_hz = STEP_HZ, sub_steps = 0, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product)
 }
 
 // The standard config stepped `step_hz` times a second.
 pub fn Config.stepped_at(step_hz: int) -> Config {
     let standard = Config.standard()
-    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, sleep = standard.sleep, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing)
+    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing)
 }
 
 pub struct Scenario {
@@ -54,7 +53,6 @@ pub fn settings_of(allocator: *mut mem::Allocator, config: Config) -> world_sett
     let mut settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS) orelse err {
         panic("the shipped world settings are refused: ${err}")
     }
-    set settings.sleep = config.sleep
     if config.sub_steps > 0 {
         set settings.sub_steps = config.sub_steps
     }
@@ -97,17 +95,17 @@ pub #alloc fn add_slab(world: *physics_world::PhysicsWorld, centre: vecmath::Vec
     return (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the slab was refused")
 }
 
-// A car of `spec` standing on the ground of a world of `config` with its chassis' origin at `at`, let down from `hang`
+// A car of `vehicle` standing on the ground of a world of `config` with its chassis' origin at `at`, let down from `hang`
 // above its rest.
-pub #alloc fn Scenario.build(allocator: *mut mem::Allocator, spec: car_spec::CarSpec, config: Config, hang: f32) -> Scenario {
+pub #alloc fn Scenario.build(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
     let world = #alloc create_world(mut allocator, config)
-    return #alloc Scenario.stand_on(mut allocator, world, spec, config, hang)
+    return #alloc Scenario.stand_on(world, vehicle, config, hang)
 }
 
 // The same on a world the caller has made, with its own ground.
-pub #alloc fn Scenario.stand_on(allocator: *mut mem::Allocator, world: physics_world::PhysicsWorld, spec: car_spec::CarSpec, config: Config, hang: f32) -> Scenario {
+pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
     let at  = vecmath::Vec3(0.0, hang, 0.0)
-    let car = (#alloc car::Car.build(&world, mut allocator, spec, at, hang)) orelse err {
+    let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
         panic("the car was refused: ${err}")
     }
     return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0)
@@ -184,9 +182,9 @@ pub struct Run {
     pub trace:    Array[Sample],
 }
 
-// A car of `spec` begun as `start`, driven by `commands` held for `seconds`.
-pub #alloc fn Run.held(allocator: *mut mem::Allocator, spec: car_spec::CarSpec, config: Config, start: Start, commands: [car::WHEELS]wheel::WheelCommand, seconds: f32) -> Run {
-    let mut scenario = #alloc Scenario.build(mut allocator, spec, config, start.hang)
+// A car of `vehicle` begun as `start`, driven by `commands` held for `seconds`.
+pub #alloc fn Run.held(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, start: Start, commands: [car::WHEELS]wheel::WheelCommand, seconds: f32) -> Run {
+    let mut scenario = #alloc Scenario.build(mut allocator, vehicle, config, start.hang)
     #alloc roll(&scenario, start.speed)
     let trace = #alloc run(mut allocator, &mut scenario, commands, seconds)
     return Run(scenario = scenario, trace = trace)
@@ -224,6 +222,15 @@ pub fn roll_of(sample: Sample) -> f32 {
 // Speed along the car's own forward.
 pub fn speed(sample: Sample) -> f32 {
     return vecmath::dot(sample.velocity, forward_of(sample))
+}
+
+// The whole car's momentum: the chassis' and the four wheels', each its mass times its centre's velocity.
+pub fn momentum(sample: Sample, spec: *car_spec::CarSpec) -> vecmath::Vec3 {
+    let mut total = sample.velocity * spec.chassis.mass_kg
+    for state in sample.wheels {
+        set total = total + (state.velocity * spec.tyre.mass_kg)
+    }
+    return total
 }
 
 pub fn degrees(radians: f32) -> f32 {
