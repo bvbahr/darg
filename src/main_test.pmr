@@ -483,10 +483,12 @@ let CAR_SHARE_MOST  = 0.15
     for opening in [Opening.Chase, Opening.Orbit] {
         let viewer = opened_with(&world.course, content.tunings(), opening) orelse panic("the view does not open")
         let seen   = viewer.placed_behind(car.chassis, content.tunings())
+        let wanted = if opening as Opening.Orbit then camera_rig::Shown.Orbit else camera_rig::Shown.Chase
+        assert(seen.shown == wanted, "the opening asked for does not show the view it names")
         let camera = camera_of(seen, &shown, content, car.chassis, frame)
         let drawn  = Drawn(view = &view, frame = frame, camera = camera, car = car, targets = poses)
         let centre = pixel_of(vecmath::project(camera.view_projection, shown.centre_at(car.chassis)), frame)
-        if seen.shown == camera_rig::Shown.Orbit {
+        if opening as Opening.Orbit {
             // The orbit camera turns about the moved car's centre, whichever camera `camera_of` was to pick: the centre
             // projects to the middle of the viewport, and the centre where the car was launched does not, so a chase
             // camera standing in for it, or an orbit about the launch, fails.
