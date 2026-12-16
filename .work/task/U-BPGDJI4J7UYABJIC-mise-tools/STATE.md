@@ -47,6 +47,7 @@ astra reviews; the owner judges the survey below (python3 and the git/curl/tar/s
 - mise.lock: version and checksum per tool for linux-x64, linux-arm64, macos-arm64, macos-x64 (`mise lock --platform ...`). CI jobs install with MISE_LOCKED=true, so a tool the lock lacks fails.
 - node: pinned in mise.toml; the shadow-wasm job installs only node (`install_args: node`) from the lock and runs `mise run shadow-wasm`; the main job installs and checks the whole set. Locked mode is set in CI only (MISE_LOCKED in the workflows), not in mise.toml.
 - Workflows, hook, README and AGENTS.md call no `bash mise-tasks/...` or `mise exec`. The hook runs `mise run check` from the checkout with `DARG_CHECK_TREE` naming its copy of what is staged; the task, tools and environment come from the checkout, its inputs from the copy, and the copy's own mise.toml is never used. The hook also refuses when mise.toml, mise-tasks/toolchain or mise-tasks/check differ from what is staged.
+- Hook isolation, both ways, through real commit attempts: a badly formatted src/darg.goose staged with the working copy restored to good was refused (`goose format --check` named src/darg.goose, exit 1); the good version staged with the working copy badly formatted committed (this commit), the unstaged edit neither hiding nor causing a failure.
 - `mise run check` and `mise run test` pass.
 
 ## Harvest
