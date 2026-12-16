@@ -89,6 +89,31 @@ pub fn suspension_estimate(spring: Spring, travel: f32, rate: f32, gravity: f32)
     return ((spring.stiffness * travel) + (spring.damping * rate)) + (spring.mass_kg * gravity)
 }
 
+// The normal impulse that Box3D kept for the wheel's contacts, in newton seconds: the last sub-step's running impulse. It
+// is the step's whole impulse only when the world runs one sub-step, and reads nothing on a rolling wheel at the shipped
+// count (W1), so the caller must be sure of the count: only a fixture with one sub-step takes it, as a reference.
+pub fn last_sub_step_normal_impulse(wheel: *Wheel) -> f32 {
+    let null = box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = NO_SHAPE,
+        shape_id_b     = NO_SHAPE,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+    let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
+    let found = int(#unsafe box3d::body_get_contact_data(wheel.body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    let mut impulse: f32 = 0.0
+    for i in 0..found {
+        for index in 0..int(contacts[i].manifold_count) {
+            let manifold = #unsafe box3d::manifold_at(contacts[i], index)
+            for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
+                set impulse = impulse + manifold.points[slot].normal_impulse
+            }
+        }
+    }
+    return impulse
+}
+
 // The most shapes a wheel's contacts are told apart by.
 pub let CONTACT_SHAPES = 4
 

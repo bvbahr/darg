@@ -48,6 +48,12 @@ pub fn Config.never_sleeping() -> Config {
     return Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = Sleeping.Off)
 }
 
+// The standard config stepped `step_hz` times a second in one sub-step, the world the contact reference reads in.
+pub fn Config.single_sub_step(step_hz: int) -> Config {
+    let standard = Config.standard()
+    return Config(step_hz = step_hz, sub_steps = 1, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = standard.sleeping)
+}
+
 // The standard config stepped `step_hz` times a second.
 pub fn Config.stepped_at(step_hz: int) -> Config {
     let standard = Config.standard()
@@ -150,10 +156,24 @@ pub struct Sample {
     pub at:                 vecmath::Vec3,
     pub turn:               vecmath::Quat,
     pub velocity:           vecmath::Vec3,
-    pub spin:               vecmath::Vec3,    // the chassis' angular velocity
+    pub spin:               vecmath::Vec3,      // the chassis' angular velocity
     pub wheels:             [car::WHEELS]wheel::WheelState,
-    pub resultant:          car::Resultant,   // the ground's force on the car in the step that ended here
-    pub chassis_on_a_wheel: bool,             // whether the chassis touches a wheel, which its joints turn off
+    pub resultant:          car::Resultant,     // the ground's force on the car in the step that ended here
+    pub chassis_on_a_wheel: bool,               // whether the chassis touches a wheel, which its joints turn off
+    pub contact_loads:      [car::WHEELS]f32,   // each wheel's contact normal impulse over the step, in newtons: see `reference_load`
+    pub contact_reference:  bool,               // whether the world ran one sub-step, the only count for which contact_loads is read
+}
+
+// A wheel's contact load over the step, from Box3D's own contact impulse: a reference for a fixture and no reading of the
+// car. It is right only where the world ran one sub-step, so that the impulse the manifold keeps covers the whole step (the
+// control of the task per-sub-step-impulse: each wheel's equals its static load and they sum to the resultant at 15 m/s);
+// at the shipped sub-step count the manifold keeps the last sub-step's, which is nothing on a rolling wheel. It does not
+// generalise from one sub-step to the shipped count, and a fixture that reads it at any other count is refused.
+pub fn reference_load(sample: Sample, place: suspension::Place) -> f32 {
+    if not sample.contact_reference {
+        panic("the contact load is a reference of a world of one sub-step; this one ran another count")
+    }
+    return sample.contact_loads[int(place)]
 }
 
 pub fn sample(scenario: *Scenario) -> Sample {
@@ -164,6 +184,14 @@ pub fn sample(scenario: *Scenario) -> Sample {
     } else {
         car::resultant(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world), scenario.road_up)
     }
+    let single = scenario.world.settings.sub_steps == 1
+    let mut contact_loads = [car::WHEELS]f32(fill = 0.0)
+    if single {
+        let period = physics_world::period(&scenario.world)
+        for i in 0..car::WHEELS {
+            set contact_loads[i] = wheel::last_sub_step_normal_impulse(&scenario.car.wheels[i]) / period
+        }
+    }
     return Sample(
         time               = time(scenario),
         at                 = at.p,
@@ -173,6 +201,8 @@ pub fn sample(scenario: *Scenario) -> Sample {
         wheels             = car::read(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world)),
         resultant          = resultant,
         chassis_on_a_wheel = car::chassis_touches_a_wheel(&scenario.car),
+        contact_loads      = contact_loads,
+        contact_reference  = single,
     )
 }
 
