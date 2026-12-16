@@ -39,6 +39,7 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - astra's six findings verified against pomar's load.c (project-relative paths opened as written; imported modules' _test files loaded in test builds) and Box3D (body.c wakes on nonzero velocity; B3_MAX_WORKERS 32) and fixed in the same PR
 - tools/check-imports backstop: the sim's main and test programs built by pomar from the admitted files pass the lists; backstop-divergent shows a getpid pomar declares that the blinded lexical check missed is refused
 - Scope of tools/check-imports (also in its header): a guard against accidental reach and toolchain drift, not against deliberately obfuscated source; lexical check first, pomar-output backstop the authority, native Linux debug and release only. The backstop builds in a fresh folder with a std of the listed modules and an empty vendor, POMAR_KEEP_ALL=1, requires exit 0 and every shard, runs no test; fixtures: an uncalled public wrapper of getpid (backstop-divergent), an unreviewed declarations-only module (backstop-unreviewed), both through tools/fixtures/blind-check-imports.py, a test-only driver the real check never reads
+- W0-W4 merged as 3ed7de0: box car passes W0 to W4; Goose spec recorded; load estimate 26% off momentum (W5 dynamic loads wait on B-QOJYAXTBI3VQBXD5)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
