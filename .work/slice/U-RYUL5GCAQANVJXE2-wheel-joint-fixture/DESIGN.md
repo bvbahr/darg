@@ -195,7 +195,7 @@ This inventory is the slice's working detail. Each line is a Goose test at d4e4f
 |---|---|
 | axes: A's x slide, B's z spin, A's x steer (L-7GPZS5R3EZML2HV3) | W0 axes and signs |
 | spring on the reduced mass; ring at 1.87 Hz and 0.69 (L-7G…) | W1 ring-down |
-| spin clamp at a quarter turn per step (L-7G…) | W2 the clamp's negative control |
+| spin clamp at an eighth of a turn per step (L-7G…) | W2 the clamp's negative control |
 | doubled warm-start with steering off (L-7G…) | W2 constant drive with steering off, measured, against the steered wheels' 1.000 |
 | zero-limit steering holds loaded rear wheels within 0.07 degrees (L-7G…) | W5.2 and W5.3 rear steering error, gated at 0.05 and 0.5 degrees |
 | spin runs ahead of the road by about 9 % at 60 Hz and 1.5 % at 240 Hz (L-7G…) | W2.1 spin lead at both rates |
