@@ -16,6 +16,9 @@ libc6-dev
 curl
 ca-certificates
 python3
+# The hooks check a commit from before mise with its own tools/check, whose tools/reuse makes a virtualenv; drop this
+# with that fallback (.githooks/lib, run_checks).
+python3-venv
 # mise-tasks/headless opens darg's window on a virtual display, where Mesa draws in software: xvfb-run needs xauth,
 # and Mesa's llvmpipe driver comes in libgl1-mesa-dri, which a bare install leaves out.
 xvfb

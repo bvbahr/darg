@@ -15,7 +15,7 @@ refs:
 - `pomar --version` prints only 'pomar 0.1.0', so the commit in the pin is provenance; nothing in the archive confirms it. The archive's sha256 is the check.
 - `pomar test` takes the project folder only: a single module file fails with 'cannot read module …', since imports resolve from the file's folder.
 - A folder module (src/render) shares private names across its files; its tests are its _test files.
-- pomar's C object cache follows XDG_CACHE_HOME, which tools/env points under DARG_BUILD.
+- pomar's C object cache follows XDG_CACHE_HOME, which mise.toml points under DARG_BUILD.
 
 ## Why it matters
 Evidence for the evaluation's toolchain dimension, pomar alone. It is why the pin's digest, not the version, is what tools/pomar verifies, and why every tool hands pomar src rather than a file.

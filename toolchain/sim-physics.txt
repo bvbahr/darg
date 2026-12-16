@@ -7,7 +7,7 @@
 module ../physics/box3d
 module ../physics/exact   # exact signs of an inertia, imported by the binding
 
-library physics/lib/libbox3d.a   # Box3D, built by physics/box3d.sh
+library physics/lib/libbox3d.a   # Box3D, built by mise-tasks/box3d
 library pthread                  # Box3D's worker threads
 library m                        # libm
 

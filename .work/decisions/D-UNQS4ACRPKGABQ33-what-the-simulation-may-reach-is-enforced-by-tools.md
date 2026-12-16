@@ -23,4 +23,4 @@ Every file under src/sim and src/content, tests included, may import only module
 A denylist passes every std module added later unread. A foreign function bypasses imports altogether, and the prelude reaches every file without an import. Naming each foreign call makes a pomar bump that adds a clock or file read anywhere the simulation can reach fail the check until someone reads it.
 
 ## Consequences
-- A pomar bump re-reviews the list; tools/test-check-imports keeps fixtures for each way round the check.
+- A pomar bump re-reviews the list; mise run test-check-imports keeps fixtures for each way round the check.

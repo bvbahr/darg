@@ -16,16 +16,22 @@ in_hook() {
     fi
 }
 
-# The copies the hooks check live under the checkout's TMPDIR, which mise sets (mise.toml). mise runs here, in the
+# The copies the hooks check live under TMPDIR, which mise sets and makes (mise.toml). mise runs here, in the
 # checkout, because it trusts only the checkout's configuration, never a copy's.
 tmpdir=$(mise x -- printenv TMPDIR)
-mkdir -p "$tmpdir"
 
-# run_checks SNAPSHOT runs the checks of a copy of a commit, with the tools the checkout's mise installs. A copy from
-# before mise has the checks as scripts of its own.
+# run_checks SNAPSHOT runs the checks of a copy of a commit, with the tools the checkout's mise installs. Those are the
+# checkout's pins, not the copy's, so a copy whose pins differ is refused: its checks would run with other tools than
+# the commit names. A copy from before mise has the checks as scripts of its own, with their own tools.
 run_checks() {
-    local snapshot=$1
+    local snapshot=$1 pin
     if [[ -x $snapshot/mise-tasks/check ]]; then
+        for pin in mise.toml mise.lock .mise/locks; do
+            diff --recursive --brief "$repo/$pin" "$snapshot/$pin" >/dev/null 2>&1 || {
+                echo "$(basename "$0"): $pin is not the same in the checkout and in what is being checked, and the checks run with the checkout's tools; stage or drop the edit, or check out the commit being pushed and install its tools: mise install --locked" >&2
+                exit 1
+            }
+        done
         mise x -- bash -c 'cd "$1" && exec mise-tasks/check' check "$snapshot"
     else
         "$snapshot/tools/check"

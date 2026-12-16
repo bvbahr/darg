@@ -24,9 +24,6 @@ jobs:
     container:
       # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt.
       image: debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-    env:
-      # mise's github backend downloads the pinned compiler with this token, which lifts the anonymous API limit.
-      GITHUB_TOKEN: ${{ github.token }}
     steps:
       # Everything darg fetches or builds goes under a path the runner can write. The runner context is not
       # available to job-level env, so the path is exported here for every later step.
@@ -38,9 +35,13 @@ jobs:
         run: apt-get update && apt-get install --yes --no-install-recommends git ca-certificates
 
       # physics/box3d is Box3D, a submodule; the scripts run git in it, and the workspace belongs to the runner.
+      # The history is fetched whole: the hooks' test checks a commit from before mise, which a shallow clone lacks.
+      # No step pushes, so the token is not left in the checkout's git config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Let git read the checkout
         run: git config --global --add safe.directory '*'
@@ -70,9 +71,13 @@ jobs:
           tar --extract --gzip --file "$RUNNER_TEMP/mise.tar.gz" --directory /opt
           echo /opt/mise/bin >> "$GITHUB_PATH"
 
-      # pomar and the licence linter, at the versions and checksums mise.lock holds.
+      # pomar and the licence linter, at the versions and checksums mise.lock holds: --locked fails an install that
+      # finds no checksum or no pre-resolved URL for a tool, where a plain one would record the download's and rewrite
+      # the lock. The token, for mise's calls to GitHub, is this step's alone.
       - name: Install the pinned tools
-        run: mise trust && mise install
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise trust && mise install --locked
 
       - name: Static checks
         run: mise run check
@@ -82,6 +87,7 @@ jobs:
       - name: Test the import check and the hooks
         run: |
           mise run test-check-imports
+          mise run test-env
           mise run test-hooks
           mise run test-fetch
 

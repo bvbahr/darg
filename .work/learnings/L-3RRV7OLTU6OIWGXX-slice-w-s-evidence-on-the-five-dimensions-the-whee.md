@@ -16,7 +16,7 @@ Slice W (the wheel joint fixture) was delivered as the first pull request (impor
 
 - **Toolchain.**
   - pomar: a relative import may leave the project folder, so physics/ is a project of its own (see the record on the import boundary); the sim's import check needed the compiler's emitted C as its backstop because a copied lexer drifted six times. The first PR's CI had to build Box3D before the headless tests, since the sim's tests now link it.
-  - Box3D: built as an archive by physics/box3d.sh; nothing new.
+  - Box3D: built as an archive by mise-tasks/box3d; nothing new.
 - **Development friction.**
   - pomar: the checker's rules (no bare bool arguments, constructors named Type.fn, a let mut never changed, a block's return leaving the function) cost edits but were caught before a run; a test file shares its module's names but needs its own imports, and #alloc and #unsafe must mark every call that reaches them, tests included. The friction itself was not measured.
   - Box3D: the largest cost was finding what the solver does, not writing the calls: the joint's spring is a soft constraint on the reduced mass, the spin motor is applied twice when steering is off, and the motor setters do not wake a sleeping body (L-HPUD5ELI44L7FVME, L-IC5C5BYVPS33XTCL).

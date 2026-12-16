@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+#MISE description="Test the environment mise gives the tasks: the build folders are made on a first run, and a build folder that is relative or inside the checkout is refused"
+set -euo pipefail
+shopt -s inherit_errexit
+
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+work=$(mktemp -d "$TMPDIR/test-env.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$repo"
+
+failed=0
+fail() {
+    echo "test-env: $*" >&2
+    failed=1
+}
+
+# A build root that does not exist yet: whatever reads the folders first finds them there, through mise x as through a task.
+build=$work/not/yet/made
+got=$(DARG_BUILD=$build mise x -- bash -c 'test -d "$XDG_CACHE_HOME" && test -d "$TMPDIR" && mktemp -d "$TMPDIR/probe.XXXXXX" && xvfb-run -a true && echo "$XDG_CACHE_HOME"') \
+    || fail "a first run in a build root that does not exist failed"
+[[ $got == *"$build/cache" ]] || fail "XDG_CACHE_HOME was not under the build root: $got"
+
+for refused in relative/build "$repo/out"; do
+    if DARG_BUILD=$refused mise x -- true >"$work/out" 2>&1; then
+        fail "DARG_BUILD=$refused was accepted"
+    elif ! grep --quiet 'darg-env' "$work/out"; then
+        fail "DARG_BUILD=$refused was refused without saying why: $(<"$work/out")"
+    fi
+done
+exit "$failed"

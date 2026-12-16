@@ -12,5 +12,5 @@ S1's window criterion was shown headless: Xvfb with Mesa, scripted commands, vir
 - The owner has run dist/darg from a release build on a real display and steered the stand-in with the keyboard and with a gamepad, plugged in before and after start
 
 ## Notes
-- From slice U-AX4RWFYEIX2RPTSY (S1). Build with tools/build --release; content/controls.json names the keys and axes.
+- From slice U-AX4RWFYEIX2RPTSY (S1). Build with `mise run build --release`; content/controls.json names the keys and axes.
 - Input (U-BEUYFN5P5LVGUY4I) added for the owner's drive: the keyboard steering's feel (0.35 s rise, 0.2 s fall, half lock at 20 m/s, content/tuning.json input) and the pad's layout (south handbrake, north reset, start restart, right stick turn and recentre, d-pad zoom).

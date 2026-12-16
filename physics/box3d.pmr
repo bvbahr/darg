@@ -1,5 +1,5 @@
 // Box3D, bound through extern with no C of its own: the calls the wheel-joint proof and W0 make, and the
-// structs they pass. Box3D is the revision pinned in physics/box3d, built by physics/box3d.sh into
+// structs they pass. Box3D is the revision pinned in physics/box3d, built by mise-tasks/box3d into
 // physics/lib/libbox3d.a, single precision, so b3Pos is a b3Vec3 and a b3WorldTransform a b3Transform.
 //
 // Layout is C's, field for field; binding_test.pmr compares sizes, offsets and default values with C's, so a

@@ -155,6 +155,41 @@ expect "a commit that cannot be walked" fails run_hook origin "$remote" \
 expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :side
 checked "a deletion"
 
+# The checks run with the checkout's tools, so a commit whose pins are not the checkout's is refused, as is an edit to
+# a pin that is not committed (pre-commit checks a copy of the index, so the working tree's edit would go unseen).
+run_in_clone() { (cd "$clone" && "$@"); }
+lockfiles=("$clone"/.mise/locks/*/*/uv.lock)
+pins=(mise.toml mise.lock "${lockfiles[0]#"$clone"/}")
+for index in "${!pins[@]}"; do
+    pin=${pins[index]}
+    branch=pinned-$index
+    named=$pin   # the refusal names a lock's folder, not the file in it
+    [[ $pin == .mise/locks/* ]] && named=.mise/locks
+    git -C "$clone" switch --quiet -c "$branch" main
+    echo "# another pin" >>"$clone/$pin"
+    commit "pinned $pin"
+    git -C "$clone" switch --quiet main
+    expect "pushing a commit that edits $pin" fails git -C "$clone" push --quiet origin "$branch"
+    grep --quiet "$named is not the same" "$work/out" || fail "the refusal for $pin did not name it: $(<"$work/out")"
+    echo "# another pin" >>"$clone/$pin"
+    expect "committing with an unstaged edit to $pin" fails run_in_clone .githooks/pre-commit
+    grep --quiet "$named is not the same" "$work/out" || fail "the pre-commit refusal for $pin did not name it: $(<"$work/out")"
+    git -C "$clone" checkout --quiet -- "$pin"
+done
+: >"$work/dp.log"
+
+# A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the
+# real ones, of the last commit before the move, pushed from a checkout at main so that its own hooks are the ones run.
+premise=5898ec1
+git -C "$repo" cat-file -e "$premise^{commit}" 2>/dev/null || fail "$premise, the last commit before mise, is not in this clone's history"
+git -C "$clone" switch --quiet --orphan before-mise
+git -C "$repo" archive "$premise" | tar --directory "$clone" --extract --no-same-owner
+tar --directory "$repo" --exclude=.git --create physics/box3d | tar --directory "$clone" --extract --no-same-owner
+commit before-mise
+git -C "$clone" switch --quiet main
+expect "pushing a commit from before mise" ok git -C "$clone" push --quiet origin before-mise
+checked "a commit from before mise" before-mise
+
 # The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
 # checkout has out. A second clone has a two-revision toy submodule, and a mise-tasks/check that logs the revision it
 # finds in the snapshot; the checkout is kept at the other revision, so a hook that read the checkout would log it.
@@ -224,13 +259,6 @@ second_commit pinned-two
 checkout "$one"
 expect "pushing commits that pin two revisions" ok git -C "$second" push --quiet origin main
 logged "pushing two gitlinks" one two
-
-# A commit from before mise has the checks as scripts of its own, which run as they are.
-mv "$second/mise-tasks/check" "$second/tools/check"
-git -C "$second" add --all tools mise-tasks
-second_commit before-mise
-expect "pushing a commit from before mise" ok git -C "$second" push --quiet origin main
-logged "pushing a commit from before mise" two
 
 # A gitlink the checkout cannot supply blocks the push, and says how to mend it.
 pin "$absent"

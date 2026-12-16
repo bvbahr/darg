@@ -15,7 +15,7 @@ You need [mise](https://mise.jdx.dev), which installs the pinned pomar compiler 
 
 ```sh
 mise run install-packages   # the system packages on Debian 13 (prints the sudo command when you are not root)
-mise trust && mise install  # the pinned tools, checked against mise.lock
+mise trust && mise install --locked  # trust comes first, before any task; the pinned tools, refused unless mise.lock checks them
 git submodule update --init # Box3D
 git config extensions.worktreeConfig true   # once per clone, so each worktree can run its own hooks
 mise run install-hooks      # once per worktree: pre-commit and pre-push run the checks and dp check
