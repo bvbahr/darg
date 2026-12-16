@@ -1,3 +1,8 @@
 // The alias keeps its own place: pomar resolves a relative import of physics_world from extras/deep/sim, so
 // its own ../../physics/box3d would open whatever lies two folders above the alias. Outside src/, so no walk sees it.
 import "../extras/deep/sim/physics_world"
+
+import """
+../extras/deep/sim/physics_world"""
+import "sim\x2fphysics_world"
+import "sim/physics world"

@@ -31,6 +31,9 @@ import re
 import sys
 
 PROTECTED = ("sim", "content")
+# An import path is read the way pomar's lexer reads a plain string: no escape, no raw, triple-quoted or
+# interpolated form, no space, so what this check reads is the path pomar opens.
+IMPORT_PATH = re.compile(r"[A-Za-z0-9_./-]+")
 # The tree whose modules may import the physics binding.
 PHYSICS_IMPORTERS = ("sim",)
 # Where the binding's modules are, from the project folder: beside it, not in it.
@@ -74,7 +77,7 @@ def _scan(text, i, out, closing):
             close = text.find('"""', i + 3)
             if close < 0:
                 raise Unreadable(f"line {_line(text, i)}: unterminated raw string")
-            out.append(("string", text[i + 3 : close], _line(text, i)))
+            out.append(("string", None, _line(text, i)))   # pomar drops its opening newline and its indentation
             i = close + 3
         elif c == '"':
             i = _string(text, i, out)
@@ -159,8 +162,8 @@ def imports(toks):
     for at, (kind, value, line) in enumerate(toks):
         if kind == "word" and value == "import":
             following = toks[at + 1] if at + 1 < len(toks) else None
-            readable = following is not None and following[0] == "string" and following[1] is not None
-            found.append((following[1] if readable else None, line))
+            path = following[1] if following is not None and following[0] == "string" else None
+            found.append((path if path is not None and IMPORT_PATH.fullmatch(path) else None, line))
     return found
 
 
@@ -385,7 +388,7 @@ def normal_form(imported, importer, project, physics):
 def verdict(imported, importer, project, allowed, physics):
     """Why the simulation's file importer may not import imported, or None when it may."""
     if imported is None:
-        return "write it as a plain string, with no escape or ${...}, so this check can read it"
+        return "write it as a plain one-line \"...\" of letters, digits and _ . / - only, so this check can read it"
     if imported.startswith("std/"):
         return None if imported in allowed else f"{imported} is not a reviewed std module"
     logical, canonical = normal_form(imported, importer, project, physics)
@@ -409,7 +412,7 @@ def spelling_verdict(imported, importer, project, physics):
     import of it gets. Every project import therefore stays inside the project and is its own normal form,
     and the physics binding is reached only by the simulation's files."""
     if imported is None:
-        return "write it as a plain string, with no escape or ${...}, so this check can read it"
+        return "write it as a plain one-line \"...\" of letters, digits and _ . / - only, so this check can read it"
     if imported.startswith(("std/", "vendor/")):
         if {".", ".."} & set(imported.split("/")):
             return "a library path has no . or .. component"

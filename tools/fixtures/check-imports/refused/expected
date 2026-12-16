@@ -2,7 +2,7 @@ src/sim/linked: a symbolic link: pomar would open what it points to
 src/content/deep/files.pmr:1: import "std/os": std/os is not a reviewed std module
 src/sim/layout.pmr:2: import "std/time": std/time is not a reviewed std module
 src/sim/layout.pmr:3: import "std/os": std/os is not a reviewed std module
-src/sim/layout.pmr:5: import an unreadable path: write it as a plain string, with no escape or ${...}, so this check can read it
+src/sim/layout.pmr:5: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
 src/sim/native.pmr:2: #c_source: a simulation module may not reach foreign code
 src/sim/native.pmr:3: #framework: a simulation module may not reach foreign code
 src/sim/native.pmr:4: #library: a simulation module may not reach foreign code
