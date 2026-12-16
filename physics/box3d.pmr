@@ -551,40 +551,47 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
 // Exact arithmetic for the sign of an inertia's principal minors. Tolerances do not converge (L-BGCBYZ5BKXKDSMUQ): any
 // allowance admits a tensor that Box3D then installs and that is indefinite, so the signs are decided exactly. The entries
 // are f32, so a product of two is exact in f64 and the sign of a 2x2 minor survives its one rounded subtraction; the
-// determinant is a sum of triple products, which two f64 hold exactly (`Pair.triple_of`), and the sign of a sum of f64s is read
-// off an exact expansion of it (`sign_of_sum`). The products are the Dekker-split kind, exact where nothing rounds
-// twice: no fused multiply-add may replace the split's multiply-then-subtract, as x86-64's baseline never does.
-struct Pair { hi: f64, lo: f64 }   // hi + lo, exactly
+// determinant is a sum of triple products, each held exactly as the four exact products of its halves (`product_terms`),
+// and the sign of a sum of f64s is read off an exact expansion of it (`sign_of_sum`).
+//
+// The C compiler fuses a product into the sum it feeds (fma) where the target has one and the flags allow it, which is
+// no matter to a product that is exact and ruinous to one that is rounded and then subtracted from (Dekker's error
+// term): so no rounded product appears anywhere below, and the halves are cut from the bits, not by Veltkamp's multiply.
+// `test_the_terms_of_a_product_add_up_exactly` holds that. They are `pub` for that test alone.
+pub struct Pair { pub hi: f64, pub lo: f64 }   // hi + lo, exactly
 
-fn Pair.sum_of(a: f64, b: f64) -> Pair {
+pub fn Pair.sum_of(a: f64, b: f64) -> Pair {
     let sum  = a + b
     let part = sum - a
     return Pair(hi = sum, lo = (a - (sum - part)) + (b - part))
 }
 
-fn Pair.split_of(a: f64) -> Pair {
-    let scaled = 134217729.0 * a   // 2^27 + 1
-    let hi     = scaled - (scaled - a)
+// `a` as its leading 26 bits and the rest, which is 26 bits at most too: the low 27 bits rounded away in the pattern, so
+// that a product of any two of the four parts has no more than 52 bits and is exact.
+let SPLIT_HALF: u64 = 0x0000000004000000
+let SPLIT_KEEP: u64 = 0xFFFFFFFFF8000000
+
+pub fn Pair.split_of(a: f64) -> Pair {
+    let hi = #bitcast(f64, (#bitcast(u64, a) + SPLIT_HALF) & SPLIT_KEEP)
     return Pair(hi = hi, lo = a - hi)
 }
 
-fn Pair.product_of(a: f64, b: f64) -> Pair {
-    let product = a * b
-    let left    = Pair.split_of(a)
-    let right   = Pair.split_of(b)
-    let error   = ((left.hi * right.hi - product) + left.hi * right.lo + left.lo * right.hi) + left.lo * right.lo
-    return Pair(hi = product, lo = error)
+// `scale` a * b as four f64s that add up to it exactly: the products of the halves of a and b, each exact. `scale` is a
+// power of two or its negative, so it changes no bits.
+pub fn product_terms(a: f64, b: f64, scale: f64) -> [4]f64 {
+    let left  = Pair.split_of(a)
+    let right = Pair.split_of(b)
+    return [scale * (left.hi * right.hi), scale * (left.hi * right.lo), scale * (left.lo * right.hi), scale * (left.lo * right.lo)]
 }
 
-// `scale` a * b * c, exactly, as two f64s: a * b of two f32 is exact, and the product with the third is split.
-fn Pair.triple_of(a: f32, b: f32, c: f32, scale: f64) -> Pair {
-    let product = Pair.product_of(f64(a) * f64(b), f64(c))
-    return Pair(hi = scale * product.hi, lo = scale * product.lo)
+// `scale` a * b * c: a * b of two f32 is exact in f64, and its halves and c's are multiplied exactly.
+fn triple_terms(a: f32, b: f32, c: f32, scale: f64) -> [4]f64 {
+    return product_terms(f64(a) * f64(b), f64(c), scale)
 }
 
 // -1, 0 or 1 by the sign of the exact sum of `terms`: Shewchuk's grow-expansion keeps the sum as non-overlapping
 // components in increasing magnitude, and the sign is the largest's.
-fn sign_of_sum(terms: []f64) -> int {
+pub fn sign_of_sum(terms: []f64) -> int {
     let mut parts = [24]f64(fill = 0.0)
     let mut count = 0
     for term in terms {
@@ -614,12 +621,14 @@ fn sign_of_sum(terms: []f64) -> int {
 
 // The determinant of a symmetric tensor is xx yy zz + 2 xy xz yz - xx yz^2 - yy xz^2 - zz xy^2.
 fn determinant_sign(m: Matrix3) -> int {
-    let a = Pair.triple_of(m.cx.x, m.cy.y, m.cz.z, 1.0)
-    let b = Pair.triple_of(m.cy.x, m.cz.x, m.cz.y, 2.0)
-    let c = Pair.triple_of(m.cx.x, m.cz.y, m.cz.y, -1.0)
-    let d = Pair.triple_of(m.cy.y, m.cz.x, m.cz.x, -1.0)
-    let e = Pair.triple_of(m.cz.z, m.cy.x, m.cy.x, -1.0)
-    return sign_of_sum([a.hi, a.lo, b.hi, b.lo, c.hi, c.lo, d.hi, d.lo, e.hi, e.lo])
+    let triples = [triple_terms(m.cx.x, m.cy.y, m.cz.z, 1.0), triple_terms(m.cy.x, m.cz.x, m.cz.y, 2.0), triple_terms(m.cx.x, m.cz.y, m.cz.y, -1.0), triple_terms(m.cy.y, m.cz.x, m.cz.x, -1.0), triple_terms(m.cz.z, m.cy.x, m.cy.x, -1.0)]
+    let mut terms = [20]f64(fill = 0.0)
+    for i in 0..5 {
+        for j in 0..4 {
+            set terms[4 * i + j] = triples[i][j]
+        }
+    }
+    return sign_of_sum(terms)
 }
 
 // Whether the off-diagonal pairs of a tensor are each one value, as b3InvertT reads all nine entries.
@@ -645,8 +654,9 @@ fn is_positive_semi_definite(m: Matrix3) -> bool {
 // What both b3UpdateBodyMassData (body.c:972-995) and b3Body_SetMassData (body.c:1863-1889 at the pin) go on to work out
 // from a body's new centre of mass and inertia, replayed in f32: the determinant, when it is positive the inverse
 // (b3InvertT) turned into the world frame, the centre of mass in the world, and the linear velocity that moving it adds
-// for the body's spin. Each result must be finite, and the inertia, and the inverse Box3D installs from it, symmetric and positive semi-definite: a contact's effective mass is
-// rn . inverse . rn, and body.c:1876-1877 asserts the determinant after it has changed the body.
+// for the body's spin. Each result must be finite, and the inertia symmetric and, like the inverse Box3D installs from it,
+// positive semi-definite (the inverse of a symmetric tensor is symmetric to the bit: b3InvertT's mirrored entries are the
+// same products): a contact's effective mass is rn . inverse . rn, and body.c:1876-1877 asserts the determinant after it has changed the body.
 fn centre_and_inertia_are_usable(body: BodyId, centre: vecmath::Vec3, inertia: Matrix3) -> bool {
     if not (is_symmetric(inertia) and is_positive_semi_definite(inertia)) { return false }
     let det = determinant(inertia)
@@ -654,7 +664,7 @@ fn centre_and_inertia_are_usable(body: BodyId, centre: vecmath::Vec3, inertia: M
     let rotation = #unsafe body_get_rotation(body)
     if det > 0.0 {
         let local = (inverted(inertia)) orelse return false
-        if not (is_symmetric(local) and is_positive_semi_definite(local)) { return false }
+        if not is_positive_semi_definite(local) { return false }
         let matrix = matrix_of(rotation)
         let turned = mul_matrices(matrix, local)
         let world  = mul_matrices(turned, transpose(matrix))
