@@ -5,7 +5,7 @@ of c3lang/vendor at one commit, recorded with a digest of each tree in toolchain
 is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). A pin
 names a full commit hash and never a tag.
 
-Usage: pins [--record]
+Usage: pins [--record | --manifest FILE]   (FILE is a manifest to check in place of toolchain/vendor.json, for the tests)
 """
 import hashlib
 import json
@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "toolchain" / "vendor.json"
 COMPILER = "github:c3lang/c3c"
+REQUIRED_LIBRARIES = {"sdl3.c3l", "opengl.c3l"}
 
 
 def tree_digest(directory: Path) -> str:
@@ -43,23 +44,35 @@ def compiler_problems():
         yield f"c3c reports `{reported.strip() or 'nothing'}`, not {wanted}"
 
 
-def vendor_problems(record: bool):
-    pin = json.loads(VENDOR.read_text())
-    if not re.fullmatch(r"[0-9a-f]{40}", pin["commit"]):
-        yield f"toolchain/vendor.json names commit {pin['commit']}, not a full commit hash"
-    for name, recorded in pin["libraries"].items():
+def vendor_problems(record: bool, manifest: Path):
+    pin = json.loads(manifest.read_text())
+    if not re.fullmatch(r"[0-9a-f]{40}", pin.get("commit", "")):
+        yield f"{manifest.name} names commit {pin.get('commit')}, not a full commit hash"
+    # The manifest is what is verified, so an entry deleted from it, or a library added to vendor/ that it never
+    # lists, would be verified no more; the libraries are required by name and by what vendor/ holds.
+    libraries = pin.get("libraries", {})
+    present = {p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()}
+    for name in sorted(REQUIRED_LIBRARIES - libraries.keys()):
+        yield f"{manifest.name} records no digest of {name}, which the line requires"
+    for name in sorted(present - libraries.keys() - REQUIRED_LIBRARIES):
+        yield f"vendor/{name} is in the tree and not in {manifest.name}"
+    for name, recorded in libraries.items():
+        if not (ROOT / "vendor" / name).is_dir():
+            yield f"{manifest.name} records {name}, which vendor/ does not hold"
+            continue
         actual = tree_digest(ROOT / "vendor" / name)
         if record:
-            pin["libraries"][name] = actual
+            libraries[name] = actual
         elif actual != recorded:
             yield f"vendor/{name} is {actual}, not the recorded {recorded}"
     if record:
-        VENDOR.write_text(json.dumps(pin, indent=2) + "\n")
+        manifest.write_text(json.dumps(pin, indent=2) + "\n")
 
 
 def main(argv):
     record = argv == ["--record"]
-    problems = list(compiler_problems()) + list(vendor_problems(record))
+    manifest = Path(argv[1]) if argv[:1] == ["--manifest"] and len(argv) == 2 else VENDOR
+    problems = list(compiler_problems()) + list(vendor_problems(record, manifest))
     for problem in problems:
         print(f"pins: {problem}")
     return 1 if problems else 0

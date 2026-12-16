@@ -6,16 +6,21 @@ functions that version exports are recorded in toolchain/sdl3-<version>-symbols.
 `nm -D`. This compiles the windowed target to objects, and refuses every SDL_ symbol they leave undefined that the
 record lacks. The record is itself checked against the installed libSDL3 when that is the minimum version.
 
-Usage: sdl3 [--record] [OBJECT_DIR | OBJECT.o ...]   (default: compile darg into DARG_OUT/sdl3-objects)
+Usage: sdl3 [--record] [--require SDL_SYMBOL ...] [OBJECT_DIR | OBJECT.o ...]
+(default: compile darg into a fresh DARG_OUT/sdl3-objects, and require the calls the game makes). The objects must
+exist, and each --require symbol must be among their undefined ones.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "SDL_"
+# What the game's objects must reference: the window, the context and the swap are what it is for.
+GAME_CALLS = ["SDL_Init", "SDL_CreateWindow", "SDL_GL_CreateContext", "SDL_GL_SwapWindow"]
 
 
 def run(command, **options):
@@ -61,6 +66,8 @@ def undefined(objects) -> dict:
 
 def build_objects() -> Path:
     out = Path(os.environ["DARG_OUT"]) / "sdl3-objects"
+    # Objects left by an earlier build are not this tree's, and would be read as though they were.
+    shutil.rmtree(out, ignore_errors=True)
     for directory in (out, out / "build", out / "bin"):
         directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -83,16 +90,27 @@ def record() -> int:
     return 0
 
 
-def check(paths) -> int:
+def check(paths, required) -> int:
     if paths:
         objects = [o for p in map(Path, paths) for o in (sorted(p.glob("*.o")) if p.is_dir() else [p])]
     else:
         objects = sorted(build_objects().glob("*.o"))
+        required = required or GAME_CALLS
+    # No objects would have no calls to refuse, and pass.
+    if not objects or not all(o.is_file() for o in objects):
+        print(f"sdl3: there are no object files to read in {', '.join(paths) or 'the build'}")
+        return 1
     known = recorded()
+    needed = undefined(objects)
     failed = 0
-    for symbol, by in sorted(undefined(objects).items()):
+    for symbol, by in sorted(needed.items()):
         if symbol not in known:
             print(f"{symbol} is called, and libSDL3 {minimum()}, the line's minimum, does not export it ({', '.join(sorted(by))})")
+            failed += 1
+    # Calls the objects must make, or the reading found nothing of what it is for (a changed object layout, a stripped build).
+    for symbol in required:
+        if symbol not in needed:
+            print(f"sdl3: the objects do not reference {symbol}, which they must: the check read the wrong objects or none of the game's")
             failed += 1
     try:
         version, symbols = installed()
@@ -109,5 +127,12 @@ def check(paths) -> int:
     return 1 if failed else 0
 
 
-args = sys.argv[1:]
-sys.exit(record() if args[:1] == ["--record"] else check(args))
+def main(args) -> int:
+    if args[:1] == ["--record"]:
+        return record()
+    required = [args[i + 1] for i in range(len(args) - 1) if args[i] == "--require"]
+    paths = [a for i, a in enumerate(args) if a != "--require" and not (i > 0 and args[i - 1] == "--require")]
+    return check(paths, required)
+
+
+sys.exit(main(sys.argv[1:]))

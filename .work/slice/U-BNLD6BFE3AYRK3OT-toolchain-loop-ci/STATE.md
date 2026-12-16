@@ -40,14 +40,16 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
 - Origin: B-QLGHOC5ZWSHJNP4D, from the spike's harvest, folded into this slice (its Done-when is the minimum-SDL3 criterion): "The C3 line states the minimum SDL3 it supports, and a check (the binding's @cname names against `nm -D` of that libSDL3, or a pinned SDL3 in CI) fails a change that calls a function it lacks." Why: the vendor SDL3 binding declares 70 functions SDL 3.2.10 lacks, and calling one breaks only the link.
 
 ## Next
-- The checks (boundary, SDL3, pins, compile of every target) in `mise-tasks/check`, the hook, CI, the docs and the learning. The format check follows the owner's answer on sheet c3-m1-calls.
+- Open: the format check (or the owner's recorded exception) waits on the owner's answer on sheet c3-m1-calls, question formatter; the slice does not close without it. Everything else is built; the draft pull request is #37 and its job is green.
+- Criterion 4 lists the tuning keys as step_hz, gravity, vehicle, input; the stand-in's numbers are now a fifth, `stand_in`, which the lead is asked to fold into the criterion.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
-- Headless tests: `mise run test` with DISPLAY unset, 38 passed (tuning and look loaders and their refusals, the stand-in simulation, pose, stepper, bindings with steering assistance, camera, model transform).
+- CI: GitHub's job on 95d6d60 is green, https://github.com/bvbahr/darg/actions/runs/49840543743/job/153572669690.
+- Headless tests: `mise run test` with DISPLAY unset, 43 passed (tuning and look loaders and their refusals, the stand-in simulation through the shipped tuning's rate, pose, stepper, bindings with steering assistance, camera, model transform).
 - Window: `darg --demo --frames N --screenshot F.bmp` under `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` draws the lit cube on the gridded ground behind the follow camera; captures in /scratch/agent1/darg/U-BNLD6BFE3AYRK3OT/shots.
 
-- Checks: `mise run check` exits 0 and runs compile (every project.json target, `c3c -C build`; a type error in src/sim made it exit 1), boundary and boundary-test (13 refusals: sdl3, opengl, std::io file and console, std::time, std::os, libc, the app and input sides, extern, $embed, an off-allowlist module), pins (c3c 0.8.7 in mise.toml, its sha256 in mise.lock, vendor/ tree digests against toolchain/vendor.json; an edit of vendor/opengl.c3l/README.md was refused), sdl3 and sdl3-test (a call to getSystemPageSize, which the binding declares and libSDL3 3.2.10 lacks, is refused naming SDL_GetSystemPageSize; init passes), reuse lint, vehicle-sources-test. The format check is not there yet (owner's answer pending).
+- Checks: `mise run check` exits 0 and runs compile (every project.json target, `c3c -C build`; a type error in src/sim made it exit 1), boundary and boundary-test (26 cases: an exact allowlist of audited std modules, every forbidden root, `$$` builtins, `$exec`, `$embed`, `$include`, extern and asm, the .c3, .c3i and .c3t suffixes, a module declared under darg::sim outside src/sim, a chain such as `uuid::generate_v7` reached through `import std::math`), pins and pins-test (c3c 0.8.7 in mise.toml, its sha256 in mise.lock, vendor/ tree digests against toolchain/vendor.json, both bindings required in the manifest; a manifest without an entry, with a wrong digest or a short commit is refused), sdl3 and sdl3-test (a call to getSystemPageSize, which the binding declares and libSDL3 3.2.10 lacks, is refused naming SDL_GetSystemPageSize; init passes; an object directory with no objects and a required call the objects lack are refused; the game's objects are built in a fresh directory and must reference SDL_Init, SDL_CreateWindow, SDL_GL_CreateContext and SDL_GL_SwapWindow), reuse lint, vehicle-sources-test. The format check is not there yet (owner's answer pending).
 - A candidate formatter, for the owner and not decided here: lmichaudel/c3fmt (MIT, written in C3, needs the tree-sitter SDK to build, v0.3.3); c3c 0.8.7 has none of its own. Not built or run here.
 
 - CI: .github/workflows/c3.yml runs `mise run check`, the headless tests, the windowed build and `mise run smoke` (a few frames under Xvfb, the frame read back and judged) in the Debian 13 container pinned by digest, with libsdl3 locked to 3.2.10 in toolchain/apt-packages.txt and DARG_REQUIRE_MINIMUM_SDL3=1 making any other libSDL3 fail the SDL3 check.
@@ -59,11 +61,12 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the stand-in body (a cube with its own integration) takes its push, brake, drag and size from named code constants, since the tuning.json key list is fixed by the criterion; S2 replaces it with Box3D and the vehicle section
+- [ ] decision: the stand-in body's push, brake, drag, spawn height and extent are the tuning's `stand_in` section, and the ground's and body's colours and the ground's size are the look's `ground` and `stand_in` sections, since a designer's number is content; the one `stand_in.half_extent` is both the collision extent and the drawn size; S2 replaces the body with Box3D and the vehicle section
 - [x] learning: C3's fault return, int/sz/usz casts, the `out/` default and the demo stand-in for a key: in L-G2JK3LBRQMYUIRJS
 - [ ] learning: a CI replay in docker with the pinned image found what the Debian container lacks (the `file` package for reuse) before GitHub did; the replay is worth keeping as a step before the first push of a workflow
 - [ ] backlog: a format check, once the owner answers (candidate lmichaudel/c3fmt, MIT, needs the tree-sitter SDK; not built here)
 - [ ] backlog: tuning overrides (D-XNEH4PPE6B2WOPZU) are not built in S1; the loader's `Reader` is where they attach
+- [ ] learning: a boundary scan of source needs an exact allowlist, a rule for every compiled suffix and for where a module may be declared, and the resolution of `::` chains: `import std::math` makes `uuid::generate_v7` callable (shown by compiling it), and `$$sysclock` reads a clock with no import
 - [ ] process: one regex rewrite of the loaders' `return x!;` lines was done with a script, against the rule to edit by hand
 
 ## Log
@@ -71,4 +74,5 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 B-QLGHOC5ZWSHJNP4D folded in (criterion 5) and dropped
 - 2026-12-16 Review (astra) fixed: the format check or the owner's exception is due before close; the hook and CI both run mise-tasks/check, only the hook adds dp check; CI links the windowed target against SDL3 3.2.10; the tuning loader reads content/tuning.json whole and is the step's one source; steering assistance stays on the input side
+- 2026-12-16 Review (astra, second) fixed: the boundary is an exact allowlist; tests take the game's rate from the shipped tuning; the stand-in's numbers and the scene's colours and sizes are validated content with one extent for collision and drawing; numeric overflow names its key and a long direction keeps its direction; the grid is box-filtered and light is linear with one sRGB encode; bit identity is compared per component; a reversing key splits the frame at centre and the loader requires centring faster than steering; the SDL3 and pin checks require what they read and have negative tests; the app checks its SDL calls, skips a zero-size drawable and refuses a capture without a frame count; smoke judges the sky, the ground's grid and the body. The format check is still open.
 - 2026-12-16 coder: toolchain pin, vendored bindings, loaders, stand-in simulation, input, camera, headless tests and the windowed app built

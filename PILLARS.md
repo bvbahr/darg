@@ -40,7 +40,7 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | Every target compiles | `mise-tasks/compile`, `c3c -C build` over each target in `project.json` |
 | The simulation reaches no device, window, renderer, clock or file | `mise-tasks/boundary`, an allowlist of what `src/sim` may import, shown by `mise-tasks/boundary-test` |
 | The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
-| Pins | `mise-tasks/pins` |
+| Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
 | Licences | `reuse lint` |
 | The vehicle sources | `mise-tasks/vehicle-sources-test` |
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |

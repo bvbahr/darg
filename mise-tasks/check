@@ -11,6 +11,7 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/boundary"
 "$tasks/boundary-test"
 "$tasks/pins"
+"$tasks/pins-test"
 "$tasks/sdl3"
 "$tasks/sdl3-test"
 reuse lint --quiet

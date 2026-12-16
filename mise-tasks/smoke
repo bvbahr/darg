@@ -2,9 +2,10 @@
 #MISE description="Run the windowed game on a virtual display for a few frames and read the frame back; fails on a blank or black window"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
-DARG_OUT/smoke. The frame must show the sky above the horizon, ground below it and the body between them, each a
-different colour, so a blank, black or missing window fails.
+DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the ground's hue with its grid
+below, and the body's hue near the centre, so a blank, black or missing window fails.
 """
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
 SHOTS = OUT / "smoke"
 FRAMES = "240"
+# The body fills a few thousand pixels at the distance the camera follows from; this many say it is drawn at all.
+BODY_PIXELS = 500
 
 
 def main():
@@ -31,13 +34,45 @@ def main():
     )
     image = Image.open(bmp).convert("RGB")
     image.save(SHOTS / "frame.png")
-    width, height = image.size
-    sky, ground, body = image.getpixel((width // 2, 10)), image.getpixel((width // 2, height - 10)), image.getpixel((width // 2, height // 2 - 20))
-    if len({sky, ground, body}) != 3:
-        print(f"smoke: the frame is not sky, ground and body: {sky} {ground} {body} (see {SHOTS / 'frame.png'})")
+    problems = frame_problems(image, json.loads((ROOT / "content" / "look.json").read_text()))
+    if problems:
+        print(f"smoke: the frame is wrong (see {SHOTS / 'frame.png'}):")
+        for problem in problems:
+            print(f"  {problem}")
         return 1
-    print(f"smoke: drew {FRAMES} frames; sky {sky}, ground {ground}, body {body}")
+    print(f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them")
     return 0
+
+
+def dominant(color):
+    """The channel a colour is mostly made of."""
+    return max(range(3), key=lambda channel: color[channel])
+
+
+def frame_problems(image, look):
+    """What the frame lacks of the scene: the sky as authored above the horizon, a ground of the authored hue below
+    it with its grid lines, and a block of the body's hue near the centre."""
+    width, height = image.size
+    problems = []
+
+    sky = tuple(round(255 * channel) for channel in look["light"]["sky"])
+    top = [image.getpixel((x, y)) for y in range(0, 12) for x in range(0, width, 16)]
+    wrong = [pixel for pixel in top if max(abs(pixel[c] - sky[c]) for c in range(3)) > 1]
+    if wrong:
+        problems.append(f"the top rows are not the sky {sky}: {len(wrong)} of {len(top)} pixels differ, first {wrong[0]}")
+
+    floor = [image.getpixel((x, y)) for y in range(height - 60, height) for x in range(0, width, 8)]
+    if sum(pixel[dominant(look["ground"]["color"])] == max(pixel) for pixel in floor) < 0.9 * len(floor):
+        problems.append("the bottom rows are not mostly of the ground's hue")
+    if len(set(floor)) < 4:
+        problems.append("the ground shows no grid, one flat colour or nearly")
+
+    near = [image.getpixel((x, y)) for y in range(height // 2 - 150, height // 2 + 150) for x in range(width // 2 - 150, width // 2 + 150)]
+    body = dominant(look["stand_in"]["color"])
+    block = [pixel for pixel in near if pixel[body] > 1.5 * max(pixel[c] for c in range(3) if c != body)]
+    if len(block) < BODY_PIXELS:
+        problems.append(f"fewer than {BODY_PIXELS} pixels of the body's hue near the centre, found {len(block)}")
+    return problems
 
 
 sys.exit(main())

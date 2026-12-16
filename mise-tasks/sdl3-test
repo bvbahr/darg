@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 #MISE description="Check that the SDL3 check refuses a call to a function SDL 3.2.10 lacks and passes one it has"
 """Compiles two probes against the vendored binding: one calls getSystemPageSize, declared there and absent from SDL
-3.2.10, and must be refused naming it; one calls init, which 3.2.10 has, and must pass. Written under DARG_OUT."""
+3.2.10, and must be refused naming it; one calls init, which 3.2.10 has, and must pass. A required call the objects
+lack, and an object directory with no objects, must be refused too. Written under DARG_OUT."""
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,9 +13,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SDL3 = ROOT / "mise-tasks" / "sdl3"
 WORK = Path(os.environ["DARG_OUT"]) / "sdl3-test"
 
+# name: (source, extra arguments, expected exit, text the output must hold)
 PROBES = {
-    "lacking": ("fn int main() { return (int)sdl3::getSystemPageSize(); }", 1, "SDL_GetSystemPageSize"),
-    "present": ("fn int main() { return sdl3::init({ .video = true }) ? 0 : 1; }", 0, ""),
+    "lacking": ("fn int main() { return (int)sdl3::getSystemPageSize(); }", [], 1, "SDL_GetSystemPageSize"),
+    "present": ("fn int main() { return sdl3::init({ .video = true }) ? 0 : 1; }", [], 0, ""),
+    "required and present": ("fn int main() { return sdl3::init({ .video = true }) ? 0 : 1; }", ["--require", "SDL_Init"], 0, ""),
+    "required and missing": ("fn int main() { return sdl3::init({ .video = true }) ? 0 : 1; }", ["--require", "SDL_CreateWindow"], 1, "do not reference SDL_CreateWindow"),
 }
 
 
@@ -32,13 +37,23 @@ def probe(name, body):
 
 def main():
     failures = []
-    for name, (body, expected, names) in PROBES.items():
-        (WORK / name / "build").mkdir(parents=True, exist_ok=True)
-        result = subprocess.run([sys.executable, str(SDL3), str(probe(name, body))], capture_output=True, text=True)
+    for name, (body, extra, expected, names) in PROBES.items():
+        directory = name.replace(" ", "-")
+        (WORK / directory / "build").mkdir(parents=True, exist_ok=True)
+        result = subprocess.run([sys.executable, str(SDL3), *extra, str(probe(directory, body))], capture_output=True, text=True)
         if result.returncode != expected or names not in result.stdout:
             failures.append(f"the {name} probe gave {result.returncode} where {expected} was due: {result.stdout.strip()}{result.stderr.strip()}")
         else:
-            print(f"sdl3 check {'refuses a call SDL 3.2.10 lacks' if expected else 'passes a call SDL 3.2.10 has'}")
+            print(f"sdl3 check, {name}: {'refused' if expected else 'passed'}")
+    # No objects is nothing to refuse, and must not read as a pass.
+    empty = WORK / "empty"
+    shutil.rmtree(empty, ignore_errors=True)
+    empty.mkdir(parents=True)
+    result = subprocess.run([sys.executable, str(SDL3), str(empty)], capture_output=True, text=True)
+    if result.returncode != 1 or "no object files" not in result.stdout:
+        failures.append(f"an empty object directory gave {result.returncode}: {result.stdout.strip()}{result.stderr.strip()}")
+    else:
+        print("sdl3 check, no objects: refused")
     for failure in failures:
         print(f"sdl3-test: {failure}", file=sys.stderr)
     return 1 if failures else 0

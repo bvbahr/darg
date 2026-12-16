@@ -1,20 +1,38 @@
 #!/usr/bin/env python3
 #MISE description="Fail a change in which the simulation's modules reach a device, the window, the renderer, the clock or the filesystem"
 """The simulation takes commands and text and gives poses; it never reads a device, a window, the frame clock or
-a file (D-F3G7J4PTL2L7V7IN). A module under src/sim may import only the simulation's own modules and the standard
-library's pure parts, and may not declare a foreign function or embed or run anything at compile time, so what it
-can reach is closed by an allowlist and not by a list of what is known to be bad.
+a file (D-F3G7J4PTL2L7V7IN). What it may reach is closed by an exact list of audited modules, not by a list of what
+is known to be bad: importing a parent module makes its submodules visible (`import std::math` shows
+`uuid::generate_v7`, which reads the clock), so only a module named in AUDITED, or a simulation module placed under
+src/sim, may be imported or named, and a name after it may not step into a deeper module.
 
-Usage: boundary [DIR ...]   (default: src/sim of the checkout this task sits in)
+Every compiled suffix is read (.c3, .c3i and .c3t), compiler builtins and foreign declarations are refused, and a
+module under darg::sim may be declared only by the file of that name in src/sim, so a file placed elsewhere cannot
+join the simulation, nor redeclare an audited module.
+
+Usage: boundary [SIM_DIR [ELSEWHERE_DIR ...]]
+Default: src/sim, with every other directory of src as the ones that may not declare a simulation module.
 """
 import re
 import sys
 from pathlib import Path
 
-# Module prefixes a simulation module may import. std::core is always visible; the rest is what the simulation uses.
-ALLOWED_IMPORTS = ("darg::sim", "std::math", "std::collections", "std::core")
+ROOT = Path(__file__).resolve().parent.parent
 
-# What each forbidden root reaches, named in the refusal so the fix is plain.
+# The standard-library modules the simulation may use, each with why it is safe. A new entry is read through first.
+AUDITED = {
+    "std::math": "pure functions on numbers (its submodules, random and uuid among them, are separate modules)",
+    "std::math::quaternion": "pure quaternion arithmetic",
+    "std::collections::list": "a growable array in the caller's allocator",
+    "std::core::mem": "allocation in the allocators it is given",
+    "std::core::string": "formatting into a buffer or the temporary allocator",
+}
+# Visible by their short name without an import.
+IMPLICIT = ("std::core::mem", "std::core::string")
+SIM = "darg::sim"
+SUFFIXES = (".c3", ".c3i", ".c3t")
+
+# What each forbidden root reaches, named in a refusal so the fix is plain.
 ROOTS = {
     "sdl3": "a device or the window (SDL3)",
     "opengl": "the renderer (OpenGL)",
@@ -24,6 +42,9 @@ ROOTS = {
     "std::time": "the clock",
     "std::net": "the network",
     "std::threads": "threads",
+    "std::math::uuid": "the clock (generate_v7)",
+    "std::math::random": "a seed from the clock",
+    "std::core::env": "the environment",
     "darg::app": "the window and the devices",
     "darg::view": "the renderer's side",
     "darg::input": "the input side of the command boundary",
@@ -33,14 +54,16 @@ ROOTS = {
 # Constructs that reach outside the language whatever module they name.
 BANNED_SYNTAX = (
     (re.compile(r"\bextern\b"), "extern declares a foreign function"),
-    (re.compile(r"@cname\b"), "@cname names a foreign symbol"),
+    (re.compile(r"@cname\b|@extern\b"), "@cname and @extern name a foreign symbol"),
     (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
+    (re.compile(r"\$\$[A-Za-z_]+"), "a compiler builtin ($$name), which can read the clock or the system"),
     (re.compile(r"\$exec\b"), "$exec runs a program at compile time"),
     (re.compile(r"\$embed\b"), "$embed reads a file at compile time"),
     (re.compile(r"\$include\b"), "$include reads a file at compile time"),
 )
 
 IMPORT = re.compile(r"^\s*import\s+([^;]+);", re.MULTILINE)
+MODULE = re.compile(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_:]*)", re.MULTILINE)
 CHAIN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+")
 
 
@@ -84,42 +107,114 @@ def under(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "::")
 
 
-def root_of(path: str):
-    return next((root for root in ROOTS if under(path, root)), None)
+def reach(path: str) -> str:
+    root = next((r for r in ROOTS if under(path, r)), None)
+    return f"reaches {ROOTS[root]}" if root else "is not an audited module"
 
 
-def refusals(file: Path):
-    code = blank(file.read_text())
-    line_of = lambda offset: code.count("\n", 0, offset) + 1
-    found = []
+def sources(directory: Path):
+    return sorted(p for p in directory.rglob("*") if p.is_file() and p.suffix in SUFFIXES)
+
+
+def line_of(code: str, offset: int) -> int:
+    return code.count("\n", 0, offset) + 1
+
+
+def sim_modules(directory: Path) -> dict:
+    """The simulation's modules: one per file, named for it."""
+    return {f"{SIM}::{p.stem}": p for p in sources(directory)}
+
+
+def sim_file_problems(file: Path, code: str):
+    """Every module a simulation file declares must be darg::sim::<its name>, and it must declare one."""
+    declared = [(m.group(1), line_of(code, m.start())) for m in MODULE.finditer(code)]
+    if not declared:
+        yield 1, f"declares no module; a file here is the module {SIM}::{file.stem}"
+    for module, line in declared:
+        if module != f"{SIM}::{file.stem}":
+            yield line, f"declares module {module}, and the file {file.name} is the module {SIM}::{file.stem}"
+
+
+def aliases(code: str, modules: dict, own: str) -> dict:
+    """What a short module name means in this file: its imports, the implicit core modules and its own module."""
+    known = {path.split("::")[-1]: path for path in IMPLICIT}
+    known[own.split("::")[-1]] = own
     for match in IMPORT.finditer(code):
         for module in (m.strip() for m in match.group(1).split(",")):
-            if not any(under(module, ok) for ok in ALLOWED_IMPORTS):
-                root = root_of(module)
-                reason = f"reaches {ROOTS[root]}" if root else "is not a module the simulation may use"
-                found.append((line_of(match.start()), f"imports {module}, which {reason}"))
+            known[module.split("::")[-1]] = module
+    return known
+
+
+def usage_problems(code: str, modules: dict, known: dict):
+    for match in IMPORT.finditer(code):
+        for module in (m.strip() for m in match.group(1).split(",")):
+            if module not in AUDITED and module not in modules:
+                yield line_of(code, match.start()), f"imports {module}, which {reach(module)}"
     for match in CHAIN.finditer(code):
-        root = root_of(match.group(0))
-        if root:
-            found.append((line_of(match.start()), f"uses {match.group(0)}, which reaches {ROOTS[root]}"))
+        segments = match.group(0).split("::")
+        resolved = None
+        for k in range(len(segments), 0, -1):
+            prefix = "::".join(([known[segments[0]]] if segments[0] in known else [segments[0]]) + segments[1:k])
+            if prefix in AUDITED or prefix in modules:
+                resolved = k
+                break
+        if resolved is None:
+            # A short name no import gave is a submodule seen through a parent's import, or an implicit module.
+            short = next((root for root in ROOTS if root.split("::")[-1] == segments[0]), None)
+            full = short or "::".join([known.get(segments[0], segments[0])] + segments[1:])
+            yield line_of(code, match.start()), f"uses {match.group(0)}, of {full}, which {reach(full)}"
+            continue
+        # After a module comes one name; a lowercase name beyond that steps into a deeper module.
+        rest = segments[resolved:]
+        if len(rest) > 1 and rest[0][0].islower():
+            full = "::".join([known.get(segments[0], segments[0])] + segments[1:])
+            yield line_of(code, match.start()), f"uses {match.group(0)}, which steps into {full}, {reach(full)}"
+
+
+def refusals(file: Path, modules: dict):
+    code = blank(file.read_text())
+    own = f"{SIM}::{file.stem}"
+    found = list(sim_file_problems(file, code))
+    found += usage_problems(code, modules, aliases(code, modules, own))
     for pattern, why in BANNED_SYNTAX:
         for match in pattern.finditer(code):
-            found.append((line_of(match.start()), why))
+            found.append((line_of(code, match.start()), why))
     return sorted(set(found))
 
 
+def elsewhere_problems(file: Path):
+    """A file outside the simulation may not declare a simulation module, nor any module outside darg::."""
+    code = blank(file.read_text())
+    for match in MODULE.finditer(code):
+        module = match.group(1)
+        if under(module, SIM):
+            yield line_of(code, match.start()), f"declares {module}, a module of the simulation, outside src/sim"
+        elif not under(module, "darg"):
+            yield line_of(code, match.start()), f"declares {module}, a module outside darg:: that could replace an audited one"
+
+
 def main(argv):
-    default = Path(__file__).resolve().parent.parent / "src" / "sim"
-    directories = [Path(a) for a in argv] or [default]
+    sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
+    if argv[1:]:
+        elsewhere = [Path(a) for a in argv[1:]]
+    elif argv:
+        elsewhere = []
+    else:
+        elsewhere = [d for d in sorted((ROOT / "src").iterdir()) if d.is_dir() and d != sim]
+    files = sources(sim)
+    if not files:
+        print(f"boundary: no .c3, .c3i or .c3t file under {sim}", file=sys.stderr)
+        return 2
+    modules = sim_modules(sim)
     failed = 0
-    for directory in directories:
-        files = sorted(directory.rglob("*.c3"))
-        if not files:
-            print(f"boundary: no .c3 file under {directory}", file=sys.stderr)
-            return 2
-        for file in files:
-            for line, why in refusals(file):
-                print(f"{file}:{line}: the simulation {why}")
+    for file in files:
+        for line, why in refusals(file, modules):
+            print(f"{file}:{line}: the simulation {why}")
+            failed += 1
+    for directory in elsewhere:
+        for file in sources(directory):
+            for line, why in elsewhere_problems(file):
+                print(f"{file}:{line}: {why}")
                 failed += 1
     return 1 if failed else 0
 
