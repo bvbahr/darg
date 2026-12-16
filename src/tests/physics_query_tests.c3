@@ -34,6 +34,9 @@ struct Hits
 	Pos[MAX_HITS] point;
 	Vec3[MAX_HITS] normal;
 	float[MAX_HITS] fraction;
+	ulong[MAX_HITS] user_material_id;
+	CInt[MAX_HITS] triangle_index;
+	CInt[MAX_HITS] child_index;
 }
 
 fn float collect_hit(ShapeId shape, Pos point, Vec3 normal, float fraction, ulong user_material_id, CInt triangle_index, CInt child_index, void* context)
@@ -45,6 +48,9 @@ fn float collect_hit(ShapeId shape, Pos point, Vec3 normal, float fraction, ulon
 		hits.point[hits.count] = point;
 		hits.normal[hits.count] = normal;
 		hits.fraction[hits.count] = fraction;
+		hits.user_material_id[hits.count] = user_material_id;
+		hits.triangle_index[hits.count] = triangle_index;
+		hits.child_index[hits.count] = child_index;
 	}
 	hits.count++;
 	return hits.answer;
@@ -98,6 +104,31 @@ fn void a_ray_calls_back_for_each_shape_it_meets() @test
 	assert(near(hits.fraction[near_hit], FIRST_HIT) && near(hits.fraction[far_hit], SECOND_HIT), "the hits are at %f and %f of the ray", hits.fraction[near_hit], hits.fraction[far_hit]);
 	assert(near(hits.point[near_hit].x, -1.0f) && near(hits.point[far_hit].x, 4.0f), "the hits are at x %f and %f", hits.point[near_hit].x, hits.point[far_hit].x);
 	assert(near(hits.normal[near_hit].x, -1.0f) && near(hits.normal[far_hit].x, -1.0f), "the hits' normals do not face the ray");
+	physics::destroy_world(scene.world);
+}
+
+// Every integer the callback is given arrives as the closest-hit query, which has no callback, reports it, and the
+// material ids above 32 bits arrive whole. (A mesh hit's, with a triangle index that differs from the child index,
+// is in physics_mesh_tests.c3.)
+fn void a_ray_callback_is_given_each_hits_ids_whole() @test
+{
+	ShapeDef first_def = physics::default_shape_def();
+	first_def.base_material.user_material_id = 0x1_0000_0001UL;
+	ShapeDef second_def = physics::default_shape_def();
+	second_def.base_material.user_material_id = 0x2_0000_0002UL;
+	Scene scene = two_boxes(&first_def, &second_def);
+	Hits hits = { .answer = 1.0f };
+	physics::world_cast_ray(scene.world, RAY_START, RAY_ALONG, physics::default_query_filter(), &collect_hit, &hits);
+	assert(hits.count == 2, "the ray met %d shapes, not two", hits.count);
+	int near_hit = hits.fraction[0] < hits.fraction[1] ? 0 : 1;
+	assert(hits.user_material_id[near_hit] == 0x1_0000_0001UL, "the nearer box's user material id came as %x", hits.user_material_id[near_hit]);
+	assert(hits.user_material_id[1 - near_hit] == 0x2_0000_0002UL, "the farther box's user material id came as %x", hits.user_material_id[1 - near_hit]);
+
+	RayResult closest = physics::world_cast_ray_closest(scene.world, RAY_START, RAY_ALONG, physics::default_query_filter());
+	assert(closest.user_material_id == 0x1_0000_0001UL, "the closest hit's user material id is %x", closest.user_material_id);
+	assert(hits.triangle_index[near_hit] == closest.triangle_index
+		&& hits.child_index[near_hit]
+			== closest.child_index, "the callback was given triangle %d, child %d; the closest hit says %d, %d", hits.triangle_index[near_hit], hits.child_index[near_hit], closest.triangle_index, closest.child_index);
 	physics::destroy_world(scene.world);
 }
 

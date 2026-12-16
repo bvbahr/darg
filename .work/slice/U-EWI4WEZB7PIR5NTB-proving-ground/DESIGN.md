@@ -273,8 +273,8 @@ The slice's five-dimension learning closes it. Criteria a ruling changes are rew
   a replay or a test must reach it with no window.
 
 ## Divergences for the owner (D-5JO7DWGY6YPT64RZ)
-None is decided here and none has a default: each waits for the owner's ruling. Each option states its cost; the
-sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first option the one recommended.
+The owner ruled all four on the sheet c3-s3-questions, each the first option, the one recommended, which each item
+below marks. Each option states its cost.
 1. **A wholly dry reference circle on the skid pad** (ruled a by the owner; gates PR 1; S5a's cornering runs). The Goose pad's circles at
    R 15, 30 and 45 about (160, 0) each cross the wet stripe or meet the ice patch.
    - a. Add pomar's dry circle, R 20 about (125, 0), its start `s5a_skidpad_dry_r20` and its ticks. Cost: a content

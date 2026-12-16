@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // A mesh built from triangles and made into a static shape with a list of surface materials, the way the course paves
-// a region. A shape of a mesh answers its base material for every triangle, so a probe reads a triangle's material
-// through the hit's user material id and that id's entry in the shape's list. The mesh is Box3D's to read for as long
-// as a shape holds it, so it is freed after the world.
+// a region. A shape's friction reads material zero for every triangle, so a probe reads a triangle's material through
+// the hit's user material id and that id's entry in the shape's list. The mesh is Box3D's to read for as long as a
+// shape holds it, so it is freed after the world.
 module darg::tests::physics_mesh_tests;
 
 import darg::physics;
@@ -109,13 +109,11 @@ fn void a_ray_finds_each_triangle_by_its_material() @test
 	assert(near(first.normal.y, 1.0f) && near(first.point.y, 0.0f) && near(first.fraction, 0.5f), "the first hit is at y %f with normal y %f", first.point.y, first.normal.y);
 	assert(first.user_material_id == 0 && second.user_material_id == 1, "the triangles' user material ids are %d and %d", first.user_material_id, second.user_material_id);
 
-	// The friction of the triangle's material is read through the id the hit gives, and it is neither the other's
-	// nor the shape's base friction, which a mesh answers for every triangle.
+	// The friction of the triangle's material is read through the id the hit gives, and each differs from the other's.
 	float first_friction = physics::shape_get_mesh_surface_material(floor.shape, (CInt)first.user_material_id).friction;
 	float second_friction = physics::shape_get_mesh_surface_material(floor.shape, (CInt)second.user_material_id).friction;
 	assert(near(first_friction, FRICTION_OF_MATERIAL[0]) && near(second_friction, FRICTION_OF_MATERIAL[1]), "the triangles' frictions are %f and %f", first_friction, second_friction);
-	// The shape's own friction, whatever its base material says, is its first material's: it is no way to tell
-	// the triangle that was hit.
+	// The shape's friction reads material zero for every triangle, so it is no way to tell the triangle that was hit.
 	assert(near(physics::shape_get_friction(floor.shape), FRICTION_OF_MATERIAL[0]), "the shape's own friction is %f", physics::shape_get_friction(floor.shape));
 	physics::destroy_world(floor.world);
 	physics::destroy_mesh(floor.mesh);
@@ -147,4 +145,118 @@ fn void a_box_rests_on_a_mesh() @test
 	assert(math::abs(rest - 0.25f) < 0.01f, "the box rests at y %f on the mesh, not 0.25", rest);
 	physics::destroy_world(floor.world);
 	physics::destroy_mesh(floor.mesh);
+}
+
+// A mesh of a unit triangle in the plane y = 0 and a second triangle of the given vertices and indices, which the
+// mesh keeps or drops: returns the mesh and what Box3D reported of the second.
+struct Extra
+{
+	MeshData* mesh;
+	CInt reported;
+	CInt reported_after;
+}
+
+fn Extra mesh_with_extra_triangle(Vec3 a, Vec3 b, Vec3 c, CInt[3] extra_indices)
+{
+	Vec3[6] vertices = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 1.0f, 0.0f, 1.0f }, a, b, c };
+	CInt[6] indices = { 0, 1, 2, extra_indices[0], extra_indices[1], extra_indices[2] };
+	MeshDef def = { .vertices = &vertices, .indices = &indices, .vertex_count = 6, .triangle_count = 2 };
+	CInt[2] reported = { -1, -1 };
+	MeshData* mesh = physics::create_mesh(&def, &reported, reported.len);
+	return { mesh, reported[0], reported[1] };
+}
+
+// Box3D leaves a triangle out when its area is below 0.01 of the linear slop squared, 2.5e-7 m^2 at a slop of 5 mm: a
+// triangle of area 1.25e-7 has an area and is dropped all the same.
+fn void a_triangle_below_the_area_threshold_is_dropped_and_reported() @test
+{
+	Extra tiny = mesh_with_extra_triangle({ 5.0f, 0.0f, 5.0f }, { 5.0f, 0.0f, 5.0005f }, { 5.0005f, 0.0f, 5.0005f }, { 3, 4, 5 });
+	assert(tiny.mesh != null, "a unit triangle and a tiny one make no mesh");
+	assert(tiny.mesh.triangle_count == 1 && tiny.mesh.degenerate_count == 1, "a triangle of area 1.25e-7 leaves %d triangles and %d degenerate", tiny.mesh.triangle_count, tiny.mesh.degenerate_count);
+	assert(tiny.reported == 1 && tiny.reported_after == -1, "the tiny triangle was reported as %d, %d", tiny.reported, tiny.reported_after);
+	physics::destroy_mesh(tiny.mesh);
+
+	// Twice the legs, four times the area, over the threshold: kept.
+	Extra small = mesh_with_extra_triangle({ 5.0f, 0.0f, 5.0f }, { 5.0f, 0.0f, 5.002f }, { 5.002f, 0.0f, 5.002f }, { 3, 4, 5 });
+	assert(small.mesh != null && small.mesh.triangle_count == 2 && small.mesh.degenerate_count == 0, "a triangle of area 2e-6 was dropped");
+	assert(small.reported == -1, "a kept triangle was reported as %d", small.reported);
+	physics::destroy_mesh(small.mesh);
+}
+
+fn void a_triangle_of_no_area_is_dropped_and_reported_when_its_indices_differ() @test
+{
+	// A third point between two others on a line: three distinct indices, no area.
+	Extra line = mesh_with_extra_triangle({ 5.0f, 0.0f, 5.0f }, { 6.0f, 0.0f, 6.0f }, { 7.0f, 0.0f, 7.0f }, { 3, 4, 5 });
+	assert(line.mesh != null && line.mesh.triangle_count == 1
+		&& line.mesh.degenerate_count == 1, "a triangle on a line leaves %d triangles and %d degenerate", line.mesh.triangle_count, line.mesh.degenerate_count);
+	assert(line.reported == 1, "the triangle on a line was reported as %d", line.reported);
+	physics::destroy_mesh(line.mesh);
+}
+
+fn void a_triangle_that_repeats_an_index_is_dropped_without_a_report() @test
+{
+	Extra repeated = mesh_with_extra_triangle({ 5.0f, 0.0f, 5.0f }, { 6.0f, 0.0f, 6.0f }, { 7.0f, 0.0f, 5.0f }, { 3, 3, 4 });
+	assert(repeated.mesh != null && repeated.mesh.triangle_count == 1, "a triangle repeating an index leaves %d triangles", repeated.mesh.triangle_count);
+	assert(repeated.mesh.degenerate_count == 0 && repeated.reported == -1, "a repeated index was counted %d and reported as %d", repeated.mesh.degenerate_count, repeated.reported);
+	physics::destroy_mesh(repeated.mesh);
+}
+
+// What a ray callback is given of a mesh hit, every argument kept.
+struct MeshHit
+{
+	int count;
+	ShapeId shape;
+	ulong user_material_id;
+	CInt triangle_index;
+	CInt child_index;
+}
+
+fn float keep_mesh_hit(ShapeId shape, Pos point, Vec3 normal, float fraction, ulong user_material_id, CInt triangle_index, CInt child_index, void* context)
+{
+	MeshHit* hit = context;
+	hit.count++;
+	hit.shape = shape;
+	hit.user_material_id = user_material_id;
+	hit.triangle_index = triangle_index;
+	hit.child_index = child_index;
+	return 1.0f;
+}
+
+// Material user ids above 32 bits, so a callback that narrows its 64-bit argument, or takes another of its integer
+// arguments for it, is seen. The first triangle's is above 2^32 and the second's above 2^33.
+const ulong[2] WIDE_MATERIAL_ID = { 0x1_0000_0007UL, 0x2_0000_0009UL };
+
+fn void a_ray_callback_is_given_a_mesh_hits_ids_whole() @test
+{
+	WorldId world = physics_step::game_world();
+	BodyDef body_def = physics::default_body_def();
+	BodyId body = physics::create_body(world, &body_def);
+	SurfaceMaterial[2] materials;
+	foreach (i, &material : materials)
+	{
+		*material = physics::default_shape_def().base_material;
+		material.user_material_id = WIDE_MATERIAL_ID[i];
+	}
+	ShapeDef shape_def = physics::default_shape_def();
+	shape_def.materials = &materials;
+	shape_def.material_count = 2;
+	MeshData* mesh = floor_mesh();
+	ShapeId shape = physics::create_mesh_shape(body, &shape_def, mesh, { 1.0f, 1.0f, 1.0f });
+
+	// Each triangle's index is found by the closest-hit query on the same ray, which has no callback.
+	float[2] xs = { -1.0f, 1.0f };
+	foreach (i, x : xs)
+	{
+		float z = i == 0 ? 1.0f : -1.0f;
+		RayResult closest = physics::world_cast_ray_closest(world, { x, 5.0f, z }, { 0.0f, -10.0f, 0.0f }, physics::default_query_filter());
+		MeshHit hit;
+		physics::world_cast_ray(world, { x, 5.0f, z }, { 0.0f, -10.0f, 0.0f }, physics::default_query_filter(), &keep_mesh_hit, &hit);
+		assert(hit.count == 1 && physics_scene::same_shape(hit.shape, shape), "the ray over triangle %d called back %d times", i, hit.count);
+		assert(hit.user_material_id == WIDE_MATERIAL_ID[i], "triangle %d's user material id came as %x, not %x", i, hit.user_material_id, WIDE_MATERIAL_ID[i]);
+		assert(closest.user_material_id == WIDE_MATERIAL_ID[i], "triangle %d's closest hit gave user material id %x", i, closest.user_material_id);
+		assert(hit.triangle_index == (CInt)i && closest.triangle_index == (CInt)i, "triangle %d came as %d, the closest hit says %d", i, hit.triangle_index, closest.triangle_index);
+		assert(hit.child_index == closest.child_index, "triangle %d's child index came as %d, the closest hit says %d", i, hit.child_index, closest.child_index);
+	}
+	physics::destroy_world(world);
+	physics::destroy_mesh(mesh);
 }

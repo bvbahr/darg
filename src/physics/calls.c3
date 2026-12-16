@@ -51,7 +51,8 @@ extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
 extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
 extern fn ZString body_get_name(BodyId body) @cname("b3Body_GetName");
 // Sets the velocity that brings the body to `target` after `time_step`: for a kinematic body, which is moved by its
-// velocity. The result is close and not exact, and no target is applied when the velocity is below the sleep threshold.
+// velocity. The result is close and not exact. A body that is already asleep is not woken by a movement whose
+// velocity is below the sleep threshold, and then no target is applied; an awake body is always moved.
 extern fn void body_set_target_transform(BodyId body, WorldTransform target, float time_step, bool wake) @cname("b3Body_SetTargetTransform");
 // With sleep disabled a body stays awake, whatever its world's setting; enabling it follows the world's.
 extern fn void body_enable_sleep(BodyId body, bool enable) @cname("b3Body_EnableSleep");
@@ -76,22 +77,25 @@ extern fn void destroy_hull(HullData* hull) @cname("b3DestroyHull");
 // The convex hull of the points, of at most `max_vertex_count` vertices; the caller's to free with destroy_hull, and
 // null when the points make no hull. Box3D copies the hull into the shape made of it, so the caller may free it then.
 extern fn HullData* create_hull(Vec3* points, CInt point_count, CInt max_vertex_count) @cname("b3CreateHull");
-// The hull a shape keeps, owned by the world and valid as long as the shape is; null for a shape that is no hull.
+// The hull a shape keeps, for a hull shape only: Box3D asserts the shape is one and never answers null for another, so
+// the caller knows what it made. The hull is the world's, read-only and valid as long as the shape is: never freed or
+// written by the caller.
 extern fn HullData* shape_get_hull(ShapeId shape) @cname("b3Shape_GetHull");
 extern fn BodyId shape_get_body(ShapeId shape) @cname("b3Shape_GetBody");
 
 // ---- meshes ----
 
 // The collision mesh of the definition's triangles, one piece the caller frees with destroy_mesh after every world
-// holding a shape made of it is destroyed, since the shape keeps a pointer to it and not a copy. Triangles that
-// have no area are left out, and their indices written to `degenerate_triangle_indices` up to `degenerate_capacity`;
-// the array may be null with a capacity of zero. Null when the definition makes no mesh.
+// holding a shape made of it is destroyed, since the shape keeps a pointer to it and not a copy. A triangle whose
+// area is below a threshold (0.01 of the linear slop squared) is left out of the mesh. Only one of three distinct
+// indices is reported, in `degenerate_triangle_indices` up to `degenerate_capacity` (null with zero for none): one that
+// repeats an index is dropped silently. Null when the definition makes no mesh.
 extern fn MeshData* create_mesh(MeshDef* def, CInt* degenerate_triangle_indices, CInt degenerate_capacity) @cname("b3CreateMesh");
 extern fn void destroy_mesh(MeshData* mesh) @cname("b3DestroyMesh");
 // `def.materials` lists the surface materials the mesh's triangles index. Scale is per axis, one for none.
 extern fn ShapeId create_mesh_shape(BodyId body, ShapeDef* def, MeshData* mesh, Vec3 scale) @cname("b3CreateMeshShape");
-// The surface material the mesh's triangles carry at `index`; the shape's base material is another thing, which
-// shape_get_friction reads.
+// The surface material the mesh's triangles carry at `index`. shape_get_friction on a mesh shape reads material zero
+// whatever triangle was hit, so it cannot tell the triangles apart.
 extern fn SurfaceMaterial shape_get_mesh_surface_material(ShapeId shape, CInt index) @cname("b3Shape_GetMeshSurfaceMaterial");
 
 // ---- queries ----

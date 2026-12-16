@@ -3,7 +3,7 @@
 
 // Hulls built from points and read back from the shape that keeps them: the course draws and checks each hull from the
 // points that built it, so the points a shape's hull reports must be the authored ones. The offset they are read at is
-// held against C's own accessor (physics/probe/hull.c3), since a Box3D bump that moved it would read other bytes
+// held against C's own accessor (physics/probe/hull.c), since a Box3D bump that moved it would read other bytes
 // without a fault.
 module darg::tests::physics_hull_tests;
 
