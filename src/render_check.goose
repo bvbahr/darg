@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The renderer's checks that need a GPU device, run headless by `mise run render-smoke`: that each
-// entry point's view draws its subject over the background, and that see-through surfaces blend in
-// linear light, the farther under the nearer. Each prints ok or FAIL; any FAIL stops it with an error.
-// They prove things reach the screen, not that they look right: that is judged by eye.
+// entry point's view draws its subject over the background, that see-through surfaces blend in linear
+// light, the farther under the nearer, and that the grid shows far off as its cells' mean colour rather
+// than moire. Each prints ok or FAIL; any FAIL stops it with an error. Beyond those, how the pictures
+// look is judged by eye.
 //
 // The packages are pinned here as in darg.goose and tests.goose, and `mise run pins` checks that they agree.
 
@@ -51,10 +52,27 @@ let BLENDED:      int3 = int3 { 188, 0, 137 };
 let BLEND_TOLERANCE = 2;
 let FIELD_OF_VIEW: f32 = 45.0;
 
+// Gridded ground seen from high above, whose cells come out between under one and about six pixels
+// across from the top of the screen to its bottom: the distances where a grid drawn unfiltered beats into
+// moire. Black lines w of a cell wide cover 2w - w^2 of it, so the ground's mean is its colour times 1
+// less that. A square of BEAT_BLOCK pixels spans several cells, so a filtered grid gives each square
+// about that mean, and moire shows as squares that stray from it: by over a quarter of it with lines
+// sampled a pixel wide, against a fifth of a percent filtered.
+let GRID_GROUND:      f32    = 0.5;
+let GRID_LINE_WIDTH:  f32    = 0.05;
+let GRID_GROUND_HALF: f32    = 2000.0;
+let GRID_EYE:         float3 = float3 { 0.0, 60.0, 0.0 };
+let GRID_AIM:         float3 = float3 { 40.0, 0.0, 104.0 };
+let GRID_FAR:         f32    = 5000.0;
+let BEAT_BLOCK = 16;
+let MEAN_TOLERANCE = 0.01;    // of the cells' mean
+let BEAT_TOLERANCE = 0.01;    // of the cells' mean, as the squares' standard deviation
+
 fn main() {
     guard gfx::open_headless(WIDTH, HEIGHT) else { abort(str("gfx: ", gfx::error())); }
     defer gfx::close();
-    let failures = game_draws_its_box() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light();
+    let failures = game_draws_its_box() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
+                 + far_grid_shows_its_cells_mean();
     guard failures == 0 else { abort(str("render-check: ", failures, " failed")); }
 }
 
@@ -137,7 +155,7 @@ fn over_background(name: const u8[:], drawn: const u8[:], background: const u8[:
 fn see_through_panes_blend_in_linear_light() -> i64 {
     // Under a black sky with all light ambient and untinted, a surface shows its colour as it is.
     let light = look::Light { toward: float3 { 0.0, 0.0, 1.0 }, ambient: 1.0, sky: float3_0, sky_tint: 0.0 };
-    var r = render::create(light, look::Grid { color: float3_0, spacing: 1.0 });
+    var r = render::create(light, look::Grid { color: float3_0, spacing: 1.0, line_width: 0.02 });
     defer render::release(r);
     var corners: mesh::Vertex[>..] = [];
     pane(corners, 1.0);
@@ -166,6 +184,65 @@ fn see_through_panes_blend_in_linear_light() -> i64 {
     }
     print(str("ok   render-check: overlapping see-through panes blend in linear light, the farther first"));
     return 0;
+}
+
+// Ground filling the screen, far beyond its top, gridded in black under all-ambient light, as the panes.
+fn far_grid_shows_its_cells_mean() -> i64 {
+    let light = look::Light { toward: float3 { 0.0, 1.0, 0.0 }, ambient: 1.0, sky: float3_0, sky_tint: 0.0 };
+    var r = render::create(light, look::Grid { color: float3_0, spacing: 1.0, line_width: GRID_LINE_WIDTH });
+    defer render::release(r);
+    let h = GRID_GROUND_HALF;
+    var corners: mesh::Vertex[>..] = [];
+    for p in [float3 { -h, 0.0, -h }, float3 { -h, 0.0, h }, float3 { h, 0.0, h },
+              float3 { -h, 0.0, -h }, float3 { h, 0.0, h }, float3 { h, 0.0, -h }] {
+        corners.push(mesh::Vertex { pos: p, normal: float3 { 0.0, 1.0, 0.0 } });
+    }
+    let ground = render::upload(corners);
+    defer render::release(ground);
+    let items: render::Item[1] = [render::Item { mesh: ground, model: render::moved(float3_0),
+                                                 color: float4 { GRID_GROUND, GRID_GROUND, GRID_GROUND, 1.0 },
+                                                 see_through: false, gridded: true }];
+    let projection = perspective(radians(FIELD_OF_VIEW), WIDTH as f32 / HEIGHT, 1.0, GRID_FAR);
+
+    gfx::frame();
+    render::draw(r, items, mul(projection, look_at(GRID_EYE, GRID_AIM, float3 { 0.0, 1.0, 0.0 })), GRID_EYE);
+    let means = square_means(gfx::read_pixels(gfx::screen()), gfx::screen_size());
+    let w = GRID_LINE_WIDTH as f64;
+    let expected = GRID_GROUND * (1.0 - (2.0 * w - w * w));
+    var mean = 0.0;
+    for m in means { mean += m; }
+    mean /= means.len;
+    var spread = 0.0;
+    for m in means { spread += (m - mean) * (m - mean); }
+    spread = sqrt(spread / means.len);
+    let off = abs(mean - expected) / expected;
+    let beat = spread / expected;
+    guard off <= MEAN_TOLERANCE && beat <= BEAT_TOLERANCE else {
+        print(str("FAIL render-check: far gridded ground averages ", mean, " against its cells' ", expected,
+                  " (off by ", off, "), its squares straying by ", beat, " of it"));
+        return 1;
+    }
+    print(str("ok   render-check: far gridded ground averages its cells' mean, off by ", off,
+              ", its squares straying by ", beat, " of it"));
+    return 0;
+}
+
+// The mean linear green of each whole square of BEAT_BLOCK pixels of the RGBA8 frame `px`.
+fn square_means(px: const u8[:], size: int2) -> f64[] {
+    var means: f64[>..] = [];
+    for row in size.y / BEAT_BLOCK {
+        for column in size.x / BEAT_BLOCK {
+            var sum = 0.0;
+            for y in BEAT_BLOCK {
+                for x in BEAT_BLOCK {
+                    let at = ((row * BEAT_BLOCK + y) * size.x + column * BEAT_BLOCK + x) * 4;
+                    sum += render::decoded(px[at + 1] / 255.0);
+                }
+            }
+            means.push(sum / (BEAT_BLOCK * BEAT_BLOCK));
+        }
+    }
+    return means;
 }
 
 // A two metre square at depth `z`, facing +z.

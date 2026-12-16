@@ -54,7 +54,7 @@ let SCENE_FORMAT = gfx::RGBA16F;
 struct Placement { model: float4x4, view_projection: float4x4 }
 
 // The fragment shader's block; a grid spacing of 0 draws no grid.
-struct Surface { color: float4, light: float4, sky: float4, grid: float4 }
+struct Surface { color: float4, light: float4, sky: float4, grid: float4, lines: float4 }
 
 // A see-through item and how far it lies from the eye.
 struct Far { item: i64, distance: f32 }
@@ -76,8 +76,15 @@ let VERTEX_SHADER = embed_shader("vert", """
     }
     """);
 
-// Lambert light plus an ambient share tinted by the sky, in linear colour. Grid lines are a pixel wide at
-// any distance, fading out where they would crowd closer than a pixel apart.
+// Lambert light plus an ambient share tinted by the sky, in linear colour.
+//
+// The grid is filtered rather than sampled, as a point sample of lines finer than the pixels shimmers
+// into moire on far ground and on faces seen edge on. Each pixel takes the share of its footprint the
+// lines cover, in linear colour, so a cell shows the same mean colour at any distance and angle: a line
+// thinner than the footprint is drawn a footprint wide and as much fainter, and where lines come under
+// two pixels apart, closer than any pixel grid can show apart, the pixel eases to the cell's mean.
+// A line is as wide on the surface as on flat ground; so a face lying in a grid plane, which no line of
+// that plane crosses, takes none, rather than all or none by the rounding of its depth.
 let FRAGMENT_SHADER = embed_shader("frag", """
     layout(location = 0) in vec3 v_world;
     layout(location = 1) in vec3 v_normal;
@@ -86,19 +93,36 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         vec4 light;   // xyz toward the light, w the ambient share
         vec4 sky;     // linear rgb, w how far the ambient light leans from white to it
         vec4 grid;    // linear rgb the line colour, w the spacing in metres
+        vec4 lines;   // x the lines' width on the surface in metres
     };
     layout(location = 0) out vec4 result;
+
+    // Keeps a ratio finite where the surface does not change along an axis across the pixel.
+    const float LEAST = 1e-6;
+
+    // The share of the pixel covered by the lines across the coordinate `u`, in cells, `width` cells
+    // wide along it.
+    float line_cover(float u, float width) {
+        float footprint = length(vec2(dFdx(u), dFdy(u)));
+        float drawn = max(width, footprint);
+        float from_line = abs(fract(u + 0.5) - 0.5);
+        float cover = clamp((0.5 * (drawn + footprint) - from_line) / max(footprint, LEAST), 0.0, 1.0);
+        float sampled = cover * width / max(drawn, LEAST);
+        return mix(sampled, width, clamp(2.0 * footprint - 1.0, 0.0, 1.0));
+    }
+
     void main() {
+        vec3 n = normalize(v_normal);
         vec3 base = color.rgb;
         if (grid.w > 0.0) {
             vec2 cell = v_world.xz / grid.w;
-            vec2 width = fwidth(cell);
-            vec2 distance = abs(fract(cell - 0.5) - 0.5) / width;
-            float line = 1.0 - min(min(distance.x, distance.y), 1.0);
-            float crowding = clamp(max(width.x, width.y) * 2.0 - 1.0, 0.0, 1.0);
-            base = mix(base, grid.rgb, line * (1.0 - crowding));
+            // How fast x and z change along the surface, against along flat ground.
+            vec2 slope = vec2(length(n.yz), length(n.xy));
+            vec2 width = lines.x / grid.w * slope;
+            float x = line_cover(cell.x, width.x);
+            float z = line_cover(cell.y, width.y);
+            base = mix(base, grid.rgb, x + z - x * z);
         }
-        vec3 n = normalize(v_normal);
         float direct = max(dot(n, light.xyz), 0.0);
         vec3 ambient = light.w * mix(vec3(1.0), sky.rgb, sky.w);
         result = vec4(base * (ambient + (1.0 - light.w) * direct), color.a);
@@ -272,6 +296,7 @@ fn surface(r: Renderer&, item: Item) -> Surface {
         light: float4 { toward.x, toward.y, toward.z, r.light.ambient },
         sky:   float4 { sky.x, sky.y, sky.z, r.light.sky_tint },
         grid:  float4 { grid.x, grid.y, grid.z, if item.gridded { r.grid.spacing } else { 0.0 } },
+        lines: float4 { r.grid.line_width, 0.0, 0.0, 0.0 },
     };
 }
 
