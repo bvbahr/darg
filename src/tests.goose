@@ -17,6 +17,7 @@ import tests.look_tests;
 import tests.pose_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
+import tests.vehicle_tests;
 
 fn main() {
     tuning_tests::run();
@@ -26,5 +27,6 @@ fn main() {
     input_tests::run();
     glb_tests::run();
     assembly_tests::run();
+    vehicle_tests::run();
     harness::finish();
 }

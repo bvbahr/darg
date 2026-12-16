@@ -1,0 +1,9 @@
+{
+  "steering_lock": { "value": 0.6, "skelly": "fixture lock" },
+  "spring_hz": { "value": 1.5, "skelly": "fixture spring" },
+  "damping_ratio": { "value": 0.5, "skelly": "fixture damping" },
+  "parked_length": { "value": 0.2, "skelly": "fixture length" },
+  "drag_coefficient": { "value": 0.3, "skelly": "fixture drag" },
+  "air_density": { "value": 1.0, "skelly": "fixture air" },
+  "rolling_resistance": { "value": 0.02, "skelly": "fixture rolling" }
+}

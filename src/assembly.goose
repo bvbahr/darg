@@ -96,16 +96,12 @@ struct Library {
     placements:      const u8[:], // the placements file, for messages
 }
 
-// Assembles `vehicle` into `a`, its meshes into `meshes`. Throws a message naming the file and the field
-// it refuses.
-fn load(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, vehicle: const u8[:]) {
+// Assembles `vehicle` of skelly's registry `vehicles` (vehicles.json, parsed) into `a`, its meshes into
+// `meshes`. Throws a message naming the file and the field it refuses.
+fn load(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, vehicles: json::Node&, vehicle: const u8[:]) {
     guard vehicle.len <= 64 else { exception::throw(str("vehicle id ", vehicle, " is too long")); }
     a.vehicle.append(vehicle);
 
-    var vehicles_text: u8[>..]         = [];
-    var vehicles_doc:  json::Node[>..] = [];
-    var vehicles_dec:  u8[>..]         = [];
-    let vehicles .= parsed(sources::vehicles_path(s), VEHICLES, vehicles_text, vehicles_doc, vehicles_dec);
     var manifest_text: u8[>..]         = [];
     var manifest_doc:  json::Node[>..] = [];
     var manifest_dec:  u8[>..]         = [];
@@ -131,13 +127,24 @@ fn load(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, vehicle: const
         sites:           content::member(site_root, placements_scope, "sites"),
         placements:      placements,
     };
-    let blueprint .= by_id(content::member(vehicles, str(VEHICLES, ": "), "vehicleBlueprints"), vehicle,
-                           str(VEHICLES, ": vehicleBlueprints has no ", vehicle));
-    let blueprint_scope = str(VEHICLES, ": vehicleBlueprints[", vehicle, "].");
+    let blueprint .= blueprint_of(vehicles, vehicle);
+    let blueprint_scope = blueprint_scope_of(vehicle);
     content::only_keys(blueprint, blueprint_scope, ["id", "name", "fittings"]);
     json::each(content::member(blueprint, blueprint_scope, "fittings")) { f => fit(a, meshes, lib, f, blueprint_scope); };
     json::each(lib.sites) { site => check_site(a, lib, site); };
 }
+
+// skelly's registry, parsed into the caller's buffers.
+fn registry(s: sources::Sources&, text: u8[>..]&, doc: json::Node[>..]&, decoded: u8[>..]&) -> json::Node& {
+    parsed(sources::vehicles_path(s), VEHICLES, text, doc, decoded)
+}
+
+fn blueprint_of(vehicles: json::Node&, vehicle: const u8[:]) -> json::Node& {
+    by_id(content::member(vehicles, str(VEHICLES, ": "), "vehicleBlueprints"), vehicle,
+          str(VEHICLES, ": vehicleBlueprints has no ", vehicle))
+}
+
+fn blueprint_scope_of(vehicle: const u8[:]) -> u8[] { str(VEHICLES, ": vehicleBlueprints[", vehicle, "].") }
 
 // The whole build: every fitting and the kit stowed in them.
 fn whole(a: Assembly&) -> mass::Properties { properties(a, true) }

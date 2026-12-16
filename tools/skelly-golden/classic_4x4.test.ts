@@ -48,8 +48,30 @@ it('writes the classic 4x4 golden', () => {
     massKg: s.massKg,
     centreOfMass: s.centreOfMass,
   }));
+  // How the car drives, as skelly's contact models read it: each road wheel's role and ratings, and the
+  // drive plan from the engine to the axles.
+  const { model } = car;
+  const plan = model.drive!;
+  const driving = {
+    wheels: model.wheels.map((w, index) => ({
+      id: w.fittingId,
+      axle: w.axle,
+      rollingRadius: w.rollingRadiusMetres,
+      width: w.widthMetres,
+      massKg: w.massKg,
+      steered: w.steered,
+      leg: w.leg ?? -1,
+      brake: model.brakes[index],
+      tyre: w.tyre,
+    })),
+    engine: plan.engine,
+    gearbox: plan.gearbox,
+    lowRange: plan.lowRange ?? 1,
+    legs: plan.legs.map(({ fittingId, share, finalDrive }) => ({ id: fittingId, share, finalDrive })),
+    couplings: plan.couplings.map(({ outputs }) => outputs),
+  };
   writeFileSync(
     process.env.DARG_GOLDEN!,
-    JSON.stringify({ whole: body(whole), chassis: body(chassis), wheels, stowed }, null, 2),
+    JSON.stringify({ whole: body(whole), chassis: body(chassis), wheels, stowed, driving }, null, 2),
   );
 });

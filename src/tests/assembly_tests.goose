@@ -81,9 +81,12 @@ fn the_classic_4x4_matches_skelly() {
     var s = sources::Sources { .. };
     var a = assembly::Assembly { .. };
     var meshes = glb::Meshes { .. };
+    var registry_text:    u8[>..]         = [];
+    var registry_doc:     json::Node[>..] = [];
+    var registry_decoded: u8[>..]         = [];
     fn load() {
         sources::locate(s);
-        assembly::load(a, meshes, s, VEHICLE);
+        assembly::load(a, meshes, s, assembly::registry(s, registry_text, registry_doc, registry_decoded), VEHICLE);
     }
     var refusal: u8[>..] = [];
     exception::try<u8[]>(load) { message => refusal.append(message); };

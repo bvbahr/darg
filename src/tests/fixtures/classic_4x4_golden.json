@@ -89,5 +89,190 @@
         -1.7362499999999998
       ]
     }
-  ]
+  ],
+  "driving": {
+    "wheels": [
+      {
+        "id": "front_wheel_near",
+        "axle": [
+          -0.743,
+          0.368,
+          1.34
+        ],
+        "rollingRadius": 0.375,
+        "width": 0.1875,
+        "massKg": 26.6,
+        "steered": true,
+        "leg": 1,
+        "brake": {
+          "pedal": 900,
+          "handbrake": 0
+        },
+        "tyre": {
+          "longitudinal": {
+            "friction": 0.8,
+            "peakSlip": 0.14,
+            "relaxationMetres": 0.35
+          },
+          "lateral": {
+            "friction": 0.75,
+            "peakSlip": 0.18,
+            "relaxationMetres": 0.35
+          }
+        }
+      },
+      {
+        "id": "front_wheel_far",
+        "axle": [
+          0.743,
+          0.368,
+          1.34
+        ],
+        "rollingRadius": 0.375,
+        "width": 0.1875,
+        "massKg": 26.6,
+        "steered": true,
+        "leg": 1,
+        "brake": {
+          "pedal": 900,
+          "handbrake": 0
+        },
+        "tyre": {
+          "longitudinal": {
+            "friction": 0.8,
+            "peakSlip": 0.14,
+            "relaxationMetres": 0.35
+          },
+          "lateral": {
+            "friction": 0.75,
+            "peakSlip": 0.18,
+            "relaxationMetres": 0.35
+          }
+        }
+      },
+      {
+        "id": "rear_wheel_near",
+        "axle": [
+          -0.743,
+          0.368,
+          -1.2
+        ],
+        "rollingRadius": 0.375,
+        "width": 0.1875,
+        "massKg": 26.6,
+        "steered": false,
+        "leg": 0,
+        "brake": {
+          "pedal": 850,
+          "handbrake": 1700
+        },
+        "tyre": {
+          "longitudinal": {
+            "friction": 0.8,
+            "peakSlip": 0.14,
+            "relaxationMetres": 0.35
+          },
+          "lateral": {
+            "friction": 0.75,
+            "peakSlip": 0.18,
+            "relaxationMetres": 0.35
+          }
+        }
+      },
+      {
+        "id": "rear_wheel_far",
+        "axle": [
+          0.743,
+          0.368,
+          -1.2
+        ],
+        "rollingRadius": 0.375,
+        "width": 0.1875,
+        "massKg": 26.6,
+        "steered": false,
+        "leg": 0,
+        "brake": {
+          "pedal": 850,
+          "handbrake": 1700
+        },
+        "tyre": {
+          "longitudinal": {
+            "friction": 0.8,
+            "peakSlip": 0.14,
+            "relaxationMetres": 0.35
+          },
+          "lateral": {
+            "friction": 0.75,
+            "peakSlip": 0.18,
+            "relaxationMetres": 0.35
+          }
+        }
+      }
+    ],
+    "engine": {
+      "idleRevs": 700,
+      "redlineRevs": 5200,
+      "torqueCurve": [
+        [
+          700,
+          280
+        ],
+        [
+          1800,
+          360
+        ],
+        [
+          3000,
+          400
+        ],
+        [
+          4200,
+          370
+        ],
+        [
+          5200,
+          290
+        ]
+      ],
+      "brakingNm": 70,
+      "startSimSeconds": 0.8,
+      "fuel": "gasoline"
+    },
+    "gearbox": {
+      "shift": "manual",
+      "ratios": [
+        2.9,
+        1.9,
+        1.4,
+        1,
+        0.8
+      ],
+      "reverseRatio": 2.6,
+      "shiftSimSeconds": 0.25,
+      "slipSimSeconds": 1.5
+    },
+    "lowRange": 2.721311475409836,
+    "legs": [
+      {
+        "id": "rear_axle",
+        "share": 0.5,
+        "finalDrive": 3.5
+      },
+      {
+        "id": "front_axle",
+        "share": 0.5,
+        "finalDrive": 3.5
+      }
+    ],
+    "couplings": [
+      [
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ]
+    ]
+  }
 }
