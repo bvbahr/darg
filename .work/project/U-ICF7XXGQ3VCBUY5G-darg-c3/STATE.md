@@ -62,3 +62,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: B merged (b927375, #43) and closed; S2 design reviewed ready, PR 1 (render contract) and PR 2 (GLB reader) coding; W and S3 designs in fix rounds; S2 showroom sheet with the owner
 - 2026-12-16 drive: merged S3 Box3D calls (#46), S2 render contract (#45), hook test (#50); GLB reader (#47) and course (#51) in CI; S2 sources, S3 paving and free camera coding
 - 2026-12-16 drive: course (#51) merged; W PR 1 started on the owner's rulings; S2 PR 3, S3 paving and free camera in review fixes; GLB reader (#47) to rebase with S2 PR 3
+- 2026-12-16 drive: GLB reader (#47), free camera (#52) and S2 sources (#54) merged; S2 PR 4 and PR 6 started; W PR 1 coded and reviewed, fixes queued; paving in second fix round
