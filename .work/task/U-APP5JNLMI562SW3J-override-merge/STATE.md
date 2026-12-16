@@ -20,11 +20,11 @@ In: `src/content/override.pmr`, the merge of one parsed partial document over on
 Out: reading files, the `-tuning-override` option, naming the document in a message, reload (tuning-integration).
 
 ## Context & constraints
-std/json's Value keeps every member of a repeated key (`Obj { keys, vals }`, as `reader.pmr` notes), so a key given twice is seen by walking `json::members`; `json::get` reads the last. The merge refuses duplicates in the override only: the base's own are its loader's to refuse. Keys and ids are checked before the values under them merge, in the order of the override. The loaders stay the only statement of what a value may be, so the merge checks no value, only kinds.
+std/json's Value keeps every member of a repeated key (`Obj { keys, vals }`, as `reader.pmr` notes), so a key given twice is seen by walking `json::members`; `json::get` reads the last. The merge refuses a key or id given twice in the override, in a value that replaces whole, and in a base object it rebuilds; a base object nothing merges into passes through untouched, repeats included, for its loader to refuse. Keys and ids are checked before the values under them merge, in the order of the override. The loaders stay the only statement of what a value may be, so the merge checks no value, only kinds.
 
 
 ## Next
-Review, then the PR into pomar.
+Green CI on PR #38, then merge.
 
 ## Evidence
 - Criteria 1 and 2: `tools/pomar test src --run override` runs 49 tests in `src/content/override_test.pmr`, each rule and refusal at the top, in a section and inside an array element, including repeats in the base and in replacing values, quoted paths and the two-id reverse-order merge; the whole suite `tools/pomar test src` 747 passed, 0 failed; `tools/check` clean.
@@ -40,3 +40,4 @@ Review, then the PR into pomar.
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 merge and tests written; suite and check green
 - 2026-12-16 review fixes: base and replacing values checked for repeats, paths quoted, non-string ids named
+- 2026-12-16 astra re-review: all five findings resolved, ready to merge (PR #38)
