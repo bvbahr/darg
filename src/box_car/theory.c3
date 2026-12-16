@@ -52,7 +52,7 @@ fn float drive_acceleration(spec::Spec* spec, float torque) => ((float)spec::WHE
 // The most a tyre can push the car along: the whole car's weight at the friction `friction` the world mixes.
 fn float grip_acceleration(spec::Spec* spec, float friction) => friction * spec.gravity;
 
-// The road speed at which a wheel's spin reaches Box3D's clamp of a quarter turn a step, which a wheel without
+// The road speed at which a wheel's spin reaches Box3D's clamp of pi/4 radians (an eighth of a turn) a step, which a wheel without
 // `allow_fast_rotation` cannot pass.
 fn float spin_clamp_speed(spec::Spec* spec, float step) => 0.25f * (float)math::PI * spec.tyre_radius / step;
 

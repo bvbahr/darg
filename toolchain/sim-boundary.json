@@ -89,7 +89,7 @@
       "names": [ "b3Shape_GetSurfaceMaterial", "b3Joint_GetConstraintTuning" ]
     },
     {
-      "why": "letting a body turn faster than Box3D's quarter turn a step, and reading it back: W2's negative control shows the clamp a wheel would meet without it",
+      "why": "letting a body turn faster than Box3D's pi/4 radians a step, and reading it back: W2's negative control shows the clamp a wheel would meet without it",
       "names": [ "b3Body_AllowFastRotation", "b3Body_IsFastRotationAllowed" ]
     }
   ],

@@ -10,7 +10,7 @@
 // is a test of the pinned sources. The ground's friction is the course's dry asphalt, and the world mixes the two by the product
 // (D-G56RCNKVLOCELJNC), which is what the predictions are worked with.
 //
-// The Goose claims it confirms or contradicts (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN) are the spin clamp at a quarter turn a
+// The Goose claims it confirms or contradicts (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN) are the spin clamp at pi/4 radians a
 // step (W2.2, gated), the spin's lead over the road at both rates (W2.1, gated), the off-centre mass creeping the car round
 // (W2.1, the drift gated at the game's step and the 60 Hz run and the centred control measured), the spinning wheel sinking at
 // road speed by rate (W2.5), the doubled warm-start with steering off and the zero load a rolling wheel reads on its last
@@ -85,7 +85,7 @@ fn void the_car_accelerates_as_the_torque_says() @test
 		harness::within("W2.1 largest speed error against a t, as a share of a t", worst, 0.0f, 0.08f);
 		harness::Sample last = trace[trace.len() - 1];
 		float clamp = theory::spin_clamp_speed(spec, 1.0f / (float)scenario.config.world.step_hz);
-		harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(&last), clamp, clamp + 100.0f);
+		harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(&last), clamp, 100.0f);
 		harness::within("W2.1 largest rear wheel steering angle under full throttle, degrees", motion::rear_steering_error(&trace), 0.0f, 0.05f);
 		measure_drift(&last, "60 Hz");
 
@@ -173,7 +173,7 @@ fn float spin_lead(car::Rig* rig, harness::Config config)
 	return worst;
 }
 
-// W2.2: the same drive with the wheels' bodies not allowed to turn fast stops at the speed a quarter turn a step gives, which
+// W2.2: the same drive with the wheels' bodies not allowed to turn fast stops at the speed pi/4 radians a step gives, which
 // confirms Goose's claim of the clamp (L-7GPZS5R3EZML2HV3); W2.1's speed passing it is the control.
 fn void a_wheel_without_fast_rotation_stops_at_the_spin_clamp() @test
 {
