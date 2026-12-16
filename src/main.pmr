@@ -199,11 +199,12 @@ let COURSE_FOLDER = "course"
     opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
-    let mut steps  = stepper::Stepper.at(content.tuning.step_hz)
-    let mut state  = world::World.at_spawn(content.tuning)
-    let mut clock  = Clock.start(options.script)
-    let mut viewer = opened
-    let mut drawn  = 0
+    let mut steps           = stepper::Stepper.at(content.tuning.step_hz)
+    let mut state           = world::World.at_spawn(content.tuning)
+    let mut clock           = Clock.start(options.script)
+    let mut viewer          = opened
+    let mut drawn           = 0
+    let mut keys_steer: f32 = 0.0   // the wheel the steering keys hold, as a share of the lock
     let free = content.camera.tuning
     if options.capture != none {
         println("frame\tticks\talpha\tx\ty\tz\tyaw")
@@ -217,14 +218,17 @@ let COURSE_FOLDER = "course"
             camera_rig::to_command(inputs.camera_readings(), content.tuning.input, free, f32(seconds))
         }
         set viewer = viewer.switched(looked)
-        let wanted = if let script = options.script {
-            script.command
-        } else if viewer.drives() {
-            bindings::to_command(inputs.readings(), content.tuning.input)
+        // the steering keys' wheel starts from centre whenever the camera shown does not drive
+        let driven = if options.script == none and viewer.drives() {
+            bindings::drive(inputs.readings(), keys_steer, f32(seconds), state.speed(), content.tuning.input)
         } else {
-            command::IDLE
+            bindings::Driven(command = command::IDLE, keys_steer = 0.0)
         }
+        set keys_steer = driven.keys_steer
+        let wanted     = if let script = options.script then script.command else driven.command
         for _ in 0..(mut steps.advance(seconds)) {
+            // nothing takes a reset or restart yet: the stand-in has no start to go back to
+            let _ = mut inputs.take_presses()
             mut state.step(wanted)
             #alloc course_world::step(mut course_world)
         }

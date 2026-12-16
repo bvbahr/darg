@@ -5,18 +5,33 @@ import "content/reader"
 
 // The keys of each action; any of them held counts, and an empty list leaves the action unbound.
 pub struct Keys {
-    pub forward: Array[Str],
-    pub back:    Array[Str],
-    pub left:    Array[Str],
-    pub right:   Array[Str],
-    pub quit:    Array[Str],
+    pub forward:   Array[Str],
+    pub back:      Array[Str],
+    pub left:      Array[Str],
+    pub right:     Array[Str],
+    pub handbrake: Array[Str],   // held
+    pub reset:     Array[Str],   // put the car back at rest where it started, pressed
+    pub restart:   Array[Str],   // launch the car again at the start's speed, pressed
+    pub overlay:   Array[Str],   // show or hide the overlay, pressed
+    pub recentre:  Array[Str],   // the chase camera back behind the car at its distance, pressed
+    pub quit:      Array[Str],
 }
 
-// The gamepad axis of each action, by SDL's axis name (leftx, righttrigger, ...).
+// The gamepad axis or button of each action, by SDL's name (leftx, righttrigger, a, rightstick, ...). The turn
+// axes and zoom buttons are the chase camera's; its mouse turn is the free camera's look button, which one mouse
+// button holds for every view.
 pub struct Gamepad {
-    pub steer:      Str,
+    pub steer:      Str,   // axes: steer, accelerate, brake, turn_x and turn_y
     pub accelerate: Str,
     pub brake:      Str,
+    pub turn_x:     Str,
+    pub turn_y:     Str,
+    pub handbrake:  Str,   // buttons: the rest
+    pub reset:      Str,
+    pub restart:    Str,
+    pub recentre:   Str,
+    pub zoom_in:    Str,
+    pub zoom_out:   Str,
 }
 
 pub struct Controls {
@@ -40,11 +55,16 @@ pub fn Controls.parse(allocator: *mut mem::Allocator, text: Str) -> Controls | r
 fn Keys.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Keys | reader::Invalid {
     let mut section = mut root.section(mut allocator, "keys") orelse return
     let keys = Keys(
-        forward = mut section.texts(mut allocator, "forward") orelse return,
-        back    = mut section.texts(mut allocator, "back") orelse return,
-        left    = mut section.texts(mut allocator, "left") orelse return,
-        right   = mut section.texts(mut allocator, "right") orelse return,
-        quit    = mut section.texts(mut allocator, "quit") orelse return,
+        forward   = mut section.texts(mut allocator, "forward") orelse return,
+        back      = mut section.texts(mut allocator, "back") orelse return,
+        left      = mut section.texts(mut allocator, "left") orelse return,
+        right     = mut section.texts(mut allocator, "right") orelse return,
+        handbrake = mut section.texts(mut allocator, "handbrake") orelse return,
+        reset     = mut section.texts(mut allocator, "reset") orelse return,
+        restart   = mut section.texts(mut allocator, "restart") orelse return,
+        overlay   = mut section.texts(mut allocator, "overlay") orelse return,
+        recentre  = mut section.texts(mut allocator, "recentre") orelse return,
+        quit      = mut section.texts(mut allocator, "quit") orelse return,
     )
     section.finish() orelse return
     return keys
@@ -56,6 +76,14 @@ fn Gamepad.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Ga
         steer      = mut section.text("steer") orelse return,
         accelerate = mut section.text("accelerate") orelse return,
         brake      = mut section.text("brake") orelse return,
+        turn_x     = mut section.text("turn_x") orelse return,
+        turn_y     = mut section.text("turn_y") orelse return,
+        handbrake  = mut section.text("handbrake") orelse return,
+        reset      = mut section.text("reset") orelse return,
+        restart    = mut section.text("restart") orelse return,
+        recentre   = mut section.text("recentre") orelse return,
+        zoom_in    = mut section.text("zoom_in") orelse return,
+        zoom_out   = mut section.text("zoom_out") orelse return,
     )
     section.finish() orelse return
     return gamepad

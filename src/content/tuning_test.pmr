@@ -10,7 +10,11 @@ pub let VALID = """
     "turn_rate": 2.0
   },
   "input": {
-    "stick_deadzone": 0.25
+    "stick_deadzone": 0.25,
+    "trigger_deadzone": 0.1,
+    "key_steer_rise_seconds": 0.5,
+    "key_steer_fall_seconds": 0.25,
+    "key_lock_half_speed": 15.0
   }
 }
 """
@@ -39,6 +43,10 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(values.stand_in.spawn.y == 2.0)
     assert(values.stand_in.turn_rate == 2.0)
     assert(values.input.stick_deadzone == 0.25)
+    assert(values.input.trigger_deadzone == 0.1)
+    assert(values.input.key_steer_rise_seconds == 0.5)
+    assert(values.input.key_steer_fall_seconds == 0.25)
+    assert(values.input.key_lock_half_speed == 15.0)
 }
 
 #alloc fn test_missing_key_names_the_key() {
@@ -86,6 +94,13 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(message == "tuning: input.stick_deadzone must be from 0.0 to 0.9")
 }
 
+// A steering time of zero would divide by zero in the keys' ramp.
+#alloc fn test_a_steering_time_of_zero_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"key_steer_fall_seconds\": 0.25", "\"key_steer_fall_seconds\": 0.0")
+    assert(message == "tuning: input.key_steer_fall_seconds must be from 0.01 to 10.0")
+}
+
 #alloc fn test_short_vector_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "[1.0, 2.0, 3.0]", "[1.0, 2.0]") == "tuning: stand_in.spawn must have 3 numbers")
@@ -93,7 +108,8 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 #alloc fn test_section_that_is_not_an_object_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "{\n    \"stick_deadzone\": 0.25\n  }", "3")
+    let input   = "{\n    \"stick_deadzone\": 0.25,\n    \"trigger_deadzone\": 0.1,\n    \"key_steer_rise_seconds\": 0.5,\n    \"key_steer_fall_seconds\": 0.25,\n    \"key_lock_half_speed\": 15.0\n  }"
+    let message = refusal(&mut arena, input, "3")
     assert(message == "tuning: input must be an object")
 }
 
