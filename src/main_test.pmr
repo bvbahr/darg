@@ -355,19 +355,28 @@ let ORBIT_FRAMES = 3
         scripted.poses_at(0, 0.0, &mut held)
         held
     }
-    let at      = world::World.at_spawn(content.tuning).pose_at(0.0)
-    let size    = sdl3::drawable_size(&view)
-    let frame   = render::Frame(width = size.w, height = size.h)
-    let camera  = camera_of(viewer, &shown, content, at, frame)
-    let drawn   = Drawn(view = &view, frame = frame, camera = camera, at = at, targets = poses)
-    let image   = #alloc drawn.read_back(&mut setup, &shown, &mut renderer, &mut list)
-    let without = #alloc drawn.read_back(&mut setup, &bare, &mut renderer, &mut list)
-
-    let sky    = render::Colour.srgb(content.scene.sky).encoded() * 255.0
+    let at     = world::World.at_spawn(content.tuning).pose_at(0.0)
+    let size   = sdl3::drawable_size(&view)
+    let frame  = render::Frame(width = size.w, height = size.h)
+    let camera = camera_of(viewer, &shown, content, at, frame)
+    let drawn  = Drawn(view = &view, frame = frame, camera = camera, at = at, targets = poses)
     let centre = pixel_of(vecmath::project(camera.view_projection, shown.showcase_centre()), frame)
+
+    // One capture at a time, in room for the largest frame Ppm.read takes: the frame without the vehicle is read
+    // first and only its centre kept, then the frame with it is read into the same room.
+    let mut capture_arena = #alloc mem::Arena.create(render::ppm_bytes(), name = "capture")
+    let road = {
+        let mut capture = mut capture_arena.allocator()
+        colour_at(#alloc drawn.read_back(&mut capture, &bare, &mut renderer, &mut list), frame, centre)
+    }
+    mut capture_arena.free_all()
+    let mut capture = mut capture_arena.allocator()
+    let image = #alloc drawn.read_back(&mut capture, &shown, &mut renderer, &mut list)
+
+    let sky = render::Colour.srgb(content.scene.sky).encoded() * 255.0
     assert(not shows(image, frame, centre, sky), "the vehicle's centre, at ${centre.x}, ${centre.y}, shows the sky")
     assert(
-        not shows(image, frame, centre, colour_at(without, frame, centre)),
+        not shows(image, frame, centre, road),
         "the vehicle's centre, at ${centre.x}, ${centre.y}, shows what the frame without the vehicle shows",
     )
     assert(shows(image, frame, Pixel(x = 0, y = 0), sky), "the top-left corner does not show the sky")

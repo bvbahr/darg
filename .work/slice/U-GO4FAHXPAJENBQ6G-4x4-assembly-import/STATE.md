@@ -125,3 +125,4 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - 2026-12-16 re-review (astra) of PR 15: site count checked before readers are made (Reader.records); the loading budget's comments say measured, not bounded
 - 2026-12-16 execute: orbit camera on the rig (content/orbit_camera.json, `-view orbit`), and a CI smoke that reads its framebuffer back: the vehicle's projected centre is not the sky, the corner is
 - 2026-12-16 execute: the orbit smoke proves the vehicle: its centre pixel differs from the same frame drawn with nothing showcased
+- 2026-12-16 review (astra) of PR 23: the smoke reads its two frames one at a time into a capture arena of render::ppm_bytes(), so any drawable Ppm.read takes fits; a vehicle with nothing to draw is centred where the showcase stands it (showcase_test)
