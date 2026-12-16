@@ -151,8 +151,52 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
         }
         let seam = add_region(p, c, members, own);
         guard seam.len == 0 else { return seam; }
+        // A last check on whatever was built, for the case nobody has thought of: a mesh that does not
+        // close would throw a wheel off its edge.
+        guard closed(p, p.regions[p.regions.len - 1]) else {
+            return str("course: paved region of \"", c.elements[p.members[p.regions[p.regions.len - 1].first_member]].id,
+                       "\" does not close: some edge of its triangles is not shared by exactly two of them");
+        }
     }
     return "";
+}
+
+// Every edge of the region's triangles is crossed once each way, so the mesh is closed, wound one way
+// and has no edge of three triangles or more. Counted from each vertex's outgoing edges, one pass.
+fn closed(p: const Paving&, region: Region) -> bool {
+    let triangles = p.triangles[region.first_triangle..region.first_triangle + region.triangle_count];
+    var first: i64[>..] = [];
+    first.resize(region.vertex_count + 1, 0);
+    for t in triangles {
+        for k in 3 { first[corner(t, k) + 1]++; }
+    }
+    for v in region.vertex_count { first[v + 1] += first[v]; }
+    var fill = first.copy();
+    var to: i32[>..] = [];
+    to.resize(triangles.len * 3, 0);
+    for t in triangles {
+        for k in 3 {
+            let a = corner(t, k);
+            to[fill[a]] = corner(t, (k + 1) % 3);
+            fill[a]++;
+        }
+    }
+    for t in triangles {
+        for k in 3 {
+            let a = corner(t, k);
+            let b = corner(t, (k + 1) % 3);
+            var forward = 0;
+            for i in first[a]..first[a + 1] { if to[i] == b { forward++; } }
+            var back = 0;
+            for i in first[b]..first[b + 1] { if to[i] == a { back++; } }
+            guard forward == 1 && back == 1 else { return false; }
+        }
+    }
+    return true;
+}
+
+fn corner(t: int3, k: i64) -> i32 {
+    return if k == 0 { t.x } else if k == 1 { t.y } else { t.z };
 }
 
 // Classifies every contact profile element `i` makes with slab tops and adds the faces that stand

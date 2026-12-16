@@ -34,6 +34,10 @@ let MIN_PROFILE_POINTS = 3;
 let MIN_REPEAT = 2;
 let MAX_REPEAT = 200;
 let MAX_NOTE = 80;
+// No two points of a profile's outline are closer than this. Paving welds vertices a tenth of a
+// millimetre apart, so two points that close would merge into one and fold an edge; a millimetre is
+// ten times that, and far below any edge worth modelling beside the 5 mm slop.
+let MIN_PROFILE_EDGE: f32 = 0.001;
 // A profile's turns must add up to one full turn; this is far above the f32 error of summing 32 angles.
 let WINDING_TOLERANCE: f32 = 0.01;
 
@@ -384,6 +388,7 @@ fn parse_shape(node: json::Node&, scope: const u8[:], c: course::Course&, marker
                 outline.push(pair_at(point, str(inner, "points[", outline.len, "]")));
             };
             check_convex(outline, inner);
+            check_apart(outline, inner);
             // Seen with +z to the right and +y up, the profile spans x from -width/2 to +width/2.
             for side in [-1.0, 1.0] {
                 for p in outline { c.points.push(float3 { side as f32 * width / 2.0, p.y, p.x }); }
@@ -418,6 +423,18 @@ fn check_convex(outline: const float2[:], scope: const u8[:]) {
     }
     guard abs(turning - 2.0 * PI) < WINDING_TOLERANCE else {
         exception::throw(str(scope, "profile must be convex and counter-clockwise (it winds round more than once)"));
+    }
+}
+
+// No two points of the outline, adjacent or not, are closer than MIN_PROFILE_EDGE.
+fn check_apart(outline: const float2[:], scope: const u8[:]) {
+    for i in outline.len {
+        for k in i + 1..outline.len {
+            guard length(outline[i] - outline[k]) >= MIN_PROFILE_EDGE else {
+                exception::throw(str(scope, "profile points ", i, " and ", k, " are closer than ", MIN_PROFILE_EDGE,
+                                     " m"));
+            }
+        }
     }
 }
 

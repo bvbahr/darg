@@ -32,6 +32,7 @@ fn run() {
     regions_are_closed_slabs("the lanes fixture", lanes, p);
     profiles_are_joined_flush();
     ramps_meet_their_region_only_at_the_toe();
+    the_closure_check_finds_a_broken_mesh();
 
     var turned = course::Course { .. };
     harness::check("paving: the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
@@ -157,6 +158,12 @@ fn ramps_meet_their_region_only_at_the_toe() {
                ramps_scene(west, east, str(box_element("beyond", "[1.0, 0.25, 1.0]", "[3.0, -0.25, 13.0]"), ",\n"),
                            "2.0", "[[0.0, -0.5], [6.0, -0.3], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]"),
                "overlaps slab \"beyond\" of its paved region");
+    // Two points of the outline 0.08 mm apart, flanking the tip, would merge in the mesh and fold an edge.
+    refuses_in("a profile with two outline points 0.08 mm apart", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west, east_as_written, "", "3.8",
+                           "[[0.0, -0.5], [6.0, -0.25004], [6.0005, -0.25], [6.0, -0.24996], [0.0, 0.0]]",
+                           "[1.9, 0.0, 10.0]"),
+               "profile points 1 and 2 are closer than");
     // East 0.08 mm out of the west slab's line, so that their corners at the toe are 0.113 mm apart and
     // do not weld: the walls under the toe are two chains, and no face can be closed against them.
     refuses_in("a toe over two slabs whose corners at it do not weld", "ramps_slabs.json", ramps_as_written(),
@@ -191,6 +198,26 @@ fn ramps_meet_their_region_only_at_the_toe() {
     harness::check("paving: the rise moved by a hair paves", paving::pave(c, p).len == 0);
     let open = open_edge(c, p);
     harness::check(str("paving: the rise moved by a hair leaves the mesh closed ", open), open.len == 0);
+}
+
+// The check made on every region built finds a mesh with a triangle missing, and one with a triangle
+// twice, which makes three on an edge.
+fn the_closure_check_finds_a_broken_mesh() {
+    var c = course::Course { .. };
+    harness::check("paving: the ramps fixture loads for the closure check", course_load::read(fixtures::RAMPS_PATH, c).len == 0);
+    var p = paving::Paving { .. };
+    harness::check("paving: the ramps fixture paves for the closure check", paving::pave(c, p).len == 0);
+    let region = p.regions[0];
+    harness::check("paving: a region as built is closed", paving::closed(p, region));
+    let last = p.triangles[region.first_triangle + region.triangle_count - 1];
+    p.triangles.push(last);
+    p.materials.push(p.materials[p.materials.len - 1]);
+    var doubled = region;
+    doubled.triangle_count++;
+    harness::check("paving: a region with a triangle twice is not closed", !paving::closed(p, doubled));
+    var missing = region;
+    missing.triangle_count--;
+    harness::check("paving: a region with a triangle missing is not closed", !paving::closed(p, missing));
 }
 
 // A box of the ramps fixture, written as the fixture writes one.
@@ -241,8 +268,7 @@ fn refuses_in(name: const u8[:], file: const u8[:], from: const u8[:], to: const
     let err = loaded(file, from, to, c);
     harness::check(str("paving: ", name, ": the mutation applies"), err != NOT_APPLIED);
     harness::check(str("paving: ", name, ": refused naming ", mentions), find(err, mentions) >= 0);
-    if find(err, mentions) < 0 { print("     got: ", err); }
-}
+    if find(err, mentions) < 0 { print("     got: ", err); } }
 
 let NOT_APPLIED = "the mutation does not apply";
 
