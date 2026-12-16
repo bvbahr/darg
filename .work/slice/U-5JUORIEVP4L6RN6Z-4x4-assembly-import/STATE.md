@@ -26,7 +26,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Owner calls out on sheet /opt/coding/share/darg/s2-import/s2-import.ask.json (spare, inertia, driving values); coding also waits on S1's toolchain.
+Rework the design from skelly origin/main: where each driving value and the inertia come from, how darg pins that content beside the skelly-assets release, and darg's inertia figure checked against skelly's assembledBuild. Starts when a slot frees.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -53,3 +53,4 @@ Owner calls out on sheet /opt/coding/share/darg/s2-import/s2-import.ask.json (sp
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 research: v0.19.0 fetched under /scratch, 62 GLBs surveyed, mass and inertia aggregated against upstream's tool, DESIGN.md filled
+- 2026-12-16 Owner (s2-import sheet): spare keeps its mass and collision on the chassis, only four wheels roll; inertia and driving values come from skelly, whose main has them (vehicles.json in skelly.ground-vehicles, items schema, driveSpike carModel's assembled inertia), so the gap list and the inertia method are to be redone from there.
