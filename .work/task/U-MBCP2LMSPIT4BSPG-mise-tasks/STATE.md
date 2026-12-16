@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -45,6 +45,7 @@ Finalize: the lead merges the PR and closes the unit
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - mise run check (50 s), test (867 passed), box3d-test (92 passed), test-check-imports, test-fetch, test-hooks (4m44s, with a new case for a commit from before mise), smoke (6 GL tests passed), capture chase and course-gen (byte-identical to content/course), all through mise; mise install with a fresh MISE_DATA_DIR fetched pomar 0.1.0 from mise.lock's url (linux-x64 checksum sha256:96cd995a... equals the old toolchain/pomar.pin's)
+- after merging step-rate (584c7bc), through mise: check, test (912 passed), box3d-test (92), smoke (6), capture, test-env, test-check-imports, test-fetch and test-hooks (with a pin-bump push, per-commit tool-resolution asserts and a scratch-cleanup check) pass; dp check ok
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -68,3 +69,4 @@ Finalize: the lead merges the PR and closes the unit
 - 2026-12-16 mise.toml, mise.lock, tasks, hooks, CI, docs done; all tasks proved locally
 - 2026-12-16 Review round: lock enforced by mise install --locked in CI (a deleted checksum fails it, an unlocked install rewrites the lock); tools/darg-env makes TMPDIR and the cache folder and refuses a relative or in-checkout DARG_BUILD; token scoped to the install step; reuse installed with its charset-normalizer extra (python pinned for locked pipx); fallback test runs the real scripts of 5898ec1; python3-venv kept for that fallback
 - 2026-12-16 Round 3: capture's Pillow helpers run on /usr/bin/python3 (mise's pinned python has none); darg-env compares resolved paths and stops when the folders cannot be made; each hook snapshot is trusted for its own run and installs its own pins locked, so a branch that bumps a pin pushes in one go; pomar 0.1.1 bump (B-YX7AWWBBVSEKOG4J) is such a branch
+- 2026-12-16 phase execute → finalize
