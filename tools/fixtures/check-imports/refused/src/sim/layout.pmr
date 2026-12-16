@@ -1,0 +1,5 @@
+// Imports a line-start pattern would miss: indented, renamed, split over lines.
+    import "std/time" as clock
+import
+    "std/os"
+import "std/\x6fs"

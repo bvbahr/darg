@@ -4,20 +4,16 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
-source "$repo/toolchain/pomar.pin"
-
-# One unpacked copy per archive digest, shared by every checkout.
-toolchain=$DARG_BUILD/toolchain/$POMAR_SHA256
 
 fetch() {
     mkdir -p "$DARG_BUILD/toolchain"
-    exec {lock}> "$toolchain.lock"
+    exec {lock}> "$pomar_home.lock"
     flock "$lock"
-    [[ -x $toolchain/bin/pomar ]] && return
+    [[ -x $pomar_home/bin/pomar ]] && return
 
     # The copy appears whole or not at all, so a run never starts from a half-unpacked one.
     local partial
-    partial=$(mktemp -d "$toolchain.XXXXXX")
+    partial=$(mktemp -d "$pomar_home.XXXXXX")
     echo "tools/pomar: fetching pomar $POMAR_TAG" >&2
     curl --fail --silent --show-error --location --output "$partial/archive.tar.gz" "$POMAR_URL"
     echo "$POMAR_SHA256  $partial/archive.tar.gz" | sha256sum --check --status \
@@ -26,9 +22,9 @@ fetch() {
     tar --extract --gzip --file "$partial/archive.tar.gz" --directory "$partial/unpacked" --strip-components=1
     [[ $("$partial/unpacked/bin/pomar" --version) == "pomar ${POMAR_TAG#v}" ]] \
         || { echo "tools/pomar: the archive is not pomar ${POMAR_TAG#v}" >&2; exit 1; }
-    mv "$partial/unpacked" "$toolchain"
+    mv "$partial/unpacked" "$pomar_home"
     rm -rf "$partial"
 }
 
-[[ -x $toolchain/bin/pomar ]] || fetch
-exec "$toolchain/bin/pomar" "$@"
+[[ -x $pomar_home/bin/pomar ]] || fetch
+exec "$pomar_home/bin/pomar" "$@"

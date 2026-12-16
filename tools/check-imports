@@ -1,36 +1,12 @@
 #!/usr/bin/env bash
-# Fails when a simulation module could see a device, a window, a renderer or a clock (D-F3G7J4PTL2L7V7IN).
-# The simulation is src/sim, and src/content, which it loads its values through. `pomar test` proves they
-# run with none of those; this keeps them that way. Run from anywhere; checks the checkout the script is in.
+# Fails when a simulation module could see a device, a window, a renderer or a clock (D-F3G7J4PTL2L7V7IN):
+# tools/check-imports.py on this checkout's src/, against the pinned pomar's std and the reviewed list in
+# toolchain/sim-std.txt. Run from anywhere.
 set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-# What std offers that reaches outside the process or tells the time.
-forbidden_std=(time os process net tls http fetch web thread log flag)
-# Where simulation modules may import from besides std.
-allowed_roots=(sim content)
-
-failed=0
-for file in "$repo"/src/sim/*.pmr "$repo"/src/content/*.pmr; do
-    while IFS= read -r line; do
-        [[ $line =~ ^import[[:space:]]+\"([^\"]+)\" ]] || continue
-        path=${BASH_REMATCH[1]}
-        root=${path%%/*}
-        verdict=
-        if [[ $root == std ]]; then
-            for name in "${forbidden_std[@]}"; do
-                [[ $path == "std/$name" ]] && verdict="the simulation may not use std/$name: it reaches the clock, the OS or the outside"
-            done
-        else
-            [[ " ${allowed_roots[*]} " == *" $root "* && $path == */* && $path != *..* ]] \
-                || verdict="a simulation module may import only std, sim/ and content/"
-        fi
-        if [[ -n $verdict ]]; then
-            echo "${file#"$repo"/}: import \"$path\": $verdict" >&2
-            failed=1
-        fi
-    done < "$file"
-done
-exit "$failed"
+"$repo/tools/pomar" --version >/dev/null   # fetches the pinned pomar, whose std the list is checked against
+cd "$repo"   # so the refusals name files from the top of the checkout
+exec python3 -I tools/check-imports.py --std "$pomar_home/std" --allow toolchain/sim-std.txt src

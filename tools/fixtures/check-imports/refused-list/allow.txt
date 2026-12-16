@@ -1,0 +1,4 @@
+# A list that is not closed: std/math32 imports std/math, which is not on it.
+std/math32
+std/nothing
+vendor/sdl3

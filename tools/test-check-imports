@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs tools/check-imports.py on each fixture project in tools/fixtures/check-imports, from inside it, and fails
+# unless what it refuses is the fixture's `expected`, word for word (empty: nothing refused). A fixture's
+# allow.txt stands in for toolchain/sim-std.txt.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+"$repo/tools/pomar" --version >/dev/null   # fetches the pinned pomar, whose std the fixtures import
+
+failed=0
+for fixture in "$repo"/tools/fixtures/check-imports/*/; do
+    allow=allow.txt
+    [[ -f $fixture/$allow ]] || allow=$repo/toolchain/sim-std.txt
+    status=0
+    got=$(cd "$fixture" && python3 -I "$repo/tools/check-imports.py" --std "$pomar_home/std" --allow "$allow" src 2>&1) \
+        || status=$?
+    want=$(<"$fixture/expected")
+    if [[ $got != "$want" ]] || ((status != (${#want} > 0 ? 1 : 0))); then
+        echo "tools/test-check-imports: $(basename "$fixture"): exit $status, refused:" >&2
+        diff <(echo "$want") <(echo "$got") >&2 || true
+        failed=1
+    fi
+done
+exit "$failed"

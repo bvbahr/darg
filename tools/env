@@ -13,6 +13,10 @@ if [[ -z ${DARG_BUILD:-} ]]; then
 fi
 export DARG_BUILD
 
+# Where tools/pomar keeps the pinned pomar: one unpacked copy per archive digest, shared by every checkout.
+source "$repo/toolchain/pomar.pin"
+pomar_home=$DARG_BUILD/toolchain/$POMAR_SHA256
+
 # pomar keeps its compiled C objects under XDG_CACHE_HOME (default ~/.cache/pomar).
 export XDG_CACHE_HOME=$DARG_BUILD/cache
 export TMPDIR=$DARG_BUILD/tmp

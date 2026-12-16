@@ -1,0 +1,3 @@
+allow.txt:2: std/math32 imports std/math, which is not on the list
+allow.txt:3: std/nothing: the pinned pomar has no such module
+allow.txt:4: vendor/sdl3: the list holds std modules only

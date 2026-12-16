@@ -1,7 +1,7 @@
-# The pomar line's own CI (D-DZYKDUKDU4SMWJHG): every pull request into pomar runs the static checks, the
-# headless tests, a build of the graphical program and a few frames of it on a virtual display, in a Debian 13
-# container so that SDL3 is the 3.2.10 the renderer spike proved. dp check is not here (D-WO4W2ON33AWJCDHG);
-# it runs in the local hooks.
+# The pomar line's own CI (D-DZYKDUKDU4SMWJHG): every pull request into pomar runs the static checks and the
+# tests of them, the headless tests in a debug and a release build, a build of the graphical program and a
+# few frames of it on a virtual display, in a Debian 13 container so that SDL3 is the 3.2.10 the renderer
+# spike proved. dp check is not here (D-WO4W2ON33AWJCDHG); it runs in the local hooks.
 name: pomar
 
 on:
@@ -38,6 +38,10 @@ jobs:
 
       - name: Static checks
         run: tools/check
+
+      # The import check is only as good as what it catches: fixtures try every way round it.
+      - name: Test the import check
+        run: tools/test-check-imports
 
       - name: Headless tests
         run: tools/pomar test src

@@ -1,0 +1,8 @@
+# The std modules of the pinned pomar that src/sim and src/content may import, one per line: each was read and
+# found to reach no device, window, renderer, clock, file or other process (D-F3G7J4PTL2L7V7IN). A module
+# joins only after the same reading, and again at every pomar bump; tools/check-imports refuses any other,
+# and refuses this list when a module on it imports one that is not.
+std/math      # scalar functions and constants
+std/math32    # the same in f32; imports std/math
+std/vecmath   # vectors, quaternions and matrices
+std/json      # parses and writes JSON text held in memory; reads no file itself

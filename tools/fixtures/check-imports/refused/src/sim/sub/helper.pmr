@@ -1,0 +1,2 @@
+// A helper in a nested folder, which a flat glob would never read.
+import "vendor/sdl3"

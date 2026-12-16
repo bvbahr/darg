@@ -1,0 +1,7 @@
+// Ways round a denylist and round the trees: a std module that imports std/os itself, paths that climb out.
+import "std/tui"
+import "std/vecmath/../os"
+import "../render/render"
+import "sim/../render/render"
+import "sim/nowhere"
+#link("SDL_GetTicks") extern fn ticks() -> u64
