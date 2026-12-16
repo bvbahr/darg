@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#MISE description="Check that the pin check refuses a copy of the source with a package declaration dropped"
+#MISE depends=["toolchain"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+# Without its declaration a package still builds, from the compiler's blessed tag, so the pin check is the
+# only thing that notices; this keeps it noticing.
+copy=$(mktemp -d "$DARG_BUILD/pins-test.XXXXXX")
+trap 'rm -rf "$copy"' EXIT
+cp -r src "$copy/src"
+
+entry=src/darg.goose
+declaration=$(grep -E '^import gfx from ' "$entry")
+text=$(< "$entry")
+printf '%s\n' "${text/"$declaration"$'\n'/}" > "$copy/$entry"
+if grep -qE '^import gfx from ' "$copy/$entry"; then
+    echo "pins-test: could not drop the gfx declaration from the copy of $entry" >&2
+    exit 1
+fi
+
+pins=$(realpath "$(dirname "${BASH_SOURCE[0]}")/pins")
+if output=$(cd "$copy" && "$pins" 2>&1); then
+    echo "pins-test: the pin check passed a copy of $entry that does not declare gfx" >&2
+    exit 1
+fi
+if [[ $output != *"$entry: "*" imports gfx, which $entry does not declare"* ]]; then
+    echo "pins-test: the pin check refused the copy, but not for the missing gfx declaration:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+echo "the pin check refuses an entry point that does not declare a package it uses"

@@ -4,9 +4,15 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-# One entry point per root file: each is typechecked on its own, as that is how Goose checks.
-goose check src/darg.goose
-goose check src/tests.goose
+# Run from wherever the checks' inputs are (the checkout, or the pre-commit hook's copy of what is staged),
+# so the other checks are this task's siblings, not whatever task the current directory's mise finds.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+
+# Each entry point is typechecked on its own, as that is how Goose checks.
+for entry in $DARG_ENTRY_POINTS; do
+    goose check "$entry"
+done
 goose format --check src
 reuse lint --quiet
-mise run pins
+"$tasks/pins"
+"$tasks/pins-test"
