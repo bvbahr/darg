@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -45,3 +45,4 @@ Initialize: the lead reviews the criteria and DESIGN.md (open there: whether the
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md written from D-75UCGDI4NJ6HMGKU, pomar's FFI spec and the Goose line's W design
 - 2026-12-16 carry-over review: Box3D built by its own CMake for parity (-ffp-contract=off), archive linked by path; proof measures travel, runs with sleep off, round-trips definitions through C
+- 2026-12-16 phase initialize → execute

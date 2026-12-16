@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -48,3 +48,4 @@ Initialize: the lead reviews the criteria and DESIGN.md, then moves the slice to
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S1 (U-76UT6GGOXOEKRJB3) and adapted to pomar
 - 2026-12-16 carry-over review and spike results: CI builds the graphical program, locks runner image, packages and configure flags, and maps dp's cross-repo refs; window step pinned to SDL3 >= 3.2.10 as the spike proved
+- 2026-12-16 phase initialize → execute
