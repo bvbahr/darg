@@ -92,6 +92,15 @@ fn fraction(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> f32 {
     return value;
 }
 
+// A share of something: from 0 to 1, both included.
+fn share(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> f32 {
+    let value = number(parent, scope, key);
+    guard value >= 0.0 && value <= 1.0 else {
+        exception::throw(str(scope, key, " must be from 0 to 1, got ", value));
+    }
+    return value;
+}
+
 // A number strictly between `low` and `high`.
 fn between(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, high: f32) -> f32 {
     let value = number(parent, scope, key);

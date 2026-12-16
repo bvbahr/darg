@@ -74,3 +74,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 the pin check requires each entry point to declare every blessed package its modules import, with a regression check in `mise run check`
 - 2026-12-16 the pre-commit hook checks a copy of what is staged, not the working tree
 - 2026-12-16 CI builds the windowed entry point with its system packages, as criterion 1 asks for a clean build on the runner
+- 2026-12-16 how far the ambient light leans to the sky's colour is content (light.sky_tint), not a constant in the shader

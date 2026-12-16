@@ -59,7 +59,7 @@ let FRAGMENT_SHADER = embed_shader("frag", """
     layout(set = 3, binding = 0) uniform Surface {
         vec4 color;   // rgb
         vec4 light;   // xyz toward the light, w the ambient share
-        vec4 sky;     // rgb
+        vec4 sky;     // rgb, w how far the ambient light leans from white to it
         vec4 grid;    // rgb the line colour, w the spacing in metres
     };
     layout(location = 0) out vec4 result;
@@ -75,7 +75,7 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         }
         vec3 n = normalize(v_normal);
         float direct = max(dot(n, light.xyz), 0.0);
-        vec3 ambient = light.w * mix(vec3(1.0), sky.rgb, 0.5);
+        vec3 ambient = light.w * mix(vec3(1.0), sky.rgb, sky.w);
         result = vec4(base * (ambient + (1.0 - light.w) * direct), 1.0);
     }
     """);
@@ -148,7 +148,7 @@ fn surface(r: Renderer&, item: Item) -> Surface {
     return Surface {
         color: float4 { item.color.x, item.color.y, item.color.z, 1.0 },
         light: float4 { toward.x, toward.y, toward.z, r.light.ambient },
-        sky:   float4 { sky.x, sky.y, sky.z, 1.0 },
+        sky:   float4 { sky.x, sky.y, sky.z, r.light.sky_tint },
         grid:  float4 { grid.x, grid.y, grid.z, if item.gridded { r.grid.spacing } else { 0.0 } },
     };
 }

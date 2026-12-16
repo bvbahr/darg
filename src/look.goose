@@ -11,9 +11,10 @@ import content;
 import json;
 
 struct Light {
-    toward:  float3,  // the direction light comes from, at unit length
-    ambient: f32,     // the share of a surface's colour seen where no direct light falls
-    sky:     float3,
+    toward:   float3, // the direction light comes from, at unit length
+    ambient:  f32,    // the share of a surface's colour seen where no direct light falls
+    sky:      float3,
+    sky_tint: f32,    // how far the ambient light leans from white to the sky's colour, 0 to 1
 }
 
 // Lines drawn on a surface along the world's x and z axes.
@@ -40,7 +41,7 @@ fn load(text: u8[:]) -> Look, u8[] {
 fn parse(root: json::Node&) -> Look {
     content::only_keys(root, "", ["camera", "light", "ground", "box"]);
     let light .= content::object(root, "", "light");
-    content::only_keys(light, "light.", ["toward", "ambient", "sky"]);
+    content::only_keys(light, "light.", ["toward", "ambient", "sky", "sky_tint"]);
     let ground .= content::object(root, "", "ground");
     content::only_keys(ground, "ground.", ["color", "grid_color", "grid_spacing"]);
     let box .= content::object(root, "", "box");
@@ -48,9 +49,10 @@ fn parse(root: json::Node&) -> Look {
     return Look {
         camera: camera::parse_tuning(content::object(root, "", "camera"), "camera."),
         light: Light {
-            toward:  content::direction(light, "light.", "toward"),
-            ambient: content::fraction(light, "light.", "ambient"),
-            sky:     content::color(light, "light.", "sky"),
+            toward:   content::direction(light, "light.", "toward"),
+            ambient:  content::fraction(light, "light.", "ambient"),
+            sky:      content::color(light, "light.", "sky"),
+            sky_tint: content::share(light, "light.", "sky_tint"),
         },
         ground_color: content::color(ground, "ground.", "color"),
         ground_grid: Grid {
