@@ -30,16 +30,17 @@ cat marker >>"$work/dp.log"
 EOF
 cat >"$work/bin/mise" <<'EOF'
 #!/usr/bin/env bash
-# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, with an empty
-# global config of the hook's own; the install logs what it installs from (the marker, the last line of mise.toml and
-# a sum of mise.lock and the pipx lock) and the check that it ran in the same copy.
+# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, and the install
+# locked to the project's tools (tools/install-locked); the install logs what it installs from (the marker, the last
+# line of mise.toml and a sum of mise.lock and the pipx lock) and the check that it ran in the same copy.
 in_copy() {
     [[ ${MISE_TRUSTED_CONFIG_PATHS:-} == "$PWD" && $PWD == "$TMPDIR"/hook.*/pre-* ]] \
-        && [[ ${MISE_GLOBAL_CONFIG_FILE:-} == "$TMPDIR"/hook.*/no-global-config.toml && -f $MISE_GLOBAL_CONFIG_FILE && ! -s $MISE_GLOBAL_CONFIG_FILE ]] \
-        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}, global config ${MISE_GLOBAL_CONFIG_FILE:-none}" >&2; exit 1; }
+        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}" >&2; exit 1; }
 }
 if [[ $* == "install --locked" ]]; then
     in_copy
+    [[ ${MISE_LOCKED_SCOPES:-} == project ]] \
+        || { echo "mise stand-in: install locked to scopes ${MISE_LOCKED_SCOPES:-all}, not the project's alone" >&2; exit 1; }
     echo "install $(<marker) $(tail -n 1 mise.toml) $(cat mise.lock .mise/locks/*/*/uv.lock | cksum | cut -d' ' -f1) $PWD" >>"$STUB_LOG"
     exit 0
 fi

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Installs the tools of the mise.toml in the current folder, refusing any this project's mise.lock does not check:
+# `cd FOLDER && /path/to/tools/install-locked`. The one statement of that install, which the README's first step, the
+# hooks and CI all run. A plain `mise install --locked` also resolves the user's own global tools, which no project
+# lock lists, and fails on any host that has them; the scope limits the lock's demand to this project's tools.
+set -euo pipefail
+
+MISE_LOCKED_SCOPES=project exec mise install --locked "$@"

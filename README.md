@@ -14,7 +14,7 @@ Linux only, for now, on Debian 13 or the like.
 You need [mise](https://mise.jdx.dev), which installs the pinned pomar compiler and licence linter (`mise.toml`, with their checksums in `mise.lock`) and runs every task below, plus `git`, `curl`, `python3`, a C compiler, `cmake` and a C++ compiler (for Box3D), SDL3 3.2.10 or later with its headers, and OpenGL 3.3 core or later. Headless runs need Xvfb and Mesa, and captures need Pillow for the system's python3 (python3-pil), since the pinned python mise puts first has none.
 
 ```sh
-mise trust && mise install --locked  # first, before any task: trust this checkout, then the pinned tools, refused unless mise.lock checks them
+mise trust && tools/install-locked  # first, before any task: trust this checkout, then its pinned tools, refused unless mise.lock checks them (your own global mise tools are not asked for)
 mise run install-packages   # the system packages on Debian 13 (prints the sudo command when you are not root)
 git submodule update --init # Box3D
 git config extensions.worktreeConfig true   # once per clone, so each worktree can run its own hooks

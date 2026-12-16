@@ -79,7 +79,7 @@ jobs:
       - name: Install the pinned tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mise trust && mise install --locked
+        run: mise trust && tools/install-locked
 
       - name: Static checks
         run: mise run check
