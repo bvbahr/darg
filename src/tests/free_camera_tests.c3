@@ -141,9 +141,57 @@ fn void a_diagonal_is_no_faster() @test
 	course::Course course;
 	test_course(&course);
 	defer course.free();
+	float reach = look.free_camera.move_speed * SECONDS;
 	free_camera::Camera camera = level(&look.free_camera, &course);
 	camera.advance(moving({ 1.0f, 1.0f, 1.0f }), SECONDS, &course, { });
-	assert(near(camera.position.length(), look.free_camera.move_speed * SECONDS), "forward, right and up together fly no faster than one");
+	assert(near(camera.position.length(), reach), "forward, right and up together fly no faster than one");
+
+	// Pitched, forward is no longer at right angles to up, so a diagonal of the two is longer than one axis where they
+	// point apart (forward and down, looking down) and shorter where they point together: it flies the displacement's own
+	// length, and never more than the one speed, the way down and the way up alike.
+	float[4] pitches = { -60.0f, -30.0f, 30.0f, 60.0f };
+	frame::Vec3[5] moves = { { 0.0f, -1.0f, 1.0f }, { 0.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { -1.0f, -1.0f, 1.0f }, { 0.0f, 0.0f, 1.0f } };
+	foreach (pitch : pitches)
+	{
+		foreach (move : moves)
+		{
+			free_camera::Camera pitched = level(&look.free_camera, &course);
+			pitched.pitch = math::deg_to_rad(pitch);
+			frame::Vec3 together = pitched.right() * move.x + frame::UP * move.y + pitched.forward() * move.z;
+			float expected = math::min(together.length(), 1.0f) * reach;
+			pitched.advance(moving(move), SECONDS, &course, { });
+			assert(near(pitched.position.length(), expected), "a pitch of %s degrees with %s flies %s a second, not %s", pitch, move, expected / SECONDS, pitched.position.length() / SECONDS);
+		}
+	}
+}
+
+// Flies forward for one second while turning at a steady rate, in `frames` equal frames, and returns where it ends.
+fn frame::Vec3 fly_turning(look::FreeCameraTuning* tuning, course::Course* course, int frames)
+{
+	free_camera::Camera camera = level(tuning, course);
+	float seconds = 1.0f / (float)frames;
+	free_camera::Command command = moving({ 0.0f, 0.0f, 1.0f });
+	command.look = { 2.0f * seconds, 0.3f * seconds };
+	for (int i = 0; i < frames; i++) camera.advance(command, seconds, course, { });
+	return camera.position;
+}
+
+// What the turn does is a rate and not a count of frames: flying while turning at a steady rate ends in the same place
+// at any frame rate, to within what the order of the turn per frame squared leaves (a turn flown before or after the
+// frame's flight would be out by a share of the turn per frame, which at 8 frames a second is over a metre here).
+fn void turning_while_flying_is_alike_at_any_frame_rate() @test
+{
+	look::Look look = fixtures::read_look();
+	course::Course course;
+	test_course(&course);
+	defer course.free();
+	frame::Vec3 reference = fly_turning(&look.free_camera, &course, 960);
+	int[4] rates = { 8, 15, 60, 240 };
+	foreach (frames : rates)
+	{
+		frame::Vec3 ended = fly_turning(&look.free_camera, &course, frames);
+		assert((ended - reference).length() < 0.05f, "%d frames a second end %s from the fine run's %s", frames, ended, reference);
+	}
 }
 
 fn void speed_steps_stop_at_their_limits() @test
@@ -190,19 +238,39 @@ fn bool in_view(free_camera::Camera* camera, frame::Vec3 point)
 	return clip.w > 0.0f && math::abs(clip.x / clip.w) < 1.0f && math::abs(clip.y / clip.w) < 1.0f && math::abs(clip.z / clip.w) < 1.0f;
 }
 
-fn void the_view_is_well_formed_at_the_pitch_limit() @test
+fn look::Look read_shipped_look()
 {
-	look::Look look = fixtures::read_look();
+	look::Look look;
+	content::Refusal refusal;
+	assert(look::load(fixtures::shipped_look_text(), &look, &refusal), "the shipped look: %s", refusal.message());
+	return look;
+}
+
+// The game's own pitch limit, the nearest the view comes to along up, held up and down from a place off the origin and
+// a turned heading: the view is still a view, with what is ahead and to its sides in it.
+fn void the_view_is_well_formed_at_both_pitch_limits_of_the_shipped_look() @test
+{
+	look::Look look = read_shipped_look();
 	look::FreeCameraTuning* tuning = &look.free_camera;
+	assert(tuning.pitch_limit_degrees > 85.0f, "the shipped pitch limit is near vertical, the case to hold, not %s", tuning.pitch_limit_degrees);
 	course::Course course;
 	test_course(&course);
 	defer course.free();
-	free_camera::Camera camera = level(tuning, &course);
-	camera.advance({ .look = { 0.0f, 10.0f } }, SECONDS, &course, { });
-	assert(near(camera.pitch, math::deg_to_rad(tuning.pitch_limit_degrees)), "the camera looks up as far as it may");
-	frame::Vec3 ahead = camera.position + camera.forward() * 10.0f;
-	assert(near(camera.forward().length(), 1.0f), "and still looks along a unit direction");
-	assert(in_view(&camera, ahead), "so what is straight ahead is in view, not lost to a view along up");
+	float[2] looks = { 10.0f, -10.0f };
+	foreach (way : looks)
+	{
+		free_camera::Camera camera = free_camera::create(tuning, &course);
+		camera.position = { 30.0f, 12.0f, -45.0f };
+		camera.yaw = 0.4f;
+		camera.advance({ .look = { 0.0f, way } }, SECONDS, &course, { });
+		assert(near(camera.pitch, math::sign(way) * math::deg_to_rad(tuning.pitch_limit_degrees)), "the camera looks %s as far as it may, not to %s", way > 0.0f ? "up" : "down", camera.pitch);
+		assert(near(camera.forward().length(), 1.0f), "and still looks along a unit direction");
+		frame::Vec3 ahead = camera.position + camera.forward() * 10.0f;
+		frame::Vec3 aside = ahead + camera.right() * 2.0f;
+		assert(in_view(&camera, ahead), "so what is straight ahead is in view, not lost to a view along up");
+		assert(in_view(&camera, aside), "and what is beside it, so the view has a sideways of its own");
+		assert(!in_view(&camera, camera.position - camera.forward() * 10.0f), "and what is behind is not");
+	}
 }
 
 fn void it_jumps_to_the_starts_and_home() @test
@@ -274,13 +342,51 @@ fn void it_rides_with_a_target() @test
 	assert(alone.following == free_camera::NONE, "with no targets, follow rides with none");
 }
 
+// A turn about up of a target's heading, read from where its forward points, as the test's own way to know it.
+fn float heading_of(pose::Transform transform)
+{
+	frame::Vec3 forward = transform.rotation.rotate_vec3(frame::FORWARD);
+	return math::atan2(forward.x, forward.z);
+}
+
+// Riding keeps the place the camera took in the target's frame: with the target turned and tilted from the first and
+// then carried between two steps' poses, the camera stays where a fixed offset in the target's frame puts it, found
+// here apart from the camera's own code, and does not wander by what a recomputed place would round away.
+fn void riding_holds_a_fixed_place_in_the_targets_frame() @test
+{
+	look::Look look = fixtures::read_look();
+	course::Course course;
+	test_course(&course);
+	defer course.free();
+	Quat tilted = turn(0.7f) * quaternion::from_axis_angle{float}({ 1.0f, 0.0f, 0.0f }, 0.35f);
+	pose::Pose carried = pose::at_rest(at({ 10.0f, 1.0f, -4.0f }, tilted));
+	carried.advance(at({ 14.0f, 1.5f, 3.0f }, turn(2.1f) * quaternion::from_axis_angle{float}({ 0.0f, 0.0f, 1.0f }, -0.2f)));
+	free_camera::Camera camera = level(&look.free_camera, &course);
+	camera.position = { 2.0f, 5.0f, -9.0f };
+	camera.yaw = 0.9f;
+	pose::Transform first = carried.between(0.0f);
+	// The place in the target's frame, and the turn from its heading, worked out beside the camera's.
+	frame::Vec3 offset = first.rotation.conjugate().rotate_vec3(camera.position - first.position);
+	float turned_from = camera.yaw - heading_of(first);
+
+	pose::Transform[1] targets = { first };
+	camera.advance({ .follow = 1 }, SECONDS, &course, &targets);
+	for (int i = 0; i <= 600; i++)
+	{
+		targets[0] = carried.between(math::min((float)i / 300.0f, 1.0f));
+		// Idle frames: nothing asks the camera to move, so nothing may.
+		camera.advance(free_camera::IDLE, SECONDS, &course, &targets);
+		frame::Vec3 expected = targets[0].position + targets[0].rotation.rotate_vec3(offset);
+		assert(close(camera.position, expected), "after %d frames the camera is %s from its fixed place", i, (camera.position - expected).length());
+		assert(near(camera.yaw, heading_of(targets[0]) + turned_from), "and turned as far from the target's heading, at frame %d", i);
+	}
+}
+
 // The shipped course seen from the shipped free camera's home (the owner's ruling on the home pose): the base's four
 // top corners are all inside the view of a wide screen, so the whole course is seen at once.
 fn void home_shows_the_whole_base() @test
 {
-	look::Look look;
-	content::Refusal refusal;
-	assert(look::load(fixtures::shipped_look_text(), &look, &refusal), "the shipped look: %s", refusal.message());
+	look::Look look = read_shipped_look();
 	course::Course course;
 	fixtures::read_course(fixtures::shipped_course_texts(), &course);
 	defer course.free();
@@ -316,23 +422,49 @@ fn free_camera::Command bound(free_camera_bindings::Readings readings)
 fn void no_input_is_the_idle_command() @test
 {
 	free_camera::Command command = bound(idle());
-	assert(close(
-		command.move,
-		{ }
-	) && command.look.x
-		== 0.0f && command.look.y
-			== 0.0f && !command.fast && command.speed_steps == 0.0f && !command.home && command.next_start == 0 && command.follow == 0, "no input is the idle free camera command");
+	bool still = close(command.move, { }) && command.look.x == 0.0f && command.look.y == 0.0f;
+	bool unasked = !command.fast && command.speed_steps == 0.0f && !command.home && command.next_start == 0 && command.follow == 0;
+	assert(still && unasked, "no input is the idle free camera command");
 }
 
-fn void keys_and_sticks_fly_the_camera() @test
+// The readings are what the devices said, not which key said it: each reading's own effect on the command is held, and
+// which physical key or button makes each is the devices' side, not this one's.
+fn void each_movement_reading_moves_along_its_own_axis() @test
+{
+	assert(close(bound({ .right = true }).move, { 1.0f, 0.0f, 0.0f }), "right moves along +x of the command");
+	assert(close(bound({ .left = true }).move, { -1.0f, 0.0f, 0.0f }), "left moves along -x");
+	assert(close(bound({ .up = true }).move, { 0.0f, 1.0f, 0.0f }), "up moves along +y");
+	assert(close(bound({ .down = true }).move, { 0.0f, -1.0f, 0.0f }), "down moves along -y");
+	assert(close(bound({ .forward = true }).move, { 0.0f, 0.0f, 1.0f }), "forward moves along +z");
+	assert(close(bound({ .back = true }).move, { 0.0f, 0.0f, -1.0f }), "back moves along -z");
+	assert(close(bound({ .forward = true, .back = true, .left = true, .right = true, .up = true, .down = true }).move, { }), "opposite readings cancel");
+	assert(bound({ .fast = true }).fast, "fast is passed on");
+}
+
+fn void the_move_stick_flies_along_its_axes_outside_the_deadzone() @test
 {
 	tuning::Tuning tuning = fixtures::read_tuning();
-	assert(close(bound({ .forward = true, .right = true, .up = true }).move, { 1.0f, 1.0f, 1.0f }), "W, D and E fly forward, right and up");
-	assert(close(bound({ .back = true, .left = true, .down = true }).move, { -1.0f, -1.0f, -1.0f }), "and S, A and Q back, left and down");
-	assert(close(bound({ .move_stick = { 0.0f, -1.0f }, .raise = 1.0f }).move, { 0.0f, 1.0f, 1.0f }), "the left stick pushed away and the right trigger fly forward and up");
-	assert(close(bound({ .move_stick = { tuning.input.stick_deadzone * 0.5f, 0.0f } }).move, { }), "a stick inside the deadzone flies nowhere");
-	assert(close(bound({ .forward = true, .right = true, .up = true, .move_stick = { 1.0f, -1.0f } }).move, { 1.0f, 1.0f, 1.0f }), "keys and stick together stay within the command's range");
-	assert(bound({ .fast = true }).fast, "fast is passed on");
+	float zone = tuning.input.stick_deadzone;
+	assert(close(bound({ .move_stick = { 1.0f, 0.0f } }).move, { 1.0f, 0.0f, 0.0f }), "the stick pushed over flies right");
+	assert(close(bound({ .move_stick = { 0.0f, -1.0f } }).move, { 0.0f, 0.0f, 1.0f }), "the stick pushed away flies forward, as gamepads report it down the screen");
+	assert(close(bound({ .move_stick = { 0.0f, 1.0f } }).move, { 0.0f, 0.0f, -1.0f }), "and pulled back flies back");
+	assert(close(bound({ .move_stick = { zone * 0.5f, -zone * 0.5f } }).move, { }), "a stick inside the deadzone flies nowhere");
+	float partial = zone + (1.0f - zone) * 0.5f;
+	assert(close(bound({ .move_stick = { partial, 0.0f } }).move, { 0.5f, 0.0f, 0.0f }), "past the deadzone the stick rescales from zero");
+	assert(close(bound({ .forward = true, .right = true, .up = true, .move_stick = { 1.0f, -1.0f }, .raise = 1.0f }).move, { 1.0f, 1.0f, 1.0f }), "readings together stay within the command's range");
+}
+
+fn void the_triggers_raise_and_lower_outside_their_own_deadzone() @test
+{
+	tuning::Tuning tuning = fixtures::read_tuning();
+	float zone = tuning.input.trigger_deadzone;
+	assert(close(bound({ .raise = 1.0f }).move, { 0.0f, 1.0f, 0.0f }), "a full raise trigger flies up");
+	assert(close(bound({ .lower = 1.0f }).move, { 0.0f, -1.0f, 0.0f }), "a full lower trigger flies down");
+	assert(close(bound({ .raise = zone * 0.5f, .lower = zone * 0.5f }).move, { }), "triggers at rest, inside their deadzone, fly nowhere");
+	float partial = zone + (1.0f - zone) * 0.5f;
+	assert(close(bound({ .raise = partial }).move, { 0.0f, 0.5f, 0.0f }), "a raise trigger past its deadzone rescales from zero");
+	assert(close(bound({ .lower = partial }).move, { 0.0f, -0.5f, 0.0f }), "and so does a lower trigger");
+	assert(close(bound({ .raise = 1.0f, .lower = 1.0f }).move, { }), "both held cancel");
 }
 
 fn void the_mouse_looks_round_while_its_button_is_held() @test
@@ -345,18 +477,34 @@ fn void the_mouse_looks_round_while_its_button_is_held() @test
 	assert(near(turned.y, 5.0f * per_pixel), "the mouse moved up the screen looks up");
 }
 
-fn void the_right_stick_looks_round_at_its_rate() @test
+fn void the_look_stick_turns_at_its_rate_on_both_axes_outside_the_deadzone() @test
 {
 	look::Look look = fixtures::read_look();
-	float turned = bound({ .look_stick = { 1.0f, 0.0f } }).look.x;
-	assert(near(turned, -math::deg_to_rad(look.free_camera.stick_look_degrees_per_second) * SECONDS), "the right stick turns at its rate over the frame");
+	tuning::Tuning tuning = fixtures::read_tuning();
+	float zone = tuning.input.stick_deadzone;
+	float rate = math::deg_to_rad(look.free_camera.stick_look_degrees_per_second) * SECONDS;
+	float[<2>] across = bound({ .look_stick = { 1.0f, 0.0f } }).look;
+	assert(near(across.x, -rate) && across.y == 0.0f, "the stick pushed over turns right at its rate over the frame, a negative yaw");
+	float[<2>] up = bound({ .look_stick = { 0.0f, -1.0f } }).look;
+	assert(near(up.y, rate) && up.x == 0.0f, "the stick pushed away looks up at its rate");
+	float[<2>] down = bound({ .look_stick = { 0.0f, 1.0f } }).look;
+	assert(near(down.y, -rate), "and pulled back looks down");
+	float[<2>] inside = bound({ .look_stick = { zone * 0.5f, zone * 0.5f } }).look;
+	assert(inside.x == 0.0f && inside.y == 0.0f, "a stick inside the deadzone turns nothing");
+	float partial = zone + (1.0f - zone) * 0.5f;
+	assert(near(bound({ .look_stick = { partial, 0.0f } }).look.x, -rate * 0.5f), "past the deadzone it rescales from zero");
+	float[<2>] both = bound({ .looking = true, .mouse_motion = { 10.0f, -5.0f }, .look_stick = { 1.0f, -1.0f } }).look;
+	float per_pixel = math::deg_to_rad(look.free_camera.look_degrees_per_pixel);
+	assert(near(both.x, -10.0f * per_pixel - rate) && near(both.y, 5.0f * per_pixel + rate), "the mouse and the stick turn it together");
 }
 
-fn void buttons_pick_the_starts_and_targets() @test
+fn void the_wheel_is_the_speed_steps_and_the_buttons_name_a_start_a_target_or_home() @test
 {
-	free_camera::Command command = bound({ .wheel = 2.0f, .next_start = true, .follow = true, .home = true });
-	assert(command.speed_steps == 2.0f, "two wheel notches are two speed steps");
-	assert(command.next_start == 1 && command.follow == 1 && command.home, "] is the next start, T the next target and H home");
-	assert(bound({ .previous_start = true }).next_start == -1, "[ is the previous start");
-	assert(bound({ .next_start = true, .previous_start = true }).next_start == 0, "[ and ] together go nowhere");
+	assert(bound({ .wheel = 2.0f }).speed_steps == 2.0f, "two wheel notches are two speed steps");
+	assert(bound({ .wheel = -1.0f }).speed_steps == -1.0f, "and a notch back is one step slower");
+	assert(bound({ .next_start = true }).next_start == 1, "next start asks for the next start");
+	assert(bound({ .previous_start = true }).next_start == -1, "previous start asks for the previous one");
+	assert(bound({ .next_start = true, .previous_start = true }).next_start == 0, "both together go nowhere");
+	assert(bound({ .follow = true }).follow == 1, "follow asks for the next target");
+	assert(bound({ .home = true }).home, "home asks for home");
 }

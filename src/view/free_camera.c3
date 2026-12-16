@@ -72,27 +72,39 @@ fn void Camera.advance(&self, Command command, float seconds, course::Course* co
 	if (self.following != NONE) self.ride(targets[self.following]);
 
 	self.speed = math::clamp(self.speed * math::pow(tuning.speed_step, command.speed_steps), tuning.speed_min, tuning.speed_max);
+	float yaw_before = self.yaw;
+	float pitch_before = self.pitch;
 	self.yaw += command.look.x;
 	float limit = math::deg_to_rad(tuning.pitch_limit_degrees);
 	self.pitch = math::clamp(self.pitch + command.look.y, -limit, limit);
 
-	// A diagonal is no faster than a straight line.
-	frame::Vec3 move = command.move;
-	if (move.length() > 1.0f) move = move.normalize();
+	// The frame's turn is spread over the frame, so the camera flies along the heading it has halfway through it: a
+	// turn held at a steady rate then flies the same course at any frame rate, to the order of the turn per frame
+	// squared. Flying the whole frame along the heading before the turn, or after it, would lag or lead by half of it.
+	float yaw_flown = (yaw_before + self.yaw) * 0.5f;
+	float pitch_flown = (pitch_before + self.pitch) * 0.5f;
+	// The right, up and forward directions are not at right angles to each other once the camera pitches, so a
+	// diagonal is held to a straight line's speed on the displacement itself, and not on the command's axes.
+	frame::Vec3 displacement = right_of(yaw_flown) * command.move.x + frame::UP * command.move.y + forward_of(yaw_flown, pitch_flown) * command.move.z;
+	if (displacement.length() > 1.0f) displacement = displacement.normalize();
 	float rate = self.speed * (command.fast ? tuning.fast_multiplier : 1.0f);
-	self.position += (self.right() * move.x + frame::UP * move.y + self.forward() * move.z) * rate * seconds;
+	self.position += displacement * rate * seconds;
 
-	if (self.following != NONE) self.hold(targets[self.following]);
+	// Riding keeps its place in the target's frame as it was taken, and takes it anew only from a command that moves
+	// or turns the camera: a place recomputed from the world every frame would drift by the round trip's rounding.
+	bool moved = command.move.length() > 0.0f || command.look.length() > 0.0f;
+	if (self.following != NONE && moved) self.hold(targets[self.following]);
 }
 
 // Where the camera looks, at unit length.
-fn frame::Vec3 Camera.forward(&self)
-{
-	return self.level_forward() * math::cos(self.pitch) + frame::UP * math::sin(self.pitch);
-}
+fn frame::Vec3 Camera.forward(&self) => forward_of(self.yaw, self.pitch);
 
 // The camera's right, level with the ground.
-fn frame::Vec3 Camera.right(&self) => turned(self.yaw).rotate_vec3(frame::RIGHT);
+fn frame::Vec3 Camera.right(&self) => right_of(self.yaw);
+
+fn frame::Vec3 forward_of(float yaw, float pitch) => turned(yaw).rotate_vec3(frame::FORWARD) * math::cos(pitch) + frame::UP * math::sin(pitch);
+
+fn frame::Vec3 right_of(float yaw) => turned(yaw).rotate_vec3(frame::RIGHT);
 
 // World to clip space, as OpenGL has it, for a screen of the given width over height. Column major, so it uploads as
 // it is.
@@ -101,8 +113,6 @@ fn Matrix4f Camera.view_projection(&self, float aspect)
 	Matrix4f projection = camera::perspective(math::deg_to_rad(self.tuning.fov_degrees), aspect, self.tuning.near, self.tuning.far);
 	return projection * matrix::look_at{float}(self.position, self.position + self.forward(), frame::UP);
 }
-
-fn frame::Vec3 Camera.level_forward(&self) => turned(self.yaw).rotate_vec3(frame::FORWARD);
 
 fn Quat turned(float angle) => quaternion::from_axis_angle{float}(frame::UP, angle);
 

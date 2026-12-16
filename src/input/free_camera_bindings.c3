@@ -44,7 +44,7 @@ fn free_camera::Command to_command(Readings readings, look::FreeCameraTuning* tu
 	float zone = input.stick_deadzone;
 	frame::Vec3 move = {
 		bindings::key_axis(readings.right, readings.left) + bindings::deadzone(readings.move_stick.x, zone),
-		bindings::key_axis(readings.up, readings.down) + readings.raise - readings.lower,
+		bindings::key_axis(readings.up, readings.down) + bindings::deadzone(readings.raise, input.trigger_deadzone) - bindings::deadzone(readings.lower, input.trigger_deadzone),
 		bindings::key_axis(readings.forward, readings.back) - bindings::deadzone(readings.move_stick.y, zone),
 	};
 	// Turning right is a negative yaw (right is -x, and yaw turns forward towards +x); up the screen is up.
