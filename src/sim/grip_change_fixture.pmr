@@ -125,9 +125,11 @@ fn Windows.of(trace: Array[scenario_fixture::Sample], patch: box3d::ShapeId) -> 
             break
         }
     }
-    set windows.recovery_last = lateral_fixture::index_at(trace, trace[windows.exit_last].time + RECOVERY_SECONDS)
-    // `index_at` stops at the last sample: a run that ended on the patch, or before the second was over, has not recovered.
-    set windows.recovered = (touch > 0) and (windows.exit_last < (trace.len() - 1)) and (trace[trace.len() - 1].time >= (trace[windows.exit_last].time + RECOVERY_SECONDS - 1.0e-4))
+    // Recovery runs from the first sample after the last one on the patch, where the last wheel has left. `index_at` stops at the
+    // last sample: a run that ended on the patch, or before the second was over, has not recovered.
+    let left                  = windows.exit_last + 1
+    set windows.recovered     = (touch > 0) and (left < trace.len()) and (trace[trace.len() - 1].time >= (trace[min(left, trace.len() - 1)].time + RECOVERY_SECONDS - 1.0e-4))
+    set windows.recovery_last = lateral_fixture::index_at(trace, trace[min(left, trace.len() - 1)].time + RECOVERY_SECONDS)
     return windows
 }
 
