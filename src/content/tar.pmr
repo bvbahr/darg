@@ -1,0 +1,289 @@
+// The GNU tar subset skelly-assets' packer writes (`tar --format=gnu --sort=name --mtime=@0 --owner=0 --group=0
+// --numeric-owner`), indexed from the bytes of an archive already unzipped. It touches no file; whoever has the
+// bytes names them.
+//
+// The subset: 512-byte blocks, every header GNU's magic `ustar  `; a file (typeflag `0` or the old NUL), a
+// directory (`5`) that is skipped, and a GNU long name (`L`) that names the entry after it. All of them under one
+// folder, the pack's. Anything else is refused naming the entry and the field, so that a changed packer is a load
+// error and not an archive quietly misread (D-VYHUNOROGJHUMLAJ): another typeflag (links, `K`, sparse, pax `x`
+// and `g`), a header whose checksum is not its bytes' sum, a size or checksum that is not octal, a name outside
+// the folder or with an empty, `.` or `..` segment, a name twice, a size that reaches past the archive, and an
+// archive that does not end in two zero blocks and zeros.
+
+pub let BLOCK = 512
+
+// The longest name a long-name entry may carry, as Linux's PATH_MAX.
+pub let NAME_MOST = 4096
+
+let NAME_AT     = 0
+let NAME_BYTES  = 100
+let SIZE_AT     = 124
+let SIZE_BYTES  = 12
+let SUM_AT      = 148
+let SUM_BYTES   = 8
+let FLAG_AT     = 156
+let MAGIC_AT    = 257
+let MAGIC_WORD  = "ustar "   // then a space and a NUL: GNU's magic and version, as `ustar  \0`
+let MAGIC_BYTES = 6
+let VERSION_AT  = 263
+
+let LONG_NAME_ENTRY = "././@LongLink"
+
+// What an entry is, by its typeflag.
+enum Kind {
+    File,
+    Directory,
+    LongName,
+}
+
+// The kind of the typeflag `flag`: `0` and the old NUL are a file, `5` a directory, `L` a GNU long name.
+fn Kind.of(flag: u8) -> ?Kind {
+    return if flag == {
+        c'0', 0 => some(Kind.File)
+        c'5'    => some(Kind.Directory)
+        c'L'    => some(Kind.LongName)
+        else    => none
+    }
+}
+
+// What is wrong with a field.
+pub enum Fault {
+    NotSupported,   // outside the subset the packer writes
+    Missing,        // not there
+    PastEnd,        // reaches past the archive
+    NotOctal,
+    Must { want: Str },
+    Mismatch { stored: int, summed: int },
+    Repeated,
+}
+
+// Prints as `entry: field fault`.
+pub error Refused { entry: Str, field: Str, fault: Fault }
+
+// Prints as `the pack has no path`.
+pub error Absent { path: Str }
+
+pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+    mut w.put_str(err.entry)
+    mut w.put_str(": ")
+    mut w.put_str(err.field)
+    let fault = err.fault
+    if fault as Fault.{
+        NotSupported => mut w.put_str(" is not in the subset the packer writes")
+        Missing      => mut w.put_str(" is missing")
+        PastEnd      => mut w.put_str(" reaches past the archive")
+        NotOctal     => mut w.put_str(" is not an octal number")
+        Must         => write(mut w, " must be ${fault.want}")
+        Mismatch     => write(mut w, " is ${fault.stored}, the header's bytes sum to ${fault.summed}")
+        Repeated     => mut w.put_str(" is the name of an entry already read")
+    }
+}
+
+pub #impl(core::fmt) fn format(err: Absent, w: *mut string::Writer) {
+    write(mut w, "the pack has no ${err.path}")
+}
+
+// The files of an archive, by their paths below its folder, each a view of the bytes the archive was indexed
+// from, which must outlive it.
+pub struct Archive {
+    pub files:       Map[Str, []u8],
+    pub directories: int,
+}
+
+// One header, checked in itself.
+struct Header {
+    name: Str,
+    kind: Kind,
+    size: int,
+}
+
+// Indexes the archive `bytes`, whose entries are all in the folder `root`.
+// cost: one pass over the headers, and a map entry for each file, in allocator
+pub fn Archive.index(allocator: *mut mem::Allocator, bytes: []u8, root: Str) -> Archive | Refused {
+    let prefix = fmt(mut allocator, "${root}/")
+    let mut archive    = Archive(files = Map[Str, []u8].with_cap(mut allocator, 64), directories = 0)
+    let mut long: ?Str = none
+    let mut at         = 0
+    while at < bytes.len() {
+        if is_zero_block(bytes, at) {
+            if let name = long {
+                return Refused(entry = name, field = "name", fault = Fault.Must(want = "followed by the entry it names"))
+            }
+            check_end(bytes, at) orelse return
+            return archive
+        }
+        let header = Header.read(mut allocator, bytes, at) orelse return
+        let data   = at + BLOCK
+        let next   = data + padded(header.size)
+        if next > bytes.len() {
+            return Refused(entry = header.name, field = "size", fault = Fault.PastEnd)
+        }
+        set at = next
+        if header.kind == Kind.LongName {
+            if long != none {
+                return Refused(entry = header.name, field = "typeflag", fault = Fault.Must(want = "not a second long name in a row"))
+            }
+            set long = some(read_long_name(header, bytes.slice(data, data + header.size)) orelse return)
+            continue
+        }
+        let name = long orelse header.name
+        set long = none
+        if not name.starts_with(prefix) {
+            return Refused(entry = name, field = "name", fault = Fault.Must(want = fmt(mut allocator, "under ${prefix}")))
+        }
+        let relative = name.trim_prefix(prefix)
+        if header.kind == Kind.Directory {
+            check_directory(name, relative, header.size) orelse return
+            set archive.directories += 1
+            continue
+        }
+        check_file(name, relative) orelse return
+        if mut archive.files.put(mut allocator, relative, bytes.slice(data, data + header.size)) != none {
+            return Refused(entry = name, field = "name", fault = Fault.Repeated)
+        }
+    }
+    if let name = long {
+        return Refused(entry = name, field = "name", fault = Fault.Must(want = "followed by the entry it names"))
+    }
+    return Refused(entry = "the archive", field = "end", fault = Fault.Missing)
+}
+
+// The bytes of the file at `path` below the archive's folder.
+pub fn file(archive: *Archive, path: Str) -> []u8 | Absent {
+    return archive.files.get(path) orelse Absent(path = path)
+}
+
+// The header at `at`, whole in the archive, with GNU's magic, a checksum that is its bytes' sum and a size in octal.
+fn Header.read(allocator: *mut mem::Allocator, bytes: []u8, at: int) -> Header | Refused {
+    if at + BLOCK > bytes.len() {
+        return Refused(entry = fmt(mut allocator, "the entry at byte ${at}"), field = "header", fault = Fault.PastEnd)
+    }
+    let block = bytes.slice(at, at + BLOCK)
+    let name  = c_string(block.slice(NAME_AT, NAME_AT + NAME_BYTES))
+    let magic = block.slice(MAGIC_AT, MAGIC_AT + MAGIC_BYTES).as_str()
+    if magic != MAGIC_WORD or block[VERSION_AT] != c' ' or block[VERSION_AT + 1] != 0 {
+        return Refused(entry = name, field = "magic", fault = Fault.Must(want = "GNU's `ustar  `"))
+    }
+    let stored = octal(block.slice(SUM_AT, SUM_AT + SUM_BYTES)) orelse return Refused(entry = name, field = "chksum", fault = Fault.NotOctal)
+    let summed = header_sum(block)
+    if stored != summed {
+        return Refused(entry = name, field = "chksum", fault = Fault.Mismatch(stored = stored, summed = summed))
+    }
+    let kind = Kind.of(block[FLAG_AT]) orelse return Refused(entry = name, field = "typeflag", fault = Fault.NotSupported)
+    let size = octal(block.slice(SIZE_AT, SIZE_AT + SIZE_BYTES)) orelse return Refused(entry = name, field = "size", fault = Fault.NotOctal)
+    return Header(name = name, kind = kind, size = size)
+}
+
+// The name a long-name entry carries: the NUL-ended text of its data, which the entry itself names
+// `././@LongLink`.
+fn read_long_name(header: Header, data: []u8) -> Str | Refused {
+    if header.name != LONG_NAME_ENTRY {
+        return Refused(entry = header.name, field = "name", fault = Fault.Must(want = LONG_NAME_ENTRY))
+    }
+    if header.size < 2 or header.size > NAME_MOST {
+        return Refused(entry = header.name, field = "size", fault = Fault.Must(want = "a name and a NUL, at most 4096 bytes"))
+    }
+    let name = c_string(data)
+    if name.len() != header.size - 1 {
+        return Refused(entry = header.name, field = "data", fault = Fault.Must(want = "a name and one NUL"))
+    }
+    return name
+}
+
+fn check_directory(name: Str, relative: Str, size: int) -> Nothing | Refused {
+    if size != 0 {
+        return Refused(entry = name, field = "size", fault = Fault.Must(want = "0, for a directory"))
+    }
+    if not name.ends_with("/") {
+        return Refused(entry = name, field = "name", fault = Fault.Must(want = "ended by /, for a directory"))
+    }
+    check_segments(name, relative.trim_suffix("/")) orelse return
+}
+
+fn check_file(name: Str, relative: Str) -> Nothing | Refused {
+    if name.ends_with("/") {
+        return Refused(entry = name, field = "name", fault = Fault.Must(want = "not ended by /, for a file"))
+    }
+    check_segments(name, relative) orelse return
+}
+
+// A path below the folder has no empty, `.` or `..` segment, which would name something else or nothing.
+fn check_segments(name: Str, below: Str) -> Nothing | Refused {
+    if below == "" {
+        return
+    }
+    for segment in below.split_iter("/") {
+        if segment == {
+            "", ".", ".." => return Refused(entry = name, field = "name", fault = Fault.Must(want = "without an empty, . or .. segment"))
+            else          => {}
+        }
+    }
+}
+
+// The archive ends in two zero blocks and then only zeros, as blocking pads it.
+fn check_end(bytes: []u8, at: int) -> Nothing | Refused {
+    if (at + 2 * BLOCK > bytes.len()) or not is_zero_block(bytes, at + BLOCK) {
+        return Refused(entry = "the archive", field = "end", fault = Fault.Must(want = "two zero blocks"))
+    }
+    for byte in bytes.slice(at, bytes.len()) {
+        if byte != 0 {
+            return Refused(entry = "the archive", field = "end", fault = Fault.Must(want = "zeros after its two zero blocks"))
+        }
+    }
+}
+
+fn is_zero_block(bytes: []u8, at: int) -> bool {
+    if at + BLOCK > bytes.len() {
+        return false
+    }
+    for byte in bytes.slice(at, at + BLOCK) {
+        if byte != 0 {
+            return false
+        }
+    }
+    return true
+}
+
+// The bytes a size takes in the archive: whole blocks.
+fn padded(size: int) -> int {
+    return (size + BLOCK - 1) / BLOCK * BLOCK
+}
+
+// The text of a field up to its first NUL, or all of it.
+fn c_string(field: []u8) -> Str {
+    let end = field.index_of(0) orelse field.len()
+    return field.slice(0, end).as_str()
+}
+
+// The sum of a header's bytes with its checksum field read as spaces.
+fn header_sum(block: []u8) -> int {
+    let mut sum = SUM_BYTES * int(c' ')
+    for at, byte in block {
+        if at < SUM_AT or (at >= SUM_AT + SUM_BYTES) {
+            set sum += int(byte)
+        }
+    }
+    return sum
+}
+
+// The number written in octal in a field: leading spaces, digits, then spaces and NULs to its end.
+fn octal(field: []u8) -> ?int {
+    let mut at = 0
+    while at < field.len() and field[at] == c' ' {
+        set at += 1
+    }
+    let mut value  = 0
+    let mut digits = 0
+    while at < field.len() and field[at] >= c'0' and field[at] <= c'7' {
+        set value = value * 8 + int(field[at] - c'0')
+        set digits += 1
+        set at     += 1
+    }
+    while at < field.len() {
+        if field[at] != c' ' and field[at] != 0 {
+            return none
+        }
+        set at += 1
+    }
+    return if digits == 0 then none else some(value)
+}

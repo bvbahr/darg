@@ -1,0 +1,237 @@
+// The tar reader on small archives written here, one refusal each; the real pinned archive is read in
+// assets/pack_test, where the cache is.
+
+import "content/tar_fixture"
+
+let FIXTURE_ROOT = "pack"
+
+// The refusal of `bytes` as an archive in FIXTURE_ROOT.
+fn refusal(allocator: *mut mem::Allocator, bytes: []u8) -> String {
+    if let _ = Archive.index(mut allocator, bytes, FIXTURE_ROOT) {
+        panic("the spoiled archive is read")
+    } else err {
+        return fmt(mut allocator, "${err}")
+    }
+}
+
+fn Archive.read_fixture(allocator: *mut mem::Allocator, bytes: []u8) -> Archive {
+    return Archive.index(mut allocator, bytes, FIXTURE_ROOT) orelse err { panic("${err}") }
+}
+
+#alloc fn test_files_are_indexed_below_the_folder_and_directories_skipped() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [
+        tar_fixture::folder_entry(&mut allocator, "pack/"),
+        tar_fixture::folder_entry(&mut allocator, "pack/things/"),
+        tar_fixture::file_entry(&mut allocator, "pack/things/a.json", "{\"a\": 1}"),
+        tar_fixture::entry(&mut allocator, "pack/b.txt", 0, "the old typeflag"),
+        tar_fixture::file_entry(&mut allocator, "pack/empty", ""),
+        tar_fixture::file_entry(&mut allocator, "pack/block", "x".repeat(&mut allocator, BLOCK)),
+        tar_fixture::end_blocks(&mut allocator),
+    ])
+    let archive = Archive.read_fixture(&mut allocator, bytes)
+    assert(archive.files.len() == 4)
+    assert(archive.directories == 2)
+    assert(Str.from_bytes(archive.file("things/a.json") orelse err { panic("${err}") }) == "{\"a\": 1}")
+    assert(Str.from_bytes(archive.file("b.txt") orelse err { panic(        "${err}") }) == "the old typeflag")
+    assert((archive.file("empty") orelse err { panic(                      "${err}") }).len() == 0)
+    assert((archive.file("block") orelse err { panic(                      "${err}") }).len() == BLOCK)
+}
+
+#alloc fn test_a_file_the_archive_lacks_is_absent_and_named() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let archive = Archive.read_fixture(&mut allocator, tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)]))
+    if let _ = archive.file("things/a.json") {
+        panic("found")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "the pack has no things/a.json")
+    }
+}
+
+#alloc fn test_a_gnu_long_name_names_the_entry_after_it() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let deep = fmt(&mut allocator, "things/${"d".repeat(&mut allocator, 70)}/${"f".repeat(&mut allocator, 70)}.json")
+    let full = fmt(&mut allocator, "pack/${deep}")
+    // the long name's data is the name and a NUL; the entry that follows has a name field of its own, cut short
+    let bytes = tar_fixture::joined(&mut allocator, [
+        tar_fixture::entry(&mut allocator, "././@LongLink", c'L', fmt(&mut allocator, "${full}\0")),
+        tar_fixture::file_entry(&mut allocator, "pack/things/ddd", "long"),
+        tar_fixture::file_entry(&mut allocator, "pack/next", "short"),
+        tar_fixture::end_blocks(&mut allocator),
+    ])
+    let archive = Archive.read_fixture(&mut allocator, bytes)
+    assert(archive.files.len() == 2)
+    assert(Str.from_bytes(archive.file(deep) orelse err { panic("${err}") }) == "long")
+    assert(Str.from_bytes(archive.file("next") orelse err { panic("${err}") }) == "short")
+    if let _ = archive.file("things/ddd") {
+        panic("the short name the long one replaces is indexed")
+    }
+}
+
+#alloc fn test_a_header_that_is_not_its_checksum_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
+    set bytes[100] = c'7'   // the mode, which the checksum covers
+    assert(refusal(&mut allocator, bytes) == "pack/a: chksum is 2015, the header's bytes sum to 2070")
+}
+
+#alloc fn test_a_checksum_that_is_not_octal_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
+    set bytes[150] = c'9'
+    assert(refusal(&mut allocator, bytes) == "pack/a: chksum is not an octal number")
+}
+
+#alloc fn test_a_size_that_is_not_octal_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
+    set bytes[125] = c'8'
+    tar_fixture::seal(&mut bytes, 0)
+    assert(refusal(&mut allocator, bytes) == "pack/a: size is not an octal number")
+}
+
+#alloc fn test_ustar_posix_magic_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
+    set bytes[263] = c'0'
+    set bytes[264] = c'0'
+    tar_fixture::seal(&mut bytes, 0)
+    assert(refusal(&mut allocator, bytes) == "pack/a: magic must be GNU's `ustar  `")
+}
+
+#alloc fn test_a_symlink_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "pack/link", c'2', ""), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "pack/link: typeflag is not in the subset the packer writes")
+}
+
+#alloc fn test_a_pax_header_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "pack/pax", c'x', "30 path=pack/a\n"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "pack/pax: typeflag is not in the subset the packer writes")
+}
+
+#alloc fn test_a_gnu_long_link_name_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'K', "pack/a\0"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "././@LongLink: typeflag is not in the subset the packer writes")
+}
+
+#alloc fn test_a_name_outside_the_folder_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for name in ["other/a", "/pack/a", "packs/a", "pack"] {
+        let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, name, "x"), tar_fixture::end_blocks(&mut allocator)])
+        assert(refusal(&mut allocator, bytes) == fmt(&mut allocator, "${name}: name must be under pack/"))
+    }
+}
+
+#alloc fn test_a_name_with_a_segment_that_goes_elsewhere_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for name in ["pack/../a", "pack/things/../../a", "pack/./a", "pack//a"] {
+        let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, name, "x"), tar_fixture::end_blocks(&mut allocator)])
+        assert(refusal(&mut allocator, bytes) == fmt(&mut allocator, "${name}: name must be without an empty, . or .. segment"))
+    }
+}
+
+#alloc fn test_a_file_named_like_a_directory_and_a_directory_not_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let file_bytes = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a/", "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, file_bytes) == "pack/a/: name must be not ended by /, for a file")
+    let folder_bytes = tar_fixture::joined(&mut allocator, [tar_fixture::folder_entry(&mut allocator, "pack/a"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, folder_bytes) == "pack/a: name must be ended by /, for a directory")
+}
+
+#alloc fn test_a_directory_with_a_size_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "pack/a/", c'5', "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "pack/a/: size must be 0, for a directory")
+}
+
+#alloc fn test_a_name_read_twice_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::file_entry(&mut allocator, "pack/a", "y"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "pack/a: name is the name of an entry already read")
+}
+
+#alloc fn test_a_size_that_reaches_past_the_archive_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let whole = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x".repeat(&mut allocator, 600)), tar_fixture::end_blocks(&mut allocator)])
+    // the file's data is cut short of its padding, and then of its size
+    assert(refusal(&mut allocator, whole.slice(0, BLOCK + BLOCK)) == "pack/a: size reaches past the archive")
+    assert(refusal(&mut allocator, whole.slice(0, BLOCK + 100)) == "pack/a: size reaches past the archive")
+}
+
+#alloc fn test_a_header_cut_short_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let whole = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::file_entry(&mut allocator, "pack/b", "y")])
+    assert(refusal(&mut allocator, whole.slice(0, 2 * BLOCK + 100)) == "the entry at byte 1024: header reaches past the archive")
+}
+
+#alloc fn test_an_archive_without_its_end_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bare = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x")])
+    assert(refusal(&mut allocator, bare) == "the archive: end is missing")
+    let one = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), Array[u8].with_len(&mut allocator, BLOCK)])
+    assert(refusal(&mut allocator, one) == "the archive: end must be two zero blocks")
+    assert(refusal(&mut allocator, Array[u8].with_len(&mut allocator, 0)) == "the archive: end is missing")
+}
+
+#alloc fn test_bytes_after_the_end_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
+    set bytes[bytes.len() - 1] = 1
+    assert(refusal(&mut allocator, bytes) == "the archive: end must be zeros after its two zero blocks")
+}
+
+#alloc fn test_a_long_name_that_is_not_what_gnu_writes_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let named = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "pack/L", c'L', "pack/a\0"), tar_fixture::file_entry(&mut allocator, "pack/x", "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, named) == "pack/L: name must be ././@LongLink")
+    let unended = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "pack/a"), tar_fixture::file_entry(&mut allocator, "pack/x", "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, unended) == "././@LongLink: data must be a name and one NUL")
+    let empty = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'L', ""), tar_fixture::file_entry(&mut allocator, "pack/x", "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, empty) == "././@LongLink: size must be a name and a NUL, at most 4096 bytes")
+}
+
+#alloc fn test_a_long_name_with_no_entry_after_it_or_two_in_a_row_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let last = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "pack/a\0"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, last) == "pack/a: name must be followed by the entry it names")
+    let cut = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "pack/a\0")])
+    assert(refusal(&mut allocator, cut) == "pack/a: name must be followed by the entry it names")
+    let twice = tar_fixture::joined(&mut allocator, [
+        tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "pack/a\0"),
+        tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "pack/b\0"),
+        tar_fixture::file_entry(&mut allocator, "pack/x", "x"),
+        tar_fixture::end_blocks(&mut allocator),
+    ])
+    assert(refusal(&mut allocator, twice) == "././@LongLink: typeflag must be not a second long name in a row")
+}
+
+#alloc fn test_a_long_name_outside_the_folder_is_refused_by_its_own_name() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::entry(&mut allocator, "././@LongLink", c'L', "elsewhere/a\0"), tar_fixture::file_entry(&mut allocator, "pack/x", "x"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, bytes) == "elsewhere/a: name must be under pack/")
+}
