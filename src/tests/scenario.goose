@@ -119,19 +119,20 @@ let STEADY_TORQUE: f32 = 490.0;
 // The rig with its engine and gears replaced by one that gives every wheel `torque` at full throttle
 // whatever its speed, towards a spin it never reaches: the drive the wheel scenarios predict a car's
 // response to, as a torque the engine's curve and gear changes would only blur. The four wheels each take
-// a quarter of the gearbox's output through a final drive of 1.
+// a quarter of the gearbox's output. Their final drives stay what they are, so the typed couplings' gains
+// (the final drive over its wheels) and the gearbox's shaft still turn the same wheels by the same ratios;
+// the curve and the redline are worked back through that final drive instead.
 fn constant_drive(r: rig::Rig, torque: f32) -> rig::Rig {
     var out = r;
-    out.drive.redline = CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * car::RPM_PER_RADIAN_PER_SECOND;
+    let final_drive = r.corners[rig::FRONT_LEFT].final_drive;
+    let share = 1.0 / rig::CORNERS as f32;
+    out.drive.redline = final_drive * CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * car::RPM_PER_RADIAN_PER_SECOND;
     out.drive.curve.clear();
-    out.drive.curve.push(float2 { r.drive.idle, torque * rig::CORNERS });
+    out.drive.curve.push(float2 { r.drive.idle, torque / (share * final_drive) });
     out.drive.ratios.clear();
     out.drive.ratios.push(1.0);
     out.drive.reverse = 1.0;
-    for i in rig::CORNERS {
-        out.corners[i].drive_share = 1.0 / rig::CORNERS as f32;
-        out.corners[i].final_drive = 1.0;
-    }
+    for i in rig::CORNERS { out.corners[i].drive_share = share; }
     return out;
 }
 

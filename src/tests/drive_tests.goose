@@ -176,14 +176,52 @@ fn stops_at_the_spin_clamp(r: rig::Rig) {
 // axles' differentials locked on the transfer case's coupling. With open differentials, as shipped, the wheel
 // that loses its grip takes the axle's torque with it (an open differential gives both wheels the same torque)
 // and the engine's redline limit, on the shafts' mean speed, closes on the wheels that spin, so the grip it
-// gives is less; that is measured, not gated (G4b's open-differential cases hold it).
+// gives is less: a tenth of grip's, bounded from 0.05 to 0.2 and explained by `explains_the_open_launch`.
 fn is_limited_by_grip(r: rig::Rig) {
-    harness::within("W2.3 open differentials: acceleration as a share of grip's (finding)", grip_share(r), 0.0, 1.02);
+    harness::within("W2.3 open differentials: acceleration as a share of grip's", grip_share(r), 0.05, 0.2);
+    explains_the_open_launch(r);
     harness::within("W2.3 acceleration as a share of grip's", grip_share(scenario::with_differential(r, tuning::Differential.Locked)), 0.9, 1.02);
     var s = scenario::at_rest(scenario::with_differential(r, tuning::Differential.Locked), scenario::Config {});
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, TRACTION_SECONDS);
     harness::within("W2.3 pitch in degrees", abs(motion::pitch(trace[trace.len - 1].at)) * 180.0 / PI, 0.0, 6.0);
+}
+
+// Why the open differentials launch at a tenth of grip's: the shafts' speed is the mean of the wheels', through
+// the final drive, and the redline limiter holds it at the redline's. An open axle gives both its wheels the
+// same torque, so one that loses its grip turns away at that torque, takes the mean to the limit with it, and
+// the limiter cuts the drive to what keeps the mean there, which the wheels that grip are left with. Measured
+// over 1 to 2 s: the fastest wheel turns well past the speed the road asks of it, the gearbox's output is a
+// small part of what the throttle asks (the limiter's), and the mean of the wheels' speeds sits at the limit.
+fn explains_the_open_launch(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
+    defer scenario::destroy(s);
+    let asked = r.drive.curve[0].y;
+    let limit = r.drive.redline / car::RPM_PER_RADIAN_PER_SECOND / r.drive.ratios[0] / r.corners[rig::FRONT_LEFT].final_drive;
+    var given:   f32 = 0.0;
+    var mean:    f32 = 0.0;
+    var fastest: f32 = 0.0;
+    var slowest: f32 = 1.0e9;
+    var n:       f32 = 0.0;
+    for _ in (TRACTION_SECONDS / s.config.step + 0.5) as i64 {
+        scenario::step(s, FULL_THROTTLE);
+        guard scenario::time(s) >= 1.0 else { continue; }
+        let spin = car::spins(s.car);
+        var sum: f32 = 0.0;
+        for i in rig::CORNERS {
+            sum += spin[i];
+            fastest = max(fastest, spin[i]);
+            slowest = min(slowest, spin[i]);
+        }
+        mean += sum / rig::CORNERS;
+        given += s.car.delivered.shaft / asked;
+        n += 1.0;
+    }
+    harness::measure("W2.3 open: the redline's mean wheel speed, rad/s", limit);
+    harness::measure("W2.3 open: the slowest wheel's speed as a share of it", slowest / limit);
+    harness::within("W2.3 open: the mean of the wheels' speeds, 1 to 2 s, as a share of the redline's", mean / n / limit, 0.95, 1.02);
+    harness::within("W2.3 open: the fastest wheel's speed as a share of the redline's mean", fastest / limit, 1.5, 4.0);
+    harness::within("W2.3 open: the gearbox's output as a share of what the throttle asks, 1 to 2 s", given / n, 0.0, 0.1);
 }
 
 // The acceleration of the car under full throttle over the part of TRACTION_SECONDS after 0.5 s, as a share of
