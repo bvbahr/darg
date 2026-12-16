@@ -45,3 +45,4 @@ The kickoff decisions bind: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CS
 - 2026-12-16 drive: task/grid-moire delivered (PR #10, analytically filtered grid) and closed; records D-QA3UJYZJ32ROJGN7, L-7VSUWN3PNTPOVQBU; backlog B-4F2B7H3NTP5Y2XAJ
 - 2026-12-16 task/dynamic-props closed: course props as dynamic bodies, reset to their authored pose (D-YSJDWFH3TAOY6YOA)
 - 2026-12-16 drive: ramp-toe seam task delivered (PR #9, a joined profile's toe in the region's mesh); records D-7RFQ2PGYNX7YMBXQ, L-45DFOMYVEHET7H7S; backlog B-RSUB5NUEFPE6MT23, B-PPGYUJYCLSZDUCAZ
+- 2026-12-16 S4 drivable 4x4 closed: skelly's 4x4 drives on the proving ground at 240 Hz in 8 sub-steps; owner (sheet s4-feel): W gates revised as astra recommended, held at the game's step with the 60 Hz figures as measurements (D-2DG5BJ2GEKOAFV5T); the owner's feel notes and drift question are S5a input (B-LPYD3IR6FZRSRQFG, B-5OBP6ABKE24XUF6S)
