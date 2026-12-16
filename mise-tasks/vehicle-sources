@@ -250,9 +250,13 @@ def prune() -> int:
         with locked(digest):
             entry = os.path.join(CACHE, digest)
             linked = os.path.islink(entry) and os.readlink(entry) == os.path.join(VERSIONS, version)
-            if not linked:
+            if linked:
+                continue
+            try:
                 shutil.rmtree(os.path.join(versions, version))
                 removed += 1
+            except FileNotFoundError:
+                pass  # another prune reclaimed it first
     print(f"vehicle-sources: pruned {removed} version(s) no entry links to, in {CACHE}")
     return 0
 

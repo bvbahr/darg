@@ -70,11 +70,17 @@ EOF
 pinned="$manifest $vehicles $release $pack_digest"
 warm=$DARG_CACHE/by-sha256
 
-# Restores a fresh copy of the warm cache under $copy/cache; its entries link within the copy.
+# Restores under $copy/cache a fresh copy of the warm cache's pinned entries and the versions they link
+# to, and nothing else the shared cache holds, so the cases count only what they made.
 copy_cache() {
     rm -rf "$copy/cache"
-    mkdir -p "$copy/cache"
-    cp -a "$warm" "$copy/cache/by-sha256"
+    mkdir -p "$copy/cache/by-sha256/versions"
+    for digest in $pinned; do
+        local version
+        version=$(readlink "$warm/$digest")
+        cp -a "$warm/$version" "$copy/cache/by-sha256/$version"
+        ln -s "$version" "$copy/cache/by-sha256/$digest"
+    done
 }
 
 # `damage` is a command run on the copied file at `relative`, under the cache's by-sha256 folder.
