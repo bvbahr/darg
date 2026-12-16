@@ -30,9 +30,15 @@ alias Vec3 @private = physics::Vec3;
 // Box3D keeps a hull's corners where they were written, so a point farther than this from every corner was dropped:
 // inside the hull, or on one of its faces or edges.
 const float VERTEX_TOLERANCE = 0.001f;
+// Two authored points farther apart than this are two points, each of which the hull must keep as a corner of its own;
+// nearer, they are one point written twice.
+const float DISTINCT_POINTS = 0.0001f;
 // A start's written height may differ from the ground's by this much: under a millimetre of f32 and solver error on
 // either side, with a margin.
 const float START_GROUND_TOLERANCE = 0.002f;
+// The ground is looked for this far above and below a start's written height first: a decimetre, beyond the 2 mm it may
+// be off by.
+const float START_GROUND_HEADROOM = 0.1f;
 // The steepest ground a vehicle is placed on and stays put without a brake.
 const float MAX_START_SLOPE_DEGREES = 3.0f;
 
@@ -158,11 +164,23 @@ fn solid::Solid? Builder.hull_body(&self, course::Label id, course::Origin origi
 	if (!hull) return self.refuse(origin, "the shape's points make no hull Box3D accepts")~;
 	defer physics::destroy_hull(hull);
 	Vec3[] kept = physics::hull_points(hull);
+	// The authored point that first took each corner of the hull: every distinct authored point has a corner of its own.
+	int[] taken = mem::talloc_array(int, kept.len);
+	foreach (&t : taken) *t = -1;
 	foreach (i, corner : corners)
 	{
-		if (nearest(kept, corner) > VERTEX_TOLERANCE)
+		usz by = nearest(kept, corner);
+		if (distance(kept[by], corner) > VERTEX_TOLERANCE)
 		{
 			return self.refuse(origin, "shape.points[%d] is not a vertex of the hull Box3D makes of them (it lies inside it, or flat on a face or an edge)", i)~;
+		}
+		if (taken[by] < 0)
+		{
+			taken[by] = (int)i;
+		}
+		else if (distance(corners[(usz)taken[by]], corner) > DISTINCT_POINTS)
+		{
+			return self.refuse(origin, "shape.points[%d] is not a vertex of the hull Box3D makes of them (points[%d] is the corner it lies by)", i, taken[by])~;
 		}
 	}
 	BodyDef body_def = physics::default_body_def();
@@ -234,17 +252,29 @@ fn SurfaceMaterial surface(course::Material* material, usz index)
 // The id as the zero-terminated name Box3D copies.
 fn ZString named(course::Label id) => id.str().zstr_tcopy();
 
-fn float nearest(Vec3[] points, Vec3 p)
+fn float distance(Vec3 a, Vec3 b)
+{
+	float dx = a.x - b.x;
+	float dy = a.y - b.y;
+	float dz = a.z - b.z;
+	return math::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// The index of the point of `points` nearest `p`.
+fn usz nearest(Vec3[] points, Vec3 p)
 {
 	float best = math::FLOAT_MAX;
-	foreach (q : points)
+	usz found = 0;
+	foreach (i, q : points)
 	{
-		float dx = q.x - p.x;
-		float dy = q.y - p.y;
-		float dz = q.z - p.z;
-		best = math::min(best, math::sqrt(dx * dx + dy * dy + dz * dz));
+		float d = distance(q, p);
+		if (d < best)
+		{
+			best = d;
+			found = (usz)i;
+		}
 	}
-	return best;
+	return found;
 }
 
 // A start stands on the topmost element under it, at its written height, on ground near level, with the vehicle's
@@ -293,10 +323,16 @@ fn bool first_shape(ShapeId shape, void* context)
 	return false;
 }
 
-// The topmost element straight below or above `p`: `hit` is false where there is none.
+// The ground under `p`: the first element a ray down meets from just above it, so a beam or a bridge overhead is not
+// the ground (the envelope query is what refuses it when it is too low). From inside an element, or from its underside,
+// the ray from above the whole course finds what the start is buried in or under, for the refusal to name.
 fn RayResult ground_below(WorldId world, frame::Vec3 p)
 {
+	Vec3 near = { p.x, p.y + START_GROUND_HEADROOM, p.z };
+	Vec3 down = { 0.0f, -2.0f * START_GROUND_HEADROOM, 0.0f };
+	RayResult found = physics::world_cast_ray_closest(world, near, down, solid::seeing(solid::ELEMENT));
+	if (found.hit) return found;
 	Vec3 top = { p.x, course::MAX_EXTENT, p.z };
-	Vec3 down = { 0.0f, -2.0f * course::MAX_EXTENT, 0.0f };
-	return physics::world_cast_ray_closest(world, top, down, solid::seeing(solid::ELEMENT));
+	Vec3 far = { 0.0f, -2.0f * course::MAX_EXTENT, 0.0f };
+	return physics::world_cast_ray_closest(world, top, far, solid::seeing(solid::ELEMENT));
 }

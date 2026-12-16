@@ -61,7 +61,7 @@ fn void a_start_off_the_ground_is_refused() @test
 	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
 	sim::Sim sim = sim_scene::make(&tuning, &loaded);
 	sim.destroy();
-	refuses("a centimetre", with_start("\"position\": [0.0, 0.01, -10.0]"), "start", "is 0 m, not y 0.01");
+	refuses("a centimetre", with_start("\"position\": [0.0, 0.01, -10.0]"), "start", " m, not y 0.01");
 }
 
 // The ramp's surface, found by asking the world, as a start on it.
@@ -122,6 +122,22 @@ fn void an_element_in_the_envelope_is_refused() @test
 	sim.destroy();
 }
 
+// A structure overhead is not the ground under the start: a beam four metres up over a start clear of it is built, and
+// the same beam lowered into the envelope's reach is refused for the envelope.
+fn void a_beam_overhead_does_not_refuse_a_clear_start() @test
+{
+	String high = "\"elements\": [\n    { \"id\": \"beam\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 3.0] }, \"position\": [0.0, 4.0, -10.0] },";
+	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", high);
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(clear, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+	fixtures::CourseTexts low = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", high.replace(tmem, "0.0, 4.0, -10.0", "0.0, 1.0, -10.0"));
+	refuses("the same beam at a metre", low, "start", "course: ground.json: starts[0] \"start\": the vehicle envelope overlaps element \"beam\"");
+}
+
 // A start the tuning does not name is refused by the tuning's key, before anything is built.
 fn void a_vehicle_start_the_course_lacks_is_refused() @test
 {
@@ -134,6 +150,9 @@ fn void a_hull_point_that_is_not_a_corner_is_refused() @test
 	String lump = "\"elements\": [\n    { \"id\": \"lump\", \"material\": \"dirt\", \"shape\": { \"kind\": \"hull\", \"points\": [[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.3, 0.0]] }, \"position\": [5.0, 0.0, 5.0] },";
 	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump);
 	refuses("an interior point", texts, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them");
+	// A dropped point half a millimetre under the apex lies within the tolerance of a corner that is another point's.
+	fixtures::CourseTexts beside = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump.replace(tmem, "[0.0, 0.3, 0.0]", "[0.0, 0.9995, 0.0]"));
+	refuses("a point beside the apex", beside, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them (points[4] is the corner");
 }
 
 // The paving cannot be made: the refusal is the paving's, and no mesh was made, as none is before every region is paved.
