@@ -83,3 +83,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 re-review (astra, FIX): the hook trusted unstaged bootstrap files and the import scanner missed valid forms; fixed below
 - 2026-12-16 the hook refuses unstaged changes to mise.toml and mise-tasks/toolchain, and a selected compiler that is not the committed pin
 - 2026-12-16 the pin check reads imports from the compiler's tokens and refuses any it cannot place, with a regression case for each form it once missed
+- 2026-12-16 the min_distance refusal test is named for what it breaks: a closest distance beyond the resting one

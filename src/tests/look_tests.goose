@@ -32,7 +32,7 @@ fn run() {
     refuses(valid, "the field of view is a half turn", "\"fov_degrees\": 60.0", "\"fov_degrees\": 180.0",
             "camera.fov_degrees");
     refuses(valid, "the smoothing is missing", "\"smoothing\": 0.25,", "", "camera.smoothing is missing");
-    refuses(valid, "the camera may come closer than it rests", "\"min_distance\": 2.0", "\"min_distance\": 7.0",
+    refuses(valid, "the camera's closest distance is beyond its resting one", "\"min_distance\": 2.0", "\"min_distance\": 7.0",
             "camera.min_distance must not be beyond camera.distance");
     refuses(valid, "the far plane is nearer than the near one", "\"far\": 300.0", "\"far\": 0.05",
             "camera.far");
