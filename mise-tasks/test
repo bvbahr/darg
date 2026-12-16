@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Run the headless tests of the simulation, which link the Box3D this builds; arguments after -- go to pomar test (--release, --run NAME)"
+# CPU only: no display, no GPU.
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+
+"$tasks/box3d"
+cd "$(dirname "$tasks")"
+exec pomar test src "$@"

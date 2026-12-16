@@ -4,8 +4,8 @@ date: 2026-12-16
 read_if:
   - you add a pomar module or a tool that runs pomar
 refs:
-  - tools/check
-  - tools/build
+  - mise-tasks/check
+  - mise-tasks/build
 ---
 
 # D-K6JRDA3LGBACO3GY The pomar project folder is src/, apart from tools/ and content/

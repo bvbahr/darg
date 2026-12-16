@@ -18,11 +18,11 @@ success_criteria:
 Run the pomar line's tasks and get its tools through mise, as the Goose line does, so setup reads the same on every line and every tool arrives pinned and checked
 
 ## Scope
-In: TODO
-Out: TODO
+In: mise.toml and mise.lock (pomar, reuse through pipx and uv); the scripts people, hooks and CI run, as tasks in mise-tasks/; the hooks, CI, AGENTS.md, README and the comments that name a script
+Out: a bump of any pin; the apt packages (mise-tasks/install-packages stays apt); the Goose and C3 lines
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+The tasks keep their behaviour; what moved only changed how it finds its checkout (the task file's own place) and its folders (mise's [env]). The hooks check a copy of what is committed with the checkout's mise, since mise trusts only the checkout's configuration. tools/ keeps what tasks call and nothing people run: tools/check-imports.py (the import reader), tools/fetch (the download cache's verified fetch, for the vehicle sources), tools/frames-to-media and tools/contact-sheet (a capture's image helpers), tools/fixtures and tools/skelly-golden.
 
 ### Origin
 Promoted from backlog: B-IMXVNWF3P3Y4A5QS Move the pomar line's tasks and tools to mise
@@ -40,11 +40,11 @@ The pin's policy holds unchanged (D-DZYKDUKDU4SMWJHG): a bump is a change of its
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Reviewed by astra, then the lead pushes and proves CI
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- mise run check (50 s), test (867 passed), box3d-test (92 passed), test-check-imports, test-fetch, test-hooks (4m44s, with a new case for a commit from before mise), smoke (6 GL tests passed), capture chase and course-gen (byte-identical to content/course), all through mise; mise install with a fresh MISE_DATA_DIR fetched pomar 0.1.0 from mise.lock's url (linux-x64 checksum sha256:96cd995a... equals the old toolchain/pomar.pin's)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -53,7 +53,13 @@ The pin's policy holds unchanged (D-DZYKDUKDU4SMWJHG): a bump is a change of its
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: mise is the one manager of tasks and tools on the pomar line, as on the Goose and C3 lines; pomar comes from its github backend at 0.1.0 with a checksum in mise.lock, replacing toolchain/pomar.pin and tools/pomar; D-DZYKDUKDU4SMWJHG's policy (pinned, bumped on purpose with the suite green) stands unchanged and is not superseded; refs: mise.toml, mise.lock
+- [ ] decision: tools/ keeps only what tasks call (the import check's reader, tools/fetch for the vehicle sources, a capture's image helpers, fixtures); every script people, hooks or CI run is a task in mise-tasks/; physics/box3d.sh became the tasks box3d and box3d-test; refs: mise-tasks/
+- [ ] learning: five dimensions of the move to mise. Toolchain: mise's github backend takes the linux-x64 pomar asset by itself and its lock checksum is the old pin's sha256, so mise.lock replaced pomar.pin and the hand-rolled fetch, unpack and version check; the pipx lock (.mise/locks) replaced toolchain/reuse.lock and python3-venv. Friction: a hook cannot use mise inside a snapshot copy (mise trusts only the checkout), so the hooks run `mise x` in the checkout and cd into the copy; tasks find their checkout from their own file, not the current directory; a pre-push of commits from before the move needs the old tools/check, so run_checks falls back to it. FFI: none touched. Correctness: the same 867 and 92 tests, the same checks; test-hooks gained the before-mise case. Performance: no change in the checks (50 s), mise's start costs a few ms a task; separating pomar from Box3D: pomar comes from mise, Box3D stays a submodule built by the box3d task, each pinned its own way
+- [ ] backlog: DARG_OUT keyed by checkout (as the C3 line has) would stop checkouts sharing DARG_BUILD overwriting out/darg; here the build and imports-backstop folders are still keyed by a cksum of the checkout, out/darg is not
+- [ ] process: nothing in CI could be run here; the workflow copies the C3 line's mise install and token steps, to be proved by the lead after the push
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 mise.toml, mise.lock, tasks, hooks, CI, docs done; all tasks proved locally

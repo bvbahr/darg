@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Blocks a commit that fails a check. Enabled per worktree by tools/install-hooks.
+# Blocks a commit that fails a check. Enabled per worktree by `mise run install-hooks`.
 set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib"
 
+# The tools come from the checkout's mise.toml, not the copy below, so what installs them must be what is being
+# committed: an unstaged edit to mise.toml could change what the checks run with.
+if ! in_hook git diff --quiet -- mise.toml; then
+    echo "pre-commit: mise.toml differs from what is being committed; stage or drop those changes" >&2
+    exit 1
+fi
+
 # The checks run on a copy of what is being committed, so an unstaged edit can neither hide a broken staged
 # file nor break a good one; dp check reads the index itself.
-snapshot=$(mktemp -d "$TMPDIR/pre-commit.XXXXXX")
+snapshot=$(mktemp -d "$tmpdir/pre-commit.XXXXXX")
 trap 'rm -rf "$snapshot"' EXIT
 in_hook git checkout-index --all --prefix="$snapshot/"
 add_submodules "$snapshot" "$(in_hook git ls-files --stage physics/box3d | awk '$1 == "160000" { print $2 }')"
-"$snapshot/tools/check"
+run_checks "$snapshot"
 
 in_hook dp check --staged

@@ -1,5 +1,5 @@
-"""Runs tools/check-imports.py with part of its lexical reading blinded, for tools/test-check-imports alone: the
-fixtures that show the backstop catching what the lexical reading missed. The real tools/check-imports does not
+"""Runs tools/check-imports.py with part of its lexical reading blinded, for mise-tasks/test-check-imports alone: the
+fixtures that show the backstop catching what the lexical reading missed. The real mise-tasks/check-imports does not
 import or read this file, and has no switch that weakens it.
 
     blind-check-imports.py foreign,imports -- <the arguments of check-imports.py>

@@ -1,6 +1,6 @@
 // The two pinned sources of the vehicle and the check that they agree (D-VI6GHHVTED4CSCEW): skelly-assets, whose
 // pack holds the models, and skelly, whose vehicles.json holds the driving values. Each file is named by a digest
-// that tools/fetch-vehicle verifies on download; skelly's release.json names the release of the assets it was
+// that `mise run fetch-vehicle` verifies on download; skelly's release.json names the release of the assets it was
 // written against, and a skelly commit that names another one is refused.
 import "content/reader"
 

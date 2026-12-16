@@ -4,9 +4,9 @@ read_if:
   - you change how Box3D is fetched or built
   - you change the hooks, tools/check or CI for a submodule
 refs:
-  - physics/box3d.sh#ensure_pinned_source
+  - mise-tasks/box3d#ensure_pinned_source
   - .githooks/lib#add_submodules
-  - tools/test-hooks
+  - mise-tasks/test-hooks
 ---
 
 # L-CGUCS3W43FKCOZMN Box3D as a submodule in darg: hooks, REUSE, CI and the build each need the pinned sources, as pinned

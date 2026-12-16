@@ -1,7 +1,7 @@
 # What of the Box3D binding src/sim may reach (D-UNQS4ACRPKGABQ33): the module, the libraries it links and each
 # Box3D function it declares, `extern name`. The simulation computes with them, and none gives it a device, a
 # window, a clock or a file: Box3D's timer and its allocation hooks are not here, and a function joins only
-# after the same reading as one of sim-std.txt. tools/check-imports refuses a binding that declares, links or
+# after the same reading as one of sim-std.txt. mise-tasks/check-imports refuses a binding that declares, links or
 # imports anything else, and a function or library listed that the binding no longer uses.
 
 module ../physics/box3d

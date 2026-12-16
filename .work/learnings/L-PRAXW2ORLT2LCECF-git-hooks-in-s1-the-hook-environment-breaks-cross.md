@@ -6,7 +6,7 @@ read_if:
 refs:
   - .githooks/lib
   - .githooks/pre-push
-  - tools/install-hooks
+  - mise-tasks/install-hooks
 ---
 
 # L-PRAXW2ORLT2LCECF Git hooks in S1: the hook environment breaks cross-repo tools, a shared hooksPath leaks across worktrees, and only the push location knows what it holds

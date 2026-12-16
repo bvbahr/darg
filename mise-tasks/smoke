@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Build darg and draw a few frames of it headless, as CI does, then run the tests that read pixels back from GL"
+# Drives forward and turns and then in the orbit view, so CI sees the window, the GL context, the shader and the
+# content come up and go down cleanly; then runs the tests that read pixels back from GL, which the headless tests
+# skip for want of a display. One of them draws the showcased vehicle in the orbit view, so here a pack that was not
+# fetched is a failure, not a skip.
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+repo=$(dirname "$tasks")
+
+"$tasks/build"
+cd "$repo"
+"$tasks/headless" "$DARG_BUILD/out/darg" -frames 30 -throttle 1 -steer 0.5
+"$tasks/headless" "$DARG_BUILD/out/darg" -frames 30 -view orbit
+"$tasks/headless" env DARG_REQUIRE_DISPLAY=1 DARG_REQUIRE_VEHICLE_SOURCES=1 pomar test "$repo/src" --run test_gl_

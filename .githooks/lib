@@ -3,7 +3,7 @@
 # resolves its cross-repo refs (pomarlang:, skelly:) by running git in other repositories, which would all
 # answer for this one. So the hooks drop those variables, and in_hook gives GIT_INDEX_FILE back to the one
 # command that reads the index: it names what is being committed, which is not always the index.
-source "$(dirname "${BASH_SOURCE[0]}")/../tools/env"
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 staged_index=${GIT_INDEX_FILE:-}
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -16,7 +16,23 @@ in_hook() {
     fi
 }
 
-# A snapshot holds no submodule, which tools/check reads (its licences). add_submodules SNAPSHOT REVISION gives it
+# The copies the hooks check live under the checkout's TMPDIR, which mise sets (mise.toml). mise runs here, in the
+# checkout, because it trusts only the checkout's configuration, never a copy's.
+tmpdir=$(mise x -- printenv TMPDIR)
+mkdir -p "$tmpdir"
+
+# run_checks SNAPSHOT runs the checks of a copy of a commit, with the tools the checkout's mise installs. A copy from
+# before mise has the checks as scripts of its own.
+run_checks() {
+    local snapshot=$1
+    if [[ -x $snapshot/mise-tasks/check ]]; then
+        mise x -- bash -c 'cd "$1" && exec mise-tasks/check' check "$snapshot"
+    else
+        "$snapshot/tools/check"
+    fi
+}
+
+# A snapshot holds no submodule, which mise-tasks/check reads (its licences). add_submodules SNAPSHOT REVISION gives it
 # the checkout's Box3D at the revision the snapshot's gitlink names, whatever the checkout has out. REVISION is
 # empty when the snapshot has no such gitlink, as in history from before Box3D.
 add_submodules() {

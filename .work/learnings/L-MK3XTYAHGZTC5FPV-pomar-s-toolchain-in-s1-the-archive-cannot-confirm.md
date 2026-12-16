@@ -4,8 +4,8 @@ read_if:
   - you script a pomar fetch, test or build
   - you write the evaluation of pomar
 refs:
-  - tools/pomar
-  - toolchain/pomar.pin
+  - mise.toml
+  - mise.lock
 ---
 
 # L-MK3XTYAHGZTC5FPV pomar's toolchain in S1: the archive cannot confirm its commit, and pomar test takes a project folder only

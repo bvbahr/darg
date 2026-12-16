@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+[settings]
+# mise.lock holds every tool's checksum; an install that finds none for a pinned tool fails (D-73CFM6YJXEGNM6FO).
+lockfile = true
+
+[tools]
+# The pomar compiler, bumped on purpose with the suite green (D-DZYKDUKDU4SMWJHG). mise's github backend picks the
+# linux x64 asset itself.
+"github:bbodi/pomarlang" = "0.1.0"
+# Licence and copyright lint, run by `mise run check`.
+"pipx:reuse" = "6.3.0"
+# Installs the pipx tool above.
+uv = "0.13.6"
+
+[env]
+# Every build artefact and cache lives under DARG_BUILD, never in the checkout: /scratch/$USER/darg on a host with a
+# scratch volume, and CI points it at a runner-writable path.
+DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg') }}"
+# pomar keeps its compiled C objects under XDG_CACHE_HOME (default ~/.cache/pomar), and the tasks keep their
+# temporary files under TMPDIR.
+XDG_CACHE_HOME = "{{ env.DARG_BUILD }}/cache"
+TMPDIR = "{{ env.DARG_BUILD }}/tmp"

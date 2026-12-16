@@ -9,7 +9,7 @@ refs:
   - src/assets/pack_test.pmr
   - src/sim/rigid_body.pmr
   - physics/box3d.pmr#body_takes_mass
-  - tools/capture
+  - mise-tasks/capture
 ---
 
 # L-TNVEO56YZQGRJ6KT S2's evidence on pomar and its libraries: toolchain, friction, FFI, correctness and performance

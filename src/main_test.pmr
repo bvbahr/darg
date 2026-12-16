@@ -323,7 +323,7 @@ let ORBIT_FRAMES = 3
 // that sky, so the scene's sky colour is visible. So a window left blank, cleared to the sky and nothing drawn,
 // fails, and so do a black one and one drawn without the vehicle. A complete, upright readback is not proved here:
 // the orientation of what is read back is checked by src/render/screen_gl_test.pmr's text test. It runs on
-// tools/smoke's display, where Mesa draws in software.
+// `mise run smoke`'s display, where Mesa draws in software.
 #alloc fn test_gl_the_orbit_view_draws_the_showcased_vehicle() {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Blocks a push when a commit it sends fails a check. Enabled per worktree by tools/install-hooks.
+# Blocks a push when a commit it sends fails a check. Enabled per worktree by `mise run install-hooks`.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -21,8 +21,8 @@ while read -r commit _; do
     git cat-file -e "$commit^{commit}" 2>/dev/null && known+=("$commit")
 done <<<"$destination_refs"
 
-# The checks hold from the commits that brought tools/check in; a commit that descends from none of them was
-# made before there was anything to check it with, and is passed over.
+# The checks hold from the commits that brought the check in, as tools/check and later as mise-tasks/check; a commit
+# that descends from none of them was made before there was anything to check it with, and is passed over.
 held_to_checks() {   # held_to_checks COMMIT STARTS...
     local commit=$1 start status
     shift
@@ -44,7 +44,7 @@ take() {
 }
 while read -r _ local_commit _ _; do
     [[ $local_commit =~ ^0+$ ]] && continue
-    starts=$(git log --full-history --diff-filter=A --format=%H "$local_commit" -- tools/check)
+    starts=$(git log --full-history --diff-filter=A --format=%H "$local_commit" -- tools/check mise-tasks/check)
     # A tip the destination has under another name still lands under this one, so it is never passed over as known.
     outgoing=$(git rev-list --reverse "$local_commit" --not "${known[@]}")
     for commit in $outgoing $local_commit; do
@@ -57,10 +57,10 @@ snapshot=
 trap '[[ -z $snapshot ]] || rm -rf "$snapshot"' EXIT
 for commit in "${commits[@]}"; do
     echo "pre-push: checking $(git log -1 --format='%h %s' "$commit")" >&2
-    snapshot=$(mktemp -d "$TMPDIR/pre-push.XXXXXX")
+    snapshot=$(mktemp -d "$tmpdir/pre-push.XXXXXX")
     git archive "$commit" | tar --extract --directory "$snapshot"
     add_submodules "$snapshot" "$(git ls-tree "$commit" physics/box3d | awk '$1 == "160000" { print $3 }')"
-    "$snapshot/tools/check"
+    run_checks "$snapshot"
     (cd "$snapshot" && dp check)
     rm -rf "$snapshot"
     snapshot=
