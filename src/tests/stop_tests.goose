@@ -69,7 +69,7 @@ fn stops_straight(r: rig::Rig, name: const u8[:]) {
 fn measured(r: rig::Rig) -> Gate {
     var s = scenario::rolling(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), ROAD_SPEED);
     defer scenario::destroy(s);
-    let whole = scenario::run_held(s, FULL_PEDAL, REST_BEFORE);
+    let whole = scenario::run_held(s, FULL_PEDAL, REST_BEFORE + motion::REST_HELD);
     let rest = motion::rest_time(whole);
     let trace = if rest >= 0.0 { motion::until(whole, rest) } else { whole[..] };
     let locks = motion::lock_samples(r, trace);

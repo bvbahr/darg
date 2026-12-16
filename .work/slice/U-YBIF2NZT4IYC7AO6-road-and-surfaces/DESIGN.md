@@ -280,7 +280,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
   - deceleration averaged over 0.5–1.0 s against F(v)/m_eff, where F is rolling + drag + engine braking and m_eff = 1749 kg;
   - speed lost over 5 s against the same model integrated.
 - **Contributions isolated.** Each within ±10 % of its own prediction:
-  - rolling alone (drag and engine braking off): 0.147 m/s² predicted;
+  - rolling alone (drag and engine braking off): 0.142 m/s² predicted (248.2 N over the 1749.3 kg effective mass);
   - drag: the drag-on run less the rolling-alone run, 0.47 m/s² predicted;
   - engine braking: the run with engine braking less the run without, at throttle 0 in the same held gear (3rd, and again in 2nd), so drive and gear are identical and only engine braking differs.
 - **Throttle scaling.** The engine-braking torque at throttle 0.3 is 0.7 of that at throttle 0, at the same revs and gear: a unit test of the wheel-command function, not a run, since a run at throttle 0.3 also drives.

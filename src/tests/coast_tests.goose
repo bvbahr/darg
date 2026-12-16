@@ -100,9 +100,8 @@ fn coasts(r: rig::Rig) {
 // thrown through zero gravity at (30, 10, 40) m/s loses speed as v = v0 / (1 + k v0 t / m) says of a force of
 // k v2 on the car's whole mass, and its direction does not turn.
 fn drags_in_the_air(r: rig::Rig) {
-    var config = scenario::Config { gravity: 0.0 };
-    config.step = 1.0 / 240.0;
-    config.sub_steps = 8;
+    var config = scenario::the_games();
+    config.gravity = 0.0;
     var s = scenario::create(r, config, float3_0, 0.0);
     defer scenario::destroy(s);
     scenario::lift(s, 30.0);
