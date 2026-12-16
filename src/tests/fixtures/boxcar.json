@@ -19,7 +19,7 @@
     "width": 0.1875,
     "friction": 0.78,
     "rolling_resistance": 0.0,
-    "sides": 32
+    "sides": 0
   },
   "axles": {
     "source": "S2's 4x4: wheelbase 2.54 m, track 1.486 m, the hubs at the tyre's radius above the ground; brakes are skelly's classic_4x4 brakes, 1800 N m front and 1700 N m rear per axle shared by two wheels, handbrake 3400 N m on the rear axle",

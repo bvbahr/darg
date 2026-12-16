@@ -123,6 +123,7 @@ fn add_tyre(body: physics::Body, tyre: Tyre) {
 fn joint_def(chassis: physics::Body, wheel: physics::Body, def: Def) -> physics::WheelJointDef {
     let s = def.spring;
     let st = def.steering;
+    let reach = if def.steered { st.limit } else { 0.0 };
     return physics::WheelJointDef {
         base: physics::JointDef {
             body_a:                   chassis,
@@ -139,13 +140,15 @@ fn joint_def(chassis: physics::Body, wheel: physics::Body, def: Def) -> physics:
         lower_suspension_limit:   s.lower,
         upper_suspension_limit:   s.upper,
         enable_spin_motor:        true,
-        enable_steering:          def.steered,
-        steering_hertz:           st.hertz,
-        steering_damping_ratio:   st.damping_ratio,
-        max_steering_torque:      st.max_torque,
-        enable_steering_limit:    def.steered,
-        lower_steering_limit:     -st.limit,
-        upper_steering_limit:     st.limit,
+        // Every wheel is a steering one: an unsteered wheel is held straight by a zero limit, because the
+        // joint warm-starts the spin impulse twice without steering (W2.0).
+        enable_steering:        true,
+        steering_hertz:         st.hertz,
+        steering_damping_ratio: st.damping_ratio,
+        max_steering_torque:    st.max_torque,
+        enable_steering_limit:  true,
+        lower_steering_limit:   -reach,
+        upper_steering_limit:   reach,
         ..
     };
 }

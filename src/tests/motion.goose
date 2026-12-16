@@ -29,6 +29,11 @@ fn roll(at: physics::Transform) -> f32 {
     return asin(physics::rotate(at.q, frame::LEFT).y);
 }
 
+// A sample's pitch, for `mean`.
+fn pitch_of(s: scenario::Sample) -> f32 {
+    return pitch(s.at);
+}
+
 // Speed along the car's own forward.
 fn speed(s: scenario::Sample) -> f32 {
     return dot(s.velocity, forward(s.at));

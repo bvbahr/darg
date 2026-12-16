@@ -142,13 +142,13 @@ fn rolled_down_a_slope(spec: carspec::Spec) -> f32 {
     return length(trace[trace.len - 1].at.p - trace[0].at.p);
 }
 
-// On spheres the wheel joint rolls as freely as gravity says. On the 32-sided tyre every facet that lands
-// takes a share of the roll's energy, and the car keeps about three quarters of its free roll: a finding
-// (W10 measures the same loss at speed), bounded here from below by what the first run gave, less a margin.
+// The box car's wheels roll as freely as gravity says. A 32-sided tyre does not: every facet that lands
+// takes a share of the roll's energy, and the car keeps about three quarters of its free roll (W10
+// measures it at speed), which is why the box car's tyres are spheres.
 fn rolls_down_a_slope(spec: carspec::Spec) {
     let free = free_roll_distance(spec, scenario::Config {}.gravity, ROLL_SECONDS);
-    var round = spec;
-    round.tyre.sides = 0;
-    harness::near("W1.4 distance rolled down a 15 degree slope on spheres", rolled_down_a_slope(round), free, 0.05);
-    harness::within("W1.4 share of the free roll the 32-sided tyre keeps", rolled_down_a_slope(spec) / free, 0.6, 1.05);
+    harness::near("W1.4 distance rolled down a 15 degree slope", rolled_down_a_slope(spec), free, 0.05);
+    var faceted = spec;
+    faceted.tyre.sides = 32;
+    harness::within("W1.4 finding: share of the free roll a 32-sided tyre keeps", rolled_down_a_slope(faceted) / free, 0.6, 0.9);
 }

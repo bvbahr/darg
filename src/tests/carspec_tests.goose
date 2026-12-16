@@ -20,7 +20,7 @@ fn run() {
     refuses(valid, "the chassis has mass no more", "\"mass\": 1678.6", "\"mass\": 0.0", "chassis.mass");
     refuses(valid, "the chassis is off the middle", "\"center\": [0.0, 0.65, 0.034]", "\"center\": [0.1, 0.65, 0.034]", "chassis.center");
     refuses(valid, "the front is behind the rear", "\"z\": 1.34", "\"z\": -2.0", "axles");
-    refuses(valid, "the tyre has too many sides", "\"sides\": 32", "\"sides\": 64", "tyre.sides");
+    refuses(valid, "the tyre has too many sides", "\"sides\": 0", "\"sides\": 64", "tyre.sides");
     refuses(valid, "the steering lock is a half turn", "\"limit_degrees\": 40.0", "\"limit_degrees\": 180.0", "steering.limit_degrees");
     refuses(valid, "a key is unknown", "\"bump\": 0.2", "\"bump\": 0.2, \"bounce\": 1.0", "bounce");
 

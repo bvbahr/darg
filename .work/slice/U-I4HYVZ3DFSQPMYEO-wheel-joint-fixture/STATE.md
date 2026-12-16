@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W2 next: acceleration, top speed and the traction limit (src/tests/drive_tests.goose), then W3 braking, in DESIGN's order.
+W3 next: braking (locked, real pedal, handbrake, the 0.4 patch), in DESIGN's order.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -37,6 +37,13 @@ W1 (rest, ring-down, sleep, slope), box car, 9.81 m/s2, 4 sub-steps at 60 Hz:
 - Handbrake on 15 degrees: 4 mm in 5 s. Free roll on spheres matches gravity along the slope less wheel inertia within 5%; on the 32-sided tyre the car keeps 0.74 of that (8.2 m against 11.1 m in 3 s): faceted rolling loses energy, and 16 sides keep 0.62, 8 sides 0.40.
 - Box3D's joint linear separation counts the travel along the suspension, so the seam measures the hub's distance off the suspension line itself.
 
+W2 (drive, spin clamp, traction), box car on spheres:
+- Box3D's wheel joint applies the spin motor's warm start twice when steering is off, so an unsteered wheel at its torque limit gives double torque (W2.0: 1.98x, against 0.96x steered). With every wheel left to the seam's default the car accelerated at 1.5x the prediction (rear 2x, front 1x). The seam enables steering on every wheel and holds the unsteered ones straight with a zero limit.
+- With that, a = 4T/(R M_eff) = 2.84 m/s2 holds within 3% for 9 s (26.3 m/s at the end, past the 17.7 m/s clamp), heading drift 0.02 degrees, lateral drift 0.01 m, steady squat 0.63 degrees against the springs' 0.44+-0.25.
+- Wheel spin runs ahead of the road: 9.3% at 60 Hz, 1.5% at 240 Hz, at 50 rad/s; the car's force is still right. It follows the turn per step, not friction or contact stiffness.
+- Traction: with 2760 N m per wheel the car gets 0.993 of mu g, pitch 2.9 degrees.
+- The 32-sided wheel hull fails W2.1: at 9 s the car reaches 16.2 m/s of 25.5 predicted and drifts 7.5 degrees off line (a facet is 7 cm and passes the substep at 25 m/s). The box car's tyre is a sphere (sides 0); W10 compares the shapes.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -45,8 +52,8 @@ W1 (rest, ring-down, sleep, slope), box car, 9.81 m/s2, 4 sub-steps at 60 Hz:
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] learning: Box3D wheel joint axes: suspension along frame A's x, spin about frame B's z, steering about A's x, a positive steering angle turning the wheel about frame A's x (confirmed by W0 on a running world; Goose's WheelJointDef comment, which says a's z and b's x, is wrong)
-- [ ] learning: suspension hertz acts on the joint's reduced mass (about the wheel mass), so body frequency needs the m_eff conversion (confirm with W1 ring-down)
-- [ ] learning: wheel bodies need allow_fast_rotation, else spin clamps at 0.25 pi / dt (17.7 m/s for the 0.375 m wheel at 60 Hz)
+- [ ] learning: suspension hertz acts on the joint's reduced mass (about the wheel mass), so body frequency needs the m_eff conversion (confirmed by W1: with the conversion the car stands on the spring theory's sag to 6e-6 and rings at 1.87 Hz, damping 0.69, for 2 Hz and 0.7 asked)
+- [ ] learning: wheel bodies need allow_fast_rotation, else spin clamps at 0.25 pi / dt (17.7 m/s for the 0.375 m wheel at 60 Hz; confirmed by W2.2: without the flag the car tops out at 16.9 m/s against the 17.67 predicted, with it the car passes 26 m/s)
 - [ ] learning: constraint_force on a wheel joint looks stale in b3GetWheelJointForce; take wheel load from contact manifolds
 - [ ] decision: tyre friction 0.78 with MIX_MULTIPLY, conditional on W3.4 and W7
 - [ ] decision: wheel and chassis separated by collide_connected = false, no group filter
@@ -56,6 +63,10 @@ W1 (rest, ring-down, sleep, slope), box car, 9.81 m/s2, 4 sub-steps at 60 Hz:
 
 - [ ] learning: A Box3D wheel joint's linear separation includes the suspension's own travel, so it is no error measure; check the hub's distance off the joint's line instead. Wheel load is the sum of manifold normal impulses over the sub-step h, which reproduces the car's weight exactly.
 - [ ] learning: A faceted wheel hull rolls with energy loss that a sphere does not: 32 sides keep 74% of a free roll's distance on a 15 degree slope, 16 sides 62%, 8 sides 40%. Which wheel shape the 4x4 uses is a rolling-resistance decision.
+- [ ] learning: Box3D's wheel joint warm-starts the spin impulse twice when enable_steering is off (wheel_joint.c b3WarmStartWheelJoint), so an unsteered wheel's motor at its limit gives twice its torque; steered it gives 0.96x. The seam enables steering on all wheels with a zero limit on the unsteered ones. Report upstream.
+- [ ] learning: a 32-sided cylinder hull tyre loses a third of the speed a car should gain by 9 s at full throttle and wanders 7 degrees; spheres follow the torque to 3%. The box car's tyres are spheres.
+- [ ] learning: wheel spin runs ahead of the road by about 9% at 60 Hz and 50 rad/s, 1.5% at 240 Hz; the force on the car is unaffected, so only a spin-reading display notices.
+- [ ] backlog: report the double warm start of the wheel joint's spin impulse upstream
 
 ## Log
 - 2026-12-16 initialized
@@ -64,3 +75,4 @@ W1 (rest, ring-down, sleep, slope), box car, 9.81 m/s2, 4 sub-steps at 60 Hz:
 - 2026-12-16 Lead on the design's open calls: driving values follow the owner's rule that skelly is the source (steering lock from skelly's vehicles.json, not skelly-assets' comment; ride and tyre stand-ins stay until S2's rework finds skelly's figures); gravity 9.81 m/s² for the real weight; the box car's spec is deleted after S4 and its tests rerun against the 4x4's spec.
 - 2026-12-16 W0 axis probe passes: the solver's axes, not the Goose comment's
 - 2026-12-16 W1 passes: the box car stands, rings down, sleeps and holds on a slope within its bounds; the faceted tyre loses a quarter of a free roll
+- 2026-12-16 W2 passes: the car follows its torque; the finding is the wheel joint's doubled motor without steering, so every wheel is a steering one
