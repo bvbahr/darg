@@ -31,6 +31,9 @@ const float CORNER_TOLERANCE = 0.000001f;
 // The share of the chassis' mass that Box3D's float sum of 742 shape masses may miss the golden by on top of the golden's
 // 0.001 kg: observed 1.1e-6 (0.0017 kg, 14 float steps at 1580 kg), where the same masses summed in doubles agree to 4e-12.
 // The centre and the inertia sums fit within the golden's own tolerances (4.3e-7 m of 1e-6 m, 6.4e-7 of 1e-5).
+// This is no proof that every box is there: the combined tolerance of 0.0042 kg would miss a box of 0.00038 kg, an
+// instrument say. What guards a missing, misplaced or swapped box is the count of 742 shapes and each hull's own corners,
+// held box by box against the sidecars and the sites, and this mass is of those same hulls.
 const double F32_MASS_SHARE = 0.000002;
 // What a box misplaced by one of the placings the representatives are chosen to expose would move a corner by, at the least.
 const float MISPLACED_BY = 0.001f;
@@ -156,11 +159,81 @@ fn Expected expected_chassis(assembly::Assembly* car, assembly::Documents* docum
 		if (fitting.spin) continue;
 		expected.add(documents, car.models[(sz)fitting.model].id.str(), { .mirror = fitting.mirror, .at = fitting.at });
 	}
+	content::Refusal refusal;
+	content::Reader registry = { .document = "vehicles.json", .refusal = &refusal };
+	content::Node* root = registry.parse(documents.vehicles)!!;
 	foreach (&kit : car.stowed)
 	{
-		expected.add(documents, car.models[(sz)kit.model].id.str(), { .stowed = true, .at = kit.translation, .rotation = kit.rotation });
+		assembly::Fitting* owner = &car.fittings[(sz)kit.owner];
+		String owner_model = car.models[(sz)owner.model].id.str();
+		String kit_model = car.models[(sz)kit.model].id.str();
+		expected.add(documents, kit_model, seated(&registry, root, owner_model, owner.mirror, owner.at, kit.slot.str(), kit_model));
 	}
 	return expected;
+}
+
+// A port's frame, which the registry holds as a point and two unit axes.
+struct Frame
+{
+	mass::Vec3 position;
+	mass::Vec3 normal;
+	mass::Vec3 up;
+}
+
+fn Frame frame_of(content::Reader* registry, content::Node* port)
+{
+	content::Node* frame = registry.object(port, "", "frame")!!;
+	return {
+		.position = registry.wide_vector(frame, "frame", "position")!!,
+		.normal = registry.wide_vector(frame, "frame", "normal")!!,
+		.up = registry.wide_vector(frame, "frame", "up")!!,
+	};
+}
+
+fn mass::Vec3 cross_of(mass::Vec3 a, mass::Vec3 b) => { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+
+// The model of the registry called `id`.
+fn content::Node* registered(content::Reader* registry, content::Node* root, String id) => support::element(registry.member(root, "", "models")!!, id);
+
+// Where a model seats in a slot of its owner, from the registry's own frames and not from the assembly's seating: the slot
+// of the owner (as seen from the far side when the owner is mirrored: its point reflected across x, its axes turned half
+// a turn about y), the first seat of the kit whose standard the slot accepts, and the turn that carries the seat's frame
+// onto the slot's with its normal against the slot's, written as the sum of the slot's axes over the seat's.
+fn Seat seated(content::Reader* registry, content::Node* root, String owner_model, bool owner_mirrored, mass::Vec3 owner_at, String slot_id, String kit_model)
+{
+	content::Node* owner_stowage = registry.object(registered(registry, root, owner_model), "", "stowage")!!;
+	content::Node* slot = support::element(registry.member(owner_stowage, "stowage", "slots")!!, slot_id);
+	Frame onto = frame_of(registry, slot);
+	if (owner_mirrored)
+	{
+		onto.position.x = -onto.position.x;
+		onto.normal = { -onto.normal.x, onto.normal.y, -onto.normal.z };
+		onto.up = { -onto.up.x, onto.up.y, -onto.up.z };
+	}
+	content::Node* accepts = registry.member(slot, "slot", "accepts")!!;
+	content::Node* kit_stowage = registry.object(registered(registry, root, kit_model), "", "stowage")!!;
+	content::Node* seat = null;
+	foreach (candidate : registry.member(kit_stowage, "stowage", "seats")!!.items)
+	{
+		content::Node* standard = support::get(candidate, "standard");
+		foreach (word : accepts.items)
+		{
+			if (!seat && word.text == standard.text) seat = candidate;
+		}
+	}
+	assert(seat, "no seat of %s fits the slot %s", kit_model, slot_id);
+	Frame from = frame_of(registry, seat);
+	mass::Vec3[3] into = { -onto.normal, onto.up, -cross_of(onto.normal, onto.up) };
+	mass::Vec3[3] seat_axes = { from.normal, from.up, cross_of(from.normal, from.up) };
+	// The turn of a vector v is the sum of into[i] times the seat's axis i dotted with v; its columns are the turn of each axis.
+	mass::Vec3[3] columns;
+	for (usz k = 0; k < 3; k++)
+	{
+		mass::Vec3 axis = { k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, k == 2 ? 1.0 : 0.0 };
+		columns[k] = into[0] * seat_axes[0].dot(axis) + into[1] * seat_axes[1].dot(axis) + into[2] * seat_axes[2].dot(axis);
+	}
+	mass::Vec3 turned_seat = columns[0] * from.position.x + columns[1] * from.position.y + columns[2] * from.position.z;
+	return { .stowed = true, .at = onto.position - turned_seat + owner_at, .rotation = columns };
 }
 
 // What a test of the chassis works from: the 4x4 as the cache gives it, and the chassis as this file places it.
@@ -263,7 +336,7 @@ fn void the_chassis_holds_742_hulls_at_the_corners_the_sidecars_and_sites_give()
 		WorldId world = support::game_world();
 		defer physics::destroy_world(world);
 		BodyId body = dynamic_body(world);
-		assert(chassis::attach(body, &f.loaded.assembly) == CHASSIS_BOXES, "the hand-off attached another number of shapes than the 742 boxes");
+		assert(chassis::attach(body, &f.loaded.assembly)!! == CHASSIS_BOXES, "the hand-off attached another number of shapes than the 742 boxes");
 		assert((usz)physics::body_get_shape_count(body) == CHASSIS_BOXES, "Box3D counts %d shapes on the chassis", physics::body_get_shape_count(body));
 		ShapeId[] shapes = shapes_made_in_order(body);
 
@@ -294,14 +367,6 @@ fn void the_chassis_holds_742_hulls_at_the_corners_the_sidecars_and_sites_give()
 		// The mirrored representative's hull is not where the unmirrored placing would put it.
 		assert(corners_apart(physics::shape_get_hull(shapes[mirrored]), f.expected.boxes[(sz)mirrored].unmirrored) > MISPLACED_BY, "the mirrored box's hull is where an unmirrored placing puts it");
 	};
-}
-
-// The hull of a box as this file builds one, from the box's own corners.
-fn BoxHull hull_of(mass::Box box)
-{
-	mass::Vec3 half = (box.max - box.min) * 0.5;
-	mass::Vec3 centre = (box.min + box.max) * 0.5;
-	return physics::make_offset_box_hull((float)half.x, (float)half.y, (float)half.z, { (float)centre.x, (float)centre.y, (float)centre.z });
 }
 
 fn mass::Vec3 vec(Vec3 v) => { v.x, v.y, v.z };
@@ -348,21 +413,27 @@ fn void the_hulls_alone_weigh_the_golden_mass_about_their_own_centroid_and_turn_
 		Reference golden = chassis_golden(&f);
 		WorldId world = support::game_world();
 		defer physics::destroy_world(world);
+		BodyId chassis_body = dynamic_body(world);
+		chassis::add_boxes(chassis_body, &f.loaded.assembly)!!;
+		assert(physics::body_get_mass(chassis_body) == 0.0f, "the hulls alone weighed the chassis body: the mass update was on");
+		ShapeId[] attached = shapes_made_in_order(chassis_body);
 		BodyId body = dynamic_body(world);
 
-		// Each box a hull, at the density that spreads its part's mass over the part's boxes by volume, as skelly's rule has
-		// it, and each added with the update on: Box3D's own arithmetic weighs them. The centroid is summed here, in doubles.
+		// The hulls the chassis holds, each copied from its shape on the chassis body and not rebuilt from the expected boxes,
+		// at the density that spreads its part's mass over the part's boxes by volume, as skelly's rule has it, and each
+		// added with the update on: Box3D's own arithmetic weighs them. Densities and the centroid are summed here, from the
+		// sidecars and the sites, in doubles.
+		assert(attached.len == f.expected.boxes.len(), "the chassis holds %d shapes", attached.len);
 		double total;
 		mass::Vec3 moment;
-		foreach (placed : f.expected.boxes)
+		foreach (i, placed : f.expected.boxes)
 		{
 			Part part = f.expected.parts[(sz)placed.part];
 			double density = part.mass / part.volume;
 			ShapeDef def = physics::default_shape_def();
 			def.density = (float)density;
 			def.update_body_mass = true;
-			BoxHull hull = hull_of(placed.box);
-			physics::create_hull_shape(body, &def, &hull.base);
+			physics::create_hull_shape(body, &def, physics::shape_get_hull(attached[i]));
 			double box_mass = density * volume_of(placed.box);
 			total += box_mass;
 			moment += (placed.box.min + placed.box.max) * 0.5 * box_mass;
@@ -403,7 +474,7 @@ fn void the_figures_set_last_read_back_as_given_and_agree_with_the_golden_until_
 		WorldId world = support::game_world();
 		defer physics::destroy_world(world);
 		BodyId body = dynamic_body(world);
-		chassis::attach(body, &f.loaded.assembly);
+		chassis::attach(body, &f.loaded.assembly)!!;
 
 		// Exactly the floats it was given, rounded from the doubles once, and no product of inertia.
 		MassData held = physics::body_get_mass_data(body);

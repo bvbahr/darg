@@ -12,6 +12,7 @@ import darg::physics;
 import darg::sim::assembly;
 import darg::sim::chassis;
 import darg::sim::mass;
+import darg::sim::world;
 import darg::tests::physics_scene;
 import darg::tests::physics_step;
 import std::math;
@@ -70,7 +71,7 @@ fn void the_chassis_holds_one_hull_for_each_box_it_weighs_and_none_for_a_road_wh
 		assembly::Assembly car = made_build();
 		WorldId world = physics_step::game_world();
 		BodyId body = dynamic_body(world);
-		assert(chassis::attach(body, &car) == 2, "the hand-off attached a number of shapes that is not the two boxes it weighs");
+		assert(chassis::attach(body, &car)!! == 2, "the hand-off attached a number of shapes that is not the two boxes it weighs");
 		assert(physics::body_get_shape_count(body) == 2, "the body holds %d shapes", physics::body_get_shape_count(body));
 
 		// Newest first: the kit was made last, the part before it.
@@ -114,7 +115,7 @@ fn void the_figures_set_last_stand_where_the_hulls_alone_would_give_others() @te
 		// Box3D's default shape asks for the update; the hand-off does not pass that on.
 		ShapeDef asked = physics::default_shape_def();
 		assert(asked.update_body_mass, "Box3D's default shape no longer asks for the mass update");
-		chassis::attach(body, &car, &asked);
+		chassis::attach(body, &car, &asked)!!;
 
 		// By hand: 8 kg over the 2 x 1 x 1 box and 4 kg over the 2 x 2 x 4 one, about their mass centre (0, 1, 5/3).
 		MassData held = physics::body_get_mass_data(body);
@@ -141,6 +142,38 @@ fn void the_figures_set_last_stand_where_the_hulls_alone_would_give_others() @te
 	};
 }
 
+fn void the_hulls_leave_the_mass_alone_and_the_figures_hold_through_steps() @test
+{
+	@pool()
+	{
+		assembly::Assembly car = made_build();
+		WorldId world = physics_step::game_world();
+		BodyId body = dynamic_body(world);
+
+		// The flag: the shape def asks for the update, and after the hulls alone the body has not been weighed from them.
+		// Left on, the two hulls would weigh 18000 kg at Box3D's own density.
+		ShapeDef asked = physics::default_shape_def();
+		assert(asked.update_body_mass, "Box3D's default shape no longer asks for the mass update");
+		assert(chassis::add_boxes(body, &car, &asked)!! == 2);
+		assert(physics::body_get_shape_count(body) == 2);
+		MassData hulls_only = physics::body_get_mass_data(body);
+		assert(hulls_only.mass == 0.0f, "the hulls alone weighed the body at %f kg: the mass update was on", hulls_only.mass);
+
+		// The figures then come last, and they are the same after the world steps: a recompute Box3D had put off would
+		// show now. Its dirty-mass mark is only asserted in a build with asserts, and ours is not, so the order itself is
+		// shown by the body being unweighed above and weighed by the figures here.
+		chassis::set_mass(body, &car);
+		MassData given = chassis::mass_data(car.chassis());
+		world::Settings settings = physics_step::game_settings();
+		for (int i = 0; i < 10; i++) world::step(world, &settings);
+		MassData stepped = physics::body_get_mass_data(body);
+		assert(stepped.mass == given.mass && stepped.center.x == given.center.x && stepped.center.y == given.center.y
+			&& stepped.center.z == given.center.z, "the figures changed in the steps: %f kg", stepped.mass);
+		assert(stepped.inertia.cx.x == given.inertia.cx.x && stepped.inertia.cy.y == given.inertia.cy.y && stepped.inertia.cz.z == given.inertia.cz.z, "the inertia changed in the steps");
+		physics::destroy_world(world);
+	};
+}
+
 fn void a_shape_added_with_the_update_on_replaces_what_was_set() @test
 {
 	@pool()
@@ -150,7 +183,7 @@ fn void a_shape_added_with_the_update_on_replaces_what_was_set() @test
 		BodyId body = dynamic_body(world);
 		ShapeDef def = physics::default_shape_def();
 		def.density = 1.0f;
-		chassis::attach(body, &car, &def);
+		chassis::attach(body, &car, &def)!!;
 		assert(near(physics::body_get_mass(body), 12.0f));
 
 		// Why the figures come last: a shape made after them, with the update on, makes the body weigh its shapes, all at a

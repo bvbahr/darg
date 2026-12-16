@@ -12,11 +12,23 @@ import darg::sim::assembly;
 import darg::sim::mass;
 import std::collections::list;
 
+faultdef SHAPE_REFUSED;
+
 // The assembly's chassis boxes as offset box hulls on `body`, in the order the assembly weighs them, each with the mass
 // update off, and then the chassis' mass, centre and inertia as `mass_data` gives them. `shape_def` is what every shape is
 // made from, its mass update forced off; null for Box3D's defaults. The body is a dynamic one the caller made, and the
-// shapes are the caller's to destroy with it. Gives how many shapes it attached.
-fn usz attach(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
+// shapes are the caller's to destroy with it. Gives how many shapes it attached, or SHAPE_REFUSED, with no mass set, when
+// Box3D makes none for a box (as when the world is locked).
+fn usz? attach(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
+{
+	usz count = add_boxes(body, car, shape_def)!;
+	set_mass(body, car);
+	return count;
+}
+
+// `attach`'s first half: the hulls alone, which leave the body's mass data as it was. Box3D marks the mass dirty and
+// wants it set (`set_mass`) before the world steps.
+fn usz? add_boxes(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
 {
 	ShapeDef def = shape_def ? *shape_def : physics::default_shape_def();
 	def.update_body_mass = false;
@@ -31,13 +43,19 @@ fn usz attach(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
 			for (usz i = 0; i < part.count; i++)
 			{
 				BoxHull hull = box_hull(car.boxes[(sz)(part.first + i)]);
-				physics::create_hull_shape(body, &def, &hull.base);
+				ShapeId shape = physics::create_hull_shape(body, &def, &hull.base);
+				if (shape.index1 == 0) return SHAPE_REFUSED~;
 				count++;
 			}
 		}
 	};
-	physics::body_set_mass_data(body, mass_data(car.chassis()));
 	return count;
+}
+
+// `attach`'s second half: the chassis' own figures as the body's mass data, replacing whatever the shapes gave it.
+fn void set_mass(BodyId body, assembly::Assembly* car)
+{
+	physics::body_set_mass_data(body, mass_data(car.chassis()));
 }
 
 // The box as Box3D holds one: half extents about the box's centre, rounded to floats once.
