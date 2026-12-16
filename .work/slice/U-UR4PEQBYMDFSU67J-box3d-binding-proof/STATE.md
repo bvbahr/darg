@@ -30,11 +30,12 @@ Builds on S1's toolchain branch (c3c 0.8.7 through mise, the test entry, `mise-t
 
 
 ## Next
-Commit the pin, submodule and build; then the binding with its layout and by-value tests; then the headless step test and friction mixing; then the learnings.
+Done for review: rebase onto c3 when S1 merges; W extends the boundary check so the simulation may import darg::physics.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Criterion 1 (pin): main's src/darg.goose, render_check.goose, showroom.goose and tests.goose import github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f. Cloned https://github.com/aardappel/goose_physics.git and ran git ls-tree 805ad8698593e2f7fb05d7b3f62d8cf75b6e435f third_party/box3d: 160000 commit f555ee42084e0b43cbffa863f40bff8117c08896, with .gitmodules url https://github.com/erincatto/box3d. It equals the revision the milestone plan names, so no owner call is needed. Recorded in toolchain/box3d.json; mise-tasks/pins compares the submodule's gitlink and checked-out HEAD against it.
+- Criteria 2-8 at commit time: mise run test runs 57 tests, all pass (38 before the slice): layout (every mirror's size, alignment, field count, offsets and sizes against physics/probe/layout.c, 27 structs), by-value round trips and Box3D's defaults crossing whole, a headless world with a chassis on four wheel joints that settles on its springs, is driven by the spin motors, sleeps until woken, reads back what is set, and ends bit-for-bit alike on two runs, friction mixing (box3d default sqrt; the C3 product rule through WorldDef.friction_callback and b3World_SetFrictionCallback; C calling the C3 rule; the rule ran on 4 threads in 10 of 10 runs with 4 workers, run with --test-show-output), and no extern naming the contact filter or pre-solve callback. Adapters: none; physics/probe is test-only C. mise run pins-test shows the pin check refusing a wrong gitlink, no gitlink and an empty submodule. Learnings L-HDCK24YVWPRSOLAW (cost) and L-ZCWUYC5763RTFJCH (friction).
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -43,6 +44,10 @@ Commit the pin, submodule and build; then the binding with its layout and by-val
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: W installs physics::product_friction in every world it creates, and the world step tests cover it
+- [ ] backlog: a hook test that the pre-commit snapshot carries the submodule at the gitlink revision, as pomar's tools/test-hooks does
+- [ ] backlog: c3fmt ships in the c3c 0.8.7 install; S1's open format question can use it
+- [ ] process: calls.c3 needs the physics:: prefix on every function; consider whether the simulation imports it through one thin module to keep call sites short
 
 ## Log
 - 2026-12-16 initialized
