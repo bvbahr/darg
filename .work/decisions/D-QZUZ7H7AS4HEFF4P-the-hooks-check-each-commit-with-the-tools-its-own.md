@@ -17,7 +17,7 @@ mise trusts only configuration it is told to, and a hook checks a copy of a comm
 ## Decision
 - Each checked copy is trusted for its own run only, resolves its own pinned tools, locked and without the user's global tools, and is checked there. A commit from before mise is checked with its own scripts.
 - The hook therefore runs each checked commit's own mise configuration and check: it trusts the commits it checks, as running them would. A new pin costs one install, so its first push needs the network.
-- Everything a hook run makes is removed when it exits.
+- A hook run removes its scratch when it exits; the tools it installs stay in mise's shared cache, so a pin is downloaded once.
 
 ## Why
 A commit is only proved by the tools it names. Refusing differing pins would make the pin bumps (B-YX7AWWBBVSEKOG4J) a special case with no working recovery; installing per snapshot costs one cached install per pin. The global config stays out because --locked refuses the user's own unlocked tools.

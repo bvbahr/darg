@@ -12,7 +12,7 @@ refs:
 
 ## Observation
 - Turning the lock on is not enforcing it: an ordinary install records a checksum a tool lacks and rewrites a stale lock, so the pin is whatever the download was. Only a locked install fails on a missing or wrong checksum.
-- Enforcing it for every command would also refuse the user's own global tools, so only the setup and CI enforce it.
+- Enforcing it for every command would also refuse the user's own global tools, so the setup, the hooks and CI enforce it, each where it installs.
 - A locked install of a Python tool needs an interpreter that is itself pinned.
 - The licence linter fails where no encoding module is present, as in the CI image; the module is pinned with it, not taken from a system package.
 
