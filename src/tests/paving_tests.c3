@@ -63,15 +63,21 @@ fn void refuses(String name, fixtures::CourseTexts texts, String file, String id
 {
 	course::Course earlier;
 	defer earlier.free();
-	course::Course loaded;
-	defer loaded.free();
 	paving::Paving paving;
 	defer paving.free();
 	paved(fixtures::lanes_course_texts(), &earlier, &paving);
+	refuses_into(name, texts, &paving, file, id, cause);
+}
+
+// As `refuses`, into `paving`, which holds the regions of another course.
+fn void refuses_into(String name, fixtures::CourseTexts texts, paving::Paving* paving, String file, String id, String cause)
+{
+	course::Course loaded;
+	defer loaded.free();
 	assert(paving.regions.len() > 0, "%s: the course paved before has no region", name);
 	fixtures::read_course(texts, &loaded);
 	content::Refusal refusal;
-	assert(!paving::pave(&loaded, &paving, &refusal), "%s: the course paved", name);
+	assert(!paving::pave(&loaded, paving, &refusal), "%s: the course paved", name);
 	String message = refusal.message();
 	String where = string::tformat("course: %s: ", file);
 	String what = string::tformat("\"%s\": %s", id, cause);
@@ -213,8 +219,22 @@ fn float[<2>] level_faces_of_solid(frame::Vec3[] corners)
 	return areas;
 }
 
+// The volume of the solid with `corners` (a prism of its outline across its width, the outline first), in double.
+fn double prism_volume(frame::Vec3[] corners)
+{
+	sz n = (sz)corners.len / 2;
+	double[<3>] area;
+	for (sz k = 1; k + 1 < n; k++)
+	{
+		frame::Vec3 turned = (corners[k] - corners[0]).cross(corners[k + 1] - corners[0]);
+		area += (double[<3>])turned / 2.0;
+	}
+	double width = (double)(corners[n] - corners[0]).length();
+	return math::sqrt(area[0] * area[0] + area[1] * area[1] + area[2] * area[2]) * width;
+}
+
 // Every region is closed, in one piece and wound to face out, and its tops and its bottoms each add up to its slabs', and
-// its volume to its slabs' (a joined profile adds to it).
+// its volume to its slabs' and its joined profiles'.
 fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Paving* paving)
 {
 	String open = open_edge(loaded, paving);
@@ -225,7 +245,7 @@ fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Pa
 		frame::Vec3[] corners = paving.vertices_of(region);
 		assert(pieces(paving, region) == 1, "%s: the region of %s is %d pieces, whose seams share no vertices", name, first, pieces(paving, region));
 		double volume = 0.0;
-		bool profiled = false;
+		double profiles = 0.0;
 		// Each slab's top as its volume over its height in the world, whichever way it is turned.
 		double written = 0.0;
 		// A joined profile adds its own level faces, and not to the slabs' sums.
@@ -236,10 +256,11 @@ fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Pa
 			course::Element* e = loaded.elements.get_ref((sz)member);
 			if (e.shape.kind == PROFILE)
 			{
-				float[<2>] levels = level_faces_of_solid(paving_geometry::solid(loaded, e));
+				frame::Vec3[] solid = paving_geometry::solid(loaded, e);
+				float[<2>] levels = level_faces_of_solid(solid);
 				extra_tops += (double)levels.x;
 				extra_bottoms += (double)levels.y;
-				profiled = true;
+				profiles += prism_volume(solid);
 				continue;
 			}
 			frame::Vec3 h;
@@ -268,13 +289,14 @@ fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Pa
 		) <= AREA_SHARE * written && math::abs(
 			bottoms - written - extra_bottoms
 		) <= AREA_SHARE * written, "%s: the region of %s has tops %g m2 and bottoms %g m2, not %g m2", name, first, tops, bottoms, written);
-		// Wound to face out, the triangles enclose the slabs' volume, and a joined profile's on top of it.
+		// Wound to face out, the triangles enclose the slabs' volume and each joined profile's on top of it (the profiles
+		// overlap neither the slabs nor each other).
 		double enclosed = enclosed_volume(paving, region);
-		assert(profiled
-			? enclosed > volume
-			: math::abs(
-				enclosed - volume
-			) <= VOLUME_SHARE * volume, "%s: the region of %s encloses %g m3 where its slabs have %g m3: it is wound inside out or open to the outside", name, first, enclosed, volume);
+		assert(math::abs(
+			enclosed - volume - profiles
+		) <= VOLUME_SHARE
+			* (volume
+				+ profiles), "%s: the region of %s encloses %g m3 where its slabs and profiles have %g m3 and %g m3: it is wound inside out or open to the outside", name, first, enclosed, volume, profiles);
 	}
 }
 
@@ -551,6 +573,14 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 			"corner_rise",
 			"touches slab \"far_a\" of a paved region without standing flush against its edge"
 		);
+		// The same against one slab alone, which is no region's: the joined rise would stand against a region and a hull.
+		refuses(
+			"a joined profile's wall against a slab of none",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", far_a), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"far_a\", which is no region's, as well as a paved region"
+		);
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",
@@ -640,10 +670,11 @@ fn void a_paving_is_replaced_by_the_next_and_emptied_by_a_refusal() @test
 		paved(fixtures::ring_course_texts(), &ring, &paving);
 		assert(paving.regions.len() == 1 && paving.members.len() == 7 && lane_members != 7, "a paving kept what an earlier course left: %d regions", paving.regions.len());
 		assert(paving.region_of.len() == ring.elements.len(), "a paving's region_of is not one entry per element");
-		// A refused course empties it (`refuses` pave into one that holds the lanes').
-		refuses(
+		// A refused course empties the ring's paving it is paved into.
+		refuses_into(
 			"a course refused into a paving that holds the ring's",
 			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 5.0]", "[5.0, -0.25, 5.0]"), "", "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			&paving,
 			RAMPS_FILE,
 			"west",
 			"overlaps element \"east\""
@@ -657,11 +688,52 @@ fn void a_paving_is_replaced_by_the_next_and_emptied_by_a_refusal() @test
 // compared by the checks.
 fn String strip_of_tiles(
 	String count
-) => string::tformat(
-	"{\n  \"materials\": [ { \"id\": \"dry\", \"friction\": 0.9, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.4, 0.4, 0.4] } ],\n  \"elements\": [\n    { \"id\": \"tile\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 0.25, 1.0] },\n      \"position\": [1.0, -0.25, 1.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } },\n    { \"id\": \"bump\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"profile\", \"width\": 1.8, \"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.5], [0.0, 0.0]] },\n      \"position\": [1.0, 0.0, 2.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } }\n  ],\n  \"markers\": [],\n  \"starts\": [ { \"id\": \"first\", \"note\": \"on the first tile\", \"position\": [1.0, 0.0, 1.0], \"yaw_deg\": 0.0, \"speed\": 0.0 } ],\n  \"targets\": []\n}\n",
-	count,
-	count
+) => part_of(
+	string::tformat(
+		"    { \"id\": \"tile\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 0.25, 1.0] },\n      \"position\": [1.0, -0.25, 1.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } },\n    { \"id\": \"bump\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"profile\", \"width\": 1.8, \"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.5], [0.0, 0.0]] },\n      \"position\": [1.0, 0.0, 2.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } }\n",
+		count,
+		count
+	)
 );
+
+// A part file of one dry material and the written `elements`, with a start on the first tile's ground.
+fn String part_of(
+	String elements
+) => string::tformat(
+	"{\n  \"materials\": [ { \"id\": \"dry\", \"friction\": 0.9, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.4, 0.4, 0.4] } ],\n  \"elements\": [\n%s  ],\n  \"markers\": [],\n  \"starts\": [ { \"id\": \"first\", \"note\": \"on the first tile\", \"position\": [1.0, 0.0, 1.0], \"yaw_deg\": 0.0, \"speed\": 0.0 } ],\n  \"targets\": []\n}\n",
+	elements
+);
+
+// --- slabs welded across a seam ---------------------------------------------------------------------------------------
+
+// The four boxes of half-extents [2, 0.25, 5] that pull the west and east slabs' seam apart by their welds: each of north
+// and south moves one end of the seam outward through a weld, so that both ends of the seam are further than the weld
+// from the other slab's, though no midpoint is.
+fn String four_boxes(
+) => string::tformat(
+	"%s,\n%s,\n%s,\n%s\n",
+	box_element("north", "[2.0, 0.25, 5.0]", "[1.99992, -0.25, 15.0]"),
+	box_element("south", "[2.0, 0.25, 5.0]", "[6.00016, -0.25, -4.99992]"),
+	box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"),
+	box_element("east", "[2.0, 0.25, 5.0]", "[6.00008, -0.25, 5.00008]")
+);
+
+fn void slabs_welded_apart_across_a_seam_are_refused_and_exact_t_junctions_pass() @test
+{
+	@pool()
+	{
+		refuses("four boxes whose welds pull a seam into two chains", fixtures::ramps_course_texts()
+			.rewritten(RAMPS_FILE, part_of(four_boxes())), RAMPS_FILE, "west", "meets \"east\" edge to edge, but its corners there are further than");
+		// A slab against two that meet along its edge, exactly: its edge is cut where they meet and every cut is shared.
+		String tee = string::tformat(
+			"%s,\n%s,\n%s\n",
+			box_element("long", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"),
+			box_element("near", "[2.0, 0.25, 2.5]", "[6.0, -0.25, 2.5]"),
+			box_element("far", "[2.0, 0.25, 2.5]", "[6.0, -0.25, 7.5]")
+		);
+		joins_closed("a slab against two that meet along its edge", fixtures::ramps_course_texts().rewritten(RAMPS_FILE, part_of(tee)), "long near far ");
+	};
+}
 
 // The most a course may repeat a record, with a profile on each: the checks compare them pair by pair in scratch of one
 // comparison's size, whatever their number.

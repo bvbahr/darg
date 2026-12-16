@@ -28,13 +28,15 @@ struct Slab
 }
 
 // The slabs of a course, which of them are one region, and what a refusal of the course says. A slab's `parent` leads
-// to the first slab of its region, whose own parent it is.
+// to the first slab of its region, whose own parent it is, and `sizes` holds at a region's first slab how many slabs it
+// has.
 struct Slabs
 {
 	course::Course* course;
 	content::Refusal* refusal;
 	Slab[] slabs;
 	sz[] parent;
+	sz[] sizes;
 }
 
 // Refuses the course for the element at `index`: `course: <file>: <path>: <what>`.
@@ -55,15 +57,7 @@ fn sz Slabs.root(&self, sz i)
 }
 
 // How many slabs are rooted at `r`.
-fn sz Slabs.size_of(&self, sz r)
-{
-	sz size = 0;
-	for (sz i = 0; i < (sz)self.parent.len; i++)
-	{
-		if (self.root(i) == r) size++;
-	}
-	return size;
-}
+fn sz Slabs.size_of(&self, sz r) => self.sizes[r];
 
 // Finds the slabs of `course`, each its own region until `Slabs.merge_regions` joins them. The temporary allocator
 // holds them.
@@ -78,7 +72,12 @@ fn Slabs find_slabs(course::Course* course, content::Refusal* refusal)
 	}
 	Slabs slabs = { .course = course, .refusal = refusal, .slabs = found.array_view() };
 	slabs.parent = mem::talloc_array(sz, (sz)slabs.slabs.len);
-	foreach (i, &slab : slabs.slabs) slabs.parent[i] = (sz)i;
+	slabs.sizes = mem::talloc_array(sz, (sz)slabs.slabs.len);
+	foreach (i, &slab : slabs.slabs)
+	{
+		slabs.parent[i] = (sz)i;
+		slabs.sizes[i] = 1;
+	}
 	return slabs;
 }
 
@@ -112,6 +111,13 @@ fn void? Slabs.merge_regions(&self)
 			sz rb = self.root(b);
 			self.parent[math::max(ra, rb)] = math::min(ra, rb);
 		}
+	}
+	// Each slab then points at its region's first, which knows how many there are.
+	foreach (&size : self.sizes) *size = 0;
+	for (sz i = 0; i < (sz)self.slabs.len; i++)
+	{
+		self.parent[i] = self.root(i);
+		self.sizes[self.parent[i]]++;
 	}
 }
 

@@ -246,23 +246,26 @@ fn bool is_seam(Outlines* outlines, sz m, int a, int b)
 	return false;
 }
 
-// Every edge of a slab's outline that runs along the top edge of another slab of the region is a seam: the other slab's
-// outline runs back along it between the same vertices. Slabs whose edges meet within SAME_POINT but whose corners there
-// are further apart than that would otherwise stand as two closed shells that touch and share nothing, each keeping the
-// wall that faces the other, and the closure check would accept both. Refused by name, never closed by tolerance.
+// Two slabs that meet edge to edge, as the slabs were written (the adjacency that made them a region), share a seam:
+// every edge of one's outline that lies along the other's top edge runs back along it in the other's outline, between
+// the same vertices. Slabs whose edges meet within SAME_POINT but whose corners there weld otherwise, to other slabs'
+// or not at all, would stand as closed solids that touch and share nothing, each keeping the wall that faces the
+// other, and the closure check would accept them. Which of a slab's edges an outline's edge lies along, and where, is
+// read off the slab as written, not off the welded vertices, which a weld may move. Refused by name, never closed by
+// tolerance.
 fn void? keep_seams_whole(Slabs* slabs, Slab[] members, Outlines* outlines, Mesh* mesh)
 {
 	foreach (m, &slab : members)
 	{
-		int[] ring = outlines.ring((sz)m);
-		foreach (k, a : ring)
+		foreach (n, &other : members)
 		{
-			int b = ring[(k + 1) % ring.len];
-			frame::Vec3 middle = (mesh.vertices[a] + mesh.vertices[b]) / 2.0f;
-			foreach (n, &other : members)
+			if (n == m || !paving_slab::share_edge(slab, other)) continue;
+			int[] ring = outlines.ring((sz)m);
+			foreach (k, a : ring)
 			{
-				if ((sz)n == (sz)m || !runs_along_top_edge(other, middle)) continue;
-				if (is_seam(outlines, (sz)m, a, b)) continue;
+				int b = ring[(k + 1) % ring.len];
+				frame::Vec3 middle = (mesh.vertices[a] + mesh.vertices[b]) / 2.0f;
+				if (!runs_along(slab, other, middle) || runs_back(outlines.ring((sz)n), a, b)) continue;
 				return slabs.refuse_element(
 					slab.element,
 					"meets \"%s\" edge to edge, but its corners there are further than %g m from that one's, so no seam joins them: they would stand as two closed solids side by side",
@@ -274,16 +277,51 @@ fn void? keep_seams_whole(Slabs* slabs, Slab[] members, Outlines* outlines, Mesh
 	}
 }
 
-// The point `p` is on one of the slab's top edges, strictly between its ends.
-fn bool runs_along_top_edge(Slab* slab, frame::Vec3 p)
+// The point `p`, taken to be on an edge of `slab`'s top, is where that edge runs along an edge of `other`'s top.
+fn bool runs_along(Slab* slab, Slab* other, frame::Vec3 p)
 {
+	sz k = edge_nearest(slab, p);
+	frame::Vec3 from = slab.corners[k];
+	frame::Vec3 to = slab.corners[(k + 1) % 4];
+	frame::Vec3 direction = (to - from) / (to - from).length();
+	float at = (p - from).dot(direction);
+	for (sz l = 0; l < 4; l++)
+	{
+		frame::Vec3 q = other.corners[l];
+		frame::Vec3 r = other.corners[(l + 1) % 4];
+		if (!(paving_geometry::run_along(from, to, q, r) > paving_geometry::SAME_POINT)) continue;
+		float tq = (q - from).dot(direction);
+		float tr = (r - from).dot(direction);
+		if (at > math::max(0.0f, math::min(tq, tr)) && at < math::min((to - from).length(), math::max(tq, tr))) return true;
+	}
+	return false;
+}
+
+// The index of the slab's top edge that `p` is nearest to, along its length.
+fn sz edge_nearest(Slab* slab, frame::Vec3 p)
+{
+	sz nearest = 0;
+	float least = course::MAX_EXTENT;
 	for (sz k = 0; k < 4; k++)
 	{
 		frame::Vec3 from = slab.corners[k];
 		frame::Vec3 edge = slab.corners[(k + 1) % 4] - from;
 		frame::Vec3 direction = edge / edge.length();
-		float along = (p - from).dot(direction);
-		if (paving_geometry::off_line(from, direction, p) <= paving_geometry::SAME_POINT && along > 0.0f && along < edge.length()) return true;
+		float at = (p - from).dot(direction);
+		float off = paving_geometry::off_line(from, direction, p);
+		if (at < -paving_geometry::SAME_POINT || at > edge.length() + paving_geometry::SAME_POINT || !(off < least)) continue;
+		nearest = k;
+		least = off;
+	}
+	return nearest;
+}
+
+// An outline runs from vertex `b` to vertex `a`.
+fn bool runs_back(int[] ring, int a, int b)
+{
+	foreach (k, v : ring)
+	{
+		if (v == b && ring[(k + 1) % ring.len] == a) return true;
 	}
 	return false;
 }

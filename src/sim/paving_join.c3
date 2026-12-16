@@ -199,43 +199,90 @@ fn void? keep_joined_apart(Slabs* slabs, Joint[] joints)
 // volume and touches none it does not stand against. Touching one along a face, a line or at a point would put the
 // profile's own edge on the slab's, where the mesh carries the profile's faces and the slab's walls on one edge: four
 // triangles. This looks at the solids and not at the joints found, so a contact that found no toe is not missed. Slabs
-// of no region are hulls like the profiles and are left to Box3D.
+// of no region are hulls like the profiles, and a profile that is joined keeps off them as well: it may bury itself in
+// one, as a region sits in the dirt, but it does not stand against one, where it would bridge a region and a hull.
+// Every comparison is made in scratch of its own, and only of the slabs whose bounds come near the profile's.
 fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 {
+	// The joints are in the order of their profiles' elements.
+	sz next = 0;
 	for (sz i = 0; i < slabs.course.elements.len(); i++)
 	{
 		course::Element* e = slabs.course.elements.get_ref(i);
 		if (e.shape.kind != PROFILE) continue;
-		for (sz s = 0; s < (sz)slabs.slabs.len; s++)
+		sz first = next;
+		while (next < (sz)joints.len && joints[next].element == i) next++;
+		Joint[] mine = joints[first:next - first];
+		@pool()
 		{
-			sz root = slabs.root(s);
-			if (slabs.size_of(root) <= 1) continue;
-			Slab* slab = &slabs.slabs[s];
-			bool joined = false;
-			bool toe = false;
-			foreach (j : joints)
+			frame::Vec3[] profile = paving_geometry::solid(slabs.course, e);
+			for (sz s = 0; s < (sz)slabs.slabs.len; s++)
 			{
-				if (j.element != i || j.root != root) continue;
-				joined = true;
-				toe = toe || math::abs(slab.top - j.top[0].y) <= paving_geometry::SAME_POINT && slab.along_edge(j.top[0], j.top[1]) > paving_geometry::SAME_POINT;
+				if (!comes_near(profile, &slabs.slabs[s])) continue;
+				keep_clear_of(slabs, i, profile, mine, s)!;
 			}
-			@pool()
-			{
-				frame::Vec3[] profile = paving_geometry::solid(slabs.course, e);
-				frame::Vec3[] prism = slab.solid();
-				if (!joined && !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT))
-				{
-					return slabs.refuse_element(i, "touches slab \"%s\" of a paved region without standing flush against its edge", slabs.id_of(slab.element))~;
-				}
-				if (joined && !paving_geometry::separated(profile, prism, -paving_geometry::SAME_POINT))
-				{
-					return slabs.refuse_element(i, "overlaps slab \"%s\" of its paved region", slabs.id_of(slab.element))~;
-				}
-				if (joined && !toe && !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT))
-				{
-					return slabs.refuse_element(i, "touches slab \"%s\" of its paved region beside its toe", slabs.id_of(slab.element))~;
-				}
-			};
-		}
+		};
 	}
+}
+
+// The profile's points and the slab's solid are within SAME_POINT of each other along every axis of the world: a
+// quick test that leaves out what cannot touch.
+fn bool comes_near(frame::Vec3[] profile, Slab* slab)
+{
+	frame::Vec3 low = profile[0];
+	frame::Vec3 high = profile[0];
+	foreach (q : profile)
+	{
+		low = { math::min(low.x, q.x), math::min(low.y, q.y), math::min(low.z, q.z) };
+		high = { math::max(high.x, q.x), math::max(high.y, q.y), math::max(high.z, q.z) };
+	}
+	frame::Vec3 slab_low = slab.corners[0];
+	frame::Vec3 slab_high = slab.corners[0];
+	foreach (q : slab.corners)
+	{
+		slab_low = { math::min(slab_low.x, q.x), slab.bottom, math::min(slab_low.z, q.z) };
+		slab_high = { math::max(slab_high.x, q.x), slab.top, math::max(slab_high.z, q.z) };
+	}
+	float near = paving_geometry::SAME_POINT;
+	return low.x <= slab_high.x + near && slab_low.x <= high.x + near && low.y <= slab_high.y + near && slab_low.y <= high.y + near && low.z <= slab_high.z + near && slab_low.z <= high.z + near;
+}
+
+// Profile element `i`, whose solid is `profile` and whose joints are `mine`, meets slab `s` as the rules above allow.
+fn void? keep_clear_of(Slabs* slabs, sz i, frame::Vec3[] profile, Joint[] mine, sz s)
+{
+	Slab* slab = &slabs.slabs[s];
+	sz root = slabs.root(s);
+	bool joined = false;
+	bool toe = false;
+	foreach (j : mine)
+	{
+		if (j.root != root) continue;
+		joined = true;
+		toe = toe || math::abs(slab.top - j.top[0].y) <= paving_geometry::SAME_POINT && slab.along_edge(j.top[0], j.top[1]) > paving_geometry::SAME_POINT;
+	}
+	@pool()
+	{
+		frame::Vec3[] prism = slab.solid();
+		bool overlapping = !paving_geometry::separated(profile, prism, -paving_geometry::SAME_POINT);
+		bool touching = !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT);
+		if (slabs.size_of(root) <= 1)
+		{
+			if (mine.len > 0 && touching && !overlapping)
+			{
+				return slabs.refuse_element(i, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
+			}
+		}
+		else if (!joined && touching)
+		{
+			return slabs.refuse_element(i, "touches slab \"%s\" of a paved region without standing flush against its edge", slabs.id_of(slab.element))~;
+		}
+		else if (joined && overlapping)
+		{
+			return slabs.refuse_element(i, "overlaps slab \"%s\" of its paved region", slabs.id_of(slab.element))~;
+		}
+		else if (joined && !toe && touching)
+		{
+			return slabs.refuse_element(i, "touches slab \"%s\" of its paved region beside its toe", slabs.id_of(slab.element))~;
+		}
+	};
 }
