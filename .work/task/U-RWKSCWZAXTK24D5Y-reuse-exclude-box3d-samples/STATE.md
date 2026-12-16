@@ -1,6 +1,5 @@
 ---
-phase: execute
-awaiting: owner
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - agent (Sonnet coder)
@@ -50,9 +49,11 @@ Waits on the owner's call on drive-calls/pomar-reuse-samples (samples-route): re
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: reuse 6.3.0 with --include-submodules covers the whole submodule: REUSE.toml has no exclude key, the superproject's .gitignore is not applied inside a submodule, and lint has no ignore option
+- [x] learning: reuse 6.3.0 with --include-submodules covers the whole submodule: REUSE.toml has no exclude key, the superproject's .gitignore is not applied inside a submodule, and lint has no ignore option → L-7JWBUJDEGFTN7F4J
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 coder found no exclusion mechanism in reuse 6.3.0 (read in its installed source, confirmed by the lead); no change made; asked the owner
+- 2026-12-16 owner (drive-calls/pomar-reuse-samples): keep the ISC annotation of earcut.h, already in REUSE.toml; the exclusion is dropped (D-X5ANOMHTIOTAULNZ); scrapped with no code change
+- 2026-12-16 phase execute → finalize
