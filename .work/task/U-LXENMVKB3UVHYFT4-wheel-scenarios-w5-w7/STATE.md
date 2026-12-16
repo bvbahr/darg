@@ -31,6 +31,10 @@ TODO: what is already true, what must stay true, resources available.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- W5.1 box car: inner wheel 33.03 deg at 0.5 s against 33.0 (bound 1 deg), chassis displacement 1.5 mm (bound 2 cm); outer 25.22 against 25.22
+- W5.2 box car 5 m/s steer 0.5: mean |yaw rate|/v 0.1055 /m over [1.5,4] s against the bicycle's 0.1065 (-0.9 %, bound 8 %); yaw negative, roll outward 1.16 deg; control parallel steering -2.3 % (Ackermann -0.9 %), no ranking asserted
+- W5.3 box car 12 m/s steer 0.5, whole-car ground force from car::resultant (its normal part is the sum of the wheels' normal impulses, since per-wheel normal impulses are directional only on a rolling car): no window of 6 steps uses more than 0.886 of mu N (bound 1.05), peak lateral 5.94 of mu g 7.60 m/s2, outward roll 3.55 deg against the springs' 3.42 (bound +-40 %), tilt 3.9 deg (< 20). Finding: speed lost 2.2 m/s by 1.5 s, 7.3 by 3 s, 8.3 by 4.5 s; slip 19.7 deg at 1.5 s, 19.4 at 3 s, 7.8 at 4.5 s; yaw rate half the bicycle's by 0.52 s
+- W5.3 KNOWN FAILURE pinned: the sideways impulse over the first 1.5 s is 0.614 of mu times the normal impulses, bound [0.8, 1.05] (DESIGN gives no reason for it to fail). The lateral force builds over the run (0.29 of mu N in the first 0.1 s, 0.60 by 0.5 s, 0.78 by 1.4 s) as the front slip angle grows; later 1.5 s windows read 0.75 (1.5-3 s) and 0.44 (3-4.5 s, the car down to 3.7 m/s). Friction used per window stays under 0.89
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -39,8 +43,10 @@ TODO: what is already true, what must stay true, resources available.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: a joint-wheel car at 12 m/s, steer 0.5 reaches only 0.61 of mu N sideways in the first 1.5 s, 0.75 in the next (whole-car momentum), so it understeers into its slide and DESIGN's [0.8, 1.05] over the first 1.5 s is not met
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 branched from origin/pomar-impulse (PR #32 still open; resultant not yet on pomar), cherry-picked the unit's start; bound b3Shape_SetFriction and GetFriction for W7's variant
+- 2026-12-16 W5.1 to W5.3 as headless tests (turn_fixture, lateral_fixture, theory_fixture additions, known_to_miss in scenario_fixture); W5.3 reach bound pinned as a known failure

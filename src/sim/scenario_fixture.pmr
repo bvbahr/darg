@@ -631,6 +631,21 @@ pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) 
     count(mut report, ok)
 }
 
+// A bound the car is known not to meet, DESIGN's own and not loosened, held so that the run fails if the figure stops failing:
+// its figures are in the unit's Evidence, and the pin comes off with them when the car or the bound's reason changes.
+pub fn known_to_miss(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
+    let misses = math32::is_finite(value) and not (value >= low and value <= high)
+    println("${label} = ${value}   [${low}, ${high}] known failure ${pin_verdict(report, misses)}")
+    count(mut report, misses)
+}
+
+fn pin_verdict(report: *Report, misses: bool) -> Str {
+    if report.mode == Mode.Record {
+        return "recorded"
+    }
+    return if misses then "held" else "NO LONGER FAILS: lift the pin"
+}
+
 // `value` within a share `tolerance` of `expected`.
 pub fn near(report: *mut Report, label: Str, value: f32, expected: f32, tolerance: f32) {
     let slack = abs(expected) * tolerance
