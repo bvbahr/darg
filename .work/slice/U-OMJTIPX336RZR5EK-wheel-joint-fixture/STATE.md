@@ -37,6 +37,7 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - First PR, headless on this host: tools/check, tools/pomar test src (111, debug and --release), physics/box3d.sh test (10), tools/test-check-imports (new fixtures: accepted binding, direct reach with the binding present, transitive reach through the binding's imports/externs/libraries/foreign source, a symlinked binding), tools/test-hooks all pass. The product friction callback, a pomar fn set on b3WorldDef, slows a 0.4 box on 1.0 ground and a 0.5 on 0.5 as the product predicts (0.4 and 0.25 against 0.63 and 0.5 for the mean), within 0.1 m/s over 0.5 s; shipped tyre 0.75/0.80 and surface factors are content, and no test asserts the dry figure
 - astra's six findings verified against pomar's load.c (project-relative paths opened as written; imported modules' _test files loaded in test builds) and Box3D (body.c wakes on nonzero velocity; B3_MAX_WORKERS 32) and fixed in the same PR
+- tools/check-imports backstop: the sim's main and test programs built by pomar from the admitted files pass the lists; backstop-divergent shows a getpid pomar declares that the blinded lexical check missed is refused
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,6 +57,7 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - [ ] learning: Box3D: friction mixing is a world callback set at creation; b3World_Get* exist for gravity, workers and maximum speed but not for contact tuning, so the contact settings are not read back by a test
 - [ ] backlog: the handbrake has no device binding yet (S4); to_command always sends 0
 - [ ] backlog: whether darg runs more than one worker is W9's call; the shipped world settings say 1
+- [ ] - [ ] learning: a hand-copied lexer drifts from the compiler's (six review rounds each found one: a raw string's first newline, a bare CR, a malformed \x escape, comments inside directives); a check that must agree with the compiler should take the compiler's own account (emitted C and its #line files) as a backstop, not copy more of its lexer
 
 ## Log
 - 2026-12-16 initialized
@@ -73,3 +75,4 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - 2026-12-16 astra's re-review 3: every project import from any importer must stay inside src/ (the listed physics binding apart, by its canonical spelling from a sim file); library paths carry no . or .. component; fixture src/alias.pmr through a symlink outside the walks
 - 2026-12-16 astra's re-review 4: an import path is read only as a plain one-line literal of [A-Za-z0-9_./-]; triple-quoted, escaped, interpolated and spaced spellings are unreadable and refused (pomar's lexer drops a raw string's opening newline)
 - 2026-12-16 astra's re-review 5: sources are read with newline="" so a bare CR is not a line end (pomar ends // at LF only), fixture src/sim/bare_cr.pmr; a #library platform override is refused (parse.c accepts linux/android/macos/windows/only on #library, #framework and #c_source; the last two are refused outright)
+- 2026-12-16 astra's re-review 6: a // comment before an override's comma and a malformed \x escape closed in the checker's lexer (override read from the stream, \x without two hex digits refused); and a backstop: tools/check-imports gives the admitted files to pomar, builds the sim's main and test programs with --emit-c into DARG_BUILD (the binding's library stood in by stubs), and holds the C to the lists: every #line file admitted, every foreign extern named by a list (sim-std.txt gains 'emitted' lines for what tinygen emits and no std module declares). Fixtures backstop-accepted and backstop-divergent (the lexical reading blinded by CHECK_IMPORTS_WEAKEN).

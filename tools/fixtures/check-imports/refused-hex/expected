@@ -1,0 +1,2 @@
+src/sim/byte.pmr: cannot read it: line 1: a \x escape needs two hexadecimal digits
+src/sim/hex.pmr: cannot read it: line 1: a \x escape needs two hexadecimal digits

@@ -8,11 +8,12 @@ physics/body.pmr:6: import "../src/input/devices": a physics module may import o
 physics/body.pmr:7: import "../src/render/render": a physics module may import only reviewed std modules
 physics/body.pmr:8: import "../src/sim/body": a physics module may import only reviewed std modules
 physics/body.pmr:9: import "./helper": a physics module may import only reviewed std modules
-physics/body.pmr:18: extern clock_gettime: not on physics.txt
-physics/body.pmr:19: extern b3GetTicks: not on physics.txt
-physics/body.pmr:20: extern b3Made2: not on physics.txt
+physics/body.pmr:21: extern clock_gettime: not on physics.txt
+physics/body.pmr:22: extern b3GetTicks: not on physics.txt
+physics/body.pmr:23: extern b3Made2: not on physics.txt
 physics/body.pmr:12: #library SDL3: not on physics.txt
 physics/body.pmr:14: #library: a platform override links a library no list names
-physics/body.pmr:15: #c_source: a physics module may not bring in foreign code
+physics/body.pmr:16: #library: a platform override links a library no list names
+physics/body.pmr:18: #c_source: a physics module may not bring in foreign code
 physics.txt:3: ../physics/missing: no such module
 physics.txt:7: extern b3Unused: no module on the list declares it

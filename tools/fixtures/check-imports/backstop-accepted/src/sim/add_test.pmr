@@ -1,0 +1,3 @@
+fn test_it_adds() {
+    assert(add(1, 2) == 3)
+}

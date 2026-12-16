@@ -2,7 +2,9 @@
 # Runs tools/check-imports.py on each fixture project in tools/fixtures/check-imports, from inside it, and fails
 # unless what it refuses is the fixture's `expected`, word for word (empty: nothing refused). A fixture's
 # allow.txt stands in for toolchain/sim-std.txt, and a physics.txt for toolchain/sim-physics.txt; a fixture with
-# no physics.txt admits no physics binding at all.
+# no physics.txt admits no physics binding at all. A fixture with a `backstop` file is also built by pomar, as
+# tools/check-imports builds the checkout; a `weaken` file names the CHECK_IMPORTS_WEAKEN the run is blinded by,
+# so a fixture the lexical check accepts shows what pomar's own C refuses.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -16,10 +18,14 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
     [[ -f $fixture/$allow ]] || allow=$repo/toolchain/sim-std.txt
     physics=()
     [[ -f $fixture/physics.txt ]] && physics=(--physics physics.txt)
+    build=()
+    [[ -f $fixture/backstop ]] && build=(--build "$DARG_BUILD/check-imports-$(printf %s "$repo" | cksum | cut -d' ' -f1)-$(basename "$fixture")")
+    weaken=
+    [[ -f $fixture/weaken ]] && weaken=$(<"$fixture/weaken")
     pomar=pomar
     [[ -d $fixture/$pomar ]] || pomar=$pomar_home
     status=0
-    got=$(cd "$fixture" && python3 -I "$repo/tools/check-imports.py" --pomar "$pomar" --allow "$allow" "${physics[@]}" src 2>&1) \
+    got=$(cd "$fixture" && CHECK_IMPORTS_WEAKEN=$weaken python3 -I "$repo/tools/check-imports.py" --pomar "$pomar" --allow "$allow" "${physics[@]}" "${build[@]}" src 2>&1) \
         || status=$?
     want=$(<"$fixture/expected")
     if [[ $got != "$want" ]] || ((status != (${#want} > 0 ? 1 : 0))); then

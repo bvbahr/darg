@@ -1,0 +1,1 @@
+getpid: pomar's test program (test.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it

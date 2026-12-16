@@ -1,0 +1,8 @@
+// A foreign call the lexical reading is blinded to (CHECK_IMPORTS_WEAKEN in the `weaken` file): pomar's own C
+// still declares getpid, which no list names.
+#link("getpid") extern fn c_getpid() -> i32
+
+pub fn pid() -> i32 {
+    let id = #unsafe c_getpid()
+    return id
+}

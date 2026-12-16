@@ -12,6 +12,9 @@ import "./helper"
 #library("SDL3")
 // A listed name with a platform override: pomar links "unreviewed" on Linux, which no list read.
 #library("body_unused", linux = "unreviewed")
+// The same with a comment before the comma, where pomar skips it.
+#library("body_unused" // comment
+    , macos = "unreviewed")
 #c_source("clock.c")
 
 #link("b3Made") pub extern fn made() -> i32
