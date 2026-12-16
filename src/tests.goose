@@ -11,12 +11,16 @@ import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3
 
 import tests.harness;
 import tests.input_tests;
+import tests.look_tests;
+import tests.pose_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
 
 fn main() {
     tuning_tests::run();
+    look_tests::run();
     sim_tests::run();
+    pose_tests::run();
     input_tests::run();
     harness::finish();
 }

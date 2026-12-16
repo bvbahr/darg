@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// How the world is shown (content/look.json): the camera, the light and the colours, checked as
+// content.goose checks every document. None of it reaches the simulation.
+
+namespace look;
+
+import camera;
+import content;
+import json;
+
+struct Light {
+    toward:  float3,  // the direction light comes from, at unit length
+    ambient: f32,     // the share of a surface's colour seen where no direct light falls
+    sky:     float3,
+}
+
+// Lines drawn on a surface along the world's x and z axes.
+struct Grid { color: float3, spacing: f32 }
+
+struct Look {
+    camera:       camera::Tuning,
+    light:        Light,
+    ground_color: float3,
+    ground_grid:  Grid,
+    box_color:    float3,
+}
+
+// Reads and validates the file at `path`. The error is empty on success.
+fn read(path: const u8[:]) -> Look, u8[] {
+    return content::read<Look>("look", path, parse);
+}
+
+// Validates `text` as a look document. The error is empty on success.
+fn load(text: u8[:]) -> Look, u8[] {
+    return content::load<Look>("look", text, parse);
+}
+
+fn parse(root: json::Node&) -> Look {
+    content::only_keys(root, "", ["camera", "light", "ground", "box"]);
+    let light .= content::object(root, "", "light");
+    content::only_keys(light, "light.", ["toward", "ambient", "sky"]);
+    let ground .= content::object(root, "", "ground");
+    content::only_keys(ground, "ground.", ["color", "grid_color", "grid_spacing"]);
+    let box .= content::object(root, "", "box");
+    content::only_keys(box, "box.", ["color"]);
+    return Look {
+        camera: camera::parse_tuning(content::object(root, "", "camera"), "camera."),
+        light: Light {
+            toward:  content::direction(light, "light.", "toward"),
+            ambient: content::fraction(light, "light.", "ambient"),
+            sky:     content::color(light, "light.", "sky"),
+        },
+        ground_color: content::color(ground, "ground.", "color"),
+        ground_grid: Grid {
+            color:   content::color(ground, "ground.", "grid_color"),
+            spacing: content::positive(ground, "ground.", "grid_spacing"),
+        },
+        box_color: content::color(box, "box.", "color"),
+    };
+}

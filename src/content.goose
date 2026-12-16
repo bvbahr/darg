@@ -4,7 +4,7 @@
 // Designer-facing JSON documents (content/), and the checks every value in them goes through. A
 // document is refused whole, naming the offending key: there is no default to fall back on, so a
 // mistake is an error at load and never a quietly different game. Each document's own module says
-// which keys it has (tuning.goose).
+// which keys it has (tuning.goose, look.goose).
 
 namespace content;
 
@@ -92,6 +92,15 @@ fn fraction(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> f32 {
     return value;
 }
 
+// A number strictly between `low` and `high`.
+fn between(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, high: f32) -> f32 {
+    let value = number(parent, scope, key);
+    guard value > low && value < high else {
+        exception::throw(str(scope, key, " must be between ", low, " and ", high, ", got ", value));
+    }
+    return value;
+}
+
 fn vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
     let node .= member(parent, scope, key);
     var parts: f32[3] = [0.0, 0.0, 0.0];
@@ -117,4 +126,20 @@ fn positive_vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) ->
         exception::throw(str(scope, key, " must be greater than 0 on every axis"));
     }
     return v;
+}
+
+// A direction: any vector but zero, returned at unit length.
+fn direction(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
+    let v = vector(parent, scope, key);
+    guard length(v) > 0.0 else { exception::throw(str(scope, key, " must not be zero")); }
+    return normalize(v);
+}
+
+// An RGB colour, each channel from 0 to 1.
+fn color(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
+    let c = vector(parent, scope, key);
+    guard c.x >= 0.0 && c.x <= 1.0 && c.y >= 0.0 && c.y <= 1.0 && c.z >= 0.0 && c.z <= 1.0 else {
+        exception::throw(str(scope, key, " must have every channel from 0 to 1"));
+    }
+    return c;
 }

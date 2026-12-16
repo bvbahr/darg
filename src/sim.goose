@@ -11,19 +11,18 @@ import command;
 import frame;
 import math;
 import physics;
+import pose;
 import tuning;
 
 // Box3D's recommended solver sub-steps per step.
 let SUB_STEPS = 4;
 
-// A body's pose before and after the latest step: what a renderer interpolates between.
-struct Pose { previous: physics::Transform, current: physics::Transform }
-
 struct Sim {
     tuning:   tuning::Tuning,
     world:    physics::World,
+    ground:   physics::Body,
     box:      physics::Body,
-    box_pose: Pose,
+    box_pose: pose::Pose,
     tick:     i64,
 }
 
@@ -51,9 +50,8 @@ fn create(t: tuning::Tuning) -> Sim {
         ..
     }, t.box.half_extents);
 
-    let start = physics::transform(box);
-    return Sim { tuning: t, world: world, box: box,
-                 box_pose: Pose { previous: start, current: start }, tick: 0 };
+    return Sim { tuning: t, world: world, ground: ground, box: box,
+                 box_pose: pose::at_rest(physics::transform(box)), tick: 0 };
 }
 
 fn destroy(s: Sim&) {
@@ -67,8 +65,7 @@ fn step(s: Sim&, cmd: command::Command) {
     let force = (frame::FORWARD * throttle + frame::RIGHT * steer) * s.tuning.box.push_force;
     physics::apply_force_to_center(s.box, force, true);
     physics::step(s.world, 1.0 / s.tuning.step_hz, SUB_STEPS);
-    s.box_pose.previous = s.box_pose.current;
-    s.box_pose.current = physics::transform(s.box);
+    pose::advance(s.box_pose, physics::transform(s.box));
     s.tick++;
 }
 
