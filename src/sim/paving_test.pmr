@@ -278,31 +278,71 @@ fn reversed_of(allocator: *mut mem::Allocator, slabs: []Str) -> []Str {
             element.id == "step0"
         }) orelse panic("no step0")]
         let said = refusal(&mut allocator, &course, &regions[0])
-        assert(said.contains(lowest.origin.at) and said.contains("element \"step4\"") and said.contains("3.6 mm higher"), said)
+        assert(said.contains(lowest.origin.at) and said.contains("element \"step4\"") and said.contains("3.600 mm higher"), said)
     }
 }
 
 // Four slabs meeting at a point, each pair of neighbours butted within 1 mm of each other, but the four of them spread
-// 1.6 mm along x: Box3D would weld the corners nearest the first slab's and leave the furthest apart, so the region is
-// refused, naming the slabs at either end of the spread, in either order.
+// over 1 mm along x: Box3D would weld the corners nearest the first slab's and leave the furthest apart, so the region
+// is refused, naming the slabs at either end of the spread and a spread just over the limit as over it, in either
+// order.
 #alloc fn test_slabs_meeting_at_a_point_spread_over_a_millimetre_are_refused_in_either_order() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let slabs = [
-        course_fixture::slab_between(&mut allocator, "sw", "asphalt",  -10.0,    0.0, -10.0,  0.0),
-        course_fixture::slab_between(&mut allocator, "se", "asphalt", 0.0008,   10.0, -10.0,  0.0),
-        course_fixture::slab_between(&mut allocator, "nw", "asphalt",  -10.0, 0.0008,   0.0, 10.0),
-        course_fixture::slab_between(&mut allocator, "ne", "asphalt", 0.0016,   10.0,   0.0, 10.0),
+    for spread in [Spread(step = 0.0008, said = "1.600 mm"), Spread(step = 0.00052, said = "1.040 mm")] {
+        let slabs = [
+            course_fixture::slab_between(&mut allocator, "sw", "asphalt", -10.0,       0.0,         -10.0,  0.0),
+            course_fixture::slab_between(&mut allocator, "se", "asphalt", spread.step, 10.0,        -10.0,  0.0),
+            course_fixture::slab_between(&mut allocator, "nw", "asphalt", -10.0,       spread.step,   0.0, 10.0),
+            course_fixture::slab_between(&mut allocator, "ne", "asphalt", 2.0 * spread.step, 10.0, 0.0, 10.0),
+        ]
+        let listed   = course_of(&mut allocator, slabs)
+        let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
+        for course in [listed, reversed] {
+            let regions = regions_of(&course, &mut allocator)
+            assert(regions.len() == 1)
+            let first = course.elements[course.elements.index_of_where({ element =>
+                element.id == "sw"
+            }) orelse panic("no sw")]
+            let said = refusal(&mut allocator, &course, &regions[0])
+            assert(said.contains(first.origin.at) and said.contains("element \"ne\"") and said.contains(spread.said), said)
+        }
+    }
+}
+
+// How far apart each of the four slabs' edges along x is from the next, and the spread the refusal is to name.
+struct Spread {
+    step: f32,
+    said: Str,
+}
+
+// Tabs running east from one spine, a few metres apart, their free ends 0.8 mm apart from one to the next: each tab's
+// edge on the spine is one line with it, but the free ends meet nothing, so none is moved, and three of them, spread
+// 1.6 mm, are not refused, in either order, with the third tab or without it.
+#alloc fn test_free_ends_of_separate_tabs_are_left_where_they_are_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spine = course_fixture::slab_between(&mut allocator, "spine", "asphalt", -20.0, -10.0, -20.0, 20.0)
+    let tabs  = [
+        course_fixture::slab_between(&mut allocator, "tab0", "asphalt", -10.0,    0.0, -15.0, -11.0),
+        course_fixture::slab_between(&mut allocator, "tab1", "asphalt", -10.0, 0.0008,  -2.0,   2.0),
+        course_fixture::slab_between(&mut allocator, "tab2", "asphalt", -10.0, 0.0016,  11.0,  15.0),
     ]
-    let listed   = course_of(&mut allocator, slabs)
-    let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
-    for course in [listed, reversed] {
-        let regions = regions_of(&course, &mut allocator)
-        assert(regions.len() == 1)
-        let first = course.elements[course.elements.index_of_where({ element =>
-            element.id == "sw"
-        }) orelse panic("no sw")]
-        let said = refusal(&mut allocator, &course, &regions[0])
-        assert(said.contains(first.origin.at) and said.contains("element \"ne\"") and said.contains("1.6 mm"), said)
+    for slabs in [[spine, tabs[0], tabs[1], tabs[2]].slice(0, 4), [spine, tabs[0], tabs[1]].slice(0, 3)] {
+        let listed   = course_of(&mut allocator, slabs)
+        let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
+        for course in [listed, reversed] {
+            let regions = regions_of(&course, &mut allocator)
+            assert(regions.len() == 1)
+            let made = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
+            for surface, slab in regions[0].elements {
+                let element = course.elements[slab]
+                if element.id == "spine" {
+                    continue
+                }
+                let plan = Plan.of(element) orelse panic("a tab is a box")
+                assert(has_point(made, u8(surface), vecmath::Vec3(plan.max[0], 0.0, plan.min[1])) and has_point(made, u8(surface), vecmath::Vec3(plan.max[0], 0.0, plan.max[1])))
+            }
+        }
     }
 }

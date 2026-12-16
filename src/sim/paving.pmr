@@ -153,14 +153,14 @@ fn unite(mut joined: []mut int, i: int, j: int) {
 }
 
 // The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: the two
-// tables of the regions' finding, a region for each two elements with its seven arrays, and for each slab that could
-// be paved its lined plan and two edges, the triangles of a fan to every point of its outline, each stretch of the
+// tables of the regions' finding, a region for each two elements with its eight arrays, and for each slab that could
+// be paved its lined plan and two edges with their joins, the triangles of a fan to every point of its outline, each stretch of the
 // outline with a wall whose two upright edges are cut once for each slab beside it, and the ends of those walls.
 pub fn paving_bytes(course: *course::Course) -> int {
     let count        = course.elements.len()
     let regions_most = count / 2
     let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
-    let regions      = (regions_most * (#sizeof(Region) + (7 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
+    let regions      = (regions_most * (#sizeof(Region) + (8 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
     let mut bytes = tables + regions
     for i, element in course.elements {
         let plan = Plan.of(element) orelse continue
@@ -170,7 +170,7 @@ pub fn paving_bytes(course: *course::Course) -> int {
         let beside  = Beside.of(course, i, plan)
         let outline = SIDES + beside.corners
         let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
-        set bytes += #sizeof(Plan) + (2 * #sizeof(Edge))
+        set bytes += #sizeof(Plan) + (2 * (#sizeof(Edge) + #sizeof(int)))
         set bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
         set bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
         set bytes += 2 * outline * #sizeof(End)
@@ -338,8 +338,7 @@ pub fn Triangles.of(course: *course::Course, region: *Region, allocator: *mut me
     if (level.high - level.low) > LEVEL {
         let lowest  = course.elements[level.lowest]
         let highest = course.elements[level.highest]
-        let rise    = Fixed.from((level.high - level.low) * 1000.0, 1)
-        return refuse(lowest.origin, fmt(mut allocator, "is paved in one region with element \"${highest.id}\" (${highest.origin.file} ${highest.origin.at}), whose top is ${rise} mm higher; the slabs of a region are laid at one height, so their tops must be within ${LEVEL} m of each other"))
+        return refuse(lowest.origin, fmt(mut allocator, "is paved in one region with element \"${highest.id}\" (${highest.origin.file} ${highest.origin.at}), whose top is ${millimetres(level.high - level.low)} mm higher; the slabs of a region are laid at one height, so their tops must be within ${LEVEL} m of each other"))
     }
     let plans = lined(course, region, mut allocator) orelse refused { return refused }
     for i, plan in plans {
@@ -375,63 +374,90 @@ pub fn Triangles.of(course: *course::Course, region: *Region, allocator: *mut me
     return made
 }
 
-// An edge of a slab of a region along one axis: where it is, the slab's place in the region, and whether it is the
-// slab's greater edge or its lesser.
+// An edge of a slab of a region across one axis: where it is along the axis, from where to where it runs along the
+// other, the slab's place in the region, and whether it is the slab's greater edge or its lesser.
 struct Edge {
     at:      f32,
+    starts:  f32,
+    ends:    f32,
     slab:    int,
     greater: bool,
 }
 
-// The plans of `region`'s slabs, in its order, each edge put on its line: along each axis, the edges of its slabs that
-// lie within LEVEL of the next, one after another, are one line, at the middle of the furthest two. Slabs that meet
-// then have their corners at one point, whatever order they come in, where Box3D, which welds each point to the first
-// it meets within LEVEL, would weld them to the first slab's corner, and could leave a corner further than LEVEL from
-// it unwelded, an edge only one side has. A line spread wider than LEVEL is refused for that, naming its first and
-// last slabs: it is the slabs' edges, not the paving, that are too far apart to be one.
-// cost: the plans and the edges of one axis of the region in allocator
+// The plans of `region`'s slabs, in its order, each edge put on its line. Two edges across one axis join where they
+// lie within LEVEL of each other along it and run along the other axis to within LEVEL of each other, or past: the
+// edges of slabs that meet, and through the corners they share, the edges of slabs that meet those. The edges joined
+// so, one after another, are one line, at the middle of the furthest two. Slabs that meet then have their corners at
+// one point, whatever order they come in, where Box3D, which welds each point to the first it meets within LEVEL,
+// would weld them to the first slab's corner, and could leave a corner further than LEVEL from it unwelded, an edge
+// only one side has. Edges that meet nothing are left where they are, however near another's line they end
+// (D-BI2B7SFTJORIACPV: paving changes collision at seams only). A line spread wider than LEVEL is refused for that,
+// naming its first and last slabs: it is the slabs' edges, not the paving, that are too far apart to be one.
+// cost: the plans, and the edges of one axis of the region and their joins, in allocator
 fn lined(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Array[Plan] | course::Refused {
     let mut plans: Array[Plan] = region.elements.iter().map_into_array(mut allocator, { slab => plan_in(course, slab) })
-    let mut edges              = Array[Edge].with_len(mut allocator, 2 * plans.len())
+    let count = 2 * plans.len()
+    let mut edges  = Array[Edge].with_len(mut allocator, count)
+    let mut joined = Array[int].with_len(mut allocator, count)
     for axis in [AXIS_X, AXIS_Z] {
+        let side = 1 - axis
         for i, plan in plans {
-            set edges[2 * i]       = Edge(at = plan.min[axis], slab = i, greater = false)
-            set edges[(2 * i) + 1] = Edge(at = plan.max[axis], slab = i, greater = true)
+            set edges[2 * i]       = Edge(at = plan.min[axis], starts = plan.min[side], ends = plan.max[side], slab = i, greater = false)
+            set edges[(2 * i) + 1] = Edge(at = plan.max[axis], starts = plan.min[side], ends = plan.max[side], slab = i, greater = true)
         }
-        mut edges.sort_by({ before, after => before.at < after.at })
-        let mut first = 0
-        while first < edges.len() {
-            let last  = line_end(edges, first)
-            let least = edges[first]
-            let most  = edges[last]
+        for i in 0..count {
+            set joined[i] = i
+        }
+        for i in 0..count {
+            for j in (i + 1)..count {
+                if on_one_line(edges[i], edges[j]) {
+                    unite(&mut joined, i, j)
+                }
+            }
+        }
+        for first in 0..count {
+            if first_of(joined, first) != first {
+                continue
+            }
+            let mut least = edges[first]
+            let mut most  = edges[first]
+            for i in first..count {
+                if first_of(joined, i) == first {
+                    set least = if edges[i].at < least.at then edges[i] else least
+                    set most  = if edges[i].at > most.at  then edges[i] else most
+                }
+            }
             if (most.at - least.at) > LEVEL {
                 let at    = course.elements[region.elements[least.slab]]
                 let other = course.elements[region.elements[most.slab]]
                 let name  = if axis == AXIS_X then "x" else "z"
-                let wide  = Fixed.from((most.at - least.at) * 1000.0, 1)
-                return refuse(at.origin, fmt(mut allocator, "has an edge at ${name} ${least.at} m on one line with an edge of element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at ${name} ${most.at} m, ${wide} mm from it, through edges each within ${LEVEL} m of the next; edges this near are paved as one line, so its edges must be within ${LEVEL} m of each other"))
+                return refuse(at.origin, fmt(mut allocator, "has an edge at ${name} ${least.at} m on one line with an edge of element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at ${name} ${most.at} m, ${millimetres(most.at - least.at)} mm from it, over the ${LEVEL} m its edges may be apart, through edges that meet, each within ${LEVEL} m of the next; edges this near that meet are paved as one line"))
             }
             let line = (least.at + most.at) / 2.0
-            for edge in edges.slice(first, last + 1) {
-                if edge.greater {
-                    set plans[edge.slab].max[axis] = line
-                } else {
-                    set plans[edge.slab].min[axis] = line
+            for i in first..count {
+                if first_of(joined, i) == first {
+                    let edge = edges[i]
+                    if edge.greater {
+                        set plans[edge.slab].max[axis] = line
+                    } else {
+                        set plans[edge.slab].min[axis] = line
+                    }
                 }
             }
-            set first = last + 1
         }
     }
     return plans
 }
 
-// The last of the sorted `edges` on the line of the one at `first`: each within LEVEL of the one before it.
-fn line_end(edges: []Edge, first: int) -> int {
-    let mut last = first
-    while ((last + 1) < edges.len()) and ((edges[last + 1].at - edges[last].at) <= LEVEL) {
-        set last += 1
-    }
-    return last
+// Whether edges `a` and `b` are on one line: within LEVEL of each other across the axis, and running to within LEVEL
+// of each other, or past, along the other.
+fn on_one_line(a: Edge, b: Edge) -> bool {
+    return (abs(a.at - b.at) <= LEVEL) and (a.starts <= (b.ends + LEVEL)) and (b.starts <= (a.ends + LEVEL))
+}
+
+// `metres` in millimetres, to the micrometre, so a length just over a limit does not print as the limit.
+fn millimetres(metres: f32) -> Fixed {
+    return Fixed.from(metres * 1000.0, 3)
 }
 
 // How many stretches the outlines of a region's slabs have, and how many of them are open.
