@@ -31,6 +31,7 @@ fn run() {
     a_body_without_boxes_is_a_point_mass();
     values_compare_as_json();
     the_classic_4x4_matches_skelly();
+    the_parity_refusals_hold_on_mutated_sources();
 }
 
 fn the_rule_spreads_mass_over_boxes_by_volume() {
@@ -143,6 +144,203 @@ fn the_classic_4x4_matches_skelly() {
         }
         harness::check(str("assembly: ", item, " is stowed"), found);
     };
+}
+
+// --- the two sources' parity, on mutated copies --------------------------------------------------
+
+// The pinned documents as compact JSON, each mutated in turn where it describes the blueprint's first
+// fitting, its site, its item's model or the manifest's entry for that model. The anchors are taken from
+// the documents themselves, so the cases follow the pin rather than naming its parts.
+root struct Pinned {
+    vehicles:        u8[>..] = [],
+    manifest:        u8[>..] = [],
+    placements:      u8[>..] = [],
+    placements_path: u8[>..] = [],
+}
+
+fn the_parity_refusals_hold_on_mutated_sources() {
+    var s = sources::Sources { .. };
+    var pinned = Pinned { .. };
+    fn read() {
+        sources::locate(s);
+        compact(pinned.vehicles, sources::vehicles_path(s));
+        compact(pinned.manifest, sources::manifest_path(s));
+        var doc:     json::Node[>..] = [];
+        var decoded: u8[>..]         = [];
+        let manifest, _ = json::parse(pinned.manifest, doc, decoded);
+        guard manifest else { exception::throw("the manifest does not parse"); }
+        pinned.placements_path.append(assembly::placements_path(s, manifest, VEHICLE));
+        compact(pinned.placements, pinned.placements_path);
+    }
+    var refusal: u8[>..] = [];
+    exception::try<u8[]>(read) { message => refusal.append(message); };
+    harness::check("assembly: the pinned documents read for mutation", refusal.len == 0);
+    guard refusal.len == 0 else {
+        print("     ", refusal);
+        return;
+    }
+    harness::check("assembly: the pinned documents assemble unmutated",
+                   assembles(s, pinned.vehicles, pinned.manifest, pinned.placements, pinned.placements_path).len == 0);
+
+    // The anchors: the first fitting, its site, its item's model in skelly's registry and in the manifest.
+    var vehicles_doc: json::Node[>..] = [];
+    var vehicles_dec: u8[>..]         = [];
+    let vehicles, _ = json::parse(pinned.vehicles, vehicles_doc, vehicles_dec);
+    var sites_doc: json::Node[>..] = [];
+    var sites_dec: u8[>..]         = [];
+    let site_root, _ = json::parse(pinned.placements, sites_doc, sites_dec);
+    var manifest_doc: json::Node[>..] = [];
+    var manifest_dec: u8[>..]         = [];
+    let manifest, _ = json::parse(pinned.manifest, manifest_doc, manifest_dec);
+    guard vehicles && site_root && manifest else { abort("the compact documents do not parse"); }
+    let fitting .= first(json::member(found(json::member(vehicles, "vehicleBlueprints"), VEHICLE), "fittings"));
+    let id = string(fitting, "id");
+    let part = string(fitting, "part");
+    let site .= found(json::member(site_root, "sites"), id);
+    let model_id = string(found(json::member(vehicles, "items"), part), "model");
+    let registered .= found(json::member(vehicles, "models"), model_id);
+    let listed .= found(json::member(manifest, "models"), model_id);
+
+    let fitting_text = formatted(fitting);
+    let site_text = formatted(site);
+    let registered_text = formatted(registered);
+    let listed_text = formatted(listed);
+    let open = site_text[0..site_text.len - 1];
+    let scope = str("fittings[", id, "].");
+
+    // skelly's blueprint against the release's placements.
+    refuses(s, pinned, PLACEMENTS, "a site given twice", site_text, str(site_text, ",", site_text),
+            str("sites[", id, "] is given twice"));
+    refuses(s, pinned, PLACEMENTS, "a site of another part", site_text,
+            replaced(site_text, str("\"part\":\"", part, "\""), str("\"part\":\"", part, "_elsewhere\"")),
+            str(scope, "part differs"));
+    refuses(s, pinned, PLACEMENTS, "a site at another point", site_text, replaced(site_text, "\"at\":[", "\"at\":[1,"),
+            str(scope, "at differs"));
+    if find(site_text, "\"mirror\"") < 0 {
+        refuses(s, pinned, PLACEMENTS, "a site mirrored alone", site_text, str(open, ",\"mirror\":true}"),
+                str(scope, "mirror differs"));
+    }
+    if find(site_text, "\"stowed\"") < 0 {
+        refuses(s, pinned, PLACEMENTS, "a site stowing alone", site_text, str(open, ",\"stowed\":{\"slot\":\"kit\"}}"),
+                str(scope, "stowed differs"));
+    }
+    refuses(s, pinned, PLACEMENTS, "a fitting with no site", site_text,
+            replaced(site_text, str("\"id\":\"", id, "\""), str("\"id\":\"", id, "_elsewhere\"")), str("no site ", id));
+    refuses(s, pinned, PLACEMENTS, "a skelly part placed but not fitted", site_text,
+            str(site_text, ",{\"at\":[0,0,0],\"id\":\"unfitted\",\"part\":\"", part, "\"}"),
+            str("sites[unfitted].part ", part, " is a skelly part"));
+    refuses(s, pinned, VEHICLES, "a fitting given twice", fitting_text, str(fitting_text, ",", fitting_text),
+            str(scope, "id is given twice"));
+
+    // skelly's registry against the release's sidecar, and the manifest against both.
+    let model_scope = str("models[", model_id, "].");
+    refuses(s, pinned, VEHICLES, "a registered model of another file", registered_text,
+            replaced(registered_text, "\"file\":\"", "\"file\":\"elsewhere/"), str(model_scope, "file differs"));
+    refuses(s, pinned, VEHICLES, "a registered model of other parts", registered_text,
+            replaced(registered_text, "\"massKg\":", "\"massKg\":1"), str(model_scope, "parts differs"));
+    refuses(s, pinned, MANIFEST, "a listed model at another path", listed_text,
+            replaced(listed_text, "\"path\":\"", "\"path\":\"elsewhere/"), str(model_scope, "path differs"));
+    refuses(s, pinned, MANIFEST, "a listed model of another mass", listed_text,
+            replaced(listed_text, "\"massKg\":", "\"massKg\":1"), str(model_scope, "massKg differs"));
+}
+
+// Which document a case mutates.
+let VEHICLES = 0;
+let MANIFEST = 1;
+let PLACEMENTS = 2;
+
+// Replaces `anchor`, which must occur once in the document `which`, by `mutation`, and expects the
+// assembly to refuse naming `mentions`.
+fn refuses(s: sources::Sources&, pinned: Pinned&, which: i64, name: const u8[:], anchor: const u8[:], mutation: const u8[:],
+           mentions: const u8[:]) {
+    let text = document(pinned, which);
+    let at = find(text, anchor);
+    let once = at >= 0 && find(text[at + 1..], anchor) < 0 && mutation != anchor;
+    harness::check(str("assembly: ", name, ": the mutation applies once"), once);
+    guard once else { return; }
+    var mutated: u8[>..] = [];
+    mutated.append(text[0..at]);
+    mutated.append(mutation);
+    mutated.append(text[at + anchor.len..]);
+    let err = assembles(s, if which == VEHICLES { mutated } else { pinned.vehicles },
+                        if which == MANIFEST { mutated } else { pinned.manifest },
+                        if which == PLACEMENTS { mutated } else { pinned.placements }, pinned.placements_path);
+    harness::check(str("assembly: ", name, ": refused naming ", mentions), find(err, mentions) >= 0);
+    if find(err, mentions) < 0 { print("     got: ", err); }
+}
+
+fn document(pinned: Pinned&, which: i64) -> const u8[:] {
+    if which == VEHICLES { return pinned.vehicles; }
+    if which == MANIFEST { return pinned.manifest; }
+    return pinned.placements;
+}
+
+// Assembles the vehicle from the documents' texts; the refusal, empty on success.
+fn assembles(s: sources::Sources&, vehicles_text: const u8[:], manifest_text: const u8[:], placements_text: const u8[:],
+             placements_path: const u8[:]) -> u8[] {
+    var vehicles_doc:   json::Node[>..] = [];
+    var vehicles_dec:   u8[>..]         = [];
+    var manifest_doc:   json::Node[>..] = [];
+    var manifest_dec:   u8[>..]         = [];
+    var placements_doc: json::Node[>..] = [];
+    var placements_dec: u8[>..]         = [];
+    let vehicles, vehicles_err = json::parse(vehicles_text, vehicles_doc, vehicles_dec);
+    let manifest, manifest_err = json::parse(manifest_text, manifest_doc, manifest_dec);
+    let placements, placements_err = json::parse(placements_text, placements_doc, placements_dec);
+    guard vehicles && manifest && placements else {
+        return str("a mutation does not parse: ", vehicles_err, manifest_err, placements_err);
+    }
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var refusal: u8[>..] = [];
+    fn assemble() {
+        assembly::assemble(a, meshes, s, assembly::Documents { vehicles: vehicles, manifest: manifest, placements: placements,
+                                                                placements_path: placements_path }, VEHICLE);
+    }
+    exception::try<u8[]>(assemble) { message => refusal.append(message); };
+    return refusal;
+}
+
+// Appends the JSON document at `path`, written again compactly, so a mutation's anchor has one spelling.
+fn compact(out: u8[>..]&, path: const u8[:]) {
+    var text: u8[>..] = [];
+    guard read_file(path, text) else { abort(str("cannot read ", path)); }
+    var doc:     json::Node[>..] = [];
+    var decoded: u8[>..]         = [];
+    let root, err = json::parse(text, doc, decoded);
+    guard root else { abort(str(path, ": ", err)); }
+    json::format_node(out, root);
+}
+
+fn formatted(node: json::Node&) -> u8[] {
+    var out: u8[>..] = [];
+    json::format_node(out, node);
+    return out;
+}
+
+fn replaced(text: const u8[:], from: const u8[:], to: const u8[:]) -> u8[] {
+    guard find(text, from) >= 0 else { abort(str("the anchor ", from, " is not in ", text)); }
+    var out: u8[>..] = [];
+    format_replaced(out, text, from, to);
+    return out;
+}
+
+fn first(array: json::Node?) -> json::Node& {
+    guard array else { abort("an anchor array is missing"); }
+    json::each(array) { child => return child; };
+    abort("an anchor array is empty");
+}
+
+fn found(array: json::Node?, id: const u8[:]) -> json::Node& {
+    let node = assembly::find_by_id(array, id);
+    guard node else { abort(str("no anchor ", id)); }
+    return node;
+}
+
+fn string(node: json::Node&, key: const u8[:]) -> u8[] {
+    let value, ok = json::as_string(json::member(node, key));
+    guard ok else { abort(str("an anchor has no ", key)); }
+    return value;
 }
 
 fn matches(name: const u8[:], p: mass::Properties, expected: json::Node?) {

@@ -96,38 +96,50 @@ struct Library {
     placements:      const u8[:], // the placements file, for messages
 }
 
+// The documents a vehicle is assembled from, parsed: skelly's registry (vehicles.json), the release's
+// manifest, and the vehicle's placements, which `placements_path` names in messages. The sidecars and
+// models they name are read from the pinned packs.
+struct Documents { vehicles: json::Node&, manifest: json::Node&, placements: json::Node&, placements_path: const u8[:] }
+
 // Assembles `vehicle` of skelly's registry `vehicles` (vehicles.json, parsed) into `a`, its meshes into
 // `meshes`. Throws a message naming the file and the field it refuses.
 fn load(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, vehicles: json::Node&, vehicle: const u8[:]) {
-    guard vehicle.len <= 64 else { exception::throw(str("vehicle id ", vehicle, " is too long")); }
-    a.vehicle.append(vehicle);
-
     var manifest_text: u8[>..]         = [];
     var manifest_doc:  json::Node[>..] = [];
     var manifest_dec:  u8[>..]         = [];
     let manifest .= parsed(sources::manifest_path(s), MANIFEST, manifest_text, manifest_doc, manifest_dec);
-
-    let manifest_vehicle .= by_id(content::member(manifest, "", "vehicles"), vehicle,
-                                  str(MANIFEST, ": vehicles has no ", vehicle));
-    let manifest_scope = str(MANIFEST, ": vehicles[", vehicle, "].");
-    let placements = str(sources::pack_dir(s, text(manifest_vehicle, manifest_scope, "pack")), "/",
-                         relative(manifest_vehicle, manifest_scope, "path"));
+    let placements = placements_path(s, manifest, vehicle);
     var placements_text: u8[>..]         = [];
     var placements_doc:  json::Node[>..] = [];
     var placements_dec:  u8[>..]         = [];
     let site_root .= parsed(placements, "", placements_text, placements_doc, placements_dec);
-    let placements_scope = str(placements, ": ");
-    content::only_keys(site_root, placements_scope, ["sites"]);
+    assemble(a, meshes, s, Documents { vehicles: vehicles, manifest: manifest, placements: site_root,
+                                       placements_path: placements }, vehicle);
+}
 
+// Where the manifest says `vehicle`'s placements are.
+fn placements_path(s: sources::Sources&, manifest: json::Node&, vehicle: const u8[:]) -> u8[] {
+    let entry .= by_id(content::member(manifest, "", "vehicles"), vehicle, str(MANIFEST, ": vehicles has no ", vehicle));
+    let scope = str(MANIFEST, ": vehicles[", vehicle, "].");
+    return str(sources::pack_dir(s, text(entry, scope, "pack")), "/", relative(entry, scope, "path"));
+}
+
+// Assembles `vehicle` from documents already read, as `load` does.
+fn assemble(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, docs: Documents, vehicle: const u8[:]) {
+    guard vehicle.len <= 64 else { exception::throw(str("vehicle id ", vehicle, " is too long")); }
+    a.vehicle.append(vehicle);
+    let placements_scope = str(docs.placements_path, ": ");
+    content::only_keys(docs.placements, placements_scope, ["sites"]);
     let lib = Library {
         sources:         s,
-        items:           content::member(vehicles, str(VEHICLES, ": "), "items"),
-        models:          content::member(vehicles, str(VEHICLES, ": "), "models"),
-        manifest_models: content::member(manifest, str(MANIFEST, ": "), "models"),
-        sites:           content::member(site_root, placements_scope, "sites"),
-        placements:      placements,
+        items:           content::member(docs.vehicles, str(VEHICLES, ": "), "items"),
+        models:          content::member(docs.vehicles, str(VEHICLES, ": "), "models"),
+        manifest_models: content::member(docs.manifest, str(MANIFEST, ": "), "models"),
+        sites:           content::member(docs.placements, placements_scope, "sites"),
+        placements:      docs.placements_path,
     };
-    let blueprint .= blueprint_of(vehicles, vehicle);
+    distinct_sites(lib);
+    let blueprint .= blueprint_of(docs.vehicles, vehicle);
     let blueprint_scope = blueprint_scope_of(vehicle);
     content::only_keys(blueprint, blueprint_scope, ["id", "name", "fittings"]);
     json::each(content::member(blueprint, blueprint_scope, "fittings")) { f => fit(a, meshes, lib, f, blueprint_scope); };
@@ -137,6 +149,22 @@ fn load(a: Assembly&, meshes: glb::Meshes&, s: sources::Sources&, vehicles: json
 // skelly's registry, parsed into the caller's buffers.
 fn registry(s: sources::Sources&, text: u8[>..]&, doc: json::Node[>..]&, decoded: u8[>..]&) -> json::Node& {
     parsed(sources::vehicles_path(s), VEHICLES, text, doc, decoded)
+}
+
+// Each site's id is its own, so each fitting is compared with the one site that places it: with two,
+// the second would escape comparison however it differed.
+fn distinct_sites(lib: Library) {
+    var ids: Name[>..] = [];
+    json::each(lib.sites) { site =>
+        let scope = str(lib.placements, ": sites[", ids.len, "].");
+        let id = name(site, scope, "id");
+        for seen in ids {
+            guard seen != id else { exception::throw(str(lib.placements, ": sites[", id, "] is given twice")); }
+        }
+        var kept: Name = "";
+        kept.append(id);
+        ids.push(kept);
+    };
 }
 
 fn blueprint_of(vehicles: json::Node&, vehicle: const u8[:]) -> json::Node& {
@@ -215,7 +243,8 @@ fn fit(a: Assembly&, meshes: glb::Meshes&, lib: Library, f: json::Node&, bluepri
 }
 
 // A site of the release that the blueprint does not fit must name no skelly part: the fluids, which skelly
-// counts as vessel contents. One that names a part is a fitting the two sources disagree on.
+// counts as vessel contents. One that names a part is a fitting the two sources disagree on. With site ids
+// distinct and each fitting compared with its own site, fittings and skelly's sites pair one to one.
 fn check_site(a: Assembly&, lib: Library, site: json::Node&) {
     let scope = str(lib.placements, ": sites[", text(site, str(lib.placements, ": a site's "), "id"), "].");
     content::only_keys(site, scope, SITE_KEYS);
