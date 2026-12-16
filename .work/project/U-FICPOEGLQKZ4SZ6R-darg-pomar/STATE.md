@@ -65,3 +65,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: S2 finalize (#29) back with its agent after astra's review; the showcase criterion asked of the owner (drive-calls/pomar-s2-showcase); S4 (U-CZPIW4VEQATBJEAG) opened, its design waits for a slot
 - 2026-12-16 drive: S4 design (#31) in astra review (ten owner questions; Goose S4 found 240 Hz necessary); #27 one Medium left; #28 four-way weld and seam-edge test; #30 contact frame fix
 - 2026-12-16 drive: W0-W4 (#27) and capsule (#30) merged and closed; S3 mesh and S4 design back in fixes; S4 owner sheet out
+- 2026-12-16 drive: S4 design merged (3f22c02), held on the owner's sheet; per-sub-step impulse (#32) narrowed after review; W8-W12 started; S3 mesh in re-review 5
