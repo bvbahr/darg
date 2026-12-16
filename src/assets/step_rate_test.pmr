@@ -266,11 +266,11 @@ fn is_within_budget(cost: *Cost) -> bool {
     let mut allocator = mut arena.allocator()
     let shipped = step_rate_fixture::config_at(step_rate::CHOSEN)
     for height in landing_fixture::HEIGHTS {
-        let under = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, landing_fixture::SINK_BOUND - 0.001)
+        let under = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.049)
         assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds from ${height} m")
-        let at = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, landing_fixture::SINK_BOUND)
+        let at = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.05)
         assert(at.failures == 0, "a sink at the bound failed ${at.failures} bounds from ${height} m")
-        let over = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, landing_fixture::SINK_BOUND + 0.001)
+        let over = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.05001)
         assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds from ${height} m")
         let failed = over.first_failed orelse panic("no bound failed")
         assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::candidate_name(&mut allocator, shipped, height)), "the bound that failed is ${failed}")
@@ -303,29 +303,31 @@ fn test_the_pin_of_the_ridge_miss_holds_only_an_overshoot_of_the_give_up_to_its_
 
 // The cap itself is the last figure the pin holds, and just over it fails.
 fn test_the_pin_of_the_ridge_miss_holds_its_cap_inclusively() {
-    assert(bump_fixture::report_of_a_pinned_miss(CONTROL_RIDGE_MISS_MOST, CONTROL_RIDGE_MISS_MOST).failures == 0, "35 mm is the cap and holds")
-    assert(bump_fixture::report_of_a_pinned_miss(CONTROL_RIDGE_MISS_MOST + 0.0001, CONTROL_RIDGE_MISS_MOST).failures > 0, "just over the cap fails")
+    // the figures written out, so that a change of the cap's constant fails here
+    assert(bump_fixture::report_of_a_pinned_miss(0.035, CONTROL_RIDGE_MISS_MOST).failures == 0, "35 mm is the cap and holds")
+    assert(bump_fixture::report_of_a_pinned_miss(0.03501, CONTROL_RIDGE_MISS_MOST).failures > 0, "35.01 mm is over the cap and fails")
 }
 
 // The launch's travel is judged up to 2.5 mm inclusive, and a standing start's up to 2 mm inclusive: the bound itself passes
 // and a tenth of a millimetre over it fails, the one judge the rig's tests and the gate share.
 fn test_the_travel_of_a_launch_and_of_a_standing_start_is_judged_up_to_its_bound_inclusively() {
+    // the readings are the owner's figures written out; the bounds are the production constants, so changing one fails here
     let launch   = step_rate_fixture::LAUNCH_TRAVEL_MOST
     let standing = step_rate_fixture::STANDING_TRAVEL_MOST
-    assert(step_rate_fixture::report_of_a_travel_moved(launch, launch).failures == 0, "2.5 mm holds a launch")
-    assert(step_rate_fixture::report_of_a_travel_moved(launch + 0.0001, launch).failures == 1, "2.6 mm fails a launch")
-    assert(step_rate_fixture::report_of_a_travel_moved(standing, standing).failures == 0, "2 mm holds a standing start")
-    assert(step_rate_fixture::report_of_a_travel_moved(standing + 0.0001, standing).failures == 1, "2.1 mm fails a standing start")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.0025, launch).failures == 0, "2.5 mm holds a launch")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.00251, launch).failures == 1, "2.51 mm fails a launch")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.002, standing).failures == 0, "2 mm holds a standing start")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.00201, standing).failures == 1, "2.01 mm fails a standing start")
 }
 
 // The shipped rate's ridge asks structure, at most 30 mm past the stroke's end and at most 30 degrees of lean, and no stop
 // reached: each bound passes at its limit and fails just over it, and a stop 36 mm short passes.
 fn test_the_shipped_ridge_holds_its_overshoot_and_its_lean_up_to_their_bounds_inclusively() {
     let lean = step_rate_fixture::RIDGE_LEAN_MOST
-    assert(bump_fixture::report_of_a_ridge_held(0.03, lean, lean).failures == 0, "30 mm past and 30 degrees hold")
+    assert(bump_fixture::report_of_a_ridge_held(0.03, 30.0, lean).failures == 0, "30 mm past and 30 degrees hold")
     assert(bump_fixture::report_of_a_ridge_held(-0.036, 10.86, lean).failures == 0, "36 mm short holds: no attainment is asked")
-    assert(bump_fixture::report_of_a_ridge_held(0.031, 10.0, lean).failures == 1, "31 mm past fails on the overshoot alone")
-    assert(bump_fixture::report_of_a_ridge_held(0.0, lean + 0.1, lean).failures == 1, "30.1 degrees fails on the lean alone")
+    assert(bump_fixture::report_of_a_ridge_held(0.03001, 10.0, lean).failures == 1, "30.01 mm past fails on the overshoot alone")
+    assert(bump_fixture::report_of_a_ridge_held(0.0, 30.01, lean).failures == 1, "30.01 degrees fails on the lean alone")
 }
 
 // How far past the stroke's end the 4x4's travel may go at 60/4 before the pinned miss is worse than found (31.7 mm), with a

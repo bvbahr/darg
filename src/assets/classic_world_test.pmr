@@ -142,8 +142,9 @@ fn report_of_a_rest_depth(depth: f32) -> scenario_fixture::Report {
 }
 
 fn test_a_tyre_resting_in_the_ground_is_judged_up_to_1_25_mm_inclusively() {
-    assert(report_of_a_rest_depth(PENETRATION_BOUND).failures == 0, "1.25 mm holds")
-    assert(report_of_a_rest_depth(PENETRATION_BOUND + 0.0001).failures == 1, "1.35 mm fails")
+    // the owner's figures, written out so that a change of the bound's constant fails here
+    assert(report_of_a_rest_depth(0.00125).failures == 0, "1.25 mm holds")
+    assert(report_of_a_rest_depth(0.00126).failures == 1, "1.26 mm fails")
 }
 
 // The control: a share computed for the other side of each axle is a car that leans, so the bound above says something.
