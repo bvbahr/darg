@@ -354,7 +354,8 @@ fn heading_at(run: Run&, seconds: f32) -> f32 {
 
 // G4b (a): ice (0.12) on the left and dry (0.9) on the right at full throttle from rest, forward for 5 s and in
 // reverse for 3 s, in each differential, at the game's step.
-//  - Physical invariants: the open differential's two torques are equal on every step (`|τ_L − τ_R| = 0`); at
+//  - Physical invariants: the open differential's two torques are equal on every step (`|τ_L − τ_R| = 0`); a locked
+//    axle's wheels turn together (differing at most 1.8 rad/s, against 368 with the lock bypassed); at
 //    0.5 s, with the tyres still on their slabs, the locked differential's heading is above the open's going
 //    forward (the dry wheel's drive turns the car towards the ice) and below it in reverse.
 //  - Calibrations of the Coulomb tyre: open |heading| ≤ 1.5° at 0.5 s (probe +0.57°, reverse −0.21°) and ≤ 2°,
@@ -378,6 +379,8 @@ fn splits_the_grip_left_and_right(r: rig::Rig) {
         harness::check(str("G4b a: the tyres are on their slabs at 0.5 s, locked, ", direction), on_the_slabs(motion::at_time(locked_run.trace, 0.5)));
         let h_open = heading_at(open_run, 0.5);
         let h_locked = heading_at(locked_run, 0.5);
+        harness::within(str("G4b a: the locked front axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[FRONT_LOCK], 0.0, 10.0);
+        harness::within(str("G4b a: the locked rear axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[REAR_LOCK], 0.0, 10.0);
         harness::measure(str("G4b a: heading at 0.5 s, open, ", direction, ", degrees"), h_open);
         harness::measure(str("G4b a: heading at 0.5 s, locked, ", direction, ", degrees"), h_locked);
         harness::within(str("G4b a: open heading at 0.5 s, ", direction, ", degrees"), h_open, -1.5, 1.5);
