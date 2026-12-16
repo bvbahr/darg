@@ -465,7 +465,7 @@ A new element is covered by adding it; no test edit.
 **Friction check.** On each flat grip slab (dry, wet, loose, ice lanes and the dirt), give the cube (friction 1.0) 8 m/s
 along +z from rest; measure the stopping distance d. It must be within 10 percent of v^2 / (2 mu_eff g), with mu_eff
 from the world's mixing rule (the single expression the test changes if the rule does). Reports the measured values
-as well, so W and S4 learn what Box3D does. The slab lengths (200 m) exceed the 33 m and 27 m the dry/ice need.
+as well, so W and S4 learn what Box3D does. The slab lengths (200 m) exceed the 3.6 m and 27 m the dry/ice need.
 
 **Camera and target tests (pure)**
 - `camera::advance` with scripted commands: 1 s of `move.z = 1` at `move_speed` 12 moves 12 m along the heading; `fast`
