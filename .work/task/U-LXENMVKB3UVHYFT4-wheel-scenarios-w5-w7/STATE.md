@@ -15,19 +15,18 @@ success_criteria:
 # task/wheel-scenarios-w5-w7
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+The wheel-joint fixture's DESIGN asks of the box car what steering, bumps and a grip change do; W5 to W7 are the scenarios that show whether the joint wheels corner and ride as the milestone needs, and where they do not, as figures the owner can judge.
 
 ## Scope
-In: TODO
-Out: TODO
+In: W5.1 to W5.3, W6 runs 1 to 3 and W7 with its `b3Shape_SetFriction` variant, as headless tests on the shipped box car; the binding of `b3Shape_SetFriction` and `b3Shape_GetFriction`.
+Out: W6.0 (the filter, its own fixture), W8 onward, any change to the wheel model.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+Every bound is DESIGN's, never widened; a miss DESIGN does not explain is pinned (`scenario_fixture::known_to_miss`) and its figures are in Evidence. The whole car's ground force is `car::resultant`: where DESIGN says the sum over the four wheels of the normal impulses, the resultant's normal component is that sum, since a wheel's own normal impulse is not measured on a rolling car (L-RYTTODLW7RUPMK4I). W7's patch is not DESIGN's slab: DESIGN's is entered at 1.3 s, before the `before` window begins at 1.5 s, and 12 m of the car's way is 2 s in which the car has slowed under the patch's limit. The patch is laid where a run on plain ground has the front axle at 1.75 s, 12 m across and 8 m deep, with four slabs of ground around it that overlap nothing.
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+All scenarios are written and green (three known failures pinned). Push, open the draft PR into pomar, astra review; the owner judges W5.3's speed loss and the three pinned figures.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -38,6 +37,8 @@ TODO: what is already true, what must stay true, resources available.
 - W6.1 box car 3 m/s over 0.10 m ridge: hub peak rise 0.1022 to 0.1034 m (bound 0.085-0.115); travel past static 0.031 to 0.048 (bound <= 0.115); left/right peaks differ 1e-5 and 2e-5 m (5 mm); rear vs front 0.0166 m (0.03); tub clearance 0.161 m (>= 0.10); pitch 2.85 deg (< 4); no chassis-wheel contact; speed 3.0 to 1.67, lost 1.33 m/s, 44 % (bound only no gain); 2 s after the rear left the ridge: height 4.3 mm off static, travel rate 8e-5 m/s, 2 crossings (<= 3)
 - W6.2 box car 0.20 m ridge at 15 m/s: stroke's end 0.2621 m, peak travel overshoots it by 0.0151 m (bound -5 mm to +30 mm); all states finite; peak hub off its line 0.198 m recorded, 3e-5 m after 2 s past the ridge (< 5 mm); the car is launched (hub up to 0.726 m over static) and loses 8.13 of 15 m/s
 - W6.3 box car 2 m/s diagonal 0.06 m steps (Steps are slabs 0.6 m wide, 3 m long, rear step a wheelbase behind the front): tilt 1.74 deg (< 6); the other two wheels keep 0.629 of static load once rocked to rest, against the springs' 0.517 (recorded, no bound); KNOWN FAILURE pinned: the least share any wheel keeps is 0.0 at 3.98 s (FR unloaded while the car rocks onto the steps), bound >= 0.10 throughout; 0.15 m recorded: the coasting car does not climb it, hubs rise 0.076 and 0.075 m only, tilt 4.16 deg, the car stops and rolls back (-0.45 m/s, z 4.3 m)
+- W7 patch (front axle at its edge at 1.75 s on plain ground, 12 m x 8 m of friction 0.4, ground slabs around it): before window 0.15 s, lateral 0.983 of the bicycle's 3.53 m/s2 (bound 0.7-1.05); on window 0.80 s with all four wheels on the patch only; no 6-step window above 0.789 of the 3.04 limit (bound 1.2); yaw peak 1.04 of the steady 0.604 rad/s (< 1.5); roll 1.99 deg (< 12); side-slip at the end of recovery 2.6 deg (< 5); angular velocity 0.63 rad/s (< 3). KNOWN FAILURE pinned: the on-window mean is 0.782 of the limit, bound [0.8, 1.2]; the earlier entries (1.5 s: 0.801, 1.8 s: 0.780) and W5.3's 0.78 of mu g say the same: the joint-wheel car's whole-car lateral reach is about 0.78-0.80 of mu N whatever the geometry
+- W7 variant (ground friction 1.0 to 0.4 at 2.0 s with b3Shape_SetFriction): reads back 0.4; the step after the switch used 0.767 of the new grip, the six after 0.787 (bound 1.05); lateral 0.2 to 1.0 s after the switch 0.849 of the new limit (bound 0.8-1.2, passes); roll 1.96 deg
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -49,6 +50,8 @@ TODO: what is already true, what must stay true, resources available.
 - [ ] learning: a joint-wheel car at 12 m/s, steer 0.5 reaches only 0.61 of mu N sideways in the first 1.5 s, 0.75 in the next (whole-car momentum), so it understeers into its slide and DESIGN's [0.8, 1.05] over the first 1.5 s is not met
 - [ ] learning: a coasting box car at 3 m/s loses 44 % of its speed over a 0.10 m ridge and at 15 m/s 54 % over 0.20 m (launched 0.7 m): sphere wheels meet the ridge's vertical face as a blow, which S5b's kerbs will feel
 - [ ] learning: W6.3's 'every wheel keeps >= 10 % throughout' is not met: the car's rocking onto the steps unloads a wheel to zero for a sample, though the settled share (0.63) is above the 0.52 the springs give
+- [ ] learning: W7's geometry as DESIGN gives it cannot show a slide: the slab is entered at 1.3 s, before the before window, and the car, which loses 0.4 m/s a second in a corner, is under the patch's limit by 2 s; the patch must be laid by where the car is, as the fixture does
+- [ ] learning: the box car's whole-car lateral reach is 0.78-0.80 of mu g in W5.3 and W7 alike (never above 0.886 of mu N in any 6-step window), so DESIGN's [0.8, 1.2] and [0.8, 1.05] sit on the edge; whether S3's tyres need a cornering model is the owner's call
 
 ## Log
 - 2026-12-16 initialized
@@ -57,3 +60,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 W5.1 to W5.3 as headless tests (turn_fixture, lateral_fixture, theory_fixture additions, known_to_miss in scenario_fixture); W5.3 reach bound pinned as a known failure
 - 2026-12-16 W6 runs 1 to 3 as headless tests (bump_fixture); W6.3's throughout load bound pinned as known failure
 - 2026-12-16 wheel::bears_on and bears_only_on, scenario_fixture::any_wheel_on and every_wheel_only_on shared by the brake, bump and grip fixtures
+- 2026-12-16 W7 as headless tests (grip_change_fixture): the patch and the b3Shape_SetFriction variant; the patch's on-window mean pinned as a known failure

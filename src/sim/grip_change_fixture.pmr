@@ -1,0 +1,287 @@
+// W7, a grip change mid-corner (W, DESIGN.md "W7 Grip change mid-corner"): that a car cornering at 0.59 of its limit on grip
+// that drops to 0.4 of it slides outward at the new limit and no more, and is back to the road's grip when it leaves it; and
+// that a friction switched at run time reaches the next step's contacts.
+//
+// The car's lateral acceleration is the whole car's, from its horizontal momentum, as W5.3's is (`lateral_fixture`). The windows
+// are the wheels' own: which shape each bears on, each step, not a time after entry.
+//
+// DESIGN's slab "12 m wide from the arc's centre + 6 m onward" is entered by the car at 1.3 s, before its `before` window
+// begins at 1.5 s, and it is 12 m of the car's way, 2 s of it, in which the car has slowed to where its arc asks less than the
+// patch's limit and no longer slides. So the patch is laid where the car would be at `ENTRY_AT`, found by a run on plain
+// ground, and is `PATCH_DEPTH` deep across the car's way: long enough for all four wheels to be on it for the on window, short
+// enough that the car is still above the speed at which the patch's limit is the more it asks. The ground around it is four
+// slabs that butt against it and against each other and overlap nothing, W3.4's reason for one shape each.
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/car_spec"
+import "sim/car"
+import "sim/lateral_fixture"
+import "sim/physics_world"
+import "sim/scenario_fixture"
+import "sim/theory_fixture"
+import "sim/turn_fixture"
+import "sim/wheel"
+
+let SPEED: f32          = 6.5
+let PATCH_FRICTION: f32 = 0.4
+let PATCH_SIDE: f32     = 12.0
+let PATCH_DEPTH: f32    = 8.0
+// The car's front axle is at the patch's edge this long after the command, where a run on plain ground has it.
+let ENTRY_AT: f32    = 1.75
+let RUN: f32         = 9.0
+let BEFORE_FROM: f32 = 1.5
+// The on window starts this long after the last wheel arrives, and must be at least this long.
+let ARRIVAL_SETTLES: f32  = 0.2
+let ON_LEAST: f32         = 0.3
+let RECOVERY_SECONDS: f32 = 1.0
+
+// The curvature the bicycle gives of the car's arc.
+fn curvature_of(spec: *car_spec::CarSpec) -> f32 {
+    return theory_fixture::bicycle_curvature(spec, turn_fixture::CORNER_STEER * car::full_lock_tangent(spec))
+}
+
+// Where the car's front axle is in a sample, on the road.
+fn front_axle_at(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> vecmath::Vec3 {
+    return sample.at + vecmath::rotate(sample.turn, vecmath::Vec3(0.0, 0.0, spec.axles.front.z))
+}
+
+// A slab of ground level with y = 0 over the road's x and z ranges.
+#alloc fn lay_ground(world: *physics_world::PhysicsWorld, x_from: f32, x_to: f32, z_from: f32, z_to: f32, friction: f32) -> box3d::ShapeId {
+    let centre = vecmath::Vec3(0.5 * (x_from + x_to), -1.0, 0.5 * (z_from + z_to))
+    return #alloc scenario_fixture::add_slab(world, centre, vecmath::Vec3(0.5 * (x_to - x_from), 1.0, 0.5 * (z_to - z_from)), friction)
+}
+
+let FAR: f32 = 500.0
+
+// The patch of friction `PATCH_FRICTION` whose near edge, across the car's way towards -x, is at `edge` and which is centred on
+// `centre_z`, with the ground's four slabs around it; the patch's shape.
+#alloc fn lay_patch(world: *physics_world::PhysicsWorld, edge: f32, centre_z: f32, ground_friction: f32) -> box3d::ShapeId {
+    let x_from = edge - PATCH_DEPTH
+    let x_to   = edge
+    let z_from = centre_z - (0.5 * PATCH_SIDE)
+    let z_to   = centre_z + (0.5 * PATCH_SIDE)
+    let _south = #alloc lay_ground(world, -FAR, FAR, -FAR, z_from, ground_friction)
+    let _north = #alloc lay_ground(world, -FAR, FAR, z_to, FAR, ground_friction)
+    let _west  = #alloc lay_ground(world, -FAR, x_from, z_from, z_to, ground_friction)
+    let _east  = #alloc lay_ground(world, x_to, FAR, z_from, z_to, ground_friction)
+    return #alloc lay_ground(world, x_from, x_to, z_from, z_to, PATCH_FRICTION)
+}
+
+// The car begun rolling at `SPEED` on a world whose ground the caller has laid.
+#alloc fn begin(vehicle: car::Vehicle, world: physics_world::PhysicsWorld, config: scenario_fixture::Config) -> scenario_fixture::Scenario {
+    let scenario = #alloc scenario_fixture::Scenario.stand_on(world, vehicle, config, 0.0)
+    #alloc scenario_fixture::roll(&scenario, SPEED)
+    return scenario
+}
+
+// ---- the windows --------------------------------------------------------------------------------------------------------------
+
+// The samples each window of a crossing runs between, by index, the first and the last of each.
+struct Windows {
+    found:         bool,   // whether all four wheels were on the patch and nothing else
+    before_first:  int,
+    before_last:   int,
+    on_first:      int,
+    on_last:       int,
+    exit_last:     int,
+    recovery_last: int,
+}
+
+fn Windows.of(trace: Array[scenario_fixture::Sample], patch: box3d::ShapeId) -> Windows {
+    let mut windows = Windows(found = false, before_first = lateral_fixture::index_at(trace, BEFORE_FROM), before_last = 0, on_first = 0, on_last = 0, exit_last = 0, recovery_last = 0)
+    let mut touched = false
+    for index in 0..trace.len() {
+        if scenario_fixture::any_wheel_on(trace[index], patch) {
+            if not touched {
+                set touched             = true
+                set windows.before_last = index
+            }
+            set windows.exit_last = index
+        }
+    }
+    for index in windows.before_last..trace.len() {
+        if scenario_fixture::every_wheel_only_on(trace[index], patch) {
+            let mut last = index
+            while ((last + 1) < trace.len()) and scenario_fixture::every_wheel_only_on(trace[last + 1], patch) {
+                set last = last + 1
+            }
+            set windows.found    = true
+            set windows.on_first = lateral_fixture::index_at(trace, trace[index].time + ARRIVAL_SETTLES)
+            set windows.on_last  = last
+            break
+        }
+    }
+    set windows.recovery_last = lateral_fixture::index_at(trace, trace[windows.exit_last].time + RECOVERY_SECONDS)
+    return windows
+}
+
+// ---- what is asked of the car ------------------------------------------------------------------------------------------------
+
+let BEFORE_LOW: f32     = 0.7
+let BEFORE_HIGH: f32    = 1.05
+let ON_LOW: f32         = 0.8
+let ON_HIGH: f32        = 1.2
+let YAW_PEAK_SHARE: f32 = 1.5
+let ROLL_MOST: f32      = 12.0
+let SLIP_END_MOST: f32  = 5.0
+let SPIN_MOST: f32      = 3.0
+
+// The mean of a reading of the car's yaw rate's size over the samples from `first` to `last`.
+fn mean_yaw(trace: Array[scenario_fixture::Sample], first: int, last: int) -> f32 {
+    let mut total: f32 = 0.0
+    for index in first..(last + 1) {
+        set total = total + abs(lateral_fixture::yaw_rate(trace[index]))
+    }
+    return total / f32(last - first + 1)
+}
+
+fn peak_yaw(trace: Array[scenario_fixture::Sample], first: int, last: int) -> f32 {
+    let mut peak: f32 = 0.0
+    for index in first..(last + 1) {
+        set peak = max(peak, abs(lateral_fixture::yaw_rate(trace[index])))
+    }
+    return peak
+}
+
+fn peak_roll_degrees(trace: Array[scenario_fixture::Sample], first: int) -> f32 {
+    let mut peak: f32 = 0.0
+    for index in first..trace.len() {
+        set peak = max(peak, abs(scenario_fixture::roll_of(trace[index])))
+    }
+    return scenario_fixture::degrees(peak)
+}
+
+fn peak_spin(trace: Array[scenario_fixture::Sample], first: int) -> f32 {
+    let mut peak: f32 = 0.0
+    for index in first..trace.len() {
+        set peak = max(peak, vecmath::length(trace[index].spin))
+    }
+    return peak
+}
+
+// The whole car's mean lateral acceleration over the samples from `first` to `last`, and the bicycle's at the speed it kept.
+fn lateral_over(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, first: int, last: int) -> lateral_fixture::Window {
+    return lateral_fixture::Window.over(trace, spec, first, last - first)
+}
+
+// ---- W7, a patch of lower grip on the arc ------------------------------------------------------------------------------------
+
+fn turning(spec: *car_spec::CarSpec) -> [car::WHEELS]wheel::WheelCommand {
+    return car::wheel_commands(spec, turn_fixture::coasting_turn(turn_fixture::CORNER_STEER))
+}
+
+// The car turning for `seconds` on `world`.
+#alloc fn run_turning(allocator: *mut mem::Allocator, vehicle: car::Vehicle, world: physics_world::PhysicsWorld, config: scenario_fixture::Config, seconds: f32) -> scenario_fixture::Run {
+    let spec = vehicle.spec
+    let mut scenario = #alloc begin(vehicle, world, config)
+    let trace = #alloc scenario_fixture::run(mut allocator, &mut scenario, turning(&spec), seconds)
+    return scenario_fixture::Run(scenario = scenario, trace = trace)
+}
+
+// Where the car's front axle is `ENTRY_AT` seconds after the command on plain ground: the patch is laid there.
+#alloc fn entry_point(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: scenario_fixture::Config) -> vecmath::Vec3 {
+    let spec  = vehicle.spec
+    let world = #alloc scenario_fixture::create_world(mut allocator, config)
+    let run   = #alloc run_turning(mut allocator, vehicle, world, config, ENTRY_AT)
+    let at    = front_axle_at(&spec, scenario_fixture::last(run.trace))
+    scenario_fixture::destroy(&run.scenario)
+    return at
+}
+
+// The patch's limit on the car's lateral acceleration: the whole car's weight at the tyre's friction on the patch's.
+fn patch_limit(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    return theory_fixture::grip_acceleration(spec, gravity, PATCH_FRICTION)
+}
+
+// The car's lateral acceleration over a window, as a share of the patch's limit.
+fn share_of_limit(window: lateral_fixture::Window, spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    return lateral_fixture::inward_acceleration(window, theory_fixture::total_mass(spec)) / patch_limit(spec, gravity)
+}
+
+pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let config    = scenario_fixture::Config.standard()
+    let curvature = curvature_of(&spec)
+    let entry     = #alloc entry_point(&mut allocator, vehicle, config)
+    let world     = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
+    let patch     = #alloc lay_patch(&world, entry.x, entry.z, config.ground_friction)
+    let run       = #alloc run_turning(&mut allocator, vehicle, world, config, RUN)
+    let trace     = run.trace
+    let gravity   = run.scenario.gravity
+    let windows   = Windows.of(trace, patch)
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::check(&mut report, "W7 all four wheels were on the patch and nothing else", windows.found)
+
+    let before = lateral_over(trace, &spec, windows.before_first, windows.before_last)
+    scenario_fixture::record("W7 before window in seconds", before.seconds)
+    scenario_fixture::record("W7 the bicycle's lateral acceleration there in m/s^2", curvature * before.squared)
+    scenario_fixture::within(&mut report, "W7 before: the lateral acceleration as a share of the bicycle's", lateral_fixture::inward_acceleration(before, theory_fixture::total_mass(&spec)) / (curvature * before.squared), BEFORE_LOW, BEFORE_HIGH)
+
+    let patched = lateral_over(trace, &spec, windows.on_first, windows.on_last)
+    scenario_fixture::record("W7 the patch's limit in m/s^2", patch_limit(&spec, gravity))
+    scenario_fixture::within(&mut report, "W7 on: the length of the window in seconds", patched.seconds, ON_LEAST, 1.0e9)
+    scenario_fixture::known_to_miss(&mut report, "W7 on: the lateral acceleration as a share of the patch's limit", share_of_limit(patched, &spec, gravity), ON_LOW, ON_HIGH)
+    let scan = lateral_fixture::Scan.over(trace, &spec, windows.on_first, windows.on_last, car_spec::tyre_friction(&spec) * PATCH_FRICTION)
+    scenario_fixture::within(&mut report, "W7 on: the most any window of six steps gave, as a share of the patch's limit", scan.inward / patch_limit(&spec, gravity), 0.0, ON_HIGH)
+
+    let steady = mean_yaw(trace, windows.before_first, windows.before_last)
+    scenario_fixture::record("W7 the steady yaw rate before the patch in rad/s", steady)
+    scenario_fixture::within(&mut report, "W7 exit and recovery: the peak yaw rate as a share of the steady one before", peak_yaw(trace, windows.on_last, windows.recovery_last) / steady, 0.0, YAW_PEAK_SHARE)
+    scenario_fixture::within(&mut report, "W7 the greatest roll in degrees from the start of the before window", peak_roll_degrees(trace, windows.before_first), 0.0, ROLL_MOST)
+    scenario_fixture::within(&mut report, "W7 the side-slip at the end of recovery in degrees", scenario_fixture::degrees(abs(lateral_fixture::slip_angle(trace[windows.recovery_last]))), 0.0, SLIP_END_MOST)
+    scenario_fixture::within(&mut report, "W7 the greatest angular velocity in rad/s", peak_spin(trace, windows.before_first), 0.0, SPIN_MOST)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// ---- W7 variant, the ground's friction switched at run time ------------------------------------------------------------------
+
+let SWITCH_AT: f32    = 2.0
+let SWITCHED_RUN: f32 = 4.0
+// The grip the next step's contacts used is the new friction's, to within the same twentieth W5.3 allows a window.
+let NEXT_STEP_GRIP: f32 = 1.05
+// The window the switched ground is measured over: as long as the patch's on window.
+let SWITCHED_FROM: f32    = 0.2
+let SWITCHED_SECONDS: f32 = 0.8
+
+// The samples of `first` followed by those of `second` after its starting one, which is `first`'s last.
+#alloc fn joined(allocator: *mut mem::Allocator, first: Array[scenario_fixture::Sample], second: Array[scenario_fixture::Sample]) -> Array[scenario_fixture::Sample] {
+    let mut trace = Array[scenario_fixture::Sample].with_cap(mut allocator, first.len() + second.len() - 1)
+    mut trace.extend(mut allocator, first)
+    for index in 1..second.len() {
+        mut trace.push(mut allocator, second[index])
+    }
+    return trace
+}
+
+pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let config = scenario_fixture::Config.standard()
+    let world  = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
+    let ground = #alloc scenario_fixture::add_ground(&world, -500.0, 1100.0, config.ground_friction)
+    let mut scenario = #alloc begin(vehicle, world, config)
+    let before = #alloc scenario_fixture::run(&mut allocator, &mut scenario, turning(&spec), SWITCH_AT)
+    #unsafe box3d::shape_set_friction(ground, PATCH_FRICTION)
+    let after    = #alloc scenario_fixture::run(&mut allocator, &mut scenario, turning(&spec), SWITCHED_RUN)
+    let trace    = #alloc joined(&mut allocator, before, after)
+    let gravity  = scenario.gravity
+    let friction = #unsafe box3d::shape_get_friction(ground)
+    scenario_fixture::destroy(&scenario)
+    let switch = before.len() - 1
+    let grip   = car_spec::tyre_friction(&spec) * PATCH_FRICTION
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::check(&mut report, "W7 variant: the ground's friction reads back as it was set", abs(friction - PATCH_FRICTION) < 1.0e-6)
+    let next = lateral_fixture::Window.over(trace, &spec, switch, 1)
+    scenario_fixture::within(&mut report, "W7 variant: the grip the step after the switch used, as a share of the new friction's", lateral_fixture::grip_used(next, grip), 0.0, NEXT_STEP_GRIP)
+    let soon = lateral_fixture::Window.over(trace, &spec, switch, lateral_fixture::WINDOW_STEPS)
+    scenario_fixture::within(&mut report, "W7 variant: the grip the six steps after the switch used, as a share of the new friction's", lateral_fixture::grip_used(soon, grip), 0.0, NEXT_STEP_GRIP)
+    let from     = lateral_fixture::index_at(trace, trace[switch].time + SWITCHED_FROM)
+    let switched = lateral_over(trace, &spec, from, from + lateral_fixture::steps_in(SWITCHED_SECONDS, config.step_hz))
+    scenario_fixture::within(&mut report, "W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share of the new limit", share_of_limit(switched, &spec, gravity), ON_LOW, ON_HIGH)
+    scenario_fixture::within(&mut report, "W7 variant: the greatest roll in degrees", peak_roll_degrees(trace, lateral_fixture::index_at(trace, BEFORE_FROM)), 0.0, ROLL_MOST)
+    scenario_fixture::finish(&report)
+}
