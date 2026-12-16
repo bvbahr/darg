@@ -8,7 +8,7 @@ Wave A also waits on three small pieces that W is the first to need:
 - S3's world waits on the world settings and the friction rule;
 - S4 waits on the handbrake.
 
-They go first, in a PR of their own, so the others are not held behind the scenarios. Owner questions 1 and 2 below shape that PR and are ruled before it starts.
+They go first, in a PR of their own, so the others are not held behind the scenarios. Owner question 1 (where the world settings live) shapes that PR and is ruled before it starts.
 
 ## Approach
 
@@ -17,16 +17,20 @@ They go first, in a PR of their own, so the others are not held behind the scena
 **Physics import boundary: one audited surface, fail-closed.**
 - **What it allows.** src/sim may import `darg::physics`, the binding, and nothing that reaches a device, a renderer, the filesystem, a clock or a thread (D-F3G7J4PTL2L7V7IN).
 - **One list, read by both checks.** The Box3D functions darg may bind are one audited list (cue: a `physics` section of toolchain/sim-boundary.json). Permission comes from the list, never from what happens to be declared. The source check and the compiled check both read it (L-CYPAOLSEX5DWXX3O), so they cannot disagree, and a function newly declared in the binding is refused until it is read and listed.
+- **Where foreign declarations are refused.** The rule covers the simulation and the binding, the two trees the game's simulation is built from. src/tests keeps the foreign test helpers B declares for its probes (the layout, friction and by-value tests' `darg_*` functions in physics/probe), which the simulation cannot reach.
   - `mise-tasks/boundary` (source):
-    - `extern`/`@cname` stays refused everywhere except src/physics, and there it is allowed only for names on the list;
+    - `extern`/`@cname` stays refused in src/sim, as S1 has it;
+    - in src/physics it is allowed only for names on the list;
     - a listed name the binding no longer declares is refused too, so the list cannot go stale;
     - a module declared as `darg::physics` or below it, outside src/physics, is refused, so no file joins the binding from elsewhere;
-    - src/physics is scanned against the same forbidden roots, and every S1 syntax refusal (builtins, aliases, `$embed`, `$$` compile-time reads, string-evaluated names, initializers and finalizers) still holds there apart from the listed externs.
-  - `mise-tasks/sim-symbols` (compiled): compiles src/sim with src/physics. The undefined C symbols it accepts are libm, the allocator and exactly the listed Box3D functions; any other foreign name fails.
-- **Refused by name, whatever the list says:**
+    - src/physics is scanned against the same forbidden roots, and every S1 syntax refusal (builtins, aliases, `$embed`, `$$` compile-time reads, string-evaluated names, initializers and finalizers) still holds there apart from the listed externs;
+    - src/sim may not import a test module, as S1's allowlist already holds.
+  - `mise-tasks/sim-symbols` (compiled): compiles src/sim with src/physics. The undefined C symbols it accepts are libm, the allocator and exactly the listed Box3D functions; any other foreign name fails, a test helper's among them.
+- **Refused by name, whatever the list says.** A list that names one of these is itself refused by both checks, so a listing cannot admit them:
   - the contact filter and pre-solve callback (D-PV3AU6XJN4FGTJT5);
   - the clock, threading and timing calls in base.h: `b3GetTicks`, `b3GetMilliseconds`, `b3GetMillisecondsAndReset`, `b3Yield`, `b3Sleep`;
   - the file and debug calls: `b3DynamicTree_Save`, `b3DynamicTree_Load`, `b3DumpHeightData`, `b3LoadHeightField`, the recording calls (`b3CreateRecording` to `b3LoadRecordingFromFile`), `b3World_GetProfile`, `b3World_GetCounters` and the `b3World_Dump*` calls.
+- **Why it is one fail-closed list and not a choice for the owner.** The PLAN asks that the simulation reach nothing that touches a device, a renderer or the filesystem. Goose's shape, the package imported whole and held only by the forbidden roots, fails open: a newly declared clock or file call would pass unseen. So it cannot meet that requirement and is not offered. Pomar's shape, one list of the binding's declarations, is the one this design takes. A narrower list of what src/sim alone may call would be an engineering refinement with no access policy of its own for the owner to rule, so it is left out until a call needs it.
 - **The library's own reach, recorded rather than hidden.**
   - Clock: Box3D reads the clock internally for profiling.
   - Threads: it starts its own threads only when workerCount > 1 and no task callback is given.
@@ -35,13 +39,19 @@ They go first, in a PR of their own, so the others are not held behind the scena
 - **Negative tests.**
   - Source cases in `mise-tasks/boundary-test`:
     - each forbidden root reached from src/sim directly, and through a module under src/physics;
-    - an extern outside src/physics;
+    - an extern in src/sim;
     - an unlisted name inside src/physics;
     - a listed name left undeclared;
     - a `darg::physics` module declared outside src/physics;
-    - an S1 syntax refusal placed inside src/physics.
-  - Compiled cases in `mise-tasks/sim-symbols-test`: a binding that compiles a call to an unlisted Box3D function, and one that compiles a call to a refused one (`b3GetTicks`), each failing on its symbol and not only on the import.
-  - Positive case: src/sim importing the binding passes.
+    - an S1 syntax refusal placed inside src/physics;
+    - a src/sim module importing a test module that holds a foreign helper.
+  - Compiled cases in `mise-tasks/sim-symbols-test`. The check keeps only what a `darg.sim.*` root reaches and drops the rest (its version script and section collection), so each case calls the offending function from an exported simulation function, or the call would vanish before the check reads it:
+    - a sim root calling an unlisted Box3D function through the binding;
+    - a sim root calling a test helper's foreign function.
+  - Conflicting-policy cases, in both test tasks: a list that names `b3GetTicks` as permitted, with a sim root calling it. Both checks refuse it, which shows the by-name refusal holds even when the name is listed.
+  - Positive cases:
+    - src/sim importing the binding passes both checks;
+    - the test target still builds and runs with B's foreign helpers (`mise run test`).
 - **Build.** project.json moves src/physics into the shared sources, and the game links Box3D as the tests do.
 
 **World settings and one world constructor.**
@@ -52,10 +62,10 @@ They go first, in a PR of their own, so the others are not held behind the scena
   - installs `physics::product_friction` (D-G56RCNKVLOCELJNC).
 
   Installing the callback per world by convention, as B does now, silently falls back to Box3D's default rule at any call site that forgets.
-- **It is the only route, and a check holds that.** `physics::create_world` and `physics::world_set_friction_callback` may be named only in src/sim/world.c3 and in the test files listed as binding tests. A negative test shows a call from another file failing the check. The listed binding tests keep their raw access, which they need:
-  - B's friction tests: default mixing, installation after creation, and the thread-recording callback;
-  - B's 400-box worker probe;
-  - W3.4's default-mixing control, which resets the callback on a world the constructor made.
+- **It is the only route, and a check holds that.** Two prohibitions, each with its own short exception list, and each tested on its own:
+  - **Raw world creation.** `physics::create_world` may be named only in src/sim/world.c3, in the binding's own declaration, and in B's binding controls that need a world the constructor would not make, all in physics_friction_tests.c3: the default-mixing world, installation after creation, and the 400-box worker probe (`threads_the_rule_ran_on`). Ordinary tests move onto the constructor, among them B's car world in physics_world_tests.c3 (its `build`), which takes the constructor with sleep and workers overridden.
+  - **Callback replacement.** `physics::world_set_friction_callback` may be named only in the binding's own declaration, in B's friction controls in physics_friction_tests.c3 (installation after creation, the thread-recording callback), and in W3.4's default-mixing control, which resets the callback on a world the constructor made.
+  - Negative tests: a raw `create_world` in W3.4's control file is refused, as W3.4 needs only the reset; a callback replacement in an ordinary test is refused; a raw creation in an ordinary test is refused.
 - **Testing the rule.** A test builds a world through the constructor and shows a 0.4 patch under a 0.775 tyre mixing to 0.31.
 - **One shared step.** The game's step (rate and sub-steps from the shipped content) is reached through one shared entry. physics_step.c3's typed `SUB_STEPS` and `game_world_def()` are replaced by the constructor and that entry, so no test copies the game's numbers (D-WLIIH7NBQGAYV46D).
 - **Test overrides.** A test that needs another rate, sub-step count, worker count, sleep or continuous setting copies the validated settings and overrides the field. It never fills a world definition itself.
@@ -73,7 +83,9 @@ They go first, in a PR of their own, so the others are not held behind the scena
   - W3.2's full pedal is gated on "the lighter rear locks, the other three roll". Only an off-centre mass has a lighter rear.
   - W2.1's centred control is a copy with the centre moved onto the midline and each corner's load share worked again (D-DU42U7DAXOV6LMZ7).
   A symmetric car would have neither, and changing what W3.2 judges would change the gate, not its prediction. If the box car fails either gate at its threshold, the failure goes to the owner with its run.
-- **Geometry.** The rest is a test fixture: one chassis body of boxes, four sphere tyres of the tyre's radius (D-LSGJGT7RDXZBPSIH), and joint frames rotated so frame A's x is chassis up and frame B's z is the axle (L-7GPZS5R3EZML2HV3). `collideConnected` stays false, with no group filters (D-L4XFPUD4MV7OZTA5). The tub's size and the fender probes are owner question 3.
+  - Worked from the golden figures (the chassis's corner shares split along and across the car, a disc wheel's inertia of 1.87 kg m², rolling resistance 0.015, the whole car's centre 0.641 m high), the full pedal brakes at 5.51 m/s². In that dive the lighter rear, the left, holds 813 N m against its 850 N m pedal. That is 4.5 % over under Goose's form and 1.2 % over with pomar's spin-inertia term, so the prediction is "locks" under either. The heavier rear holds 887 N m. W computes these in its theory from the fixture and prints them; the figures here are only the design's check that the gate is reachable.
+- **Geometry.** The rest is a test fixture: one chassis body of boxes, four sphere tyres of the tyre's radius (D-LSGJGT7RDXZBPSIH), and joint frames rotated so frame A's x is chassis up and frame B's z is the axle (L-7GPZS5R3EZML2HV3). `collideConnected` stays false, with no group filters (D-L4XFPUD4MV7OZTA5).
+- **Which historical collision geometry the chassis keeps is owner question 2**, ruled before the shared fixture is built in PR 2, since every scenario after it runs on that fixture. The golden figures give mass, centres, inertia and wheel positions, not a body width, so each candidate tub is a surrogate for the 4x4's body. Goose's tests at d4e4fb3 run on the 4x4's own many-box body, and pomar's box car has a centred mass. Neither line's figures therefore compare one to one with this fixture's, whichever tub it keeps.
 - **The tyre's friction** is read from skelly's content, as D-G56RCNKVLOCELJNC requires: the mean of `wheel_205r16`'s lateral and longitudinal peaks, in the pinned vehicles.json that `mise run vehicle-sources` verifies. The figures are not copied into darg. S2 owns the vehicle reader. W coordinates with S2 before PR 2: it uses S2's reader if it has landed, and otherwise adds a minimal verified reader of that one item, which S2 then takes over. How the tests reach the cache while reading no file at run time is part of that coordination.
 - **The spring's hertz** is converted from the body frequency through the joint's reduced mass. Every value is derived in code from cited figures, so a test fails if a figure drifts.
 
@@ -100,24 +112,24 @@ The tests see only the seam, the chassis and the commands. That is what lets S4 
 
 ### Scenarios W0 to W12
 
-This inventory is the slice's working detail. Each line is a Goose test at d4e4fb3 carried onto the box car, with the gate and rate the Gate matrix in STATE.md fixes. "Gated" asserts; "measured" prints beside it. Pomar's inputs on the same Box3D revision enter only where the owner rules for them (Owner questions).
+This inventory is the slice's working detail. Each line is a Goose test at d4e4fb3 carried onto the box car, with its observables, setup and gates, at the rate the Gate matrix in STATE.md fixes. "Gated" asserts; "measured" prints beside it. Parity fixes the Goose scenarios with their gates, so pomar's different measures on the same Box3D revision run only as supplementary evidence beside them (see "Settled by parity"). Replacing a Goose measure or setup would be reopening parity, not a neutral choice.
 
 | W | Goose source | Carried here |
 |---|---|---|
 | W0 | wheel_axis_tests | joint axes and signs through B's frames: slide on A's x, spin on B's z, steer on A's x, positive command to the right |
 | W1 | rest_tests | settle on the spring theory; loads summing to the weight; ring-down at 2 Hz and 0.7; sleep and wake; the slope held by the handbrake, and the free roll |
 | W2 | drive_tests | torque to force; the spin clamp and `allowFastRotation`; squat; traction limit at `mu g`; W2.1 drift at the game's step, the 60 Hz run and the centred control measured; W2.1 spin lead gated at both rates (60 Hz 0.15, the game's step 0.03); W2.5 road-speed drop gated at the game's step (0.01 m), 60 Hz measured |
-| W2.4 | drive_tests | the engine's curve, gearbox and pulling away: the 4x4's drivetrain, which the box car does not have; owner question 7 |
-| W3 | brake_tests | W3.1 locked stop and dive; W3.2 the lag at 0.8 of the pedal at both rates and the full pedal at both rates; W3.3 handbrake; W3.4 patch under the product rule, the default-mixing control measured |
+| W2.4 | drive_tests | the engine's curve, gearbox and pulling away: the 4x4's drivetrain, which the box car does not have. Who carries it is owner question 5; the gate stays mandatory wherever it lands |
+| W3 | brake_tests | W3.1 locked stop and dive. W3.2 at both rates: the lag under the grip at 0.8 of the pedal, together with its separate assertion that the lighter rear's 0.8 pedal torque is under its grip torque in the dive; and the full pedal. W3.3 handbrake. W3.4 a 2 mm raised patch under the product rule, its windows set by the chassis's position, and the default-mixing control measured |
 | W4 | (folded into W2 and W3) | the evidence for the friction rule |
-| W5 | steering_tests | standstill steer; kinematic corner against the bicycle model; limit cornering |
-| W6 | bump_tests | ridge travel; the joint filter against the tub and probes; the stop run; crossed ground |
-| W7 | grip_tests | the 0.35 patch mid-corner and the switched ground, both gated at 0.35 |
+| W5 | steering_tests | W5.1 standstill steer, the inner wheel's angle against its Ackermann target. W5.2 kinematic corner against the bicycle model, the loaded rear wheels' steering error gated at 0.05 degrees. W5.3 limit cornering: acceleration across the travel from per-step velocities as a share of `mu g`, gated [0.6, 1.1]; rear steering error at most 0.5 degrees; roll; speed lost |
+| W6 | bump_tests | ridge travel; the joint filter against the tub and probes; the stop run; W6.3 crossed ground with Goose's paired gates: the lightest wheel's share of its static load at the 0.08 m lift within [0.02, the sag's `1 - lift / 2 sag` + 0.05], the 0.15 m share between 0 and the 0.08 m one, the car's tilt under 6 degrees while it is read; loads are the manifold readings averaged over 12 steps, as Goose reads them |
+| W7 | grip_tests | the 0.35 patch mid-corner and the switched ground, both gated at 0.35. W7.1 windows come from the wheel hubs, over the patch and within a tyre's radius of it, not the chassis's position. Gated: the mean lateral acceleration on the patch as a share of its limit [0.8, 1.2], and as a share of the plain ground's [0.5, 0.88] |
 | W8 | landing_tests | drops of 0.1, 0.5 and 2.0 m across hold hertz 30/60/120 and sub-steps 2/4/8; no energy gained |
 | W9 | stability_tests | the drive over steps 1/15 to 1/240 by sub-steps 1/4/8; the 1 ms cell with 1 sub-step; rest at 1 ms; signed zeros told apart; the repeat and the 1-against-4-workers comparison |
 | W10 | wheel_shape_tests | sphere against hulls; the tyre's rolling resistance as drag |
 | W11 | obstacle_tests | 0.05 m wall, 0.02 m strip, 0.25 m step, continuous collision on and off |
-| W12 | tilt_tests | tilt table against `t / 2h` |
+| W12 | tilt_tests | tilt table in 5 degree steps to 55: stable at 30 degrees, with drift under 0.05 m; tips by 55; the first stepped angle over, as a share of the static `t / 2h` angle, within [0.8, 1.0] |
 
 **Rates.**
 - The game steps at 240 Hz in 8 sub-steps (D-WLIIH7NBQGAYV46D). "The game's step" in a gate means the rate and sub-steps read from the shipped content through the one entry.
@@ -136,15 +148,35 @@ This inventory is the slice's working detail. Each line is a Goose test at d4e4f
   - W2 traction limit, `mu g`;
   - W3.1 stopping distance `v^2 / 2 mu g` and its dive;
   - W3.2 the grip torque at the lighter rear against the pedal, which decides which wheels can lock;
-  - W3.3 the rear-lock deceleration under the load transfer;
+  - W3.3 the rear-lock deceleration under the load transfer, `mu (rear share) g / (1 + mu h / L)` with whole-car figures, the same formula on both lines;
   - W3.4 the patch under the product, `0.775 x 0.4`, and its deceleration; and the default-mixing control's prediction, the geometric mean `sqrt(0.775 x 0.4) g`, printed beside the control's measured figure;
   - W5.3 the limit lateral acceleration;
   - W7 the patch's `0.775 x 0.35` limit;
   - W12 the slab's friction, chosen so the product still cannot slide.
-- W3.2's lag at 0.8 of the pedal stays its own assertion, as Goose has it (0.2 at 60 Hz, 0.1 at the game's step). It does not depend on which load-transfer theory the owner picks.
+- W3.2's two assertions at 0.8 of the pedal stay as Goose has them, at both rates:
+  - the lighter rear's 0.8 pedal torque is under its grip torque in the dive;
+  - the spin lag is within 0.2 at 60 Hz and 0.1 at the game's step.
 - Predictions that do not depend on the tyre are not recomputed: spring, ring-down, torque to force, kinematic curvature, drops and tilt angle.
 
-**Goose learnings, each claim tied to a named test.** A claim counts as confirmed only when its test passes on this line. One this line contradicts becomes a learning of its own, with the test.
+### Settled by parity
+"What parity fixes" holds the Goose scenarios with their gates, so where pomar measured differently W keeps Goose's observable and gate. Pomar's measure runs beside only where it adds evidence, and is never gated. None of these is put to the owner, since replacing a Goose measure or setup would reopen parity. If the Goose measure proves unreliable on this line (a window contaminated, a reading invalid), that is a gate failing, and it goes to the owner with its run.
+- **W6.3 load.**
+  - Gated: Goose's paired gates on the manifold load (table above).
+  - Beside it: pomar's one-sub-step contact reference, which pomar used to assert its 0.06 m step, as supplementary evidence of the per-wheel load.
+  - Not gated: pomar's load from the whole car's momentum with a suspension estimate per wheel (pomar's D-VYULNJ4BUTLR2Q4U). It is an estimate in place of the per-wheel reading Goose's gates are set on.
+- **Lateral (W5.3, W7).**
+  - Goose gates acceleration from per-step velocities: across the travel in W5.3, and the window mean on the patch in W7.
+  - Pomar's W5.3 figure is a different observable, the sideways impulse as a share of `mu` times the normal impulses (pomar's L-RGJ7VACAYVPQBW65). It is printed beside W5.3 as such, not as an acceleration.
+- **Patches (W3.4, W7).**
+  - Kept: Goose's 2 mm raise, with W3.4's windows from the chassis's position and W7's from the wheel hubs.
+  - Beside them: a contact-occupancy count printed for each window, which shows whether a wheel off the patch touched it. A 2 mm raise is inside Box3D's 5 mm slop and 20 mm speculative distance.
+  - Pomar's flush butt-joined slabs bring a seam a wheel can catch on, so they are not added.
+- **W12.**
+  - Gated: Goose's 5 degree steps, the stability and drift at 30 degrees, and the first stepped angle over against theory.
+  - Beside them: pomar's step-then-bisect angle, as a finer measured figure.
+- **W9 workers.** Pomar's many-contact comparison runs beside W9 (see Workers).
+
+**Goose learnings, each claim tied to a named test.** A claim counts as confirmed only when its named measurement passes on this line. One this line contradicts becomes a learning of its own, with the test. Each row is a solver property or a driving observation W measures. A figure the learnings give for the 4x4 alone, such as its solid axles' articulation, is not claimed by W.
 
 | Claim (learning) | Test that confirms or contradicts it |
 |---|---|
@@ -152,6 +184,8 @@ This inventory is the slice's working detail. Each line is a Goose test at d4e4f
 | spring on the reduced mass; ring at 1.87 Hz and 0.69 (L-7G…) | W1 ring-down |
 | spin clamp at a quarter turn per step (L-7G…) | W2 the clamp's negative control |
 | doubled warm-start with steering off (L-7G…) | W2 constant drive with steering off, measured, against the steered wheels' 1.000 |
+| zero-limit steering holds loaded rear wheels within 0.07 degrees (L-7G…) | W5.2 and W5.3 rear steering error, gated at 0.05 and 0.5 degrees |
+| spin runs ahead of the road by about 9 % at 60 Hz and 1.5 % at 240 Hz (L-7G…) | W2.1 spin lead at both rates |
 | `b3Joint_GetConstraintForce` is stale against the manifold load (L-7G…) | W1 at rest: the joint force against the manifold sum, both printed |
 | manifold `totalNormalImpulse` overcounts about twice over a step (L-7G…) | W1 at rest: the total over the step against the weight, measured |
 | a rolling wheel reads zero load on its last sub-step while grounded (L-7G…) | W2 coasting: the last sub-step's impulse against separation < 0, counted |
@@ -160,13 +194,19 @@ This inventory is the slice's working detail. Each line is a Goose test at d4e4f
 | hold hertz 30 to 120 changes no landing; sink by step (L-FPJ7IBNPAAUNB2AN) | W8 matrix |
 | ridge pull off the joint line by step (L-FP…) | W6 15 m/s ridge at both rates |
 | 1 and 4 workers match bit for bit (L-FP…) | W9 determinism |
+| one sub-step is stable but rides off at 30 and 15 Hz (L-FP…) | W9 cells with 1 sub-step at 1/30 and 1/15 s |
+| an off-centre mass creeps round under full throttle, shrinking with the sub-step (L-FP…) | W2.1 drift with the centred control |
 | wall and step with continuous collision on and off (L-FP…) | W11.1 and W11.3 |
 | spinning sink at road speed by rate (L-FP…) | W2.5 |
 | hull wheels lose speed; sphere's rolling resistance is clean drag (L-4PMAVJAW3V3UP36J) | W10 |
-| a slide at the limit is a heavy brake (L-ZKHGBSKAS25GP6BY) | W5.3 |
+| a slide at the limit is a heavy brake: about -20 degrees side-slip, 8.4 of 12 m/s lost in 4.5 s (L-ZKHGBSKAS25GP6BY) | W5.3 side-slip measured, speed lost gated [4, 11] m/s |
 | Ackermann against parallel steering by under 7 points (L-ZK…) | W5.2 parallel control, measured |
-| independent corners leave the lightest wheel little load on crossed ground (L-ZK…) | W6.3 |
-| lateral acceleration from per-step velocity changes (L-ZK…) | W5.3 and W7, per owner question 4b |
+| within 1.2 % of the bicycle's curvature at 5 m/s with a half command (L-ZK…) | W5.2 curvature, gated within 8 % |
+| corners at 0.64 of the bicycle's acceleration at 6.5 m/s (L-ZK…) | W7.1 before the patch, as a share of the bicycle's, gated [0.6, 1.1] |
+| steering lock 0.5 rad on the centreline wheel makes the inner wheel 33.0 degrees (L-ZK…) | W5.1 inner steering target, measured, and the angle reached against it, gated |
+| independent corners leave the lightest wheel little load on crossed ground (L-ZK…) | W6.3 paired gates |
+| lateral acceleration from per-step velocity changes (L-ZK…) | W5.3 and W7 measure it that way |
+| progressive understeer with load (L-ZK…: not established there) | not tested by W; left open |
 
 ### What becomes durable
 The inventory above, the constructor's steps, the binding list and the settings' values are working detail of this slice. They live in code, content and tests, and are dropped with the unit. The harvest keeps reasons, evidence and path or symbol cues: why the surface is a fail-closed list, why one constructor, what each Box3D claim did on this line, and the test or file to look at (PILLARS: durable docs hold only the why).
@@ -183,7 +223,7 @@ The inventory above, the constructor's steps, the binding list and the settings'
   - the wheel seam;
   - the harness;
   - W0 to W12 written against the seam and the spec, so moving them onto the 4x4 swaps the fixture and recomputes the predictions, with the gates unchanged;
-  - W2.4 if the owner places it there;
+  - W2.4, if the owner places it there, as a mandatory gate;
   - the box car, deleted when S4 moves the scenarios.
 
   The 4x4's own checks are S4's: multipart filtering and wheel shape (D-LSGJGT7RDXZBPSIH).
@@ -191,62 +231,49 @@ The inventory above, the constructor's steps, the binding list and the settings'
 
 ## Alternatives considered
 - **Install friction mixing per world by convention** (B's state). Lost, because one forgotten call site gives the default mixing silently, and W3.4 would be the only thing to notice.
-- **Derive the boundary's permission from what the binding declares.** Lost, because any newly declared function would be admitted, the clock and file calls among them.
+- **Derive the boundary's permission from what the binding declares, or import the package whole (Goose).** Lost, because any newly declared function would be admitted, the clock and file calls among them, which the PLAN's boundary does not allow.
+- **Refuse foreign declarations in every tree but src/physics.** Lost, because it would refuse B's test helpers, which the simulation cannot reach anyway.
+- **Replace a Goose measure with pomar's (W6.3 rolling estimate, W5.3 impulse share, flush patches, bisected W12 gate).** Lost, because parity fixes the Goose scenarios with their gates; pomar's measures run beside as evidence.
 - **Keep the world settings as typed constants** in the tests' step entry (B's `SUB_STEPS`). Lost, because the game and the tests would hold two copies.
 - **A C shim to keep Box3D out of the sim's symbol check.** Lost, because the binding is pure C3 by design (B), and the check can read the audited list instead.
 - **A box car symmetric left to right.** Lost, because it can exercise neither W3.2's full pedal nor W2.1's centred control.
 - **Start the scenarios on the 4x4 directly.** Lost, because the 4x4 is S4's. The PLAN has W start from the box car as its regression guard until S4.
 
 ## Owner questions
-Each is a point where the Goose and pomar lines took different paths that W meets, or one only the owner can place. None is decided here, and no option is a default (D-5JO7DWGY6YPT64RZ). Each option states its cost. The sheet is c3-w-questions on the dert shelf (STATE's Next names it).
+Each is a point where the Goose and pomar lines took different paths that W meets and that parity does not already settle, or one only the owner can place. None is decided here, and no option is a default (D-5JO7DWGY6YPT64RZ). Each option states its cost. The sheet is c3-w-questions on the dert shelf (STATE's Next names it).
+
+Settled elsewhere, so not asked:
+- the binding's surface, by the PLAN's boundary (Approach);
+- the measurement divergences, by parity ("Settled by parity").
 
 **Ruled before PR 1**
 
 1. **Where the world settings live.**
-   - a. In content/tuning.json beside `step_hz`, with only the fields darg sets: sub-steps and workers. Cost: when the stand-in's tuning is removed, the settings have to move out of that document; Box3D's other world defaults stay unlisted in content.
-   - b. A content document of their own with every world field (pomar's D-77ZYY7K3P3I5ZF57). Cost: a second loader and document now, and fields that merely repeat Box3D's defaults have to be kept in step with a Box3D bump.
+   - a. In content/tuning.json beside `step_hz` and gravity, with the fields darg sets: sub-steps and workers. Cost: the tuning document carries world, vehicle and input values together under one loader, and Box3D's other world defaults stay unlisted in content. Removing the stand-in's section later does not move them.
+   - b. A world-settings document of its own, with the settings darg chooses (pomar's D-77ZYY7K3P3I5ZF57; pomar's lists gravity, sub-steps, workers, sleep, continuous, maximum linear speed, contact and joint softness). Cost: a second document and loader now, and gravity and the step rate move out of tuning.json, changing S1's loader and its tests.
    - c. Code constants (Goose). Cost: values in code go against the content pillar, so this needs the owner's exception to that pillar; the tests would also need another way to reach the game's figures than through content.
-2. **The binding's surface.**
-   - a. One audited, fail-closed list of the Box3D functions the binding may declare, which src/sim may reach whole. This is pomar's shape: its list is the binding's declarations (pomar's D-SZCMDY3TVLSO7VHX). Cost: each new call S3 or S4 needs is one reviewed list entry.
-   - b. That list, plus a narrower list of what src/sim may call, with the rest test-only. Cost: a second list to keep, and a third check rule; it keeps test-only reads such as `b3Joint_GetConstraintForce` out of the game.
-   - c. Goose's shape: the package imported whole, held only by the forbidden roots. Cost: it fails open. A newly declared function, the clock and file calls among them, is admitted unseen, which this design's boundary criterion does not allow.
+
+**Ruled before PR 2 builds the shared fixture**
+
+2. **Which historical collision geometry the box car's chassis keeps** (W6, W11; every later run is on this fixture). The mass distribution is the golden's either way, and neither tub is the 4x4's body.
+   - a. Goose's W box-car tub (half extents 0.60, 0.30, 2.2, centred at (0, 0.62, -0.2)) and test-only fender probes. Cost: a surrogate that reaches over the tyres, whose spheres come within 0.37 m of the midline. W6's filter check and W11's chassis-reach checks keep the shape the Goose W slice designed them for, but Goose's current figures come from the 4x4's body and are not one-to-one comparable.
+   - b. Pomar's tub (half extents 0.30, 0.30, 2.2 at the same place) and a separate joint-filter fixture (W6.0). Cost: also a surrogate, sized to clear the tyres (0.30 m against 0.37 m). W6's filter check moves to its own fixture, and W11's chassis reach is judged on a narrower body than the one Goose's checks were written for.
 
 **Ruled before the scenario it touches**
-
-3. **The box car's geometry beyond the golden mass distribution** (W6, W11).
-   - a. Goose's tub (half-width 0.60) and test-only fender probes. Cost: the tub is wider than the golden car's body, but W6's filter checks and W11's chassis reach run as Goose states them, so they compare directly with Goose's figures.
-   - b. Pomar's tub (half-width 0.30) and a separate fixture for the joint filter (W6.0). Cost: closer to the 4x4's body, but W6 and W11 then measure a different geometry from Goose's, so a difference cannot be told from the car's.
-4. **How quantities are measured.** Each sub-question takes one method as the gate. The other can still run beside it as measured.
-   - a. Load (W1.1, W6.3).
-     - Manifold normal impulse over the sub-step (Goose). Cost: per-wheel loads, but the last sub-step reads zero on a rolling wheel, so a rolling figure can be invalid.
-     - The whole car's momentum, with a suspension estimate per wheel (pomar's D-VYULNJ4BUTLR2Q4U). Cost: valid on a rolling car, but per-wheel load becomes an estimate and per-wheel friction is unavailable.
-     - Either way, pomar's one-sub-step braking reference can run beside as a diagnostic. It is not a replacement rate.
-   - b. Lateral acceleration (W5.3, W7).
-     - Successive velocities (Goose). Cost: noisy step to step and needs a window, but needs no contact data.
-     - Whole-car momentum against normal impulses (pomar). Cost: ties the figure to contact data and to 4a's choice.
-   - c. Patch isolation (W3.4, W7).
-     - A patch raised 2 mm, windows set by position (Goose). Cost: 2 mm is inside Box3D's 5 mm slop and 20 mm speculative distance, so a wheel off the patch can touch it and contaminate the window.
-     - Flush butt-joined slabs, windows from contact occupancy (pomar). Cost: the seam between slabs can itself disturb a wheel, and windows depend on reading contacts.
-   - d. W12 tilt.
-     - 5 degree steps, the first angle that tips (Goose). Cost: the result is only known to 5 degrees.
-     - Bisection (pomar). Cost: more runs per answer, and the result is not stepped as Goose's is.
-5. **Load transfer theory.** It moves predictions, never thresholds, and these are two separate choices.
-   - a. Squat and W3.1's dive.
-     - The chassis's mass and centre height over the wheelbase (Goose's squat). Cost: it leaves out the wheels' share.
-     - The whole car's `M h / L` (pomar's D-SXW2OFVCDNC5KF5E). Cost: it differs from Goose's prediction, so the two lines' squat and dive figures do not compare directly.
-   - b. W3.2's rear grip torque and W3.3's rear-lock deceleration. Goose already uses whole-car quantities here.
-     - Goose's form. Cost: it overstates the road torque the rear tyre must hold by the wheel's own spin-down torque, on a lock margin of only a few percent.
-     - Pomar's form, which subtracts the wheel's rotational inertia from the road torque. Cost: the prediction differs from Goose's, and the lighter-rear margin it reports differs with it.
-6. **W6.3 slab heights.**
-   - a. Goose's 0.08 and 0.15 m. Cost: 0.15 m is past the spring's sag, so the 10 % floor is a known finding, not a pass.
-   - b. Pomar's 0.06 m. Cost: comparable with pomar but not with Goose, and it no longer probes past the sag.
-7. **Who carries W2.4** (the 4x4's engine curve, gearbox and pulling away).
+3. **The squat and braking-dive prediction** (W2.1 squat, W3.1 dive). The gates keep their form, W2.1's steady pitch within 0.25 degrees of the squat and W3.1's dive pitch within 0.5 to 1.5 times the dive; the prediction they centre on is what moves.
+   - a. The chassis's mass and centre height over the wheelbase (Goose's `squat`, which its W3.1 dive also uses). Cost: it leaves out the load the wheels' own mass moves.
+   - b. The whole car's `M h / L` (pomar's D-SXW2OFVCDNC5KF5E). Cost: the predicted squat and dive differ from Goose's. On the golden figures the transfer per unit of acceleration is 1687 x 0.641 / 2.54 = 426 kg against Goose's 1580.6 x 0.659 / 2.54 = 410 kg, about 4 % more.
+4. **The road torque in W3.2's rear-margin prediction.** W3.3's rear-lock deceleration is the same formula on both lines and is not part of this. The gate stays "the lighter rear locks, the other three roll"; only the printed margin changes.
+   - a. Pomar's form: the pedal torque less the wheel's spin-down torque, `I a / R`. Cost: the printed margin differs from Goose's. On the golden box car the pedal exceeds the lighter rear's grip by 1.2 % rather than 4.5 %, still on the locking side.
+   - b. Goose's form: the whole pedal torque against the grip torque. Cost: it overstates the torque the tyre must hold by about 27 N m on this car, so the margin reads larger than the road sees.
+5. **Who carries W2.4** (the 4x4's engine curve, gearbox and pulling away). Its gate stays mandatory either way; the question is only where it is met.
    - a. S4, with the 4x4's drivetrain. Cost: W leaves that gate uncarried until S4, and the box car's constant drive stands in.
    - b. W, with a drivetrain stand-in on the box car. Cost: W builds a drivetrain S4 replaces, and the gate is then judged on a car that is not the 4x4.
 
 ## Risks & open questions
 - B is not merged yet. PR 1 starts from it.
 - **The boundary** now admits a C library that reads the clock and can start threads internally. The refused list holds only while it covers every call that exposes them; a Box3D bump re-reads it.
-- **The manifold load reading** may not hold at the game's 8 sub-steps, as it did at 60 Hz in 4. W1 shows it, and that is why question 4a matters.
-- **Gates failing on the box car.** Some gates were set on the Goose 4x4 and may not hold on a box car, W3.2 with its thin lighter-rear margin among them. Such a failure goes to the owner with its run.
+- **The manifold load reading** may not hold at the game's 8 sub-steps, as it did at 60 Hz in 4, and a rolling wheel's last sub-step can read zero. W1 and W6.3 show it, with pomar's one-sub-step reference beside as evidence. A W6.3 gate failing for that reason goes to the owner with its run, not to a new measure.
+- **The 2 mm patches** may be touched by a wheel off them, inside Box3D's slop. The occupancy count beside each window shows it, and a contaminated window failing its gate goes to the owner with its run.
+- **Gates failing on the box car.** Some gates were set on the Goose 4x4 and may not hold on a box car, W3.2 with its thin lighter-rear margin among them (1.2 % to 4.5 % on the golden figures). Such a failure goes to the owner with its run.
 - **The tyre reader** depends on S2's timing and on how the tests reach the verified cache; that is coordinated with S2 before PR 2.
