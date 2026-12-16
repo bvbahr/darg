@@ -52,3 +52,4 @@ Done for review: rebase onto c3 when S1 merges; W extends the boundary check so 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 review item 1: the pin check refuses untracked and ignored files in the Box3D sources and fails closed on a git error; pins-test shows it in real repositories with a submodule

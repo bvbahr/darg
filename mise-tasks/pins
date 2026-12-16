@@ -6,7 +6,8 @@ is seen (a deliberate binding fix is recorded as a learning and the digest renew
 the submodule physics/box3d, whose gitlink must be the revision toolchain/box3d.json records and whose checked-out
 sources must be that revision, unmodified. A pin names a full commit hash and never a tag.
 
-Usage: pins [--record | --manifest FILE]   (FILE is a manifest to check in place of toolchain/vendor.json, for the tests)
+Usage: pins [--record | --manifest FILE | --box3d-only]   (FILE is a manifest to check in place of toolchain/vendor.json,
+and --box3d-only checks the submodule alone, in a copy of this file's checkout, both for the tests)
 """
 import hashlib
 import json
@@ -73,8 +74,20 @@ def vendor_problems(record: bool, manifest: Path):
         manifest.write_text(json.dumps(pin, indent=2) + "\n")
 
 
+class GitFailure(Exception):
+    pass
+
+
 def git(*args: str, cwd: Path = ROOT) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
+    """What git prints. A git that cannot run, or that fails, is a failure of the check and never an empty answer,
+    which a check of what is clean would read as clean."""
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    except OSError as error:
+        raise GitFailure(f"git {' '.join(args)} could not run: {error}")
+    if done.returncode != 0:
+        raise GitFailure(f"git {' '.join(args)} failed in {cwd}: {done.stderr.strip()}")
+    return done.stdout.rstrip("\n")
 
 
 def gitlink() -> str | None:
@@ -83,12 +96,21 @@ def gitlink() -> str | None:
     if (ROOT / ".git").exists():
         mode, commit, *_ = [*git("ls-files", "--stage", SUBMODULE).split(), "", ""]
         return commit if mode == "160000" else None
-    return os.environ.get("DARG_BOX3D_GITLINK")
+    return os.environ.get("DARG_BOX3D_GITLINK") or None
 
 
 def box3d_problems():
+    try:
+        yield from box3d_checks()
+    except GitFailure as failure:
+        yield f"{failure}; {SUBMODULE} cannot be shown to be the pinned sources"
+
+
+def box3d_checks():
     """Box3D is pinned by the submodule's gitlink, and toolchain/box3d.json records which revision that must be and
-    where it was read from; the sources the build and the tests use are those at that revision, as pinned."""
+    where it was read from; the sources the build and the tests use are those at that revision, as pinned. A file
+    the revision does not hold counts as a change as much as an edit does: Box3D includes its own headers with
+    quotes, so an extra src/box3d/box3d.h would be read before the pinned one."""
     pin = json.loads(BOX3D.read_text())
     wanted = pin["commit"]
     if not re.fullmatch(r"[0-9a-f]{40}", wanted):
@@ -103,14 +125,22 @@ def box3d_problems():
         have = git("rev-parse", "HEAD", cwd=sources)
         if have != wanted:
             yield f"{SUBMODULE} is at {have}, not {wanted}; run `git submodule update --init {SUBMODULE}`"
-        if git("status", "--porcelain", "--untracked-files=no", cwd=sources):
-            yield f"{SUBMODULE} has modified files; the build and the tests are of the pinned sources only"
+        changes = git("status", "--porcelain", "--untracked-files=all", "--ignored", cwd=sources).splitlines()
+        added = [line[3:] for line in changes if line[:2] in ("??", "!!")]
+        edited = [line[3:] for line in changes if line[:2] not in ("??", "!!")]
+        if edited:
+            yield f"{SUBMODULE} has modified files ({', '.join(edited[:3])}); the build and the tests are of the pinned sources only"
+        if added:
+            yield f"{SUBMODULE} has files the pinned revision does not hold ({', '.join(added[:3])}); the build and the tests are of the pinned sources only"
 
 
 def main(argv):
     record = argv == ["--record"]
     manifest = Path(argv[1]) if argv[:1] == ["--manifest"] and len(argv) == 2 else VENDOR
-    problems = list(compiler_problems()) + list(vendor_problems(record, manifest)) + list(box3d_problems())
+    if argv == ["--box3d-only"]:
+        problems = list(box3d_problems())
+    else:
+        problems = list(compiler_problems()) + list(vendor_problems(record, manifest)) + list(box3d_problems())
     for problem in problems:
         print(f"pins: {problem}")
     return 1 if problems else 0

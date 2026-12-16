@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-#MISE description="Check that the pin check refuses a manifest that lost a binding's entry, holds a wrong digest or names a short commit, and passes the real one"
+#MISE description="Check that the pin check refuses a manifest that lost a binding's entry, holds a wrong digest or names a short commit, and Box3D sources that are not the recorded revision, and passes the real ones"
 """The pin check verifies what the manifest lists, so a manifest that lists less would verify less and pass. Each
 case below is a manifest derived from toolchain/vendor.json, written under DARG_OUT, and the check must refuse it
-naming the fault; the real manifest must pass."""
+naming the fault; the real manifest must pass.
+
+Box3D's sources are shown the same way in repositories built under DARG_OUT, each with a submodule of its own: sources
+edited, sources with a file the revision lacks (tracked or ignored), another commit checked out, a record naming
+another revision, no sources, no gitlink, a git that cannot run, and the hook's copy that has no repository."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PINS = ROOT / "mise-tasks" / "pins"
+BOX3D = ROOT / "toolchain" / "box3d.json"
 WORK = Path(os.environ["DARG_OUT"]) / "pins-test"
 
 
@@ -47,6 +53,129 @@ def run(manifest):
     return subprocess.run([sys.executable, str(PINS), "--manifest", str(manifest)], capture_output=True, text=True)
 
 
+GIT_IDENTITY = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+def git(*args, cwd, env=None):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, env={**os.environ, **GIT_IDENTITY, **(env or {})}).stdout.strip()
+
+
+def commit_all(repository, message):
+    git("add", "-A", cwd=repository)
+    git("commit", "-q", "-m", message, cwd=repository)
+    return git("rev-parse", "HEAD", cwd=repository)
+
+
+def box3d_checkout(name):
+    """A repository of its own that holds what the pin check reads of the real one: the check, the record and a
+    submodule at the revision the record names, a repository of its own with a tracked and an ignored kind of file."""
+    root = WORK / name
+    shutil.rmtree(root, ignore_errors=True)
+    (root / "mise-tasks").mkdir(parents=True)
+    (root / "toolchain").mkdir()
+    shutil.copy2(PINS, root / "mise-tasks" / "pins")
+    sources = root / "physics" / "box3d"
+    (sources / "src" / "box3d").mkdir(parents=True)
+    (sources / "CMakeLists.txt").write_text("project(stand_in)\n")
+    (sources / "src" / "box3d" / "stand_in.h").write_text("int stand_in;\n")
+    (sources / ".gitignore").write_text("*.shadow\n")
+    git("init", "-q", cwd=sources)
+    revision = commit_all(sources, "the pinned sources")
+    record = json.loads(BOX3D.read_text())
+    record["commit"] = revision
+    (root / "toolchain" / "box3d.json").write_text(json.dumps(record))
+    git("init", "-q", cwd=root)
+    git("add", "physics/box3d", "mise-tasks", "toolchain", cwd=root)
+    return root, sources, revision
+
+
+def edit_a_tracked_file(root, sources, revision):
+    (sources / "CMakeLists.txt").write_text("project(edited)\n")
+
+
+def add_an_untracked_header(root, sources, revision):
+    (sources / "src" / "box3d" / "box3d.h").write_text("int shadow;\n")
+
+
+def add_an_ignored_file(root, sources, revision):
+    (sources / "src" / "box3d" / "box3d.shadow").write_text("int shadow;\n")
+
+
+def check_out_another_commit(root, sources, revision):
+    (sources / "NEXT").write_text("next\n")
+    commit_all(sources, "a later commit")
+
+
+def record_another_revision(root, sources, revision):
+    record = json.loads(BOX3D.read_text())
+    record["commit"] = "0" * 40
+    (root / "toolchain" / "box3d.json").write_text(json.dumps(record))
+
+
+def empty_the_submodule(root, sources, revision):
+    shutil.rmtree(sources / "src")
+    (sources / "CMakeLists.txt").unlink()
+
+
+def unstage_the_gitlink(root, sources, revision):
+    git("rm", "-q", "--cached", "-f", "physics/box3d", cwd=root)
+
+
+def pins_box3d(root, env=None):
+    return subprocess.run([sys.executable, str(root / "mise-tasks" / "pins"), "--box3d-only"], cwd=root, capture_output=True, text=True, env={**os.environ, **(env or {})})
+
+
+# name: (edit of the checkout, what the refusal must say); the checkouts are real repositories with a real submodule
+BOX3D_CASES = {
+    "a tracked file is edited": (edit_a_tracked_file, "has modified files (CMakeLists.txt)"),
+    "an untracked header sits beside the pinned ones": (add_an_untracked_header, "src/box3d/box3d.h"),
+    "an ignored file sits beside the pinned ones": (add_an_ignored_file, "src/box3d/box3d.shadow"),
+    "another commit is checked out": (check_out_another_commit, "is at "),
+    "the record names another revision": (record_another_revision, "is pinned at "),
+    "the sources are gone": (empty_the_submodule, "holds no sources"),
+    "the gitlink is not staged": (unstage_the_gitlink, "is pinned at None"),
+}
+
+
+def box3d_failures():
+    failures = []
+    root, sources, revision = box3d_checkout("box3d-clean")
+    result = pins_box3d(root)
+    if result.returncode != 0:
+        failures.append(f"the Box3D sources at their revision were refused: {result.stdout.strip()}{result.stderr.strip()}")
+    else:
+        print("pins check passes Box3D sources that are the recorded revision")
+    for number, (name, (edit, says)) in enumerate(BOX3D_CASES.items()):
+        root, sources, revision = box3d_checkout(f"box3d-case-{number}")
+        edit(root, sources, revision)
+        result = pins_box3d(root)
+        if result.returncode != 1 or says not in result.stdout:
+            failures.append(f"Box3D, where {name}: gave {result.returncode}, not a refusal saying `{says}`: {result.stdout.strip()}{result.stderr.strip()}")
+        else:
+            print(f"pins check refuses Box3D sources where {name}")
+    root, sources, revision = box3d_checkout("box3d-no-git")
+    result = pins_box3d(root, env={"PATH": ""})
+    if result.returncode != 1 or "could not run" not in result.stdout:
+        failures.append(f"Box3D, where git cannot run: gave {result.returncode}, not a refusal saying `could not run`: {result.stdout.strip()}{result.stderr.strip()}")
+    else:
+        print("pins check refuses Box3D sources when git cannot run")
+    # The hook's copy of what is staged has no repository: the gitlink comes from the hook in DARG_BOX3D_GITLINK.
+    root, sources, revision = box3d_checkout("box3d-snapshot")
+    shutil.rmtree(root / ".git")
+    shutil.rmtree(sources / ".git")
+    for name, env, passes, says in (
+        ("the hook names the recorded gitlink", {"DARG_BOX3D_GITLINK": revision}, True, ""),
+        ("the hook names another gitlink", {"DARG_BOX3D_GITLINK": "0" * 40}, False, "is pinned at "),
+        ("the hook names none", {}, False, "is pinned at None"),
+    ):
+        result = pins_box3d(root, env={"DARG_BOX3D_GITLINK": "", **env})
+        if (result.returncode == 0) != passes or (says and says not in result.stdout):
+            failures.append(f"Box3D in a copy without a repository, where {name}: gave {result.returncode}: {result.stdout.strip()}{result.stderr.strip()}")
+        else:
+            print(f"pins check {'passes' if passes else 'refuses'} Box3D sources in a copy without a repository where {name}")
+    return failures
+
+
 def main():
     WORK.mkdir(parents=True, exist_ok=True)
     real = json.loads((ROOT / "toolchain" / "vendor.json").read_text())
@@ -66,6 +195,7 @@ def main():
             failures.append(f"{name}: gave {result.returncode}, not a refusal saying `{says}`: {result.stdout.strip()}{result.stderr.strip()}")
         else:
             print(f"pins check refuses a manifest where {name}")
+    failures += box3d_failures()
     for failure in failures:
         print(f"pins-test: {failure}", file=sys.stderr)
     return 1 if failures else 0
