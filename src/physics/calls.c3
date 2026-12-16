@@ -8,7 +8,7 @@
 //
 // Not bound, on purpose: the contact filter and pre-solve callbacks (D-PV3AU6XJN4FGTJT5), which are
 // b3World_SetCustomFilterCallback and b3World_SetPreSolveCallback; Box3D's own task system is used, so no task
-// callbacks either. Contact data joins this file with the slice that first calls it.
+// callbacks either. Contact data is bound for what a wheel presses on the ground with, and nothing further of it.
 //
 // A function declared here is also named, by its C symbol, in the audited list of toolchain/sim-boundary.json: the
 // simulation may import this module, so the list is what keeps a clock, a file or a thread from it, and a declaration
@@ -48,17 +48,19 @@ extern fn float body_get_mass(BodyId body) @cname("b3Body_GetMass");
 extern fn Pos body_get_world_center(BodyId body) @cname("b3Body_GetWorldCenter");
 extern fn MassData body_get_mass_data(BodyId body) @cname("b3Body_GetMassData");
 extern fn void body_set_mass_data(BodyId body, MassData mass_data) @cname("b3Body_SetMassData");
+// Whether a body may turn faster than Box3D's pi/4 radians a step: a wheel may, and W2's negative control takes it away.
+extern fn void body_allow_fast_rotation(BodyId body, bool flag) @cname("b3Body_AllowFastRotation");
+extern fn bool body_is_fast_rotation_allowed(BodyId body) @cname("b3Body_IsFastRotationAllowed");
 extern fn void body_set_awake(BodyId body, bool awake) @cname("b3Body_SetAwake");
 extern fn bool body_is_awake(BodyId body) @cname("b3Body_IsAwake");
+extern fn CInt body_get_shape_count(BodyId body) @cname("b3Body_GetShapeCount");
+// Writes the ids of the body's shapes into `shapes`, the newest shape first, up to `capacity` of them, and gives back how
+// many it wrote.
+extern fn CInt body_get_shapes(BodyId body, ShapeId* shapes, CInt capacity) @cname("b3Body_GetShapes");
 extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
 // Box3D copies the name, so the caller's string may go; an unnamed body's name is the empty string.
 extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
 extern fn ZString body_get_name(BodyId body) @cname("b3Body_GetName");
-// An upper bound on the contacts `body_get_contact_data` writes for a body: its count includes contacts that are still
-// speculative, and the data holds the manifolds and their impulses that say which press.
-extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactCapacity");
-// Fills `data` with the body's touching contacts, up to `capacity`, and returns how many it wrote.
-extern fn CInt body_get_contact_data(BodyId body, ContactData* data, CInt capacity) @cname("b3Body_GetContactData");
 // Sets the velocity that brings the body to `target` after `time_step`: for a kinematic body, which is moved by its
 // velocity. The result is close and not exact. A body that is already asleep is not woken by a movement whose
 // velocity is below the sleep threshold, and then no target is applied; an awake body is always moved.
@@ -71,6 +73,8 @@ extern fn void body_enable_sleep(BodyId body, bool enable) @cname("b3Body_Enable
 extern fn ShapeDef default_shape_def() @cname("b3DefaultShapeDef");
 // The box's hull is built in the returned value: it is not heap-allocated, and b3DestroyHull is never called on it.
 extern fn BoxHull make_box_hull(float hx, float hy, float hz) @cname("b3MakeBoxHull");
+// A box of half extents `hx`, `hy`, `hz` centred at `offset` and not turned, built in the returned value as make_box_hull's.
+extern fn BoxHull make_offset_box_hull(float hx, float hy, float hz, Vec3 offset) @cname("b3MakeOffsetBoxHull");
 extern fn ShapeId create_sphere_shape(BodyId body, ShapeDef* def, Sphere* sphere) @cname("b3CreateSphereShape");
 extern fn ShapeId create_capsule_shape(BodyId body, ShapeDef* def, Capsule* capsule) @cname("b3CreateCapsuleShape");
 extern fn ShapeId create_hull_shape(BodyId body, ShapeDef* def, HullData* hull) @cname("b3CreateHullShape");
@@ -80,6 +84,9 @@ extern fn MassData compute_capsule_mass(Capsule* capsule, float density) @cname(
 extern fn MassData compute_hull_mass(HullData* hull, float density) @cname("b3ComputeHullMass");
 extern fn void shape_set_friction(ShapeId shape, float friction) @cname("b3Shape_SetFriction");
 extern fn float shape_get_friction(ShapeId shape) @cname("b3Shape_GetFriction");
+// With `update_body_mass` Box3D recomputes the body's mass data from all its shapes, replacing whatever was set on it, and
+// only when the density changes.
+extern fn void shape_set_density(ShapeId shape, float density, bool update_body_mass) @cname("b3Shape_SetDensity");
 // The hull the call allocates is the caller's to free with destroy_hull; null when the points make no hull.
 extern fn HullData* create_cylinder(float height, float radius, float y_offset, CInt sides) @cname("b3CreateCylinder");
 extern fn void destroy_hull(HullData* hull) @cname("b3DestroyHull");
@@ -165,3 +172,18 @@ extern fn void wheel_joint_set_target_steering_angle(JointId joint, float radian
 extern fn float wheel_joint_get_target_steering_angle(JointId joint) @cname("b3WheelJoint_GetTargetSteeringAngle");
 extern fn float wheel_joint_get_steering_angle(JointId joint) @cname("b3WheelJoint_GetSteeringAngle");
 extern fn float wheel_joint_get_steering_torque(JointId joint) @cname("b3WheelJoint_GetSteeringTorque");
+
+// ---- contacts ----
+
+// How many touching contacts the body may have, which sizes the array of get_contact_data.
+extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactCapacity");
+// Fills up to `capacity` of `contact_data` with the body's touching contacts and returns how many it filled; the manifolds each
+// holds are Box3D's own (see ContactData).
+extern fn CInt body_get_contact_data(BodyId body, ContactData* contact_data, CInt capacity) @cname("b3Body_GetContactData");
+
+// ---- reading back what was built ----
+
+// The surface a shape was made with: what a test of a build reads its friction and rolling resistance back from.
+extern fn SurfaceMaterial shape_get_surface_material(ShapeId shape) @cname("b3Shape_GetSurfaceMaterial");
+// How rigidly a joint holds what it holds, as its hertz and damping ratio, written through the two pointers.
+extern fn void joint_get_constraint_tuning(JointId joint, float* hertz, float* damping_ratio) @cname("b3Joint_GetConstraintTuning");

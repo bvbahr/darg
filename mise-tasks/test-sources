@@ -10,4 +10,5 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 # The simulation's sources link Box3D, which is built from the pinned submodule.
 "$tasks/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
-c3c test sources-tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"
+# Arguments after `--` reach the runner, as in `test`.
+c3c test sources-tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib" "$@"

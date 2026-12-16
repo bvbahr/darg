@@ -9,7 +9,8 @@ need it and refused everywhere else in src:
   controls of src/tests/physics_friction_tests.c3 that need a world the constructor would not make (the default-mixing
   world, the post-creation world, and the worker probe whose rule notes its thread);
 - replacing the rule on a world that exists (`world_set_friction_callback`, `b3World_SetFrictionCallback`): the binding's
-  declaration and the post-creation control. A rule given in a definition needs a world made from it, which the first
+  declaration, the post-creation control and W3.4's default-mixing control (src/sources_tests/brake_tests.c3), which resets
+  the rule on a world the constructor made. A rule given in a definition needs a world made from it, which the first
   route already holds to these files.
 
 The names are read with comments blanked and strings kept, since a foreign declaration names Box3D's symbol in a
@@ -27,11 +28,12 @@ SUFFIXES = (".c3", ".c3i", ".c3t")
 CONSTRUCTOR = "sim/world.c3"
 BINDING_CALLS = "physics/calls.c3"
 CONTROLS = "tests/physics_friction_tests.c3"
+BRAKE_CONTROL = "sources_tests/brake_tests.c3"
 
 # (what it is, the pattern naming it, the files, relative to src, that may name it)
 ROUTES = (
     ("creates a world", re.compile(r"\bcreate_world\b|\bb3CreateWorld\b"), {CONSTRUCTOR, BINDING_CALLS, CONTROLS}),
-    ("replaces a world's friction rule", re.compile(r"\bworld_set_friction_callback\b|\bb3World_SetFrictionCallback\b"), {BINDING_CALLS, CONTROLS}),
+    ("replaces a world's friction rule", re.compile(r"\bworld_set_friction_callback\b|\bb3World_SetFrictionCallback\b"), {BINDING_CALLS, CONTROLS, BRAKE_CONTROL}),
 )
 WHERE = "darg::sim::world::create, or one of the controls named in mise-tasks/world-routes"
 
