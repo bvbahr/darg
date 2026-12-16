@@ -24,11 +24,12 @@ fn torque_delivered(steering: bool) -> f32 {
     physics::set_max_spin_torque(p.joint, TORQUE);
     for _ in SECONDS_STEPS { physics::step(p.world, wheel_axis_tests::PROBE_STEP, wheel_axis_tests::PROBE_SUB_STEPS); }
     let inertia = physics::rotational_inertia(p.wheel).cx.x;
-    return physics::angular_velocity(p.wheel).z * inertia / (TORQUE * SECONDS_STEPS * wheel_axis_tests::PROBE_STEP);
+    // The joint's own spin, about the axle as it stands (a steered wheel's axle has turned), against its static chassis.
+    return physics::spin_speed(p.joint) * inertia / (TORQUE * SECONDS_STEPS * wheel_axis_tests::PROBE_STEP);
 }
 
 fn run() {
-    harness::near("W2.0 torque delivered by a steered wheel's motor", torque_delivered(true), 1.0, 0.06);
+    harness::near("W2.0 torque delivered by a steered wheel's motor", torque_delivered(true), 1.0, 0.01);
     // Box3D's wheel joint warm start applies the spin impulse twice when steering is off, so an unsteered
     // wheel at its torque limit gets double. A finding; the seam gives the car's rear wheels steering.
     harness::near("W2.0 torque delivered by an unsteered wheel's motor", torque_delivered(false), 2.0, 0.02);

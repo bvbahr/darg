@@ -6,7 +6,7 @@
 // mass and not the car's, so its hertz is not the body's: a spring of body frequency f on a corner
 // carrying `m_s` has stiffness k = m_s (2 pi f)^2, and the joint reaches that stiffness at
 // sqrt(k / m_eff) / 2 pi hertz. Its damping ratio scales as the square root of the same ratio of masses.
-// W1's ring-down measures whether this holds (src/tests/ride_tests.goose).
+// W1's ring-down measures whether this holds (src/tests/rest_tests.goose).
 
 namespace suspension;
 

@@ -40,10 +40,6 @@ fn run() {
     brakes_on_a_patch(spec);
 }
 
-fn degrees(radians: f32) -> f32 {
-    return radians * 180.0 / PI;
-}
-
 fn locks_and_slides(spec: carspec::Spec) {
     var locking = spec;
     locking.front.pedal_brake_torque = LOCKING_TORQUE;
@@ -62,10 +58,10 @@ fn locks_and_slides(spec: carspec::Spec) {
     let distance = length(stopped.at.p - start.at.p);
     harness::within("W3.1 stopping distance as a share of v^2 / 2 mu g",
                     distance / (ROLL_SPEED * ROLL_SPEED / (2.0 * a)), 0.9, 1.1);
-    harness::within("W3.1 heading change in degrees", abs(degrees(motion::heading(stopped.at))), 0.0, 2.0);
+    harness::within("W3.1 heading change in degrees", abs(motion::degrees(motion::heading(stopped.at))), 0.0, 2.0);
     harness::within("W3.1 lateral displacement", abs(stopped.at.p.x), 0.0, 0.15);
-    let dive = -degrees(theory::squat(spec, a, g));
-    let pitch = degrees(motion::mean(trace, 0.3, 1.2, motion::pitch_of));
+    let dive = -motion::degrees(theory::squat(spec, a, g));
+    let pitch = motion::degrees(motion::mean(trace, 0.3, 1.2, motion::pitch_of));
     harness::within("W3.1 dive pitch in degrees", pitch, dive * 1.5, dive * 0.5);
     let held = scenario::run_held(s, FULL_BRAKE, 2.0);
     harness::within("W3.1 speed 2 s after the stop", motion::speed(held[held.len - 1]), 0.0, 0.02);
@@ -113,7 +109,7 @@ fn brakes_by_the_handbrake(spec: carspec::Spec) {
     harness::measure("W3.3 predicted deceleration", a);
     harness::near("W3.3 deceleration", (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.12);
     var swing: f32 = 0.0;
-    for sample in trace { swing = max(swing, abs(degrees(motion::heading(sample.at)))); }
+    for sample in trace { swing = max(swing, abs(motion::degrees(motion::heading(sample.at)))); }
     harness::within("W3.3 largest heading change in degrees", swing, 0.0, 15.0);
 }
 

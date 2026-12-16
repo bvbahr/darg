@@ -63,11 +63,14 @@ fn rolls_free(spec: carspec::Spec, sides: i64) {
         count += 1.0;
     }
     let last = trace[trace.len - 1];
-    harness::measure(str(name, "speed lost, share"), 1.0 - motion::speed(last) / COAST_SPEED);
+    let lost = 1.0 - motion::ground_speed(last) / COAST_SPEED;
+    harness::measure(str(name, "speed lost over the ground, share"), lost);
+    harness::measure(str(name, "heading turned in degrees"), motion::heading(last.at) * 180.0 / PI);
     harness::measure(str(name, "vertical acceleration RMS"), sqrt(sum / count));
     // The hulls are measured only: a 32-gon loses 74% and a 16-gon all of it (the design's bound was 3%).
     if sides == 0 {
-        harness::within(str(name, "speed lost, share"), 1.0 - motion::speed(last) / COAST_SPEED, 0.0, 0.03);
+        harness::within(str(name, "speed lost over the ground, share"), lost, 0.0, 0.03);
+        harness::within(str(name, "heading turned in degrees"), abs(motion::heading(last.at)) * 180.0 / PI, 0.0, 0.5);
         harness::within(str(name, "vertical acceleration RMS"), sqrt(sum / count), 0.0, 0.5);
     }
 }
@@ -88,9 +91,9 @@ fn steers_at_a_standstill(spec: carspec::Spec, sides: i64) {
 fn drags_by_rolling_resistance(spec: carspec::Spec) {
     let gravity = scenario::Config {}.gravity;
     let trace = coast(shaped(spec, 0, RESISTANCE));
-    let decel = (COAST_SPEED - motion::speed(trace[trace.len - 1])) / COAST_SECONDS;
+    let decel = (COAST_SPEED - motion::ground_speed(trace[trace.len - 1])) / COAST_SECONDS;
     harness::measure("W10.3 sphere with rolling resistance 0.015: deceleration", decel);
     harness::within("W10.3 sphere with rolling resistance 0.015: share of the predicted g * 0.015", decel / (RESISTANCE * gravity), 0.7, 1.3);
     let hull = coast(shaped(spec, 32, RESISTANCE));
-    harness::measure("W10.3 32-gon with rolling resistance 0.015: deceleration", (COAST_SPEED - motion::speed(hull[hull.len - 1])) / COAST_SECONDS);
+    harness::measure("W10.3 32-gon with rolling resistance 0.015: deceleration", (COAST_SPEED - motion::ground_speed(hull[hull.len - 1])) / COAST_SECONDS);
 }

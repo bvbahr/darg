@@ -15,6 +15,7 @@ import suspension;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
+import tests.theory;
 import tests.scenario;
 import vec;
 import wheel;
@@ -47,12 +48,9 @@ fn run() {
             check_cell(spec, config, reference);
         }
     }
+    check_cell(spec, scenario::Config { step: 0.001, sub_steps: 1 }, reference);
     stands_still_at_a_fine_step(spec);
     repeats_to_the_bit(spec);
-}
-
-fn degrees(radians: f32) -> f32 {
-    return radians * 180.0 / PI;
 }
 
 fn drive(spec: carspec::Spec, config: scenario::Config) -> Drive {
@@ -87,11 +85,13 @@ fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) 
     var speed: f32 = 0.0;
     var spin:  f32 = 0.0;
     var low:   f32 = 100.0;
+    var lean:  f32 = 0.0;
     var high:  f32 = -100.0;
     for sample in run.trace {
         finite = finite && motion::finite(sample);
         speed = max(speed, length(sample.velocity));
         spin = max(spin, length(sample.spin));
+        lean = max(lean, motion::lean_degrees(sample.at));
         for w in sample.wheels {
             low = min(low, w.travel);
             high = max(high, w.travel);
@@ -103,21 +103,24 @@ fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) 
     harness::within(str(name, "fastest chassis rotation"), spin, 0.0, MAX_SPIN);
     harness::within(str(name, "travel against its limits, below"), low, corner.lower - 0.1, 100.0);
     harness::within(str(name, "travel against its limits, above"), high, -100.0, corner.upper + 0.1);
-    harness::within(str(name, "pitch at the end, degrees"), abs(degrees(motion::pitch(last.at))), 0.0, 30.0);
-    harness::within(str(name, "roll at the end, degrees"), abs(degrees(motion::roll(last.at))), 0.0, 30.0);
-    let coarse = config.step > 1.0 / 60.0 + 1.0e-6;
-    let drift = abs(run.settled.at.p.y - reference.settled.at.p.y);
-    if coarse && config.sub_steps == 1 {
-        // Finding: a single sub-step at 15 or 30 Hz leaves the ride 0.30 and 0.07 m off, though stable.
-        harness::within(str(name, "finding: ride height after the first settle, from the fine reference"), drift, 0.0, 0.4);
-    } else {
-        harness::within(str(name, "ride height after the first settle, from the fine reference"), drift, 0.0, if coarse { 0.05 } else { 0.02 });
+    harness::within(str(name, "largest lean of the chassis' up, degrees"), lean, 0.0, 30.0);
+    harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 30.0);
+    harness::within(str(name, "ride height after the first settle, from the fine reference"),
+                    abs(run.settled.at.p.y - reference.settled.at.p.y), 0.0, ride_margin(config));
+    if config.step <= 1.0 / 60.0 + 1.0e-6 {
+        let a = theory::drive_acceleration(spec, spec.drive.torque_per_wheel);
+        harness::within(str(name, "speed after the throttle, against a t"), motion::speed(run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), 0.9, 1.1);
     }
-    if !coarse {
-        harness::measure(str(name, "speed after the throttle"), motion::speed(run.throttled));
-        harness::within(str(name, "speed after the throttle, against the fine reference"),
-                        motion::speed(run.throttled) / motion::speed(reference.throttled), 0.9, 1.1);
-    }
+}
+
+// How far the ride height may sit from the fine reference. Within 1/60 s it is a few millimetres, and the
+// design's 2 cm is kept. Coarser it is the step's own doing: with 4 or 8 sub-steps the design's 5 cm holds;
+// with 1 sub-step the ride is off by 0.30 m at 1/15 s and 0.074 m at 1/30 s (findings), and those two cells
+// carry a margin a fifth over what they measured, so they still fail if they get worse.
+fn ride_margin(config: scenario::Config) -> f32 {
+    if config.step <= 1.0 / 60.0 + 1.0e-6 { return 0.02; }
+    if config.sub_steps > 1 { return 0.05; }
+    return if config.step > 1.0 / 20.0 { 0.36 } else { 0.09 };
 }
 
 // Shrinking the step does not wake a creep: at 1 ms the car at rest stays still.
@@ -128,15 +131,27 @@ fn stands_still_at_a_fine_step(spec: carspec::Spec) {
     harness::within("W9 speed at rest after 2 s at a step of 1 ms", length(trace[trace.len - 1].velocity), 0.0, 0.005);
 }
 
-fn same_bits(a: physics::Transform, b: physics::Transform) -> bool {
+fn same_transform(a: physics::Transform, b: physics::Transform) -> bool {
     return a.p.x == b.p.x && a.p.y == b.p.y && a.p.z == b.p.z && a.q.x == b.q.x && a.q.y == b.q.y && a.q.z == b.q.z && a.q.w == b.q.w;
+}
+
+// Whether two drives agree at every step, in every component of the chassis' and each wheel's transform.
+fn same_drive(a: Drive&, b: Drive&) -> bool {
+    if a.trace.len != b.trace.len { return false; }
+    for i in a.trace.len {
+        if !same_transform(a.trace[i].at, b.trace[i].at) { return false; }
+        for k in 4 {
+            if !same_transform(a.trace[i].wheel_at[k], b.trace[i].wheel_at[k]) { return false; }
+        }
+    }
+    return true;
 }
 
 fn repeats_to_the_bit(spec: carspec::Spec) {
     let config = scenario::Config {};
-    let once = drive(spec, config);
-    let twice = drive(spec, config);
-    harness::check("W9 the same drive twice ends at the same bits", same_bits(once.final_at, twice.final_at));
-    let threaded = drive(spec, scenario::Config { workers: 4 });
-    harness::check("W9 finding: one worker and four end at the same bits", same_bits(once.final_at, threaded.final_at));
+    var once = drive(spec, config);
+    var twice = drive(spec, config);
+    harness::check("W9 the same drive twice agrees in every component of every transform", same_drive(once, twice));
+    var threaded = drive(spec, scenario::Config { workers: 4 });
+    harness::check("W9 finding: this drive at 1/60 s with 4 sub-steps agrees between 1 worker and 4", same_drive(once, threaded));
 }

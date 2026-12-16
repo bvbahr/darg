@@ -35,12 +35,12 @@
     "bump": 0.2
   },
   "steering": {
-    "source": "35 degrees inner lock is upstream's figure (S2 gap table; skelly's spike uses 0.5 rad, an owner decision); the steering spring and its 1500 N m limit are the box car's own, above the scrub of a flat tyre",
+    "source": "skelly's MAX_STEER_RADIANS = 0.5 in the debug spike's contactModel.ts, the angle of the centreline wheel at full lock (S2 DESIGN.md, steering lock row); the inner and outer wheels follow by Ackermann, as skelly's steeringOf does; the steering spring and its 1500 N m limit are the box car's own, above the scrub of a flat tyre",
     "hertz": 10.0,
     "damping_ratio": 1.0,
     "max_torque": 1500.0,
     "limit_degrees": 40.0,
-    "inner_lock_degrees": 35.0
+    "centre_lock_radians": 0.5
   },
   "drive": {
     "source": "skelly's classic_4x4 engine peak 400 N m through third gear 1.4, high range and final drive 3.5 (ratio 4.9) over four wheels: 400 x 4.9 / 4 = 490 N m, constant, as a joint motor takes it",

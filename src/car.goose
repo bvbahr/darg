@@ -57,10 +57,10 @@ fn create(world: physics::World, spec: carspec::Spec, spawn: Spawn) -> Car {
     });
     let corners = suspension::derive(spec, length(physics::gravity(world)));
     let wheels = [
-        wheel::build(world, chassis, wheel_def(spec, corners.front, spec.front, 1.0, true), spawn.hang),
-        wheel::build(world, chassis, wheel_def(spec, corners.front, spec.front, -1.0, true), spawn.hang),
-        wheel::build(world, chassis, wheel_def(spec, corners.rear, spec.rear, 1.0, false), spawn.hang),
-        wheel::build(world, chassis, wheel_def(spec, corners.rear, spec.rear, -1.0, false), spawn.hang),
+        wheel::build(world, chassis, wheel_def(spec, corners.front, 1.0, true), spawn.hang),
+        wheel::build(world, chassis, wheel_def(spec, corners.front, -1.0, true), spawn.hang),
+        wheel::build(world, chassis, wheel_def(spec, corners.rear, 1.0, false), spawn.hang),
+        wheel::build(world, chassis, wheel_def(spec, corners.rear, -1.0, false), spawn.hang),
     ];
     return Car { spec: spec, corners: corners, chassis: chassis, wheels: wheels };
 }
@@ -88,7 +88,7 @@ fn at(p: float3) -> physics::Transform {
 }
 
 // The wheel at one side of an axle; `side` is 1 on the left and -1 on the right.
-fn wheel_def(spec: carspec::Spec, corner: suspension::Corner, axle: carspec::Axle, side: f32, steered: bool) -> wheel::Def {
+fn wheel_def(spec: carspec::Spec, corner: suspension::Corner, side: f32, steered: bool) -> wheel::Def {
     var spring = corner.spring;
     spring.anchor.x *= side;
     let s = spec.steering;
@@ -106,17 +106,12 @@ fn wheelbase(spec: carspec::Spec) -> f32 {
     return spec.front.z - spec.rear.z;
 }
 
-// The angles of the left and right front wheels for a steer command: Ackermann, so that both wheels
-// are tangent to circles about one point on the rear axle's line. A full command is `inner_lock` on the
-// inside wheel; the command scales the equivalent bicycle's tangent, so half a command is about half
-// the turn at any speed.
+// The angles of the left and right front wheels for a steer command: Ackermann (carspec's), the command
+// scaling the tangent of the centreline wheel's angle, so half a command is about half the turn at any
+// speed. A full command is the spec's centre lock on a wheel at the car's middle.
 fn steering_angles(spec: carspec::Spec, steer: f32) -> f32, f32 {
-    let l = wheelbase(spec);
-    let half = spec.half_track;
-    let lock_radius = l / tan(spec.steering.inner_lock) + half;
-    let turn = abs(clamp(steer, -1.0, 1.0)) * (l / lock_radius);
-    let inner = atan(l * turn / (l - half * turn));
-    let outer = atan(l * turn / (l + half * turn));
+    let turn = abs(clamp(steer, -1.0, 1.0)) * tan(spec.steering.centre_lock);
+    let inner, outer = carspec::steering_angles(wheelbase(spec), spec.half_track, turn);
     if steer >= 0.0 { return inner, outer; }
     return -outer, -inner;
 }

@@ -50,6 +50,7 @@ fn accelerates(spec: carspec::Spec) {
     harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(last), spin_clamp(spec, s.config), 100.0);
     harness::within("W2.1 heading drift in degrees", abs(motion::heading(last.at)) * 180.0 / PI, 0.0, 0.5);
     harness::within("W2.1 lateral drift", abs(last.at.p.x), 0.0, 1.0);
+    harness::within("W2.1 largest rear wheel steering angle under full throttle, degrees", motion::rear_steering_error(trace), 0.0, 0.05);
     let squat = theory::squat(spec, a, s.config.gravity) * 180.0 / PI;
     let pitch = motion::mean(trace, 3.0, RUN_SECONDS, motion::pitch_of) * 180.0 / PI;
     harness::within("W2.1 steady pitch in degrees against the springs' squat", pitch, squat - 0.25, squat + 0.25);

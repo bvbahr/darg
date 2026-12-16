@@ -22,6 +22,8 @@ fn run() {
     refuses(valid, "the front is behind the rear", "\"z\": 1.34", "\"z\": -2.0", "axles");
     refuses(valid, "the tyre has too many sides", "\"sides\": 0", "\"sides\": 64", "tyre.sides");
     refuses(valid, "the steering lock is a half turn", "\"limit_degrees\": 40.0", "\"limit_degrees\": 180.0", "steering.limit_degrees");
+    refuses(valid, "the centreline lock is nothing", "\"centre_lock_radians\": 0.5", "\"centre_lock_radians\": 0.0", "steering.centre_lock_radians");
+    refuses(valid, "the wheels stop short of the lock", "\"limit_degrees\": 40.0", "\"limit_degrees\": 20.0", "steering.limit_degrees");
     refuses(valid, "a key is unknown", "\"bump\": 0.2", "\"bump\": 0.2, \"bounce\": 1.0", "bounce");
 
     // Each corner's spring carries its share of the chassis at the body frequency asked for: the

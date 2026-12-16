@@ -31,8 +31,9 @@ struct Axle { z: f32, pedal_brake_torque: f32, handbrake_torque: f32 }
 // The ride a driver feels: body frequency and damping ratio, and the travel above and below static.
 struct Ride { body_hertz: f32, damping_ratio: f32, droop: f32, bump: f32 }
 
-// `inner_lock` is the inner wheel's angle at full lock; `limit` stops a wheel past it.
-struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32, limit: f32, inner_lock: f32 }
+// `centre_lock` is the angle of the wheel on the car's centreline at full lock, from which Ackermann gives
+// each front wheel's; `limit` stops a wheel past its own.
+struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32, limit: f32, centre_lock: f32 }
 
 // Every wheel drives with the same torque, as an open differential does; the spin target is a speed it
 // never reaches, so the torque is the limit.
@@ -73,6 +74,11 @@ fn parse(root: json::Node&) -> Spec {
     guard chassis.center.z < front.z && chassis.center.z > rear.z else {
         exception::throw("chassis.center.z must lie between the axles");
     }
+    let steering = parse_steering(content::object(root, "", "steering"), "steering.");
+    let turn = tan(steering.centre_lock);
+    guard turn * half_track < front.z - rear.z else { exception::throw("steering.centre_lock_radians turns the car about a point inside its track"); }
+    let inner, _ = steering_angles(front.z - rear.z, half_track, turn);
+    guard inner <= steering.limit else { exception::throw("steering.limit_degrees must not stop the inner wheel short of centre_lock_radians' Ackermann angle"); }
     return Spec {
         chassis:    chassis,
         tyre:       parse_tyre(content::object(root, "", "tyre"), "tyre."),
@@ -80,10 +86,18 @@ fn parse(root: json::Node&) -> Spec {
         front:      front,
         rear:       rear,
         ride:       parse_ride(content::object(root, "", "ride"), "ride."),
-        steering:   parse_steering(content::object(root, "", "steering"), "steering."),
+        steering:   steering,
         drive:      parse_drive(content::object(root, "", "drive"), "drive."),
         hold:       parse_hold(content::object(root, "", "hold"), "hold."),
     };
+}
+
+// The angles of the inner and the outer front wheel, Ackermann: both tangent to circles about one point on
+// the rear axle's line. `turn` is the tangent of the centreline wheel's angle.
+fn steering_angles(wheelbase: f32, half_track: f32, turn: f32) -> f32, f32 {
+    let inner = atan(wheelbase * turn / (wheelbase - half_track * turn));
+    let outer = atan(wheelbase * turn / (wheelbase + half_track * turn));
+    return inner, outer;
 }
 
 // --- checks only a car's document uses --------------------------------------------------------------
@@ -168,17 +182,19 @@ fn parse_ride(r: json::Node&, scope: const u8[:]) -> Ride {
 let MAX_STEERING_DEGREES: f32 = 90.0;
 
 fn parse_steering(s: json::Node&, scope: const u8[:]) -> Steering {
-    content::only_keys(s, scope, ["source", "hertz", "damping_ratio", "max_torque", "limit_degrees", "inner_lock_degrees"]);
+    content::only_keys(s, scope, ["source", "hertz", "damping_ratio", "max_torque", "limit_degrees", "centre_lock_radians"]);
     note(s, scope, "source");
     let limit = degrees(s, scope, "limit_degrees", MAX_STEERING_DEGREES);
-    let inner_lock = degrees(s, scope, "inner_lock_degrees", MAX_STEERING_DEGREES);
-    guard inner_lock <= limit else { exception::throw(str(scope, "inner_lock_degrees must not pass limit_degrees")); }
+    let centre_lock = content::positive(s, scope, "centre_lock_radians");
+    guard centre_lock < radians(MAX_STEERING_DEGREES) else {
+        exception::throw(str(scope, "centre_lock_radians must be under a quarter turn, got ", centre_lock));
+    }
     return Steering {
         hertz:         content::positive(s, scope, "hertz"),
         damping_ratio: content::positive(s, scope, "damping_ratio"),
         max_torque:    content::positive(s, scope, "max_torque"),
         limit:         limit,
-        inner_lock:    inner_lock,
+        centre_lock:   centre_lock,
     };
 }
 

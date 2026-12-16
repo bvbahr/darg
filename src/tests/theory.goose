@@ -50,7 +50,6 @@ fn brake_deceleration(spec: carspec::Spec, total: f32) -> f32 {
 // rear axle's static load, less `m a h / L`, at the tyre's friction, over the car's mass.
 fn rear_lock_deceleration(spec: carspec::Spec, gravity: f32) -> f32 {
     let wheelbase = spec.front.z - spec.rear.z;
-    let mass = total_mass(spec);
     let rear_share = 1.0 - (spec.chassis.center.z - spec.rear.z) / wheelbase;
     let h = spec.chassis.center.y;
     return spec.tyre.friction * rear_share * gravity / (1.0 + spec.tyre.friction * h / wheelbase);
@@ -73,10 +72,10 @@ fn curvature(spec: carspec::Spec, tan_steer: f32) -> f32 {
     return cos(beta) * tan_steer / wheelbase;
 }
 
-// The tangent of the bicycle's front angle for a steer command: the command's share of the lock's.
+// The tangent of the bicycle's front angle for a steer command: the command's share of the centreline
+// wheel's lock, which is what the bicycle's one front wheel is.
 fn tan_steer(spec: carspec::Spec, command: f32) -> f32 {
-    let wheelbase = spec.front.z - spec.rear.z;
-    return command * wheelbase / (wheelbase / tan(spec.steering.inner_lock) + spec.half_track);
+    return command * tan(spec.steering.centre_lock);
 }
 
 // The ground's bank, in radians, at which a rigid car tips over: its weight's line through the centre of

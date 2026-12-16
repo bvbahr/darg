@@ -152,6 +152,10 @@ struct Sample {
     velocity: float3,
     spin:     float3, // the chassis's angular velocity
     wheels:   wheel::State[4],
+    // The wheel bodies themselves, which a replay's bits and a blown-up world show in.
+    wheel_at:       physics::Transform[4],
+    wheel_velocity: float3[4],
+    wheel_spin:     float3[4],
 }
 
 fn sample(s: Scenario) -> Sample {
@@ -161,6 +165,12 @@ fn sample(s: Scenario) -> Sample {
         velocity: physics::linear_velocity(s.car.chassis),
         spin:     physics::angular_velocity(s.car.chassis),
         wheels:   car::read(s.car, sub_step(s)),
+        wheel_at: [physics::transform(s.car.wheels[0].body), physics::transform(s.car.wheels[1].body),
+                   physics::transform(s.car.wheels[2].body), physics::transform(s.car.wheels[3].body)],
+        wheel_velocity: [physics::linear_velocity(s.car.wheels[0].body), physics::linear_velocity(s.car.wheels[1].body),
+                         physics::linear_velocity(s.car.wheels[2].body), physics::linear_velocity(s.car.wheels[3].body)],
+        wheel_spin: [physics::angular_velocity(s.car.wheels[0].body), physics::angular_velocity(s.car.wheels[1].body),
+                     physics::angular_velocity(s.car.wheels[2].body), physics::angular_velocity(s.car.wheels[3].body)],
     };
 }
 
