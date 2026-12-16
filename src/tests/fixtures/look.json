@@ -1,0 +1,25 @@
+{
+  "camera": {
+    "distance": 6.0,
+    "min_distance": 2.0,
+    "height": 2.5,
+    "fov_degrees": 60.0,
+    "smoothing": 0.25,
+    "near": 0.1,
+    "far": 300.0
+  },
+  "light": {
+    "toward": [-0.5, 1.0, -0.8],
+    "ambient": 0.3,
+    "sky": [0.55, 0.68, 0.82],
+    "sky_tint": 0.5
+  },
+  "ground": {
+    "color": [0.36, 0.4, 0.33],
+    "grid_color": [0.22, 0.25, 0.2],
+    "grid_spacing": 1.0
+  },
+  "box": {
+    "color": [0.9, 0.48, 0.16]
+  }
+}

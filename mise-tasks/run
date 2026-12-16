@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Build and run the windowed entry point; arguments after -- go to it (--frames N)"
+#MISE depends=["build"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+exec "$DARG_OUT/darg" "$@"

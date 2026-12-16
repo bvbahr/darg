@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Run the headless tests: CPU only, no display and no GPU"
+#MISE depends=["toolchain"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+exec goose run src/tests.goose

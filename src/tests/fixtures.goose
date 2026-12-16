@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The documents the tests own. content/ is the designers', and an edit there to a value or to the
+// layout must never fail a test that is about behaviour; the tests only check that it loads.
+
+namespace fixtures;
+
+import os;
+import tuning;
+
+let TUNING_PATH = "src/tests/fixtures/tuning.json";
+let LOOK_PATH = "src/tests/fixtures/look.json";
+
+// The fixture at `path` as text, for a test to mutate.
+fn text(path: const u8[:]) -> u8[] {
+    var read: u8[>..] = [];
+    guard read_file(path, read) else { abort(str("cannot read ", path)); }
+    return read;
+}
+
+fn read_tuning() -> tuning::Tuning {
+    let t, err = tuning::read(TUNING_PATH);
+    guard err.len == 0 else { abort(err); }
+    return t;
+}

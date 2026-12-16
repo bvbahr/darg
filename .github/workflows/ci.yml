@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+# Every pull request is checked: the pinned Goose is built, then the same `mise run check` the
+# pre-commit hook runs (less dev-proc, which is not on GitHub's runners), the headless tests, and a
+# build of the windowed entry point. A push to main is not gated. The windowed build is not run here:
+# running it needs a display, and arrives with a smoke test under Xvfb.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same pull request makes the running job's answer stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Checks, headless tests and windowed build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Everything darg builds or caches goes under a path the runner can write. The runner context is
+      # not available to workflow-level env, so the path is exported here for every later step.
+      - name: Point the build directory at the runner's temp
+        run: echo "DARG_BUILD=$RUNNER_TEMP/darg" >> "$GITHUB_ENV"
+
+      # The pinned Goose compiler is a submodule.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      # The tools mise.toml pins: cmake to build Goose and its physics package, reuse for the licence lint.
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.2
+
+      - name: Build the pinned Goose and typecheck, format-check and licence-lint everything
+        run: mise run check
+
+      - name: Headless tests
+        run: mise run test
+
+      # Only the windowed build needs these, so the checks and tests above run without them.
+      - name: Install the windowed build's system packages
+        run: |
+          sudo apt-get update
+          grep -v '^#' toolchain/apt-packages.txt | xargs sudo apt-get install --yes --no-install-recommends
+
+      - name: Build the windowed entry point
+        run: mise run build
