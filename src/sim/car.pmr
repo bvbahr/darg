@@ -26,6 +26,7 @@ pub struct Car {
 pub struct Vehicle {
     pub spec:    car_spec::CarSpec,
     pub chassis: mass::Rigid,
+    pub contact: wheel::Contact,
 }
 
 // What the car cannot be made into.
@@ -42,18 +43,19 @@ pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, vehicle: Vehicle, a
         spec    = spec,
         chassis = chassis,
         wheels  = [
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontLeft),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontRight),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearLeft),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearRight),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontLeft,  vehicle.contact),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontRight, vehicle.contact),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearLeft,   vehicle.contact),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearRight,  vehicle.contact),
         ],
     )
 }
 
-// The wheel at `place`, on the spring its corner derives; the front wheels steer.
-#alloc fn wheel_at(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, at: vecmath::Vec3, hang: f32, place: suspension::Place) -> wheel::Wheel {
-    let corner = suspension::Corner.derive(spec, place, -world.settings.gravity.y)
-    return #alloc wheel::Wheel.build(world, spec, chassis, at, corner, hang, steered = suspension::is_front(place))
+// The wheel at `place`, on the spring its corner derives; the front wheels steer. The spring is derived for gravity's whole
+// strength, however a scenario tilts it: a car is tuned for the weight it carries, not for the slope it is put on.
+#alloc fn wheel_at(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, at: vecmath::Vec3, hang: f32, place: suspension::Place, contact: wheel::Contact) -> wheel::Wheel {
+    let corner = suspension::Corner.derive(spec, place, vecmath::length(world.settings.gravity))
+    return #alloc wheel::Wheel.build(world, spec, chassis, at, corner, hang, steered = suspension::is_front(place), contact = contact)
 }
 
 // The two front wheels' joint angles for a steer command, positive to the left.
@@ -127,6 +129,21 @@ pub #alloc fn apply_wheels(car: *mut Car, commands: [WHEELS]wheel::WheelCommand)
 // Gives the car a player's command.
 pub #alloc fn apply(car: *mut Car, command: command::Command) {
     #alloc apply_wheels(mut car, wheel_commands(&car.spec, command))
+}
+
+// Lifts the whole car by `height`, as it is: its turn, its speeds and each wheel's place on its line stay, so what changes is
+// only how far it has to fall.
+pub #alloc fn lift(car: *Car, height: f32) {
+    let up = vecmath::Vec3(0.0, height, 0.0)
+    #alloc lift_body(car.chassis, up)
+    for road_wheel in car.wheels {
+        #alloc lift_body(road_wheel.body, up)
+    }
+}
+
+#alloc fn lift_body(body: box3d::BodyId, up: vecmath::Vec3) {
+    let at = #unsafe box3d::body_get_transform(body)
+    #alloc #unsafe box3d::body_set_transform(body, at.p + up, at.q)
 }
 
 // Sets the whole car going at `velocity`, every wheel rolling along with it.

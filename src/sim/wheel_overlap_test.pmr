@@ -1,0 +1,11 @@
+// W6.0, the filter (W, DESIGN.md "W6 Suspension over a bump"): the scenarios of `overlap_fixture`, which name no car.
+import "sim/overlap_fixture"
+import "sim/scenario_fixture"
+
+#alloc fn test_a_wheel_joint_keeps_a_wheel_overlapping_its_chassis_from_touching_it() {
+    #alloc overlap_fixture::filters_a_wheel_from_its_chassis(scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_a_joint_that_lets_its_bodies_collide_pushes_the_overlap_out() {
+    #alloc overlap_fixture::collides_when_the_joint_lets_it(scenario_fixture::Mode.Judge)
+}

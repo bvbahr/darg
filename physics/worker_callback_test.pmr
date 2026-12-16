@@ -1,0 +1,135 @@
+// W9, the friction callback on worker threads (W, DESIGN.md "W9"): a crowd of boxes of mixed frictions stepped with four workers
+// through a callback that wraps the rule and watches every call from C (probe/worker_probe.c, test-only): each call must return
+// the product of its two frictions, be handed only the frictions the crowd's shapes have, and the calls must come from more than
+// one thread. The rule is the simulation's `mix_friction`, copied here as the same one expression: this module cannot import the
+// simulation, whose own modules reach their content by project paths, so what runs on the threads is the rule's twin, and the
+// simulation's own callback is shown pure by its generated C (the unit's STATE.md quotes it).
+// A module of its own beside binding_test, for the same reason: box3d is imported, never a test sibling of it.
+import "std/vecmath"
+import "box3d"
+
+use box3d
+
+#c_source("probe/worker_probe.c", include = "box3d/include")
+
+#link("probe_worker_start")        extern fn probe_worker_start       (inner: *#unsafe fn(f32, u64, f32, u64) -> f32, frictions: *f32, count: i32) -> i32
+#link("probe_worker_callback")     extern fn probe_worker_callback    () -> ?*#unsafe fn(f32, u64, f32, u64) -> f32
+#link("probe_worker_calls")        extern fn probe_worker_calls       () -> u64
+#link("probe_worker_not_product")  extern fn probe_worker_not_product () -> u64
+#link("probe_worker_strangers")    extern fn probe_worker_strangers   () -> u64
+#link("probe_worker_thread_count") extern fn probe_worker_thread_count() -> i32
+
+let WORKERS: u32   = 4
+let STEP: f32      = 1.0 / 60.0
+let SUB_STEPS: i32 = 4
+let SECOND_STEPS   = 60
+let RUN_STEPS      = 180
+let GRAVITY: f32   = -9.81
+let HALF: f32      = 0.2
+let PILE_WIDTH     = 10
+let PILE_DEPTH     = 10
+let PILE_HEIGHT    = 4
+let FRICTION_KINDS = 9
+// The pile's kinds and the ground's own.
+let FRICTION_SLOTS     = 10
+let FRICTION_FROM: f32 = 0.2
+let FRICTION_STEP: f32 = 0.1
+// The most contacts a box has with its neighbours and the ground.
+let CONTACTS_AT_MOST = 32
+// The crowd has to be touching in at least this many contacts after a second: four blocks of 20 for each of the four workers
+// and then some, which is what DESIGN's 800 asks.
+let TOUCHING_NEEDED = 800
+
+// The rule, as the simulation states it.
+fn product(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+    return friction_a * friction_b
+}
+
+fn friction_of_kind(kind: int) -> f32 {
+    return FRICTION_FROM + (FRICTION_STEP * f32(kind))
+}
+
+// The pile's boxes, each of a friction of its kind.
+#alloc fn pile(world: WorldId) -> [400]BodyId {
+    let hull = (BoxHull.of_box(HALF, HALF, HALF)) orelse panic("the box is not a box Box3D takes")
+    let mut bodies = [400]BodyId(fill = BodyId(index1 = 0, world0 = 0, generation = 0))
+    let mut index  = 0
+    for layer in 0..PILE_HEIGHT {
+        for row in 0..PILE_DEPTH {
+            for column in 0..PILE_WIDTH {
+                let mut body_def = #unsafe default_body_def()
+                set body_def.body_type = BODY_DYNAMIC
+                set body_def.position  = vecmath::Vec3(
+                    (2.0 * HALF * f32(column)) + (0.05 * f32(layer % 2)),
+                    HALF + ((2.0 * HALF + 0.002) * f32(layer)),
+                    2.0 * HALF * f32(row),
+                )
+                let body = #alloc #unsafe create_body(world, &body_def)
+                let mut shape_def = #unsafe default_shape_def()
+                set shape_def.base_material.friction = friction_of_kind(index % FRICTION_KINDS)
+                let _ = (#alloc create_hull_shape(body, &shape_def, &hull.base)) orelse panic("a pile box was refused")
+                set bodies[index] = body
+                set index         = index + 1
+            }
+        }
+    }
+    return bodies
+}
+
+// A lower bound on the pile's touching contacts: every contact a box reports is touching, and each pair of boxes is reported by
+// both, so half the reports are at most as many as the contacts.
+#alloc fn touching_at_least(bodies: [400]BodyId) -> int {
+    let mut reports = 0
+    let mut data    = [CONTACTS_AT_MOST]ContactData(fill = ContactData(contact_id = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0), shape_id_a = ShapeId(index1 = 0, world0 = 0, generation = 0), shape_id_b = ShapeId(index1 = 0, world0 = 0, generation = 0), manifolds = none, manifold_count = 0))
+    for body in bodies {
+        set reports = reports + int(#unsafe body_get_contact_data(body, &mut data[0], i32(CONTACTS_AT_MOST)))
+    }
+    return reports / 2
+}
+
+#alloc fn test_the_friction_callback_on_four_workers_returns_the_product_of_every_pair_and_runs_on_more_than_one_thread() {
+    let mut frictions = [FRICTION_SLOTS]f32(fill = 0.0)
+    for kind in 0..FRICTION_KINDS {
+        set frictions[kind] = friction_of_kind(kind)
+    }
+    // The ground's own, the default's.
+    let ground_shape              = #unsafe default_shape_def()
+    set frictions[FRICTION_KINDS] = ground_shape.base_material.friction
+    assert(#unsafe probe_worker_start(product, &frictions[0], i32(FRICTION_SLOTS)) == 1, "the probe took no frictions")
+
+    let mut world_def = #unsafe default_world_def()
+    set world_def.gravity           = vecmath::Vec3(0.0, GRAVITY, 0.0)
+    set world_def.enable_sleep      = false
+    set world_def.worker_count      = WORKERS
+    set world_def.friction_callback = #unsafe probe_worker_callback()
+    let world                       = #alloc #unsafe create_world(&world_def)
+    assert(#unsafe world_get_worker_count(world) == i32(WORKERS), "the world has ${#unsafe world_get_worker_count(world)} workers")
+
+    let mut ground_def = #unsafe default_body_def()
+    set ground_def.body_type = BODY_STATIC
+    set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
+    let ground               = #alloc #unsafe create_body(world, &ground_def)
+    let ground_hull          = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(ground, &ground_shape, &ground_hull.base)
+    let bodies = #alloc pile(world)
+
+    for _ in 0..SECOND_STEPS {
+        #alloc #unsafe world_step(world, STEP, SUB_STEPS)
+    }
+    let touching = #alloc touching_at_least(bodies)
+    for _ in SECOND_STEPS..RUN_STEPS {
+        #alloc #unsafe world_step(world, STEP, SUB_STEPS)
+    }
+    #unsafe destroy_world(world)
+
+    let calls     = #unsafe probe_worker_calls()
+    let wrong     = #unsafe probe_worker_not_product()
+    let strangers = #unsafe probe_worker_strangers()
+    let threads   = #unsafe probe_worker_thread_count()
+    println("the crowd touched in at least ${touching} contacts after a second; its callback was called ${calls} times, ${wrong} returned other than the product, ${strangers} had a friction no shape has, from ${threads} threads")
+    assert(touching >= TOUCHING_NEEDED, "the crowd touches in only ${touching} contacts")
+    assert(calls > 0, "the callback was never called")
+    assert(wrong == 0, "${wrong} calls returned other than the product of their frictions")
+    assert(strangers == 0, "${strangers} calls were handed a friction no shape has")
+    assert(threads >= 2, "the callback ran on ${threads} thread")
+}

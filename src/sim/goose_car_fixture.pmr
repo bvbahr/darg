@@ -6,6 +6,7 @@ import "std/vecmath"
 import "content/car_spec"
 import "sim/box_car_fixture"
 import "sim/car"
+import "sim/wheel"
 
 pub let TEXT = """
 {
@@ -69,5 +70,5 @@ pub let TUB = box_car_fixture::Tub(half = vecmath::Vec3(0.6, 0.3, 2.2), at = vec
 
 pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
     let spec = #alloc spec(mut allocator)
-    return car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB))
+    return car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB), contact = wheel::Contact.Sphere)
 }

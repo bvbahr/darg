@@ -6,6 +6,7 @@ import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
+import "content/sidecar"
 import "content/world_settings"
 import "sim/car"
 import "sim/course_fixture"
@@ -15,21 +16,32 @@ import "sim/wheel"
 
 pub let STEP_HZ = 60
 
-// How a scenario's world is made and stepped. Gravity is the shipped settings'; a slope tilts it rather than the ground,
-// so the car rolls towards +z with the ground flat under it, which is the same push at the same load.
+// How a scenario's world is made and stepped. Gravity is the shipped settings' magnitude; a slope or a bank tilts it rather than
+// the ground, so the car rolls towards +z (slope) or +x (bank) with the ground flat under it, which is the same push at the
+// same load.
 pub struct Config {
     pub step_hz:         int,
     pub sub_steps:       int,   // 0 keeps the shipped settings'
     pub ground_friction: f32,
     pub slope:           f32,   // radians; the car rolls down it, towards +z
+    pub bank:            f32,   // radians; the car's right side is the low one, towards +x
     pub mixing:          Mixing,
     pub sleeping:        Sleeping,
+    pub continuous:      Continuous,
+    pub workers:         int,   // 0 keeps the shipped settings'
+    pub joint_hertz:     f32,   // 0 keeps the shipped settings'
 }
 
 // Whether the world lets a resting body sleep.
 pub enum Sleeping {
     Shipped,   // as the shipped settings say
     Off,       // never: a diagnostic, to set a figure beside one taken in a world that never slept
+}
+
+// Whether the world's fast bodies are caught by continuous collision.
+pub enum Continuous {
+    Shipped,   // as the shipped settings say
+    Off,       // a control, to see what continuous collision stops
 }
 
 // How two shapes in contact mix their frictions.
@@ -39,25 +51,95 @@ pub enum Mixing {
 }
 
 pub fn Config.standard() -> Config {
-    return Config(step_hz = STEP_HZ, sub_steps = 0, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product, sleeping = Sleeping.Shipped)
+    return Config(
+        step_hz         = STEP_HZ,
+        sub_steps       = 0,
+        ground_friction = 1.0,
+        slope           = 0.0,
+        bank            = 0.0,
+        mixing          = Mixing.Product,
+        sleeping        = Sleeping.Shipped,
+        continuous      = Continuous.Shipped,
+        workers         = 0,
+        joint_hertz     = 0.0,
+    )
 }
 
 // The standard config in a world that never sleeps.
 pub fn Config.never_sleeping() -> Config {
-    let standard = Config.standard()
-    return Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = Sleeping.Off)
+    return never_sleeping(Config.standard())
 }
 
 // The standard config stepped `step_hz` times a second in one sub-step, the world the contact reference reads in.
 pub fn Config.single_sub_step(step_hz: int) -> Config {
     let standard = Config.standard()
-    return Config(step_hz = step_hz, sub_steps = 1, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = standard.sleeping)
+    return Config(step_hz = step_hz, sub_steps = 1, ground_friction = standard.ground_friction, slope = standard.slope, bank = standard.bank, mixing = standard.mixing, sleeping = standard.sleeping, continuous = standard.continuous, workers = standard.workers, joint_hertz = standard.joint_hertz)
 }
 
 // The standard config stepped `step_hz` times a second.
 pub fn Config.stepped_at(step_hz: int) -> Config {
-    let standard = Config.standard()
-    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = standard.sleeping)
+    return stepped_at(Config.standard(), step_hz)
+}
+
+// A config with one thing changed: each of these is `config` but for the one named.
+pub fn never_sleeping(config: Config) -> Config {
+    let mut out = config
+    set out.sleeping = Sleeping.Off
+    return out
+}
+
+pub fn stepped_at(config: Config, step_hz: int) -> Config {
+    let mut out = config
+    set out.step_hz = step_hz
+    return out
+}
+
+pub fn sub_stepped(config: Config, sub_steps: int) -> Config {
+    let mut out = config
+    set out.sub_steps = sub_steps
+    return out
+}
+
+pub fn mixed_by(config: Config, mixing: Mixing) -> Config {
+    let mut out = config
+    set out.mixing = mixing
+    return out
+}
+
+pub fn on_slope(config: Config, slope: f32) -> Config {
+    let mut out = config
+    set out.slope = slope
+    return out
+}
+
+pub fn banked(config: Config, bank: f32) -> Config {
+    let mut out = config
+    set out.bank = bank
+    return out
+}
+
+pub fn with_ground_friction(config: Config, friction: f32) -> Config {
+    let mut out = config
+    set out.ground_friction = friction
+    return out
+}
+
+pub fn without_continuous(config: Config) -> Config {
+    let mut out = config
+    set out.continuous = Continuous.Off
+    return out
+}
+
+pub fn with_workers(config: Config, workers: int) -> Config {
+    let mut out = config
+    set out.workers = workers
+    return out
+}
+
+pub fn with_joint_hertz(config: Config, hertz: f32) -> Config {
+    let mut out = config
+    set out.joint_hertz = hertz
+    return out
 }
 
 pub struct Scenario {
@@ -81,8 +163,18 @@ pub fn settings_of(allocator: *mut mem::Allocator, config: Config) -> world_sett
     if config.sleeping == Sleeping.Off {
         set settings.sleep = false
     }
+    if config.continuous == Continuous.Off {
+        set settings.continuous = false
+    }
+    if config.workers > 0 {
+        set settings.workers = config.workers
+    }
+    if config.joint_hertz > 0.0 {
+        set settings.joint.hertz = config.joint_hertz
+    }
+    // Gravity's direction: down, turned by the slope towards +z and by the bank towards +x; its length is the settings'.
     let g                = -settings.gravity.y
-    set settings.gravity = vecmath::Vec3(0.0, -g * cos(config.slope), g * sin(config.slope))
+    set settings.gravity = vecmath::Vec3(g * sin(config.bank), -g * cos(config.bank) * cos(config.slope), g * cos(config.bank) * sin(config.slope))
     return settings
 }
 
@@ -129,11 +221,23 @@ pub #alloc fn Scenario.build(allocator: *mut mem::Allocator, vehicle: car::Vehic
 
 // The same on a world the caller has made, with its own ground.
 pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
-    let at  = vecmath::Vec3(0.0, hang, 0.0)
+    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, hang, 0.0), hang)
+}
+
+// The same with the chassis' origin at `at`, the wheels `hang` below their rest height under it.
+pub #alloc fn Scenario.stand_at(world: physics_world::PhysicsWorld, vehicle: car::Vehicle, config: Config, at: vecmath::Vec3, hang: f32) -> Scenario {
     let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
         panic("the car was refused: ${err}")
     }
-    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, began = car::beginning(&car), road_up = vecmath::Vec3(0.0, 1.0, 0.0))
+    return Scenario(config = config, world = world, car = car, gravity = vecmath::length(world.settings.gravity), tick = 0, began = car::beginning(&car), road_up = vecmath::Vec3(0.0, 1.0, 0.0))
+}
+
+// A car let fall from `height`: its lowest tyre point there above the ground, the wheels hanging at the spring's free
+// position (translation 0), which is the sag below their rest height.
+pub #alloc fn Scenario.dropped(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, height: f32) -> Scenario {
+    let world = #alloc create_world(mut allocator, config)
+    let sag   = suspension::Corner.derive(&vehicle.spec, suspension::Place.FrontLeft, vecmath::length(world.settings.gravity)).sag
+    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, height + sag, 0.0), sag)
 }
 
 pub fn destroy(scenario: *Scenario) {
@@ -143,6 +247,21 @@ pub fn destroy(scenario: *Scenario) {
 // Whole steps over their length, so time never drifts.
 pub fn time(scenario: *Scenario) -> f32 {
     return f32(scenario.tick) * physics_world::period(&scenario.world)
+}
+
+// The bodies of a car: its chassis and each of its wheels.
+pub let CAR_BODIES = 5
+
+// The transform of each body of the car: the chassis first, then the wheels in the car's order.
+pub fn body_transforms(scenario: *Scenario) -> [CAR_BODIES]box3d::Transform {
+    let car = &scenario.car
+    return [
+        #unsafe box3d::body_get_transform(car.chassis),
+        #unsafe box3d::body_get_transform(car.wheels[0].body),
+        #unsafe box3d::body_get_transform(car.wheels[1].body),
+        #unsafe box3d::body_get_transform(car.wheels[2].body),
+        #unsafe box3d::body_get_transform(car.wheels[3].body),
+    ]
 }
 
 // Sets the car going at `speed` along +z, every wheel rolling with it.
@@ -248,6 +367,13 @@ pub #alloc fn Run.held(allocator: *mut mem::Allocator, vehicle: car::Vehicle, co
     return Run(scenario = scenario, trace = trace)
 }
 
+// A car of `vehicle` let fall from `height`, driven by `commands` held for `seconds`.
+pub #alloc fn Run.dropped(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, height: f32, commands: [car::WHEELS]wheel::WheelCommand, seconds: f32) -> Run {
+    let mut scenario = #alloc Scenario.dropped(mut allocator, vehicle, config, height)
+    let trace = #alloc run(mut allocator, &mut scenario, commands, seconds)
+    return Run(scenario = scenario, trace = trace)
+}
+
 // The same commands with every wheel's torque `torque`: a test-only override, above what the spec's own would give.
 pub fn with_torque(commands: [car::WHEELS]wheel::WheelCommand, torque: f32) -> [car::WHEELS]wheel::WheelCommand {
     let mut out = commands
@@ -269,12 +395,27 @@ pub fn heading(sample: Sample) -> f32 {
     return atan2(ahead.x, ahead.z)
 }
 
+// The pitch and roll are the angle of the chassis' forward and of its side above the level, taken against its up: a car turned
+// over reads 180 degrees in one of them (an asin would read it as level).
 pub fn pitch(sample: Sample) -> f32 {
-    return asin(forward_of(sample).y)
+    return pitch_of(sample.turn)
 }
 
 pub fn roll_of(sample: Sample) -> f32 {
-    return asin(vecmath::rotate(sample.turn, vecmath::AXIS_X).y)
+    return roll_about(sample.turn)
+}
+
+pub fn pitch_of(turn: vecmath::Quat) -> f32 {
+    return atan2(vecmath::rotate(turn, vecmath::AXIS_Z).y, vecmath::rotate(turn, vecmath::AXIS_Y).y)
+}
+
+pub fn roll_about(turn: vecmath::Quat) -> f32 {
+    return atan2(vecmath::rotate(turn, vecmath::AXIS_X).y, vecmath::rotate(turn, vecmath::AXIS_Y).y)
+}
+
+// The angle in radians between the chassis' up and `up`, the direction a level car's up would be.
+pub fn lean_from(sample: Sample, level_up: vecmath::Vec3) -> f32 {
+    return acos(clamp(vecmath::dot(vecmath::rotate(sample.turn, vecmath::AXIS_Y), level_up), -1.0, 1.0))
 }
 
 // Speed along the car's own forward.
@@ -379,9 +520,64 @@ pub fn last(trace: Array[Sample]) -> Sample {
     return trace[trace.len() - 1]
 }
 
-// Whether every number the sample holds that a blown-up world spoils is finite.
+fn vector_is_finite(v: vecmath::Vec3) -> bool {
+    return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
+}
+
+// Whether every floating-point number the sample holds is finite, each one on its own: a sum would let an infinity and its
+// negative cancel into a NaN or hide a number behind one that is already past what the test can see.
 pub fn is_finite(sample: Sample) -> bool {
-    return math32::is_finite(sample.at.x + sample.at.y + sample.at.z + sample.velocity.x + sample.velocity.y + sample.velocity.z)
+    let turn = sample.turn
+    if not (math32::is_finite(sample.time) and vector_is_finite(sample.at) and vector_is_finite(sample.velocity) and vector_is_finite(sample.spin)) {
+        return false
+    }
+    if not (math32::is_finite(turn.x) and math32::is_finite(turn.y) and math32::is_finite(turn.z) and math32::is_finite(turn.w)) {
+        return false
+    }
+    for state in sample.wheels {
+        if not (math32::is_finite(state.travel) and math32::is_finite(state.off_line) and math32::is_finite(state.angular_separation)) {
+            return false
+        }
+        if not (math32::is_finite(state.spin_speed) and math32::is_finite(state.steering_angle) and math32::is_finite(state.load_estimate) and math32::is_finite(state.penetration) and math32::is_finite(state.pitch_speed)) {
+            return false
+        }
+        if not (vector_is_finite(state.hub) and vector_is_finite(state.velocity)) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether every sample of the trace is finite.
+pub fn all_finite(trace: Array[Sample]) -> bool {
+    for sample in trace {
+        if not is_finite(sample) {
+            return false
+        }
+    }
+    return true
+}
+
+// How far along `direction` (a unit vector in the world) the chassis' collision boxes reach at the sample: the largest
+// dot product of any corner of any box with it.
+pub fn extent_along(boxes: Array[sidecar::Box], sample: Sample, direction: vecmath::Vec3) -> f32 {
+    let mut reach = -math32::INF
+    for box in boxes {
+        for corner in 0..8 {
+            let point = vecmath::Vec3(
+                if (corner & 1) == 0 then box.min.x else box.max.x,
+                if (corner & 2) == 0 then box.min.y else box.max.y,
+                if (corner & 4) == 0 then box.min.z else box.max.z,
+            )
+            set reach = max(reach, vecmath::dot(sample.at + vecmath::rotate(sample.turn, point), direction))
+        }
+    }
+    return reach
+}
+
+// The lowest point of the chassis' collision boxes above the ground plane y = 0.
+pub fn lowest_point(boxes: Array[sidecar::Box], sample: Sample) -> f32 {
+    return -extent_along(boxes, sample, vecmath::Vec3(0.0, -1.0, 0.0))
 }
 
 // ---- the report ------------------------------------------------------------------------------------------------------------

@@ -276,6 +276,33 @@ pub struct BoxHull {
 #link("b3World_GetWorkerCount")        pub extern fn world_get_worker_count        (world: WorldId) -> i32
 #link("b3World_GetMaximumLinearSpeed") pub extern fn world_get_maximum_linear_speed(world: WorldId) -> f32
 
+// What the last step did, in sizes: `task_count` is the tasks every parallel stage of the step handed to the worker pool, so
+// a world of one worker, which spawns none beyond its own, shows fewer than one of several given work enough to split.
+pub struct Counters {
+    pub body_count:             i32,
+    pub shape_count:            i32,
+    pub contact_count:          i32,
+    pub joint_count:            i32,
+    pub island_count:           i32,
+    pub stack_used:             i32,
+    pub arena_capacity:         i32,
+    pub static_tree_height:     i32,
+    pub tree_height:            i32,
+    pub sat_call_count:         i32,
+    pub sat_cache_hit_count:    i32,
+    pub byte_count:             i32,
+    pub task_count:             i32,
+    pub color_counts:           [24]i32,
+    pub manifold_counts:        [8]i32,   // B3_CONTACT_MANIFOLD_COUNT_BUCKETS
+    pub awake_contact_count:    i32,
+    pub recycled_contact_count: i32,
+    pub distance_iterations:    i32,
+    pub push_back_iterations:   i32,
+    pub root_iterations:        i32,
+}
+
+#link("b3World_GetCounters") pub extern fn world_get_counters(world: WorldId) -> Counters
+
 // Box3D mixes the two shapes' frictions with this when a contact forms; null puts the default mix back. A pomar
 // `fn(f32, u64, f32, u64) -> f32` is the callback as it stands: a plain function widens to this pointer type, and
 // nothing is captured, so what it needs from the world is a global. Box3D calls it from its workers, so with more

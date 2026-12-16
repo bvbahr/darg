@@ -8,6 +8,7 @@ import "sim/car"
 import "sim/physics_world"
 import "sim/scenario_fixture"
 import "sim/suspension"
+import "sim/wheel"
 
 let GRAVITY: f32 = 9.81
 
@@ -91,7 +92,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     let mut allocator = mut arena.allocator()
     let spec    = #alloc box_car_fixture::spec(&mut allocator)
     let flat    = box_car_fixture::Tub(half = vecmath::Vec3(0.3, 0.0, 2.2), at = box_car_fixture::TUB.at)
-    let vehicle = car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(&mut allocator, &spec, flat))
+    let vehicle = car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(&mut allocator, &spec, flat), contact = wheel::Contact.Sphere)
     let world   = #alloc scenario_fixture::create_world(&mut allocator, scenario_fixture::Config.standard())
     if let _ = #alloc car::Car.build(&world, vehicle, vecmath::ZERO3, 0.0) {
         panic("a tub of no thickness is taken")

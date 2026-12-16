@@ -81,7 +81,7 @@ let TORQUE_WITHIN: f32 = 0.05
     let chassis_def      = #unsafe box3d::default_body_def()
     let chassis          = #alloc #unsafe box3d::create_body(world.id, &chassis_def)
     let corner           = suspension::Corner.derive(&spec, suspension::Place.RearLeft, GRAVITY)
-    let mut free = #alloc wheel::Wheel.build(&world, &spec, chassis, vecmath::ZERO3, corner, 0.0, steered = false)
+    let mut free = #alloc wheel::Wheel.build(&world, &spec, chassis, vecmath::ZERO3, corner, 0.0, steered = false, contact = wheel::Contact.Sphere)
     #unsafe box3d::wheel_joint_enable_steering(free.joint, steering)
     let torque = spec.drive.torque_per_wheel
     #alloc wheel::apply(&mut free, wheel::WheelCommand(spin_speed = car::spin_target(&spec), spin_torque = torque, steer_angle = 0.0))

@@ -51,6 +51,8 @@ use box3d
 #link("probe_size_mesh_data")             extern fn probe_size_mesh_data            ()                          -> usize
 #link("probe_mesh_data_offsets")          extern fn probe_mesh_data_offsets         (out: *mut usize)           -> i32
 #link("probe_size_mesh_triangle")         extern fn probe_size_mesh_triangle        ()                          -> usize
+#link("probe_size_counters")              extern fn probe_size_counters             ()                          -> usize
+#link("probe_counters_offsets")           extern fn probe_counters_offsets          (out: *mut usize)           -> i32
 #link("probe_size_capsule")               extern fn probe_size_capsule              ()                          -> usize
 #link("probe_capsule_offsets")            extern fn probe_capsule_offsets           (out: *mut usize)           -> i32
 #link("probe_size_contact_id")            extern fn probe_size_contact_id           ()                          -> usize
@@ -903,6 +905,43 @@ fn assert_fields_match_c(name: Str, size: int, c_size: usize, count: i32, c: [MA
     for i, address in mine {
         assert(address - base == c[i], "${name}: field ${i} is ${address - base} bytes in, ${c[i]} in C")
     }
+}
+
+fn test_counters_match_c() {
+    let mut offsets = no_offsets()
+    let count = #unsafe probe_counters_offsets(&mut offsets[0])
+    let value = Counters(
+        body_count             = 0,
+        shape_count            = 0,
+        contact_count          = 0,
+        joint_count            = 0,
+        island_count           = 0,
+        stack_used             = 0,
+        arena_capacity         = 0,
+        static_tree_height     = 0,
+        tree_height            = 0,
+        sat_call_count         = 0,
+        sat_cache_hit_count    = 0,
+        byte_count             = 0,
+        task_count             = 0,
+        color_counts           = [24]i32(fill = 0),
+        manifold_counts        = [8]i32(fill = 0),
+        awake_contact_count    = 0,
+        recycled_contact_count = 0,
+        distance_iterations    = 0,
+        push_back_iterations   = 0,
+        root_iterations        = 0,
+    )
+    let base = #cast(usize, &value)
+    assert_fields_match_c("Counters", #sizeof(Counters), #unsafe probe_size_counters(), count, offsets, base, [
+        #cast(usize, &value.body_count), #cast(usize, &value.shape_count), #cast(usize, &value.contact_count), #cast(usize, &value.joint_count),
+        #cast(usize, &value.island_count), #cast(usize, &value.stack_used), #cast(usize, &value.arena_capacity),
+        #cast(usize, &value.static_tree_height), #cast(usize, &value.tree_height), #cast(usize, &value.sat_call_count),
+        #cast(usize, &value.sat_cache_hit_count), #cast(usize, &value.byte_count), #cast(usize, &value.task_count),
+        #cast(usize, &value.color_counts), #cast(usize, &value.manifold_counts), #cast(usize, &value.awake_contact_count),
+        #cast(usize, &value.recycled_contact_count), #cast(usize, &value.distance_iterations),
+        #cast(usize, &value.push_back_iterations), #cast(usize, &value.root_iterations),
+    ])
 }
 
 fn test_capsule_matches_c() {

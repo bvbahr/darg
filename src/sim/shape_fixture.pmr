@@ -1,0 +1,187 @@
+// W10, the wheel's shape (W, DESIGN.md "W10 Wheel shape"): that a sphere rolls without losing speed or shaking the chassis
+// and that its rolling resistance is the one the spec states, which is what keeps D-LLHROFU57NHCBAB3's decision that the
+// wheel stays a sphere. A prism hull of 32 or 16 sides, the cylinder a wheel is, is run beside it as a recorded control: it
+// is what the sphere is chosen over.
+import "std/vecmath"
+import "sim/car"
+import "sim/command"
+import "sim/scenario_fixture"
+import "sim/wheel"
+
+let COAST_SPEED: f32   = 15.0
+let COAST_SECONDS: f32 = 10.0
+// The settled start stands for two seconds and rolls three more before the ten are measured: the cold launch's roll-in is
+// over in about a third of a second.
+let SETTLE_SECONDS: f32 = 2.0
+let RUN_UP_SECONDS: f32 = 3.0
+// The settled ride, recorded beside the whole run's, is measured from the second second on, when the springs have taken up
+// what the roll-in left; the deceleration is measured over the same window.
+let RIDE_FROM: f32          = 1.0
+let PRISM_SIDES             = [32, 16]
+let STANDSTILL_SECONDS: f32 = 3.0
+let FULL_LOCK               = command::Command(throttle = 0.0, brake = 0.0, steer = 1.0, handbrake = 0.0)
+
+// A sphere with no rolling resistance loses next to nothing in ten seconds: under 3 % of a 15 m/s coast, which air, absent here,
+// and the solver's own damping would take; the Goose run's sphere lost 0.1 %.
+let SPEED_LOSS_BOUND: f32 = 0.03
+// and does not shake the chassis: the vertical acceleration over the ten measured seconds of the settled rolling start under half
+// a metre a second squared (rms), 5 % of gravity, which a flat ground leaves at the springs' own noise. The cold launch's
+// roll-in is not part of that measurement: it is recorded apart, beside the bound it does not meet.
+let VERTICAL_RMS_BOUND: f32 = 0.5
+// The run-up before the ten seconds is a coast too, which the same 3 % lets lose at most that much of the speed it was set
+// rolling at: the measurement starts within it of 15 m/s, so that its loss is a share of the speed the run is named for.
+let START_SPEED_TOLERANCE: f32 = SPEED_LOSS_BOUND
+// The production tyre's rolling resistance of 0.015 slows the car by 0.015 g, within 30 % of it: the figure is the coefficient
+// Box3D's solver applies as a torque against the roll over the contact's load, and the car's mass and wheels' inertia make it
+// a share of that.
+let RESISTANCE: f32         = 0.015
+let DECELERATION_SHARE: f32 = 0.3
+
+// What a coast came to.
+struct Coast {
+    start_speed:  f32,   // the measured speed along the car's forward at the first sample: what the loss is a share of
+    loss:         f32,   // the speed lost over the run, as a share of the start speed
+    vertical_rms: f32,   // the chassis' vertical acceleration, rms, over the whole run
+    settled_rms:  f32,   // and from `RIDE_FROM` on, once the roll-in is over: recorded beside it
+    deceleration: f32,   // the mean deceleration from `RIDE_FROM` to the end
+    gravity:      f32,   // the run's, which the resistance is a share of
+    finite:       bool,
+}
+
+// The rms of the chassis' vertical acceleration over the trace's steps from `from` seconds on.
+fn vertical_rms_from(trace: Array[scenario_fixture::Sample], from: f32) -> f32 {
+    let mut sum_squares: f32 = 0.0
+    let mut counted          = 0
+    for i in 1..trace.len() {
+        if trace[i].time >= from {
+            let a           = (trace[i].velocity.y - trace[i - 1].velocity.y) / (trace[i].time - trace[i - 1].time)
+            set sum_squares = sum_squares + (a * a)
+            set counted     = counted + 1
+        }
+    }
+    return sqrt(sum_squares / f32(max(counted, 1)))
+}
+
+// What a trace of a coast came to, over the whole of it: its speed lost against the speed it began with, and the deceleration
+// and the settled ride from `RIDE_FROM` seconds after it began.
+fn measured(trace: Array[scenario_fixture::Sample], gravity: f32) -> Coast {
+    let begun = trace[0].time
+    let from  = scenario_fixture::at_time(trace, begun + RIDE_FROM)
+    let end   = scenario_fixture::last(trace)
+    return Coast(
+        start_speed  = scenario_fixture::speed(trace[0]),
+        loss         = 1.0 - (scenario_fixture::speed(end) / scenario_fixture::speed(trace[0])),
+        vertical_rms = vertical_rms_from(trace, begun),
+        settled_rms  = vertical_rms_from(trace, begun + RIDE_FROM),
+        deceleration = (scenario_fixture::speed(from) - scenario_fixture::speed(end)) / (end.time - from.time),
+        gravity      = gravity,
+        finite       = scenario_fixture::all_finite(trace),
+    )
+}
+
+// A cold launch: the car let down onto the ground and set rolling at `COAST_SPEED` in the same instant, for `COAST_SECONDS`.
+#alloc fn coast(arena: *mut mem::Arena, vehicle: car::Vehicle) -> Coast {
+    let mut allocator = mut arena.allocator()
+    let spec = vehicle.spec
+    let run  = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), scenario_fixture::Start(hang = 0.0, speed = COAST_SPEED), car::wheel_commands(&spec, command::IDLE), COAST_SECONDS)
+    let out  = measured(run.trace, run.scenario.gravity)
+    scenario_fixture::destroy(&run.scenario)
+    return out
+}
+
+// A settled rolling start: the car stands still until it has settled, is set rolling at `COAST_SPEED` and coasts a run-up
+// for the springs and tyres to take it up, and then a full `COAST_SECONDS` is measured.
+#alloc fn settled_coast(arena: *mut mem::Arena, vehicle: car::Vehicle) -> Coast {
+    let mut allocator = mut arena.allocator()
+    let commands = car::wheel_commands(&vehicle.spec, command::IDLE)
+    let mut scenario = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, scenario_fixture::Config.standard(), 0.0)
+    let _ = #alloc scenario_fixture::run(&mut allocator, &mut scenario, commands, SETTLE_SECONDS)
+    #alloc scenario_fixture::roll(&scenario, COAST_SPEED)
+    let _ = #alloc scenario_fixture::run(&mut allocator, &mut scenario, commands, RUN_UP_SECONDS)
+    let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, commands, COAST_SECONDS)
+    let out   = measured(trace, scenario.gravity)
+    scenario_fixture::destroy(&scenario)
+    return out
+}
+
+// The vehicle with its wheels' contact shape `contact` and tyres of rolling resistance `resistance`.
+fn shaped(vehicle: car::Vehicle, contact: wheel::Contact, resistance: f32) -> car::Vehicle {
+    let mut out = vehicle
+    set out.contact = contact
+    set out.spec.tyre.rolling_resistance = resistance
+    return out
+}
+
+// The sphere at rolling resistance zero coasts without loss or shake; the prisms, recorded, do not.
+pub #alloc fn coasts(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    // The judgement is the settled rolling start's: ten full seconds of a car that has settled and rolled up to speed.
+    let sphere = #alloc settled_coast(&mut arena, shaped(vehicle, wheel::Contact.Sphere, 0.0))
+    scenario_fixture::check(&mut report, "W10.1 sphere: every state is finite", sphere.finite)
+    scenario_fixture::record("W10.1 sphere: the measured speed at the start of the ten seconds, the denominator of the loss", sphere.start_speed)
+    scenario_fixture::within(&mut report, "W10.1 sphere: the start speed's share of 15 m/s", sphere.start_speed / COAST_SPEED, 1.0 - START_SPEED_TOLERANCE, 1.0 + START_SPEED_TOLERANCE)
+    scenario_fixture::within(&mut report, "W10.1 sphere: the speed lost or gained in ten seconds as a share of the start speed", abs(sphere.loss), 0.0, SPEED_LOSS_BOUND)
+    scenario_fixture::within(&mut report, "W10.1 sphere: vertical chassis acceleration, rms over the ten seconds", sphere.vertical_rms, 0.0, VERTICAL_RMS_BOUND)
+    scenario_fixture::record("W10.1 sphere: vertical chassis acceleration, rms after the first of them", sphere.settled_rms)
+    scenario_fixture::finish(&report)
+    #alloc record_controls(&mut arena, vehicle)
+}
+
+// The controls, recorded beside the judgement: the cold launch and the prisms.
+#alloc fn record_controls(arena: *mut mem::Arena, vehicle: car::Vehicle) {
+    let mut allocator = mut arena.allocator()
+    // The cold launch: the car set rolling at 15 m/s in the instant it is let down sinks 4 cm on its springs in the first third
+    // of a second (1.4 mm at 1 m/s, 25 mm at 7.5), and that roll-in alone puts its whole run's rms over the bound; what the
+    // sphere does once settled is the settled start's.
+    let cold = #alloc coast(mut arena, shaped(vehicle, wheel::Contact.Sphere, 0.0))
+    scenario_fixture::note("W10.1 sphere, cold launch: every state is finite", cold.finite)
+    scenario_fixture::record("W10.1 sphere, cold launch: the speed lost in ten seconds as a share of 15 m/s", cold.loss)
+    scenario_fixture::record("W10.1 sphere, cold launch: vertical chassis acceleration, rms over the whole run", cold.vertical_rms)
+    scenario_fixture::record("W10.1 sphere, cold launch: vertical chassis acceleration, rms after the first second", cold.settled_rms)
+    for sides in PRISM_SIDES {
+        let prism = #alloc coast(mut arena, shaped(vehicle, wheel::Contact.Prism(sides = sides), 0.0))
+        scenario_fixture::note(fmt(&mut allocator, "W10.1 prism of ${sides} sides: every state is finite"), prism.finite)
+        scenario_fixture::record(fmt(&mut allocator, "W10.1 prism of ${sides} sides: the speed lost in ten seconds as a share of 15 m/s"), prism.loss)
+        scenario_fixture::record(fmt(&mut allocator, "W10.1 prism of ${sides} sides: vertical chassis acceleration, rms over the whole run"), prism.vertical_rms)
+        scenario_fixture::record(fmt(&mut allocator, "W10.1 prism of ${sides} sides: vertical chassis acceleration, rms after the first second"), prism.settled_rms)
+    }
+}
+
+// The sphere at the production 0.015 slows the car by 0.015 g.
+pub #alloc fn resists_by_the_spec(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run      = #alloc coast(&mut arena, shaped(vehicle, wheel::Contact.Sphere, RESISTANCE))
+    let expected = RESISTANCE * run.gravity
+    scenario_fixture::record("W10.2 the deceleration 0.015 g predicts", expected)
+    scenario_fixture::record("W10.2 the deceleration of the coast", run.deceleration)
+    scenario_fixture::within(&mut report, "W10.2 the deceleration as a share of 0.015 g", run.deceleration / expected, 1.0 - DECELERATION_SHARE, 1.0 + DECELERATION_SHARE)
+    scenario_fixture::finish(&report)
+}
+
+// What full lock does to a car that stands still, for each shape: recorded, since a wheel that is not round scrubs.
+#alloc fn standstill(arena: *mut mem::Arena, vehicle: car::Vehicle) -> scenario_fixture::Sample {
+    let mut allocator = mut arena.allocator()
+    let run = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), scenario_fixture::FROM_REST, car::wheel_commands(&vehicle.spec, FULL_LOCK), STANDSTILL_SECONDS)
+    let end = scenario_fixture::last(run.trace)
+    scenario_fixture::destroy(&run.scenario)
+    return end
+}
+
+pub #alloc fn steers_standing_still(vehicle: car::Vehicle) {
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let contacts = [wheel::Contact.Sphere, wheel::Contact.Prism(sides = 32), wheel::Contact.Prism(sides = 16)]
+    for contact in contacts {
+        let name = if contact as wheel::Contact.Prism {
+            fmt(&mut allocator, "prism of ${contact.sides} sides")
+        } else {
+            "sphere"
+        }
+        let end = #alloc standstill(&mut arena, shaped(vehicle, contact, 0.0))
+        scenario_fixture::record(fmt(&mut allocator, "W10 standstill steering, ${name}: the left front wheel's steering angle, degrees"), scenario_fixture::degrees(end.wheels[0].steering_angle))
+        scenario_fixture::record(fmt(&mut allocator, "W10 standstill steering, ${name}: heading change, degrees"), scenario_fixture::degrees(scenario_fixture::heading(end)))
+        scenario_fixture::record(fmt(&mut allocator, "W10 standstill steering, ${name}: the chassis' drift"), vecmath::length(end.at))
+    }
+}
