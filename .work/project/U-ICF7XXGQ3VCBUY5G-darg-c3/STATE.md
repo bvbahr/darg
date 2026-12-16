@@ -45,3 +45,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 Kickoff sheet answered and applied: D-73CFM6YJXEGNM6FO (supersedes D-23IZ7YJAH4XQ4H5O and D-2LJDRO5D63TRDQVI), D-UJCKJY3HR4YHVRY7, D-X6QECLN7S6XDHDR5, D-YD3AIBGP4RRUNQEF, D-QMUDI4KZELTBSTTF
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 drive: carry-over running (Goose code removal; inherited units and records); SDL3/GL spike U-CW75WD46AEWFTAMM started (parallelism 3)
+- 2026-12-16 drive: SDL3/GL spike U-CW75WD46AEWFTAMM delivered and closed: C3 0.8.7 with the unmodified vendor bindings draws a lit, depth-tested box on SDL 3.2.10 under Mesa; no binding fix needed
