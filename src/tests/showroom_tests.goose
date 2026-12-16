@@ -27,7 +27,8 @@ fn run() {
     let st, err = stage::load(valid);
     harness::check("showroom: the fixture loads", err.len == 0);
     harness::check("showroom: the fixture's values are read", st.vehicle == "cart" && st.orbit.distance == 10.0
-                   && st.orbit.zoom_per_step == 0.2 && st.ground_half_extents == float3 { 10.0, 0.25, 10.0 });
+                   && st.orbit.zoom_per_step == 0.2 && st.ground_half_extents == float3 { 10.0, 0.25, 10.0 }
+                   && st.ground_color == float3 { 0.3, 0.3, 0.3 });
 
     refuses(valid, "no vehicle named", "\"cart\"", "\"\"", "vehicle must name a blueprint");
     refuses(valid, "an orbit that turns straight overhead", "\"max_pitch_degrees\": 80.0", "\"max_pitch_degrees\": 90.0",
@@ -39,6 +40,8 @@ fn run() {
     refuses(valid, "a wheel step that closes the whole distance", "\"zoom_per_step\": 0.2", "\"zoom_per_step\": 1.0",
             "orbit.zoom_per_step must be between");
     refuses(valid, "a ground with no thickness", "[10.0, 0.25, 10.0]", "[10.0, 0.0, 10.0]", "ground.half_extents");
+    refuses(valid, "a ground colour past full", "[0.3, 0.3, 0.3]", "[0.3, 1.5, 0.3]",
+            "ground.color must have every channel from 0 to 1");
     refuses(valid, "an unknown key", "\"ground\"", "\"floor\"", "floor is not a known key");
 
     the_orbit_starts_in_front_and_turns_round(st.orbit);

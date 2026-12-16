@@ -4,6 +4,7 @@
 // The renderer's checks that need a GPU device, run headless by `mise run render-smoke`: that each
 // entry point's view draws its subject over the background, and that see-through surfaces blend in
 // linear light, the farther under the nearer. Each prints ok or FAIL; any FAIL stops it with an error.
+// They prove things reach the screen, not that they look right: that is judged by eye.
 //
 // The packages are pinned here as in darg.goose and tests.goose, and `mise run pins` checks that they agree.
 
