@@ -36,6 +36,8 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] process: main and pomar share one clone's .git/config; a hooksPath set there by one line runs on the other. Each line installs its hooks with git config --worktree.
+- [ ] process: dev-proc's installed pre-commit hook (dp check --staged --hook) reports cross-repo refs as not found because git exports GIT_DIR and GIT_INDEX_FILE into hooks; report upstream to dev-proc.
 
 ## Log
 - 2026-12-16 initialized
@@ -43,3 +45,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 Kickoff sheet answered and applied: D-DZYKDUKDU4SMWJHG (supersedes the Goose kickoff record), D-ZGDPJIVDXUXGOJBF, D-75UCGDI4NJ6HMGKU, D-L2CXEDKE2I65SMW6.
 - 2026-12-16 Carry-over: the inherited Goose units retired on this branch (project U-H2GKZYCQLINLK324, milestone U-CYOKJ7DQOPD7RTFN, slices U-5JUORIEVP4L6RN6Z, U-76UT6GGOXOEKRJB3, U-I4HYVZ3DFSQPMYEO, U-QF2JELBWUYJK2ZYU, task U-3G55MK4JJQXQBAJU); they continue on main, and dp dig <id> shows them here.
 - 2026-12-16 Carry-over done: milestone U-OTZ33ADLNWQZB23E opened with the Goose milestone's acceptance and an adapted plan, slices U-AX4RWFYEIX2RPTSY (S1) and U-EYDT2WWLGYPPFMZW (Box3D binding) in initialize, backlog adapted (B-6FX6H4Z5KAKNEGJ6 rewritten for pomar, B-5CH27PXD6MLYRGBK retargeted, B-VN3NRNMD6OFT6CKY noted, the rest kept).
+- 2026-12-16 drive: spike U-N7KCLZ2K4L2NWWTC closed (4 learnings); S1 and B coding, wave A designs being written (3 slots)
