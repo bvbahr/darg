@@ -148,3 +148,22 @@ fn block(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, half: 
     }
     course_world::destroy(world)
 }
+
+// Box3D counts the edges of this hull as 144 half-edges, which is 72 edges, under its limit of 128.
+#alloc fn test_a_24_sided_prism_of_72_edges_is_built() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut points    = Array[Str].with_cap(&mut allocator, 48)
+    for height in [0.0, 1.0] {
+        for i in 0..24 {
+            let angle = f32(i) * (2.0 * 3.1415927 / 24.0)
+            mut points.push(&mut allocator, fmt(&mut allocator, "[${cos(angle) * 2.0}, ${height}, ${sin(angle) * 2.0}]"))
+        }
+    }
+    let prism  = fmt(&mut allocator, "{ \"id\": \"prism\", \"material\": \"dirt\", \"shape\": { \"kind\": \"hull\", \"points\": [${str::join(points, &mut allocator, ", ")}] }, \"position\": [5.0, 0.0, 5.0] }")
+    let course = course_fixture::course_of(&mut allocator, [ground(&mut allocator), prism], [start_at(&mut allocator, 0.0, 0.0, 0.0, 0.0)])
+    let world  = #alloc build(&mut allocator, course_fixture::settings(&mut allocator), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+    course_world::destroy(world)
+}

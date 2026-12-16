@@ -284,6 +284,10 @@ pub let CAST_CONTINUE: f32 = 1.0
 #link("b3CreateHull")  pub #alloc extern fn create_hull(points: *vecmath::Vec3, count: i32, max_vertex_count: i32) -> ?*HullData
 #link("b3DestroyHull") pub extern fn destroy_hull(hull: *HullData)
 
+// Where Box3D's own log lines go: its default prints them to standard output, from wherever it is called,
+// so the program installs its own writer once. `callback` gets the C string of one line, with no context.
+#link("b3SetLogFcn") pub extern fn set_log_function(callback: *#unsafe fn(*u8))
+
 // The vertex `index` of a hull, from 0 up to its `vertex_count`: Box3D's inline b3GetHullPoints, whose points sit
 // `point_offset` bytes from the hull.
 pub #unsafe fn hull_point(hull: *HullData, index: int) -> vecmath::Vec3 {

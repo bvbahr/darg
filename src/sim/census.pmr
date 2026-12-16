@@ -54,16 +54,18 @@ fn check_point(world: *course_world::CourseWorld, x: f32, z: f32, allocator: *mu
     if hits.found > queries::FOUND_MOST {
         return course::Refused(file = course::ROOT_FILE, at = "census", what = fmt(mut allocator, "finds more than ${queries::FOUND_MOST} shapes under ${where}"))
     }
-    if hits.found == 1 {
-        return
-    }
-    let top    = hits.items[0]
-    let second = hits.items[1]
-    if ((top.point.y - second.point.y) < LEVEL) and (top.material != second.material) {
-        let upper = world.course.elements[course_world::element_of(world, top.shape) orelse panic("a shape that is no element")]
-        let lower = world.course.elements[course_world::element_of(world, second.shape) orelse panic("a shape that is no element")]
-        let what  = fmt(mut allocator, "is level with element \"${lower.id}\" (${lower.origin.file} ${lower.origin.at}) under ${where}, and they are made of ${world.course.materials[int(top.material)].id} and ${world.course.materials[int(second.material)].id}")
-        return course::Refused(file = upper.origin.file, at = upper.origin.at, what = what)
+    let top = hits.items[0]
+    for i in 1..hits.found {
+        let other = hits.items[i]
+        if (top.point.y - other.point.y) >= LEVEL {
+            break
+        }
+        if top.material != other.material {
+            let upper = world.course.elements[course_world::element_of(world, top.shape) orelse panic("a shape that is no element")]
+            let lower = world.course.elements[course_world::element_of(world, other.shape) orelse panic("a shape that is no element")]
+            let what  = fmt(mut allocator, "is level with element \"${lower.id}\" (${lower.origin.file} ${lower.origin.at}) under ${where}, and they are made of ${world.course.materials[int(top.material)].id} and ${world.course.materials[int(other.material)].id}")
+            return course::Refused(file = upper.origin.file, at = upper.origin.at, what = what)
+        }
     }
 }
 

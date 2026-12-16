@@ -96,8 +96,10 @@ fn surface_of(material: course::Material, index: int) -> box3d::ShapeDef {
 
 // Why the built hull is not the author's hull, if it is not.
 fn unaccepted(hull: *box3d::HullData, points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> ?Str {
-    if hull.vertex_count >= i32(HULL_MOST) or hull.face_count >= i32(HULL_MOST) or hull.edge_count >= i32(HULL_MOST) {
-        return some(fmt(mut allocator, "hull has ${hull.vertex_count} vertices, ${hull.face_count} faces and ${hull.edge_count} edges, Box3D's limit is ${HULL_MOST} of each; split the element"))
+    // Box3D counts an edge as its two half-edges, and its limit is on edges
+    let edges = hull.edge_count / 2
+    if hull.vertex_count >= i32(HULL_MOST) or hull.face_count >= i32(HULL_MOST) or edges >= i32(HULL_MOST) {
+        return some(fmt(mut allocator, "hull has ${hull.vertex_count} vertices, ${hull.face_count} faces and ${edges} edges, Box3D's limit is ${HULL_MOST} of each; split the element"))
     }
     for i, point in points {
         if not is_vertex(hull, point) {

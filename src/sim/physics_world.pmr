@@ -19,6 +19,15 @@ pub fn mix_friction(friction_a: f32, material_a: u64, friction_b: f32, material_
     return friction_a * friction_b
 }
 
+// Where Box3D's log lines go: the diagnostic sink, which only writes out, and not the standard output its default
+// prints to. A line reports an input Box3D refused (a hull past its limits), so it is never a value the sim acts on.
+fn log_to_diagnostics(line: *u8) {
+    eprintln("box3d: ${#unsafe Str.from_cstr(line, LOG_LINE_MOST)}")
+}
+
+// The longest line Box3D logs, in bytes: its buffer.
+let LOG_LINE_MOST = 512
+
 // A world built from `settings`, stepped `step_hz` times a second.
 pub #alloc fn PhysicsWorld.create(settings: world_settings::WorldSettings, step_hz: int) -> PhysicsWorld {
     let mut def = #unsafe box3d::default_world_def()
@@ -31,7 +40,8 @@ pub #alloc fn PhysicsWorld.create(settings: world_settings::WorldSettings, step_
     set def.enable_sleep          = settings.sleep
     set def.enable_continuous     = settings.continuous
     set def.worker_count          = u32(settings.workers)
-    let id                        = #alloc #unsafe box3d::create_world(&def)
+    #unsafe box3d::set_log_function(log_to_diagnostics)
+    let id = #alloc #unsafe box3d::create_world(&def)
     return PhysicsWorld(id = id, settings = settings, step_seconds = 1.0 / f32(step_hz))
 }
 

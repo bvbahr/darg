@@ -1,3 +1,4 @@
+import "content/world_settings"
 import "sim/course_build"
 import "sim/course_fixture"
 
@@ -42,7 +43,7 @@ fn the_seam(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -
     let mut allocator = mut arena.allocator()
     let mut world     = #alloc world_of(&mut allocator, [course_fixture::slab(&mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 20.0)])
     let middle = Seam(off = 0, onto = 0, axis = 1, at = 0.0, across = 0.0, direction = 1.0, top = 0.0, approach = 20.0)
-    let rolled = #alloc roll(&mut world, middle)
+    let rolled = #alloc roll(&mut world, middle, 0.0, &mut allocator)
     assert(rolled.displacement <= SEAM_WITHIN)
     course_world::destroy(world)
 }
@@ -56,8 +57,123 @@ fn the_seam(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -
         course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
         course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 10.0, 6.0, 10.0),
     ])
-    let rolled = #alloc roll(&mut world, the_seam(&world, &mut allocator))
+    let rolled = #alloc roll(&mut world, the_seam(&world, &mut allocator), 0.0, &mut allocator)
     println("two butted boxes: the wheel strays ${rolled.displacement * 1000.0} mm")
     assert(rolled.displacement > (10.0 * SEAM_WITHIN))
     course_world::destroy(world)
+}
+
+// ---- the sweep -----------------------------------------------------------------------------------------------------
+
+// How many places about the seam the wheel's steps are tried at, over the distance one step takes.
+let PHASES = 48
+
+// Box3D's speculative distance, in metres, past which a contact is not made (B3_SPECULATIVE_DISTANCE, 4 x the linear slop).
+let SPECULATIVE = 0.02
+
+// The seam of the fixture's two slabs, 24 m each, butted at z 0.
+fn Seam.fixture_crossing() -> Seam {
+    return Seam(off = 0, onto = 1, axis = 1, at = 0.0, across = 0.0, direction = 1.0, top = 0.0, approach = 24.0)
+}
+
+// What a sweep of the phases found: the worst stray, at which phase, and the line of the worst phase's samples.
+struct Swept {
+    worst:      f32,
+    phase:      f32,
+    worst_log:  Str,
+    strayed_at: int,   // how many of the phases strayed more than the seam may
+    leaps:      int,   // the phases whose steps go from beyond the edge's speculative reach to its face in one
+    leap_worst: f32,   // and the worst of them
+}
+
+// Whether a step of `samples` goes from beyond the speculative reach of the seam's edge, at the wheel's height `height`
+// above the top, to the edge's own face or just short of it: the step that meets the next slab with no contact made
+// before it.
+fn leaps(samples: Array[Sample], height: f32) -> bool {
+    let reach = sqrt(((probes::WHEEL_RADIUS + SPECULATIVE) * (probes::WHEEL_RADIUS + SPECULATIVE)) - (height * height))
+    for i in 1..samples.len() {
+        if samples[i - 1].distance < -reach and samples[i].distance >= -reach and samples[i].distance <= 0.0 {
+            return true
+        }
+    }
+    return false
+}
+
+// Rolls the wheel across the seam of `elements` at each phase of one step, in a world of `settings` stepped at `step_hz`.
+#alloc fn Swept.over_phases(allocator: *mut mem::Allocator, label: Str, near: Str, far: Str, settings: world_settings::WorldSettings, step_hz: int, print_all: bool) -> Swept {
+    let step = 14.0 / f32(step_hz)
+    let mut swept = Swept(worst = 0.0, phase = 0.0, worst_log = "", strayed_at = 0, leaps = 0, leap_worst = 0.0)
+    for k in 0..PHASES {
+        let phase  = step * (f32(k) / f32(PHASES))
+        let course = course_fixture::course_of(mut allocator, [near, far], [start_in_the_middle(mut allocator)])
+        let mut world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+            panic("${err}")
+        }
+        let rolled = #alloc roll(&mut world, Seam.fixture_crossing(), phase, mut allocator)
+        course_world::destroy(world)
+        let mut log = ""
+        for sample in rolled.samples {
+            set log = fmt(mut allocator, "${log} [d ${sample.distance * 1000.0} mm, y ${(sample.height - rolled.baseline) * 1000.0} mm, vy ${sample.climb} m/s]")
+        }
+        if print_all {
+            println("${label} phase ${phase * 1000.0} mm: strays ${rolled.displacement * 1000.0} mm${log}")
+        }
+        if leaps(rolled.samples, rolled.baseline) {
+            set swept.leaps += 1
+            set swept.leap_worst = max(swept.leap_worst, rolled.displacement)
+        }
+        if rolled.displacement > SEAM_WITHIN {
+            set swept.strayed_at += 1
+        }
+        if rolled.displacement > swept.worst {
+            set swept.worst     = rolled.displacement
+            set swept.phase     = phase
+            set swept.worst_log = log
+        }
+    }
+    println("${label}: worst ${swept.worst * 1000.0} mm at phase ${swept.phase * 1000.0} mm, ${swept.strayed_at} of ${PHASES} phases over 3 mm, ${swept.leaps} that go from beyond the edge's reach to its face in one step (worst ${swept.leap_worst * 1000.0} mm)")
+    return swept
+}
+
+#alloc fn test_the_phase_sweep_of_two_butted_boxes() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let settings = course_fixture::settings(&mut allocator)
+    let near     = course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -12.0, 6.0, 12.0)
+    let swept    = #alloc Swept.over_phases(&mut allocator, "as built", near, course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0), settings, 60, print_all = true)
+    assert(swept.worst > (10.0 * SEAM_WITHIN))
+}
+
+#alloc fn test_remedies_without_a_mesh() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let settings = course_fixture::settings(&mut allocator)
+    let near     = course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -12.0, 6.0, 12.0)
+    let far      = course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0)
+    for sub_steps in [1, 8, 16, 32] {
+        let mut more = settings
+        set more.sub_steps = sub_steps
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "sub_steps ${sub_steps}"), near, far, more, 60, print_all = false)
+    }
+    for step_hz in [120, 240, 480] {
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "step ${step_hz} Hz"), near, far, settings, step_hz, print_all = false)
+    }
+    let lowers: [5]f32 = [0.001, 0.003, 0.006, 0.01, 0.02]
+    for lower in lowers {
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab ${lower * 1000.0} mm lower"), near, course_fixture::slab_at(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0, -lower), settings, 60, print_all = false)
+    }
+    let overlaps: [3]f32 = [0.5, 2.0, 6.0]
+    for overlap in overlaps {
+        let overlapped = course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0 - (overlap / 2.0), 6.0, 12.0 + (overlap / 2.0))
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "slabs overlapped ${overlap} m"), near, overlapped, settings, 60, print_all = false)
+    }
+    let bevels: [4]f32 = [0.005, 0.02, 0.05, 0.1]
+    for bevel in bevels {
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab bevelled ${bevel * 1000.0} mm"), near, course_fixture::bevelled(&mut allocator, "far", "asphalt", 0.0, 24.0, 6.0, bevel), settings, 60, print_all = false)
+    }
+    // the remedy that works where it can be had: the slabs are one shape
+    let one    = course_fixture::slab(&mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 24.0)
+    let aside  = course_fixture::slab(&mut allocator, "aside", "asphalt", 50.0, 0.0, 6.0, 24.0)
+    let merged = #alloc Swept.over_phases(&mut allocator, "one shape instead of two", one, aside, settings, 60, print_all = false)
+    assert(merged.worst <= SEAM_WITHIN)
 }

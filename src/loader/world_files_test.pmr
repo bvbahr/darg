@@ -1,4 +1,3 @@
-import "std/vecmath"
 import "content/course"
 import "content/materials"
 import "loader/course_files"
@@ -12,10 +11,9 @@ let PITCH_LIMIT = 85.0
 let STEP_HZ     = 60
 
 // The speed a slider is let go at, in m/s, and the standard gravity the friction rule predicts with.
-let SLIDE_SPEED   = 8.0
-let GRAVITY       = 9.81
-let SLIDE_WITHIN  = 0.10
-let LONGEST_SLIDE = 30.0
+let SLIDE_SPEED  = 8.0
+let GRAVITY      = 9.81
+let SLIDE_WITHIN = 0.10
 
 #alloc fn built(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
     let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
@@ -54,21 +52,9 @@ let LONGEST_SLIDE = 30.0
     }
 }
 
-// A slab to slide on: the first not-turned box of `material` that is long enough along z for the slide to stop on it.
-fn grip_slab(course: course::Course, material: Str) -> ?int {
-    return course.elements.index_of_where({ element => (element.material == material) and is_long_box(element) })
-}
-
-fn is_long_box(element: course::Element) -> bool {
-    if element.rotation_deg != vecmath::ZERO3 {
-        return false
-    }
-    let form = element.shape
-    if form as course::Shape.{
-        Box  => return (form.half_extents.z * 2.0) >= LONGEST_SLIDE
-        Hull => return false
-    }
-}
+// The slabs a slider is let go on, one for each grip the course has: the four braking lanes and the base's dirt. No
+// concrete slab is long enough to slide on, so concrete is the dry figure's twin and is left to the table.
+let GRIP_SLABS = ["lane_dry", "lane_wet", "lane_loose", "lane_ice", "base"]
 
 // Each grip slab stops a rotation-locked slider within a tenth of what the friction rule says: v^2 / (2 f g).
 #alloc fn test_a_slider_stops_where_the_friction_rule_says_on_each_grip_surface() {
@@ -77,34 +63,80 @@ fn is_long_box(element: course::Element) -> bool {
     let probe  = #alloc built(&mut allocator)
     let course = probe.course
     course_world::destroy(probe)
-    let mut tested = 0
-    for material in course.materials {
-        let at   = grip_slab(course, material.id) orelse continue
-        let slab = course.elements[at]
+    for id in GRIP_SLABS {
+        let at = course.elements.index_of_where({ element =>
+            element.id == id
+        }) orelse panic("the course has no slab ${id}")
+        let slab     = course.elements[at]
+        let material = course.materials[course.materials.index_of_where({ material =>
+            material.id == slab.material
+        }) orelse panic("no material")]
         let form = slab.shape
         let half = if form as course::Shape.{
             Box  => form.half_extents
             Hull => panic("a slab is a box")
         }
-        let x = slab.position.x
         let z = slab.position.z - half.z + 1.0
         let mut world = #alloc built(&mut allocator)
-        let slid = #alloc probes::slide(&mut world, x, z, SLIDE_SPEED)
+        let slid = #alloc probes::slide(&mut world, at, slab.position.x, z, SLIDE_SPEED)
         course_world::destroy(world)
         let wanted = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * material.friction * GRAVITY)
         println("slider on ${material.id} (${slab.id}): slid ${slid} m, the rule says ${wanted} m")
         assert(abs(slid - wanted) <= (wanted * SLIDE_WITHIN))
         assert((z + slid) < (slab.position.z + half.z))
-        set tested += 1
     }
-    assert(tested >= 6)
 }
 
-// A wheel-sized sphere rolled at 14 m/s over every seam between slabs of one height: each is found, and the wheel
-// settles on its surface before it gets there, so what it strays by at the seam is the seam's. The DESIGN asks it to be
-// within 3 mm, and as built it is not: the survey is printed, and the assertion waits on the fallback (see
-// sim/probes_test for the same bump in two boxes and none in one).
-#alloc fn test_every_shipped_seam_is_rolled_from_a_settled_wheel() {
+// The most a seam may show in a wheel's height, in metres (DESIGN section 4).
+let SEAM_WITHIN = 0.003
+
+// The seams that, as built, throw the wheel by more than SEAM_WITHIN, as "off>onto": the known failure of the seam
+// criterion, which stays open until the fallback of DESIGN passes. The test fails on a seam that is not listed and
+// fails, and on a listed seam that passes, so neither is noticed late: take a seam out of the list when it is fixed.
+// The seams too close to the slab's far end to roll up to at 14 m/s from a settled baseline 5 m away: lane to lane,
+// 6 m wide. They are left out of the criterion's coverage in the open, here, not skipped.
+let UNROLLABLE = ["lane_dry>lane_wet", "lane_wet>lane_loose", "lane_loose>lane_ice"]
+
+let KNOWN_FAILING = [
+    "runup>lane_dry",
+    "runup>lane_wet",
+    "runup>lane_loose",
+    "runup>lane_ice",
+    "lane_dry>gravel_trap",
+    "lane_wet>gravel_trap",
+    "lane_loose>gravel_trap",
+    "lane_ice>gravel_trap",
+    "pad_west>pad_wet",
+    "pad_wet>pad_east_a",
+    "pad_east_south>pad_east_a",
+    "pad_ice>pad_east_a",
+    "pad_east_north>pad_east_a",
+    "pad_east_south>pad_ice",
+    "pad_east_south>pad_east_b",
+    "pad_east_north>pad_ice",
+    "pad_ice>pad_east_b",
+    "pad_east_north>pad_east_b",
+    "roll_ice>roll_leadin",
+    "roll_ice>roll_runout",
+]
+
+fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::Seam) -> Str {
+    return fmt(mut allocator, "${course.elements[seam.off].id}>${course.elements[seam.onto].id}")
+}
+
+fn is_listed(list: []Str, name: Str) -> bool {
+    for known in list {
+        if known == name {
+            return true
+        }
+    }
+    return false
+}
+
+// A wheel-sized sphere rolled at 14 m/s over every seam between slabs of one height, from a settled baseline 5 m or
+// more away, is seen past the seam, and strays no more than 3 mm from the baseline: the criterion, but for the seams
+// of KNOWN_FAILING.
+#alloc fn test_a_wheel_rolls_over_every_shipped_seam_within_three_millimetres_but_the_known_failing() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let probe  = #alloc built(&mut allocator)
@@ -112,14 +144,35 @@ fn is_long_box(element: course::Element) -> bool {
     course_world::destroy(probe)
     let found = probes::seams(course, &mut allocator)
     assert(found.len() > 0)
-    let mut worst: f32 = 0.0
+    let mut worst: f32   = 0.0
+    let mut unexpected   = 0
+    let mut rolled_count = 0
     for seam in found {
+        if not probes::rollable(seam) {
+            let name = named(&mut allocator, course, seam)
+            println("seam ${name} at ${seam.at}: not rolled, ${seam.approach} m of slab to approach on")
+            if not is_listed(UNROLLABLE, name) {
+                println("UNEXPECTED ${name}: has no room to approach and is not listed as unrollable")
+                set unexpected += 1
+            }
+            continue
+        }
+        set rolled_count += 1
         let mut world = #alloc built(&mut allocator)
-        let rolled = #alloc probes::roll(&mut world, seam)
+        let rolled = #alloc probes::roll(&mut world, seam, 0.0, &mut allocator)
         course_world::destroy(world)
-        println("seam ${course.elements[seam.off].id} to ${course.elements[seam.onto].id} at ${seam.at}: strayed ${rolled.displacement * 1000.0} mm")
+        let name = named(&mut allocator, course, seam)
+        println("seam ${name} at ${seam.at}: strayed ${rolled.displacement * 1000.0} mm from ${rolled.baseline}")
         assert(abs(rolled.baseline - (seam.top + probes::WHEEL_RADIUS)) < 0.01)
-        set worst = max(worst, rolled.displacement)
+        set worst  = max(worst, rolled.displacement)
+        let fails  = rolled.displacement > SEAM_WITHIN
+        let listed = is_listed(KNOWN_FAILING, name)
+        if fails != listed {
+            let cause = if fails then "fails and is not listed" else "passes and is listed"
+            println("UNEXPECTED ${name}: ${cause} as known failing")
+            set unexpected += 1
+        }
     }
-    println("${found.len()} seams, worst ${worst * 1000.0} mm")
+    assert(unexpected == 0)
+    println("${found.len()} seams, ${rolled_count} rolled, worst ${worst * 1000.0} mm")
 }
