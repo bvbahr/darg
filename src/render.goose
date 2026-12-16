@@ -97,17 +97,26 @@ let FRAGMENT_SHADER = embed_shader("frag", """
     };
     layout(location = 0) out vec4 result;
 
-    // Keeps a ratio finite where the surface does not change along an axis across the pixel.
+    // The least footprint, which keeps a ratio finite where the surface does not change along an axis
+    // across the pixel; there the box is a point sample.
     const float LEAST = 1e-6;
 
     // The share of the pixel covered by the lines across the coordinate `u`, in cells, `width` cells
     // wide along it.
+    //
+    // The pixel's footprint along u is the length of u's change per pixel across and down the screen:
+    // an isotropic stand-in for the pixel, neither fwidth's sum, which is up to a root two wider on the
+    // diagonal, nor the exact integral over a square pixel turned against the grid. Over that footprint
+    // the train of lines is integrated whole, its neighbouring lines too, so the share's mean is exactly
+    // the lines' at any footprint before the fade to it.
     float line_cover(float u, float width) {
-        float footprint = length(vec2(dFdx(u), dFdy(u)));
-        float drawn = max(width, footprint);
-        float from_line = abs(fract(u + 0.5) - 0.5);
-        float cover = clamp((0.5 * (drawn + footprint) - from_line) / max(footprint, LEAST), 0.0, 1.0);
-        float sampled = cover * width / max(drawn, LEAST);
+        float footprint = max(length(vec2(dFdx(u), dFdy(u))), LEAST);
+        float drawn = min(max(width, footprint), 1.0);
+        // From where the footprint starts and ends, measured so that a line starts at each whole number.
+        float start = u + 0.5 * (drawn - footprint);
+        float end = start + footprint;
+        float inside = (floor(end) - floor(start)) * drawn + min(fract(end), drawn) - min(fract(start), drawn);
+        float sampled = inside / footprint * width / drawn;
         return mix(sampled, width, clamp(2.0 * footprint - 1.0, 0.0, 1.0));
     }
 

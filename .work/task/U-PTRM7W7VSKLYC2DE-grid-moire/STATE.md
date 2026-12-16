@@ -30,7 +30,7 @@ S1's 1 m grid shimmers into moire on far surfaces and on side faces seen edge-on
 - The far ground and grazing side faces show no moire in the S3 screenshot views
 
 ### Notes
-The grid is box-filtered analytically from the screen-space derivatives rather than faded by distance, as a distance fade leaves faces seen edge on near the camera shimmering. Lines get a width on the surface (`grid.line_width`), as a line a pixel wide at any distance covers more of its cell the farther it is, so no distance has one right mean to fade to. The old moire on the course slab's front face came from that face lying in a grid plane (z constant on a whole metre), where the line test divided rounding noise by rounding noise.
+The grid is box-filtered analytically from the screen-space derivatives rather than faded by distance, as a distance fade leaves faces seen edge on near the camera shimmering. Lines get a width on the surface (`grid.line_width`), as a line a pixel wide at any distance covers more of its cell the farther it is, so no distance has one right mean to fade to. The footprint integrates the whole periodic train of lines in closed form, as integrating only the nearest line loses its neighbours' share once a line and the footprint together pass a cell, which shifts the mean the fade then eases to. The old moire on the course slab's front face came from that face lying in a grid plane (z constant on a whole metre), where the line test divided rounding noise by rounding noise.
 
 ## Next
 The owner judges the near grid's strength in the chase view once S4 drives: 2 cm lines are about two pixels wide at the chase camera's 6 m, and fainter than the old pixel-wide lines from some 10 m on.
@@ -38,7 +38,8 @@ The owner judges the near grid's strength in the chase view once S4 drives: 2 cm
 ## Evidence
 - Start view, 1280x720 on lavapipe, before and after, with 2x crops of the far ground, the slab's front face, the kickers and the near grid: `/scratch/agent2/darg/U-PTRM7W7VSKLYC2DE/shots/{before,after}/`; the showroom's near grid in `after/showroom.png`.
 - Moire as the spread of 16x16 pixel block means, in linear light, over plain ground in the start view (rows 480 to 672, columns 0 to 384): 4.3 % of the mean before, 0.11 % after. High-frequency energy (mean absolute Laplacian, 0 to 255): slab face 45.5 to 7.2, kickers 23.5 to 5.8, near ground 18.4 to 1.5.
-- `render-check` holds it: far gridded ground averages its cells' mean (off 0.04 %) with its squares straying 0.2 %, against 1 % tolerances; the pre-change shader strays 28 % and fails.
+- `render-check` holds it: far gridded ground averages its cells' mean (off 0.04 %) with its squares straying 0.2 %, against 1 % tolerances; the pre-change shader strays 28 % and a point-sampled grid 1.7 %, and both fail.
+- `render-check` also holds the shader pixel by pixel, on ground seen from above and a wall in a grid plane without perspective, against the lines' share counted at 4096 points a pixel: off by at most 0.0031 of the linear range against a 0.006 tolerance, at footprints from 0.02 to 0.7 cells. Mutations each fail it: only the nearest line integrated (the neighbour cases, by 0.028 and 0.011), a flat shader of the cells' mean (every case, while it passes the far check), no fade (the fade case), and lines of full width on faces in a grid plane (the wall, by 0.48).
 - `mise run check`, `mise run test` and `mise run render-smoke` pass.
 
 ## Harvest
@@ -50,3 +51,4 @@ The owner judges the near grid's strength in the chase view once S4 drives: 2 cm
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 grid filtered analytically, line width as content, render-check holds the far grid's mean
+- 2026-12-16 review (FIX): the filter integrates the whole train of lines; render-check holds it pixel by pixel, near and on a wall in a grid plane

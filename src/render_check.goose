@@ -68,11 +68,36 @@ let BEAT_BLOCK = 16;
 let MEAN_TOLERANCE = 0.01;    // of the cells' mean
 let BEAT_TOLERANCE = 0.01;    // of the cells' mean, as the squares' standard deviation
 
+// The points a pixel's footprint is counted at, and how far, in the full linear range, a pixel may stray
+// from the lines' share counted so: an 8-bit sRGB step is under 0.005 at the ground's brightness, and the
+// count is off by under 1 / FLAT_SAMPLES.
+let FLAT_SAMPLES = 4096;
+let FLAT_TOLERANCE = 0.006;
+
+// The ground seen from above, its top left corner off the lines in both axes; the wall faces -z in a grid
+// plane, z on a whole metre.
+let ABOVE_RIGHT:  float3 = float3 { 1.0, 0.0, 0.0 };
+let ABOVE_DOWN:   float3 = float3 { 0.0, 0.0, 1.0 };
+let ABOVE_CORNER: float3 = float3 { 0.37, 0.0, 0.61 };
+let WALL_RIGHT:   float3 = float3 { -1.0, 0.0, 0.0 };
+let WALL_DOWN:    float3 = float3 { 0.0, -1.0, 0.0 };
+let WALL_CORNER:  float3 = float3 { 5.29, 2.0, 3.0 };
+
 fn main() {
     guard gfx::open_headless(WIDTH, HEIGHT) else { abort(str("gfx: ", gfx::error())); }
     defer gfx::close();
     let failures = game_draws_its_box() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
-                 + far_grid_shows_its_cells_mean();
+                 + far_grid_shows_its_cells_mean()
+                 + flat_grid_matches("near lines are drawn sharp at their width", ABOVE_RIGHT, ABOVE_DOWN,
+                                     ABOVE_CORNER, 0.02, 0.1)
+                 + flat_grid_matches("lines under a pixel wide are drawn a pixel wide and fainter", ABOVE_RIGHT,
+                                     ABOVE_DOWN, ABOVE_CORNER, 0.3, 0.05)
+                 + flat_grid_matches("lines filling most of a cell take their neighbours' share", ABOVE_RIGHT,
+                                     ABOVE_DOWN, ABOVE_CORNER, 0.45, 0.6)
+                 + flat_grid_matches("lines easing to their mean take their neighbours' share", ABOVE_RIGHT,
+                                     ABOVE_DOWN, ABOVE_CORNER, 0.7, 0.05)
+                 + flat_grid_matches("a wall in a grid plane takes only the lines across it", WALL_RIGHT,
+                                     WALL_DOWN, WALL_CORNER, 0.02, 0.1);
     guard failures == 0 else { abort(str("render-check: ", failures, " failed")); }
 }
 
@@ -225,6 +250,98 @@ fn far_grid_shows_its_cells_mean() -> i64 {
     print(str("ok   render-check: far gridded ground averages its cells' mean, off by ", off,
               ", its squares straying by ", beat, " of it"));
     return 0;
+}
+
+// A gridded surface seen square on, without perspective, `pixel` metres a pixel, so each pixel's footprint
+// is known and the shader's filtered grid can be held pixel by pixel against the share of the pixel the
+// lines cover, counted at FLAT_SAMPLES points across it. `right` and `down` are the world's axes along the
+// screen, and `corner` the world point at its top left. The surface faces the eye and lies in a plane of
+// the axis neither runs along, if it is a grid axis: that axis's lines then cross no part of it.
+fn flat_grid_matches(name: const u8[:], right: float3, down: float3, corner: float3, pixel: f32, width: f32) -> i64 {
+    let light = look::Light { toward: float3 { 0.0, 1.0, 0.0 }, ambient: 1.0, sky: float3_0, sky_tint: 0.0 };
+    var r = render::create(light, look::Grid { color: float3_0, spacing: 1.0, line_width: width });
+    defer render::release(r);
+    let size = gfx::screen_size();
+    // Twice the screen beyond each edge, so the surface covers it whole.
+    let across = right * (pixel * size.x * 5.0);
+    let along = down * (pixel * size.y * 5.0);
+    let o = corner - (across + along) * 0.2;
+    let toward_eye = cross(down, right);
+    var corners: mesh::Vertex[>..] = [];
+    for p in [o, o + along, o + across + along, o, o + across + along, o + across] {
+        corners.push(mesh::Vertex { pos: p, normal: toward_eye });
+    }
+    let surface = render::upload(corners);
+    defer render::release(surface);
+    let items: render::Item[1] = [render::Item { mesh: surface, model: render::moved(float3_0),
+                                                 color: float4 { GRID_GROUND, GRID_GROUND, GRID_GROUND, 1.0 },
+                                                 see_through: false, gridded: true }];
+    gfx::frame();
+    render::draw(r, items, square_on(right, down, corner, pixel, size), corner + toward_eye);
+    let px = gfx::read_pixels(gfx::screen());
+
+    let x_columns = axis_covers(corner.x, right.x * pixel, size.x, width);
+    let x_rows = axis_covers(corner.x, down.x * pixel, size.y, width);
+    let z_columns = axis_covers(corner.z, right.z * pixel, size.x, width);
+    let z_rows = axis_covers(corner.z, down.z * pixel, size.y, width);
+    var worst = 0.0;
+    var darkest = 1.0;
+    var lightest = 0.0;
+    for y in size.y {
+        for x in size.x {
+            let cx = x_columns[x] + x_rows[y];
+            let cz = z_columns[x] + z_rows[y];
+            let expected = GRID_GROUND * (1.0 - (cx + cz - cx * cz));
+            let seen = render::decoded(px[(y * size.x + x) * 4 + 1] / 255.0) as f64;
+            worst = max(worst, abs(seen - expected));
+            darkest = min(darkest, seen);
+            lightest = max(lightest, seen);
+        }
+    }
+    guard worst <= FLAT_TOLERANCE else {
+        print(str("FAIL render-check: ", name, ": a pixel is off the lines' share of it by ", worst,
+                  " of the full linear range"));
+        return 1;
+    }
+    print(str("ok   render-check: ", name, ", within ", worst, " of the lines' share of each pixel, from ", darkest,
+              " to ", lightest));
+    return 0;
+}
+
+// World to clip space for `flat_grid_matches`: `corner` at the screen's top left, `right` and `down` along
+// it at `pixel` metres a pixel, and every point at the middle depth.
+fn square_on(right: float3, down: float3, corner: float3, pixel: f32, size: int2) -> float4x4 {
+    let sx = 2.0 / (pixel * size.x);
+    let sy = 2.0 / (pixel * size.y);
+    return [float4 { right.x * sx, -down.x * sy, 0.0, 0.0 }, float4 { right.y * sx, -down.y * sy, 0.0, 0.0 },
+            float4 { right.z * sx, -down.z * sy, 0.0, 0.0 },
+            float4 { -1.0 - dot(corner, right) * sx, 1.0 + dot(corner, down) * sy, 0.5, 1.0 }];
+}
+
+// The lines' share of each of `count` pixels along a screen edge, whose centres lie at `start` plus
+// `step` times the pixel's index and a half along one grid axis, in cells of a metre. A `step` of 0 means
+// the axis does not change along that edge, and its share is left to the other edge's.
+fn axis_covers(start: f32, step: f32, count: i64, width: f32) -> f64[] {
+    var covers: f64[>..] = [];
+    for i in count {
+        covers.push(if step == 0.0 { 0.0 } else { counted_cover(start + step * (i + 0.5), abs(step), width) });
+    }
+    return covers;
+}
+
+// The share of a footprint `footprint` cells wide around `u` that the lines cover, by counting points, as
+// the shader means it: lines under a footprint wide drawn a footprint wide and as much fainter, and the
+// share easing to the lines' own as the footprint grows from half a cell to a whole.
+fn counted_cover(u: f64, footprint: f64, width: f64) -> f64 {
+    let drawn = min(max(width, footprint), 1.0);
+    var inside = 0;
+    for k in FLAT_SAMPLES {
+        let t = u + footprint * ((k + 0.5) / FLAT_SAMPLES - 0.5);
+        if abs(t - floor(t + 0.5)) < drawn * 0.5 { inside++; }
+    }
+    let sampled = inside as f64 / FLAT_SAMPLES * width / drawn;
+    let fade = clamp(2.0 * footprint - 1.0, 0.0, 1.0);
+    return sampled + (width - sampled) * fade;
 }
 
 // The mean linear green of each whole square of BEAT_BLOCK pixels of the RGBA8 frame `px`.
