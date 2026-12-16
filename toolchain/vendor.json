@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/c3lang/vendor",
+  "commit": "bd2c68640b998edeaabfc8f405e1920296311d88",
+  "libraries": {
+    "sdl3.c3l": "sha256:67897bee57c59b9c24e44627b96ceda5523c3efdd52b135298790eb947a13354",
+    "opengl.c3l": "sha256:701160078add47100b051bc610cb596c59ad051b10ca8b1408112fd691bffe0c"
+  },
+  "minimum_sdl3": "3.2.10"
+}

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+#MISE description="Fail a change in which the simulation's modules reach a device, the window, the renderer, the clock or the filesystem"
+"""The simulation takes commands and text and gives poses; it never reads a device, a window, the frame clock or
+a file (D-F3G7J4PTL2L7V7IN). A module under src/sim may import only the simulation's own modules and the standard
+library's pure parts, and may not declare a foreign function or embed or run anything at compile time, so what it
+can reach is closed by an allowlist and not by a list of what is known to be bad.
+
+Usage: boundary [DIR ...]   (default: src/sim of the checkout this task sits in)
+"""
+import re
+import sys
+from pathlib import Path
+
+# Module prefixes a simulation module may import. std::core is always visible; the rest is what the simulation uses.
+ALLOWED_IMPORTS = ("darg::sim", "std::math", "std::collections", "std::core")
+
+# What each forbidden root reaches, named in the refusal so the fix is plain.
+ROOTS = {
+    "sdl3": "a device or the window (SDL3)",
+    "opengl": "the renderer (OpenGL)",
+    "libc": "the C library",
+    "std::io": "the filesystem and the console",
+    "std::os": "the operating system",
+    "std::time": "the clock",
+    "std::net": "the network",
+    "std::threads": "threads",
+    "darg::app": "the window and the devices",
+    "darg::view": "the renderer's side",
+    "darg::input": "the input side of the command boundary",
+    "darg::loop": "the frame loop",
+}
+
+# Constructs that reach outside the language whatever module they name.
+BANNED_SYNTAX = (
+    (re.compile(r"\bextern\b"), "extern declares a foreign function"),
+    (re.compile(r"@cname\b"), "@cname names a foreign symbol"),
+    (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
+    (re.compile(r"\$exec\b"), "$exec runs a program at compile time"),
+    (re.compile(r"\$embed\b"), "$embed reads a file at compile time"),
+    (re.compile(r"\$include\b"), "$include reads a file at compile time"),
+)
+
+IMPORT = re.compile(r"^\s*import\s+([^;]+);", re.MULTILINE)
+CHAIN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+")
+
+
+def blank(text: str) -> str:
+    """The text with comments and string literals blanked, line breaks kept, so a word in prose is not code."""
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        two = text[i : i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif two == "/*":
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text[j : j + 2] == "/*":
+                    depth, j = depth + 1, j + 2
+                elif text[j : j + 2] == "*/":
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif text[i] in "\"'`":
+            quote, j = text[i], i + 1
+            while j < n and text[j] != quote:
+                j += 2 if text[j] == "\\" and quote != "`" else 1
+            j = min(j + 1, n)
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix + "::")
+
+
+def root_of(path: str):
+    return next((root for root in ROOTS if under(path, root)), None)
+
+
+def refusals(file: Path):
+    code = blank(file.read_text())
+    line_of = lambda offset: code.count("\n", 0, offset) + 1
+    found = []
+    for match in IMPORT.finditer(code):
+        for module in (m.strip() for m in match.group(1).split(",")):
+            if not any(under(module, ok) for ok in ALLOWED_IMPORTS):
+                root = root_of(module)
+                reason = f"reaches {ROOTS[root]}" if root else "is not a module the simulation may use"
+                found.append((line_of(match.start()), f"imports {module}, which {reason}"))
+    for match in CHAIN.finditer(code):
+        root = root_of(match.group(0))
+        if root:
+            found.append((line_of(match.start()), f"uses {match.group(0)}, which reaches {ROOTS[root]}"))
+    for pattern, why in BANNED_SYNTAX:
+        for match in pattern.finditer(code):
+            found.append((line_of(match.start()), why))
+    return sorted(set(found))
+
+
+def main(argv):
+    default = Path(__file__).resolve().parent.parent / "src" / "sim"
+    directories = [Path(a) for a in argv] or [default]
+    failed = 0
+    for directory in directories:
+        files = sorted(directory.rglob("*.c3"))
+        if not files:
+            print(f"boundary: no .c3 file under {directory}", file=sys.stderr)
+            return 2
+        for file in files:
+            for line, why in refusals(file):
+                print(f"{file}:{line}: the simulation {why}")
+                failed += 1
+    return 1 if failed else 0
+
+
+sys.exit(main(sys.argv[1:]))

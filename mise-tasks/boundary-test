@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+#MISE description="Check that the boundary check refuses each forbidden root, and passes a clean simulation module"
+"""A module that reaches each forbidden root, by an import and by a qualified name, must be refused naming it; a
+clean module and words in comments or strings must pass. Sources are written under DARG_OUT, never the checkout."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+BOUNDARY = Path(__file__).resolve().parent / "boundary"
+WORK = Path(os.environ["DARG_OUT"]) / "boundary-test"
+
+CLEAN = """module darg::sim::probe;
+import std::math;
+// import sdl3; sdl3::getTicksNS() in a comment is prose
+const String WORDS = "std::io::file::open and sdl3::init in a string";
+fn float double_it(float x) => x * 2.0f;
+"""
+
+# (what it reaches, the source, what the refusal must name)
+CASES = [
+    ("the window", "import sdl3;\nfn void f() { sdl3::pumpEvents(); }", "sdl3"),
+    ("a device", "fn bool f() { return sdl3::getKeyboardState(null) != null; }", "sdl3"),
+    ("the renderer", "import opengl::gl;\nfn void f() { gl::clear(0); }", "opengl"),
+    ("the filesystem", "import std::io::file;\nfn void f() { file::load_temp(\"x\")!!; }", "std::io"),
+    ("the console", "import std::io;\nfn void f() { io::printn(\"x\"); }", "std::io"),
+    ("the clock", "import std::time;\nfn void f() { time::now(); }", "std::time"),
+    ("the operating system", "import std::os;\nfn void f() { os::getenv(\"X\"); }", "std::os"),
+    ("the C library", "import libc;\nfn void f() { libc::exit(1); }", "libc"),
+    ("the window's side of the line", "import darg::app::devices;\nfn void f() {}", "darg::app"),
+    ("the input side of the line", "import darg::input::bindings;\nfn void f() {}", "darg::input"),
+    ("a foreign function", "extern fn long clock() @cname(\"clock\");", "foreign"),
+    ("a file at compile time", "const char[*] X = $embed(\"/etc/passwd\");", "$embed"),
+    ("a module off the allowlist", "import std::sort;\nfn void f() {}", "std::sort"),
+]
+
+
+def run(source: str):
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / "probe.c3").write_text(source)
+    return subprocess.run([sys.executable, str(BOUNDARY), str(WORK)], capture_output=True, text=True)
+
+
+def main():
+    failures = []
+    clean = run(CLEAN)
+    if clean.returncode != 0:
+        failures.append(f"a clean module was refused: {clean.stdout.strip()}")
+    for what, source, names in CASES:
+        result = run(f"module darg::sim::probe;\n{source}\n")
+        if result.returncode != 1 or names not in result.stdout:
+            failures.append(f"a module reaching {what} was not refused naming {names}: {result.stdout.strip() or result.stderr.strip()}")
+        else:
+            print(f"boundary refuses a module reaching {what}")
+    (WORK / "probe.c3").unlink(missing_ok=True)
+    for failure in failures:
+        print(f"boundary-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

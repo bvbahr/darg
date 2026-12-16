@@ -47,6 +47,9 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
 - Headless tests: `mise run test` with DISPLAY unset, 38 passed (tuning and look loaders and their refusals, the stand-in simulation, pose, stepper, bindings with steering assistance, camera, model transform).
 - Window: `darg --demo --frames N --screenshot F.bmp` under `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` draws the lit cube on the gridded ground behind the follow camera; captures in /scratch/agent1/darg/U-BNLD6BFE3AYRK3OT/shots.
 
+- Checks: `mise run check` exits 0 and runs compile (every project.json target, `c3c -C build`; a type error in src/sim made it exit 1), boundary and boundary-test (13 refusals: sdl3, opengl, std::io file and console, std::time, std::os, libc, the app and input sides, extern, $embed, an off-allowlist module), pins (c3c 0.8.7 in mise.toml, its sha256 in mise.lock, vendor/ tree digests against toolchain/vendor.json; an edit of vendor/opengl.c3l/README.md was refused), sdl3 and sdl3-test (a call to getSystemPageSize, which the binding declares and libSDL3 3.2.10 lacks, is refused naming SDL_GetSystemPageSize; init passes), reuse lint, vehicle-sources-test. The format check is not there yet (owner's answer pending).
+- A candidate formatter, for the owner and not decided here: lmichaudel/c3fmt (MIT, written in C3, needs the tree-sitter SDK to build, v0.3.3); c3c 0.8.7 has none of its own. Not built or run here.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
