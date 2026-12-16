@@ -28,6 +28,7 @@ import darg::box_car::theory;
 import darg::box_car::wheel;
 import darg::physics;
 import darg::sim::command;
+import darg::sim::vehicle;
 import darg::sources_tests::box_car_tests;
 import std::collections::list;
 import std::math;
@@ -53,8 +54,9 @@ const float CROSS_GENTLE = 0.08f;
 const int SMOOTH = 12;
 const float CROSS_AT = 8.0f;
 const float CROSS_SECONDS = 7.0f;
-// A free-rolling car at a walk stops at a 0.15 m slab; a light throttle keeps it going (Goose's finding).
-const float CROSS_THROTTLE = 0.12f;
+// A free-rolling car at a walk stops at a 0.15 m slab; a light throttle keeps it going (Goose's finding). Goose's throttle is
+// 0.12 on the 4x4, whose engine and gearbox turn it into a torque the box car's constant drive has another throttle for.
+const float GOOSE_THROTTLE = 0.12f;
 const float REST_SECONDS = 1.0f;
 // How far past its stop a wheel's travel may go, and how far a tyre may sink into the ground (the design's).
 const float STOP_OVERSHOOT = 0.03f;
@@ -540,8 +542,31 @@ fn Shares lightest_share(harness::Sample[] trace, Crossing* crossing, harness::S
 	return shares;
 }
 
+// The 4x4's engine torque at `revs`, between the points of its curve.
+fn float engine_torque_at(vehicle::Vehicle* driving, float revs)
+{
+	float[<2>] previous = driving.curve[0];
+	foreach (point : driving.curve)
+	{
+		if (revs <= point.x) return point.x > previous.x ? previous.y + (point.y - previous.y) * (revs - previous.x) / (point.x - previous.x) : point.y;
+		previous = point;
+	}
+	return previous.y;
+}
+
+// The throttle on the box car's constant drive that gives each wheel what Goose's 0.12 gives the 4x4 pulling away in first gear
+// (owner's ruling on W6.3, match-torque): the engine's torque at idle through the first ratio and the final drive (the legs' are
+// one), over the four wheels, from the typed vehicle, over the constant drive's own torque.
+fn float matched_throttle(vehicle::Vehicle* driving)
+{
+	float final_drive = driving.legs[0].final_drive;
+	foreach (leg : driving.legs) harness::check("W6.3 the 4x4's legs have one final drive", leg.final_drive == final_drive);
+	float torque = theory::reference_wheel_torque(GOOSE_THROTTLE, engine_torque_at(driving, driving.engine.idle), driving.ratios[0], final_drive, (int)spec::WHEELS);
+	return theory::matching_throttle(torque, driver::STEADY_TORQUE);
+}
+
 // The run over two diagonal slabs `height` high, at a walk and the throttle `pedal`, on `config`'s step.
-fn List{harness::Sample} crossed_ground_run(car::Rig* rig, fenders::Fenders* probes, harness::Config config, float height, float pedal = CROSS_THROTTLE)
+fn List{harness::Sample} crossed_ground_run(car::Rig* rig, fenders::Fenders* probes, harness::Config config, float height, float pedal)
 {
 	Slabs slabs = slabs_of(&rig.spec);
 	harness::Scenario scenario = scenario_of(rig, config, probes);
@@ -550,19 +575,19 @@ fn List{harness::Sample} crossed_ground_run(car::Rig* rig, fenders::Fenders* pro
 	// A slab is a box sunk to the ground's level, its top `height` above it.
 	float sunk = 0.5f * height;
 	float[<3>] half = { SLAB_HALF_WIDTH, sunk + 0.5f, SLAB_HALF_DEPTH };
-	ground::add_slab(&scenario, { slabs.left_x, sunk - 0.5f, slabs.left_z }, half, config.ground_friction);
-	ground::add_slab(&scenario, { slabs.right_x, sunk - 0.5f, slabs.right_z }, half, config.ground_friction);
+	scenario.add_slab({ slabs.left_x, sunk - 0.5f, slabs.left_z }, half, config.ground_friction);
+	scenario.add_slab({ slabs.right_x, sunk - 0.5f, slabs.right_z }, half, config.ground_friction);
 	command::Command throttle = { .throttle = pedal };
 	return ground::run_from_start(&scenario, scenario.steps_for(CROSS_SECONDS), driver::commands(&rig.spec, throttle));
 }
 
 // The lightest wheel's share of its static load on crossed ground with the two diagonal corners lifted by `height`, gated as
 // Goose's `cross` gates it: the crossing lasts, a window lies inside it, the structure holds, and the lean is within 6 degrees.
-fn float cross(car::Rig* rig, fenders::Fenders* probes, harness::Sample* rest, float height, String name)
+fn float cross(car::Rig* rig, fenders::Fenders* probes, harness::Sample* rest, float height, float pedal, String name)
 {
 	spec::Spec* spec = &rig.spec;
 	Slabs slabs = slabs_of(spec);
-	List{harness::Sample} trace = crossed_ground_run(rig, probes, harness::defaults(), height);
+	List{harness::Sample} trace = crossed_ground_run(rig, probes, harness::defaults(), height, pedal);
 	harness::Sample[] samples = trace.array_view();
 	foreach (i, state : rest.wheels) harness::check(string::tformat("W6.3 corner %d carries load at rest, so its share is defined", (int)i), state.load > 0.0f);
 	Crossing crossing = diagonal_crossing(samples, rest, height, &slabs);
@@ -592,9 +617,12 @@ fn void crossed_ground_leaves_the_lightest_wheel_some_load() @test
 		harness::measure("W6.3 the springs' sag", spec.rest());
 		harness::measure("W6.3 predicted lightest share at a lift of 0.08 m: 1 - lift / (2 sag)", theory::crossed_lightest_share(spec, CROSS_GENTLE));
 		harness::measure("W6.3 predicted lightest share at a lift of 0.15 m: 1 - lift / (2 sag), past the sag", theory::crossed_lightest_share(spec, CROSS_HEIGHT));
-		float gentle = cross(&rig, &probes, &rest, CROSS_GENTLE, "0.08 m");
+		float pedal = matched_throttle(&pinned.driving);
+		harness::measure("W6.3 predicted: each wheel's torque at Goose's throttle of 0.12 in first gear, N m", pedal * driver::STEADY_TORQUE);
+		harness::measure("W6.3 predicted: the box car's throttle that gives it", pedal);
+		float gentle = cross(&rig, &probes, &rest, CROSS_GENTLE, pedal, "0.08 m");
 		harness::within("W6.3 finding: lightest wheel's load as a share of its static, lift of 0.08 m", gentle, 0.02f, theory::crossed_lightest_share(spec, CROSS_GENTLE) + 0.05f);
-		float rough = cross(&rig, &probes, &rest, CROSS_HEIGHT, "0.15 m");
+		float rough = cross(&rig, &probes, &rest, CROSS_HEIGHT, pedal, "0.15 m");
 		harness::within("W6.3 finding: lightest wheel's load as a share of its static, lift of 0.15 m", rough, 0.0f, gentle);
 	};
 }
@@ -637,17 +665,19 @@ fn void the_crossings_are_read_at_one_sub_step_and_at_the_games_step() @test
 		fenders::Fenders probes = documents::the_fenders();
 		harness::Config single = harness::defaults();
 		single.world.sub_steps = 1;
+		float pedal = matched_throttle(&pinned.driving);
 		foreach (float height : { CROSS_GENTLE, CROSS_HEIGHT })
 		{
-			measure_crossing(&rig, &probes, single, height, CROSS_THROTTLE, string::tformat("%g m, 60 Hz in one sub-step", height));
-			measure_crossing(&rig, &probes, harness::the_games(), height, CROSS_THROTTLE, string::tformat("%g m, the game's step", height));
+			measure_crossing(&rig, &probes, single, height, pedal, string::tformat("%g m, 60 Hz in one sub-step", height));
+			measure_crossing(&rig, &probes, harness::the_games(), height, pedal, string::tformat("%g m, the game's step", height));
 		}
 	};
 }
 
-// What isolates the 0.15 m crossing's failure at Goose's throttle: the box car's constant drive gives each wheel its throttle's
-// share of 490 N m, and at 0.12 of it the front wheels stall against the slab. The crossing is read at other throttles, printed
-// beside the gate and never asserted.
+// What isolates the 0.15 m crossing's failure at Goose's throttle, kept as measured evidence: the box car's constant drive gives
+// each wheel its throttle's share of 490 N m, and at Goose's 0.12 of it (58.8 N m, against the 85.26 N m the 4x4 gives at 0.12) the
+// front wheels stall against the slab. The crossing is read at that throttle and at others, printed beside the gates and never
+// asserted.
 fn void the_crossings_are_read_at_other_throttles() @test
 {
 	@pool()
@@ -657,7 +687,7 @@ fn void the_crossings_are_read_at_other_throttles() @test
 		defer pinned.close();
 		car::Rig rig = pinned.rig();
 		fenders::Fenders probes = documents::the_fenders();
-		foreach (float pedal : { CROSS_THROTTLE, 0.15f, 0.17f, 0.25f })
+		foreach (float pedal : { GOOSE_THROTTLE, 0.15f, 0.17f, 0.25f })
 		{
 			measure_crossing(&rig, &probes, harness::defaults(), CROSS_GENTLE, pedal, string::tformat("0.08 m at a throttle of %g", pedal));
 			measure_crossing(&rig, &probes, harness::defaults(), CROSS_HEIGHT, pedal, string::tformat("0.15 m at a throttle of %g", pedal));
@@ -705,7 +735,7 @@ fn void the_height_crossings_count_against_the_side_the_trace_began_on() @test
 		trace[trace.len() - 1].time = harness::time_of(6, 60);
 		trace[trace.len() - 1].chassis.p.y = 1.2f;
 		assert(height_crossings(trace.array_view(), left, static_height) == 4, "one more crossing reads %d, not 4", height_crossings(trace.array_view(), left, static_height));
-		// A trace that begins below and is above at the ridge's end counts that change too: three, the same as above begun above.
+		// A trace that begins below and is above at the ridge's end counts that change too: the mirror of the trace above, four crossings.
 		trace[0].chassis.p.y = 0.8f;
 		trace[1].chassis.p.y = 1.2f;
 		trace[2].chassis.p.y = 1.2f;

@@ -39,6 +39,13 @@ fn float upper_travel(spec::Spec* spec) => spec.rest() + spec.bump;
 // keeps load until that reaches the spring's sag: statically `1 - lift / (2 sag)`, whose zero is a lift of twice the sag.
 fn float crossed_lightest_share(spec::Spec* spec, float lift) => 1.0f - 0.5f * lift / spec.rest();
 
+// The torque at each of `wheels` wheels that Goose's 4x4 gives at `throttle` pulling away in first gear: the engine's torque
+// at idle (`idle_torque`), through the first ratio and the final drive, shared by the wheels (owner's ruling on W6.3, match-torque).
+fn float reference_wheel_torque(float throttle, float idle_torque, float first_ratio, float final_drive, int wheels) => throttle * idle_torque * first_ratio * final_drive / (float)wheels;
+
+// The throttle on the box car's constant drive, which gives `steady` N m a wheel at full throttle, that gives each wheel `torque`.
+fn float matching_throttle(float torque, float steady) => torque / steady;
+
 // The share of the whole car's weight the rear axle carries at rest, from the whole car's centre.
 fn float rear_share(spec::Spec* spec) => (spec.wheels[0].hub.z - spec.whole_centre.z) / spec.wheelbase();
 
@@ -102,6 +109,45 @@ fn float squat(spec::Spec* spec, float accel)
 	Axles axles = axle_stiffness(spec);
 	return (transfer / axles.front + transfer / axles.rear) / wheelbase;
 }
+
+// The pedal's brake torque over all four wheels, at full travel.
+fn float pedal_torque(spec::Spec* spec)
+{
+	float total;
+	foreach (wheel : spec.wheels) total += wheel.pedal;
+	return total;
+}
+
+// The deceleration `total` of brake torque over all four wheels gives a rolling car, grip permitting, the tyres' rolling drag
+// with it.
+fn float brake_deceleration(spec::Spec* spec, float total) => (total / spec.tyre_radius + rolling_drag(spec)) / effective_mass(spec);
+
+// The deceleration of a car whose rear wheels alone slide at the friction `friction` the world mixes, with load moving off them
+// as it slows: the rear axle's static load less `M a h / L`, at that friction, over the car's mass.
+fn float rear_lock_deceleration(spec::Spec* spec, float friction)
+{
+	return friction * rear_share(spec) * spec.gravity / (1.0f + friction * standing_height(spec) / spec.wheelbase());
+}
+
+// The rear corner that presses the less at rest.
+fn sz lighter_rear(spec::Spec* spec)
+{
+	float[spec::WHEELS] loads = static_loads(spec);
+	return loads[2] <= loads[3] ? 2 : 3;
+}
+
+// The most brake torque the lighter rear wheel's grip holds while the car slows at `decel`: its static load less its half of the
+// `M a h / L` the slowing moves to the front, at the friction the world mixes, on the tyre's radius.
+fn float rear_grip_torque(spec::Spec* spec, float decel, float friction)
+{
+	float[spec::WHEELS] loads = static_loads(spec);
+	float transfer = 0.5f * spec.whole_mass * decel * standing_height(spec) / spec.wheelbase();
+	return friction * (loads[lighter_rear(spec)] - transfer) * spec.tyre_radius;
+}
+
+// The torque the road must take off a wheel to slow it with the car at `decel`: the wheel's own spin-down (the owner's ruling 4a
+// takes it off the pedal's torque in the margin that is printed).
+fn float spin_down_torque(spec::Spec* spec, float decel) => spec.axle_inertia() * decel / spec.tyre_radius;
 
 // The torque the wheels must hold against, in all, to keep the car still on a slope of `slope` radians.
 fn float slope_torque(spec::Spec* spec, float slope) => spec.whole_mass * spec.gravity * math::sin(slope) * spec.tyre_radius;

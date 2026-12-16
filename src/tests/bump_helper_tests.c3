@@ -15,6 +15,7 @@ import darg::box_car::harness;
 import darg::box_car::maths;
 import darg::box_car::motion;
 import darg::box_car::spec;
+import darg::box_car::theory;
 import darg::physics;
 import darg::sim::command;
 import darg::sim::content;
@@ -127,6 +128,19 @@ fn void probes_on_the_chassis_leave_its_mass_alone() @test
 	assert(near(mass, physics::body_get_mass(bare.car.chassis), 0.001f), "the probes changed the chassis's mass from %g to %g", physics::body_get_mass(bare.car.chassis), mass);
 }
 
+// ---- the reference drive ----
+
+// Goose's 0.12 on the 4x4 pulling away: 280 N m at idle through 2.9 and 3.5 over four wheels, which the box car's constant drive
+// of 490 N m a wheel matches at a throttle of 0.174.
+fn void the_reference_torque_is_the_engines_through_its_gears_over_the_wheels() @test
+{
+	float torque = theory::reference_wheel_torque(0.12f, 280.0f, 2.9f, 3.5f, 4);
+	assert(near(torque, 85.26f, 0.001f), "the reference torque is %g N m a wheel, not 85.26", torque);
+	assert(near(theory::matching_throttle(torque, 490.0f), 0.174f, 0.0001f), "the matching throttle is %g, not 0.174", theory::matching_throttle(torque, 490.0f));
+	assert(near(theory::reference_wheel_torque(0.24f, 280.0f, 2.9f, 3.5f, 4), 2.0f * torque, 0.001f), "twice the throttle does not give twice the torque");
+	assert(near(theory::reference_wheel_torque(0.12f, 280.0f, 2.9f, 3.5f, 2), 2.0f * torque, 0.001f), "half the wheels does not give twice the torque each");
+}
+
 // ---- the ground ----
 
 // The height of the highest thing a ray from 2 m up meets at (`x`, `z`), or -1 where it meets nothing.
@@ -143,7 +157,7 @@ fn void a_slab_stands_its_height_above_the_ground() @test
 	defer scenario.destroy();
 	float height = 0.08f;
 	float sunk = 0.5f * height;
-	BodyId body = ground::add_slab(&scenario, { 5.0f, sunk - 0.5f, 20.0f }, { 0.3f, sunk + 0.5f, 0.4f }, 0.9f);
+	BodyId body = scenario.add_slab({ 5.0f, sunk - 0.5f, 20.0f }, { 0.3f, sunk + 0.5f, 0.4f }, 0.9f);
 	assert(physics::body_get_type(body) == BodyType.STATIC, "the slab is not static");
 	assert(near(top_at(&scenario, 5.0f, 20.0f), height, 0.001f), "the slab's top is %g up, not %g", top_at(&scenario, 5.0f, 20.0f), height);
 	assert(near(top_at(&scenario, 5.0f, 20.5f), 0.0f, 0.001f), "past the slab's end the ground is %g up", top_at(&scenario, 5.0f, 20.5f));
