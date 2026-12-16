@@ -42,6 +42,11 @@ pub struct ReferenceDrive {
     pub cites:         Str,
 }
 
+pub struct Pedals {
+    pub reverse_below: f32,   // metres per second of forward speed under which the brake pedal drives backwards
+    pub cites:         Str,
+}
+
 pub struct VehicleTuning {
     pub steering:        Steering,
     pub suspension:      Suspension,
@@ -49,6 +54,7 @@ pub struct VehicleTuning {
     pub load_shares:     LoadShares,
     pub chassis:         Chassis,
     pub reference_drive: ReferenceDrive,
+    pub pedals:          Pedals,
 }
 
 pub let DOCUMENT = "vehicle_tuning"
@@ -79,6 +85,7 @@ pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> Vehicle
         load_shares     = LoadShares.read(mut allocator, &mut root) orelse return,
         chassis         = Chassis.read(mut allocator, &mut root) orelse return,
         reference_drive = ReferenceDrive.read(mut allocator, &mut root) orelse return,
+        pedals          = Pedals.read(mut allocator, &mut root) orelse return,
     )
     root.finish()       orelse return
     steering.finish()   orelse return
@@ -95,6 +102,16 @@ fn LoadShares.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) ->
     )
     section.finish() orelse return
     return shares
+}
+
+fn Pedals.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> Pedals | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "pedals") orelse return
+    let pedals = Pedals(
+        reverse_below = mut section.float("reverse_below_metres_per_second", 0.0, 100.0) orelse return,
+        cites         = mut section.cites() orelse return,
+    )
+    section.finish() orelse return
+    return pedals
 }
 
 fn Chassis.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> Chassis | reader::Invalid {
