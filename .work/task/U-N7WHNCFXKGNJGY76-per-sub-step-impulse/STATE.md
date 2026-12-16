@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OMJTIPX336RZR5EK
 owner:
   - agent (Sonnet coder)
@@ -54,16 +54,16 @@ Review of the draft pull request into `pomar`; then finalize.
 - `tools/pomar test src`: 624 passed (617 before); `physics/box3d.sh test`: 87 passed; W0 to W4 bounds unchanged and passing.
 
 ## Harvest
-- [ ] learning: Box3D keeps no valid per-step contact force: the manifold's `total_normal_impulse` sums the biased and relaxed iterates (26 % over the momentum on a rolling car), its `normal_impulse` is the last sub-step's (0 on a rolling wheel) and its friction is the last sub-step's, clamped by it; Take a force from the car's momentum less gravity.
-- [ ] learning: `b3GetWheelJointForce` (wheel_joint.c:359-372) is wrong: it adds `lowerSuspensionLimit`, a length, where `lowerSuspensionImpulse` belongs, adds the upper limit's impulse where it subtracts it, and takes its components in a stale order (the warm start at :545-552 is the reference); `b3Joint_GetConstraintForce` on a wheel joint is no source of a suspension's force.
-- [ ] learning: on a rolling car k x of the wheel joint is no force: at 15 m/s the springs read 28 % over the momentum (49 % with one sub-step, 2 % at 240 Hz with four) while the car's vertical momentum is steady and, with one sub-step, each wheel's relaxed contact impulse over h equals its static load; at 5 m/s and below they agree. Cause not established (hypothesis: the spring's second, relaxed application on the instantaneous velocity after positions integrate). Take a rolling wheel's load from nothing yet; the estimate's shares are checked only at rest and in steady straight braking.
-- [ ] decision: the measures are split by what can be measured: the car's resultant from its momentum less gravity, along the road's normal that the fixture supplies (unavailable when the chassis is touched, so W8's tub contact reads as unavailable, or without a unit road normal); each wheel's load an estimate from its suspension with `load_valid`, and no scaling of it to the resultant; per-wheel friction unavailable.
-- [ ] learning: where the world runs one sub-step, each wheel's contact `normal_impulse / h` is its load and the front share matches Mah/L within the stated terms in braking (W3.2 0.0024 of 0.0109, W3.3 0.0019 of 0.0055); it is a fixture reference only and does not generalise to the shipped sub-step count, where the manifold keeps the last sub-step's impulse (0 on a rolling wheel).
-- [ ] backlog: validate the estimate's shares in cornering against M a_y h / t (side transfer) before anything relies on them there.
-- [ ] backlog: settle what applies the spring's force on a rolling car: with the one sub-step control kept as a diagnostic, vary the joint's hertz and the wheel's spin and read the per-step travel against the relaxed impulse.
-- [ ] backlog: per-contact relaxed impulses (what Box3D would need to keep per sub-step, and then per-wheel friction and a load in newtons without the suspension) need a Box3D change.
-- [ ] backlog: a per-wheel friction measure (W3.3 distinguishes a locked rear from rolling fronts only by spin today).
-- [ ] backlog: why the last sub-step's impulse of a rolling wheel is zero (candidate: the anchor turns with the wheel for the separation but not for the impulse); a probe of the manifold's separation per sub-step on the rig.
+- [x] learning (L-AVTHOATPZEICXE2S, existing): Box3D keeps no valid per-step contact force: the manifold's `total_normal_impulse` sums the biased and relaxed iterates (26 % over the momentum on a rolling car), its `normal_impulse` is the last sub-step's (0 on a rolling wheel) and its friction is the last sub-step's, clamped by it; Take a force from the car's momentum less gravity.
+- [x] learning (L-YRNVVLHQ2WIMWLGR): `b3GetWheelJointForce` (wheel_joint.c:359-372) is wrong: it adds `lowerSuspensionLimit`, a length, where `lowerSuspensionImpulse` belongs, adds the upper limit's impulse where it subtracts it, and takes its components in a stale order (the warm start at :545-552 is the reference); `b3Joint_GetConstraintForce` on a wheel joint is no source of a suspension's force.
+- [x] learning (L-RMADK4UZQE2FMWVR): on a rolling car k x of the wheel joint is no force: at 15 m/s the springs read 28 % over the momentum (49 % with one sub-step, 2 % at 240 Hz with four) while the car's vertical momentum is steady and, with one sub-step, each wheel's relaxed contact impulse over h equals its static load; at 5 m/s and below they agree. Cause not established (hypothesis: the spring's second, relaxed application on the instantaneous velocity after positions integrate). Take a rolling wheel's load from nothing yet; the estimate's shares are checked only at rest and in steady straight braking.
+- [x] decision (D-VYULNJ4BUTLR2Q4U): the measures are split by what can be measured: the car's resultant from its momentum less gravity, along the road's normal that the fixture supplies (unavailable when the chassis is touched, so W8's tub contact reads as unavailable, or without a unit road normal); each wheel's load an estimate from its suspension with `load_valid`, and no scaling of it to the resultant; per-wheel friction unavailable.
+- [x] learning (L-RYTTODLW7RUPMK4I): where the world runs one sub-step, each wheel's contact `normal_impulse / h` is its load and the front share matches Mah/L within the stated terms in braking (W3.2 0.00244 of 0.00678, W3.3 0.00192 of 0.00490); it is a fixture reference only and does not generalise to the shipped sub-step count, where the manifold keeps the last sub-step's impulse (0 on a rolling wheel).
+- [x] backlog (B-4BKEAF7RXPWUWORZ): validate the estimate's shares in cornering against M a_y h / t (side transfer) before anything relies on them there.
+- [x] backlog (B-DWPES4RXZPP3XLWA): settle what applies the spring's force on a rolling car: with the one sub-step control kept as a diagnostic, vary the joint's hertz and the wheel's spin and read the per-step travel against the relaxed impulse.
+- [x] backlog (B-I6VXXP66RXPTPQEV): per-contact relaxed impulses (what Box3D would need to keep per sub-step, and then per-wheel friction and a load in newtons without the suspension) need a Box3D change.
+- [x] backlog (B-CHRC5TQQRS3PBMIH): a per-wheel friction measure (W3.3 distinguishes a locked rear from rolling fronts only by spin today).
+- [x] backlog (B-GYIACCRNDLHBVBPU): why the last sub-step's impulse of a rolling wheel is zero (candidate: the anchor turns with the wheel for the separation but not for the impulse); a probe of the manifold's separation per sub-step on the rig.
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
      - [ ] learning: …   → record learning
@@ -75,3 +75,4 @@ Review of the draft pull request into `pomar`; then finalize.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 measure from momentum, shared by Box3D's estimate; the check is a gate
+- 2026-12-16 phase execute → finalize

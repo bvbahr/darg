@@ -41,6 +41,7 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Scope of tools/check-imports (also in its header): a guard against accidental reach and toolchain drift, not against deliberately obfuscated source; lexical check first, pomar-output backstop the authority, native Linux debug and release only. The backstop builds in a fresh folder with a std of the listed modules and an empty vendor, POMAR_KEEP_ALL=1, requires exit 0 and every shard, runs no test; fixtures: an uncalled public wrapper of getpid (backstop-divergent), an unreviewed declarations-only module (backstop-unreviewed), both through tools/fixtures/blind-check-imports.py, a test-only driver the real check never reads
 - W0-W4 merged as 3ed7de0: box car passes W0 to W4; Goose spec recorded; load estimate 26% off momentum (W5 dynamic loads wait on B-QOJYAXTBI3VQBXD5)
 - Capsule against sphere merged as 627f52d: the capsule adds sideways force and kerb yaw; the sphere stays (D-LLHROFU57NHCBAB3)
+- Per-wheel measure landed (U-N7WHNCFXKGNJGY76, #32; D-VYULNJ4BUTLR2Q4U): W5 can assert the whole-car resultant from momentum (`car::resultant`, load and friction along the road's normal) and, at one sub-step only, the contact reference (`scenario_fixture::reference_load`); per-wheel suspension estimates are directional on a rolling car and per-wheel friction is unavailable
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
