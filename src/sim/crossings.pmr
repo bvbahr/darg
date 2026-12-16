@@ -222,13 +222,13 @@ pub enum Reason {
 
 pub error Unreached { reason: Reason }
 
-// The wheel at one step of a run.
+// The wheel at the start of one step of a run, with what that step found.
 pub struct Pace {
     pub distance: f32,    // past the crossing
     pub height:   f32,
     pub climb:    f32,    // vertical velocity
     pub speed:    f32,
-    pub grounded: bool,   // a contact of the wheel bears on the ground
+    pub grounded: bool,   // a contact of the wheel bears on the ground in the step: it is found from this position
 }
 
 // How far the run takes the wheel before the crossing: the approach, which settles it and gives the baseline stretch
@@ -494,10 +494,12 @@ fn empty(course: course::Course) -> course::Course {
     let mut paces = Array[Pace].with_cap(mut allocator, 512)
     let steps = int(probes::ROLL_SECONDS / physics_world::period(&world.physics))
     for _ in 0..steps {
-        #alloc course_world::step(mut world)
+        // Box3D finds a step's contacts from where the bodies are before it moves them, so the contacts and impulse that
+        // are read after the step belong to the position read before it
         let position = #unsafe box3d::body_get_position(body)
         let velocity = #unsafe box3d::body_get_linear_velocity(body)
         let distance = (along(position, crossing.axis) - crossing.at) * line.direction
+        #alloc course_world::step(mut world)
         if distance >= -probes::BASELINE_FROM {
             mut paces.push(mut allocator, Pace(distance = distance, height = position.y, climb = velocity.y, speed = vecmath::length(velocity), grounded = bears(body)))
         }
@@ -647,7 +649,8 @@ pub enum Origin {
 
 // How the wheel over the course's shapes differs from the one over the twin.
 pub struct Strayed {
-    pub seam:   f32,   // the furthest apart within probes::FELT, up to a step either run is not bearing on the ground
+    pub seam:   f32,   // the furthest apart within probes::FELT, over the steps before either run is not bearing on the ground
+    pub launch: f32,   // how far apart at the first step either run is not bearing: the step's own displacement, which the impulse that launched it gave
     pub flight: f32,   // the furthest apart from there on: not the seam's, it is what the runs do in the air
     pub origin: Origin,
     pub rolled: Flight,
@@ -655,8 +658,10 @@ pub struct Strayed {
 }
 
 // How far the wheel's heights over the course are from the twin's within probes::FELT of the crossing, once the two are
-// matched over the stretch it settled on, probes::BASELINE_FROM to probes::BASELINE_TO before it. The two runs are
-// held apart from the first step either of them is not bearing on the ground: a difference there is in flight.
+// matched over the stretch it settled on, probes::BASELINE_FROM to probes::BASELINE_TO before it. A pace is the wheel at
+// the start of a step with the contacts that step found for it, so a wheel launched in one step is not bearing at the
+// next pace. The steps before either run is not bearing are the seam's; the first one is the launch, which gets its own
+// figure; the rest are flight.
 pub fn compare(runs: Runs) -> Strayed {
     let mut sum: f32 = 0.0
     let mut counted  = 0
@@ -669,19 +674,20 @@ pub fn compare(runs: Runs) -> Strayed {
     assert(counted > 0)
     let offset = sum / f32(counted)
     let mut seam: f32   = 0.0
+    let mut launch: f32 = 0.0
     let mut flight: f32 = 0.0
     let mut airborne    = false
     for pace in runs.rolled {
         if abs(pace.distance) > probes::FELT {
             continue
         }
-        let twin = twin_at(runs.twin, pace.distance)
-        if not pace.grounded or not twin.grounded {
-            set airborne = true
-        }
+        let twin  = twin_at(runs.twin, pace.distance)
         let apart = abs(pace.height - twin.height - offset)
         if airborne {
             set flight = max(flight, apart)
+        } else if not pace.grounded or not twin.grounded {
+            set airborne = true
+            set launch   = apart
         } else {
             set seam = max(seam, apart)
         }
@@ -693,7 +699,7 @@ pub fn compare(runs: Runs) -> Strayed {
     } else {
         (if twin.left != none then Origin.Twin else Origin.Grounded)
     }
-    return Strayed(seam = seam, flight = flight, origin = origin, rolled = rolled, twin = twin)
+    return Strayed(seam = seam, launch = launch, flight = flight, origin = origin, rolled = rolled, twin = twin)
 }
 
 // The twin's wheel at `distance`: its height between its two steps either side of it, and whether it bears on the
@@ -715,41 +721,74 @@ fn twin_at(paces: []Pace, distance: f32) -> Pace {
 
 // The worst of a way's PHASES.
 pub struct Worst {
-    pub seam:    f32,    // the largest seam stray of any phase
-    pub flight:  f32,    // the largest stray in flight
-    pub thrown:  bool,   // in some phase the course's shapes threw the wheel where the twin's stayed
-    pub twinned: bool,   // in some phase the twin's wheel left the ground where the course's stayed
-    pub phase:   f32,    // the phase of the largest stray
-    pub runs:    Runs,   // its runs
+    pub seam:    Extreme,   // the phase with the largest seam stray
+    pub launch:  Extreme,   // the phase with the largest launch step
+    pub flight:  Extreme,   // the phase with the largest stray in flight
+    pub thrown:  bool,      // in some phase the course's shapes threw the wheel where the twin's stayed
+    pub twinned: bool,      // in some phase the twin's wheel left the ground where the course's stayed
+}
+
+// The largest of one figure over the phases, and the phase it is from with that phase's runs and what they did: each
+// of a way's maxima keeps its own.
+pub struct Extreme {
+    pub value:   f32,
+    pub phase:   f32,
+    pub runs:    Runs,
     pub strayed: Strayed,
 }
 
-// Rolls `line` at each of PHASES positions of the steps over one step of the wheel's way, and keeps the worst.
+fn larger(kept: ?Extreme, value: f32, phase: f32, runs: Runs, strayed: Strayed) -> Extreme {
+    if let held = kept {
+        if held.value >= value {
+            return held
+        }
+    }
+    return Extreme(value = value, phase = phase, runs = runs, strayed = strayed)
+}
+
+// Rolls `line` at each of PHASES positions of the steps over one step of the wheel's way, and keeps the worst of each
+// figure.
 pub #alloc fn worst_of(bench: *Bench, line: Line, allocator: *mut mem::Allocator) -> Worst {
     let step = probes::WHEEL_SPEED / f32(bench.step_hz)
-    let mut worst: ?Worst = none
+    let mut seam: ?Extreme   = none
+    let mut launch: ?Extreme = none
+    let mut flight: ?Extreme = none
+    let mut thrown           = false
+    let mut twinned          = false
     for k in 0..PHASES {
         let phase   = (f32(k) * step) / f32(PHASES)
         let runs    = #alloc rolled_both(bench, line, phase, mut allocator)
         let strayed = compare(runs)
-        let thrown  = strayed.origin == Origin.Thrown
-        let twinned = strayed.origin == Origin.Twin
-        if let kept = worst {
-            let biggest = max(kept.strayed.seam, kept.strayed.flight)
-            set worst   = some(Worst(
-                seam    = max(kept.seam, strayed.seam),
-                flight  = max(kept.flight, strayed.flight),
-                thrown  = kept.thrown or thrown,
-                twinned = kept.twinned or twinned,
-                phase   = if max(strayed.seam, strayed.flight) > biggest then phase else kept.phase,
-                runs    = if max(strayed.seam, strayed.flight) > biggest then runs else kept.runs,
-                strayed = if max(strayed.seam, strayed.flight) > biggest then strayed else kept.strayed,
-            ))
-        } else {
-            set worst = some(Worst(seam = strayed.seam, flight = strayed.flight, thrown = thrown, twinned = twinned, phase = phase, runs = runs, strayed = strayed))
-        }
+        set seam    = some(larger(seam, strayed.seam, phase, runs, strayed))
+        set launch  = some(larger(launch, strayed.launch, phase, runs, strayed))
+        set flight  = some(larger(flight, strayed.flight, phase, runs, strayed))
+        set thrown  = thrown or strayed.origin == Origin.Thrown
+        set twinned = twinned or strayed.origin == Origin.Twin
     }
-    return worst orelse panic("no phase was rolled")
+    return Worst(
+        seam    = seam orelse panic("no phase was rolled"),
+        launch  = launch orelse panic("no phase was rolled"),
+        flight  = flight orelse panic("no phase was rolled"),
+        thrown  = thrown,
+        twinned = twinned,
+    )
+}
+
+// The shapes a wheel rolls between over a crossing: which it rolls from and which onto. The crossing is at a vertex of
+// `first`, whose shape lies to one side of it along the axis, so a wheel rolled toward that side rolls onto `first`
+// and one rolled the other way rolls off it onto `second`, whatever order the two were found in.
+pub struct Passage {
+    pub from: int,
+    pub onto: int,
+}
+
+pub fn passage(course: course::Course, crossing: Crossing, direction: f32, allocator: *mut mem::Allocator) -> Passage {
+    let points    = probes::placed_points(course.elements[crossing.first], mut allocator)
+    let side: f32 = if middle(points, crossing.axis) > crossing.at then 1.0 else -1.0
+    if direction == side {
+        return Passage(from = crossing.second, onto = crossing.first)
+    }
+    return Passage(from = crossing.first, onto = crossing.second)
 }
 
 // Whether another of `found` is on the line of `crossing` within probes::FELT of it: the wheel's window about the

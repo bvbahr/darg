@@ -23,68 +23,70 @@ let UNREACHED_BENT   = 132
 let UNREACHED_UNEVEN = 9
 
 // The ways a wheel rolls at the crossing's own bend, whose seam stray is over FELT_WITHIN, or which the shapes throw
-// the wheel off the ground at: each the shapes it rolls from and onto, where the crossing is along its axis, and the
-// way it is rolled. Each is a known failure to be taken off the list when it is fixed.
+// the wheel off the ground at: each the shape the wheel rolls from and the one it rolls onto (crossings::passage, from
+// the way it is rolled, not the order the finder found them in), where the crossing is along its axis, and the sign of
+// the way it is rolled along it. Each is a known failure to be taken off the list when it is fixed.
 let KNOWN_SEAM: []Str = [
     "j1_approach>j1_kicker@-5.5+",
-    "j1_table>j1_downramp@22.0+",
-    "j1_downramp>j1_landing@27.5-",
+    "j1_landing>j1_downramp@27.5-",
     "j2_approach>j2_kicker@-5.5+",
-    "hump_h05>base@-178.0-",
-    "hump_h05>base@-182.0+",
-    "hump_h10>base@-158.0-",
-    "hump_h10>base@-162.0+",
-    "hump_h15>base@-138.0-",
-    "hump_h15>base@-142.0+",
-    "cause_up>base@-190.0+",
-    "cause_down>base@-134.35-",
-    "ledge_05_ramp>base@-195.0+",
-    "ledge_05_ramp>ledge_05_top@-192.5-",
-    "ledge_10_ramp>ledge_10_top@-167.5-",
+    "base>hump_h05@-178.0-",
+    "base>hump_h05@-182.0+",
+    "base>hump_h10@-158.0-",
+    "base>hump_h10@-162.0+",
+    "base>hump_h15@-138.0-",
+    "base>hump_h15@-142.0+",
+    "base>cause_up@-190.0+",
+    "base>cause_down@-134.35-",
+    "base>ledge_05_ramp@-195.0+",
     "ledge_20_ramp>base@-147.5-",
-    "ledge_20_ramp>ledge_20_top@-137.5+",
-    "ledge_20_ramp>ledge_20_top@-137.5-",
     "ledge_40_ramp>base@-117.5-",
-    "ledge_40_ramp>ledge_40_top@-97.5+",
-    "ledge_40_ramp>ledge_40_top@-97.5-",
     "hill_g05>base@46.0+",
-    "hill_g05>base@46.0-",
-    "hill_g05>base@0.0+",
+    "base>hill_g05@46.0-",
+    "base>hill_g05@0.0+",
     "hill_g05>base@0.0-",
     "hill_g10>base@46.0+",
-    "hill_g10>base@46.0-",
-    "hill_g10>base@0.0+",
+    "base>hill_g10@46.0-",
+    "base>hill_g10@0.0+",
     "hill_g10>base@0.0-",
     "hill_g20>base@26.0+",
-    "hill_g20>base@26.0-",
-    "hill_g20>base@0.0+",
+    "base>hill_g20@26.0-",
+    "base>hill_g20@0.0+",
     "hill_g20>base@0.0-",
-    "hill_g30>base@20.0-",
-    "hill_g30>base@0.0+",
-    "hill_g45>base@16.0-",
-    "hill_g45>base@0.0+",
-    "hill_g60>base@16.0-",
-    "hill_g60>base@0.0+",
-    "hill_g100>base@12.0-",
-    "hill_g100>base@0.0+",
+    "base>hill_g30@20.0-",
+    "base>hill_g30@0.0+",
+    "base>hill_g45@16.0-",
+    "base>hill_g45@0.0+",
+    "base>hill_g60@16.0-",
+    "base>hill_g60@0.0+",
+    "base>hill_g100@12.0-",
+    "base>hill_g100@0.0+",
     "cross_g10>base@-40.0-",
     "cross_g20>base@-64.0-",
-    "cross_g30>base@-88.0+",
+    "base>cross_g30@-88.0+",
     "cross_g30>base@-88.0-",
 ]
 
 // The ways whose window of a metre about the crossing takes in a second crossing, the other foot of a ridge of 0.5 m
 // or 0.8 m: a stray there is the profile's, both feet's, and is not given to one crossing.
 let KNOWN_COMPOUND: []Str = [
-    "w1_ridge_01>base@-120.25+",
-    "w1_ridge_16>base@-101.75-",
-    "w2_ridge_01>base@-90.4+",
-    "w2_ridge_12>base@-63.199997-",
+    "base>w1_ridge_01@-120.25+",
+    "base>w1_ridge_16@-101.75-",
+    "base>w2_ridge_01@-90.4+",
+    "base>w2_ridge_12@-63.199997-",
 ]
 
 // The ways whose seam stray is within FELT_WITHIN, but where the runs differ over it in the air: a stray in flight is
 // the runs' own, not the seam's.
-let KNOWN_FLIGHT: []Str = []
+let KNOWN_FLIGHT: []Str = [
+    "j1_table>j1_downramp@22.0+",
+    "ledge_05_top>ledge_05_ramp@-192.5-",
+    "ledge_10_top>ledge_10_ramp@-167.5-",
+    "ledge_20_ramp>ledge_20_top@-137.5+",
+    "ledge_20_top>ledge_20_ramp@-137.5-",
+    "ledge_40_ramp>ledge_40_top@-97.5+",
+    "ledge_40_top>ledge_40_ramp@-97.5-",
+]
 
 // The slopes of the control crests (crossings::control_of), in rise over run: the ledges' ramps and the steepest crest
 // of the course, the kickers' 2 m over 5.5 m.
@@ -157,21 +159,29 @@ fn the_way(direction: f32) -> Str {
 
 // Prints what the two runs did over the crossing: the conditions of each at the crest and when it left the ground and
 // touched it again, and the steps about the crossing, the course's and the twin's side by side.
-fn trace(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator) {
-    let strayed = worst.strayed
-    println("${name}: seam ${worst.seam * 1000.0} mm, in flight ${worst.flight * 1000.0} mm, ${origin_of(strayed.origin)}")
+fn trace(name: Str, extreme: crossings::Extreme, allocator: *mut mem::Allocator) {
+    let strayed = extreme.strayed
+    println("${name}: ${extreme.value * 1000.0} mm at phase ${extreme.phase}, ${origin_of(strayed.origin)}; seam ${strayed.seam * 1000.0}, launch step ${strayed.launch * 1000.0}, flight ${strayed.flight * 1000.0} mm")
     println("    course: left ${named(strayed.rolled.left, mut allocator)} landed ${named(strayed.rolled.landed, mut allocator)}, ${strayed.rolled.speed} m/s with ${strayed.rolled.climb} m/s up before the crossing")
     println("    twin:   left ${named(strayed.twin.left, mut allocator)} landed ${named(strayed.twin.landed, mut allocator)}, ${strayed.twin.speed} m/s with ${strayed.twin.climb} m/s up before the crossing")
-    for i, pace in worst.runs.rolled {
-        if abs(pace.distance) <= 1.5 and i < worst.runs.twin.len() {
-            let twin = worst.runs.twin[i]
+    for i, pace in extreme.runs.rolled {
+        if abs(pace.distance) <= 1.5 and i < extreme.runs.twin.len() {
+            let twin = extreme.runs.twin[i]
             println("      course ${pace.distance} m: ${pace.height} m ${pace.climb} m/s ${pace.grounded} | twin ${twin.distance} m: ${twin.height} m ${twin.climb} m/s ${twin.grounded}")
         }
     }
 }
 
-// Rolls a wheel over a hull's crest, which has no seam, and over the twin of it. Whatever they differ by is the twin's
-// own: the largest of it in the seam's own phase, before either leaves the ground, is returned.
+// Each maximum of a way, with its own phase and what the runs did in it: the seam stray, the launch step and the flight.
+fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator) {
+    trace(fmt(mut allocator, "${name} seam"), worst.seam, mut allocator)
+    trace(fmt(mut allocator, "${name} launch step"), worst.launch, mut allocator)
+    trace(fmt(mut allocator, "${name} flight"), worst.flight, mut allocator)
+}
+
+// Rolls a wheel over a hull's crest, which has no seam, and over the twin of it, for each control slope and way, and
+// checks the control is valid: each is a crest, and neither wheel leaves where the other does not, so what the two
+// differ by is the twin's own. Returns the largest of that before either leaves the ground.
 #alloc fn crest_disagreement(course: course::Course, settings: world_settings::WorldSettings, allocator: *mut mem::Allocator) -> f32 {
     let ways: []f32 = [1.0, -1.0]
     let mut disagreement: f32 = 0.0
@@ -183,8 +193,10 @@ fn trace(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator) {
                 panic("the control crest has no line: ${err.reason}")
             }
             let worst = #alloc crossings::worst_of(&bench, line, mut allocator)
-            #alloc trace(fmt(mut allocator, "control crest of ${slope} ${the_way(way)}"), worst, mut allocator)
-            set disagreement = max(disagreement, worst.seam)
+            trace_all(fmt(mut allocator, "control crest of ${slope} ${the_way(way)}"), worst, mut allocator)
+            assert(crossings::crest(line), "the control of ${slope} is not a crest")
+            assert(not worst.thrown and not worst.twinned, "the control of ${slope} has one wheel leave where the other does not")
+            set disagreement = max(disagreement, worst.seam.value)
         }
     }
     return disagreement
@@ -212,29 +224,27 @@ fn trace(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator) {
         let mut made = Array[Verdict].with_cap(&mut allocator, 2 * found.len())
         for crossing in found {
             for way in ways {
-                let name = fmt(&mut allocator, "${course.elements[crossing.first].id}>${course.elements[crossing.second].id}@${crossing.at}${the_way(way)}")
-                let line = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse err {
+                let passage = crossings::passage(course, crossing, way, &mut allocator)
+                let name    = fmt(&mut allocator, "${course.elements[passage.from].id}>${course.elements[passage.onto].id}@${crossing.at}${the_way(way)}")
+                let line    = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse err {
                     mut made.push(&mut allocator, Verdict(name = name, kind = kind_of(err.reason)))
                     continue
                 }
                 let worst = #alloc crossings::worst_of(&bench, line, &mut allocator)
-                let felt  = worst.seam > FELT_WITHIN or worst.thrown
                 let alone = not crossings::compound(found, crossing)
-                // at a crest the twin disagrees with a seamless one by `disagreement` alone, so a stray no more than
-                // that is no evidence of a seam
-                if crossings::crest(line) and felt and not worst.thrown {
-                    assert(worst.seam > disagreement, "${name}: its stray is no more than a seamless crest's")
-                }
-                if crossings::crest(line) or not alone {
-                    #alloc trace(name, worst, &mut allocator)
-                } else {
-                    println("${name}: seam ${worst.seam * 1000.0} mm, in flight ${worst.flight * 1000.0} mm, ${origin_of(worst.strayed.origin)}")
+                // The wheel being thrown is a seam's. Otherwise the seam stray counts if it is over the yardstick, and
+                // at a crest, where the twin differs from a seamless crest by `disagreement` alone, over that too.
+                let crest = crossings::crest(line)
+                let felt  = worst.thrown or (worst.seam.value > FELT_WITHIN and (not crest or worst.seam.value > disagreement))
+                println("${name}: seam ${worst.seam.value * 1000.0} mm, launch step ${worst.launch.value * 1000.0} mm, flight ${worst.flight.value * 1000.0} mm${if crest then ", a crest" else ""}${if alone then "" else ", compound"}")
+                if crest or not alone {
+                    #alloc trace_all(name, worst, &mut allocator)
                 }
                 let kind = if not alone {
                     Kind.Compound
                 } else if felt {
                     Kind.Seam
-                } else if worst.flight > FELT_WITHIN {
+                } else if worst.flight.value > FELT_WITHIN {
                     Kind.Flight
                 } else {
                     Kind.Passed
