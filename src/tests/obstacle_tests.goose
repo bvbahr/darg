@@ -27,8 +27,8 @@ let STEP_SPEED:   f32 = 8.0;
 let STEP_HEIGHT:  f32 = 0.25;
 let STEP_DEPTH:   f32 = 20.0;
 let SECONDS:      f32 = 4.0;
-// How far a car thrown back by a wall may roll back from its face, in metres.
-let REBOUND_ROLL: f32 = 1.5;
+// How far a car's tyres, thrown back by a wall, may roll back from its face, in metres.
+let TYRE_REBOUND_ROLL: f32 = 1.5;
 // A car standing at a step points within this of the way it came, in degrees.
 let HEADING_TOLERANCE: f32 = 15.0;
 // A car arrested at a step stands within this of its face.
@@ -138,9 +138,10 @@ fn hits_a_wall(r: rig::Rig, continuous: bool) {
         harness::within(str(name, "tyres' furthest reach past the far face"), reach.tyre_max - far, -100.0, 0.0);
         harness::within(str(name, "tyres' furthest reach, short of the near face"), reach.tyre_max - near, -0.1, 0.05);
         // The car is thrown back at about 0.5 m/s and rolls on against its rolling resistance (0.14 m/s²), about a
-        // metre; the coupled shafts let it roll further than the independent ones, which brake each other's wheels.
-        harness::within(str(name, "tyres' reach past the near face at the end"), reach.tyre_end - near, -REBOUND_ROLL, 0.05);
-        harness::within(str(name, "chassis' reach past the near face at the end"), reach.chassis_end - near, -REBOUND_ROLL, 0.05);
+        // metre. The tyres' bound is wider than the chassis's: the tyres' front ends -1.16 m from the face and the
+        // chassis's -0.78 m, and the wall still stops both.
+        harness::within(str(name, "tyres' reach past the near face at the end"), reach.tyre_end - near, -TYRE_REBOUND_ROLL, 0.05);
+        harness::within(str(name, "chassis' reach past the near face at the end"), reach.chassis_end - near, -1.0, 0.05);
         harness::within(str(name, "ground speed at the end"), motion::ground_speed(last), 0.0, 5.0);
     } else {
         // The control: without continuous collision the chassis goes through the wall at 60 Hz, by more than
