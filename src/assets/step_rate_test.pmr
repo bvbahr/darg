@@ -1,0 +1,200 @@
+import "std/math32"
+import "std/os"
+import "std/time"
+import "std/vecmath"
+import "loader/course_files"
+import "loader/shipped_rate_fixture"
+import "sim/car"
+import "sim/command"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/rig"
+import "sim/scenario_fixture"
+import "sim/physics_world"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
+import "sim/wheel"
+import "assets/classic_fixture"
+
+// The 4x4 through the rig at each candidate step rate, against the gates that choose it (S4 DESIGN, "Step rate"): the
+// scenarios of the step_rate_fixture, the launch's travel, and the step's cost, which the simulation cannot read a clock
+// to measure. Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+//
+// Every candidate is run so that its figures are on the record: a candidate that does not hold a gate only prints its
+// figures, and the rate the game ships at is judged by every bound.
+
+let PITCH_LIMIT = 85.0
+
+// The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
+#alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
+    let fetched = classic_fixture::Fetched.find(mut allocator) orelse return none
+    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
+    return some(made.vehicle)
+}
+
+// What a rate comes to against the gates of the scenarios, the launch's travel and the step's cost, judged under `mode`.
+#alloc fn measure(rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
+    let config = step_rate_fixture::config_at(rate)
+    #alloc step_rate_fixture::holds_every_gate(vehicle, mode, config)
+    let moved = #alloc step_rate_fixture::launch_travel_moved(vehicle, config)
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::within(&mut report, "launch: the furthest any spring moved in ten steps, in metres", moved, 0.0, step_rate_fixture::LAUNCH_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
+    #alloc judge_cost(&mut allocator, vehicle, rate, mode)
+}
+
+// The rate the game ships at holds every gate, each by its bound.
+#alloc fn test_the_4x4_holds_every_gate_at_the_shipped_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc measure(shipped_rate_fixture::shipped_rate(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+// The shipped rate is the one the measurements chose.
+#alloc fn test_the_content_ships_the_rate_the_gates_chose() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let shipped = shipped_rate_fixture::shipped_rate(&mut allocator)
+    assert(shipped.step_hz == step_rate::CHOSEN.step_hz and shipped.sub_steps == step_rate::CHOSEN.sub_steps, "the content steps ${shipped.step_hz} Hz in ${shipped.sub_steps}")
+}
+
+// The candidates not shipped, kept on the record: where they fail their figures are what the choice rests on.
+
+#alloc fn test_the_4x4_at_60_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[0], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_the_4x4_at_120_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[1], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_the_4x4_at_240_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[2], scenario_fixture::Mode.Record)
+}
+
+// ---- the cost of a step ------------------------------------------------------------------------------------------------------
+
+// The workload DESIGN names: the shipped course with its targets moving as authored from the first step, and the 4x4 with
+// all its chassis boxes put at the standing runup's start and launched at 15 m/s, coasting with no command. 1 s warms it and
+// the next 10 s are measured; it covers 156 m and ends near z -39, short of the lane seam at z 0.
+let START             = "s5a_standing_runup"
+let RUNUP             = "runup"
+let LAUNCH_SPEED: f32 = 15.0
+let WARM_SECONDS      = 1
+let MEASURED_SECONDS  = 10
+// The route ends within a metre of the runup's centre line and short of the seam, with the runup's surface the only thing
+// a tyre bears on, so that every rate's run is the same contacts and its cost compares.
+let CENTRE_LINE_WITHIN: f32 = 1.0
+let ENDS_BEFORE: f32        = -20.0
+// Under a millisecond a step, by the 95th percentile of the step's wall time over the measured seconds: at 240 Hz it is
+// a quarter of one core, which leaves a 144 Hz frame's render and input most of its 6.9 ms.
+let COST_BUDGET_NANOS = 1000000
+let PERCENTILE        = 0.95
+
+// What the step cost over the measured seconds, in nanoseconds of wall time, and how the workload went: the steps at which a
+// tyre bore on something but the runup or the chassis touched anything, and where the car ended.
+struct Cost {
+    steps:      int,
+    mean:       int,
+    percentile: int,
+    worst:      int,
+    strays:     int,
+    ended:      vecmath::Vec3,
+}
+
+// The cost of `nanos`, the wall time of each step, which this puts in order.
+fn Cost.of(nanos: *mut Array[int], strays: int, ended: vecmath::Vec3) -> Cost {
+    mut nanos.sort()
+    let mut total = 0
+    for each in nanos {
+        set total += each
+    }
+    let last = int(ceil(f32(nanos.len()) * PERCENTILE)) - 1
+    return Cost(steps = nanos.len(), mean = total / nanos.len(), percentile = nanos[last], worst = nanos[nanos.len() - 1], strays = strays, ended = ended)
+}
+
+// Whether the workload was the one every rate is to be compared on: its contacts the runup's alone, and its route the runup's.
+fn stayed_on_the_runup(cost: *Cost) -> bool {
+    return cost.strays == 0 and abs(cost.ended.x) < CENTRE_LINE_WITHIN and cost.ended.z < ENDS_BEFORE
+}
+
+// The first line of /proc/cpuinfo that names the processor, so that a figure says what host it was taken on.
+fn cpu_model(allocator: *mut mem::Allocator) -> Str {
+    let unknown = "an unknown processor"
+    let own file  = os::File.open("/proc/cpuinfo") orelse return unknown
+    let mut model = unknown
+    let _ = os::read_lines(&mut file, mut allocator, { line =>
+        if model == unknown and line.starts_with("model name") {
+            if let cut = line.split_once(":") {
+                // the line is the file's buffer's, which the next read overwrites
+                set model = fmt(mut allocator, cut.after.trim())
+            }
+        }
+    })
+    let _ = os::close(own file)
+    return model
+}
+
+// The steps of the workload at `rate`, timed one by one, and that their contacts were the runup's alone.
+#alloc fn Cost.of_workload(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate) -> Cost {
+    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let settings = shipped_rate_fixture::settings_at(mut allocator, rate)
+    let start    = loaded.starts[loaded.starts.index_of_where({ each =>
+        each.id == START
+    }) orelse panic("the course has no start ${START}")]
+    let runup = loaded.elements.index_of_where({ each =>
+        each.id == RUNUP
+    }) orelse panic("the course has no element ${RUNUP}")
+    let mut world_arena     = #alloc mem::Arena.create(course_build::world_bytes(&loaded), name = "world")
+    let mut world_allocator = mut world_arena.allocator()
+    let mut world = #alloc course_build::build(&mut world_allocator, settings, rate.step_hz, loaded) orelse err {
+        panic("${err}")
+    }
+    let slab = course_world::paved_at(&world, runup) orelse panic("the runup is not paved")
+    let road = world.paved[slab.region].shape
+    let at   = start.position + vecmath::Vec3(0.0, car::placement_offset(&vehicle), 0.0)
+    let mut driven = (#alloc car::Car.build(&world.physics, vehicle, at, 0.0)) orelse err { panic("${err}") }
+    let _ = #alloc rig::launch(&mut driven, start.position, math32::deg_to_rad(start.yaw_deg), LAUNCH_SPEED)
+    let coasting = car::wheel_commands(&vehicle.spec, command::IDLE)
+    let gravity  = world.physics.settings.gravity
+    let period   = physics_world::period(&world.physics)
+    let steps    = (WARM_SECONDS + MEASURED_SECONDS) * rate.step_hz
+    let mut nanos     = Array[int].with_cap(mut allocator, steps)
+    let mut elsewhere = 0
+    for index in 0..steps {
+        let begun   = car::beginning(&driven)
+        let started = time::Instant.now()
+        #alloc car::apply_wheels(&mut driven, coasting)
+        #alloc course_world::step(&mut world)
+        let taken = time::elapsed(started)
+        if index >= WARM_SECONDS * rate.step_hz {
+            mut nanos.push(mut allocator, time::nanos(taken))
+        }
+        for state in car::read(&driven, begun, gravity, period) {
+            if state.grounds > 0 and (state.grounds > 1 or not wheel::bears_on(state, road)) {
+                set elsewhere += 1
+            }
+        }
+        if car::chassis_is_touched(&driven) {
+            set elsewhere += 1
+        }
+    }
+    let ended = car::poses(&driven).chassis.position
+    course_world::destroy(world)
+    return Cost.of(&mut nanos, elsewhere, ended)
+}
+
+// The step's cost at `rate` under the workload, printed with the host it was taken on, and judged under Judge.
+#alloc fn judge_cost(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+    let cost = #alloc Cost.of_workload(mut allocator, vehicle, rate)
+    println("cost ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps on ${cpu_model(mut allocator)}: ${cost.steps} steps, mean ${cost.mean} ns, 95th percentile ${cost.percentile} ns, worst ${cost.worst} ns; ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
+    if mode == scenario_fixture::Mode.Judge {
+        assert(stayed_on_the_runup(&cost), "the workload left the runup: ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
+        assert(cost.percentile < COST_BUDGET_NANOS, "the 95th percentile of a step is ${cost.percentile} ns, over the budget of ${COST_BUDGET_NANOS}")
+    }
+}

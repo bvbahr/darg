@@ -4,31 +4,34 @@ import "content/materials"
 import "content/world_settings"
 import "loader/course_files"
 import "loader/documents"
+import "loader/shipped_rate_fixture"
 import "sim/census"
 import "sim/course_build"
 import "sim/course_world"
 import "sim/paving"
 import "sim/probes"
+import "sim/step_rate"
 
 let PITCH_LIMIT = 85.0
-let STEP_HZ     = 60
 
 // The speed a slider is let go at, in m/s, and the standard gravity the friction rule predicts with.
 let SLIDE_SPEED  = 8.0
 let GRAVITY      = 9.81
 let SLIDE_WITHIN = 0.10
 
-fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
-    return world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
-}
-
+// The course is built and checked at the rate the content ships; where a check is also held at the control rate
+// (step_rate::CONTROL, the 60 Hz in 4 sub-steps S3 measured them at), it is run again at it.
 #alloc fn built(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
-    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    return #alloc built_of(mut allocator, loaded)
+    return #alloc built_at(mut allocator, shipped_rate_fixture::shipped_rate(mut allocator))
 }
 
-#alloc fn built_of(allocator: *mut mem::Allocator, course: course::Course) -> course_world::CourseWorld {
-    return #alloc course_build::build(mut allocator, settings(mut allocator), STEP_HZ, course) orelse err {
+#alloc fn built_at(allocator: *mut mem::Allocator, rate: step_rate::Rate) -> course_world::CourseWorld {
+    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    return #alloc built_of(mut allocator, loaded, rate)
+}
+
+#alloc fn built_of(allocator: *mut mem::Allocator, course: course::Course, rate: step_rate::Rate) -> course_world::CourseWorld {
+    return #alloc course_build::build(mut allocator, shipped_rate_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
         panic("${err}")
     }
 }
@@ -46,10 +49,10 @@ fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let loaded = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let world_settings = settings(&mut allocator)
+    let rate   = shipped_rate_fixture::shipped_rate(&mut allocator)
     let mut world_arena     = #alloc mem::Arena.create(course_build::world_bytes(&loaded), name = "world")
     let mut world_allocator = mut world_arena.allocator()
-    let world = #alloc course_build::build(&mut world_allocator, world_settings, STEP_HZ, loaded) orelse err {
+    let world = #alloc course_build::build(&mut world_allocator, shipped_rate_fixture::settings_at(&mut allocator, rate), rate.step_hz, loaded) orelse err {
         panic("${err}")
     }
     assert(world.paved.len() == PAVED_REGIONS)
@@ -90,7 +93,17 @@ let GRIP_SLABS = ["lane_dry", "lane_wet", "lane_loose", "lane_ice", "base"]
 #alloc fn test_a_slider_stops_where_the_friction_rule_says_on_each_grip_surface() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let probe  = #alloc built(&mut allocator)
+    #alloc slider_stops_where_the_rule_says(&mut allocator, shipped_rate_fixture::shipped_rate(&mut allocator))
+}
+
+#alloc fn test_a_slider_stops_where_the_friction_rule_says_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc slider_stops_where_the_rule_says(&mut allocator, step_rate::CONTROL)
+}
+
+#alloc fn slider_stops_where_the_rule_says(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
+    let probe  = #alloc built_at(mut allocator, rate)
     let course = probe.course
     course_world::destroy(probe)
     for id in GRIP_SLABS {
@@ -107,7 +120,7 @@ let GRIP_SLABS = ["lane_dry", "lane_wet", "lane_loose", "lane_ice", "base"]
             Hull => panic("a slab is a box")
         }
         let z = slab.position.z - half.z + 1.0
-        let mut world = #alloc built(&mut allocator)
+        let mut world = #alloc built_at(mut allocator, rate)
         let slid = #alloc probes::slide(&mut world, at, slab.position.x, z, SLIDE_SPEED)
         course_world::destroy(world)
         let wanted = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * material.friction * GRAVITY)
@@ -156,13 +169,24 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
 #alloc fn test_a_wheel_rolls_over_every_shipped_seam_within_three_millimetres() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let course = shipped(&mut allocator)
-    let found  = probes::seams(course, &mut allocator)
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc rolls_over_every_seam_within_three_millimetres(&mut allocator, rate)
+}
+
+#alloc fn test_a_wheel_rolls_over_every_shipped_seam_within_three_millimetres_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc rolls_over_every_seam_within_three_millimetres(&mut allocator, step_rate::CONTROL)
+}
+
+#alloc fn rolls_over_every_seam_within_three_millimetres(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
+    let course = shipped(mut allocator)
+    let found  = probes::seams(course, mut allocator)
     assert(found.len() == SEAM_COUNT)
     let mut worst: f32 = 0.0
     for seam in found {
-        let crossed = #alloc Crossed.of(&mut allocator, course, found, seam, Onto.Paved)
-        let name    = named(&mut allocator, course, crossed.lead.seam)
+        let crossed = #alloc Crossed.of(mut allocator, course, found, seam, Onto.Paved, rate)
+        let name    = named(mut allocator, course, crossed.lead.seam)
         let where   = if crossed.lead.settles_on_course then "the course" else "its seamless slab"
         println("seam ${name} at ${seam.at}: strayed ${crossed.rolled.displacement * 1000.0} mm from ${crossed.rolled.baseline}, settled on ${where}, at ${crossed.settled} on its seamless slab")
         assert(abs(crossed.rolled.baseline - (seam.top + probes::WHEEL_RADIUS)) < 0.01)
@@ -179,13 +203,24 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
 #alloc fn test_a_seam_put_back_between_lanes_is_felt() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let course = shipped(&mut allocator)
-    let found  = probes::seams(course, &mut allocator)
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc a_seam_put_back_is_felt(&mut allocator, rate)
+}
+
+#alloc fn test_a_seam_put_back_between_lanes_is_felt_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc a_seam_put_back_is_felt(&mut allocator, step_rate::CONTROL)
+}
+
+#alloc fn a_seam_put_back_is_felt(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
+    let course = shipped(mut allocator)
+    let found  = probes::seams(course, mut allocator)
     let lanes  = found[found.index_of_where({ seam =>
         not (probes::lead_in(course, found, seam) orelse panic("a seam has no run")).settles_on_course
     }) orelse panic("the course has no seam between lanes")]
-    let crossed = #alloc Crossed.of(&mut allocator, course, found, lanes, Onto.Apart)
-    let name    = named(&mut allocator, course, crossed.lead.seam)
+    let crossed = #alloc Crossed.of(mut allocator, course, found, lanes, Onto.Apart, rate)
+    let name    = named(mut allocator, course, crossed.lead.seam)
     println("seam ${name} put back: strayed ${crossed.rolled.displacement * 1000.0} mm from ${crossed.rolled.baseline}")
     for sample in crossed.rolled.samples {
         println("  ${sample.distance}: ${(sample.height - crossed.rolled.baseline) * 1000.0} mm, climbing ${sample.climb}")
@@ -264,16 +299,28 @@ fn apron_seam(course: course::Course, abutment: probes::Abutment, direction: f32
 #alloc fn test_a_wheel_rolling_between_a_mesh_and_a_hull_beside_it_is_felt() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let course = apron_course(&mut allocator, shipped(&mut allocator))
-    let found  = probes::abutments(course, &mut allocator)
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc a_mesh_and_a_hull_beside_it_are_felt(&mut allocator, rate)
+}
+
+#alloc fn test_a_wheel_rolling_between_a_mesh_and_a_hull_beside_it_is_felt_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc a_mesh_and_a_hull_beside_it_are_felt(&mut allocator, step_rate::CONTROL)
+}
+
+#alloc fn a_mesh_and_a_hull_beside_it_are_felt(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
+    let shipped_course = shipped(mut allocator)
+    let course         = apron_course(mut allocator, shipped_course)
+    let found          = probes::abutments(course, mut allocator)
     assert(found.len() == 1)
     let ways: []f32 = [1.0, -1.0]
     for way in ways {
         let seam = apron_seam(course, found[0], way)
-        let mut world = #alloc built_of(&mut allocator, course)
-        let rolled = #alloc probes::roll(&mut world, seam, probes::Wheel.Ball, 0.0, &mut allocator)
+        let mut world = #alloc built_of(mut allocator, course, rate)
+        let rolled = #alloc probes::roll(&mut world, seam, probes::Wheel.Ball, 0.0, mut allocator)
         course_world::destroy(world)
-        let name = fmt(&mut allocator, "${course.elements[seam.off].id}>${course.elements[seam.onto].id}")
+        let name = fmt(mut allocator, "${course.elements[seam.off].id}>${course.elements[seam.onto].id}")
         println("abutment ${name}: strayed ${rolled.displacement * 1000.0} mm from ${rolled.baseline}")
         assert(abs(rolled.baseline - (seam.top + probes::WHEEL_RADIUS)) < 0.01)
         assert(rolled.displacement > SEAM_WITHIN)
@@ -297,17 +344,17 @@ struct Crossed {
 enum Onto { Paved, Apart }
 
 // Rolls a ball across `seam`, one of the `seams` of `course`, the way it has room for (probes::lead_in).
-#alloc fn Crossed.of(allocator: *mut mem::Allocator, course: course::Course, seams: []probes::Seam, seam: probes::Seam, onto: Onto) -> Crossed {
+#alloc fn Crossed.of(allocator: *mut mem::Allocator, course: course::Course, seams: []probes::Seam, seam: probes::Seam, onto: Onto, rate: step_rate::Rate) -> Crossed {
     let lead = probes::lead_in(course, seams, seam) orelse panic("seam ${named(mut allocator, course, seam)} has no ground for a run either way")
     let led  = lead.seam
-    let mut flat = #alloc built_of(mut allocator, probes::seamless(course, led, mut allocator))
+    let mut flat = #alloc built_of(mut allocator, probes::seamless(course, led, mut allocator), rate)
     let settled = #alloc probes::roll(&mut flat, led, probes::Wheel.Ball, 0.0, mut allocator)
     course_world::destroy(flat)
     let mut world = #alloc built_of(mut allocator, if onto == Onto.Apart {
         without(mut allocator, course, led.onto)
     } else {
         course
-    })
+    }, rate)
     if onto == Onto.Apart {
         #alloc probes::butt(&world, course.elements[led.onto])
     }

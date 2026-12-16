@@ -61,6 +61,11 @@ pub fn placement_offset(car: *Car) -> f32 {
     return car.spec.tyre.radius - car.mounts[0].hub.y
 }
 
+// The same for a vehicle not yet built into a world.
+pub fn placement_offset(vehicle: *Vehicle) -> f32 {
+    return vehicle.spec.tyre.radius - vehicle.mounts[0].hub.y
+}
+
 // What the car cannot be made into.
 pub error Refused = rigid_body::Refused
 

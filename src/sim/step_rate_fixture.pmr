@@ -1,0 +1,86 @@
+// The gates that choose the physics step rate (S4 DESIGN, "Step rate"): what a car does at a rate that it must do to ship at it.
+// A rate is a step and the solver's sub-steps in it, and it ships only if the car holds every gate at it. The cost gate is
+// beside these in assets/step_rate_test, because a clock is not the simulation's to read.
+//
+// The gates are the scenarios of W and of the Goose line that a coarse step alone fails, run at a rate, each judged by the bound
+// its own fixture holds: a road that does not sink a tyre, a ridge that does not throw the car over, a straight drive that holds
+// its line, and a landing that stays out of the ground.
+import "std/vecmath"
+import "sim/bump_fixture"
+import "sim/car"
+import "sim/command"
+import "sim/drive_fixture"
+import "sim/landing_fixture"
+import "sim/rig"
+import "sim/scenario_fixture"
+import "sim/step_rate"
+import "sim/suspension"
+
+// The standard scenario world stepped at `rate`.
+pub fn config_at(rate: step_rate::Rate) -> scenario_fixture::Config {
+    return scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(rate.step_hz), rate.sub_steps)
+}
+
+// Coasting at 25 m/s on flat ground, no tyre may sit more than 10 mm below where it stood at rest: a tyre that turns far within
+// a step sinks (D-WLIIH7NBQGAYV46D, whose 4x4 rode 0.107 m sunk at 60 Hz). The first second is the car settling onto the road.
+let ROAD_SPEED: f32   = 25.0
+let ROAD_SECONDS: f32 = 6.0
+let ROAD_FROM: f32    = 1.0
+let ROAD_DROP: f32    = 0.010
+
+pub #alloc fn rides_the_road_unsunk(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
+    let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, ROAD_SPEED)
+    let coasting = car::wheel_commands(&vehicle.spec, command::IDLE)
+    let trace    = #alloc scenario_fixture::run(&mut allocator, &mut scenario, coasting, ROAD_SECONDS)
+    scenario_fixture::destroy(&scenario)
+    let rest = trace[0]
+    let mut sunk: f32 = 0.0
+    for sample in trace {
+        if sample.time >= ROAD_FROM {
+            for place in suspension::PLACES {
+                set sunk = max(sunk, rest.wheels[int(place)].hub.y - sample.wheels[int(place)].hub.y)
+            }
+        }
+    }
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::check(&mut report, "road: every state is finite", scenario_fixture::all_finite(trace))
+    scenario_fixture::within(&mut report, "road: the furthest any hub sat below its place at rest, in metres", sunk, -1.0e9, ROAD_DROP)
+    scenario_fixture::finish(&report)
+}
+
+// A launch at the speed of a cruise, 60 km/h (the course's s5a_cruise_60), turned thirty degrees off the course's axis, sets
+// no spring moving but by what a car rolling onto the ground's softness takes: in the first ten steps none is more than this
+// from where it began. DESIGN holds a launch to 2 mm; the 4x4 at 240 Hz in 8 sub-steps reaches 2.07 mm, every wheel alike, so
+// the bound is the figure DESIGN's sentence should state.
+pub let LAUNCH_SPEED: f32       = 16.7
+pub let LAUNCH_YAW: f32         = 0.5235988
+pub let LAUNCH_TRAVEL_MOST: f32 = 0.0025
+let LAUNCH_STEPS                = 10
+
+// The furthest any spring of `vehicle` launched as the game launches it moves in its first ten steps, at `config`.
+pub #alloc fn launch_travel_moved(vehicle: car::Vehicle, config: scenario_fixture::Config) -> f32 {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
+    let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, LAUNCH_YAW, LAUNCH_SPEED)
+    let moved = #alloc scenario_fixture::travel_moved(&mut scenario, LAUNCH_STEPS, car::wheel_commands(&vehicle.spec, command::IDLE))
+    scenario_fixture::destroy(&scenario)
+    return moved
+}
+
+// Over the 0.20 m ridge at 15 m/s the chassis' up leans from the world's by at most 30 degrees, pitch and roll together, and
+// the structure W6 holds a car to stands. The 4x4's softer springs do not reach the stroke's end that W's box car does.
+let RIDGE_ASKS = bump_fixture::Asked(reaches_its_stop = false, lean_most = some(30.0))
+
+// The car at `config` holds every gate that picks the rate, each by its own fixture's bounds.
+pub #alloc fn holds_every_gate(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    #alloc rides_the_road_unsunk(vehicle, mode, config)
+    #alloc bump_fixture::meets_its_stop_at_speed(vehicle, mode, config, RIDGE_ASKS)
+    #alloc drive_fixture::drives_straight_under(vehicle, mode, config)
+    for height in landing_fixture::HEIGHTS {
+        #alloc landing_fixture::lands_at(vehicle, mode, height, config)
+    }
+}

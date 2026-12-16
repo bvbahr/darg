@@ -1,9 +1,11 @@
 import "std/vecmath"
+import "loader/shipped_rate_fixture"
 import "sim/car"
 import "sim/command"
 import "sim/frame"
 import "sim/rig"
 import "sim/scenario_fixture"
+import "sim/step_rate_fixture"
 import "sim/suspension"
 import "sim/wheel"
 import "assets/classic_fixture"
@@ -21,28 +23,21 @@ let PENETRATION_BOUND: f32 = 0.001
 // W1.1's travel share, and the lean the Goose line held the same check to (it measured 0.0007 degrees).
 let TRAVEL_SHARE: f32       = 0.2
 let LEAN_BOUND_DEGREES: f32 = 0.02
-// How far a spring may be from where it began in the first ten steps after a placement. DESIGN holds a launch to 2 mm; the
-// 4x4 launched at 16.7 m/s at 240 Hz in 8 reaches 2.07 mm, every wheel alike (the tyres settling into the contact's softness
-// as the car rolls onto it, then back), so the launch is held to 2.5 mm and the figure is the lead's to settle with DESIGN's.
+// How far a spring may be from where it began in the first ten steps after a placement: a car at rest moves none by more than
+// 2 mm, and a launch to the bound the step-rate task found for the shipped rate (DESIGN's 2 mm is missed at every candidate).
 let TRAVEL_MOVED_STANDING: f32 = 0.002
-let TRAVEL_MOVED_LAUNCHED: f32 = 0.0025
+let TRAVEL_MOVED_LAUNCHED: f32 = step_rate_fixture::LAUNCH_TRAVEL_MOST
 // A launch at the speed of a cruise, 60 km/h, turned thirty degrees off the course's axis.
-let CRUISE: f32 = 16.7
-let TURN: f32   = 0.5235988
+let CRUISE: f32 = step_rate_fixture::LAUNCH_SPEED
+let TURN: f32   = step_rate_fixture::LAUNCH_YAW
 
-// The step rate S4 starts from, 240 Hz in 8 sub-steps, until its step-rate task confirms it (S4 DESIGN, "Step rate"): at the
-// shipped 60 Hz in 4 a car launched at speed sinks past any bound a launch is held to.
-fn baseline() -> scenario_fixture::Config {
-    return scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(240), 8)
-}
-
-// The 4x4 standing on level ground at the chassis height its frame is placed at, in a world that has never stepped.
+// The 4x4 standing on level ground at the chassis height its frame is placed at, in a world that has never stepped, at the
+// step rate the game ships at.
 #alloc fn stand(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
-    let config = baseline()
+    let config = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(mut allocator))
     let world  = #alloc scenario_fixture::create_world(mut allocator, config)
     let _ = #alloc scenario_fixture::add_ground(&world, -400.0, 400.0, GROUND_FRICTION)
-    let offset = vehicle.spec.tyre.radius - vehicle.mounts[0].hub.y
-    return #alloc scenario_fixture::Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, offset, 0.0), 0.0)
+    return #alloc scenario_fixture::Scenario.stand_on(world, vehicle, config, 0.0)
 }
 
 fn idle(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCommand {
@@ -136,21 +131,6 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     }
 }
 
-// The furthest any wheel's travel is from where it began at any of `steps` steps: the excursion, not where it ends, which a
-// spring that dips and comes back would hide.
-#alloc fn travel_moved(scenario: *mut scenario_fixture::Scenario, steps: int) -> f32 {
-    let begun = scenario_fixture::sample(scenario)
-    let mut most: f32 = 0.0
-    for _ in 0..steps {
-        #alloc scenario_fixture::step(mut scenario, idle(scenario))
-        let now = scenario_fixture::sample(scenario)
-        for place in suspension::PLACES {
-            set most = max(most, abs(now.wheels[int(place)].travel - begun.wheels[int(place)].travel))
-        }
-    }
-    return most
-}
-
 #alloc fn test_a_launch_sets_all_five_bodies_rolling_along_the_heading_at_the_authored_speed() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -172,7 +152,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
         assert(abs(begun.wheels[int(place)].travel - sag) < 0.0001, "${made.fittings[int(place)]}'s travel is ${begun.wheels[int(place)].travel} at launch, the sag is ${sag}")
     }
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
-    let moved = #alloc travel_moved(&mut scenario, 10)
+    let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     assert(moved < TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
     scenario_fixture::destroy(&scenario)
 }
@@ -186,7 +166,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
     let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, 0.0)
     let begun = scenario_fixture::sample(&scenario)
-    let moved = #alloc travel_moved(&mut scenario, 10)
+    let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     let now   = scenario_fixture::sample(&scenario)
     assert(moved < TRAVEL_MOVED_STANDING, "a wheel's travel moved ${moved} m in ten steps")
     assert(vecmath::length(now.at - begun.at) < 0.002, "the chassis moved ${vecmath::length(now.at - begun.at)} m")

@@ -9,6 +9,7 @@ import "sim/course_world"
 import "sim/physics_world"
 import "sim/pose"
 import "sim/queries"
+import "sim/step_rate"
 import "../../physics/box3d"
 
 // How far a collidable target may be from its path's position after a step, in metres, and how far its heading, in
@@ -33,6 +34,11 @@ let HALF_BOX = 0.5
 // turns in place and one of them (the one at the end of the round) back to where it began; `ghost` does not collide
 // and goes once along a line.
 #alloc fn world_of(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
+    return #alloc world_at(mut allocator, step_rate::CHOSEN)
+}
+
+// The same world stepped at `rate`.
+#alloc fn world_at(allocator: *mut mem::Allocator, rate: step_rate::Rate) -> course_world::CourseWorld {
     let ground = course_fixture::slab(mut allocator, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
     let start  = course_fixture::start(mut allocator, "mark", 0.0, 0.0, 0.0, 0.0)
     let pusher = course_fixture::target(mut allocator, "pusher", "loop", collides = true, half = HALF_BOX, waypoints = [
@@ -45,7 +51,7 @@ let HALF_BOX = 0.5
         course_fixture::waypoint(mut allocator, 8.0, HALF_BOX, 8.0, 5.0),
     ])
     let course = course_fixture::course_with_targets(mut allocator, [ground], [start], [pusher, ghost])
-    return #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+    return #alloc course_build::build(mut allocator, course_fixture::settings_at(mut allocator, rate), rate.step_hz, course) orelse err {
         panic("${err}")
     }
 }
@@ -66,18 +72,31 @@ let GHOST  = 1
     return body
 }
 
-// The world after `steps` steps, with a box in the pusher's path and a box in the ghost's.
+// The whole steps that make `seconds`, at the rate the fixtures step at.
+fn steps_in(seconds: f32) -> int {
+    return steps_at(seconds, step_rate::CHOSEN)
+}
+
+fn steps_at(seconds: f32, rate: step_rate::Rate) -> int {
+    return int((seconds * f32(rate.step_hz)) + 0.5)
+}
+
+// The world after `seconds`, with a box in the pusher's path and a box in the ghost's.
 struct Played {
     world:  course_world::CourseWorld,
     pushed: box3d::BodyId,   // the box in the pusher's path, at (0, -6)
     passed: box3d::BodyId,   // the box in the ghost's, at (0, 8)
 }
 
-#alloc fn Played.after(allocator: *mut mem::Allocator, steps: int) -> Played {
-    let mut world = #alloc world_of(mut allocator)
+#alloc fn Played.after(allocator: *mut mem::Allocator, seconds: f32) -> Played {
+    return #alloc Played.at(mut allocator, seconds, step_rate::CHOSEN)
+}
+
+#alloc fn Played.at(allocator: *mut mem::Allocator, seconds: f32, rate: step_rate::Rate) -> Played {
+    let mut world = #alloc world_at(mut allocator, rate)
     let pushed = #alloc put_box(&world, 0.0, -6.0)
     let passed = #alloc put_box(&world, 0.0, 8.0)
-    for _ in 0..steps {
+    for _ in 0..steps_at(seconds, rate) {
         #alloc course_world::step(&mut world)
     }
     return Played(world = world, pushed = pushed, passed = passed)
@@ -120,17 +139,22 @@ struct Worst {
     return worst
 }
 
+// The ghost is moving a step before and at BLENDED_AT, seconds in, by more than a step's own rounding.
+let BLENDED_AT: f32      = 1.6666666
+let MOVES_IN_A_STEP: f32 = 0.01
+
 // A body that moves has the pose of the step before it and that of the step, and a frame between them is blended
 // from the first to the second: a quarter of the way is a quarter from the step before, and the other way round
 // would be three quarters.
 #alloc fn test_a_moving_target_is_drawn_between_the_step_before_and_the_step() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let run    = #alloc Played.after(&mut allocator, 100)
+    let run    = #alloc Played.after(&mut allocator, BLENDED_AT)
     let world  = run.world
-    let before = world.paths.pose_at(GHOST, 99)
-    let at     = world.paths.pose_at(GHOST, 100)
-    assert(vecmath::distance(before.position, at.position) > 0.05, "the target moves in a step")
+    let tick   = steps_in(BLENDED_AT)
+    let before = world.paths.pose_at(GHOST, tick - 1)
+    let at     = world.paths.pose_at(GHOST, tick)
+    assert(vecmath::distance(before.position, at.position) > MOVES_IN_A_STEP, "the target moves in a step")
     assert(is_at(world.targets[GHOST].previous, body_pose::BodyPose.of(before)))
     assert(is_at(world.targets[GHOST].current, body_pose::BodyPose.of(at)))
     let mut poses = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
@@ -188,12 +212,22 @@ struct Worst {
     course_world::destroy(world)
 }
 
+let REPLAYED_SECONDS: f32 = 6.6666665
+
 // A replay of the same steps gives the same poses to the bit, those of the targets and of a box one of them pushes.
 #alloc fn test_a_replay_gives_the_same_poses_bit_for_bit() {
+    #alloc replays_bit_for_bit(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_replay_gives_the_same_poses_bit_for_bit_at_the_control_rate() {
+    #alloc replays_bit_for_bit(step_rate::CONTROL)
+}
+
+#alloc fn replays_bit_for_bit(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(2 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let first  = #alloc Played.after(&mut allocator, 400)
-    let second = #alloc Played.after(&mut allocator, 400)
+    let first  = #alloc Played.at(&mut allocator, REPLAYED_SECONDS, rate)
+    let second = #alloc Played.at(&mut allocator, REPLAYED_SECONDS, rate)
     for i in 0..2 {
         assert(first.world.targets[i].current == second.world.targets[i].current, "target ${i}")
         assert(first.world.targets[i].previous == second.world.targets[i].previous, "target ${i}")
@@ -208,17 +242,27 @@ struct Worst {
     course_world::destroy(second.world)
 }
 
+let PUSHED_SECONDS: f32 = 3.0
+
 // A box in a collidable target's path is pushed along it, and one in a non-contact target's path is not touched.
 #alloc fn test_a_collidable_target_pushes_a_box_and_a_non_contact_one_does_not() {
+    #alloc pushes_a_box_and_leaves_the_ghosts(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_collidable_target_pushes_a_box_and_a_non_contact_one_does_not_at_the_control_rate() {
+    #alloc pushes_a_box_and_leaves_the_ghosts(step_rate::CONTROL)
+}
+
+#alloc fn pushes_a_box_and_leaves_the_ghosts(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let run    = #alloc Played.after(&mut allocator, 180)
+    let run    = #alloc Played.at(&mut allocator, PUSHED_SECONDS, rate)
     let pushed = #unsafe box3d::body_get_position(run.pushed)
     assert(pushed.x > 3.0, "the box in the pusher's path was pushed to x ${pushed.x}")
     assert(abs(pushed.z - -6.0) < 0.5, "and along the path")
     let passed = #unsafe box3d::body_get_position(run.passed)
     assert(vecmath::distance(passed, vecmath::Vec3(0.0, HALF_BOX, 8.0)) < 0.001, "the box in the ghost's path was moved to ${passed}")
-    assert(run.world.paths.pose_at(GHOST, 180).position.x > 0.0, "the ghost has gone through where the box stands")
+    assert(run.world.paths.pose_at(GHOST, steps_at(PUSHED_SECONDS, rate)).position.x > 0.0, "the ghost has gone through where the box stands")
     course_world::destroy(run.world)
 }
 

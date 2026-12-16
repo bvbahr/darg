@@ -1,6 +1,7 @@
 import "std/vecmath"
 import "content/course"
 import "loader/course_files"
+import "loader/shipped_rate_fixture"
 import "loader/world_files"
 import "render/render"
 import "sim/course_build"
@@ -14,8 +15,6 @@ let PITCH_LIMIT = 85.0
 // place the same point by the same pose, each rounding on its own, and a small triangle's plane tilts with them.
 let PLACED_WITHIN = 0.0001
 
-let STEP_HZ = 60
-
 // Whether `mesh` is drawn opaque in linear `rgb`.
 fn painted_in(mesh: Painted, rgb: vecmath::Vec3) -> bool {
     return mesh.colour.linear == rgb and mesh.colour.alpha == 1.0
@@ -27,8 +26,9 @@ fn shipped(allocator: *mut mem::Allocator) -> course::Course {
 
 // The shipped course built into a world under the shipped settings.
 #alloc fn built(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
+    let rate     = shipped_rate_fixture::shipped_rate(mut allocator)
     let settings = world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
-    return #alloc course_build::build(mut allocator, settings, STEP_HZ, shipped(mut allocator)) orelse err {
+    return #alloc course_build::build(mut allocator, settings, rate.step_hz, shipped(mut allocator)) orelse err {
         panic("${err}")
     }
 }

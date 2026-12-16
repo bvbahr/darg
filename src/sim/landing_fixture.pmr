@@ -52,7 +52,7 @@ struct Landing {
     over_the_stop:  f32,   // how far any wheel's travel went past its upper limit; 0 if never
     off_line_peak:  f32,   // the furthest any hub was from its suspension line
     off_line_rests: f32,   // the furthest at the end
-    rest_height:    f32,   // the chassis' height at the end
+    rest_height:    f32,   // the chassis' height at the end, above where the car's frame stands at rest
     rest_speed:     f32,
     pitch:          f32,   // degrees at the end
     roll:           f32,
@@ -96,7 +96,7 @@ struct Landing {
         over_the_stop  = over,
         off_line_peak  = peak_line,
         off_line_rests = rests_at,
-        rest_height    = end.at.y,
+        rest_height    = end.at.y - car::placement_offset(&vehicle),
         rest_speed     = vecmath::length(end.velocity),
         pitch          = scenario_fixture::degrees(scenario_fixture::pitch(end)),
         roll           = scenario_fixture::degrees(scenario_fixture::roll_of(end)),
@@ -157,6 +157,19 @@ pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, he
         }
         judge(&mut allocator, &mut report, name, landing, height, bounded)
     }
+    scenario_fixture::finish(&report)
+}
+
+// The car from `height` under `config`, judged by the bounds of every landing and, for a drop the tub is meant to clear, the
+// tub's and the stops', and the tyre's sink too: a step rate is chosen by these, so it is bounded here whatever the sub-steps.
+// The tyre's sink of a drop the tub may touch is recorded, as W8 has it.
+pub #alloc fn lands_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32, config: scenario_fixture::Config) {
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let landing = #alloc land(&mut arena, vehicle, config, height)
+    let name    = fmt(&mut allocator, "drop ${height} m at ${config.step_hz} Hz in ${config.sub_steps} sub-steps")
+    judge(&mut allocator, &mut report, name, landing, height, height < TUB_MAY_TOUCH_FROM)
     scenario_fixture::finish(&report)
 }
 

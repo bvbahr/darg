@@ -68,14 +68,28 @@ pub #alloc fn accelerates(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     scenario_fixture::record("W2 speed at the end", scenario_fixture::speed(end))
     scenario_fixture::record("W2 the spin clamp's speed, which the car passes", spin_clamp(&spec, run.scenario.config))
     scenario_fixture::check(&mut report, "W2 the car passes the spin clamp's speed", scenario_fixture::speed(end) > spin_clamp(&spec, run.scenario.config))
-    scenario_fixture::within(&mut report, "W2 heading drift in degrees", abs(scenario_fixture::degrees(scenario_fixture::heading(end))), 0.0, HEADING_BOUND)
-    scenario_fixture::within(&mut report, "W2 lateral drift", abs(end.at.x), 0.0, LATERAL_BOUND)
+    judge_drift(&mut report, end)
 
     let squat = scenario_fixture::degrees(theory_fixture::squat(&spec, a, run.scenario.gravity))
     let pitch = scenario_fixture::degrees(scenario_fixture::mean_pitch(run.trace, SQUAT_FROM, RUN_SECONDS))
     scenario_fixture::within(&mut report, "W2 steady pitch in degrees against the springs' squat", pitch, squat - SQUAT_BOUND, squat + SQUAT_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
+}
+
+// A car driven straight at full throttle from rest for the whole run holds its heading and its line to W2's bounds.
+pub #alloc fn drives_straight_under(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run = #alloc driven(&mut arena, vehicle, config, RUN_SECONDS, Spin.Fast)
+    judge_drift(&mut report, scenario_fixture::last(run.trace))
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+fn judge_drift(report: *mut scenario_fixture::Report, end: scenario_fixture::Sample) {
+    scenario_fixture::within(mut report, "W2 heading drift in degrees", abs(scenario_fixture::degrees(scenario_fixture::heading(end))), 0.0, HEADING_BOUND)
+    scenario_fixture::within(mut report, "W2 lateral drift", abs(end.at.x), 0.0, LATERAL_BOUND)
 }
 
 // A wheel's spin runs ahead of the road by an amount that follows the size of its turn in a step; at a quarter of the step it

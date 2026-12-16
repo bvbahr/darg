@@ -1,11 +1,11 @@
 import "content/course"
 import "content/world_settings"
 import "loader/course_files"
-import "loader/world_files"
+import "loader/shipped_rate_fixture"
 import "sim/crossings"
+import "sim/step_rate"
 
 let PITCH_LIMIT = 85.0
-let STEP_HZ     = 60
 
 // What a wheel may show in its height at a crossing, in metres, to be within the seam criterion's yardstick: DESIGN
 // section 4's seam bound. DESIGN excludes slope transitions from that criterion, so here, where every crossing is a
@@ -87,6 +87,32 @@ let KNOWN_FLIGHT: []Str = [
     "ledge_40_ramp>ledge_40_top@-97.5+",
     "ledge_40_top>ledge_40_ramp@-97.5-",
 ]
+
+// What a rate is known to do at the crossings: the ways of each kind, and how many have no line, each rate having its own
+// (a known failure is a measurement of that step).
+struct Known {
+    seam:     []Str,
+    fixed:    []Str,   // the known seams the rate does not feel
+    compound: []Str,
+    flight:   []Str,
+    gap:      int,
+    bent:     int,
+    uneven:   int,
+}
+
+let KNOWN_CONTROL = Known(seam = KNOWN_SEAM, fixed = [], compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
+
+// The seams the finer step no longer feels, the gentlest of the hills' feet, which strayed 3.0 to 3.2 mm at 60 Hz and stray
+// 2.7 to 2.9 mm at 240 Hz in 8 sub-steps: within the yardstick, not a fix of the geometry. Nothing is felt that was not.
+let FIXED_BY_THE_FINER_STEP: []Str = [
+    "hill_g05>base@46.0+",
+    "hill_g05>base@0.0-",
+    "hill_g10>base@46.0+",
+    "hill_g10>base@0.0-",
+    "cross_g10>base@-40.0-",
+]
+
+let KNOWN_SHIPPED = Known(seam = KNOWN_SEAM, fixed = FIXED_BY_THE_FINER_STEP, compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
 
 // The slopes of the control crests (crossings::control_of), in rise over run: the ledges' ramps and the steepest crest
 // of the course, the kickers' 2 m over 5.5 m.
@@ -182,12 +208,12 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
 // Rolls a wheel over a hull's crest, which has no seam, and over the twin of it, for each control slope and way, and
 // checks the control is valid: each is a crest, and neither wheel leaves where the other does not, so what the two
 // differ by is the twin's own. Returns the largest of that before either leaves the ground.
-#alloc fn crest_disagreement(course: course::Course, settings: world_settings::WorldSettings, allocator: *mut mem::Allocator) -> f32 {
+#alloc fn crest_disagreement(course: course::Course, settings: world_settings::WorldSettings, step_hz: int, allocator: *mut mem::Allocator) -> f32 {
     let ways: []f32 = [1.0, -1.0]
     let mut disagreement: f32 = 0.0
     for slope in CONTROL_SLOPES {
         let control = crossings::control_of(course, slope, mut allocator)
-        let bench   = crossings::Bench(course = control.course, settings = settings, step_hz = STEP_HZ)
+        let bench   = crossings::Bench(course = control.course, settings = settings, step_hz = step_hz)
         for way in ways {
             let line = #alloc crossings::line_over(&bench, control.crossing, way, mut allocator) orelse err {
                 panic("the control crest has no line: ${err.reason}")
@@ -211,12 +237,25 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
 //  - a way whose window holds a second crossing is compound, and is kept apart.
 // A way is a known failure, listed, or it passes: one no longer felt, or a new one, fails.
 #alloc fn test_a_wheel_rolls_over_every_shipped_crossing_as_it_is_known_to() {
-    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut reading   = #alloc mem::Arena.create(mem::MB, name = "rate")
+    let mut allocator = mut reading.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let mut arena = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    #alloc rolls_over_every_crossing(&mut arena, rate, KNOWN_SHIPPED)
+}
+
+// The same at the control rate, 60 Hz in 4 sub-steps, where S3 measured them.
+#alloc fn test_a_wheel_rolls_over_every_shipped_crossing_as_it_is_known_to_at_the_control_rate() {
+    let mut arena = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    #alloc rolls_over_every_crossing(&mut arena, step_rate::CONTROL, KNOWN_CONTROL)
+}
+
+#alloc fn rolls_over_every_crossing(arena: *mut mem::Arena, rate: step_rate::Rate, known: Known) {
     let mut allocator = mut arena.allocator()
     let course = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let settings     = world_files::load_world_settings(&mut allocator, "content")        orelse err { panic("${err}") }
-    let disagreement = #alloc crest_disagreement(course, settings, &mut allocator)
-    let bench        = crossings::Bench(course = course, settings = settings, step_hz = STEP_HZ)
+    let settings     = shipped_rate_fixture::settings_at(&mut allocator, rate)
+    let disagreement = #alloc crest_disagreement(course, settings, rate.step_hz, &mut allocator)
+    let bench        = crossings::Bench(course = course, settings = settings, step_hz = rate.step_hz)
     let found        = crossings::crossings(course, &mut allocator)
     assert(found.len() == CROSSING_COUNT)
     let ways: []f32 = [1.0, -1.0]
@@ -261,25 +300,32 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     let bent     = count_of(verdicts, Kind.Bent)
     let uneven   = count_of(verdicts, Kind.Uneven)
     println("no line: ${gap} for no ground, ${bent} for a bend in the run, ${uneven} for an uneven stretch; the control crest's disagreement ${disagreement * 1000.0} mm")
-    assert(gap == UNREACHED_GAP)
-    assert(bent == UNREACHED_BENT)
-    assert(uneven == UNREACHED_UNEVEN)
-    for name in seam {
-        assert(KNOWN_SEAM.contains(name), "a new crossing is felt: ${name}")
+    // Every way that is not as known is told before the first is asserted, so that a list is re-baselined in one run.
+    let mut off = 0
+    set off += differences("seam", seam, known.seam, known.fixed)
+    set off += differences("compound", compound, known.compound, [])
+    set off += differences("flight", flight, known.flight, [])
+    assert(off == 0, "${off} ways are not as they are known to be")
+    assert(gap == known.gap)
+    assert(bent == known.bent)
+    assert(uneven == known.uneven)
+}
+
+// How many of the `found` ways are not among the `known` ones, and of the known ones are not found (but the `fixed`, which
+// must not be), each told.
+fn differences(label: Str, found: Array[Str], known: []Str, fixed: []Str) -> int {
+    let mut off = 0
+    for name in found {
+        if not known.contains(name) or fixed.contains(name) {
+            println("NEW ${label}: ${name}")
+            set off += 1
+        }
     }
-    for name in KNOWN_SEAM {
-        assert(seam.contains(name), "a known failure is no longer felt: ${name}")
+    for name in known {
+        if not found.contains(name) and not fixed.contains(name) {
+            println("GONE ${label}: ${name}")
+            set off += 1
+        }
     }
-    for name in compound {
-        assert(KNOWN_COMPOUND.contains(name), "a new compound crossing: ${name}")
-    }
-    for name in KNOWN_COMPOUND {
-        assert(compound.contains(name), "a known compound crossing is no longer measured: ${name}")
-    }
-    for name in flight {
-        assert(KNOWN_FLIGHT.contains(name), "a new difference in flight: ${name}")
-    }
-    for name in KNOWN_FLIGHT {
-        assert(flight.contains(name), "a known difference in flight is gone: ${name}")
-    }
+    return off
 }
