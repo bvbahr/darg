@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OMJTIPX336RZR5EK
 owner:
   - agent (Sonnet coder)
@@ -58,6 +58,7 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 - Re-review 6: the shape calls now decide before attaching (body_takes_mass: b3ComputeHullMass/b3ComputeSphereMass/b3Steiner, the sum, reciprocal mass, centre and inertia determinant in f32) and never touch the body on refusal; destroy-on-refusal and b3DestroyShape dropped. MIN_DENSITY 1e-3 (0 stays allowed). Tests compare world centre, linear velocity and mass data of a spinning body before and after a refusal (1e-37 density, 1e-13 m speck, offset-box second shape, heavy hulls, largest box); the post-attach read is an assert. Added externs b3ComputeHullMass, b3ComputeSphereMass, b3Steiner, b3Body_GetType, b3Body_GetWorldCenter after a purity read (pure math, no I/O).
 - Re-review 7: body_takes_mass replays b3UpdateBodyMassData (body.c:939-995) in f32 and requires each intermediate finite: weighted centre, reciprocal mass, b3Steiner shifts, inertia sums, b3Det, b3InvertT step by step (the three crosses, det test, reciprocal, scale), the world inverse inertia via the body's rotation matrix, the world centre and v += cross(w, dc). Regression: inertia diag (1e20,1e20,1e-10) refused with the snapshot unchanged, (1e15,1e15,1e-10) taken.
 - Re-review 8: the overflowing-cross regression test sets density 1.0 explicitly (the default 1000 overflowed the determinant already); with the replay's inverted() step replaced by a determinant-only check the test fails, with it it passes.
+- PR #18 merged as 61e496a after eight astra rounds (final: replay resolves the finding; test fix verified failing on the determinant-only check). CI green: https://github.com/bvbahr/darg/actions/runs/49754815110/job/153274884168. physics/box3d.sh test 41 passed, tools/pomar test src 518 passed.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -66,10 +67,13 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: a Box3D joint setter (steering target, limits, frames) does not wake a settled, sleeping body: a solver effect needs joint_wake_bodies first; calls to set velocities wake, so those are #alloc
-- [ ] learning: pomar v0.1.0 passes a plain fn as a C callback with no adapter: it widens to ?*#unsafe fn, and a global written from it is #unsafe let mut; a test module that imports box3d needs its own file (binding_*_test.pmr), a box3d_*_test sibling cannot see the binding
-- [ ] backlog: bind the revolute spring calls and the remaining wheel getters only when a scenario asks
+- [x] learning: a Box3D joint setter (steering target, limits, frames) does not wake a settled, sleeping body: a solver effect needs joint_wake_bodies first; calls to set velocities wake, so those are #alloc → L-HPUD5ELI44L7FVME
+- [x] learning: pomar v0.1.0 passes a plain fn as a C callback with no adapter: it widens to ?*#unsafe fn, and a global written from it is #unsafe let mut; a test module that imports box3d needs its own file (binding_*_test.pmr), a box3d_*_test sibling cannot see the binding → L-7PLFZZXXJPJN5KR3
+- [x] backlog: bind the revolute spring calls and the remaining wheel getters only when a scenario asks → B-V6524H6JYFCUI3KV
+- [x] decision: shapes are refused before attaching by replaying Box3D's mass arithmetic → D-PQ5SAHZVM73KPKU7
+- [x] learning: invariant bounds on native arithmetic did not converge over eight review rounds; a replay did → L-BGCBYZ5BKXKDSMUQ
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 phase execute → finalize
