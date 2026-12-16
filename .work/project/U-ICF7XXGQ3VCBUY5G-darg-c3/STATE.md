@@ -94,3 +94,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: W PR 5 re-review 2 confirms the fitted tensor matches Goose; four small fixes under way; W PR 7 five fixes in (1340dea), in astra re-review; W6.3 still with the owner
 - 2026-12-16 drive: W PR 7 re-review ready (W6.3 with the owner); W PR 6 impulse share now pomar's whole-car observable (0.584 against pomar's 0.614), in astra re-review 2; W PR 8 (W8 landing) started
 - 2026-12-16 drive: W PR 5 re-review 3 ready, PR #69 open, merging once CI passes
+- 2026-12-16 drive: S3 PR 4 support now needs a pressing contact, the face inventory is pinned; in astra re-review 3; W PR 9 (W9 stability) started
