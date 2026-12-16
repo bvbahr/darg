@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Blocks a commit that fails a check. Enabled per worktree by tools/install-hooks.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib"
+
+# The checks run on a copy of what is being committed, so an unstaged edit can neither hide a broken staged
+# file nor break a good one; dp check reads the index itself.
+snapshot=$(mktemp -d "$TMPDIR/pre-commit.XXXXXX")
+trap 'rm -rf "$snapshot"' EXIT
+in_hook git checkout-index --all --prefix="$snapshot/"
+"$snapshot/tools/check"
+
+in_hook dp check --staged

@@ -1,0 +1,17 @@
+# shellcheck shell=bash disable=SC2034
+# Sourced by the hooks. Git exports where it is working (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE), and dev-proc
+# resolves its cross-repo refs (pomarlang:, skelly:) by running git in other repositories, which would all
+# answer for this one. So the hooks drop those variables, and in_hook gives GIT_INDEX_FILE back to the one
+# command that reads the index: it names what is being committed, which is not always the index.
+source "$(dirname "${BASH_SOURCE[0]}")/../tools/env"
+
+staged_index=${GIT_INDEX_FILE:-}
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+in_hook() {
+    if [[ -n $staged_index ]]; then
+        GIT_INDEX_FILE=$staged_index "$@"
+    else
+        "$@"
+    fi
+}

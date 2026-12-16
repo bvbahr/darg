@@ -20,7 +20,8 @@ install_reuse() {
     rm -rf "$venv"
     {
         python3 -m venv "$venv"
-        "$venv/bin/pip" install --quiet --disable-pip-version-check "reuse==$REUSE_VERSION"
+        # reuse needs something to detect file encodings; this extra brings it with no system package.
+        "$venv/bin/pip" install --quiet --disable-pip-version-check "reuse[charset-normalizer]==$REUSE_VERSION"
     } || { rm -rf "$venv"; exit 1; }
 }
 

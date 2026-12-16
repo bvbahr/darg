@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Blocks a push when HEAD fails a check. Enabled per worktree by tools/install-hooks.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib"
+
+# What is pushed is committed, so the checks run on HEAD, whatever the working tree holds.
+snapshot=$(mktemp -d "$TMPDIR/pre-push.XXXXXX")
+trap 'rm -rf "$snapshot"' EXIT
+in_hook git archive HEAD | tar --extract --directory "$snapshot"
+"$snapshot/tools/check"
+
+dp check
