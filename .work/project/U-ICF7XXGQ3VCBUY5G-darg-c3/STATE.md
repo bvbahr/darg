@@ -54,3 +54,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 carry-over review: D-YWWE supersedes D-EP52 and D-NX22 supersedes D-RVOU (Goose limits apart from C3 policy); Goose wording out of D-QA3U, D-WLII, D-2DG5, D-YSJD; prune safety back in D-HPCN; D-P4AF's showroom reason fixed
 - 2026-12-16 carry-over review: B-6FX6 carries the bounded browser-versus-native Box3D step from B-HXWI
 - 2026-12-16 Goose code, toolchain, tasks and workflows removed from the branch (D-QMUDI4KZELTBSTTF); the check keeps the licence lint and the vehicle-sources test
+- 2026-12-16 Goose code, toolchain, tasks and workflows removed from the branch (D-QMUDI4KZELTBSTTF); the check keeps the licence lint and the vehicle-sources test; the language-free fixtures kept under fixtures/

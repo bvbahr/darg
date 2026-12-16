@@ -7,6 +7,7 @@ shopt -s inherit_errexit
 # a pin pair that disagrees. Each case changes one of darg's skelly-assets pins in a copy of the pin file,
 # so skelly's release pin no longer names it, and expects the refusal to name that field.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+mkdir -p "$DARG_BUILD"
 copy=$(mktemp -d "$DARG_BUILD/vehicle-sources-test.XXXXXX")
 trap 'rm -rf "$copy"' EXIT
 

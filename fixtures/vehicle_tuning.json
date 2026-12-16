@@ -1,0 +1,34 @@
+{
+  "steering_lock": {
+    "value": 0.6,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/lock.ts", "symbol": "LOCK" }
+  },
+  "spring_hz": {
+    "value": 1.5,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/spring.ts", "symbol": "SPRING.hz" }
+  },
+  "damping_ratio": {
+    "value": 0.5,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/spring.ts", "symbol": "SPRING.damping" }
+  },
+  "parked_length": {
+    "value": 0.2,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/spring.ts", "symbol": "SPRING.length" }
+  },
+  "drag_coefficient": {
+    "value": 0.3,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/air.ts", "symbol": "AIR.drag" }
+  },
+  "air_density": {
+    "value": 1.0,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/air.ts", "symbol": "AIR.density" }
+  },
+  "rolling_resistance": {
+    "value": 0.02,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/road.ts", "symbol": "rolling" }
+  },
+  "min_load_share": {
+    "value": 0.05,
+    "skelly": { "commit": "0123456789abcdef0123456789abcdef01234567", "file": "fixture/weight.ts", "symbol": "LEAST" }
+  }
+}

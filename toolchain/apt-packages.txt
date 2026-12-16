@@ -1,6 +1,6 @@
-# What SDL3 needs to talk to a window system and an audio device (SDL's docs/README-linux.md), kept from
-# the line this one forked from until the C3 line's own windowed build says what it needs.
-# Only a windowed build needs them; headless runs and the checks need none.
+# SDL3's own Linux build dependencies (its docs/README-linux.md), a provisional list: the SDL3 and OpenGL
+# spike settles what the C3 line's windowed build really needs (D-YD3AIBGP4RRUNQEF).
+# Only a windowed build can need them; headless runs and the checks need none.
 libasound2-dev
 libpulse-dev
 libaudio-dev
@@ -26,5 +26,3 @@ libpipewire-0.3-dev
 libwayland-dev
 libdecor-0-dev
 liburing-dev
-mesa-vulkan-drivers
-libvulkan1

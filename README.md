@@ -18,7 +18,8 @@ Almost nothing: there is no C3 code yet. The JSON content and the vehicle-source
 ## Layout
 
 - `content/` holds the simulation's tuning, the look (camera, light, colours), the course and the driving scripts, as language-free JSON to be loaded and validated at start.
-- `toolchain/` pins the vehicle sources by digest (`vehicle-sources.json`) and lists the system packages a windowed build needs (`apt-packages.txt`).
+- `toolchain/` pins the vehicle sources by digest (`vehicle-sources.json`) and lists SDL3's Linux build dependencies, a provisional list until the SDL3 and OpenGL spike settles what a windowed build needs (`apt-packages.txt`).
+- `fixtures/` holds language-free reference data from the Goose line's tests: loader inputs and refusals, paving inputs with their expected slabs and tiles, and the golden classic 4x4 that skelly's own code produced.
 - `mise-tasks/` holds the tasks: setup, the checks the pre-commit hook runs, and the vehicle-sources fetch, prune and test.
 - `tools/` holds `skelly-golden`, which produces the golden fixture of skelly's classic 4x4 that a port is tested against.
 - `.work/` holds the project's plans, decisions and learnings (dev-proc).

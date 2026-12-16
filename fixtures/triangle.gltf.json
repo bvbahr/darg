@@ -1,0 +1,30 @@
+{
+    "asset": { "version": "2.0", "generator": "darg test fixture" },
+    "extensionsUsed": ["KHR_materials_sheen"],
+    "scene": 0,
+    "scenes": [{ "nodes": [0] }],
+    "nodes": [
+        { "name": "root", "children": [1], "extras": { "thing": "fixture" } },
+        { "name": "body", "mesh": 0, "translation": [0.5, 0, 0],
+          "rotation": [0, -0.7071067811865475, 0, 0.7071067811865476], "children": [2] },
+        { "name": "port", "translation": [0, 1, 0] }
+    ],
+    "meshes": [{ "name": "body", "primitives": [
+        { "attributes": { "POSITION": 0, "NORMAL": 1 }, "indices": 2, "material": 0, "mode": 4 },
+        { "attributes": { "POSITION": 0, "NORMAL": 1 }, "indices": 2 }
+    ] }],
+    "materials": [{ "name": "glass", "alphaMode": "BLEND",
+        "pbrMetallicRoughness": { "baseColorFactor": [0.25, 0.5, 0.75, 0.5], "metallicFactor": 0, "roughnessFactor": 1 },
+        "extensions": { "KHR_materials_sheen": {} } }],
+    "accessors": [
+        { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0] },
+        { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+        { "bufferView": 2, "componentType": 5125, "count": 3, "type": "SCALAR" }
+    ],
+    "bufferViews": [
+        { "buffer": 0, "byteOffset": 0, "byteLength": 36, "target": 34962 },
+        { "buffer": 0, "byteOffset": 36, "byteLength": 36, "target": 34962 },
+        { "buffer": 0, "byteOffset": 72, "byteLength": 12, "target": 34963 }
+    ],
+    "buffers": [{ "byteLength": 84 }]
+}

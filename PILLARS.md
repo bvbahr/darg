@@ -25,7 +25,7 @@ Bad content is an error at load, and never a silent fallback: a fallback hides a
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: a pin has one declaration, and a check fails when a copy differs from it or when the fetched package is not the pinned commit (D-73CFM6YJXEGNM6FO).
+The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit recorded with them (D-73CFM6YJXEGNM6FO), and the vehicle sources by digest in `toolchain/vehicle-sources.json`; a check that fails on a copy differing from its pin is required wherever a pin is copied.
 
 ## A maintainable design over short-term churn
 
@@ -33,7 +33,9 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by the CI job the C3 line adds.
+A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by a CI job. The C3 toolchain must bring the rest: a typecheck of every entry point, a format check, and the pin checks above, each in `mise-tasks/check` and in the CI job.
+
+Today `mise-tasks/check` lints the licences and tests the vehicle-sources fetch, and no CI job exists yet; the CI job comes with the C3 toolchain slice.
 
 ## Typed moddability: a mod states only what it changes
 

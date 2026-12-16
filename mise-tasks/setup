@@ -13,6 +13,6 @@ for package in "${wanted[@]}"; do
     dpkg -s "$package" > /dev/null 2>&1 || missing+=("$package")
 done
 if ((${#missing[@]})); then
-    echo "A windowed build needs system packages that are missing; setup does not use sudo, so run:"
+    echo "A windowed build may need these system packages (a provisional list); setup does not use sudo, so run:"
     echo "  sudo apt install ${missing[*]}"
 fi
