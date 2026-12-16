@@ -65,7 +65,8 @@ TODO
 - [x] learning: five dimensions - toolchain: pomar --release does not touch Box3D's cost; fixtures a _test module imports must not import the module under test (import cycle); dev friction: tests skip silently when the vehicle is not fetched, source env.sh first; FFI: Box3D's sub-step count and step rate trade against each other only above 240/4 for drift; correctness: five hill-foot seams drop under the 3 mm yardstick at 240/8 (improvements, listed in loader/crossings_test), road sink falls 65.93 to 6.27 mm; performance: step cost about 0.4 ms p95 at the valid rates; separation: rate and sub-steps live in content, the budget in sim/stepper
 - [x] process: three edit-rule lapses (sed -i twice, one python heredoc) while moving fixtures; Read/Edit/Write only from here
 - [x] backlog: the cost workload's 60/4 run leaves the runup (1673 stray contacts), an invalid workload; worth a look why a 60/4 tyre sinks into the ground at that speed
-- [x] decision: the launch fixture is one single-ground Launched.of shared by the rig's test and the gate (both give 2.12 mm; the 2.07 came from two coincident ground slabs and a start at z = -20)- [ ] process: review fixes found the physics gates ran at production rolling resistance, the stop bound relaxed, and S3 probes at a mixed 60/8; each is now parameterised by (Hz, sub-steps) together with the 60/4 control kept
+- [x] decision: the launch fixture is one single-ground Launched.of shared by the rig's test and the gate (both give 2.12 mm; the 2.07 came from two coincident ground slabs and a start at z = -20)
+- [x] process: review fixes found the physics gates ran at production rolling resistance, the stop bound relaxed, and S3 probes at a mixed 60/8; each is now parameterised by (Hz, sub-steps) together with the 60/4 control kept; the lesson is in L-PW4MDMU5EN6737TY, and round 5 added that every approved bound needs an injected boundary case through the real judge (inclusive limit passes, just over fails)
 
 ## Log
 - 2026-12-16 initialized
@@ -78,3 +79,4 @@ TODO
 - 2026-12-16 owner answered the five calls (2026-12-16): launch 2.5 mm inclusive, shipped ridge structural, 60/4 ridge exception in (30, 35] mm, rest penetration 1.25 mm, 2 m sink bounded; applied in code, DESIGN and Evidence; full suite 880 passed with DARG_REQUIRE_VEHICLE_SOURCES=1, tools/check clean, tools/smoke 6 passed
 - 2026-12-16 phase execute → finalize
 - 2026-12-16 finalize: harvested D-M3OFNTT5HZPYBTQW D-RROSXRHNS2OXYSRJ D-CFUXNLI7CECWZBD7 D-5PTXP67D6PVU3I5H, L-GBJE3RKRIO62ISPK L-PW4MDMU5EN6737TY, B-QMQZKAEOHHJYSMRR B-OL2FC6ITFH6L7KHE; process friction (three edit-rule lapses) goes in the commit message
+- 2026-12-16 round 5: DESIGN section 1 states the 2 m sink bound; the launch (2.5 mm, standing 2 mm), rest penetration (1.25 mm), shipped ridge (30 mm, 30 deg), landing sink (exactly 50 mm) and the 60/4 pin's cap (exactly 35 mm) each have an injected case at the limit and just over, through the real judge

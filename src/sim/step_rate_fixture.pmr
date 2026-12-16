@@ -65,7 +65,22 @@ pub let LAUNCH_SPEED: f32       = 16.7
 pub let LAUNCH_YAW: f32         = 0.5235988
 pub let LAUNCH_AT               = vecmath::ZERO3
 pub let LAUNCH_TRAVEL_MOST: f32 = 0.0025
-let LAUNCH_STEPS                = 10
+// A standing start moves a spring up to 2 mm in the same ten steps.
+pub let STANDING_TRAVEL_MOST: f32 = 0.002
+let LAUNCH_STEPS = 10
+
+// How far a spring moved in the first ten steps, judged up to `most`, inclusive: the one judge of the launch's travel and of
+// a standing start's.
+pub fn judge_the_travel_moved(report: *mut scenario_fixture::Report, label: Str, moved: f32, most: f32) {
+    scenario_fixture::within(mut report, label, moved, 0.0, most)
+}
+
+// What the judge finds of a travel `moved`, for a test of the judge itself.
+pub fn report_of_a_travel_moved(moved: f32, most: f32) -> scenario_fixture::Report {
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_travel_moved(&mut report, "travel moved", moved, most)
+    return report
+}
 
 // A car launched as the game launches it: in a world of `config` with one ground, at LAUNCH_AT, turned LAUNCH_YAW off the
 // course's axis, rolling at LAUNCH_SPEED. The rig's own launch test and the step-rate's gate both start here, so that their

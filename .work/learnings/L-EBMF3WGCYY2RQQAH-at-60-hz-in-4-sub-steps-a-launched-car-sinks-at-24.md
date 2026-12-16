@@ -4,7 +4,7 @@ read_if:
   - you set the step rate
   - you place a car at speed
 refs:
-  - src/assets/classic_world_test.pmr#TRAVEL_MOVED_LAUNCHED
+  - src/sim/step_rate_fixture.pmr#LAUNCH_TRAVEL_MOST
 ---
 
 # L-EBMF3WGCYY2RQQAH At 60 Hz in 4 sub-steps a launched car sinks; at 240 Hz in 8 the 4x4 peaks at 2.07 mm

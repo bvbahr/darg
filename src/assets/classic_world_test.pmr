@@ -24,10 +24,6 @@ let PENETRATION_BOUND: f32 = 0.00125
 // W1.1's travel share, and the lean the Goose line held the same check to (it measured 0.0007 degrees).
 let TRAVEL_SHARE: f32       = 0.2
 let LEAN_BOUND_DEGREES: f32 = 0.02
-// How far a spring may be from where it began in the first ten steps after a placement: a car at rest moves none by more than
-// 2 mm, and a launch by up to 2.5 mm (the owner's answer, 2026-12-16).
-let TRAVEL_MOVED_STANDING: f32 = 0.002
-let TRAVEL_MOVED_LAUNCHED: f32 = step_rate_fixture::LAUNCH_TRAVEL_MOST
 // A launch at the speed of a cruise, 60 km/h, turned thirty degrees off the course's axis.
 let CRUISE: f32 = step_rate_fixture::LAUNCH_SPEED
 let TURN: f32   = step_rate_fixture::LAUNCH_YAW
@@ -128,10 +124,26 @@ fn assert_level_at_its_sites(made: *rig::Rig, rest: *Settled, what: Str) {
         for place in suspension::PLACES {
             let label = fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps: ${made.fittings[int(place)]}'s tyre into the ground, in metres")
             let depth = rest.end.wheels[int(place)].penetration
-            scenario_fixture::within(&mut report, label, depth, 0.0, PENETRATION_BOUND)
+            judge_the_penetration(&mut report, label, depth)
         }
     }
     scenario_fixture::finish(&report)
+}
+
+// A tyre rests in the ground up to PENETRATION_BOUND, inclusive.
+fn judge_the_penetration(report: *mut scenario_fixture::Report, label: Str, depth: f32) {
+    scenario_fixture::within(mut report, label, depth, 0.0, PENETRATION_BOUND)
+}
+
+fn report_of_a_rest_depth(depth: f32) -> scenario_fixture::Report {
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_penetration(&mut report, "rest depth", depth)
+    return report
+}
+
+fn test_a_tyre_resting_in_the_ground_is_judged_up_to_1_25_mm_inclusively() {
+    assert(report_of_a_rest_depth(PENETRATION_BOUND).failures == 0, "1.25 mm holds")
+    assert(report_of_a_rest_depth(PENETRATION_BOUND + 0.0001).failures == 1, "1.35 mm fails")
 }
 
 // The control: a share computed for the other side of each axle is a car that leans, so the bound above says something.
@@ -193,8 +205,10 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
     let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     println("launch: the furthest any spring moved in ten steps, in metres = ${moved}")
-    assert(moved <= TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
     scenario_fixture::destroy(&scenario)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    step_rate_fixture::judge_the_travel_moved(&mut report, "a launch's travel moved in ten steps, in metres", moved, step_rate_fixture::LAUNCH_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
 }
 
 #alloc fn test_a_launch_at_no_speed_leaves_the_4x4_standing() {
@@ -208,9 +222,11 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     let begun = scenario_fixture::sample(&scenario)
     let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     let now   = scenario_fixture::sample(&scenario)
-    assert(moved < TRAVEL_MOVED_STANDING, "a wheel's travel moved ${moved} m in ten steps")
-    assert(vecmath::length(now.at - begun.at) < 0.002, "the chassis moved ${vecmath::length(now.at - begun.at)} m")
     scenario_fixture::destroy(&scenario)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    step_rate_fixture::judge_the_travel_moved(&mut report, "a standing start's travel moved in ten steps, in metres", moved, step_rate_fixture::STANDING_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
+    assert(vecmath::length(now.at - begun.at) < 0.002, "the chassis moved ${vecmath::length(now.at - begun.at)} m")
 }
 
 // A 4x4 launched at a cruise and driven hard for the five seconds DESIGN names, throttle down and a turn in.

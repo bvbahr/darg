@@ -314,16 +314,30 @@ fn judge_the_structure(report: *mut scenario_fixture::Report, ride: HighRide, le
         set off_line = max(off_line, peak(trace, Reading.OffLine, place, settled, trace.len() - 1))
     }
     scenario_fixture::within(mut report, "W6.2 the most any hub was off its line after 2 s past the ridge, in metres", off_line, 0.0, LINE_HELD)
+    judge_the_lean(mut report, greatest_tilt(trace), lean_most)
+}
+
+// The chassis' greatest lean `tilt`, in degrees, at most `lean_most` where one is given (it is recorded where not).
+fn judge_the_lean(report: *mut scenario_fixture::Report, tilt: f32, lean_most: ?f32) {
     if let most = lean_most {
-        scenario_fixture::within(mut report, "W6.2 the chassis' greatest lean from level, in degrees", greatest_tilt(trace), 0.0, most)
+        scenario_fixture::within(mut report, "W6.2 the chassis' greatest lean from level, in degrees", tilt, 0.0, most)
     } else {
-        scenario_fixture::record("W6.2 the chassis' greatest lean from level, in degrees", greatest_tilt(trace))
+        scenario_fixture::record("W6.2 the chassis' greatest lean from level, in degrees", tilt)
     }
 }
 
 // W's give: no wheel's travel goes past the stroke's end by more than 30 mm.
-fn judge_the_give(report: *mut scenario_fixture::Report, ride: HighRide) {
-    scenario_fixture::within(mut report, "W6.2 no wheel's travel went past the stroke's end by more than the stop's give, in metres", ride.past_the_stop, -1.0e9, STOP_OVERSHOOT)
+fn judge_the_give(report: *mut scenario_fixture::Report, past_the_stop: f32) {
+    scenario_fixture::within(mut report, "W6.2 no wheel's travel went past the stroke's end by more than the stop's give, in metres", past_the_stop, -1.0e9, STOP_OVERSHOOT)
+}
+
+// What the shipped rate's ridge bounds find of a lean `tilt` and a travel `past_the_stop` past the stroke's end, for a test of
+// the bounds themselves.
+pub fn report_of_a_ridge_held(past_the_stop: f32, tilt: f32, lean_most: f32) -> scenario_fixture::Report {
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_lean(&mut report, tilt, some(lean_most))
+    judge_the_give(&mut report, past_the_stop)
+    return report
 }
 
 // A car that misses W's bound on the stroke's end by overshooting the stop's give is known to, and no other way: its travel past
@@ -355,7 +369,7 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
     judge_the_structure(&mut report, ride, none)
-    judge_the_give(&mut report, ride)
+    judge_the_give(&mut report, ride.past_the_stop)
     judge_the_stop_reached(&mut report, ride)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
@@ -369,7 +383,7 @@ pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fix
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
     judge_the_structure(&mut report, ride, some(lean_most))
-    judge_the_give(&mut report, ride)
+    judge_the_give(&mut report, ride.past_the_stop)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
 }
