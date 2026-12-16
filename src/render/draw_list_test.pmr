@@ -1,0 +1,108 @@
+import "std/vecmath"
+
+// A mesh the GPU never held, for ordering, which reads only its centre. Let it go with `drop`.
+fn Mesh.fake(centre: vecmath::Vec3) -> own Mesh {
+    return Mesh(vao = 0, vbo = 0, elements = none, count = 0, centre = centre)
+}
+
+fn drop(mesh: own Mesh) {
+    #unsafe forget(own mesh)
+}
+
+fn at(z: f32) -> vecmath::Mat4 {
+    return vecmath::Mat4.translation(vecmath::Vec3(0.0, 0.0, z))
+}
+
+fn Colour.solid() -> Colour {
+    return Colour.srgb(vecmath::Vec3.splat(0.5))
+}
+
+fn Colour.glass() -> Colour {
+    return Colour.linear(vecmath::Vec4(0.5, 0.5, 0.5, 0.35))
+}
+
+// A camera at the origin looking down +z, so a draw's depth is its z.
+fn Camera.down_z() -> Camera {
+    return Camera.looking(vecmath::ZERO3, vecmath::AXIS_Z, Lens(fov = 1.0, near = 0.1, far = 100.0), 1.0)
+}
+
+#alloc fn test_opaque_draws_keep_their_order_and_come_before_translucent_ones() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own mesh      = Mesh.fake(vecmath::ZERO3)
+    let mut list      = DrawList.with_cap(&mut allocator, 4)
+    mut list.add(&mesh, at(5.0), Colour.glass())
+    mut list.add(&mesh, at(9.0), Colour.solid())
+    mut list.add(&mesh, at(2.0), Colour.solid())
+    mut list.add(&mesh, at(4.0), Colour.solid())
+    mut list.order(Camera.down_z())
+    assert(list.draws[0].added == 1 and list.draws[1].added == 2 and list.draws[2].added == 3)
+    assert(list.draws[3].added == 0)
+    drop(own mesh)
+}
+
+// Translucent draws go farthest first, so each blends over what is behind it, by where their middles end up.
+#alloc fn test_translucent_draws_go_from_the_farthest_to_the_nearest() {
+    let mut arena       = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator   = mut arena.allocator()
+    let own near_middle = Mesh.fake(vecmath::ZERO3)
+    let own far_middle  = Mesh.fake(vecmath::Vec3(0.0, 0.0, 20.0))
+    let mut list        = DrawList.with_cap(&mut allocator, 4)
+    mut list.add(&near_middle, at(3.0), Colour.glass())
+    mut list.add(&near_middle, at(8.0), Colour.glass())
+    mut list.add(&far_middle, at(1.0), Colour.glass())
+    mut list.add(&near_middle, at(30.0), Colour.solid())
+    mut list.order(Camera.down_z())
+    assert(list.draws[0].added == 3)
+    assert(list.draws[1].added == 2 and list.draws[2].added == 1 and list.draws[3].added == 0)
+    drop(own near_middle)
+    drop(own far_middle)
+}
+
+// Behind the camera is nearer than anything ahead of it.
+#alloc fn test_a_translucent_draw_behind_the_camera_goes_last() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own mesh      = Mesh.fake(vecmath::ZERO3)
+    let mut list      = DrawList.with_cap(&mut allocator, 2)
+    mut list.add(&mesh, at(-4.0), Colour.glass())
+    mut list.add(&mesh, at(4.0), Colour.glass())
+    mut list.order(Camera.down_z())
+    assert(list.draws[0].added == 1 and list.draws[1].added == 0)
+    drop(own mesh)
+}
+
+#alloc fn test_clearing_keeps_the_room() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own mesh      = Mesh.fake(vecmath::ZERO3)
+    let mut list      = DrawList.with_cap(&mut allocator, 1)
+    mut list.add(&mesh, at(1.0), Colour.solid())
+    mut list.clear()
+    mut list.add(&mesh, at(2.0), Colour.solid())
+    assert(list.draws.len() == 1 and list.draws[0].added == 0)
+    drop(own mesh)
+}
+
+// What list_bytes asks for is enough, in an arena that fails at its cap.
+#alloc fn test_a_list_fits_in_the_bytes_it_asks_for() {
+    let mut arena     = #alloc mem::Arena.create(list_bytes(100), name = "list")
+    let mut allocator = mut arena.allocator()
+    let _ = DrawList.with_cap(&mut allocator, 100)
+}
+
+#alloc fn test_positions_and_normals_interleave() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let positions: [6]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let normals: [6]f32   = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0]
+    let out               = vertices(&mut allocator, positions, normals)
+    assert(out.len() == 12)
+    assert(out[0] == 1.0 and out[2] == 3.0 and out[5] == 1.0 and out[6] == 4.0 and out[10] == 1.0)
+}
+
+// The middle of a mesh is the middle of its bounds, not the mean of its vertices.
+fn test_a_mesh_centre_is_the_middle_of_its_bounds() {
+    let corners: [18]f32 = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0, 0.0, 4.0, 2.0, -2.0, 0.0, 1.0, 0.0]
+    assert(centre_of(corners) == vecmath::Vec3(2.0, 1.0, -1.0))
+}

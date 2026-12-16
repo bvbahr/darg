@@ -1,0 +1,109 @@
+import "std/vecmath"
+import "assets/vehicle_look"
+import "content/glb"
+import "content/scene"
+
+let GLASS = vecmath::Vec4(0.2, 0.4, 0.6, 0.35)
+
+// A primitive of one triangle in `colour`, blended or not.
+fn primitive(allocator: *mut mem::Allocator, colour: vecmath::Vec4, blend: bool) -> glb::Primitive {
+    let positions: [9]f32 = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    let normals: [9]f32   = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+    let indices: [3]u32   = [0, 1, 2]
+    return glb::Primitive(
+        positions = Array.from(mut allocator, positions),
+        normals   = Array.from(mut allocator, normals),
+        indices   = Array.from(mut allocator, indices),
+        colour    = colour,
+        blend     = blend,
+    )
+}
+
+// A vehicle of two parts, the first of two primitives and the second of one, placed at three sites: the first
+// part, the second, then the first again mirrored.
+fn fixture(allocator: *mut mem::Allocator) -> vehicle_look::VehicleLook {
+    let body = [
+        primitive(mut allocator, vecmath::ONE4, blend = false),
+        primitive(mut allocator, GLASS, blend = true),
+    ]
+    let wheel = [primitive(mut allocator, vecmath::Vec4(0.1, 0.1, 0.1, 1.0), blend = false)]
+    let parts = [
+        glb::Model(primitives = Array.from(mut allocator, body)),
+        glb::Model(primitives = Array.from(mut allocator, wheel)),
+    ]
+    let sites = [
+        vehicle_look::PartAt(part = 0, transform = vecmath::Mat4.identity()),
+        vehicle_look::PartAt(part = 1, transform = vecmath::Mat4.translation(vecmath::Vec3(-0.7, 0.4, 1.3))),
+        vehicle_look::PartAt(part = 0, transform = vecmath::Mat4.scaling(vecmath::Vec3(-1.0, 1.0, 1.0))),
+    ]
+    return vehicle_look::VehicleLook(parts = Array.from(mut allocator, parts), sites = Array.from(mut allocator, sites))
+}
+
+fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return vecmath::length(a - b) < 0.0001
+}
+
+#alloc fn test_each_site_shows_every_piece_of_its_part() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = fixture(&mut allocator)
+    let shown   = pieces_at(&mut allocator, &vehicle, vecmath::Mat4.identity())
+    assert(piece_count(&vehicle) == 3 and shown_count(&vehicle) == 5 and shown.len() == 5)
+    assert(shown[0].piece == 0 and shown[1].piece == 1 and shown[2].piece == 2 and shown[3].piece == 0 and shown[4].piece == 1)
+    assert(vecmath::determinant(shown[3].transform) < 0.0)
+}
+
+// The vehicle stands where the showcase puts it, turned to its heading, and each site moves with it.
+#alloc fn test_the_showcase_stands_every_site_where_it_puts_the_vehicle() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle  = fixture(&mut allocator)
+    let showcase = scene::Showcase(vehicle = "fixture", at = vecmath::Vec3(10.0, 0.0, -5.0), yaw_degrees = 90.0)
+    let shown    = pieces_at(&mut allocator, &vehicle, standing(showcase))
+    let hub      = vecmath::transform_point(shown[2].transform, vecmath::ZERO3)
+    // a quarter turn from +z heads the vehicle along +x, so its -x side faces +z
+    assert(near(hub, vecmath::Vec3(10.0 + 1.3, 0.4, -5.0 + 0.7)))
+}
+
+// glTF's alpha is the colour's only where the material is blended.
+#alloc fn test_only_a_blended_material_is_translucent() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let glass = colour_of(primitive(&mut allocator, GLASS, blend = true))
+    let paint = colour_of(primitive(&mut allocator, GLASS, blend = false))
+    assert(glass.translucent() and glass.alpha == 0.35)
+    assert(not paint.translucent())
+    assert(paint.linear == vecmath::Vec3(0.2, 0.4, 0.6))
+}
+
+// What the stage keeps for the vehicle, and the draw list for it, fit in what kept_bytes asks for, in an arena
+// that fails at its cap, allocated in the order Stage.build and play allocate them.
+#alloc fn test_what_the_stage_keeps_fits_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let vehicle = fixture(&mut scratch)
+    let mut arena     = #alloc mem::Arena.create(kept_bytes(&vehicle), name = "stage")
+    let mut allocator = mut arena.allocator()
+    let own pieces    = Array[own Piece].with_cap(&mut allocator, piece_count(&vehicle))
+    let _ = pieces_at(&mut allocator, &vehicle, vecmath::Mat4.identity())
+    let _ = render::DrawList.with_cap(&mut allocator, draws_most(&vehicle))
+    assert(arena.usage().peak <= kept_bytes(&vehicle))
+    for piece in consume(own pieces) {
+        render::close(own piece.mesh)
+    }
+}
+
+// The vertices of every piece fit in what pieces_bytes asks for, in an arena that fails at its cap.
+#alloc fn test_the_pieces_build_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let vehicle = fixture(&mut scratch)
+    let mut arena     = #alloc mem::Arena.create(pieces_bytes(&vehicle), name = "meshes")
+    let mut allocator = mut arena.allocator()
+    for model in vehicle.parts {
+        for piece in model.primitives {
+            let _ = render::vertices(&mut allocator, piece.positions, piece.normals)
+        }
+    }
+    assert(arena.usage().peak <= pieces_bytes(&vehicle))
+}
