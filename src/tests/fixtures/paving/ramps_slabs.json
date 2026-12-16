@@ -11,8 +11,8 @@
       "shape": { "kind": "box", "half_extents": [2.0, 0.25, 5.0] },
       "position": [6.0, -0.25, 5.0] },
     { "id": "corner_rise", "material": "wet",
-      "shape": { "kind": "profile", "width": 4.0, "points": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },
-      "position": [2.0, 0.0, 10.0] },
+      "shape": { "kind": "profile", "width": 3.8, "points": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },
+      "position": [1.9, 0.0, 10.0] },
     { "id": "descent", "material": "wet",
       "shape": { "kind": "profile", "width": 2.0, "points": [[-6.0, -0.5], [0.0, -0.5], [0.0, 0.0], [-6.0, -0.4]] },
       "position": [6.0, 0.0, 0.0] }

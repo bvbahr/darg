@@ -50,10 +50,13 @@ Draft PR open for review; the unit closes at finalize after the merge.
 - `mise run test` after: 1478 ok, 0 failed.
 - Third re-review fix: the toe's seam is closed by construction. `ridge` collects, per joint, the region's own top vertices on the toe's written edge in order between the seated ends, and the bottom vertex under each; the profile's faces take those as the vertices of the edge they share with the toe (`toe_run`, `toe_corner`), so no search by distance decides them. `next_on_edge` stays for the profile's other edges. The interior vertex of a slab a hair off (0.127 mm from the chord at the bottom) now closes.
 - Mutation: the toe run not used (the three-slab case with a hair-long, hair-high middle slab leaves the mesh open at vertex 18). `mise run test`: all checks passed.
+- Fourth re-review fixes, narrowing the accepted set instead of the tolerances: (a) `ridge` now chains the very slab walls the joint removes (their outline edges, recorded as they are dropped) end to end by vertex identity, and the join is refused, by name, unless they form one chain from the toe's one seated end to the other and use every such wall; (b) a joined profile may touch no slab of its region but the ones it stands against, in a face, along a line or at a point (a gap over 0.1 mm), which replaces the coplanar-face test. The ramps fixture's rise is 3.8 m wide so that it clears east. Tests: the rise as wide as its slab, east alongside it, a far-end slab meeting the rise along a vertical edge, and a toe ending on the corner between two slabs are refusals; east 0.08 mm out of line (corners 0.113 mm apart) is refused by the chain.
+- Mutations: the chain check always true (the unwelded corners are accepted); the touch margin back to an overlap allowance (the four touch refusals are accepted).
 
 ## Harvest
 - [ ] learning: a profile joined to a region is a closed solid whose toe face is internal, so the slab's wall under the toe is dropped and the ring's edge vertices are cut at the toe's corners; a fan from the face's centre keeps cut edges free of degenerate triangles; contacts are found from the outline's vertices, since a segment's height order misses a descent's wall and a pointed toe
-- [ ] backlog: a profile bridging a region and a lone slab, or two regions, or two touching profiles, is refused at load; joining them into one region or one solid would lift the refusals
+- [ ] backlog: a profile bridging a region and a lone slab, or two regions, or two touching profiles, or touching a slab of its region anywhere but its toe (face, line or point), or standing on slabs whose corners at the toe do not weld, is refused at load; joining them into one region or one solid would lift the refusals
+- [ ] backlog: snap course vertices to a fixed grid at load so region welding needs no tolerance
 
 ## Log
 - 2026-12-16 initialized

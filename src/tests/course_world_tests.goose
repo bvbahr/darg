@@ -433,13 +433,13 @@ fn seams_are_level(t: tuning::Tuning, c: const course::Course&) {
     roll(t, world, "from a lane's end onto a kicker's toe", float3 { 8.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
 }
 
-// A rise as wide as its slab, at the region's corner, is as level a seam as a narrower one.
+// A rise nearly as wide as its slab, at the region's corner, is as level a seam as a narrower one.
 fn corner_rise_is_level(t: tuning::Tuning, c: const course::Course&) {
     let world = physics::create_world(sim::world_def(t));
     defer physics::destroy(world);
     var bodies: physics::Body[>..] = [];
     course_world::build(world, c, bodies);
-    roll(t, world, "from a slab onto a rise as wide as it", float3 { 2.0, 0.0, 6.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "from a slab onto a rise nearly as wide as it", float3 { 2.0, 0.0, 6.0 }, frame::FORWARD, 6.0);
 }
 
 // The same over the shipped course's own seams: the straight, the skid pad's tiles, the rollover

@@ -52,7 +52,7 @@ fn run() {
     let ramps_err = course_load::read(fixtures::RAMPS_PATH, ramps);
     harness::check(str("paving: the ramps fixture loads ", ramps_err), ramps_err.len == 0);
     harness::check("paving: the ramps fixture paves", paving::pave(ramps, p).len == 0);
-    harness::check(str("paving: a rise as wide as its slab, at the region's corner, and a descent narrower than ",
+    harness::check(str("paving: a rise nearly as wide as its slab, at the region's corner, and a descent narrower than ",
                        "its slab are joined: ", members(ramps, p)),
                    p.regions.len == 1 && members(ramps, p) == "west east corner_rise descent ");
     regions_are_closed_slabs("the ramps fixture", ramps, p);
@@ -110,17 +110,16 @@ fn kicker(width: const u8[:], points: const u8[:], x: const u8[:]) -> u8[] {
 }
 
 // The ramps fixture's rise, as written and moved 0.08 mm out with its bottom 0.08 mm up, which the
-// join accepts and the mesh must still close over; its east slab as written and run alongside the
-// rise; and its rise as a bridge to two more slabs, a second region, beyond its far end.
-let RISE_AS_WRITTEN = "\"points\": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [2.0, 0.0, 10.0]";
-let RISE_OFF_BY_A_HAIR = "\"points\": [[0.0, -0.49992], [6.0, -0.49992], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [2.0, 0.0, 10.00008]";
-let EAST_AS_WRITTEN = "\"half_extents\": [2.0, 0.25, 5.0] },\n      \"position\": [6.0, -0.25, 5.0]";
-let EAST_ALONGSIDE_THE_RISE = "\"half_extents\": [2.0, 0.25, 8.0] },\n      \"position\": [6.0, -0.25, 8.0]";
+// join accepts and the mesh must still close over; and its rise as a bridge to two more slabs, a
+// second region, beyond its far end.
+let RISE_AS_WRITTEN = "\"points\": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [1.9, 0.0, 10.0]";
+let RISE_OFF_BY_A_HAIR = "\"points\": [[0.0, -0.49992], [6.0, -0.49992], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [1.9, 0.0, 10.00008]";
+let RISE_POINTS = "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]";
 
 // The rise cut down to a plain bar of 3 m, and two slabs after it.
 fn bridge_to_a_region() -> u8[] {
     return str("\"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.0], [0.0, 0.0]] },\n      ",
-               "\"position\": [2.0, 0.0, 10.0] },\n",
+               "\"position\": [1.9, 0.0, 10.0] },\n",
                "    { \"id\": \"far_a\", \"material\": \"dry\",\n",
                "      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.5] },\n",
                "      \"position\": [2.0, -0.25, 15.5] },\n",
@@ -131,22 +130,42 @@ fn bridge_to_a_region() -> u8[] {
 
 // Written other ways, the ramps fixture's profiles are refused, or joined with the seam closed.
 fn ramps_meet_their_region_only_at_the_toe() {
-    refuses_in("a joined profile beside a slab of its region", "ramps_slabs.json", EAST_AS_WRITTEN,
-               EAST_ALONGSIDE_THE_RISE, "touches slab \"east\" of its paved region beside its toe");
     refuses_in("a profile with contacts at both ends in two regions", "ramps_slabs.json", RISE_AS_WRITTEN,
                bridge_to_a_region(), "meets two paved regions");
+
+    let west = box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]");
+    let east_as_written = box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, 5.0]");
+    // A joined profile touches its region only at its toe, in a face, along a line or at a point.
+    refuses_in("a rise as wide as its slab, touching the next slab along a line", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west, east_as_written, "", "4.0", RISE_POINTS, "[2.0, 0.0, 10.0]"),
+               "touches slab \"east\" of its paved region beside its toe");
+    refuses_in("a rise beside a slab that runs along it", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west, box_element("east", "[2.0, 0.25, 8.0]", "[6.0, -0.25, 8.0]"), "", "4.0", RISE_POINTS,
+                           "[2.0, 0.0, 10.0]"),
+               "touches slab \"east\" of its paved region beside its toe");
+    // Slabs after the rise's far end: the one at the end meets the rise along a vertical edge, where a
+    // wall of the slab and a face of the rise would share a split edge.
+    let strip = box_element("strip", "[1.0, 0.25, 3.0]", "[7.0, -0.25, 13.0]");
+    let cap = box_element("cap", "[2.1, 0.25, 2.0]", "[5.9, -0.25, 18.0]");
+    refuses_in("a rise whose far end meets a slab's vertical edge", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west, east_as_written, str(strip, ",\n", cap, ",\n"), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]"),
+               "touches slab \"cap\" of its paved region beside its toe");
 
     let east = box_element("east", "[2.0, 0.25, 7.0]", "[6.0, -0.25, 7.0]");
     refuses_in("a joined profile through a slab of its region it shares no face with", "ramps_slabs.json",
                ramps_as_written(),
-               ramps_scene(box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"), east,
-                           str(box_element("beyond", "[1.0, 0.25, 1.0]", "[3.0, -0.25, 13.0]"), ",\n"),
+               ramps_scene(west, east, str(box_element("beyond", "[1.0, 0.25, 1.0]", "[3.0, -0.25, 13.0]"), ",\n"),
                            "2.0", "[[0.0, -0.5], [6.0, -0.3], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]"),
                "overlaps slab \"beyond\" of its paved region");
+    // East 0.08 mm out of the west slab's line, so that their corners at the toe are 0.113 mm apart and
+    // do not weld: the walls under the toe are two chains, and no face can be closed against them.
+    refuses_in("a toe over two slabs whose corners at it do not weld", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west, box_element("east", "[2.0, 0.25, 5.00004]", "[6.00008, -0.25, 5.00004]"), "", "8.0",
+                           RISE_POINTS, "[4.0, 0.0, 10.0]"),
+               "its toe's slabs do not meet end to end");
 
     // The toe's slabs meet it a hair off: west runs 0.09 mm past it, with a bottom 0.09 mm up.
     let west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
-    let east_as_written = box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, 5.0]");
     joins_closed("a toe over a slab that is 0.09 mm off the next one's end and bottom",
                  ramps_scene(west_a_hair_long, east_as_written, "", "4.5",
                              "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[5.75, 0.0, 10.0]"));
@@ -162,9 +181,9 @@ fn ramps_meet_their_region_only_at_the_toe() {
                              box_element("east", "[2.0, 0.249955, 5.000045]", "[6.0, -0.249955, 5.000045]"),
                              str(box_element("far", "[2.0, 0.25, 5.0]", "[10.0, -0.25, 5.0]"), ",\n"), "12.0",
                              "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
-    joins_closed("a toe ending on the corner between two slabs",
-                 ramps_scene(west_a_hair_long, east_as_written, "", "4.0",
-                             "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
+    refuses_in("a toe ending on the corner between two slabs touches the first", "ramps_slabs.json", ramps_as_written(),
+               ramps_scene(west_a_hair_long, east_as_written, "", "4.0", RISE_POINTS, "[6.0, 0.0, 10.0]"),
+               "touches slab \"west\" of its paved region beside its toe");
     var c = course::Course { .. };
     let err = loaded("ramps_slabs.json", RISE_AS_WRITTEN, RISE_OFF_BY_A_HAIR, c);
     harness::check(str("paving: a rise moved 0.08 mm out and its bottom 0.08 mm up still joins ", err), err.len == 0);
@@ -192,7 +211,7 @@ fn ramps_scene(west: const u8[:], east: const u8[:], more: const u8[:], width: c
 fn ramps_as_written() -> u8[] {
     return ramps_scene(box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"),
                        box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, 5.0]"), "",
-                       "4.0", "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]");
+                       "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]");
 }
 
 // Loads the ramps fixture with its west and east slabs and its rise replaced by `to`, and expects the
