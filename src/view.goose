@@ -47,9 +47,10 @@ fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32) {
     camera::follow(v.camera, box, seconds);
     let size = gfx::screen_size();
     let items: render::Item[2] = [
-        render::Item { mesh: v.ground, transform: physics::transform(s.ground),
-                       color: v.look.ground_color, gridded: true },
-        render::Item { mesh: v.box, transform: box, color: v.look.box_color, gridded: false },
+        render::Item { mesh: v.ground, model: render::model_matrix(physics::transform(s.ground)),
+                       color: render::opaque(v.look.ground_color), see_through: false, gridded: true },
+        render::Item { mesh: v.box, model: render::model_matrix(box), color: render::opaque(v.look.box_color),
+                       see_through: false, gridded: false },
     ];
-    render::draw(v.renderer, items, camera::view_projection(v.camera, size.x as f32 / size.y));
+    render::draw(v.renderer, items, camera::view_projection(v.camera, size.x as f32 / size.y), v.camera.eye);
 }

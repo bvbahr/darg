@@ -1,38 +1,50 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// Draws a list of convex shapes, each a mesh at a rigid transform in one colour, lit by one light
-// under a sky. A mesh is built once from a physics hull, the same geometry a body collides with, so
-// a box and any other hull draw the same way. What to draw and from where is the caller's.
+// Draws a list of meshes, each placed by a model matrix in one colour, lit by one light under a sky. A
+// mesh is a physics hull, the same geometry a body collides with, or a model's triangles as read from
+// its file. What to draw and from where is the caller's.
+//
+// Light is added up in linear colour, as glTF's base colours are given, and encoded to sRGB for the
+// screen at the end. The look's colours are picked as they show on screen, so they are sRGB and decoded
+// (`linear`) before they are lit.
 
 namespace render;
 
 import gfx;
 import look;
 import mat;
+import math;
 import physics;
+import std;
 import vec;
 
 // One corner of one flat-shaded triangle.
 struct Vertex { pos: float3, normal: float3 }
 
-// Triangles in a vertex buffer, three corners each, wound counterclockwise seen from outside.
-struct Mesh { vertices: gfx::Buffer, count: i64 }
+// Triangles in a vertex buffer, three corners each, wound counterclockwise seen from outside: the
+// corners `first` to `first + count`. A part of a mesh (`part`) shares its buffer, which is released
+// with the whole.
+struct Mesh { vertices: gfx::Buffer, first: i64, count: i64 }
 
 struct Item {
-    mesh:      Mesh,
-    transform: physics::Transform,
-    color:     float3,
-    gridded:   bool,  // drawn with the renderer's grid lines on it
+    mesh:        Mesh,
+    model:       float4x4,
+    color:       float4,  // linear RGB, and the opacity in w
+    see_through: bool,    // blended over what lies behind it by its opacity, rather than covering it
+    gridded:     bool,    // drawn with the renderer's grid lines on it
 }
 
-struct Renderer { pipeline: gfx::Pipeline, light: look::Light, grid: look::Grid }
+struct Renderer { opaque: gfx::Pipeline, see_through: gfx::Pipeline, light: look::Light, grid: look::Grid }
 
 // The vertex shader's block: std140 lays out two mat4s with no padding.
 struct Placement { model: float4x4, view_projection: float4x4 }
 
 // The fragment shader's block; a grid spacing of 0 draws no grid.
 struct Surface { color: float4, light: float4, sky: float4, grid: float4 }
+
+// A see-through item and how far it lies from the eye.
+struct Far { item: i64, distance: f32 }
 
 let VERTEX_SHADER = embed_shader("vert", """
     layout(location = 0) in vec3 a_pos;
@@ -51,18 +63,21 @@ let VERTEX_SHADER = embed_shader("vert", """
     }
     """);
 
-// Lambert light plus an ambient share tinted by the sky. Grid lines are a pixel wide at any distance,
-// fading out where they would crowd closer than a pixel apart.
+// Lambert light plus an ambient share tinted by the sky, in linear colour, encoded to sRGB. Grid lines
+// are a pixel wide at any distance, fading out where they would crowd closer than a pixel apart.
 let FRAGMENT_SHADER = embed_shader("frag", """
     layout(location = 0) in vec3 v_world;
     layout(location = 1) in vec3 v_normal;
     layout(set = 3, binding = 0) uniform Surface {
-        vec4 color;   // rgb
+        vec4 color;   // linear rgb, a the opacity
         vec4 light;   // xyz toward the light, w the ambient share
-        vec4 sky;     // rgb, w how far the ambient light leans from white to it
-        vec4 grid;    // rgb the line colour, w the spacing in metres
+        vec4 sky;     // linear rgb, w how far the ambient light leans from white to it
+        vec4 grid;    // linear rgb the line colour, w the spacing in metres
     };
     layout(location = 0) out vec4 result;
+    vec3 encoded(vec3 c) {
+        return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+    }
     void main() {
         vec3 base = color.rgb;
         if (grid.w > 0.0) {
@@ -76,18 +91,49 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         vec3 n = normalize(v_normal);
         float direct = max(dot(n, light.xyz), 0.0);
         vec3 ambient = light.w * mix(vec3(1.0), sky.rgb, sky.w);
-        result = vec4(base * (ambient + (1.0 - light.w) * direct), 1.0);
+        result = vec4(encoded(base * (ambient + (1.0 - light.w) * direct)), color.a);
     }
     """);
 
 fn create(light: look::Light, grid: look::Grid) -> Renderer {
-    let desc = gfx::PipelineDesc { cull: gfx::CULL_BACK, depth_test: true, depth_write: true };
-    return Renderer { pipeline: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, desc), light: light,
+    let opaque = gfx::PipelineDesc { cull: gfx::CULL_BACK, depth_test: true, depth_write: true };
+    // A see-through surface hides nothing behind it, so it leaves the depth for what is drawn after it.
+    let see_through = gfx::PipelineDesc { cull: gfx::CULL_BACK, depth_test: true, depth_write: false,
+                                          blend: gfx::BLEND_ALPHA };
+    return Renderer { opaque: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, opaque),
+                      see_through: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, see_through), light: light,
                       grid: grid };
 }
 
 fn release(r: Renderer) {
-    gfx::release(r.pipeline);
+    gfx::release(r.see_through);
+    gfx::release(r.opaque);
+}
+
+// An sRGB colour, as the look's colours are picked, in linear light.
+fn linear(srgb: float3) -> float3 {
+    return float3 { decoded(srgb.x), decoded(srgb.y), decoded(srgb.z) };
+}
+
+// A look colour as an opaque surface's.
+fn opaque(srgb: float3) -> float4 {
+    let c = linear(srgb);
+    return float4 { c.x, c.y, c.z, 1.0 };
+}
+
+fn decoded(c: f32) -> f32 {
+    let exponent: f32 = 2.4;
+    return if c <= 0.04045 { c / 12.92 } else { pow((c + 0.055) / 1.055, exponent) };
+}
+
+// The corners as a mesh of their own.
+fn mesh(vertices: const Vertex[:]) -> Mesh {
+    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), first: 0, count: vertices.len };
+}
+
+// The corners `first` to `first + count` of `whole`.
+fn part(whole: Mesh, first: i64, count: i64) -> Mesh {
+    return Mesh { vertices: whole.vertices, first: whole.first + first, count: count };
 }
 
 // The hull's faces, flat shaded. A convex hull holds its own centre, so a face whose normal points
@@ -113,7 +159,7 @@ fn hull_mesh(hull: physics::Hull) -> Mesh {
         vertices.append([Vertex { pos: a, normal: normal }, Vertex { pos: b, normal: normal },
                          Vertex { pos: c, normal: normal }]);
     }
-    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), count: vertices.len };
+    return mesh(vertices);
 }
 
 fn box_mesh(half_extents: float3) -> Mesh {
@@ -122,31 +168,44 @@ fn box_mesh(half_extents: float3) -> Mesh {
     return hull_mesh(hull);
 }
 
+// Releases a mesh made whole, never a part of one.
 fn release(m: Mesh) {
     gfx::release(m.vertices);
 }
 
-// Draws `items` to the screen, over the sky, as seen through `view_projection`.
-fn draw(r: Renderer&, items: const Item[:], view_projection: float4x4) {
+// Draws `items` to the screen, over the sky, as seen from `eye` through `view_projection`: the opaque
+// ones first, then the see-through ones over them, the farthest first so the nearer blend over it.
+fn draw(r: Renderer&, items: const Item[:], view_projection: float4x4, eye: float3) {
     let sky = r.light.sky;
     gfx::begin_screen(float4 { sky.x, sky.y, sky.z, 1.0 });
-    gfx::bind(r.pipeline);
+    gfx::bind(r.opaque);
     for item in items {
-        gfx::uniforms(gfx::VERTEX, 0, Placement { model: model_matrix(item.transform),
-                                                   view_projection: view_projection });
-        gfx::uniforms(gfx::FRAGMENT, 0, surface(r, item));
-        gfx::bind_vertex_buffer(item.mesh.vertices);
-        gfx::draw(item.mesh.count);
+        if !item.see_through { draw_item(r, item, view_projection); }
     }
+
+    var behind: Far[>..] = [];
+    for i in items.len {
+        if items[i].see_through { behind.push(Far { item: i, distance: length(xyz(items[i].model[3]) - eye) }); }
+    }
+    sort(behind) { a, b => a.distance > b.distance };
+    gfx::bind(r.see_through);
+    for far in behind { draw_item(r, items[far.item], view_projection); }
     gfx::end_pass();
+}
+
+fn draw_item(r: Renderer&, item: Item, view_projection: float4x4) {
+    gfx::uniforms(gfx::VERTEX, 0, Placement { model: item.model, view_projection: view_projection });
+    gfx::uniforms(gfx::FRAGMENT, 0, surface(r, item));
+    gfx::bind_vertex_buffer(item.mesh.vertices);
+    gfx::draw(item.mesh.count, 1, item.mesh.first, 0);
 }
 
 fn surface(r: Renderer&, item: Item) -> Surface {
     let toward = r.light.toward;
-    let sky = r.light.sky;
-    let grid = r.grid.color;
+    let sky = linear(r.light.sky);
+    let grid = linear(r.grid.color);
     return Surface {
-        color: float4 { item.color.x, item.color.y, item.color.z, 1.0 },
+        color: item.color,
         light: float4 { toward.x, toward.y, toward.z, r.light.ambient },
         sky:   float4 { sky.x, sky.y, sky.z, r.light.sky_tint },
         grid:  float4 { grid.x, grid.y, grid.z, if item.gridded { r.grid.spacing } else { 0.0 } },
@@ -156,6 +215,17 @@ fn surface(r: Renderer&, item: Item) -> Surface {
 // A rigid transform as a model matrix: the rotation's columns, then the translation.
 fn model_matrix(t: physics::Transform) -> float4x4 {
     let r = physics::rotation_matrix(t.q);
-    return [float4 { r.cx.x, r.cx.y, r.cx.z, 0.0 }, float4 { r.cy.x, r.cy.y, r.cy.z, 0.0 },
-            float4 { r.cz.x, r.cz.y, r.cz.z, 0.0 }, float4 { t.p.x, t.p.y, t.p.z, 1.0 }];
+    return placed([r.cx, r.cy, r.cz], t.p);
+}
+
+// A model matrix that turns by the matrix `columns`, then moves by `move`.
+fn placed(columns: float3[3], move: float3) -> float4x4 {
+    return [float4 { columns[0].x, columns[0].y, columns[0].z, 0.0 },
+            float4 { columns[1].x, columns[1].y, columns[1].z, 0.0 },
+            float4 { columns[2].x, columns[2].y, columns[2].z, 0.0 }, float4 { move.x, move.y, move.z, 1.0 }];
+}
+
+// A model matrix that only moves, by `move`.
+fn moved(move: float3) -> float4x4 {
+    return placed([float3 { 1.0, 0.0, 0.0 }, float3 { 0.0, 1.0, 0.0 }, float3 { 0.0, 0.0, 1.0 }], move);
 }

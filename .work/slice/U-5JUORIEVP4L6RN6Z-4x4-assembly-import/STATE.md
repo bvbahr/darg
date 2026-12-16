@@ -65,6 +65,7 @@ Rebased onto main after S1 merged. Next: the orbit view of the assembled 4x4 and
 - [ ] decision: each darg stand-in for a skelly code constant carries its citation in the content (`{ "value", "skelly": "<commit> <file> <symbol>" }`), and the loader requires it, so a stand-in cannot lose where it came from
 - [ ] learning: Goose forbids a recursive call while a growable local is in scope, so skelly's recursive drive walk is an explicit depth-first stack; and a throwing non-generic helper added to a module every entry point imports (content.goose) breaks the check of an entry that never calls it, so such helpers live with their only caller
 - [ ] backlog: S4 derives the axle beams (skelly's `suspensionOf`: pivot, twist share) and static load shares from the typed vehicle's hangers and wheels; this slice reads the ratings but does not derive them
+- [ ] decision: the renderer adds light up in linear colour and encodes sRGB in its fragment shader, as glTF base colours are linear; the look's colours stay as picked on screen (sRGB) and are decoded at draw, so S1's game keeps its look but for midtones a little lighter; see-through (BLEND) surfaces are drawn after the opaque ones, farthest item first, without writing depth
 - [ ] backlog: measure about 750 box shapes on one dynamic body (cost, thin-slab tunnelling at road speed) and merge boxes if needed, without changing MassData
 
 ## Log
@@ -79,3 +80,4 @@ Rebased onto main after S1 merged. Next: the orbit view of the assembled 4x4 and
 - 2026-12-16 classic 4x4 assembled from the pinned sources by skelly's rule, matching skelly's own golden
 - 2026-12-16 rebased onto main (S1 merged)
 - 2026-12-16 typed vehicle read from skelly's content, matching skelly's drive spike; the code constants are cited tuning content
+- 2026-12-16 renderer lights in linear colour and draws see-through surfaces, ready for the release's models
