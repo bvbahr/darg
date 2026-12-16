@@ -75,9 +75,13 @@ fn void set_down(sim::Sim* sim, Face* face, float z)
 // and those of them the simulation called on the ground.
 struct Following
 {
+	int lead;
 	int resting;
 	int on_ground;
 }
+
+// The steps a set-down stand-in may take to land, a hair above its face.
+const int MAX_LEAD = 8;
 
 fn Following follow(sim::Sim* sim, Face* face, float from_z, float to_z, command::Command held, int steps)
 {
@@ -89,8 +93,16 @@ fn Following follow(sim::Sim* sim, Face* face, float from_z, float to_z, command
 		physics::Vec3 at = physics::body_get_position(sim.stand_in_solid.body);
 		if (at.z < from_z || at.z > to_z) continue;
 		if (math::abs(at.y - (face.height_at(at.z + half) + half)) > RESTING_TOLERANCE) continue;
+		// The body is set down a hair above the face and presses on it from the step it lands: the steps before are
+		// those of a stand-in a hair up, which is not on the ground, and are counted apart.
+		bool on = sim.on_ground();
+		if (seen.on_ground == 0 && !on)
+		{
+			seen.lead++;
+			continue;
+		}
 		seen.resting++;
-		if (sim.on_ground()) seen.on_ground++;
+		if (on) seen.on_ground++;
 	}
 	return seen;
 }
@@ -109,6 +121,7 @@ fn void the_stand_in_is_on_the_ground_on_the_fixtures_ramp() @test
 	set_down(&sim, &face, face.z0 + 3.0f);
 	float half = sim.tuning.stand_in.half_extent;
 	Following seen = follow(&sim, &face, face.z0 + 0.5f, face.z1 - half, command::IDLE, 120);
+	assert(seen.lead <= MAX_LEAD, "%d steps to land on the ramp", seen.lead);
 	assert(seen.resting >= MIN_RESTING_STEPS, "only %d steps resting on the ramp: the test followed nothing", seen.resting);
 	assert(seen.on_ground == seen.resting, "on the ground in %d of the %d steps it rested on the ramp", seen.on_ground, seen.resting);
 }
@@ -181,10 +194,82 @@ fn void the_stand_in_beside_a_kerb_is_not_on_the_ground() @test
 	{
 		place(&sim, at);
 		sim.step(command::IDLE);
-		if (physics::body_get_contact_capacity(sim.stand_in_solid.body) > 0) touching++;
+		if (has_wall_manifold(&sim)) touching++;
 		assert(!sim.on_ground(), "step %d: the stand-in is called on the ground beside a kerb it hangs 0.3 m above the base", i);
 	}
-	assert(touching == 20, "the stand-in touched the kerb in only %d of 20 steps, so the test holds nothing", touching);
+	assert(touching == 20, "the stand-in's contact data had a wall-facing manifold in only %d of 20 steps, so the test holds nothing", touching);
+}
+
+// Whether the stand-in's contact data, as the world has it, holds a manifold with points whose normal is level: a wall.
+fn bool has_wall_manifold(sim::Sim* sim)
+{
+	BodyId body = sim.stand_in_solid.body;
+	CInt capacity = physics::body_get_contact_capacity(body);
+	if (capacity <= 0) return false;
+	bool found = false;
+	@pool()
+	{
+		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+		CInt count = physics::body_get_contact_data(body, contacts.ptr, capacity);
+		for (CInt c = 0; c < count; c++)
+		{
+			for (CInt m = 0; m < contacts[c].manifold_count; m++)
+			{
+				Manifold* manifold = &contacts[c].manifolds[m];
+				if (manifold.point_count > 0 && math::abs(manifold.normal.y) < 0.1f) found = true;
+			}
+		}
+	};
+	return found;
+}
+
+// Over the fixture's slab with its underside 10 mm up, inside the speculative margin of Box3D's contact (20 mm), and
+// moving along it: the contact has points before the stand-in touches, and none of them presses. It is not on the
+// ground for the first steps, and is once it has settled onto the slab.
+fn void a_stand_in_inside_the_speculative_margin_is_not_on_the_ground() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	float half = sim.tuning.stand_in.half_extent;
+	place(&sim, { 0.0f, half + 0.010f, -10.0f });
+	physics::body_set_linear_velocity(sim.stand_in_solid.body, { 0.0f, 0.0f, 8.0f });
+	sim.step({ .brake = 1.0f });
+	physics::Vec3 at = physics::body_get_position(sim.stand_in_solid.body);
+	assert(at.y - half > 0.002f, "the stand-in is on the slab (%g up) after one step: it was to be in the air", at.y - half);
+	assert(!sim.on_ground(), "the stand-in %g m over the slab, inside the speculative margin, is called on the ground", at.y - half);
+	// And it rests in the end.
+	for (int i = 0; i < 120; i++) sim.step(command::IDLE);
+	assert(sim.on_ground(), "the stand-in at rest on the slab is not on the ground");
+}
+
+// A stand-in launched upward off the slab is not on the ground from the second step after it leaves, which is the one the
+// reading may be late by, and stays off it for the climb.
+fn void a_stand_in_leaving_the_ground_is_not_on_it_after_a_step() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	float half = sim.tuning.stand_in.half_extent;
+	place(&sim, { 0.0f, half + 0.002f, -10.0f });
+	for (int i = 0; i < 60; i++) sim.step(command::IDLE);
+	assert(sim.on_ground(), "the stand-in at rest on the slab is not on the ground");
+	physics::body_set_linear_velocity(sim.stand_in_solid.body, { 0.0f, 6.0f, 0.0f });
+	int off = 0;
+	for (int i = 0; i < 20; i++)
+	{
+		sim.step(command::IDLE);
+		if (i < 1) continue;
+		assert(!sim.on_ground(), "step %d after leaving the slab at 6 m/s, %g m up, the stand-in is on the ground", i, physics::body_get_position(sim.stand_in_solid.body).y - half);
+		off++;
+	}
+	assert(off == 19, "%d steps were checked in the air", off);
 }
 
 // The shipped jumps' kickers, 17 and 20 degrees, the stand-in set down on each.
@@ -204,6 +289,7 @@ fn void the_stand_in_is_on_the_ground_on_the_shipped_kickers() @test
 		set_down(&sim, &face, face.z0 + 0.7f * (face.z1 - face.z0));
 		float half = sim.tuning.stand_in.half_extent;
 		Following seen = follow(&sim, &face, face.z0 + 0.5f, face.z1 - half, command::IDLE, 120);
+		assert(seen.lead <= MAX_LEAD, "%s: %d steps to land on it", kicker, seen.lead);
 		assert(seen.resting >= MIN_RESTING_STEPS, "%s: only %d steps resting on it", kicker, seen.resting);
 		assert(seen.on_ground == seen.resting, "%s: on the ground in %d of the %d steps it rested", kicker, seen.on_ground, seen.resting);
 	}

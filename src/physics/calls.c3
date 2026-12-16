@@ -54,7 +54,8 @@ extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
 // Box3D copies the name, so the caller's string may go; an unnamed body's name is the empty string.
 extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
 extern fn ZString body_get_name(BodyId body) @cname("b3Body_GetName");
-// How many touching contacts a body has: the capacity `body_get_contact_data` needs.
+// An upper bound on the contacts `body_get_contact_data` writes for a body: its count includes contacts that are still
+// speculative, and the data holds the manifolds and their impulses that say which press.
 extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactCapacity");
 // Fills `data` with the body's touching contacts, up to `capacity`, and returns how many it wrote.
 extern fn CInt body_get_contact_data(BodyId body, ContactData* data, CInt capacity) @cname("b3Body_GetContactData");

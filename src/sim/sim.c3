@@ -199,8 +199,9 @@ fn void Sim.push_stand_in(&self, command::Command held, float dt)
 	physics::body_apply_force_to_center(self.stand_in_solid.body, solid::vec_to_box3d(push * self.stand_in_mass), true);
 }
 
-// Whether the stand-in rests on something: one of its touching contacts, as Box3D has it after the last step, presses
-// up (its normal within SUPPORT_MIN_UP of up). Where it touches is the world's to say, whatever the footprint, a lip
+// Whether the stand-in rests on something: one of its contacts, as Box3D has it after the last step, presses up (its
+// normal within SUPPORT_MIN_UP of up) with an impulse over zero, so a speculative point that has yet to touch is no
+// support. The reading is the last step's: it lags a landing or a take-off by a step. Where it touches is the world's to say, whatever the footprint, a lip
 // or a slope's uphill edge, and a wall beside it gives no support.
 fn bool Sim.on_ground(&self)
 {
@@ -220,7 +221,13 @@ fn bool Sim.on_ground(&self)
 			for (CInt m = 0; m < contact.manifold_count; m++)
 			{
 				Manifold* manifold = &contact.manifolds[m];
-				if (manifold.point_count > 0 && sign * manifold.normal.y >= SUPPORT_MIN_UP) return true;
+				if (sign * manifold.normal.y < SUPPORT_MIN_UP) continue;
+				for (int p = 0; p < manifold.point_count; p++)
+				{
+					// A point inside Box3D's speculative margin is in the manifold before it touches; it holds the body up
+					// only when the solver pressed on it (its total normal impulse, which is over zero then).
+					if (manifold.points[p].total_normal_impulse > 0.0f) return true;
+				}
 			}
 		}
 		return false;
