@@ -275,14 +275,14 @@ The slice's five-dimension learning closes it. Criteria a ruling changes are rew
 ## Divergences for the owner (D-5JO7DWGY6YPT64RZ)
 None is decided here and none has a default: each waits for the owner's ruling. Each option states its cost; the
 sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first option the one recommended.
-1. **A wholly dry reference circle on the skid pad** (gates PR 1; S5a's cornering runs). The Goose pad's circles at
+1. **A wholly dry reference circle on the skid pad** (ruled a by the owner; gates PR 1; S5a's cornering runs). The Goose pad's circles at
    R 15, 30 and 45 about (160, 0) each cross the wet stripe or meet the ice patch.
    - a. Add pomar's dry circle, R 20 about (125, 0), its start `s5a_skidpad_dry_r20` and its ticks. Cost: a content
      edit to handling.json and one start, which the census and start checks cover; the shipped course then differs
      from Goose's, and tgt_orbit's path crosses the circle twice, on the square's west edge at (130, -19.4) and (130, 19.4).
    - b. Keep Goose's pad. Cost: none now; S5a's steady cornering has no circle with one surface under it, so its
      limit is read across surfaces or on a circle S5a lays then.
-2. **Targets that do not collide** (gates PR 1, the format and the paths, and PR 4). Two separate choices: whether a
+2. **Targets that do not collide** (ruled a by the owner; gates PR 1, the format and the paths, and PR 4). Two separate choices: whether a
    target can be made non-contact, and whether a non-contact target moves differently.
    Where tgt_orbit meets the skid pad: its centre runs a square of half-side 30 about the pad's centre (160, 0),
    between 30 m (mid-sides) and 30 x sqrt 2 = 42.43 m (corners) from it. Its path is tangent to the R 30 circle at
@@ -300,7 +300,7 @@ sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first op
    - c. Goose's: every target collidable, tgt_orbit included. Cost: none in code; S5a's runs on R 30 and the dry
      circle can be struck where the paths meet and on R 45 clipped at the corners, so S5a times its runs around the
      target or stops it.
-3. **The ground's pattern** (gates PR 7; changes success criterion 11 if the checker is chosen).
+3. **The ground's pattern** (ruled a by the owner; gates PR 7; changes success criterion 11 if the checker is chosen).
    - a. Keep the 1 m analytic grid already built (D-QA3UJYZJ32ROJGN7). Cost: none in code; S3 adds its retained
      checks (no moire within 1 %, pixel-by-pixel within 0.006).
    - b. Pomar's 10 m world-space checker instead. This is an acceptance change, not only a shader: the grid's
@@ -308,7 +308,7 @@ sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first op
      milestone's carried S3 acceptance changes with them. Cost: a new shader path and new checks, and a decision
      that supersedes D-QA3UJYZJ32ROJGN7.
    - c. Both, the checker under the grid. Cost: both shaders' checks, and a picture the owner judges busier.
-4. **The free camera's home pose** (gates PR 6; touches course.json).
+4. **The free camera's home pose** (ruled a by the owner; gates PR 6; touches course.json).
    - a. Pomar's (0, 400, -250) at pitch -60, held by a test that projects the base's corners inside the view. Cost: a
      content value and one test; the course seen from higher and flatter than on the Goose line.
    - b. Goose's (0, 120, -320) at pitch -25 as course.json has it. Cost: none now; the far end of the base is
