@@ -1,0 +1,81 @@
+// Stage two of reading the course: what the documents say about each other. Ids are unique, every material a
+// body names is defined, and there is somewhere to start.
+import "content/reader"
+
+// The course the root names, made of its parts, which come in the root's order.
+pub fn Course.assemble(allocator: *mut mem::Allocator, root: Root, parts: []Part) -> Course | CourseError {
+    for i, name in root.parts {
+        if i >= parts.len() or parts[i].file != name {
+            return Unreadable(file = name)
+        }
+    }
+    let mut course = Course(
+        name      = root.name,
+        envelope  = root.envelope,
+        camera    = root.camera,
+        materials = Array[Material].with_cap(mut allocator, 8),
+        elements  = Array[Element].with_cap(mut allocator, 256),
+        markers   = Array[Marker].with_cap(mut allocator, 256),
+        starts    = Array[Start].with_cap(mut allocator, 64),
+        targets   = Array[Target].with_cap(mut allocator, 8),
+    )
+    for part in parts {
+        mut course.materials.extend(mut allocator, part.materials)
+        mut course.elements.extend(mut allocator, part.elements)
+        mut course.markers.extend(mut allocator, part.markers)
+        mut course.starts.extend(mut allocator, part.starts)
+        mut course.targets.extend(mut allocator, part.targets)
+    }
+    check_ids(&course, mut allocator)       orelse return
+    check_materials(&course, mut allocator) orelse return
+    if course.starts.len() == 0 {
+        return Refused(file = ROOT_FILE, at = "parts", what = "name no part with a start, the course has no start")
+    }
+    return course
+}
+
+// Bodies (elements, markers, targets together), materials and starts each have a namespace of their own.
+fn check_ids(course: *Course, allocator: *mut mem::Allocator) -> Nothing | Refused {
+    let mut bodies    = Map[Str, Origin].with_cap(mut allocator, 512)
+    let mut materials = Map[Str, Origin].with_cap(mut allocator, 16)
+    let mut starts    = Map[Str, Origin].with_cap(mut allocator, 128)
+    for material in course.materials {
+        define(&mut materials, mut allocator, material.id, material.origin) orelse return
+    }
+    for element in course.elements {
+        define(&mut bodies, mut allocator, element.id, element.origin) orelse return
+    }
+    for marker in course.markers {
+        define(&mut bodies, mut allocator, marker.id, marker.origin) orelse return
+    }
+    for target in course.targets {
+        define(&mut bodies, mut allocator, target.id, target.origin) orelse return
+    }
+    for start in course.starts {
+        define(&mut starts, mut allocator, start.id, start.origin) orelse return
+    }
+}
+
+fn define(ids: *mut Map[Str, Origin], allocator: *mut mem::Allocator, id: Str, origin: Origin) -> Nothing | Refused {
+    if let first = get(ids, id) {
+        return Refused(file = origin.file, at = origin.at, what = fmt(mut allocator, "id \"${id}\" is already defined in ${first.file} ${first.at}"))
+    }
+    mut ids.put(mut allocator, id, origin)
+}
+
+fn check_materials(course: *Course, allocator: *mut mem::Allocator) -> Nothing | Refused {
+    let mut defined: Array[Str] = course.materials.iter().map_into_array(mut allocator, { material => material.id })
+    mut defined.sort()
+    for element in course.elements {
+        check_defined(defined, mut allocator, element.material, element.origin) orelse return
+    }
+    for target in course.targets {
+        check_defined(defined, mut allocator, target.material, target.origin) orelse return
+    }
+}
+
+fn check_defined(defined: []Str, allocator: *mut mem::Allocator, material: Str, origin: Origin) -> Nothing | Refused {
+    if not defined.contains(material) {
+        return Refused(file = origin.file, at = origin.at, what = fmt(mut allocator, "material \"${material}\" is not defined; defined: ${str::join(defined, mut allocator, ", ")}"))
+    }
+}

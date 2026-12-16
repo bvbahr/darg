@@ -1,0 +1,95 @@
+// The root document, course.json: the course's name, the vehicle envelope its starts are checked against, the
+// free camera's first pose and the parts to load, in order.
+import "content/reader"
+
+// The longest a course name may be, in bytes.
+let NAME_LONGEST = 40
+
+// How many parts a course may have.
+let PARTS_MOST = 32
+
+pub let ROOT_FILE = "course.json"
+
+// Reads the text of the root document, or says which key is wrong.
+pub fn Root.parse(allocator: *mut mem::Allocator, text: Str) -> Root | CourseError {
+    let mut document = open(mut allocator, ROOT_FILE, text)        orelse return
+    let format = mut document.integer("format", -1000000, 1000000) orelse return
+    if format != FORMAT {
+        return document.breaks("format", fmt(mut allocator, "be ${FORMAT}, got ${format}"))
+    }
+    let name = mut document.text("name") orelse return
+    if name.len() < 1 or name.len() > NAME_LONGEST {
+        return document.breaks("name", fmt(mut allocator, "be from 1 to ${NAME_LONGEST} bytes"))
+    }
+    let root = Root(
+        name     = name,
+        envelope = read_envelope(&mut document, mut allocator) orelse return,
+        camera   = read_home(&mut document, mut allocator) orelse return,
+        parts    = read_parts(&mut document, mut allocator) orelse return,
+    )
+    document.finish() orelse return
+    return root
+}
+
+fn read_envelope(document: *mut reader::Reader, allocator: *mut mem::Allocator) -> Envelope | reader::Invalid {
+    let mut section = mut document.section(mut allocator, "envelope") orelse return
+    let envelope = Envelope(
+        min = mut section.vec3("min", -COORDINATE_MOST, COORDINATE_MOST) orelse return,
+        max = mut section.vec3("max", -COORDINATE_MOST, COORDINATE_MOST) orelse return,
+    )
+    if envelope.min.x >= envelope.max.x or envelope.min.y >= envelope.max.y or envelope.min.z >= envelope.max.z {
+        return section.breaks("min", "be below max on every axis")
+    }
+    section.finish() orelse return
+    return envelope
+}
+
+fn read_home(document: *mut reader::Reader, allocator: *mut mem::Allocator) -> Home | reader::Invalid {
+    let mut section = mut document.section(mut allocator, "camera") orelse return
+    let home = Home(
+        position  = mut section.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return,
+        yaw_deg   = mut section.float("yaw_deg", -360.0, 360.0) orelse return,
+        pitch_deg = mut section.float("pitch_deg", -90.0, 90.0) orelse return,
+    )
+    section.finish() orelse return
+    return home
+}
+
+// The part names: from 1 to 32 of them, each `^[a-z][a-z0-9_]*\.json$` and none twice.
+fn read_parts(document: *mut reader::Reader, allocator: *mut mem::Allocator) -> Array[Str] | reader::Invalid {
+    let parts = mut document.texts(mut allocator, "parts") orelse return
+    if parts.len() == 0 {
+        return document.breaks("parts", "not be empty")
+    }
+    if parts.len() > PARTS_MOST {
+        return document.breaks("parts", fmt(mut allocator, "have at most ${PARTS_MOST} entries, got ${parts.len()}"))
+    }
+    for i, part in parts {
+        if not is_part_name(part) {
+            return document.breaks("parts", fmt(mut allocator, "name files like surfaces.json, got \"${part}\""))
+        }
+        if parts.index_of(part) != some(i) {
+            return document.breaks("parts", fmt(mut allocator, "list each file once, \"${part}\" is listed twice"))
+        }
+    }
+    return parts
+}
+
+// `^[a-z][a-z0-9_]*\.json$`
+fn is_part_name(name: Str) -> bool {
+    if not name.ends_with(".json") {
+        return false
+    }
+    let stem = name.trim_suffix(".json")
+    if stem.len() == 0 {
+        return false
+    }
+    for i, byte in stem.as_bytes() {
+        let letter = byte >= c'a' and byte <= c'z'
+        let digit  = byte >= c'0' and byte <= c'9'
+        if not (letter or ((digit or byte == c'_') and i > 0)) {
+            return false
+        }
+    }
+    return true
+}

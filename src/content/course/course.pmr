@@ -1,0 +1,160 @@
+// The proving ground as content: static boxes and hulls, the markers drawn on them, the starts a vehicle is placed
+// at and the scripted targets that move through them, in a root document that names part documents (see
+// content/course/*.json and the slice's DESIGN.md). Reading is three stages. Part.parse and Root.parse check each
+// document alone, Course.assemble checks what the documents say about each other, and building the course into a
+// physics world checks what only a world can tell, which is not here. Nothing in this module touches the
+// filesystem: documents come in as text, and a loader outside src/content reads them.
+import "std/vecmath"
+import "content/reader"
+
+// The root document's format, which is refused rather than migrated when it is any other.
+pub let FORMAT = 1
+
+// The thinnest an element may be in any direction, in metres. A wheel is 0.375 m in radius and Box3D's linear slop
+// 5 mm, so geometry thinner than this is what the solver can pop a wheel off, or a fast body tunnel through.
+pub let MIN_ELEMENT_SIZE = 0.2
+
+// The furthest from the origin any vertex of the course may be, in metres. Box3D keeps positions in 32-bit floats,
+// which at 500 m are 3e-5 m apart, far under its slop; beyond that is milestone 2's problem (D-DD5YX23AM4W3IDTS).
+pub let MAX_EXTENT = 500.0
+
+// The most elements, or markers, one part may have once `repeat` has made its copies: a part larger than this is a
+// generator's output, not a hand-built course.
+pub let MAX_ELEMENTS = 2000
+
+// What a refusal of a document, or of the documents together, prints as: `course: file: at what`.
+pub error Refused { file: Str, at: Str, what: Str }
+
+// A document the loader could not supply.
+pub error Unreadable { file: Str }
+
+pub error CourseError = reader::LoadError | Refused | Unreadable
+
+pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+    write(mut w, "course: ${err.file}: ${err.at} ${err.what}")
+}
+
+pub #impl(core::fmt) fn format(err: Unreadable, w: *mut string::Writer) {
+    write(mut w, "course: cannot read ${err.file}")
+}
+
+// Where a record was written, for the messages that name it after its document is read.
+pub struct Origin {
+    pub file: Str,   // the document, `surfaces.json`
+    pub at:   Str,   // the record in it, `elements[17]`; the copies a `repeat` makes share it
+}
+
+pub struct Material {
+    pub id:                 Str,
+    pub origin:             Origin,
+    pub friction:           f32,             // the grip factor under the milestone's friction rule
+    pub restitution:        f32,
+    pub rolling_resistance: f32,
+    pub color:              vecmath::Vec3,   // linear, 0 to 1
+}
+
+// A shape in the body's own space. A profile is resolved to a hull when it is read, so what is drawn and what
+// collides are the same points.
+pub enum Shape {
+    Box { half_extents: vecmath::Vec3 },
+    Hull { points: Array[vecmath::Vec3] },
+}
+
+// A static, collidable, drawn body. `rotation_deg` is pitch, yaw and roll about x, y and z, applied roll first.
+pub struct Element {
+    pub id:           Str,
+    pub origin:       Origin,
+    pub material:     Str,
+    pub shape:        Shape,
+    pub position:     vecmath::Vec3,
+    pub rotation_deg: vecmath::Vec3,
+}
+
+// A drawn box that never collides: lines, distance ticks, radii.
+pub struct Marker {
+    pub id:           Str,
+    pub origin:       Origin,
+    pub color:        vecmath::Vec3,
+    pub half_extents: vecmath::Vec3,
+    pub position:     vecmath::Vec3,
+    pub rotation_deg: vecmath::Vec3,
+}
+
+// Where a vehicle is placed: `position` is the origin of the vehicle's frame on the ground, `speed` along its
+// heading.
+pub struct Start {
+    pub id:       Str,
+    pub origin:   Origin,
+    pub note:     Str,
+    pub position: vecmath::Vec3,
+    pub yaw_deg:  f32,
+    pub speed:    f32,
+}
+
+// What a target does at the end of its waypoints.
+pub enum Mode {
+    Once,       // stops at the last waypoint
+    Loop,       // goes on from the last waypoint to the first
+    PingPong,   // goes back the way it came
+}
+
+// A point a target passes through, and the speed at which it leaves it for the next.
+pub struct Waypoint {
+    pub position: vecmath::Vec3,
+    pub speed:    f32,
+}
+
+// A scripted kinematic body: its pose is a pure function of the step count (sim/target_path).
+pub struct Target {
+    pub id:        Str,
+    pub origin:    Origin,
+    pub material:  Str,
+    pub shape:     Shape,
+    pub mode:      Mode,
+    pub collides:  bool,
+    pub waypoints: Array[Waypoint],
+}
+
+// One part document: the same five arrays whatever it holds, so S5a, S5b and S5c each add to a part of their own.
+pub struct Part {
+    pub file:      Str,
+    pub materials: Array[Material],
+    pub elements:  Array[Element],
+    pub markers:   Array[Marker],
+    pub starts:    Array[Start],
+    pub targets:   Array[Target],
+}
+
+// The vehicle's largest extent above a start, in the vehicle's frame, which a start is checked against once a
+// world exists.
+pub struct Envelope {
+    pub min: vecmath::Vec3,
+    pub max: vecmath::Vec3,
+}
+
+// The free camera's first pose.
+pub struct Home {
+    pub position:  vecmath::Vec3,
+    pub yaw_deg:   f32,
+    pub pitch_deg: f32,
+}
+
+// The root document: what the course is called and which parts make it, in load order.
+pub struct Root {
+    pub name:     Str,
+    pub envelope: Envelope,
+    pub camera:   Home,
+    pub parts:    Array[Str],
+}
+
+// The course whole: every part's records, in the root's load order.
+pub struct Course {
+    pub name:      Str,
+    pub envelope:  Envelope,
+    pub camera:    Home,
+    pub materials: Array[Material],
+    pub elements:  Array[Element],
+    pub markers:   Array[Marker],
+    pub starts:    Array[Start],
+    pub targets:   Array[Target],
+}
