@@ -86,3 +86,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: ci-image merged (#68) and closed; tuning-integration astra round 1 not ready, coder fixing
 - 2026-12-17 drive: opened locked-setup (U-B5T4AATG33LS262L) from B-BHJBRNZXU6N4I4XP
 - 2026-12-17 drive: tuning-integration merged (#72) and closed; overlay unblocked
+- 2026-12-17 drive: opened overlay (U-A7AIGN3QQQOSAJD3)
