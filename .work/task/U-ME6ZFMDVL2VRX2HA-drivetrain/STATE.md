@@ -30,6 +30,7 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- drivetrain_test: 19 tests against hand-worked classic_4x4 numbers (engine 700-5200 rpm, ratios 2.9/1.9/1.4/1/0.8, reverse 2.6, final drive 3.5, share 0.25), every test failed by a named mutation of drivetrain.pmr (run one by one in batches, see the task report); tools/pomar test src 717 passed, 0 failed; tools/check clean
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -38,6 +39,8 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: five dimensions, drivetrain part 1. Toolchain: pomar test takes only the project root (a single test file fails to resolve imports), and a full run is 26 s, so mutation runs go in batches of non-overlapping mutations (a held-ends mutation hid the redline mutation: both change the same gear choice). Development friction: the blueprint's gearbox is manual with a shift time while the design takes an automatic one, so the module's figures are the blueprint's ratios and nothing of its shift timing. FFI: none, the module is pure. Correctness: ties in the gear choice never occur on this curve, the redline alone moves the gear. Performance: none measured. Pomar vs Box3D: no Box3D in it.
+- [ ] decision: the reverse speed (1 m/s, D-FPHPJDPBSYO2GXX2) is the pedals group of content/vehicle_tuning.json, darg's own tuning, not skelly's
 
 ## Log
 - 2026-12-16 initialized
