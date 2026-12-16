@@ -14,6 +14,7 @@ import darg::input::bindings;
 import darg::loop::stepper;
 import darg::sim::command;
 import darg::sim::content;
+import darg::sim::course;
 import darg::sim::pose;
 import darg::sim::sim;
 import darg::sim::tuning;
@@ -123,6 +124,14 @@ fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
 			return false;
 		}
 		if (!look::load(look_text, look, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			return false;
+		}
+		// Not drawn or driven on yet: a course the loader refuses stops the game as a bad tuning does.
+		course::Course proving_ground;
+		defer proving_ground.free();
+		if (!files::read_course(string::tformat("%s/course", directory), &proving_ground, &refusal))
 		{
 			io::eprintfn("%s", refusal.message());
 			return false;

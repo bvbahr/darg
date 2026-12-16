@@ -38,10 +38,13 @@ Out: the physics import boundary, the world settings and the friction rule (W's 
 - B's step helper gives way to W's constructor and shared game-step entry, and every Box3D call S3 binds joins W's audited list (DESIGN.md, The binding).
 
 ## Next
-PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6 and 7 no longer wait on rulings. PR 2 follows PR 1; PR 4 waits on W's first PR and on PRs 1 to 3.
+PR 1 (the course as content: stages 1 and 2, the app's file reading, the prefixed refusals, props, the 255 boundary, the target paths, the dry circle and the `collides` key) is coded and awaits its independent review. PR 2 follows PR 1; PR 4 waits on W's first PR and on PRs 1 to 3.
 
 ## Evidence
 - PR 3, the Box3D calls (criteria 2, 3, 6 and 8 build on them; none is met by this PR alone): every extern DESIGN's binding table gives S3 is bound in src/physics (calls.c3, types.c3, hull.c3, test_only.c3), each struct has its layout test (src/tests/physics_layout_tests.c3) and each call a headless use (src/tests/physics_hull_tests.c3, physics_mesh_tests.c3, physics_query_tests.c3, physics_body_tests.c3, teardown/allocation_tests.c3). `mise run test`: 92 tests and the teardown process's 1 pass; `mise run check` passes with the unbound check untouched.
+- PR 1, criterion 1: `mise run test` 100 passed (31 course tests in src/tests/course_tests.c3, 6 target tests in src/tests/target_tests.c3); `mise run check` green. Refusals held per rule of the format: manifest (format, keys, parts), part texts (not JSON, not an object, unknown, missing and mistyped keys, a key given twice), ids (rule, length, repeats within and across parts, one namespace over elements, markers, targets and props), materials (undefined, ranges, 255 loads and 256 refused), shapes (box, hull 4 to 128 points, profile 3 to 32 points convex and counter-clockwise, size under 0.2 m), placements (extent, repeat count and step, instance ids), starts, targets (waypoints, speed, mode, closing loop) and props (mass xor density, ranges, 256 at most). The 255th material's ray is PR 3's.
+- PR 1, rulings: the shipped course carries the dry circle (start `s5a_skidpad_dry_r20`, 24 ticks `pad_r20_*` at R 20 about (125, 0)) and `tgt_orbit` has `"collides": false`; both held by tests that load the shipped course.
+- PR 1, criterion 6 (paths): `pose_at` timed against hand values at 240 Hz for once, pingpong and loop, a turn of at most pi/8 a step, a lap repeating bit for bit; the body-follows-path check is PR 4's.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -55,6 +58,9 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
 - [ ] learning: Box3D clones a hull into the world when a shape is made of it, de-duplicated by content, so the caller may free its own hull at once
 - [ ] learning: a C3 test target's source glob takes `dir/*` (files of that directory only) and `dir/**`, not `dir/*.c3`, which is how the teardown process's directory stays out of the ordinary tests (project.json)
 - [ ] decision: the test-only allocator pair (src/physics/test_only.c3) sits in the physics module for now; W's ruling on the binding's surface places it, and the target teardown-test exists from PR 3 with one test that PR 4 extends
+- [ ] learning: C3's List.len() is signed (sz) and every size constant here is usz, so each loop over a list needs sz or a cast; the compiler reports each site one run at a time
+- [ ] learning: the simulation boundary wants one module per file named as the file, and names from an imported module must be prefixed (`course::MAX_ID`), so a loader split from its types is a separate module that prefixes the types' constants and functions
+- [ ] process: mise-tasks/boundary's audited list gained std::sort (pure, imports nothing) for the sorted material ids in a refusal; boundary-test's unaudited-module probe moved to std::encoding::base64; the owner may veto the entry
 
 ## Log
 - 2026-12-16 initialized
@@ -67,3 +73,4 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
 - 2026-12-16 PR 3: the Box3D calls for the course bound with their layout tests and headless uses, on the temporary test-only world path (physics_step::game_world, which W's first PR replaces with world::create); the teardown-test target and task added for the allocator pair
 - 2026-12-16 PR 3 reviewed by astra, seven findings fixed: the hull accessor's precondition, material zero behind a mesh's friction, the mesh area threshold and what is reported, the ray callback's integer arguments held with material ids above 32 bits, the sleeping body's target, stale comments, criterion 3's ticks
 - 2026-12-16 PR 3 reviewed ready by astra (second round), PR #46
+- 2026-12-16 PR 1 coded: course stages 1 and 2, props, targets' paths, the dry circle and collides key, the app's course reading
