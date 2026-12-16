@@ -467,7 +467,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
     let ground               = #alloc #unsafe create_body(world, &ground_def)
     let ground_hull          = #unsafe make_box_hull(50.0, 1.0, 50.0)
-    let _ = #alloc #unsafe create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let _ = #alloc create_hull_shape(ground, &shape_def, &ground_hull.base)
 
     // A mass is set after the shapes: adding a shape afterwards would recompute it.
     let mut chassis_def = #unsafe default_body_def()
@@ -475,7 +475,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     set chassis_def.position  = vecmath::Vec3(0.0, WHEEL_RADIUS, 0.0)
     let chassis               = #alloc #unsafe create_body(world, &chassis_def)
     let chassis_hull          = #unsafe make_box_hull(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)
-    let _ = #alloc #unsafe create_hull_shape(chassis, &shape_def, &chassis_hull.base)
+    let _ = #alloc create_hull_shape(chassis, &shape_def, &chassis_hull.base)
     #unsafe body_set_mass_data(chassis, mass_of_box(CHASSIS_MASS, CHASSIS_HALF))
 
     let mut wheels = [4]BodyId(fill = chassis)
@@ -488,7 +488,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
         set wheel_def.allow_fast_rotation = true
         let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
         let sphere                        = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
-        let _ = #alloc #unsafe create_sphere_shape(wheel, &shape_def, &sphere)
+        let _ = #alloc create_sphere_shape(wheel, &shape_def, &sphere)
         #unsafe body_set_mass_data(wheel, mass_of_sphere(WHEEL_MASS, WHEEL_RADIUS))
         set wheels[i] = wheel
 

@@ -49,6 +49,7 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 - review fixes: create_cylinder is a checked wrapper over a private b3CreateCylinder (boundaries and refusals tested; sim-physics.txt unchanged, still lists the one extern and tools/check passes); torque asserted nonzero and bounded early; friction callback sees distinct frictions and high-bit 64-bit ids; a spin alone wakes a sleeping body. physics/box3d.sh test: 22 passed
 - create_cylinder also refuses a non-finite height, radius or offset (NaN, infinity tested); test-hooks passes
 - create_cylinder bounds height, radius and |y offset| to CYLINDER_MAX_SIZE (1000 m, justified in the doc comment), checks the hull's mass properties finite and frees it if not; extreme-size regression test
+- shape calls are checked wrappers (density 0..MAX_DENSITY = 1e5 kg/m3, justified in the doc comment) over private raw externs; the cylinder post-check covers the centroid and every inertia entry; regression test at max size and max density and just over; src/sim/physics_world_test.pmr call sites lose #unsafe
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:

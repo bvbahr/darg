@@ -52,7 +52,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     // The body's mass is the box's, about the offset, which is what the S2 assembly hands off.
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
-    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
     let mass = #unsafe body_get_mass_data(body)
     assert(mass.mass > 0.0, "the body has no mass")
     assert(near(mass.center.x, offset.x, 0.001) and near(mass.center.y, offset.y, 0.001) and near(mass.center.z, offset.z, 0.001), "the body's centre of mass is ${mass.center.x}, ${mass.center.y}, ${mass.center.z}, not the offset")
@@ -74,7 +74,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     let world     = #alloc new_world(vecmath::ZERO3)
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
-    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, hull)
+    let _ = #alloc create_hull_shape(body, &shape_def, hull)
     // Box3D copied the hull into the shape: freeing ours leaves the body its mass.
     #unsafe destroy_hull(hull)
     let mass = #unsafe body_get_mass_data(body)
@@ -115,6 +115,48 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     }
 }
 
+// ---- shape density --------------------------------------------------------------------------------------------------
+
+// A dynamic body with the cylinder of the given size and density, or none when the shape call refuses the density.
+#alloc fn body_of_cylinder(world: WorldId, size: f32, density: f32) -> ?BodyId {
+    let hull = (#alloc create_cylinder(size, size, -size, CYLINDER_MAX_SIDES)) orelse panic("a supported cylinder was refused")
+    let body = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = density
+    let shape             = #alloc create_hull_shape(body, &shape_def, hull)
+    #unsafe destroy_hull(hull)
+    if shape == none {
+        return none
+    }
+    return body
+}
+
+#alloc fn test_the_densest_largest_shape_has_finite_mass_and_a_denser_one_is_refused() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = (#alloc body_of_cylinder(world, CYLINDER_MAX_SIZE, MAX_DENSITY)) orelse panic("the densest largest cylinder was refused")
+    let mass   = #unsafe body_get_mass_data(body)
+    let tensor = [mass.inertia.cx.x, mass.inertia.cy.y, mass.inertia.cz.z, mass.inertia.cx.y, mass.inertia.cx.z, mass.inertia.cy.z]
+    assert(math32::is_finite(mass.mass) and (mass.mass > 0.0), "the mass is ${mass.mass}")
+    for entry in tensor {
+        assert(math32::is_finite(entry), "an inertia entry is ${entry}")
+    }
+    println("largest cylinder at ${MAX_DENSITY} kg/m3: mass ${mass.mass}, inertia ${mass.inertia.cx.x}")
+
+    for density in [MAX_DENSITY * 1.01, math32::INF, math32::NAN, f32(-1.0), f32(1.0e30)] {
+        assert((#alloc body_of_cylinder(world, CYLINDER_MAX_SIZE, density)) == none, "a density of ${density} was taken")
+    }
+
+    // The sphere call guards the same way.
+    let ball   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let sphere = Sphere(center = vecmath::ZERO3, radius = 0.5)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY * 1.01
+    assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) == none, "a sphere of too great a density was made")
+    set shape_def.density = MAX_DENSITY
+    assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) != none, "a sphere of the greatest density was refused")
+    #unsafe destroy_world(world)
+}
+
 // ---- body velocities ------------------------------------------------------------------------------------------------
 
 #alloc fn test_body_velocities_set_and_get_and_carry_on() {
@@ -122,7 +164,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
     let shape_def = #unsafe default_shape_def()
-    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
 
     #alloc #unsafe body_set_awake(body, false)
     assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
@@ -151,7 +193,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
     let shape_def = #unsafe default_shape_def()
-    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
     #alloc #unsafe body_set_awake(body, false)
     assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
     #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.5, 0.0))
@@ -200,10 +242,10 @@ fn material_def(friction: f32, material: u64) -> ShapeDef {
     let slider_def  = material_def(SLIDER_FRICTION, SLIDER_MATERIAL)
     let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
     let ground_hull = #unsafe make_box_hull(50.0, 1.0, 50.0)
-    let _ = #alloc #unsafe create_hull_shape(ground, &ground_def, &ground_hull.base)
+    let _ = #alloc create_hull_shape(ground, &ground_def, &ground_hull.base)
     let slider      = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
     let slider_hull = #unsafe make_box_hull(0.5, 0.5, 0.5)
-    let _ = #alloc #unsafe create_hull_shape(slider, &slider_def, &slider_hull.base)
+    let _ = #alloc create_hull_shape(slider, &slider_def, &slider_hull.base)
     #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
     #alloc run(world, 60)
     let velocity = #unsafe body_get_linear_velocity(slider)
@@ -249,7 +291,7 @@ struct Hub {
     let ball      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
     let sphere    = Sphere(center = vecmath::ZERO3, radius = 0.35)
-    let _ = #alloc #unsafe create_sphere_shape(ball, &shape_def, &sphere)
+    let _ = #alloc create_sphere_shape(ball, &shape_def, &sphere)
     let mut def = #unsafe default_wheel_joint_def()
     set def.base.body_id_a     = base
     set def.base.body_id_b     = ball
@@ -356,7 +398,7 @@ struct Hinge {
     let bar       = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
     let hull      = #unsafe make_box_hull(0.5, 0.1, 0.1)
-    let _ = #alloc #unsafe create_hull_shape(bar, &shape_def, &hull.base)
+    let _ = #alloc create_hull_shape(bar, &shape_def, &hull.base)
     let mut def = #unsafe default_revolute_joint_def()
     set def.base.body_id_a = base
     set def.base.body_id_b = bar

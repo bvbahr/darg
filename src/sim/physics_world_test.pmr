@@ -40,7 +40,7 @@ struct Slider {
     let ground              = #alloc #unsafe box3d::create_body(world.id, &ground_def)
     let ground_hull         = #unsafe box3d::make_box_hull(50.0, 1.0, 50.0)
     let ground_shape        = shape_def(ground_friction)
-    let _ = #alloc #unsafe box3d::create_hull_shape(ground, &ground_shape, &ground_hull.base)
+    let _ = #alloc box3d::create_hull_shape(ground, &ground_shape, &ground_hull.base)
 
     let mut box_def = #unsafe box3d::default_body_def()
     set box_def.body_type = box3d::BODY_DYNAMIC
@@ -48,7 +48,7 @@ struct Slider {
     let body              = #alloc #unsafe box3d::create_body(world.id, &box_def)
     let box_hull          = #unsafe box3d::make_box_hull(0.5, 0.5, 0.5)
     let box_shape         = shape_def(box_friction)
-    let _ = #alloc #unsafe box3d::create_hull_shape(body, &box_shape, &box_hull.base)
+    let _ = #alloc box3d::create_hull_shape(body, &box_shape, &box_hull.base)
     return Slider(world = world, box = body)
 }
 
@@ -92,7 +92,7 @@ fn test_the_friction_rule_is_the_product() {
     let body               = #alloc #unsafe box3d::create_body(world.id, &body_def)
     let sphere             = box3d::Sphere(center = vecmath::ZERO3, radius = 0.5)
     let shape              = shape_def(0.5)
-    let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &sphere)
+    let _ = #alloc box3d::create_sphere_shape(body, &shape, &sphere)
     for _ in 0..STEP_HZ {
         #alloc step(&world)
     }
