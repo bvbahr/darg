@@ -33,10 +33,14 @@ pub fn Sidecar.parse(allocator: *mut mem::Allocator, document: Str, text: Str) -
     }
     let mut read = Array[Box].with_cap(mut allocator, boxes.len())
     for mut box in &mut boxes {
-        mut read.push(mut allocator, Box(
+        let corner = Box(
             min = mut box.vec3("min", -1000.0, 1000.0) orelse return,
             max = mut box.vec3("max", -1000.0, 1000.0) orelse return,
-        ))
+        )
+        if corner.min.x > corner.max.x or corner.min.y > corner.max.y or corner.min.z > corner.max.z {
+            return box.breaks("max", "be at or above min on every axis")
+        }
+        mut read.push(mut allocator, corner)
     }
     return Sidecar(
         id   = mut root.text("id") orelse return,
