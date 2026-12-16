@@ -35,6 +35,7 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - Windowed entry: `xvfb-run -a mise run run -- --frames 120` builds `src/darg.goose` with `goose build` and opens a real X window on software Vulkan for 120 frames, exit 0; `GOOSE_GFX_HEADLESS=1 goose run src/darg.goose -- --frames 30` also exits 0. Not seen on a physical display or with a physical gamepad, which this host lacks.
 - Checks: `.githooks/pre-commit` (enabled by `mise run setup`, which sets core.hooksPath) runs `mise run check` (goose check on both entry points, `goose format --check src`, `reuse lint`, `mise run pins`) and `dp check --staged`. Run by hand it exits 0 on a clean tree; with an unformatted `src/zz_bad.goose` `mise run check` exits 1; with one pin changed by a digit `mise run pins` fails. `reuse` 6.3.0 is pinned in mise.toml (pipx backend). The hook was not enabled in this worktree, since core.hooksPath lives in the repo's shared config; it was run directly.
 - CI: `.github/workflows/ci.yml` on pull_request and workflow_dispatch builds the pinned Goose and runs `mise run check` and `mise run test` on ubuntu-latest, with actions pinned by commit SHA and DARG_BUILD under $RUNNER_TEMP. It installs no system packages (the headless path needs none). Not yet run on GitHub: it runs when the lead opens the pull request.
+- Docs: PILLARS.md (five pillars, each with its why and the file that holds it), README.md (what darg is; setup, test, check, run) and AGENTS.md (dev-proc, commit trailers, the checks, build paths, bumping Goose; its one earlier line, to adhere to agent-herder.local.toml, is kept).
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -54,3 +55,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 toolchain pinned and built; first `goose run` of a package fetches it into GOOSE_HOME under /scratch
 - 2026-12-16 simulation core, input boundary, windowed and headless entry points in
+- 2026-12-16 checks, hook, CI workflow and docs in

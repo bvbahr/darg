@@ -1,0 +1,33 @@
+<!--
+SPDX-FileCopyrightText: Björn Roberg
+SPDX-License-Identifier: EUPL-1.2
+-->
+
+# darg
+
+A vehicle-physics playground in [Goose](https://github.com/aardappel/goose): a heavy 4x4 that should feel weighty and forgiving, driven on a proving ground. It is a prototype that is still choosing its stack; the rules it is held to are in [PILLARS.md](PILLARS.md), and how agents work on it is in [AGENTS.md](AGENTS.md).
+
+Linux only, for now.
+
+## Build, run and test
+
+You need `git`, `mise`, a C and C++ compiler, and `make`.
+
+```sh
+git clone --recurse-submodules <this repository>
+mise run setup     # pinned tools, the Goose submodule, the pre-commit hook; lists missing system packages
+mise run test      # the headless tests: CPU only, no display, no GPU
+mise run check     # typecheck, format check, licence lint, pins: what a pull request must pass
+mise run run       # build and open the window; -- --frames N stops after N frames
+```
+
+The first run builds the pinned Goose compiler and its packages, which takes a few minutes; later runs reuse them. The window needs SDL's system packages, which `mise run setup` lists (`toolchain/apt-packages.txt`). `W A S D` or the arrow keys push the box, and so do a gamepad's left stick and triggers.
+
+Builds and caches go under `/scratch/$USER/darg`, or under `DARG_BUILD` when that is set; nothing is written into the checkout.
+
+## Layout
+
+- `src/darg.goose` is the windowed entry point and `src/tests.goose` the headless one.
+- `content/` holds the tuning, which is loaded and validated at start.
+- `toolchain/goose` pins the compiler; each entry point pins its packages by commit.
+- `.work/` holds the project's plans, decisions and learnings (dev-proc).
