@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-H2GKZYCQLINLK324
 owner:
   - claude
@@ -58,15 +58,15 @@ DESIGN.md has the job, the pin file and the task; the task was run end to end fr
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: goosew v2026.6-4 cannot fetch Goose packages (`remote package sources are not yet supported`, `blessed packages are not yet supported`); only path imports resolve. darg's pinned-by-commit `import x from "github.com/...@sha"` therefore never builds under it unmodified, and a shadow or browser build needs a staging step (or goosew gaining package retrieval).
-- [ ] learning: goosew's `stdlib-web` physics is a pure-JS box-only engine with 18 of the C package's 502 `gs_phys_*` functions, no forces, joints or raycasts. darg's whole headless suite passes on it once a force is emulated (47 checks), but it is not Box3D, so it cannot stand in for the 4x4's physics or share its tuning.
-- [ ] learning: goosew's `--target c` emits C but does not build or link a package's CMake target (`undefined reference to 'gs_phys_create_world'`), and its Wasm host imports refuse by-value structs and handles (`host imports accept numeric, bool, slice and reference parameters only`); Box3D reaching the browser through goosew would need a hand-written `const T&` binding layer.
-- [ ] learning: source differences goosew shows in darg's own code: `float3` needs `import vec;` (tuning.goose), the web gfx has no gamepad (`gamepad_axis`, `AXIS_*`), and physics has no `apply_force_to_center`. The tuning, stepper and bindings tests (36 checks) run unchanged under Node 26.
+- [x] learning (L-BIZXPJFFMYXZBCET): goosew v2026.6-4 cannot fetch Goose packages (`remote package sources are not yet supported`, `blessed packages are not yet supported`); only path imports resolve. darg's pinned-by-commit `import x from "github.com/...@sha"` therefore never builds under it unmodified, and a shadow or browser build needs a staging step (or goosew gaining package retrieval).
+- [x] learning (L-BIZXPJFFMYXZBCET): goosew's `stdlib-web` physics is a pure-JS box-only engine with 18 of the C package's 502 `gs_phys_*` functions, no forces, joints or raycasts. darg's whole headless suite passes on it once a force is emulated (47 checks), but it is not Box3D, so it cannot stand in for the 4x4's physics or share its tuning.
+- [x] learning (L-BIZXPJFFMYXZBCET): goosew's `--target c` emits C but does not build or link a package's CMake target (`undefined reference to 'gs_phys_create_world'`), and its Wasm host imports refuse by-value structs and handles (`host imports accept numeric, bool, slice and reference parameters only`); Box3D reaching the browser through goosew would need a hand-written `const T&` binding layer.
+- [x] learning (L-42JVNNJKBDIE2DDE): source differences goosew shows in darg's own code: `float3` needs `import vec;` (tuning.goose), the web gfx has no gamepad (`gamepad_axis`, `AXIS_*`), and physics has no `apply_force_to_center`. The tuning, stepper and bindings tests (36 checks) run unchanged under Node 26.
 - [x] backlog: add the goosew shadow job (`toolchain/goosew`, `mise-tasks/shadow-wasm`, `.github/workflows/shadow-wasm.yml`).
-- [ ] learning: on main (`2af785a`) goosew v2026.6-4 also refuses S1's `content.goose` (`call requires an enclosing nonlocal return target` on `exception::throw` in guard-else bodies) and `render.goose` (`mat` has no `cz`), so the no-physics tests no longer build; the shadow run is fully red until goosew or darg moves.
-- [ ] backlog: B-6FX6H4Z5KAKNEGJ6 notes: record the goosew route (browser build through `stdlib-web` gfx and JS physics) beside the Emscripten route, with the physics gap above as the deciding factor; decide whether a browser sim must be Box3D.
-- [ ] backlog: try Box3D to Wasm bound as goosew host imports (route b above), a bounded spike, if the browser build proceeds.
-- [ ] backlog: when the W slice adds wheel joints, the shadow run will fail on them; decide then whether the sim keeps a physics-free test entry that goosew can run.
+- [x] learning (L-42JVNNJKBDIE2DDE): on main (`2af785a`) goosew v2026.6-4 also refuses S1's `content.goose` (`call requires an enclosing nonlocal return target` on `exception::throw` in guard-else bodies) and `render.goose` (`mat` has no `cz`), so the no-physics tests no longer build; the shadow run is fully red until goosew or darg moves.
+- [x] backlog (noted on B-6FX6H4Z5KAKNEGJ6): record the goosew route (browser build through `stdlib-web` gfx and JS physics) beside the Emscripten route, with the physics gap above as the deciding factor; decide whether a browser sim must be Box3D.
+- [x] backlog (B-HXWIJZNUNODZQZXX): try Box3D to Wasm bound as goosew host imports (route b above), a bounded spike, if the browser build proceeds.
+- [x] backlog (B-7ZC3ISYVL3LSBR6Y): when the W slice adds wheel joints, the shadow run will fail on them; decide then whether the sim keeps a physics-free test entry that goosew can run.
 
 ## Log
 - 2026-12-16 initialized
@@ -75,3 +75,5 @@ DESIGN.md has the job, the pin file and the task; the task was run end to end fr
 - 2026-12-16 shadow job added (workflow, pin, task); first local run all red on main (content.goose exceptions)
 - 2026-12-16 review fixes: Node pinned to 26.12.1, all four json files staged (derived from the tests' string literals), per-run temp dir, atomic verified fetch (mise-tasks/goosew-fetch), skipped runs, split cache restore/save, quoted globstar, fence newline
 - 2026-12-16 re-review (astra, FIX): the archive's folder is named for its digest, so another pin of the same tag cannot swap it under a reader; DESIGN.md matches the job
+- 2026-12-16 astra APPROVE on the third review; harvested
+- 2026-12-16 phase execute → finalize
