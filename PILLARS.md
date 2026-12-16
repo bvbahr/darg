@@ -38,7 +38,7 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | What is held | What enforces it |
 |---|---|
 | Every target compiles | `mise-tasks/compile`, `c3c -C build` over each target in `project.json` |
-| The simulation reaches no device, window, renderer, clock or file | `mise-tasks/boundary`, an allowlist of what `src/sim` may import, shown by `mise-tasks/boundary-test` |
+| The simulation reaches no device, window, renderer, clock or file | `mise-tasks/sim-symbols`: the simulation compiled alone, with only what its functions reach left by the linker, whose undefined C functions are an audited list and which keeps no forbidden module of the standard library, shown by `mise-tasks/sim-symbols-test`; `mise-tasks/boundary`, an allowlist of what `src/sim` may import that names the source line, shown by `mise-tasks/boundary-test`, is the quick first line |
 | The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
 | Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
 | Licences | `reuse lint` |
@@ -46,7 +46,7 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |
 | Format | `mise-tasks/format --check`, lmichaudel/c3fmt pinned in `toolchain/c3fmt.json` and configured by `.c3fmt`; `mise run format` formats |
 
-Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is a scan of the source and not the compiler's refusal. C3 has no formatter of its own, so the format check depends on a third-party one, built from its pinned commit with cmake and a C compiler; it is young (v0.3.3), wraps what it cannot fit badly, and `// c3fmt off` marks the few places that must stay as written. `dp check` runs in the local hook only.
+Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is held by what the compiled simulation reaches (a scan of C3's source cannot be complete: `@builtin` macros need no import, a module alias renames a path, a doc comment can hide what follows it) and quickened by a scan of the source, not by the compiler's refusal. C3 has no formatter of its own, so the format check depends on a third-party one, built from its pinned commit with cmake and a C compiler; it is young (v0.3.3), wraps what it cannot fit badly, and `// c3fmt off` marks the few places that must stay as written. `dp check` runs in the local hook only.
 
 ## Typed moddability: a mod states only what it changes
 

@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+#MISE description="Fail a change whose compiled simulation reaches a function outside the audited list: the clock, a file, the environment, a thread, a random seed"
+"""What enforces the simulation's boundary (D-F3G7J4PTL2L7V7IN) is what the compiled simulation reaches; `boundary`
+is the quicker first line that names the source line, and a scan of C3's source cannot be complete (a `@builtin`
+macro such as `rand` is visible without an import, a module alias renames what a path reaches, a doc comment hides
+what follows it from a scanner that reads it as code).
+
+The simulation's modules alone (src/sim, with the standard library they use, and nothing of app, input, view, loop or
+the tests) are compiled by the pinned c3c with nothing stripped, one section for each function and datum, and the
+compiler's builtins an error. Each function of the simulation is then a root, the rest is discarded by the linker as
+what no root reaches, and what is left must stay within the audited list:
+
+- the C functions the result leaves undefined (nm -D) must each be named in AUDITED_C, with why it is safe: a clock,
+  time, random, file, environment, thread or process function is not, and neither is any function not yet read;
+- the functions it keeps of the standard library may not belong to a module the simulation may not reach.
+
+Two things keep the reading honest: the panic function is replaced with one that returns nothing, since the standard
+library's own reaches the filesystem and the process to print a backtrace, and the simulation's panics are not its
+own reach; and the sections that run before main (`.init_array`) are not roots, as they register the whole library.
+The compiled code is the same whatever calls it: a macro that reaches the clock leaves a call to a clock function.
+
+Usage: sim-symbols [SIM_DIR [WORK_DIR]]   (default: src/sim, DARG_OUT/sim-symbols)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SIM_PREFIX = "darg.sim."
+
+# The pure functions of libm: the simulation computes with them.
+LIBM = (
+    "sin cos tan asin acos atan atan2 sinh cosh tanh exp exp2 log log2 log10 pow sqrt cbrt fmod floor ceil round trunc "
+    "fabs scalbn frexp ldexp hypot"
+).split()
+
+# The C functions the compiled simulation may leave undefined, each with why it is safe. A new entry is read through first.
+AUDITED_C = {
+    **{name: "a pure function of libm" for name in LIBM},
+    **{f"{name}f": "a pure function of libm" for name in LIBM},
+    "memcpy": "copies bytes in the caller's memory",
+    "memmove": "copies bytes in the caller's memory",
+    "memset": "fills bytes in the caller's memory",
+    "memcmp": "compares bytes in the caller's memory",
+    "bcmp": "compares bytes in the caller's memory",
+    "malloc": "allocation, for the allocators the simulation is given",
+    "calloc": "allocation, for the allocators the simulation is given",
+    "realloc": "allocation, for the allocators the simulation is given",
+    "free": "allocation, for the allocators the simulation is given",
+    "posix_memalign": "allocation, for the allocators the simulation is given",
+    "__tls_get_addr": "the address of a thread-local variable (the temporary allocator), which reads no thread's state",
+}
+
+# The standard library's functions the simulation may not keep, by symbol prefix: the modules `boundary` names as
+# roots, as the compiler names their symbols. std.io's formatter is not here: formatting into a buffer is pure,
+# and it is what std::core::string is built on; its files are.
+FORBIDDEN_KEPT = {
+    "std.io.file.": "the filesystem",
+    "std.io.File.": "the filesystem",
+    "std.io.os.": "the filesystem",
+    "std.io.path.": "the filesystem",
+    "std.os.": "the operating system",
+    "std.time.": "the clock",
+    "std.net.": "the network",
+    "std.thread.": "threads",
+    "std.math.uuid.": "the clock (generate_v7)",
+    "std.math.random.": "a seed from the clock",
+    "std.core.env.": "the environment",
+    "libc.": "the C library",
+    "sdl3.": "a device or the window (SDL3)",
+    "opengl.": "the renderer (OpenGL)",
+    "darg.app.": "the window and the devices",
+    "darg.view.": "the renderer's side",
+    "darg.input.": "the input side of the command boundary",
+    "darg.loop.": "the frame loop",
+}
+
+# Replaces the standard library's panic function, which prints a backtrace through the filesystem and the process.
+PANIC_STUB = """module sim_check;
+
+fn void panic(String message, String file, String function, int line, String fmt, any[] args)
+{
+	while (true) {}
+}
+"""
+VERSION_SCRIPT = "{\n  global: darg.sim.*;\n  local: *;\n};\n"
+SECTIONS_BEFORE_MAIN = ["--wildcard", "-R", ".init_array*", "-R", ".fini_array*", "-R", ".ctors*", "-R", ".dtors*", "-R", ".preinit_array*"]
+
+
+def run(command, **options):
+    return subprocess.run(command, capture_output=True, text=True, **options)
+
+
+def symbols(command, kinds) -> list:
+    """The names nm prints whose type letter is one of `kinds`."""
+    found = []
+    for line in run(command, check=True).stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and fields[-2] in kinds:
+            found.append(fields[-1].split("@")[0])
+    return found
+
+
+def link(sim: Path, work: Path) -> Path:
+    """The simulation compiled alone and linked so that only what its functions reach is left; a refusal is printed."""
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    (work / "panic.c3").write_text(PANIC_STUB)
+    (work / "exports.map").write_text(VERSION_SCRIPT)
+    project = {
+        "langrev": "1",
+        "version": "0.0.1",
+        "cpu": "generic",
+        # Unoptimised, which also keeps every call a call (and compiles in a few seconds, not fifteen).
+        "opt": "O0",
+        "strip-unused": False,
+        "function-sections": True,
+        "data-sections": True,
+        "sources": [f"{sim.resolve()}/**", str(work / "panic.c3")],
+        "targets": {"sim": {"type": "static-lib"}},
+    }
+    (work / "project.json").write_text(json.dumps(project, indent=2))
+    built = run(
+        ["c3c", "--path", str(work), "build", "sim", "--warn-builtin=error", "--panicfn", "sim_check::panic", "--no-headers"]
+        + ["--obj-out", str(work / "obj"), "--keep-obj", "--build-dir", str(work / "build"), "--output-dir", str(work / "out")],
+        cwd=ROOT,
+    )
+    if built.returncode != 0:
+        print(f"sim-symbols: the simulation does not compile alone:\n{built.stdout}{built.stderr}", file=sys.stderr)
+        sys.exit(1)
+    objects = sorted((work / "obj").glob("*.o"))
+    if len(objects) != 1:
+        print(f"sim-symbols: expected one object of the simulation, found {len(objects)} in {work / 'obj'}", file=sys.stderr)
+        sys.exit(1)
+    stripped = work / "stripped.o"
+    run(["objcopy", *SECTIONS_BEFORE_MAIN, str(objects[0]), str(stripped)], check=True)
+    library = work / "sim.so"
+    result = run(["ld", "-shared", "--gc-sections", f"--version-script={work / 'exports.map'}", "-o", str(library), str(stripped)])
+    if result.returncode != 0:
+        print(f"sim-symbols: linking the simulation failed:\n{result.stderr}", file=sys.stderr)
+        sys.exit(1)
+    return library
+
+
+def problems(library: Path):
+    roots = [s for s in symbols(["nm", "--defined-only", str(library)], "TW") if s.startswith(SIM_PREFIX)]
+    if not roots:
+        yield f"no function of {SIM_PREFIX}* is in the linked simulation: the check read nothing of it"
+    for name in sorted(set(symbols(["nm", "-D", "--undefined-only", str(library)], "UwvV"))):
+        if name not in AUDITED_C:
+            yield f"the compiled simulation calls {name}, which is not an audited C function (AUDITED_C in mise-tasks/sim-symbols)"
+    for name in sorted(set(symbols(["nm", "--defined-only", str(library)], "tTwW"))):
+        for prefix, why in FORBIDDEN_KEPT.items():
+            if name.startswith(prefix):
+                yield f"the compiled simulation keeps {name}, which reaches {why}"
+
+
+def main(argv) -> int:
+    sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
+    work = Path(argv[1]) if argv[1:] else Path(os.environ["DARG_OUT"]) / "sim-symbols"
+    library = link(sim, work)
+    found = list(problems(library))
+    for line in found:
+        print(f"sim-symbols: {line}")
+    return 1 if found else 0
+
+
+sys.exit(main(sys.argv[1:]))

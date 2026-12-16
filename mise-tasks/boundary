@@ -10,6 +10,9 @@ Every compiled suffix is read (.c3, .c3i and .c3t), compiler builtins and foreig
 module under darg::sim may be declared only by the file of that name in src/sim, so a file placed elsewhere cannot
 join the simulation, nor redeclare an audited module.
 
+This is the quick first line, which names the source line. A scan of C3's source cannot be complete, so what holds the
+boundary is `sim-symbols`, which reads what the compiled simulation reaches.
+
 Usage: boundary [SIM_DIR [ELSEWHERE_DIR ...]]
 Default: src/sim, with every other directory of src as the ones that may not declare a simulation module.
 """
@@ -58,13 +61,17 @@ BANNED_SYNTAX = (
     (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
     (re.compile(r"\$\$[A-Za-z_]+"), "a compiler builtin ($$name), which can read the clock or the system"),
     (re.compile(r"\$eval\w*"), "$eval and $evaltype name what they use in a string, which no scan of the source can read"),
+    (re.compile(r"=\s*module\b"), "a module alias renames what a path reaches, so no path can be read by its name"),
+    (re.compile(r"\b(?:rand|rand_in_range|rnd)\b"), "rand, rand_in_range and rnd are @builtin macros of std::math::random, seen without an import, that seed from the clock"),
     (re.compile(r"\$exec\b"), "$exec runs a program at compile time"),
     (re.compile(r"\$embed\b"), "$embed reads a file at compile time"),
     (re.compile(r"\$include\b"), "$include reads a file at compile time"),
 )
 
-IMPORT = re.compile(r"^\s*import\s+([^;]+);", re.MULTILINE)
-MODULE = re.compile(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_\s:]*)", re.MULTILINE)
+# A declaration may follow another on its line (`module darg::sim::x; import libc;`), so none is anchored to a line's start.
+IMPORT = re.compile(r"\bimport\s+([^;]+);")
+# A module declaration begins the file or follows a `;` or a `}`; `module` after an `=` is an alias of a module, refused below.
+MODULE = re.compile(r"(?:\A|(?<=[;}]))\s*module\s+([A-Za-z_][A-Za-z0-9_\s:]*)")
 # C3 lexes `::` as a token of its own, so `uuid :: generate_v7` and a path broken over lines are the same path.
 CHAIN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)+")
 
@@ -97,6 +104,13 @@ def blank(text: str) -> str:
                     j += 1
             out.append(re.sub(r"[^\n]", " ", text[i:j]))
             i = j
+        elif two == "<*":
+            # A doc comment is prose, which may hold an apostrophe, except for its contracts (`@require x > 0`), which are code.
+            end = text.find("*>", i + 2)
+            body = text[i + 2 :] if end < 0 else text[i + 2 : end]
+            kept = [blank(line) if line.lstrip().startswith("@") else re.sub(r"[^\n]", " ", line) for line in body.split("\n")]
+            out.append("  " + "\n".join(kept) + ("" if end < 0 else "  "))
+            i = n if end < 0 else end + 2
         elif text[i] in "\"'`":
             quote, j = text[i], i + 1
             while j < n and text[j] != quote:
@@ -134,7 +148,7 @@ def sim_modules(directory: Path) -> dict:
 
 def sim_file_problems(file: Path, code: str):
     """Every module a simulation file declares must be darg::sim::<its name>, and it must declare one."""
-    declared = [(squeezed(m.group(1)), line_of(code, m.start())) for m in MODULE.finditer(code)]
+    declared = [(squeezed(m.group(1)), line_of(code, m.start(1))) for m in MODULE.finditer(code)]
     if not declared:
         yield 1, f"declares no module; a file here is the module {SIM}::{file.stem}"
     for module, line in declared:
@@ -196,9 +210,9 @@ def elsewhere_problems(file: Path):
     for match in MODULE.finditer(code):
         module = squeezed(match.group(1))
         if under(module, SIM):
-            yield line_of(code, match.start()), f"declares {module}, a module of the simulation, outside src/sim"
+            yield line_of(code, match.start(1)), f"declares {module}, a module of the simulation, outside src/sim"
         elif not under(module, "darg"):
-            yield line_of(code, match.start()), f"declares {module}, a module outside darg:: that could replace an audited one"
+            yield line_of(code, match.start(1)), f"declares {module}, a module outside darg:: that could replace an audited one"
 
 
 def main(argv):

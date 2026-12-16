@@ -17,6 +17,8 @@ CLEAN = """module darg::sim::probe;
 import std::math;
 // import sdl3; sdl3::getTicksNS() in a comment is prose
 const String WORDS = "std::io::file::open and sdl3::init in a string";
+<* Doubles x; it's pure, and std::time::now is not used.
+   @require x > 0 *>
 fn float double_it(float x) => math::sqrt(x * 2.0f);
 """
 
@@ -50,6 +52,12 @@ CASES = [
     ("a module imported with its tokens apart", {"probe.c3": probe("fn void f() {}", "import std :: time;")}, {}, "std::time"),
     ("a name evaluated from a string", {"probe.c3": probe('fn void f() { $eval("uuid::generate_v7")(); }', "import std::math;")}, {}, "$eval"),
     ("a type named by a string", {"probe.c3": probe('alias T = $evaltype("Foo");')}, {}, "$eval"),
+    ("a seed from the clock through an unqualified @builtin", {"probe.c3": probe("fn int f() => rand(10);", "import std::math;")}, {}, "rand"),
+    ("the C library imported on the module's own line", {"probe.c3": "module darg::sim::probe; import libc;\nfn void f() {}\n"}, {}, "libc"),
+    ("a module alias of the C library", {"probe.c3": probe("alias mem = module libc;\nfn long f() => (long)mem::clock();", "import std::math;")}, {}, "module alias"),
+    ("the clock behind a doc comment's apostrophe", {"probe.c3": probe("<* Here's a timestamp. *>\nfn void f() { uuid::generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("the clock in a doc comment's contract", {"probe.c3": probe("<* Here's one.\n   @require uuid::generate_v7() != 0 *>\nfn void f() {}", "import std::math;")}, {}, "std::math::uuid"),
+    ("a module declared on a line after another declaration, outside src/sim", {"probe.c3": CLEAN}, {"intruder.c3": "module darg::view::x; module darg :: sim :: intruder;\n"}, "outside src/sim"),
     ("a seed from the clock", {"probe.c3": probe("fn void f() { random::seeder(); }", "import std::math;")}, {}, "std::math::random"),
     ("a foreign function", {"probe.c3": probe("extern fn long clock() @cname(\"clock\");")}, {}, "foreign"),
     ("a file at compile time", {"probe.c3": probe("const char[*] X = $embed(\"/etc/passwd\");")}, {}, "$embed"),

@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,8 +73,8 @@ def binary() -> Path:
     CACHE.mkdir(parents=True, exist_ok=True)
     temporary = BUILD / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
-    # Unique to this process, so no other build's rm or rename can touch it.
-    own = CACHE / f".building-{key}-{os.getpid()}"
+    # Made new by the operating system, so no other build, in this namespace of process ids or another, shares it.
+    own = Path(tempfile.mkdtemp(prefix=f".building-{key}-", dir=CACHE))
     try:
         build(wanted, own, {**os.environ, "TMPDIR": str(temporary)})
         try:

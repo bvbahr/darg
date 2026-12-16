@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Typecheck every target, check the format, the boundary, SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
+#MISE description="Typecheck every target, check the format, the boundary (scanned and compiled), SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -12,6 +12,8 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/format-test"
 "$tasks/boundary"
 "$tasks/boundary-test"
+"$tasks/sim-symbols"
+"$tasks/sim-symbols-test"
 "$tasks/pins"
 "$tasks/pins-test"
 "$tasks/sdl3"
