@@ -1,0 +1,54 @@
+---
+phase: initialize
+parent: U-VZCXZTHN4IJ3PDPF
+owner:
+  - BR
+  - claude
+created: 2026-12-16
+success_criteria:
+  - 'The course on this branch (content/course, nine files) is JSON content of static boxes, hulls and profiles, read whole at load through the line''s content reader with no file access on the simulation''s side; a headless test refuses one mutation of the fixture course per rule of the format (DESIGN.md, Content), each message naming the file, the record and the cause, and the shipped course loads'
+  - 'It is built through B''s binding into the simulation''s Box3D world, made by W''s world constructor: one body per element, target and prop, named by its record''s id (a paved region''s by its first), every drawn hull corner on its body''s within f32 rounding, and every drawn paved-region triangle probed by a ray that hits it there, facing that way, of that material'
+  - 'It has run-up and braking space, slopes, bumps, kerbs, edges, patches of different grip and named, repeatable start points: each start is refused at load unless ground lies within 2 mm below it, level within 3 degrees, with the envelope clear of every element; a census ray every metre finds ground everywhere on the base and no two surfaces of different materials within 1 mm in height'
+  - 'Surface grip follows D-G56RCNKVLOCELJNC: a cube of friction 1.0 slid at 8 m/s stops within 10 % of v^2 / (2 mu g) on the dry, wet, loose, ice and dirt slabs, mu the surface''s factor; cubes dropped on every element''s exposed top rest within 8 mm on the flat, never pass below a surface, hold where tan of the slope is under 0.8 mu and slide 1 m or more where it is over 1.25 mu, with at least one element in each of the two'
+  - 'Each paved region is one closed static mesh whose seams share their vertices (D-PZVM2FTP3H7WUILL), a profile flush against a region is joined into it and any other contact refused at load (D-7RFQ2PGYNX7YMBXQ), and a 0.375 m sphere rolling at 14 m/s crosses every butt seam and joined toe of the lanes fixture and the shipped course with its clearance changing by at most 3 mm after settling'
+  - 'Scripted targets are kinematic bodies whose pose is a pure function of the step count, turning in place at waypoints by at most pi/8 a step: their paths are timed against hand values, the body stays within 1 mm and 0.004 rad of its drawn pose through quarter and half turns, a struck cube is moved more than 1 m from its drop point, and two simulations stepped alike end with identical target, prop and cube poses'
+  - 'A part''s optional props array authors dynamic bodies (an element''s shape, material, placement and repeat, exactly one of mass or density), refused by name when malformed; props are built after the targets, weigh what was authored, settle under 1 mm in 3 s, are pushed by a moving target, and reset to their authored pose at rest and awake, also from asleep (D-YSJDWFH3TAOY6YOA); the shipped prop yard carries them'
+  - 'The simulation owns the course''s one Box3D world for its lifetime and records every moving body''s pose with full rotation each step; a body is drawn between its last two poses by the stepper''s alpha, held by a headless test on a thrown, spinning prop at alpha 0, 0.5 and 1 against the body''s transforms read around the step'
+  - 'A free camera, view state behind its own command and bindings, flies, jumps to the starts and home and rides with a target, so the course is inspected without a vehicle; headless tests hold its maths and bindings, and the boundary checks keep it and its bindings out of src/sim'
+  - 'Render checks under Mesa''s software GL, their frames never published: far gridded ground averages its cells'' mean with its squares straying under 1 % (no moire), the grid matches the lines'' counted share pixel by pixel within 0.006 on ground and on a wall lying in a grid plane, the course draws over the background, and a prop is drawn at its simulated pose; screenshots of the start, the jumps, the rough lanes, the rollover rig and a moving target are judged by eye on dert'
+  - 'Every pull request merges into c3 with the C3 CI job green after an independent review, and a learning records the slice''s evidence on the five dimensions, saying for each finding whether C3 or a library causes it (D-UJCKJY3HR4YHVRY7)'
+---
+
+# slice/proving-ground
+
+## Purpose
+Give the 4x4 a hand-built course near the origin to be driven and judged on (D-DD5YX23AM4W3IDTS), inspectable with no vehicle, and give the simulation the Box3D world, per-body poses and interpolation that S4 builds the vehicle on.
+
+## Scope
+In: the course format, its loader and refusals over the content already here; paving, joined toes and the closure check; building the course into the simulation's Box3D world, whose lifetime, pose records and interpolation this slice owns; scripted targets; dynamic props and their reset; the stand-in moved into the world; the Box3D calls those need, added to B's binding; the free camera and its bindings; drawing the course, targets and props; the grid's render checks; headless tests.
+Out: the physics import boundary, the world settings and the friction rule (W's first PR); the render contract's meshes, colour, mirroring, blending and framebuffer (S2's first PR); a reset command or key (S4); the vehicle; heightfields and authored meshes (milestone 2); lifting the joined-toe refusals (B-RSUB5NUEFPE6MT23) and snapping vertices to a grid (B-PPGYUJYCLSZDUCAZ).
+
+## Context & constraints
+- The Goose S3 is the authority for what is carried (milestone PLAN.md, S3 and Sources): `git show 45bd338^:.work/slice/U-QF2JELBWUYJK2ZYU-proving-ground/DESIGN.md` and `STATE.md`, its tasks grid moire, dynamic props and ramp-toe seam, and its tests at d4e4fb3. Pomar's S3 (`git show fa31fcd^:.work/slice/U-4I7722ARMW3ULA7G-proving-ground/DESIGN.md`) and its records are inputs, not constraints.
+- Already on this branch: the shipped course and its fixtures (content/course, fixtures/course, lanes, paving, turns), the look with the free camera's section and the grid's line width (content/look.json), S1's content reader (src/sim/content.c3), pose with full rotation (src/sim/pose.c3), the stepper's alpha, the follow camera and the filtered grid shader (src/app/render.c3) with no render check holding it yet.
+- B's binding is on origin/c3-b-box3d-binding (src/physics, src/tests/physics_step.c3); W is in design; S2's design (U-ZIFGFO2FHLQZ444Y) owns the render contract's extension, and its first pull request is what S3 draws with.
+- No threshold of the Goose S3 changes: a figure that depends on the tyre rule or the game's 240 Hz step is a prediction recomputed beside its threshold (milestone PLAN.md, "What parity fixes").
+- Each divergence between the Goose and pomar lines that shapes S3 goes to the owner (D-5JO7DWGY6YPT64RZ); DESIGN.md lists them, and no pull request starts on one before its ruling.
+
+## Next
+Design written (DESIGN.md) for review. Then the owner rules the divergences DESIGN.md lists, and the unit moves to execute.
+
+## Evidence
+<!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+## Harvest
+<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
+     - [ ] decision: …   → record decision
+     - [ ] learning: …   → record learning
+     - [ ] backlog: …    → record backlog
+     - [ ] process: …    → retrospective (change the process, or drop it)
+-->
+
+## Log
+- 2026-12-16 initialized
+- 2026-12-16 Design written: the course over the content already here, the world and its poses as S4's base, seven pull requests, four divergences for the owner
