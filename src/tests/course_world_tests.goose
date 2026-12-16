@@ -424,8 +424,10 @@ fn seams_are_level(t: tuning::Tuning, c: const course::Course&) {
     roll(t, world, "from the run-up onto the ice lane", float3 { -4.0, 0.0, -4.0 }, frame::FORWARD, 6.0);
     roll(t, world, "across the four lanes", float3 { 9.5, 0.0, 20.0 }, frame::RIGHT, 13.0);
     // The kicker has an approach slab of its own, as the course's jumps do: Box3D rests a wheel on a
-    // mesh one slop higher than on a hull, so a paved region's edge drops onto a hull's toe by 5 mm.
+    // mesh one slop higher than on a hull, so a paved region's edge dropped onto a hull's toe by 5 mm.
     roll(t, world, "from the kicker's approach onto its toe", float3 { 15.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
+    // The other kicker's toe is at the end of a lane, which paving joins into the lane's mesh.
+    roll(t, world, "from a lane's end onto a kicker's toe", float3 { 8.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
 }
 
 // The same over the shipped course's own seams: the straight, the skid pad's tiles, the rollover

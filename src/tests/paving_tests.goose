@@ -30,6 +30,7 @@ fn run() {
     harness::check("paving: the lanes fixture paves", paving::pave(lanes, p).len == 0);
     the_lanes_are_one_region(lanes, p);
     regions_are_closed_slabs("the lanes fixture", lanes, p);
+    profiles_are_joined_flush();
 
     var turned = course::Course { .. };
     harness::check("paving: the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
@@ -50,11 +51,48 @@ fn run() {
     regions_are_closed_slabs("the shipped course", shipped, p);
 }
 
-// The run-up and the four lanes meet edge to edge at one height; the dirt under them, the kicker's
-// approach, which touches none, and the kicker, which is no box, stay alone.
+// The run-up and the four lanes meet edge to edge at one height, and the kicker at the end of the dry
+// lane is joined into them; the dirt under them, the other kicker's approach, which touches none, and
+// that kicker, which meets only that, stay alone.
 fn the_lanes_are_one_region(c: const course::Course&, p: const paving::Paving&) {
-    harness::check(str("paving: the lanes fixture's one region is its run-up and lanes: ", members(c, p)),
-                   p.regions.len == 1 && members(c, p) == "run_up lane_dry lane_wet lane_loose lane_ice ");
+    harness::check(str("paving: the lanes fixture's one region is its run-up, lanes and lane kicker: ", members(c, p)),
+                   p.regions.len == 1 && members(c, p) == "run_up lane_dry lane_wet lane_loose lane_ice lane_kicker ");
+}
+
+// The lanes fixture's lane kicker, as written, is joined into the lane's region; written another way
+// it is refused, rather than left a hull against the mesh, which a wheel would drop 5 mm onto.
+fn profiles_are_joined_flush() {
+    let kicker = "\"points\": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]";
+    refuses_kicker("a profile's face is not as thick as the region", kicker,
+                   "\"points\": [[-6.0, -0.38], [0.0, -0.38], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]",
+                   "reaches -0.38 m, but the slab's bottom is at -0.48");
+    refuses_kicker("a profile's face is not vertical", kicker,
+                   "\"points\": [[-5.5, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [8.0, 0.0, 46.0]",
+                   "is not vertical");
+    refuses_kicker("a profile's face hangs over the region's edge", kicker,
+                   "\"points\": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },\n      \"position\": [9.5, 0.0, 46.0]",
+                   "only 1.5 m of it stands against the region's edge");
+}
+
+// Loads the lanes fixture with the lane kicker's `from` replaced by `to`, and expects it refused with
+// an error naming `mentions`.
+fn refuses_kicker(name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
+    var applied = true;
+    fn mutated(path: const u8[:], text: u8[>..]&) -> bool {
+        guard read_file(path, text) else { return false; }
+        guard path == "src/tests/fixtures/lanes/lanes.json" else { return true; }
+        var once: u8[>..] = [];
+        applied = applied && find(text, from) >= 0;
+        format_replaced(once, text, from, to);
+        text.clear();
+        text.append(once);
+        return true;
+    }
+    var c = course::Course { .. };
+    let err = course_load::load("src/tests/fixtures/lanes/", "course.json", c, mutated);
+    harness::check(str("paving: ", name, ": the mutation applies"), applied);
+    harness::check(str("paving: ", name, ": refused naming ", mentions), find(err, mentions) >= 0);
+    if find(err, mentions) < 0 { print("     got: ", err); }
 }
 
 // The ids of the elements in any region, each followed by a space.
@@ -86,8 +124,30 @@ fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: cons
         }
         // Each slab's top as its volume over its height in the world, whichever way it is turned.
         var written: f32 = 0.0;
+        // A joined profile adds its own level faces, and not to the slabs' sums.
+        var extra_tops:    f32 = 0.0;
+        var extra_bottoms: f32 = 0.0;
         for m in r.member_count {
             let e = c.elements[p.members[r.first_member + m]];
+            if e.shape.kind == course::Kind.Profile {
+                let corners = paving::solid(c, e);
+                var inside = float3_0;
+                for q in corners { inside += q / corners.len as f32; }
+                for face in corners.len / 2 + 2 {
+                    let outline = paving::face_outline(corners, corners.len / 2, face);
+                    // The face's area vector, turned to point out of the solid.
+                    var n = float3_0;
+                    var middle = float3_0;
+                    for k in outline.len {
+                        n += cross(outline[k], outline[(k + 1) % outline.len]);
+                        middle += outline[k] / outline.len as f32;
+                    }
+                    if dot(n, middle - inside) < 0.0 { n = -n; }
+                    if n.y >= LEVEL * length(n) { extra_tops += length(n) / 2.0; }
+                    if -n.y >= LEVEL * length(n) { extra_bottoms += length(n) / 2.0; }
+                }
+                continue;
+            }
             var h = float3_0;
             var high: f32 = -course::MAX_EXTENT;
             var low:  f32 = course::MAX_EXTENT;
@@ -106,7 +166,8 @@ fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: cons
             if n.y >= LEVEL * length(n) { tops += length(n) / 2.0; }
             if -n.y >= LEVEL * length(n) { bottoms += length(n) / 2.0; }
         }
-        if (abs(tops - written) > AREA_SHARE * written || abs(bottoms - written) > AREA_SHARE * written)
+        if (abs(tops - written - extra_tops) > AREA_SHARE * written
+            || abs(bottoms - written - extra_bottoms) > AREA_SHARE * written)
            && misplaced.len == 0 {
             misplaced.append(str("the region of ", first, ": tops ", tops, " m2 and bottoms ", bottoms, " m2, not ",
                                  written, " m2"));
