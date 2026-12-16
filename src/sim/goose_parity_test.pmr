@@ -5,9 +5,11 @@
 import "std/math32"
 import "content/car_spec"
 import "sim/brake_fixture"
+import "sim/bump_fixture"
 import "sim/car"
 import "sim/drive_fixture"
 import "sim/goose_car_fixture"
+import "sim/grip_change_fixture"
 import "sim/landing_fixture"
 import "sim/obstacle_fixture"
 import "sim/overlap_fixture"
@@ -16,6 +18,7 @@ import "sim/scenario_fixture"
 import "sim/shape_fixture"
 import "sim/stability_fixture"
 import "sim/tilt_fixture"
+import "sim/turn_fixture"
 import "sim/workers_fixture"
 
 // The Goose box car weighs 1785 kg on a tyre of 0.78 and at 35 degrees of inner lock turns its inner wheel by exactly that.
@@ -166,4 +169,32 @@ import "sim/workers_fixture"
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc tilt_fixture::tips_where_the_mass_says(#alloc goose_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Record)
+}
+
+// ---- W5 to W7 -----------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_goose_w5_steering_and_cornering_are_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc turn_fixture::locks_at_standstill(vehicle, scenario_fixture::Mode.Record)
+    #alloc turn_fixture::follows_the_bicycle(vehicle, scenario_fixture::Mode.Record)
+    #alloc turn_fixture::slides_at_the_limit(vehicle, scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_goose_w6_bumps_are_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc bump_fixture::takes_a_ridge_at_a_walk(vehicle, scenario_fixture::Mode.Record)
+    #alloc bump_fixture::meets_its_stop_at_speed(vehicle, scenario_fixture::Mode.Record)
+    #alloc bump_fixture::crosses_two_diagonal_steps(vehicle, scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_goose_w7_grip_change_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc grip_change_fixture::crosses_a_patch(vehicle, scenario_fixture::Mode.Record)
+    #alloc grip_change_fixture::loses_grip_at_a_set_time(vehicle, scenario_fixture::Mode.Record)
 }

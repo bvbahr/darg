@@ -4,7 +4,6 @@
 //
 // A ridge is a static box laid on the ground across the track. Every figure a bound is made of is the car's own: the stroke's
 // end is the spring's stop, the load share the springs' sag, the static height and travel what the car stood at before it.
-import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
@@ -183,21 +182,6 @@ fn crossings_of(trace: Array[scenario_fixture::Sample], static_height: f32, firs
     return crossings
 }
 
-fn all_finite(trace: Array[scenario_fixture::Sample]) -> bool {
-    for sample in trace {
-        if not scenario_fixture::is_finite(sample) {
-            return false
-        }
-        for place in suspension::PLACES {
-            let state = sample.wheels[int(place)]
-            if not math32::is_finite(state.travel + state.off_line + state.hub.y) {
-                return false
-            }
-        }
-    }
-    return true
-}
-
 fn worst_pitch(trace: Array[scenario_fixture::Sample], first: int, last: int) -> f32 {
     let mut worst: f32 = 0.0
     for index in first..(last + 1) {
@@ -305,7 +289,7 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
     let mut report = scenario_fixture::Report.begin(mode)
     let crossing = Crossing.of(trace, ridge)
     scenario_fixture::check(&mut report, "W6.2 the wheels meet the ridge", crossing.found)
-    scenario_fixture::check(&mut report, "W6.2 every state is finite", all_finite(trace))
+    scenario_fixture::check(&mut report, "W6.2 every dynamic state of every sample is finite", scenario_fixture::all_finite(trace))
 
     let mut upper: f32 = 1.0e9
     let mut most: f32  = -1.0e9
@@ -334,19 +318,26 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
 // ---- W6 run 3, crossed ground ------------------------------------------------------------------------------------------------
 
 let CROSS_SPEED: f32   = 2.0
-let CROSS_NEAR: f32    = 8.0
-let CROSS_LENGTH: f32  = 3.0
-let CROSS_RUN: f32     = 9.0
+let CROSS_NEAR: f32    = 12.0
+let CROSS_RUN: f32     = 10.0
 let STEP_ASSERTED: f32 = 0.06
 let STEP_RECORDED: f32 = 0.15
 // A wheel keeps a tenth of its static load at the least, and the car does not tilt more than six degrees.
 let LOAD_KEPT: f32 = 0.10
 let TILT_MOST: f32 = 6.0
-// The step is under both wheels once each hub has risen by nine tenths of it.
-let LIFTED_SHARE: f32 = 0.9
 
-// A step `height` high under the front-left and rear-right wheels' paths, each `CROSS_LENGTH` long: the rear one begins a
-// wheelbase behind the front one's, so that the car's two wheels meet theirs together.
+// The rear step is on the right wheels' line, so the front-right wheel meets it a wheelbase of road before the rear-right one
+// does, and is off it before the front-left wheel reaches its own step only if the step is shorter than the wheelbase less a
+// tyre's width on either side. A third of the wheelbase leaves the car about half a second to settle from it, and the run
+// asserts that it had at least this long.
+let FRONT_RIGHT_SETTLES: f32 = 0.3
+
+fn step_length(spec: *car_spec::CarSpec) -> f32 {
+    return car_spec::wheelbase(spec) / 3.0
+}
+
+// A step `height` high under the front-left and rear-right wheels' paths, each `step_length` long: the rear one begins a
+// wheelbase behind the front one's, so that the car's two diagonal wheels meet theirs together.
 struct Steps {
     left_front: box3d::ShapeId,
     right_rear: box3d::ShapeId,
@@ -355,69 +346,120 @@ struct Steps {
 #alloc fn lay_steps(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, height: f32, friction: f32) -> Steps {
     let track     = spec.axles.half_track
     let wheelbase = car_spec::wheelbase(spec)
-    let half      = vecmath::Vec3(0.3, 0.5 * height, 0.5 * CROSS_LENGTH)
+    let length    = step_length(spec)
+    let half      = vecmath::Vec3(0.3, 0.5 * height, 0.5 * length)
     return Steps(
-        left_front = #alloc scenario_fixture::add_slab(world, vecmath::Vec3(track, 0.5 * height, CROSS_NEAR + (0.5 * CROSS_LENGTH)), half, friction),
-        right_rear = #alloc scenario_fixture::add_slab(world, vecmath::Vec3(-track, 0.5 * height, CROSS_NEAR - wheelbase + (0.5 * CROSS_LENGTH)), half, friction),
+        left_front = #alloc scenario_fixture::add_slab(world, vecmath::Vec3(track, 0.5 * height, CROSS_NEAR + (0.5 * length)), half, friction),
+        right_rear = #alloc scenario_fixture::add_slab(world, vecmath::Vec3(-track, 0.5 * height, CROSS_NEAR - wheelbase + (0.5 * length)), half, friction),
     )
 }
 
-// Whether a wheel is over its step, by its hub's rise from where it stood.
-fn lifted(sample: scenario_fixture::Sample, reference: scenario_fixture::Sample, place: suspension::Place, height: f32) -> bool {
-    return (sample.wheels[int(place)].hub.y - reference.wheels[int(place)].hub.y) >= (LIFTED_SHARE * height)
-}
-
-fn both_lifted(sample: scenario_fixture::Sample, reference: scenario_fixture::Sample, height: f32) -> bool {
-    return lifted(sample, reference, suspension::Place.FrontLeft, height) and lifted(sample, reference, suspension::Place.RearRight, height)
-}
-
-fn either_lifted(sample: scenario_fixture::Sample, reference: scenario_fixture::Sample, height: f32) -> bool {
-    return lifted(sample, reference, suspension::Place.FrontLeft, height) or lifted(sample, reference, suspension::Place.RearRight, height)
-}
-
-// The suspension's estimate of a wheel's load as a share of its static load, which is its corner's sprung mass and the tyre's.
-fn load_share(spec: *car_spec::CarSpec, gravity: f32, place: suspension::Place, state: wheel::WheelState) -> f32 {
+// A wheel's load as a share of its static load, which is its corner's sprung mass and the tyre's weight.
+fn load_share(spec: *car_spec::CarSpec, gravity: f32, place: suspension::Place, load: f32) -> f32 {
     let corner = suspension::Corner.derive(spec, place, gravity)
-    return state.load_estimate / ((corner.sprung_kg + spec.tyre.mass_kg) * gravity)
+    return load / ((corner.sprung_kg + spec.tyre.mass_kg) * gravity)
 }
 
-// The steady part of a crossing is this long after both diagonal wheels are over their steps, which the car rocks to.
-let ROCKING_SECONDS: f32 = 0.5
+fn on_a_step(state: wheel::WheelState, steps: Steps) -> bool {
+    return wheel::bears_on(state, steps.left_front) or wheel::bears_on(state, steps.right_rear)
+}
 
-// What a crossing of two diagonal steps did to the load of each wheel, from the suspension's estimate where it is valid.
+// The steady part of a crossing is this long after both diagonal wheels are on their steps, which the car rocks to.
+let ROCKING_SECONDS: f32 = 0.4
+
+// What each wheel bore on over a crossing, from the wheels' own contacts with the two steps, not from where a hub was.
+struct Occupancy {
+    reference_clear: bool,   // no wheel bore on a step up to the reference sample, which the shares and the hubs are taken from
+    over:            bool,   // whether a diagonal wheel bore on its step at all
+    first:           int,    // the first sample in which the front-left or the rear-right wheel bore on its step
+    last:            int,    // the last
+    others_clear:    bool,   // neither the front-right nor the rear-left wheel bore on a step from the first to the last
+    settles:         f32,    // seconds from the front-right wheel's last contact with a step to the first, -1 if it had none
+    both_first:      int,    // the first sample in which both diagonal wheels bore on their steps, -1 if none
+    both_last:       int,
+}
+
+fn Occupancy.of(trace: Array[scenario_fixture::Sample], steps: Steps, reference: int) -> Occupancy {
+    let mut occupancy = Occupancy(reference_clear = true, over = false, first = 0, last = 0, others_clear = true, settles = -1.0, both_first = -1, both_last = -1)
+    for index in 0..trace.len() {
+        let sample = trace[index]
+        let front  = wheel::bears_on(sample.wheels[int(suspension::Place.FrontLeft)], steps.left_front)
+        let rear   = wheel::bears_on(sample.wheels[int(suspension::Place.RearRight)], steps.right_rear)
+        if index <= reference {
+            for place in suspension::PLACES {
+                set occupancy.reference_clear = occupancy.reference_clear and not on_a_step(sample.wheels[int(place)], steps)
+            }
+        }
+        if front or rear {
+            if not occupancy.over {
+                set occupancy.over  = true
+                set occupancy.first = index
+            }
+            set occupancy.last = index
+        }
+        if front and rear {
+            if occupancy.both_first < 0 {
+                set occupancy.both_first = index
+            }
+            set occupancy.both_last = index
+        }
+    }
+    let mut since = -1
+    for index in 0..occupancy.first {
+        if on_a_step(trace[index].wheels[int(suspension::Place.FrontRight)], steps) {
+            set since = index
+        }
+    }
+    if occupancy.over and since >= 0 {
+        set occupancy.settles = trace[occupancy.first].time - trace[since].time
+    }
+    for index in occupancy.first..(occupancy.last + 1) {
+        for place in [suspension::Place.FrontRight, suspension::Place.RearLeft] {
+            set occupancy.others_clear = occupancy.others_clear and not on_a_step(trace[index].wheels[int(place)], steps)
+        }
+    }
+    return occupancy
+}
+
+// Whether the crossing is the diagonal one the scenario asks about: a clean reference, the two diagonal wheels each on its step
+// at once, the other two on no step meanwhile, and the front-right wheel's own step a while behind it.
+fn is_clean(occupancy: Occupancy) -> bool {
+    return occupancy.reference_clear and occupancy.over and occupancy.others_clear and occupancy.both_first >= 0 and occupancy.settles >= FRONT_RIGHT_SETTLES
+}
+
+// What a crossing of two diagonal steps did to the load of each wheel, from the contact load of a world of one sub-step
+// (`scenario_fixture::reference_load`), the only reading of a rolling wheel's load that is quantitative.
 struct Shares {
-    over:           bool,   // whether a diagonal wheel was over its step at all
-    least:          f32,    // the least share any of the four wheels had from the first step's lift to the last
-    when:           f32,    // the second it was at
-    steady_samples: int,    // the samples of the other two wheels once the car had rocked to rest on both steps
-    steady:         f32,    // the mean share those wheels had then
-    lift_front:     f32,    // the most each diagonal wheel's hub rose
+    least:          f32,                 // the least share any of the four wheels had from the first contact with a step to the last
+    least_place:    suspension::Place,   // the wheel that had it
+    when:           f32,                 // the second it was at
+    steady_samples: int,                 // the samples of the other two wheels once the car had rocked to rest on both steps
+    steady:         f32,                 // the mean share those wheels had then
+    lift_front:     f32,                 // the most each diagonal wheel's hub rose
     lift_rear:      f32,
 }
 
-fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, reference: scenario_fixture::Sample, height: f32) -> Shares {
-    let mut shares     = Shares(over = false, least = 1.0e9, when = 0.0, steady_samples = 0, steady = 0.0, lift_front = 0.0, lift_rear = 0.0)
-    let mut both_since = -1.0
+fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, reference: scenario_fixture::Sample, occupancy: Occupancy) -> Shares {
+    let mut shares = Shares(least = 1.0e9, least_place = suspension::Place.FrontLeft, when = 0.0, steady_samples = 0, steady = 0.0, lift_front = 0.0, lift_rear = 0.0)
     for sample in trace {
         set shares.lift_front = max(shares.lift_front, sample.wheels[int(suspension::Place.FrontLeft)].hub.y - reference.wheels[int(suspension::Place.FrontLeft)].hub.y)
         set shares.lift_rear  = max(shares.lift_rear, sample.wheels[int(suspension::Place.RearRight)].hub.y - reference.wheels[int(suspension::Place.RearRight)].hub.y)
-        if either_lifted(sample, reference, height) {
-            set shares.over = true
-            for place in suspension::PLACES {
-                let state = sample.wheels[int(place)]
-                if state.load_valid and load_share(spec, gravity, place, state) < shares.least {
-                    set shares.least = load_share(spec, gravity, place, state)
-                    set shares.when  = sample.time
-                }
+    }
+    for index in occupancy.first..(occupancy.last + 1) {
+        for place in suspension::PLACES {
+            let share = load_share(spec, gravity, place, scenario_fixture::reference_load(trace[index], place))
+            if share < shares.least {
+                set shares.least       = share
+                set shares.least_place = place
+                set shares.when        = trace[index].time
             }
         }
-        if both_lifted(sample, reference, height) {
-            if both_since < 0.0 {
-                set both_since = sample.time
-            }
-            if sample.time >= both_since + ROCKING_SECONDS {
+    }
+    if occupancy.both_first >= 0 {
+        for index in occupancy.both_first..(occupancy.both_last + 1) {
+            if trace[index].time >= trace[occupancy.both_first].time + ROCKING_SECONDS {
                 for place in [suspension::Place.FrontRight, suspension::Place.RearLeft] {
-                    set shares.steady = shares.steady + load_share(spec, gravity, place, sample.wheels[int(place)])
+                    set shares.steady         = shares.steady + load_share(spec, gravity, place, scenario_fixture::reference_load(trace[index], place))
                     set shares.steady_samples = shares.steady_samples + 1
                 }
             }
@@ -425,6 +467,43 @@ fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, g
     }
     set shares.steady = shares.steady / f32(max(shares.steady_samples, 1))
     return shares
+}
+
+// What the shipped step's own run of the crossing did to the contacts: how many samples of the crossing a wheel had no ground
+// under it, which wheel was off the ground the most, and when it first was. Whether a wheel bears is a contact's and holds at
+// any step, which a load's reading does not.
+struct Contacts {
+    samples:     int,                 // the samples of the crossing in which some wheel bore on nothing
+    first:       f32,                 // the second of the first, -1 if none
+    worst_place: suspension::Place,   // the wheel that bore on nothing in most samples
+    worst:       int,                 // how many
+}
+
+fn Contacts.of(trace: Array[scenario_fixture::Sample], occupancy: Occupancy) -> Contacts {
+    let mut contacts = Contacts(samples = 0, first = -1.0, worst_place = suspension::Place.FrontLeft, worst = 0)
+    let mut lost     = [car::WHEELS]int(fill = 0)
+    for index in occupancy.first..(occupancy.last + 1) {
+        let mut any = false
+        for place in suspension::PLACES {
+            if trace[index].wheels[int(place)].grounds == 0 {
+                set lost[int(place)] = lost[int(place)] + 1
+                set any              = true
+            }
+        }
+        if any {
+            set contacts.samples = contacts.samples + 1
+            if contacts.first < 0.0 {
+                set contacts.first = trace[index].time
+            }
+        }
+    }
+    for place in suspension::PLACES {
+        if lost[int(place)] > contacts.worst {
+            set contacts.worst       = lost[int(place)]
+            set contacts.worst_place = place
+        }
+    }
+    return contacts
 }
 
 fn greatest_tilt(trace: Array[scenario_fixture::Sample]) -> f32 {
@@ -435,49 +514,92 @@ fn greatest_tilt(trace: Array[scenario_fixture::Sample]) -> f32 {
     return scenario_fixture::degrees(tilt)
 }
 
-#alloc fn cross(allocator: *mut mem::Allocator, vehicle: car::Vehicle, height: f32) -> scenario_fixture::Run {
-    let spec   = vehicle.spec
-    let config = scenario_fixture::Config.standard()
-    let world  = #alloc scenario_fixture::create_world(mut allocator, config)
-    let _ = #alloc lay_steps(&world, &spec, height, config.ground_friction)
-    return #alloc ride(mut allocator, vehicle, world, config, CROSS_SPEED, CROSS_RUN)
+// A car over two diagonal steps `height` high, run at `config`, with the steps' shapes.
+struct Crossed {
+    run:   scenario_fixture::Run,
+    steps: Steps,
 }
 
-// A step of 0.15 m is recorded and no more: what it does is not a bound's. The step is higher than the car's coasting wheel
-// climbs, so what is recorded is how far it got.
-#alloc fn record_the_high_step(allocator: *mut mem::Allocator, vehicle: car::Vehicle) {
-    let spec    = vehicle.spec
-    let high    = #alloc cross(mut allocator, vehicle, STEP_RECORDED)
-    let gravity = high.scenario.gravity
-    let sag     = suspension::Corner.derive(&spec, suspension::Place.FrontRight, gravity).sag
-    let shares = Shares.of(high.trace, &spec, gravity, scenario_fixture::at_time(high.trace, SETTLED_BY), STEP_RECORDED)
-    scenario_fixture::record("W6.3 step of 0.15 m: the springs' share it would give", theory_fixture::diagonal_lift_load_share(sag, STEP_RECORDED))
-    scenario_fixture::record("W6.3 step of 0.15 m: the most the front-left hub rose", shares.lift_front)
-    scenario_fixture::record("W6.3 step of 0.15 m: the most the rear-right hub rose", shares.lift_rear)
-    scenario_fixture::record("W6.3 step of 0.15 m: the chassis' greatest tilt in degrees", greatest_tilt(high.trace))
-    scenario_fixture::record("W6.3 step of 0.15 m: the car's speed at the end in m/s", scenario_fixture::speed(scenario_fixture::last(high.trace)))
-    scenario_fixture::record("W6.3 step of 0.15 m: the chassis' distance along the road at the end in metres", scenario_fixture::last(high.trace).at.z)
-    scenario_fixture::destroy(&high.scenario)
+#alloc fn Crossed.cross(allocator: *mut mem::Allocator, vehicle: car::Vehicle, height: f32, config: scenario_fixture::Config) -> Crossed {
+    let spec  = vehicle.spec
+    let world = #alloc scenario_fixture::create_world(mut allocator, config)
+    let steps = #alloc lay_steps(&world, &spec, height, config.ground_friction)
+    return Crossed(run = #alloc ride(mut allocator, vehicle, world, config, CROSS_SPEED, CROSS_RUN), steps = steps)
 }
 
-pub #alloc fn crosses_two_diagonal_steps(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    #alloc record_the_high_step(&mut allocator, vehicle)
-    let mut report = scenario_fixture::Report.begin(mode)
-    let run       = #alloc cross(&mut allocator, vehicle, STEP_ASSERTED)
-    let gravity   = run.scenario.gravity
-    let reference = scenario_fixture::at_time(run.trace, SETTLED_BY)
+// The sample the loads and hubs are compared to: the last before any wheel is on a step, at the time the other runs take theirs.
+fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
+    return lateral_fixture::index_at(trace, SETTLED_BY)
+}
+
+// The crossing of steps `height` high as the reference world of one sub-step reads it and as the shipped world has it, recorded
+// under `label` and judged by `report` if it is the asserted one. The shipped step's contacts are recorded and not judged: a
+// wheel's contact is what it is at any step, but its load is read only where the world ran one sub-step.
+#alloc fn judge_a_crossing(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, vehicle: car::Vehicle, height: f32, asserted: bool) {
+    let spec      = vehicle.spec
+    let standard  = scenario_fixture::Config.standard()
+    let single    = #alloc Crossed.cross(mut allocator, vehicle, height, scenario_fixture::Config.single_sub_step(standard.step_hz))
+    let shipped   = #alloc Crossed.cross(mut allocator, vehicle, height, standard)
+    let gravity   = single.run.scenario.gravity
+    let trace     = single.run.trace
+    let reference = trace[reference_of(trace)]
+    let counted   = Occupancy.of(trace, single.steps, reference_of(trace))
+    let seen      = Occupancy.of(shipped.run.trace, shipped.steps, reference_of(shipped.run.trace))
     let sag       = suspension::Corner.derive(&spec, suspension::Place.FrontRight, gravity).sag
-    let asserted  = Shares.of(run.trace, &spec, gravity, reference, STEP_ASSERTED)
-    scenario_fixture::check(&mut report, "W6.3 a diagonal wheel is over its step", asserted.over)
-    scenario_fixture::check(&mut report, "W6.3 the car rests on both steps long enough to rock to rest", asserted.steady_samples > 0)
-    scenario_fixture::record("W6.3 the springs' share of its static load each other wheel keeps", theory_fixture::diagonal_lift_load_share(sag, STEP_ASSERTED))
-    scenario_fixture::record("W6.3 the share the other two wheels keep once the car has rocked to rest", asserted.steady)
-    scenario_fixture::record("W6.3 the second the least share was at", asserted.when)
-    scenario_fixture::known_to_miss(&mut report, "W6.3 the least share of its static load any wheel keeps", asserted.least, LOAD_KEPT, 1.0e9)
-    scenario_fixture::within(&mut report, "W6.3 the chassis' greatest tilt in degrees", greatest_tilt(run.trace), 0.0, TILT_MOST)
+    let shares    = Shares.of(trace, &spec, gravity, reference, counted)
+    let contacts  = Contacts.of(shipped.run.trace, seen)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the reference run is the diagonal crossing (1 if so): a clean reference, both diagonal wheels on their steps at once, the other two on none, the front-right wheel's own step well behind"), if is_clean(counted) {
+        1.0
+    } else {
+        0.0
+    })
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the shipped run is the same crossing (1 if so)"), if is_clean(seen) {
+        1.0
+    } else {
+        0.0
+    })
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: seconds the front-right wheel had settled from its own step"), counted.settles)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the four contact loads at the reference over the car's weight"), reference_weight_share(&spec, gravity, reference))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the springs' share each other wheel would keep"), theory_fixture::diagonal_lift_load_share(sag, height))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the share the other two wheels keep once the car has rocked to rest"), shares.steady)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the least share of its static load any wheel kept, from the contact loads of one sub-step"), shares.least)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the wheel that kept the least (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(shares.least_place)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the second the least share was at"), shares.when)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the front-left hub rose"), shares.lift_front)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the rear-right hub rose"), shares.lift_rear)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees"), greatest_tilt(trace))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the second of the first of them"), contacts.first)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the samples it was off the ground"), f32(contacts.worst))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
+    if asserted {
+        scenario_fixture::check(mut report, "W6.3 the reference run is the diagonal crossing, on the steps' own contacts", is_clean(counted))
+        scenario_fixture::check(mut report, "W6.3 the shipped run is the same crossing", is_clean(seen))
+        scenario_fixture::within(mut report, "W6.3 the least share of its static load any wheel keeps, from the contact loads of one sub-step", shares.least, LOAD_KEPT, 1.0e9)
+        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt in degrees", greatest_tilt(trace), 0.0, TILT_MOST)
+    }
+    scenario_fixture::destroy(&single.run.scenario)
+    scenario_fixture::destroy(&shipped.run.scenario)
+}
+
+// The four wheels' contact loads at a sample over the car's weight: a reference that reads right is one.
+fn reference_weight_share(spec: *car_spec::CarSpec, gravity: f32, sample: scenario_fixture::Sample) -> f32 {
+    let mut total: f32 = 0.0
+    for place in suspension::PLACES {
+        set total = total + scenario_fixture::reference_load(sample, place)
+    }
+    return total / (theory_fixture::total_mass(spec) * gravity)
+}
+
+// The step of 0.15 m is recorded and no more: what it does is not a bound's. It is higher than the car's coasting wheel climbs,
+// so what is recorded is how far it got.
+pub #alloc fn crosses_two_diagonal_steps(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    #alloc judge_a_crossing(&mut allocator, &mut report, vehicle, STEP_RECORDED, asserted = false)
+    #alloc judge_a_crossing(&mut allocator, &mut report, vehicle, STEP_ASSERTED, asserted = true)
     scenario_fixture::finish(&report)
-    scenario_fixture::destroy(&run.scenario)
 }

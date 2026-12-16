@@ -530,6 +530,17 @@ pub fn any_wheel_on(sample: Sample, shape: box3d::ShapeId) -> bool {
     return false
 }
 
+// Whether every wheel bears on something and none of them on `shape`.
+pub fn every_wheel_off(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        let state = sample.wheels[int(place)]
+        if state.grounds == 0 or wheel::bears_on(state, shape) {
+            return false
+        }
+    }
+    return true
+}
+
 // Whether every wheel bears on `shape` and on nothing else.
 pub fn every_wheel_only_on(sample: Sample, shape: box3d::ShapeId) -> bool {
     for place in suspension::PLACES {

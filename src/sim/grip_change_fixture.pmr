@@ -79,6 +79,7 @@ let FAR: f32 = 500.0
 // The samples each window of a crossing runs between, by index, the first and the last of each.
 struct Windows {
     found:         bool,   // whether all four wheels were on the patch and nothing else
+    covered:       bool,   // whether the before window is long enough, with all four wheels on the ground around the patch throughout
     before_first:  int,
     before_last:   int,
     on_first:      int,
@@ -88,18 +89,25 @@ struct Windows {
 }
 
 fn Windows.of(trace: Array[scenario_fixture::Sample], patch: box3d::ShapeId) -> Windows {
-    let mut windows = Windows(found = false, before_first = lateral_fixture::index_at(trace, BEFORE_FROM), before_last = 0, on_first = 0, on_last = 0, exit_last = 0, recovery_last = 0)
+    let mut windows = Windows(found = false, covered = false, before_first = lateral_fixture::index_at(trace, BEFORE_FROM), before_last = 0, on_first = 0, on_last = 0, exit_last = 0, recovery_last = 0)
     let mut touched = false
+    let mut touch   = 0
     for index in 0..trace.len() {
         if scenario_fixture::any_wheel_on(trace[index], patch) {
             if not touched {
-                set touched             = true
-                set windows.before_last = index
+                set touched = true
+                set touch   = index
             }
             set windows.exit_last = index
         }
     }
-    for index in windows.before_last..trace.len() {
+    // The before window ends at the sample before the first one in which a wheel touches the patch.
+    set windows.before_last = touch - 1
+    set windows.covered     = (windows.before_last - windows.before_first) >= lateral_fixture::WINDOW_STEPS
+    for index in windows.before_first..(windows.before_last + 1) {
+        set windows.covered = windows.covered and scenario_fixture::every_wheel_off(trace[index], patch)
+    }
+    for index in touch..trace.len() {
         if scenario_fixture::every_wheel_only_on(trace[index], patch) {
             let mut last = index
             while ((last + 1) < trace.len()) and scenario_fixture::every_wheel_only_on(trace[last + 1], patch) {
@@ -213,17 +221,19 @@ pub #alloc fn crosses_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     let windows   = Windows.of(trace, patch)
     let mut report = scenario_fixture::Report.begin(mode)
     scenario_fixture::check(&mut report, "W7 all four wheels were on the patch and nothing else", windows.found)
-
-    let before = lateral_over(trace, &spec, windows.before_first, windows.before_last)
+    scenario_fixture::check(&mut report, "W7 before: all four wheels bore on the ground around the patch, for at least six steps", windows.covered)
+    // The windows are read only if the chassis touched nothing in them: a contact on it would be taken for a wheel's.
+    let before  = lateral_over(trace, &spec, windows.before_first, windows.before_last)
+    let patched = lateral_over(trace, &spec, windows.on_first, windows.on_last)
+    let scan    = lateral_fixture::Scan.over(trace, &spec, windows.on_first, windows.on_last, car_spec::tyre_friction(&spec) * PATCH_FRICTION)
+    scenario_fixture::check(&mut report, "W7 the chassis touches nothing in any measured window, so the ground force is the wheels'", before.readable and patched.readable and scan.readable)
     scenario_fixture::record("W7 before window in seconds", before.seconds)
     scenario_fixture::record("W7 the bicycle's lateral acceleration there in m/s^2", curvature * before.squared)
     scenario_fixture::within(&mut report, "W7 before: the lateral acceleration as a share of the bicycle's", lateral_fixture::inward_acceleration(before, theory_fixture::total_mass(&spec)) / (curvature * before.squared), BEFORE_LOW, BEFORE_HIGH)
 
-    let patched = lateral_over(trace, &spec, windows.on_first, windows.on_last)
     scenario_fixture::record("W7 the patch's limit in m/s^2", patch_limit(&spec, gravity))
     scenario_fixture::within(&mut report, "W7 on: the length of the window in seconds", patched.seconds, ON_LEAST, 1.0e9)
     scenario_fixture::known_to_miss(&mut report, "W7 on: the lateral acceleration as a share of the patch's limit", share_of_limit(patched, &spec, gravity), ON_LOW, ON_HIGH)
-    let scan = lateral_fixture::Scan.over(trace, &spec, windows.on_first, windows.on_last, car_spec::tyre_friction(&spec) * PATCH_FRICTION)
     scenario_fixture::within(&mut report, "W7 on: the most any window of six steps gave, as a share of the patch's limit", scan.inward / patch_limit(&spec, gravity), 0.0, ON_HIGH)
 
     let steady = mean_yaw(trace, windows.before_first, windows.before_last)
@@ -275,12 +285,13 @@ pub #alloc fn loses_grip_at_a_set_time(vehicle: car::Vehicle, mode: scenario_fix
     let grip   = car_spec::tyre_friction(&spec) * PATCH_FRICTION
     let mut report = scenario_fixture::Report.begin(mode)
     scenario_fixture::check(&mut report, "W7 variant: the ground's friction reads back as it was set", abs(friction - PATCH_FRICTION) < 1.0e-6)
-    let next = lateral_fixture::Window.over(trace, &spec, switch, 1)
-    scenario_fixture::within(&mut report, "W7 variant: the grip the step after the switch used, as a share of the new friction's", lateral_fixture::grip_used(next, grip), 0.0, NEXT_STEP_GRIP)
-    let soon = lateral_fixture::Window.over(trace, &spec, switch, lateral_fixture::WINDOW_STEPS)
-    scenario_fixture::within(&mut report, "W7 variant: the grip the six steps after the switch used, as a share of the new friction's", lateral_fixture::grip_used(soon, grip), 0.0, NEXT_STEP_GRIP)
+    let next     = lateral_fixture::Window.over(trace, &spec, switch, 1)
+    let soon     = lateral_fixture::Window.over(trace, &spec, switch, lateral_fixture::WINDOW_STEPS)
     let from     = lateral_fixture::index_at(trace, trace[switch].time + SWITCHED_FROM)
     let switched = lateral_over(trace, &spec, from, from + lateral_fixture::steps_in(SWITCHED_SECONDS, config.step_hz))
+    scenario_fixture::check(&mut report, "W7 variant: the chassis touches nothing in any measured window, so the ground force is the wheels'", next.readable and soon.readable and switched.readable)
+    scenario_fixture::within(&mut report, "W7 variant: the grip the step after the switch used, as a share of the new friction's", lateral_fixture::grip_used(next, grip), 0.0, NEXT_STEP_GRIP)
+    scenario_fixture::within(&mut report, "W7 variant: the grip the six steps after the switch used, as a share of the new friction's", lateral_fixture::grip_used(soon, grip), 0.0, NEXT_STEP_GRIP)
     scenario_fixture::within(&mut report, "W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share of the new limit", share_of_limit(switched, &spec, gravity), ON_LOW, ON_HIGH)
     scenario_fixture::within(&mut report, "W7 variant: the greatest roll in degrees", peak_roll_degrees(trace, lateral_fixture::index_at(trace, BEFORE_FROM)), 0.0, ROLL_MOST)
     scenario_fixture::finish(&report)

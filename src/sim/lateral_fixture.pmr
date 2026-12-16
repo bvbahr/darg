@@ -81,8 +81,9 @@ pub fn grip_used(window: Window, grip: f32) -> f32 {
     return window.friction / (grip * window.normal)
 }
 
-// What a run of consecutive windows from sample `first` to sample `last` came to: the most of the grip any of them used and the
-// most sideways acceleration any gave, with the count of windows, and whether every step in them was readable.
+// What every window of `WINDOW_STEPS` steps that begins at a sample from `first` and ends at or before `last` came to, each one
+// a sample after the one before so that none is missed: the most of the grip any of them used and the most sideways
+// acceleration any gave, with the count of windows, and whether every step in them was readable.
 pub struct Scan {
     pub windows:  int,
     pub readable: bool,
@@ -100,7 +101,7 @@ pub fn Scan.over(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpe
         set scan.readable = scan.readable and window.readable
         set scan.grip     = max(scan.grip, grip_used(window, grip))
         set scan.inward   = max(scan.inward, inward_acceleration(window, mass))
-        set from          = from + WINDOW_STEPS
+        set from          = from + 1
     }
     return scan
 }
