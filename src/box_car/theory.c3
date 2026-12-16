@@ -56,6 +56,46 @@ fn float grip_acceleration(spec::Spec* spec, float friction) => friction * spec.
 // `allow_fast_rotation` cannot pass.
 fn float spin_clamp_speed(spec::Spec* spec, float step) => 0.25f * (float)math::PI * spec.tyre_radius / step;
 
+// The angle of the front wheel on the inside of a turn, and of the one outside it, for a steer `command` of 0 to 1 (Ackermann):
+// the centre-line wheel is turned by the command's share of the lock, which puts the turn's centre on the rear axle's line at
+// `radius` from the car's midline, and each front wheel then points at that centre from its own side. A straight command has
+// no turn's centre, so it is not asked of these.
+fn float inner_wheel_angle(spec::Spec* spec, float command)
+{
+	float radius = spec.wheelbase() / math::tan(command * spec.steering_lock);
+	return math::atan(spec.wheelbase() / (radius - spec.half_track()));
+}
+
+fn float outer_wheel_angle(spec::Spec* spec, float command)
+{
+	float radius = spec.wheelbase() / math::tan(command * spec.steering_lock);
+	return math::atan(spec.wheelbase() / (radius + spec.half_track()));
+}
+
+// The tangent of the kinematic bicycle's front angle for a steer `command` of 0 to 1: the command's share of the centre-line
+// wheel's lock, which is what the bicycle's one front wheel is.
+fn float bicycle_tan_steer(spec::Spec* spec, float command) => command * math::tan(spec.steering_lock);
+
+// The curvature, yaw rate over speed, of the kinematic bicycle at a front-wheel angle whose tangent is `tan_steer`, steady and
+// with no slip: the whole car's centre is `rear_arm` ahead of the rear axle.
+fn float bicycle_curvature(spec::Spec* spec, float tan_steer)
+{
+	float wheelbase = spec.wheelbase();
+	float rear_arm = spec.whole_centre.z - spec.wheels[2].hub.z;
+	float beta = math::atan(rear_arm * tan_steer / wheelbase);
+	return math::cos(beta) * tan_steer / wheelbase;
+}
+
+// The roll, left side up in radians, of a car turning left under `lateral` along its own left: the sideways force at the chassis's
+// centre of mass, its height above the ground, against the springs' stiffness at the half track. The chassis's mass and height are
+// the sprung body's, as Goose's roll has them: the springs carry the chassis and not the wheels.
+fn float roll(spec::Spec* spec, float lateral)
+{
+	Axles axles = axle_stiffness(spec);
+	float half = spec.half_track();
+	return spec.chassis_mass * lateral * chassis_standing_height(spec) / ((axles.front + axles.rear) * half * half);
+}
+
 // The combined stiffness of the front springs and of the rear, each corner's the sprung mass it carries at the body frequency.
 fn Axles axle_stiffness(spec::Spec* spec)
 {
