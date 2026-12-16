@@ -505,6 +505,11 @@ pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecm
 #link("b3Shape_GetSphere")    extern fn raw_shape_get_sphere    (shape: ShapeId) -> Sphere
 #link("b3Shape_GetCapsule")   extern fn raw_shape_get_capsule   (shape: ShapeId) -> Capsule
 
+// A shape's friction, which the world's mixing callback is given for the contacts it makes from the next step on. Changing it
+// at run time is how a surface changes under a body that stands on it.
+#link("b3Shape_SetFriction") pub extern fn shape_set_friction(shape: ShapeId, friction: f32)
+#link("b3Shape_GetFriction") pub extern fn shape_get_friction(shape: ShapeId) -> f32
+
 // b3ShapeType (types.h): the three kinds of shape that have a mass, and which this binding can put on a body; a compound, a
 // height field and a mesh have none.
 let SHAPE_CAPSULE: i32 = 0

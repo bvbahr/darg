@@ -43,3 +43,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 branched from origin/pomar-impulse (PR #32 still open; resultant not yet on pomar), cherry-picked the unit's start; bound b3Shape_SetFriction and GetFriction for W7's variant

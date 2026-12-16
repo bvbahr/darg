@@ -632,6 +632,39 @@ fn mixed_pair_is(first_friction: f32, first_material: u64, second_friction: f32,
     assert(slippy > 4.99, "with the callback's no friction the box slows to ${slippy} m/s")
 }
 
+fn speed_along_x(body: BodyId) -> f32 {
+    let velocity = #unsafe body_get_linear_velocity(body)
+    return velocity.x
+}
+
+// A shape's friction set while a body slides on it is the friction of the contacts from the next step: the body that was
+// slowing by the ground's grip then keeps its speed, with the friction callback's default mix of the two.
+#alloc fn test_a_shape_friction_set_mid_run_is_the_next_steps() {
+    let world        = #alloc new_world(vecmath::Vec3(0.0, -10.0, 0.0))
+    let ground_def   = material_def(GROUND_FRICTION, GROUND_MATERIAL)
+    let slider_def   = material_def(SLIDER_FRICTION, SLIDER_MATERIAL)
+    let ground       = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
+    let ground_hull  = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let ground_shape = (#alloc create_hull_shape(ground, &ground_def, &ground_hull.base)) orelse panic("the ground was refused")
+    let slider       = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
+    let slider_hull  = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(slider, &slider_def, &slider_hull.base)
+    #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
+    #alloc run(world, 10)
+    let gripped = speed_along_x(slider)
+    assert(gripped < 4.9, "the box slid at ${gripped} m/s on its friction")
+    assert(#unsafe shape_get_friction(ground_shape) == GROUND_FRICTION, "the ground's friction reads ${#unsafe shape_get_friction(ground_shape)}")
+    #unsafe shape_set_friction(ground_shape, 0.0)
+    assert(#unsafe shape_get_friction(ground_shape) == 0.0, "the ground's friction reads ${#unsafe shape_get_friction(ground_shape)} after it was set to none")
+    #alloc run(world, 1)
+    let first = speed_along_x(slider)
+    #alloc run(world, 30)
+    let later = speed_along_x(slider)
+    println("a box sliding at ${Fixed.from(f64(gripped), 3)} m/s: ${Fixed.from(f64(first), 3)} the step after its ground's friction was set to none, ${Fixed.from(f64(later), 3)} half a second on")
+    assert(near(first, gripped, 0.001) and near(later, gripped, 0.001), "the box went on slowing, from ${gripped} to ${first} and ${later} m/s")
+    #unsafe destroy_world(world)
+}
+
 // ---- joints ---------------------------------------------------------------------------------------------------------------
 
 // Frames that turn x to world up and z to world x, as the wheel seam sets its wheel joints.
