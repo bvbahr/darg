@@ -1,7 +1,7 @@
 # Plan
 
 ## Steps
-- [ ] The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet; S3's lead agrees the one surface source; the design takes both before execute.
+- [ ] The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet; S3's lead agrees the one surface source (agreed 2026-12-16); the design takes both before execute.
 - [ ] Wave 0, needing nothing unmerged, in parallel: input, override-merge, render-text; chase-camera's pure part beside them.
 - [ ] Wave 1, once W's PR #27 and S2's PR #29 merge: rig; drivetrain written beside rig and merged after it.
 - [ ] Wave 2, once S3's PR #28 merges: step-rate (needs rig and S3's fixtures); then game-drive; then tuning-integration and w-on-4x4 (once W's W5 to W12 land) in parallel.
@@ -16,7 +16,7 @@
 - S3's fixtures (src/sim/course_fixture.pmr) at the shipped rate: **step-rate**, after #28 merges.
 - src/main.pmr (the loop, flags, frame handling): **game-drive**; tuning-integration and overlay change it after game-drive merges.
 - src/render: **render-text**; overlay only uses it.
-- The surface source (content/materials.json, content/course/surfaces.json): **tuning-integration**, unless S3 takes it on its own backlog item first.
+- The surface source (content/materials.json, content/course/surfaces.json): **tuning-integration**, agreed by S3's lead, who handed S3's backlog line to it.
 
 ## Children
 Each is one task and one coherent PR into pomar, opened when its wave starts.

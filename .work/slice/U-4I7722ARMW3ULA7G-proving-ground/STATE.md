@@ -65,7 +65,7 @@ Out: dynamic props (S5c), heightfields and authored meshes (milestone 2), any ve
 - [ ] learning: (pomar, friction) `none` is a keyword, so no local may be named it; a function returning a type of its module is declared on the type; a comparison inside `and` needs parentheses
 - [ ] learning: (pomar, FFI) a C callback with a context pointer works through `*#unsafe fn` with a `*mut u8` context cast from a `*mut` struct, with no adapter, and a callback may write into a fixed array of the struct (queries.pmr)
 - [x] backlog: the seam fallback (2), a conforming mesh per paved region (shared vertices, T-junctions cut) with a surface per triangle: taken by task U-XU6W6FQX4RFZOS2E under D-BI2B7SFTJORIACPV
-- [ ] backlog: content/course/surfaces.json and content/materials.json state the same surface factors twice
+- [x] backlog: content/course/surfaces.json and content/materials.json state the same surface factors twice: handed to S4's tuning-integration task (U-CZPIW4VEQATBJEAG, DESIGN "One source of surface grip"), which owns the change; the course's materials array is the one source
 - [ ] decision: the camera's tuning, keys and gamepad axes are their own content document, content/free_camera.json, not sections of tuning.json and controls.json: the camera is view state, and it keeps the S3 first PR clear of W's tuning changes
 - [ ] decision: a pitch limit of 85 degrees instead of the DESIGN's 89, since render's Camera.looking refuses a view within 0.999 of straight up and the document's reader refuses above 87
 - [ ] learning: (pomar, correctness) a continuation line may not start with a binary operator; a long condition has to break after it

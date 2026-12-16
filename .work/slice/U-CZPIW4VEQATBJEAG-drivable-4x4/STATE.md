@@ -33,7 +33,7 @@ Out: any further drivetrain or suspension mechanism (low range, clutch, engine b
 - Pinned pomar v0.1.0; checks through tools/; build output under DARG_BUILD.
 
 ## Next
-Owner's answers on drive-calls/pomar-s4-design/pomar-s4-design.ask.json (Q3, Q6 to Q10), and S3's lead agreeing the single surface source.
+Owner's answers on drive-calls/pomar-s4-design/pomar-s4-design.ask.json (Q3, Q6 to Q10). S3's lead agreed the single surface source on 2026-12-16: tuning-integration owns it.
 Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; override-merge and render-text start beside it.
 
 ## Evidence
