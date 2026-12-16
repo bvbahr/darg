@@ -44,6 +44,9 @@ const String[] ANTI_ROLL_KEYS = { "stiffnessNewtonsPerMetre", "dampingNewtonSimS
 const double SPLIT_TOLERANCE = 0.000001;
 // The most elements an array of a part's ratings may hold: far beyond any part, so that a count is only ever a bound on what is read.
 const usz ARRAY_MOST = 1024;
+// How far from the origin a road wheel may stand, in metres: far beyond any vehicle, so that the sums and squares of wheel
+// places the beams and the load shares make stay within float.
+const float EXTENT_MOST = 100000.0f;
 // How much of a support cycle a refusal spells out: the refusal's message is of a fixed length.
 const usz CYCLE_SHOWN = 160;
 
@@ -1109,14 +1112,20 @@ fn void? Reading.roll(&self)
 			(double)width,
 			(double)mass
 		)~;
+		float[<3>] axle = {
+			self.vehicles.narrowed(f.at.x, at, "x")!,
+			self.vehicles.narrowed(f.at.y, at, "y")!,
+			self.vehicles.narrowed(f.at.z, at, "z")!,
+		};
+		// The beams' pivots and the load shares add and square these in float, which only a vehicle of a sane size keeps finite.
+		if (!(math::abs(axle.x) <= EXTENT_MOST && math::abs(axle.y) <= EXTENT_MOST && math::abs(axle.z) <= EXTENT_MOST))
+		{
+			return self.vehicles.refuse("%sat: a wheel must stand within %g m of the origin, got (%g, %g, %g)", at, (double)EXTENT_MOST, (double)axle.x, (double)axle.y, (double)axle.z)~;
+		}
 		self.v.wheels.push(
 			{
 				.fitting = i,
-				.axle = {
-					self.vehicles.narrowed(f.at.x, at, "x")!,
-					self.vehicles.narrowed(f.at.y, at, "y")!,
-					self.vehicles.narrowed(f.at.z, at, "z")!,
-				},
+				.axle = axle,
 				.radius = radius,
 				.width = width,
 				.mass = mass,

@@ -273,6 +273,11 @@ fn String ring_id(usz i) => string::tformat("ring%d_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 fn void a_wheel_or_a_rating_beyond_float_is_refused() @test
 {
 	refuses("a wheel placed beyond float", "\"at\": [0.6, 0.3, 1]", "\"at\": [0.6, 0.3, 1e39]", "z is out of range");
+	// Each of these places passes narrowing, but the beam's pivot (a sum) and the load shares' spread (a square) would not.
+	refuses("front wheels placed where their sum overflows float", "\"at\": [0.6, 0.3, 1]", "\"at\": [0.6, 0.3, 2e38]", "a wheel must stand within");
+	refuses("a wheel placed beyond the supported extent", "\"at\": [0.6, 0.3, 1]", "\"at\": [0.6, 0.3, 200000]", "a wheel must stand within");
+	String far_front = fixtures::replaced(fixtures::cart_text(), "\"at\": [0.6, 0.3, 1]", "\"at\": [0.6, 0.3, 2e38]");
+	refuses_in(far_front, "both front wheels placed where their sum overflows float", "\"at\": [-0.6, 0.3, 1]", "\"at\": [-0.6, 0.3, 2e38]", "a wheel must stand within");
 	refuses("a wheel placed so far that its box has no width", "\"at\": [0.6, 0.3, 1]", "\"at\": [1e30, 0.3, 1]", "must each be positive in float");
 
 	@pool()
