@@ -1,0 +1,101 @@
+# What of the Box3D binding src/sim may reach (D-UNQS4ACRPKGABQ33): the module, the libraries it links and each
+# Box3D function it declares, `extern name`. The simulation computes with them, and none gives it a device, a
+# window, a clock or a file: Box3D's timer and its allocation hooks are not here, and a function joins only
+# after the same reading as one of sim-std.txt. tools/check-imports refuses a binding that declares, links or
+# imports anything else, and a function or library listed that the binding no longer uses.
+
+module ../physics/box3d
+
+library physics/lib/libbox3d.a   # Box3D, built by physics/box3d.sh
+library pthread                  # Box3D's worker threads
+library m                        # libm
+
+extern b3DefaultWorldDef
+extern b3CreateWorld
+extern b3DestroyWorld
+extern b3World_IsValid
+extern b3World_Step
+extern b3World_GetGravity
+extern b3World_GetWorkerCount
+extern b3World_GetMaximumLinearSpeed
+extern b3DefaultBodyDef
+extern b3CreateBody
+extern b3Body_GetPosition
+extern b3Body_GetRotation
+extern b3Body_GetTransform
+extern b3Body_GetLinearVelocity
+extern b3Body_SetLinearVelocity
+extern b3Body_GetMassData
+extern b3Body_SetMassData
+extern b3Body_SetAwake
+extern b3Body_IsAwake
+extern b3DefaultShapeDef
+extern b3MakeBoxHull
+extern b3CreateHullShape
+extern b3CreateSphereShape
+extern b3DefaultWheelJointDef
+extern b3CreateWheelJoint
+extern b3Joint_GetLocalFrameA
+extern b3Joint_GetLocalFrameB
+extern b3Joint_WakeBodies
+extern b3WheelJoint_EnableSuspension
+extern b3WheelJoint_SetSuspensionHertz
+extern b3WheelJoint_GetSuspensionHertz
+extern b3WheelJoint_SetSuspensionDampingRatio
+extern b3WheelJoint_GetSuspensionDampingRatio
+extern b3WheelJoint_EnableSuspensionLimit
+extern b3WheelJoint_SetSuspensionLimits
+extern b3WheelJoint_EnableSpinMotor
+extern b3WheelJoint_SetSpinMotorSpeed
+extern b3WheelJoint_GetSpinMotorSpeed
+extern b3WheelJoint_SetMaxSpinTorque
+extern b3WheelJoint_GetMaxSpinTorque
+extern b3WheelJoint_GetSpinSpeed
+extern b3WheelJoint_GetSpinTorque
+extern b3World_SetFrictionCallback
+extern b3Body_GetAngularVelocity
+extern b3Body_SetAngularVelocity
+extern b3MakeOffsetBoxHull
+extern b3CreateCylinder
+extern b3DestroyHull
+extern b3Joint_SetLocalFrameA
+extern b3Joint_SetLocalFrameB
+extern b3WheelJoint_IsSuspensionEnabled
+extern b3WheelJoint_IsSuspensionLimitEnabled
+extern b3WheelJoint_GetLowerSuspensionLimit
+extern b3WheelJoint_GetUpperSuspensionLimit
+extern b3WheelJoint_IsSpinMotorEnabled
+extern b3WheelJoint_EnableSteering
+extern b3WheelJoint_IsSteeringEnabled
+extern b3WheelJoint_SetSteeringHertz
+extern b3WheelJoint_GetSteeringHertz
+extern b3WheelJoint_SetSteeringDampingRatio
+extern b3WheelJoint_GetSteeringDampingRatio
+extern b3WheelJoint_SetMaxSteeringTorque
+extern b3WheelJoint_GetMaxSteeringTorque
+extern b3WheelJoint_EnableSteeringLimit
+extern b3WheelJoint_IsSteeringLimitEnabled
+extern b3WheelJoint_SetSteeringLimits
+extern b3WheelJoint_GetLowerSteeringLimit
+extern b3WheelJoint_GetUpperSteeringLimit
+extern b3WheelJoint_SetTargetSteeringAngle
+extern b3WheelJoint_GetTargetSteeringAngle
+extern b3WheelJoint_GetSteeringAngle
+extern b3WheelJoint_GetSteeringTorque
+extern b3DefaultRevoluteJointDef
+extern b3CreateRevoluteJoint
+extern b3RevoluteJoint_GetAngle
+extern b3RevoluteJoint_SetTargetAngle
+extern b3RevoluteJoint_GetTargetAngle
+extern b3RevoluteJoint_EnableLimit
+extern b3RevoluteJoint_IsLimitEnabled
+extern b3RevoluteJoint_SetLimits
+extern b3RevoluteJoint_GetLowerLimit
+extern b3RevoluteJoint_GetUpperLimit
+extern b3RevoluteJoint_EnableMotor
+extern b3RevoluteJoint_IsMotorEnabled
+extern b3RevoluteJoint_SetMotorSpeed
+extern b3RevoluteJoint_GetMotorSpeed
+extern b3RevoluteJoint_GetMotorTorque
+extern b3RevoluteJoint_SetMaxMotorTorque
+extern b3RevoluteJoint_GetMaxMotorTorque

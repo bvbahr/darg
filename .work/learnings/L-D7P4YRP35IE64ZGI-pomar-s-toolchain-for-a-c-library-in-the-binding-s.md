@@ -5,7 +5,7 @@ read_if:
   - you write the evaluation of pomar
 refs:
   - physics/box3d.pmr#library
-  - physics/box3d_test.pmr#probe
+  - physics/binding_test.pmr#probe
 ---
 
 # L-D7P4YRP35IE64ZGI pomar's toolchain for a C library in the binding slice: #library takes an archive path, #c_source compiles test-only C, and every pomar command runs from the repo top

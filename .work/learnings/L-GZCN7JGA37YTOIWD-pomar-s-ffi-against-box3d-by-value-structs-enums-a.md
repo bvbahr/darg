@@ -5,7 +5,7 @@ read_if:
   - you write the evaluation of pomar
 refs:
   - physics/box3d.pmr#WorldDef
-  - physics/box3d_test.pmr#assert_size
+  - physics/binding_test.pmr#assert_size
 ---
 
 # L-GZCN7JGA37YTOIWD pomar's FFI against Box3D: by-value structs, enums as i32 and nothing to take the address of, with no C adapter

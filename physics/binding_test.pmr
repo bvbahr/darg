@@ -5,6 +5,14 @@
 // 2. A car stands on the ground and drives: a chassis on four wheel joints, stepped as W will step it.
 //
 // probe/layout_probe.c is test-only C that reads Box3D's structs by field name. It is not the binding's adapter.
+//
+// A module of its own, not box3d's test sibling: pomar loads the _test files of every module a test build imports, so
+// a sibling's C and externs would be reachable from the simulation's tests (tools/check-imports refuses one).
+import "std/vecmath"
+import "box3d"
+
+use box3d
+
 #c_source("probe/layout_probe.c", include = "box3d/include")
 
 #link("probe_world_def_size")             extern fn probe_world_def_size            ()                          -> usize
@@ -424,7 +432,7 @@ fn wheel_anchor(i: int) -> vecmath::Vec3 {
 }
 
 // A solid box: the mass and the inertia about its centre.
-fn MassData.of_box(mass: f32, half: vecmath::Vec3) -> MassData {
+fn mass_of_box(mass: f32, half: vecmath::Vec3) -> MassData {
     let k = mass / 3.0
     return MassData(
         mass    = mass,
@@ -437,7 +445,7 @@ fn MassData.of_box(mass: f32, half: vecmath::Vec3) -> MassData {
     )
 }
 
-fn MassData.of_sphere(mass: f32, radius: f32) -> MassData {
+fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     let i = 0.4 * mass * radius * radius
     return MassData(
         mass    = mass,
@@ -468,7 +476,7 @@ fn MassData.of_sphere(mass: f32, radius: f32) -> MassData {
     let chassis               = #alloc #unsafe create_body(world, &chassis_def)
     let chassis_hull          = #unsafe make_box_hull(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)
     let _ = #alloc #unsafe create_hull_shape(chassis, &shape_def, &chassis_hull.base)
-    #unsafe body_set_mass_data(chassis, MassData.of_box(CHASSIS_MASS, CHASSIS_HALF))
+    #unsafe body_set_mass_data(chassis, mass_of_box(CHASSIS_MASS, CHASSIS_HALF))
 
     let mut wheels = [4]BodyId(fill = chassis)
     let mut joints = [4]JointId(fill = JointId(index1 = 0, world0 = 0, generation = 0))
@@ -481,7 +489,7 @@ fn MassData.of_sphere(mass: f32, radius: f32) -> MassData {
         let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
         let sphere                        = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
         let _ = #alloc #unsafe create_sphere_shape(wheel, &shape_def, &sphere)
-        #unsafe body_set_mass_data(wheel, MassData.of_sphere(WHEEL_MASS, WHEEL_RADIUS))
+        #unsafe body_set_mass_data(wheel, mass_of_sphere(WHEEL_MASS, WHEEL_RADIUS))
         set wheels[i] = wheel
 
         let mut joint_def = #unsafe default_wheel_joint_def()

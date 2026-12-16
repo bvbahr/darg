@@ -1,0 +1,17 @@
+{
+  "gravity": [0.0, -9.81, 0.0],
+  "sub_steps": 4,
+  "workers": 1,
+  "sleep": true,
+  "continuous": true,
+  "maximum_linear_speed": 400.0,
+  "contact": {
+    "hertz": 30.0,
+    "damping_ratio": 10.0,
+    "speed": 3.0
+  },
+  "joint": {
+    "hertz": 60.0,
+    "damping_ratio": 2.0
+  }
+}

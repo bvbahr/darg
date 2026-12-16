@@ -4,7 +4,7 @@ read_if:
   - you mirror a C struct in pomar
   - you bump Box3D
 refs:
-  - physics/box3d_test.pmr#check_each_leaf
+  - physics/binding_test.pmr#check_each_leaf
   - physics/probe/layout_probe.c
 ---
 

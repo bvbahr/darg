@@ -1,0 +1,95 @@
+// A complete world settings document with every key, for the tests of every module that builds a world.
+pub let VALID = """
+{
+  "gravity": [0.0, -9.5, 0.5],
+  "sub_steps": 6,
+  "workers": 2,
+  "sleep": false,
+  "continuous": true,
+  "maximum_linear_speed": 300.0,
+  "contact": {
+    "hertz": 25.0,
+    "damping_ratio": 8.0,
+    "speed": 2.5
+  },
+  "joint": {
+    "hertz": 50.0,
+    "damping_ratio": 1.5
+  }
+}
+"""
+
+// The VALID fixture, loaded.
+pub fn WorldSettings.valid(arena: *mut mem::Arena) -> WorldSettings {
+    let mut allocator = mut arena.allocator()
+    return WorldSettings.parse(&mut allocator, VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that VALID with `from` replaced by `to` draws.
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    if let _ = WorldSettings.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_valid_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let settings = WorldSettings.valid(&mut arena)
+    assert(settings.gravity == vecmath::Vec3(0.0, -9.5, 0.5))
+    assert(settings.sub_steps == 6)
+    assert(settings.workers == 2)
+    assert(not settings.sleep)
+    assert(settings.continuous)
+    assert(settings.maximum_linear_speed == 300.0)
+    assert(settings.contact.hertz == 25.0)
+    assert(settings.contact.damping_ratio == 8.0)
+    assert(settings.contact.speed == 2.5)
+    assert(settings.joint.hertz == 50.0)
+    assert(settings.joint.damping_ratio == 1.5)
+}
+
+#alloc fn test_missing_key_names_the_key() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"sub_steps\": 6,", "") == "world_settings: sub_steps is missing")
+    assert(refusal(&mut arena, "\"speed\": 2.5", "\"pace\": 2.5") == "world_settings: contact.speed is missing")
+}
+
+#alloc fn test_unknown_key_names_the_key() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"joint\": {", "\"joint\": {\n    \"drag\": 1.0,")
+    assert(message == "world_settings: joint.drag is not a key this document has")
+}
+
+#alloc fn test_a_flag_that_is_not_true_or_false_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"sleep\": false", "\"sleep\": 0") == "world_settings: sleep must be true or false")
+}
+
+#alloc fn test_a_fractional_count_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 1.5") == "world_settings: workers must be an integer")
+}
+
+#alloc fn test_counts_out_of_range_are_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"sub_steps\": 6", "\"sub_steps\": 0") == "world_settings: sub_steps must be from 1.0 to 32.0")
+    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 0") == "world_settings: workers must be from 1.0 to 32.0")
+}
+
+#alloc fn test_gravity_of_the_wrong_length_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[0.0, -9.5, 0.5]", "[0.0, -9.5]") == "world_settings: gravity must have 3 numbers")
+}
+
+#alloc fn test_the_most_workers_box3d_runs_load_and_one_more_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let at_most  = VALID.replace(&mut allocator, "\"workers\": 2", "\"workers\": 32")
+    let settings = WorldSettings.parse(&mut allocator, at_most) orelse err { panic("${err}") }
+    assert(settings.workers == MOST_WORKERS)
+    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 33") == "world_settings: workers must be from 1.0 to 32.0")
+}

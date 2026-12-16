@@ -1,0 +1,59 @@
+// The one place a Box3D world is built: from the world settings the content states, with the friction rule
+// installed as the world's callback. The sim reaches Box3D through physics/box3d alone (tools/check-imports).
+import "../../physics/box3d"
+import "content/world_settings"
+
+// A Box3D world, its settings and the step it takes.
+pub struct PhysicsWorld {
+    pub id:       box3d::WorldId,
+    pub settings: world_settings::WorldSettings,
+    step_seconds: f32,
+}
+
+// How two shapes in contact mix their frictions: their product. A tyre carries the vehicle's grip and a
+// surface a factor of it, so a surface that grips half as well as the reference road halves any vehicle's grip,
+// which Box3D's default, the geometric mean, would only cut to its square root. The figures are content
+// (content/materials.json); this is the rule. Box3D calls it on its worker threads, so it reads nothing but
+// its arguments.
+pub fn mix_friction(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+    return friction_a * friction_b
+}
+
+// A world built from `settings`, stepped `step_hz` times a second.
+pub #alloc fn PhysicsWorld.create(settings: world_settings::WorldSettings, step_hz: int) -> PhysicsWorld {
+    let mut def = #unsafe box3d::default_world_def()
+    set def.gravity               = settings.gravity
+    set def.contact_hertz         = settings.contact.hertz
+    set def.contact_damping_ratio = settings.contact.damping_ratio
+    set def.contact_speed         = settings.contact.speed
+    set def.maximum_linear_speed  = settings.maximum_linear_speed
+    set def.friction_callback     = mix_friction
+    set def.enable_sleep          = settings.sleep
+    set def.enable_continuous     = settings.continuous
+    set def.worker_count          = u32(settings.workers)
+    let id                        = #alloc #unsafe box3d::create_world(&def)
+    return PhysicsWorld(id = id, settings = settings, step_seconds = 1.0 / f32(step_hz))
+}
+
+// Ends the world and everything in it.
+pub fn destroy(world: PhysicsWorld) {
+    #unsafe box3d::destroy_world(world.id)
+}
+
+// Advances the world by one fixed step.
+pub #alloc fn step(world: *PhysicsWorld) {
+    #alloc #unsafe box3d::world_step(world.id, world.step_seconds, i32(world.settings.sub_steps))
+}
+
+// A shape definition whose surface has `friction`, the rest Box3D's defaults: restitution 0, density 1.
+pub fn shape_def(friction: f32) -> box3d::ShapeDef {
+    let mut def = #unsafe box3d::default_shape_def()
+    set def.base_material.friction = friction
+    return def
+}
+
+// Gives a joint the constraint softness the settings state, for every joint of the world alike.
+pub fn soften(world: *PhysicsWorld, def: *mut box3d::JointDef) {
+    set def.constraint_hertz         = world.settings.joint.hertz
+    set def.constraint_damping_ratio = world.settings.joint.damping_ratio
+}

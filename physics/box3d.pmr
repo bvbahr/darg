@@ -2,7 +2,7 @@
 // structs they pass. Box3D is the revision pinned in physics/box3d, built by physics/box3d.sh into
 // physics/lib/libbox3d.a, single precision, so b3Pos is a b3Vec3 and a b3WorldTransform a b3Transform.
 //
-// Layout is C's, field for field; box3d_test.pmr compares sizes, offsets and default values with C's, so a
+// Layout is C's, field for field; binding_test.pmr compares sizes, offsets and default values with C's, so a
 // Box3D bump that moves a field fails there. Names drop the b3 prefix and follow pomar's: `b3Body_GetPosition` is
 // `body_get_position`, `b3WheelJointDef.suspensionHertz` is `suspension_hertz`.
 //
@@ -227,11 +227,14 @@ pub struct BoxHull {
 }
 
 // World
-#link("b3DefaultWorldDef") pub extern fn default_world_def() -> WorldDef
-#link("b3CreateWorld")     pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
-#link("b3DestroyWorld")    pub extern fn destroy_world(world: WorldId)
-#link("b3World_IsValid")   pub extern fn world_is_valid(world: WorldId) -> bool
-#link("b3World_Step")      pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
+#link("b3DefaultWorldDef")             pub extern fn default_world_def() -> WorldDef
+#link("b3CreateWorld")                 pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
+#link("b3DestroyWorld")                pub extern fn destroy_world(world: WorldId)
+#link("b3World_IsValid")               pub extern fn world_is_valid(world: WorldId) -> bool
+#link("b3World_Step") pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
+#link("b3World_GetGravity")            pub extern fn world_get_gravity             (world: WorldId) -> vecmath::Vec3
+#link("b3World_GetWorkerCount")        pub extern fn world_get_worker_count        (world: WorldId) -> i32
+#link("b3World_GetMaximumLinearSpeed") pub extern fn world_get_maximum_linear_speed(world: WorldId) -> f32
 
 // Box3D mixes the two shapes' frictions with this when a contact forms; null puts the default mix back. A pomar
 // `fn(f32, u64, f32, u64) -> f32` is the callback as it stands: a plain function widens to this pointer type, and
