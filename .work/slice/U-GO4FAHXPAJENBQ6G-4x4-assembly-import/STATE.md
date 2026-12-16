@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -30,8 +31,8 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Render (#15), assembly (#16) and orbit view (#23) are merged. Now: the Box3D mass hand-off PR (#22, criterion 3), in review on the inertia check.
-Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (the real-4x4 figures are constants in src/assets/pack_test.pmr, taken from DESIGN.md; no derivative of the assets is committed), and whether the temporary unpack stays until B lands.
+Waits on the owner's calls on drive-calls/pomar-m1-wave-a.ask.json (golden-fixture, asset-fetch). Render (#15), assembly (#16), orbit view (#23) and the Box3D mass hand-off (#22, criterion 3) are merged.
+The owner's calls: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (the real-4x4 figures are constants in src/assets/pack_test.pmr, taken from DESIGN.md; no derivative of the assets is committed), and whether the temporary unpack stays until B lands.
 
 ## Evidence
 First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release (`tools/pomar test src`, `--release`); `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean:
@@ -70,6 +71,7 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - Criterion 5, CI smoke: test_gl_the_orbit_view_draws_the_showcased_vehicle (src/main_test.pmr) builds the stage as main does, draws the shipped orbit opening for three frames in a window on Xvfb, reads the framebuffer back with glReadPixels and asserts that the pixel the vehicle's centre projects to (640, 360) is not the sky the frame is cleared to, differs from the same frame drawn by a stage with nothing showcased (same camera, same scene: the road shows there), and the top-left corner is the sky. tools/smoke runs it with DARG_REQUIRE_VEHICLE_SOURCES, so an unfetched pack fails there, and runs `darg -view orbit -frames 30`. Shown to fail by mutations that were not committed: a frame cleared and nothing drawn (Renderer.draw skipping every put) fails with "the vehicle's centre, at 640, 360, shows the sky"; a black window (the encoding pass skipped) fails with "the top-left corner does not show the sky"; the showcase's draws skipped in Stage.draw fail with "the vehicle's centre, at 640, 360, shows what the frame without the vehicle shows", while the sky assert passes on the road.
 - Frames from six orbit angles and the capture run are on the shelf at /opt/coding/share/darg/pomar-s2-orbit/ (contact.png first): the 4x4 sits in the middle of every frame, from the front three-quarter opening round to the rear and down to nearly straight above; glass shows the cab, the mirrored far-side wheels are solid, and the top-left corner of the opening is sky.
 - Criterion 5: #23 merged (2836f6f) after two astra rounds. The orbit view draws the 4x4; CI's headless step reads back the orbit frame (centre ≠ clear, corner = clear, centre differs from the same frame with nothing showcased), each shown to fail on a blank, black or vehicle-less frame. CI: https://github.com/bvbahr/darg/actions/runs/49762664635
+- #22 merged (cdbc0a3) after astra reviews 1 to 6 (6: ready) and its two Lows fixed; CI green
 
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
@@ -107,7 +109,6 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - [ ] decision: the render contract's colours are linear RGBA (Colour), made from sRGB content by sRGB's exact transfer function and encoded by it on the way to the window, where S1 used a 2.2 power; S1's scene shifts slightly in tone
 - [ ] decision: the placements path is `vehicles/<id>.placements.json` by the packer's convention, not read from the 4.6 MB manifest; revisit if the pack ever moves them
 - [ ] backlog: draw what a site stows (the spare wheel on its carrier) by the assembly's seating rule (src/content/assembly.pmr `seat`), made to take a placements Site and the two sidecars so the look and the assembly share it rather than the look keeping a second copy
-- [ ] backlog: the orbit view of criterion 5 on S3's camera rig, and the CI smoke that reads back the framebuffer's centre (not the clear colour) and corner (the clear colour)
 - [ ] decision: the chassis hand-off is production code, src/sim/rigid_body.pmr `create(world, body_def, shape_def, rigid)`, on the sim side where S4 builds the body (the import boundary lets only sim/ reach the binding); tests outside sim reach it through src/sim/rigid_body_fixture, as course_fixture does
 - [ ] decision: each hull shape carries the density at which the boxes would weigh the rigid's mass (mass over the sum of box volumes, overlaps counted once per box), since the binding bounds a shape's density and checks the mass it would add; the override alone decides the body's mass, so a Box3D update that ran by mistake would be near the right mass rather than far off
 - [ ] learning: Box3D: with every shape added with the mass update off, the order of shapes and mass data does not matter to the read-back (`b3Body_SetMassData` clears the dirty mark); the flag matters for a shape added after the override, which with it on recomputes from all shapes and drops the override
@@ -127,7 +128,6 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - [ ] learning: pomar toolchain (orbit PR): a test file's pub functions reach the tests of other modules (render::has_display, vehicle_look::fetched_pack), and a test of package main sees main.pmr's imports
 - [ ] learning: pomar friction (orbit PR): `x as E.V` does not take an optional, so a `?Opening` is unwrapped first; an `if ... then` with no else must leave, so a call goes in a block; a test file's VALID fixture collides with another's in the same folder (names are package-wide), so the orbit's is ORBIT_VALID
 - [ ] backlog: the smoke's corner holds sky only for the shipped orbit opening, so retuning content/orbit_camera.json or putting scenery behind the showcase can fail it; it names the corner when it does
-
 - [ ] learning: a double-double product kept as rounded product plus error term is not safe under fma contraction; keep the four exact partial products instead, nothing rounded
 - [ ] backlog: the f32 replays of Box3D's mass update (determinant, b3InvertT) assume Box3D's -ffp-contract=off; a bump of the submodule's build flags needs the replay rechecked
 - [ ] decision: D-PQ5SAHZVM73KPKU7 updated in the same commit: the replay is Box3D's own list, and the aggregate-rounding limit of the first version is retired
