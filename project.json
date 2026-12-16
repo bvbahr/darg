@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "warnings": [ "no-unused" ],
   "dependency-search-paths": [ "vendor" ],
-  "sources": [ "src/sim/**", "src/loop/**", "src/input/**", "src/view/**" ],
+  "sources": [ "src/sim/**", "src/loop/**", "src/input/**", "src/view/**", "src/model/**" ],
   "cpu": "generic",
   "opt": "O1",
   "targets": {

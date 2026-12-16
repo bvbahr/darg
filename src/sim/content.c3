@@ -283,15 +283,35 @@ fn Node*? Reader.member(&self, Node* parent, String scope, String key)
 // ignored however wrong it was.
 fn void? Reader.only_keys(&self, Node* object, String scope, String[] allowed)
 {
-	foreach (i, member : object.members)
+	foreach (member : object.members)
 	{
 		bool known = false;
 		foreach (name : allowed) known = known || name == member.key;
 		if (!known) return self.refuse("%s%s is not a known key", scope, shorten(member.key))~;
+	}
+	self.unique_keys(object, scope)!;
+}
+
+// No key of `object` is given twice, whatever the key is: for an object that tolerates keys it does not read, which
+// `only_keys` cannot be asked of, but whose own keys a lookup must still be able to trust.
+fn void? Reader.unique_keys(&self, Node* object, String scope)
+{
+	foreach (member : object.members)
+	{
 		usz given = 0;
 		foreach (other : object.members) given += other.key == member.key ? 1 : 0;
 		if (given > 1) return self.refuse("%s%s is given %d times", scope, shorten(member.key), given)~;
 	}
+}
+
+// The member `key` of `parent`, or null where it has none: for a key that may be left out.
+fn Node* Reader.optional(&self, Node* parent, String key)
+{
+	foreach (member : parent.members)
+	{
+		if (member.key == key) return member.value;
+	}
+	return null;
 }
 
 fn Node*? Reader.object(&self, Node* parent, String scope, String key)
@@ -309,11 +329,30 @@ fn void? Reader.require_object(&self, Node* root)
 
 fn long? Reader.integer(&self, Node* parent, String scope, String key)
 {
-	Node* node = self.member(parent, scope, key)!;
+	return self.integer_of(self.member(parent, scope, key)!, scope, key);
+}
+
+// The integer a number node holds: whole, and within a double's exact range, so that narrowing it loses nothing.
+fn long? Reader.integer_of(&self, Node* node, String scope, String key)
+{
 	if (node.kind != NUMBER) return self.refuse("%s%s must be an integer", scope, key)~;
 	double value = self.held(node, scope, key)!;
 	if (value != math::floor(value) || math::abs(value) > MAX_EXACT_INTEGER) return self.refuse("%s%s must be an integer", scope, key)~;
 	return (long)value;
+}
+
+// An integer from 0 to `max`, the largest the width it is narrowed to holds: whole, exactly representable, not
+// negative and not beyond `max`, all before it is narrowed.
+fn ulong? Reader.unsigned(&self, Node* parent, String scope, String key, ulong max)
+{
+	return self.unsigned_of(self.member(parent, scope, key)!, scope, key, max);
+}
+
+fn ulong? Reader.unsigned_of(&self, Node* node, String scope, String key, ulong max)
+{
+	long value = self.integer_of(node, scope, key)!;
+	if (value < 0 || (ulong)value > max) return self.refuse("%s%s must be from 0 to %d, got %d", scope, key, max, value)~;
+	return (ulong)value;
 }
 
 // The double a number node holds, or a refusal naming `key` if its text is beyond what a double holds.
