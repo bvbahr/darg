@@ -20,6 +20,9 @@ fn run() {
     harness::check("the fixture's step rate is read", t.step_hz == 60);
     harness::check("the fixture's start is read", t.vehicle.start == "start");
     harness::check("the fixture's keyboard steer time is read", t.input.steer_seconds == 0.5);
+    harness::check("the fixture's brake scale is read", t.vehicle.brake_scale.front == 1.0 && t.vehicle.brake_scale.rear == 1.0);
+    let shipped, _ = tuning::read(fixtures::SHIPPED_TUNING_PATH);
+    harness::check("the shipped brake scale is skelly's, 1 and 1", shipped.vehicle.brake_scale.front == 1.0 && shipped.vehicle.brake_scale.rear == 1.0);
 
     refuses(valid, "step_hz is zero", "\"step_hz\": 60", "\"step_hz\": 0", "step_hz");
     refuses(valid, "step_hz is not a whole number", "\"step_hz\": 60", "\"step_hz\": 60.5", "step_hz");
@@ -35,6 +38,14 @@ fn run() {
             "vehicle.hold.damping_ratio");
     refuses(valid, "the brake never reverses", "\"reverse_below\": 1.0", "\"reverse_below\": 0.0",
             "vehicle.reverse_below");
+    refuses(valid, "the front brakes are scaled to nothing", "\"front\": 1.0", "\"front\": 0.0", "vehicle.brake_scale.front");
+    refuses(valid, "the rear brakes are scaled below nothing", "\"rear\": 1.0", "\"rear\": -0.5", "vehicle.brake_scale.rear");
+    refuses(valid, "the rear brake scale is not a number", "\"rear\": 1.0", "\"rear\": \"all\"", "vehicle.brake_scale.rear");
+    refuses(valid, "the rear brake scale is missing", ", \"rear\": 1.0", "", "vehicle.brake_scale.rear is missing");
+    refuses(valid, "the brake scale is not an object", "\"brake_scale\": { \"front\": 1.0, \"rear\": 1.0 }", "\"brake_scale\": 1.0",
+            "vehicle.brake_scale must be an object");
+    refuses(valid, "the brake scale is missing", ",\n    \"brake_scale\": { \"front\": 1.0, \"rear\": 1.0 }", "", "vehicle.brake_scale is missing");
+    refuses(valid, "a brake scale key is unknown", "\"rear\": 1.0", "\"rear\": 1.0, \"centre\": 1.0", "vehicle.brake_scale.centre");
     refuses(valid, "the deadzone covers the whole stick", "\"stick_deadzone\": 0.15",
             "\"stick_deadzone\": 1.0", "input.stick_deadzone");
     refuses(valid, "the trigger deadzone is negative", "\"trigger_deadzone\": 0.05",
@@ -70,10 +81,16 @@ fn overrides(valid: u8[:]) {
     harness::check("tuning override: the rest of its objects stays",
                    t.vehicle.steering.max_torque == base.vehicle.steering.max_torque && t.vehicle.start == base.vehicle.start
                    && t.input.steer_seconds == base.input.steer_seconds);
+    let braked, braked_err = tuning::load_overridden(valid, "{\"vehicle\": {\"brake_scale\": {\"rear\": 0.7}}}");
+    harness::check(str("tuning override: a brake scale override loads: ", braked_err), braked_err.len == 0);
+    harness::check("tuning override: the rear scale alone changes, the front stays",
+                   braked.vehicle.brake_scale.rear == 0.7 && braked.vehicle.brake_scale.front == base.vehicle.brake_scale.front);
     let _, empty_err = tuning::load_overridden(valid, "{}");
     harness::check("tuning override: an empty override loads", empty_err.len == 0);
 
     refuses_override(valid, "an unknown key", "{\"vehicle\": {\"steering\": {\"hertzz\": 4.0}}}", "vehicle.steering.hertzz is not a known key");
+    refuses_override(valid, "a brake scale of nothing", "{\"vehicle\": {\"brake_scale\": {\"rear\": 0}}}", "vehicle.brake_scale.rear must be greater than 0");
+    refuses_override(valid, "an unknown brake scale key", "{\"vehicle\": {\"brake_scale\": {\"middle\": 1.0}}}", "vehicle.brake_scale.middle is not a known key");
     refuses_override(valid, "an unknown top-level key", "{\"step\": 240}", "step is not a known key");
     refuses_override(valid, "a key given twice", "{\"step_hz\": 240, \"step_hz\": 120}", "step_hz is given 2 times");
     refuses_override(valid, "a nested key given twice", "{\"vehicle\": {\"steering\": {\"hertz\": 4.0, \"hertz\": 5.0}}}",

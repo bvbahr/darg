@@ -21,7 +21,7 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - The rig derives frontal area from the typed vehicle's fitting boxes. The car applies drag at the centre of mass against the full velocity, with `vehicle_tuning`'s Cd and ρ.
   - Proof: G1's rolling-alone and drag contributions in G1's provisional form, without a seeded gear or the inhibit, which step 5 brings (engine braking waits for it too; step 5 reruns G1 in full); top speed equals `theory`'s derived gear and speed within ±5 % (predicted 4th, about 186 km/h); the coast baseline flips into G1's rolling-alone run.
   - Mutation: drag removed.
-- [ ] **3. Brake override.**
+- [x] **3. Brake override.**
   - `vehicle.brake_scale { front, rear }` in tuning: validated positive, refusals in `tuning_tests`, applied by the rig. Shipped default 1 and 1, skelly parity.
   - G5 in the reference brakes, provisional: engine braking does not exist yet, so `theory` and the run leave it out; step 5 reruns G5 with it. The spin baseline stays as the parity regression (rear-first lock, then the turn).
   - W3.2 stays at both rates and is re-derived for the scale.

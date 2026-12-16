@@ -19,6 +19,10 @@ type Name = u8[..64];
 // The steering joint's spring: how quickly and how hard it turns a wheel to the angle asked.
 struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32 }
 
+// What each axle's pedal brake torque is multiplied by, over the vehicle's own: the balance a designer tunes
+// without editing the vehicle content. 1 and 1 is skelly's (parity); the handbrake is not scaled.
+struct BrakeScale { front: f32, rear: f32 }
+
 struct Vehicle {
     blueprint:        Name,  // a blueprint of skelly's registry
     start:            Name,  // a start of the course
@@ -27,6 +31,7 @@ struct Vehicle {
     steering:         Steering,
     hold:             wheel::Hold,
     reverse_below:    f32,   // m/s: below this forward speed the brake pedal drives backwards
+    brake_scale:      BrakeScale,
 }
 
 // How the devices become commands (bindings.goose). A keyboard key is all or nothing, so its steer
@@ -45,7 +50,8 @@ struct Tuning { step_hz: i64, gravity: float3, vehicle: Vehicle, input: Input }
 let MAX_STEP_HZ = 1000;
 
 let KEYS = ["step_hz", "gravity", "vehicle", "input"];
-let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below"];
+let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below", "brake_scale"];
+let BRAKE_SCALE_KEYS = ["front", "rear"];
 let STEERING_KEYS = ["hertz", "damping_ratio", "max_torque"];
 let HOLD_KEYS = ["hertz", "damping_ratio"];
 let INPUT_KEYS = ["stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed"];
@@ -105,6 +111,9 @@ fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
     let hold .= content::object(v, scope, "hold");
     let hold_scope = str(scope, "hold.");
     content::only_keys(hold, hold_scope, HOLD_KEYS);
+    let brake_scale .= content::object(v, scope, "brake_scale");
+    let brake_scale_scope = str(scope, "brake_scale.");
+    content::only_keys(brake_scale, brake_scale_scope, BRAKE_SCALE_KEYS);
     return Vehicle {
         blueprint:        name(v, scope, "blueprint"),
         start:            name(v, scope, "start"),
@@ -120,6 +129,10 @@ fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
             damping_ratio: content::positive(hold, hold_scope, "damping_ratio"),
         },
         reverse_below: content::positive(v, scope, "reverse_below"),
+        brake_scale: BrakeScale {
+            front: content::positive(brake_scale, brake_scale_scope, "front"),
+            rear:  content::positive(brake_scale, brake_scale_scope, "rear"),
+        },
     };
 }
 

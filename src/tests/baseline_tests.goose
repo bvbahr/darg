@@ -79,6 +79,10 @@ fn first_gear_shown(r: rig::Rig, c: car::Controls) -> FirstShown {
 // straight, and the car spins; no front wheel locks before it has turned well past that. It spins with its centre of mass
 // on the midline too, so the off-centre centre is not needed for it.
 fn spins_in_a_full_stop(r: rig::Rig) {
+    // The parity regression of PLAN step 3: skelly's own balance, the brake scale 1 and 1, so the pedal torques
+    // are the typed vehicle's 900 and 850. G5's reference brakes (stop_tests) are the balance that stops straight.
+    harness::check("S5a baseline: the full-pedal stop is run on skelly's 900/850 N m",
+                   r.corners[rig::FRONT_LEFT].brake.pedal == 900.0 && r.corners[rig::REAR_RIGHT].brake.pedal == 850.0);
     let off = full_stop(r);
     harness::check("S5a baseline: the full-pedal stop from 100 km/h comes to rest", off.rest >= 0.0);
     harness::within("S5a baseline: its time to rest, s", off.rest, 4.0, 6.0);

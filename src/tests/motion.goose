@@ -252,6 +252,14 @@ fn rest_time(trace: scenario::Sample[:]) -> f32 {
     return -1.0;
 }
 
+// The samples up to the first at or after `seconds`, that one included: the run to a time, the rest left off.
+fn until(trace: scenario::Sample[:], seconds: f32) -> scenario::Sample[:] {
+    for i in trace.len {
+        if trace[i].time >= seconds - 1.0e-4 { return trace[..i + 1]; }
+    }
+    return trace;
+}
+
 fn planar_distance(a: scenario::Sample, b: scenario::Sample) -> f32 {
     return length(float3 { b.at.p.x - a.at.p.x, 0.0, b.at.p.z - a.at.p.z });
 }

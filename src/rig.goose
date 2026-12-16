@@ -133,7 +133,15 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
     }
     let inner, _ = steering_angles(r, 1.0);
     r.steering.limit = inner;
-    return r;
+    return scale_brakes(r, t.brake_scale);
+}
+
+// The rig with each axle's pedal brake torque multiplied by its share of `scale`. The handbrake keeps the
+// vehicle's torque: the scale is the pedal's balance, which the tuning keeps tunable apart from the content.
+fn scale_brakes(r: Rig, scale: tuning::BrakeScale) -> Rig {
+    var out = r;
+    for i in CORNERS { out.corners[i].brake.pedal *= if i < REAR_LEFT { scale.front } else { scale.rear }; }
+    return out;
 }
 
 // Each road wheel at the corner its site puts it on: ahead of or behind the wheels' middle, left or

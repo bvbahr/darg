@@ -147,6 +147,14 @@ fn fitting_boxes() -> mass::Box[>..] {
     return out;
 }
 
+// The 4x4 with its pedal brakes set to `front` and `rear` N m a wheel, scaled from the typed vehicle's as the
+// tuning's brake scale does (rig::scale_brakes): the reference balance of G5 and G6, 1000 and 600.
+fn the_4x4_with_brakes(front: f32, rear: f32) -> rig::Rig {
+    let r = the_4x4();
+    return rig::scale_brakes(r, tuning::BrakeScale { front: front / r.corners[rig::FRONT_LEFT].brake.pedal,
+                                                      rear: rear / r.corners[rig::REAR_LEFT].brake.pedal });
+}
+
 // The 4x4's chassis boxes, in its frame.
 fn chassis_boxes() -> const mass::Box[:] {
     let _ = the_4x4();

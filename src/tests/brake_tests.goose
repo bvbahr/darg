@@ -7,8 +7,11 @@
 
 namespace brake_tests;
 
+import assembly;
 import car;
 import frame;
+import glb;
+import mass;
 import math;
 import physics;
 import rig;
@@ -17,7 +20,9 @@ import tests.harness;
 import tests.motion;
 import tests.scenario;
 import tests.theory;
+import tuning;
 import vec;
+import vehicle;
 import wheel;
 
 let ROLL_SPEED:  f32 = 15.0;
@@ -40,10 +45,19 @@ let PATCH_LENGTH:   f32 = 6.0;
 // The patch stands this far above the ground, so that a wheel is on one or the other and never both.
 let PATCH_RAISE: f32 = 0.002;
 
+// The reference balance of G5 and G6, per wheel: its rear's pedal torque is under the lighter rear's grip in the
+// dive, where skelly's 850 is over it.
+let REFERENCE_FRONT: f32 = 1000.0;
+let REFERENCE_REAR:  f32 = 600.0;
+
 fn run() {
     let r = fixtures::the_4x4();
     locks_and_slides(r);
-    brakes_by_the_pedal(r);
+    brakes_by_the_pedal(r, "skelly's brakes");
+    // W3.2 is re-derived for the scale: the prediction takes the rig's pedal torques, and whether the lighter
+    // rear locks follows from them against its grip.
+    brakes_by_the_pedal(fixtures::the_4x4_with_brakes(REFERENCE_FRONT, REFERENCE_REAR), "the reference brakes");
+    the_scale_reaches_the_wheels(r);
     brakes_by_the_handbrake(r);
     brakes_on_a_patch(r);
 }
@@ -75,40 +89,69 @@ fn locks_and_slides(r: rig::Rig) {
     harness::within("W3.1 distance moved 2 s after the stop", length(held[held.len - 1].at.p - stopped.at.p), 0.0, 0.02);
 }
 
-fn brakes_by_the_pedal(r: rig::Rig) {
+// The tuning's brake scale reaches the wheels: a car rebuilt from a tuning that scales the brakes, as the game's
+// reload rebuilds it (rig::read), commands each wheel its pedal torque scaled and its handbrake's as it was.
+fn the_scale_reaches_the_wheels(r: rig::Rig) {
+    let valid = fixtures::text(fixtures::TUNING_PATH);
+    let t, err = tuning::load_overridden(valid, "{\"vehicle\": {\"brake_scale\": {\"front\": 1.5, \"rear\": 0.5}}}");
+    harness::check(str("W3.5 the scaled tuning loads: ", err), err.len == 0);
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let scaled, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    harness::check(str("W3.5 the car is rebuilt from the scaled tuning: ", refusal), refusal.len == 0);
+    var s = scenario::at_rest(scaled, scenario::Config {});
+    defer scenario::destroy(s);
+    for i in rig::CORNERS {
+        let by = if i < rig::REAR_LEFT { 1.5 } else { 0.5 };
+        let torque = car::wheel_command(s.car, i, FULL_BRAKE, 0.0, 0.0).spin_torque;
+        harness::near(str("W3.5 the ", rig::CORNER_NAMES[i], " wheel's pedal torque is its typed value scaled, N m"),
+                      torque, by * r.corners[i].brake.pedal, 0.0001);
+        harness::check(str("W3.5 the ", rig::CORNER_NAMES[i], " wheel's handbrake torque is not scaled"),
+                       scaled.corners[i].brake.handbrake == r.corners[i].brake.handbrake);
+    }
+    harness::check("W3.5 the rear's scaled pedal is the rig's, not a copy of the front's",
+                   scaled.corners[rig::REAR_LEFT].brake.pedal != scaled.corners[rig::FRONT_LEFT].brake.pedal);
+}
+
+fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:]) {
     var s = scenario::rolling(r, scenario::Config {}, ROLL_SPEED);
     defer scenario::destroy(s);
     let a = theory::brake_deceleration(r, theory::pedal_torque(r), s.config.gravity);
     let trace = scenario::run_held(s, FULL_BRAKE, 2.5);
     let from = motion::at_time(trace, 0.3);
     let to = motion::at_time(trace, 2.5);
-    harness::measure("W3.2 predicted deceleration", a);
-    harness::near("W3.2 deceleration", (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.08);
+    harness::measure(str("W3.2 predicted deceleration, ", label), a);
+    harness::near(str("W3.2 deceleration, ", label), (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.08);
     // The full pedal outweighs the lighter rear's grip in the dive (skelly's 850 N m against about 811),
     // so that wheel locks, and it alone: each wheel's spin against the road's, signed, 1 rolling, 0 locked,
     // below 0 turning backwards.
     let lighter = theory::lighter_rear(r);
-    harness::measure("W3.2 the lighter rear wheel's grip torque in the dive", theory::rear_grip_torque(r, a, s.config.gravity));
-    harness::measure("W3.2 the pedal's torque at the lighter rear wheel", r.corners[lighter].brake.pedal);
+    let grip = theory::rear_grip_torque(r, a, s.config.gravity);
+    harness::measure(str("W3.2 the lighter rear wheel's grip torque in the dive, ", label), grip);
+    harness::measure(str("W3.2 the pedal's torque at the lighter rear wheel, ", label), r.corners[lighter].brake.pedal);
+    // Whether the lighter rear locks follows from its pedal torque against that grip, whatever the scale.
+    let locking = r.corners[lighter].brake.pedal > grip;
     var fine = scenario::rolling(r, scenario::the_games(), ROLL_SPEED);
     defer scenario::destroy(fine);
     let fine_trace = scenario::run_held(fine, FULL_BRAKE, 2.5);
-    locks_where_the_pedal_outweighs_the_grip(trace, r, lighter, "60 Hz");
-    locks_where_the_pedal_outweighs_the_grip(fine_trace, r, lighter, "the game's step");
+    locks_where_the_pedal_outweighs_the_grip(trace, r, lighter, locking, str("60 Hz, ", label));
+    locks_where_the_pedal_outweighs_the_grip(fine_trace, r, lighter, locking, str("the game's step, ", label));
     // Under its grip a wheel's spin falls behind the road's by an amount that follows the step, as it runs
     // ahead under the throttle (W2.1): within the design's 20% at 60 Hz and 10% at the game's step.
-    lags_under_the_grip(r, scenario::Config {}, "60 Hz", 0.2);
-    lags_under_the_grip(r, scenario::the_games(), "the game's step", 0.1);
+    lags_under_the_grip(r, scenario::Config {}, str("60 Hz, ", label), 0.2);
+    lags_under_the_grip(r, scenario::the_games(), str("the game's step, ", label), 0.1);
 }
 
-// The full pedal locks the lighter rear wheel `lighter`, whose least spin falls to nothing, and leaves the
-// other three rolling.
-fn locks_where_the_pedal_outweighs_the_grip(trace: scenario::Sample[:], r: rig::Rig, lighter: i64, name: const u8[:]) {
+// The full pedal locks the lighter rear wheel `lighter` if its torque outweighs the grip (`locking`), its least
+// spin falling to nothing, and leaves the other three rolling; with no wheel outweighed all four roll.
+fn locks_where_the_pedal_outweighs_the_grip(trace: scenario::Sample[:], r: rig::Rig, lighter: i64, locking: bool, name: const u8[:]) {
     reads_a_stop(trace, str("W3.2 full pedal, ", name));
     for i in rig::CORNERS {
         let range = spin_ratios(trace, r, i);
         harness::measure(str("W3.2 full pedal: the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, ", name), range.y);
-        if i == lighter {
+        if i == lighter && locking {
             harness::within(str("W3.2 full pedal: the lighter rear, the ", rig::CORNER_NAMES[i], ", locks: its least spin as a share of v / R, ", name),
                             range.x, -LOCKED, LOCKED);
         } else {

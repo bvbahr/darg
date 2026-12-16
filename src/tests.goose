@@ -34,6 +34,7 @@ import tests.showroom_tests;
 import tests.sim_tests;
 import tests.stability_tests;
 import tests.steering_tests;
+import tests.stop_tests;
 import tests.target_tests;
 import tests.theory_tests;
 import tests.tilt_tests;
@@ -75,6 +76,7 @@ fn main() {
     helper_tests::run();
     theory_tests::run();
     coast_tests::run();
+    stop_tests::run();
     baseline_tests::run();
     harness::finish();
 }
