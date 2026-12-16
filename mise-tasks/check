@@ -4,9 +4,14 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-# Run from wherever the checks' inputs are (the checkout, or the pre-commit hook's copy of what is staged),
-# so the other checks are this task's siblings, not whatever task the current directory's mise finds.
-tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+# The checks read their inputs from DARG_CHECK_TREE, which is the checkout unless the pre-commit hook names
+# its copy of what is staged. The task itself, the tools and the environment always come from the checkout:
+# mise trusts no other configuration. The other checks are taken from the tree too, so a staged edit to one
+# is what runs.
+tree=${DARG_CHECK_TREE:-.}
+cd "$tree"
+tasks=$PWD/mise-tasks
+shopt -s nullglob
 
 # Each entry point is typechecked on its own, as that is how Goose checks.
 for entry in $DARG_ENTRY_POINTS; do
@@ -14,7 +19,8 @@ for entry in $DARG_ENTRY_POINTS; do
 done
 goose format --check src
 reuse lint --quiet
-actionlint .github/workflows/*.yml
+workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+actionlint "${workflows[@]}"
 "$tasks/pins"
 "$tasks/pins-test"
 "$tasks/boundary"

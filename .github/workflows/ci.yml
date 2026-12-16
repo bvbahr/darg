@@ -36,8 +36,9 @@ jobs:
           submodules: true
 
       # The tools mise.toml pins, installed as mise.lock records them: cmake to build Goose and its
-      # physics package, reuse for the licence lint, actionlint for the workflows, python for the
-      # vehicle-sources fetch. A tool the lock does not cover fails the job.
+      # physics package, reuse for the licence lint, actionlint and shellcheck for the workflows, node
+      # for the checks that run it. MISE_LOCKED makes a tool the lock does not cover fail the job; locked
+      # mode is set here, in CI only, not in mise.toml.
       - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: 2026.12.2
