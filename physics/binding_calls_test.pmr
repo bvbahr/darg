@@ -786,3 +786,52 @@ fn refuses(body: BodyId, data: MassData) -> bool {
     assert(refuses(body, MassData(mass = 1.0, center = vecmath::Vec3(3.0e38, 0.0, 0.0), inertia = unit)), "a centre whose move overflows the body's velocity was taken")
     #unsafe destroy_world(world)
 }
+
+#alloc fn test_an_indefinite_or_asymmetric_inertia_is_refused_and_leaves_the_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    // diag(-1, -1, 1) has a determinant of 1, and an inverse that gives a contact no effective mass
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(-1.0, -1.0, 1.0))), "an indefinite inertia was taken")
+    let skewed = Matrix3(cx = vecmath::Vec3(1.0, 0.5, 0.0), cy = vecmath::Vec3(0.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = skewed)), "an asymmetric inertia was taken")
+    let strained = Matrix3(cx = vecmath::Vec3(1.0, 2.0, 0.0), cy = vecmath::Vec3(2.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = strained)), "an inertia whose minor is negative was taken")
+    assert(same_snapshot(snapshot_of(body), before), "a refused inertia changed the body")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_a_singular_inertia_is_a_body_too() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    // no inertia at all, a line's (nothing about its own axis), and a point's at (1, 1, 0): rank one in the xy plane
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(0.0, 0.0, 0.0))) orelse err {
+        panic("${err}")
+    }
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(0.0, 1.0, 1.0))) orelse err {
+        panic("${err}")
+    }
+    let point = Matrix3(cx = vecmath::Vec3(1.0, -1.0, 0.0), cy = vecmath::Vec3(-1.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 2.0))
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = point)) orelse err { panic("${err}") }
+    #unsafe destroy_world(world)
+}
+
+// The shape path: a hull's tensor is a public field, so a hull altered after it was made can be indefinite, and the body's
+// inertia a shape would give is judged by the same rule as an override.
+#alloc fn test_a_shape_whose_inertia_is_indefinite_is_refused_and_leaves_the_body() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
+    set hull.base.volume = 1.0
+    // well past the ball's own 52 kg m2 about each axis, so that the sum is indefinite and not only smaller
+    set hull.base.central_inertia = diagonal_inertia(-1.0e6, -1.0e6, 1.0e6)
+    let shape_def                 = {
+        let mut def = #unsafe default_shape_def()
+        set def.density = 1.0
+        def
+    }
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a shape of an indefinite inertia was attached")
+    assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
+    #unsafe destroy_world(world)
+}
