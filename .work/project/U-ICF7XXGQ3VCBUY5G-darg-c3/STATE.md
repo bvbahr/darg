@@ -68,3 +68,30 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: W PR 1 merged (#56) after a host python shim broke the checks (fixed a229593); S2 PR 6 ready as #57; paving re-review 3; S2 PR 4 fixing load shares
 - 2026-12-16 drive: S2 PR 6 merged (#57, build task conflict resolved, smoke passed on rerun after an xvfb-run cleanup flake); paving round 4 on lone slabs by actual geometry; S2 PR 4 load-share fix in re-review 3
 - 2026-12-16 drive: S2 PR 4 ready by astra (round 4), PR #59 in CI; paving round 8 on the burial rule for a lone slab's support
+- 2026-12-16 drive: S2 PR 4 merged (#59); S2 PR 5 (mass through B) and W PR 2 (shared fixture) started; paving round 8 in astra re-review
+- 2026-12-16 drive: paving ready after astra's 11th round, PR #60 in CI; S2 PR 5 fixing its review; W PR 2 coding
+- 2026-12-16 drive: PR 5 order test in astra re-review 2, W PR 2 fixing nine review findings, paving CI retry pending
+- 2026-12-16 drive: PR 5 ready as #61; PRs 60 and 61 blocked on Docker Hub pull auth failures, retry at 22:10; W PR 2 fixing re-review 1 (tub height, braking note)
+- 2026-12-16 drive: W PR 2 ready as #62 (CI held by Docker Hub); started W PR 3 (W0, W1) on c3-w-pr2 and S3 PR 4 (world) on c3-s3-paving
+- 2026-12-16 drive: PRs 60–62 CI still blocked by Docker Hub; registry question on sheet drive-calls/c3-ci-registry; W PR 3 fixing five review findings, W PR 4 (W2) and S3 PR 4 (world) coding
+- 2026-12-16 owner ruled sheet c3-ci-registry: CI pulls the pinned Debian image from ECR Public, same digest, after Docker Hub refused GitHub's runner logins
+- 2026-12-16 drive: owner chose ECR Public for CI's image, PR 63 in CI; W PR 3 ready on re-review (c3-w-pr3 ffbf99c), waits on #62; S3 PR 4 (world) complete and in astra review; W PR 4 (W2) rebasing onto W PR 3
+- 2026-12-16 drive: #63 merged (CI on ECR Public, sheet applied); PRs 60–62 reopened for fresh CI; S3 PR 4 fixing nine review findings; W PR 4 pushed as c3-w-pr4, fixing three review findings
+- 2026-12-16 drive: #60 (paving) merged, worktree and branch removed; W PR 4 review fixes pushed (b975ba7), in re-review; Box3D's spin clamp named an eighth of a turn in L-7GPZS5R3EZML2HV3 and W DESIGN
+- 2026-12-16 drive: #61 (S2 PR 5) and #62 (W PR 2) merged after CI passed on ECR Public, 286 tests on the merged c3; W PR 3 opened as #65; W PR 4 fixing two wording points from re-review 1; S2 finalizing (owner's look and native render-check answered)
+- 2026-12-16 drive: #65 (W PR 3) merged, worktree and branch removed; W PR 4 opened as #66 (reviewed, CI running); W PR 5 (W3 brakes) started stacked on it
+- 2026-12-16 drive: #66 (W PR 4, W2) merged; S2 finalize fixing six record findings from review; W PR 5 (W3) and W PR 6 (W5) coding; dev-proc-repo skelly mappings follow the checkouts' move to ~/devel
+- 2026-12-16 drive: S3 PR 4 re-review 1: findings 4, 5 and 9 fixed; six remain (hull distinctness, stand-in support, spawn volume against overhead, seam traversal, drop coverage, covered probes); queued for the next free slot
+- 2026-12-16 drive: S2 (4x4 assembly import) closed and merged, its 13 records reviewed; W PR 5 (W3 brakes) pushed as c3-w-pr5 with two gates under Goose's (rear right rolls 0.732 at 60 Hz, speed after the stop -2.07e-5), in astra review for their cause; S3 PR 4 fixing six re-review findings; W PR 6 (W5) coding
+- 2026-12-16 drive: W PR 5 review: rig matches Goose, wheel inertia (disc against fitted box) the likely cause of the 0.732; five fixes plus cause runs (inertia, creation order, Goose's own residual) under way; W PR 6 (W5 steering) all gates pass, pushed as c3-w-pr6, in astra review; W PR 7 (W6 bumps) started
+- 2026-12-16 drive: W PR 6 review: half-command steering maps through tan(steer·lock) where Goose takes steer·tan(lock) (6.5 % less tangent), the W5.3 impulse share DESIGN asks for is missing, W5.2's description is wrong; queued for the next free slot
+- 2026-12-16 drive: W PR 5 re-review 1 ready on the five fixes; its owner question waits on an exact run: Goose's fitted wheel inertia is 2.1895 kg·m² axial (two concentric boxes by volume), not the 2.35 tried; the residual-sign recommendation (gate |speed|) is supported; queued for the next free slot
+- 2026-12-16 drive: W PR 7 (W6 bumps) coded, pushed as c3-w-pr7, in astra review; W6.3's 0.15 m slab stalls the constant-torque box car at Goose's 0.12 throttle (owner call after review); W PR 5 exact fitted-inertia run (2.1895 kg·m²) under way
+- 2026-12-16 drive: W PR 5's exact fitted-box inertia clears both red W3 gates with thresholds unchanged and W0-W2 green; adopting it, no owner call needed; W PR 7 review: five fixes under way, W6.3 slab drive put to the owner (sheet drive-calls/c3-w6-slab-drive); S3 PR 4 fixes in astra re-review 2
+- 2026-12-16 drive: S3 PR 4 re-review 2: speculative contacts count as support (gate on normal impulse), the drop face inventory not pinned, two low; queued for the next free slot; W PR 6 steering mapping fixed (8a021db, curvature now 1.072 of the bicycle's against Goose's 1.2 % claim), pushed, in astra re-review
+- 2026-12-16 drive: W PR 6 re-review 1: mapping fixed; impulse share to be pomar's whole-car momentum observable; Goose's own W5.2 reads 5.06 % excess against C3's 7.20 % (the 1.2 % learning is historical); fixes under way
+- 2026-12-16 drive: W PR 5 adopts the fitted-box wheel inertia (983d081; all W0-W3 gates pass, W3.2 0.808 against Goose's 0.807), in astra re-review 2; S3 PR 4's four re-review-2 fixes started
+- 2026-12-16 drive: W PR 5 re-review 2 confirms the fitted tensor matches Goose; four small fixes under way; W PR 7 five fixes in (1340dea), in astra re-review; W6.3 still with the owner
+- 2026-12-16 drive: W PR 7 re-review ready (W6.3 with the owner); W PR 6 impulse share now pomar's whole-car observable (0.584 against pomar's 0.614), in astra re-review 2; W PR 8 (W8 landing) started
+- 2026-12-16 drive: W PR 5 re-review 3 ready, PR #69 open, merging once CI passes
+- 2026-12-16 drive: S3 PR 4 support now needs a pressing contact, the face inventory is pinned; in astra re-review 3; W PR 9 (W9 stability) started

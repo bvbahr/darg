@@ -53,6 +53,10 @@ extern fn void body_allow_fast_rotation(BodyId body, bool flag) @cname("b3Body_A
 extern fn bool body_is_fast_rotation_allowed(BodyId body) @cname("b3Body_IsFastRotationAllowed");
 extern fn void body_set_awake(BodyId body, bool awake) @cname("b3Body_SetAwake");
 extern fn bool body_is_awake(BodyId body) @cname("b3Body_IsAwake");
+extern fn CInt body_get_shape_count(BodyId body) @cname("b3Body_GetShapeCount");
+// Writes the ids of the body's shapes into `shapes`, the newest shape first, up to `capacity` of them, and gives back how
+// many it wrote.
+extern fn CInt body_get_shapes(BodyId body, ShapeId* shapes, CInt capacity) @cname("b3Body_GetShapes");
 extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
 // Box3D copies the name, so the caller's string may go; an unnamed body's name is the empty string.
 extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
@@ -69,6 +73,8 @@ extern fn void body_enable_sleep(BodyId body, bool enable) @cname("b3Body_Enable
 extern fn ShapeDef default_shape_def() @cname("b3DefaultShapeDef");
 // The box's hull is built in the returned value: it is not heap-allocated, and b3DestroyHull is never called on it.
 extern fn BoxHull make_box_hull(float hx, float hy, float hz) @cname("b3MakeBoxHull");
+// A box of half extents `hx`, `hy`, `hz` centred at `offset` and not turned, built in the returned value as make_box_hull's.
+extern fn BoxHull make_offset_box_hull(float hx, float hy, float hz, Vec3 offset) @cname("b3MakeOffsetBoxHull");
 extern fn ShapeId create_sphere_shape(BodyId body, ShapeDef* def, Sphere* sphere) @cname("b3CreateSphereShape");
 extern fn ShapeId create_capsule_shape(BodyId body, ShapeDef* def, Capsule* capsule) @cname("b3CreateCapsuleShape");
 extern fn ShapeId create_hull_shape(BodyId body, ShapeDef* def, HullData* hull) @cname("b3CreateHullShape");
@@ -78,6 +84,9 @@ extern fn MassData compute_capsule_mass(Capsule* capsule, float density) @cname(
 extern fn MassData compute_hull_mass(HullData* hull, float density) @cname("b3ComputeHullMass");
 extern fn void shape_set_friction(ShapeId shape, float friction) @cname("b3Shape_SetFriction");
 extern fn float shape_get_friction(ShapeId shape) @cname("b3Shape_GetFriction");
+// With `update_body_mass` Box3D recomputes the body's mass data from all its shapes, replacing whatever was set on it, and
+// only when the density changes.
+extern fn void shape_set_density(ShapeId shape, float density, bool update_body_mass) @cname("b3Shape_SetDensity");
 // The hull the call allocates is the caller's to free with destroy_hull; null when the points make no hull.
 extern fn HullData* create_cylinder(float height, float radius, float y_offset, CInt sides) @cname("b3CreateCylinder");
 extern fn void destroy_hull(HullData* hull) @cname("b3DestroyHull");
