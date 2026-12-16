@@ -13,9 +13,14 @@ if [[ $(git -C toolchain/goose rev-parse HEAD 2>/dev/null || true) != "$GOOSE_RE
     exit 1
 fi
 
+# Every checkout shares one copy and one build per revision, so concurrent runs take turns on it.
+revision=$(dirname "$GOOSE_SOURCE")
+mkdir -p "$revision"
+exec {lock}> "$revision.lock"
+flock "$lock"
+
 # The source copy appears whole or not at all, so a build never starts from a half-written one.
 if [[ ! -d $GOOSE_SOURCE ]]; then
-    mkdir -p "$(dirname "$GOOSE_SOURCE")"
     partial=$(mktemp -d "$GOOSE_SOURCE.XXXXXX")
     git -C toolchain/goose archive "$GOOSE_REV" | tar -x -C "$partial"
     mv "$partial" "$GOOSE_SOURCE"

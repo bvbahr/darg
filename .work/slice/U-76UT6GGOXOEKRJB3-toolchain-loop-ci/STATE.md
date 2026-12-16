@@ -69,3 +69,5 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 the compiler builds from its own copy of the pinned source, as a build from a checkout broke when that worktree was removed
 - 2026-12-16 the world frame is glTF's, defined once in src/frame.goose: throttle pushes along +z and steer along -x, where the loop had forward as -z
 - 2026-12-16 the box is drawn lit at its interpolated pose on a gridded ground, behind a follow camera tuned in content/look.json; rest, moving and turned captured under Xvfb on lavapipe
+- 2026-12-16 review (astra, FIX): ten findings, fixed below
+- 2026-12-16 concurrent checkouts take turns exporting and building a compiler revision, under a flock beside it
