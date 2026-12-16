@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release"
+#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release and rebuilds a damaged cache"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -53,3 +53,71 @@ refuses manifest 000000000000000000000000000000000000000000000000000000000000000
     "for manifest.json, but darg pins 0000000000000000000000000000000000000000000000000000000000000000"
 refuses packs.skelly.ground-vehicles 0000000000000000000000000000000000000000000000000000000000000000 \
     "for skelly.ground-vehicles.tar.gz, but darg pins 0000000000000000000000000000000000000000000000000000000000000000"
+
+# The game reads the cache as it stands, so a damaged warm cache must be rebuilt before it is used. Each
+# case damages one file in a copy of the warm cache and expects the fetch to name it and restore it.
+"$tasks/vehicle-sources" >/dev/null
+# The pinned digests: the manifest's, vehicles.json's, release.json's, then one pack's and its id.
+read -r manifest vehicles release pack_digest pack < <(python3 -I - toolchain/vehicle-sources.json <<'EOF'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    pins = json.load(f)
+assets, skelly = pins["skelly_assets"], pins["skelly"]
+pack, digest = next(iter(assets["packs"].items()))
+print(assets["manifest"], skelly["vehicles"]["sha256"], skelly["release"]["sha256"], digest, pack)
+EOF
+)
+pinned="$manifest $vehicles $release $pack_digest"
+warm=$DARG_CACHE/sha256
+
+# Restores a fresh copy of the pinned entries of the warm cache under $copy/cache.
+copy_cache() {
+    rm -rf "$copy/cache"
+    mkdir -p "$copy/cache/sha256"
+    for digest in $pinned; do
+        cp -r "$warm/$digest" "$copy/cache/sha256/"
+    done
+}
+
+# `damage` is a command run on the copied file at `relative`, under the cache's sha256 folder.
+rebuilds() {
+    local relative=$1 damage=$2
+    copy_cache
+    local path=$copy/cache/sha256/$relative
+    $damage "$path"
+    local output
+    if ! output=$(DARG_CACHE=$copy/cache "$tasks/vehicle-sources" 2>&1); then
+        echo "vehicle-sources-test: the fetch failed on a cache whose $relative was damaged:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ $output != *"$path"* ]]; then
+        echo "vehicle-sources-test: the fetch did not name the damaged $path:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -e $warm/$relative ]]; then
+        if ! cmp -s "$path" "$warm/$relative"; then
+            echo "vehicle-sources-test: the fetch kept the damaged $relative" >&2
+            exit 1
+        fi
+    elif [[ -e $path ]]; then
+        echo "vehicle-sources-test: the fetch kept $relative, which the archive does not hold" >&2
+        exit 1
+    fi
+    echo "the vehicle-sources fetch rebuilds a warm cache whose $relative was damaged by $damage"
+}
+
+appended() { echo "damage" >>"$1"; }
+emptied() { : >"$1"; }
+removed() { rm "$1"; }
+added() { echo "damage" >"$1"; }
+
+glb=$(cd "$warm" && find "$pack_digest/$pack" -name '*.glb' -print -quit)
+
+rebuilds "$vehicles/vehicles.json" appended
+rebuilds "$release/release.json" appended
+rebuilds "$manifest/manifest.json" emptied
+rebuilds "$glb" appended
+rebuilds "$glb" removed
+rebuilds "$(dirname "$glb")/planted.glb" added

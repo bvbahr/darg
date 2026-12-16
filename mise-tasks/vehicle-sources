@@ -3,7 +3,8 @@
 """Fetches what toolchain/vehicle-sources.json pins: skelly's vehicle content and its release pin at one
 skelly commit, and the skelly-assets release's manifest and packs. Each file is verified against its
 pinned sha256 and kept under DARG_CACHE/sha256/<digest>/, a pack extracted there; nothing is written
-into the checkout, as the assets' licence is not the repo's (D-JO7PNQYUUANSDMVD).
+into the checkout, as the assets' licence is not the repo's (D-JO7PNQYUUANSDMVD). Every run verifies
+the cache again, extracted packs included, because the game reads it as it stands and cannot hash.
 
 It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
 is built on one release, so a skelly commit whose release pin names another release than darg's is
@@ -73,45 +74,123 @@ def check_agreement(release: dict, assets: dict, commit: str) -> None:
 
 
 def fetch_file(url: str, digest: str) -> str:
-    """The file at `url`, verified, as DARG_CACHE/sha256/<digest>/<its name>."""
+    """The file at `url`, verified, as DARG_CACHE/sha256/<digest>/<its name>. A cached copy is hashed
+    again before it is trusted, and fetched anew if it no longer matches its pin."""
     name = url.rsplit("/", 1)[1]
     entry = os.path.join(CACHE, digest)
-    if not os.path.isdir(entry):
-        with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
-            folder = os.path.join(partial, "entry")
-            os.mkdir(folder)
-            download(url, digest, os.path.join(folder, name))
-            publish(folder, entry)
-    return os.path.join(entry, name)
+    path = os.path.join(entry, name)
+    if os.path.isdir(entry):
+        if sha256_of(path) == digest:
+            return path
+        damaged(f"{path} does not hash to {digest}")
+    with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
+        folder = os.path.join(partial, "entry")
+        os.mkdir(folder)
+        download(url, digest, os.path.join(folder, name))
+        discard(entry)
+        publish(folder, entry)
+    return path
 
 
 def fetch_pack(url: str, digest: str, pack: str) -> None:
-    """The pack archive at `url`, verified and extracted as DARG_CACHE/sha256/<digest>/<pack>/."""
+    """The pack archive at `url`, verified, kept and extracted as DARG_CACHE/sha256/<digest>/<pack>/.
+    A cached entry is trusted only while its archive hashes to the pin and its tree holds exactly what
+    the archive does; otherwise the tree is extracted anew, from the kept archive if that still holds."""
     entry = os.path.join(CACHE, digest)
+    name = os.path.basename(url)
+    kept = os.path.join(entry, name)
+    archive_holds = False
     if os.path.isdir(entry):
-        return
+        archive_holds = sha256_of(kept) == digest
+        fault = divergence(kept, entry) if archive_holds else f"{kept} does not hash to {digest}"
+        if fault is None:
+            return
+        damaged(fault)
     with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
-        archive = os.path.join(partial, "archive")
-        download(url, digest, archive)
         tree = os.path.join(partial, "tree")
-        with tarfile.open(archive, "r:gz") as tar:
-            for member in tar.getmembers():
-                if member.name != pack and not member.name.startswith(pack + "/"):
-                    raise Refusal(f"{url} holds {member.name}, outside its pack {pack}/")
-            # The data filter refuses links out of the tree, absolute paths and device files.
-            tar.extractall(tree, filter="data")
+        os.mkdir(tree)
+        archive = os.path.join(tree, name)
+        if archive_holds:
+            shutil.copyfile(kept, archive)
+        else:
+            download(url, digest, archive)
+        extract(archive, tree, url, pack)
+        discard(entry)
         publish(tree, entry)
+
+
+def extract(archive: str, tree: str, url: str, pack: str) -> None:
+    """Extracts a verified pack archive into `tree`, refusing anything outside the pack or anything that
+    is neither a file nor a folder, which `divergence` could not check."""
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar.getmembers():
+            if member.name != pack and not member.name.startswith(pack + "/"):
+                raise Refusal(f"{url} holds {member.name}, outside its pack {pack}/")
+            if not (member.isfile() or member.isdir()):
+                raise Refusal(f"{url} holds {member.name}, which is neither a file nor a folder")
+        # The data filter also refuses absolute paths and climbing out of the tree.
+        tar.extractall(tree, filter="data")
+
+
+def divergence(archive: str, entry: str) -> str | None:
+    """How an extracted tree in `entry` differs from the archive kept beside it, or None if it holds
+    exactly the archive's folders and files, byte for byte."""
+    expected = {os.path.basename(archive)}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            relative = os.path.normpath(member.name)
+            expected.add(relative)
+            path = os.path.join(entry, relative)
+            if member.isdir():
+                if not os.path.isdir(path) or os.path.islink(path):
+                    return f"{path} is not the archive's folder"
+            elif os.path.islink(path) or not os.path.isfile(path):
+                return f"{path} is not the archive's file"
+            elif os.path.getsize(path) != member.size or sha256_of(path) != stream_sha256(tar.extractfile(member)):
+                return f"{path} differs from the archive's {member.name}"
+    for folder, folders, files in os.walk(entry):
+        for found in folders + files:
+            relative = os.path.relpath(os.path.join(folder, found), entry)
+            if relative not in expected:
+                return f"{os.path.join(entry, relative)} is not in the archive"
+    return None
+
+
+def sha256_of(path: str) -> str | None:
+    """The hex sha256 of the file at `path`, or None if there is no file there."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return stream_sha256(f)
+
+
+def stream_sha256(stream) -> str:
+    sha = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        sha.update(chunk)
+    return sha.hexdigest()
+
+
+def damaged(fault: str) -> None:
+    print(f"vehicle-sources: the cache entry is damaged, as {fault}; building it again", file=sys.stderr)
+
+
+def discard(entry: str) -> None:
+    """Removes a cache entry, first moving it aside whole, so a reader never sees half of one."""
+    if not os.path.isdir(entry):
+        return
+    aside = tempfile.mkdtemp(dir=CACHE, prefix="discarded.")
+    os.rename(entry, os.path.join(aside, "entry"))
+    shutil.rmtree(aside)
 
 
 def download(url: str, digest: str, path: str) -> None:
     request = urllib.request.Request(url, headers={"User-Agent": "darg-vehicle-sources"})
-    sha = hashlib.sha256()
     with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response, open(path, "wb") as out:
-        while chunk := response.read(1 << 20):
-            sha.update(chunk)
-            out.write(chunk)
-    if sha.hexdigest() != digest:
-        raise Refusal(f"{url} has sha256 {sha.hexdigest()}, but darg pins {digest}")
+        shutil.copyfileobj(response, out, 1 << 20)
+    got = sha256_of(path)
+    if got != digest:
+        raise Refusal(f"{url} has sha256 {got}, but darg pins {digest}")
 
 
 def publish(path: str, entry: str) -> None:
