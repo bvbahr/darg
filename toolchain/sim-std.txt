@@ -1,9 +1,12 @@
 # What of the pinned pomar src/sim and src/content may reach (D-F3G7J4PTL2L7V7IN): std modules, `std/name`, and
-# the runtime functions they call, `extern symbol`. Each was read and found to read no device, window,
-# renderer, clock, file or other process. Something joins only after the same reading, and all of it is read
-# again at every pomar bump; tools/check-imports refuses anything else. The prelude's compiler-supplied
-# functions (`#builtin fn` in core, str, array, map, string, mem) were read too: they compute, manage
-# memory, or print to standard output and error, and none reads a clock, a device or a file.
+# the runtime functions they call, `extern symbol`. Each was read and found to give the simulation nothing
+# from a device, a window, a renderer, a clock or a file: what the simulation computes depends on its inputs
+# alone. Two kinds of diagnostics reach outside the process, and are kept because what they touch never comes
+# back as a value the simulation can act on: printing, which only writes out, and the --memtrace recorder,
+# which reads the clock and writes a trace file, both for the trace alone. Something joins only after the same
+# reading, and all of it is read again at every pomar bump; tools/check-imports refuses anything else. The
+# prelude's compiler-supplied functions (`#builtin fn` in core, str, array, map, string, mem) were read too:
+# they compute, manage memory, or print to standard output and error.
 
 # Imported by the simulation.
 std/math      # scalar functions and constants
@@ -24,8 +27,9 @@ std/utf8      # UTF-8 decoding
 std/build     # the build's flags, as constants
 
 # The runtime under the prelude: memory taken from and given back to the OS, text written into a buffer or
-# to standard output and error, and dying with a message. None gives back anything read from outside the
-# process.
+# to standard output and error, the exit report's and the trace's records, and dying with a message. What
+# comes back is memory, its addresses and the report's figures about it, never a reading of a device, a clock
+# or a file.
 extern rt_memory_range         # reserves an arena's address range
 extern rt_memory_commit        # commits pages of it
 extern rt_memory_zero          # memset
@@ -34,11 +38,12 @@ extern rt_strlen               # strlen
 extern rt_memory_count_all     # the exit report's arena count
 extern rt_memory_name          # an arena's name for the report
 extern rt_memory_head          # an arena's usage record for the report
-extern rt_memory_resident      # an arena's resident pages for the report
+extern rt_memory_resident      # an arena's resident pages for the report, as the OS counts them
 extern rt_memory_report_mode   # whether the exit report prints
 extern rt_memory_temp_begin    # the report's temp scopes, debug builds only
 extern rt_memory_temp_end
-extern rt_memtrace_event       # --memtrace builds only: appends to the trace file the build asked for
+extern rt_memtrace_event       # --memtrace builds only: stamps an event with the monotonic clock and appends
+                               # it to the trace file; returns nothing
 extern rt_allocation_failed    # dies naming the arena that is full
 extern rt_memory_die           # dies on a memory fault
 extern rt_panic                # dies with a message

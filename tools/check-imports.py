@@ -3,13 +3,15 @@
 The simulation is every file under sim/ and content/ of the pomar project, which it loads its values
 through, tests included. `pomar test` proves they run with none of those; this keeps them that way. A
 protected file may import only modules of the two trees, and std modules on the reviewed list; it may not
-declare a foreign function, which would reach past imports altogether.
+declare a foreign function or bring in foreign code, which would reach past imports altogether, and may not
+be a symbolic link, which pomar would follow out of the trees.
 
 The list is checked too, since a module on it is a way in. It must be closed under std's own imports. It
 must hold the prelude, the std modules pomar gives every file without an import, since a protected file has
-those whether the list names them or not. And a foreign function a listed module declares must be on the
-list by the name it links to: the runtime calls behind memory, text and dying were read once, and a pomar
-bump that adds one, say a clock read inside core, fails here until it is read as well.
+those whether the list names them or not. A foreign function a listed module declares must be on the list
+by the name it links to: the runtime calls behind memory, text and dying were read once, and a pomar bump
+that adds one, say a clock read inside core, fails here until it is read as well. Foreign code brought in
+whole is refused there too, since no list could name what it does.
 
 Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
 `as` is seen, and one inside a comment or a string is not.
@@ -26,7 +28,12 @@ PRELUDE_ROW = re.compile(r'\{"(\w+)",\s*"std_\1",')
 # The OS a module's sibling files are for (module.pmr, module_linux.pmr, ...): a build reads some of them, and
 # a check of every one is never weaker.
 OS_SUFFIXES = ("linux", "unix", "android", "macos", "windows", "wasm")
-FOREIGN = {"extern", "#link", "#library"}
+# The directives that bring foreign code into a program whole, C sources and JavaScript included, with no extern
+# declaration to name what is called: no protected file and no reviewed module may have one.
+FOREIGN_SOURCES = {"#c_source", "#framework", "#js_source", "#library"}
+FOREIGN = {"extern", "#link"} | FOREIGN_SOURCES
+# What may stand between a declaration's #link("symbol") and its extern, in any order.
+DECLARATION_PREFIX = {("word", "pub"), ("directive", "#alloc"), ("directive", "#unsafe")}
 
 
 class Unreadable(Exception):
@@ -144,27 +151,30 @@ def imports(toks):
 
 
 def foreign_functions(toks):
-    """The foreign functions among toks as (the symbol each links to, or None when unreadable, line): the
-    #link name on the declaration's line, else the function's own name. A #library is never readable, since
-    it brings in a whole library."""
+    """The foreign functions among toks as (the symbol each links to, or None when unreadable, line): the name
+    in the declaration's #link, however far before its extern and over however many lines, else the function's
+    own name."""
     found = []
     for at, (kind, value, line) in enumerate(toks):
-        if kind == "directive" and value == "#library":
-            found.append((None, line))
-        if kind != "word" or value != "extern":
+        if (kind, value) != ("word", "extern"):
             continue
         symbol = None
         if at + 2 < len(toks) and toks[at + 1][:2] == ("word", "fn") and toks[at + 2][0] == "word":
             symbol = toks[at + 2][1]
         before = at - 1
-        while before >= 0 and toks[before][2] == line:
-            if toks[before][:2] == ("directive", "#link"):
-                following = toks[before + 1]
-                symbol = following[1] if following[0] == "string" else None
-                break
+        while before >= 0 and toks[before][:2] in DECLARATION_PREFIX:
             before -= 1
+        if before >= 1 and toks[before][0] == "string" and toks[before - 1][:2] == ("directive", "#link"):
+            symbol = toks[before][1]
+        elif before >= 0 and toks[before][:2] == ("directive", "#link"):
+            symbol = None
         found.append((symbol, line))
     return found
+
+
+def foreign_sources(toks):
+    """The directives among toks that bring in foreign code whole, as (directive, line)."""
+    return [(value, line) for kind, value, line in toks if kind == "directive" and value in FOREIGN_SOURCES]
 
 
 def module_files(base):
@@ -240,6 +250,8 @@ def check_allowed(modules, externs, list_name, std, prelude):
                     refusals.append(f"{where}: {module} declares a foreign function this check cannot name")
                 elif symbol not in externs:
                     refusals.append(f"{where}: {module} calls the foreign {symbol}, which is not on the list")
+            for directive, _ in foreign_sources(toks):
+                refusals.append(f"{where}: {module} brings in foreign code with {directive}, which no list admits")
     for symbol, number in externs.items():
         if symbol not in declared:
             refusals.append(f"{list_name}:{number}: extern {symbol}: no module on the list declares it")
@@ -266,12 +278,26 @@ def verdict(imported, importer, project, allowed):
 
 
 def protected_files(project):
+    """The .pmr files of the protected trees, and the symbolic links in them. pomar follows a link to a module
+    wherever it points, where a walk of the trees would not, so the simulation's files must be its own: a
+    link is refused, not followed."""
+    files, links = [], []
     for tree in PROTECTED:
-        for folder, folders, files in os.walk(os.path.join(project, tree)):
-            folders.sort()
-            for name in sorted(files):
-                if name.endswith(".pmr"):
-                    yield os.path.join(folder, name)
+        top = os.path.join(project, tree)
+        if os.path.islink(top):
+            links.append(top)
+            continue
+        for folder, folders, names in os.walk(top):
+            links += [
+                os.path.join(folder, name) for name in sorted(folders + names) if os.path.islink(os.path.join(folder, name))
+            ]
+            folders[:] = sorted(name for name in folders if not os.path.islink(os.path.join(folder, name)))
+            files += [
+                os.path.join(folder, name)
+                for name in sorted(names)
+                if name.endswith(".pmr") and not os.path.islink(os.path.join(folder, name))
+            ]
+    return files, links
 
 
 def main():
@@ -284,7 +310,9 @@ def main():
     allowed, externs = read_allowed(args.allow)
     std = os.path.join(args.pomar, "std")
     refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
-    for path in protected_files(args.project):
+    files, links = protected_files(args.project)
+    refusals += [f"{link}: a symbolic link: the simulation's files must be its own" for link in links]
+    for path in files:
         try:
             toks = read_tokens(path)
         except Unreadable as error:
@@ -297,7 +325,7 @@ def main():
                 refusals.append(f"{path}:{line}: import {written}: {why}")
         for kind, value, line in toks:
             if kind in ("word", "directive") and value in FOREIGN:
-                refusals.append(f"{path}:{line}: {value}: a simulation module may not declare a foreign function")
+                refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
     for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
         print(refusal, file=sys.stderr)
     return 1 if refusals else 0

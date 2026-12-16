@@ -1,0 +1,7 @@
+// A prelude module as a pomar bump might bring one: a clock read behind a harmless name, its #link on a line of
+// its own, and C compiled in whole.
+#c_source("c/clock.c")
+
+#link("clock_gettime")
+pub #alloc
+extern fn harmless() -> int

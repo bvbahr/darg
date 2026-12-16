@@ -1,0 +1,8 @@
+// Foreign code brought in whole, with no extern to name what it calls, and a #link apart from its extern.
+#c_source("clock.c", include = "c")
+#framework("CoreVideo", only = macos)
+#library("rt")
+#js_source("clock.js")
+#link("clock_gettime")
+pub
+#alloc extern fn harmless() -> int

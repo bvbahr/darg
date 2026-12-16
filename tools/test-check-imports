@@ -13,8 +13,10 @@ failed=0
 for fixture in "$repo"/tools/fixtures/check-imports/*/; do
     allow=allow.txt
     [[ -f $fixture/$allow ]] || allow=$repo/toolchain/sim-std.txt
+    pomar=pomar
+    [[ -d $fixture/$pomar ]] || pomar=$pomar_home
     status=0
-    got=$(cd "$fixture" && python3 -I "$repo/tools/check-imports.py" --pomar "$pomar_home" --allow "$allow" src 2>&1) \
+    got=$(cd "$fixture" && python3 -I "$repo/tools/check-imports.py" --pomar "$pomar" --allow "$allow" src 2>&1) \
         || status=$?
     want=$(<"$fixture/expected")
     if [[ $got != "$want" ]] || ((status != (${#want} > 0 ? 1 : 0))); then

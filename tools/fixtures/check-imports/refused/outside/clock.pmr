@@ -1,0 +1,3 @@
+// Outside the trees, reached as sim/linked/clock through the link src/sim/linked: a walk that does not follow
+// links never reads this import.
+import "std/time"

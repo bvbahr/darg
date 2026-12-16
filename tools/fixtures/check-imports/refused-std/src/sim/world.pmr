@@ -1,0 +1,4 @@
+// Imports nothing: the prelude it gets regardless is what is refused.
+pub fn origin() -> int {
+    return 0
+}

@@ -1,0 +1,3 @@
+# Reviews the function by the name it is declared under, not the symbol it links to.
+std/core
+extern harmless
