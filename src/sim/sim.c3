@@ -55,11 +55,19 @@ struct Sim
 
 // Builds the simulation of `course` under `tuning`, the stand-in at the start the tuning names, into `sim`, which then
 // owns a world, and false, with the reason in `refusal`, if the tuning or the course is refused; `sim` is then empty
-// and nothing is left behind. The course is read, never kept. The observer, none in the game, is told of each mesh as
+// and nothing is left behind. `sim` must be empty (zeroed, or destroyed): one that holds a live simulation is refused
+// and left as it was. The course is read, never kept. The observer, none in the game, is told of each mesh as
 // it is made (mesh_store.c3).
 fn bool create(Tuning* tuning, course::Course* course, Sim* sim, content::Refusal* refusal, mesh_store::Observer observer = { })
 {
 	refusal.len = 0;
+	if (physics::world_is_valid(sim.world))
+	{
+		// Building over a live simulation would leak its world, its meshes and its lists: it is destroyed by its owner,
+		// or a replacement is built into another `Sim` and swapped in once it is built.
+		(void)refusal.refuse("sim: the output already holds a live simulation; destroy it first");
+		return false;
+	}
 	*sim = { };
 	usz? start = course.start_named(tuning.vehicle.start.str());
 	if (catch start)
@@ -161,12 +169,28 @@ fn void Sim.push_stand_in(&self, command::Command held, float dt)
 	physics::body_apply_force_to_center(self.stand_in_solid.body, solid::vec_to_box3d(push * self.stand_in_mass), true);
 }
 
-// Whether a surface of the course is just under the stand-in's underside.
+// Whether a surface of the course is just under the stand-in's underside, anywhere under its footprint: on a slope the
+// box rests on its uphill edge, with the ground under its centre farther down than the reach. A ray down from each
+// corner of the footprint and one from the centre are cast.
 fn bool Sim.on_ground(&self)
 {
+	float half = self.tuning.stand_in.half_extent;
 	physics::Vec3 centre = physics::body_get_position(self.stand_in_solid.body);
-	physics::Vec3 down = { 0.0f, -(self.tuning.stand_in.half_extent + GROUND_REACH), 0.0f };
-	return physics::world_cast_ray_closest(self.world, centre, down, solid::seeing(solid::ELEMENT)).hit;
+	physics::Vec3 ahead = solid::vec_to_box3d(self.forward * half);
+	physics::Vec3 aside = solid::vec_to_box3d(self.right * half);
+	physics::Vec3 down = { 0.0f, -(half + GROUND_REACH), 0.0f };
+	float[5] along = { 0.0f, 1.0f, 1.0f, -1.0f, -1.0f };
+	float[5] across = { 0.0f, 1.0f, -1.0f, 1.0f, -1.0f };
+	for (usz i = 0; i < 5; i++)
+	{
+		physics::Vec3 from = {
+			centre.x + along[i] * ahead.x + across[i] * aside.x,
+			centre.y,
+			centre.z + along[i] * ahead.z + across[i] * aside.z,
+		};
+		if (physics::world_cast_ray_closest(self.world, from, down, solid::seeing(solid::ELEMENT)).hit) return true;
+	}
+	return false;
 }
 
 // The ground speed of the stand-in, in m/s: what the input side scales a held key's steering by.

@@ -115,3 +115,4 @@ PR 4 (the world: `sim::create` building the course through `world::create`, the 
 - 2026-12-16 PR 4 coded: the world's tests (bodies, corners, probes, census, drops, grip, targets, poses, seams, refusals) and the teardown test of the simulation's meshes in a process of its own
 - 2026-12-16 PR 4 gaps closed on the coordinator's word: the slide fixture and its hold and slide checks, the shipped lanes' grip, the 255th material's ray, and a box across the lane seams that fails with the edges unmarked
 - 2026-12-16 PR 4 reviewed by astra, nine findings: hull corners matched one to one (a point 0.5 mm under the apex is refused) and the start's ground found from just above its written height (an overhead beam no longer refuses a clear start)
+- 2026-12-16 PR 4 review, continued: the stand-in's ground check casts from the centre and the four corners of its footprint (brake and drag acted nowhere on a slope), and `sim::create` refuses an output that holds a live simulation

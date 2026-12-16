@@ -205,3 +205,24 @@ fn void a_refused_replacement_keeps_the_running_simulation() @test
 	running.step({ .throttle = 1.0f });
 	assert(running.body.current.position.z > before.z, "the running simulation no longer steps");
 }
+
+// Building into a simulation that is live is refused, not done over it: the running one keeps its world, which a
+// zeroing would have leaked.
+fn void a_build_into_a_live_simulation_is_refused() @test
+{
+	course::Course good;
+	defer good.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &good);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim running = sim_scene::make(&tuning, &good);
+	defer running.destroy();
+	physics::WorldId world = running.world;
+	content::Refusal refusal;
+	assert(!sim::create(&tuning, &good, &running, &refusal));
+	assert(refusal.message().contains("already holds a live simulation"), "refused with '%s'", refusal.message());
+	assert(running.world.index1 == world.index1 && running.world.generation == world.generation && physics::world_is_valid(world), "the live world was replaced or destroyed");
+	running.step({ .throttle = 1.0f });
+	// Destroyed, the same output takes a build.
+	running.destroy();
+	assert(sim::create(&tuning, &good, &running, &refusal), "refused after destroy: %s", refusal.message());
+}
