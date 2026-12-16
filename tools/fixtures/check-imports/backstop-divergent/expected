@@ -1,1 +1,4 @@
-getpid: pomar's test program (test.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it
+getpid: pomar's program-debug (program-debug.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it
+getpid: pomar's tests-debug (tests-debug.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it
+getpid: pomar's program-release (program-release.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it
+getpid: pomar's tests-release (tests-release.0.c) declares it as a foreign function; the lexical check read no declaration of it, and no list names it

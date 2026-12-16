@@ -21,10 +21,14 @@ may import only the std modules on the reviewed list, and a Box3D call that read
 on the list someone had to write. It has no test sibling, which pomar would load into every test build that
 reaches it.
 
-This check lexes pomar's source by hand, and each time its lexer was hand-copied it differed from pomar's
-somewhere (a raw string's first newline, a bare CR, a malformed \\x escape). So once it passes, it gives pomar the
-files it admitted, with the binding beside them, builds the simulation's main and test programs into C, and holds
-that C to the same lists, as the backstop below: a difference between the two readings is a refusal naming both.
+What this defends against: a convention would not survive a pomar bump or a hurried edit (D-UNQS4ACRPKGABQ33),
+so this guards against accidental reach (an import, a foreign declaration or a library the simulation was not
+meant to have) and against toolchain drift (a new runtime call under a std module). It does not defend against
+source written to fool it, such as a bare CR inside a comment, a malformed escape or a triple-quoted newline: that
+is code review's to catch. The lexical check above is the fast first line, a hand-written reader of pomar's
+tokens that names the file and line. The backstop is the authority: once the lexical check passes, pomar itself
+builds the admitted files, alone, into C, and what it declares must be on the lists. It covers the native Linux
+builds darg ships, debug and release, and no other target.
 
 Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
 `as` is seen, and one inside a comment or a string is not.
@@ -273,9 +277,10 @@ def read_tokens(path):
 
 
 def read_allowed(path):
-    """The list's std modules, foreign functions and emitted symbols, each with its line: `std/name`,
-    `extern symbol` and `emitted symbol`."""
-    modules, externs, emitted = {}, {}, {}
+    """The list's std modules, foreign functions, emitted symbols and harness symbols, each with its line:
+    `std/name`, `extern symbol`, `emitted symbol` (what pomar's code generator calls in any program) and
+    `harness symbol` (what only the generated test program calls)."""
+    modules, externs, emitted, harness = {}, {}, {}, {}
     with open(path, encoding="utf-8") as file:
         for number, line in enumerate(file, 1):
             words = line.split("#", 1)[0].split()
@@ -283,9 +288,11 @@ def read_allowed(path):
                 externs[words[1]] = number
             elif len(words) == 2 and words[0] == "emitted":
                 emitted[words[1]] = number
+            elif len(words) == 2 and words[0] == "harness":
+                harness[words[1]] = number
             elif words:
                 modules[" ".join(words)] = number
-    return modules, externs, emitted
+    return modules, externs, emitted, harness
 
 
 def read_physics(path):
@@ -441,24 +448,29 @@ def normal_form(imported, importer, project, physics):
     return logical, logical
 
 
-# The backstop: pomar's own account of what it loaded and what C it made of the files this check admitted.
-# This check lexes the simulation's source by hand, and each time it was hand-copied from pomar's lexer it
-# differed from it somewhere. So the admitted files are given to pomar, built into C, and the C is held to the
-# same lists: every file it names (tinygen's #line directives) is one admitted, and every foreign function it
-# declares is on a list. A difference between the two readings is a refusal naming both.
+# The backstop: pomar's own account of the files it loaded and the C it made of them.
+# The lexical check above reads the simulation's source by hand, fast, and a hand-copied reader of pomar's
+# syntax can differ from pomar's. So the files it admitted are given to pomar alone, in a project of their own
+# whose std holds the listed modules and whose vendor is empty: a module not admitted cannot be loaded, and
+# pomar says so. Pomar builds the simulation's program and its tests into C, pruning nothing (POMAR_KEEP_ALL),
+# and the C is held to the same lists: every foreign function it declares is named by one. A difference
+# between the two readings is a refusal naming both. It covers the native Linux builds darg ships, debug and
+# release, and no other target.
 LINE_DIRECTIVE = re.compile(r'^#line \d+ "([^"]+)"')
 EXTERN_DECLARATION = re.compile(r'^extern [^()]*?(\w+)\(.*?\)(?: TYG_ASM_NAME\("(\w+)"\))?;$')
 DEFINITION = re.compile(r'^(?!extern)[A-Za-z_][\w \*]*?\b(\w+)\(.*\) \{$')
-# A seam for tools/test-check-imports alone: it blinds the lexical reading of foreign declarations, so the
-# fixtures can show that the backstop catches what the lexical reading missed.
-WEAKENED = os.environ.get("CHECK_IMPORTS_WEAKEN") == "foreign"
+NO_TEST = "none-of-the-tests"   # a filter no test matches: the test program is made, and nothing runs
 
 
 def emitted_c(folder, name):
-    """What pomar's C under folder declares as foreign (declared by an extern, defined in no shard, by the name
-    it links to) and names in #line directives."""
+    """What the C pomar made of one build (folder/name.N.c) declares as foreign (declared by an extern, defined
+    in no shard, by the name it links to) and names in #line directives; or why the shards are not all there."""
+    shards = glob.glob(os.path.join(folder, name + ".*.c"))
+    numbers = sorted(int(os.path.basename(s)[len(name) + 1 : -2]) for s in shards)
+    if not numbers or numbers != list(range(len(numbers))):
+        return None, None, f"its C has the shards {numbers}, not every one from 0" if numbers else "it made no C"
     declared, defined, named = {}, set(), {}
-    for path in sorted(glob.glob(os.path.join(folder, name + ".*.c"))):
+    for path in sorted(shards):
         with open(path, encoding="utf-8", errors="replace") as file:
             for line in file:
                 line = line.rstrip("\n")
@@ -468,82 +480,94 @@ def emitted_c(folder, name):
                     declared.setdefault(match.group(2) or match.group(1), os.path.basename(path))
                 elif match := DEFINITION.match(line):
                     defined.add(match.group(1))
-    return {symbol: shard for symbol, shard in declared.items() if symbol not in defined}, named
+    return {symbol: shard for symbol, shard in declared.items() if symbol not in defined}, named, None
 
 
-def stage_program(stage, project, files, physics, entries):
-    """Copy the admitted simulation files of project into stage as a project of their own, with the physics
-    modules beside it as the lists place them, a main that imports every module of the two trees, and a
-    stand-in for each library file of the binding: the build must link, and the proof against Box3D is
-    physics/box3d.sh's."""
-    shutil.rmtree(stage, ignore_errors=True)
-    modules = []
+def module_of(relative):
+    """The module a file of the simulation belongs to, as a project import names it, or None for a test file:
+    pomar loads those with the module they test. A file of a folder module is the folder's, named by the folder."""
+    stem = os.path.splitext(relative)[0]
+    if stem.endswith("_test"):
+        return None
+    for suffix in OS_SUFFIXES:
+        stem = stem.removesuffix("_" + suffix)
+    return stem
+
+
+def stage_program(stage, project, files, physics, entries, std_modules, std):
+    """A project of the admitted simulation files alone, in a fresh folder: sim/ and content/, the physics
+    modules beside it as the lists place them, a std of the listed modules and an empty vendor, a main that
+    imports every module of the two trees, and a stand-in for each library file of the binding (the proof
+    against Box3D is physics/box3d.sh's; the build only has to link)."""
+    if os.path.exists(stage):
+        shutil.rmtree(stage)   # an error stops the check: a stale folder is not a fresh one
+    os.makedirs(stage)
+    for module in std_modules:
+        for path in module_files(os.path.join(std, module[len("std/") :])):
+            target = os.path.join(stage, "std", os.path.relpath(path, std))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(path, target)
+    os.makedirs(os.path.join(stage, "vendor"))
+    modules = set()
     for path in files:
         if is_protected(path, project):
             relative = os.path.relpath(path, project)
             os.makedirs(os.path.dirname(os.path.join(stage, "src", relative)), exist_ok=True)
             shutil.copyfile(path, os.path.join(stage, "src", relative))
-            if not path.endswith(("_test.pmr", "_unix.pmr", "_linux.pmr")):
-                modules.append(os.path.splitext(relative)[0])
-    admitted = {os.path.join("src", os.path.relpath(f, project)) for f in files if is_protected(f, project)}
+            if module_of(relative):
+                modules.add(module_of(relative))
     for module in physics:
         for path in module_files(os.path.join(project, module)):
             relative = os.path.normpath(os.path.relpath(path, os.path.join(project, PHYSICS_ROOT)))
             os.makedirs(os.path.join(stage, "physics", os.path.dirname(relative)), exist_ok=True)
             shutil.copyfile(path, os.path.join(stage, "physics", relative))
-            admitted.add(os.path.join("physics", relative))
     with open(os.path.join(stage, "src", "main.pmr"), "w", encoding="utf-8") as main:
         main.write("".join(f'import "{module}"\n' for module in sorted(modules)) + "\nfn main() {}\n")
-    admitted.add(os.path.join("src", "main.pmr"))
     stubs = os.path.join(stage, "stubs.c")
     with open(stubs, "w", encoding="utf-8") as file:
-        file.write("#include <unistd.h>\n" + "".join(f"void {s}(void) {{ _exit(0); }}\n" for s in entries["extern"]))
+        file.write("#include <stdlib.h>\n" + "".join(f"void {s}(void) {{ abort(); }}\n" for s in entries["extern"]))
     for library in entries["library"]:
         if library.endswith(".a") and "/" in library:
             os.makedirs(os.path.join(stage, os.path.dirname(library)), exist_ok=True)
-            compiler, archiver = os.environ.get("CC", "cc"), "ar"
-            subprocess.run([compiler, "-c", stubs, "-o", stubs + ".o"], check=True, capture_output=True)
-            subprocess.run([archiver, "rcs", os.path.join(stage, library), stubs + ".o"], check=True, capture_output=True)
-    return admitted
+            subprocess.run([os.environ.get("CC", "cc"), "-c", stubs, "-o", stubs + ".o"], check=True, capture_output=True)
+            subprocess.run(["ar", "rcs", os.path.join(stage, library), stubs + ".o"], check=True, capture_output=True)
 
 
-def backstop(project, build, pomar, allowed, externs, entries, emitted):
-    """The refusals of the backstop: the simulation's admitted files built by pomar into C, in a program that
-    imports all of it and in its tests, which link against stand-ins for the binding's library (their tests
-    are not run for what they print: the stand-ins end them)."""
+def backstop(project, build, pomar, allowed, externs, entries, emitted, harness):
+    """The refusals of the backstop: pomar's debug and release builds of the admitted files as one program and
+    as their tests, into C, none of it pruned and none of it run (the test filter matches no test). Anything
+    but a clean exit and every shard of the C is a refusal."""
     files, _ = project_files(project)
-    stage = build
     try:
-        admitted = stage_program(stage, project, files, entries["module"], entries)
+        stage_program(build, project, files, entries["module"], entries, list(allowed), os.path.join(pomar, "std"))
     except (OSError, subprocess.CalledProcessError) as error:
         return [f"the backstop cannot stage the simulation: {error}"]
-    std_files = {
-        os.path.realpath(path) for module in allowed for path in module_files(os.path.join(pomar, "std", module[4:]))
-    }
-    listed_externs = set(externs) | set(entries["extern"]) | set(emitted)
+    environment = dict(os.environ, POMAR_KEEP_ALL="1", POMAR_STD=os.path.join(build, "std"), POMAR_VENDOR=os.path.join(build, "vendor"))
     refusals = []
-    for name, command in (("main", ["build", "src"]), ("test", ["test", "src"])):
-        out = os.path.join("out", name)
-        os.makedirs(os.path.join(stage, "out"), exist_ok=True)
-        run = subprocess.run(
-            [os.path.join(pomar, "bin", "pomar"), *command, "--emit-c", "-o", out],
-            cwd=stage, capture_output=True, text=True, check=False,
-        )
-        shards = glob.glob(os.path.join(stage, out + ".*.c"))
-        if not shards:   # pomar made no C: its own words say why
-            refusals.append(f"pomar cannot build the simulation's {name} program: {run.stderr.strip() or run.stdout.strip()}")
-            continue
-        foreign, named = emitted_c(os.path.join(stage, "out"), name)
-        for path, shard in sorted(named.items()):
-            real = os.path.realpath(path if os.path.isabs(path) else os.path.join(stage, path))
-            if os.path.normpath(path) not in admitted and real not in std_files:
-                refusals.append(f"{path}: pomar's {name} program ({shard}) loads it, which the lexical check did not admit")
-        for symbol, shard in sorted(foreign.items()):
-            if symbol not in listed_externs:
-                refusals.append(
-                    f"{symbol}: pomar's {name} program ({shard}) declares it as a foreign function; "
-                    "the lexical check read no declaration of it, and no list names it"
-                )
+    os.makedirs(os.path.join(build, "out"))
+    for flavour in ("debug", "release"):
+        for kind, command in (("program", ["build", "src"]), ("tests", ["test", "src", "--run", NO_TEST])):
+            name = f"{kind}-{flavour}"
+            run = subprocess.run(
+                [os.path.join(pomar, "bin", "pomar"), *command, *(["--release"] if flavour == "release" else []),
+                 "--emit-c", "-o", os.path.join("out", name)],
+                cwd=build, env=environment, capture_output=True, text=True, check=False,
+            )
+            foreign, named, why = emitted_c(os.path.join(build, "out"), name)
+            if run.returncode != 0 or why:
+                said = (run.stderr.strip() or run.stdout.strip()).splitlines()[:6]
+                refusals.append(f"pomar cannot build the simulation's {name}: " + (why or f"exit {run.returncode}") + "".join(f"\n  {line}" for line in said))
+                continue
+            for path, shard in sorted(named.items()):
+                inside = os.path.relpath(os.path.realpath(os.path.join(build, path)), os.path.realpath(build))
+                if not inside.startswith(("src" + os.sep, "physics" + os.sep, "std" + os.sep)):
+                    refusals.append(f"{path}: pomar's {name} ({shard}) names it, which the lexical check did not admit")
+            for symbol, shard in sorted(foreign.items()):
+                if symbol not in set(externs) | set(entries["extern"]) | set(emitted) | (set(harness) if kind == "tests" else set()):
+                    refusals.append(
+                        f"{symbol}: pomar's {name} ({shard}) declares it as a foreign function; "
+                        "the lexical check read no declaration of it, and no list names it"
+                    )
     return refusals
 
 
@@ -634,7 +658,7 @@ def main():
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
-    allowed, externs, emitted = read_allowed(args.allow)
+    allowed, externs, emitted, harness = read_allowed(args.allow)
     std = os.path.join(args.pomar, "std")
     refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
     physics_entries = {"module": {}, "library": {}, "extern": {}}
@@ -665,12 +689,12 @@ def main():
         if not protected:
             continue
         for kind, value, line in toks:
-            if kind in ("word", "directive") and value in FOREIGN and not (WEAKENED and value in ("extern", "#link")):
+            if kind in ("word", "directive") and value in FOREIGN:
                 refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
     if args.build and not refusals:
         refusals += backstop(
             args.project, args.build, args.pomar, allowed, externs,
-            physics_entries, emitted,
+            physics_entries, emitted, harness,
         )
     for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
         print(refusal, file=sys.stderr)

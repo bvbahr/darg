@@ -1,0 +1,2 @@
+// A module outside the simulation that holds only a declaration, and so leaves no code for the C to name.
+#link("getpid") pub extern fn c_getpid() -> i32

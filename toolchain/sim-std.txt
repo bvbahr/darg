@@ -69,14 +69,26 @@ emitted rt_record_pointer_store
 emitted rt_str_cmp
 emitted rt_str_eq
 emitted rt_str_find
-emitted rt_test_want
 emitted rt_w_bool
 emitted rt_w_cap
 emitted rt_w_f32
 emitted rt_w_i64
 emitted rt_w_quoted
-# libm's pure functions, which the f32 math lowers to.
+emitted rt_w_u64
+# libm's pure functions, which std/math and std/math32 lower to.
 emitted cosf
 emitted sinf
 emitted sqrtf
 emitted tanf
+emitted pow
+emitted round
+emitted acosf
+emitted atan2f
+emitted ceil
+emitted floor
+emitted log
+
+# What only the test program pomar generates calls: its harness reads the process's arguments to pick the tests
+# to run and arranges for a hung test's output to be flushed on a signal (rt/rt.c, rt_test_want). A simulation
+# program has no business with either, so the backstop admits it in the tests' build alone.
+harness rt_test_want

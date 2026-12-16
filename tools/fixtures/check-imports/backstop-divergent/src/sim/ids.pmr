@@ -1,5 +1,5 @@
-// A foreign call the lexical reading is blinded to (CHECK_IMPORTS_WEAKEN in the `weaken` file): pomar's own C
-// still declares getpid, which no list names.
+// A public wrapper of a foreign function that nothing calls, which the lexical reading is blinded to (the
+// `blind` file): pomar prunes what nothing reaches unless asked not to, and still declares getpid then.
 #link("getpid") extern fn c_getpid() -> i32
 
 pub fn pid() -> i32 {
