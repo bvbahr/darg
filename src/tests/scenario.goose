@@ -12,6 +12,7 @@ import carspec;
 import frame;
 import math;
 import physics;
+import sim;
 import tests.probes;
 import vec;
 import wheel;
@@ -23,7 +24,7 @@ struct Config {
     sub_steps:       i64  = 4,
     gravity:         f32  = 9.81,
     ground_friction: f32  = 1.0,
-    friction_mixing: i32  = physics::MIX_MULTIPLY,
+    friction_mixing: i32  = sim::FRICTION_MIXING,
     sleep:           bool = false,
     continuous:      bool = true,
     contact_hertz:   f32  = 30.0,

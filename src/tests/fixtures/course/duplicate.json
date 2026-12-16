@@ -1,0 +1,11 @@
+{
+  "materials": [],
+  "elements": [
+    { "id": "slab", "material": "dirt",
+      "shape": { "kind": "box", "half_extents": [1.0, 0.5, 1.0] },
+      "position": [0.0, -0.5, 30.0] }
+  ],
+  "markers": [],
+  "starts": [],
+  "targets": []
+}

@@ -5,8 +5,22 @@
     "height": 2.5,
     "fov_degrees": 60.0,
     "smoothing": 0.25,
-    "near": 0.1,
-    "far": 300.0
+    "near": 0.25,
+    "far": 800.0
+  },
+  "free_camera": {
+    "move_speed": 12.0,
+    "fast_multiplier": 5.0,
+    "speed_step": 1.25,
+    "speed_min": 0.5,
+    "speed_max": 200.0,
+    "look_degrees_per_pixel": 0.12,
+    "stick_look_degrees_per_second": 120.0,
+    "pitch_limit_degrees": 89.0,
+    "fov_degrees": 60.0,
+    "near": 0.25,
+    "far": 1200.0,
+    "start_offset": [0.0, 3.0, -8.0]
   },
   "light": {
     "toward": [-0.5, 1.0, -0.8],
@@ -14,10 +28,9 @@
     "sky": [0.55, 0.68, 0.82],
     "sky_tint": 0.5
   },
-  "ground": {
-    "color": [0.36, 0.4, 0.33],
-    "grid_color": [0.22, 0.25, 0.2],
-    "grid_spacing": 1.0
+  "grid": {
+    "color": [0.25, 0.25, 0.25],
+    "spacing": 1.0
   },
   "box": {
     "color": [0.9, 0.48, 0.16]

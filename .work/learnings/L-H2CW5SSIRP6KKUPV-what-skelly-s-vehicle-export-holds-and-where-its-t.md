@@ -18,7 +18,7 @@ refs:
 - deadvox's rolling radius is the axle height minus the lowest collision box, 0.375 m for wheel_205r16, the wheel centre 7 mm below it, so the assembled pose sinks 7 mm into level ground.
 - skelly's `vehicles.json` is generated from `vehicles.jsonnet` and embeds the release's sidecar parts and the blueprint; the driving values sit on the part items (`vehicle.engine`, `gearbox`, `finalDrive`, `split`, `lowRange`, `brake`, `suspension`, `antiRoll`, `tyre`, capability `steered`).
 - skelly keeps the steering lock, spring and damping and body drag as drive-spike constants (`MAX_STEER_RADIANS`, `RAYCAST_TUNING`, `RESISTANCE`), and models solid axles with a slip-based tyre, which Box3D wheel joints do not map to one to one.
-- Goose's Box3D binding discards a mass override when a shape is added or removed, so MassData goes on last; its inertia is about the centre of mass.
+- Giving the assembled mass, centre and inertia to a Box3D body runs into goose_physics' own rules for MassData (L-6JJLEMEGT4QHZDLX).
 - The local skelly and skelly-assets checkouts lag their main by weeks; a first pass that read them concluded wrongly that the driving values and inertia did not exist.
 
 ## Why it matters

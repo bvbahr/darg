@@ -1,15 +1,11 @@
 {
   "step_hz": 60,
   "gravity": [0.0, -9.81, 0.0],
-  "ground": {
-    "half_extents": [50.0, 0.5, 50.0],
-    "friction": 0.6
-  },
   "box": {
     "half_extents": [0.5, 0.5, 0.5],
     "density": 200.0,
     "friction": 0.6,
-    "spawn": [0.0, 0.6, 0.0],
+    "spawn": [0.0, 0.62, -180.0],
     "push_force": 4000.0
   },
   "input": {

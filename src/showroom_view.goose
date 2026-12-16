@@ -12,6 +12,7 @@ import gfx;
 import glb;
 import look;
 import math;
+import mesh;
 import orbit;
 import render;
 import stage;
@@ -29,13 +30,13 @@ root struct Showroom {
 // Sets `sr` up to show the vehicle assembled in `a` from `meshes`, standing as `v` says.
 fn create(sr: Showroom&, l: look::Look, st: stage::Stage, a: assembly::Assembly&, meshes: glb::Meshes&,
           v: vehicle::Vehicle&) {
-    sr.renderer = render::create(l.light, l.ground_grid);
-    var corners: render::Vertex[>..] = [];
-    for c in meshes.corners { corners.push(render::Vertex { pos: c.pos, normal: c.normal }); }
-    sr.library = render::mesh(corners);
+    sr.renderer = render::create(l.light, l.grid);
+    var corners: mesh::Vertex[>..] = [];
+    for c in meshes.corners { corners.push(mesh::Vertex { pos: c.pos, normal: c.normal }); }
+    sr.library = render::upload(corners);
     sr.ground = render::box_mesh(st.ground_half_extents);
     sr.items.push(render::Item { mesh: sr.ground, model: render::moved(-frame::UP * st.ground_half_extents.y),
-                                 color: render::opaque(l.ground_color), see_through: false, gridded: true });
+                                 color: render::opaque(st.ground_color), see_through: false, gridded: true });
 
     let lift = frame::UP * vehicle::standing_height(v);
     for f in a.fittings {
@@ -69,7 +70,7 @@ fn view_projection(sr: Showroom&) -> float4x4 {
 }
 
 // Each primitive of `model`, placed by `placement`, in its material's colour. `corners` are the library's.
-fn add(sr: Showroom&, meshes: glb::Meshes&, corners: const render::Vertex[:], model: glb::Model, placement: float4x4) {
+fn add(sr: Showroom&, meshes: glb::Meshes&, corners: const mesh::Vertex[:], model: glb::Model, placement: float4x4) {
     for i in model.count {
         let p = meshes.primitives[model.first + i];
         sr.items.push(render::Item { mesh: render::part(sr.library, corners, p.first, p.count), model: placement,

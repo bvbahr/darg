@@ -21,3 +21,4 @@ W's box car (src/carspec.goose, src/tests/fixtures/boxcar.json) types in figures
 - Axles: boxcar half track 0.743 and axle z 1.34 / -1.2 against the assembly's wheel sites.
 - Wheel contact: the wheel joint's filter covers only the body it joins (D-L4XFPUD4MV7OZTA5), and tyres overlap the axle and brake boxes by design.
 - Tyre shape: the sphere (D-LSGJGT7RDXZBPSIH) has no width; revisit it against the export's wheel width.
+- Friction: the world multiplies a tyre's friction by the surface's (sim::FRICTION_MIXING, MIX_MULTIPLY, D-D6H3QNYNRVQ63EBN), and S3's course gives each material its own friction; S4 sets the 4x4's tyre friction from the typed vehicle's grip against that rule, through sim::world_def, so the course's materials scale it as they scale the box car's.

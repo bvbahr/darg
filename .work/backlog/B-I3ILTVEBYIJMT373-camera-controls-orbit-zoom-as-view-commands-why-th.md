@@ -12,4 +12,4 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ## Notes
-TODO
+- S3's free camera (D-7AZD5LKLIELXLCGC) moves, looks, jumps to starts and rides targets as view commands; orbit and zoom about a vehicle remain.

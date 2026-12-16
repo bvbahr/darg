@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // Draws a list of meshes, each placed by a model matrix in one colour, lit by one light under a sky. A
-// mesh is a physics hull, the same geometry a body collides with, or a model's triangles as read from
-// its file. What to draw and from where is the caller's.
+// mesh is built from physics hulls or paved regions (mesh.goose), the same geometry bodies collide with,
+// or from a model's triangles as read from its file. What to draw and from where is the caller's.
 //
 // Light is added up and see-through surfaces blended in linear colour, as glTF's base colours are given,
 // into a half-float target; one last pass encodes it to sRGB on the screen. The screen is gfx's RGBA8
@@ -17,12 +17,10 @@ import gfx;
 import look;
 import mat;
 import math;
+import mesh;
 import physics;
 import std;
 import vec;
-
-// One corner of one flat-shaded triangle.
-struct Vertex { pos: float3, normal: float3 }
 
 // Triangles in a vertex buffer, three corners each, wound counterclockwise seen from outside: the
 // corners `first` to `first + count`, whose mean is `centre`. A part of a mesh (`part`) shares its
@@ -184,47 +182,28 @@ fn decoded(c: f32) -> f32 {
 }
 
 // The corners as a mesh of their own.
-fn mesh(vertices: const Vertex[:]) -> Mesh {
+fn upload(vertices: const mesh::Vertex[:]) -> Mesh {
     return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), first: 0, count: vertices.len,
                   centre: mean(vertices) };
 }
 
 // The corners `first` to `first + count` of `whole`, whose corners are `vertices`.
-fn part(whole: Mesh, vertices: const Vertex[:], first: i64, count: i64) -> Mesh {
+fn part(whole: Mesh, vertices: const mesh::Vertex[:], first: i64, count: i64) -> Mesh {
     return Mesh { vertices: whole.vertices, first: whole.first + first, count: count,
                   centre: mean(vertices[first..first + count]) };
 }
 
-fn mean(vertices: const Vertex[:]) -> float3 {
+fn mean(vertices: const mesh::Vertex[:]) -> float3 {
     var sum = float3_0;
     for v in vertices { sum += v.pos; }
     return if vertices.len > 0 { sum / vertices.len as f32 } else { float3_0 };
 }
 
-// The hull's faces, flat shaded. A convex hull holds its own centre, so a face whose normal points
-// towards the centre is wound the wrong way and is turned round.
+// The hull's faces, flat shaded, in its own frame.
 fn hull_mesh(hull: physics::Hull) -> Mesh {
-    let corners = physics::vertices(hull);
-    var centre = float3_0;
-    for c in corners { centre += c; }
-    centre /= corners.len as f32;
-
-    var vertices: Vertex[>..] = [];
-    for t in physics::triangles(hull) {
-        let a = corners[t.x];
-        var b = corners[t.y];
-        var c = corners[t.z];
-        var normal = normalize(cross(b - a, c - a));
-        if dot(normal, a - centre) < 0.0 {
-            let swap = b;
-            b = c;
-            c = swap;
-            normal = -normal;
-        }
-        vertices.append([Vertex { pos: a, normal: normal }, Vertex { pos: b, normal: normal },
-                         Vertex { pos: c, normal: normal }]);
-    }
-    return mesh(vertices);
+    var vertices: mesh::Vertex[>..] = [];
+    mesh::append_hull(vertices, hull, physics::transform_identity);
+    return upload(vertices);
 }
 
 fn box_mesh(half_extents: float3) -> Mesh {

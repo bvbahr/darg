@@ -1,0 +1,29 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "hill_g05", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [46.0, -0.5], [46.0, 0], [26.0, 1.0], [20.0, 1.0], [0, 0]]}, "position": [-42, 0, 0]},
+    {"id": "hill_g10", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [46.0, -0.5], [46.0, 0], [26.0, 2.0], [20.0, 2.0], [0, 0]]}, "position": [-58, 0, 0]},
+    {"id": "hill_g20", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [26.0, -0.5], [26.0, 0], [16.0, 2.0], [10.0, 2.0], [0, 0]]}, "position": [-74, 0, 0]},
+    {"id": "hill_g30", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [20.0, -0.5], [20.0, 0], [13.0, 2.1], [7.0, 2.1], [0, 0]]}, "position": [-90, 0, 0]},
+    {"id": "hill_g45", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [16.0, -0.5], [16.0, 0], [11.0, 2.25], [5.0, 2.25], [0, 0]]}, "position": [-106, 0, 0]},
+    {"id": "hill_g60", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [16.0, -0.5], [16.0, 0], [11.0, 3.0], [5.0, 3.0], [0, 0]]}, "position": [-122, 0, 0]},
+    {"id": "hill_g100", "material": "dirt", "shape": {"kind": "profile", "width": 12, "points": [[0, -0.5], [12.0, -0.5], [12.0, 0], [9.0, 3.0], [3.0, 3.0], [0, 0]]}, "position": [-138, 0, 0]},
+    {"id": "cross_g10", "material": "dirt", "shape": {"kind": "profile", "width": 40, "points": [[0, -0.5], [16, -0.5], [16, 1.2], [12, 1.2], [0, 0]]}, "position": [-40, 0, 90], "rotation_deg": [0, 90, 0]},
+    {"id": "cross_g20", "material": "dirt", "shape": {"kind": "profile", "width": 40, "points": [[0, -0.5], [16, -0.5], [16, 2.4], [12, 2.4], [0, 0]]}, "position": [-64, 0, 90], "rotation_deg": [0, 90, 0]},
+    {"id": "cross_g30", "material": "dirt", "shape": {"kind": "profile", "width": 40, "points": [[0, -0.5], [16, -0.5], [16, 3.6], [12, 3.6], [0, 0]]}, "position": [-88, 0, 90], "rotation_deg": [0, 90, 0]}
+  ],
+  "markers": [],
+  "starts": [
+    {"id": "s5b_hill_g05", "note": "a standing start 40 m before the 05 % hill's toe", "position": [-42, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g10", "note": "a standing start 40 m before the 10 % hill's toe", "position": [-58, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g20", "note": "a standing start 40 m before the 20 % hill's toe", "position": [-74, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g30", "note": "a standing start 40 m before the 30 % hill's toe", "position": [-90, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g45", "note": "a standing start 40 m before the 45 % hill's toe", "position": [-106, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g60", "note": "a standing start 40 m before the 60 % hill's toe", "position": [-122, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_hill_g100", "note": "a standing start 40 m before the 100 % hill's toe", "position": [-138, 0, -40], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5b_cross_g10", "note": "along the 10 % side slope at its mid-width, 20 km/h", "position": [-34, 0, 60], "yaw_deg": 0.0, "speed": 5.6},
+    {"id": "s5b_cross_g20", "note": "along the 20 % side slope at its mid-width, 20 km/h", "position": [-58, 0, 60], "yaw_deg": 0.0, "speed": 5.6},
+    {"id": "s5b_cross_g30", "note": "along the 30 % side slope at its mid-width, 20 km/h", "position": [-82, 0, 60], "yaw_deg": 0.0, "speed": 5.6}
+  ],
+  "targets": []
+}

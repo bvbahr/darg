@@ -127,22 +127,27 @@ fn between(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, 
 }
 
 fn vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
-    let node .= member(parent, scope, key);
-    var parts: f32[3] = [0.0, 0.0, 0.0];
+    var parts: f32[3] = [0.0; 3];
+    numbers(member(parent, scope, key), scope, key, parts);
+    return float3 { parts[0], parts[1], parts[2] };
+}
+
+// Fills `parts` from an array of exactly as many numbers, named `scope` then `key` in a refusal.
+fn numbers(node: json::Node&, scope: const u8[:], key: const u8[:], parts: f32[:]) {
+    let n = parts.len;
     var count = 0;
     match node.val {
         Arr a => {
             json::each(node) { child =>
                 let value, ok = json::as_f64(child);
                 guard ok else { exception::throw(str(scope, key, " must hold numbers")); }
-                if count < 3 { parts[count] = narrowed(value, scope, key); }
+                if count < n { parts[count] = narrowed(value, scope, key); }
                 count++;
             };
         },
-        _ => exception::throw(str(scope, key, " must be an array of 3 numbers")),
+        _ => exception::throw(str(scope, key, " must be an array of ", n, " numbers")),
     }
-    guard count == 3 else { exception::throw(str(scope, key, " must have 3 numbers, got ", count)); }
-    return float3 { parts[0], parts[1], parts[2] };
+    guard count == n else { exception::throw(str(scope, key, " must have ", n, " numbers, got ", count)); }
 }
 
 fn positive_vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {

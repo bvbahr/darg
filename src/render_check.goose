@@ -11,10 +11,14 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import assembly;
+import course;
+import course_load;
 import exception;
+import free_camera;
 import glb;
 import look;
 import mat;
+import mesh;
 import orbit;
 import render;
 import showroom_view;
@@ -30,6 +34,7 @@ let WIDTH = 640;
 let HEIGHT = 360;
 let TUNING = "content/tuning.json";
 let LOOK = "content/look.json";
+let COURSE = "content/course/course.json";
 let STAGE = "content/showroom.json";
 
 // The least share of the screen each view's subject must change from the background alone: half of what
@@ -57,17 +62,21 @@ fn game_draws_its_box() -> i64 {
     guard tuning_err.len == 0 else { abort(tuning_err); }
     let l, look_err = look::read(LOOK);
     guard look_err.len == 0 else { abort(look_err); }
-    var world = sim::create(t);
+    var c = course::Course { .. };
+    let course_err = course_load::read(COURSE, c);
+    guard course_err.len == 0 else { abort(course_err); }
+    var world = sim::create(t, c);
     defer sim::destroy(world);
     var scene = view::create(l, world);
     defer view::release(scene);
 
     gfx::frame();
-    view::draw(scene, world, 1.0, 0.0);
+    view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE);
     let drawn = gfx::read_pixels(gfx::screen());
+    // The same frame without the box, which is the view's first item.
     gfx::frame();
-    let items = view::frame(scene, world, 1.0, 0.0);
-    render::draw(scene.renderer, items[0..1], view::view_projection(scene), scene.camera.eye);
+    render::draw(scene.renderer, scene.items[1..scene.items.len], view::follow_view_projection(scene),
+                 scene.follow.eye);
     let background = gfx::read_pixels(gfx::screen());
     return over_background("the game draws its box", drawn, background, BOX_SHARE);
 }
@@ -129,10 +138,10 @@ fn see_through_panes_blend_in_linear_light() -> i64 {
     let light = look::Light { toward: float3 { 0.0, 0.0, 1.0 }, ambient: 1.0, sky: float3_0, sky_tint: 0.0 };
     var r = render::create(light, look::Grid { color: float3_0, spacing: 1.0 });
     defer render::release(r);
-    var corners: render::Vertex[>..] = [];
+    var corners: mesh::Vertex[>..] = [];
     pane(corners, 1.0);
     pane(corners, -1.0);
-    let both = render::mesh(corners);
+    let both = render::upload(corners);
     defer render::release(both);
     let near = render::Item { mesh: render::part(both, corners, 0, 6), model: render::moved(float3_0),
                               color: float4 { 1.0, 0.0, 0.0, PANE_OPACITY }, see_through: true, gridded: false };
@@ -159,10 +168,10 @@ fn see_through_panes_blend_in_linear_light() -> i64 {
 }
 
 // A two metre square at depth `z`, facing +z.
-fn pane(corners: render::Vertex[>..]&, z: f32) {
+fn pane(corners: mesh::Vertex[>..]&, z: f32) {
     let normal = float3 { 0.0, 0.0, 1.0 };
     for p in [float3 { -1.0, -1.0, z }, float3 { 1.0, -1.0, z }, float3 { 1.0, 1.0, z },
               float3 { -1.0, -1.0, z }, float3 { 1.0, 1.0, z }, float3 { -1.0, 1.0, z }] {
-        corners.push(render::Vertex { pos: p, normal: normal });
+        corners.push(mesh::Vertex { pos: p, normal: normal });
     }
 }
