@@ -30,6 +30,7 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- S2 delivered: the classic 4x4 loads from pinned sources, matches skelly's golden (chassis 1580.6 kg, wheel 26.6 kg), is built as a Box3D body with that mass data and drawn in an orbit view; 585 tests pass on the real pack
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -51,3 +52,4 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 - 2026-12-16 S1 (U-AX4RWFYEIX2RPTSY, toolchain-loop-ci) delivered: pinned pomar, fixed-step sim behind commands, checks, hooks and CI, SDL3 and GL window; PR #4 ready after four astra rounds, merge pending
 - 2026-12-16 slice B (box3d-binding, U-EYDT2WWLGYPPFMZW) delivered: Box3D reachable from pomar through extern with no C adapter, proof green in CI (PR #7)
 - 2026-12-16 slice S3 (proving-ground, U-4I7722ARMW3ULA7G) delivered: the course as JSON content in the sim's Box3D world, each paved region one welded mesh (all 23 seams within 3 mm), grip by the friction rule, a free camera and scripted kinematic targets; PRs #13, #19, #20, #21 and #28; evidence learning L-NQILHZ564BPSQZEC
+- 2026-12-16 S2 (slice/4x4-assembly-import, U-GO4FAHXPAJENBQ6G) delivered: pins and verified fetch (#12), render contract and the 4x4 drawn (#15), assembly by skelly's rule against its golden (#16), chassis mass data read back through Box3D (#22), orbit view with its CI framebuffer read-back (#23), tar reader on the verified archive and the committed golden (#26); evidence in L-TNVEO56YZQGRJ6KT

@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -70,70 +70,71 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - Criterion 5: #23 merged (2836f6f) after two astra rounds. The orbit view draws the 4x4; CI's headless step reads back the orbit frame (centre ≠ clear, corner = clear, centre differs from the same frame with nothing showcased), each shown to fail on a blank, black or vehicle-less frame. CI: https://github.com/bvbahr/darg/actions/runs/49762664635
 - #22 merged (cdbc0a3) after astra reviews 1 to 6 (6: ready) and its two Lows fixed; CI green
 - #26 merged (74a4471): the tar reader reads the verified pack (3649 files), the temporary unpack is gone, and the golden is a committed fixture its generator writes (criteria 1 and 3)
+- Criterion 5, owner's answer (sheet /opt/coding/share/darg/drive-calls/pomar-s2-showcase/pomar-s2-showcase.ask.json, answer accept-showcase): the orbit view keeps the release's showcase (77 sites, 62 models, no spare); S4 draws exactly the parts it simulates, spare included; recorded in D-3LCEHTOYL2BQGPQV
 
 ## Harvest
-- [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
-- [ ] learning: pomar friction: a local allocator is passed as `&mut allocator` and a `*mut` parameter as `mut allocator`; `fn Type.make` is for constructors only, value functions are plain; interpolated Str needs `fmt(allocator, ...)` even in an expected message; the first error batch stops further checks, so fixes arrive in waves
-- [ ] learning: pomar FFI: not reached in this PR (no Box3D); the mass round-trip waits on B
-- [ ] learning: pomar correctness: a mutation test that first asserts the mutation applied once found a wrong expectation twice; the strict whole-document Reader needed `skip`, `has`, `flag`, `floats`, `pairs`, `objects` for documents that are skelly's, where only some keys are ours
-- [ ] learning: pomar performance: parsing the 1.1 MB vehicles.json and the 56 GLBs takes tens of milliseconds in a debug test build, in a 256 MB test arena
-- [ ] learning: glTF/skelly: DESIGN's "every body node is body:compound with a rotation" holds for most of the pack but not all (body:block, spare_tire_carrier:compound; 11 models have no rotation), so the sidecar's `node` names the node; classic_4x4 has 56 distinct models in 71 fittings, not 62
-- [ ] learning: glTF/skelly: skelly's rolling radius is taken on the placed collision, so for an upright wheel it is the depth of the lowest sidecar box below the hub, 0.375 m
-- [ ] learning: glTF/skelly: skelly's driving blocks carry non-driving keys beside the driving ones (drops, obstruction, engineVoice, tyreVoice); they are set aside by name so a new driving key is still refused
-- [ ] learning: glTF/skelly: the drivetrain is wired in the blueprint's `drive` links (engine, gearbox, transfer case, a front and a rear shaft on the transfer case's outputs, an axle per shaft), not in the parts, so a typed vehicle that ignores them is the same vehicle for any wiring
-- [ ] learning: pomar toolchain: a file named by its digest proves nothing about its contents, so a cache is verified on every hit, under the lock; the cached copy a CI cache restores is no more trusted
-- [ ] learning: pomar friction: an id the resolver looks fittings up by must be unique at read, or a renamed fitting resolves to another; and "absent" and "wrong kind" are different outcomes of a path check, only the first may skip a test
-- [ ] learning: glTF: the container wants chunks of four bytes, accessors at their component size both in their view and in the buffer, and a BIN chunk at most three bytes past the buffer; scene, root and the node that holds the mesh are checked, as an ancestor's transform would move the mesh off the sidecar's boxes
-- [ ] decision: the GLB reader takes the body node's name from the sidecar, not a constant
-- [ ] learning: pomar correctness: summing a part's inertia from its boxes in f32 drifted past 0.5 % on 742 boxes; accumulating in f64 and spreading mass by volume matches skelly's rule
-- [ ] learning: pomar friction: a type's constructor-like function must be `fn Type.name`, so test helpers returning an Assembly are named so; a `#block` cannot capture, so a search by a local value cannot use index_of and needs index_of_where
-- [ ] learning: pomar toolchain: names are package-wide, so the test fixtures use a FIXTURE_ prefix; sharing a fixture between two test files needs a module of its own (glb_fixture), as a test file cannot be imported
-- [ ] learning: pomar FFI: not reached in this PR; the mass round-trip waits on W's import boundary and `b3MakeOffsetBoxHull`
-- [ ] learning: pomar performance: assembling the real 4x4 (742 boxes, 72 parts) in a debug test build takes well under a second
-- [ ] learning: glTF/skelly: the whole-build row of skelly's golden spreads each part's mass including the wheels by part, so it cannot be had from chassis and wheel bodies alone; the chassis row and the wheel are what a body is built from
-- [ ] decision: the assembly set is the 71 fittings minus the road wheels plus the stowed spare as chassis kit; the road wheels are separate bodies with solid-disc inertia
-- [ ] decision: a model's GLB path is assets/models/<id>.glb and its sidecar must say so, so the pack's layout is a convention the loader enforces
-- [ ] decision: Vehicle exposes Fitted and Kit (the fittings with their mirror and stowed wheel), the assembly's input from the typed vehicle
-- [ ] learning: pomar correctness: a check that reads one source (the sidecar) for what two sources describe lets a pin that moves only the other go unseen; stowage and the wheel radius were each read once, and the review found both
-- [ ] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it (the density tests then cover it)
-- [ ] backlog: replace tools/unpack-vehicle-pack with the tar reader after the owner's call; drop the temporary unpack step in CI
-- [ ] learning: pomar toolchain (render PR): a fixed-capacity Array of plain values plus `try_push` makes a per-frame list with no allocation after start; `sort_by` (heapsort, no allocation) orders it, with the order of adding as the tie-break, since it is not stable
-- [ ] learning: pomar friction (render PR): a test fake of an own GPU handle needs `#unsafe forget`; an own Array is consumed with `for x in consume(own xs)`; float array literals need a typed binding (`let xs: [6]f32 = [...]`) to be a []f32; an `if a == { ... }` match wants the enum named on each case
-- [ ] learning: SDL/GL FFI (render PR): a mirroring transform needs glFrontFace per draw, not a global cull setting; the normal matrix moves from the vertex shader (inverse per vertex) to one 3x3 uniform per draw, worked out on the CPU and tested headless; glDrawElements with an element buffer bound in the vertex array takes a null offset (`none`)
-- [ ] learning: correctness (render PR): winding is tested on what the screen shows (a projected triangle's signed area), not only on the determinant, so the test agrees with GL's rule rather than with the code; glTF's alpha counts only for alphaMode BLEND
-- [ ] learning: performance (render PR): classic_4x4 loads in 4.4 MB and 17,600 allocations in a debug build (placements, 62 sidecars and GLBs), uploads 146 meshes, and draws them as 172 indexed draws a frame on llvmpipe at the capture's 144 Hz fixed clock without trouble; the depth sort is per frame over the whole list
-- [ ] decision: a frame is drawn into a linear half-float framebuffer and encoded to sRGB in one full-window pass, rather than asking the window for an sRGB-capable framebuffer: one path that every GL 3.3 driver must support and that CI exercises, where the sRGB window holds only where it is granted (and the gl binding has no query to confirm the grant), so its fallback would go untested; the linear frame is also where tone mapping lands
-- [ ] learning: pomar toolchain (render PR): `pomar test --run` with no match passes with "0 passed", so a test run by name prefix (tools/smoke's test_gl_) passes silently if renamed; a test folder below src cannot be tested alone, as imports resolve from the root
-- [ ] decision: the render contract's colours are linear RGBA (Colour), made from sRGB content by sRGB's exact transfer function and encoded by it on the way to the window, where S1 used a 2.2 power; S1's scene shifts slightly in tone
-- [ ] decision: the placements path is `vehicles/<id>.placements.json` by the packer's convention, not read from the 4.6 MB manifest; revisit if the pack ever moves them
-- [ ] backlog: draw what a site stows (the spare wheel on its carrier) by the assembly's seating rule (src/content/assembly.pmr `seat`), made to take a placements Site and the two sidecars so the look and the assembly share it rather than the look keeping a second copy
-- [ ] decision: the chassis hand-off is production code, src/sim/rigid_body.pmr `create(world, body_def, shape_def, rigid)`, on the sim side where S4 builds the body (the import boundary lets only sim/ reach the binding); tests outside sim reach it through src/sim/rigid_body_fixture, as course_fixture does
-- [ ] decision: each hull shape carries the density at which the boxes would weigh the rigid's mass (mass over the sum of box volumes, overlaps counted once per box), since the binding bounds a shape's density and checks the mass it would add; the override alone decides the body's mass, so a Box3D update that ran by mistake would be near the right mass rather than far off
-- [ ] learning: Box3D: with every shape added with the mass update off, the order of shapes and mass data does not matter to the read-back (`b3Body_SetMassData` clears the dirty mark); the flag matters for a shape added after the override, which with it on recomputes from all shapes and drops the override
-- [ ] learning: pomar friction: the test of module X (x_test.pmr) cannot import a module that imports X (import cycle), so a test that reads X through a fixture is named for what it checks (mass_hand_off_test); only sim/ may import the Box3D binding, so a test outside it needs a fixture inside
-- [ ] learning: pomar friction: a boolean expression has no line continuation, an `and` at the start of the next line is a parse error; name the parts in lets
-- [ ] learning: pomar performance: building the chassis body with 742 hull shapes, flag off, takes well under a second in a debug test build (the whole test, assembly included, 0.19 s)
-- [ ] decision: the binding's mass-data setter is checked (`set_mass_data` returns a refusal) and the raw one private, so D-PQ5SAHZVM73KPKU7's guarantee covers an override as it covers a shape; the shape calls cannot judge an override, since with the update off they check each shape against the body's unchanged mass
-- [ ] decision: a `*_fixture` module may be imported only by a `_test` or `_fixture` file, enforced by tools/check-imports
-- [ ] learning: pomar friction: replacing a file's tail by slicing at a marker dropped the tests that followed it; a diff of the test list against the base before committing would have shown it
-- [ ] learning: Box3D: its only assert on an inertia is a non-negative determinant, so diag(-1,-1,1) is installed and zeroes a contact's effective mass (contact_solver.c 210-211); positive semi-definiteness needs every principal minor, in f64
-- [ ] learning: pomar toolchain: no fma or 128-bit integer in std, so an exact sign of a sum of products is Dekker's split and Shewchuk's expansions in f64; a function that returns a type of its module is `fn Type.name`
-- [ ] decision: an inertia is accepted exactly or refused, never within a tolerance, because Box3D reads all nine entries and installs whatever sign they have
+- [x] learning: pomar toolchain: std/bin joins the reviewed list; the test filter; package-wide names → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar friction: allocator and mut marks, constructors, interpolated Str, error batches → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar FFI: not reached in the first PR; the Box3D round trip came in #22 → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar correctness: mutation test asserts the mutation applied; the strict Reader's skip, has, flag and the rest → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar performance: parsing vehicles.json and the 56 GLBs → L-TNVEO56YZQGRJ6KT
+- [x] learning: glTF/skelly: the sidecar names the body node; 56 models in 71 fittings → L-YI4F3AKFEY2U5T3F
+- [x] learning: glTF/skelly: the rolling radius is the lowest box below the hub, 0.375 m → L-YI4F3AKFEY2U5T3F
+- [x] learning: glTF/skelly: driving blocks carry non-driving keys, set aside by name → L-YI4F3AKFEY2U5T3F
+- [x] learning: glTF/skelly: the drivetrain is wired in the blueprint's drive links → L-YI4F3AKFEY2U5T3F
+- [x] learning: pomar toolchain: a cache is verified on every hit, under the lock → L-DQOAUKJRYRUWI3BL
+- [x] learning: pomar friction: ids unique at read; absent against wrong kind → L-DQOAUKJRYRUWI3BL
+- [x] learning: glTF: chunk and accessor alignment, BIN padding, scene root and mesh node checked → L-YI4F3AKFEY2U5T3F
+- [x] decision: the GLB reader takes the body node's name from the sidecar → D-TYZO6KTWMNTXDHV7
+- [x] learning: pomar correctness: summing inertia in f32 drifted past 0.5 % on 742 boxes → L-TNVEO56YZQGRJ6KT and D-VRTCDD5O35MVZPRB
+- [x] learning: pomar friction: `fn Type.name` for constructor-like functions; a `#block` cannot capture → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar toolchain: package-wide names, FIXTURE_ prefix, a shared fixture needs its own module → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar FFI: not reached in the assembly PR → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar performance: assembling the real 4x4 takes well under a second in debug → L-TNVEO56YZQGRJ6KT
+- [x] learning: glTF/skelly: the whole-build row of the golden cannot be had from the chassis and wheel bodies → D-VRTCDD5O35MVZPRB
+- [x] decision: the assembly set is the 71 fittings less the road wheels plus the stowed spare; separate road wheels → D-VRTCDD5O35MVZPRB
+- [x] decision: a model's GLB path is assets/models/<id>.glb and its sidecar says so → D-TYZO6KTWMNTXDHV7
+- [x] decision: Vehicle exposes Fitted and Kit as the assembly's input → D-VRTCDD5O35MVZPRB
+- [x] learning: pomar correctness: a check that reads one source lets a pin that moves only the other go unseen → L-DQOAUKJRYRUWI3BL
+- [x] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it → B-MWWLWXIFHAQRQ7RS
+- [x] backlog: replace tools/unpack-vehicle-pack with the tar reader → done in #26 (the unpack is gone)
+- [x] learning: pomar toolchain (render PR): fixed-capacity Array with try_push and sort_by for a per-frame list → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar friction (render PR): `#unsafe forget`, consuming an own Array, typed float literals, enum on each match case → L-TNVEO56YZQGRJ6KT
+- [x] learning: SDL/GL FFI (render PR): glFrontFace per draw, the CPU normal matrix, the null element offset → L-JFYXUXVXGNJUWVD2
+- [x] learning: correctness (render PR): winding tested on the screen; glTF alpha only for BLEND → L-JFYXUXVXGNJUWVD2
+- [x] learning: performance (render PR): classic_4x4 loads in 4.4 MB and draws as 172 draws a frame → L-TNVEO56YZQGRJ6KT
+- [x] decision: a frame is drawn into a linear half-float framebuffer and encoded to sRGB once → D-PLQFWLXNSOCVDPO6
+- [x] learning: pomar toolchain (render PR): `pomar test --run` with no match passes with "0 passed" → L-TNVEO56YZQGRJ6KT
+- [x] decision: the render contract's colours are linear RGBA → D-PLQFWLXNSOCVDPO6
+- [x] decision: the placements path is vehicles/<id>.placements.json by the packer's convention → D-TYZO6KTWMNTXDHV7
+- [x] backlog: draw what a site stows by the assembly's seating rule → B-BJUSX2YU7N7JEEFB
+- [x] decision: the chassis hand-off is production code in src/sim/rigid_body.pmr, reached from tests through a fixture → D-FAJAWAWVEZWO5DKZ
+- [x] decision: each hull shape carries the density at which the boxes would weigh the rigid's mass → D-FAJAWAWVEZWO5DKZ
+- [x] learning: Box3D: the shape order does not matter with the update off; the flag decides a later shape → L-TZDGHK2MIBRSVCAG
+- [x] learning: pomar friction: a test of X cannot import a module that imports X; only sim may import the binding → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar friction: a boolean expression has no line continuation → L-L4QOBY5Y7ZUK4JIV (existing)
+- [x] learning: pomar performance: the chassis body with 742 hulls, flag off, well under a second in debug → L-TNVEO56YZQGRJ6KT
+- [x] decision: the binding's mass-data setter is checked and the raw one private → D-PQ5SAHZVM73KPKU7 (existing, covers `set_mass_data`)
+- [x] decision: a `*_fixture` module may be imported only by a test or fixture file → D-GXEYASTBE4C3JQEV
+- [x] learning: pomar friction: replacing a file's tail by slicing at a marker dropped tests → L-TNVEO56YZQGRJ6KT
+- [x] learning: Box3D: its only assert on an inertia is a non-negative determinant → L-TZDGHK2MIBRSVCAG
+- [x] learning: pomar toolchain: no fma or 128-bit integer in std; Dekker and Shewchuk → L-3N4AVYYDKHPOP5PS
+- [x] decision: an inertia is accepted exactly or refused, never within a tolerance → D-PQ5SAHZVM73KPKU7 (existing: exact checks on both paths)
 - [x] backlog: the orbit view of criterion 5 on S3's camera rig, and the CI smoke that reads back the framebuffer's centre (not the clear colour) and corner (the clear colour) → done in #23
-- [ ] decision: the orbit camera turns about the centre of the vehicle's drawn bounds, not its mass centre: main loads the look and not the assembly, and the view frames what is drawn
-- [ ] decision: the orbit camera's tuning is a content document of its own (content/orbit_camera.json) that reuses the free camera's bindings, and the switch goes round free, chase and orbit rather than taking a key per camera
-- [ ] decision: the orbit smoke is a test_gl_ test in package main that builds the stage and picks the camera through main's own functions (opened_with, camera_of), rather than a check on a captured PPM, so the centre is projected by the same camera that drew it and the clear colour comes from the scene
-- [ ] learning: pomar toolchain (orbit PR): a test file's pub functions reach the tests of other modules (render::has_display, vehicle_look::fetched_pack), and a test of package main sees main.pmr's imports
-- [ ] learning: pomar friction (orbit PR): `x as E.V` does not take an optional, so a `?Opening` is unwrapped first; an `if ... then` with no else must leave, so a call goes in a block; a test file's VALID fixture collides with another's in the same folder (names are package-wide), so the orbit's is ORBIT_VALID
-- [ ] backlog: the smoke's corner holds sky only for the shipped orbit opening, so retuning content/orbit_camera.json or putting scenery behind the showcase can fail it; it names the corner when it does
-- [ ] learning: a double-double product kept as rounded product plus error term is not safe under fma contraction; keep the four exact partial products instead, nothing rounded
-- [ ] backlog: the f32 replays of Box3D's mass update (determinant, b3InvertT) assume Box3D's -ffp-contract=off; a bump of the submodule's build flags needs the replay rechecked
-- [ ] decision: D-PQ5SAHZVM73KPKU7 updated in the same commit: the replay is Box3D's own list, and the aggregate-rounding limit of the first version is retired
-- [ ] learning: a prediction kept as the previous result plus the new shape drifts from what Box3D computes from all of them; read the list Box3D holds and replay its recomputation
-- [ ] backlog: shape calls hold the body's shape list on the stack, so a body past 4096 shapes takes no more with the mass update on; a caller that needs more passes an allocator or builds with the update off and sets the mass itself
-- [ ] learning: a call that attaches a shape of no mass still recomputes the body's mass with the update on; every attach path needs the replay, not only those whose shape has mass
-- [ ] backlog: a test-only bitwise read-back of Box3D's installed mass data (mass, centre, inertia) against the replay's prediction, for hull, sphere, capsule and mesh attaches with the update on; the replay returns only a yes or no, so it needs a prediction a test can read without widening the binding's public API
-- [ ] learning: a cheap regression for a replay branch is a pair of shapes that overflow together only when the listed one counts with its real mass (capsule at x=600 and box at x=-600); it fails when the branch reads the shape as massless
+- [x] decision: the orbit camera turns about the centre of the vehicle's drawn bounds → D-S4BGFJIQWUYDF4B5
+- [x] decision: the orbit camera's tuning is a content document and the switch goes round the cameras → D-S4BGFJIQWUYDF4B5
+- [x] decision: the orbit smoke is a test_gl_ test in package main through main's own functions → D-S4BGFJIQWUYDF4B5
+- [x] learning: pomar toolchain (orbit PR): a test file's pub functions reach other tests; a test of package main sees main's imports → L-TNVEO56YZQGRJ6KT
+- [x] learning: pomar friction (orbit PR): `x as E.V` on an optional, an if with no else must leave, VALID collides → L-TNVEO56YZQGRJ6KT
+- [x] backlog: the smoke's corner holds sky only for the shipped orbit opening → B-2GOSRM6PNZ6K6DDA
+- [x] learning: a double-double product is not safe under fma contraction; keep the four exact partial products → L-3N4AVYYDKHPOP5PS
+- [x] backlog: the f32 replays assume Box3D's -ffp-contract=off → B-RYU34YG6622CFBSS
+- [x] decision: D-PQ5SAHZVM73KPKU7 updated: the replay is Box3D's own list → D-PQ5SAHZVM73KPKU7 (updated in the commit that merged #22)
+- [x] learning: a prediction kept as the previous result plus the new shape drifts from Box3D's → L-TZDGHK2MIBRSVCAG
+- [x] backlog: shape calls hold the shape list on the stack, past 4096 shapes no more with the update on → B-RYU34YG6622CFBSS
+- [x] learning: a shape of no mass still recomputes the body's mass with the update on → L-TZDGHK2MIBRSVCAG
+- [x] backlog: a test-only bitwise read-back of Box3D's installed mass data against the replay → B-F4Q3XPNMJDRRUDTG
+- [x] learning: a cheap regression for a replay branch is two shapes that overflow together only with the listed one's real mass → L-TZDGHK2MIBRSVCAG
 
 ## Log
 - 2026-12-16 initialized
@@ -170,3 +171,4 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - 2026-12-16 re-review 4 of PR 22: shape replay over Box3D's list, exact arithmetic in its own module, bitwise symmetry
 - 2026-12-16 re-reviews 5 and 6 of PR 22: mesh and capsule through the replay, negative volume refused, capsule regression, lows fixed, Evidence and Harvest in their sections
 - 2026-12-16 owner (drive-calls/pomar-m1-wave-a): pomar reads the verified archive (gzip, GNU tar subset); the golden is committed with generator, provenance and credits. Child task U-NYMFFGRA4TASKDUG (tar reader and golden)
+- 2026-12-16 phase execute → finalize
