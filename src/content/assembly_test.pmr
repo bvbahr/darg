@@ -1,0 +1,437 @@
+import "std/vecmath"
+import "content/assembly"
+import "content/glb_fixture"
+import "content/mass"
+import "content/reader"
+import "content/vehicle"
+
+// A small truck in the shape of skelly's files, one text of each: vehicles.json, the manifest, the placements and a
+// sidecar for every model, and the same GLB for them all. Every part's model is its own id, as the real pack's
+// wheel is. Parts sit at the origin but for the plates, the carrier and the wheels, so what each rule does shows
+// in the figures: a part's box spans x 0.5 to 1.5, so a mirror moves it across.
+let FIXTURE_BLUEPRINT = """
+{"id": "truck", "name": "Truck", "fittings": [
+  {"id": "engine", "part": "truck_engine", "at": [0, 0, 0], "supportedBy": ["chassis"]},
+  {"id": "gearbox", "part": "truck_gearbox", "at": [0, 0, 0], "drive": {"from": "engine"}, "supportedBy": ["engine"]},
+  {"id": "transfer", "part": "truck_transfer", "at": [0, 0, 0], "drive": {"from": "gearbox"}, "supportedBy": ["gearbox"]},
+  {"id": "front_shaft", "part": "truck_front_shaft", "at": [0, 0, 0], "drive": {"from": "transfer", "output": "front"}, "supportedBy": ["chassis"]},
+  {"id": "rear_shaft", "part": "truck_rear_shaft", "at": [0, 0, 0], "drive": {"from": "transfer", "output": "rear"}, "supportedBy": ["chassis"]},
+  {"id": "front_axle", "part": "truck_front_axle", "at": [0, 0, 0], "drive": {"from": "front_shaft"}, "supportedBy": ["chassis"]},
+  {"id": "rear_axle", "part": "truck_rear_axle", "at": [0, 0, 0], "drive": {"from": "rear_shaft"}, "supportedBy": ["chassis"]},
+  {"id": "front_near", "part": "truck_wheel", "at": [-0.7, 0.4, 1.3], "spin": true, "supportedBy": ["front_axle"]},
+  {"id": "front_far", "part": "truck_wheel", "at": [0.7, 0.4, 1.3], "mirror": true, "spin": true, "supportedBy": ["front_axle"]},
+  {"id": "rear_near", "part": "truck_wheel", "at": [-0.7, 0.4, -1.2], "spin": true, "supportedBy": ["rear_axle"]},
+  {"id": "rear_far", "part": "truck_wheel", "at": [0.7, 0.4, -1.2], "mirror": true, "spin": true, "supportedBy": ["rear_axle"]},
+  {"id": "plate", "part": "truck_plate", "at": [0, 0.3, 0], "supportedBy": ["chassis"]},
+  {"id": "plate_far", "part": "truck_plate", "at": [0, 0.3, 0], "mirror": true, "supportedBy": ["chassis"]},
+  {"id": "carrier", "part": "truck_carrier", "at": [0, 1, -2], "stowed": {"wheel": "truck_wheel"}, "supportedBy": ["chassis"]}
+]}
+"""
+
+// What each part of the blueprint is and weighs: the id, the mass and the drive block it carries, if any.
+let FIXTURE_ITEMS = """
+[
+  {"id": "truck_engine", "model": "truck_engine", "vehicle": {
+    "capabilities": ["power"], "engine": {"brakingNm": 70, "fuel": "gasoline", "idleRevs": 700, "redlineRevs": 5200, "startSimSeconds": 0.8,
+                                          "torqueCurve": [[700, 280], [1800, 360], [5200, 290]]}}},
+  {"id": "truck_gearbox", "model": "truck_gearbox", "vehicle": {
+    "capabilities": ["transmission"], "gearbox": {"ratios": [2.9, 1.9, 1], "reverseRatio": 2.6, "shift": "manual", "shiftSimSeconds": 0.25, "slipSimSeconds": 1.5}}},
+  {"id": "truck_transfer", "model": "truck_transfer", "vehicle": {
+    "capabilities": ["transmission"], "coupled": true, "lowRange": 2.7, "split": {"front": 0.5, "rear": 0.5}}},
+  {"id": "truck_front_axle", "model": "truck_front_axle", "vehicle": {
+    "capabilities": ["steered"], "finalDrive": 3.5, "brake": {"torqueNewtonMetres": 1800},
+    "antiRoll": {"dampingNewtonSimSecondsPerMetre": 1000, "stiffnessNewtonsPerMetre": 20000},
+    "suspension": {"articulationMetres": 0.4, "kind": "solid", "springTrackMetres": 1}}},
+  {"id": "truck_rear_axle", "model": "truck_rear_axle", "vehicle": {
+    "capabilities": ["structure"], "finalDrive": 3.5, "brake": {"torqueNewtonMetres": 1700},
+    "antiRoll": {"dampingNewtonSimSecondsPerMetre": 1000, "stiffnessNewtonsPerMetre": 20000},
+    "suspension": {"articulationMetres": 0.4, "kind": "solid", "springTrackMetres": 1}}},
+  {"id": "truck_wheel", "model": "truck_wheel", "vehicle": {
+    "capabilities": ["wheel"],
+    "tyre": {"lateral": {"friction": 0.75, "peakSlip": 0.18, "relaxationMetres": 0.35},
+             "longitudinal": {"friction": 0.8, "peakSlip": 0.14, "relaxationMetres": 0.35}}}},
+  {"id": "truck_front_shaft", "model": "truck_front_shaft"},
+  {"id": "truck_rear_shaft", "model": "truck_rear_shaft"},
+  {"id": "truck_plate", "model": "truck_plate"},
+  {"id": "truck_carrier", "model": "truck_carrier"}
+]
+"""
+
+// The models of the fixture, id and mass in kilograms. The wheel and the carrier have a part of their own below.
+let FIXTURE_MODELS: Array[FixtureModel] = [
+    FixtureModel(id = "truck_engine",      mass = 100.0),
+    FixtureModel(id = "truck_gearbox",     mass = 40.0),
+    FixtureModel(id = "truck_transfer",    mass = 20.0),
+    FixtureModel(id = "truck_front_shaft", mass = 5.0),
+    FixtureModel(id = "truck_rear_shaft",  mass = 5.0),
+    FixtureModel(id = "truck_front_axle",  mass = 60.0),
+    FixtureModel(id = "truck_rear_axle",   mass = 60.0),
+    FixtureModel(id = "truck_plate",       mass = 10.0),
+    FixtureModel(id = "truck_carrier",     mass = 4.0),
+    FixtureModel(id = "truck_wheel",       mass = 20.0),
+]
+
+struct FixtureModel {
+    id:   Str,
+    mass: f32,
+}
+
+let FIXTURE_PART_BODY  = """{"node": "body:compound", "massKg": MASS, "centreOfMass": [1, 0.5, 0.5], "collision": [{"min": [0.5, 0, 0], "max": [1.5, 1, 1]}]}"""
+let FIXTURE_WHEEL_BODY = """{"node": "body:compound", "massKg": MASS, "centreOfMass": [0, 0, 0], "collision": [{"min": [-0.1, -0.4, -0.4], "max": [0.1, 0.4, 0.4]}]}"""
+let FIXTURE_SLOT       = """"stowage": {"slots": [{"id": "wheel", "accepts": ["x"], "frame": {"position": [0.3, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}]}"""
+let FIXTURE_SEAT       = """"stowage": {"seats": [{"standard": "x", "frame": {"position": [0, 0, 0], "normal": [1, 0, 0], "up": [0, 1, 0]}}]}"""
+
+let FIXTURE_PLACEMENTS_PATH = "vehicles/truck.placements.json"
+
+// The body of a model's sidecar, vehicles.json entry or manifest entry, by the model's own id.
+fn body_of(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    let template = if model.id == "truck_wheel" then FIXTURE_WHEEL_BODY else FIXTURE_PART_BODY
+    return template.replace(mut allocator, "MASS", fmt(mut allocator, "${model.mass}"))
+}
+
+fn sidecar_text(allocator: *mut mem::Allocator, model: FixtureModel) -> Str {
+    let stowage = if model.id == "truck_carrier" {
+        fmt(mut allocator, ", ${FIXTURE_SLOT}")
+    } else if model.id == "truck_wheel" {
+        fmt(mut allocator, ", ${FIXTURE_SEAT}")
+    } else {
+        ""
+    }
+    return fmt(mut allocator, "{\"id\": \"${model.id}\", \"file\": \"assets/models/${model.id}.glb\", \"parts\": {\"body\": ${body_of(mut allocator, model)}}${stowage}}")
+}
+
+fn models_json(allocator: *mut mem::Allocator) -> Str {
+    let mut text = String.with_cap(mut allocator, 1024)
+    for index, model in FIXTURE_MODELS {
+        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}{\"id\": \"${model.id}\", \"file\": \"assets/models/${model.id}.glb\", \"parts\": {\"body\": ${body_of(mut allocator, model)}}}"))
+    }
+    return text.as_str()
+}
+
+fn manifest_json(allocator: *mut mem::Allocator) -> Str {
+    let mut text = String.with_cap(mut allocator, 1024)
+    for index, model in FIXTURE_MODELS {
+        mut text.push_str(mut allocator, fmt(mut allocator, "${if index == 0 then "" else ","}{\"id\": \"${model.id}\", \"path\": \"assets/models/${model.id}.glb\", \"massKg\": ${model.mass}}"))
+    }
+    return fmt(mut allocator, "{\"models\": [${text.as_str()}], \"vehicles\": [{\"id\": \"truck\", \"path\": \"${FIXTURE_PLACEMENTS_PATH}\"}]}")
+}
+
+fn placements_json() -> Str {
+    return """
+{"sites": [
+  {"id": "engine", "part": "truck_engine", "at": [0, 0, 0]},
+  {"id": "gearbox", "part": "truck_gearbox", "at": [0, 0, 0]},
+  {"id": "transfer", "part": "truck_transfer", "at": [0, 0, 0]},
+  {"id": "front_shaft", "part": "truck_front_shaft", "at": [0, 0, 0], "rides": {"x": 1}},
+  {"id": "rear_shaft", "part": "truck_rear_shaft", "at": [0, 0, 0]},
+  {"id": "front_axle", "part": "truck_front_axle", "at": [0, 0, 0]},
+  {"id": "rear_axle", "part": "truck_rear_axle", "at": [0, 0, 0]},
+  {"id": "front_near", "part": "truck_wheel", "at": [-0.7, 0.4, 1.3]},
+  {"id": "front_far", "part": "truck_wheel", "at": [0.7, 0.4, 1.3], "mirror": true},
+  {"id": "rear_near", "part": "truck_wheel", "at": [-0.7, 0.4, -1.2]},
+  {"id": "rear_far", "part": "truck_wheel", "at": [0.7, 0.4, -1.2], "mirror": true},
+  {"id": "plate", "part": "truck_plate", "at": [0, 0.3, 0]},
+  {"id": "plate_far", "part": "truck_plate", "at": [0, 0.3, 0], "mirror": true, "swing": {"clear": 1}},
+  {"id": "carrier", "part": "truck_carrier", "at": [0, 1, -2], "stowed": {"wheel": "truck_wheel"}},
+  {"id": "tank", "part": "truck_tank", "at": [0, 0, 0]}
+]}
+"""
+}
+
+// The fixture's texts and files, which a test spoils one place of before it assembles them.
+struct Fixture {
+    vehicles:   Str,
+    manifest:   Str,
+    placements: Str,
+    pack:       Array[assembly::PackFile],
+}
+
+fn Fixture.valid(allocator: *mut mem::Allocator) -> Fixture {
+    let vehicles = fmt(mut allocator, "{\"vehicleBlueprints\": [${FIXTURE_BLUEPRINT}], \"items\": ${FIXTURE_ITEMS}, \"models\": [${models_json(mut allocator)}]}")
+    let mut pack = Array[assembly::PackFile].with_cap(mut allocator, FIXTURE_MODELS.len() * 2)
+    for model in FIXTURE_MODELS {
+        mut pack.push(mut allocator, assembly::PackFile(path = assembly::sidecar_path(mut allocator, model.id), bytes = sidecar_text(mut allocator, model).as_bytes()))
+        mut pack.push(mut allocator, assembly::PackFile(path = assembly::model_path(mut allocator, model.id), bytes = glb_fixture::valid_bytes(mut allocator)))
+    }
+    return Fixture(vehicles = vehicles, manifest = manifest_json(mut allocator), placements = placements_json(), pack = pack)
+}
+
+// The fixture with `from` read as `to` in one place of the file called `file`: vehicles.json, the manifest, the
+// placements or a file of the pack by its path. A mutation that did not apply would pass for a refusal of nothing,
+// so it is checked.
+fn Fixture.edited(allocator: *mut mem::Allocator, from: Str, to: Str, file: Str) -> Fixture {
+    let mut fixture = Fixture.valid(mut allocator)
+    mut fixture.edit(mut allocator, from, to, file)
+    return fixture
+}
+
+// `from` read as `to` in one place of `file`, in this fixture.
+fn edit(fixture: *mut Fixture, allocator: *mut mem::Allocator, from: Str, to: Str, file: Str) {
+    if file == {
+        "vehicles"   => set fixture.vehicles = replaced(mut allocator, fixture.vehicles, from, to)
+        "manifest"   => set fixture.manifest = replaced(mut allocator, fixture.manifest, from, to)
+        "placements" => set fixture.placements = replaced(mut allocator, fixture.placements, from, to)
+        else         => {
+            let at = fixture.pack.index_of_where({ entry =>
+                entry.path == file
+            }) orelse panic("the pack has no ${file}")
+            set fixture.pack[at].bytes = replaced(mut allocator, Str.from_bytes(fixture.pack[at].bytes), from, to).as_bytes()
+        }
+    }
+}
+
+fn replaced(allocator: *mut mem::Allocator, text: Str, from: Str, to: Str) -> Str {
+    assert(text.count_matches(from) == 1, "the mutation applies once")
+    return text.replace(mut allocator, from, to)
+}
+
+// The fixture without the pack's file called `path`.
+fn Fixture.without(allocator: *mut mem::Allocator, path: Str) -> Fixture {
+    let mut fixture = Fixture.valid(mut allocator)
+    let at = fixture.pack.index_of_where({ entry => entry.path == path }) orelse panic("the pack has no ${path}")
+    mut fixture.pack.remove_at(at)
+    return fixture
+}
+
+fn blueprint_of(allocator: *mut mem::Allocator, fixture: *Fixture) -> vehicle::Vehicle {
+    let wheel = sidecar_text(mut allocator, FIXTURE_MODELS[9])
+    return vehicle::Vehicle.parse(mut allocator, fixture.vehicles, "truck", wheel) orelse err { panic("${err}") }
+}
+
+// The assembly of `fixture`, or the refusal's text.
+fn assemble(fixture: *Fixture, allocator: *mut mem::Allocator) -> assembly::Assembly | assembly::Refused {
+    let car     = blueprint_of(mut allocator, fixture)
+    let sources = assembly::Sources(
+        vehicles        = fixture.vehicles,
+        manifest        = fixture.manifest,
+        placements_path = FIXTURE_PLACEMENTS_PATH,
+        placements      = fixture.placements,
+        pack            = fixture.pack,
+    )
+    return assembly::Assembly.build(mut allocator, &car, "truck", &sources)
+}
+
+// The refusal of `fixture`, which must not assemble.
+fn refusal_of(arena: *mut mem::Arena, fixture: *Fixture) -> String {
+    let mut allocator = mut arena.allocator()
+    if let _ = fixture.assemble(&mut allocator) {
+        panic("the spoiled fixture assembles")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+// The refusal of the fixture with `from` read as `to` in `file`.
+fn refusal_edited(arena: *mut mem::Arena, from: Str, to: Str, file: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let fixture = Fixture.edited(&mut allocator, from, to, file)
+    return refusal_of(mut arena, &fixture)
+}
+
+fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.0001
+}
+
+fn assembled(fixture: *Fixture, allocator: *mut mem::Allocator) -> assembly::Assembly {
+    return fixture.assemble(mut allocator) orelse err { panic("${err}") }
+}
+
+#alloc fn test_the_chassis_is_every_fitting_but_the_wheels_and_the_stowed_spare() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture = Fixture.valid(&mut allocator)
+    let built   = fixture.assembled(&mut allocator)
+    // 100 + 40 + 20 + 5 + 5 + 60 + 60 + 10 + 10 + 4 for the fittings and 20 for the spare in its carrier
+    assert(near(built.chassis.mass_kg, 334.0))
+    assert(built.chassis.boxes.len() == 11)
+    assert(built.wheels.len() == 4)
+    assert(built.parts.len() == 15)
+}
+
+#alloc fn test_the_centre_follows_the_mirror_and_the_seated_spare() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture = Fixture.valid(&mut allocator)
+    let built   = fixture.assembled(&mut allocator)
+    // 304 kg of parts centred at x = 1, 10 kg mirrored to x = -1, and the 20 kg spare at the carrier's x plus the slot's 0.3
+    assert(near(built.chassis.centre.x, (304.0 - 10.0 + 6.0) / 334.0))
+}
+
+#alloc fn test_the_spare_is_seated_at_the_slot_with_a_half_turn() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture = Fixture.valid(&mut allocator)
+    let built   = fixture.assembled(&mut allocator)
+    let spare   = built.parts[built.parts.index_of_where({ part =>
+        part.fitting == "truck_wheel"
+    }) orelse panic("no spare")]
+    assert(spare.turn == mass::Turn.HalfTurn)
+    assert(near(spare.at.x, 0.3) and near(spare.at.y, 1.0) and near(spare.at.z, -2.0))
+}
+
+#alloc fn test_a_far_wheel_is_a_mirror_of_the_near_one_about_its_own_hub() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture    = Fixture.valid(&mut allocator)
+    let built      = fixture.assembled(&mut allocator)
+    let near_wheel = built.wheels[0]
+    let far_wheel  = built.wheels[1]
+    assert(near_wheel.fitting == "front_near" and far_wheel.fitting == "front_far")
+    assert(near(near_wheel.hub.x, -0.7) and near(far_wheel.hub.x, 0.7))
+    assert(near(near_wheel.radius, 0.4) and near(near_wheel.width, 0.2))
+    assert(near(near_wheel.body.mass_kg, 20.0) and near(near_wheel.body.inertia.x, 20.0 * 0.16 / 2.0))
+    assert(near(near_wheel.body.inertia.y, 20.0 * (3.0 * 0.16 + 0.04) / 12.0))
+    assert(near(near_wheel.body.boxes[0].max.y, 0.4))
+}
+
+#alloc fn test_every_fitting_is_drawn_with_the_turn_of_its_site() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture    = Fixture.valid(&mut allocator)
+    let built      = fixture.assembled(&mut allocator)
+    let far = built.parts[built.parts.index_of_where({ part => part.fitting == "plate_far" }) orelse panic("no plate")]
+    let near_plate = built.parts[built.parts.index_of_where({ part =>
+        part.fitting == "plate"
+    }) orelse panic("no plate")]
+    assert(far.turn == mass::Turn.Mirrored and near_plate.turn == mass::Turn.None)
+    assert(far.model == near_plate.model and built.models[far.model].primitives.len() == 1)
+}
+
+#alloc fn test_a_site_the_blueprint_places_elsewhere_is_refused_by_field() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let site = "\"id\": \"plate\", \"part\": \"truck_plate\", \"at\": [0, 0.3, 0]"
+    assert(refusal_edited(&mut arena, site, "\"id\": \"plate\", \"part\": \"truck_plate\", \"at\": [0, 0.4, 0]", "placements") == "vehicles/truck.placements.json: sites \"plate\".at must be (0.0, 0.3, 0.0), the blueprint's")
+}
+
+#alloc fn test_a_site_of_another_part_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"engine\", \"part\": \"truck_engine\"", "\"id\": \"engine\", \"part\": \"truck_gearbox\"", "placements") == "vehicles/truck.placements.json: sites \"engine\".part must be truck_engine, the blueprint's")
+}
+
+#alloc fn test_a_site_mirrored_against_the_blueprint_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"at\": [0.7, 0.4, 1.3], \"mirror\": true", "\"at\": [0.7, 0.4, 1.3]", "placements") == "vehicles/truck.placements.json: sites \"front_far\".mirror must be true, the blueprint's")
+}
+
+#alloc fn test_a_site_that_holds_another_wheel_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"stowed\": {\"wheel\": \"truck_wheel\"}", "\"stowed\": {\"wheel\": \"truck_plate\"}", "placements") == "vehicles/truck.placements.json: sites \"carrier\".stowed must hold what the blueprint's fitting holds")
+}
+
+#alloc fn test_a_fitting_with_no_site_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"engine\", \"part\"", "\"id\": \"motor\", \"part\"", "placements") == "vehicles/truck.placements.json: sites \"engine\".id must be a site's id, for the blueprint has a fitting of it")
+}
+
+#alloc fn test_a_site_the_blueprint_leaves_out_is_refused_when_skelly_has_the_part() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"part\": \"truck_tank\"", "\"part\": \"truck_plate\"", "placements") == "vehicles/truck.placements.json: sites \"tank\".part must be left out of the blueprint only if skelly has no part truck_plate")
+}
+
+#alloc fn test_a_site_key_the_release_adds_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"engine\", \"part\": \"truck_engine\", \"at\": [0, 0, 0]", "\"id\": \"engine\", \"part\": \"truck_engine\", \"at\": [0, 0, 0], \"finish\": \"paint\"", "placements") == "vehicles/truck.placements.json: sites[0].finish is not a key this document has")
+}
+
+#alloc fn test_a_site_id_that_repeats_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"plate_far\"", "\"id\": \"plate\"", "placements") == "vehicles/truck.placements.json: sites[12].id must be unique, not plate again")
+}
+
+#alloc fn test_a_slot_other_than_the_wheel_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"stowed\": {\"wheel\": \"truck_wheel\"}", "\"stowed\": {\"rack\": \"truck_wheel\"}", "placements") == "vehicles/truck.placements.json: sites[13].stowed.wheel is missing")
+}
+
+#alloc fn test_a_sidecar_that_vehicles_json_contradicts_is_refused_by_field() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let entry   = "{\"id\": \"truck_plate\", \"file\": \"assets/models/truck_plate.glb\", \"parts\": {\"body\": {\"node\": \"body:compound\", \"massKg\": 10.0, "
+    let spoiled = "{\"id\": \"truck_plate\", \"file\": \"assets/models/truck_plate.glb\", \"parts\": {\"body\": {\"node\": \"body:compound\", \"massKg\": 11, "
+    assert(refusal_edited(&mut arena, entry, spoiled, "vehicles") == "vehicles.json: models \"truck_plate\".parts.body.massKg must be 10.0, the sidecar's")
+}
+
+#alloc fn test_a_model_of_another_file_in_vehicles_json_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"truck_plate\", \"file\": \"assets/models/truck_plate.glb\"", "\"id\": \"truck_plate\", \"file\": \"assets/models/other.glb\"", "vehicles") == "vehicles.json: models \"truck_plate\".file must be assets/models/truck_plate.glb, the sidecar's")
+}
+
+#alloc fn test_a_collision_box_that_vehicles_json_moves_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let entry   = "\"id\": \"truck_plate\", \"file\": \"assets/models/truck_plate.glb\", \"parts\": {\"body\": {\"node\": \"body:compound\", \"massKg\": 10.0, \"centreOfMass\": [1, 0.5, 0.5], \"collision\": [{\"min\": [0.5, 0, 0]"
+    let spoiled = "\"id\": \"truck_plate\", \"file\": \"assets/models/truck_plate.glb\", \"parts\": {\"body\": {\"node\": \"body:compound\", \"massKg\": 10.0, \"centreOfMass\": [1, 0.5, 0.5], \"collision\": [{\"min\": [0.6, 0, 0]"
+    assert(refusal_edited(&mut arena, entry, spoiled, "vehicles") == "vehicles.json: models \"truck_plate\".parts.body.collision[0] must be the sidecar's")
+}
+
+#alloc fn test_a_manifest_mass_that_differs_from_the_sidecar_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"path\": \"assets/models/truck_plate.glb\", \"massKg\": 10.0", "\"path\": \"assets/models/truck_plate.glb\", \"massKg\": 12", "manifest") == "manifest.json: models \"truck_plate\".massKg must be 10.0, the sidecar's")
+}
+
+#alloc fn test_a_manifest_path_that_differs_from_the_sidecar_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"truck_plate\", \"path\": \"assets/models/truck_plate.glb\"", "\"id\": \"truck_plate\", \"path\": \"assets/models/elsewhere.glb\"", "manifest") == "manifest.json: models \"truck_plate\".path must be assets/models/truck_plate.glb, the sidecar's")
+}
+
+#alloc fn test_a_manifest_that_places_the_vehicle_elsewhere_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"path\": \"vehicles/truck.placements.json\"", "\"path\": \"vehicles/lorry.placements.json\"", "manifest") == "manifest.json: vehicles \"truck\".path must be vehicles/truck.placements.json, where the placements were read")
+}
+
+#alloc fn test_a_model_the_manifest_does_not_list_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"id\": \"truck_plate\", \"path\"", "\"id\": \"truck_slab\", \"path\"", "manifest") == "manifest.json: models \"truck_plate\".id must list the model")
+}
+
+#alloc fn test_a_file_the_pack_lacks_is_refused_by_path() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture = Fixture.without(&mut allocator, "assets/models/truck_gearbox.glb")
+    assert(refusal_of(&mut arena, &fixture) == "the pack has no assets/models/truck_gearbox.glb")
+}
+
+#alloc fn test_a_sidecar_that_names_another_file_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"file\": \"assets/models/truck_gearbox.glb\"", "\"file\": \"assets/models/truck_other.glb\"", "things/truck_gearbox.model.json") == "things/truck_gearbox.model.json: file must be assets/models/truck_gearbox.glb, where the pack keeps the model")
+}
+
+#alloc fn test_a_sidecar_of_another_model_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "{\"id\": \"truck_gearbox\"", "{\"id\": \"truck_other\"", "things/truck_gearbox.model.json") == "things/truck_gearbox.model.json: id must be truck_gearbox")
+}
+
+#alloc fn test_a_model_outside_the_subset_is_refused_naming_its_file() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut fixture   = Fixture.valid(&mut allocator)
+    let at = fixture.pack.index_of_where({ entry =>
+        entry.path == "assets/models/truck_gearbox.glb"
+    }) orelse panic("no model")
+    let mut bytes = Array[u8].from(&mut allocator, fixture.pack[at].bytes)
+    set bytes[0]               = u8(0)
+    set fixture.pack[at].bytes = bytes
+    assert(refusal_of(&mut arena, &fixture) == "assets/models/truck_gearbox.glb: the magic must be glTF")
+}
+
+#alloc fn test_a_carrier_that_is_mirrored_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut fixture   = Fixture.valid(&mut allocator)
+    mut fixture.edit(&mut allocator, "\"at\": [0, 1, -2], \"stowed\"", "\"at\": [0, 1, -2], \"mirror\": true, \"stowed\"", "vehicles")
+    mut fixture.edit(&mut allocator, "\"at\": [0, 1, -2], \"stowed\"", "\"at\": [0, 1, -2], \"mirror\": true, \"stowed\"", "placements")
+    assert(refusal_of(&mut arena, &fixture) == "vehicles.json: fittings \"carrier\".mirror must be false for a part that holds a wheel")
+}
+
+#alloc fn test_a_carrier_without_the_wheel_slot_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"slots\": [{\"id\": \"wheel\"", "\"slots\": [{\"id\": \"rack\"", "things/truck_carrier.model.json") == "things/truck_carrier.model.json: stowage.slots must have the slot wheel")
+}
+
+#alloc fn test_a_slot_that_faces_away_from_the_wheels_seat_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"normal\": [1, 0, 0]", "\"normal\": [-1, 0, 0]", "things/truck_carrier.model.json") == "things/truck_carrier.model.json: stowage.slots[0].frame must face the way the wheel's seat does, at its origin")
+}
+
+#alloc fn test_a_wheel_that_has_no_seat_is_refused() {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    assert(refusal_edited(&mut arena, "\"seats\"", "\"unseated\"", "things/truck_wheel.model.json") == "things/truck_wheel.model.json: stowage.seats must have the one seat of the wheel")
+}

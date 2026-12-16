@@ -17,9 +17,25 @@ pub struct Body {
     pub boxes:          Array[Box],
 }
 
+// Where one thing sits against another: a point and the two directions that fix a turn about it.
+pub struct Frame {
+    pub position: vecmath::Vec3,
+    pub normal:   vecmath::Vec3,
+    pub upward:   vecmath::Vec3,
+}
+
+// A place on the model where a stowed item is seated.
+pub struct Slot {
+    pub id:    Str,
+    pub frame: Frame,
+}
+
 pub struct Sidecar {
-    pub id:   Str,
-    pub body: Body,
+    pub id:    Str,
+    pub file:  Str,            // the model's GLB, by its path in the pack
+    pub body:  Body,
+    pub slots: Array[Slot],    // where this model holds stowed items; none for most
+    pub seats: Array[Frame],   // where this model sits in a slot of another; none for most
 }
 
 // Reads the text of the sidecar called `document`.
@@ -42,13 +58,42 @@ pub fn Sidecar.parse(allocator: *mut mem::Allocator, document: Str, text: Str) -
         }
         mut read.push(mut allocator, corner)
     }
-    return Sidecar(
-        id   = mut root.text("id") orelse return,
-        body = Body(
-            node           = mut body.text("node") orelse return,
-            mass_kg        = mut body.float("massKg", 0.0, 1000000.0) orelse return,
-            centre_of_mass = mut body.vec3("centreOfMass", -1000.0, 1000.0) orelse return,
-            boxes          = read,
-        ),
+    let id   = mut root.text("id")   orelse return
+    let file = mut root.text("file") orelse return
+    let body = Body(
+        node           = mut body.text("node") orelse return,
+        mass_kg        = mut body.float("massKg", 0.0, 1000000.0) orelse return,
+        centre_of_mass = mut body.vec3("centreOfMass", -1000.0, 1000.0) orelse return,
+        boxes          = read,
     )
+    let mut slots = Array[Slot].with_cap(mut allocator, 1)
+    let mut seats = Array[Frame].with_cap(mut allocator, 1)
+    if root.has("stowage") {
+        let mut stowage = mut root.section(mut allocator, "stowage") orelse return
+        if stowage.has("slots") {
+            let mut entries = mut stowage.objects(mut allocator, "slots") orelse return
+            for mut entry in &mut entries {
+                mut slots.push(mut allocator, Slot(id = mut entry.text("id") orelse return, frame = Frame.read(mut allocator, mut entry) orelse return))
+            }
+        }
+        if stowage.has("seats") {
+            let mut entries = mut stowage.objects(mut allocator, "seats") orelse return
+            for mut entry in &mut entries {
+                mut seats.push(mut allocator, Frame.read(mut allocator, mut entry) orelse return)
+            }
+        }
+    }
+    return Sidecar(id = id, file = file, body = body, slots = slots, seats = seats)
+}
+
+// The `frame` of an entry of the stowage.
+fn Frame.read(allocator: *mut mem::Allocator, entry: *mut reader::Reader) -> Frame | reader::Invalid {
+    let mut frame = mut entry.section(mut allocator, "frame") orelse return
+    let read = Frame(
+        position = mut frame.vec3("position", -1000.0, 1000.0) orelse return,
+        normal   = mut frame.vec3("normal", -1.0, 1.0) orelse return,
+        upward   = mut frame.vec3("up", -1.0, 1.0) orelse return,
+    )
+    frame.finish() orelse return
+    return read
 }

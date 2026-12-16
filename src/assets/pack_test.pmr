@@ -1,6 +1,8 @@
 import "std/os"
 import "assets/cache"
+import "content/assembly"
 import "content/glb"
+import "content/mass"
 import "content/reader"
 import "content/sidecar"
 import "content/sources"
@@ -165,4 +167,110 @@ fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle::Ve
     } else err {
         assert(fmt(&mut allocator, "${err}") == "vehicles.json: vehicleBlueprints must have gearbox turned by engine, not by frame")
     }
+}
+
+let PLACEMENTS = "vehicles/classic_4x4.placements.json"
+
+// The assembly's sources read from the fetched files, the vehicle's models among them.
+fn assembly_sources(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Sources {
+    let manifest = cache::download(&fetched.cache, mut allocator, fetched.sources.assets.manifest) orelse err {
+        panic("${err}")
+    }
+    let placements = cache::pack_file(fetched.pack, mut allocator, PLACEMENTS) orelse err { panic("${err}") }
+    let paths      = assembly::pack_paths(mut allocator, car)
+    let mut files = Array[assembly::PackFile].with_cap(mut allocator, paths.len())
+    for path in paths {
+        let bytes = cache::pack_file(fetched.pack, mut allocator, path) orelse err { panic("${err}") }
+        mut files.push(mut allocator, assembly::PackFile(path = path, bytes = bytes))
+    }
+    return assembly::Sources(
+        vehicles        = vehicles_text(mut allocator, fetched),
+        manifest        = Str.from_bytes(manifest),
+        placements_path = PLACEMENTS,
+        placements      = Str.from_bytes(placements),
+        pack            = files,
+    )
+}
+
+// Whether `value` is within `tolerance` of `want`, or within half a percent of it.
+fn within(value: f32, want: f32, tolerance: f32) -> bool {
+    return abs(value - want) < tolerance
+}
+
+fn within_percent(value: f32, want: f32) -> bool {
+    return within(value, want, abs(want) * 0.005)
+}
+
+fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Assembly {
+    let sources = assembly_sources(mut allocator, fetched, car)
+    return assembly::Assembly.build(mut allocator, car, BLUEPRINT, &sources) orelse err { panic("${err}") }
+}
+
+#alloc fn test_the_chassis_has_the_mass_centre_and_inertia_of_skellys_build() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    let chassis = built.chassis
+    // skelly's own assembledVehicle at the pin, as DESIGN.md records it: 0.1 kg, 1 mm and 0.5 %
+    assert(within(chassis.mass_kg, 1580.6, 0.1))
+    assert(within(chassis.centre.x, -0.025, 0.001) and within(chassis.centre.y, 0.659, 0.001) and within(chassis.centre.z, 0.084, 0.001))
+    assert(within_percent(chassis.inertia.x, 2879.0))
+    assert(within_percent(chassis.inertia.y, 2972.0))
+    assert(within_percent(chassis.inertia.z, 582.0))
+    assert(chassis.boxes.len() == 742)
+}
+
+#alloc fn test_the_chassis_and_the_four_wheels_are_skellys_1687_kilograms_about_one_centre() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 5)
+    mut pieces.push(&mut allocator, mass::Piece(mass_kg = built.chassis.mass_kg, centre = built.chassis.centre, boxes = built.chassis.boxes))
+    for wheel in built.wheels {
+        let boxes: Array[sidecar::Box] = wheel.body.boxes.iter().map_into_array(&mut allocator, { box =>
+            sidecar::Box(min = box.min + wheel.hub, max = box.max + wheel.hub)
+        })
+        mut pieces.push(&mut allocator, mass::Piece(mass_kg = wheel.body.mass_kg, centre = wheel.body.centre + wheel.hub, boxes = boxes))
+    }
+    let whole = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    assert(within(whole.mass_kg, 1687.0, 0.1))
+    assert(within(whole.centre.x, -0.023, 0.001) and within(whole.centre.y, 0.641, 0.001) and within(whole.centre.z, 0.083, 0.001))
+}
+
+#alloc fn test_the_four_road_wheels_are_bodies_of_their_own_at_their_hubs() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    assert(built.wheels.len() == 4)
+    for wheel in built.wheels {
+        assert(within(wheel.body.mass_kg, 26.6, 0.1) and near(wheel.radius, 0.375) and near(wheel.width, 0.1875))
+        assert(near(wheel.body.centre.x, 0.0) and near(wheel.body.centre.y, 0.0) and near(wheel.body.centre.z, 0.0))
+        assert(within_percent(wheel.body.inertia.x, 1.870))
+        assert(within_percent(wheel.body.inertia.y, 1.013) and within_percent(wheel.body.inertia.z, 1.013))
+        assert(wheel.body.boxes.len() == 2)
+    }
+    // near on the left (x -0.743) and far on the right, the front axle ahead
+    assert(near(built.wheels[0].hub.x, -0.743) and near(built.wheels[1].hub.x, 0.743))
+    assert(near(built.wheels[0].hub.z, 1.34) and near(built.wheels[3].hub.z, -1.2))
+}
+
+#alloc fn test_the_spare_is_kit_on_the_chassis_seated_in_its_carrier() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    // the 71 fittings and the spare wheel the carrier holds, drawn
+    assert(built.parts.len() == 72)
+    let spare = built.parts[built.parts.index_of_where({ part =>
+        part.fitting == "wheel_205r16"
+    }) orelse panic("no spare")]
+    assert(spare.turn == mass::Turn.HalfTurn)
+    assert(near(spare.at.x, -0.44875) and near(spare.at.y, 1.25) and near(spare.at.z, -1.73625))
 }

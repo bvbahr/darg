@@ -1,0 +1,211 @@
+// The vehicle as bodies: the typed vehicle, the placements, the models and their sidecars become the chassis,
+// the road wheels and the parts to draw, in the world's frame (+z forward, +y up, +x left), which skelly's
+// content shares, so the only conversion is mirroring a part's left and right twins and seating the stowed
+// spare (D-VI6GHHVTED4CSCEW, D-ZGDPJIVDXUXGOJBF). The chassis is every fitting but the road wheels, with the
+// stowed spare kept as rigid kit; each road wheel is a body of its own. Pure and bytes in: the caller reads the
+// files, and a refusal names the file and the field.
+import "std/vecmath"
+import "content/glb"
+import "content/mass"
+import "content/parity"
+import "content/placements"
+import "content/reader"
+import "content/sidecar"
+import "content/vehicle"
+
+// Where a pack's files are, by the exporter's layout: a model's sidecar, its GLB and the placements of a vehicle.
+pub fn sidecar_path(allocator: *mut mem::Allocator, model: Str) -> Str {
+    return fmt(mut allocator, "things/${model}.model.json")
+}
+
+pub fn model_path(allocator: *mut mem::Allocator, model: Str) -> Str {
+    return fmt(mut allocator, "assets/models/${model}.glb")
+}
+
+// A file of the pack, by its path in it.
+pub struct PackFile {
+    pub path:  Str,
+    pub bytes: []u8,
+}
+
+// Prints as `the pack has no path`.
+pub error Absent { path: Str }
+
+pub #impl(core::fmt) fn format(err: Absent, w: *mut string::Writer) {
+    write(mut w, "the pack has no ${err.path}")
+}
+
+pub error Refused = reader::LoadError | glb::Refused | mass::Massless | Absent
+
+// What the assembly reads: skelly's vehicles.json, the release's manifest, the vehicle's placements file (named
+// by `placements_path` in the pack) and the pack's files the vehicle's models need (`pack_paths` lists them).
+pub struct Sources {
+    pub vehicles:        Str,
+    pub manifest:        Str,
+    pub placements_path: Str,
+    pub placements:      Str,
+    pub pack:            Array[PackFile],
+}
+
+// A model's sidecar and meshes.
+pub struct Model {
+    pub id:         Str,
+    pub sidecar:    sidecar::Sidecar,
+    pub primitives: Array[glb::Primitive],
+}
+
+// A part to draw: the model, turned and put at its site.
+pub struct Placed {
+    pub fitting: Str,
+    pub model:   int,   // index into Assembly.models
+    pub at:      vecmath::Vec3,
+    pub turn:    mass::Turn,
+}
+
+// A road wheel: its body about its hub, the hub's place in the vehicle, and its rolling radius and width.
+pub struct RoadWheel {
+    pub fitting: Str,
+    pub hub:     vecmath::Vec3,
+    pub radius:  f32,
+    pub width:   f32,
+    pub body:    mass::Rigid,   // about the hub: a solid disc's inertia over the wheel's own boxes
+}
+
+pub struct Assembly {
+    pub models:  Array[Model],
+    pub parts:   Array[Placed],      // every fitting and the stowed kit, road wheels included
+    pub chassis: mass::Rigid,        // about the vehicle's origin
+    pub wheels:  Array[RoadWheel],   // in the vehicle's order
+}
+
+// The pack files the models of `car` need, which the caller reads and hands over in `Sources.pack`.
+pub fn pack_paths(allocator: *mut mem::Allocator, car: *vehicle::Vehicle) -> Array[Str] {
+    let mut paths = Array[Str].with_cap(mut allocator, car.models.len() * 2)
+    for model in car.models {
+        mut paths.push(mut allocator, sidecar_path(mut allocator, model))
+        mut paths.push(mut allocator, model_path(mut allocator, model))
+    }
+    return paths
+}
+
+// Assembles the blueprint `blueprint` of `car` from `sources`.
+pub fn Assembly.build(allocator: *mut mem::Allocator, car: *vehicle::Vehicle, blueprint: Str, sources: *Sources) -> Assembly | Refused {
+    let sites = placements::read_sites(mut allocator, sources.placements_path, sources.placements)   orelse return
+    parity::check_sites(mut allocator, sources.placements_path, sites, car, sources.vehicles)        orelse return
+    parity::check_manifest_path(mut allocator, blueprint, sources.placements_path, sources.manifest) orelse return
+    let models = read_models(mut allocator, car, sources)                                            orelse return
+    let sidecars: Array[sidecar::Sidecar] = models.iter().map_into_array(mut allocator, { model => model.sidecar })
+    parity::check_models(mut allocator, sidecars, sources.vehicles, sources.manifest) orelse return
+
+    let mut parts  = Array[Placed].with_cap(mut allocator, car.fittings.len() + 1)
+    let mut pieces = Array[mass::Piece].with_cap(mut allocator, car.fittings.len() + 1)
+    let mut wheels = Array[RoadWheel].with_cap(mut allocator, car.wheels.len())
+    for fitted in car.fittings {
+        let model = model_index(models, fitted.model)
+        let turn  = if fitted.mirror then mass::Turn.Mirrored else mass::Turn.None
+        mut parts.push(mut allocator, Placed(fitting = fitted.id, model = model, at = fitted.at, turn = turn))
+        if let wheel = road_wheel_of(car, fitted.id) {
+            mut wheels.push(mut allocator, RoadWheel.of(mut allocator, wheel, models[model], turn))
+            continue
+        }
+        mut pieces.push(mut allocator, mass::Piece.place(mut allocator, models[model].sidecar.body, fitted.at, turn))
+        if let kit = fitted.wheel {
+            let seated = seat(mut allocator, fitted, models[model], models[model_index(models, kit.model)]) orelse return
+            mut parts.push(mut allocator, Placed(fitting = kit.item, model = model_index(models, kit.model), at = seated, turn = mass::Turn.HalfTurn))
+            mut pieces.push(mut allocator, mass::Piece.place(mut allocator, models[model_index(models, kit.model)].sidecar.body, seated, mass::Turn.HalfTurn))
+        }
+    }
+    let chassis = mass::Rigid.of(mut allocator, pieces) orelse return
+    return Assembly(models = models, parts = parts, chassis = chassis, wheels = wheels)
+}
+
+fn read_models(allocator: *mut mem::Allocator, car: *vehicle::Vehicle, sources: *Sources) -> Array[Model] | Refused {
+    let mut models = Array[Model].with_cap(mut allocator, car.models.len())
+    for id in car.models {
+        let sidecar_file = sidecar_path(mut allocator, id)
+        let text         = Str.from_bytes(file_of(sources, sidecar_file) orelse return Absent(path = sidecar_file))
+        let sidecar      = sidecar::Sidecar.parse(mut allocator, sidecar_file, text) orelse return
+        if sidecar.id != id {
+            return reader::Invalid(document = sidecar_file, section = "", key = "id", why = reader::Why.Rule(must = fmt(mut allocator, "be ${id}")))
+        }
+        let glb_file = model_path(mut allocator, id)
+        if sidecar.file != glb_file {
+            return reader::Invalid(document = sidecar_file, section = "", key = "file", why = reader::Why.Rule(must = fmt(mut allocator, "be ${glb_file}, where the pack keeps the model")))
+        }
+        let bytes = file_of(sources, glb_file) orelse return Absent(path = glb_file)
+        let mesh  = glb::Model.parse(mut allocator, glb_file, sidecar.body.node, bytes) orelse return
+        mut models.push(mut allocator, Model(id = id, sidecar = sidecar, primitives = mesh.primitives))
+    }
+    return models
+}
+
+fn file_of(sources: *Sources, path: Str) -> ?[]u8 {
+    for file in sources.pack {
+        if file.path == path {
+            return some(file.bytes)
+        }
+    }
+    return none
+}
+
+// The index of the model called `id`, which `read_models` read for every model of the vehicle.
+fn model_index(models: Array[Model], id: Str) -> int {
+    return models.index_of_where({ model => model.id == id }) orelse panic("the model ${id} was not read")
+}
+
+fn road_wheel_of(car: *vehicle::Vehicle, fitting: Str) -> ?vehicle::Wheel {
+    for wheel in car.wheels {
+        if wheel.fitting == fitting {
+            return some(wheel)
+        }
+    }
+    return none
+}
+
+// The road wheel `wheel`, whose model is `model`: a body about its hub.
+fn RoadWheel.of(allocator: *mut mem::Allocator, wheel: vehicle::Wheel, model: Model, turn: mass::Turn) -> RoadWheel {
+    let piece = mass::Piece.place(mut allocator, model.sidecar.body, vecmath::ZERO3, turn)
+    let width = {
+        let mut low  = piece.boxes[0].min.x
+        let mut high = piece.boxes[0].max.x
+        for box in piece.boxes {
+            set low  = min(low, box.min.x)
+            set high = max(high, box.max.x)
+        }
+        high - low
+    }
+    return RoadWheel(
+        fitting = wheel.fitting,
+        hub     = wheel.at,
+        radius  = wheel.radius,
+        width   = width,
+        body    = mass::Rigid(
+            mass_kg = piece.mass_kg,
+            centre  = piece.centre,
+            inertia = mass::disc_inertia(piece.mass_kg, wheel.radius, width),
+            boxes   = piece.boxes,
+        ),
+    )
+}
+
+// Where the wheel `item`, held by `holder`, sits: skelly's `seatedPose` of a wheel in the holder's slot is a half
+// turn about up and the slot's position, when the wheel's seat is at its origin and the two frames face the same
+// way. Any other seating is refused, for no part of this vehicle needs it.
+fn seat(allocator: *mut mem::Allocator, holder: vehicle::Fitted, model: Model, item: Model) -> vecmath::Vec3 | reader::Invalid {
+    let sidecar_file = sidecar_path(mut allocator, model.id)
+    if holder.mirror {
+        return reader::Invalid(document = parity::VEHICLES_DOCUMENT, section = fmt(mut allocator, "fittings \"${holder.id}\""), key = "mirror", why = reader::Why.Rule(must = "be false for a part that holds a wheel"))
+    }
+    let slot = model.sidecar.slots.index_of_where({ slot => slot.id == placements::WHEEL_SLOT }) orelse {
+        return reader::Invalid(document = sidecar_file, section = "stowage", key = "slots", why = reader::Why.Rule(must = fmt(mut allocator, "have the slot ${placements::WHEEL_SLOT}")))
+    }
+    if item.sidecar.seats.len() != 1 {
+        return reader::Invalid(document = sidecar_path(mut allocator, item.id), section = "stowage", key = "seats", why = reader::Why.Rule(must = "have the one seat of the wheel"))
+    }
+    let slot_frame = model.sidecar.slots[slot].frame
+    let seat_frame = item.sidecar.seats[0]
+    if slot_frame.normal != seat_frame.normal or slot_frame.upward != seat_frame.upward or seat_frame.position != vecmath::ZERO3 {
+        return reader::Invalid(document = sidecar_file, section = fmt(mut allocator, "stowage.slots[${slot}]"), key = "frame", why = reader::Why.Rule(must = "face the way the wheel's seat does, at its origin"))
+    }
+    return holder.at + slot_frame.position
+}

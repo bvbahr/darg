@@ -4,6 +4,7 @@
 // so a key skelly adds to a driving block is a load error and not a value quietly left out (D-VYHUNOROGJHUMLAJ).
 // The values skelly keeps only as constants in code are not here: they are tuning content, content/vehicle_tuning.json.
 import "std/vecmath"
+import "content/placements"
 import "content/reader"
 import "content/sidecar"
 
@@ -69,6 +70,22 @@ pub struct Wheel {
     pub driven:  bool,            // its axle is driven
 }
 
+// What a fitting holds, seated in its slot: the item and the model of the item.
+pub struct Kit {
+    pub item:  Str,
+    pub model: Str,
+}
+
+// A fitting of the blueprint, with the model of its part.
+pub struct Fitted {
+    pub id:     Str,
+    pub part:   Str,
+    pub model:  Str,
+    pub at:     vecmath::Vec3,   // metres, in the vehicle's frame
+    pub mirror: bool,
+    pub wheel:  ?Kit,            // the wheel it holds
+}
+
 pub struct Vehicle {
     pub engine:        Engine,
     pub gearbox:       Gearbox,
@@ -76,7 +93,8 @@ pub struct Vehicle {
     pub axles:         Array[Axle],
     pub wheels:        Array[Wheel],
     pub tyre:          Tyre,
-    pub models:        Array[Str],   // the models of the blueprint's parts, each once, in the order it first uses them
+    pub fittings:      Array[Fitted],
+    pub models:        Array[Str],   // the models of the blueprint's parts and of what they hold, each once, in the order it first uses them
 }
 
 // What the blueprint says of one fitting, before its part is looked up.
@@ -84,6 +102,8 @@ struct Fitting {
     id:      Str,
     part:    Str,
     at:      vecmath::Vec3,
+    mirror:  bool,
+    stowed:  ?placements::Stowed,
     spin:    bool,
     support: Array[Str],
     drive:   ?Drive,
@@ -117,6 +137,7 @@ pub fn Vehicle.parse(allocator: *mut mem::Allocator, text: Str, blueprint: Str, 
         axles         = parts.axles,
         wheels        = read_wheels(mut allocator, fittings, parts.axles, wheel_sidecar) orelse return,
         tyre          = parts.tyre,
+        fittings      = parts.fittings,
         models        = parts.models,
     )
 }
@@ -128,6 +149,7 @@ struct Parts {
     transfer_case: TransferCase,
     axles:         Array[Axle],
     tyre:          Tyre,
+    fittings:      Array[Fitted],
     models:        Array[Str],
     train:         Drivetrain,
 }
@@ -143,6 +165,7 @@ fn Parts.read(allocator: *mut mem::Allocator, root: *mut reader::Reader, fitting
     let mut gearbox_at  = Array[Str].with_cap(mut allocator, 1)
     let mut transfer_at = Array[Str].with_cap(mut allocator, 1)
     let mut models      = Array[Str].with_cap(mut allocator, fittings.len())
+    let mut fitted      = Array[Fitted].with_cap(mut allocator, fittings.len())
     let mut read_parts  = Array[Str].with_cap(mut allocator, fittings.len())
     for fitting in fittings {
         let index = item_index(mut allocator, &mut items, fitting.part) orelse return
@@ -150,6 +173,17 @@ fn Parts.read(allocator: *mut mem::Allocator, root: *mut reader::Reader, fitting
         if not models.contains(model) {
             mut models.push(mut allocator, model)
         }
+        let wheel: ?Kit = if let held = fitting.stowed {
+            let at_item = item_index(mut allocator, &mut items, held.wheel) orelse return
+            let kit     = mut items[at_item].text("model") orelse return
+            if not models.contains(kit) {
+                mut models.push(mut allocator, kit)
+            }
+            some(Kit(item = held.wheel, model = kit))
+        } else {
+            none
+        }
+        mut fitted.push(mut allocator, Fitted(id = fitting.id, part = fitting.part, model = model, at = fitting.at, mirror = fitting.mirror, wheel = wheel))
         if read_parts.contains(fitting.part) or not items[index].has("vehicle") {
             continue
         }
@@ -186,6 +220,7 @@ fn Parts.read(allocator: *mut mem::Allocator, root: *mut reader::Reader, fitting
         transfer_case = only(mut allocator, &transfers, "transfer cases") orelse return,
         axles         = axles,
         tyre          = only(mut allocator, &tyres, "tyres") orelse return,
+        fittings      = fitted,
         models        = models,
         train         = Drivetrain(
             engine   = only(mut allocator, &engine_at, "engines") orelse return,
@@ -217,10 +252,17 @@ fn read_blueprint(allocator: *mut mem::Allocator, root: *mut reader::Reader, id:
             } else {
                 none
             }
+            let stowed: ?placements::Stowed = if entry.has("stowed") {
+                some(placements::Stowed.read(mut allocator, mut entry) orelse return)
+            } else {
+                none
+            }
             mut out.push(mut allocator, Fitting(
                 id      = id,
                 part    = mut entry.text("part") orelse return,
                 at      = mut entry.vec3("at", -100.0, 100.0) orelse return,
+                mirror  = if entry.has("mirror") then mut entry.flag("mirror") orelse return else false,
+                stowed  = stowed,
                 spin    = spin,
                 support = mut entry.texts(mut allocator, "supportedBy") orelse return,
                 drive   = drive,
