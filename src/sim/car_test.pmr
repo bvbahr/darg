@@ -1,27 +1,9 @@
-fn up_gravity() -> vecmath::Vec3 {
-    return vecmath::Vec3(0.0, -10.0, 0.0)
+fn level() -> vecmath::Vec3 {
+    return vecmath::Vec3(0.0, 1.0, 0.0)
 }
 
-fn state_of(load: f32) -> wheel::WheelState {
-    return wheel::WheelState(
-        hub                = vecmath::ZERO3,
-        velocity           = vecmath::ZERO3,
-        travel             = 0.0,
-        off_line           = 0.0,
-        angular_separation = 0.0,
-        spin_speed         = 0.0,
-        steering_angle     = 0.0,
-        load               = load,
-        load_valid         = true,
-        penetration        = 0.0,
-        grounded           = true,
-        ground             = [wheel::CONTACT_SHAPES]box3d::ShapeId(fill = wheel::NO_SHAPE),
-        grounds            = 0,
-    )
-}
-
-fn test_a_force_along_up_is_the_load_and_the_rest_the_friction() {
-    let found = resultant_of(vecmath::Vec3(300.0, 16000.0, -200.0), up_gravity(), chassis_touched = false)
+fn test_a_force_along_the_roads_normal_is_the_load_and_the_rest_the_friction() {
+    let found = resultant_of(vecmath::Vec3(300.0, 16000.0, -200.0), level(), chassis_touched = false)
     assert(found.available)
     assert(abs(found.load - 16000.0) < 0.01)
     assert(abs(found.friction.x - 300.0) < 0.01)
@@ -30,43 +12,22 @@ fn test_a_force_along_up_is_the_load_and_the_rest_the_friction() {
 }
 
 fn test_a_touch_on_the_chassis_makes_the_resultant_unavailable() {
-    let found = resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), up_gravity(), chassis_touched = true)
+    let found = resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), level(), chassis_touched = true)
     assert(not found.available)
     assert(found.load == 0.0)
 }
 
-fn test_no_gravity_leaves_no_up_and_the_resultant_unavailable() {
-    assert(not resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), vecmath::ZERO3, chassis_touched = false).available)
+fn test_no_road_normal_leaves_the_resultant_unavailable_and_so_does_one_that_is_not_a_unit() {
+    let force = vecmath::Vec3(0.0, 16000.0, 0.0)
+    assert(not resultant_of(force, vecmath::ZERO3, chassis_touched = false).available)
+    assert(not resultant_of(force, vecmath::Vec3(0.0, 2.0, 0.0), chassis_touched = false).available)
 }
 
-fn test_a_tilted_gravity_makes_up_the_loads_direction() {
-    let slope = vecmath::Vec3(6.0, -8.0, 0.0)
-    let found = resultant_of(vecmath::Vec3(-600.0, 800.0, 100.0), slope, chassis_touched = false)
+fn test_a_tilted_road_splits_the_force_along_its_own_normal() {
+    // The road tilts 30 degrees; a car standing on it pushes with its weight's part along the normal and holds with the rest.
+    let up    = vecmath::Vec3(0.0, 0.8660254, -0.5)
+    let found = resultant_of(vecmath::Vec3(0.0, 1000.0, 0.0), up, chassis_touched = false)
     assert(found.available)
-    assert(abs(found.load - 1000.0) < 0.01)
-    assert(abs(found.friction.z - 100.0) < 0.01)
-}
-
-fn test_the_resultants_load_is_shared_by_the_suspensions_readings() {
-    let wheels = [state_of(5.0), state_of(5.0), state_of(3.0), state_of(2.0)]
-    let found  = share_load(wheels, Resultant(available = true, load = 1500.0, friction = vecmath::ZERO3))
-    assert(found.available)
-    assert(abs(found.loads[0] - 500.0) < 0.01)
-    assert(abs(found.loads[2] - 300.0) < 0.01)
-    assert(abs(found.loads[3] - 200.0) < 0.01)
-}
-
-fn test_a_load_that_is_shared_among_swapped_axles_goes_to_the_other_axle() {
-    let front = share_load([state_of(6.0), state_of(6.0), state_of(4.0), state_of(4.0)], Resultant(available = true, load = 2000.0, friction = vecmath::ZERO3))
-    let swap  = share_load([state_of(4.0), state_of(4.0), state_of(6.0), state_of(6.0)], Resultant(available = true, load = 2000.0, friction = vecmath::ZERO3))
-    assert(front.loads[0] > front.loads[2])
-    assert(swap.loads[0] < swap.loads[2])
-}
-
-fn test_nothing_is_shared_where_the_resultant_is_unavailable_or_the_suspensions_read_nothing() {
-    let wheels = [state_of(5.0), state_of(5.0), state_of(5.0), state_of(5.0)]
-    assert(not share_load(wheels, UNAVAILABLE).available)
-    let unread = share_load([state_of(0.0), state_of(0.0), state_of(0.0), state_of(0.0)], Resultant(available = true, load = 1000.0, friction = vecmath::ZERO3))
-    assert(not unread.available)
-    assert(unread.loads[0] == 0.0)
+    assert(abs(found.load - 866.0254) < 0.01)
+    assert(abs(vecmath::length(found.friction) - 500.0) < 0.01)
 }

@@ -184,51 +184,32 @@ pub fn read(car: *Car, begun: Beginning, gravity: vecmath::Vec3, period: f32) ->
 // suspension's.
 pub struct Resultant {
     pub available: bool,            // false where the reading's premise fails: see `resultant`
-    pub load:      f32,             // newtons along up, against gravity: the sum of the normal forces on level ground
-    pub friction:  vecmath::Vec3,   // newtons across up: the sum of the friction forces on level ground
+    pub load:      f32,             // newtons along the road's normal: the sum of the normal forces
+    pub friction:  vecmath::Vec3,   // newtons across the road's normal: the sum of the friction forces
 }
 
 pub let UNAVAILABLE = Resultant(available = false, load = 0.0, friction = vecmath::ZERO3)
 
-// The ground's force on the car over a step of `period` seconds, from the car's momentum before it (`before`, from
-// `momentum`) and after, less gravity's impulse. Vertical momentum less the weight is the total normal force and the
-// horizontal momentum the total friction, on ground that is level (up is against gravity, so a slope fixture that tilts
-// gravity is level in its terms). It holds only while the wheels alone touch anything: a contact on the chassis would be
-// read as the wheels', so the reading is unavailable then, and where gravity is zero, which leaves no up to say.
-pub fn resultant(car: *Car, begun: Beginning, gravity: vecmath::Vec3, period: f32) -> Resultant {
+// The ground's force on the car over a step of `period` seconds, from the car's momentum before it (`begun`) and after,
+// less gravity's impulse. Its part along `road_up`, the unit normal of the road, is the total normal force and the rest
+// the total friction. The road's normal is the fixture's to say, for it knows its ground: gravity's direction is not it on a
+// slope. It holds only while the wheels alone touch anything: a contact on the chassis would be read as the wheels', so the
+// reading is unavailable then, and where no road normal is given (`resultant_of`).
+pub fn resultant(car: *Car, begun: Beginning, gravity: vecmath::Vec3, period: f32, road_up: vecmath::Vec3) -> Resultant {
     let force = ((momentum(car) - begun.momentum) - (gravity * (total_mass(&car.spec) * period))) / period
-    return resultant_of(force, gravity, chassis_is_touched(car))
+    return resultant_of(force, road_up, chassis_is_touched(car))
 }
 
-// `resultant` of a measured force, the car's gravity, and whether the chassis touched anything.
-pub fn resultant_of(force: vecmath::Vec3, gravity: vecmath::Vec3, chassis_touched: bool) -> Resultant {
-    let pull = vecmath::length(gravity)
-    if chassis_touched or not (pull > 0.0) {
+// How far from a unit vector a road normal may be.
+let UNIT_SLACK: f32 = 0.001
+
+// `resultant` of a measured force, the road's normal and whether the chassis touched anything.
+pub fn resultant_of(force: vecmath::Vec3, road_up: vecmath::Vec3, chassis_touched: bool) -> Resultant {
+    if chassis_touched or abs(vecmath::length(road_up) - 1.0) > UNIT_SLACK {
         return UNAVAILABLE
     }
-    let up   = gravity / -pull
-    let load = vecmath::dot(force, up)
-    return Resultant(available = true, load = load, friction = force - (up * load))
-}
-
-// The resultant's load shared out by the wheels' suspension loads: each wheel's share of what the suspensions read, of the
-// newtons the ground pushes the car up with. Unavailable (all zero, false) where the resultant is, or where no suspension
-// reads a load to share by.
-pub struct SharedLoad {
-    pub available: bool,
-    pub loads:     [WHEELS]f32,
-}
-
-pub fn share_load(wheels: [WHEELS]wheel::WheelState, resultant: Resultant) -> SharedLoad {
-    let mut read: f32 = 0.0
-    for state in wheels {
-        set read = read + state.load
-    }
-    if not resultant.available or not (read > 0.0) {
-        return SharedLoad(available = false, loads = [0.0, 0.0, 0.0, 0.0])
-    }
-    let scale = resultant.load / read
-    return SharedLoad(available = true, loads = [wheels[0].load * scale, wheels[1].load * scale, wheels[2].load * scale, wheels[3].load * scale])
+    let load = vecmath::dot(force, road_up)
+    return Resultant(available = true, load = load, friction = force - (road_up * load))
 }
 
 // Whether anything touches the chassis: the wheels do not (their joints turn it off), so what does is not a wheel's.

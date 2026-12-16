@@ -60,6 +60,7 @@ pub struct Scenario {
     pub car:     car::Car,
     pub gravity: f32,              // the magnitude of the settings' gravity, whichever way the slope tilts it
     pub tick:    int,
+    pub road_up: vecmath::Vec3,    // the unit normal of the ground the fixture lays, level (y) whichever way the slope tilts gravity; a fixture that lays a tilted ground sets it
     pub began:   car::Beginning,   // what the last step began from, which its ground's impulse and the wheels' travels are measured from
 }
 
@@ -126,7 +127,7 @@ pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car
     let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
         panic("the car was refused: ${err}")
     }
-    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, began = car::beginning(&car))
+    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, began = car::beginning(&car), road_up = vecmath::Vec3(0.0, 1.0, 0.0))
 }
 
 pub fn destroy(scenario: *Scenario) {
@@ -161,7 +162,7 @@ pub fn sample(scenario: *Scenario) -> Sample {
     let resultant = if scenario.tick == 0 {
         car::UNAVAILABLE
     } else {
-        car::resultant(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world))
+        car::resultant(&scenario.car, scenario.began, scenario.world.settings.gravity, physics_world::period(&scenario.world), scenario.road_up)
     }
     return Sample(
         time               = time(scenario),

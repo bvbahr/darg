@@ -23,9 +23,14 @@ let TRAVEL_SHARE: f32 = 0.2
 // A tyre's separation from the ground, its hub's height less its radius, is within the contact's softness of zero either way:
 // 5 mm.
 let SEPARATION_BOUND: f32 = 0.005
-// A wheel's load at rest is its sprung weight and its own, which the spring's travel gives (`wheel::suspension_load`) to
-// the travel's own bound, which the joint's softness leaves at a few parts in a thousand: half a per cent.
-let STATIC_LOAD_SHARE: f32 = 0.005
+// The loads sum to the car's weight to DESIGN's 2 %. A wheel's own load at rest is only recorded against its corner's static
+// weight: the error of the suspension reading, (k dx + c d(dx/dt) + m_w da) over the corner's weight, has three parts. The
+// arithmetic of the travel's reading, dx of four roundings of f32 at the hub's height, is derived (`arithmetic_share`).
+// The spring's steady state under the solver is exact (the soft constraint's accumulated impulse settles at m h w^2 x, so
+// that the force is k x) but the settling left after REST_SECONDS and the solver's relax stage are not bounded from the
+// spec, and the measured 2e-4 is more than the arithmetic: it stays provisional until they are.
+let SUM_SHARE: f32   = 0.02
+let F32_EPSILON: f32 = 0.00000012
 // The front share is the chassis' centre's, to a hundredth of the car's weight.
 let FRONT_SHARE_BOUND: f32 = 0.01
 // A wheel's hub keeps to its suspension line, to a millimetre, and its axle square to it, to 0.005 radians.
@@ -85,12 +90,14 @@ pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mod
         let state  = end.wheels[int(place)]
         let corner = suspension::Corner.derive(&spec, place, gravity)
         scenario_fixture::near(&mut report, "W1 rest: travel of a wheel against its sag", state.travel, corner.sag, TRAVEL_SHARE)
-        scenario_fixture::near(&mut report, "W1 rest: a wheel's load against its corner's sprung weight and its own", state.load, (corner.sprung_kg + spec.tyre.mass_kg) * gravity, STATIC_LOAD_SHARE)
+        let carried = (corner.sprung_kg + spec.tyre.mass_kg) * gravity
+        scenario_fixture::record("W1 rest, provisional: a wheel's suspension load over its corner's sprung weight and its own, less one", (state.load_estimate / carried) - 1.0)
+        scenario_fixture::record("W1 rest, derived: what the arithmetic of the travel's reading alone allows of that, as a share", arithmetic_share(wheel::Spring.of(corner, spec.tyre.mass_kg), state.hub.y, carried))
         scenario_fixture::check(&mut report, "W1 rest: a wheel's load is valid, its suspension off the stops", state.load_valid)
     }
     let front = axle_load(end.wheels, front = true)
     let loads = front + axle_load(end.wheels, front = false)
-    scenario_fixture::near(&mut report, "W1 rest: the loads sum to the car's weight", loads, theory_fixture::total_mass(&spec) * gravity, STATIC_LOAD_SHARE)
+    scenario_fixture::near(&mut report, "W1 rest: the loads sum to the car's weight", loads, theory_fixture::total_mass(&spec) * gravity, SUM_SHARE)
     scenario_fixture::check(&mut report, "W1 rest: the resultant is available", end.resultant.available)
     scenario_fixture::near(&mut report, "W1 rest: the resultant's load is the car's weight", end.resultant.load, theory_fixture::total_mass(&spec) * gravity, CLOSURE_BOUND)
     let found = momentum_agreement(run.trace, &spec, gravity, physics_world::period(&run.scenario.world))
@@ -112,7 +119,7 @@ pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mod
 
 // Two measures of the ground's force on the car, which Box3D does not keep right per contact (its own estimate is 26 % over
 // the momentum on a rolling car): the whole car's resultant, from its momentum less gravity's impulse (`car::resultant`), and
-// each wheel's load, from its suspension (`wheel::suspension_load`). The resultant is an accounting identity of the car's
+// each wheel's load, from its suspension (`wheel::suspension_estimate`). The resultant is an accounting identity of the car's
 // momentum, so `momentum_agreement` only shows that the fixture and the seam keep it. The wheels' loads are independent of
 // it, and are what is judged: that they add up to the resultant's load, within what the suspension reading leaves out, on
 // a car let drop and rolling, and where the car's centre of mass puts them between the axles, here and in W3.
@@ -127,12 +134,17 @@ let SETTLED_FROM: f32 = 1.0
 // weight's 1.7e3 N s over six steps; that is 1e-5 for eight roundings, and 1.5e-7 is what the box car measures.
 let CLOSURE_BOUND: f32 = 0.00001
 
+// The share of a corner's weight that four roundings of f32 at the hub's height make of the spring's force: k dx over it.
+fn arithmetic_share(spring: wheel::Spring, hub_height: f32, carried: f32) -> f32 {
+    return spring.stiffness * 4.0 * F32_EPSILON * hub_height / carried
+}
+
 // The suspension loads of the front wheels, or of the rear ones.
 fn axle_load(wheels: [car::WHEELS]wheel::WheelState, front: bool) -> f32 {
     let mut sum: f32 = 0.0
     for place in suspension::PLACES {
         if suspension::is_front(place) == front {
-            set sum = sum + wheels[int(place)].load
+            set sum = sum + wheels[int(place)].load_estimate
         }
     }
     return sum
@@ -184,7 +196,7 @@ fn load_sum_agreement(trace: Array[scenario_fixture::Sample], weight: f32, from:
         if sample.time >= from {
             let mut loads: f32 = 0.0
             for state in sample.wheels {
-                set loads = loads + state.load
+                set loads = loads + state.load_estimate
                 set valid = valid and state.load_valid
             }
             let error = abs(loads - sample.resultant.load) / weight
@@ -203,7 +215,7 @@ fn settled_front_share(trace: Array[scenario_fixture::Sample]) -> f32 {
     for sample in trace {
         if sample.time >= SETTLED_FROM {
             for place in suspension::PLACES {
-                let load = sample.wheels[int(place)].load
+                let load = sample.wheels[int(place)].load_estimate
                 set all  = all + load
                 if suspension::is_front(place) {
                     set front = front + load
@@ -364,13 +376,50 @@ fn on_a_slope() -> scenario_fixture::Config {
 
 // The handbrake's rear torque holds the car on 15 degrees: the grip of its two wheels is far more than the slope's pull.
 pub #alloc fn holds_on_a_slope(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run = #alloc held(&mut arena, vehicle, command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 1.0), on_a_slope(), 0.0, SLOPE_SECONDS)
     let end = scenario_fixture::last(run.trace)
     scenario_fixture::within(&mut report, "W1 slope: how far the handbrake lets the car slip in five seconds", abs(end.at.z - run.trace[0].at.z), 0.0, HOLD_BOUND)
+    let weight = theory_fixture::total_mass(&spec) * run.scenario.gravity
+    let held   = slope_window(run.trace, &spec, SLOPE_SECONDS - SLOPE_WINDOW)
+    // The mean force over a window is the weight's part along the road's normal and across it, less the car's change of
+    // momentum over the window: M dv / T of the weight, with dv at most the car's speed at either end of the window.
+    let slack = ((held.speeds / (run.scenario.gravity * SLOPE_WINDOW))) + CLOSURE_BOUND
+    scenario_fixture::check(&mut report, "W1 slope: the resultant is available", held.available)
+    scenario_fixture::within(&mut report, "W1 slope: the resultant's load over the weight's part along the road's normal, mean over the last second", held.load / (weight * cos(SLOPE)), 1.0 - slack, 1.0 + slack)
+    scenario_fixture::within(&mut report, "W1 slope: the resultant's friction over the weight's part along the road, mean over the last second", held.friction / (weight * sin(SLOPE)), 1.0 - slack, 1.0 + slack)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
+}
+
+let SLOPE_WINDOW: f32 = 1.0
+
+struct Held {
+    available: bool,
+    load:      f32,   // the mean of the resultant's load
+    friction:  f32,   // the length of the mean of the resultant's friction
+    speeds:    f32,   // the whole car's speed at the window's two ends, added
+}
+
+fn slope_window(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, from: f32) -> Held {
+    let mut load: f32  = 0.0
+    let mut count: f32 = 0.0
+    let mut friction   = vecmath::ZERO3
+    let mut available  = true
+    let begin = scenario_fixture::at_time(trace, from)
+    for sample in trace {
+        if sample.time > begin.time + 1.0e-4 {
+            set load      = load + sample.resultant.load
+            set friction  = friction + sample.resultant.friction
+            set count     = count + 1.0
+            set available = available and sample.resultant.available
+        }
+    }
+    let last = scenario_fixture::last(trace)
+    let mass = theory_fixture::total_mass(spec)
+    return Held(available = available, load = load / count, friction = vecmath::length(friction / count), speeds = (vecmath::length(scenario_fixture::momentum(begin, spec)) + vecmath::length(scenario_fixture::momentum(last, spec))) / mass)
 }
 
 // Free, the car rolls down at the slope's pull over its effective mass, the wheels' spin taken as inertia: g sin(slope) M / M_eff.

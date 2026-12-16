@@ -79,12 +79,13 @@ let STOP_MARGIN: f32 = 0.001
 // chassis is tilted, and the joint's lateral constraint forces; and it is not the load while a stop carries part of it,
 // which `load_valid` says.
 //
-// It is the load only for a car at rest, where it is within a tenth of a per cent of the sprung weight and the wheel's own,
-// and it is the shares between the wheels that hold on a rolling car, not the newtons: the contact's push-out acts in the
-// solver's biased stage and its relax stage takes it back, so a rolling car sits deeper on its springs than the force it
-// is carrying (the travel is 0.081 m against 0.062 m at rest, and the springs read 28 % over the resultant at 15 m/s, 14 %
-// at 5 m/s). A rolling car's load in newtons is the resultant's, shared by these (`car::share_load`).
-pub fn suspension_load(spring: Spring, travel: f32, rate: f32, gravity: f32) -> f32 {
+// An estimate, and no more. At rest it is within two parts in ten thousand of the sprung weight and the wheel's own. On a
+// rolling car it reads over the force the ground applies, by 28 % in total at 15 m/s and 14 % at 5 m/s (a one sub-step
+// control reads 49 % over at 15 m/s, while each wheel's contact impulse over the sub-step is its static load): the travel is
+// deeper (0.081 m against 0.062 m at rest) with the car's momentum steady, so the spring's applied force is not
+// stiffness times travel there, and why is a hypothesis (STATE.md). Its shares between the wheels are checked only at rest
+// and in steady straight braking (W3.2), as a test that load moves the right way, and nowhere else: not in a corner.
+pub fn suspension_estimate(spring: Spring, travel: f32, rate: f32, gravity: f32) -> f32 {
     return ((spring.stiffness * travel) + (spring.damping * rate)) + (spring.mass_kg * gravity)
 }
 
@@ -100,7 +101,7 @@ pub struct WheelState {
     pub angular_separation: f32,                              // how far the axle is from square to the suspension, in radians
     pub spin_speed:         f32,                              // the joint's, positive rolls forward
     pub steering_angle:     f32,
-    pub load:               f32,                              // the suspension's reading of the ground's push on the wheel, in newtons: see `suspension_load`
+    pub load_estimate:      f32,                              // an estimate of the ground's push on the wheel, in newtons, from its suspension: see `suspension_estimate`
     pub load_valid:         bool,                             // false while the suspension is on a stop, where the spring does not carry the load
     pub penetration:        f32,                              // how far the tyre is into what it stands on, in metres, zero if clear
     pub grounded:           bool,
@@ -236,7 +237,7 @@ pub fn read(wheel: *Wheel, gravity: f32, period: f32, before: f32) -> WheelState
         angular_separation = asin(clamp(vecmath::dot(axle, line), -1.0, 1.0)),
         spin_speed         = #unsafe box3d::wheel_joint_get_spin_speed(wheel.joint),
         steering_angle     = #unsafe box3d::wheel_joint_get_steering_angle(wheel.joint),
-        load               = 0.0,
+        load_estimate      = 0.0,
         load_valid         = true,
         penetration        = 0.0,
         grounded           = false,
@@ -245,8 +246,8 @@ pub fn read(wheel: *Wheel, gravity: f32, period: f32, before: f32) -> WheelState
     )
     gather_contacts(wheel, &mut state)
     if state.grounded {
-        set state.load = suspension_load(wheel.spring, 0.5 * (before + travel), (travel - before) / period, gravity)
-        set state.load_valid = (travel > (wheel.spring.lower + STOP_MARGIN)) and (travel < (wheel.spring.upper - STOP_MARGIN))
+        set state.load_estimate = suspension_estimate(wheel.spring, 0.5 * (before + travel), (travel - before) / period, gravity)
+        set state.load_valid    = (travel > (wheel.spring.lower + STOP_MARGIN)) and (travel < (wheel.spring.upper - STOP_MARGIN))
     }
     return state
 }
@@ -264,7 +265,7 @@ let CONTACT_CAPACITY = 8
 // wheel but applies the impulse at the anchor as it was, so a rolling tyre's point rises off the ground within the step and
 // turns speculative. The total, halved over the step, agrees with the weight where the contact is steady and is 26 % over
 // the car's momentum on a rolling car: the biased iterate after the solve and the relaxed one differ there, and the total
-// cannot say by how much, nor whether alike for two wheels. The wheel's load is the suspension's (`suspension_load`).
+// cannot say by how much, nor whether alike for two wheels. The wheel's load is estimated from the suspension (`suspension_estimate`).
 fn gather_contacts(wheel: *Wheel, state: *mut WheelState) {
     let null = box3d::ContactData(
         contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),

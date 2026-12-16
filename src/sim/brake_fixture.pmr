@@ -101,28 +101,97 @@ let PEDAL_TO: f32    = 2.5
 
 // Whether a wheel locks under the pedal is recorded and not asserted: the rear's pedal torque is within a few per cent of what
 // its tyre holds, so it slips at the limit whatever the step. The front's spin follows the road at 240 Hz.
-// How far the front axle's share of the load may be from the Mah/L transfer's, as a share of the weight: the box car's
-// transfer is 0.14 of the weight, and axles of equal or swapped loads are off by all of it or by twice that. A fifth of the
-// transfer is left for the pitch's own error and the deceleration's (0.002 measured); the bound is checked to be under
-// half the transfer.
-let TRANSFER_BOUND: f32 = 0.03
+// The suspensions' estimate of the load (`wheel::suspension_estimate`) over-reads on a rolling car by an amount that grows
+// with speed and is not known per wheel, so its shares between the axles are not bounded to the theory's accuracy: no
+// term of that bias can be worked from the spec. What the braking run holds it to is that it shows the load moving to the
+// front axle: the front's share of the estimates rises over the car's static share by at least half of the transfer the
+// theory works out (equal axles show none of it, swapped axles minus all of it), and by at most half as much again as the
+// transfer. The theory's own omitted terms (`Transfer`) loosen both ends. The share's difference from the theory's is
+// recorded as provisional.
+let TRANSFER_SHOWN_LEAST: f32 = 0.5
+let TRANSFER_SHOWN_MOST: f32  = 1.5
 
-// The front axle's share of the wheels' loads (`wheel::WheelState.load`), over the samples from `from` to `to` seconds.
-fn front_share_of_load(trace: Array[scenario_fixture::Sample], from: f32, to: f32) -> f32 {
+// What the Mah/L figure leaves out, each as a share of the car's weight on the front axle's share of the load.
+struct Transfer {
+    spin:     f32,   // the wheels' spin slowing, 4 I_w a / (R L): the brake's torque comes off the chassis' pitch moment
+    pitch:    f32,   // the chassis' pitch rate changing over the window, I (w_end - w_begin) / (T L)
+    vertical: f32,   // the car's vertical momentum changing, so that the load is not the weight, over T W
+    height:   f32,   // the centre's height moving from the spec's, the chassis' largest excursion times M a / L
+    shift:    f32,   // the centre moving along the car as it pitches, h theta / L, theta the largest pitch
+    rounding: f32,   // the deceleration's, from f32 momentum 2 eps v / (T g), times h / L
+}
+
+fn total_of(omitted: Transfer) -> f32 {
+    return omitted.spin + omitted.pitch + omitted.vertical + omitted.height + omitted.shift + omitted.rounding
+}
+
+// The front axle's share of the suspensions' load estimates over the steps after `begin` up to `ending`, only of those in
+// which every wheel's suspension is off its stops and every estimate is positive: how many steps there are, how many of
+// them count, and the share.
+struct Share {
+    steps: int,
+    used:  int,
+    share: f32,
+}
+
+fn front_share_of_load(trace: Array[scenario_fixture::Sample], begin: scenario_fixture::Sample, ending: scenario_fixture::Sample) -> Share {
     let mut front: f32 = 0.0
     let mut all: f32   = 0.0
+    let mut steps      = 0
+    let mut used       = 0
     for sample in trace {
-        if (sample.time >= from) and (sample.time <= to) {
-            for place in suspension::PLACES {
-                let load = sample.wheels[int(place)].load
-                set all  = all + load
-                if suspension::is_front(place) {
-                    set front = front + load
+        if (sample.time > begin.time + 1.0e-4) and (sample.time <= ending.time + 1.0e-4) {
+            set steps = steps + 1
+            let mut counts = true
+            for state in sample.wheels {
+                set counts = counts and (state.load_valid and (state.load_estimate > 0.0))
+            }
+            if counts {
+                set used = used + 1
+                for place in suspension::PLACES {
+                    let load = sample.wheels[int(place)].load_estimate
+                    set all  = all + load
+                    if suspension::is_front(place) {
+                        set front = front + load
+                    }
                 }
             }
         }
     }
-    return front / all
+    return Share(steps = steps, used = used, share = front / all)
+}
+
+// The terms the Mah/L transfer leaves out over the steps after `begin` up to `ending`, each as a share of the weight, for a
+// car decelerating at `a`.
+fn omitted_of(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], begin: scenario_fixture::Sample, ending: scenario_fixture::Sample, a: f32, gravity: f32) -> Transfer {
+    let weight  = theory_fixture::total_mass(spec) * gravity
+    let base    = car_spec::wheelbase(spec)
+    let seconds = ending.time - begin.time
+    let height  = theory_fixture::centre_height(spec)
+    let mut rise: f32  = 0.0
+    let mut pitch: f32 = 0.0
+    for sample in trace {
+        if (sample.time > begin.time + 1.0e-4) and (sample.time <= ending.time + 1.0e-4) {
+            set rise  = max(rise, abs(sample.at.y - begin.at.y))
+            set pitch = max(pitch, abs(scenario_fixture::pitch(sample)))
+        }
+    }
+    let up = scenario_fixture::momentum(ending, spec).y - scenario_fixture::momentum(begin, spec).y
+    return Transfer(
+        spin     = 4.0 * spec.tyre.spin_inertia * a / (spec.tyre.radius * base * weight),
+        pitch    = spec.chassis.inertia.x * abs(ending.spin.x - begin.spin.x) / (seconds * base * weight),
+        vertical = abs(up) / (seconds * weight),
+        height   = theory_fixture::total_mass(spec) * a * rise / (base * weight),
+        shift    = height * pitch / base,
+        rounding = 2.0 * 0.00000012 * scenario_fixture::speed(begin) / (seconds * gravity) * height / base,
+    )
+}
+
+// The car's deceleration along its heading from the whole car's momentum, the wheels' included, over the same steps.
+fn whole_car_deceleration(spec: *car_spec::CarSpec, begin: scenario_fixture::Sample, ending: scenario_fixture::Sample) -> f32 {
+    let ahead  = scenario_fixture::forward_of(begin)
+    let change = vecmath::dot(scenario_fixture::momentum(begin, spec) - scenario_fixture::momentum(ending, spec), ahead)
+    return change / (theory_fixture::total_mass(spec) * (ending.time - begin.time))
 }
 
 pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
@@ -137,13 +206,27 @@ pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture:
     let ending = scenario_fixture::at_time(run.trace, PEDAL_TO)
     scenario_fixture::record("W3.2 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.2 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, PEDAL_SHARE)
-    let measured = (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time)
-    let weight   = theory_fixture::total_mass(&spec) * run.scenario.gravity
-    let carried  = theory_fixture::front_load_braking(&spec, run.scenario.gravity, measured) / weight
-    let transfer = theory_fixture::load_transfer_per_acceleration(&spec) * measured / weight
-    scenario_fixture::record("W3.2 the transfer from the front axle to the rear, as a share of the weight", transfer)
-    scenario_fixture::check(&mut report, "W3.2 the load bound is under half the transfer, so that equal or swapped axles fail it", TRANSFER_BOUND < (0.5 * transfer))
-    scenario_fixture::near(&mut report, "W3.2 the front axle's share of the suspensions' loads, braking", front_share_of_load(run.trace, PEDAL_FROM, PEDAL_TO), carried, TRANSFER_BOUND / carried)
+    let gravity  = run.scenario.gravity
+    let slowing  = whole_car_deceleration(&spec, begin, ending)
+    let weight   = theory_fixture::total_mass(&spec) * gravity
+    let carried  = theory_fixture::front_load_braking(&spec, gravity, slowing) / weight
+    let transfer = theory_fixture::load_transfer_per_acceleration(&spec) * slowing / weight
+    let omitted  = omitted_of(&spec, run.trace, begin, ending, slowing, gravity)
+    let found    = front_share_of_load(run.trace, begin, ending)
+    let unsure   = total_of(omitted)
+    let static   = theory_fixture::front_share(&spec)
+    scenario_fixture::record("W3.2 the whole car's deceleration, from its momentum", slowing)
+    scenario_fixture::record("W3.2 the transfer from the rear axle to the front, as a share of the weight", transfer)
+    scenario_fixture::record("W3.2 the transfer's omitted terms together, as a share of the weight", unsure)
+    scenario_fixture::record("W3.2 omitted: wheel spin", omitted.spin)
+    scenario_fixture::record("W3.2 omitted: the chassis' pitch rate", omitted.pitch)
+    scenario_fixture::record("W3.2 omitted: vertical momentum", omitted.vertical)
+    scenario_fixture::record("W3.2 omitted: the centre's height", omitted.height)
+    scenario_fixture::record("W3.2 omitted: the centre's shift as the car pitches", omitted.shift)
+    scenario_fixture::record("W3.2 omitted: rounding", omitted.rounding)
+    scenario_fixture::check(&mut report, "W3.2 every step of the window has valid, positive suspension estimates", found.used == found.steps)
+    scenario_fixture::within(&mut report, "W3.2 the front axle's share of the suspension estimates, braking", found.share, static + (TRANSFER_SHOWN_LEAST * (transfer - unsure)), static + (TRANSFER_SHOWN_MOST * (transfer + unsure)))
+    scenario_fixture::record("W3.2 provisional: the front axle's share of the estimates less the theory's", found.share - carried)
     scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&spec, run.scenario.gravity))
     let rear_coarse  = spin_of(run.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
     let rear_fine    = spin_of(fine.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
