@@ -5,7 +5,7 @@ created: 2026-12-16
 # B-ZSNZBLLVKFOF54B7 W11 step with continuous collision: the car neither climbs nor stops
 
 ## Why
-TODO: the need or problem, and who has it.
+With the shipped continuous collision the car meets W11's step and neither climbs nor stops, which DESIGN does not accept; the owner's call on whether it should climb decides the remedy.
 
 ## Done-when
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
