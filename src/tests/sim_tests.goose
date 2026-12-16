@@ -11,13 +11,19 @@ import math;
 import tests.harness;
 import physics;
 import sim;
+import target;
 import tests.fixtures;
 import tuning;
+import vec;
 
 // The box lands from its spawn height with a little sideways settling; a centimetre is still "put".
 let SETTLE_TOLERANCE: f32 = 0.01;
 // A push along one axis may bleed this fraction of its travel into the other.
 let CROSS_AXIS_SHARE: f32 = 0.01;
+// Ten seconds at 60 Hz: the fixture's target is out and on its way back by then.
+let TARGET_STEPS = 600;
+// The kinematic body is moved by a velocity that reaches the pose in one step; f32 leaves it this near.
+let TARGET_TOLERANCE: f32 = 0.001;
 
 fn run() {
     let t = fixtures::read_tuning();
@@ -31,6 +37,8 @@ fn run() {
     out_of_range_commands_are_clamped(t, c);
     same_commands_give_the_same_world(t, c);
     poses_follow_steps(t, c);
+    target_follows_its_path(t, c);
+    targets_and_cubes_replay_exactly(t, c);
 }
 
 fn ticks_advance_time_exactly(t: tuning::Tuning, c: const course::Course&) {
@@ -94,9 +102,56 @@ fn same_commands_give_the_same_world(t: tuning::Tuning, c: const course::Course&
     }
     let pa = a.box_pose.current;
     let pb = b.box_pose.current;
-    harness::check("two runs of the same commands end at the same pose",
-                   pa.p.x == pb.p.x && pa.p.y == pb.p.y && pa.p.z == pb.p.z
-                   && pa.q.x == pb.q.x && pa.q.y == pb.q.y && pa.q.z == pb.q.z && pa.q.w == pb.q.w);
+    harness::check("two runs of the same commands end at the same pose", same(pa, pb));
+}
+
+fn same(a: physics::Transform, b: physics::Transform) -> bool {
+    return a.p.x == b.p.x && a.p.y == b.p.y && a.p.z == b.p.z
+        && a.q.x == b.q.x && a.q.y == b.q.y && a.q.z == b.q.z && a.q.w == b.q.w;
+}
+
+// The kinematic body is where its path says for the step count, however long it has run.
+fn target_follows_its_path(t: tuning::Tuning, c: const course::Course&) {
+    var s = sim::create(t, c);
+    defer sim::destroy(s);
+    for _ in TARGET_STEPS { sim::step(s, command::IDLE); }
+    let path = c.targets[0].path;
+    let expected = target::pose_at(path, TARGET_STEPS, t.step_hz);
+    harness::check(str("after ", TARGET_STEPS, " steps the target body is within a millimetre of its path's pose"),
+                   length(physics::position(sim::target_body(s, 0)) - expected.p) <= TARGET_TOLERANCE);
+    harness::check("the drawn target pose at the latest step is its path's pose",
+                   length(sim::target_pose(s, 0, 1.0).p - expected.p) <= TARGET_TOLERANCE);
+}
+
+// Two worlds stepped alike agree exactly, a box knocked about by the target included.
+fn targets_and_cubes_replay_exactly(t: tuning::Tuning, c: const course::Course&) {
+    var a = sim::create(t, c);
+    defer sim::destroy(a);
+    var b = sim::create(t, c);
+    defer sim::destroy(b);
+    let in_a = drop_in_the_targets_way(a, c);
+    let in_b = drop_in_the_targets_way(b, c);
+    for _ in TARGET_STEPS {
+        sim::step(a, command::IDLE);
+        sim::step(b, command::IDLE);
+    }
+    harness::check("two sims stepped alike have their targets at the same pose",
+                   same(physics::transform(sim::target_body(a, 0)), physics::transform(sim::target_body(b, 0))));
+    harness::check("and a box the target struck at the same pose",
+                   same(physics::transform(in_a), physics::transform(in_b)));
+    harness::check("which the target did strike", length(physics::position(in_a) - c.targets[0].path.waypoints[0].position) > 1.0);
+}
+
+// A box on the ground between the first target's first two waypoints.
+fn drop_in_the_targets_way(s: sim::Sim&, c: const course::Course&) -> physics::Body {
+    let w = c.targets[0].path.waypoints;
+    let box = physics::create_body(s.world, physics::BodyDef {
+        body_type: physics::DYNAMIC,
+        position:  (w[0].position + w[1].position) * 0.5,
+        ..
+    });
+    physics::create_box_shape(box, physics::ShapeDef { density: 200.0, .. }, float3 { 0.2, 0.2, 0.2 });
+    return box;
 }
 
 fn poses_follow_steps(t: tuning::Tuning, c: const course::Course&) {

@@ -24,17 +24,17 @@ let START_GROUND_TOLERANCE: f32 = 0.002;
 let MAX_START_SLOPE_DEGREES: f32 = 3.0;
 
 // Builds the course's elements as static bodies and its targets as kinematic bodies at their first
-// pose, each named by its id, onto `bodies`: the elements in order, then the targets. The error is
+// pose, each named by its id, onto `bodies`: the elements in order, then the targets. A shape's
+// `user_material_id` is its material's index in the course, so a hit says what it hit. The error is
 // empty on success.
 fn build(world: physics::World, c: const course::Course&, bodies: physics::Body[>..]&) -> u8[] {
     for e in c.elements {
-        let body, err = body_of(world, c, e.id, e.shape, e.transform, physics::STATIC, c.materials[e.material]);
+        let body, err = body_of(world, c, e.id, e.shape, e.transform, physics::STATIC, e.material);
         guard err.len == 0 else { return refusal(c, e.origin, err); }
         bodies.push(body);
     }
     for t in c.targets {
-        let body, err = body_of(world, c, t.id, t.shape, course::start_pose(t), physics::KINEMATIC,
-                                c.materials[t.material]);
+        let body, err = body_of(world, c, t.id, t.shape, course::start_pose(t), physics::KINEMATIC, t.material);
         guard err.len == 0 else { return refusal(c, t.origin, err); }
         bodies.push(body);
     }
@@ -71,16 +71,18 @@ fn refusal(c: const course::Course&, origin: course::Origin, err: const u8[:]) -
 }
 
 fn body_of(world: physics::World, c: const course::Course&, id: const u8[:], shape: course::Shape,
-           pose: physics::Transform, body_type: i32, m: course::Material) -> physics::Body, u8[] {
+           pose: physics::Transform, body_type: i32, material: i64) -> physics::Body, u8[] {
     let hull = physics::create_hull(course::points(c, shape));
     guard physics::is_valid(hull) else { return physics::Body { 0 }, physics::error(); }
     defer physics::destroy(hull);
     let body = physics::create_body(world, physics::BodyDef { body_type: body_type, position: pose.p,
                                                               rotation: pose.q, .. });
     physics::set_name(body, id);
+    let m = c.materials[material];
     physics::create_hull_shape(body, physics::ShapeDef {
         material: physics::SurfaceMaterial { friction: m.friction, restitution: m.restitution,
-                                             rolling_resistance: m.rolling_resistance, .. },
+                                             rolling_resistance: m.rolling_resistance,
+                                             user_material_id: material as u64, .. },
         ..
     }, hull);
     return body, "";

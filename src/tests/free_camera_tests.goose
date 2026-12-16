@@ -34,6 +34,7 @@ fn run() {
     starts_at_the_course_camera(t, c);
     flies_along_its_own_axes(t, c);
     flies_alike_at_any_frame_rate(t, c);
+    same_commands_give_the_same_camera(t, c);
     a_diagonal_is_no_faster(t, c);
     speed_steps_and_their_limits(t, c);
     looks_round_within_the_pitch_limit(t, c);
@@ -112,6 +113,24 @@ fn flies_alike_at_any_frame_rate(t: free_camera::Tuning, c: const course::Course
     free_camera::advance(two, cmd, SECONDS / 2.0, t, c, none);
     free_camera::advance(two, cmd, SECONDS / 2.0, t, c, none);
     harness::check("two half frames fly as far as one whole frame", close(one.position, two.position));
+}
+
+fn same_commands_give_the_same_camera(t: free_camera::Tuning, c: const course::Course&) {
+    let none: physics::Transform[] = [];
+    var a = free_camera::create(t, c);
+    var b = free_camera::create(t, c);
+    for i in 90 {
+        var cmd = moving(float3 { 0.5, if i % 3 == 0 { 1.0 } else { 0.0 }, 1.0 });
+        cmd.look = float2 { 0.01, -0.005 };
+        cmd.fast = i % 5 == 0;
+        cmd.speed_steps = if i % 30 == 0 { 1.0 } else { 0.0 };
+        cmd.next_start = if i == 45 { 1 } else { 0 };
+        free_camera::advance(a, cmd, SECONDS, t, c, none);
+        free_camera::advance(b, cmd, SECONDS, t, c, none);
+    }
+    harness::check("two cameras given the same commands end in the same state",
+                   a.position == b.position && a.yaw == b.yaw && a.pitch == b.pitch && a.speed == b.speed
+                   && a.start == b.start);
 }
 
 fn a_diagonal_is_no_faster(t: free_camera::Tuning, c: const course::Course&) {

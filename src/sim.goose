@@ -34,10 +34,7 @@ struct Sim {
 
 // A world holding the course `c`, which must outlive it, and the stand-in box.
 fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
-    // A surface's friction is the grip it names against a tyre of friction 1.0 only if the two are
-    // multiplied; Box3D's default, their geometric mean, would halve every contrast in the course.
-    let world = physics::create_world(physics::WorldDef { gravity: t.gravity, friction_mixing: physics::MIX_MULTIPLY,
-                                                          .. });
+    let world = physics::create_world(world_def(t));
     var bodies: physics::Body[>..] = [];
     let err = course_world::build(world, c, bodies);
     // course_load builds the same course into a world of its own before it hands it over.
@@ -56,6 +53,13 @@ fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
 
     return Sim { tuning: t, course: c, world: world, box: box, box_pose: pose::at_rest(physics::transform(box)),
                  tick: 0, bodies: bodies };
+}
+
+// The world's rules, for a test that builds a course alone to put its own bodies on it.
+fn world_def(t: tuning::Tuning) -> physics::WorldDef {
+    // A surface's friction is the grip it names against a tyre of friction 1.0 only if the two are
+    // multiplied; Box3D's default, their geometric mean, would halve every contrast in the course.
+    return physics::WorldDef { gravity: t.gravity, friction_mixing: physics::MIX_MULTIPLY, .. };
 }
 
 fn destroy(s: Sim&) {

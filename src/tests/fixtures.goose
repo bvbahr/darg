@@ -15,10 +15,16 @@ let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
 let COURSE_DIRECTORY = "src/tests/fixtures/course/";
 let COURSE_ROOT = "course.json";
+let LANES_PATH = "src/tests/fixtures/lanes/course.json";
 
 // The fixture course: a slab with a ramp on it, a marker, a start and a target.
 fn read_course(c: course::Course&) -> u8[] {
     return course_load::read(str(COURSE_DIRECTORY, COURSE_ROOT), c);
+}
+
+// Four grip lanes side by side on dirt, butted to a run-up at one end and to a kicker at the other.
+fn read_lanes(c: course::Course&) -> u8[] {
+    return course_load::read(LANES_PATH, c);
 }
 
 fn read_text(path: const u8[:], text: u8[>..]&) -> bool {
