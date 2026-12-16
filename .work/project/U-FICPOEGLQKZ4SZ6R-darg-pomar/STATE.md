@@ -83,3 +83,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: mise-tasks merged (#55; 912 tests, smoke 6 through mise on pomar) and closed; locked install vs global tools recorded as B-BHJBRNZXU6N4I4XP (p1); game-drive through astra round 3, merging pomar
 - 2026-12-16 drive: game-drive merged (#64) and closed; pomar 0.1.1 bump through astra, PR #67; next tuning-integration
 - 2026-12-16 drive: pomar 0.1.1 bump merged (#67) and closed; tuning-integration started
+- 2026-12-17 drive: ci-image merged (#68) and closed; tuning-integration astra round 1 not ready, coder fixing
