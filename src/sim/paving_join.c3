@@ -1,0 +1,220 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The profiles that stand flush against a paved region, which are built into the region's mesh (D-7RFQ2PGYNX7YMBXQ):
+// Box3D rests a wheel on a mesh one slop shallower than on a hull, so a hull's toe at a mesh's edge would drop it 5 mm.
+// A profile either meets a region as one closed solid can, or meets none, and every other contact is refused by name.
+module darg::sim::paving_join;
+
+import darg::sim::course;
+import darg::sim::frame;
+import darg::sim::paving_geometry;
+import darg::sim::paving_slab;
+import std::collections::list;
+import std::math;
+
+const sz NONE = paving_slab::NONE;
+
+// A face of a profile's solid that stands flush against a region's edge: the profile's `face`th side face, its upper
+// edge along the top of a slab of the region rooted at slab `root`.
+//
+// The face's four corners are snapped to where the slabs' own vertices are, exactly: its upper edge's ends onto the
+// slabs' top edge (or their corner, when one is as near as the join's tolerance), its lower edge's straight below at
+// the slabs' bottom. The join accepts a face within a tolerance in each direction, and the mesh welds vertices by
+// distance in all three; snapping makes the seam closed by construction.
+struct Joint
+{
+	sz element; // into the course's elements
+	sz root; // the slab at the root of the region
+	sz face;
+	frame::Vec3[2] top;
+	float[2] bottom;
+}
+
+// Finds the faces that every profile of the course stands flush against a region with, and refuses what the course
+// cannot join: a profile that meets a region any other way, two regions, or a region together with a slab of none.
+// A profile that meets only slabs of no region stays a hull against hulls. The temporary allocator holds them.
+fn List{Joint}? find_joints(Slabs* slabs)
+{
+	List{Joint} joints;
+	joints.tinit();
+	for (sz i = 0; i < slabs.course.elements.len(); i++)
+	{
+		if (slabs.course.elements.get_ref(i).shape.kind != PROFILE) continue;
+		join(slabs, i, &joints)!;
+	}
+	keep_joined_apart(slabs, joints.array_view())!;
+	keep_clear_of_slabs(slabs, joints.array_view())!;
+	return joints;
+}
+
+// Classifies every contact profile element `i` makes with slab tops and adds the faces that stand flush against a
+// region (two slabs or more) to `joints`. A contact is an edge of the profile across its width, level at a slab's
+// height and along the slab's top edge with the slab on the other side from the profile. Against a region it needs a
+// vertical face of the profile straight down from the edge to the region's bottom, covering all of the edge.
+fn void? join(Slabs* slabs, sz i, List{Joint}* joints)
+{
+	course::Element* e = slabs.course.elements.get_ref(i);
+	frame::Vec3[] corners = paving_geometry::solid(slabs.course, e);
+	sz n = (sz)corners.len / 2;
+	frame::Vec3 centre;
+	foreach (q : corners) centre += q / (float)corners.len;
+	sz region = NONE;
+	bool alone = false;
+	for (sz v = 0; v < n; v++)
+	{
+		frame::Vec3[2] top = { corners[v], corners[n + v] };
+		if (math::abs(top[0].y - top[1].y) > paving_geometry::SAME_POINT) continue;
+		frame::Vec3 across = paving_geometry::across(top[0], top[1]);
+		float side = (centre - top[0]).dot(across);
+		sz wall = wall_face(corners, n, v);
+		float flush = 0.0f;
+		float stranded = 0.0f;
+		sz contact = NONE;
+		List{sz} against;
+		against.tinit();
+		for (sz s = 0; s < (sz)slabs.slabs.len; s++)
+		{
+			Slab* slab = &slabs.slabs[s];
+			if (math::abs(slab.top - top[0].y) > paving_geometry::SAME_POINT) continue;
+			if (!((slab.centre() - top[0]).dot(across) * side < 0.0f)) continue;
+			float along = slab.along_edge(top[0], top[1]);
+			if (!(along > paving_geometry::SAME_POINT)) continue;
+			if (slabs.size_of(slabs.root(s)) <= 1)
+			{
+				stranded += along;
+				continue;
+			}
+			if (contact != NONE && slabs.root(contact) != slabs.root(s)) return slabs.refuse_element(i, "meets two paved regions along one edge")~;
+			contact = s;
+			against.push(s);
+			flush += along;
+			if (wall == NONE) return slabs.refuse_element(i, "its edge at the top of \"%s\" has no vertical face under it: it cannot stand flush against the slab's end", slabs.id_of(slab.element))~;
+			sz low = wall == v ? (v + 1) % n : wall;
+			if (math::abs(corners[low].y - slab.bottom) > paving_geometry::SAME_POINT || math::abs(corners[n + low].y - slab.bottom) > paving_geometry::SAME_POINT)
+			{
+				return slabs.refuse_element(
+					i,
+					"its face at the top of \"%s\" reaches %g m, but the slab's bottom is at %g m: a profile's face against a paved region is as thick as the region",
+					slabs.id_of(slab.element),
+					corners[low].y,
+					slab.bottom
+				)~;
+			}
+		}
+		if (contact != NONE && stranded > paving_geometry::SAME_POINT)
+		{
+			return slabs.refuse_element(i, "its edge meets a paved region and a slab of none: the mesh would step against the hull")~;
+		}
+		if (contact == NONE)
+		{
+			alone = alone || stranded > paving_geometry::SAME_POINT;
+			continue;
+		}
+		float width = (top[1] - top[0]).length();
+		if (math::abs(flush - width) > paving_geometry::SAME_POINT)
+		{
+			return slabs.refuse_element(i, "its face at the top of a paved region is %g m along, but only %g m of it stands against the region's edge", width, flush)~;
+		}
+		if (region != NONE && region != slabs.root(contact)) return slabs.refuse_element(i, "meets two paved regions")~;
+		region = slabs.root(contact);
+		Snap first = snapped(slabs, against.array_view(), top[0], top[1], top[0]);
+		Snap second = snapped(slabs, against.array_view(), top[0], top[1], top[1]);
+		joints.push({ .element = i, .root = region, .face = wall, .top = { first.point, second.point }, .bottom = { first.bottom, second.bottom } });
+	}
+	if (alone && region != NONE) return slabs.refuse_element(i, "meets a paved region and a slab of none: the mesh would step against the hull")~;
+}
+
+// Where a joint's face meets a region's top edge: the point on it, and the bottom of the slab it is on.
+struct Snap
+{
+	frame::Vec3 point;
+	float bottom;
+}
+
+// The point of the top edges of the slabs `against` (indices into the slabs) that run along the segment `from` to
+// `to`, nearest to `p`, and that slab's bottom: a slab's corner where `p` is past the edge's end, so that a corner is
+// never missed by a hair.
+fn Snap snapped(Slabs* slabs, sz[] against, frame::Vec3 from, frame::Vec3 to, frame::Vec3 p)
+{
+	Snap best = { .point = p, .bottom = 0.0f };
+	float nearest = course::MAX_EXTENT;
+	foreach (s : against)
+	{
+		Slab* slab = &slabs.slabs[s];
+		for (sz m = 0; m < 4; m++)
+		{
+			frame::Vec3 q = slab.corners[m];
+			frame::Vec3 r = slab.corners[(m + 1) % 4];
+			if (!(paving_geometry::run_along(from, to, q, r) > paving_geometry::SAME_POINT)) continue;
+			float t = math::clamp((p - q).dot(r - q) / (r - q).dot(r - q), 0.0f, 1.0f);
+			frame::Vec3 at = t <= 0.0f ? q : t >= 1.0f ? r : q + (r - q) * t;
+			if (!((at - p).length() < nearest)) continue;
+			best = { .point = at, .bottom = slab.bottom };
+			nearest = (at - p).length();
+		}
+	}
+	return best;
+}
+
+// The outline's segment next to point `v` that is a vertical face under it, or NONE: one whose other end is straight
+// below `v` at both sides of the width. The segment is named by its first point.
+fn sz wall_face(frame::Vec3[] corners, sz n, sz v)
+{
+	sz[2] neighbours = { (v + 1) % n, (v + n - 1) % n };
+	foreach (w : neighbours)
+	{
+		if (corners[w].y < corners[v].y - paving_geometry::SAME_POINT && paving_geometry::level_below(corners[v], corners[w]) && paving_geometry::level_below(corners[n + v], corners[n + w]))
+		{
+			return w == (v + 1) % n ? v : w;
+		}
+	}
+	return NONE;
+}
+
+// Two joined profiles must stand apart: where their solids touch, their side faces coincide and share vertices in a
+// mesh that would carry four triangles on an edge. Written as one wider profile they are one solid.
+fn void? keep_joined_apart(Slabs* slabs, Joint[] joints)
+{
+	for (sz a = 0; a < (sz)joints.len; a++)
+	{
+		for (sz b = a + 1; b < (sz)joints.len; b++)
+		{
+			if (joints[a].root != joints[b].root || joints[a].element == joints[b].element) continue;
+			frame::Vec3[] first = paving_geometry::solid(slabs.course, slabs.course.elements.get_ref(joints[a].element));
+			frame::Vec3[] second = paving_geometry::solid(slabs.course, slabs.course.elements.get_ref(joints[b].element));
+			if (paving_geometry::separated(first, second, paving_geometry::SAME_POINT)) continue;
+			return slabs.refuse_element(joints[b].element, "touches profile \"%s\", which is joined to the same paved region: write one profile", slabs.id_of(joints[a].element))~;
+		}
+	}
+}
+
+// A joined profile meets its region's slabs only at its toe: it overlaps no slab's volume, and it keeps clear of every
+// slab it does not stand against. Touching one along a face, a line or at a point would put the profile's own edge on
+// the slab's, where the mesh carries the profile's faces and the slab's walls on one edge: four triangles.
+fn void? keep_clear_of_slabs(Slabs* slabs, Joint[] joints)
+{
+	foreach (j : joints)
+	{
+		frame::Vec3[] profile = paving_geometry::solid(slabs.course, slabs.course.elements.get_ref(j.element));
+		for (sz s = 0; s < (sz)slabs.slabs.len; s++)
+		{
+			Slab* slab = &slabs.slabs[s];
+			if (slabs.root(s) != j.root) continue;
+			frame::Vec3[] prism = slab.solid();
+			if (!paving_geometry::separated(profile, prism, -paving_geometry::SAME_POINT))
+			{
+				return slabs.refuse_element(j.element, "overlaps slab \"%s\" of its paved region", slabs.id_of(slab.element))~;
+			}
+			bool toe = false;
+			foreach (k : joints)
+			{
+				toe = toe || k.element == j.element && math::abs(slab.top - k.top[0].y) <= paving_geometry::SAME_POINT && slab.along_edge(k.top[0], k.top[1]) > paving_geometry::SAME_POINT;
+			}
+			if (!toe && !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT))
+			{
+				return slabs.refuse_element(j.element, "touches slab \"%s\" of its paved region beside its toe", slabs.id_of(slab.element))~;
+			}
+		}
+	}
+}
