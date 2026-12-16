@@ -44,9 +44,9 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | Licences | `reuse lint` |
 | The vehicle sources | `mise-tasks/vehicle-sources-test` |
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |
-| Format | not yet: the owner has not answered whether c3c's lack of a formatter is accepted or one is adopted |
+| Format | `mise-tasks/format --check`, lmichaudel/c3fmt pinned in `toolchain/c3fmt.json` and configured by `.c3fmt`; `mise run format` formats |
 
-Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is a scan of the source and not the compiler's refusal. C3 has no formatter of its own, so the format check depends on a third-party one or on an exception the owner records. `dp check` runs in the local hook only.
+Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is a scan of the source and not the compiler's refusal. C3 has no formatter of its own, so the format check depends on a third-party one, built from its pinned commit with cmake and a C compiler; it is young (v0.3.3), wraps what it cannot fit badly, and `// c3fmt off` marks the few places that must stay as written. `dp check` runs in the local hook only.
 
 ## Typed moddability: a mod states only what it changes
 

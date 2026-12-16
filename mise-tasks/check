@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Typecheck every target, check the boundary, SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
+#MISE description="Typecheck every target, check the format, the boundary, SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -8,6 +8,7 @@ shopt -s inherit_errexit
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
 "$tasks/compile"
+"$tasks/format" --check
 "$tasks/boundary"
 "$tasks/boundary-test"
 "$tasks/pins"
@@ -16,5 +17,3 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/sdl3-test"
 reuse lint --quiet
 "$tasks/vehicle-sources-test"
-# The format check joins here once the owner has answered (sheet c3-m1-calls); the slice does not close without
-# it or the owner's recorded exception.
