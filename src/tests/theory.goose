@@ -378,43 +378,38 @@ fn balance(r: rig::Rig, gravity: f32, s: Stopping, engine_front: f32, engine_rea
                      front_locked: excess_front > give_front || held_front, rear_locked: excess_rear > give_rear || held_rear };
 }
 
-// The engine braking torque at road `speed` when the axles are locked as given: the engine turns with the
-// driven wheels' shaft speed, their mean weighted by their share of the drive, so a locked axle takes its
-// share out of the speed.
-fn engine_torque_at(r: rig::Rig, s: Stopping, speed: f32, front_locked: bool, rear_locked: bool) -> f32 {
-    let front = front_driven_share(r);
-    let rolling = (if front_locked { 0.0 } else { front }) + (if rear_locked { 0.0 } else { 1.0 - front });
-    return engine_braking_torque(r, s.braking, s.gear, 0.0, speed * rolling);
-}
-
-// The tyres' force and lock state at deceleration `a` and road `speed`, engine braking included. An axle
-// rolls where it can, so the lock state is first asked of the car with the shaft at the all-rolling speed;
-// the engine braking at the speed that state leaves is then what the force and the lock state returned use.
+// The tyres' force and lock state at deceleration `a` and road `speed`. Engine braking turns with the
+// shaft, which the reference takes at road speed: the speed it has with every driven wheel rolling (DESIGN
+// §5's `omega_shaft`, the driven wheels' mean weighted by their drive share, is then the road's). It does
+// not depend on the lock state, so the balance is one continuous equation in `a`. Whether that is where
+// the car is, is for `stop` to say.
 fn force_at(r: rig::Rig, gravity: f32, s: Stopping, speed: f32, a: f32) -> Balance {
     let front = front_driven_share(r);
-    let all = engine_torque_at(r, s, speed, false, false);
-    let first = balance(r, gravity, s, all * front, all * (1.0 - front), a);
-    let held = engine_torque_at(r, s, speed, first.front_locked, first.rear_locked);
-    return balance(r, gravity, s, held * front, held * (1.0 - front), a);
+    let engine = engine_braking_torque(r, s.braking, s.gear, 0.0, speed);
+    return balance(r, gravity, s, engine * front, engine * (1.0 - front), a);
 }
 
 // A deceleration no stop of this car reaches, which brackets the root of `settle`.
 let BRAKING_BOUND: f32 = 100.0;
 
+// Halvings of that bracket: 100 m/s2 over 2^30 is 1e-7, under the spacing of an f32 at the few m/s2 a stop
+// decelerates at (about 5e-7), so more would not move the root.
+let BISECTIONS = 30;
+
 // What `settle` found for a step: the deceleration, the lock state at it, and its residual.
 struct Settled { a: f32, front_locked: bool, rear_locked: bool, residual: f32 }
 
 // The step's one force balance, solved once: the deceleration `a` is the root of `(force(a) + drag) / m = a`,
-// `force` from `force_at`. It is one equation in one unknown, and its left side rises with `a` by less than
-// `a` does (the load moving costs at most `mu m h / L` of the force, about 0.16 of the mass's, and the wheels'
-// spin takes a little), so bisection finds the one root. The lock state is read off the force at that root,
-// never searched for, so it cannot contradict itself or tie.
+// `force` from `force_at`. It is one equation in one unknown and continuous in it, and its left side rises
+// with `a` by less than `a` does (the load moving costs at most `mu m h / L` of the force, about 0.16 of the
+// mass's, and the wheels' spin takes a little), so bisection finds the one root. The lock state is read off
+// the force at that root, never searched for, so it cannot contradict itself or tie.
 fn settle(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Settled {
     let m = rig::total_mass(r);
     let drag = drag_force(s.air, speed);
     var low:  f32 = 0.0;
     var high: f32 = BRAKING_BOUND;
-    for _ in 40 {
+    for _ in BISECTIONS {
         let mid = 0.5 * (low + high);
         if (force_at(r, gravity, s, speed, mid).force + drag) / m > mid { low = mid; } else { high = mid; }
     }
@@ -424,14 +419,27 @@ fn settle(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Settled {
 }
 
 // A car braked from `speed` with `s`, step by step, by G6's force balance, solved once a step. The air pulls
-// outside the tyres, whether or not the wheels lock. It does not abort on the lock state: `settle` reads it
-// off a single solution, so no step is left unclassified or classified twice.
-fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+// outside the tyres, whether or not the wheels lock.
+//
+// Its domain: with engine braking off, any stop. With it on, only a stop on which every axle rolls at every
+// step, the shaft at road speed. Where an axle is over its grip the engine's torque would depend on the
+// shaft's speed, which depends on the lock, which depends on the engine's torque: the transition between
+// engine braking and a locked wheel is hysteretic (the wheel that locks takes the engine's load with it,
+// and then stays locked at a speed it would not have locked at), so a quasi-static reference has no unique
+// answer there, and a balance with the engine's torque made to follow the lock state has no root or two
+// (DESIGN G6). Such a stop is rejected, never integrated: the error names the domain and the step's speed,
+// and the course returned is what had been run to there. The error is empty when the stop is in the domain.
+fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
     var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, residual: 0.0 };
     var v = speed;
     for _ in MAX_STEPS {
-        guard v > STOPPED else { return out; }
+        guard v > STOPPED else { return out, ""; }
         let lock = settle(r, gravity, s, v);
+        if s.braking > 0.0 && (lock.front_locked || lock.rear_locked) {
+            return out, str("theory::stop: rejected at ", v, " m/s: with engine braking the reference covers all-rolling stops only, ",
+                            "and the ", if lock.front_locked { "front" } else { "rear" },
+                            " axle is over its grip, where the engine-lock transition is hysteretic (DESIGN G6)");
+        }
         out.front_locked = out.front_locked || lock.front_locked;
         out.rear_locked = out.rear_locked || lock.rear_locked;
         out.residual = max(out.residual, abs(lock.residual));
@@ -439,7 +447,7 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
         v -= lock.a * STEP;
         out.time += STEP;
     }
-    return out;
+    return out, "";
 }
 
 // The share of the driven wheels' torque the front axle takes.
