@@ -1,0 +1,2 @@
+// Belongs to sim/car, whatever its name.
+import "sim/world_fixture"

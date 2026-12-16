@@ -1,0 +1,126 @@
+// Whether a symmetric tensor is positive semi-definite, decided exactly, for the binding's checks of what Box3D will take
+// as a body's inertia. Tolerances do not converge (L-BGCBYZ5BKXKDSMUQ): any allowance admits a tensor that Box3D then
+// installs and that is indefinite, so the signs of the minors are decided without rounding. The entries are f32, so a
+// product of two is exact in f64 and the sign of a 2x2 minor survives its one rounded subtraction; the determinant is a
+// sum of triple products, each held exactly as the four exact products of its halves (`product_terms`), and the sign of
+// a sum of f64s is read off an exact expansion of it (`sign_of_sum`).
+//
+// The C compiler fuses a product into the sum it feeds (fma) where the target has one and the flags allow it, which is
+// no matter to a product that is exact and ruinous to one that is rounded and then subtracted from (Dekker's error
+// term): so no rounded product appears anywhere below, and the halves are cut from the bits, not by Veltkamp's multiply.
+// Each function that has a narrower domain than its type says so and asserts it, as a value outside it is a mistake of
+// the caller's and would otherwise give a sign that is wrong without saying so.
+import "std/math32"
+
+// The finite f64 `product_terms` takes, in magnitude: at most this, and either zero or at least `SMALLEST_FACTOR`, so that
+// the product of two halves neither overflows nor loses a bit to the subnormals.
+let LARGEST_FACTOR: f64  = 1.0e120
+let SMALLEST_FACTOR: f64 = 1.0e-120
+
+// The most terms `sign_of_sum` keeps apart, and the largest any may be: 24 terms of at most 1e250 sum to well under f64's
+// largest.
+pub let MAX_TERMS: int = 24
+let LARGEST_TERM: f64  = 1.0e250
+
+struct Pair { hi: f64, lo: f64 }   // hi + lo, exactly
+
+fn Pair.sum_of(a: f64, b: f64) -> Pair {
+    let sum  = a + b
+    let part = sum - a
+    return Pair(hi = sum, lo = (a - (sum - part)) + (b - part))
+}
+
+// `a` as its leading 26 bits and the rest, which is 26 bits at most too: the low 27 bits rounded away in the pattern, so
+// that a product of any two of the four parts has no more than 52 bits and is exact. Rounding up carries into the
+// exponent, which only a value near f64's largest could carry out of range: `product_terms` keeps far from it.
+let SPLIT_HALF: u64 = 0x0000000004000000
+let SPLIT_KEEP: u64 = 0xFFFFFFFFF8000000
+
+fn Pair.split_of(a: f64) -> Pair {
+    assert(abs(a) <= LARGEST_FACTOR, "a factor is too large to split")
+    let hi = #bitcast(f64, (#bitcast(u64, a) + SPLIT_HALF) & SPLIT_KEEP)
+    return Pair(hi = hi, lo = a - hi)
+}
+
+// `scale` a * b as four f64s that add up to it exactly: the products of the halves of a and b, each exact. `scale` is
+// 1, 2 or the negative of either (the factors of a 3x3 determinant's terms), which change no bits and keep each term within
+// `LARGEST_TERM`. A factor is finite, at most 1e120 and, unless zero, at least 1e-120.
+pub fn product_terms(a: f64, b: f64, scale: f64) -> [4]f64 {
+    assert((abs(scale) == 1.0) or (abs(scale) == 2.0), "a scale other than 1 or 2, or their negatives")
+    assert((a == 0.0) or (abs(a) >= SMALLEST_FACTOR), "a factor is too small to multiply exactly")
+    assert((b == 0.0) or (abs(b) >= SMALLEST_FACTOR), "a factor is too small to multiply exactly")
+    let left  = Pair.split_of(a)
+    let right = Pair.split_of(b)
+    return [scale * (left.hi * right.hi), scale * (left.hi * right.lo), scale * (left.lo * right.hi), scale * (left.lo * right.lo)]
+}
+
+// `scale` a * b * c: a * b of two f32 is exact in f64, and its halves and c's are multiplied exactly. Every finite f32 is
+// within `product_terms`'s domain, its products with one another too.
+fn triple_terms(a: f32, b: f32, c: f32, scale: f64) -> [4]f64 {
+    return product_terms(f64(a) * f64(b), f64(c), scale)
+}
+
+// -1, 0 or 1 by the sign of the exact sum of `terms`, of which there are at most `MAX_TERMS`, each finite and at most
+// 1e250: Shewchuk's grow-expansion keeps the sum as non-overlapping components in increasing magnitude, and the sign is
+// the largest's. Adding a term to an expansion of n components makes one of at most n + 1, so `MAX_TERMS` terms need as
+// many places.
+pub fn sign_of_sum(terms: []f64) -> int {
+    assert(terms.len() <= MAX_TERMS, "a sum of more terms than the expansion keeps apart")
+    let mut parts = [MAX_TERMS]f64(fill = 0.0)
+    let mut count = 0
+    for term in terms {
+        assert(abs(term) <= LARGEST_TERM, "a term too large to sum exactly")
+        let mut carry = term
+        let mut kept  = 0
+        for i in 0..count {
+            let added = Pair.sum_of(carry, parts[i])
+            set carry = added.hi
+            if added.lo != 0.0 {
+                set parts[kept] = added.lo
+                set kept += 1
+            }
+        }
+        if carry != 0.0 {
+            set parts[kept] = carry
+            set kept += 1
+        }
+        set count = kept
+    }
+    if count == 0 { return 0 }
+    return if parts[count - 1] > 0.0 {
+        1
+    } else {
+        -1
+    }
+}
+
+// The determinant of a symmetric tensor is xx yy zz + 2 xy xz yz - xx yz^2 - yy xz^2 - zz xy^2: five triple products of
+// four terms each.
+fn determinant_sign(moment_x: f32, moment_y: f32, moment_z: f32, product_xy: f32, product_xz: f32, product_yz: f32) -> int {
+    let triples = [triple_terms(moment_x, moment_y, moment_z, 1.0), triple_terms(product_xy, product_xz, product_yz, 2.0), triple_terms(moment_x, product_yz, product_yz, -1.0), triple_terms(moment_y, product_xz, product_xz, -1.0), triple_terms(moment_z, product_xy, product_xy, -1.0)]
+    let mut terms = [20]f64(fill = 0.0)
+    for i in 0..5 {
+        for j in 0..4 {
+            set terms[4 * i + j] = triples[i][j]
+        }
+    }
+    return sign_of_sum(terms)
+}
+
+// Whether the symmetric tensor with these moments (the diagonal) and products (off it) is positive semi-definite, which is
+// every principal minor of it at least zero: the three diagonal terms, the three 2x2 minors and the determinant. Singular
+// tensors (zero, a line's, a point's) have a minor of exactly zero and pass. An entry that is not finite is no tensor, and
+// is refused.
+pub fn is_positive_semi_definite(moment_x: f32, moment_y: f32, moment_z: f32, product_xy: f32, product_xz: f32, product_yz: f32) -> bool {
+    let finite = math32::is_finite(moment_x) and math32::is_finite(moment_y) and math32::is_finite(moment_z) and math32::is_finite(product_xy) and math32::is_finite(product_xz) and math32::is_finite(product_yz)
+    if not finite { return false }
+    let xx       = f64(moment_x)
+    let yy       = f64(moment_y)
+    let zz       = f64(moment_z)
+    let xy       = f64(product_xy)
+    let xz       = f64(product_xz)
+    let yz       = f64(product_yz)
+    let diagonal = (xx >= 0.0) and (yy >= 0.0) and (zz >= 0.0)
+    let minors   = (xx * yy - xy * xy >= 0.0) and (xx * zz - xz * xz >= 0.0) and (yy * zz - yz * yz >= 0.0)
+    return diagonal and minors and (determinant_sign(moment_x, moment_y, moment_z, product_xy, product_xz, product_yz) >= 0)
+}

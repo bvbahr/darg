@@ -5,6 +5,7 @@
 # imports anything else, and a function or library listed that the binding no longer uses.
 
 module ../physics/box3d
+module ../physics/exact   # exact signs of an inertia, imported by the binding
 
 library physics/lib/libbox3d.a   # Box3D, built by physics/box3d.sh
 library pthread                  # Box3D's worker threads
@@ -106,6 +107,12 @@ extern b3CreateCapsuleShape
 extern b3Body_GetContactData
 extern b3Steiner
 extern b3Body_GetType
+extern b3Body_GetShapeCount
+extern b3Body_GetShapes
+extern b3Shape_GetType
+extern b3Shape_GetDensity
+extern b3Shape_GetSphere
+extern b3Shape_GetCapsule
 extern b3Body_GetWorldCenter
 extern b3Body_GetWorldInverseRotationalInertia
 extern b3DefaultQueryFilter

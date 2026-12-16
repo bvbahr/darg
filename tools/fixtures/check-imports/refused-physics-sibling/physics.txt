@@ -1,0 +1,5 @@
+# A binding of two modules, one library and one function: the second is the arithmetic of the first.
+module ../physics/body
+module ../physics/exact
+library physics/lib/libbody.a
+extern b3Made

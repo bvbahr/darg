@@ -481,10 +481,8 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
     #unsafe destroy_world(world)
 }
 
-// A mesh adds no mass, so it is the density and scale bounds that are in the way, and it is taken on a static body.
-#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
-    let world   = #alloc new_world(vecmath::ZERO3)
-    let ground  = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+// One triangle, built by Box3D; the caller destroys it.
+#alloc fn triangle_mesh() -> *MeshData {
     let points  = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0)]
     let indices = [i32(0), i32(1), i32(2)]
     let def     = MeshDef(
@@ -500,7 +498,14 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
         identify_edges     = false,
         clock_wise_winding = false,
     )
-    let mesh = (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+    return (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+}
+
+// A mesh adds no mass, so on a static body it is the density and scale bounds that are in the way.
+#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let ground = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let mesh   = #alloc triangle_mesh()
     let mut shape_def = #unsafe default_shape_def()
     let one = vecmath::Vec3(1.0, 1.0, 1.0)
     assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) != none, "a mesh shape was refused")
@@ -806,4 +811,340 @@ struct Hinge {
     #unsafe revolute_joint_set_target_angle(hinge.joint, 0.75)
     assert(#unsafe revolute_joint_get_target_angle(hinge.joint) == 0.75, "the target angle did not read back")
     #unsafe destroy_world(hinge.world)
+}
+
+// ---- mass data ------------------------------------------------------------------------------------------------------
+
+fn diagonal_inertia(x: f32, y: f32, z: f32) -> Matrix3 {
+    return Matrix3(cx = vecmath::Vec3(x, 0.0, 0.0), cy = vecmath::Vec3(0.0, y, 0.0), cz = vecmath::Vec3(0.0, 0.0, z))
+}
+
+// Eight point masses of 900 000 kg at the corners of a cube 900 m from its centre: 7.2e6 kg, and about each axis
+// 8 * 9e5 * (900^2 + 900^2) = 1.17e13, whose product is past what an f32 holds, though each term and the mass are finite.
+fn eight_heavy_corners() -> MassData {
+    return MassData(mass = 7.2e6, center = vecmath::ZERO3, inertia = diagonal_inertia(1.1664e13, 1.1664e13, 1.1664e13))
+}
+
+// Whether `set_mass_data` turns `data` down.
+fn refuses(body: BodyId, data: MassData) -> bool {
+    if let _ = set_mass_data(body, data) {
+        return false
+    } else _ {
+        return true
+    }
+}
+
+#alloc fn test_mass_data_whose_inertia_overflows_in_the_solver_is_refused_and_leaves_the_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    assert(refuses(body, eight_heavy_corners()), "mass data of an overflowing inertia was taken")
+    assert(same_snapshot(snapshot_of(body), before), "the refused mass data changed the body")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_mass_data_a_hundredth_of_the_inertia_is_taken_whole() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    // 90 m corners: 8 * 9e5 * 2 * 90^2 = 1.1664e11, whose product is 1.6e33
+    let data = MassData(mass = 7.2e6, center = vecmath::Vec3(0.0, 1.0, 0.0), inertia = diagonal_inertia(1.1664e11, 1.1664e11, 1.1664e11))
+    set_mass_data(body, data) orelse err { panic("${err}") }
+    let read = #unsafe body_get_mass_data(body)
+    assert(same_mass(read, data), "the body reads ${read.mass} kg")
+    let inverse = #unsafe body_get_world_inverse_inertia(body)
+    assert(math32::is_finite(inverse.cx.x) and math32::is_finite(inverse.cy.y) and math32::is_finite(inverse.cz.z), "the solver's inverse inertia is not finite")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_mass_data_that_is_not_a_mass_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    let unit  = diagonal_inertia(1.0, 1.0, 1.0)
+    assert(refuses(body, MassData(mass = -1.0, center = vecmath::ZERO3, inertia = unit)), "a negative mass was taken")
+    assert(refuses(body, MassData(mass = 1.0e-39, center = vecmath::ZERO3, inertia = unit)), "a mass with no reciprocal was taken")
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(-1.0, 1.0, 1.0))), "an inertia of negative determinant was taken")
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::Vec3(3.0e38, 0.0, 0.0), inertia = unit)), "a centre whose move overflows the body's velocity was taken")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_an_indefinite_or_asymmetric_inertia_is_refused_and_leaves_the_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    // diag(-1, -1, 1) has a determinant of 1, and an inverse that gives a contact no effective mass
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(-1.0, -1.0, 1.0))), "an indefinite inertia was taken")
+    let skewed = Matrix3(cx = vecmath::Vec3(1.0, 0.5, 0.0), cy = vecmath::Vec3(0.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = skewed)), "an asymmetric inertia was taken")
+    let strained = Matrix3(cx = vecmath::Vec3(1.0, 2.0, 0.0), cy = vecmath::Vec3(2.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = strained)), "an inertia whose minor is negative was taken")
+    assert(same_snapshot(snapshot_of(body), before), "a refused inertia changed the body")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_a_singular_inertia_is_a_body_too() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    // no inertia at all, a line's (nothing about its own axis), and a point's at (1, 1, 0): rank one in the xy plane
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(0.0, 0.0, 0.0))) orelse err {
+        panic("${err}")
+    }
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = diagonal_inertia(0.0, 1.0, 1.0))) orelse err {
+        panic("${err}")
+    }
+    let point = Matrix3(cx = vecmath::Vec3(1.0, -1.0, 0.0), cy = vecmath::Vec3(-1.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 2.0))
+    set_mass_data(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = point)) orelse err { panic("${err}") }
+    #unsafe destroy_world(world)
+}
+
+// The shape path: a hull's tensor is a public field, so a hull altered after it was made can be indefinite, and the body's
+// inertia a shape would give is judged by the same rule as an override.
+#alloc fn test_a_shape_whose_inertia_is_indefinite_is_refused_and_leaves_the_body() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc ball_body(world)
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
+    set hull.base.volume = 1.0
+    // well past the ball's own 52 kg m2 about each axis, so that the sum is indefinite and not only smaller
+    set hull.base.central_inertia = diagonal_inertia(-1.0e6, -1.0e6, 1.0e6)
+    let shape_def                 = {
+        let mut def = #unsafe default_shape_def()
+        set def.density = 1.0
+        def
+    }
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a shape of an indefinite inertia was attached")
+    assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
+    #unsafe destroy_world(world)
+}
+
+// ---- inertia, decided exactly ---------------------------------------------------------------------------------------------
+
+// A hull of unit volume at the origin whose tensor about its centre is `inertia`, and the shape def of unit density to attach it by.
+fn unit_hull(inertia: Matrix3) -> BoxHull {
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::ZERO3)) orelse panic("the box hull was refused")
+    set hull.base.volume          = 1.0
+    set hull.base.central_inertia = inertia
+    return hull
+}
+
+fn unit_density() -> ShapeDef {
+    let mut def = #unsafe default_shape_def()
+    set def.density = 1.0
+    return def
+}
+
+// Whether a unit-density hull of unit volume whose tensor is `inertia` is attached to a body with no shapes, which then has
+// exactly that tensor.
+#alloc fn attaches_alone(inertia: Matrix3) -> bool {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull      = unit_hull(inertia)
+    let shape_def = unit_density()
+    let before    = snapshot_of(body)
+    let attached  = (#alloc create_hull_shape(body, &shape_def, &hull.base)) != none
+    assert(attached or same_snapshot(snapshot_of(body), before), "a refused shape changed the body")
+    #unsafe destroy_world(world)
+    return attached
+}
+
+// Whether `set_mass_data` takes `inertia` for a body of unit mass; a refusal must leave the body as it was.
+#alloc fn overridden_with(inertia: Matrix3) -> bool {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    let taken  = not refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = inertia))
+    assert(taken or same_snapshot(snapshot_of(body), before), "a refused inertia changed the body")
+    #unsafe destroy_world(world)
+    return taken
+}
+
+fn tensor(diagonal: vecmath::Vec3, above: vecmath::Vec3, below: vecmath::Vec3) -> Matrix3 {
+    // above: the entries xy, xz, yz of the columns' upper side, below: yx, zx, zy
+    return Matrix3(cx = vecmath::Vec3(diagonal.x, above.x, above.y), cy = vecmath::Vec3(below.x, diagonal.y, above.z), cz = vecmath::Vec3(below.y, below.z, diagonal.z))
+}
+
+#alloc fn test_an_inertia_a_hair_past_semi_definite_is_refused_by_both_paths() {
+    let ones = vecmath::Vec3(1.0, 1.0, 1.0)
+    // 1 + 2^-22 either side of the diagonal: the 2x2 minor is negative by 2^-21, and so is the determinant in f32
+    let barely: f32 = 1.0000002384185791015625
+    let tight       = tensor(ones, vecmath::Vec3(barely, 0.0, 0.0), vecmath::Vec3(barely, 0.0, 0.0))
+    assert(not (#alloc overridden_with(tight)), "a tensor with a negative minor was taken as an override")
+    assert(not (#alloc attaches_alone(tight)), "a tensor with a negative minor was attached")
+    // all three off-diagonals 1 + 2^-21: the inverse has two negative eigenvalues
+    let wide: f32 = 1.00000047683715820312
+    let squeeze   = tensor(ones, vecmath::Vec3(wide, wide, wide), vecmath::Vec3(wide, wide, wide))
+    assert(not (#alloc overridden_with(squeeze)), "a tensor with negative minors was taken as an override")
+    assert(not (#alloc attaches_alone(squeeze)), "a tensor with negative minors was attached")
+}
+
+#alloc fn test_an_asymmetric_inertia_is_refused_by_both_paths_whatever_its_size() {
+    // b3InvertT reads all nine entries: a 4 above the diagonal in one place only gives a form of -2 along (1, 1, 0)
+    let lopsided = tensor(vecmath::Vec3(1.0, 1.0, 100000.0), vecmath::Vec3(4.0, 0.0, 0.0), vecmath::ZERO3)
+    assert(not (#alloc overridden_with(lopsided)), "an asymmetric tensor was taken as an override")
+    assert(not (#alloc attaches_alone(lopsided)), "an asymmetric tensor was attached")
+}
+
+#alloc fn test_singular_inertias_are_taken_by_both_paths() {
+    let line  = diagonal_inertia(0.0, 1.0, 1.0)
+    let point = Matrix3(cx = vecmath::Vec3(1.0, -1.0, 0.0), cy = vecmath::Vec3(-1.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 2.0))
+    assert(#alloc overridden_with(line) and #alloc overridden_with(point) and #alloc overridden_with(diagonal_inertia(0.0, 0.0, 0.0)), "a singular tensor was refused as an override")
+    assert(#alloc attaches_alone(line) and #alloc attaches_alone(point), "a singular tensor was refused as a shape's")
+}
+
+// ---- each check of the inertia has a tensor that only it refuses ----------------------------------------------------------
+
+fn symmetric(xx: f32, yy: f32, zz: f32, xy: f32, xz: f32, yz: f32) -> Matrix3 {
+    return Matrix3(cx = vecmath::Vec3(xx, xy, xz), cy = vecmath::Vec3(xy, yy, yz), cz = vecmath::Vec3(xz, yz, zz))
+}
+
+#alloc fn assert_refused_by_both_paths(inertia: Matrix3, why: Str) {
+    assert(not (#alloc overridden_with(inertia)), "taken as an override: ${why}")
+    assert(not (#alloc attaches_alone(inertia)), "attached: ${why}")
+}
+
+// Only the symmetry check: a unit tensor with 1/2 above the diagonal and 0 below it is positive definite as far as the
+// entries above are read (the tensor's minors), has a determinant of 1, and the transposed inverse b3InvertT installs from
+// it is as triangular, with nothing above the diagonal to read.
+#alloc fn test_a_tensor_that_is_only_not_symmetric_is_refused() {
+    let above = Matrix3(cx = vecmath::Vec3(1.0, 0.0, 0.0), cy = vecmath::Vec3(0.5, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    #alloc assert_refused_by_both_paths(above, "an entry above the diagonal that its mirror does not match")
+}
+
+// Only the check on the tensor: it has no inverse (its determinant is zero), so nothing is installed that could fail.
+#alloc fn test_a_tensor_that_is_only_not_positive_semi_definite_is_refused() {
+    #alloc assert_refused_by_both_paths(diagonal_inertia(-1.0, 0.0, 0.0), "a negative moment about a free axis")
+}
+
+// Only the f32 determinant: exactly positive semi-definite (two point masses), but the determinant Box3D computes in f32
+// is below zero, while it is too small for an inverse to be installed from it.
+#alloc fn test_a_tensor_whose_f32_determinant_is_negative_is_refused() {
+    let tiny = symmetric(1.349621858715011e-09, 7.543473401483425e-09, 1.0366424732510815e-11, 2.089157513651685e-09, 9.900881503543957e-11, 3.762002862006675e-11)
+    #alloc assert_refused_by_both_paths(tiny, "a negative determinant too small to invert")
+}
+
+// Only the check on the installed inverse: exactly positive semi-definite (two point masses), a positive f32 determinant,
+// and an inverse that rounding has made indefinite.
+#alloc fn test_a_tensor_whose_installed_inverse_is_indefinite_is_refused() {
+    let nearly = symmetric(701.4229736328125, 2273.63916015625, 31.689733505249023, -1259.7620849609375, -22.27169418334961, 21.459850311279297)
+    #alloc assert_refused_by_both_paths(nearly, "an inverse with a negative diagonal")
+}
+
+// ---- the tensor Box3D installs is the one of the shapes in its order, not of the sum so far ------------------------------
+
+// Three semi-definite unit hulls at the origin whose tensors Box3D sums newest first: the aggregate after two of them, as
+// the binding once predicted the third from, is (1, 1 + 2u, 1, 1, 0, 0) and passes, while (C + B) + A rounds to
+// (1, 1 + u, 1, 1 + u, 0, 0), whose f32 determinant is -u: body.c:973 asserts it, after the body has been changed.
+#alloc fn test_the_third_shape_is_judged_by_the_sum_box3d_makes_of_all_three_in_its_order() {
+    let u: f32 = 1.1920929e-07   // 2^-23
+    let first  = symmetric(1.0, 1.0, 1.0, 1.0, 0.0, 0.0)
+    let later  = symmetric(u / 4.0, 5.0 * u / 8.0, 0.0, 3.0 * u / 8.0, 0.0, 0.0)
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let def    = unit_density()
+    let hull_a = unit_hull(first)
+    let hull_b = unit_hull(later)
+    assert((#alloc create_hull_shape(body, &def, &hull_a.base)) != none, "the first hull was refused")
+    assert((#alloc create_hull_shape(body, &def, &hull_b.base)) != none, "the second hull was refused")
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &def, &hull_b.base)) == none, "the third hull was attached")
+    assert(same_snapshot(snapshot_of(body), before), "a refused third hull changed the body")
+    #unsafe destroy_world(world)
+}
+
+// Box3D's own list is the one replayed, so a shape added with the mass update off and not yet counted is in it too.
+#alloc fn test_a_shape_added_without_the_mass_update_is_part_of_the_next_ones_sum() {
+    let u: f32 = 1.1920929e-07
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let held   = {
+        let mut def = unit_density()
+        set def.update_body_mass = false
+        def
+    }
+    let def    = unit_density()
+    let hull_a = unit_hull(symmetric(1.0, 1.0, 1.0, 1.0, 0.0, 0.0))
+    let hull_b = unit_hull(symmetric(u / 4.0, 5.0 * u / 8.0, 0.0, 3.0 * u / 8.0, 0.0, 0.0))
+    assert((#alloc create_hull_shape(body, &held, &hull_a.base)) != none, "the first hull was refused")
+    assert((#alloc create_hull_shape(body, &held, &hull_b.base)) != none, "the second hull was refused when no mass is worked out")
+    assert((#alloc create_hull_shape(body, &def, &hull_b.base)) == none, "the third hull was attached")
+    #unsafe destroy_world(world)
+}
+
+// Symmetric to the bit, on the override path: a zero that is minus above the diagonal and plus below it is two values,
+// and b3InvertT's mirrored results are then products of different bits. (A shape's tensor never has that: Box3D adds a
+// zero shift to it, which turns a minus zero into a plus one, and what is checked there is what it installs.)
+#alloc fn test_mirrored_zeros_of_different_sign_are_refused_as_an_override() {
+    let minus_zero = #bitcast(f32, u32(0x80000000))
+    let signed     = Matrix3(cx = vecmath::Vec3(1.0, minus_zero, 0.0), cy = vecmath::Vec3(0.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(not (#alloc overridden_with(signed)), "mirrored zeros of different sign were taken as an override")
+    let alike = Matrix3(cx = vecmath::Vec3(1.0, minus_zero, 0.0), cy = vecmath::Vec3(minus_zero, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
+    assert(#alloc overridden_with(alike), "mirrored zeros of the same sign were refused")
+}
+
+// A mesh has no mass, yet attaching it with the mass update on recomputes the body's from all its shapes (shape.c:297-300):
+// it is judged by the same replay as a hull.
+#alloc fn test_a_mesh_that_makes_the_recomputed_inertia_unusable_is_refused() {
+    let u: f32 = 1.1920929e-07
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let held   = {
+        let mut def = unit_density()
+        set def.update_body_mass = false
+        def
+    }
+    let def    = unit_density()
+    let hull_a = unit_hull(symmetric(1.0, 1.0, 1.0, 1.0, 0.0, 0.0))
+    let hull_b = unit_hull(symmetric(u / 4.0, 5.0 * u / 8.0, 0.0, 3.0 * u / 8.0, 0.0, 0.0))
+    assert((#alloc create_hull_shape(body, &held, &hull_a.base)) != none, "the first hull was refused")
+    assert((#alloc create_hull_shape(body, &held, &hull_b.base)) != none, "the second hull was refused")
+    assert((#alloc create_hull_shape(body, &held, &hull_b.base)) != none, "the third hull was refused")
+    let mesh   = #alloc triangle_mesh()
+    let before = snapshot_of(body)
+    assert((#alloc create_mesh_shape(body, &def, mesh, vecmath::Vec3(1.0, 1.0, 1.0))) == none, "the mesh was attached")
+    assert(same_snapshot(snapshot_of(body), before), "a refused mesh changed the body")
+    assert((#alloc create_mesh_shape(body, &held, mesh, vecmath::Vec3(1.0, 1.0, 1.0))) != none, "a mesh was refused when no mass is worked out")
+    #unsafe destroy_mesh(mesh)
+    #unsafe destroy_world(world)
+}
+
+// A hull of negative volume: Box3D sums a negative mass, leaves the weighted centre unscaled (body.c:948-952) and installs
+// a centre and an inertia no replay of a positive mass gives. Refused before attaching whatever the mass update.
+#alloc fn test_a_hull_of_negative_volume_is_refused_with_the_mass_update_on_or_off() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull  = {
+        let mut hull = unit_hull(symmetric(1.0, 2.0, 5.0, 0.0, 0.0, 0.0))
+        set hull.base.volume = -1.0
+        set hull.base.center = vecmath::Vec3(1.0, 0.0, 0.0)
+        hull
+    }
+    let held = {
+        let mut def = unit_density()
+        set def.update_body_mass = false
+        def
+    }
+    let def    = unit_density()
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &def, &hull.base)) == none, "a hull of volume -1 was attached")
+    assert((#alloc create_hull_shape(body, &held, &hull.base)) == none, "a hull of volume -1 was attached without the update")
+    assert(same_snapshot(snapshot_of(body), before), "a refused hull changed the body")
+    #unsafe destroy_world(world)
+}
+
+// The replay reads a capsule on the body as Box3D does (b3ComputeCapsuleMass): a capsule of radius 50 and a box 1.2 km
+// apart have a determinant past f32 together, as two boxes do, and the box is refused. Read as a body without a mass, the
+// capsule would let it through.
+#alloc fn test_a_listed_capsule_counts_in_the_sum_a_later_shape_is_judged_by() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let capsule   = Capsule(center1 = vecmath::Vec3(600.0, 0.0, -50.0), center2 = vecmath::Vec3(600.0, 0.0, 50.0), radius = 50.0)
+    let west      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(-600.0, 0.0, 0.0))) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let alone     = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    assert((#alloc create_hull_shape(alone, &shape_def, &west.base)) != none, "the box alone was refused, so it does not show the sum")
+    assert((#alloc create_capsule_shape(body, &shape_def, &capsule)) != none, "the capsule was refused")
+    let before = snapshot_of(body)
+    assert(before.mass.mass > 0.0, "the capsule left a mass of ${before.mass.mass}")
+    assert((#alloc create_hull_shape(body, &shape_def, &west.base)) == none, "the box was attached beside the capsule")
+    assert(same_snapshot(snapshot_of(body), before), "the refused box changed the body")
+    #unsafe destroy_world(world)
 }

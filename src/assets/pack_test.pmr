@@ -1,4 +1,5 @@
 import "std/os"
+import "std/vecmath"
 import "assets/cache"
 import "content/assembly"
 import "content/glb"
@@ -7,6 +8,7 @@ import "content/reader"
 import "content/sidecar"
 import "content/sources"
 import "content/vehicle"
+import "sim/rigid_body_fixture"
 
 // Tests of the fetched sources: the pin, the cache and the unpacked pack. Where nothing was fetched they say so
 // and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so
@@ -212,14 +214,66 @@ fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicl
     let fetched = Fetched.find(&mut allocator) orelse return
     let car     = classic_4x4(&mut allocator, &fetched)
     let built   = assembled_4x4(&mut allocator, &fetched, &car)
-    let chassis = built.chassis
-    // skelly's own assembledVehicle at the pin, as DESIGN.md records it: 0.1 kg, 1 mm and 0.5 %
-    assert(within(chassis.mass_kg, 1580.6, 0.1))
-    assert(within(chassis.centre.x, -0.025, 0.001) and within(chassis.centre.y, 0.659, 0.001) and within(chassis.centre.z, 0.084, 0.001))
-    assert(within_percent(chassis.inertia.x, 2879.0))
-    assert(within_percent(chassis.inertia.y, 2972.0))
-    assert(within_percent(chassis.inertia.z, 582.0))
-    assert(chassis.boxes.len() == 742)
+    assert(is_golden_chassis(built.chassis.mass_kg, built.chassis.centre, built.chassis.inertia))
+    assert(built.chassis.boxes.len() == 742)
+}
+
+// Whether a mass, centre and inertia diagonal are skelly's own assembledVehicle chassis at the pin, as DESIGN.md
+// records it: within 0.1 kg, 1 mm and 0.5 %.
+fn is_golden_chassis(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3) -> bool {
+    let centred = within(centre.x, -0.025, 0.001) and within(centre.y, 0.659, 0.001) and within(centre.z, 0.084, 0.001)
+    let turning = within_percent(inertia.x, 2879.0) and within_percent(inertia.y, 2972.0) and within_percent(inertia.z, 582.0)
+    return within(mass_kg, 1580.6, 0.1) and centred and turning
+}
+
+// What the chassis, built into a Box3D body as S4 builds it, reads back after `afterwards`.
+#alloc fn chassis_read_back(rigid: *mass::Rigid, afterwards: rigid_body_fixture::Afterwards) -> rigid_body_fixture::Readback {
+    return #alloc rigid_body_fixture::read_back(rigid, afterwards) orelse err { panic("${err}") }
+}
+
+fn is_golden_readback(read: rigid_body_fixture::Readback) -> bool {
+    return is_golden_chassis(read.mass_kg, read.centre, read.inertia)
+}
+
+// What the assembly says, to the bit: Box3D stores the mass data it is given.
+fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) -> bool {
+    return read.mass_kg == chassis.mass_kg and read.centre == chassis.centre and read.inertia == chassis.inertia and read.off_diagonal == 0.0
+}
+
+#alloc fn test_the_chassis_body_reads_back_skellys_mass_data_with_its_shapes_added_before_it() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.Nothing)
+    // the read-back is the assembly's figures, and so the golden's within the tolerances the assembly meets it by
+    assert(is_the_assemblys(read, built.chassis), "the body reads ${read.mass_kg} kg")
+    assert(is_golden_readback(read), "the body reads ${read.mass_kg} kg about ${read.centre.x}, ${read.centre.y}, ${read.centre.z}")
+}
+
+#alloc fn test_a_shape_added_to_the_chassis_with_the_mass_update_replaces_the_golden() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.BlockWithMassUpdate)
+    // the 742 boxes weigh the golden's mass at the density the body was given and the block adds its own, so the
+    // body's mass is the shapes' sum and its centre is drawn toward the block, where the golden's is not
+    assert(within(read.mass_kg, built.chassis.mass_kg + rigid_body_fixture::BLOCK_KG, 1.0), "the body reads ${read.mass_kg} kg")
+    assert(read.centre.x > built.chassis.centre.x + 1.0, "the body's centre is at x ${read.centre.x}, the golden's is ${built.chassis.centre.x}")
+    assert(not is_golden_readback(read))
+}
+
+#alloc fn test_a_shape_added_to_the_chassis_without_the_mass_update_keeps_the_golden() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    let built   = assembled_4x4(&mut allocator, &fetched, &car)
+    let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.BlockWithoutMassUpdate)
+    assert(is_the_assemblys(read, built.chassis), "the body reads ${read.mass_kg} kg")
 }
 
 #alloc fn test_the_whole_build_of_72_parts_is_skellys_1687_kilograms_about_one_centre() {

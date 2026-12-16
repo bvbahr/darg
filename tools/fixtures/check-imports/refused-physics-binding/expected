@@ -1,13 +1,13 @@
 physics/body_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
 physics/body_linux_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
 physics/body_unix_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
-physics/body.pmr:2: import "std/os": a physics module may import only reviewed std modules
-physics/body.pmr:3: import "std/time": a physics module may import only reviewed std modules
-physics/body.pmr:5: import "vendor/sdl3": a physics module may import only reviewed std modules
-physics/body.pmr:6: import "../src/input/devices": a physics module may import only reviewed std modules
-physics/body.pmr:7: import "../src/render/render": a physics module may import only reviewed std modules
-physics/body.pmr:8: import "../src/sim/body": a physics module may import only reviewed std modules
-physics/body.pmr:9: import "./helper": a physics module may import only reviewed std modules
+physics/body.pmr:2: import "std/os": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:3: import "std/time": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:5: import "vendor/sdl3": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:6: import "../src/input/devices": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:7: import "../src/render/render": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:8: import "../src/sim/body": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:9: import "./helper": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
 physics/body.pmr:21: extern clock_gettime: not on physics.txt
 physics/body.pmr:22: extern b3GetTicks: not on physics.txt
 physics/body.pmr:23: extern b3Made2: not on physics.txt

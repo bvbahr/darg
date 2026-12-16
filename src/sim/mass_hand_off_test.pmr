@@ -1,0 +1,87 @@
+// The hand-off of a rigid's mass data to Box3D on a small body whose figures are easy to tell from what its shapes
+// add up to. The classic 4x4's chassis is the same through the same function, in assets/pack_test. Headless: no
+// world is stepped.
+import "std/vecmath"
+import "content/mass"
+import "content/sidecar"
+import "sim/rigid_body_fixture"
+
+fn box_of(low: vecmath::Vec3, high: vecmath::Vec3) -> sidecar::Box {
+    return sidecar::Box(min = low, max = high)
+}
+
+// Two boxes, of 2 m3 and 4 m3 and centred at x 1 and 5, weighing 100 kg as a whole about a centre and inertia that no
+// uniform density over them would give.
+fn rigid_of(allocator: *mut mem::Allocator, second: sidecar::Box) -> mass::Rigid {
+    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, 2)
+    mut boxes.push(mut allocator, box_of(vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(2.0, 1.0, 1.0)))
+    mut boxes.push(mut allocator, second)
+    return mass::Rigid(mass_kg = 100.0, centre = vecmath::Vec3(1.0, 0.5, 0.25), inertia = vecmath::Vec3(10.0, 20.0, 30.0), boxes = boxes)
+}
+
+fn fixture(allocator: *mut mem::Allocator) -> mass::Rigid {
+    return rigid_of(mut allocator, box_of(vecmath::Vec3(4.0, 0.0, 0.0), vecmath::Vec3(6.0, 2.0, 1.0)))
+}
+
+#alloc fn read_back(rigid: *mass::Rigid, afterwards: rigid_body_fixture::Afterwards) -> rigid_body_fixture::Readback {
+    return #alloc rigid_body_fixture::read_back(rigid, afterwards) orelse err { panic("${err}") }
+}
+
+fn is_the_rigids(read: rigid_body_fixture::Readback, rigid: mass::Rigid) -> bool {
+    return read.mass_kg == rigid.mass_kg and read.centre == rigid.centre and read.inertia == rigid.inertia and read.off_diagonal == 0.0
+}
+
+#alloc fn test_a_body_reads_back_the_mass_data_it_was_given_not_what_its_shapes_weigh() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rigid = fixture(&mut allocator)
+    let read  = #alloc read_back(&rigid, rigid_body_fixture::Afterwards.Nothing)
+    assert(is_the_rigids(read, rigid), "the body reads ${read.mass_kg} kg about ${read.centre.x}, ${read.centre.y}, ${read.centre.z}")
+}
+
+#alloc fn test_a_shape_added_with_the_mass_update_replaces_the_override() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rigid = fixture(&mut allocator)
+    let read  = #alloc read_back(&rigid, rigid_body_fixture::Afterwards.BlockWithMassUpdate)
+    // the shapes' own mass: the boxes' 6 m3 at 100 kg over 6 m3, their centres weighing 33.3 and 66.7 kg, and the
+    // block's 1000 kg at x 10: 1100 kg about x (33.3 + 333.3 + 10000) / 1100
+    assert(abs(read.mass_kg - 1100.0) < 0.01, "the body reads ${read.mass_kg} kg, not the shapes' 1100")
+    assert(abs(read.centre.x - 9.4242) < 0.001, "the body's centre is at x ${read.centre.x}, not the shapes' 9.424 (the override's is 1)")
+}
+
+#alloc fn test_a_shape_added_without_the_mass_update_keeps_the_override() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rigid = fixture(&mut allocator)
+    let read  = #alloc read_back(&rigid, rigid_body_fixture::Afterwards.BlockWithoutMassUpdate)
+    assert(is_the_rigids(read, rigid), "the body reads ${read.mass_kg} kg")
+}
+
+#alloc fn test_a_box_the_binding_refuses_is_named() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rigid = rigid_of(&mut allocator, box_of(vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(5000.0, 1.0, 1.0)))
+    let _ = #alloc rigid_body_fixture::read_back(&rigid, rigid_body_fixture::Afterwards.Nothing) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said == "box 1 is not a box Box3D takes", said)
+        return
+    }
+    panic("the body was made")
+}
+
+// Eight point masses of 900 000 kg at the corners of a cube 900 m from its centre, in a box that holds them: the mass,
+// the box and each inertia term are finite, and the product of the terms is not.
+#alloc fn test_a_rigid_whose_inertia_overflows_in_the_solver_is_refused_by_name() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut boxes     = Array[sidecar::Box].with_cap(&mut allocator, 1)
+    mut boxes.push(&mut allocator, box_of(vecmath::Vec3(-900.0, -900.0, -900.0), vecmath::Vec3(900.0, 900.0, 900.0)))
+    let rigid = mass::Rigid(mass_kg = 7.2e6, centre = vecmath::ZERO3, inertia = vecmath::Vec3(1.1664e13, 1.1664e13, 1.1664e13), boxes = boxes)
+    let _ = #alloc rigid_body_fixture::read_back(&rigid, rigid_body_fixture::Afterwards.Nothing) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said == "mass data gives the body an inertia or a centre the solver cannot use", said)
+        return
+    }
+    panic("the body was made")
+}

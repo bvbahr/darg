@@ -17,8 +17,8 @@ One module outside the two trees is reachable: the Box3D binding in physics/, na
 it declares and each library it links in toolchain/sim-physics.txt. Only files under sim/ may import it, by the
 relative path that reaches it, spelled as pomar opens it from the importing file and no other way. It is checked as a module of the simulation is, but it may declare the foreign
 functions and link the libraries the list names, so what the simulation reaches through it is closed too: it
-may import only the std modules on the reviewed list, and a Box3D call that reads a clock or a file is a line
-on the list someone had to write. It has no test sibling, which pomar would load into every test build that
+may import only the std modules on the reviewed list and the other modules the physics list names (in the spelling
+pomar opens them by from it), and a Box3D call that reads a clock or a file is a line on the list someone had to write. It has no test sibling, which pomar would load into every test build that
 reaches it.
 
 What this defends against: a convention would not survive a pomar bump or a hurried edit (D-UNQS4ACRPKGABQ33),
@@ -367,6 +367,12 @@ def check_allowed(modules, externs, list_name, std, prelude):
     return refusals
 
 
+def _is_listed_sibling(imported, importer, project, listed):
+    """Whether imported names a module of the physics list, in the one spelling pomar opens it by from importer."""
+    logical, canonical = normal_form(imported, importer, project, listed)
+    return logical in listed and imported == canonical
+
+
 def check_physics(entries, list_name, project, allowed):
     """The refusals of the physics modules the list admits: one that is missing, a symbolic link, importing
     anything but a reviewed std module, declaring a foreign function or linking a library off the list, or
@@ -395,8 +401,11 @@ def check_physics(entries, list_name, project, allowed):
             for imported, line in imports(toks):
                 if imported is None:
                     refusals.append(f"{path}:{line}: import an unreadable path: write it as a plain string")
-                elif imported not in allowed:
-                    refusals.append(f"{path}:{line}: import \"{imported}\": a physics module may import only reviewed std modules")
+                elif imported not in allowed and not _is_listed_sibling(imported, path, project, entries["module"]):
+                    refusals.append(
+                        f"{path}:{line}: import \"{imported}\": a physics module may import only reviewed std modules "
+                        "and the physics modules the list names, spelled as pomar opens them from the importing file"
+                    )
             for symbol, line in foreign_functions(toks):
                 declared.add(symbol)
                 if symbol is None:
@@ -574,6 +583,20 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted):
     return refusals
 
 
+def fixture_verdict(imported, importer, project):
+    """Why importer may not import a fixture, or None. A fixture module (`*_fixture`) builds what a test needs, such
+    as a world, and is nothing the shipped program may reach, so only a test or a fixture module imports one. A file
+    belongs to the module pomar loads it with, so a `*_fixture.pmr` inside a production folder module is that
+    module's, and no fixture's."""
+    if imported is None or not os.path.basename(imported).endswith("_fixture"):
+        return None
+    relative = os.path.relpath(importer, project)
+    owner = module_of(relative, project)
+    if owner is None or os.path.basename(owner).endswith("_fixture"):
+        return None
+    return "a fixture is for tests: import it from a _test file or a fixture module"
+
+
 def verdict(imported, importer, project, allowed, physics):
     """Why the simulation's file importer may not import imported, or None when it may."""
     if imported is None:
@@ -686,6 +709,7 @@ def main():
                 if protected
                 else spelling_verdict(imported, path, args.project, physics)
             )
+            why = why or fixture_verdict(imported, path, args.project)
             if why:
                 written = "an unreadable path" if imported is None else f'"{imported}"'
                 refusals.append(f"{path}:{line}: import {written}: {why}")

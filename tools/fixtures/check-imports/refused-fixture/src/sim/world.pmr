@@ -1,0 +1,2 @@
+// The simulation itself may not.
+import "sim/world_fixture"
