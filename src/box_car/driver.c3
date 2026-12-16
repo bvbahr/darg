@@ -46,12 +46,13 @@ fn wheel::Command[spec::WHEELS] commands(spec::Spec* spec, command::Command aske
 }
 
 // The joint angle each wheel is turned to by a steer of `steer`, from -1 to 1 towards the vehicle's right. A joint's positive
-// angle turns its wheel to the left (W0), so a right turn is a negative angle; the inner wheel of the turn takes the inner
+// angle turns its wheel to the left (W0), so a right turn is a negative angle. The steer scales the tangent of the centre-line wheel's
+// angle, the lock's at full steer, as Goose's rig does, and not the angle itself. The inner wheel of the turn takes the inner
 // Ackermann angle for the centre-line wheel's, and the outer wheel the outer one, each about its own turning radius. The unsteered
 // wheels are not turned.
 fn float[spec::WHEELS] steering_angles(spec::Spec* spec, float steer)
 {
-	float turn = math::tan(math::abs(steer) * spec.steering_lock);
+	float turn = math::abs(steer) * math::tan(spec.steering_lock);
 	float wheelbase = spec.wheelbase();
 	float inner = math::atan(wheelbase * turn / (wheelbase - spec.half_track() * turn));
 	float outer = math::atan(wheelbase * turn / (wheelbase + spec.half_track() * turn));
