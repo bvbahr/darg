@@ -11,6 +11,10 @@ let CELL_MOST       = 64
 let GLYPHS_MOST     = 4096
 let CODE_POINT_MOST = 0x10FFFF
 
+// The UTF-16 surrogates, which are no characters, so no text has a code point there.
+let SURROGATE_FIRST = 0xD800
+let SURROGATE_LAST  = 0xDFFF
+
 // What a pixel of a glyph holds in a font's coverage.
 pub let INK: u8 = 255
 let NO_INK: u8  = 0
@@ -112,8 +116,14 @@ fn Font.read(root: *mut reader::Reader, allocator: *mut mem::Allocator, name: St
     let mut coverage: Array[u8] = []
     let mut codes               = Array[int].with_cap(mut allocator, entries.len())
     read_rows(mut root, mut allocator, "fallback", cell, &mut coverage) orelse return
+    if not coverage.contains(INK) {
+        return root.breaks("fallback", "have ink somewhere, or an unsupported character would draw as nothing")
+    }
     for mut entry in &mut entries {
         let code = mut entry.integer("code", 1, CODE_POINT_MOST) orelse return
+        if code >= SURROGATE_FIRST and code <= SURROGATE_LAST {
+            return entry.breaks("code", "not be a UTF-16 surrogate, from 55296 to 57343")
+        }
         if codes.contains(code) {
             return entry.breaks("code", fmt(mut allocator, "be unique, not ${code} again"))
         }

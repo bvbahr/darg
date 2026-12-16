@@ -78,21 +78,63 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(refusal(&mut arena, "\"rows\": [\"##.\"", "\"shade\": 1, \"rows\": [\"##.\"") == "font: glyphs[1].shade is not a key this document has")
 }
 
-// The densest a font document gets for a loader is a document of the most a document may be, parsed into its
-// tree and its glyph readers before the first refusal: it takes no more than reader::read_bytes().
+// A document of the most a document may be parses into its tree and its glyph readers in no more than
+// reader::read_bytes(), whether the first refusal comes at once or after every glyph is read.
 #alloc fn test_the_densest_font_documents_are_read_in_the_bytes_asked_for() {
-    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut fixtures = #alloc mem::Arena.create(4 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let glyphs        = "{}, ".repeat(&mut scratch, 4095)
-    let head = "{\"name\": \"x\", \"cell\": {\"width\": 1, \"height\": 1}, \"fallback\": [\"#\"], \"glyphs\": ["
-    let texts: [2]Str = [fmt(&mut scratch, "${head}${glyphs}{}]}"), fmt(&mut scratch, "{\"a\": [${"0, ".repeat(&mut scratch, 20000)}0]}")]
-    for text in texts {
+    let head            = "{\"name\":\"x\",\"cell\":{\"width\":1,\"height\":1},\"fallback\":[\"#\"],\"glyphs\":["
+    let glyphs          = "{},".repeat(&mut scratch, 4095)
+    let numbers         = "0,".repeat(&mut scratch, (reader::DOCUMENT_MOST - 16) / 2)
+    let refused: [2]Str = [fmt(&mut scratch, "${head}${glyphs}{}]}"), fmt(&mut scratch, "{\"a\":[${numbers}0]}")]
+    for text in refused {
         assert(text.len() <= reader::DOCUMENT_MOST)
         let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
         let mut allocator = mut arena.allocator()
         if let _ = Font.parse(&mut allocator, text) {
             panic("the dense document loads")
         }
+    }
+    assert(numbers.len() > (reader::DOCUMENT_MOST - 20))
+}
+
+// A valid font of cells 64 wide and 16 high, as many glyphs as a document holds, loads in the bytes asked for,
+// its coverage grown from the document's own bytes.
+#alloc fn test_a_valid_font_of_the_most_a_document_may_be_loads_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(4 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let row  = fmt(&mut scratch, "\"${"#".repeat(&mut scratch, 64)}\"")
+    let rows = fmt(&mut scratch, "[${fmt(&mut scratch, "${row},").repeat(&mut scratch, 15)}${row}]")
+    let mut text = String.with_cap(&mut scratch, reader::DOCUMENT_MOST)
+    mut text.push_str(&mut scratch, fmt(&mut scratch, "{\"name\":\"x\",\"cell\":{\"width\":64,\"height\":16},\"fallback\":${rows},\"glyphs\":["))
+    for code in 65..1000 {
+        let glyph = fmt(&mut scratch, "{\"code\":${code},\"rows\":${rows}},")
+        if (text.len() + (2 * glyph.len())) > reader::DOCUMENT_MOST then break
+        mut text.push_str(&mut scratch, glyph)
+    }
+    mut text.push_str(&mut scratch, fmt(&mut scratch, "{\"code\":1,\"rows\":${rows}}]}"))
+    assert((text.len() <= reader::DOCUMENT_MOST) and (text.len() > (reader::DOCUMENT_MOST - 2400)))
+    let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
+    let mut allocator = mut arena.allocator()
+    let font = Font.parse(&mut allocator, text.as_str()) orelse err { panic("${err}") }
+    assert(font.glyph_count() > 50)
+    assert(font.coverage.len() == (font.glyph_count() * 64 * 16))
+}
+
+#alloc fn test_a_fallback_with_no_ink_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[\"###\", \"###\"]", "[\"...\", \"...\"]") == "font: fallback must have ink somewhere, or an unsupported character would draw as nothing")
+}
+
+#alloc fn test_a_surrogate_code_point_is_refused_at_both_ends_of_its_range_and_its_neighbours_are_not() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"code\": 66", "\"code\": 55296") == "font: glyphs[1].code must not be a UTF-16 surrogate, from 55296 to 57343")
+    assert(refusal(&mut arena, "\"code\": 66", "\"code\": 57343") == "font: glyphs[1].code must not be a UTF-16 surrogate, from 55296 to 57343")
+    let mut allocator = mut arena.allocator()
+    for code in [55295, 57344] {
+        let text = VALID.replace(&mut allocator, "\"code\": 66", fmt(&mut allocator, "\"code\": ${code}"))
+        let font = Font.parse(&mut allocator, text) orelse err { panic("${err}") }
+        assert(font.glyph_of(u32(code)) == 2)
     }
 }
 

@@ -111,3 +111,30 @@ fn inked(font: *font::Font, text: Str, left: int, top: int, scale: int, x: int, 
         }
     }
 }
+
+// Text over a rectangle leaves the rectangle showing between the strokes: the pixels a glyph does not ink are
+// not painted, where a frame of white over black would hide a shader that painted them black.
+#alloc fn test_gl_text_over_a_rectangle_inks_its_strokes_and_leaves_the_rectangle_elsewhere() {
+    let mut fixtures  = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc has_display(&mut allocator)) then return
+    let image = #alloc Ppm.of_screen(&mut allocator, { mut screen =>
+        mut screen.rect(Rect(x = 2, y = 2, width = 50, height = 24), Colour.linear(vecmath::Vec4(0.5, 0.5, 0.5, 1.0)))
+        mut screen.text("Hi!", x = 5, y = 5, scale = 1, colour = Colour.white())
+    })
+    let font  = font_files::load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    let panel = Colour.linear(vecmath::Vec4(0.5, 0.5, 0.5, 1.0)).encoded().x * 255.0
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let inside = (x >= 2) and (x < 52) and (y >= 2) and (y < 26)
+            let value  = f32(red_at(image, x, y))
+            if inked(&font, "Hi!", 5, 5, 1, x, y) {
+                assert(value == 255.0, "inked pixel ${x},${y} is ${value}")
+            } else if inside {
+                assert(abs(value - panel) <= 1.0, "uninked pixel ${x},${y} is ${value}, not the panel's ${panel}")
+            } else {
+                assert(value == 0.0, "pixel ${x},${y} is ${value}")
+            }
+        }
+    }
+}

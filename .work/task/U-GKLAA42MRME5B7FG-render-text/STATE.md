@@ -28,8 +28,8 @@ Out: the overlay's lines and panel, wiring the font into `Content` or `main` (ov
 Done on the branch; the lead reviews. Overlay adds the font to `Content` (the density test of main_test covers loaders in `Content`; font_test holds the font's own).
 
 ## Evidence
-- `tools/pomar test src`: 720 passed, 0 failed (font_test, font_files_test, screen_test hold the font's refusals, the sheet, placement, scale, line feeds, fallback, clip to the pixel and to a part of a magnified texel, the quads' vertices).
-- `tools/smoke` (debug build, 30 frames twice, then the test_gl_ tests): `test_gl_a_line_of_text_is_drawn_on_the_pixels_the_font_inks_and_no_others`, `test_gl_text_is_cut_to_its_clip` and `test_gl_a_translucent_rectangle_blends_in_linear_light_and_stays_in_its_bounds` pass, each comparing every pixel of the frame to the font's own coverage. Flipping the shader's y axis fails all three.
+- `tools/pomar test src`: 724 passed, 0 failed (font_test, font_files_test, screen_test hold the font's refusals, the sheet, placement, scale, line feeds, fallback, clip to the pixel and to a part of a magnified texel, the quads' vertices).
+- `tools/smoke` (debug build, 30 frames twice, then the test_gl_ tests): (6 test_gl_ tests; the fourth is text over a coloured rectangle, checking inked and uninked pixels) `test_gl_a_line_of_text_is_drawn_on_the_pixels_the_font_inks_and_no_others`, `test_gl_text_is_cut_to_its_clip` and `test_gl_a_translucent_rectangle_blends_in_linear_light_and_stays_in_its_bounds` pass, each comparing every pixel of the frame to the font's own coverage. Flipping the shader's y axis fails all three.
 - A capture of a panel with lines at scales 1 and 3, a clipped line and the fallback glyph: /scratch/agent1/darg/U-GKLAA42MRME5B7FG/text-capture/text.png.
 
 ## Harvest
@@ -51,3 +51,4 @@ Done on the branch; the lead reviews. Overlay adds the font to `Content` (the de
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 font chosen: Spleen 8x16 2.3.0 (BSD-2-Clause, Frederic Cambus), set as content/font.json with its loader
 - 2026-12-16 screen layer in src/render: quads from the font's sheet, optional screen argument of Renderer.draw, tests and test_gl_ checks green
+- 2026-12-16 astra review fixes: licence notice verbatim in REUSE, fallback needs ink, surrogates refused, text-over-rectangle GL check, max-size font fixtures
