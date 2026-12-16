@@ -13,3 +13,6 @@ import "./../../physics/body"
 import "../sim/../../physics/body"
 import "link/../../physics/body"
 import "std/os"
+// Any protected module, not only the binding: src/link/../sim/reach is decoy/a/sim/reach to pomar.
+import "link/../sim/reach"
+import "sim/../sim/reach"

@@ -1,0 +1,2 @@
+// What src/link/../sim/reach opens through the symbolic link src/link: not src/sim/reach.
+import "std/os"

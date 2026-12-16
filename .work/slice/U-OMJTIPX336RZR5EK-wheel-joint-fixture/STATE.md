@@ -68,3 +68,4 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - 2026-12-16 rebased onto pomar after B merged (c916c67); the first PR's diff is W's alone
 - 2026-12-16 CI builds Box3D before the headless tests, since the sim's tests now link it
 - 2026-12-16 astra's review of the first PR: physics import spelled importer-relative only (symlink fixture), test siblings of the binding refused and the layout proof moved to physics/binding_test.pmr, body_set_linear_velocity marked #alloc, workers capped at B3_MAX_WORKERS 32, dry factor no longer asserted, committed .pyc removed
+- 2026-12-16 astra's re-review: the normal-form rule now holds for every project import of the protected trees, not only the binding; fixture src/link/../sim/reach

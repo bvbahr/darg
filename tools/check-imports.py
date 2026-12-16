@@ -360,34 +360,42 @@ def check_physics(entries, list_name, project, allowed):
     return refusals
 
 
+def not_normal(imported, canonical):
+    """Why imported may not be read as the module this check read, or None when it is its own normal form.
+    pomar normalizes a relative path in its text and opens the result, but opens a project-relative one as
+    written, through whatever symbolic link a folder of it is: link/../sim/x is not sim/x, and may open
+    another file than the one this check read."""
+    if imported != canonical:
+        return f"import it as \"{canonical}\", the normal form of the path, and no other way"
+    return None
+
+
 def verdict(imported, importer, project, allowed, physics):
     """Why the protected file importer may not import imported, or None when it may."""
     if imported is None:
         return "write it as a plain string, with no escape or ${...}, so this check can read it"
     if imported.startswith("std/"):
         return None if imported in allowed else f"{imported} is not a reviewed std module"
-    if imported.startswith("../") or imported.startswith("./"):
+    relative = imported.startswith("../") or imported.startswith("./")
+    if relative:
         here = os.path.relpath(os.path.dirname(importer), project)
         logical = os.path.normpath(os.path.join(here, imported))
+        spelling = os.path.relpath(os.path.join(project, logical), os.path.dirname(importer))
+        canonical = spelling if spelling.startswith("../") else "./" + spelling
     else:
         logical = os.path.normpath(imported)
+        canonical = logical
     if logical in physics:
         here = os.path.relpath(importer, project).split(os.sep, 1)[0]
         if here not in PHYSICS_IMPORTERS:
             return f"only {', '.join(PHYSICS_IMPORTERS)}/ may import the physics binding"
-        # pomar normalizes a relative path in its text and opens the result, but opens a project-relative one as
-        # written, through whatever symbolic link a folder of it is. Only the importer-relative spelling, which
-        # has no such folder to be a link, is the file this check read.
-        spelling = os.path.relpath(os.path.join(project, logical), os.path.dirname(importer))
-        if imported != spelling:
-            return f"the binding is imported as \"{spelling}\", the path from this file, and no other way"
-        return None
+        return not_normal(imported, canonical)
     root = logical.split(os.sep, 1)[0]
     if root not in PROTECTED or logical == root:
         return "a simulation module may import only std, sim/, content/ and the listed physics binding"
     if not module_files(os.path.join(project, logical)):
         return f"{logical} is not a module of the project"
-    return None
+    return not_normal(imported, canonical)
 
 
 def protected_files(project):
