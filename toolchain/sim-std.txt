@@ -63,6 +63,9 @@ emitted rt_grow_in
 emitted rt_lib_init
 emitted rt_out_end
 emitted rt_panic_begin
+emitted rt_map_find
+emitted rt_map_insert_in
+emitted rt_map_new_in
 emitted rt_parse_float
 emitted rt_parse_int
 emitted rt_record_pointer_store
@@ -87,6 +90,7 @@ emitted atan2f
 emitted ceil
 emitted floor
 emitted log
+emitted atan2
 
 # What only the test program pomar generates calls: its harness reads the process's arguments to pick the tests
 # to run and arranges for a hung test's output to be flushed on a signal (rt/rt.c, rt_test_want). A simulation

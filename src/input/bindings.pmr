@@ -25,12 +25,12 @@ pub fn to_command(readings: Readings, input: tuning::Input) -> command::Command 
     ))
 }
 
-fn key_axis(down: bool) -> f32 {
+pub fn key_axis(down: bool) -> f32 {
     return if down then 1.0 else 0.0
 }
 
 // Zero inside the deadzone, then rescaled so the axis still reaches 1 at full deflection.
-fn deadzone(value: f32, zone: f32) -> f32 {
+pub fn deadzone(value: f32, zone: f32) -> f32 {
     let size = abs(value)
     if size <= zone {
         return 0.0

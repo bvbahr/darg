@@ -16,6 +16,7 @@ import "content/scene"
 import "content/tuning"
 import "input/bindings"
 import "input/devices"
+import "loader/documents"
 import "render/render"
 import "sim/command"
 import "sim/stepper"
@@ -23,14 +24,7 @@ import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | TooLong | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
-
-// The content document at `path` is longer than reader::DOCUMENT_MOST.
-pub error TooLong { path: Str }
-
-pub #impl(core::fmt) fn format(err: TooLong, w: *mut string::Writer) {
-    write(mut w, "${err.path} is longer than ${reader::DOCUMENT_MOST} bytes, the most a content document may be")
-}
+pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // How the program runs, from the command line.
 struct Options {
@@ -210,13 +204,9 @@ fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartE
     )
 }
 
-// The text of content document `document` in `folder`. It reads one byte past the most a document may be, so
-// a longer one is refused without its length ever being allocated, even if it grows while being read.
-fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | os::IoError | TooLong {
-    let path  = fmt(mut allocator, "${folder}/${document}.json")
-    let bytes = os::read_file_at(mut allocator, path, 0, reader::DOCUMENT_MOST + 1) orelse return
-    if bytes.len() > reader::DOCUMENT_MOST then return TooLong(path = path)
-    return Str.from_bytes(bytes)
+// The text of content document `document` in `folder`.
+fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | documents::ReadError {
+    return documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${document}.json"))
 }
 
 // The furthest an allocator may start an allocation past the end of the one before.

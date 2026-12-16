@@ -1,0 +1,206 @@
+// Reading a shape, and the rules about geometry that need no physics world: that a hull is solid, a profile
+// convex, nothing thin, nothing far from the origin.
+import "std/math"
+import "std/vecmath"
+import "content/reader"
+
+// The most points a hull may have, and the most a profile may have (a profile has two hull points for each).
+// Box3D's hulls take 128 vertices (B3_MAX_HULL_VERTICES).
+let HULL_POINTS_MOST    = 128
+let PROFILE_POINTS_MOST = 32
+
+// The bound on a coordinate in a document, wide enough that the rules, not the reader's range, refuse a far one.
+pub let COORDINATE_MOST = 10000.0
+
+// The two faces of a unit span, as fractions of it about its middle.
+let SIDES: [2]f32 = [-0.5, 0.5]
+
+// Two points closer than this are one point, and a point nearer a plane than this is on it, in metres.
+let SAME_POINT = 0.0001
+
+// The sine of the smallest turn a profile's corner may make: a smaller one is not a corner.
+let TURN_LEAST = 0.0001
+
+// Reads the section `key` of `r` as a shape: a box, a hull or a profile. A profile is resolved to a hull of two
+// points for each of its own.
+pub fn Shape.read(r: *mut reader::Reader, allocator: *mut mem::Allocator, key: Str) -> Shape | reader::Invalid {
+    let mut section = mut r.section(mut allocator, key) orelse return
+    let kind  = mut section.text("kind")                orelse return
+    let shape = if kind == {
+        "box"     => read_box(&mut section)                    orelse return
+        "hull"    => read_hull(&mut section, mut allocator)    orelse return
+        "profile" => read_profile(&mut section, mut allocator) orelse return
+        else      => return section.breaks("kind", "be box, hull or profile")
+    }
+    section.finish() orelse return
+    return shape
+}
+
+// Refuses a shape that is too thin or too far out to be a course element: a solid thing a vehicle can hit.
+pub fn check_solid(r: *reader::Reader, shape: Shape, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    let least = smallest_size(shape, mut allocator)
+    if least < MIN_ELEMENT_SIZE {
+        return r.breaks("shape", fmt(mut allocator, "be at least ${MIN_ELEMENT_SIZE} m in its smallest size, got ${Fixed.from(least, 3)} m (it could be tunnelled; bury it deeper)"))
+    }
+}
+
+// Refuses a body whose furthest point, placed at `position` and turned by `rotation_deg`, is out of reach. `key`
+// is what the refusal names: the position that puts it there.
+pub fn check_extent(r: *reader::Reader, shape: Shape, position: vecmath::Vec3, rotation_deg: vecmath::Vec3, key: Str, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    check_reach(r, key, reach_of(shape, position, rotation_deg, mut allocator), "", mut allocator) orelse return
+}
+
+// Refuses a `reach` from the origin that is further than the course may go. `doing` says what the body was doing
+// when it got there, if it was more than standing: it begins with a space.
+pub fn check_reach(r: *reader::Reader, key: Str, reach: f32, doing: Str, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    if reach > MAX_EXTENT {
+        return r.breaks(key, fmt(mut allocator, "keep the body within ${MAX_EXTENT} m of the origin, it reaches ${Fixed.from(reach, 1)} m${doing} (D-DD5YX23AM4W3IDTS)"))
+    }
+}
+
+// The points of a shape in its own space, the ones the drawing and the physics body both build from.
+pub fn points_of(shape: Shape, allocator: *mut mem::Allocator) -> Array[vecmath::Vec3] {
+    if shape as Shape.{
+        Box  => return box_corners(shape.half_extents, mut allocator)
+        Hull => return shape.points
+    }
+}
+
+// The rotation that pitch, yaw and roll, in degrees, make: roll about z first, then pitch about x, then yaw about y.
+pub fn rotation_of(rotation_deg: vecmath::Vec3) -> vecmath::Quat {
+    let pitch = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, radians(rotation_deg.x))
+    let yaw   = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, radians(rotation_deg.y))
+    let roll  = vecmath::Quat.from_axis_angle(vecmath::AXIS_Z, radians(rotation_deg.z))
+    return yaw * pitch * roll
+}
+
+// The distance from the origin of the furthest point of the shape placed at `position`, turned by `rotation_deg`.
+pub fn reach_of(shape: Shape, position: vecmath::Vec3, rotation_deg: vecmath::Vec3, allocator: *mut mem::Allocator) -> f32 {
+    let turn   = rotation_of(rotation_deg)
+    let points = points_of(shape, mut allocator)
+    let mut furthest: f32 = 0.0
+    for point in points {
+        set furthest = max(furthest, vecmath::length(position + vecmath::rotate(turn, point)))
+    }
+    return furthest
+}
+
+fn radians(degrees: f32) -> f32 {
+    return f32(math::deg_to_rad(f64(degrees)))
+}
+
+fn read_box(section: *mut reader::Reader) -> Shape | reader::Invalid {
+    let half = mut section.vec3("half_extents", -COORDINATE_MOST, COORDINATE_MOST) orelse return
+    if half.x <= 0.0 or half.y <= 0.0 or half.z <= 0.0 {
+        return section.breaks("half_extents", "be greater than 0 on every axis")
+    }
+    return Shape.Box(half_extents = half)
+}
+
+fn read_hull(section: *mut reader::Reader, allocator: *mut mem::Allocator) -> Shape | reader::Invalid {
+    let points = mut section.vec3s(mut allocator, "points", -COORDINATE_MOST, COORDINATE_MOST, 4, HULL_POINTS_MOST) orelse return
+    if let cause = unsolid(points, mut allocator) {
+        return section.breaks("points", fmt(mut allocator, "make a solid hull: ${cause}"))
+    }
+    return Shape.Hull(points = points)
+}
+
+// A convex polygon in the (z, y) plane, counter-clockwise with +z to the right and +y up, extruded across x.
+fn read_profile(section: *mut reader::Reader, allocator: *mut mem::Allocator) -> Shape | reader::Invalid {
+    let width = mut section.float("width", 0.0, COORDINATE_MOST) orelse return
+    if width < MIN_ELEMENT_SIZE {
+        return section.breaks("width", fmt(mut allocator, "be at least ${MIN_ELEMENT_SIZE}"))
+    }
+    let outline = mut section.vec2s(mut allocator, "points", -COORDINATE_MOST, COORDINATE_MOST, 3, PROFILE_POINTS_MOST) orelse return
+    if let cause = not_convex(outline, mut allocator) {
+        return section.breaks("points", fmt(mut allocator, "be a convex profile, counter-clockwise: ${cause}"))
+    }
+    let mut points = Array[vecmath::Vec3].with_cap(mut allocator, 2 * outline.len())
+    for side in SIDES {
+        mut points.extend_as(mut allocator, outline, { corner => vecmath::Vec3(side * width, corner.y, corner.x) })
+    }
+    return Shape.Hull(points = points)
+}
+
+// Why the points are not the vertices of a solid, if they are not: some two are one point, or they all lie in a
+// line or a plane.
+fn unsolid(points: []vecmath::Vec3, allocator: *mut mem::Allocator) -> ?Str {
+    for i in 1..points.len() {
+        for j in 0..i {
+            if vecmath::distance(points[i], points[j]) < SAME_POINT {
+                return some(fmt(mut allocator, "points[${i}] repeats points[${j}]"))
+            }
+        }
+    }
+    let first  = points[0]
+    let along  = points[1] - first
+    let normal = plane_normal(points, first, along) orelse return some("all of them are in one line")
+    for point in points {
+        if abs(vecmath::dot(normal, point - first)) > SAME_POINT {
+            return none
+        }
+    }
+    return some("all of them are in one plane")
+}
+
+// The unit normal of the plane through `first`, `along` and the first point not in line with them.
+fn plane_normal(points: []vecmath::Vec3, first: vecmath::Vec3, along: vecmath::Vec3) -> ?vecmath::Vec3 {
+    for point in points {
+        let normal = vecmath::cross(along, point - first)
+        if vecmath::length(normal) > SAME_POINT * vecmath::length(along) {
+            return some(vecmath::normalize(normal))
+        }
+    }
+    return none
+}
+
+// Why the outline is not a convex polygon wound counter-clockwise, if it is not: two corners are one, a corner
+// turns the wrong way or not at all, or the outline winds more than once.
+fn not_convex(outline: []vecmath::Vec2, allocator: *mut mem::Allocator) -> ?Str {
+    let count = outline.len()
+    let mut turning: f32 = 0.0
+    for i in 0..count {
+        let previous = outline[(i + count - 1) % count]
+        let corner   = outline[i]
+        let next     = outline[(i + 1) % count]
+        let incoming = corner - previous
+        let outgoing = next - corner
+        if vecmath::length(incoming) < SAME_POINT {
+            return some(fmt(mut allocator, "point ${i} repeats point ${(i + count - 1) % count}"))
+        }
+        let sine = vecmath::cross(incoming, outgoing) / (vecmath::length(incoming) * vecmath::length(outgoing))
+        if sine <= TURN_LEAST {
+            return some(fmt(mut allocator, "the turn at point ${i} goes the wrong way"))
+        }
+        set turning += atan2(vecmath::cross(incoming, outgoing), vecmath::dot(incoming, outgoing))
+    }
+    if turning > f32(math::TAU) + 0.01 {
+        return some("it winds more than once")
+    }
+    return none
+}
+
+// The smallest extent of the shape along any of its own axes.
+fn smallest_size(shape: Shape, allocator: *mut mem::Allocator) -> f32 {
+    let points = points_of(shape, mut allocator)
+    let mut low  = points[0]
+    let mut high = points[0]
+    for point in points {
+        set low  = vecmath::Vec3(min(low.x, point.x), min(low.y, point.y), min(low.z, point.z))
+        set high = vecmath::Vec3(max(high.x, point.x), max(high.y, point.y), max(high.z, point.z))
+    }
+    let size = high - low
+    return min(size.x, min(size.y, size.z))
+}
+
+fn box_corners(half: vecmath::Vec3, allocator: *mut mem::Allocator) -> Array[vecmath::Vec3] {
+    let mut corners = Array[vecmath::Vec3].with_cap(mut allocator, 8)
+    for x in SIDES {
+        for y in SIDES {
+            mut corners.extend_as(mut allocator, SIDES, { z =>
+                vecmath::Vec3(2.0 * x * half.x, 2.0 * y * half.y, 2.0 * z * half.z)
+            })
+        }
+    }
+    return corners
+}

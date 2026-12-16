@@ -1,0 +1,59 @@
+import "std/vecmath"
+import "content/course"
+
+// The free camera's own limit, which the shipped course has to home inside.
+let PITCH_LIMIT = 85.0
+
+#alloc fn test_the_shipped_course_loads() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let loaded = load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    assert(loaded.name == "proving ground")
+    assert(loaded.elements.len() >= 100 and loaded.elements.len() <= 400)
+    assert(loaded.starts.len() > 30)
+    assert(loaded.targets.len() == 3)
+}
+
+// The rubble's rocks are laid so their highest point, as turned, stands 0.05 to 0.20 m above the ground: low
+// enough to drive over at the speed the course asks, and not sunk below being a rock at all.
+let RUBBLE_LOWEST  = 0.049
+let RUBBLE_HIGHEST = 0.201
+
+#alloc fn test_the_shipped_rubble_tops_out_between_five_and_twenty_centimetres_in_the_world() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let loaded = load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let mut rocks = 0
+    for element in loaded.elements {
+        if element.id.starts_with("rubble_") {
+            let turn = course::rotation_of(element.rotation_deg)
+            let mut top: f32 = -1000.0
+            for corner in course::points_of(element.shape, &mut allocator) {
+                set top = max(top, (element.position + vecmath::rotate(turn, corner)).y)
+            }
+            assert(top >= RUBBLE_LOWEST and top <= RUBBLE_HIGHEST)
+            set rocks += 1
+        }
+    }
+    assert(rocks == 36)
+}
+
+#alloc fn test_a_course_whose_home_looks_further_down_than_the_camera_may_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let _ = load_course(&mut allocator, "content/course", 50.0) orelse err {
+        assert(fmt(&mut allocator, "${err}") == "course: course.json: camera.pitch_deg must be within the free camera's pitch limit of 50.0 degrees, got -60.0")
+        return
+    }
+    panic("a course homes beyond the camera's limit")
+}
+
+#alloc fn test_a_folder_without_a_root_is_refused_naming_the_file() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let _ = load_course(&mut allocator, "content/nowhere", PITCH_LIMIT) orelse err {
+        assert(fmt(&mut allocator, "${err}") == "course: cannot read course.json")
+        return
+    }
+    panic("a folder with no course loads")
+}

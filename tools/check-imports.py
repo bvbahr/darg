@@ -483,12 +483,16 @@ def emitted_c(folder, name):
     return {symbol: shard for symbol, shard in declared.items() if symbol not in defined}, named, None
 
 
-def module_of(relative):
+def module_of(relative, project):
     """The module a file of the simulation belongs to, as a project import names it, or None for a test file:
-    pomar loads those with the module they test. A file of a folder module is the folder's, named by the folder."""
+    pomar loads those with the module they test. A file of a folder module (folder/folder.pmr) belongs to the
+    folder, which is the module an import names."""
     stem = os.path.splitext(relative)[0]
     if stem.endswith("_test"):
         return None
+    folder = os.path.dirname(relative)
+    if folder and os.path.isfile(os.path.join(project, folder, os.path.basename(folder) + ".pmr")):
+        return folder
     for suffix in OS_SUFFIXES:
         stem = stem.removesuffix("_" + suffix)
     return stem
@@ -514,8 +518,8 @@ def stage_program(stage, project, files, physics, entries, std_modules, std):
             relative = os.path.relpath(path, project)
             os.makedirs(os.path.dirname(os.path.join(stage, "src", relative)), exist_ok=True)
             shutil.copyfile(path, os.path.join(stage, "src", relative))
-            if module_of(relative):
-                modules.add(module_of(relative))
+            if module_of(relative, project):
+                modules.add(module_of(relative, project))
     for module in physics:
         for path in module_files(os.path.join(project, module)):
             relative = os.path.normpath(os.path.relpath(path, os.path.join(project, PHYSICS_ROOT)))

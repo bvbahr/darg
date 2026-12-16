@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "proving ground",
+  "envelope": {"min": [-1.1, 0.05, -2.6], "max": [1.1, 2.0, 2.2]},
+  "camera": {"position": [0, 400, -250], "yaw_deg": 0.0, "pitch_deg": -60.0},
+  "parts": ["surfaces.json", "road.json", "handling.json", "jumps.json", "rough.json", "grades.json", "rollover.json", "arena.json"]
+}

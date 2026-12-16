@@ -1,0 +1,134 @@
+// The free camera's values and bindings, loaded from content/free_camera.json: how it flies, what it sees and
+// which keys and gamepad axes move it, by the names SDL gives them. The names stay text here, as in controls:
+// the content side knows no device library. The camera is view state, not simulation state, so its document is
+// apart from the tuning the simulation runs on.
+import "std/vecmath"
+import "content/reader"
+
+// How the camera flies and what it sees.
+pub struct Tuning {
+    pub move_speed:                    f32,             // m/s at the start of a run
+    pub fast_multiplier:               f32,             // how much faster the fast key flies
+    pub speed_step:                    f32,             // how much one wheel notch scales the speed
+    pub speed_min:                     f32,             // m/s, the slowest the wheel may set
+    pub speed_max:                     f32,             // m/s, the fastest
+    pub look_degrees_per_pixel:        f32,             // the mouse's turn for a pixel it moves
+    pub stick_look_degrees_per_second: f32,             // the right stick's turn at full deflection
+    pub pitch_limit_deg:               f32,             // how far up or down the camera may look
+    pub fov_deg:                       f32,             // vertical field of view
+    pub near:                          f32,             // m, the nearest depth drawn
+    pub far:                           f32,             // m, the farthest
+    pub start_offset:                  vecmath::Vec3,   // from a start or a target, in its frame, where the camera goes
+}
+
+// The keys of each action; any of them held counts, and an empty list leaves the action unbound.
+pub struct Keys {
+    pub forward:        Array[Str],
+    pub back:           Array[Str],
+    pub left:           Array[Str],
+    pub right:          Array[Str],
+    pub rise:           Array[Str],
+    pub sink:           Array[Str],
+    pub fast:           Array[Str],
+    pub home:           Array[Str],
+    pub previous_start: Array[Str],
+    pub next_start:     Array[Str],
+    pub follow:         Array[Str],
+}
+
+// The gamepad axis or button of each action, by SDL's name (leftx, righttrigger, rightshoulder, ...).
+pub struct Gamepad {
+    pub move_x: Str,
+    pub move_y: Str,
+    pub look_x: Str,
+    pub look_y: Str,
+    pub rise:   Str,
+    pub sink:   Str,
+    pub fast:   Str,
+}
+
+pub struct FreeCamera {
+    pub tuning:  Tuning,
+    pub keys:    Keys,
+    pub gamepad: Gamepad,
+}
+
+pub let DOCUMENT = "free_camera"
+
+// How far the camera may look up or down: short of straight, where the view has no up.
+pub let PITCH_LIMIT_MOST = 87.0
+
+// Reads the text of the camera document whole, or says which key is wrong.
+pub fn FreeCamera.parse(allocator: *mut mem::Allocator, text: Str) -> FreeCamera | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let camera = FreeCamera(
+        tuning  = Tuning.read(&mut root, mut allocator) orelse return,
+        keys    = Keys.read(&mut root, mut allocator) orelse return,
+        gamepad = Gamepad.read(&mut root, mut allocator) orelse return,
+    )
+    root.finish() orelse return
+    return camera
+}
+
+fn Tuning.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Tuning | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "tuning") orelse return
+    let tuning = Tuning(
+        move_speed                    = mut section.float("move_speed", 0.001, 1000.0) orelse return,
+        fast_multiplier               = mut section.float("fast_multiplier", 1.0, 100.0) orelse return,
+        speed_step                    = mut section.float("speed_step", 1.001, 10.0) orelse return,
+        speed_min                     = mut section.float("speed_min", 0.001, 1000.0) orelse return,
+        speed_max                     = mut section.float("speed_max", 0.001, 1000.0) orelse return,
+        look_degrees_per_pixel        = mut section.float("look_degrees_per_pixel", 0.0001, 10.0) orelse return,
+        stick_look_degrees_per_second = mut section.float("stick_look_degrees_per_second", 0.1, 1000.0) orelse return,
+        pitch_limit_deg               = mut section.float("pitch_limit_deg", 1.0, PITCH_LIMIT_MOST) orelse return,
+        fov_deg                       = mut section.float("fov_deg", 1.0, 170.0) orelse return,
+        near                          = mut section.float("near", 0.001, 100.0) orelse return,
+        far                           = mut section.float("far", 1.0, 100000.0) orelse return,
+        start_offset                  = mut section.vec3("start_offset", -1000.0, 1000.0) orelse return,
+    )
+    if tuning.speed_min > tuning.speed_max {
+        return section.breaks("speed_min", "be at most speed_max")
+    }
+    if tuning.move_speed < tuning.speed_min or tuning.move_speed > tuning.speed_max {
+        return section.breaks("move_speed", "be from speed_min to speed_max")
+    }
+    if tuning.near >= tuning.far {
+        return section.breaks("near", "be below far")
+    }
+    section.finish() orelse return
+    return tuning
+}
+
+fn Keys.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Keys | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "keys") orelse return
+    let keys = Keys(
+        forward        = mut section.texts(mut allocator, "forward") orelse return,
+        back           = mut section.texts(mut allocator, "back") orelse return,
+        left           = mut section.texts(mut allocator, "left") orelse return,
+        right          = mut section.texts(mut allocator, "right") orelse return,
+        rise           = mut section.texts(mut allocator, "rise") orelse return,
+        sink           = mut section.texts(mut allocator, "sink") orelse return,
+        fast           = mut section.texts(mut allocator, "fast") orelse return,
+        home           = mut section.texts(mut allocator, "home") orelse return,
+        previous_start = mut section.texts(mut allocator, "previous_start") orelse return,
+        next_start     = mut section.texts(mut allocator, "next_start") orelse return,
+        follow         = mut section.texts(mut allocator, "follow") orelse return,
+    )
+    section.finish() orelse return
+    return keys
+}
+
+fn Gamepad.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Gamepad | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "gamepad") orelse return
+    let gamepad = Gamepad(
+        move_x = mut section.text("move_x") orelse return,
+        move_y = mut section.text("move_y") orelse return,
+        look_x = mut section.text("look_x") orelse return,
+        look_y = mut section.text("look_y") orelse return,
+        rise   = mut section.text("rise") orelse return,
+        sink   = mut section.text("sink") orelse return,
+        fast   = mut section.text("fast") orelse return,
+    )
+    section.finish() orelse return
+    return gamepad
+}

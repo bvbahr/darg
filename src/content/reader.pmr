@@ -3,6 +3,7 @@
 // file must have been asked for, and the first failure is an error naming the key. There is no fallback value
 // (D-VYHUNOROGJHUMLAJ).
 import "std/json"
+import "std/math"
 import "std/vecmath"
 
 pub enum Why {
@@ -18,7 +19,9 @@ pub enum Why {
     NotABool,
     NotNumbers,
     NotObjects,
+    NotFinite,
     WrongLength { want: int },
+    WrongCount { min: int, max: int },
     OutOfRange { min: f64, max: f64 },
     Rule { must: Str },   // a loader's own rule over a value read whole, such as a vector's length
 }
@@ -65,7 +68,9 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
         NotABool     => mut w.put_str(" must be true or false")
         NotNumbers   => mut w.put_str(" must be an array of numbers")
         NotObjects   => mut w.put_str(" must be an array of objects")
+        NotFinite    => mut w.put_str(" must be finite")
         WrongLength  => write(mut w, " must have ${why.want} numbers")
+        WrongCount   => write(mut w, " must have from ${why.min} to ${why.max} entries")
         OutOfRange   => write(mut w, " must be from ${why.min} to ${why.max}")
         Rule         => write(mut w, " must ${why.must}")
     }
@@ -94,12 +99,8 @@ pub fn section(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Read
 
 // The number under `key`, from min to max.
 pub fn float(r: *mut Reader, key: Str, min: f64, max: f64) -> f32 | Invalid {
-    let value  = mut r.member(key)    orelse return
-    let number = json::as_f64(&value) orelse return r.invalid(key, Why.NotANumber)
-    if number < min or number > max {
-        return r.invalid(key, Why.OutOfRange(min = min, max = max))
-    }
-    return f32(number)
+    let value = mut r.member(key)             orelse return
+    return r.number_in(key, &value, min, max) orelse return
 }
 
 // The integer under `key`, from min to max.
@@ -135,23 +136,59 @@ pub fn entries(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f6
 
 // The array of three numbers under `key`, each from min to max.
 pub fn vec3(r: *mut Reader, key: Str, min: f64, max: f64) -> vecmath::Vec3 | Invalid {
-    let value = mut r.member(key) orelse return
-    if json::kind(&value) != json::Kind.Array {
-        return r.invalid(key, Why.NotAnArray)
+    let value = mut r.member(key)           orelse return
+    return r.vec3_in(key, &value, min, max) orelse return
+}
+
+// The array under `key` of from least to most arrays of three numbers, each from min to max.
+pub fn vec3s(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64, least: int, most: int) -> Array[vecmath::Vec3] | Invalid {
+    let value = mut r.member(key)           orelse return
+    r.expect_list(key, &value, least, most) orelse return
+    let mut out = Array[vecmath::Vec3].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let part = json::at(&value, i) orelse return r.invalid(key, Why.NotAnArray)
+        mut out.push(mut allocator, r.vec3_in(entry(mut allocator, key, i), &part, min, max) orelse return)
     }
-    if json::len(&value) != 3 {
-        return r.invalid(key, Why.WrongLength(want = 3))
-    }
-    let mut parts = [3]f32(fill = 0.0)
-    for i in 0..3 {
-        let part   = json::at(&value, i) orelse return r.invalid(key, Why.NotANumber)
-        let number = json::as_f64(&part) orelse return r.invalid(key, Why.NotANumber)
-        if number < min or number > max {
-            return r.invalid(key, Why.OutOfRange(min = min, max = max))
+    return out
+}
+
+// The array under `key` of from least to most arrays of two numbers, each from min to max.
+pub fn vec2s(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64, least: int, most: int) -> Array[vecmath::Vec2] | Invalid {
+    let value = mut r.member(key)           orelse return
+    r.expect_list(key, &value, least, most) orelse return
+    let mut out = Array[vecmath::Vec2].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let part  = json::at(&value, i) orelse return r.invalid(key, Why.NotAnArray)
+        let place = entry(mut allocator, key, i)
+        if json::kind(&part) != json::Kind.Array {
+            return r.invalid(place, Why.NotAnArray)
         }
-        set parts[i] = f32(number)
+        if json::len(&part) != 2 {
+            return r.invalid(place, Why.WrongLength(want = 2))
+        }
+        let first  = json::at(&part, 0) orelse return r.invalid(place, Why.NotANumber)
+        let second = json::at(&part, 1) orelse return r.invalid(place, Why.NotANumber)
+        mut out.push(mut allocator, vecmath::Vec2(r.number_in(place, &first, min, max) orelse return, r.number_in(place, &second, min, max) orelse return))
     }
-    return vecmath::Vec3(parts[0], parts[1], parts[2])
+    return out
+}
+
+// The objects of the array under `key`, from least to most of them, each as a section of its own named
+// `key[index]`.
+pub fn records(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, least: int, most: int) -> Array[Reader] | Invalid {
+    let value = mut r.member(key)           orelse return
+    r.expect_list(key, &value, least, most) orelse return
+    let mut out = Array[Reader].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let part = json::at(&value, i) orelse return r.invalid(key, Why.NotAnObject)
+        let name = if r.section == "" {
+            entry(mut allocator, key, i)
+        } else {
+            fmt(mut allocator, "${r.section}.${entry(mut allocator, key, i)}")
+        }
+        mut out.push(mut allocator, Reader.of(mut allocator, r.document, name, part) orelse return)
+    }
+    return out
 }
 
 // The string under `key`.
@@ -242,6 +279,17 @@ pub fn breaks(r: *Reader, key: Str, must: Str) -> Invalid {
     return r.invalid(key, Why.Rule(must = must))
 }
 
+// Calls this reader's object by `id` in messages from now on, once it is known: its sections and the records in it
+// are named after it too.
+pub fn identify(r: *mut Reader, allocator: *mut mem::Allocator, id: Str) {
+    set r.section = fmt(mut allocator, "${r.section} \"${id}\"")
+}
+
+// What this reader's object is called in messages: its section, empty at the top of the document.
+pub fn name(r: *Reader) -> Str {
+    return r.section
+}
+
 // Ends the read: a key the loader never asked for is an error, in the order the file has them.
 pub fn finish(r: *Reader) -> Nothing | Invalid {
     json::members(&r.members, { key, _ =>
@@ -277,6 +325,49 @@ fn member(r: *mut Reader, key: Str) -> json::Value | Invalid {
         mut r.read.try_push(key)
     }
     return value
+}
+
+// The number `value`, read as the member `key`, from min to max.
+fn number_in(r: *Reader, key: Str, value: *json::Value, min: f64, max: f64) -> f32 | Invalid {
+    let number = json::as_f64(value) orelse return r.invalid(key, Why.NotANumber)
+    if not math::is_finite(number) {
+        return r.invalid(key, Why.NotFinite)
+    }
+    if number < min or number > max {
+        return r.invalid(key, Why.OutOfRange(min = min, max = max))
+    }
+    return f32(number)
+}
+
+// The array `value`, read as the member `key`, as three numbers each from min to max.
+fn vec3_in(r: *Reader, key: Str, value: *json::Value, min: f64, max: f64) -> vecmath::Vec3 | Invalid {
+    if json::kind(value) != json::Kind.Array {
+        return r.invalid(key, Why.NotAnArray)
+    }
+    if json::len(value) != 3 {
+        return r.invalid(key, Why.WrongLength(want = 3))
+    }
+    let mut parts = [3]f32(fill = 0.0)
+    for i in 0..3 {
+        let part     = json::at(value, i)                orelse return r.invalid(key, Why.NotANumber)
+        set parts[i] = r.number_in(key, &part, min, max) orelse return
+    }
+    return vecmath::Vec3(parts[0], parts[1], parts[2])
+}
+
+// That the member `key`, `value`, is an array of from least to most entries.
+fn expect_list(r: *Reader, key: Str, value: *json::Value, least: int, most: int) -> Nothing | Invalid {
+    if json::kind(value) != json::Kind.Array {
+        return r.invalid(key, Why.NotAnArray)
+    }
+    if json::len(value) < least or json::len(value) > most {
+        return r.invalid(key, Why.WrongCount(min = least, max = most))
+    }
+}
+
+// How an entry of the array under `key` is named in messages.
+fn entry(allocator: *mut mem::Allocator, key: Str, index: int) -> Str {
+    return fmt(mut allocator, "${key}[${index}]")
 }
 
 fn numbers_of(r: *Reader, allocator: *mut mem::Allocator, key: Str, value: json::Value, min: f64, max: f64) -> Array[f32] | Invalid {

@@ -1,0 +1,141 @@
+// Where the free camera is and what it does with a frame's command. Pure: the same view, command, frame time,
+// tuning, course and target poses give the same next view, so it runs headless and is tested without a window.
+import "std/math"
+import "std/vecmath"
+import "content/course"
+import "content/free_camera"
+import "render/render"
+import "sim/frame"
+import "sim/pose"
+
+// The camera's state between frames.
+pub struct View {
+    pub position:  vecmath::Vec3,
+    pub yaw:       f32,   // radians about +y, as a body's, see sim/frame
+    pub pitch:     f32,   // radians above the horizon
+    pub speed:     f32,   // m/s the wheel has set
+    pub placed:    int,   // the start the camera was last sent to, -1 for none
+    pub following: int,   // the target it follows, -1 for none
+}
+
+pub #impl(op::eq) fn equals(a: View, b: View) -> bool {
+    return a.position == b.position and a.yaw == b.yaw and a.pitch == b.pitch and a.speed == b.speed and a.placed == b.placed and a.following == b.following
+}
+
+// The camera at the course's home pose, flying at the tuned speed.
+pub fn View.home(course: course::Course, tuning: free_camera::Tuning) -> View {
+    return View(
+        position  = course.camera.position,
+        yaw       = radians(course.camera.yaw_deg),
+        pitch     = limited(radians(course.camera.pitch_deg), tuning),
+        speed     = tuning.move_speed,
+        placed    = -1,
+        following = -1,
+    )
+}
+
+// The unit direction the camera looks along.
+pub fn forward(view: View) -> vecmath::Vec3 {
+    return vecmath::Vec3(sin(view.yaw) * cos(view.pitch), sin(view.pitch), cos(view.yaw) * cos(view.pitch))
+}
+
+// The unit direction to the camera's right, level with the ground.
+pub fn right(view: View) -> vecmath::Vec3 {
+    return vecmath::Vec3(-cos(view.yaw), 0.0, sin(view.yaw))
+}
+
+// What the renderer draws the view with, on a screen `aspect` wide per unit high.
+pub fn drawn(view: View, tuning: free_camera::Tuning, aspect: f32) -> render::Camera {
+    let lens = render::Lens(fov = radians(tuning.fov_deg), near = tuning.near, far = tuning.far)
+    return render::Camera.looking(view.position, view.position + forward(view), lens, aspect)
+}
+
+// The view after `seconds` of `command`. `targets` are the poses of the course's targets this frame, in the
+// course's order, for the camera to follow.
+pub fn advance(view: View, command: Command, seconds: f32, tuning: free_camera::Tuning, course: course::Course, targets: []pose::Pose) -> View {
+    let speed = stepped_speed(view.speed, command.speed_steps, tuning)
+    if command.home {
+        let mut home = View.home(course, tuning)
+        set home.speed = speed
+        return home
+    }
+    let mut next = view
+    set next.speed = speed
+    if command.next_start != 0 and course.starts.len() > 0 {
+        let from           = if view.placed < 0 and command.next_start < 0 then 0 else view.placed
+        let index          = wrapped(from + command.next_start, course.starts.len())
+        let start          = course.starts[index]
+        set next.placed    = index
+        set next.following = -1
+        return watching(next, start.position, radians(start.yaw_deg), tuning)
+    }
+    if command.follow != 0 {
+        set next.following = cycled(view.following, command.follow, targets.len())
+    }
+    if steers(command) {
+        set next.following = -1
+    }
+    if next.following >= 0 {
+        return watching(next, targets[next.following].position, targets[next.following].yaw, tuning)
+    }
+    return flown(next, command, seconds, tuning)
+}
+
+// The view standing at the tuned offset from a subject, in the subject's frame, facing the way it does and
+// tilted to keep it in sight.
+fn watching(view: View, subject: vecmath::Vec3, subject_yaw: f32, tuning: free_camera::Tuning) -> View {
+    let eye    = subject + in_frame(subject_yaw, tuning.start_offset)
+    let toward = subject - eye
+    let level  = sqrt((toward.x * toward.x) + (toward.z * toward.z))
+    let mut next = view
+    set next.position = eye
+    set next.yaw      = subject_yaw
+    set next.pitch    = limited(atan2(toward.y, level), tuning)
+    return next
+}
+
+// `offset`, given in the frame of a body turned by `yaw`, in the world's: x to its left, y up, z along its heading.
+fn in_frame(yaw: f32, offset: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3((offset.x * cos(yaw)) + (offset.z * sin(yaw)), offset.y, (offset.z * cos(yaw)) - (offset.x * sin(yaw)))
+}
+
+// The view turned and moved by hand. Moves along the view direction, so looking down and flying forward goes down.
+fn flown(view: View, command: Command, seconds: f32, tuning: free_camera::Tuning) -> View {
+    let mut next = view
+    set next.yaw      = view.yaw - command.look_right
+    set next.pitch    = limited(view.pitch + command.look_up, tuning)
+    let wanted        = (right(next) * command.move_right) + (frame::AXIS_UP * command.move_up) + (forward(next) * command.move_forward)
+    let length        = vecmath::length(wanted)
+    let direction     = if length > 1.0 then wanted * (1.0 / length) else wanted
+    let rate          = view.speed * (if command.fast then tuning.fast_multiplier else 1.0)
+    set next.position = view.position + (direction * (rate * seconds))
+    return next
+}
+
+// The speed after `steps` wheel notches, each scaling it by the tuned step, held to the tuned range.
+fn stepped_speed(speed: f32, steps: int, tuning: free_camera::Tuning) -> f32 {
+    let mut result = speed
+    for _ in 0..abs(steps) {
+        set result = clamp(if steps > 0 {
+            result * tuning.speed_step
+        } else {
+            result / tuning.speed_step
+        }, tuning.speed_min, tuning.speed_max)
+    }
+    return result
+}
+
+fn limited(pitch: f32, tuning: free_camera::Tuning) -> f32 {
+    let limit = radians(tuning.pitch_limit_deg)
+    return clamp(pitch, -limit, limit)
+}
+
+// `index` brought into 0..count, going round either way.
+fn wrapped(index: int, count: int) -> int {
+    return ((index % count) + count) % count
+}
+
+// The target after `from` in the order none, 0, 1, ... count - 1 and round to none again, `step` places on.
+fn cycled(from: int, step: int, count: int) -> int {
+    return wrapped(from + 1 + step, count + 1) - 1
+}
