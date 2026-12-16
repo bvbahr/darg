@@ -50,3 +50,4 @@ First PR (branch pomar-s2-reader): pins and fetch, the GLB reader, the typed veh
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 execute: tools/fetch is the one digest-verified download (pomar uses it too); toolchain/vehicle-sources.json pins the four files
 - 2026-12-16 execute: GLB subset reader (bytes in, node named by the sidecar), one test per refusal; std/bin joins the reviewed list
+- 2026-12-16 execute: pin file reader and the release.json agreement check, with the cache of fetched files
