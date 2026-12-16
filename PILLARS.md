@@ -25,7 +25,7 @@ Bad content is an error at load, and never a silent fallback: a fallback hides a
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is to be pinned by the checksum in `mise.lock`, the vendored bindings by the commit recorded with them (D-73CFM6YJXEGNM6FO), and the vehicle sources by digest in `toolchain/vehicle-sources.json`; a check that fails on a copy differing from its pin is required wherever a pin is copied.
+The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit and tree digests in `toolchain/vendor.json` (D-73CFM6YJXEGNM6FO), the minimum SDL3 by the symbol list recorded beside it, and the vehicle sources by digest in `toolchain/vehicle-sources.json`; `mise-tasks/pins` and `mise-tasks/sdl3` fail on a copy that differs from its pin, since a pin that nothing compares is only a hope.
 
 ## A maintainable design over short-term churn
 
@@ -33,9 +33,20 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by a CI job. The C3 toolchain must bring the rest: a typecheck of every entry point, a format check, and the pin checks above, each in `mise-tasks/check` and in the CI job.
+A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by `.github/workflows/c3.yml`, which runs the same task. Each check has a task that shows it refusing, since a check never seen to fail may check nothing.
 
-Today `mise-tasks/check` lints the licences and tests the vehicle-sources fetch, and no CI job exists yet; the CI job comes with the C3 toolchain slice.
+| What is held | What enforces it |
+|---|---|
+| Every target compiles | `mise-tasks/compile`, `c3c -C build` over each target in `project.json` |
+| The simulation reaches no device, window, renderer, clock or file | `mise-tasks/boundary`, an allowlist of what `src/sim` may import, shown by `mise-tasks/boundary-test` |
+| The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
+| Pins | `mise-tasks/pins` |
+| Licences | `reuse lint` |
+| The vehicle sources | `mise-tasks/vehicle-sources-test` |
+| Bad content is an error at load | the loaders' refusal tests in `src/tests` |
+| Format | not yet: the owner has not answered whether c3c's lack of a formatter is accepted or one is adopted |
+
+Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is a scan of the source and not the compiler's refusal. C3 has no formatter of its own, so the format check depends on a third-party one or on an exception the owner records. `dp check` runs in the local hook only.
 
 ## Typed moddability: a mod states only what it changes
 

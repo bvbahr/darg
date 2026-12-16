@@ -15,11 +15,13 @@ pkgconf
 gcc
 libc6-dev
 binutils
-# mise fetches the pinned tools over https; the checks are Python scripts, and reuse is installed with uv.
+# mise fetches the pinned tools over https; the checks are Python scripts, and reuse is installed with uv and
+# detects the encoding of files through the file command's library.
 curl
 ca-certificates
 git
 python3
+file
 # A window on a virtual display, drawn in software: xvfb-run needs xauth, and Mesa's llvmpipe driver is in
 # libgl1-mesa-dri, which a bare install leaves out.
 xvfb

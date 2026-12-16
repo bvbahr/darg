@@ -60,8 +60,11 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] decision: the stand-in body (a cube with its own integration) takes its push, brake, drag and size from named code constants, since the tuning.json key list is fixed by the criterion; S2 replaces it with Box3D and the vehicle section
-- [ ] learning: C3 0.8.7 returns a fault from an optional-returning function with `return F~;`, and wants explicit casts between int, sz and usz; `--build-dir` and `--output-dir` must be given or `c3c` writes `out/` into the checkout
-- [ ] learning: Xvfb here has no way to press a key, so `--demo` stands in for a held key in captures
+- [x] learning: C3's fault return, int/sz/usz casts, the `out/` default and the demo stand-in for a key: in L-G2JK3LBRQMYUIRJS
+- [ ] learning: a CI replay in docker with the pinned image found what the Debian container lacks (the `file` package for reuse) before GitHub did; the replay is worth keeping as a step before the first push of a workflow
+- [ ] backlog: a format check, once the owner answers (candidate lmichaudel/c3fmt, MIT, needs the tree-sitter SDK; not built here)
+- [ ] backlog: tuning overrides (D-XNEH4PPE6B2WOPZU) are not built in S1; the loader's `Reader` is where they attach
+- [ ] process: one regex rewrite of the loaders' `return x!;` lines was done with a script, against the rule to edit by hand
 
 ## Log
 - 2026-12-16 initialized
