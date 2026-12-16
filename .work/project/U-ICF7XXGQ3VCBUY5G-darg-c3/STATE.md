@@ -55,3 +55,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 Goose code, toolchain, tasks and workflows removed from the branch (D-QMUDI4KZELTBSTTF); the check keeps the licence lint and the vehicle-sources test; the language-free fixtures kept under fixtures/
 - 2026-12-16 drive: carry-over and Goose removal reviewed (astra, two rounds each) and merged; milestone 1 planning under way
 - 2026-12-16 Milestone 1 opened: U-VZCXZTHN4IJ3PDPF with its slice plan; S1 U-BNLD6BFE3AYRK3OT ready for a coder
+- 2026-12-16 drive: milestone 1 U-VZCXZTHN4IJ3PDPF and S1 U-BNLD6BFE3AYRK3OT opened after review (astra); S1 coder started; plan's last review fixes and the owner's sheet in progress
