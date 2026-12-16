@@ -25,4 +25,4 @@ The level boxes that meet edge to edge at one height form a paved region, built 
 A 0.375 m wheel at 14 m/s is thrown 8 to 38 cm by a butt seam between bodies. A compound of hulls (143 / 96 mm), separate meshes (141 / 79 mm) and one mesh with unshared seam vertices (141 / 77 mm) all bump; one mesh with shared vertices rolls flat (0.15 mm).
 
 ## Consequences
-A seam between a paved region and a hull still drops a wheel a mesh's rest offset (5 mm). A mesh shape takes at most 255 materials, which bounds a course's materials. Drawing and collision both come from the paving, so they cannot disagree.
+A seam between a paved region and a hull still drops a wheel a mesh's rest offset (5 mm); a profile whose toe stands flush against a region is therefore built into its mesh, D-7RFQ2PGYNX7YMBXQ. A mesh shape takes at most 255 materials, which bounds a course's materials. Drawing and collision both come from the paving, so they cannot disagree.
