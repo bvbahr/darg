@@ -161,9 +161,9 @@ fn the_way(direction: f32) -> Str {
 // touched it again, and the steps about the crossing, the course's and the twin's side by side.
 fn trace(name: Str, extreme: crossings::Extreme, allocator: *mut mem::Allocator) {
     let strayed = extreme.strayed
-    println("${name}: ${extreme.value * 1000.0} mm at phase ${extreme.phase}, ${origin_of(strayed.origin)}; seam ${strayed.seam * 1000.0}, launch step ${strayed.launch * 1000.0}, flight ${strayed.flight * 1000.0} mm")
-    println("    course: left ${named(strayed.rolled.left, mut allocator)} landed ${named(strayed.rolled.landed, mut allocator)}, ${strayed.rolled.speed} m/s with ${strayed.rolled.climb} m/s up before the crossing")
-    println("    twin:   left ${named(strayed.twin.left, mut allocator)} landed ${named(strayed.twin.landed, mut allocator)}, ${strayed.twin.speed} m/s with ${strayed.twin.climb} m/s up before the crossing")
+    println("${name}: ${extreme.value * 1000.0} mm at phase ${extreme.phase}, ${origin_of(strayed.origin)}; seam ${strayed.seam * 1000.0}, launch rise ${strayed.launch * 1000.0}, flight ${strayed.flight * 1000.0} mm")
+    println("    course: left ${named(strayed.rolled.left, mut allocator)} rising ${strayed.rolled.rise * 1000.0} mm in the step before, landed ${named(strayed.rolled.landed, mut allocator)}, ${strayed.rolled.speed} m/s with ${strayed.rolled.climb} m/s up before the crossing")
+    println("    twin:   left ${named(strayed.twin.left, mut allocator)} rising ${strayed.twin.rise * 1000.0} mm in the step before, landed ${named(strayed.twin.landed, mut allocator)}, ${strayed.twin.speed} m/s with ${strayed.twin.climb} m/s up before the crossing")
     for i, pace in extreme.runs.rolled {
         if abs(pace.distance) <= 1.5 and i < extreme.runs.twin.len() {
             let twin = extreme.runs.twin[i]
@@ -195,7 +195,7 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
             let worst = #alloc crossings::worst_of(&bench, line, mut allocator)
             trace_all(fmt(mut allocator, "control crest of ${slope} ${the_way(way)}"), worst, mut allocator)
             assert(crossings::crest(line), "the control of ${slope} is not a crest")
-            assert(not worst.thrown and not worst.twinned, "the control of ${slope} has one wheel leave where the other does not")
+            assert(worst.flown == crossings::PHASES, "the control of ${slope} ${the_way(way)}: both wheels leave in only ${worst.flown} of ${crossings::PHASES} phases")
             set disagreement = max(disagreement, worst.seam.value)
         }
     }
