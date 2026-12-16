@@ -262,6 +262,45 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
     course_world::destroy(game.world)
 }
 
+// What the program's frame takes of the devices' pending presses: pilot::presses_taken decides, bindings::take takes.
+fn taken_by_a_frame_of(pending: *mut bindings::Presses, steps: int) -> bindings::Presses {
+    return if pilot::presses_taken(scripted = false, steps = steps) {
+        bindings::take(mut pending)
+    } else {
+        bindings::NO_PRESSES
+    }
+}
+
+// One press carried the program's way: a frame of no step leaves it pending and the car where it was, the next frame of one
+// step takes it, once, and the frame after that finds none.
+#alloc fn test_a_pending_press_waits_through_a_frame_of_no_step_and_is_taken_by_the_next_step() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+    let chase = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
+    let mut subject = pilot_of(&game, 0.0)
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 60, seconds = 0.25, pressed = bindings::NO_PRESSES, readings = FORWARD, scripted = none))
+    assert(driven_car::speed(&subject.driven) > 0.5, "the car has not set off")
+    let mut pending = bindings::merged(bindings::NO_PRESSES, RESET)
+
+    let none_taken = taken_by_a_frame_of(&mut pending, 0)
+    assert(not none_taken.reset and not none_taken.restart and pending.reset, "a frame of no step takes the press")
+    let still = driven_car::poses_at(&subject.driven, 1.0).chassis.position
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 0, seconds = 0.0, pressed = none_taken, readings = NONE_HELD, scripted = none))
+    assert(driven_car::poses_at(&subject.driven, 1.0).chassis.position == still, "a frame of no step moved the car")
+
+    let first = taken_by_a_frame_of(&mut pending, 1)
+    assert(first.reset and not pending.reset, "the step does not take the press, or leaves it behind")
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 1, seconds = 0.004, pressed = first, readings = NONE_HELD, scripted = none))
+    assert(driven_car::speed(&subject.driven) < 0.5, "the press put nothing back")
+
+    let again = taken_by_a_frame_of(&mut pending, 1)
+    assert(not again.reset and not again.restart, "the press was taken twice")
+    course_world::destroy(game.world)
+}
+
 // A placement snaps the chase camera behind the car at once, from wherever the player turned it, and leaves the camera
 // shown as it was; a frame with no press leaves the viewer as it was.
 #alloc fn test_a_placement_snaps_the_chase_camera_behind_the_car_from_a_turned_view() {
@@ -277,11 +316,13 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
     let turned     = camera_rig::Chase(heading = behind_now.heading + 1.0, turn = 3.0, pitch = behind_now.pitch, distance = behind_now.distance)
     let viewer     = camera_rig::Viewer(shown = opened.shown, free = opened.free, chase = turned, orbit = opened.orbit)
     let mut subject = pilot_of(&game, 0.0)
-    let quiet = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 0, seconds = 0.01, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none))
+    // one step, as the program's frames take them
+    let quiet = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 1, seconds = 0.01, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none))
     assert(quiet.chase == turned, "with no press the camera is where it was")
     for placing in [RESET, RESTART] {
-        let snapped = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 0, seconds = 0.01, pressed = placing, readings = NONE_HELD, scripted = none))
-        let behind  = camera_rig::Chase.behind(shown.tunings.chase, driven_car::poses_at(&subject.driven, 0.0).chassis)
+        let snapped = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 1, seconds = 0.01, pressed = placing, readings = NONE_HELD, scripted = none))
+        // behind the car where the placement put it: the pose before the frame's one step, at alpha 0
+        let behind = camera_rig::Chase.behind(shown.tunings.chase, driven_car::poses_at(&subject.driven, 0.0).chassis)
         assert(snapped.chase == behind and snapped.chase != turned, "the camera is put behind the car at once")
         assert(snapped.shown == camera_rig::Shown.Orbit, "the camera shown is the one it was")
     }

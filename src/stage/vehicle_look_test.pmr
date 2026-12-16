@@ -113,11 +113,20 @@ fn chassis_pose() -> body_pose::BodyPose {
     return body_pose::BodyPose(position = vecmath::Vec3(5.0, 0.2, -3.0), rotation = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.7))
 }
 
-fn wheel_pose(steer: f32, spin: f32) -> body_pose::BodyPose {
+// The pose of the wheel standing `shift` metres along x from the first, so that no two wheels share one.
+fn wheel_pose(steer: f32, spin: f32, shift: f32) -> body_pose::BodyPose {
     let steered = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, steer)
     let spun    = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, spin)
-    return body_pose::BodyPose(position = vecmath::Vec3(5.4, 0.7, -1.0), rotation = steered * spun)
+    return body_pose::BodyPose(position = vecmath::Vec3(5.4 + shift, 0.7, -1.0), rotation = steered * spun)
 }
+
+// The four wheels' poses, each its own: steered and spun by `steer` and `spin` plus its index's own.
+fn wheel_poses(steer: f32, spin: f32) -> [car::WHEELS]body_pose::BodyPose {
+    return [wheel_pose(steer, spin, 0.0), wheel_pose(steer + 0.1, spin + 0.2, 1.5), wheel_pose(steer + 0.2, spin + 0.4, 3.0), wheel_pose(steer + 0.3, spin + 0.6, 4.5)]
+}
+
+// The fittings of the fixture's wheels with the one it has at the third, so a part is drawn by a wheel that is not the first.
+let THIRD_WHEEL: [car::WHEELS]Str = ["unfitted_0", "unfitted_1", "hub", "unfitted_3"]
 
 // The matrix a piece is drawn by, which the stage composes from its body's pose and its part's place: a point of a road
 // wheel's part lands at the wheel's position and turns with the wheel's rotation, about the hub, whatever the chassis does;
@@ -126,22 +135,28 @@ fn wheel_pose(steer: f32, spin: f32) -> body_pose::BodyPose {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = fixture(&mut allocator)
-    let shown   = pieces_at(&mut allocator, &vehicle, FIXTURE_WHEELS)
-    let wheel   = wheel_pose(STEER, SPIN)
-    let other   = wheel_pose(STEER, 0.0)
-    let unmoved = [placed(wheel), placed(wheel), placed(wheel), placed(wheel)]
-    let tilted  = chassis_pose()
-    let chassis = placed(tilted)
-    let corner  = vecmath::Vec3(0.3, 1.0, 0.5)
+    // the fixture's wheel is the third, and the four wheels' poses are four: the part is drawn by the third alone
+    let shown = pieces_at(&mut allocator, &vehicle, THIRD_WHEEL)
+    assert(shown[2].wheel == some(2))
+    let spun     = wheel_poses(STEER, SPIN)
+    let straight = wheel_poses(STEER, 0.0)
+    let wheel    = spun[2]
+    let unmoved  = [placed(spun[0]), placed(spun[1]), placed(spun[2]), placed(spun[3])]
+    let tilted   = chassis_pose()
+    let chassis  = placed(tilted)
+    let corner   = vecmath::Vec3(0.3, 1.0, 0.5)
     // the wheel's part, model point `corner`, is at `corner` from the hub of the wheel's body, turned as it is
     let drawn = vecmath::transform_point(drawn_at(shown[2], chassis, unmoved), corner)
-    assert(near(drawn, wheel.position + vecmath::rotate(wheel.rotation, corner)))
+    assert(near(drawn, wheel.position + vecmath::rotate(wheel.rotation, corner)), "the part is not drawn by the third wheel")
+    for other in [0, 1, 3] {
+        assert(not near(drawn, spun[other].position + vecmath::rotate(spun[other].rotation, corner)), "wheel ${other} draws as the third does")
+    }
     // steered and spun apart: the axle stays put under spin, and steering turns it about the up
     let axle    = vecmath::Vec3(0.5, 0.0, 0.0)
     let along   = vecmath::transform_point(drawn_at(shown[2], chassis, unmoved), axle)
-    let steered = vecmath::transform_point(drawn_at(shown[2], chassis, [placed(other), placed(other), placed(other), placed(other)]), axle)
+    let steered = vecmath::transform_point(drawn_at(shown[2], chassis, [placed(straight[0]), placed(straight[1]), placed(straight[2]), placed(straight[3])]), axle)
     assert(near(along, steered), "spinning moves a point on the axle")
-    assert(near(along - wheel.position, vecmath::Vec3(0.5 * f32(cos(STEER)), 0.0, -0.5 * f32(sin(STEER)))), "steering turns the axle about the up")
+    assert(near(along - wheel.position, vecmath::rotate(vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, STEER + 0.2), axle)), "steering turns the axle about the up")
     // the chassis does not move the wheel's part, and every other part is drawn by the chassis
     let elsewhere = placed(body_pose::BodyPose(position = vecmath::Vec3(-40.0, 3.0, 8.0), rotation = vecmath::Quat.identity()))
     assert(near(vecmath::transform_point(drawn_at(shown[2], elsewhere, unmoved), corner), drawn))

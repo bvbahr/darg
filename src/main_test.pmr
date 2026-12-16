@@ -392,6 +392,11 @@ let DRIVEN_STEPS = 120
 // where it was launched fails.
 let MOVED_LEAST: f32 = 0.1
 
+// How near the middle of the viewport, in normalized device coordinates (the viewport is 2 across), the orbit view's
+// centre of the moved car falls, and how far from it the launch's centre must fall to tell the two apart.
+let ORBIT_CENTRED_WITHIN: f32 = 0.005
+let ORBIT_APART_LEAST: f32    = 0.02
+
 // The share of the frame the driven car covers in the chase view and in the orbit view, bounded from both sides: a car
 // drawn at none of its parts, or at the wrong body so that it floats off or sinks into the road, covers less, and one
 // drawn huge or everywhere covers more.
@@ -481,6 +486,15 @@ let CAR_SHARE_MOST  = 0.15
         let camera = camera_of(seen, &shown, content, car.chassis, frame)
         let drawn  = Drawn(view = &view, frame = frame, camera = camera, car = car, targets = poses)
         let centre = pixel_of(vecmath::project(camera.view_projection, shown.centre_at(car.chassis)), frame)
+        if seen.shown == camera_rig::Shown.Orbit {
+            // The orbit camera turns about the moved car's centre, whichever camera `camera_of` was to pick: the centre
+            // projects to the middle of the viewport, and the centre where the car was launched does not, so a chase
+            // camera standing in for it, or an orbit about the launch, fails.
+            let now      = vecmath::project(camera.view_projection, shown.centre_at(car.chassis))
+            let launched = vecmath::project(camera.view_projection, shown.centre_at(drove.from.chassis))
+            assert(abs(now.x) < ORBIT_CENTRED_WITHIN and abs(now.y) < ORBIT_CENTRED_WITHIN, "orbit: the moved car's centre projects to ${now.x}, ${now.y}, not the viewport's middle")
+            assert(abs(launched.x) > ORBIT_APART_LEAST or abs(launched.y) > ORBIT_APART_LEAST, "orbit: the launch centre projects to ${launched.x}, ${launched.y}, too near the middle to tell the car's move")
+        }
         mut road_arena.free_all()
         mut capture_arena.free_all()
         let mut road_allocator = mut road_arena.allocator()

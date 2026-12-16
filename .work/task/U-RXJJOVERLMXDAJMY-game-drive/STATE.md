@@ -50,6 +50,7 @@ TODO
 - tools/pomar test src: 905 passed, 0 failed; tools/smoke ok (incl. -start s5a_cruise_60 -handbrake 1); test_gl_the_chase_view_draws_the_driven_car: the car differs from the empty frame in 5.4% of the pixels, bounded 2% to 15%
 - game_test (src/assets): the 4x4 on the real course at the shipped rate drives forward along the start's heading with all four wheels grounded; every body at alpha 0.5 lies between its two steps (chassis and wheels moved, rotation half the arc), front wheels drawn at the joint's steering angle, rear at none, all spun; reset puts the five bodies back within 2 mm at rest and restart launches at 16.7 m/s; the handbrake slows more than coasting. rig::DERIVE_BYTES set to 32 KB from the measured 21 KB, held by test_the_rig_derives_in_the_bytes_asked_for. Full suite 910 passed, 0 failed; tools/check, tools/smoke clean.
 - Review round 1: placement resolved before the first step's command (pilot_test, both placements, held and released, 4-step frame); presses never taken under a script; orbit framebuffer test moves the car; wheel parts' composition tested with signed steering; whole 44.7 MB load overwritten, chassis left borrowed fails it; real-pack fittings test in src/assets; -start and -handbrake options tested. Checks: tools/check 0, tools/pomar test src 918 passed 0 failed, tools/smoke 6 passed.
+- Review round 2: orbit framebuffer test asserts the moved car's centre at the viewport middle and the launch centre apart; distinct wheel poses at a nonzero wheel index; pending press carried through zero-step and one-step frames; camera placement at one step. tools/check 0, tests 919 passed 0 failed, smoke 6 passed.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -58,9 +59,8 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning (toolchain/dev friction): a test file's helpers are shared by its package's other test files, so deleting a test file (shapes_test) silently removed helpers another used; move helpers with the code they test. Correctness: a first interpolation test passed with the chassis unblended because the car barely moved between steps; assert each body moved before comparing its blend. FFI/perf/Box3D separation: no change; the rig now clones what it keeps so the load arena can be freed, derive costs 21 KB.
+- [ ] learning (toolchain/dev friction): a test file's helpers are not shared with any other test file, and the one time they seemed to be (deleting shapes_test silently removed helpers another used) the coupling was accidental; a helper two test files need lives in a pub fixture module (assets/game_fixture), and the frame's logic lives in src/drive/pilot so a test drives it without devices or a clock. Correctness: a first interpolation test passed with the chassis unblended because the car barely moved between steps; assert each body moved before comparing its blend. FFI/perf/Box3D separation: no change; the rig now clones what it keeps so the load arena can be freed, derive costs 21 KB.
 - [ ] Decision: a scripted run drives in every view and takes no press from a device, while devices drive only in Chase (DESIGN 2 says why); the lead's call, tested on the effective command in src/assets/pilot_test.pmr.
-- [ ] Learning: test files share no helpers, so a helper two test files need lives in a pub fixture module (assets/game_fixture); the frame's logic lives in src/drive/pilot so a test can drive it without devices or a clock.
 
 ## Log
 - 2026-12-16 initialized
