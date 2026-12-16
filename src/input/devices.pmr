@@ -1,15 +1,19 @@
-// The devices as SDL3 sees them: the keyboard through its key state, and one gamepad, opened when it is plugged
-// in and dropped when it is pulled out. They are read here and nowhere else, and handed on as bindings::Readings.
+// The devices as SDL3 sees them: the keyboard through its key state and its presses, the mouse through its look
+// button, its motion and its wheel, and one gamepad, opened when it is plugged in and dropped when it is pulled
+// out. They are read here and nowhere else, and handed on as bindings::Readings to drive and as
+// camera_rig::Readings to fly the free camera.
 //
 // SDL has one queue for every event, and this is the one place that drains it: the window's own poll would
 // swallow the gamepad's arrivals and departures.
 import "vendor/sdl3"
+import "camera_rig/camera_rig"
 import "content/controls"
+import "content/free_camera"
 import "input/bindings"
 
-// A name in the controls document that SDL has no key or gamepad axis for.
+// A name in the controls or the camera document that SDL has no key, gamepad axis or button, or mouse button for.
 pub error UnknownName {
-    action: Str,   // keys.forward, gamepad.steer, ...
+    action: Str,   // keys.forward, gamepad.steer, camera keys.home, ...
     name:   Str,
 }
 
@@ -33,21 +37,82 @@ struct Axes {
     brake:      i32,
 }
 
-// The controls document as SDL's codes.
+// The free camera's keys, held or pressed, as scancodes.
+struct CameraKeys {
+    forward:        Array[i32],
+    back:           Array[i32],
+    left:           Array[i32],
+    right:          Array[i32],
+    rise:           Array[i32],
+    sink:           Array[i32],
+    fast:           Array[i32],
+    home:           Array[i32],
+    previous_start: Array[i32],
+    next_start:     Array[i32],
+    follow:         Array[i32],
+    switch:         Array[i32],
+}
+
+// The free camera's gamepad axes and buttons, and the mouse button held to look, as SDL's codes.
+struct CameraPad {
+    move_x: i32,
+    move_y: i32,
+    look_x: i32,
+    look_y: i32,
+    rise:   i32,
+    sink:   i32,
+    fast:   i32,   // buttons
+    switch: i32,
+    look:   u8,    // the mouse button
+}
+
+// The controls and the camera documents as SDL's codes.
 pub struct Bound {
-    keys: Keys,
-    axes: Axes,
+    keys:   Keys,
+    axes:   Axes,
+    camera: CameraKeys,
+    pad:    CameraPad,
 }
 
-// The bound keys and axes, and the gamepad in use if one is plugged in.
+// What happened since the last pump that a held state does not show: presses, the mouse's motion while its look
+// button is held, and the wheel's whole notches.
+struct Since {
+    home:           bool,
+    previous_start: bool,
+    next_start:     bool,
+    follow:         bool,
+    switch:         bool,
+    mouse_dx:       f32,
+    mouse_dy:       f32,
+    wheel:          int,
+}
+
+let NOTHING_SINCE = Since(
+    home           = false,
+    previous_start = false,
+    next_start     = false,
+    follow         = false,
+    switch         = false,
+    mouse_dx       = 0.0,
+    mouse_dy       = 0.0,
+    wheel          = 0,
+)
+
+// The bound codes, the gamepad in use if one is plugged in, and what the last pump saw happen.
 pub own struct Devices {
-    bound: Bound,
-    pad:   ?*u8,
+    bound:   Bound,
+    pad:     ?*u8,
+    since:   Since,
+    looking: bool,   // the mouse's look button is held
+    held:    bool,   // the pointer is held in the window for looking, as hold_pointer last left it
+    wheel:   f32,    // the wheel's turn not yet a whole notch
 }
 
-// Looks up the names in `named` in SDL's tables, which needs no part of SDL started.
+// Looks up the names in `named` and `camera` in SDL's tables, which needs no part of SDL started.
 // cost: allocates the codes and the names' C copies in allocator
-pub fn Bound.resolve(allocator: *mut mem::Allocator, named: controls::Controls) -> Bound | UnknownName {
+pub fn Bound.resolve(allocator: *mut mem::Allocator, named: controls::Controls, camera: free_camera::FreeCamera) -> Bound | UnknownName {
+    let keys = camera.keys
+    let pad  = camera.gamepad
     return Bound(
         keys = Keys(
             forward = scancodes(mut allocator, "keys.forward", named.keys.forward) orelse return,
@@ -61,6 +126,31 @@ pub fn Bound.resolve(allocator: *mut mem::Allocator, named: controls::Controls) 
             accelerate = axis(mut allocator, "gamepad.accelerate", named.gamepad.accelerate) orelse return,
             brake      = axis(mut allocator, "gamepad.brake", named.gamepad.brake) orelse return,
         ),
+        camera = CameraKeys(
+            forward        = scancodes(mut allocator, "camera keys.forward", keys.forward) orelse return,
+            back           = scancodes(mut allocator, "camera keys.back", keys.back) orelse return,
+            left           = scancodes(mut allocator, "camera keys.left", keys.left) orelse return,
+            right          = scancodes(mut allocator, "camera keys.right", keys.right) orelse return,
+            rise           = scancodes(mut allocator, "camera keys.rise", keys.rise) orelse return,
+            sink           = scancodes(mut allocator, "camera keys.sink", keys.sink) orelse return,
+            fast           = scancodes(mut allocator, "camera keys.fast", keys.fast) orelse return,
+            home           = scancodes(mut allocator, "camera keys.home", keys.home) orelse return,
+            previous_start = scancodes(mut allocator, "camera keys.previous_start", keys.previous_start) orelse return,
+            next_start     = scancodes(mut allocator, "camera keys.next_start", keys.next_start) orelse return,
+            follow         = scancodes(mut allocator, "camera keys.follow", keys.follow) orelse return,
+            switch         = scancodes(mut allocator, "camera keys.switch", keys.switch) orelse return,
+        ),
+        pad = CameraPad(
+            move_x = axis(mut allocator, "camera gamepad.move_x", pad.move_x) orelse return,
+            move_y = axis(mut allocator, "camera gamepad.move_y", pad.move_y) orelse return,
+            look_x = axis(mut allocator, "camera gamepad.look_x", pad.look_x) orelse return,
+            look_y = axis(mut allocator, "camera gamepad.look_y", pad.look_y) orelse return,
+            rise   = axis(mut allocator, "camera gamepad.rise", pad.rise) orelse return,
+            sink   = axis(mut allocator, "camera gamepad.sink", pad.sink) orelse return,
+            fast   = button(mut allocator, "camera gamepad.fast", pad.fast) orelse return,
+            switch = button(mut allocator, "camera gamepad.switch", pad.switch) orelse return,
+            look   = mouse_button("camera mouse.look", camera.mouse.look) orelse return,
+        ),
     )
 }
 
@@ -71,21 +161,50 @@ pub #alloc fn Devices.open(allocator: *mut mem::Allocator, bound: Bound) -> own 
     if not (#alloc #unsafe sdl3::init_sub_system(sdl3::INIT_GAMEPAD)) {
         return sdl3::OpenFailed(reason = sdl3::error_str(mut allocator))
     }
-    return Devices(bound = bound, pad = none)
+    return Devices(bound = bound, pad = none, since = NOTHING_SINCE, looking = false, held = false, wheel = 0.0)
 }
 
 // Drains SDL's events: opens a gamepad plugged in while none is in use, moves to another when the one in use is
-// pulled out, and says whether the window was closed or a quit key pressed.
+// pulled out, notes what happened for camera_readings, and says whether the window was closed or a quit key
+// pressed.
 pub #alloc fn pump(devices: *mut Devices) -> Wish {
     let mut wish  = Wish.Play
     let mut event = sdl3::Event.new()
+    set devices.since = NOTHING_SINCE
     while sdl3::poll(&mut event) {
         if sdl3::event_type(&event) == {
             sdl3::EVENT_QUIT     => set wish = Wish.Quit
             sdl3::EVENT_KEY_DOWN => {
-                if not sdl3::key_repeat(&event) and devices.bound.keys.quit.contains(sdl3::key_scancode(&event)) {
-                    set wish = Wish.Quit
+                if not sdl3::key_repeat(&event) {
+                    let scancode = sdl3::key_scancode(&event)
+                    if devices.bound.keys.quit.contains(scancode) {
+                        set wish = Wish.Quit
+                    }
+                    mut devices.note_key(scancode)
                 }
+            }
+            sdl3::EVENT_GAMEPAD_BUTTON_DOWN => {
+                if i32(sdl3::gamepad_button_button(&event)) == devices.bound.pad.switch {
+                    set devices.since.switch = true
+                }
+            }
+            sdl3::EVENT_MOUSE_BUTTON_DOWN, sdl3::EVENT_MOUSE_BUTTON_UP => {
+                if sdl3::button_button(&event) == devices.bound.pad.look {
+                    set devices.looking = sdl3::button_down(&event)
+                }
+            }
+            sdl3::EVENT_MOUSE_MOTION => {
+                if devices.looking {
+                    set devices.since.mouse_dx += sdl3::motion_xrel(&event)
+                    set devices.since.mouse_dy += sdl3::motion_yrel(&event)
+                }
+            }
+            sdl3::EVENT_MOUSE_WHEEL => {
+                let away: f32 = if sdl3::wheel_direction(&event) == sdl3::MOUSEWHEEL_FLIPPED then -1.0 else 1.0
+                set devices.wheel += sdl3::wheel_y(&event) * away
+                let notches = int(devices.wheel)   // whole notches, towards zero
+                set devices.since.wheel += notches
+                set devices.wheel -= f32(notches)
             }
             sdl3::EVENT_GAMEPAD_ADDED => {
                 if devices.pad == none {
@@ -99,7 +218,15 @@ pub #alloc fn pump(devices: *mut Devices) -> Wish {
     return wish
 }
 
-// What the keys and the gamepad hold now.
+// Holds the pointer in `window` while the mouse's look button is held, hidden and free of the window's edges so
+// the mouse turns the camera as far as it moves, and lets it go again once the button is let go.
+pub fn hold_pointer(devices: *mut Devices, window: *sdl3::GlWindow) {
+    if devices.held == devices.looking then return
+    let _ = #unsafe sdl3::set_window_relative_mouse_mode(window.win, devices.looking)
+    set devices.held = devices.looking
+}
+
+// What the keys and the gamepad hold now, to drive.
 pub fn readings(devices: *Devices) -> bindings::Readings {
     let keys = devices.bound.keys
     let axes = devices.bound.axes
@@ -118,6 +245,50 @@ pub fn readings(devices: *Devices) -> bindings::Readings {
         set readings.brake      = share(#unsafe sdl3::get_gamepad_axis(pad, axes.brake))
     }
     return readings
+}
+
+// What the keys, the mouse and the gamepad hold now, and what was pressed and turned since the last pump, to fly
+// the free camera. A stick's y is SDL's flipped, so forward and up are positive.
+pub fn camera_readings(devices: *Devices) -> camera_rig::Readings {
+    let keys  = devices.bound.camera
+    let since = devices.since
+    let mut readings = camera_rig::Readings.idle()
+    set readings.forward        = any_down(keys.forward)
+    set readings.back           = any_down(keys.back)
+    set readings.left           = any_down(keys.left)
+    set readings.right          = any_down(keys.right)
+    set readings.rise           = any_down(keys.rise)
+    set readings.sink           = any_down(keys.sink)
+    set readings.fast           = any_down(keys.fast)
+    set readings.mouse_dx       = since.mouse_dx
+    set readings.mouse_dy       = since.mouse_dy
+    set readings.wheel          = since.wheel
+    set readings.home           = since.home
+    set readings.previous_start = since.previous_start
+    set readings.next_start     = since.next_start
+    set readings.follow         = since.follow
+    set readings.switch         = since.switch
+    if let pad = devices.pad {
+        let codes                 = devices.bound.pad
+        set readings.move_x       = share(#unsafe sdl3::get_gamepad_axis(pad, codes.move_x))
+        set readings.move_y       = -share(#unsafe sdl3::get_gamepad_axis(pad, codes.move_y))
+        set readings.look_x       = share(#unsafe sdl3::get_gamepad_axis(pad, codes.look_x))
+        set readings.look_y       = -share(#unsafe sdl3::get_gamepad_axis(pad, codes.look_y))
+        set readings.rise_trigger = share(#unsafe sdl3::get_gamepad_axis(pad, codes.rise))
+        set readings.sink_trigger = share(#unsafe sdl3::get_gamepad_axis(pad, codes.sink))
+        set readings.fast         = readings.fast or (#unsafe sdl3::get_gamepad_button(pad, codes.fast))
+    }
+    return readings
+}
+
+// Notes a key pressed, not repeated, for the camera's jumps and its switch.
+fn note_key(devices: *mut Devices, scancode: i32) {
+    let keys                         = devices.bound.camera
+    set devices.since.home           = devices.since.home or keys.home.contains(scancode)
+    set devices.since.previous_start = devices.since.previous_start or keys.previous_start.contains(scancode)
+    set devices.since.next_start     = devices.since.next_start or keys.next_start.contains(scancode)
+    set devices.since.follow         = devices.since.follow or keys.follow.contains(scancode)
+    set devices.since.switch         = devices.since.switch or keys.switch.contains(scancode)
 }
 
 // Lets the gamepad go and stops SDL's gamepad support. Close the devices before the window, which shuts SDL
@@ -184,4 +355,27 @@ fn axis(allocator: *mut mem::Allocator, action: Str, name: Str) -> i32 | Unknown
         return UnknownName(action = action, name = name)
     }
     return code
+}
+
+// The gamepad button SDL names `name`, bound to `action`.
+// cost: allocates the name's C copy in allocator
+fn button(allocator: *mut mem::Allocator, action: Str, name: Str) -> i32 | UnknownName {
+    let code = #unsafe sdl3::get_gamepad_button_from_string(name.to_cstr(mut allocator).ptr())
+    if code == sdl3::GAMEPAD_BUTTON_INVALID {
+        return UnknownName(action = action, name = name)
+    }
+    return code
+}
+
+// The mouse button named `name`, bound to `action`. SDL names no mouse button, so these are its constants'.
+fn mouse_button(action: Str, name: Str) -> u8 | UnknownName {
+    let code = if name == {
+        "left"   => sdl3::BUTTON_LEFT
+        "middle" => sdl3::BUTTON_MIDDLE
+        "right"  => sdl3::BUTTON_RIGHT
+        "x1"     => sdl3::BUTTON_X1
+        "x2"     => sdl3::BUTTON_X2
+        else     => return UnknownName(action = action, name = name)
+    }
+    return #cast(u8, code)
 }

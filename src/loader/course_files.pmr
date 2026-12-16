@@ -6,6 +6,10 @@ import "loader/documents"
 // Why a course could not be loaded: it was refused as content, or a file was too long.
 pub error CourseLoadError = course::CourseError | documents::TooLong
 
+// The bytes loading the shipped course takes, measured, not bounded: what a course's parts assemble to grows with
+// its repeats and its hulls. The shipped course takes 1.3 MB, and its test loads it in these.
+pub let LOAD_BYTES = 4 * mem::MB
+
 // The course in `folder`, which holds course.json and the parts it names, whose home pose the free camera, held to
 // `pitch_limit_deg`, can have. A file that cannot be read is refused naming it, as the content's own refusals do.
 pub fn load_course(allocator: *mut mem::Allocator, folder: Str, pitch_limit_deg: f32) -> course::Course | CourseLoadError {

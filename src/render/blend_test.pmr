@@ -28,9 +28,10 @@ import "vendor/sdl3"
     let own screen   = #alloc Mesh.upload(screen_square())
     let frame = Frame(width = 16, height = 16)
     let view  = View(
-        sky    = Colour.linear(vecmath::Vec4(0.0, 0.0, 0.0, 1.0)),
-        camera = Camera(view_projection = vecmath::Mat4.identity()),
-        light  = Light(towards = vecmath::AXIS_Z, ambient = 1.0),
+        sky     = Colour.linear(vecmath::Vec4(0.0, 0.0, 0.0, 1.0)),
+        camera  = Camera(view_projection = vecmath::Mat4.identity(), far = 10.0),   // the square 1 ahead
+        light   = Light(towards = vecmath::AXIS_Z, ambient = 1.0),
+        checker = Checker(cell = 1.0, shade = 0.0),
     )
     let mut list = DrawList.with_cap(&mut allocator, 1)
     mut list.add(&screen, vecmath::Mat4.identity(), Colour.linear(vecmath::Vec4(1.0, 1.0, 1.0, 0.5)))
