@@ -90,19 +90,50 @@ fn brakes_by_the_pedal(r: rig::Rig) {
     let fine_trace = scenario::run_held(fine, FULL_BRAKE, 2.5);
     harness::within("W3.2 largest front wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.1);
     harness::within("W3.2 largest rear wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, 0.1);
+    // Which wheels lock, and which way an unlocked one errs: each wheel's spin against the road's, signed,
+    // 1 rolling, 0 locked, below 0 turning backwards.
+    for i in rig::CORNERS {
+        let coarse = spin_ratios(trace, r, i);
+        let game = spin_ratios(fine_trace, r, i);
+        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's least spin as a share of v / R, 60 Hz"), coarse.x);
+        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, 60 Hz"), coarse.y);
+        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's least spin as a share of v / R, the game's step"), game.x);
+        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, the game's step"), game.y);
+    }
+}
+
+// Whether `sample` is in the part of a stop where the wheels' spin is read: past the pedal's first blow and
+// still moving.
+fn braking(sample: scenario::Sample) -> bool {
+    return sample.time >= 0.3 && motion::speed(sample) > 1.0;
+}
+
+// Wheel `i`'s spin as a share of the road's, signed.
+fn spin_ratio(sample: scenario::Sample, r: rig::Rig, i: i64) -> f32 {
+    return sample.wheels[i].spin_speed * r.corners[i].tyre.radius / motion::speed(sample);
 }
 
 // The largest lag of the spin of the wheels from `first` up to `end` behind the road's.
 fn spin_lag(trace: scenario::Sample[:], r: rig::Rig, first: i64, end: i64) -> f32 {
     var worst: f32 = 0.0;
     for sample in trace {
-        if sample.time >= 0.3 && motion::speed(sample) > 1.0 {
-            for i in first..end {
-                worst = max(worst, abs(sample.wheels[i].spin_speed * r.corners[i].tyre.radius / motion::speed(sample) - 1.0));
-            }
+        if braking(sample) {
+            for i in first..end { worst = max(worst, abs(spin_ratio(sample, r, i) - 1.0)); }
         }
     }
     return worst;
+}
+
+// The least and most of wheel `i`'s signed spin ratio while braking.
+fn spin_ratios(trace: scenario::Sample[:], r: rig::Rig, i: i64) -> float2 {
+    var range = float2 { 100.0, -100.0 };
+    for sample in trace {
+        if braking(sample) {
+            let ratio = spin_ratio(sample, r, i);
+            range = float2 { min(range.x, ratio), max(range.y, ratio) };
+        }
+    }
+    return range;
 }
 
 fn brakes_by_the_handbrake(r: rig::Rig) {

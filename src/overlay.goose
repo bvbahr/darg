@@ -24,7 +24,6 @@ let WIDTH = 360;
 let HEIGHT = 500;
 let MARGIN = 10;
 let KMH_PER_MS: f32 = 3.6;
-let CORNER_NAMES = ["front left", "front right", "rear left", "rear right"];
 
 struct Overlay { ui: ui::Context, shown: bool }
 
@@ -62,7 +61,7 @@ fn draw(o: Overlay, s: sim::Sim&, cmd: command::Command, files: const u8[:], rel
             let rest = car.corners[i].spring.rest_travel;
             // Travel up from the spring-free hub, less the travel at rest: bump positive, droop negative.
             let travel = states[i].travel - rest;
-            line(c, str(CORNER_NAMES[i], pad_to(CORNER_NAMES[i], 13), if states[i].grounded { "ground " } else { "air    " },
+            line(c, str(rig::CORNER_NAMES[i], pad_to(rig::CORNER_NAMES[i], 13), if states[i].grounded { "ground " } else { "air    " },
                         "   ", fixed(travel * 1000.0, 0), " mm"));
         }
         line(c, "");

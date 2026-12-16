@@ -27,6 +27,7 @@ let FRONT_RIGHT = 1;
 let REAR_LEFT = 2;
 let REAR_RIGHT = 3;
 let CORNERS = 4;
+let CORNER_NAMES = ["front left", "front right", "rear left", "rear right"];
 
 // The most torque points and forward gears a rig holds: skelly's 4x4 has 5 of each.
 let MAX_CURVE = 16;

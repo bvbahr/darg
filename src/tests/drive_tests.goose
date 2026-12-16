@@ -30,6 +30,13 @@ let TRACTION_TORQUE: f32 = 2760.0;
 let PULL_AWAY_SECONDS: f32 = 0.4;
 let ROAD_SPEED:        f32 = 25.0;
 let ROAD_SECONDS:      f32 = 3.0;
+// Skelly's numbers for the 4x4's drive (classic_4x4_golden.json), worked by hand rather than read through
+// the rig: the curve's torque at idle, first's and reverse's ratios, the final drive and each wheel's share.
+let IDLE_TORQUE:   f32 = 280.0;
+let FIRST_RATIO:   f32 = 2.9;
+let REVERSE_RATIO: f32 = 2.6;
+let FINAL_DRIVE:   f32 = 3.5;
+let WHEEL_SHARE:   f32 = 0.25;
 
 fn run() {
     let r = fixtures::the_4x4();
@@ -199,8 +206,9 @@ fn drives_by_its_numbers(r: rig::Rig) {
     let command = car::wheel_command(s.car, rig::REAR_LEFT, back, 0.0, 0.0);
     harness::check("W2.4 a reversing throttle puts the gearbox in reverse", s.car.gear == car::REVERSE);
     harness::near("W2.4 reverse drives the wheel back towards the redline, rad/s", command.spin_speed,
-                  -5200.0 / car::RPM_PER_RADIAN_PER_SECOND / (2.6 * 3.5), 0.001);
-    harness::near("W2.4 reverse's torque at the wheel from a standstill, N m", command.spin_torque, 280.0 * 2.6 * 3.5 * 0.25, 0.001);
+                  -5200.0 / car::RPM_PER_RADIAN_PER_SECOND / (REVERSE_RATIO * FINAL_DRIVE), 0.001);
+    harness::near("W2.4 reverse's torque at the wheel from a standstill, N m", command.spin_torque,
+                  IDLE_TORQUE * REVERSE_RATIO * FINAL_DRIVE * WHEEL_SHARE, 0.001);
 }
 
 // The 4x4's engine from a standstill: first gear, the clutch holding the engine at idle, so each wheel
@@ -211,8 +219,7 @@ fn pulls_away_in_first(r: rig::Rig) {
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
     let d = r.drive;
-    let c = r.corners[rig::FRONT_LEFT];
-    let torque = car::engine_torque(d, d.idle) * d.ratios[0] * c.final_drive * c.drive_share;
+    let torque = IDLE_TORQUE * FIRST_RATIO * FINAL_DRIVE * WHEEL_SHARE;
     let a = theory::drive_acceleration(r, torque, s.config.gravity);
     let measured = motion::speed(motion::at_time(trace, PULL_AWAY_SECONDS)) / PULL_AWAY_SECONDS;
     harness::measure("W2.4 predicted acceleration in first at idle torque", a);

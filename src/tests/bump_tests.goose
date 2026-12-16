@@ -100,14 +100,14 @@ fn crossed(r: rig::Rig, trace: scenario::Sample[:]) -> bool {
 }
 
 // What the car did over a run, checked the same for every ridge and slab: every sampled state finite, the
-// chassis upright by its up vector, no wheel in contact with its chassis, and the deepest a wheel's sphere
-// is inside any of the chassis's boxes, which is what proves the wheel-and-chassis filter has something to
-// do in this run.
-struct Whole { finite: bool, lean: f32, touched: bool, in_chassis: f32, separation: f32 }
+// chassis upright by its up vector, no wheel in contact with its chassis, and the deepest each wheel's
+// sphere is inside any of the chassis's boxes, which is what proves the wheel-and-chassis filter has
+// something to do for that wheel in this run.
+struct Whole { finite: bool, lean: f32, touched: bool, in_chassis: f32[rig::CORNERS], separation: f32 }
 
 fn whole(r: rig::Rig, trace: scenario::Sample[:]) -> Whole {
     let boxes = fixtures::chassis_boxes();
-    var w = Whole { finite: true, lean: 0.0, touched: false, in_chassis: -100.0, separation: 0.0 };
+    var w = Whole { finite: true, lean: 0.0, touched: false, in_chassis: [-100.0 as f32; rig::CORNERS], separation: 0.0 };
     for sample in trace {
         w.finite = w.finite && motion::finite(sample);
         w.lean = max(w.lean, motion::lean_degrees(sample.at));
@@ -115,10 +115,19 @@ fn whole(r: rig::Rig, trace: scenario::Sample[:]) -> Whole {
             let state = sample.wheels[i];
             w.touched = w.touched || state.touches_chassis;
             w.separation = max(w.separation, state.linear_separation);
-            w.in_chassis = max(w.in_chassis, motion::depth_in_chassis(boxes, sample, state.hub, r.corners[i].tyre.radius));
+            w.in_chassis[i] = max(w.in_chassis[i], motion::depth_in_chassis(boxes, sample, state.hub, r.corners[i].tyre.radius));
         }
     }
     return w;
+}
+
+// The filter has work for every wheel: each tyre's sphere overlaps the boxes of its hub and axle at some
+// point of the run, and no contact comes of it.
+fn overlaps_each_tyre(w: Whole, name: const u8[:]) {
+    for i in rig::CORNERS {
+        harness::within(str("W6.2 deepest the ", rig::CORNER_NAMES[i], " tyre's sphere is inside a chassis box, ", name),
+                        w.in_chassis[i], 0.0, 100.0);
+    }
 }
 
 // The design's bound on the chassis's lean over any ridge or slab.
@@ -130,7 +139,6 @@ fn check_whole(r: rig::Rig, trace: scenario::Sample[:], name: const u8[:], separ
     harness::within(str("W6 largest lean of the chassis' up in degrees, ", name), w.lean, 0.0, MAX_LEAN);
     harness::check(str("W6 no wheel touches the chassis, ", name), !w.touched);
     harness::within(str("W6 largest joint separation, ", name), w.separation, 0.0, separation);
-    harness::measure(str("W6 deepest a tyre's sphere is inside a chassis box, ", name), w.in_chassis);
     return w;
 }
 
@@ -209,27 +217,22 @@ fn hits_the_bump_stop(r: rig::Rig, rest: scenario::Sample) {
     harness::check("W6.2 the car crossed the ridge at 6 m/s", crossed(r, slow));
     harness::within("W6.2 finding: largest peak travel at 6 m/s over any wheel's own upper limit", over_upper(r, peak_travel(slow)), -100.0, STOP_OVERSHOOT);
     harness::within("W6.2 hub's rise at 6 m/s: the car is thrown up by", peak_hub_rise(slow, rest)[rig::FRONT_LEFT], BIG_RIDGE, 0.5);
-    let w = check_whole(r, slow, "6 m/s over the big ridge", 0.03);
-    harness::within("W6.2 deepest a tyre's sphere is inside a chassis box, 6 m/s", w.in_chassis, 0.0, 100.0);
+    overlaps_each_tyre(check_whole(r, slow, "6 m/s over the big ridge", 0.03), "6 m/s");
     let fast = ridge_run(r, scenario::Config {}, BIG_RIDGE, STOP_SPEED, 3.0);
     harness::check("W6.2 the car crossed the ridge at 15 m/s", crossed(r, fast));
     // The ridge hits the front wheels; the stop is reached there and held on every wheel.
     harness::within("W6.2 largest peak travel at 15 m/s over any wheel's own upper limit", over_upper(r, peak_travel(fast)), -0.005, STOP_OVERSHOOT);
     // At this speed the joint is pulled apart far past the 3 cm the design allowed; W8 and W9 look at the
     // settings.
-    let f = check_whole(r, fast, "15 m/s over the big ridge", 0.3);
-    // The filter has work in every run: each tyre's sphere overlaps the boxes of its hub and axle, and no
-    // contact comes of it.
-    harness::within("W6.2 deepest a tyre's sphere is inside a chassis box, 15 m/s", f.in_chassis, 0.0, 100.0);
-    // The design's structural check: the big ridge at the finest step, 1/240 s and 8 sub-steps, which is
-    // also the game's, stays finite with no tyre through the ground.
-    let fine = ridge_run(r, scenario::Config { step: 1.0 / 240.0, sub_steps: 8 }, BIG_RIDGE, STOP_SPEED, 3.0);
-    harness::check("W6.2 structural: the 15 m/s ridge at 1/240 s and 8 sub-steps crossed", crossed(r, fine));
-    let w_fine = check_whole(r, fine, "15 m/s at 1/240 s and 8 sub-steps", 0.03);
-    harness::within("W6.2 structural: deepest a tyre's sphere is inside a chassis box at 1/240 s and 8 sub-steps", w_fine.in_chassis, 0.0, 100.0);
+    overlaps_each_tyre(check_whole(r, fast, "15 m/s over the big ridge", 0.3), "15 m/s");
+    // The design's structural check: the big ridge at the game's step, its finest, stays finite with no tyre
+    // through the ground.
+    let fine = ridge_run(r, scenario::the_games(), BIG_RIDGE, STOP_SPEED, 3.0);
+    harness::check("W6.2 structural: the 15 m/s ridge at the game's step crossed", crossed(r, fine));
+    overlaps_each_tyre(check_whole(r, fine, "15 m/s at the game's step", 0.03), "15 m/s at the game's step");
     var lowest: f32 = 100.0;
     for sample in fine { for wheel in sample.wheels { lowest = min(lowest, wheel.hub.y); } }
-    harness::within("W6.2 structural: a tyre sinks into the ground at 1/240 s and 8 sub-steps by", r.corners[rig::FRONT_LEFT].tyre.radius - lowest, -100.0, MAX_SINK);
+    harness::within("W6.2 structural: a tyre sinks into the ground at the game's step by", r.corners[rig::FRONT_LEFT].tyre.radius - lowest, -100.0, MAX_SINK);
 }
 
 // Two slabs on the car's path, the front left's and, a wheelbase behind, the rear right's, so that at one
