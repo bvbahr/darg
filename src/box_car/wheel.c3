@@ -98,7 +98,7 @@ fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float
 	shape_def.base_material.friction = tyre_friction;
 	shape_def.base_material.rolling_resistance = spec.rolling_resistance;
 	ShapeId shape = tyre_shape(body, &shape_def, spec, tyre_sides);
-	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is a disc's.
+	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is its model's boxes'.
 	float axle = spec.axle_inertia();
 	float diameter = spec.diameter_inertia();
 	physics::body_set_mass_data(

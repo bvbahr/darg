@@ -151,6 +151,50 @@ fn List{Sample} Scenario.drive(&self, command::Command asked, int steps, float d
 	return self.run_held(steps, driver::commands(&self.rig.spec, asked, drive_torque));
 }
 
+// A static box in the world, flat on the ground, of surface friction `friction`: a patch the tyres cross.
+fn BodyId Scenario.add_slab(&self, float[<3>] centre, float[<3>] half, float friction)
+{
+	BodyDef def = physics::default_body_def();
+	def.body_type = BodyType.STATIC;
+	def.position = maths::plain(centre);
+	BodyId body = physics::create_body(self.world, &def);
+	ShapeDef shape_def = physics::default_shape_def();
+	shape_def.base_material.friction = friction;
+	BoxHull hull = physics::make_box_hull(half.x, half.y, half.z);
+	physics::create_hull_shape(body, &shape_def, &hull.base);
+	return body;
+}
+
+// Whether wheel `wheel`'s tyre touches body `other` now: a point of a contact with it that is closed or that pushed in the step,
+// as the seam counts a point of a wheel's contacts.
+fn bool Scenario.touches(&self, BodyId wheel, BodyId other)
+{
+	CInt capacity = physics::body_get_contact_capacity(wheel);
+	if (capacity <= 0) return false;
+	bool touching;
+	@pool()
+	{
+		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+		CInt count = physics::body_get_contact_data(wheel, contacts.ptr, capacity);
+		for (int c = 0; c < count; c++)
+		{
+			bool wheel_is_a = wheel::same_body(physics::shape_get_body(contacts[c].shape_id_a), wheel);
+			BodyId partner = physics::shape_get_body(wheel_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
+			if (!wheel::same_body(partner, other)) continue;
+			for (int m = 0; m < contacts[c].manifold_count; m++)
+			{
+				Manifold* manifold = &contacts[c].manifolds[m];
+				for (int p = 0; p < manifold.point_count; p++)
+				{
+					ManifoldPoint* point = &manifold.points[p];
+					if (point.separation < 0.0f || point.normal_impulse > 0.0f || point.total_normal_impulse > 0.0f) touching = true;
+				}
+			}
+		}
+	};
+	return touching;
+}
+
 // Sets the car rolling forward at `speed` m/s along the ground, every wheel turning to match so that no slip has to settle first.
 fn void Scenario.roll_at(&self, float speed)
 {
