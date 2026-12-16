@@ -2,15 +2,24 @@
 #MISE description="Fetch the pinned vehicle sources into DARG_CACHE, each verified by its sha256"
 """Fetches what toolchain/vehicle-sources.json pins: skelly's vehicle content and its release pin at one
 skelly commit, and the skelly-assets release's manifest and packs. Each file is verified against its
-pinned sha256 and kept under DARG_CACHE/sha256/<digest>/, a pack extracted there; nothing is written
+pinned sha256 and kept under DARG_CACHE/by-sha256/<digest>/, a pack extracted there; nothing is written
 into the checkout, as the assets' licence is not the repo's (D-JO7PNQYUUANSDMVD). Every run verifies
 the cache again, extracted packs included, because the game reads it as it stands and cannot hash.
+
+Fetches run side by side (worktrees share DARG_CACHE, and every check and test task depends on this
+one), and the game and the tests read the cache while they do. So each digest is verified and replaced
+under its own lock, and an entry is a link to a complete version folder: a replacement builds a new
+version and swaps the link in one rename, so a reader finds the old entry or the new one, never none
+and never half of one, and the old version is removed only after the swap.
 
 It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
 is built on one release, so a skelly commit whose release pin names another release than darg's is
 refused before anything else is fetched (D-VI6GHHVTED4CSCEW).
 
-DARG_VEHICLE_SOURCES names another pin file, which the task's own test uses."""
+DARG_VEHICLE_SOURCES names another pin file, and DARG_VEHICLE_SOURCES_HOLD a number of seconds to wait
+between building an entry and publishing it, so the task's own test can overlap two fetches."""
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -18,10 +27,15 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 
 PINS = os.environ.get("DARG_VEHICLE_SOURCES", "toolchain/vehicle-sources.json")
-CACHE = os.path.join(os.environ["DARG_CACHE"], "sha256")
+HOLD_SECONDS = float(os.environ.get("DARG_VEHICLE_SOURCES_HOLD", "0"))
+CACHE = os.path.join(os.environ["DARG_CACHE"], "by-sha256")
+# Under CACHE: the folders the entries link to, and one lock file per digest.
+VERSIONS = "versions"
+LOCKS = "locks"
 # A download that stalls this long has failed.
 TIMEOUT_SECONDS = 60
 PACK_SUFFIX = ".tar.gz"
@@ -35,7 +49,8 @@ def main() -> int:
     with open(PINS, encoding="utf-8") as f:
         pins = json.load(f)
     assets, skelly = pins["skelly_assets"], pins["skelly"]
-    os.makedirs(CACHE, exist_ok=True)
+    os.makedirs(os.path.join(CACHE, VERSIONS), exist_ok=True)
+    os.makedirs(os.path.join(CACHE, LOCKS), exist_ok=True)
     try:
         release = fetch_file(raw_url(skelly, skelly["release"]["path"]), skelly["release"]["sha256"])
         with open(release, encoding="utf-8") as f:
@@ -74,49 +89,45 @@ def check_agreement(release: dict, assets: dict, commit: str) -> None:
 
 
 def fetch_file(url: str, digest: str) -> str:
-    """The file at `url`, verified, as DARG_CACHE/sha256/<digest>/<its name>. A cached copy is hashed
+    """The file at `url`, verified, as DARG_CACHE/by-sha256/<digest>/<its name>. A cached copy is hashed
     again before it is trusted, and fetched anew if it no longer matches its pin."""
     name = url.rsplit("/", 1)[1]
     entry = os.path.join(CACHE, digest)
     path = os.path.join(entry, name)
-    if os.path.isdir(entry):
-        if sha256_of(path) == digest:
-            return path
-        damaged(f"{path} does not hash to {digest}")
-    with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
-        folder = os.path.join(partial, "entry")
-        os.mkdir(folder)
-        download(url, digest, os.path.join(folder, name))
-        discard(entry)
-        publish(folder, entry)
+    with locked(digest):
+        if os.path.isdir(entry):
+            if sha256_of(path) == digest:
+                return path
+            damaged(f"{path} does not hash to {digest}")
+        with building(digest) as version:
+            download(url, digest, os.path.join(version, name))
+            publish(version, entry, digest)
     return path
 
 
 def fetch_pack(url: str, digest: str, pack: str) -> None:
-    """The pack archive at `url`, verified, kept and extracted as DARG_CACHE/sha256/<digest>/<pack>/.
+    """The pack archive at `url`, verified, kept and extracted as DARG_CACHE/by-sha256/<digest>/<pack>/.
     A cached entry is trusted only while its archive hashes to the pin and its tree holds exactly what
     the archive does; otherwise the tree is extracted anew, from the kept archive if that still holds."""
     entry = os.path.join(CACHE, digest)
     name = os.path.basename(url)
     kept = os.path.join(entry, name)
-    archive_holds = False
-    if os.path.isdir(entry):
-        archive_holds = sha256_of(kept) == digest
-        fault = divergence(kept, entry) if archive_holds else f"{kept} does not hash to {digest}"
-        if fault is None:
-            return
-        damaged(fault)
-    with tempfile.TemporaryDirectory(dir=CACHE, prefix="partial.") as partial:
-        tree = os.path.join(partial, "tree")
-        os.mkdir(tree)
-        archive = os.path.join(tree, name)
-        if archive_holds:
-            shutil.copyfile(kept, archive)
-        else:
-            download(url, digest, archive)
-        extract(archive, tree, url, pack)
-        discard(entry)
-        publish(tree, entry)
+    with locked(digest):
+        archive_holds = False
+        if os.path.isdir(entry):
+            archive_holds = sha256_of(kept) == digest
+            fault = divergence(kept, entry) if archive_holds else f"{kept} does not hash to {digest}"
+            if fault is None:
+                return
+            damaged(fault)
+        with building(digest) as version:
+            archive = os.path.join(version, name)
+            if archive_holds:
+                shutil.copyfile(kept, archive)
+            else:
+                download(url, digest, archive)
+            extract(archive, version, url, pack)
+            publish(version, entry, digest)
 
 
 def extract(archive: str, tree: str, url: str, pack: str) -> None:
@@ -175,13 +186,23 @@ def damaged(fault: str) -> None:
     print(f"vehicle-sources: the cache entry is damaged, as {fault}; building it again", file=sys.stderr)
 
 
-def discard(entry: str) -> None:
-    """Removes a cache entry, first moving it aside whole, so a reader never sees half of one."""
-    if not os.path.isdir(entry):
-        return
-    aside = tempfile.mkdtemp(dir=CACHE, prefix="discarded.")
-    os.rename(entry, os.path.join(aside, "entry"))
-    shutil.rmtree(aside)
+@contextlib.contextmanager
+def locked(digest: str):
+    """Holds the digest's lock: one fetch at a time verifies, builds and publishes its entry."""
+    with open(os.path.join(CACHE, LOCKS, digest + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def building(digest: str):
+    """A new, empty version folder for the digest, removed again if it is not published."""
+    version = tempfile.mkdtemp(dir=os.path.join(CACHE, VERSIONS), prefix=digest + ".")
+    try:
+        yield version
+    except BaseException:
+        shutil.rmtree(version, ignore_errors=True)
+        raise
 
 
 def download(url: str, digest: str, path: str) -> None:
@@ -193,15 +214,22 @@ def download(url: str, digest: str, path: str) -> None:
         raise Refusal(f"{url} has sha256 {got}, but darg pins {digest}")
 
 
-def publish(path: str, entry: str) -> None:
-    """Moves a verified `path` to its cache entry whole, so a reader never sees half of one. Another run
-    may have published the same digest first, which is the same content."""
-    try:
-        os.rename(path, entry)
-    except OSError:
-        if not os.path.isdir(entry):
-            raise
-        shutil.rmtree(path, ignore_errors=True)
+def publish(version: str, entry: str, digest: str) -> None:
+    """Points the entry at a verified, complete version in one rename, then removes the digest's other
+    versions: the one replaced, and any a run that died left half built. Held under the digest's lock.
+    A reader resolves the link at each open, so from the rename on it opens only the new version, and a
+    file it already holds open stays readable after its version is removed."""
+    if HOLD_SECONDS:
+        time.sleep(HOLD_SECONDS)
+    link = os.path.join(CACHE, f".{digest}.link")
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(link)
+    os.symlink(os.path.join(VERSIONS, os.path.basename(version)), link)
+    os.replace(link, entry)
+    versions = os.path.join(CACHE, VERSIONS)
+    for other in os.listdir(versions):
+        if other.startswith(digest + ".") and other != os.path.basename(version):
+            shutil.rmtree(os.path.join(versions, other))
 
 
 if __name__ == "__main__":

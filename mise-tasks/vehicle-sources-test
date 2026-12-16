@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release and rebuilds a damaged cache"
+#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release, rebuilds a damaged cache, and runs side by side with itself"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -68,22 +68,20 @@ print(assets["manifest"], skelly["vehicles"]["sha256"], skelly["release"]["sha25
 EOF
 )
 pinned="$manifest $vehicles $release $pack_digest"
-warm=$DARG_CACHE/sha256
+warm=$DARG_CACHE/by-sha256
 
-# Restores a fresh copy of the pinned entries of the warm cache under $copy/cache.
+# Restores a fresh copy of the warm cache under $copy/cache; its entries link within the copy.
 copy_cache() {
     rm -rf "$copy/cache"
-    mkdir -p "$copy/cache/sha256"
-    for digest in $pinned; do
-        cp -r "$warm/$digest" "$copy/cache/sha256/"
-    done
+    mkdir -p "$copy/cache"
+    cp -a "$warm" "$copy/cache/by-sha256"
 }
 
-# `damage` is a command run on the copied file at `relative`, under the cache's sha256 folder.
+# `damage` is a command run on the copied file at `relative`, under the cache's by-sha256 folder.
 rebuilds() {
     local relative=$1 damage=$2
     copy_cache
-    local path=$copy/cache/sha256/$relative
+    local path=$copy/cache/by-sha256/$relative
     $damage "$path"
     local output
     if ! output=$(DARG_CACHE=$copy/cache "$tasks/vehicle-sources" 2>&1); then
@@ -121,3 +119,36 @@ rebuilds "$manifest/manifest.json" emptied
 rebuilds "$glb" appended
 rebuilds "$glb" removed
 rebuilds "$(dirname "$glb")/planted.glb" added
+
+# Checks and tests run fetches side by side on one cache. Two fetches that overlap, each waiting
+# between building an entry and publishing it, must both succeed and leave every entry as the warm one.
+side_by_side() {
+    local what=$1
+    local hold=(env DARG_CACHE="$copy/cache" DARG_VEHICLE_SOURCES_HOLD=2 "$tasks/vehicle-sources")
+    "${hold[@]}" >"$copy/first.log" 2>&1 &
+    local first=$!
+    "${hold[@]}" >"$copy/second.log" 2>&1 &
+    local second=$!
+    local failed=0
+    wait "$first" || failed=1
+    wait "$second" || failed=1
+    if ((failed)); then
+        echo "vehicle-sources-test: of two side-by-side fetches of $what, one failed:" >&2
+        cat "$copy/first.log" "$copy/second.log" >&2
+        exit 1
+    fi
+    for digest in $pinned; do
+        if ! diff -r "$copy/cache/by-sha256/$digest/" "$warm/$digest/" >/dev/null 2>&1; then
+            echo "vehicle-sources-test: two side-by-side fetches of $what left entry $digest unlike the pin's" >&2
+            exit 1
+        fi
+    done
+    echo "the vehicle-sources fetch, run twice side by side on $what, leaves every entry verified"
+}
+
+rm -rf "$copy/cache"
+mkdir -p "$copy/cache"
+side_by_side "a cold cache"
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+side_by_side "a cache whose $glb was damaged"

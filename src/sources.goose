@@ -17,6 +17,8 @@ let CACHE_VARIABLE = "DARG_CACHE";
 let DIGEST_LENGTH = 64;
 let COMMIT_LENGTH = 40;
 let MAX_PACKS = 16;
+// The folder of DARG_CACHE that the fetch keeps entries in, by digest.
+let ENTRIES = "/by-sha256/";
 
 type Digest = u8[..64];
 
@@ -63,15 +65,15 @@ fn locate(s: Sources&) {
 }
 
 // skelly's vehicles.json at the pinned commit.
-fn vehicles_path(s: Sources&) -> u8[] { str(s.cache, "/sha256/", s.vehicles, "/vehicles.json") }
+fn vehicles_path(s: Sources&) -> u8[] { str(s.cache, ENTRIES, s.vehicles, "/vehicles.json") }
 
 // The release's manifest.json.
-fn manifest_path(s: Sources&) -> u8[] { str(s.cache, "/sha256/", s.manifest, "/manifest.json") }
+fn manifest_path(s: Sources&) -> u8[] { str(s.cache, ENTRIES, s.manifest, "/manifest.json") }
 
 // The directory a pinned pack is extracted to. Throws for a pack the pins do not name.
 fn pack_dir(s: Sources&, pack: const u8[:]) -> u8[] {
     for p in s.packs {
-        if p.name == pack { return str(s.cache, "/sha256/", p.digest, "/", pack); }
+        if p.name == pack { return str(s.cache, ENTRIES, p.digest, "/", pack); }
     }
     exception::throw(str("pack ", pack, " is not pinned in ", PINS_PATH));
 }
