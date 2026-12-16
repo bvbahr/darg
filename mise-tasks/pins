@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+#MISE description="Check that every entry point pins each package to one commit, and that the fetched package is that commit"
+#MISE depends=["toolchain"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+# The entry points declare their packages separately (Goose has no shared declaration), so the only
+# way to keep one pin set is to compare them. A package no entry point uses yet is simply absent.
+declare -A pinned
+status=0
+while IFS= read -r line; do
+    file=${line%%:*}
+    if [[ ! $line =~ import\ ([a-z_]+)\ from\ \"([^@\"]+)@([^\"]+)\" ]]; then
+        echo "$file: cannot read the package declaration: ${line#*:}" >&2
+        status=1
+        continue
+    fi
+    name=${BASH_REMATCH[1]} source=${BASH_REMATCH[2]} ref=${BASH_REMATCH[3]}
+    if [[ ! $ref =~ ^[0-9a-f]{40}$ ]]; then
+        echo "$file: $name is pinned to '$ref', which is not a full commit hash (a tag or branch can move)" >&2
+        status=1
+        continue
+    fi
+    if [[ -n ${pinned[$name]:-} && ${pinned[$name]} != "$source@$ref" ]]; then
+        echo "$file: $name is pinned to $source@$ref, elsewhere to ${pinned[$name]}" >&2
+        status=1
+        continue
+    fi
+    pinned[$name]="$source@$ref"
+done < <(grep -H '^import [a-z_]* from ' src/*.goose)
+
+# The pin is only worth something if the build used it: the fetched checkout is the pinned commit.
+for name in "${!pinned[@]}"; do
+    source=${pinned[$name]%@*} ref=${pinned[$name]#*@}
+    checkout=$GOOSE_HOME/pkg/$source/${ref:0:12}
+    if [[ ! -d $checkout ]]; then
+        echo "$name: no fetched checkout at $checkout; run: mise run check" >&2
+        status=1
+    elif [[ $(git -C "$checkout" rev-parse HEAD) != "$ref" ]]; then
+        echo "$name: the checkout at $checkout is not $ref" >&2
+        status=1
+    else
+        echo "$name pinned to $ref"
+    fi
+done
+exit "$status"

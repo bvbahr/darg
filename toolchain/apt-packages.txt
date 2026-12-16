@@ -1,0 +1,30 @@
+# What SDL3 needs to talk to a window system and an audio device, so the gfx package builds with a
+# window, input and a Vulkan device (SDL's docs/README-linux.md, less OpenGL, which gfx builds without).
+# Only the windowed entry point needs them; the headless tests and the checks need none.
+libasound2-dev
+libpulse-dev
+libaudio-dev
+libfribidi-dev
+libjack-dev
+libsndio-dev
+libx11-dev
+libxext-dev
+libxrandr-dev
+libxcursor-dev
+libxfixes-dev
+libxi-dev
+libxss-dev
+libxtst-dev
+libxkbcommon-dev
+libdrm-dev
+libgbm-dev
+libdbus-1-dev
+libibus-1.0-dev
+libudev-dev
+libthai-dev
+libpipewire-0.3-dev
+libwayland-dev
+libdecor-0-dev
+liburing-dev
+mesa-vulkan-drivers
+libvulkan1

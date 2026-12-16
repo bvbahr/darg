@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Blocks a commit that fails any check. Enabled per clone by `mise run setup`.
+# dp check is local-only: dev-proc is not on GitHub's runners, so CI runs `mise run check` alone.
+set -euo pipefail
+shopt -s inherit_errexit
+
+mise run check
+dp check --staged

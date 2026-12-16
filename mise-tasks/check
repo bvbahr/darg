@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Typecheck every entry point, check formatting, licences and pins; what a pull request must pass"
+#MISE depends=["toolchain"]
+set -euo pipefail
+shopt -s inherit_errexit
+
+# One entry point per root file: each is typechecked on its own, as that is how Goose checks.
+goose check src/darg.goose
+goose check src/tests.goose
+goose format --check src
+reuse lint --quiet
+mise run pins
