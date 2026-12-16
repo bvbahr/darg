@@ -92,3 +92,9 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: W PR 6 re-review 1: mapping fixed; impulse share to be pomar's whole-car momentum observable; Goose's own W5.2 reads 5.06 % excess against C3's 7.20 % (the 1.2 % learning is historical); fixes under way
 - 2026-12-16 drive: W PR 5 adopts the fitted-box wheel inertia (983d081; all W0-W3 gates pass, W3.2 0.808 against Goose's 0.807), in astra re-review 2; S3 PR 4's four re-review-2 fixes started
 - 2026-12-16 drive: W PR 5 re-review 2 confirms the fitted tensor matches Goose; four small fixes under way; W PR 7 five fixes in (1340dea), in astra re-review; W6.3 still with the owner
+- 2026-12-16 drive: W PR 7 re-review ready (W6.3 with the owner); W PR 6 impulse share now pomar's whole-car observable (0.584 against pomar's 0.614), in astra re-review 2; W PR 8 (W8 landing) started
+- 2026-12-16 drive: W PR 5 re-review 3 ready, PR #69 open, merging once CI passes
+- 2026-12-16 drive: S3 PR 4 support now needs a pressing contact, the face inventory is pinned; in astra re-review 3; W PR 9 (W9 stability) started
+- 2026-12-17 drive: merged W PR 5 (#69, W3 brakes on the fitted-box wheel); S3 PR 4 re-review 3 ready (one STATE line, then merge c3); W PR 6 merging c3 and rerunning W5 on the fitted inertia; briefly four workers while two short follow-ups run
+- 2026-12-17 drive: W PR 8 (W8 landing) coded, all 27 landings pass at Goose's thresholds, pushed as c3-w-pr8, in astra review
+- 2026-12-17 drive: W PR 6 on the fitted-box wheel reads W5.2 curvature 1.0503 against Goose's 1.0506 (gap 0.03 points, was 2.1); PR #70 open, astra re-review 3; W PR 8 review: stacking on W PR 7 to reuse its helpers, upper-stop gate to the spec's travel with both bounds

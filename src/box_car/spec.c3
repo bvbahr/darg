@@ -14,6 +14,7 @@
 module darg::box_car::spec;
 
 import darg::sim::content;
+import darg::sim::mass;
 import darg::sim::tuning;
 import darg::sim::vehicle_tuning;
 import std::math;
@@ -23,8 +24,12 @@ const sz WHEELS = 4;
 const String GOLDEN = "classic_4x4_golden.json";
 const String BOX_CAR = "box_car.json";
 
-const String[] BOX_CAR_KEYS = { "tub", "travel" };
+const String[] BOX_CAR_KEYS = { "tub", "wheel", "travel" };
 const String[] TUB_KEYS = { "source", "half", "position" };
+const String[] WHEEL_KEYS = { "source", "boxes" };
+const String[] BOX_KEYS = { "min", "max" };
+// The most boxes a wheel's model may fit its inertia to.
+const usz WHEEL_BOXES = 4;
 const String[] TRAVEL_KEYS = { "source", "droop", "bump" };
 
 // How far apart two copies of one figure of skelly's may be before they are two figures: a golden holds its numbers as
@@ -58,6 +63,8 @@ struct Spec
 	float tyre_mass;
 	float tyre_radius;
 	float tyre_width;
+	mass::Box[WHEEL_BOXES] wheel_boxes; // the wheel model's collision boxes about its hub, which its inertia is fitted to
+	usz wheel_box_count;
 
 	// What the springs and the steering are asked for.
 	float gravity; // m/s2, down
@@ -161,6 +168,7 @@ fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, ve
 	own.only_keys(tub, "tub.", TUB_KEYS)!;
 	spec.tub_half = own.positive_vector(tub, "tub.", "half")!;
 	spec.tub_position = own.vector(tub, "tub.", "position")!;
+	spec.read_wheel(&own, own.object(box, "", "wheel")!)!;
 	content::Node* travel = own.object(box, "", "travel")!;
 	own.only_keys(travel, "travel.", TRAVEL_KEYS)!;
 	spec.droop = own.positive(travel, "travel.", "droop")!;
@@ -311,7 +319,49 @@ fn float Spec.wheelbase(&self) => self.wheels[0].hub.z - self.wheels[2].hub.z;
 // Half the steered axle's track.
 fn float Spec.half_track(&self) => math::abs(self.wheels[0].hub.x);
 
-// A wheel's inertia about its axle and about a diameter, a uniform disc's.
-fn float Spec.axle_inertia(&self) => 0.5f * self.tyre_mass * self.tyre_radius * self.tyre_radius;
+// The wheel's boxes, which its inertia is fitted to as the Goose line fits it and skelly weighs a body: the mass spread over
+// the boxes by volume. They are the wheel's own model, about its hub, so the wheel turns about the middle of them; and the
+// biggest is the tyre the golden gives, as wide as it and as tall as its rolling diameter.
+fn void? Spec.read_wheel(&self, content::Reader* reader, content::Node* wheel)
+{
+	reader.only_keys(wheel, "wheel.", WHEEL_KEYS)!;
+	content::Node* boxes = reader.array(wheel, "wheel.", "boxes", 1, WHEEL_BOXES)!;
+	double biggest;
+	usz largest;
+	foreach (i, item : boxes.items)
+	{
+		String scope = string::tformat("wheel.boxes[%d].", i);
+		reader.only_keys(item, scope, BOX_KEYS)!;
+		float[<3>] low = reader.vector(item, scope, "min")!;
+		float[<3>] high = reader.vector(item, scope, "max")!;
+		mass::Box box = { .min = (mass::Vec3)low, .max = (mass::Vec3)high };
+		float[<3>] size = high - low;
+		if (!(size.min() > 0.0f)) return reader.refuse("%smax must be above min on every axis", scope)~;
+		if (math::abs(low + high).max() > FIGURE_TOLERANCE) return reader.refuse("%sis not centred on the hub: a wheel turns about the middle of its boxes", scope)~;
+		if (math::abs(size.y - size.z) > FIGURE_TOLERANCE) return reader.refuse("%sis %g m tall and %g m deep: a wheel is round", scope, size.y, size.z)~;
+		self.wheel_boxes[i] = box;
+		if (mass::volume_of(box) > biggest)
+		{
+			biggest = mass::volume_of(box);
+			largest = (usz)i;
+		}
+	}
+	float[<3>] tyre = (float[<3>])(self.wheel_boxes[largest].max - self.wheel_boxes[largest].min);
+	if (math::abs(
+		tyre.x - self.tyre_width
+	) > FIGURE_TOLERANCE || math::abs(
+		tyre.y - 2.0f * self.tyre_radius
+	) > FIGURE_TOLERANCE) return reader.refuse("the wheel's biggest box is %g m wide and %g m tall, not the golden's tyre of %g and %g", tyre.x, tyre.y, self.tyre_width, 2.0f * self.tyre_radius)~;
+	self.wheel_box_count = (usz)boxes.items.len();
+}
 
-fn float Spec.diameter_inertia(&self) => 0.25f * self.tyre_mass * self.tyre_radius * self.tyre_radius;
+// A wheel's inertia about its hub, on the diagonal: about its axle, which is x, and about a diameter.
+fn mass::Vec3 Spec.wheel_inertia(&self)
+{
+	mass::Body[1] wheel = { { .mass = self.tyre_mass, .first = 0, .count = self.wheel_box_count } };
+	return mass::assembled(&wheel, &self.wheel_boxes).inertia;
+}
+
+fn float Spec.axle_inertia(&self) => (float)self.wheel_inertia().x;
+
+fn float Spec.diameter_inertia(&self) => (float)self.wheel_inertia().y;

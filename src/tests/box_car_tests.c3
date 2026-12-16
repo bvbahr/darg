@@ -244,6 +244,29 @@ fn void an_unknown_key_of_the_box_car_is_refused() @test
 	assert(reason.contains("extra is not a known key"), "an unknown key was not refused for it: %s", reason);
 }
 
+fn void a_wheel_box_off_its_hub_is_refused() @test
+{
+	String text = replaced_once(documents::box_car_text(), "\"max\": [0.09375, 0.375, 0.375]", "\"max\": [0.19375, 0.375, 0.375]");
+	assert(refused_with(text).contains("not centred on the hub"), "a box off the hub was not refused for it: %s", refused_with(text));
+}
+
+fn void a_wheel_that_is_not_the_goldens_tyre_is_refused() @test
+{
+	String text = replaced_once(documents::box_car_text(), "\"min\": [-0.09375, -0.375, -0.375], \"max\": [0.09375, 0.375, 0.375]", "\"min\": [-0.1, -0.375, -0.375], \"max\": [0.1, 0.375, 0.375]");
+	assert(refused_with(text).contains("not the golden's tyre"), "a wheel of another width was not refused for it: %s", refused_with(text));
+}
+
+// The tyre is the biggest box wherever the document lists it, so the boxes in the other order are the same wheel.
+fn void the_wheels_boxes_may_come_in_either_order() @test
+{
+	String outer = "{ \"min\": [-0.09375, -0.375, -0.375], \"max\": [0.09375, 0.375, 0.375] }";
+	String inner = "{ \"min\": [-0.0625, -0.21875, -0.21875], \"max\": [0.0625, 0.21875, 0.21875] }";
+	String text = replaced_once(documents::box_car_text(), outer, "OUTER");
+	text = replaced_once(text, inner, outer);
+	text = replaced_once(text, "OUTER", inner);
+	assert(refused_with(text) == "", "the boxes in the other order were refused: %s", refused_with(text));
+}
+
 fn void a_tyre_of_sides_is_refused() @test
 {
 	content::Refusal refusal;
@@ -256,6 +279,28 @@ fn void a_tyre_of_sides_is_refused() @test
 }
 
 // ---- the build ----
+
+// A wheel's inertia about its hub as the Goose line fits it, worked here from the spec's boxes without the simulation's rule:
+// the wheel's mass is split among the boxes by volume, and each box turns as a solid cuboid about its own centre, which is the
+// hub. The axle is x.
+fn float[<3>] fitted_inertia(spec::Spec* spec)
+{
+	float volume;
+	foreach (box : spec.wheel_boxes[:spec.wheel_box_count])
+	{
+		float[<3>] size = (float[<3>])(box.max - box.min);
+		volume += size.x * size.y * size.z;
+	}
+	float[<3>] inertia;
+	foreach (box : spec.wheel_boxes[:spec.wheel_box_count])
+	{
+		float[<3>] size = (float[<3>])(box.max - box.min);
+		float share = spec.tyre_mass * size.x * size.y * size.z / volume;
+		float[<3>] squares = { size.y * size.y + size.z * size.z, size.z * size.z + size.x * size.x, size.x * size.x + size.y * size.y };
+		inertia += share / 12.0f * squares;
+	}
+	return inertia;
+}
 
 fn void the_built_car_weighs_and_balances_as_the_golden() @test
 {
@@ -283,12 +328,24 @@ fn void the_built_car_weighs_and_balances_as_the_golden() @test
 		0.01f
 	) && near(chassis.inertia.cz.z, spec.chassis_inertia.z, 0.01f), "the chassis body turns with (%g, %g, %g)", chassis.inertia.cx.x, chassis.inertia.cy.y, chassis.inertia.cz.z);
 
+	float[<3>] fitted = fitted_inertia(spec);
 	foreach (i, &wheel : scenario.car.wheels)
 	{
 		MassData tyre = physics::body_get_mass_data(wheel.body);
 		assert(near(tyre.mass, spec.tyre_mass, 0.001f), "wheel %d weighs %g kg", i, tyre.mass);
-		assert(near(tyre.inertia.cx.x, spec.axle_inertia(), 0.001f) && near(tyre.inertia.cy.y, spec.diameter_inertia(), 0.001f), "wheel %d turns with %g about its axle", i, tyre.inertia.cx.x);
-		assert(near(spec.axle_inertia(), 1.870f, 0.001f), "a wheel's inertia is %g, not a disc's 1.870", spec.axle_inertia());
+		assert(near(
+			tyre.inertia.cx.x,
+			fitted.x,
+			0.001f
+		) && near(
+			tyre.inertia.cy.y,
+			fitted.y,
+			0.001f
+		) && near(
+			tyre.inertia.cz.z,
+			fitted.z,
+			0.001f
+		), "wheel %d turns with (%g, %g, %g), not the boxes' (%g, %g, %g)", i, tyre.inertia.cx.x, tyre.inertia.cy.y, tyre.inertia.cz.z, fitted.x, fitted.y, fitted.z);
 		Transform body = physics::body_get_transform(wheel.body);
 		float[<3>] hub = maths::vector(body.p);
 		assert(near(hub.y, spec.tyre_radius), "wheel %d's centre is %g m up, not a radius", i, hub.y);
