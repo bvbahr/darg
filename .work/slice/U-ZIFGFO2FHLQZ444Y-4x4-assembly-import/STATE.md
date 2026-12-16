@@ -27,7 +27,7 @@ Out: the pins and the fetch (already on c3, D-HPCNBJNQ2VAZGZYY); the drivable bo
 ## Context & constraints
 - The acceptance is the Goose S2's (D-UJCKJY3HR4YHVRY7), adapted as the milestone PLAN's S2 section says: Keep, Recompute, Ask, Drop.
 - On c3 already: toolchain/vehicle-sources.json and mise-tasks/vehicle-sources (verified, digest-keyed cache), fixtures/classic_4x4_golden.json with tools/skelly-golden, fixtures/triangle.gltf.json, fixtures/cart.json, content/vehicle_tuning.json, content/showroom.json; S1's window, renderer and smoke (src/app, src/view, mise-tasks/smoke); darg's strict JSON reader (src/sim/content.c3).
-- B (src/physics on origin/c3-b-box3d-binding) is reviewed and about to merge; PR 5 also waits on W's first PR for the simulation's import of the binding.
+- B (src/physics) is merged into c3 (#43); PR 5 waits on W's first PR for the simulation's import of the binding.
 - S3's drawing waits on PR 1, the render contract; S2 owns that shared piece (PLAN.md, Wave A).
 - The showroom's subject is ruled (D-5JO7DWGY6YPT64RZ, sheet c3-s2-showroom): the simulated parts, the 71 fittings and the stowed spare, no fluid sites. PR 6 waits on nothing of the owner's.
 - S3 owns `b3Shape_GetHull` and the hull-point layout test (S3's PR 3), so S2's PR 5 depends on S3's PR 3 for them.
@@ -35,7 +35,7 @@ Out: the pins and the fetch (already on c3, D-HPCNBJNQ2VAZGZYY); the drivable bo
 - Assets never enter the repo or a published artefact (D-JO7PNQYUUANSDMVD); render checks publish no frame (D-P4AFTHHRZTOZCRY4).
 
 ## Next
-PR 1 (render contract) is coded on this branch and awaits review and merge; PR 2 (GLB reader) is independent, PRs 3 to 5 follow (PR 5 after B, W's first PR and S3's PR 3), PR 6 after 1 to 3. The owner's native render-check result gates the slice's close.
+PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (GLB reader) is coded and in review, PRs 3 to 5 follow (PR 5 after W's first PR and S3's PR 3), PR 6 after 1 to 3. The owner's native render-check result gates the slice's close.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
