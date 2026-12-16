@@ -8,6 +8,7 @@ namespace look;
 
 import camera;
 import content;
+import free_camera;
 import json;
 
 struct Light {
@@ -20,12 +21,14 @@ struct Light {
 // Lines drawn on a surface along the world's x and z axes.
 struct Grid { color: float3, spacing: f32 }
 
+// The course's own colours are its materials' and markers' (content/course/); the grid is drawn on
+// every element.
 struct Look {
-    camera:       camera::Tuning,
-    light:        Light,
-    ground_color: float3,
-    ground_grid:  Grid,
-    box_color:    float3,
+    camera:      camera::Tuning,
+    free_camera: free_camera::Tuning,
+    light:       Light,
+    grid:        Grid,
+    box_color:   float3,
 }
 
 // Reads and validates the file at `path`. The error is empty on success.
@@ -39,25 +42,25 @@ fn load(text: u8[:]) -> Look, u8[] {
 }
 
 fn parse(root: json::Node&) -> Look {
-    content::only_keys(root, "", ["camera", "light", "ground", "box"]);
+    content::only_keys(root, "", ["camera", "free_camera", "light", "grid", "box"]);
     let light .= content::object(root, "", "light");
     content::only_keys(light, "light.", ["toward", "ambient", "sky", "sky_tint"]);
-    let ground .= content::object(root, "", "ground");
-    content::only_keys(ground, "ground.", ["color", "grid_color", "grid_spacing"]);
+    let grid .= content::object(root, "", "grid");
+    content::only_keys(grid, "grid.", ["color", "spacing"]);
     let box .= content::object(root, "", "box");
     content::only_keys(box, "box.", ["color"]);
     return Look {
-        camera: camera::parse_tuning(content::object(root, "", "camera"), "camera."),
+        camera:      camera::parse_tuning(content::object(root, "", "camera"), "camera."),
+        free_camera: free_camera::parse_tuning(content::object(root, "", "free_camera"), "free_camera."),
         light: Light {
             toward:   content::direction(light, "light.", "toward"),
             ambient:  content::fraction(light, "light.", "ambient"),
             sky:      content::color(light, "light.", "sky"),
             sky_tint: content::share(light, "light.", "sky_tint"),
         },
-        ground_color: content::color(ground, "ground.", "color"),
-        ground_grid: Grid {
-            color:   content::color(ground, "ground.", "grid_color"),
-            spacing: content::positive(ground, "ground.", "grid_spacing"),
+        grid: Grid {
+            color:   content::color(grid, "grid.", "color"),
+            spacing: content::positive(grid, "grid.", "spacing"),
         },
         box_color: content::color(box, "box.", "color"),
     };

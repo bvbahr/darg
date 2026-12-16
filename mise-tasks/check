@@ -16,3 +16,4 @@ goose format --check src
 reuse lint --quiet
 "$tasks/pins"
 "$tasks/pins-test"
+"$tasks/boundary"

@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // Draws a list of convex shapes, each a mesh at a rigid transform in one colour, lit by one light
-// under a sky. A mesh is built once from a physics hull, the same geometry a body collides with, so
-// a box and any other hull draw the same way. What to draw and from where is the caller's.
+// under a sky. A mesh is built once from physics hulls (mesh.goose), the same geometry bodies collide
+// with, so a box and any other hull draw the same way. What to draw and from where is the caller's.
 
 namespace render;
 
 import gfx;
 import look;
 import mat;
+import mesh;
 import physics;
 import vec;
-
-// One corner of one flat-shaded triangle.
-struct Vertex { pos: float3, normal: float3 }
 
 // Triangles in a vertex buffer, three corners each, wound counterclockwise seen from outside.
 struct Mesh { vertices: gfx::Buffer, count: i64 }
@@ -90,36 +88,21 @@ fn release(r: Renderer) {
     gfx::release(r.pipeline);
 }
 
-// The hull's faces, flat shaded. A convex hull holds its own centre, so a face whose normal points
-// towards the centre is wound the wrong way and is turned round.
+// The hull's faces, flat shaded, in its own frame.
 fn hull_mesh(hull: physics::Hull) -> Mesh {
-    let corners = physics::vertices(hull);
-    var centre = float3_0;
-    for c in corners { centre += c; }
-    centre /= corners.len as f32;
-
-    var vertices: Vertex[>..] = [];
-    for t in physics::triangles(hull) {
-        let a = corners[t.x];
-        var b = corners[t.y];
-        var c = corners[t.z];
-        var normal = normalize(cross(b - a, c - a));
-        if dot(normal, a - centre) < 0.0 {
-            let swap = b;
-            b = c;
-            c = swap;
-            normal = -normal;
-        }
-        vertices.append([Vertex { pos: a, normal: normal }, Vertex { pos: b, normal: normal },
-                         Vertex { pos: c, normal: normal }]);
-    }
-    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), count: vertices.len };
+    var vertices: mesh::Vertex[>..] = [];
+    mesh::append_hull(vertices, hull, physics::transform_identity);
+    return upload(vertices);
 }
 
 fn box_mesh(half_extents: float3) -> Mesh {
     let hull = physics::create_box_hull(half_extents);
     defer physics::destroy(hull);
     return hull_mesh(hull);
+}
+
+fn upload(vertices: const mesh::Vertex[:]) -> Mesh {
+    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), count: vertices.len };
 }
 
 fn release(m: Mesh) {

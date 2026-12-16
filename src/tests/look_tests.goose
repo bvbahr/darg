@@ -50,6 +50,14 @@ fn run() {
     refuses(valid, "a colour channel is beyond f32", "\"color\": [0.9, 0.48, 0.16]",
             "\"color\": [0.9, 1e39, 0.16]", "box.color is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "look:");
+    refuses(valid, "the free camera's speed step does not change it", "\"speed_step\": 2.0", "\"speed_step\": 1.0",
+            "free_camera.speed_step must be above 1");
+    refuses(valid, "the free camera starts slower than its least", "\"move_speed\": 10.0", "\"move_speed\": 0.5",
+            "free_camera.move_speed must be from free_camera.speed_min to free_camera.speed_max");
+    refuses(valid, "the free camera looks straight up", "\"pitch_limit_degrees\": 80.0",
+            "\"pitch_limit_degrees\": 90.0", "free_camera.pitch_limit_degrees");
+    refuses(valid, "a free camera key is unknown", "\"move_speed\": 10.0", "\"move_speed\": 10.0, \"roll\": 1.0",
+            "free_camera.roll");
 
     camera_rests_behind_and_above(l.camera);
     camera_eases_alike_at_any_frame_rate(l.camera);
