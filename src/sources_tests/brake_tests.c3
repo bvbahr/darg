@@ -302,7 +302,8 @@ struct Occupancy
 }
 
 // What a window of a run holds: its samples (the start among them when it falls inside), the completed steps among those and
-// the wheel-steps of them on the patch and on the ground, and the mean deceleration from its first sample to its last.
+// the wheel-steps of them on the patch and on the ground, and the mean deceleration from its first sample to its last. The steps
+// counted are the ones between its samples: the step that ends at its first sample lies before it and is left out.
 struct Window
 {
 	int samples;
@@ -312,7 +313,7 @@ struct Window
 	float deceleration;
 }
 
-// The window of `trace` of the samples that `inside` (by chassis z or by time) accepts. A window of fewer than two samples at
+// The window of `trace` of the samples from `from` to `to`, by chassis z or by time. A window of fewer than two samples at
 // different times has no deceleration to read: that fails by name and never reads a missing sample.
 fn Window window_over(List{harness::Sample}* trace, List{Occupancy}* seen, String name, float from, float to, bool by_time)
 {
@@ -323,10 +324,11 @@ fn Window window_over(List{harness::Sample}* trace, List{Occupancy}* seen, Strin
 	{
 		float where = by_time ? sample.time : sample.chassis.p.z;
 		if (where < from - 1.0e-4f || where > to + 1.0e-4f) continue;
-		if (!first) first = sample;
+		bool opens = first == null;
+		if (opens) first = sample;
 		last = sample;
 		window.samples++;
-		if (!(*seen)[i].stepped) continue;
+		if (opens || !(*seen)[i].stepped) continue;
 		window.steps++;
 		window.on_patch += (*seen)[i].on_patch;
 		window.on_ground += (*seen)[i].on_ground;
@@ -340,7 +342,7 @@ fn Window window_over(List{harness::Sample}* trace, List{Occupancy}* seen, Strin
 fn void print_occupancy(Window* window, String name, String which)
 {
 	harness::measure(string::tformat("W3.4 %s, %s window: samples, the start included when inside it", name, which), (float)window.samples);
-	harness::measure(string::tformat("W3.4 %s, %s window: wheel-steps touching the patch, of %d completed", name, which, window.steps * spec::WHEELS), (float)window.on_patch);
+	harness::measure(string::tformat("W3.4 %s, %s window: wheel-steps touching the patch, of %d between its samples", name, which, window.steps * spec::WHEELS), (float)window.on_patch);
 	harness::measure(string::tformat("W3.4 %s, %s window: wheel-steps touching the ground", name, which), (float)window.on_ground);
 }
 
@@ -379,7 +381,8 @@ fn float patch_deceleration(harness::Scenario* scenario, bool on_patch, String n
 	float front_z = spec.wheels[0].hub.z;
 	if (on_patch)
 	{
-		// The chassis z at which all four wheels stand on the patch, the first moments of the braking left out.
+		// The chassis z from which all four wheels stand on the patch, the rear 0.3 m in and the front 0.2 m short of its end. The
+		// start, at z = 0, lies inside it, so the window opens with the start sample and holds the whole braking up to there.
 		Window window = window_over(&trace, &seen, name, PATCH_START - rear_z + 0.3f, end - front_z - 0.2f, false);
 		print_occupancy(&window, name, "on-patch");
 		return window.deceleration;

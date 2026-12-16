@@ -18,6 +18,7 @@ import darg::box_car::wheel;
 import darg::physics;
 import darg::sim::assembly;
 import darg::sim::content;
+import darg::sim::mass;
 import darg::sim::vehicle;
 import darg::sources::cache;
 import darg::sources::pins;
@@ -27,6 +28,7 @@ import std::collections::list;
 import std::math;
 
 const float TOLERANCE = 0.0001f;
+const String WHEEL_MODEL = "wheel_205r16";
 // The settled car measures the loads within 0.002 % of the lever rule's, the sag within 0.01 % and the chassis 1.1 mm under its
 // standing height, where the tyres sink into the ground. The gates leave a few times that.
 const float LOAD_TOLERANCE = 0.005f; // of a corner's load
@@ -101,6 +103,31 @@ fn void the_built_tyres_grip_with_the_pinned_mean() @test
 			float mean = 0.5f * (grip.lateral.friction + grip.longitudinal.friction);
 			float built = physics::shape_get_surface_material(wheel.shape).friction;
 			assert(math::abs(built - mean) < TOLERANCE, "wheel %d's built tyre grips with %g, the pinned mean of its peaks %g", i, built, mean);
+		}
+	};
+}
+
+// The boxes the box car's document gives the wheel are the pinned wheel model's own, which the wheel's inertia is fitted to.
+fn void the_wheels_boxes_are_the_pinned_models() @test
+{
+	@pool()
+	{
+		Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		spec::Spec spec = documents::the_spec();
+		assembly::Model* model;
+		foreach (&candidate : pinned.loaded.assembly.models)
+		{
+			if (candidate.id.str() == WHEEL_MODEL) model = candidate;
+		}
+		assert(model != null, "the 4x4 draws no %s", WHEEL_MODEL);
+		assert(model.box_count == spec.wheel_box_count, "the model has %d boxes, the box car's wheel %d", model.box_count, spec.wheel_box_count);
+		for (usz i = 0; i < spec.wheel_box_count; i++)
+		{
+			mass::Box pinned_box = pinned.loaded.assembly.model_boxes[(sz)(model.first_box + i)];
+			mass::Box ours = spec.wheel_boxes[i];
+			assert(math::abs(pinned_box.min - ours.min).max() < TOLERANCE && math::abs(pinned_box.max - ours.max).max() < TOLERANCE, "the wheel's box %d is not the model's", i);
 		}
 	};
 }
