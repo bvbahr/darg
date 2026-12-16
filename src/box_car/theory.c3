@@ -57,18 +57,18 @@ fn float grip_acceleration(spec::Spec* spec, float friction) => friction * spec.
 fn float spin_clamp_speed(spec::Spec* spec, float step) => 0.25f * (float)math::PI * spec.tyre_radius / step;
 
 // The angle of the front wheel on the inside of a turn, and of the one outside it, for a steer `command` of 0 to 1 (Ackermann):
-// the centre-line wheel is turned by the command's share of the lock, which puts the turn's centre on the rear axle's line at
-// `radius` from the car's midline, and each front wheel then points at that centre from its own side. A straight command has
-// no turn's centre, so it is not asked of these.
+// the command scales the tangent of the centre-line wheel's lock (as Goose's rig does, and the bicycle below), which puts the
+// turn's centre on the rear axle's line at `radius` from the car's midline, and each front wheel then points at that centre from
+// its own side. A straight command has no turn's centre, so it is not asked of these.
 fn float inner_wheel_angle(spec::Spec* spec, float command)
 {
-	float radius = spec.wheelbase() / math::tan(command * spec.steering_lock);
+	float radius = spec.wheelbase() / bicycle_tan_steer(spec, command);
 	return math::atan(spec.wheelbase() / (radius - spec.half_track()));
 }
 
 fn float outer_wheel_angle(spec::Spec* spec, float command)
 {
-	float radius = spec.wheelbase() / math::tan(command * spec.steering_lock);
+	float radius = spec.wheelbase() / bicycle_tan_steer(spec, command);
 	return math::atan(spec.wheelbase() / (radius + spec.half_track()));
 }
 

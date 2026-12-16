@@ -14,11 +14,12 @@
 //
 // The Goose claims it confirms or contradicts (L-ZKHGBSKAS25GP6BY, L-7GPZS5R3EZML2HV3): the zero-limit steering holds the loaded
 // rear wheels (W5.2 and W5.3, gated at 0.05 and 0.5 degrees), the steering lock's inner wheel (W5.1), Ackermann against parallel
-// steering and the bicycle's curvature (W5.2), and the slide at the limit as a heavy brake with its side-slip (W5.3), the
-// lateral acceleration read from per-step velocity changes (W5.2 and W5.3).
+// steering and the bicycle's curvature (W5.2), and the slide at the limit as a heavy brake with its side-slip (W5.3), where
+// the lateral acceleration is read from per-step velocity changes (W5.2's curvature is read from the path instead).
 module darg::sources_tests::steering_tests;
 
 import darg::box_car::car;
+import darg::box_car::documents;
 import darg::box_car::driver;
 import darg::box_car::harness;
 import darg::box_car::motion;
@@ -53,6 +54,26 @@ fn List{harness::Sample} trace_from_the_start(harness::Scenario* scenario, wheel
 	List{harness::Sample} run = scenario.run_held(scenario.steps_for(seconds), commands);
 	foreach (&sample : run) trace.push(*sample);
 	return trace;
+}
+
+// The command scales the tangent of the centre-line wheel's angle, as Goose's rig does (rig.goose steering_angles), and not the
+// angle: at half the command the tangent is half the lock's. The front wheels' angles give the centre-line tangent back, as
+// one over the mean of their cotangents (each is the turn's radius less or plus the half track, over the wheelbase), so the
+// driver is held to the mapping without the prediction's formula.
+fn void a_partial_steer_scales_the_lock_tangent() @test
+{
+	spec::Spec spec = documents::the_spec();
+	float[4] commands = { 0.25f, 0.5f, 0.75f, 1.0f };
+	foreach (command : commands)
+	{
+		float[spec::WHEELS] angles = driver::steering_angles(&spec, -command);
+		float inner_cotangent = 1.0f / math::tan(angles[FRONT_LEFT]);
+		float outer_cotangent = 1.0f / math::tan(angles[FRONT_RIGHT]);
+		float centre_line = 1.0f / (0.5f * (inner_cotangent + outer_cotangent));
+		harness::near(string::tformat("W5 centre-line tangent at a steer of %g", command), centre_line, command * math::tan(spec.steering_lock), 0.0001f);
+		harness::near(string::tformat("W5 inner angle at a steer of %g", command), angles[FRONT_LEFT], theory::inner_wheel_angle(&spec, command), 0.0001f);
+		harness::near(string::tformat("W5 outer angle at a steer of %g", command), angles[FRONT_RIGHT], theory::outer_wheel_angle(&spec, command), 0.0001f);
+	}
 }
 
 // W5.1: held at full steer on the spot the front wheels reach the angles Ackermann gives them, the inner one within a degree of
@@ -126,6 +147,36 @@ fn void the_car_turns_the_kinematic_corner() @test
 	};
 }
 
+// The share of the tyres' limit the ground's friction used sideways over the samples from `from` to `to` seconds: the friction
+// impulse of the solver's last sub-step on each wheel, along the left of the way the car travels, over the friction times the
+// normal impulse of the same sub-steps. Pomar's observable for W5.3 (L-RGJ7VACAYVPQBW65), which is a different one from the
+// acceleration Goose gates. A grounded wheel's last sub-step may read no load, and then no friction (L-7GPZS5R3EZML2HV3), so
+// the share is taken over the `readings` wheel-steps that read one, of the `grounded_steps` the window's wheels were grounded
+// for; with none the share is not a number.
+fn float sideways_impulse_share(List{harness::Sample}* trace, float sub_step, float friction, float from, float to, int* readings, int* grounded_steps)
+{
+	float sideways;
+	float pressed;
+	int counted;
+	int grounded;
+	foreach (&sample : *trace)
+	{
+		if (sample.time <= 0.0f || sample.time < from - 1.0e-4f || sample.time > to + 1.0e-4f) continue;
+		float speed = motion::ground_speed(sample);
+		foreach (state : sample.wheels)
+		{
+			if (state.grounded) grounded++;
+			if (state.load <= 0.0f) continue;
+			counted++;
+			sideways += (state.friction_impulse.x * sample.velocity.z - state.friction_impulse.z * sample.velocity.x) / speed;
+			pressed += state.load * sub_step;
+		}
+	}
+	*readings = counted;
+	*grounded_steps = grounded;
+	return sideways / (friction * pressed);
+}
+
 // W5.3: at 12 m/s and half the lock the car is past what its tyres hold. It slides wide and does not tip: the force across the
 // way it travels is the tyres' limit, mu g, the roll is the springs' under that, and the slide takes speed as a brake does.
 fn void the_car_slides_wide_at_the_limit() @test
@@ -147,6 +198,26 @@ fn void the_car_slides_wide_at_the_limit() @test
 		// What friction limits is the force across the way the car travels; braking along it must not pass for it.
 		motion::Acceleration accel = motion::mean_acceleration(&trace, 1.0f, 2.0f);
 		harness::measure("W5.3 acceleration along the travel, share of mu g", accel.along / grip);
+		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
+		// Pomar's window is the first 1.5 s; Goose's gates read 1.0 to 2.0 s; the last is what remains once the car slides.
+		float[3] from = { 0.0f, 1.0f, 1.5f };
+		float[3] to = { 1.5f, 2.0f, LIMIT_SECONDS };
+		foreach (i, start : from)
+		{
+			int readings;
+			int grounded;
+			float share = sideways_impulse_share(&trace, scenario.sub_step(), mixed, start, to[i], &readings, &grounded);
+			harness::measure(
+				string::tformat(
+					"W5.3 supplementary (pomar's observable, not Goose's): sideways friction impulse from %g to %g s, share of mu times the normal impulse, over the %d of %d grounded wheel-steps that read a load",
+					start,
+					to[i],
+					readings,
+					grounded
+				),
+				share
+			);
+		}
 		harness::measure("W5.3 side-slip over the window, in degrees", motion::degrees(motion::mean_of(&trace, 1.0f, 2.0f, &motion::sideslip)));
 		harness::measure("W5.3 side-slip at the end, in degrees", motion::degrees(motion::sideslip(&trace[trace.len() - 1])));
 		harness::within("W5.3 acceleration across the travel, share of mu g", accel.across / grip, 0.6f, 1.1f);
