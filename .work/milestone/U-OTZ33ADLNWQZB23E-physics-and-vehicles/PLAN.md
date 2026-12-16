@@ -32,9 +32,23 @@ Every slice ends with a pull request into `pomar`, the pomar CI job green, an as
 Why B is a slice of its own and the spike is not part of S1: the three share nothing but the toolchain pin. B carries the milestone's main FFI risk and an owner question if it fails, and W, S3 and S4 rest on it; inside S1 it would hold up the checks and CI everything else needs. The spike is diagnostic and throwaway, so it is a task; only S1's window step depends on it, so S1 starts now and takes the window last.
 
 ### Wave A, after S1 and B
-- **S2, 4x4 assembly import:** pin the release's manifest and pack archive and skelly's vehicle content by digest, and fetch them into a cache, never into the repo. Load the vehicle from its placements through a GLB reader limited to the exporter's subset, with malformed-input tests. Assemble mass, centre and inertia by skelly's rule against a golden from skelly's own code. Derive wheel radius; read the driving values into a typed vehicle. Then draw the assembled 4x4 in an orbit view, with a software-GL render smoke test in CI. Needs S1 (and S1's window for the drawing).
-- **S3, proving ground:** course content in JSON, collidable and drawn, with a free camera and a scripted target. Run-up and braking space, slopes, bumps, kerbs, edges, grip patches and repeatable start points. Needs S1, B (the course builds into a Box3D world) and S1's window for the drawing.
-- **W, wheel-joint fixture:** a bounded box car on Box3D wheel joints, exercising joint frames, steering, braking, suspension travel, grip changes and a landing. The tests and findings are kept; the box car is not. Needs S1 and B, headless only.
+Opened in initialize with their designs: S2 is U-GO4FAHXPAJENBQ6G, S3 is U-4I7722ARMW3ULA7G, W is U-OMJTIPX336RZR5EK. The three run in parallel; what they share has one owner each, so no two slices write it and none waits on a guess:
+
+| shared piece | owner | who waits on it |
+|---|---|---|
+| The physics import boundary: S1's import check extended so the sim may import B's binding and nothing that reaches a device, the renderer or the filesystem, with negative tests for each forbidden root, direct and transitive | W, first PR | S3's build stage, S2's mass test |
+| The world settings module and the friction callback (the rule below), installed by every world darg creates | W, first PR | S3's build stage |
+| The handbrake on S1's command (field, clamp, equality and `IDLE` tests); S1's steering sign is kept (positive steers right) and converted to Box3D's angle at the joint | W, first PR | S4 |
+| The first production Box3D world in the sim: its lifetime (create, step, destroy, `world_is_valid`), per-body poses with full rotation replacing S1's yaw-only stand-in, and interpolation across them | S3 | S4; W's harness builds its own worlds through W's settings and does not use the sim's |
+| The render contract's extension: per-part colour, mirrored transforms (negative determinant, winding flipped) and blending | S2 | S3's drawing |
+
+Why these owners: W's first PR is the first that imports B from the sim, so it is where the boundary is first crossed; S3 is the first slice whose bodies the sim runs and the window draws; S2 is the first drawer of a multi-coloured, mirrored, blended mesh, and S3's course needs only colour from it. S2's mass test uses no world settings because it never steps a world: it creates a body, adds shapes and reads mass data.
+
+Content readers take bytes, or a source interface for a document that names others; nothing under `src/content/` touches the filesystem. The cache and course files are read by a loader outside content and handed in, as S1's `Reader.open` already takes text.
+
+- **S2, 4x4 assembly import** (U-GO4FAHXPAJENBQ6G): pin the release's manifest and pack archive and skelly's vehicle content by digest, and fetch them into a cache, never into the repo. Load the vehicle from its placements through a GLB reader limited to the exporter's subset, with malformed-input tests. Assemble mass, centre and inertia by skelly's rule against a golden from skelly's own code. Derive wheel radius; read the driving values into a typed vehicle. Then draw the assembled 4x4 in an orbit view, with a software-GL render smoke test in CI. Owns the render contract's extension (colour, mirroring, blending). Needs S1 (and S1's window for the drawing).
+- **S3, proving ground** (U-4I7722ARMW3ULA7G): course content in JSON, collidable and drawn, with a free camera and a scripted target. Run-up and braking space, slopes, bumps, kerbs, edges, grip patches and repeatable start points. Owns the sim's first Box3D world, its lifetime and per-body poses. Needs S1, B, W's first PR (boundary, settings, friction) for the build stage, S2's render extension for colour, and S1's window for the drawing.
+- **W, wheel-joint fixture** (U-OMJTIPX336RZR5EK): a bounded box car on Box3D wheel joints, exercising joint frames, steering, braking, suspension travel, grip changes and a landing. The tests and findings are kept; the box car is not. Its first PR lands the import boundary, the world settings, the friction callback and the handbrake. Needs S1 and B, headless only.
 
 ### S4: the drivable 4x4, first owner drive
 - The assembled body from S2, with road wheels mapped by site in typed content (spare excluded) on wheel joints, plus a basic drivetrain.
@@ -53,8 +67,8 @@ Why B is a slice of its own and the spike is not part of S1: the three share not
 - Tune on the full route, with both inputs, until the owner signs off "weighty and forgiving".
 - Then close: the pomar evaluation, drawn from the slices' learnings and set against the Goose line's, goes to the owner (project U-FICPOEGLQKZ4SZ6R); cornerstones (B-5CH27PXD6MLYRGBK) and the owner's go/no-go on the pomar line are recorded as separate decisions, as the Goose plan had them for Goose.
 
-## Carried from the retired Goose units, for the slices not opened yet
-Read each with `dp dig <id>`: the retired snapshot is the authority, not main, which keeps moving on the Goose line. Take the transferable part when the slice opens, adapted into its DESIGN.md; do not copy it wholesale.
+## Carried from the retired Goose units
+Read each with `dp dig <id>`: the retired snapshot is the authority, not main, which keeps moving on the Goose line. Take the transferable part when the slice opens, adapted into its DESIGN.md; do not copy it wholesale. S2, S3 and W are open now and carry their part in their DESIGN.md; the lists below are what they were checked against.
 
 **S2 from U-5JUORIEVP4L6RN6Z** (`dp dig U-5JUORIEVP4L6RN6Z`)
 - Keep: the pins (skelly-assets v0.19.0 at c371682c with the manifest and pack digests; skelly 2fef84e1 with the digests of vehicles.json and release.json, and the refusal of a skelly commit built on another release); the GLB subset and its refusal list; skelly's aggregation rule and the golden figures (1687.0 kg whole, chassis 1580.6 kg, inertia 3068/3206/655 and 2879/2972/582); the wheel radius rule (0.375 m, 7 mm sag); the driving-value table and what skelly still lacks; the load-time parity checks; the owner's calls (spare kept as chassis kit, skelly's dry build, driving values from skelly, its spike constants as cited tuning).
@@ -65,7 +79,7 @@ Read each with `dp dig <id>`: the retired snapshot is the authority, not main, w
 - Keep: the course format (root plus named parts, five arrays, box, hull and profile shapes, `repeat`, ids, the whole-file refusal messages and rules table, the constants with their reasons); the layout to scale with the owner's calls (road speed 100 km/h, separate zones off one straight) and the lead's (every feature stays, realistic grip with ice 0.12); the two flat layers; the camera and target design (view state with its own command boundary; a target as a pure function of the step count); the tests (fixtures, refusals, build tests, census, seam, dropped box, friction, camera and target); the risks.
 - Keep its harvest backlog: the course format needs a `props` array and a dynamic body kind for S5c's loose props, so S3 leaves room for them; and if butt-joined box tops bump a wheel in the seam test, the fallback is one hull per paved region with per-shape materials.
 - Drop: the Goose-specific harvest learning (`return ... from` across modules), the `exception::throw` refactor, Goose file names and the mise check task; S1's forward-axis conflict is gone if S1 starts with +z forward. Physics calls become Box3D's through B.
-- Open across S3 and W: friction mixing is multiply in both, but S3 sets the tyre's friction to 1.0 (a surface's value is the grip) and W sets 0.78 (the 4x4's tyre). Settle one rule before S3 and W implementations diverge, keeping the effective grip each surface was meant to give (ice 0.12 above all) and rechecking W's braking and grip-patch predictions under it. Multiply is not a Box3D setting: on this line it is a friction callback written once in pomar and shared by S3 and W (B's DESIGN.md).
+- Was open across S3 and W: friction mixing is multiply in both, but S3 set the tyre's friction to 1.0 (a surface's value is the grip) and W set 0.78 (the 4x4's tyre). Now one rule, proposed below (Tyre friction rule), with W's predictions recomputed under it. Multiply is not a Box3D setting: on this line it is a friction callback written once in pomar and shared by S3 and W (B's DESIGN.md).
 
 **W from U-I4HYVZ3DFSQPMYEO** (`dp dig U-I4HYVZ3DFSQPMYEO`)
 - Keep almost all: what Box3D's solver says (axes, the spring on the joint's reduced mass, rest point, spin clamp and `allowFastRotation`, motor torque, `collideConnected`, friction mixing, travel and load from transforms and manifolds); the box car; the wheel seam (build, apply, read); the harness; scenarios W0 to W12 with their pass bounds and reasons; the settings table; the risks and the cast-based switch evidence; the lead's calls (skelly is the source of driving values, steering lock from skelly, gravity 9.81, the box car's spec deleted after S4 and its tests rerun on the 4x4's).
@@ -74,6 +88,34 @@ Read each with `dp dig <id>`: the retired snapshot is the authority, not main, w
 - Adapt: the comparison with Goose's `WheelJointDef` comment, Goose's default gravity and "the wrapper has no translation getter" are Goose's; check what Box3D itself exposes through B. Workers: Box3D builds its own scheduler when the count exceeds 1, as Goose relied on, so W9 compares 1 and 4 workers directly. Box3D's contact filters and pre-solve callbacks are reachable from pomar, but stay unused for parity unless a new decision says otherwise (D-RVOUF5ERZNJVVNK6); the friction callback is not one of them.
 
 **S1 from U-76UT6GGOXOEKRJB3**: carried into S1's DESIGN.md already.
+
+## Tyre friction rule (proposal, shared by S3 and W)
+The one statement of the rule; S3's and W's designs point here and copy none of it. Proposed in wave A's design pass, awaiting the owner's word on the grip it gives (the dry figure below); recorded as a decision once W3.4 and W7 have measured it.
+
+**Rule.** Box3D's world calls one friction callback written in pomar, installed for every world darg creates: the effective coefficient of a contact is the product of the two shapes' frictions. The tyre carries the vehicle's grip, and a surface carries a grip factor relative to dry asphalt, whose factor is 1.0. So the 4x4 on dry asphalt grips at its own tyre's figure, and any other tyre scales across all surfaces in the same ratios.
+
+Why multiply and not Box3D's default: the geometric mean takes the square root of every contrast (ice under the mean grips at 0.35 against 0.12 meant), and the Goose run measured it on the same Box3D revision (a 0.4 patch under a 0.78 tyre gave 0.49 g under the mean and 0.32 g under multiply, against 0.31 g predicted). Why the tyre carries the vehicle's figure and not 1.0 (S3's earlier rule): the tyre's grip is skelly's driving value (D-VI6GHHVTED4CSCEW), so it is read, not replaced. Why surfaces are factors calibrated against the 4x4: it is milestone 1's only vehicle, and the course was sized for the effective grips below, ice at 0.12 above all.
+
+**The tyre.** Box3D friction is isotropic, so the tyre's figure is the mean of skelly's `wheel_205r16` peaks, lateral 0.75 and longitudinal 0.80: 0.775, derived in code from skelly's content, not typed (the retired W rounded it to 0.78). The gap between the two peaks is a W3 and W5 finding, not a setting.
+
+**Surfaces**, the course's materials (S3), with what the 4x4 gets on each:
+
+| material | factor (content) | effective for the 4x4 | from 100 km/h | holds a slope to |
+|---|---|---|---|---|
+| `asphalt_dry` | 1.0 | 0.775 | 50.7 m | 37.8 deg |
+| `asphalt_wet` | 0.710 | 0.5503 | 71.5 m | 28.8 deg |
+| `loose_gravel` | 0.516 | 0.3999 | 98.3 m | 21.8 deg |
+| `ice` | 0.155 | 0.1201 | 327.4 m (from 50 km/h: 81.8 m) | 6.8 deg |
+| `dirt` | 0.839 | 0.6502 | 60.5 m | 33.0 deg |
+| `concrete` | 1.0 | 0.775 | | |
+| `rubble_rock` | 0.968 | 0.7502 | | |
+| `target_orange` | 1.0 | 0.775 | | |
+
+Distances are v²/(2μg) at g 9.81. Factors are stored to three decimals, so wet, loose, ice, dirt and rubble give the effective grip the retired S3 meant to within 0.0003. Dry asphalt changes from 0.90 to 0.775 (stopping from 100 km/h in 50.7 m, not 43.7 m), and concrete and the targets from 0.80 to 0.775: under this rule nothing grips better than the tyre does on the reference road. The 200 m braking zone still holds twice the dry stop.
+
+**Tests.** S3 checks the factors with a reference box of friction 1.0, so its tests hold whatever the tyre is; W checks the product with its tyre on a ground of 1.0 and a patch of 0.4 (effective 0.310), the patch the Goose run used.
+
+**Open to the owner:** the dry figure. Alternatives: keep dry asphalt at an effective 0.90 (factor 1.161, a road that grips better than skelly's tyre rating), or let the factors carry S3's numbers as they stand with the tyre's 0.775 on top (ice falls to 0.093, which the lead's call rules out).
 
 **Not carried: task U-3G55MK4JJQXQBAJU (goosew shadow run).** It studied a Goose-to-wasm compiler; nothing in it applies to pomar, whose own web target is what a browser build would use (B-6FX6H4Z5KAKNEGJ6).
 

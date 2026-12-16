@@ -38,11 +38,14 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the tyre friction rule (PLAN.md): multiply, the tyre at skelly's mean peak, surfaces as factors of dry asphalt; recorded once the owner accepts the dry figure and W3.4 and W7 have measured it
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 carry-over review: PLAN keeps S3's props extension and seam fallback, has W's predictions recomputed, restores the separate go/no-go at close, takes retired units from dp dig only; the spike's result recorded
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner started the drive toward milestone 1 completion (/loop /dev-drive parallelism=3); adapted plan taken as approved
+- 2026-12-16 wave A opened in initialize with designs: S2 U-GO4FAHXPAJENBQ6G, S3 U-4I7722ARMW3ULA7G, W U-OMJTIPX336RZR5EK; the tyre friction rule proposed in PLAN.md
+- 2026-12-16 wave A design review (astra): one owner for each shared piece (W: import boundary, world settings, friction, handbrake; S3: the sim's world and poses; S2: render extension); content readers take bytes; friction table at stated precision
 - 2026-12-16 drive: wave A designs reviewed by astra and revised (branch pomar-wave-a-designs); owner calls on sheet <shelf>/drive-calls/pomar-m1-wave-a.ask.json
 - 2026-12-16 S1 (U-AX4RWFYEIX2RPTSY, toolchain-loop-ci) delivered: pinned pomar, fixed-step sim behind commands, checks, hooks and CI, SDL3 and GL window; PR #4 ready after four astra rounds, merge pending
