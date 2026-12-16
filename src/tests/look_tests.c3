@@ -54,6 +54,9 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the camera keeps further than it rests", "\"min_distance\": 2.0", "\"min_distance\": 7.0", "camera.min_distance");
 	refuses("the camera key is unknown", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"damping\": 1.0", "camera.damping is not a known key");
 	refuses("a camera key is given twice", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"smoothing\": 0.5", "camera.smoothing is given 2 times");
+	refuses("the highlight has no power", "\"specular_power\": 32.0", "\"specular_power\": 0.0", "light.specular_power");
+	refuses("the highlight is stronger than the light", "\"specular_strength\": 0.2", "\"specular_strength\": 1.5", "light.specular_strength");
+	refuses("a light key is missing", "    \"specular_power\": 32.0,\n", "", "light.specular_power is missing");
 	refuses("the ground has no size", "\"size\": 300.0", "\"size\": 0.0", "ground.size");
 	refuses("the ground's colour is beyond 1", "\"color\": [0.3, 0.5, 0.3]", "\"color\": [0.3, 1.5, 0.3]", "ground.color");
 	refuses("a ground key is unknown", "\"size\": 300.0", "\"size\": 300.0, \"tiles\": 1", "ground.tiles is not a known key");

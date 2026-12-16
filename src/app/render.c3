@@ -59,6 +59,7 @@ uniform vec3 uColor;
 uniform vec3 uEye;
 uniform vec3 uToward;
 uniform vec3 uSky;
+uniform vec2 uSpecular;
 uniform vec2 uAmbient;
 uniform vec3 uGridColor;
 uniform vec2 uGrid;
@@ -107,7 +108,7 @@ void main()
 	vec3 l = normalize(uToward);
 	float diffuse = max(dot(n, l), 0.0);
 	vec3 h = normalize(l + normalize(uEye - vWorld));
-	float specular = pow(max(dot(n, h), 0.0), 48.0) * 0.3;
+	float specular = pow(max(dot(n, h), 0.0), uSpecular.x) * uSpecular.y;
 	vec3 lit = base * (ambient + (vec3(1.0) - ambient) * diffuse) + vec3(specular);
 	fragColor = vec4(toSrgb(lit), 1.0);
 }
@@ -126,6 +127,7 @@ struct Renderer
 	int u_toward;
 	int u_sky;
 	int u_ambient;
+	int u_specular;
 	int u_grid_color;
 	int u_grid;
 	int u_gridded;
@@ -178,6 +180,7 @@ fn void? Renderer.init(&self)
 	self.u_toward = gl::getUniformLocation(self.program, "uToward");
 	self.u_sky = gl::getUniformLocation(self.program, "uSky");
 	self.u_ambient = gl::getUniformLocation(self.program, "uAmbient");
+	self.u_specular = gl::getUniformLocation(self.program, "uSpecular");
 	self.u_grid_color = gl::getUniformLocation(self.program, "uGridColor");
 	self.u_grid = gl::getUniformLocation(self.program, "uGrid");
 	self.u_gridded = gl::getUniformLocation(self.program, "uGridded");
@@ -225,6 +228,7 @@ fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, pose::Tra
 	// The ambient light leans from white towards the sky's colour by the look's tint.
 	gl::uniform3f(self.u_sky, sky.x, sky.y, sky.z);
 	gl::uniform2f(self.u_ambient, look.light.ambient, look.light.sky_tint);
+	gl::uniform2f(self.u_specular, look.light.specular_power, look.light.specular_strength);
 	gl::uniform3f(self.u_grid_color, look.grid.color.x, look.grid.color.y, look.grid.color.z);
 	gl::uniform2f(self.u_grid, look.grid.spacing, look.grid.line_width);
 

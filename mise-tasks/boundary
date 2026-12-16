@@ -57,14 +57,21 @@ BANNED_SYNTAX = (
     (re.compile(r"@cname\b|@extern\b"), "@cname and @extern name a foreign symbol"),
     (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
     (re.compile(r"\$\$[A-Za-z_]+"), "a compiler builtin ($$name), which can read the clock or the system"),
+    (re.compile(r"\$eval\w*"), "$eval and $evaltype name what they use in a string, which no scan of the source can read"),
     (re.compile(r"\$exec\b"), "$exec runs a program at compile time"),
     (re.compile(r"\$embed\b"), "$embed reads a file at compile time"),
     (re.compile(r"\$include\b"), "$include reads a file at compile time"),
 )
 
 IMPORT = re.compile(r"^\s*import\s+([^;]+);", re.MULTILINE)
-MODULE = re.compile(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_:]*)", re.MULTILINE)
-CHAIN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+")
+MODULE = re.compile(r"^\s*module\s+([A-Za-z_][A-Za-z0-9_\s:]*)", re.MULTILINE)
+# C3 lexes `::` as a token of its own, so `uuid :: generate_v7` and a path broken over lines are the same path.
+CHAIN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)+")
+
+
+def squeezed(text: str) -> str:
+    """A module path without the whitespace the lexer ignores."""
+    return re.sub(r"\s+", "", text)
 
 
 def blank(text: str) -> str:
@@ -127,7 +134,7 @@ def sim_modules(directory: Path) -> dict:
 
 def sim_file_problems(file: Path, code: str):
     """Every module a simulation file declares must be darg::sim::<its name>, and it must declare one."""
-    declared = [(m.group(1), line_of(code, m.start())) for m in MODULE.finditer(code)]
+    declared = [(squeezed(m.group(1)), line_of(code, m.start())) for m in MODULE.finditer(code)]
     if not declared:
         yield 1, f"declares no module; a file here is the module {SIM}::{file.stem}"
     for module, line in declared:
@@ -140,18 +147,19 @@ def aliases(code: str, modules: dict, own: str) -> dict:
     known = {path.split("::")[-1]: path for path in IMPLICIT}
     known[own.split("::")[-1]] = own
     for match in IMPORT.finditer(code):
-        for module in (m.strip() for m in match.group(1).split(",")):
+        for module in (squeezed(m) for m in match.group(1).split(",")):
             known[module.split("::")[-1]] = module
     return known
 
 
 def usage_problems(code: str, modules: dict, known: dict):
     for match in IMPORT.finditer(code):
-        for module in (m.strip() for m in match.group(1).split(",")):
+        for module in (squeezed(m) for m in match.group(1).split(",")):
             if module not in AUDITED and module not in modules:
                 yield line_of(code, match.start()), f"imports {module}, which {reach(module)}"
     for match in CHAIN.finditer(code):
-        segments = match.group(0).split("::")
+        written = squeezed(match.group(0))
+        segments = written.split("::")
         resolved = None
         for k in range(len(segments), 0, -1):
             prefix = "::".join(([known[segments[0]]] if segments[0] in known else [segments[0]]) + segments[1:k])
@@ -162,13 +170,13 @@ def usage_problems(code: str, modules: dict, known: dict):
             # A short name no import gave is a submodule seen through a parent's import, or an implicit module.
             short = next((root for root in ROOTS if root.split("::")[-1] == segments[0]), None)
             full = short or "::".join([known.get(segments[0], segments[0])] + segments[1:])
-            yield line_of(code, match.start()), f"uses {match.group(0)}, of {full}, which {reach(full)}"
+            yield line_of(code, match.start()), f"uses {written}, of {full}, which {reach(full)}"
             continue
         # After a module comes one name; a lowercase name beyond that steps into a deeper module.
         rest = segments[resolved:]
         if len(rest) > 1 and rest[0][0].islower():
             full = "::".join([known.get(segments[0], segments[0])] + segments[1:])
-            yield line_of(code, match.start()), f"uses {match.group(0)}, which steps into {full}, {reach(full)}"
+            yield line_of(code, match.start()), f"uses {written}, which steps into {full}, {reach(full)}"
 
 
 def refusals(file: Path, modules: dict):
@@ -186,7 +194,7 @@ def elsewhere_problems(file: Path):
     """A file outside the simulation may not declare a simulation module, nor any module outside darg::."""
     code = blank(file.read_text())
     for match in MODULE.finditer(code):
-        module = match.group(1)
+        module = squeezed(match.group(1))
         if under(module, SIM):
             yield line_of(code, match.start()), f"declares {module}, a module of the simulation, outside src/sim"
         elif not under(module, "darg"):

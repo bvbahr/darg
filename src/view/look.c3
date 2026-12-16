@@ -48,6 +48,8 @@ struct Light
 	float ambient; // the share of a surface's colour seen where no direct light falls
 	frame::Vec3 sky;
 	float sky_tint; // how far the ambient light leans from white to the sky's colour, 0 to 1
+	float specular_power; // the shininess exponent: the larger, the tighter the highlight
+	float specular_strength; // the share of the light a highlight adds, 0 to 1
 }
 
 // Lines drawn on a surface along the world's x and z axes, `line_width` wide on the surface.
@@ -94,7 +96,7 @@ const String[] FREE_CAMERA_KEYS = {
 	"move_speed", "fast_multiplier", "speed_step", "speed_min", "speed_max", "look_degrees_per_pixel",
 	"stick_look_degrees_per_second", "pitch_limit_degrees", "fov_degrees", "near", "far", "start_offset"
 };
-const String[] LIGHT_KEYS = { "toward", "ambient", "sky", "sky_tint" };
+const String[] LIGHT_KEYS = { "toward", "ambient", "sky", "sky_tint", "specular_power", "specular_strength" };
 const String[] GRID_KEYS = { "color", "spacing", "line_width" };
 
 // Validates `text` as the look document into `look`. False, with the reason in `refusal`, if any key is unknown,
@@ -124,6 +126,8 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	look.light.ambient = reader.fraction(light, "light.", "ambient")!;
 	look.light.sky = reader.color(light, "light.", "sky")!;
 	look.light.sky_tint = reader.share(light, "light.", "sky_tint")!;
+	look.light.specular_power = reader.positive(light, "light.", "specular_power")!;
+	look.light.specular_strength = reader.share(light, "light.", "specular_strength")!;
 
 	content::Node* grid = reader.object(root, "", "grid")!;
 	reader.only_keys(grid, "grid.", GRID_KEYS)!;

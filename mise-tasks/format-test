@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+#MISE description="Check that the format check refuses an unformatted .c3, .c3i and .c3t file and accepts each once formatted"
+"""c3fmt reads only `.c3` files of a directory it is given, so the check lists each suffix itself; this writes an
+unformatted file of each suffix under DARG_OUT, and the check must refuse it, and accept it after `format` has run."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+FORMAT = Path(__file__).resolve().parent / "format"
+WORK = Path(os.environ["DARG_OUT"]) / "format-test"
+UNFORMATTED = "module darg::probe;\nfn int   twice(int x)   { return x*2; }\n"
+
+
+def run(*arguments):
+    return subprocess.run([sys.executable, str(FORMAT), *arguments], capture_output=True, text=True).returncode
+
+
+def main():
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    failures = []
+    for suffix in (".c3", ".c3i", ".c3t"):
+        file = WORK / f"probe{suffix}"
+        file.write_text(UNFORMATTED)
+        if run("--check", str(file)) == 0:
+            failures.append(f"an unformatted {suffix} file was accepted")
+        elif run(str(file)) != 0 or run("--check", str(file)) != 0:
+            failures.append(f"a {suffix} file was refused after it was formatted")
+        else:
+            print(f"format check refuses an unformatted {suffix} file and accepts it formatted")
+    for failure in failures:
+        print(f"format-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

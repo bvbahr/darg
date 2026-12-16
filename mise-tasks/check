@@ -9,6 +9,7 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
 "$tasks/compile"
 "$tasks/format" --check
+"$tasks/format-test"
 "$tasks/boundary"
 "$tasks/boundary-test"
 "$tasks/pins"

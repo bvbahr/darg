@@ -33,6 +33,8 @@ struct Options
 	String content;
 	// 0 runs until the window is closed.
 	uint frames;
+	// Set by --screenshot, whose path is never empty: a requested capture that does not happen fails the run.
+	bool capture;
 	String screenshot;
 	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
 	// way to press one here).
@@ -69,6 +71,7 @@ fn int main(String[] args)
 		else if (args[i] == "--screenshot" && more)
 		{
 			options.screenshot = args[++i];
+			options.capture = true;
 		}
 		else
 		{
@@ -77,9 +80,9 @@ fn int main(String[] args)
 		}
 	}
 	// A capture is the last frame of a run that ends; one that never ends, or ends before drawing, would write nothing.
-	if (options.screenshot.len > 0 && options.frames == 0)
+	if (options.capture && (options.frames == 0 || options.screenshot.len == 0))
 	{
-		io::eprintfn("--screenshot needs --frames N with N above 0\n%s", USAGE);
+		io::eprintfn("--screenshot needs a file and --frames N with N above 0\n%s", USAGE);
 		return 2;
 	}
 	tuning::Tuning tuning;
@@ -170,6 +173,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);
 
 	bool running = true;
+	bool captured = false;
 	uint frame = 0;
 	int width = WINDOW_WIDTH;
 	int height = WINDOW_HEIGHT;
@@ -216,10 +220,14 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 		renderer.draw(&camera, look, shown, tuning.stand_in.half_extent, width, height);
 		frame++;
 		bool last_frame = options.frames > 0 && frame >= options.frames;
-		if (last_frame && options.screenshot.len > 0 && !renderer.save_bmp(options.screenshot, width, height))
+		if (last_frame && options.capture)
 		{
-			io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
-			return 1;
+			if (!renderer.save_bmp(options.screenshot, width, height))
+			{
+				io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
+				return 1;
+			}
+			captured = true;
 		}
 		if (!sdlgl::swapWindow(window))
 		{
@@ -227,6 +235,12 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 			return 1;
 		}
 		if (last_frame) running = false;
+	}
+	// Closing the window before the requested frame is a run that did not do what it was asked.
+	if (options.capture && !captured)
+	{
+		io::eprintfn("the window closed before frame %d, and %s was not written", options.frames, options.screenshot);
+		return 1;
 	}
 	return 0;
 }
