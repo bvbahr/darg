@@ -27,8 +27,9 @@ let SQUAT_FROM: f32  = 3.0
 let SQUAT_BOUND: f32 = 0.25
 // A wheel's spin follows the road to 3 % at a quarter of the step, from the moment the car rolls at all.
 let SPIN_BOUND: f32 = 0.03
-// and over at least a thousand wheel readings, some four seconds of four wheels at that step: a run that never rolls reads none.
-let SPIN_READINGS = 1000
+// and over the run's moving seconds: the car passes a metre a second within a second of the start, so a reading missing
+// more than a tenth of the rest of the run is a car that stalled.
+let SPIN_LAUNCH_SECONDS: f32 = 1.0
 // What grip gives: from 0.9, a friction short of its coefficient, to 1.02, the energy a rounding may make.
 let GRIP_LOW: f32  = 0.9
 let GRIP_HIGH: f32 = 1.02
@@ -90,7 +91,7 @@ pub #alloc fn spin_follows_the_road(vehicle: car::Vehicle, mode: scenario_fixtur
     scenario_fixture::record("W2 wheel spin behind the road at most, at 60 Hz",    coarse_reading.behind)
     scenario_fixture::record("W2 wheel spin ahead of the road at most, at 240 Hz", fine_reading.ahead)
     scenario_fixture::record("W2 wheel spin behind the road at most, at 240 Hz",   fine_reading.behind)
-    scenario_fixture::covers(&mut report, "W2 wheel readings of the run at 240 Hz", fine_reading, SPIN_READINGS)
+    scenario_fixture::covers(&mut report, "W2 wheel readings of the run at 240 Hz", fine_reading, scenario_fixture::coverage(FINE_STEP_HZ, scenario_fixture::Wheels.All, RUN_SECONDS - SPIN_LAUNCH_SECONDS))
     scenario_fixture::within(&mut report, "W2 worst wheel spin error against the road at 240 Hz", scenario_fixture::spin_error(fine_reading), 0.0, SPIN_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&slow.scenario)

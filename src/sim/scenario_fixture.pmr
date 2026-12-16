@@ -405,6 +405,20 @@ pub fn check(report: *mut Report, label: Str, ok: bool) {
     count(mut report, ok)
 }
 
+// A reading over a window that should hold the car moving for the whole of it holds nine tenths of the wheel readings the
+// window's length makes at its step: the rest is for a launch or a stop at its ends.
+pub let COVERAGE_SHARE: f32 = 0.9
+
+// The wheel readings a reading of `wheels` makes over `seconds` of moving car stepped at `step_hz`, nine tenths of them.
+pub fn coverage(step_hz: int, wheels: Wheels, seconds: f32) -> int {
+    let count = if wheels == {
+        Wheels.All   => 4
+        Wheels.Front => 2
+        Wheels.Rear  => 2
+    }
+    return int(COVERAGE_SHARE * seconds * f32(step_hz) * f32(count))
+}
+
 // A spin reading made of at least `at_least` wheel readings: a bound on one that saw nothing would pass on nothing.
 pub fn covers(report: *mut Report, label: Str, reading: SpinReading, at_least: int) {
     println("${label}: ${reading.samples} wheel readings, at least ${at_least} ${verdict(report, reading.samples >= at_least)}")
