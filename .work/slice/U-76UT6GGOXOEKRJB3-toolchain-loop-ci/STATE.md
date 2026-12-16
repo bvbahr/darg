@@ -85,3 +85,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 the pin check reads imports from the compiler's tokens and refuses any it cannot place, with a regression case for each form it once missed
 - 2026-12-16 the min_distance refusal test is named for what it breaks: a closest distance beyond the resting one
 - 2026-12-16 main merged in: a pull request that conflicts with main gets no `pull_request` CI run, since GitHub cannot build its merge commit
+- 2026-12-16 final review (astra): APPROVE; its nit fixed: the pin check fails when the compiler's lexer fails instead of reading no imports

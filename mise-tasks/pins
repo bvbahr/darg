@@ -66,12 +66,13 @@ for entry in $DARG_ENTRY_POINTS; do
     root=$(dirname "$entry")
     declare -A declared=() needed=() seen=()
 
+    statements=$(imports "$entry")
     while read -r statement; do
         if [[ $statement =~ ^($identifier)\ from\ \"([^\"]*)\"$ ]]; then
             declared[${BASH_REMATCH[1]}]=1
             declaration "$entry" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
         fi
-    done <<< "$(imports "$entry")"
+    done <<< "$statements"
 
     # Follow the entry point's own files, noting the packages they reach for.
     pending=("$entry")
@@ -80,6 +81,7 @@ for entry in $DARG_ENTRY_POINTS; do
         unset 'pending[-1]'
         [[ -z ${seen[$file]:-} ]] || continue
         seen[$file]=1
+        statements=$(imports "$file")
         while read -r statement; do
             # A file with no imports gives one empty line.
             if [[ -z $statement ]]; then
@@ -110,7 +112,7 @@ for entry in $DARG_ENTRY_POINTS; do
             else
                 refuse "$file: cannot read the import: import $statement;"
             fi
-        done <<< "$(imports "$file")"
+        done <<< "$statements"
     done
 
     for package in "${!needed[@]}"; do
