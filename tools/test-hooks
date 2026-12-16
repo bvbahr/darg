@@ -56,14 +56,15 @@ shared_config() { git -C "$clone" config --file "$clone/.git/config" --list; }
 same_shared_config() { [[ $(shared_config) == "$1" ]] || fail "install-hooks changed the shared config"; }
 
 git init --quiet --initial-branch=main "$clone"
+commit pre-tooling   # history from before the checks: it has no tools/check to run
 # Owned by whoever runs this, or git, run as root in CI, refuses a clone another user owns.
 tar --directory "$repo" --exclude=.git --create . | tar --directory "$clone" --extract --no-same-owner
 commit base
-git -C "$clone" worktree add --quiet -b second "$work/second"
 
 # install-hooks never writes the shared config: without the clone's own per-worktree switch, even with a global
 # one that git does not honour, it stops and says how to throw it; with it, it sets this worktree's hooks and no
-# other's.
+# other's. The clone has one worktree while the switch is off, the case where git itself would let a
+# per-worktree write fall through to the shared config.
 before=$(shared_config)
 expect "install-hooks without per-worktree settings" fails "$clone/tools/install-hooks"
 grep --quiet 'git config extensions.worktreeConfig true' "$work/out" || fail "install-hooks gave no setup line"
@@ -71,6 +72,7 @@ same_shared_config "$before"
 git config --file "$work/global" extensions.worktreeConfig true
 expect "install-hooks with the switch thrown only globally" fails env GIT_CONFIG_GLOBAL="$work/global" "$clone/tools/install-hooks"
 same_shared_config "$before"
+git -C "$clone" worktree add --quiet -b second "$work/second"
 git -C "$clone" config extensions.worktreeConfig true
 before=$(shared_config)
 expect "install-hooks" ok "$clone/tools/install-hooks"
@@ -78,7 +80,8 @@ same_shared_config "$before"
 [[ $(git -C "$clone" config core.hooksPath) == "$clone/.githooks" ]] || fail "install-hooks did not set the hooks"
 [[ -z $(git -C "$work/second" config core.hooksPath || true) ]] || fail "the other worktree got the hooks"
 
-# pre-push checks every commit a push sends, as committed, whatever HEAD and the working tree hold.
+# pre-push checks every commit a push sends, as committed, whatever HEAD and the working tree hold, from the
+# commit that brought the checks in on.
 git init --quiet --bare "$remote"
 git -C "$clone" remote add origin "$remote"
 expect "pushing to a new remote" ok git -C "$clone" push --quiet origin main
@@ -102,6 +105,18 @@ expect "pushing another branch than HEAD, broken at its tip" fails git -C "$clon
 expect "pushing a branch whose tip is clean but whose parent is broken" fails git -C "$clone" push --quiet origin mended
 commit main-3
 expect "pushing a clean branch alongside a broken one" fails git -C "$clone" push --quiet origin main broken
+git init --quiet --bare "$work/fresh-mended.git"
+expect "pushing to a new remote a branch whose parent is broken" fails \
+    git -C "$clone" push --quiet "$work/fresh-mended.git" mended
+: >"$work/dp.log"
+
+# A remote whose pushurl parts from its url is asked what the push location holds, not the fetch one.
+git -C "$clone" push --quiet --no-verify "$remote" mended:fetched-only
+git init --quiet --bare "$work/push-only.git"
+git -C "$clone" push --quiet --no-verify "$work/push-only.git" main~1:refs/heads/main
+git -C "$clone" remote add split "$remote"
+git -C "$clone" remote set-url --push split "$work/push-only.git"
+expect "pushing to a pushurl that lacks a broken parent the url holds" fails git -C "$clone" push --quiet split mended
 : >"$work/dp.log"
 
 # A branch deleted on the remote by someone else stays in this clone's remote-tracking refs; its commits are not
@@ -116,7 +131,7 @@ expect "pushing by URL" ok git -C "$clone" push --quiet "$remote" main
 checked "a push by URL" main-3
 git init --quiet --bare "$work/fresh.git"
 expect "pushing by URL to a new remote" ok git -C "$clone" push --quiet "$work/fresh.git" main
-checked "a push by URL to a new remote" main-3
+checked "a push by URL to a new remote" base main-2 main-3
 
 # What the hook cannot enumerate blocks the push.
 # shellcheck disable=SC2329 # run through expect

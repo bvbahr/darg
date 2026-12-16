@@ -5,20 +5,35 @@ shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib"
 
-remote=$1
+destination=$2
 
 # Git names each ref it pushes on standard input, and what a push sends is those refs' commits: not HEAD, and
-# not the working tree. So every commit the remote has not got is checked as it was committed, each in a copy
-# of its own tree, with dp check run in that copy too. A deletion sends no commit.
+# not the working tree. So every commit the destination has not got is checked as it was committed, each in a
+# copy of its own tree, with dp check run in that copy too. A deletion sends no commit.
 #
-# What the remote has got is asked of the remote itself: this clone's remote-tracking refs may name branches
-# deleted since, and a push by URL has none. A commit the remote's refs reach and this clone holds was checked
-# when it was pushed there; one this clone has never fetched cannot be excluded, and needs not be.
-remote_refs=$(git ls-remote "$remote")
+# What the destination has got is asked of the destination itself, the location git pushes to, which a remote's
+# pushurl may part from where it fetches: this clone's remote-tracking refs may name branches deleted since, and
+# a push by URL has none. A commit the destination's refs reach and this clone holds was checked when it was
+# pushed there; one this clone has never fetched cannot be excluded, and needs not be.
+destination_refs=$(git ls-remote "$destination")
 known=()
 while read -r commit _; do
     git cat-file -e "$commit^{commit}" 2>/dev/null && known+=("$commit")
-done <<<"$remote_refs"
+done <<<"$destination_refs"
+
+# The checks hold from the commits that brought tools/check in; a commit that descends from none of them was
+# made before there was anything to check it with, and is passed over.
+held_to_checks() {   # held_to_checks COMMIT STARTS...
+    local commit=$1 start status
+    shift
+    for start; do
+        status=0
+        git merge-base --is-ancestor "$start" "$commit" || status=$?
+        ((status == 0)) && return 0
+        ((status == 1)) || exit "$status"
+    done
+    return 1
+}
 
 commits=()
 declare -A seen
@@ -29,18 +44,13 @@ take() {
 }
 while read -r _ local_commit _ _; do
     [[ $local_commit =~ ^0+$ ]] && continue
-    if ((${#known[@]} == 0)); then
-        # A remote that holds none of this history, a new one, would make every commit ever made outgoing,
-        # those from before the checks existed too; what lands there is the pushed tip, so that is checked.
-        echo "pre-push: $remote holds none of this history, so only the pushed tip is checked" >&2
-        take "$local_commit"
-        continue
-    fi
+    starts=$(git log --full-history --diff-filter=A --format=%H "$local_commit" -- tools/check)
+    # A tip the destination has under another name still lands under this one, so it is never passed over as known.
     outgoing=$(git rev-list --reverse "$local_commit" --not "${known[@]}")
-    for commit in $outgoing; do
-        take "$commit"
+    for commit in $outgoing $local_commit; do
+        # shellcheck disable=SC2086 # starts is a list of hashes
+        held_to_checks "$commit" $starts && take "$commit"
     done
-    take "$local_commit"   # a tip the remote has under another name still lands under this one
 done
 
 snapshot=
