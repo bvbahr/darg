@@ -1,28 +1,62 @@
 // How raw device readings become a command. Keyboard and gamepad differ only here, in what they say; the
-// simulation cannot tell them apart. Pure, so it is tested with no window and no device.
+// simulation cannot tell them apart. Pure, so it is tested with no window and no device: the seconds a frame took
+// and the speed of the car come in as arguments, and the one thing that carries over between frames, the wheel the
+// steering keys have turned, goes out and back in.
 import "content/tuning"
 import "sim/command"
 
 // What the devices held at one frame, as plain numbers: keys are down or up, a trigger runs from 0 to 1 and a
-// stick axis from -1, left, to 1, right, before any deadzone.
+// stick axis from -1, left, to 1, right, before any deadzone. A gamepad that is not plugged in reads as zeros.
 pub struct Readings {
     pub forward:    bool,
     pub back:       bool,
     pub left:       bool,
     pub right:      bool,
+    pub handbrake:  bool,
     pub stick_x:    f32,
     pub accelerate: f32,
     pub brake:      f32,
 }
 
-// The command the devices ask for, both devices summed and held to each axis's range.
-pub fn to_command(readings: Readings, input: tuning::Input) -> command::Command {
-    return command::clamped(command::Command(
-        throttle  = key_axis(readings.forward) + readings.accelerate,
-        brake     = key_axis(readings.back) + readings.brake,
-        steer = key_axis(readings.right) - key_axis(readings.left) + deadzone(readings.stick_x, input.stick_deadzone),
-        handbrake = 0.0,   // no device asks for it yet; S4 binds one
-    ))
+// What a frame of driving came to: the command, and the wheel the steering keys now hold, to hand back as
+// `keys_steer` next frame.
+pub struct Driven {
+    pub command:    command::Command,
+    pub keys_steer: f32,
+}
+
+// The command the devices ask for, both devices summed and held to each axis's range. `keys_steer` is what the
+// steering keys held after the last frame, `seconds` the time this frame took and `speed` the car's, in m/s, as
+// the last step left it.
+pub fn drive(readings: Readings, keys_steer: f32, seconds: f32, speed: f32, input: tuning::Input) -> Driven {
+    let keys = key_steer(keys_steer, key_axis(readings.right) - key_axis(readings.left), seconds, speed, input)
+    return Driven(
+        command = command::clamped(command::Command(
+            throttle  = key_axis(readings.forward) + deadzone(readings.accelerate, input.trigger_deadzone),
+            brake     = key_axis(readings.back) + deadzone(readings.brake, input.trigger_deadzone),
+            steer     = keys + deadzone(readings.stick_x, input.stick_deadzone),
+            handbrake = key_axis(readings.handbrake),
+        )),
+        keys_steer = keys,
+    )
+}
+
+// The wheel, as a share of the lock from -1 to 1, that steering keys hold after `seconds`, from `held` before.
+// `wish` is -1, 0 or 1: the side the keys ask for, none or both cancelling. Held keys take the wheel to the lock
+// at a rate that crosses all of it in key_steer_rise_seconds, and the lock they reach shrinks with `speed` to half
+// at key_lock_half_speed, forward or in reverse; let go, the wheel returns to centre in key_steer_fall_seconds from full.
+pub fn key_steer(held: f32, wish: f32, seconds: f32, speed: f32, input: tuning::Input) -> f32 {
+    if wish == 0.0 {
+        return towards(held, 0.0, seconds / input.key_steer_fall_seconds)
+    }
+    let lock = 1.0 / (1.0 + (abs(speed) / input.key_lock_half_speed))
+    return towards(held, wish * lock, seconds / input.key_steer_rise_seconds)
+}
+
+// `from` moved by at most `by` towards `goal`, stopping on it.
+fn towards(from: f32, goal: f32, by: f32) -> f32 {
+    if from < goal then return min(from + by, goal)
+    return max(from - by, goal)
 }
 
 pub fn key_axis(down: bool) -> f32 {
@@ -36,4 +70,64 @@ pub fn deadzone(value: f32, zone: f32) -> f32 {
         return 0.0
     }
     return (if value < 0.0 then -1.0 else 1.0) * ((size - zone) / (1.0 - zone))
+}
+
+// The presses that ask the drive to start over, which a frame may see and no step take, or several steps may see
+// at once: a press is kept until exactly one step takes it, whatever the frame rate and the step rate.
+pub struct Presses {
+    pub reset:   bool,   // the car back at rest where it started
+    pub restart: bool,   // the car launched again at the start's speed
+}
+
+pub let NO_PRESSES = Presses(reset = false, restart = false)
+
+// What `pending` holds with `pressed` added: a press is kept, and two before a step are one.
+pub fn merged(pending: Presses, pressed: Presses) -> Presses {
+    return Presses(reset = pending.reset or pressed.reset, restart = pending.restart or pressed.restart)
+}
+
+// What the next step takes, leaving nothing behind for the steps after it.
+pub fn take(pending: *mut Presses) -> Presses {
+    let taken           = Presses(reset = pending.reset, restart = pending.restart)
+    set pending.reset   = false
+    set pending.restart = false
+    return taken
+}
+
+// What the devices hold for the chase camera at one frame, before the camera's own scaling: the mouse's pixels
+// moved while its look button is held, the right stick's axes (the stick's up is positive) and the wheel's whole
+// notches, the zoom buttons as 1 for in, -1 for out, and whether recentre was pressed.
+pub struct ChaseReadings {
+    pub mouse_dx: f32,
+    pub mouse_dy: f32,
+    pub stick_x:  f32,
+    pub stick_y:  f32,
+    pub wheel:    int,
+    pub zoom_in:  bool,
+    pub zoom_out: bool,
+    pub recentre: bool,
+}
+
+// What the chase camera is asked for: the mouse as it moved, the stick past its deadzone, the wheel's notches,
+// the zoom buttons as one axis, positive in.
+pub struct ChaseView {
+    pub mouse_dx: f32,
+    pub mouse_dy: f32,
+    pub stick_x:  f32,
+    pub stick_y:  f32,
+    pub wheel:    int,
+    pub zoom:     f32,
+    pub recentre: bool,
+}
+
+pub fn chase_view(readings: ChaseReadings, input: tuning::Input) -> ChaseView {
+    return ChaseView(
+        mouse_dx = readings.mouse_dx,
+        mouse_dy = readings.mouse_dy,
+        stick_x  = deadzone(readings.stick_x, input.stick_deadzone),
+        stick_y  = deadzone(readings.stick_y, input.stick_deadzone),
+        wheel    = readings.wheel,
+        zoom     = key_axis(readings.zoom_in) - key_axis(readings.zoom_out),
+        recentre = readings.recentre,
+    )
 }

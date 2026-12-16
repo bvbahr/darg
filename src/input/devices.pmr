@@ -24,17 +24,34 @@ pub enum Wish {
 }
 
 struct Keys {
-    forward: Array[i32],   // scancodes
-    back:    Array[i32],
-    left:    Array[i32],
-    right:   Array[i32],
-    quit:    Array[i32],
+    forward:   Array[i32],   // scancodes
+    back:      Array[i32],
+    left:      Array[i32],
+    right:     Array[i32],
+    handbrake: Array[i32],
+    reset:     Array[i32],
+    restart:   Array[i32],
+    overlay:   Array[i32],
+    recentre:  Array[i32],
+    quit:      Array[i32],
 }
 
 struct Axes {
     steer:      i32,   // SDL gamepad axes
     accelerate: i32,
     brake:      i32,
+    turn_x:     i32,
+    turn_y:     i32,
+}
+
+// The gamepad buttons the drive and the chase camera are bound to, as SDL's codes.
+struct Buttons {
+    handbrake: i32,
+    reset:     i32,
+    restart:   i32,
+    recentre:  i32,
+    zoom_in:   i32,
+    zoom_out:  i32,
 }
 
 // The free camera's keys, held or pressed, as scancodes.
@@ -68,10 +85,11 @@ struct CameraPad {
 
 // The controls and the camera documents as SDL's codes.
 pub struct Bound {
-    keys:   Keys,
-    axes:   Axes,
-    camera: CameraKeys,
-    pad:    CameraPad,
+    keys:    Keys,
+    axes:    Axes,
+    buttons: Buttons,
+    camera:  CameraKeys,
+    pad:     CameraPad,
 }
 
 // What happened since the last pump that a held state does not show: presses, the mouse's motion while its look
@@ -82,6 +100,8 @@ struct Since {
     next_start:     bool,
     follow:         bool,
     switch:         bool,
+    overlay:        bool,
+    recentre:       bool,
     mouse_dx:       f32,
     mouse_dy:       f32,
     wheel:          int,
@@ -93,6 +113,8 @@ let NOTHING_SINCE = Since(
     next_start     = false,
     follow         = false,
     switch         = false,
+    overlay        = false,
+    recentre       = false,
     mouse_dx       = 0.0,
     mouse_dy       = 0.0,
     wheel          = 0,
@@ -103,9 +125,10 @@ pub own struct Devices {
     bound:   Bound,
     pad:     ?*u8,
     since:   Since,
-    looking: bool,   // the mouse's look button is held
-    held:    bool,   // the pointer is held in the window for looking, as hold_pointer last left it
-    wheel:   f32,    // the wheel's turn not yet a whole notch
+    pending: bindings::Presses,   // reset and restart pressed, kept across pumps until a step takes them
+    looking: bool,                // the mouse's look button is held
+    held:    bool,                // the pointer is held in the window for looking, as hold_pointer last left it
+    wheel:   f32,                 // the wheel's turn not yet a whole notch
 }
 
 // Looks up the names in `named` and `camera` in SDL's tables, which needs no part of SDL started.
@@ -115,16 +138,31 @@ pub fn Bound.resolve(allocator: *mut mem::Allocator, named: controls::Controls, 
     let pad  = camera.gamepad
     return Bound(
         keys = Keys(
-            forward = scancodes(mut allocator, "keys.forward", named.keys.forward) orelse return,
-            back    = scancodes(mut allocator, "keys.back", named.keys.back) orelse return,
-            left    = scancodes(mut allocator, "keys.left", named.keys.left) orelse return,
-            right   = scancodes(mut allocator, "keys.right", named.keys.right) orelse return,
-            quit    = scancodes(mut allocator, "keys.quit", named.keys.quit) orelse return,
+            forward   = scancodes(mut allocator, "keys.forward", named.keys.forward) orelse return,
+            back      = scancodes(mut allocator, "keys.back", named.keys.back) orelse return,
+            left      = scancodes(mut allocator, "keys.left", named.keys.left) orelse return,
+            right     = scancodes(mut allocator, "keys.right", named.keys.right) orelse return,
+            handbrake = scancodes(mut allocator, "keys.handbrake", named.keys.handbrake) orelse return,
+            reset     = scancodes(mut allocator, "keys.reset", named.keys.reset) orelse return,
+            restart   = scancodes(mut allocator, "keys.restart", named.keys.restart) orelse return,
+            overlay   = scancodes(mut allocator, "keys.overlay", named.keys.overlay) orelse return,
+            recentre  = scancodes(mut allocator, "keys.recentre", named.keys.recentre) orelse return,
+            quit      = scancodes(mut allocator, "keys.quit", named.keys.quit) orelse return,
         ),
         axes = Axes(
             steer      = axis(mut allocator, "gamepad.steer", named.gamepad.steer) orelse return,
             accelerate = axis(mut allocator, "gamepad.accelerate", named.gamepad.accelerate) orelse return,
             brake      = axis(mut allocator, "gamepad.brake", named.gamepad.brake) orelse return,
+            turn_x     = axis(mut allocator, "gamepad.turn_x", named.gamepad.turn_x) orelse return,
+            turn_y     = axis(mut allocator, "gamepad.turn_y", named.gamepad.turn_y) orelse return,
+        ),
+        buttons = Buttons(
+            handbrake = button(mut allocator, "gamepad.handbrake", named.gamepad.handbrake) orelse return,
+            reset     = button(mut allocator, "gamepad.reset", named.gamepad.reset) orelse return,
+            restart   = button(mut allocator, "gamepad.restart", named.gamepad.restart) orelse return,
+            recentre  = button(mut allocator, "gamepad.recentre", named.gamepad.recentre) orelse return,
+            zoom_in   = button(mut allocator, "gamepad.zoom_in", named.gamepad.zoom_in) orelse return,
+            zoom_out  = button(mut allocator, "gamepad.zoom_out", named.gamepad.zoom_out) orelse return,
         ),
         camera = CameraKeys(
             forward        = scancodes(mut allocator, "camera keys.forward", keys.forward) orelse return,
@@ -161,7 +199,7 @@ pub #alloc fn Devices.open(allocator: *mut mem::Allocator, bound: Bound) -> own 
     if not (#alloc #unsafe sdl3::init_sub_system(sdl3::INIT_GAMEPAD)) {
         return sdl3::OpenFailed(reason = sdl3::error_str(mut allocator))
     }
-    return Devices(bound = bound, pad = none, since = NOTHING_SINCE, looking = false, held = false, wheel = 0.0)
+    return Devices(bound = bound, pad = none, since = NOTHING_SINCE, pending = bindings::NO_PRESSES, looking = false, held = false, wheel = 0.0)
 }
 
 // Drains SDL's events: opens a gamepad plugged in while none is in use, moves to another when the one in use is
@@ -184,8 +222,8 @@ pub #alloc fn pump(devices: *mut Devices) -> Wish {
                 }
             }
             sdl3::EVENT_GAMEPAD_BUTTON_DOWN => {
-                if devices.in_use(sdl3::gamepad_button_which(&event)) and i32(sdl3::gamepad_button_button(&event)) == devices.bound.pad.switch {
-                    set devices.since.switch = true
+                if devices.in_use(sdl3::gamepad_button_which(&event)) {
+                    mut devices.note_button(i32(sdl3::gamepad_button_button(&event)))
                 }
             }
             sdl3::EVENT_MOUSE_BUTTON_DOWN, sdl3::EVENT_MOUSE_BUTTON_UP => {
@@ -226,15 +264,18 @@ pub fn hold_pointer(devices: *mut Devices, window: *sdl3::GlWindow) {
     set devices.held = devices.looking
 }
 
-// What the keys and the gamepad hold now, to drive.
+// What the keys and the gamepad hold now, to drive. A gamepad that is not plugged in, or has just been pulled out,
+// holds nothing: its axes read zero and its buttons up, so the keyboard alone drives on.
 pub fn readings(devices: *Devices) -> bindings::Readings {
-    let keys = devices.bound.keys
-    let axes = devices.bound.axes
+    let keys    = devices.bound.keys
+    let axes    = devices.bound.axes
+    let buttons = devices.bound.buttons
     let mut readings = bindings::Readings(
         forward    = any_down(keys.forward),
         back       = any_down(keys.back),
         left       = any_down(keys.left),
         right      = any_down(keys.right),
+        handbrake  = any_down(keys.handbrake),
         stick_x    = 0.0,
         accelerate = 0.0,
         brake      = 0.0,
@@ -243,6 +284,44 @@ pub fn readings(devices: *Devices) -> bindings::Readings {
         set readings.stick_x    = share(#unsafe sdl3::get_gamepad_axis(pad, axes.steer))
         set readings.accelerate = share(#unsafe sdl3::get_gamepad_axis(pad, axes.accelerate))
         set readings.brake      = share(#unsafe sdl3::get_gamepad_axis(pad, axes.brake))
+        set readings.handbrake  = readings.handbrake or (#unsafe sdl3::get_gamepad_button(pad, buttons.handbrake))
+    }
+    return readings
+}
+
+// The reset and restart pressed since a step last took them, and no longer kept once taken. Call it once for each
+// step, not for each frame: the first step of a frame takes a press and the rest see none, and a frame with no
+// step leaves it for the next.
+pub fn take_presses(devices: *mut Devices) -> bindings::Presses {
+    return bindings::take(&mut devices.pending)
+}
+
+// Whether the overlay's key was pressed since the last pump.
+pub fn overlay_pressed(devices: *Devices) -> bool {
+    return devices.since.overlay
+}
+
+// What the mouse, the right stick, the wheel and the zoom and recentre buttons hold or did since the last pump,
+// for the chase camera. The stick's y is SDL's flipped, so up is positive; a gamepad pulled out reads as zeros.
+pub fn chase_readings(devices: *Devices) -> bindings::ChaseReadings {
+    let since   = devices.since
+    let axes    = devices.bound.axes
+    let buttons = devices.bound.buttons
+    let mut readings = bindings::ChaseReadings(
+        mouse_dx = since.mouse_dx,
+        mouse_dy = since.mouse_dy,
+        stick_x  = 0.0,
+        stick_y  = 0.0,
+        wheel    = since.wheel,
+        zoom_in  = false,
+        zoom_out = false,
+        recentre = since.recentre,
+    )
+    if let pad = devices.pad {
+        set readings.stick_x  = share(#unsafe sdl3::get_gamepad_axis(pad, axes.turn_x))
+        set readings.stick_y  = -share(#unsafe sdl3::get_gamepad_axis(pad, axes.turn_y))
+        set readings.zoom_in  = #unsafe sdl3::get_gamepad_button(pad, buttons.zoom_in)
+        set readings.zoom_out = #unsafe sdl3::get_gamepad_button(pad, buttons.zoom_out)
     }
     return readings
 }
@@ -281,9 +360,22 @@ pub fn camera_readings(devices: *Devices) -> camera_rig::Readings {
     return readings
 }
 
-// Notes a key pressed, not repeated, for the camera's jumps and its switch.
+// Notes a gamepad button pressed, for the camera's switch, the chase camera's recentre and the drive's restarts.
+fn note_button(devices: *mut Devices, code: i32) {
+    let buttons                = devices.bound.buttons
+    set devices.since.switch   = devices.since.switch or (code == devices.bound.pad.switch)
+    set devices.since.recentre = devices.since.recentre or (code == buttons.recentre)
+    set devices.pending        = bindings::merged(devices.pending, bindings::Presses(reset = code == buttons.reset, restart = code == buttons.restart))
+}
+
+// Notes a key pressed, not repeated, for the camera's jumps and its switch, the overlay, the chase camera's
+// recentre and the drive's restarts.
 fn note_key(devices: *mut Devices, scancode: i32) {
     let keys                         = devices.bound.camera
+    let driving                      = devices.bound.keys
+    set devices.since.overlay        = devices.since.overlay or driving.overlay.contains(scancode)
+    set devices.since.recentre       = devices.since.recentre or driving.recentre.contains(scancode)
+    set devices.pending              = bindings::merged(devices.pending, bindings::Presses(reset = driving.reset.contains(scancode), restart = driving.restart.contains(scancode)))
     set devices.since.home           = devices.since.home or keys.home.contains(scancode)
     set devices.since.previous_start = devices.since.previous_start or keys.previous_start.contains(scancode)
     set devices.since.next_start     = devices.since.next_start or keys.next_start.contains(scancode)
