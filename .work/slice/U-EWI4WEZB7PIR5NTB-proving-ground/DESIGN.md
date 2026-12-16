@@ -22,71 +22,108 @@ one S4 adds the 4x4 to, so its lifetime, its pose records and their interpolatio
 | `pose::Pose`, `Pose.between` (slerp) | S1, src/sim/pose.c3 | one per moving body |
 | `stepper::Stepper.alpha` | S1, src/loop/stepper.c3 | the draw's interpolation weight |
 | the grid shader (D-QA3UJYZJ32ROJGN7) | S1, src/app/render.c3 | kept; S3 adds the checks that hold it |
-| Box3D externs and mirrors, layout tests, `physics_step` | B, src/physics, src/tests/physics_step.c3 | extended with the calls below |
-| the import boundary for `darg::physics`; one world constructor with the world settings and the product friction rule (D-G56RCNKVLOCELJNC) | W, first PR | every world S3 makes, in the game and in tests |
+| Box3D externs and mirrors, layout tests | B, src/physics | extended with the calls in "The binding" |
+| the audited list of permitted Box3D functions (`physics` in toolchain/sim-boundary.json), read by both boundary checks; `world::create` (src/sim/world.c3), the only place a world is made, with the world settings and the product friction rule (D-G56RCNKVLOCELJNC); the shared game-step entry that replaces physics_step.c3's constants | W, first PR | every world S3 makes, in the game and in tests |
 | meshes, linear colour, mirrored placements, blending, the sRGB framebuffer, `render-check` | S2, first PR | the course, targets and props drawn; S3's checks join `render-check` |
 
 ## Content and its loader
-- **Why three stages, as Goose had them.** Parse each part (pure), assemble the parts (ids unique across parts,
+- **Three stages, as Goose had them.** Parse each part (pure), assemble the parts (ids unique across parts,
   references, `repeat` expanded, profiles resolved to hull points, placements within `MAX_EXTENT`), then build into
   a world (what only a world can check: a hull Box3D accepts with every authored point a vertex, and each start on
   level ground within 2 mm, its envelope clear). Stages 1 and 2 need neither B nor W, so they come first.
-- **No file on the simulation's side.** `content::Reader` takes text; the course's parts come through a part source,
-  a name in and its text or "cannot read" out. The app backs it with the files beside course.json (src/app/files.c3);
-  the tests back it with documents embedded by `$embed` (src/tests/fixtures.c3), so the tests still read no file at
-  run time. Nothing is found by listing a directory, so a stray file never changes the course.
+- **The simulation is handed text, never a way to fetch it.** The loader in src/sim reads course.json's text into
+  its list of part names (pure), and loads from an in-memory collection of part name and text pairs. It calls
+  nothing to obtain a part: a callback the app backed with files would let src/sim reach the filesystem through a
+  path neither boundary check sees, and PILLARS.md forbids the reach, not only the import. The app reads
+  course.json, asks the pure manifest reader for the names, reads those files beside it (src/app/files.c3) and passes
+  the collection; a name the collection lacks is refused by the loader like any missing reference. The tests build
+  the same collection from documents embedded by `$embed` (src/tests/fixtures.c3), so they read no file at run time.
+  Nothing is found by listing a directory, so a stray file never changes the course.
 - **Messages** are `course: <file>: <path>: <what>`, the path with the record's id once known; S1's reader gains the
   prefix and the path rather than the course wrapping it, so tuning and look keep one way of refusing.
-- **Owned storage.** S1's documents are read into the temporary allocator inside a pool; a course outlives its
-  load, so the loaded `Course` (cue: `darg::sim::course`) holds its records in storage it owns and frees, and the
-  parsed nodes stay temporary. Its limits are named constants with their reason (`MIN_ELEMENT_SIZE`, `MAX_EXTENT`,
-  `MAX_ELEMENTS`, the props' 256), checked before anything is allocated for them.
+- **Who owns the loaded course.** S1's documents are read into the temporary allocator inside a pool; a course
+  outlives its load, so the loaded `Course` (cue: `darg::sim::course`) holds its records in storage it owns, and the
+  parsed nodes stay temporary. The `Course` belongs to whoever loaded it (the app, or a test). A simulation built
+  from it copies what it keeps (target paths, props' authored poses, the ids it names bodies by) and holds no
+  reference, so the course may be freed once a simulation is built from it, and one course may seed several
+  simulations. Limits are named constants with their reason (`MIN_ELEMENT_SIZE`, `MAX_EXTENT`, `MAX_ELEMENTS`,
+  `MAX_MESH_MATERIALS` 255, the props' 256), checked before anything is allocated for them.
 - **Props** are a part's optional array (D-YSJDWFH3TAOY6YOA): an element's record plus exactly one of `mass` or
   `density`; the other arrays stay required, so an empty array is how a part says "none".
 - **The refusals** are the Goose course tests' and its props', one mutation of the fixture course per row of the
   format's rules table (Goose DESIGN section 1), each first shown to have applied (`fixtures::replaced`).
+- **The mesh material limit stays 255.** D-PZVM2FTP3H7WUILL bounds a course at 255 materials and PLAN.md keeps the
+  format's refusals and constants. Box3D's triangle index is a byte and would take 256, but a wider library limit
+  does not change the content contract. Tests hold the boundary from both sides: a course of 255 materials loads
+  and builds, with a ray finding the 255th on its triangle; one of 256 is refused at load by name.
 
-## The layout's calls through B
-The binding gains what S3 first calls, in src/physics, each struct mirrored whole and held by B's layout test, with
-no C adapter unless a test shows the ABI needs one: `b3CreateHull` and `b3DestroyHull` with the hull's points read
-back (the authored-point check); `b3CreateMesh`, its definition and data, `b3CreateMeshShape`, and the shape def's
-material list (per-triangle materials); `b3World_CastRay` with a collecting callback, `b3World_CastRayClosest`,
-`b3World_OverlapShape` with a shape proxy and a query filter (census, start checks, drops, probes, seam clearance);
-kinematic bodies with `b3Body_SetTargetTransform`, `b3Body_SetTransform` and sleep control; `b3Body_SetName`;
-`b3Shape_GetBody`. Why here and not left to B: B's scope names "the slice that first calls them" as their owner,
-and adding them with S3's first caller keeps each extern tested by a use.
+## The binding: what S3 adds and who owns each call
+Each call a slice first needs is bound by that slice, mirrored whole, held by B's layout test and used by a headless
+test, with no C adapter unless a test shows the ABI needs one. Owners, one per extern:
+| call | owner | S3's use |
+|---|---|---|
+| `b3DestroyHull`, `b3CreateHullShape`, `b3ComputeHullMass`, `b3MakeBoxHull`, `b3Body_SetTransform`, `b3Body_SetAwake`, `b3Body_IsAwake`, velocity setters, `b3Shape_SetFriction` | B (already bound) | used as they are |
+| `b3CreateHull`; `b3Shape_GetHull` and the layout test of the hull's point offset | S3 PR 3 | hulls from authored points; the authored-point and drawn-corner checks. S2's design lists the accessor in its PR 5; S3's PR 3 lands first and needs it for PR 4, so it is S3's and S2's PR 5 uses it (S2's list is trimmed when S2's design is next revised) |
+| `b3CreateMesh`, `b3DestroyMesh`, `b3CreateMeshShape`, the mesh definition and data, the shape def's material list | S3 PR 3 | paved regions; teardown |
+| `b3World_CastRay` with its result callback, `b3World_CastRayClosest`, `b3World_OverlapShape` with its callback and a sphere proxy, `b3DefaultQueryFilter` | S3 PR 3 | census, starts, drops, triangle probes, seam clearance |
+| `b3Body_SetTargetTransform`, `b3Body_EnableSleep` | S3 PR 3 | targets |
+| `b3Body_SetName`, `b3Body_GetName`, `b3Body_GetType`, `b3Shape_GetBody`, `b3Shape_GetSurfaceMaterial` | S3 PR 3 | the read-backs the body assertions need: a body named by its record, of the right type, a hit's shape on the right body with the right friction |
+| `b3SetAllocator`, `b3GetByteCount` | S3 PR 3, test-only | the teardown test |
+| `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`, `b3Body_GetShapes`, `b3Shape_SetDensity` | S2 PR 5 | none |
+| `b3Body_GetContactData` and the manifold types, `b3Joint_GetConstraintForce` | W | none |
+- **Against W's audited list, whichever lands first.** If W's first PR is in when PR 3 starts, PR 3 adds each extern
+  to the list in the commit that declares it (the source check refuses an unlisted declaration), the test-only pair
+  where W's ruling on the binding's surface puts test-only calls, and its tests make worlds through `world::create`
+  and step through W's shared entry. If PR 3 lands first, its tests use B's step helper as B's do; W's first PR then
+  audits and lists every function the binding declares at that point, PR 3's among them, and moves PR 3's tests to
+  the constructor and the shared entry with B's. Either way no S3 code calls `physics::create_world`: W's check
+  refuses it outside src/sim/world.c3.
 - The ray and overlap callbacks are the line's second C-to-C3 callback after B's friction rule; they run on the
   caller's thread during the query and reach state only through the context pointer, which the slice's learning
-  records as FFI evidence.
-- A mesh's triangles name their material in a byte, so a region takes at most 256; every course material goes on
-  every region's shape, so the course is refused at load past Box3D's own limit, recomputed through B and not
-  copied from goose_physics' 255.
+  records as FFI evidence. A mistake in their signature shows only at run time, so each is tested with a known
+  two-hit cast and a known two-shape overlap.
 
 ## Surface friction under the tyre rule
-content/course/surfaces.json already holds each surface as a factor of dry asphalt (D-G56RCNKVLOCELJNC). A shape's
-material friction is the factor; the product with the other shape's friction is W's callback, installed by W's
-constructor, so a world made any other way does not exist to be wrong. S3's checks use a reference body of
-friction 1.0, so the effective grip they predict is the factor itself. Recomputed beside unchanged thresholds:
-- the stopping distances on the lanes fixture's slabs, within 10 % of v^2 / (2 mu g);
-- which dropped cubes must hold or slide. Under the factors the dirt ladder holds from g05 to g60 and puts g100 in
-  the band left unasserted (tan 45 = 1.0 against 1.25 x 0.839), so no shipped element asserts a slide; the fixture
-  course gains one profile steep enough to slide (pomar did the same, 50 degrees), so the slide branch is still
-  exercised.
+content/course/surfaces.json holds each surface as a factor of dry asphalt (D-G56RCNKVLOCELJNC). A shape's material
+friction is the factor; the product with the other shape's friction is W's callback, installed by W's constructor.
+S3's checks use a reference body of friction 1.0, so the effective grip they predict is the factor itself.
+- **The shipped factors, not the fixtures' old ones.** fixtures/lanes/lanes.json and fixtures/course/ground.json
+  carry Goose's coefficients (dry 0.9, wet 0.55, loose 0.4, ice 0.12, dirt 0.65, concrete 0.8). They stay as they
+  are, language-free; the grip tests keep their geometry and replace each material's friction with the shipped
+  factor read from content/course/surfaces.json (dry and asphalt_dry, wet and asphalt_wet, loose and loose_gravel,
+  ice, dirt, concrete), each replacement shown to have applied and a fixture material with no shipped pair refused
+  by the test. The same stopping check then runs on the shipped course's grip slabs, so the rule is held on the
+  content that ships.
+- **Recomputed beside unchanged thresholds:** the stopping distances, within 10 % of v^2 / (2 mu g); and which
+  dropped cubes must hold or slide. Under the factors the shipped dirt ladder holds from g05 to g60 and puts g100 in
+  the unasserted band (tan 45 = 1.0 against 1.25 x 0.839 = 1.049), so no shipped element asserts a slide. A
+  fixture of its own (fixtures/slide), a dirt profile at 50 degrees under the shipped dirt factor 0.839 (tan 50 =
+  1.19 over 1.049), keeps the slide branch asserted, as pomar's did; ground.json stays Goose's.
 
 ## The world: lifetime, poses, interpolation (S4's base)
-- **One world per simulation.** `sim::create(tuning, course)` makes the world through W's constructor and builds the
-  course into it; destroying the simulation destroys the world and only then frees the mesh data its shapes point
-  at (Box3D keeps a pointer to the mesh data but copies a hull). No global state, so two simulations exist at once:
-  S4's reload builds and checks a new one whole before letting the running one go.
+- **One world per simulation.** `sim::create(tuning, course)` makes the world through `world::create` and builds the
+  course into it (cue: `darg::sim::course_world`); no global state, so two simulations exist at once, and S4's reload
+  builds and checks a new one whole before letting the running one go.
+- **What the simulation owns.** The world, and every mesh data its shapes point at: Box3D copies a hull into the
+  world but keeps a pointer to a mesh's data. Destroying the simulation destroys the world first and frees the mesh
+  data after. A stage-3 refusal during the build tears down the half-built world the same way before the refusal is
+  returned, so a failed build leaves nothing behind and the caller's course untouched.
+- **Teardown order is tested, not assumed.** C3's safety checks cannot see a native free, and a destroy that merely
+  succeeds proves no order. The teardown test installs a recording allocator through `b3SetAllocator` and, at each
+  free of a mesh the simulation built, records whether that mesh's world is still valid; it asserts every such free
+  happens with its world already gone, and that Box3D's byte count returns to its value before the build. It runs
+  for a normal destroy, for a build refused at stage 3 (a start off the ground), and for a replacement: a second
+  simulation built and checked while the first is live, then the first destroyed, the second stepped afterwards and
+  destroyed last. The allocator is global, so the test restores Box3D's own before it ends.
 - **Bodies in a fixed order**: elements (a paved region one body, named by its first slab), targets, props
   (D-YSJDWFH3TAOY6YOA), then whatever S4 adds. Static bodies keep no pose; every moving body has a `pose::Pose`
   held beside its record, so the renderer reads poses and never the world.
 - **A step**: set each target's transform for the step about to be taken, from its path at tick + 1; apply the
-  command; step the world with W's settings; read each moving body's transform into its `Pose.advance`; count the
-  tick. The pose is read after the step and not computed, so what is drawn is what collides.
-- **Interpolation** is `Pose.between(alpha)`, position linear and rotation by the shorter arc, as S1 has it; S3 adds
-  a test that the arc is the shorter one when a body's quaternion changes sign between steps, since a spinning
-  prop is where that first happens.
+  command; step the world through W's shared entry; read each moving body's transform into its `Pose.advance`;
+  count the tick. The pose is read after the step and not computed, so what is drawn is what collides.
+- **Interpolation** is `Pose.between(alpha)`, position linear and rotation by the shorter arc, as S1 has it. It is
+  tested on its own: a thrown, spinning prop drawn at alpha 0, 0.5 and 1 against the transforms read around the step,
+  and the shorter arc kept when a body's quaternion changes sign between steps.
 - **Queries see the course only.** Elements, targets and props get their own filter categories, and the course's
   own checks ask for the elements, so a target or a prop over a census point or a start is never ground (pomar
   D-7PMXWC7SC7EMXMQR).
@@ -96,10 +133,17 @@ friction 1.0, so the effective grip they predict is the factor itself. Recompute
 
 ## Scripted targets
 A target's pose is `pose_at(path, tick, step_hz)`, a closed form of the step count (D-7AZD5LKLIELXLCGC): it cannot
-drift and replays exactly from an empty command list. It stands at a waypoint and turns in place at pi/8 a step,
-half Box3D's cap, so its kinematic body keeps up with the pose it is drawn at (L-7LIDQMWPVVIQYZOF). The Goose
-target tests' paths carry with their hand values recomputed at this line's step rate; the turns' timing at 240 Hz is
-a prediction, the pi/8 bound and the 1 mm and 0.004 rad bounds are not.
+drift and replays exactly from an empty command list. A collidable target stands at a waypoint and turns in place at
+pi/8 a step, half Box3D's cap, so its kinematic body keeps up with its path (L-7LIDQMWPVVIQYZOF).
+- **Accuracy is held against the path, not the record.** The recorded pose is read from the body, so comparing body
+  and record would compare a value with itself. After each step the test evaluates `pose_at` at that tick on its own
+  and asserts the body within 1 mm and 0.004 rad of it, through quarter and half turns; interpolation is tested
+  apart (above).
+- The Goose target tests' paths carry with their hand values recomputed at this line's step rate; the turns'
+  timing at 240 Hz is a prediction, the pi/8 bound and the 1 mm and 0.004 rad bounds are not.
+- If the owner adds non-contact targets (question 2), each kind keeps its own check: the collidable ones the pi/8
+  turn and the accuracy bounds; the non-contact ones the motion the ruling gives them, and no contact with a cube
+  placed on their path.
 
 ## Dynamic props
 Built after the targets as dynamic bodies, with a mass turned into the density that gives it over the shape's
@@ -127,9 +171,14 @@ W lands. The designs carry as decided:
   removes; any other contact is refused by name, and every region built is checked closed, so a case not yet found
   becomes a refusal and not a mesh that throws wheels (D-7RFQ2PGYNX7YMBXQ, L-45DFOMYVEHET7H7S);
 - the paving tests' fixtures (fixtures/paving, lanes) and their mutations carry from Goose's paving_tests.
-The seam test measures a 0.375 m sphere's clearance at 14 m/s across every butt seam and joined toe, after settling,
-against 3 mm. Clearance is the sphere's height over the top element below it, by a ray against the elements'
-category; Goose grew a ball by overlaps only because its wrapper's closest-point query skipped meshes.
+
+**The seam measurement is Goose's.** A 0.375 m sphere rolled at 14 m/s across every butt seam and joined toe of the
+lanes fixture and the shipped course (J1's and J2's kickers among them) holds its clearance within 3 mm of the
+clearance it settled to. Clearance is the distance from the sphere's centre to the nearest static surface: the
+radius, bisected to 0.1 mm, of the largest ball there that overlaps no static shape, by `b3World_OverlapShape`
+against the elements' category, which Box3D answers for meshes as for hulls. A vertical ray would not do: on a
+slope the height over the surface below exceeds the normal distance (about 24 mm for a tangent sphere on J2's
+face), which would change the gate rather than measure it, and at a toe the nearest surface is not the one below.
 
 ## Drawing
 - **What collides is drawn** (D-LP6OOQFXMUU32H5P): each hull from the points that built it, each paved region from
@@ -150,47 +199,53 @@ D-P4AFTHHRZTOZCRY4): the far grid's mean and its squares' spread against 1 % (mo
 share counted at many points a pixel, within 0.006 of the linear range, on ground and on a wall lying in a grid
 plane, each failing under the mutations the grid task names (nearest line only, a flat mean, no fade, full lines on
 a face in a grid plane); the course drawn over the background; a thrown prop drawn at its half-step pose and not
-its authored one. Pictures of the start, the jumps, the rough lanes, the rollover rig and a moving target go to the
-owner on dert, judged by eye.
+its authored one. What the checks cannot judge is the owner's: pictures of the start, the jumps, the rough lanes,
+the rollover rig and a moving target go to the owner on dert, and the owner's verdict is the evidence.
 
 ## Tests, Goose file to C3 file
 | Goose at d4e4fb3 | here (src/tests) | world |
 |---|---|---|
-| course_tests | course_tests.c3: loads, reads back, every refusal, props' refusals, the mesh-material limit | stage 3 rows only |
+| course_tests | course_tests.c3: loads, reads back, every refusal, props' refusals, the 255 boundary | stage 3 rows only |
 | paving_tests | paving_tests.c3: regions closed and covering their slabs, joins, refusals, the closure check | none |
 | target_tests | target_tests.c3: once, loop, pingpong, periods, at most pi/8 a step | none |
-| course_world_tests | course_world_tests.c3: bodies are records, drawn is collided, census, drops, grip, seams | yes |
+| course_world_tests | course_world_tests.c3: bodies are records, drawn is collided, census, drops, grip, seams, teardown | yes |
 | prop_tests | prop_tests.c3: weight, rest, pushed, reset, reset asleep, drawn between steps | yes |
-| sim_tests (targets, determinism) | sim_tests.c3, extended | yes |
+| sim_tests (targets, determinism) | sim_tests.c3, extended: target against its path, replay | yes |
 | free_camera_tests | free_camera_tests.c3: flight, frame-rate independence, limits, starts, home, riding, bindings | none |
 | look_tests | look_tests.c3 (S1's), the free camera's section and the ground's removal | none |
 | render_check (grid, props) | S2's render-check entry | GL |
-Every world test steps through the shared step helper at the game's rate, so no test assumes a rate; Goose's 60 Hz
-step counts become seconds.
+Every world test makes its world through `world::create` and steps through W's shared entry, so no test holds the
+game's rate or sub-steps; Goose's 60 Hz step counts become seconds.
 
 ## Pull requests
-Each with its tests, its STATE.md update and the C3 CI job green, after an independent review.
-1. **Course as content** (starts now): `darg::sim::course` stages 1 and 2, the part source on both sides, the
-   prefixed refusals in S1's reader, the course and props refusal tests, the target paths and their tests. Waits on
-   the owner's ruling on non-contact targets (question 2), which decides a key of the format.
-2. **Paving** (starts now, after 1): regions, joins, the closure check, the paving tests.
-3. **Box3D calls for the course** (after B merges; not on W): the externs and mirrors above, their layout tests, and
-   a headless use of each through B's step helper.
-4. **The world** (after W's first PR, and 1 to 3): `sim::create(tuning, course)` through W's constructor, the build
-   with its stage-3 refusals, the body order, pose records, kinematic targets, the stand-in as a body, the world
-   tests. S4 starts from this PR, so it goes first once W lands.
+Each with its tests, its STATE.md update and the C3 CI job green, after an independent review. The owner's rulings
+(below) gate the PRs named; no PR starts on a question before its ruling.
+1. **Course as content**: `darg::sim::course` stages 1 and 2, the manifest reader and the in-memory part
+   collection, the app's file reading, the prefixed refusals in S1's reader, the course and props refusal tests,
+   the 255 boundary, the target paths and their tests. Starts now; waits on questions 1 (a start and markers of the
+   shipped course) and 2 (a key of the format and the paths' motion).
+2. **Paving** (after 1): regions, joins, the closure check, the paving tests.
+3. **Box3D calls for the course** (after B merges; with W's list if W is in, otherwise before it): the externs S3
+   owns, their layout tests, and a headless use of each.
+4. **The world** (after W's first PR, and 1 to 3): `sim::create(tuning, course)` through `world::create`, the build
+   with its stage-3 refusals, ownership and the teardown test, the body order, pose records, kinematic targets, the
+   stand-in as a body, the world tests. S4 starts from this PR, so it goes first once W lands.
 5. **Props in the world** (after 4): build, poses, `sim::reset_props`, the prop tests.
-6. **Free camera** (maths and bindings start after 1; no W, no S2): the camera, its bindings and their tests.
+6. **Free camera** (after 1; no W, no S2): the camera, its bindings and their tests. Waits on question 4 (the home
+   pose and whether a test holds its framing).
 7. **Drawing** (after S2's first PR, 4, 5 and 6): the course, targets and props drawn, the game opening in the free
    camera with Tab to the stand-in, the depth decision, the render checks and the smoke, the pictures on dert.
-   Waits on the owner's ruling on the ground's pattern (question 3).
-The slice's five-dimension learning closes it.
+   Waits on question 3 (the ground's pattern and its acceptance checks).
+The slice's five-dimension learning closes it. Criteria a ruling changes are rewritten in STATE.md when it lands.
 
 ## Alternatives considered
 - **The format reworked into pomar's record-kind table.** Lost: the content and fixtures here are Goose's format,
   carried by PLAN.md; a table would be a refactor with no content to show for it.
+- **A part source the simulation calls.** Lost: backed by files, it is a filesystem reach from src/sim that no
+  boundary check sees.
 - **Paving drawn per slab** (pomar D-CISBI6PTOJZG6JC7). Lost: drawing the region's own triangles lets one test
   probe every drawn triangle against the collision mesh, which Goose's course_world_tests already do.
+- **Seam clearance by a vertical ray.** Lost: it measures height, not distance, and so reads slope as bump.
 - **Target timelines in whole steps** (pomar D-TRHYXLDEAX5T7C2W). Lost for now: Goose's closed form in f64 already
   cannot drift, and its tests' hand timings are the scenario carried; whole steps would move each by up to half a
   step. Reconsidered if a stage-boundary comparison needs a tolerance in practice.
@@ -199,46 +254,55 @@ The slice's five-dimension learning closes it.
   a replay or a test must reach it with no window.
 
 ## Divergences for the owner (D-5JO7DWGY6YPT64RZ)
-None is decided here. Each shapes the pull request named.
-1. **A wholly dry reference circle on the skid pad.** Goose: the skid pad's circles about (160, 0) at R 15, 30 and
-   45, every one crossing the wet stripe; no wholly dry circle. Pomar: adds a dry reference circle, R 20 about
-   (125, 0), with its start `s5a_skidpad_dry_r20` and its ticks, so steady cornering has a dry baseline. Cost here:
-   a content edit to handling.json and one start; the census and start checks cover it unchanged. Shapes PR 1's
-   shipped course and S5a's cornering runs. Recommendation: take pomar's, since S5a's cornering limit needs a
-   circle with one surface under it and the Goose pad has none.
-2. **Targets that do not collide.** Goose: every target is a collidable kinematic body that turns in place at
-   waypoints; `tgt_orbit` crosses the skid pad's circles and can hit a car on them. Pomar: a `collides` key; a
-   non-contact target filters out every contact, is set by transform and snaps its heading at waypoints, and
-   `tgt_orbit` is non-contact because it crosses the dry circle. Cost here: one format key with its refusals, a
-   filter and a second way to move a body. Shapes PR 1 (the format) and PR 4. Recommendation: take pomar's if
-   question 1 is taken, as a target crossing a reference circle should not be able to spoil it; otherwise Goose's.
-3. **The ground's pattern.** Goose (and S1 here): a 1 m grid, box-filtered analytically, lines a width on the
-   surface (D-QA3UJYZJ32ROJGN7). Pomar: a 10 m world-space checker, the owner's ruling on that line. Cost here: S1's
-   grid is built and S3 only adds its checks; a checker is a new shader path and new render checks, and the grid's
-   checks would go. Shapes PR 7. Recommendation: keep the grid, already built and shown free of moire on the Goose
-   line, and let the owner's screenshots on dert judge it.
-4. **The free camera's home pose.** Goose (and course.json here): (0, 120, -320), pitch -25, the course in view at a
-   low angle. Pomar: (0, 400, -250), pitch -60, framing the whole base and its wall, held by a test that projects the
-   base's corners inside the view. Cost here: a content value and one test. Shapes PR 6 and 7. Recommendation:
-   pomar's, as a test then holds what "the whole course in view" means.
+None is decided here and none has a default: each waits for the owner's ruling. Each option states its cost; the
+sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first option the one recommended.
+1. **A wholly dry reference circle on the skid pad** (gates PR 1; S5a's cornering runs). The Goose pad's circles at
+   R 15, 30 and 45 about (160, 0) each cross the wet stripe or meet the ice patch.
+   - a. Add pomar's dry circle, R 20 about (125, 0), its start `s5a_skidpad_dry_r20` and its ticks. Cost: a content
+     edit to handling.json and one start, which the census and start checks cover; the shipped course then differs
+     from Goose's, and the circle crosses tgt_orbit's square at x = 130.
+   - b. Keep Goose's pad. Cost: none now; S5a's steady cornering has no circle with one surface under it, so its
+     limit is read across surfaces or on a circle S5a lays then.
+2. **Targets that do not collide** (gates PR 1, the format and the paths, and PR 4). Two separate choices: whether a
+   target can be made non-contact, and whether a non-contact target moves differently.
+   - a. A `collides` key (default true); a non-contact target filters out every contact but moves exactly as a
+     collidable one, turning in place at pi/8 a step; tgt_orbit non-contact. Cost: one format key with its refusals
+     and one filter; a car on a circle tgt_orbit crosses passes through it.
+   - b. Pomar's whole: the key, and a non-contact target set by transform that snaps its heading at waypoints.
+     Cost: the key and filter of (a), plus a second way to move a body and a second accuracy check; its paths are
+     no longer Goose's in time.
+   - c. Goose's: every target collidable. Cost: none in code; tgt_orbit's square (x 130 to 190, z -30 to 30) touches
+     the R 30 circle at four points and crosses R 45 (and the dry circle if question 1 adds it), so a skid-pad run
+     on those circles can be struck by it and S5a times its runs around the target or stops it.
+3. **The ground's pattern** (gates PR 7; changes criterion 10 if the checker is chosen).
+   - a. Keep the 1 m analytic grid already built (D-QA3UJYZJ32ROJGN7). Cost: none in code; S3 adds its retained
+     checks (no moire within 1 %, pixel-by-pixel within 0.006).
+   - b. Pomar's 10 m world-space checker instead. This is an acceptance change, not only a shader: the grid's
+     retained render checks and D-QA3UJYZJ32ROJGN7 leave the criteria, replaced by checks the checker needs, and the
+     milestone's carried S3 acceptance changes with them. Cost: a new shader path and new checks, and a decision
+     that supersedes D-QA3UJYZJ32ROJGN7.
+   - c. Both, the checker under the grid. Cost: both shaders' checks, and a picture the owner judges busier.
+4. **The free camera's home pose** (gates PR 6; touches course.json).
+   - a. Pomar's (0, 400, -250) at pitch -60, held by a test that projects the base's corners inside the view. Cost: a
+     content value and one test; the course seen from higher and flatter than on the Goose line.
+   - b. Goose's (0, 120, -320) at pitch -25 as course.json has it. Cost: none now; the far end of the base is
+     foreshortened and no test says what home must show.
 Met and not put to the owner, as neither line's owner ruled them and both are mechanisms this design chooses with
 its reasons above: the free camera's tuning in look.json (this line's D-7AZD5LKLIELXLCGC) against pomar's own
-document and 85-degree limit (D-DCGGXVEOKAS2L347), target timelines, paving drawn per region, the seam's baseline
-(pomar's owner ruled a lane baseline its own measurement needed; Goose's clearance after settling does not meet
-that problem), and depth (above).
+document and 85-degree limit (D-DCGGXVEOKAS2L347), target timelines, paving drawn per region, the seam's
+measurement (pomar's owner ruled a lane baseline for a problem of pomar's own geometry; this line keeps Goose's
+nearest-surface clearance after settling, which the gate was set on), and depth (above).
 
 ## Risks
-- **W and S2 are in design.** PR 4 depends on W's constructor's shape and PR 7 on S2's contract; neither is fixed
-  yet. S3 rebases onto them rather than writing its own (PLAN.md, Risks), and its PRs 1, 2, 3 and 6 need neither.
+- **W and S2 are in design.** PR 4 depends on W's constructor and shared entry, PR 7 on S2's contract. S3 rebases
+  onto them rather than writing its own (PLAN.md, Risks), and its PRs 1, 2, 3 and 6 need neither.
 - **Box3D at 240 Hz and 8 sub-steps.** The Goose seam, drop and grip figures were measured at 60 Hz; the thresholds
   hold, the figures are measured again, and a threshold the C3 build fails goes to the owner with the run, not to
   a new bound.
 - **Depth precision** (Drawing) is a known failure of the current framebuffer at the course's scale until PR 7
   decides it.
-- **The census and drop tests' run time** at 240 Hz over about 150 elements is four times Goose's steps; it is
-  measured, and the tests' world is shared across checks as Goose's was.
-- **Mesh data lifetime.** Freeing mesh data before its world is a use after free Box3D does not catch; the world's
-  destroy order is tested by running under the C3 build's safety checks and by creating and destroying worlds in
-  a loop.
-- **The collecting ray callback** is the second C-to-C3 callback: a mistake in its signature shows only at run
-  time, so its layout and a known two-hit cast are tested with the externs.
+- **The census, drop and seam tests' run time** at 240 Hz over about 150 elements is four times Goose's steps, and
+  each seam sample bisects about twelve overlaps; it is measured, and the tests' world is shared across checks as
+  Goose's was.
+- **The recording allocator is global** to Box3D: the teardown test must restore it on every path, and no other
+  test may run a world while it is installed.
