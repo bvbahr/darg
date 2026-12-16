@@ -7,13 +7,17 @@
 
 namespace scenario;
 
+import bindings;
 import car;
 import frame;
 import math;
 import physics;
 import rig;
 import sim;
+import stepper;
 import tests.fixtures;
+import tests.theory;
+import tuning;
 import vec;
 import wheel;
 
@@ -242,4 +246,86 @@ fn run(s: Scenario&, keys: Key[:], seconds: f32) -> Sample[>..] {
 // The same, with the controls held throughout.
 fn run_held(s: Scenario&, controls: car::Controls, seconds: f32) -> Sample[>..] {
     return run(s, [Key { at: 0.0, controls: controls }], seconds);
+}
+
+// --- helpers for the road gates ----------------------------------------------------------------------
+
+// `config` with the ground set to the friction of course material `material` (content/course/surfaces.json):
+// the uniform fixture. The tyre's own friction multiplies it (sim::FRICTION_MIXING).
+fn uniform(config: Config, material: const u8[:]) -> Config {
+    var out = config;
+    out.ground_friction = fixtures::material_friction(material);
+    return out;
+}
+
+// How fast the chassis moves over the ground, whichever way it points.
+fn planar_speed(s: Scenario) -> f32 {
+    let v = physics::linear_velocity(s.car.chassis);
+    return length(float3 { v.x, 0.0, v.z });
+}
+
+// The forward gears legal at road `speed`: those whose revs there lie between idle and redline.
+fn legal_gears(r: rig::Rig, speed: f32) -> i64[>..] {
+    var gears: i64[>..] = [];
+    for gear in r.drive.ratios.len {
+        if theory::legal_gear(r, gear, speed) { gears.push(gear); }
+    }
+    return gears;
+}
+
+// The car rolling at `speed` on level ground as `rolling` has it, seeded in forward gear `gear` (0 is first),
+// which must be legal at that speed: a gear the engine could not be in is no start for a rolling run.
+fn rolling_in_gear(r: rig::Rig, config: Config, speed: f32, gear: i64) -> Scenario {
+    guard theory::legal_gear(r, gear, speed) else {
+        abort(str("gear ", gear, " is not legal at ", speed, " m/s: its revs are ", theory::gear_revs(r, gear, speed)));
+    }
+    var s = rolling(r, config, speed);
+    s.car.gear = gear;
+    return s;
+}
+
+// The held-speed controller: the throttle for a car going `speed` over the ground that is to hold `target`,
+// each m/s short of it opening the throttle by SPEED_GAIN.
+let SPEED_GAIN: f32 = 0.6;
+
+fn held_throttle(target: f32, speed: f32) -> f32 {
+    return clamp(SPEED_GAIN * (target - speed), 0.0, 1.0);
+}
+
+// Steps for `seconds` at steer `steer`, the throttle holding planar speed `target` as `held_throttle` has it,
+// and records every step, the starting state first. Whether the speed was held is for the run's gate to say
+// (motion::speed_error).
+fn run_holding_speed(s: Scenario&, target: f32, steer: f32, seconds: f32) -> Sample[>..] {
+    var trace: Sample[>..] = [];
+    trace.push(sample(s));
+    for _ in (seconds / s.config.step + 0.5) as i64 {
+        step(s, car::Controls { throttle: held_throttle(target, planar_speed(s)), brake: 0.0, handbrake: 0.0, steer: steer });
+        trace.push(sample(s));
+    }
+    return trace;
+}
+
+// Steps for `seconds` through the shipped path from the devices to the car: `readings` held, turned into a
+// command by the bindings once a frame of `frame_hz`, and each step's controls made of it by `sim::controls`.
+// The frames are cut into the step's own whole steps as the paced playback does (stepper::paced), so a frame
+// rate that does not divide the step rate still runs every step. A `hold` over 0 sets each step's throttle
+// to hold that planar speed. Records every step, the starting state first.
+fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold: f32, frame_hz: i64,
+             seconds: f32) -> Sample[>..] {
+    guard (1.0 / s.config.step + 0.5) as i64 == t.step_hz else {
+        abort(str("the scenario steps at ", 1.0 / s.config.step, " Hz, the tuning at ", t.step_hz));
+    }
+    var trace: Sample[>..] = [];
+    trace.push(sample(s));
+    var keys = bindings::KeySteer { value: 0.0 };
+    var pace = stepper::paced(t.step_hz, frame_hz);
+    for _ in (seconds * frame_hz + 0.5) as i64 {
+        var cmd = bindings::to_command(readings, t.input, keys, car::speed(s.car), 1.0 / frame_hz);
+        for _ in stepper::advance_paced(pace) {
+            if hold > 0.0 { cmd.throttle = held_throttle(hold, planar_speed(s)); }
+            step(s, sim::controls(cmd, car::speed(s.car), t.vehicle.reverse_below));
+            trace.push(sample(s));
+        }
+    }
+    return trace;
 }

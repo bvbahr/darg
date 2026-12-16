@@ -218,3 +218,208 @@ fn rear_steering_error(trace: scenario::Sample[:]) -> f32 {
     }
     return worst * 180.0 / PI;
 }
+
+// --- measures for the road gates ------------------------------------------------------------------------
+
+// A car held at a speed has kept to it when its planar speed stays within this share of the target.
+let HELD_SPEED_TOLERANCE: f32 = 0.02;
+
+// The largest share by which the planar speed strays from `target` over the samples from `from` to `to`
+// seconds: a run that holds a speed has it within HELD_SPEED_TOLERANCE, and one that does not fails its gate.
+fn speed_error(trace: scenario::Sample[:], target: f32, from: f32, to: f32) -> f32 {
+    var worst: f32 = 0.0;
+    for s in trace {
+        if s.time >= from - 1.0e-4 && s.time <= to + 1.0e-4 {
+            worst = max(worst, abs(ground_speed(s) - target) / target);
+        }
+    }
+    return worst;
+}
+
+// The car is at rest once its planar speed is under REST_SPEED, held for REST_HELD seconds.
+let REST_SPEED: f32 = 0.05;
+let REST_HELD:  f32 = 0.5;
+
+// The time the car came to rest, where its speed first fell under REST_SPEED and stayed there for REST_HELD;
+// -1 if it never did within the trace.
+fn rest_time(trace: scenario::Sample[:]) -> f32 {
+    var still_since: f32 = -1.0;
+    for sample in trace {
+        if ground_speed(sample) >= REST_SPEED { still_since = -1.0; continue; }
+        if still_since < 0.0 { still_since = sample.time; }
+        if sample.time - still_since >= REST_HELD - 1.0e-4 { return still_since; }
+    }
+    return -1.0;
+}
+
+fn planar_distance(a: scenario::Sample, b: scenario::Sample) -> f32 {
+    return length(float3 { b.at.p.x - a.at.p.x, 0.0, b.at.p.z - a.at.p.z });
+}
+
+// The length of the path the chassis ran over the ground, from the first sample to the last.
+fn path_length(trace: scenario::Sample[:]) -> f32 {
+    var total: f32 = 0.0;
+    for i in trace.len - 1 { total += planar_distance(trace[i], trace[i + 1]); }
+    return total;
+}
+
+// The furthest the chassis went to either side of the line it started along, its first sample's forward.
+fn lateral_excursion(trace: scenario::Sample[:]) -> f32 {
+    let ahead = forward(trace[0].at);
+    let left = float3 { ahead.z, 0.0, -ahead.x } / length(float3 { ahead.x, 0.0, ahead.z });
+    var worst: f32 = 0.0;
+    for s in trace { worst = max(worst, abs(dot(s.at.p - trace[0].at.p, left))); }
+    return worst;
+}
+
+// An angle brought to between -pi and pi.
+fn wrapped(angle: f32) -> f32 {
+    var a = angle;
+    while a > PI { a -= 2.0 * PI; }
+    while a < -PI { a += 2.0 * PI; }
+    return a;
+}
+
+// The most the heading strays from the first sample's, in radians, over the whole trace.
+fn heading_excursion(trace: scenario::Sample[:]) -> f32 {
+    let first = heading(trace[0].at);
+    var worst: f32 = 0.0;
+    for s in trace { worst = max(worst, abs(wrapped(heading(s.at) - first))); }
+    return worst;
+}
+
+// A wheel is locked while its tread moves along the road at under this share of the planar speed, and is
+// only judged while the planar speed is over LOCK_MIN_SPEED m/s.
+let LOCKED_SHARE:   f32 = 0.1;
+let LOCK_MIN_SPEED: f32 = 2.0;
+
+// How fast wheel `i`'s tread moves along the direction of travel as a share of the planar speed: 1 rolling,
+// 0 locked, below 0 spun backwards. `forward` is the sign of the wheel's spin when it rolls forwards.
+fn tread_share(r: rig::Rig, s: scenario::Sample, i: i64, forward: f32) -> f32 {
+    return forward * s.wheels[i].spin_speed * r.corners[i].tyre.radius / ground_speed(s);
+}
+
+// The sign of each wheel's spin when the car rolls forwards, from a sample of it doing so.
+fn forward_spins(rolling: scenario::Sample) -> f32[rig::CORNERS] {
+    guard ground_speed(rolling) > LOCK_MIN_SPEED else { abort("forward spins are read from a rolling car"); }
+    var out: f32[rig::CORNERS] = [1.0; rig::CORNERS];
+    for i in rig::CORNERS { out[i] = sign(rolling.wheels[i].spin_speed); }
+    return out;
+}
+
+// What a run's lock samples say, per wheel: the samples taken (those with the planar speed over
+// LOCK_MIN_SPEED), how many of them were locked, when the wheel first locked (-1 never) and the heading's
+// size then, in radians.
+struct Locks {
+    samples:  i64[rig::CORNERS],
+    locked:   i64[rig::CORNERS],
+    first:    f32[rig::CORNERS],
+    headings: f32[rig::CORNERS],
+}
+
+// The lock samples of a run that starts rolling forward, each wheel judged on every step above LOCK_MIN_SPEED.
+fn lock_samples(r: rig::Rig, trace: scenario::Sample[:]) -> Locks {
+    let forward = forward_spins(trace[0]);
+    var out = Locks { samples: [0; rig::CORNERS], locked: [0; rig::CORNERS], first: [-1.0; rig::CORNERS],
+                      headings: [0.0; rig::CORNERS] };
+    for k in 1..trace.len {
+        let s = trace[k];
+        guard ground_speed(s) > LOCK_MIN_SPEED else { continue; }
+        for i in rig::CORNERS {
+            out.samples[i]++;
+            guard tread_share(r, s, i, forward[i]) < LOCKED_SHARE else { continue; }
+            out.locked[i]++;
+            if out.first[i] < 0.0 {
+                out.first[i] = s.time;
+                out.headings[i] = abs(wrapped(heading(s.at) - heading(trace[0].at)));
+            }
+        }
+    }
+    return out;
+}
+
+// Seconds of lock samples wheel `i` has: each is one step.
+fn lock_seconds(trace: scenario::Sample[:], locks: Locks, i: i64) -> f32 {
+    return locks.samples[i] * (trace[1].time - trace[0].time);
+}
+
+// Wheel `i`'s slip angle: its velocity's angle from where it rolls, in the chassis's plane, to its left
+// positive when it moves left. The axle is projected into that plane, so camber leaves the pair square.
+fn wheel_slip(s: scenario::Sample, i: i64) -> f32 {
+    let up = physics::rotate(s.at.q, frame::UP);
+    let axle = physics::rotate(s.wheel_at[i].q, frame::LEFT);
+    let across = normalize(axle - up * dot(axle, up));
+    let rolls = cross(across, up);
+    let v = s.wheel_velocity[i];
+    return atan2(dot(v, across), dot(v, rolls));
+}
+
+// The front axle's course: the angle of the velocity of the point midway between the front wheels from the
+// chassis's forward, in the chassis's plane, left positive. The wheels' hubs stand for the point.
+fn front_course(s: scenario::Sample) -> f32 {
+    let v = (s.wheel_velocity[rig::FRONT_LEFT] + s.wheel_velocity[rig::FRONT_RIGHT]) * 0.5;
+    let up = physics::rotate(s.at.q, frame::UP);
+    let planar = v - up * dot(v, up);
+    return atan2(dot(planar, physics::rotate(s.at.q, frame::LEFT)), dot(planar, forward(s.at)));
+}
+
+// The mean of `series` over each sample and the `window` seconds before it, `step` seconds apart: the moving
+// mean a noisy measure is read through. A sample early in the series has fewer to average.
+fn moving_mean(series: f32[:], window: f32, step: f32) -> f32[>..] {
+    let n = max(1, (window / step + 0.5) as i64);
+    var out:   f32[>..] = [];
+    var total: f32      = 0.0;
+    for i in series.len {
+        total += series[i];
+        if i >= n { total -= series[i - n]; }
+        out.push(total / min(i + 1, n));
+    }
+    return out;
+}
+
+// Where a sweep's largest |value| fell and whether it counts: only if the series goes on for `hold` seconds
+// past it, so that nothing larger can have followed within them (it is the largest of the whole series).
+struct Peak { index: i64, value: f32, counts: bool }
+
+fn peak(series: f32[:], step: f32, hold: f32) -> Peak {
+    var out = Peak { index: 0, value: 0.0, counts: false };
+    for i in series.len {
+        if abs(series[i]) > out.value { out = Peak { index: i, value: abs(series[i]), counts: false }; }
+    }
+    out.counts = (series.len - 1 - out.index) * step >= hold - 1.0e-4;
+    return out;
+}
+
+// What stops a sweep, in the order it is looked for: the peak confirmed, the wheels at the centreline lock,
+// or `limit` seconds run; `Running` while none has.
+enum Sweep { Running, Peaked, Locked, TimedOut }
+
+fn sweep_state(series: f32[:], step: f32, hold: f32, at_lock: bool, limit: f32) -> Sweep {
+    if series.len > 0 && peak(series, step, hold).counts { return Sweep.Peaked; }
+    if at_lock { return Sweep.Locked; }
+    if (series.len - 1) * step >= limit - 1.0e-4 { return Sweep.TimedOut; }
+    return Sweep.Running;
+}
+
+// The first index at which |series| reaches `share` of `peak`, or -1 never.
+fn first_reaching(series: f32[:], peak: f32, share: f32) -> i64 {
+    for i in series.len {
+        if abs(series[i]) >= share * peak { return i; }
+    }
+    return -1;
+}
+
+// The plateau of a sweep starts at the first sample reaching PLATEAU_SHARE of the peak.
+let PLATEAU_SHARE:     f32 = 0.98;
+let PROGRESSION_SHARE: f32 = 0.9;
+
+fn plateau_start(series: f32[:], peak: f32) -> i64 {
+    return first_reaching(series, peak, PLATEAU_SHARE);
+}
+
+// How gradually the front axle reaches its slip limit: the front slip where the lateral acceleration first
+// reaches PROGRESSION_SHARE of its peak, over the front slip at the peak.
+fn progression(lateral: f32[:], front_slip: f32[:], peak_index: i64) -> f32 {
+    let at = first_reaching(lateral, abs(lateral[peak_index]), PROGRESSION_SHARE);
+    return abs(front_slip[at]) / abs(front_slip[peak_index]);
+}

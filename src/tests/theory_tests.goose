@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The road predictions of theory.goose against values worked by hand from the 4x4's figures: mass 1687 kg, wheels
+// of 0.375 m, gears 2.9 / 1.9 / 1.4 / 1.0 / 0.8 on a 3.5 final drive, idle 700 and redline 5200 rpm, a torque
+// curve of (700, 280), (1800, 360), (3000, 400), (4200, 370), (5200, 290), and skelly's air (density 1.2,
+// drag coefficient 0.45, frontal area 3.91 m2). A prediction that is a closed form here is checked against its
+// closed form, and one that needs the curve against the hand-worked crossovers DESIGN gives.
+
+namespace theory_tests;
+
+import math;
+import mass;
+import rig;
+import tests.fixtures;
+import tests.harness;
+import tests.scenario;
+import tests.theory;
+import vec;
+
+let GRAVITY:    f32 = 9.81;
+let ROAD_SPEED: f32 = 100.0 / 3.6;
+// Skelly's stand-in for a manual box's margin (spikeWorld.ts:69–80), the one the gearbox rule uses.
+let BENCH_SHIFT_MARGIN: f32 = 0.05;
+// skelly's engine braking torque (the golden's brakingNm), which the rig does not carry before PLAN step 5.
+let BRAKING_NM: f32 = 70.0;
+// skelly's open-clutch shift (the golden's shiftSimSeconds) and the post-upshift hold PLAN step 5 puts in
+// content/tuning.json, both read from there once the box exists.
+let SHIFT_SECONDS:     f32 = 0.25;
+let POST_UPSHIFT_HOLD: f32 = 0.5;
+// skelly's air, from the vehicle tuning's stand-ins (content/vehicle_tuning.json) and the fitting boxes' area.
+let AIR = theory::Air { density: 1.2, coefficient: 0.45, area: 3.91 };
+
+fn run() {
+    let r = fixtures::the_4x4();
+    frontal_area_from_boxes(r);
+    drag_and_rolling(r);
+    engine_braking_by_hand(r);
+    gears_by_hand(r);
+    launch_integrals(r);
+    stops_by_closed_form(r);
+    friction_circle(r);
+}
+
+fn frontal_area_from_boxes(r: rig::Rig) {
+    let boxes = [mass::Box { min: float3 { -1.0, 0.0, -2.0 }, max: float3 { 1.0, 1.5, 2.0 } },
+                 mass::Box { min: float3 { -1.2, 0.2, -1.0 }, max: float3 { 1.2, 1.0, 1.0 } }];
+    harness::near("theory: the span of two boxes across and up, 2.4 by 1.5, m2", theory::frontal_area(boxes), 3.6, 0.0001);
+    let all = fixtures::fitting_boxes();
+    harness::near("theory: the 4x4's frontal area from its fittings' boxes, DESIGN's 3.91 m2", theory::frontal_area(all), 3.91, 0.005);
+    let chassis = fixtures::chassis_boxes();
+    harness::check("theory: the wheels widen the span: the chassis's boxes alone are narrower",
+                   theory::frontal_area(chassis) < theory::frontal_area(all));
+}
+
+fn drag_and_rolling(r: rig::Rig) {
+    // 0.5 * 1.2 * 0.45 * 3.91 * 27.78^2 = 814.6 N, DESIGN's 815 N at 100 km/h.
+    harness::near("theory: drag at 100 km/h, N", theory::drag_force(AIR, ROAD_SPEED), 814.6, 0.001);
+    harness::check("theory: no air, no drag", theory::drag_force(theory::NO_AIR, ROAD_SPEED) == 0.0);
+    // 0.015 * 1687 kg * 9.81 = 248.3 N, DESIGN's 248.
+    harness::near("theory: rolling resistance, N", theory::rolling_drag(r, GRAVITY), 248.3, 0.002);
+    // Over the 1749 kg a push feels: rolling alone 248.3 / 1749 = 0.142, drag 814.6 / 1749 = 0.466 m/s2.
+    // (DESIGN's 0.147 for rolling alone divides by the 1687 kg of the car without its wheels' spin; both fall
+    // inside G1's 10 %.)
+    harness::near("theory: the effective mass, kg", theory::effective_mass(r), 1749.0, 0.003);
+    let rolling = theory::coast_deceleration(r, GRAVITY, theory::NO_AIR, ROAD_SPEED, 0.0);
+    harness::near("theory: coast deceleration, rolling alone, m/s2", rolling, 248.3 / 1749.0, 0.005);
+    let dragging = theory::coast_deceleration(r, GRAVITY, AIR, ROAD_SPEED, 0.0);
+    harness::near("theory: coast deceleration with drag, less rolling's, m/s2", dragging - rolling, 814.6 / 1749.0, 0.005);
+    // A coast over 5 s with constant deceleration would lose 5 * 0.608; the loss falls as the speed does.
+    let lost = theory::coast_speed_lost(r, GRAVITY, AIR, ROAD_SPEED, 5.0);
+    harness::within("theory: the speed a 5 s coast from 100 km/h loses, m/s", lost, 2.8, 3.04);
+}
+
+fn engine_braking_by_hand(r: rig::Rig) {
+    // 100 km/h in 3rd: the wheels turn 27.78 / 0.375 = 74.07 rad/s, the engine 74.07 * 3.5 * 1.4 * 9.549 = 3466
+    // rpm, (3466 - 700) / 4500 = 0.6147 of the way from idle to redline. The throttle shut, the braking is
+    // 70 * 0.6147 * 1.4 = 60.24 N m at the box's output, 210.8 N m at the wheels, 562.2 N on a 0.375 m wheel.
+    let torque = theory::engine_braking_torque(r, BRAKING_NM, 2, 0.0, ROAD_SPEED);
+    harness::near("theory: engine braking at the wheels, 3rd at 100 km/h, N m", torque, 210.8, 0.002);
+    harness::near("theory: engine braking force on the road, N", torque / theory::tyre(r).radius, 562.2, 0.002);
+    // The throttle's open share is the engine's, not the brakes': at 0.3 only 0.7 of it remains.
+    harness::near("theory: engine braking at throttle 0.3 is 0.7 of throttle 0",
+                  theory::engine_braking_torque(r, BRAKING_NM, 2, 0.3, ROAD_SPEED), 0.7 * torque, 0.0001);
+    harness::check("theory: no engine braking at full throttle", theory::engine_braking_torque(r, BRAKING_NM, 2, 1.0, ROAD_SPEED) == 0.0);
+    // Below idle the revs are held at idle, which brakes nothing.
+    harness::check("theory: no engine braking at idle revs", theory::engine_braking_torque(r, BRAKING_NM, 2, 0.0, 2.0) == 0.0);
+    let with = theory::coast_deceleration(r, GRAVITY, AIR, ROAD_SPEED, torque);
+    let without = theory::coast_deceleration(r, GRAVITY, AIR, ROAD_SPEED, 0.0);
+    harness::near("theory: engine braking adds 562.2 N over 1749 kg, m/s2", with - without, 562.2 / 1749.0, 0.005);
+}
+
+fn gears_by_hand(r: rig::Rig) {
+    // DESIGN's speeds at the redline: 72.4, 110.5, 150.0, 210.0 and 262.5 km/h.
+    let redlines: f32[5] = [72.43, 110.55, 150.03, 210.04, 262.55];
+    for gear in 5 {
+        harness::near(str("theory: the redline speed of gear ", gear, ", km/h"), theory::redline_speed(r, gear) * 3.6, redlines[gear], 0.001);
+    }
+    // At 100 km/h 2nd to 5th are legal, 1st past its redline is not.
+    harness::check("theory: 1st is not legal at 100 km/h", !theory::legal_gear(r, 0, ROAD_SPEED));
+    for gear in 1..5 { harness::check(str("theory: gear ", gear, " is legal at 100 km/h"), theory::legal_gear(r, gear, ROAD_SPEED)); }
+    harness::near("theory: launch revs are the peak torque's, rpm", theory::launch_revs(r.drive), 3000.0, 0.0001);
+    // Hand-worked crossovers where pullIn(2nd) first exceeds 1.05 pullIn(1st), the figures DESIGN predicts:
+    // 64.0 km/h at throttle 0.3, 54.6 at 0.2 (engine braking counted), and under full throttle only where the
+    // redline cuts 1st, 72.4.
+    holds_then_upshifts(r, 0.3, 63.5, 64.5);
+    holds_then_upshifts(r, 0.2, 54.1, 55.1);
+    holds_then_upshifts(r, 1.0, 72.0, 72.8);
+    // At 19 m/s under full throttle: pull in 1st = 313 N m * 2.9 * 3.5 = 3177 against 394.5 * 1.9 * 3.5 = 2623.
+    let first = theory::pull_in(r, 0.0, 0, 1.0, 19.0);
+    let second = theory::pull_in(r, 0.0, 1, 1.0, 19.0);
+    harness::near("theory: the pull in 1st at 19 m/s, N m", first, 313.0 * 2.9 * 3.5, 0.01);
+    harness::near("theory: the pull in 2nd at 19 m/s, N m", second, 394.5 * 1.9 * 3.5, 0.01);
+    // A downshift to a gear whose redline is under the road speed is refused: 1st at 80 km/h.
+    harness::check("theory: no downshift past the over-rev guard",
+                   theory::next_gear(r, BRAKING_NM, BENCH_SHIFT_MARGIN, 1, 1.0, 80.0 / 3.6) != 0);
+}
+
+fn holds_then_upshifts(r: rig::Rig, throttle: f32, below: f32, above: f32) {
+    harness::check(str("theory: 1st holds at throttle ", throttle, " at ", below, " km/h"),
+                   theory::next_gear(r, BRAKING_NM, BENCH_SHIFT_MARGIN, 0, throttle, below / 3.6) == 0);
+    harness::check(str("theory: 2nd is taken at throttle ", throttle, " at ", above, " km/h"),
+                   theory::next_gear(r, BRAKING_NM, BENCH_SHIFT_MARGIN, 0, throttle, above / 3.6) == 1);
+}
+
+fn launch_integrals(r: rig::Rig) {
+    // A drive of 490 N m at each wheel in one gear, grip permitting, is a constant force
+    // F = 4 * 490 / 0.375 less rolling resistance on the effective mass: t = v m_eff / (F - rolling).
+    let constant = scenario::constant_drive(r, 490.0);
+    let force = 4.0 * 490.0 / theory::tyre(constant).radius - theory::rolling_drag(constant, GRAVITY);
+    let grip = 10.0;
+    harness::near("theory: 0 to 20 m/s under a constant drive, s",
+                  theory::acceleration_time(constant, GRAVITY, theory::NO_AIR, grip, theory::INSTANT, BENCH_SHIFT_MARGIN, 20.0),
+                  20.0 * theory::effective_mass(constant) / force, 0.002);
+    // Grip under the drive caps the force: mu m g = 2000 N here.
+    let mu = 2000.0 / (rig::total_mass(constant) * GRAVITY);
+    harness::near("theory: the same traction limited to 2000 N, s",
+                  theory::acceleration_time(constant, GRAVITY, theory::NO_AIR, mu, theory::INSTANT, BENCH_SHIFT_MARGIN, 20.0),
+                  20.0 * theory::effective_mass(constant) / (2000.0 - theory::rolling_drag(constant, GRAVITY)), 0.002);
+    // The 4x4: the engine's 1st gear gives 10.8 kN, under the grip of 11.5 kN on dry (0.6975).
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    let plain = theory::launch(r, GRAVITY, theory::NO_AIR, dry, theory::INSTANT, BENCH_SHIFT_MARGIN, 100.0 / 3.6);
+    // Today's car, which spins its wheels at the launch, takes 6.39 s (probe); with none to lose the prediction
+    // is the quicker.
+    harness::within("theory: 0 to 100 km/h of today's 4x4 with no air or interruption, s (probe: 6.39)", plain.time, 5.0, 6.39);
+    // 1st ends at 72.4 km/h and 2nd at 110.5: a single shift lies between rest and 100 km/h.
+    harness::check("theory: it shifts 1 to 2 on the way and no more", plain.shifts == 1 && plain.gear == 1);
+    let dragged = theory::acceleration_time(r, GRAVITY, AIR, dry, theory::INSTANT, BENCH_SHIFT_MARGIN, 100.0 / 3.6);
+    harness::check("theory: drag slows it", dragged > plain.time);
+    // The shift opens the clutch for 0.25 s, and the car loses the speed it coasts in it, a little to win back.
+    let shifting = theory::Shifting { interruption: SHIFT_SECONDS, hold: POST_UPSHIFT_HOLD };
+    let cut = theory::launch(r, GRAVITY, AIR, dry, shifting, BENCH_SHIFT_MARGIN, 100.0 / 3.6);
+    harness::within("theory: the shift of 0.25 s costs, s", cut.time - dragged, 0.25, 0.32);
+    harness::check("theory: with the post-upshift hold it still shifts once", cut.shifts == 1);
+    // Without the hold the open clutch lets the 1st gear's pull win again at the redline: it hunts.
+    let hunting = theory::launch(r, GRAVITY, AIR, dry, theory::Shifting { interruption: SHIFT_SECONDS, hold: 0.0 },
+                                 BENCH_SHIFT_MARGIN, 100.0 / 3.6);
+    harness::check("theory: without the hold the interrupted launch hunts between 1st and 2nd", hunting.shifts > cut.shifts);
+    // Hand-checked points: 1st gear at its peak torque pulls 400 * 2.9 * 3.5 / 0.375 = 10.8 kN, about 6.0 m/s2 over
+    // the car's 1749 kg less rolling resistance and drag, so 30 km/h (8.33 m/s) takes about 1.4 s, and each later
+    // point takes longer, the pull falling with the revs.
+    var last: f32 = 0.0;
+    let speeds: f32[3] = [30.0, 60.0, 90.0];
+    for kmh in speeds {
+        let t = theory::acceleration_time(r, GRAVITY, AIR, dry, theory::INSTANT, BENCH_SHIFT_MARGIN, kmh / 3.6);
+        harness::measure(str("theory: 0 to ", kmh, " km/h, s"), t);
+        harness::check(str("theory: 0 to ", kmh, " km/h takes longer than the one before"), t > last);
+        last = t;
+    }
+    harness::within("theory: 0 to 30 km/h, s (hand: 8.33 m/s over about 6.0 m/s2)", theory::acceleration_time(r, GRAVITY, AIR, dry, theory::INSTANT, BENCH_SHIFT_MARGIN, 30.0 / 3.6), 1.1, 1.5);
+    // The top speed is where drag meets the pull, 4th gear's, with 5th pulling less there.
+    let top = theory::top_speed(r, GRAVITY, AIR, dry, BENCH_SHIFT_MARGIN);
+    harness::near("theory: the drag-limited top speed, km/h (hand: 187.7)", top.speed * 3.6, 187.7, 0.01);
+    harness::check("theory: held in 4th", top.gear == 3);
+}
+
+fn stops_by_closed_form(r: rig::Rig) {
+    let m = rig::total_mass(r);
+    let radius = theory::tyre(r).radius;
+    let k = 0.5 * AIR.density * AIR.coefficient * AIR.area;
+    // Skelly's 900/850 per wheel and the reference 1000/600, in each axle's two wheels together.
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    let wet = theory::tyre(r).friction * fixtures::material_friction("asphalt_wet");
+    // Dry, 1000/600, neither axle at its grip: the pedal torques and rolling resistance push, over the mass a
+    // push feels. dv/dx = -(A + k v2) / (m_eff v), so x = m_eff / (2 k) ln(1 + k v0^2 / A).
+    let reference = theory::Stopping { mu: dry, front_pedal: 2000.0, rear_pedal: 1200.0, braking: 0.0, gear: 2, air: AIR, centre_force: 0.0 };
+    let a = 3200.0 / radius + theory::rolling_drag(r, GRAVITY);
+    let closed = theory::effective_mass(r) / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / a);
+    let stop = theory::stop(r, GRAVITY, reference, ROAD_SPEED);
+    harness::near("theory: the dry 1000/600 stop from 100 km/h, m", stop.distance, closed, 0.005);
+    harness::check("theory: neither axle reaches its grip on dry at 1000/600", !stop.front_saturated && !stop.rear_saturated);
+    harness::within("theory: its time to rest, s", stop.time, 4.5, 5.6);
+    // Wet, both axles slide, the tyres hold mu m g and the air adds to it over the mass without a spinning
+    // wheel's: dv/dx = -(mu g + k v2 / m) / v, so x = m / (2 k) ln(1 + k v0^2 / (m mu g)).
+    var sliding = reference;
+    sliding.mu = wet;
+    let slide = theory::stop(r, GRAVITY, sliding, ROAD_SPEED);
+    let slid = m / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / (m * wet * GRAVITY));
+    harness::near("theory: the wet stop from 100 km/h, both axles sliding, m", slide.distance, slid, 0.005);
+    harness::check("theory: both axles reach their grip on wet", slide.front_saturated && slide.rear_saturated);
+    // Engine braking in a held gear adds its force to the pedal's: dry, 3rd, it shortens the stop.
+    var braked = reference;
+    braked.braking = BRAKING_NM;
+    harness::check("theory: engine braking shortens the dry stop", theory::stop(r, GRAVITY, braked, ROAD_SPEED).distance < stop.distance);
+    // A rear that the pedal alone would lock hands its excess to the front through the centre coupling, up to
+    // the cap: skelly's 900/850 is not at the grip on dry, so shift the balance rearward to saturate one axle.
+    var rearward = reference;
+    rearward.front_pedal = 1000.0;
+    rearward.rear_pedal = 2400.0;
+    let uncoupled = theory::stop(r, GRAVITY, rearward, ROAD_SPEED);
+    harness::check("theory: a rear-heavy balance saturates only the rear", uncoupled.rear_saturated && !uncoupled.front_saturated);
+    var coupled = rearward;
+    coupled.centre_force = 5000.0;
+    let carried = theory::stop(r, GRAVITY, coupled, ROAD_SPEED);
+    harness::check("theory: the centre coupling's transfer stops it shorter", carried.distance < uncoupled.distance);
+}
+
+fn friction_circle(r: rig::Rig) {
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    let ice = theory::tyre(r).friction * fixtures::material_friction("ice");
+    // At 100 km/h the car holds its speed against 814.6 N of drag and 248.3 N of rolling, 1062.9 N, which
+    // against mu m g is 1062.9 / 11543 = 0.0921 on dry (circle 0.9958) and 1062.9 / 1539 = 0.6905 on ice (0.7233).
+    harness::near("theory: the friction circle's share on dry at 100 km/h", theory::circle_share(r, GRAVITY, AIR, dry, ROAD_SPEED), 0.9958, 0.0005);
+    harness::near("theory: the friction circle's share on ice at 100 km/h", theory::circle_share(r, GRAVITY, AIR, ice, ROAD_SPEED), 0.7233, 0.001);
+    harness::near("theory: the dry floor is the circle less 0.10 of mu g", theory::cornering_floor(r, GRAVITY, AIR, dry, ROAD_SPEED), 0.8958, 0.001);
+    harness::near("theory: the ice floor at 100 km/h, DESIGN's about 0.62", theory::cornering_floor(r, GRAVITY, AIR, ice, ROAD_SPEED), 0.6233, 0.002);
+    harness::check("theory: no force left over, the whole grip corners",
+                   theory::circle_share(r, GRAVITY, theory::NO_AIR, dry, 0.0) > 0.999);
+}

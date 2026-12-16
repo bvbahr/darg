@@ -5,7 +5,7 @@ Each step is a coherent commit, or a short run of them, by a Sonnet coder, revie
 The mechanisms land in the order their gates need them: drag, the brake override and the per-axle differential come before the gearbox, so the gearbox's gates run in the full reference configuration (DESIGN, Approach). A gate that runs before its whole configuration exists runs with the provisional setting its step names, and the step that completes the configuration reruns it; no step is asked to pass a gate that needs a later mechanism. The owner has decided all shipped defaults (DESIGN, "Owner decisions"): steps 1–8 build and gate each mechanism in both its parity/override and shipped settings, and step 9 finalises the shipped defaults (`differential = "open"`, `brake_scale = 1.0/1.0`, `shift_interruption = true`, `steering_aid = "keys"`) and records the decisions.
 
 ## Steps
-- [ ] **1. Baselines and helpers, before behaviour changes.**
+- [x] **1. Baselines and helpers, before behaviour changes.**
   - **Helpers.** `scenario`: seed a legal gear for a rolling start; a uniform-material config; hold speed (DESIGN's held-speed controller on planar speed, failing a run that leaves ±2 %); true rest; run the bindings and `sim::controls` at a given frame rate against the step. `motion`: planar path length, lateral excursion, heading excursion, per-wheel lock samples (DESIGN's lock definition), front axle course, projected wheel slip angle, moving mean, peak and plateau detection with its end conditions. Each gets a helper test.
   - **Theory.** `theory` gains:
     - rolling + drag + engine-braking deceleration;

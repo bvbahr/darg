@@ -7,6 +7,8 @@
 
 namespace theory;
 
+import car;
+import mass;
 import math;
 import rig;
 import suspension;
@@ -151,4 +153,267 @@ fn tan_steer(r: rig::Rig, command: f32) -> f32 {
 fn tipping_bank(r: rig::Rig) -> f32 {
     let right = 0.5 * (r.corners[rig::FRONT_RIGHT].site.x + r.corners[rig::REAR_RIGHT].site.x);
     return atan((centre(r).x - right) / centre_height(r));
+}
+
+// --- the road: drag, engine braking, grip and the integrals over them ---------------------------------
+//
+// What the 4x4 does on a road, worked from its rig as skelly's driveline works it, for the gates to hold the
+// car to. Each is a prediction and none reads the car: where one steps through time it steps in `STEP`
+// seconds, far finer than the game's, so what it adds is the model's and not the integrator's.
+
+// The air a car moves through: the density, the car's drag coefficient and its frontal area.
+struct Air { density: f32, coefficient: f32, area: f32 }
+
+// No air at all, for a prediction that leaves the drag out.
+let NO_AIR = Air { density: 0.0, coefficient: 0.0, area: 0.0 };
+
+// The time step of the integrals below.
+let STEP: f32 = 0.002;
+// A stepwise integral stops at this many steps: a run that has not ended by then has no answer.
+let MAX_STEPS = 100000;
+// Below this speed a stop has ended; an acceleration has reached its top speed under this acceleration.
+let STOPPED: f32 = 0.05;
+let SETTLED: f32 = 5.0e-3;
+
+// The span of every box across the car and up it: skelly's frontal area (`driveline.ts:37–41`), of the
+// boxes of every fitting, wheels included, in the vehicle frame.
+fn frontal_area(boxes: const mass::Box[:]) -> f32 {
+    var low = float3 { INF, INF, INF };
+    var high = float3 { -INF, -INF, -INF };
+    for b in boxes {
+        low = float3 { min(low.x, b.min.x), min(low.y, b.min.y), 0.0 };
+        high = float3 { max(high.x, b.max.x), max(high.y, b.max.y), 0.0 };
+    }
+    return (high.x - low.x) * (high.y - low.y);
+}
+
+// The air's pull against a car moving at `speed`: half the density, the coefficient, the area and the speed
+// squared.
+fn drag_force(air: Air, speed: f32) -> f32 {
+    return 0.5 * air.density * air.coefficient * air.area * speed * speed;
+}
+
+// What the driven wheels' final drives turn the gearbox's output by, and what torque at the output comes to
+// at the wheels: the mean final drive over the driven wheels, and the sum of each one's share of it.
+fn final_drive(r: rig::Rig) -> f32 {
+    var sum: f32 = 0.0;
+    var driven = 0;
+    for c in r.corners {
+        if c.drive_share > 0.0 { sum += c.final_drive; driven++; }
+    }
+    return sum / driven;
+}
+
+fn driven_gain(r: rig::Rig) -> f32 {
+    var gain: f32 = 0.0;
+    for c in r.corners { gain += c.drive_share * c.final_drive; }
+    return gain;
+}
+
+// The engine's revs in forward gear `gear` with the wheels rolling at road `speed`, no slip: unclamped.
+fn gear_revs(r: rig::Rig, gear: i64, speed: f32) -> f32 {
+    return speed / tyre(r).radius * final_drive(r) * r.drive.ratios[gear] * car::RPM_PER_RADIAN_PER_SECOND;
+}
+
+// The road speed at which forward gear `gear` reaches the redline.
+fn redline_speed(r: rig::Rig, gear: i64) -> f32 {
+    return r.drive.redline / car::RPM_PER_RADIAN_PER_SECOND / (final_drive(r) * r.drive.ratios[gear]) * tyre(r).radius;
+}
+
+// A gear is legal at a road speed when its revs there lie between idle and redline.
+fn legal_gear(r: rig::Rig, gear: i64, speed: f32) -> bool {
+    let revs = gear_revs(r, gear, speed);
+    return revs >= r.drive.idle && revs <= r.drive.redline;
+}
+
+// The revs of the engine's peak torque, which an automatic box's launch holds the engine at least at.
+fn launch_revs(d: rig::Drive) -> f32 {
+    var best = d.curve[0];
+    for p in d.curve { if p.y > best.y { best = p; } }
+    return best.x;
+}
+
+// The torque the driven wheels get together from the engine in `gear` under `throttle` at road `speed`: the
+// curve at the revs, never below the launch revs, through the gear and final drives; none past the redline,
+// where the limiter holds the engine.
+fn drive_torque(r: rig::Rig, gear: i64, throttle: f32, speed: f32) -> f32 {
+    let revs = gear_revs(r, gear, speed);
+    guard revs <= r.drive.redline else { return 0.0; }
+    return throttle * car::engine_torque(r.drive, max(revs, launch_revs(r.drive))) * r.drive.ratios[gear] * driven_gain(r);
+}
+
+// What engine braking holds the driven wheels back with, together, in `gear` at road `speed` (skelly's
+// `vehicleDriveline.ts:731`): the throttle's closed share of the braking torque, over the revs between idle
+// and redline, through the gear and final drives.
+fn engine_braking_torque(r: rig::Rig, braking: f32, gear: i64, throttle: f32, speed: f32) -> f32 {
+    let d = r.drive;
+    let revs = clamp(gear_revs(r, gear, speed), d.idle, d.redline);
+    return (1.0 - throttle) * braking * (revs - d.idle) / (d.redline - d.idle) * d.ratios[gear] * driven_gain(r);
+}
+
+// The deceleration of a car rolling free at `speed`, grip not asked: rolling resistance, the air's drag and
+// engine braking at `braking_torque` of the wheels', over the mass a push along the road feels.
+fn coast_deceleration(r: rig::Rig, gravity: f32, air: Air, speed: f32, braking_torque: f32) -> f32 {
+    return (rolling_drag(r, gravity) + drag_force(air, speed) + braking_torque / tyre(r).radius) / effective_mass(r);
+}
+
+// The speed a coast from `speed` has lost after `seconds`.
+fn coast_speed_lost(r: rig::Rig, gravity: f32, air: Air, speed: f32, seconds: f32) -> f32 {
+    var v = speed;
+    for _ in (seconds / STEP + 0.5) as i64 { v -= coast_deceleration(r, gravity, air, v, 0.0) * STEP; }
+    return speed - v;
+}
+
+// Net torque at the wheels in `gear` under `throttle` and road `speed`, as skelly's box weighs a gear
+// (`pullIn`): the drive less engine braking, never below nothing.
+fn pull_in(r: rig::Rig, braking: f32, gear: i64, throttle: f32, speed: f32) -> f32 {
+    return max(0.0, drive_torque(r, gear, throttle, speed) - engine_braking_torque(r, braking, gear, throttle, speed));
+}
+
+// The gear skelly's automatic rule takes from `gear` under `throttle` at road `speed`, with `margin`, and
+// darg's guard that no downshift goes to a gear whose redline is under the road speed. `hold` says a
+// downshift is held off, as the box's post-upshift hold does.
+fn next_gear(r: rig::Rig, braking: f32, margin: f32, gear: i64, throttle: f32, speed: f32) -> i64 {
+    return next_gear_held(r, braking, margin, false, gear, throttle, speed);
+}
+
+fn next_gear_held(r: rig::Rig, braking: f32, margin: f32, hold: bool, gear: i64, throttle: f32, speed: f32) -> i64 {
+    let top = r.drive.ratios.len - 1;
+    let held = pull_in(r, braking, gear, throttle, speed);
+    if gear < top && pull_in(r, braking, gear + 1, throttle, speed) > held * (1.0 + margin) { return gear + 1; }
+    if !hold && gear > 0 && redline_speed(r, gear - 1) >= speed
+       && pull_in(r, braking, gear - 1, throttle, speed) > held * (1.0 + margin) { return gear - 1; }
+    return gear;
+}
+
+// How an acceleration from rest went: the time it took, the speed and gear it ended at, and the shifts.
+struct Launch { time: f32, speed: f32, gear: i64, shifts: i64 }
+
+// How the box shifts: a shift opens the clutch for `interruption` seconds, in which nothing is driven, and
+// an upshift holds off any downshift for `hold` seconds of engaged drive.
+struct Shifting { interruption: f32, hold: f32 }
+
+let INSTANT = Shifting { interruption: 0.0, hold: 0.0 };
+
+// Full throttle from rest on level ground with grip `mu` (the tyre's friction on the ground's): each step the
+// box picks its gear for the road speed, the wheels give the lesser of the engine's pull and the grip
+// `mu m g`, and drag and rolling resistance take their share, over the mass the wheels' spin adds to. Ends at
+// `target` speed, or where the acceleration has fallen under SETTLED: the top speed, drag-limited.
+fn launch(r: rig::Rig, gravity: f32, air: Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> Launch {
+    var out = Launch { time: 0.0, speed: 0.0, gear: 0, shifts: 0 };
+    var left: f32 = 0.0;
+    var held: f32 = 0.0;
+    let grip = mu * rig::total_mass(r) * gravity;
+    for _ in MAX_STEPS {
+        if left <= 0.0 {
+            let next = next_gear_held(r, 0.0, margin, held > 0.0, out.gear, 1.0, out.speed);
+            if next != out.gear {
+                if next > out.gear { held = shifting.hold; }
+                out.gear = next;
+                out.shifts++;
+                left = shifting.interruption;
+            }
+            held -= STEP;
+        }
+        let pull = if left > 0.0 { 0.0 } else { min(drive_torque(r, out.gear, 1.0, out.speed) / tyre(r).radius, grip) };
+        let a = (pull - rolling_drag(r, gravity) - drag_force(air, out.speed)) / effective_mass(r);
+        if left <= 0.0 && a < SETTLED && out.speed > 0.0 { return out; }
+        left -= STEP;
+        out.speed += a * STEP;
+        out.time += STEP;
+        if out.speed >= target { return out; }
+    }
+    return out;
+}
+
+// The time from rest to `target` speed, by `launch`.
+fn acceleration_time(r: rig::Rig, gravity: f32, air: Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> f32 {
+    return launch(r, gravity, air, mu, shifting, margin, target).time;
+}
+
+// The top speed of the drag-limited car and the gear it holds there: `launch` with no target.
+fn top_speed(r: rig::Rig, gravity: f32, air: Air, mu: f32, margin: f32) -> Launch {
+    return launch(r, gravity, air, mu, INSTANT, margin, INF);
+}
+
+// What a stop is given: the grip `mu`, the pedal's torque at each axle (both its wheels together), the
+// engine braking in a held `gear` (none if its `braking` is 0), the air, and the most tyre force the centre
+// coupling carries from one axle to the other (0 for none).
+struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: Air, centre_force: f32 }
+
+// A stop's course: the time and the path to rest, and whether either axle's tyres reached their grip.
+struct Stop { time: f32, distance: f32, front_saturated: bool, rear_saturated: bool }
+
+// A car braked from `speed` with `s`, step by step, by G6's force balance. Each axle wants
+// `D = (pedal + its engine braking) / r + its rolling resistance` and its tyres can give `L = mu N`, the load
+// `N` moving by `m a h / L` with the deceleration `a` the balance solves for. An axle that wants more than
+// it can give passes the excess to the other by the centre coupling, up to its cap. The air pulls outside the
+// tyres, whether or not the wheels lock, and a locked axle's wheels add no inertia to the mass.
+fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+    let m = rig::total_mass(r);
+    let radius = tyre(r).radius;
+    let rear = rear_share(r);
+    let lever = m * centre_height(r) / rig::wheelbase(r);
+    let wheel = tyre(r).inertia.x / (radius * radius);
+    let engine_front = front_driven_share(r);
+    var out = Stop { time: 0.0, distance: 0.0, front_saturated: false, rear_saturated: false };
+    var v = speed;
+    for _ in MAX_STEPS {
+        guard v > STOPPED else { return out; }
+        let braking = engine_braking_torque(r, s.braking, s.gear, 0.0, v);
+        var a: f32 = 0.0;
+        var front_locked = false;
+        var rear_locked = false;
+        for _ in 32 {
+            let front_load = max(0.0, (1.0 - rear) * m * gravity + lever * a);
+            let rear_load = max(0.0, rear * m * gravity - lever * a);
+            let want_front = (s.front_pedal + braking * engine_front) / radius + tyre(r).rolling_resistance * front_load;
+            let want_rear = (s.rear_pedal + braking * (1.0 - engine_front)) / radius + tyre(r).rolling_resistance * rear_load;
+            let limit_front = s.mu * front_load;
+            let limit_rear = s.mu * rear_load;
+            let excess_front = max(0.0, want_front - limit_front);
+            let excess_rear = max(0.0, want_rear - limit_rear);
+            let force_front = min(want_front + min(excess_rear, s.centre_force), limit_front);
+            let force_rear = min(want_rear + min(excess_front, s.centre_force), limit_rear);
+            front_locked = want_front + min(excess_rear, s.centre_force) > limit_front;
+            rear_locked = want_rear + min(excess_front, s.centre_force) > limit_rear;
+            let mass = m + (if front_locked { 0.0 } else { 2.0 * wheel }) + (if rear_locked { 0.0 } else { 2.0 * wheel });
+            a = (force_front + force_rear + drag_force(s.air, v)) / mass;
+        }
+        out.front_saturated = out.front_saturated || front_locked;
+        out.rear_saturated = out.rear_saturated || rear_locked;
+        out.distance += v * STEP - 0.5 * a * STEP * STEP;
+        v -= a * STEP;
+        out.time += STEP;
+    }
+    return out;
+}
+
+// The share of the driven wheels' torque the front axle takes.
+fn front_driven_share(r: rig::Rig) -> f32 {
+    var front: f32 = 0.0;
+    var all:   f32 = 0.0;
+    for c, i in r.corners {
+        all += c.drive_share;
+        if i < rig::REAR_LEFT { front += c.drive_share; }
+    }
+    return front / all;
+}
+
+// The share of a tyre's grip left for cornering when it also holds the car's speed against `force` of drag
+// and rolling resistance, over four tyres, by the friction circle: the root of one less the square of the
+// force's share of the grip `mu m g`.
+fn circle_share(r: rig::Rig, gravity: f32, air: Air, mu: f32, speed: f32) -> f32 {
+    let force = drag_force(air, speed) + rolling_drag(r, gravity);
+    let share = force / (mu * rig::total_mass(r) * gravity);
+    return sqrt(max(0.0, 1.0 - share * share));
+}
+
+// The empirical allowance, in units of mu g, between the friction circle and the lateral acceleration the
+// 4x4 reaches: tyre forces pointing off the car's lateral, rounded up (DESIGN G7).
+let CIRCLE_ALLOWANCE: f32 = 0.10;
+
+// The least a steady corner at `speed` should reach, in units of mu g, by the circle.
+fn cornering_floor(r: rig::Rig, gravity: f32, air: Air, mu: f32, speed: f32) -> f32 {
+    return circle_share(r, gravity, air, mu, speed) - CIRCLE_ALLOWANCE;
 }

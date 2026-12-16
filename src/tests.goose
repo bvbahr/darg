@@ -20,6 +20,7 @@ import tests.free_camera_tests;
 import tests.glb_tests;
 import tests.grip_tests;
 import tests.harness;
+import tests.helper_tests;
 import tests.input_tests;
 import tests.landing_tests;
 import tests.look_tests;
@@ -33,6 +34,7 @@ import tests.sim_tests;
 import tests.stability_tests;
 import tests.steering_tests;
 import tests.target_tests;
+import tests.theory_tests;
 import tests.tilt_tests;
 import tests.tuning_tests;
 import tests.vehicle_tests;
@@ -69,6 +71,8 @@ fn main() {
     wheel_shape_tests::run();
     obstacle_tests::run();
     tilt_tests::run();
+    helper_tests::run();
+    theory_tests::run();
     baseline_tests::run();
     harness::finish();
 }

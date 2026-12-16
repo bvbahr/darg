@@ -21,6 +21,7 @@ import vehicle_tuning;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let SHIPPED_TUNING_PATH = "content/tuning.json";
+let SHIPPED_COURSE_PATH = "content/course/course.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
 let TRIANGLE_PATH = "src/tests/fixtures/triangle.gltf.json";
 let GOLDEN_PATH = "src/tests/fixtures/classic_4x4_golden.json";
@@ -116,6 +117,34 @@ fn the_4x4_with_centre(centre: float3) -> rig::Rig {
         }
     }
     return r;
+}
+
+// The shipped course's material `id`'s friction (content/course/surfaces.json). The course is read once;
+// a material it does not have aborts the run, as a test cannot go on without its ground.
+var shipped_course = course::Course { .. };
+var shipped_course_read = false;
+
+fn material_friction(id: const u8[:]) -> f32 {
+    if !shipped_course_read {
+        let err = course_load::read(SHIPPED_COURSE_PATH, shipped_course);
+        guard err.len == 0 else { abort(err); }
+        shipped_course_read = true;
+    }
+    for m in shipped_course.materials {
+        if m.id == id { return m.friction; }
+    }
+    abort(str("the shipped course has no material ", id));
+}
+
+// The boxes of every fitting of the 4x4, its wheels with them, in its frame: what skelly takes its frontal
+// area from.
+fn fitting_boxes() -> mass::Box[>..] {
+    let _ = the_4x4();
+    var out: mass::Box[>..] = [];
+    for f in four_by_four_assembly.fittings {
+        out.append(four_by_four_assembly.boxes[f.body.boxes.first..f.body.boxes.first + f.body.boxes.count]);
+    }
+    return out;
 }
 
 // The 4x4's chassis boxes, in its frame.
