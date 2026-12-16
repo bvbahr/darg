@@ -38,6 +38,14 @@ pub fn Course.assemble(allocator: *mut mem::Allocator, root: Root, parts: []Part
     return course
 }
 
+// Refuses a course whose home pose looks further up or down than the camera may. The root and the camera's tuning
+// are documents of their own, so only the two together say whether the home pose is one the camera can have.
+pub fn check_home(course: Course, pitch_limit_deg: f32, allocator: *mut mem::Allocator) -> Nothing | Refused {
+    if abs(course.camera.pitch_deg) > pitch_limit_deg {
+        return Refused(file = ROOT_FILE, at = "camera.pitch_deg", what = fmt(mut allocator, "must be within the free camera's pitch limit of ${Fixed.from(pitch_limit_deg, 1)} degrees, got ${Fixed.from(course.camera.pitch_deg, 1)}"))
+    }
+}
+
 // Bodies (elements, markers, targets together), materials and starts each have a namespace of their own.
 fn check_ids(course: *Course, allocator: *mut mem::Allocator) -> Nothing | Refused {
     let mut bodies    = Map[Str, Origin].with_cap(mut allocator, 512)

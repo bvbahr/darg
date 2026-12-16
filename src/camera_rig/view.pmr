@@ -27,7 +27,7 @@ pub fn View.home(course: course::Course, tuning: free_camera::Tuning) -> View {
     return View(
         position  = course.camera.position,
         yaw       = radians(course.camera.yaw_deg),
-        pitch     = radians(course.camera.pitch_deg),
+        pitch     = limited(radians(course.camera.pitch_deg), tuning),
         speed     = tuning.move_speed,
         placed    = -1,
         following = -1,

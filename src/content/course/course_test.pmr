@@ -641,6 +641,30 @@ fn pace_outcome(arena: *mut mem::Arena, half_extents: Str, waypoints: Str, colli
     assert(root_refusal(&mut arena, "\"pitch_deg\": -60.0", "\"pitch_deg\": -100.0") == "course: course.json: camera.pitch_deg must be from -90.0 to 90.0")
 }
 
+// The refusal of the fixture whose home pitch is `pitch`, for a camera held to `limit` degrees, or "" if it is fine.
+fn home_outcome(arena: *mut mem::Arena, pitch: Str, limit: f32) -> String {
+    let mut allocator = mut arena.allocator()
+    let root = Root.parse(&mut allocator, edited(mut arena, ROOT, "\"pitch_deg\": -60.0", fmt(&mut allocator, "\"pitch_deg\": ${pitch}"))) orelse err {
+        panic("${err}")
+    }
+    let first  = Part.parse(&mut allocator, "surfaces.json", SURFACES) orelse err { panic("${err}") }
+    let other  = Part.parse(&mut allocator, "extra.json", EXTRA)       orelse err { panic("${err}") }
+    let course = Course.assemble(&mut allocator, root, [first, other]) orelse err { panic("${err}") }
+    check_home(course, limit, &mut allocator) orelse err {
+        return fmt(&mut allocator, "${err}")
+    }
+    return fmt(&mut allocator, "")
+}
+
+#alloc fn test_a_home_pitch_beyond_the_cameras_limit_is_refused_straight_up_and_down_included() {
+    let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    assert(home_outcome(&mut arena, "-90.0", 85.0) == "course: course.json: camera.pitch_deg must be within the free camera's pitch limit of 85.0 degrees, got -90.0")
+    assert(home_outcome(&mut arena, "90.0", 85.0) == "course: course.json: camera.pitch_deg must be within the free camera's pitch limit of 85.0 degrees, got 90.0")
+    assert(home_outcome(&mut arena, "-65.0", 50.0) == "course: course.json: camera.pitch_deg must be within the free camera's pitch limit of 50.0 degrees, got -65.0")
+    assert(home_outcome(&mut arena, "-85.0", 85.0) == "")
+    assert(home_outcome(&mut arena, "30.0", 85.0) == "")
+}
+
 #alloc fn test_the_root_parts_are_refused_empty_twice_and_oddly_named() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(root_refusal(&mut arena, "[\"surfaces.json\", \"extra.json\"]", "[]") == "course: course.json: parts must not be empty")

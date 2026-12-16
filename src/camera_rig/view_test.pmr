@@ -225,35 +225,55 @@ fn no_targets() -> []pose::Pose {
     assert(advance(View.level(), follow, 0.016, tuned(&mut arena), course, no_targets()).following == -1)
 }
 
-// The corners of the base and its walls, which the home pose has to show whole.
-fn base_corners() -> [8]vecmath::Vec3 {
-    return [
-        vecmath::Vec3(-232.0, 0.0, -232.0),
-        vecmath::Vec3( 232.0, 0.0, -232.0),
-        vecmath::Vec3(-232.0, 0.0,  332.0),
-        vecmath::Vec3( 232.0, 0.0,  332.0),
-        vecmath::Vec3(-232.0, 3.0, -232.0),
-        vecmath::Vec3( 232.0, 3.0, -232.0),
-        vecmath::Vec3(-232.0, 3.0,  332.0),
-        vecmath::Vec3( 232.0, 3.0,  332.0),
-    ]
+#alloc fn test_a_home_pitch_beyond_the_limit_is_held_to_it_by_every_way_home() {
+    // the load refuses such a course, and the view does not rely on it: it would aim the renderer straight down
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut course    = course::Course.fixture(&mut allocator)
+    set course.camera.pitch_deg = -90.0
+    let values = tuned(&mut arena)
+    let limit  = f32(math::deg_to_rad(f64(values.pitch_limit_deg)))
+    assert(abs(View.home(course, values).pitch + limit) < 0.0001)
+    let mut command = IDLE
+    set command.home = true
+    assert(abs(advance(View.level(), command, 0.016, values, course, no_targets()).pitch + limit) < 0.0001)
+    // a reduced limit holds the common home pose as well
+    let mut tight = values
+    set tight.pitch_limit_deg   = 40.0
+    set course.camera.pitch_deg = -60.0
+    assert(abs(View.home(course, tight).pitch + f32(math::deg_to_rad(40.0))) < 0.0001)
 }
 
 // The share of the half-field the home pose may fill, so the whole base shows with a margin.
 let FRAMING = 0.9
 
+// The elements the home pose has to show whole: the base, and the walls round it.
+fn frames(element: course::Element) -> bool {
+    return element.id == "base" or element.id.starts_with("wall_")
+}
+
 #alloc fn test_the_home_pose_shows_the_whole_base_at_the_tuned_field_and_a_window_of_four_to_three() {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let shipped = course_files::load_course(&mut allocator, "content/course") orelse err { panic("${err}") }
-    let camera  = camera_files::load_free_camera(&mut allocator, "content")   orelse err { panic("${err}") }
+    let camera  = camera_files::load_free_camera(&mut allocator, "content") orelse err { panic("${err}") }
     let values  = camera.tuning
-    let view    = View.home(shipped, values)
-    let screen  = drawn(view, values, 4.0 / 3.0)
-    for corner in base_corners() {
-        let at = vecmath::project(screen.view_projection, corner)
-        assert(abs(at.x) < FRAMING)
-        assert(abs(at.y) < FRAMING)
-        assert(at.z > -1.0 and at.z < 1.0)
+    let shipped = course_files::load_course(&mut allocator, "content/course", values.pitch_limit_deg) orelse err {
+        panic("${err}")
     }
+    let view   = View.home(shipped, values)
+    let screen = drawn(view, values, 4.0 / 3.0)
+    let mut seen = 0
+    for element in shipped.elements {
+        if frames(element) {
+            for corner in course::points_of(element.shape, &mut allocator) {
+                let at = vecmath::project(screen.view_projection, element.position + corner)
+                assert(abs(at.x) < FRAMING)
+                assert(abs(at.y) < FRAMING)
+                assert(at.z > -1.0 and at.z < 1.0)
+                set seen += 1
+            }
+        }
+    }
+    // the base and four walls, eight corners each
+    assert(seen == 5 * 8)
 }

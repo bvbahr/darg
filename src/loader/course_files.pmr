@@ -6,16 +6,18 @@ import "loader/documents"
 // Why a course could not be loaded: it was refused as content, or a file was too long.
 pub error CourseLoadError = course::CourseError | documents::TooLong
 
-// The course in `folder`, which holds course.json and the parts it names. A file that cannot be read is
-// refused naming it, as the content's own refusals do.
-pub fn load_course(allocator: *mut mem::Allocator, folder: Str) -> course::Course | CourseLoadError {
+// The course in `folder`, which holds course.json and the parts it names, whose home pose the free camera, held to
+// `pitch_limit_deg`, can have. A file that cannot be read is refused naming it, as the content's own refusals do.
+pub fn load_course(allocator: *mut mem::Allocator, folder: Str, pitch_limit_deg: f32) -> course::Course | CourseLoadError {
     let root = course::Root.parse(mut allocator, read_in(mut allocator, folder, course::ROOT_FILE) orelse return) orelse return
     let mut parts = Array[course::Part].with_cap(mut allocator, root.parts.len())
     for file in root.parts {
         let part = course::Part.parse(mut allocator, file, read_in(mut allocator, folder, file) orelse return) orelse return
         mut parts.push(mut allocator, part)
     }
-    return course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse return
+    let whole = course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse return
+    course::check_home(whole, pitch_limit_deg, mut allocator) orelse return
+    return whole
 }
 
 fn read_in(allocator: *mut mem::Allocator, folder: Str, file: Str) -> Str | course::Unreadable | documents::TooLong {
