@@ -24,7 +24,7 @@ Shadow only: nothing here gates a pull request. goosew is third-party (Apache-2.
 
 
 ## Next
-Open the pull request for the job and watch its first run on GitHub (the workflow has only run locally, through `mise exec node@26 -- bash mise-tasks/shadow-wasm`).
+astra review FIX (4 must-fix, 3 nits): /opt/coding/share/darg/agent-herder/darg.goosew-review.01M9YEWTJJHGQJ8Y01X102TSNF.6.md. Fix on this branch when a slot frees, then re-review.
 
 ## Evidence
 Job added against main at `2af785a`. `mise run shadow-wasm` from an empty build dir: the digest check passed, and all six steps are red on main as it now is. The no-physics build, green in the spike, now fails on `src/content.goose` (S1's `exception::throw` in `share`, `between`, `direction`, `color`): `error: call requires an enclosing nonlocal return target`, 8 times. `check tests.goose` and the physics build fail on `apply_force_to_center` as before; `check darg.goose` fails on `src/render.goose:160` (`r.cz`, goosew's `mat` has no such member). A tampered cached archive is refused and removed. `float3` needs no source change: the staged copy adds `import vec;`, so darg's sources are untouched.
