@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OMJTIPX336RZR5EK
 owner:
   - agent (Sonnet coder)
@@ -53,6 +53,7 @@ Goose box car spec (recorded, no bounds; `goose_parity_test.pmr`), pomar | Goose
 - W2: acceleration predicted 2.838, speed error 2.9 % | within 3 %; 26.29 m/s | 26.3; heading 0.022 degrees | 0.02; lateral 0.015 m | 0.01; squat 0.630 degrees | 0.63; spin ahead of the road at most 18.6 % at 60 Hz, 1.8 % at 240 Hz over the whole run (8304 wheel readings) | 9.3 % and 1.5 % (a shorter window there); traction 0.9928 mu g | 0.993, pitch 2.91 degrees | 2.9.
 - W3: locked 0.9966 | 0.997, heading 0.004 degrees | 0.004, lateral 0.1 mm | 1 mm, dive 1.184 | 1.18, hold 6.5 mm | 6 mm; pedal 5.152 vs 5.067 (+1.7 %) | 5.15 vs 5.07, rear margin 19.6 %, front spin error 1.1 % at 240 Hz; handbrake 3.223 vs 3.288 (-2.0 %), heading 0.28 degrees | 3.22 vs 3.28; patch, the whole car's, 3.018 against 0.78 x 0.4 x 9.81 = 3.061 (-1.4 %) | 3.13 vs 3.06, after 5.085 | 5.13, default mixing 4.715 | 4.84.
 - Differences beyond rounding: the ring-down zero, the rest sink, the spin windows, the patch figures (6 m after a 1 m lead here, 6 m about the car there).
+- Merged as 3ed7de0 (PR #27) after astra review and three re-reviews; CI green; 587 tests
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -61,15 +62,15 @@ Goose box car spec (recorded, no bounds; `goose_parity_test.pmr`), pomar | Goose
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: a contact manifold point's `normal_impulse` is the last sub-step's and is zero for a wheel rolling at speed even while it carries the car; the seam's load is `total_normal_impulse / (2 period)`, an estimate: with warm starting the applied impulse of a sub-step is the final relaxed running impulse, and the estimate averages the biased iterate with it. Within 0.05 % of the weight at rest and 26 % off the momentum on a rolling car; the moving-anchor reading (contact anchors turned for separation, fixed for the impulse) is a candidate, unproven.
-- [ ] backlog: a valid per-sub-step normal-impulse measure (for example the relaxed impulse read after the relax pass) before W5 asserts dynamic loads; the check to meet is `rest_fixture::load_matches_the_momentum`, recorded.
-- [ ] learning: DESIGN's W3.4 patch of 15 m cannot be crossed at 10 m/s under the pedal: the car stops in 16.4 m on it, and a recovery window with all four wheels on the far slab needs the rear wheel to leave first. The scenario uses a patch 6 m long starting 1 m ahead of the front axle; the bounds are DESIGN's. The patch window is 27 samples, 26 elapsed steps or 0.433 s, not about 2 s, and recovery is judged by the 0.3 s deadline counted from the first exclusive arrival on the far slab, the window contiguous from there, on the whole car's momentum.
-- [ ] learning: the box car's rear pedal torque is 4.2 % under what its tyre holds against the road torque it must supply (the Goose car's 19.6 %), so the rear wheels lag the road by 10 % even at 1/240; the 240 Hz spin bound is asserted on the front wheels and the rear is recorded.
-- [ ] learning: the W1.2 ring-down read against the settled rest gives 3.7 % undershoot; the Goose run read against absolute zero gave 5.2 %. The time to the first minimum, 0.367 s, is the same.
-- [ ] backlog: the tyre sinks 1.1 mm at rest against the Goose line's 0.7 mm measured the same way; Box3D's soft-contact theory gives 1.09 mm; the Goose figure is unexplained: not sleep (1.196 mm with it off on the Goose spec) and its build flags are not on 738cfd9.
-- [ ] decision: the squat and the rear-lock deceleration use the whole car's mass, centre height and wheelbase (M h / L), as DESIGN states, through the theory helpers; the road torque the rear tyre must hold is after the wheel's rotational inertia.
-- [ ] decision: a car's scenarios are run by `rest_fixture`, `drive_fixture`, `brake_fixture` and `axes_fixture` for any `car::Vehicle`, in `Mode.Judge` (the box car) or `Mode.Record` (the Goose car): one body, two readings. The chassis rigid is built in the removable fixture, not in the shared spec reader.
-- [ ] backlog: friction is read as the last sub-step's `friction_impulse` over the sub-step; unlike the load it has no total, so W5's lateral figures may need a different measure.
+- [x] learning (L-AVTHOATPZEICXE2S): a contact manifold point's `normal_impulse` is the last sub-step's and is zero for a wheel rolling at speed even while it carries the car; the seam's load is `total_normal_impulse / (2 period)`, an estimate: with warm starting the applied impulse of a sub-step is the final relaxed running impulse, and the estimate averages the biased iterate with it. Within 0.05 % of the weight at rest and 26 % off the momentum on a rolling car; the moving-anchor reading (contact anchors turned for separation, fixed for the impulse) is a candidate, unproven.
+- [x] backlog (B-QOJYAXTBI3VQBXD5): a valid per-sub-step normal-impulse measure (for example the relaxed impulse read after the relax pass) before W5 asserts dynamic loads; the check to meet is `rest_fixture::load_matches_the_momentum`, recorded.
+- [x] learning (L-HALIMNB2CP3BVIIF): DESIGN's W3.4 patch of 15 m cannot be crossed at 10 m/s under the pedal: the car stops in 16.4 m on it, and a recovery window with all four wheels on the far slab needs the rear wheel to leave first. The scenario uses a patch 6 m long starting 1 m ahead of the front axle; the bounds are DESIGN's. The patch window is 27 samples, 26 elapsed steps or 0.433 s, not about 2 s, and recovery is judged by the 0.3 s deadline counted from the first exclusive arrival on the far slab, the window contiguous from there, on the whole car's momentum.
+- [x] learning (L-VOBQPZVT5VRZAQS3): the box car's rear pedal torque is 4.2 % under what its tyre holds against the road torque it must supply (the Goose car's 19.6 %), so the rear wheels lag the road by 10 % even at 1/240; the 240 Hz spin bound is asserted on the front wheels and the rear is recorded.
+- [x] learning (L-AN3256MUYDN3B5H2): the W1.2 ring-down read against the settled rest gives 3.7 % undershoot; the Goose run read against absolute zero gave 5.2 %. The time to the first minimum, 0.367 s, is the same.
+- [x] backlog (B-XB6XZPM3RJ3DGBER): the tyre sinks 1.1 mm at rest against the Goose line's 0.7 mm measured the same way; Box3D's soft-contact theory gives 1.09 mm; the Goose figure is unexplained: not sleep (1.196 mm with it off on the Goose spec) and its build flags are not on 738cfd9.
+- [x] decision (D-SXW2OFVCDNC5KF5E): the squat and the rear-lock deceleration use the whole car's mass, centre height and wheelbase (M h / L), as DESIGN states, through the theory helpers; the road torque the rear tyre must hold is after the wheel's rotational inertia.
+- [x] decision (D-FSCPOYL6I2IUQ7HJ): a car's scenarios are run by `rest_fixture`, `drive_fixture`, `brake_fixture` and `axes_fixture` for any `car::Vehicle`, in `Mode.Judge` (the box car) or `Mode.Record` (the Goose car): one body, two readings. The chassis rigid is built in the removable fixture, not in the shared spec reader.
+- [x] backlog (B-QOJYAXTBI3VQBXD5): friction is read as the last sub-step's `friction_impulse` over the sub-step; unlike the load it has no total, so W5's lateral figures may need a different measure.
 
 ## Log
 - 2026-12-16 initialized
@@ -79,3 +80,5 @@ Goose box car spec (recorded, no bounds; `goose_parity_test.pmr`), pomar | Goose
 - 2026-12-16 astra review: 11 findings fixed (W3 per-wheel spin, W3.4 windows, W2 fine run on vehicle commands, load named an estimate and checked, whole-car theory, signed separation, shipped sleep, removable box car, spec refusals, evidence corrected); the load check disagrees and is recorded
 - 2026-12-16 astra re-review 2: W3.4 recovery from the first exclusive arrival, patch window guarded and whole-car deceleration, spin readings counted with signed extrema, load explanation corrected for warm starting, sink compared with sleep off
 - 2026-12-16 astra re-review 3: coverage floors derived from step rate, wheel count and the window's moving duration; samples told apart from elapsed steps
+- 2026-12-16 merged as 3ed7de0; harvested
+- 2026-12-16 phase execute → finalize
