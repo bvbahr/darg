@@ -306,9 +306,11 @@ let ORBIT_FRAMES = 3
 
 // The orbit view draws the showcased vehicle into the window as the program does: after a few frames, the pixel
 // the vehicle's centre projects to is not the sky the frame is cleared to, and differs from the same frame drawn
-// without the vehicle, where the road shows through; the top-left corner, where the shipped opening shows only
-// sky, is that sky. So a window left blank, cleared to the sky and nothing drawn, fails, and so do a black one and
-// one drawn without the vehicle. It runs on tools/smoke's display, where Mesa draws in software.
+// without the vehicle, where the road shows through; and some pixel of the frame, wherever the view leaves it, is
+// that sky, so the scene's sky colour is visible. So a window left blank, cleared to the sky and nothing drawn,
+// fails, and so do a black one and one drawn without the vehicle. A complete, upright readback is not proved here:
+// the orientation of what is read back is checked by src/render/screen_gl_test.pmr's text test. It runs on
+// tools/smoke's display, where Mesa draws in software.
 #alloc fn test_gl_the_orbit_view_draws_the_showcased_vehicle() {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
@@ -388,7 +390,7 @@ let ORBIT_FRAMES = 3
         not shows(image, frame, centre, road),
         "the vehicle's centre, at ${centre.x}, ${centre.y}, shows what the frame without the vehicle shows",
     )
-    assert(shows(image, frame, Pixel(x = 0, y = 0), sky), "the top-left corner does not show the sky")
+    assert(some_pixel_shows(image, frame, sky), "no pixel matches the scene's sky colour; check the orbit tuning, scenery, clear colour and readback")
     stage::close(own bare)
     stage::close(own shown)
     render::close(own renderer)
@@ -440,6 +442,16 @@ fn pixel_of(seen: vecmath::Vec3, frame: render::Frame) -> Pixel {
 fn shows(image: render::Ppm, frame: render::Frame, pixel: Pixel, colour: vecmath::Vec3) -> bool {
     let read = colour_at(image, frame, pixel)
     return abs(read.x - colour.x) <= 1.0 and abs(read.y - colour.y) <= 1.0 and abs(read.z - colour.z) <= 1.0
+}
+
+// Whether any pixel of `image`, a read of `frame`, is `colour`, wherever the view leaves it.
+fn some_pixel_shows(image: render::Ppm, frame: render::Frame, colour: vecmath::Vec3) -> bool {
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            if shows(image, frame, Pixel(x = x, y = y), colour) then return true
+        }
+    }
+    return false
 }
 
 // The colour of `pixel` of `image`, a read of `frame`, in components from 0 to 255.
