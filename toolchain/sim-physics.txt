@@ -99,3 +99,5 @@ extern b3RevoluteJoint_GetMotorSpeed
 extern b3RevoluteJoint_GetMotorTorque
 extern b3RevoluteJoint_SetMaxMotorTorque
 extern b3RevoluteJoint_GetMaxMotorTorque
+extern b3DestroyShape
+extern b3Body_GetWorldInverseRotationalInertia

@@ -149,13 +149,12 @@ fn unsupported_sizes() -> [7]f32 {
 }
 
 #alloc fn test_spheres_take_the_supported_sizes_and_no_others() {
-    let world     = #alloc new_world(vecmath::ZERO3)
-    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let world = #alloc new_world(vecmath::ZERO3)
+    // A static body takes the largest sphere the bounds allow; a dynamic one cannot turn with it (see the mass tests).
+    let body      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
     let largest   = Sphere(center = vecmath::Vec3(MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, MAX_SHAPE_SIZE), radius = MAX_SHAPE_SIZE)
     assert((#alloc create_sphere_shape(body, &shape_def, &largest)) != none, "the largest supported sphere was refused")
-    let mass = #unsafe body_get_mass_data(body)
-    assert(math32::is_finite(mass.mass) and math32::is_finite(mass.inertia.cx.x) and math32::is_finite(mass.inertia.cy.y) and math32::is_finite(mass.inertia.cz.z), "the largest sphere's mass is ${mass.mass}")
     for size in unsupported_sizes() {
         let too_big = Sphere(center = vecmath::ZERO3, radius = size)
         assert((#alloc create_sphere_shape(body, &shape_def, &too_big)) == none, "a sphere of radius ${size} was made")
@@ -216,10 +215,10 @@ fn tampered_box(case: int) -> BoxHull {
 
 // ---- shape density --------------------------------------------------------------------------------------------------
 
-// A dynamic body with the cylinder of the given size and density, or none when the shape call refuses the density.
-#alloc fn body_of_cylinder(world: WorldId, size: f32, density: f32) -> ?BodyId {
+// A body of the given kind with the cylinder of the given size and density, or none when the shape call refuses it.
+#alloc fn body_of_cylinder(world: WorldId, kind: i32, size: f32, density: f32) -> ?BodyId {
     let hull = (#alloc create_cylinder(size, size, -size, CYLINDER_MAX_SIDES)) orelse panic("a supported cylinder was refused")
-    let body = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let body = #alloc new_body(world, kind, vecmath::ZERO3)
     let mut shape_def = #unsafe default_shape_def()
     set shape_def.density = density
     let shape             = #alloc create_hull_shape(body, &shape_def, hull)
@@ -230,19 +229,13 @@ fn tampered_box(case: int) -> BoxHull {
     return body
 }
 
-#alloc fn test_the_densest_largest_shape_has_finite_mass_and_a_denser_one_is_refused() {
-    let world  = #alloc new_world(vecmath::ZERO3)
-    let body   = (#alloc body_of_cylinder(world, MAX_SHAPE_SIZE, MAX_DENSITY)) orelse panic("the densest largest cylinder was refused")
-    let mass   = #unsafe body_get_mass_data(body)
-    let tensor = [mass.inertia.cx.x, mass.inertia.cy.y, mass.inertia.cz.z, mass.inertia.cx.y, mass.inertia.cx.z, mass.inertia.cy.z]
-    assert(math32::is_finite(mass.mass) and (mass.mass > 0.0), "the mass is ${mass.mass}")
-    for entry in tensor {
-        assert(math32::is_finite(entry), "an inertia entry is ${entry}")
-    }
-    println("largest cylinder at ${MAX_DENSITY} kg/m3: mass ${mass.mass}, inertia ${mass.inertia.cx.x}")
+// On a static body, which takes no mass from its shapes, the density bound is all that is in the way.
+#alloc fn test_the_greatest_density_is_taken_and_a_denser_one_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    assert((#alloc body_of_cylinder(world, BODY_STATIC, MAX_SHAPE_SIZE, MAX_DENSITY)) != none, "the densest largest cylinder was refused")
 
     for density in [MAX_DENSITY * 1.01, math32::INF, math32::NAN, f32(-1.0), f32(1.0e30)] {
-        assert((#alloc body_of_cylinder(world, MAX_SHAPE_SIZE, density)) == none, "a density of ${density} was taken")
+        assert((#alloc body_of_cylinder(world, BODY_STATIC, MAX_SHAPE_SIZE, density)) == none, "a density of ${density} was taken")
     }
 
     // The sphere call guards the same way.
@@ -253,6 +246,93 @@ fn tampered_box(case: int) -> BoxHull {
     assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) == none, "a sphere of too great a density was made")
     set shape_def.density = MAX_DENSITY
     assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) != none, "a sphere of the greatest density was refused")
+    #unsafe destroy_world(world)
+}
+
+// ---- the mass of the body a shape is attached to --------------------------------------------------------------------
+
+fn same_mass(a: MassData, b: MassData) -> bool {
+    return a.mass == b.mass and a.center == b.center and a.inertia.cx == b.inertia.cx and a.inertia.cy == b.inertia.cy and a.inertia.cz == b.inertia.cz
+}
+
+// A dynamic body holding one unit-density ball, the mass a refused shape has to leave as it was.
+#alloc fn ball_body(world: WorldId) -> BodyId {
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let sphere    = Sphere(center = vecmath::ZERO3, radius = 0.5)
+    let shape_def = #unsafe default_shape_def()
+    let _ = (#alloc create_sphere_shape(body, &shape_def, &sphere)) orelse panic("the ball was refused")
+    return body
+}
+
+// Each shape alone is within every bound of its own, the largest box at the greatest density included: the inertia about
+// the box's centre is finite, but its determinant, which Box3D takes to invert it, is not, and the inverse comes out NaN.
+#alloc fn test_the_largest_box_at_the_greatest_density_is_refused_on_a_dynamic_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = #unsafe body_get_mass_data(body)
+    let hull   = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the largest box hull was refused")
+    for density in [MAX_DENSITY, f32(1.0)] {
+        let mut shape_def = #unsafe default_shape_def()
+        set shape_def.density = density
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a box of ${MAX_SHAPE_SIZE} m at ${density} kg/m3 was attached")
+        assert(same_mass(#unsafe body_get_mass_data(body), before), "a refused box changed the body's mass")
+    }
+    let inverse = #unsafe body_get_world_inverse_inertia(body)
+    assert(math32::is_finite(inverse.cx.x) and math32::is_finite(inverse.cy.y) and math32::is_finite(inverse.cz.z), "the inverse inertia is not finite")
+    #unsafe destroy_world(world)
+}
+
+// Box3D's mass for the body is the sum over its shapes, each shifted to the common centre: a box of half width 50 has a
+// finite inertia alone, and two of them 1.2 km apart, at the default density, have a determinant past f32.
+#alloc fn test_a_second_shape_that_overflows_the_body_inertia_is_refused_and_leaves_the_mass() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let east      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(600.0, 0.0, 0.0)))  orelse panic("the box hull was refused")
+    let west      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(-600.0, 0.0, 0.0))) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let alone     = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    assert((#alloc create_hull_shape(alone, &shape_def, &west.base)) != none, "the west box alone was refused, so it does not show the sum")
+    let first  = (#alloc create_hull_shape(body, &shape_def, &east.base)) orelse panic("the first box was refused")
+    let before = #unsafe body_get_mass_data(body)
+    assert(math32::is_finite(before.inertia.cx.x) and (before.mass > 0.0), "the first box left a mass of ${before.mass}")
+    assert((#alloc create_hull_shape(body, &shape_def, &west.base)) == none, "the second box was attached")
+    assert(same_mass(#unsafe body_get_mass_data(body), before), "the refused box changed the body's mass")
+    // The first shape is still there, and destroying it leaves the body with none.
+    #alloc #unsafe destroy_shape(first, true)
+    let after = #unsafe body_get_mass_data(body)
+    assert(after.mass == 0.0, "the body has a mass of ${after.mass} with no shape")
+    #unsafe destroy_world(world)
+}
+
+// Two heavy shapes either side of the centre: each passes the bounds of its own at the greatest density, and what Box3D
+// makes of them together cannot be finite. Whichever is first to take the body past it is refused, and the ball is left.
+#alloc fn test_two_heavy_hulls_either_side_of_the_centre_are_refused_and_leave_the_mass() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = #unsafe body_get_mass_data(body)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    for side in [f32(-5.0), f32(5.0)] {
+        let mut hull = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+        set hull.base.volume               = 1.0e32
+        set hull.base.central_inertia.cy.y = 1.0e33
+        set hull.base.center.x             = side
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a heavy hull at ${side} was attached")
+        assert(same_mass(#unsafe body_get_mass_data(body), before), "a refused hull at ${side} changed the body's mass")
+    }
+    #unsafe destroy_world(world)
+}
+
+// A static body takes no mass from its shapes, so the largest box at the greatest density is attached to it as it was.
+#alloc fn test_a_static_body_takes_the_largest_box_at_the_greatest_density() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let ground = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let hull   = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the largest box hull was refused")
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    assert((#alloc create_hull_shape(ground, &shape_def, &hull.base)) != none, "a static body refused the largest box")
+    let mass = #unsafe body_get_mass_data(ground)
+    assert(mass.mass == 0.0, "a static body has a mass")
     #unsafe destroy_world(world)
 }
 
