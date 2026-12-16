@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OMJTIPX336RZR5EK
 owner:
   - agent (Sonnet coder)
@@ -68,3 +68,4 @@ All scenarios are written and green, with two known failures pinned (W5.3's reac
 - 2026-12-16 wheel::bears_on and bears_only_on, scenario_fixture::any_wheel_on and every_wheel_only_on shared by the brake, bump and grip fixtures
 - 2026-12-16 review 1 of #36 answered: W6.3 on clean steps and one-sub-step loads (its known failure withdrawn), W7 before window and readability, one-sample scans, Goose records for W5 to W7, W6.2 finite on every dynamic component; rebased on pomar after W8 to W12
 - 2026-12-16 W7 as headless tests (grip_change_fixture): the patch and the b3Shape_SetFriction variant; the patch's on-window mean pinned as a known failure
+- 2026-12-16 phase execute → finalize
