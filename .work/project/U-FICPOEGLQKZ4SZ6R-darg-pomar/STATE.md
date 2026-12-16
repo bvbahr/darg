@@ -19,10 +19,11 @@ In: TODO
 Out: TODO
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
+- pomar is pinned to release v0.1.0 (tag v0.1.0, b5e8c70), the owner's choice: its linux-x64 release tarball is the toolchain, and ~/devel/pomarlang (checked out at that tag) is the source to read.
+- The branch `pomar` forks darg's main at 17a8933, so it carries the Goose line's units and records; which of them carry over is open (Next).
 
 ## Next
+- Owner: Scope (in/out), and which of the Goose line's units and decisions this branch keeps, rewrites or drops (the Goose pin in D-23IZ7YJAH4XQ4H5O does not hold here).
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
 
