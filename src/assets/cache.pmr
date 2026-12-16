@@ -25,9 +25,20 @@ pub fn Cache.open(allocator: *mut mem::Allocator) -> Cache | NotFetched {
     return Cache(folder = folder)
 }
 
-// The bytes of a pinned file that tools/fetch-vehicle fetched, which it verified against the digest it is named by.
+fn download_path(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Str {
+    return fmt(mut allocator, "${cache.folder}/downloads/${file.sha256}")
+}
+
+// The pinned file, which tools/fetch-vehicle verified against the digest it is named by, or what is not fetched.
+pub fn require(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Nothing | NotFetched {
+    if not os::is_file(download_path(cache, mut allocator, file)) {
+        return NotFetched(what = file.source)
+    }
+}
+
+// The bytes of a pinned file that tools/fetch-vehicle fetched.
 pub fn download(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Array[u8] | Refused {
-    let path = fmt(mut allocator, "${cache.folder}/downloads/${file.sha256}")
+    let path = download_path(cache, mut allocator, file)
     if not os::is_file(path) {
         return NotFetched(what = file.source)
     }
