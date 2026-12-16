@@ -1,0 +1,80 @@
+import "content/course"
+import "sim/course_build"
+import "sim/course_fixture"
+
+fn one_start(allocator: *mut mem::Allocator) -> Str {
+    return course_fixture::start(mut allocator, "mark", -8.0, 0.0, 0.0, 0.0)
+}
+
+// The plan the fixtures lay slabs on, 20 m by 20 m about the origin.
+fn Region.fixture_plan() -> Region {
+    return Region(min_x = -10.0, max_x = 10.0, min_z = -10.0, max_z = 10.0, step = 1.0)
+}
+
+// What the census says of a course of `slabs`: nothing, or its refusal as it prints.
+#alloc fn verdict(allocator: *mut mem::Allocator, slabs: []Str) -> Str {
+    let course = course_fixture::course_of(mut allocator, slabs, [one_start(mut allocator)])
+    let world  = #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+    let mut said = ""
+    check(&world, [Region.fixture_plan()], mut allocator) orelse err {
+        set said = fmt(mut allocator, "${err}")
+    }
+    course_world::destroy(world)
+    return said
+}
+
+#alloc fn test_slabs_butted_at_a_seam_on_the_half_metre_lattice_pass() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = #alloc verdict(&mut allocator, [
+        course_fixture::slab(&mut allocator, "west", "asphalt", -5.5, 0.0, 5.5, 10.5),
+        course_fixture::slab(&mut allocator, "east", "dirt", 5.5, 0.0, 5.5, 10.5),
+    ])
+    assert(said == "")
+}
+
+#alloc fn test_two_materials_overlapping_at_one_height_fail_naming_both_slabs() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = #alloc verdict(&mut allocator, [
+        course_fixture::slab(&mut allocator, "road", "asphalt", 0.0, 0.0, 10.5, 10.5),
+        course_fixture::slab(&mut allocator, "patch", "dirt", 2.0, 2.0, 3.0, 3.0),
+    ])
+    assert(said == "course: slabs.json: elements[0] \"road\" is level with element \"patch\" (slabs.json elements[1] \"patch\") under (-0.75, -0.75), and they are made of asphalt and dirt")
+}
+
+#alloc fn test_two_slabs_of_one_material_overlapping_at_one_height_pass() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = #alloc verdict(&mut allocator, [
+        course_fixture::slab(&mut allocator, "road", "asphalt", 0.0, 0.0, 10.5, 10.5),
+        course_fixture::slab(&mut allocator, "patch", "asphalt", 2.0, 2.0, 3.0, 3.0),
+    ])
+    assert(said == "")
+}
+
+#alloc fn test_a_gap_in_the_ground_fails_naming_the_place() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = #alloc verdict(&mut allocator, [
+        course_fixture::slab(&mut allocator, "west", "asphalt", -7.0, 0.0, 3.0, 10.5),
+        course_fixture::slab(&mut allocator, "east", "asphalt", 6.0, 0.0, 5.0, 10.5),
+    ])
+    assert(said == "course: course.json: census finds no ground under (-3.75, -9.75), a hole to fall through")
+}
+
+// Three slabs at one height, two of a material and one of another, whichever the order the elements and so the
+// hits come in.
+#alloc fn test_a_third_tied_material_is_found_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let first    = course_fixture::slab(&mut allocator, "first", "asphalt", 0.0, 0.0, 10.5, 10.5)
+    let second   = course_fixture::slab(&mut allocator, "second", "asphalt", 2.0, 2.0, 3.0, 3.0)
+    let odd      = course_fixture::slab(&mut allocator, "odd", "dirt", 1.0, 1.0, 3.0, 3.0)
+    let forward  = #alloc verdict(&mut allocator, [first, second, odd])
+    let backward = #alloc verdict(&mut allocator, [odd, second, first])
+    assert(forward.contains("and they are made of"))
+    assert(backward.contains("and they are made of"))
+}

@@ -7,6 +7,7 @@
 // lists the same leaves in the same order.
 #include "box3d/box3d.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define WORLD_DEF_LEAVES( X, P )                                                                                       \
@@ -108,3 +109,33 @@ size_t probe_size_transform( void ) { return sizeof( b3Transform ); }
 size_t probe_size_mass_data( void ) { return sizeof( b3MassData ); }
 size_t probe_size_sphere( void ) { return sizeof( b3Sphere ); }
 size_t probe_size_hull_data( void ) { return sizeof( b3HullData ); }
+
+// ---- queries and built hulls ----
+
+#define QUERY_FILTER_LEAVES( X, P ) X( categoryBits ) X( maskBits ) X( id ) P( name )
+
+PROBE( query_filter, b3QueryFilter, QUERY_FILTER_LEAVES, b3DefaultQueryFilter() )
+
+size_t probe_size_shape_proxy( void ) { return sizeof( b3ShapeProxy ); }
+size_t probe_size_tree_stats( void ) { return sizeof( b3TreeStats ); }
+
+// ---- meshes ----
+
+// A mesh definition has no default to compare leaf by leaf, so its layout is its size and where each field starts.
+size_t probe_size_mesh_def( void ) { return sizeof( b3MeshDef ); }
+
+int probe_mesh_def_offsets( size_t* out )
+{
+	size_t offsets[] = {
+		offsetof( b3MeshDef, vertices ),     offsetof( b3MeshDef, stride ),         offsetof( b3MeshDef, indices ),
+		offsetof( b3MeshDef, materialIndices ), offsetof( b3MeshDef, weldTolerance ), offsetof( b3MeshDef, vertexCount ),
+		offsetof( b3MeshDef, triangleCount ), offsetof( b3MeshDef, weldVertices ), offsetof( b3MeshDef, useMedianSplit ),
+		offsetof( b3MeshDef, identifyEdges ), offsetof( b3MeshDef, clockWiseWinding ),
+	};
+	int count = (int)( sizeof( offsets ) / sizeof( offsets[0] ) );
+	for ( int i = 0; i < count; ++i )
+	{
+		out[i] = offsets[i];
+	}
+	return count;
+}

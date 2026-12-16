@@ -1,0 +1,13 @@
+// Loading the world's settings from the content folder.
+import "content/reader"
+import "content/world_settings"
+import "loader/documents"
+
+// Why the world settings could not be loaded.
+pub error SettingsLoadError = documents::ReadError | reader::LoadError
+
+// The world settings in `folder`.
+pub fn load_world_settings(allocator: *mut mem::Allocator, folder: Str) -> world_settings::WorldSettings | SettingsLoadError {
+    let text = documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${world_settings::DOCUMENT}.json")) orelse return
+    return world_settings::WorldSettings.parse(mut allocator, text) orelse return
+}
