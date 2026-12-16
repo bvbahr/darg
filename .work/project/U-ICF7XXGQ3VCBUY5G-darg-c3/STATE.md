@@ -76,3 +76,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: PRs 60–62 CI still blocked by Docker Hub; registry question on sheet drive-calls/c3-ci-registry; W PR 3 fixing five review findings, W PR 4 (W2) and S3 PR 4 (world) coding
 - 2026-12-16 owner ruled sheet c3-ci-registry: CI pulls the pinned Debian image from ECR Public, same digest, after Docker Hub refused GitHub's runner logins
 - 2026-12-16 drive: owner chose ECR Public for CI's image, PR 63 in CI; W PR 3 ready on re-review (c3-w-pr3 ffbf99c), waits on #62; S3 PR 4 (world) complete and in astra review; W PR 4 (W2) rebasing onto W PR 3
+- 2026-12-16 drive: #63 merged (CI on ECR Public, sheet applied); PRs 60–62 reopened for fresh CI; S3 PR 4 fixing nine review findings; W PR 4 pushed as c3-w-pr4, fixing three review findings
