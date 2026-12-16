@@ -15,6 +15,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { assembledVehicle } from '@skelly/engine/internal/core/vehicleBlueprint.ts';
+import { staticLoadShares } from '@skelly/engine/internal/core/vehicleWeight.ts';
 import { assembledBuild, rollingRadius } from '@skelly/engine/vehicles';
 import { it } from 'vitest';
 import { driveSpikeRegistry, parkedCars } from './driveSpikeSupport.ts';
@@ -69,6 +70,11 @@ it('writes the classic 4x4 golden', () => {
     lowRange: plan.lowRange ?? 1,
     legs: plan.legs.map(({ fittingId, share, finalDrive }) => ({ id: fittingId, share, finalDrive })),
     couplings: plan.couplings.map(({ outputs }) => outputs),
+    // Each road wheel's share of the whole car's weight at rest, by skelly's lever rule.
+    staticLoadShares: staticLoadShares(
+      model.wheels.map(({ axle }) => axle),
+      whole.centreOfMass,
+    ),
   };
   writeFileSync(
     process.env.DARG_GOLDEN!,

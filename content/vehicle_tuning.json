@@ -54,5 +54,13 @@
       "file": "packages/deadvox/src/debug/driveSpike/driveline.ts",
       "symbol": "RESISTANCE.rollingResistance"
     }
+  },
+  "min_load_share": {
+    "value": 0.02,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/engine/src/core/vehicleWeight.ts",
+      "symbol": "MIN_LOAD_SHARE"
+    }
   }
 }

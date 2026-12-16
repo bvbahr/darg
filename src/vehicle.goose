@@ -58,6 +58,7 @@ struct Wheel {
     tyre:    Tyre,
     steered: bool,
     leg:     i64,    // the leg of the drive that turns it, or NONE
+    hanger:  i64,    // the suspension it hangs from, or NONE
     brake:   Brake,
 }
 
@@ -137,6 +138,32 @@ fn standing_height(v: Vehicle&) -> f32 {
     var lowest: f32 = INF;
     for w in v.wheels { lowest = min(lowest, w.axle.y - w.radius); }
     return -lowest;
+}
+
+// Each road wheel's share of the weight of a body with its centre of mass at `centre`, standing on
+// level ground, by skelly's lever rule (`vehicleWeight.ts`, `staticLoadShares`): even, then tilted
+// along x and along z until the shares balance on the centre, and none below `least`. Every road wheel
+// darg rolls stands, so none is left out as skelly leaves out a track's hanging ones.
+fn static_load_shares(v: Vehicle&, centre: float3, least: f32) -> f32[] {
+    let n = v.wheels.len as f32;
+    var mean = float3_0;
+    for w in v.wheels { mean = mean + w.axle / n; }
+    var spread = float3_0;
+    for w in v.wheels {
+        let d = w.axle - mean;
+        spread = spread + d * d;
+    }
+    let lever_x = if spread.x > 0.0 { (centre.x - mean.x) / spread.x } else { 0.0 };
+    let lever_z = if spread.z > 0.0 { (centre.z - mean.z) / spread.z } else { 0.0 };
+    var shares: f32[>..] = [];
+    var total: f32 = 0.0;
+    for w in v.wheels {
+        let share = max(least, 1.0 / n + lever_x * (w.axle.x - mean.x) + lever_z * (w.axle.z - mean.z));
+        shares.push(share);
+        total += share;
+    }
+    for i in shares.len { shares[i] /= total; }
+    return shares;
 }
 
 // --- each part's links and ratings ---------------------------------------------------------------
@@ -663,17 +690,14 @@ fn new_output(pl: Plan&, coupling: i64) -> i64 {
 // --- the road wheels -------------------------------------------------------------------------------
 
 fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
-    // A wheel takes its roles down its support chain: one resting on a steered part is steered, and one
-    // resting on a leg's part is driven by that leg.
+    // A wheel takes its roles down its support chain: one resting on a steered part is steered, one
+    // resting on a leg's part is driven by that leg, and one resting on a part with a suspension hangs
+    // from it.
     var steered: bool[>..] = [];
     for part in p.parts { steered.push(part.steered); }
     rest_on(p, steered);
-    var carried: bool[>..] = [];
-    for l in v.legs.len {
-        let first = carried.len;
-        for i in p.parts.len { carried.push(i == v.legs[l].fitting); }
-        rest_on(p, carried[first..first + p.parts.len]);
-    }
+    let carried = resting_on(p, v.legs.len) { l => v.legs[l].fitting };
+    let hung = resting_on(p, v.hangers.len) { h => v.hangers[h].fitting };
 
     for i in p.parts.len {
         let part = p.parts[i];
@@ -684,10 +708,8 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
         }
         guard part.wheel else { continue; }
         guard part.has_tyre else { exception::throw(str(at, "part ", f.part, " is a wheel with no tyre")); }
-        var leg = NONE;
-        for l in v.legs.len {
-            if leg == NONE && carried[l * p.parts.len + i] { leg = l; }
-        }
+        let leg = first_resting(carried, v.legs.len, p.parts.len, i);
+        let hanger = first_resting(hung, v.hangers.len, p.parts.len, i);
         var lowest:  f32 = INF;
         var highest: f32 = -INF;
         for b in f.body.boxes.count {
@@ -695,7 +717,7 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
             highest = max(highest, a.boxes[f.body.boxes.first + b].max.x);
         }
         v.wheels.push(Wheel { fitting: i, axle: f.at, radius: assembly::rolling_radius(a, f), width: highest - lowest,
-                              mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg,
+                              mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg, hanger: hanger,
                               brake: Brake { 0.0, 0.0 } });
     }
     guard v.wheels.len > 0 else { exception::throw(str(scope, "fittings: no part is a road wheel, so nothing rolls")); }
@@ -716,6 +738,26 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
             }
         }
     }
+}
+
+// For each of `count` roots, the fitting `Root(k)` names, which fittings rest on it however far down
+// their chain: a row of the parts' length per root.
+fn resting_on<Root>(p: Parts&, count: i64) -> bool[>..] {
+    var carried: bool[>..] = [];
+    for k in count {
+        let first = carried.len;
+        for i in p.parts.len { carried.push(i == Root(k)); }
+        rest_on(p, carried[first..first + p.parts.len]);
+    }
+    return carried;
+}
+
+// The first of `count` roots whose row of `carried` holds fitting `i`, or NONE.
+fn first_resting(carried: bool[:], count: i64, parts: i64, i: i64) -> i64 {
+    for k in count {
+        if carried[k * parts + i] { return k; }
+    }
+    return NONE;
 }
 
 // Grows `carried` to every fitting resting, however far down its chain, on one it already holds.

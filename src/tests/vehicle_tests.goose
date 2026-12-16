@@ -29,6 +29,8 @@ let WHEEL_HALF = float3 { 0.1, 0.25, 0.25 };
 let PART_MASS:        f32 = 10.0;
 let EXACT:            f32 = 0.00001;
 let CENTRE_TOLERANCE: f32 = 0.001; // m
+// skelly sums the shares in f64, darg in f32.
+let SHARE_TOLERANCE: f32 = 0.00001;
 
 fn run() {
     the_cart_takes_its_roles_from_its_links();
@@ -289,6 +291,25 @@ fn the_classic_4x4_drives_as_in_skelly() {
         coupling++;
     };
     harness::check("vehicle: the drive's couplings are skelly's", couplings_same && o == v.outputs.len);
+
+    let t, tuning_err = vehicle_tuning::read(SHIPPED_TUNING_PATH, s.skelly_commit);
+    harness::check(str("vehicle: the shipped tuning loads for the shares: ", tuning_err), tuning_err.len == 0);
+    let shares = vehicle::static_load_shares(v, vector(json::member(golden_root, "whole"), "centreOfMass"), t.min_load_share);
+    var k = 0;
+    var shares_same = true;
+    json::each(content_member(golden, "staticLoadShares")) { expected =>
+        let share, _ = json::as_f64(expected);
+        shares_same = shares_same && k < shares.len && abs(shares[k] - share as f32) < SHARE_TOLERANCE;
+        k++;
+    };
+    harness::check("vehicle: each road wheel's static load share is skelly's", shares_same && k == shares.len);
+
+    var hung = true;
+    for wheel in v.wheels {
+        let axle = if wheel.axle.z > 0.0 { "front_axle" } else { "rear_axle" };
+        hung = hung && wheel.hanger >= 0 && a.fittings[v.hangers[wheel.hanger].fitting].id == axle;
+    }
+    harness::check("vehicle: each road wheel hangs from its own axle's suspension", hung);
 }
 
 fn same_grip(g: vehicle::Grip, expected: json::Node?) -> bool {
@@ -350,7 +371,7 @@ fn the_tuning_cites_skelly() {
     harness::check("vehicle tuning: the fixture loads", err.len == 0);
     harness::check("vehicle tuning: the fixture's values are read", t.steering_lock == 0.6 && t.spring_hz == 1.5
                    && t.damping_ratio == 0.5 && t.parked_length == 0.2 && t.drag_coefficient == 0.3
-                   && t.air_density == 1.0 && t.rolling_resistance == 0.02);
+                   && t.air_density == 1.0 && t.rolling_resistance == 0.02 && t.min_load_share == 0.05);
     let _, other_err = vehicle_tuning::load(valid, "fedcba9876543210fedcba9876543210fedcba98");
     harness::check("vehicle tuning: citations of another commit than the pinned one are refused",
                    find(other_err, "steering_lock.skelly.commit must be the skelly commit the vehicle sources pin") >= 0);
@@ -386,6 +407,8 @@ fn the_tuning_cites_skelly() {
                    "steering_lock.skelly.line is not a known key");
     tuning_refuses(valid, "a lock past a right angle", "\"value\": 0.6", "\"value\": 1.6", "steering_lock.value must be between");
     tuning_refuses(valid, "a spring that does not spring", "\"value\": 1.5", "\"value\": 0", "spring_hz.value must be greater than 0");
+    tuning_refuses(valid, "a least share of the whole weight", "\"value\": 0.05", "\"value\": 1.0",
+                   "min_load_share.value must be from 0 up to but not including 1");
     tuning_refuses(valid, "an unknown key", "\"rolling_resistance\"", "\"rolling\"", "rolling is not a known key");
 }
 
