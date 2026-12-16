@@ -181,10 +181,10 @@ fn test_both_steering_keys_cancel_and_the_wheel_returns() {
     assert(near(both.command.steer, 0.6))
 }
 
-// Mutation: the stick's value scaled by the keys' lock, which halves a full stick at 20 m/s.
+// Mutation: the stick's value scaled by the keys' lock, which halves a full stick at 25 m/s.
 fn test_the_stick_is_untouched_by_the_keys_assistance() {
-    assert(driven(Readings.of(stick_x = 1.0), 0.0, 1.0, 20.0).command.steer == 1.0)
-    assert(near(driven(Readings.of(stick_x = -0.6), 0.0, 1.0, 20.0).command.steer, -0.5))
+    assert(driven(Readings.of(stick_x = 1.0), 0.0, 1.0, 25.0).command.steer == 1.0)
+    assert(near(driven(Readings.of(stick_x = -0.6), 0.0, 1.0, 25.0).command.steer, -0.5))
     // and the stick adds to a wheel the keys hold, held to the range
     assert(near(driven(Readings.of(right = true, stick_x = -0.6), 0.0, 1.0, 0.0).command.steer, 0.5))
 }
