@@ -17,6 +17,7 @@ struct Rig
 {
 	spec::Spec spec;
 	float tyre_friction;
+	int tyre_sides; // 0 for the sphere the box car stands on, else the sides of the cylinder hull a scenario swaps in (W1.4, W10)
 }
 
 struct Car
@@ -62,7 +63,7 @@ fn Car build(WorldId world, Rig* rig, float[<3>] origin, Quat orientation = math
 	);
 
 	Car car = { .chassis = chassis };
-	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, orientation, hang, rig.tyre_friction);
+	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, orientation, hang, rig.tyre_friction, rig.tyre_sides);
 	return car;
 }
 

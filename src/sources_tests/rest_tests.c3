@@ -6,8 +6,9 @@
 // pinned content, which the slope's hold depends on, so it is a test of the pinned sources.
 //
 // The Goose claims it confirms or contradicts (L-7GPZS5R3EZML2HV3) are the spring on the joint's reduced mass with the ring
-// at the asked ride, the stale joint force against the manifolds' load, and the total normal impulse over a step against the
-// weight. The first is gated; the other two are measured beside the load and never asserted.
+// at the asked ride, the manifolds' load against the weight, and the total normal impulse over a step against the weight. The
+// first two are gated; the last is measured beside the load and never asserted. The joint's own constraint force is not read:
+// Box3D's getter for it is faulty at the pin (STATE.md).
 module darg::sources_tests::rest_tests;
 
 import darg::box_car::car;
@@ -93,31 +94,18 @@ fn void the_car_stands_on_its_springs() @test
 		foreach (&sample : trace) foreach (state : sample.wheels) touched = touched || state.touches_chassis;
 		harness::check("W1.1: no wheel touches the chassis", !touched);
 
-		stale_joint_force_and_the_step_impulse(&scenario, &last, weight);
+		the_step_impulse(&scenario, &last, weight);
 	};
 }
 
-// The claims the load reading rests on, measured beside the load and never asserted: the wheel joints' own constraint force
-// against the weight (Goose found it stale), and the total normal impulse over the step against the weight (Goose found it
-// about twice over, as the relax pass counts).
-fn void stale_joint_force_and_the_step_impulse(harness::Scenario* scenario, harness::Sample* last, float weight)
+// The total normal impulse over the step against the weight, measured beside the load and never asserted: Goose found it about
+// twice over, as the relax pass counts.
+fn void the_step_impulse(harness::Scenario* scenario, harness::Sample* last, float weight)
 {
-	float[<3>] joints;
-	float lengths;
 	float impulse;
-	foreach (i, &wheel : scenario.car.wheels)
-	{
-		float[<3>] force = maths::vector(physics::joint_get_constraint_force(wheel.joint));
-		joints += force;
-		lengths += force.length();
-		impulse += last.wheels[i].step_impulse;
-	}
+	foreach (state : last.wheels) impulse += state.step_impulse;
 	float step = 1.0f / (float)scenario.config.world.step_hz;
 	harness::measure("W1.1 weight, N", weight);
-	harness::measure("W1.1 the wheel joints' constraint force summed, x, as a share of the weight", joints.x / weight);
-	harness::measure("W1.1 the wheel joints' constraint force summed, y (up), as a share of the weight", joints.y / weight);
-	harness::measure("W1.1 the wheel joints' constraint force summed, z, as a share of the weight", joints.z / weight);
-	harness::measure("W1.1 the wheel joints' constraint force lengths summed, as a share of the weight", lengths / weight);
 	harness::measure("W1.1 the manifolds' total normal impulse over the step, as a force, as a share of the weight", impulse / step / weight);
 }
 
@@ -144,7 +132,7 @@ fn void the_car_at_the_games_step_is_measured() @test
 		harness::measure("W1.1 at the game's step: wheel loads as a share of the weight", load / theory::weight(&rig.spec));
 		harness::measure("W1.1 at the game's step: chassis height drift", math::abs(last.chassis.p.y - rig.spec.lift()));
 		harness::measure("W1.1 at the game's step: largest travel error as a share", worst_travel);
-		stale_joint_force_and_the_step_impulse(&scenario, &last, theory::weight(&rig.spec));
+		the_step_impulse(&scenario, &last, theory::weight(&rig.spec));
 	};
 }
 
@@ -221,8 +209,10 @@ fn void the_car_sleeps_and_wakes() @test
 
 		command::Command throttle = { .throttle = 1.0f };
 		List{harness::Sample} pushed = scenario.drive(throttle, scenario.steps_for(WAKE_SECONDS));
-		float speed = maths::vector(pushed[pushed.len() - 1].velocity).length();
-		harness::within("W1.3 speed 0.5 s after a throttle to a sleeping car", speed, 0.5f, 100.0f);
+		// Signed along the chassis's forward axis: a car pushed backwards is not woken forwards.
+		harness::Sample woken = pushed[pushed.len() - 1];
+		float forward = maths::dot(maths::vector(woken.velocity), maths::rotate(woken.chassis.q, { 0.0f, 0.0f, 1.0f }));
+		harness::within("W1.3 forward speed 0.5 s after a throttle to a sleeping car", forward, 0.5f, 100.0f);
 	};
 }
 
@@ -257,8 +247,8 @@ fn void the_handbrake_holds_the_car_on_a_slope() @test
 }
 
 // The roll down a slope that a wheel joint's free wheels give: gravity along the slope, less the tyres' rolling drag, over the
-// car's mass and what the wheels' spin takes as inertia. The finding Goose set beside it, that a 32-sided tyre keeps three
-// quarters of the free roll, is W10's, which builds the faceted wheel.
+// car's mass and what the wheels' spin takes as inertia. A 32-sided tyre does not roll so freely: every facet that lands takes
+// a share of the roll's energy, so it keeps 0.6 to 0.9 of the free roll (Goose's finding, a gate here as there).
 fn void the_free_wheels_roll_down_a_slope() @test
 {
 	@pool()
@@ -267,13 +257,48 @@ fn void the_free_wheels_roll_down_a_slope() @test
 		pinned.open();
 		defer pinned.close();
 		car::Rig rig = pinned.rig();
+		float free = theory::free_roll_distance(&rig.spec, SLOPE, ROLL_SECONDS);
+		harness::near("W1.4 distance rolled down a 15 degree slope", rolled_down_a_slope(&rig), free, 0.05f);
+		rig.tyre_sides = 32;
+		harness::within("W1.4 finding: share of the free roll a 32-sided tyre keeps", rolled_down_a_slope(&rig) / free, 0.6f, 0.9f);
+	};
+}
+
+fn float rolled_down_a_slope(car::Rig* rig)
+{
+	harness::Config config = harness::defaults();
+	config.tilt = SLOPE;
+	harness::Scenario scenario = harness::create(rig, config);
+	defer scenario.destroy();
+	harness::Sample start = scenario.sample();
+	List{harness::Sample} trace = scenario.run(scenario.steps_for(ROLL_SECONDS));
+	return (maths::vector(trace[trace.len() - 1].chassis.p) - maths::vector(start.chassis.p)).length();
+}
+
+// The step's impulse is every point's, whatever its state at the step's end: a facet that pushed and then lifted still pushed.
+fn void a_lifted_facet_still_counts_its_impulse() @test
+{
+	@pool()
+	{
+		box_car_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		car::Rig rig = pinned.rig();
+		rig.tyre_sides = 32;
 		harness::Config config = harness::defaults();
 		config.tilt = SLOPE;
 		harness::Scenario scenario = harness::create(&rig, config);
 		defer scenario.destroy();
-		harness::Sample start = scenario.sample();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(ROLL_SECONDS));
-		float rolled = (maths::vector(trace[trace.len() - 1].chassis.p) - maths::vector(start.chassis.p)).length();
-		harness::near("W1.4 distance rolled down a 15 degree slope", rolled, theory::free_roll_distance(&rig.spec, SLOPE, ROLL_SECONDS), 0.05f);
+		int lifted;
+		foreach (sample : trace)
+		{
+			foreach (state : sample.wheels)
+			{
+				if (!state.grounded && state.step_impulse > 0.0f) lifted++;
+			}
+		}
+		harness::measure("W1.4 wheel-steps pushing in the step and open at its end", (float)lifted);
+		harness::check("W1.4: a facet lifted at the end of the step still counts the impulse it pushed with", lifted > 0);
 	};
 }

@@ -53,11 +53,37 @@ struct Wheel
 	Command held;
 }
 
+// The tyre's shape: a sphere, or for `sides` of 3 to 32 a prism of that many sides along the axle (the body's x), its corners
+// on the tyre's radius as Goose's cylinder hull has them.
+fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, spec::Spec* spec, int sides)
+{
+	if (sides == 0)
+	{
+		Sphere sphere = { { 0.0f, 0.0f, 0.0f }, spec.tyre_radius };
+		return physics::create_sphere_shape(body, shape_def, &sphere);
+	}
+	assert(sides >= 3 && sides <= 32, "a tyre's prism has 3 to 32 sides");
+	physics::Vec3[64] points;
+	float half = 0.5f * spec.tyre_width;
+	for (int side = 0; side < sides; side++)
+	{
+		float angle = 2.0f * math::PI * (float)side / (float)sides;
+		float y = spec.tyre_radius * math::cos(angle);
+		float z = spec.tyre_radius * math::sin(angle);
+		points[2 * side] = { -half, y, z };
+		points[2 * side + 1] = { half, y, z };
+	}
+	HullData* hull = physics::create_hull(&points, 2 * sides, 2 * sides);
+	assert(hull != null, "a tyre's prism made no hull");
+	defer physics::destroy_hull(hull);
+	return physics::create_hull_shape(body, shape_def, hull);
+}
+
 // Builds corner `corner` of the car: its body at the hub, its sphere with `tyre_friction`, and its joint to `chassis`, whose
 // pose is at `origin` of the vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring
 // stands it. The spring and the steering are the spec's; every wheel has its steering on, an unsteered one held at a zero
 // limit, because the solver warm-starts a wheel's spin impulse twice where steering is off (wheel_joint.c).
-fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float[<3>] origin, physics::Quat orientation, float hang, float tyre_friction)
+fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float[<3>] origin, physics::Quat orientation, float hang, float tyre_friction, int tyre_sides = 0)
 {
 	float[<3>] hub = origin + maths::rotate(orientation, spec.wheels[corner].hub - HANG * hang);
 	BodyDef body_def = physics::default_body_def();
@@ -71,8 +97,7 @@ fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = tyre_friction;
 	shape_def.base_material.rolling_resistance = spec.rolling_resistance;
-	Sphere sphere = { { 0.0f, 0.0f, 0.0f }, spec.tyre_radius };
-	ShapeId shape = physics::create_sphere_shape(body, &shape_def, &sphere);
+	ShapeId shape = tyre_shape(body, &shape_def, spec, tyre_sides);
 	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is a disc's.
 	float axle = spec.axle_inertia();
 	float diameter = spec.diameter_inertia();
@@ -181,6 +206,8 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 				for (int p = 0; p < manifold.point_count; p++)
 				{
 					ManifoldPoint* point = &manifold.points[p];
+					// The step's impulse counts whatever the point's state at its end: a point that pushed and then opened still pushed.
+					state.step_impulse += point.total_normal_impulse;
 					if (!(point.separation < 0.0f || point.normal_impulse > 0.0f)) continue;
 					if (chassis)
 					{
@@ -191,7 +218,6 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 						state.grounded = true;
 					}
 					state.load += point.normal_impulse / sub_step;
-					state.step_impulse += point.total_normal_impulse;
 				}
 			}
 		}
