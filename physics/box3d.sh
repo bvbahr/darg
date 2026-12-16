@@ -34,7 +34,7 @@ ensure_pinned_source() {
         exit 1
     fi
     if [ -n "$(git -C "$here/box3d" status --porcelain --untracked-files=no)" ]; then
-        echo "box3d.sh: physics/box3d has modified files, and the proof is only of the pinned sources; run: git -C physics/box3d checkout -- ." >&2
+        echo "box3d.sh: physics/box3d has modified files, and the proof is only of the pinned sources; set them aside with: git -C physics/box3d stash push" >&2
         exit 1
     fi
 }
