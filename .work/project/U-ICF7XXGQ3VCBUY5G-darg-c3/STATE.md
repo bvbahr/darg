@@ -56,3 +56,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: carry-over and Goose removal reviewed (astra, two rounds each) and merged; milestone 1 planning under way
 - 2026-12-16 Milestone 1 opened: U-VZCXZTHN4IJ3PDPF with its slice plan; S1 U-BNLD6BFE3AYRK3OT ready for a coder
 - 2026-12-16 drive: milestone 1 U-VZCXZTHN4IJ3PDPF and S1 U-BNLD6BFE3AYRK3OT opened after review (astra); S1 coder started; plan's last review fixes and the owner's sheet in progress
+- 2026-12-16 drive: owner's calls applied (D-G56RCNKVLOCELJNC, D-PV3AU6XJN4FGTJT5, D-5JO7DWGY6YPT64RZ; Goose task U-GATC2AY2KVH43WGN; spike backlog on all three lines); S1 review fixes in, formatter under way; slice B U-UR4PEQBYMDFSU67J started
