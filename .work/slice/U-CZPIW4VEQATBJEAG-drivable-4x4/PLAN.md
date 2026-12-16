@@ -3,8 +3,8 @@
 ## Steps
 - [ ] The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet; S3's lead agrees the one surface source; the design takes both before execute.
 - [ ] Wave 0, needing nothing unmerged, in parallel: input, override-merge, render-text; chase-camera's pure part beside them.
-- [ ] Wave 1, once W's PR #27 and S2's PR #29 merge: rig, then step-rate; drivetrain written beside rig and merged after it.
-- [ ] Wave 2, once S3's PR #28 merges: game-drive; then tuning-integration and w-on-4x4 (once W's W5 to W12 land) in parallel.
+- [ ] Wave 1, once W's PR #27 and S2's PR #29 merge: rig; drivetrain written beside rig and merged after it.
+- [ ] Wave 2, once S3's PR #28 merges: step-rate (needs rig and S3's fixtures); then game-drive; then tuning-integration and w-on-4x4 (once W's W5 to W12 land) in parallel.
 - [ ] Wave 3: overlay; then drive-and-feel.
 - [ ] Each task's PR into pomar merges after an astra review and green CI, with its learning on the five dimensions.
 
@@ -12,7 +12,8 @@
 - src/input/devices.pmr, src/input/bindings.pmr, content/controls.json: **input**. Every new device binding, the chase camera's included, lands there.
 - src/camera_rig, content/chase_camera.json: **chase-camera**.
 - src/sim/car.pmr, src/sim/suspension.pmr (W's vehicle seam): **rig**; **drivetrain** wires its module into car.pmr after rig merges, and touches nothing else of the seam.
-- src/sim/scenario_fixture.pmr (W's harness): **W**; step-rate adds the ridge and drop grounds there in W's form.
+- src/sim/scenario_fixture.pmr (W's harness): **W**. The ridge and drop grounds land in whichever PR comes first, W's W6/W8 or S4's step-rate, and the other rebases onto them; W's slice lead approves the harness change in either PR, and that PR's author merges it after astra's review.
+- S3's fixtures (src/sim/course_fixture.pmr) at the shipped rate: **step-rate**, after #28 merges.
 - src/main.pmr (the loop, flags, frame handling): **game-drive**; tuning-integration and overlay change it after game-drive merges.
 - src/render: **render-text**; overlay only uses it.
 - The surface source (content/materials.json, content/course/surfaces.json): **tuning-integration**, unless S3 takes it on its own backlog item first.
@@ -23,7 +24,7 @@ Each is one task and one coherent PR into pomar, opened when its wave starts.
 **input** (wave 0). Purpose: keys and pad into a command a person can drive with. Depends on: nothing unmerged. Criteria:
 - Trigger deadzone beside the stick's, rescaled to reach 1; a pad pulled out reads as all zeros.
 - Keyboard steering at a rate to the lock and back, less lock with speed, from content/tuning.json; seconds and speed as arguments.
-- content/controls.json binds handbrake, reset, overlay, the chase camera's turn, zoom and recentre, and the reload key Q7 settles; the reset press is kept until exactly one step takes it.
+- content/controls.json binds handbrake, reset, restart, overlay, the chase camera's turn, zoom and recentre, and any reload key Q7 settles; each reset or restart press is kept until exactly one step takes it.
 - bindings_test holds each rule with a mutation that fails it.
 
 **override-merge** (wave 0). Purpose: the pure merge of a partial document over a base. Depends on: nothing. Criteria:
@@ -40,14 +41,15 @@ Each is one task and one coherent PR into pomar, opened when its wave starts.
 
 **rig** (wave 1). Purpose: the 4x4 as W's car from one source per figure, standing level, placed and recovered. Depends on: #27, #29. Criteria:
 - src/sim/rig.pmr: wheels joined by fitting id and put on corners by axle and side, with the refusal tests of DESIGN §1.
-- Static shares from skelly via the extended golden generator; placement offset and static sag kept apart; W1.1's 4x4 checks.
-- Placement (with fly-by speed) and recovery (at rest) with their tests; rolling resistance 0.015 on the tyre; vehicle_tuning.json loaded by Content.
+- Static shares from skelly via the extended golden generator; the anchor at the site less UP x the 62.1 mm static sag, the car at the 7 mm placement offset; W1.1's 4x4 checks with the 0.02 degree lean bound.
+- Launch (authored speed) and recovery (at rest) as separate placements with their tests; rolling resistance 0.015 on the tyre; vehicle_tuning.json loaded by Content.
 
-**step-rate** (wave 1, after rig). Purpose: confirm the provisional 240 Hz in 8 sub-steps. Depends on: rig. Criteria:
-- 60/4, 120/4, 240/4, 240/8 against the five gates of DESIGN §1, ridge and drop grounds added to W's harness.
+**step-rate** (wave 2, first). Purpose: confirm the provisional 240 Hz in 8 sub-steps. Depends on: rig, S3's #28 (its fixtures). Criteria:
+- 60/4, 120/4, 240/4, 240/8 against the five gates of DESIGN §1 (road drop, ridge lean, drift, W8's landing bound at the candidate, the new 1 ms budget with its workload, host and statistic); only a passing candidate ships, else stop for diagnosis or the owner.
+- Ridge and drop grounds in W's harness as the shared-boundary rule says.
 - content/tuning.json step_hz and content/world_settings.json sub_steps set together; S3's collision, seam, friction, target and determinism checks at the shipped rate, 60/4 kept as control.
-- The stepper's budget in time, with its catch-up and scripted-frame tests.
-- The release step cost with 742 boxes, recorded as a performance learning.
+- The stepper's budget as 8/60 s with floor semantics and the remainder kept, tested on an exact scripted clock with frame counts not divisible by three.
+- The release step cost recorded as a performance learning.
 
 **drivetrain** (wave 1, merges after rig). Purpose: the engine curve through an automatic gearbox at the motors. Depends on: rig for the wiring. Criteria:
 - src/sim/drivetrain.pmr pure; drivetrain_test against hand-worked numbers, each with a mutation.
@@ -61,11 +63,11 @@ Each is one task and one coherent PR into pomar, opened when its wave starts.
 **tuning-integration** (wave 2). Purpose: overrides and reload on the real documents and world. Depends on: override-merge, game-drive, S3's agreement on the surface source. Criteria:
 - `-tuning-override` and `-print-tuning` over the documents DESIGN §3 names; the surface duplication removed.
 - Override tests through world construction and a measured slide on ice.
-- Reload by the key Q7 settles, checked whole; refusals at each stage leave the drive and identity untouched.
+- Reload as a transaction, paired with recovery or launch as Q7 settles; tested on the moving fly-by start for each reloading command, refusals at each stage leaving the drive, its motion and identity untouched.
 
 **w-on-4x4** (wave 2). Purpose: W's scenarios on the 4x4; the box car gone. Depends on: rig, step-rate, drivetrain, W's W5 to W12, Q10. Criteria:
-- The gates of DESIGN §4's table at their rates, rolling resistance 0 in the fixture except W10 and the coast.
-- W7's patch by the rule in DESIGN §4; W3.4 at 0.4.
+- DESIGN §4's table: the kept assertions always, the Q10(a) ones as gates or measurements as Q10 settles, each at its rate; rolling resistance 0 except W10.2 and W11.3 at production.
+- W7.2's matched unswitched run, and W7's patch by the rule in DESIGN §4; W3.4 at 0.4.
 - box_car_fixture.pmr and goose_car_fixture.pmr deleted; each figure recorded against the box car's and the Goose line's where stated.
 
 **overlay** (wave 3). Purpose: what the owner sees while driving and tuning. Depends on: render-text, game-drive, tuning-integration. Criteria:

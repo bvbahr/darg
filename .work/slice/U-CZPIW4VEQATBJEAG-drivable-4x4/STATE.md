@@ -48,10 +48,12 @@ Durable records promoted from these keep the why and resolving refs (path#symbol
 - [ ] decision: road wheels are derived from the typed vehicle by fitting, axle and side, joined to their bodies by fitting id; no mapping document (lead's call)
 - [ ] decision: the chassis keeps skelly's frame; the hub's rest is its site, so the car stands at the placement offset, apart from the spring's static sag; springs sized by skelly's static load shares (lead's call)
 - [ ] decision: the game's step rate and sub-steps as step-rate confirms them against its five gates (baseline 240 Hz in 8, lead's call); refs content/tuning.json, content/world_settings.json
-- [ ] decision: the stepper's catch-up budget is a time, not a step count, so a faster rate does not shrink it; refs src/sim/stepper.pmr
+- [ ] decision: the stepper's catch-up budget is 8/60 s, not a step count, so a faster rate does not shrink it; refs src/sim/stepper.pmr
+- [ ] decision: a step costs at most 1 ms in release, a new pomar budget (24 % of a core at 240 Hz), not inherited from the Goose line
 - [ ] decision: (Q3) S4's drivetrain is the engine curve through an automatic gearbox in high range, reverse on the brake below a set speed, the fixture's constant drive kept apart
 - [ ] decision: rolling resistance belongs to the tyre; surfaces stay at 0, answering S3's open point; W's theory runs with it at 0
-- [ ] decision: initial placement launches a fly-by start at its authored speed; recovery is at rest and never replays it (a departure from the Goose line, which ignored start speeds)
+- [ ] decision: a tuning reload and a placement are separate requests; a launch (start, `-start`, restart) gives a fly-by start its authored speed, a recovery (reset) is at rest and never replays it (a departure from the Goose line, which ignored start speeds)
+- [ ] decision: a step rate ships only if it passes every step-rate gate; else the owner decides the trade-off
 - [ ] decision: a tuning override is a partial document over the named content documents, merged by member and by id, refusing what the base lacks, then read by each document's own loader
 - [ ] decision: the course's materials are the one source of surface grip; content/materials.json keeps the tyre (with S3)
 - [ ] decision: (Q7) how reload meets D-DZYKDUKDU4SMWJHG: R reloading at reset, or the clause changed for F5
@@ -70,3 +72,4 @@ Durable records promoted from these keep the why and resolving refs (path#symbol
 - 2026-12-16 initialized
 - 2026-12-16 design and plan written from wave A's PRs and the Goose line's S4; ten questions for the owner
 - 2026-12-16 design review (astra, not ready, 12 findings) answered: lead settled Q1, Q2, Q4, Q5; per-scenario gate table; step-rate acceptance and S3 migration; one surface source; reload against D-DZYKDUKDU4SMWJHG; golden shares; placement apart from recovery; release path; Chase by default; ownership of shared boundaries; S5 kept out; Goose citations verified and carried in the milestone PLAN
+- 2026-12-16 re-review 2 (astra, not ready, 9 findings) answered: anchor below the site by the 62.1 mm sag, W1.1's lean bound; the gate table splits kept from Q10(a) assertions with rates and controls, W11.3 at production rolling resistance; reload apart from placement, restart launches; step-rate ships only a passing candidate, after #28, with an 8/60 s catch-up and a labelled 1 ms budget; W7 read on the matched unswitched control; W10's runs named
