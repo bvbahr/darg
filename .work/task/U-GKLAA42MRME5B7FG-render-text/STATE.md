@@ -40,3 +40,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 font chosen: Spleen 8x16 2.3.0 (BSD-2-Clause, Frederic Cambus), set as content/font.json with its loader

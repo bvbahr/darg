@@ -1,0 +1,97 @@
+// A complete font document of cells of 3 by 2 pixels: a fallback and the glyphs of A (65) and B (66), for the
+// tests of every module that draws text.
+pub let VALID = """
+{
+  "name": "Test 3x2",
+  "cell": { "width": 3, "height": 2 },
+  "fallback": ["###", "###"],
+  "glyphs": [
+    { "code": 65, "rows": ["#.#", ".#."] },
+    { "code": 66, "rows": ["##.", "..#"] }
+  ]
+}
+"""
+
+// The VALID fixture, loaded.
+pub fn Font.valid(arena: *mut mem::Arena) -> Font {
+    let mut allocator = mut arena.allocator()
+    return Font.parse(&mut allocator, VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that VALID with `from` replaced by `to` draws.
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    assert(text != VALID, "the edit did not apply")
+    if let _ = Font.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_valid_document_loads_with_the_fallback_first() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let font = Font.valid(&mut arena)
+    assert(font.name == "Test 3x2")
+    assert(font.cell.width == 3 and font.cell.height == 2)
+    assert(font.glyph_count() == 3)
+    let covered: [18]u8 = [
+        INK, INK, INK, INK, INK, INK,
+        INK,   0, INK,   0, INK,   0,
+        INK, INK,   0,   0,   0, INK,
+    ]
+    assert(font.coverage.len() == covered.len())
+    for i, byte in covered {
+        assert(font.coverage[i] == byte, "coverage ${i}")
+    }
+}
+
+#alloc fn test_a_code_point_finds_its_glyph_and_one_the_font_lacks_the_fallback() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let font = Font.valid(&mut arena)
+    assert(font.glyph_of(65) == 1)
+    assert(font.glyph_of(66) == 2)
+    assert(font.glyph_of(67) == 0)
+    assert(font.glyph_of(0x1F600) == 0)
+}
+
+#alloc fn test_a_glyph_that_is_not_the_cells_size_or_not_drawn_in_ink_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[\"#.#\", \".#.\"]", "[\"#.#\"]") == "font: glyphs[0].rows must be 2 rows of 3 characters, each # for ink or . for none")
+    assert(refusal(&mut arena, "\"..#\"]", "\"..#.\"]") == "font: glyphs[1].rows must be 2 rows of 3 characters, each # for ink or . for none")
+    assert(refusal(&mut arena, "\"##.\"", "\"#x.\"") == "font: glyphs[1].rows must be 2 rows of 3 characters, each # for ink or . for none")
+    assert(refusal(&mut arena, "[\"###\", \"###\"]", "[\"###\", \"##\"]") == "font: fallback must be 2 rows of 3 characters, each # for ink or . for none")
+}
+
+#alloc fn test_a_code_point_given_twice_or_out_of_range_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"code\": 66", "\"code\": 65") == "font: glyphs[1].code must be unique, not 65 again")
+    assert(refusal(&mut arena, "\"code\": 66", "\"code\": 0") == "font: glyphs[1].code must be from 1.0 to 1114111.0")
+}
+
+#alloc fn test_a_missing_and_an_unknown_key_are_refused_by_name() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"fallback\": [\"###\", \"###\"],", "") == "font: fallback is missing")
+    assert(refusal(&mut arena, "\"name\": \"Test 3x2\",", "") == "font: name is missing")
+    assert(refusal(&mut arena, "\"height\": 2", "\"height\": 2, \"depth\": 1") == "font: cell.depth is not a key this document has")
+    assert(refusal(&mut arena, "\"rows\": [\"##.\"", "\"shade\": 1, \"rows\": [\"##.\"") == "font: glyphs[1].shade is not a key this document has")
+}
+
+// The densest a font document gets for a loader is a document of the most a document may be, parsed into its
+// tree and its glyph readers before the first refusal: it takes no more than reader::read_bytes().
+#alloc fn test_the_densest_font_documents_are_read_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let glyphs        = "{}, ".repeat(&mut scratch, 4095)
+    let head = "{\"name\": \"x\", \"cell\": {\"width\": 1, \"height\": 1}, \"fallback\": [\"#\"], \"glyphs\": ["
+    let texts: [2]Str = [fmt(&mut scratch, "${head}${glyphs}{}]}"), fmt(&mut scratch, "{\"a\": [${"0, ".repeat(&mut scratch, 20000)}0]}")]
+    for text in texts {
+        assert(text.len() <= reader::DOCUMENT_MOST)
+        let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
+        let mut allocator = mut arena.allocator()
+        if let _ = Font.parse(&mut allocator, text) {
+            panic("the dense document loads")
+        }
+    }
+}

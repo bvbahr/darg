@@ -61,3 +61,11 @@ SPDX-License-Identifier = "ISC"
 path = ["tools/skelly-golden/classic_4x4_golden.json"]
 SPDX-FileCopyrightText = "Björn Roberg"
 SPDX-License-Identifier = "CC-BY-NC-SA-4.0"
+
+# The overlay font: Spleen 8x16 2.3.0 by Frederic Cambus (https://github.com/fcambus/spleen, its LICENSE and the
+# SPDX tag in its BDF say BSD-2-Clause), set as rows of # and . for the glyphs of ASCII and Latin-1 it has. It stays
+# below the base annotation, which it overrides.
+[[annotations]]
+path = ["content/font.json"]
+SPDX-FileCopyrightText = "2018-2026 Frederic Cambus"
+SPDX-License-Identifier = "BSD-2-Clause"
