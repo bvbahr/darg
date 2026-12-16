@@ -12,10 +12,10 @@ refs:
 # L-BZG5UDN7Z36VZ4EC The move to mise on the five dimensions: the lock, the hook snapshots and the shadowed python are where it bites
 
 ## Observation
-- Toolchain: mise's github backend takes the linux-x64 pomar asset by itself, and its lock checksum is the old pin's sha256, so mise.lock replaced pomar.pin and the hand-rolled fetch, unpack and version check; the pipx lock under .mise/locks replaced toolchain/reuse.lock and python3-venv. reuse needs an encoding module, none ships with it: its charset-normalizer extra, locked, replaces an apt package.
-- Development friction: a hook cannot use mise in a copy unless the copy is trusted, so each snapshot trusts itself for one run and installs its own pins; a pinned python shadows the system python3, so a helper that needs a distro package (Pillow) names /usr/bin/python3; tasks find their checkout from their own file, not the working directory; the lock is enforced only by `mise install --locked`.
+- Toolchain: mise took over the pomar fetch with the same checksum the old pin held, and replaced the hand-rolled unpack and version check and the licence linter's virtualenv. The linter needs an encoding module that nothing ships with it, which only the CI image lacked.
+- Development friction: mise trusts a copy of a commit only when told to, so each hook snapshot has to resolve its own tools; a pinned python shadows the system's, so a helper needing a distro package must name the system python; tasks must find their checkout from their own file, not the working directory; the lock pins nothing unless an install is made to enforce it.
 - FFI: none touched.
-- Correctness: the same 867 and 92 tests and the same checks; test-hooks gained the before-mise case (the real scripts of the last commit before the move), a pin-bump push and a scratch-cleanup check; test-env covers the build folder.
+- Correctness: the same tests and checks pass; the hooks' tests gained the before-mise case, a pin-bump push and a cleanup check, and the build folder has a test of its own.
 - Performance: the checks still take about 50 s; mise's start costs a few ms a task.
 - Separation of pomar from Box3D: pomar comes from mise, Box3D stays a submodule built by the box3d task, each pinned its own way.
 

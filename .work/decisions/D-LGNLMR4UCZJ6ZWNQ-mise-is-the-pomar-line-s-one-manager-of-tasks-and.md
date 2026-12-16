@@ -15,12 +15,12 @@ refs:
 The Goose and C3 lines run their tasks and fetch their tools through mise; the pomar line ran its own scripts under tools/ and fetched pomar by hand against toolchain/pomar.pin (2026-12-16, the owner).
 
 ## Decision
-- Every task people, hooks or CI run is a mise file task in mise-tasks/, and every tool (pomar through the github backend, reuse through pipx with its charset-normalizer extra, uv, python) is pinned in mise.toml with its checksum in mise.lock.
-- CI and the README install with `mise install --locked`, which fails on a tool the lock cannot vouch for; the lock's linux-x64 pomar checksum is the digest the old pin held.
+- Every task people, hooks or CI run is a mise task, and every tool the tasks use that mise can manage is pinned with a committed checksum. System packages from apt stay outside mise on purpose.
+- Installs refuse a tool the lock cannot vouch for; the lock's pomar checksum is the digest the old pin held.
 - The pin policy of D-DZYKDUKDU4SMWJHG stands: pinned, bumped on purpose with the suite green. It is not superseded.
 
 ## Why
-One way to set up and run on all three lines, so a lane reads setup once and every tool arrives at a version and a checksum that are committed, not whatever a download was. `lockfile = true` alone records what it downloads; only --locked refuses.
+One way to set up and run on all three lines, so a lane reads setup once and every tool arrives at a version and a checksum that are committed, not whatever a download was. A lock that only records what it downloaded would pin nothing (L-AC3YKILBAV2KOJ5J).
 
 ## Consequences
-A pin bump is an edit to mise.toml plus `mise lock`, reviewed with its checksums; a tool outside mise.toml and mise.lock is not used by a task, hook or CI; setup needs `mise trust && mise install --locked` before any task.
+A pin bump is a change of its own, reviewed with its checksums; a tool that mise can manage is not taken from the host; setup trusts and installs before any task.

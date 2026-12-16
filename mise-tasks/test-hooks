@@ -13,6 +13,9 @@ repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 mkdir -p "$TMPDIR"
 work=$(mktemp -d "$TMPDIR/test-hooks.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# The hooks and their stand-ins work under a TMPDIR of this run's own, so what they leave behind is this run's alone.
+export TMPDIR=$work/tmp
+mkdir "$TMPDIR"
 clone=$work/clone
 remote=$work/remote.git
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -198,15 +201,11 @@ for marker in before-the-bump the-bump after-the-bump; do
     installed=$(grep --only-matching "^install $marker .*" "$work/mise.log" || true)
     [[ $installed == "install $marker $last $sum "* ]] \
         || fail "$marker was not installed from its own pins (wanted '$last' and sum $sum): ${installed:-nothing}"
-    copy=${installed##* }
+    copy=${installed#"install $marker $last $sum "}
     [[ $(grep --only-matching "^check $marker .*" "$work/mise.log" || true) == "check $marker $copy" ]] \
         || fail "$marker was not checked in the copy it was installed in, $copy"
 done
 : >"$work/dp.log"
-
-# Whatever a hook made is gone when it exits, whether its checks passed or failed.
-leftovers=$(find "$TMPDIR" -maxdepth 1 -name 'hook.*')
-[[ -z $leftovers ]] || fail "hook runs left their scratch behind: $leftovers"
 
 # A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the
 # real ones, of the last commit before the move, pushed from a checkout at main so that its own hooks are the ones run.
@@ -295,5 +294,10 @@ pin "$absent"
 second_commit pinned-absent
 expect "pushing a gitlink the checkout lacks" fails git -C "$second" push --quiet origin main
 grep --quiet 'git submodule update --init' "$work/out" || fail "the missing submodule revision was not explained"
+
+# Whatever a hook made is gone when it exits, whether its checks passed or failed: every hook above ran with the
+# private TMPDIR, which holds nothing of any other run.
+leftovers=$(find "$TMPDIR" -maxdepth 1 -name 'hook.*')
+[[ -z $leftovers ]] || fail "hook runs left their scratch behind: $leftovers"
 
 exit "$failed"
