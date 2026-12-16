@@ -69,7 +69,11 @@ GIT_NO_HOOKS = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", 
 
 
 def isolated(env=None):
-    return {**os.environ, **GIT_ISOLATION, **(env or {})}
+    # A hook or a rebase --exec exports the repository it works on, and a developer's shell may export git
+    # settings (GIT_CONFIG_COUNT and its keys, GIT_CONFIG_PARAMETERS: a core.worktree among them); git here would
+    # act on that repository instead of the test's own (L-LFM3TBTZALMDLX5Z). Nothing GIT_* is inherited.
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    return {**inherited, **GIT_ISOLATION, **(env or {})}
 
 
 def git(*args, cwd, env=None):
@@ -205,7 +209,7 @@ def hostile_config_failures():
     probe = WORK / "hostile-probe"
     shutil.rmtree(probe, ignore_errors=True)
     probe.mkdir()
-    plain = {**os.environ, **{k: v for k, v in GIT_ISOLATION.items() if k.startswith("GIT_A") or k.startswith("GIT_COMMITTER")}, "GIT_CONFIG_GLOBAL": str(hostile)}
+    plain = {**isolated(), **{k: v for k, v in GIT_ISOLATION.items() if k.startswith("GIT_A") or k.startswith("GIT_COMMITTER")}, "GIT_CONFIG_GLOBAL": str(hostile)}
     subprocess.run(["git", "init", "-q"], cwd=probe, check=True, env=plain)
     (probe / "f").write_text("f\n")
     subprocess.run(["git", "add", "f"], cwd=probe, check=True, env=plain)
@@ -225,6 +229,49 @@ def hostile_config_failures():
     if not failures:
         print("pins check cases give the same answers under a global git config that signs and hooks every commit")
     return [f"under a hostile global git config: {failure}" for failure in failures]
+
+
+def leaked_environment_failures():
+    """The Box3D cases again with the environment of a hook or a rebase --exec, and of a shell that exports git
+    settings, all pointing at a disposable outer repository: the suite must not feel it, and the outer repository
+    must be left as it was."""
+    outer = WORK / "leak-outer"
+    shutil.rmtree(outer, ignore_errors=True)
+    outer.mkdir(parents=True)
+    git("init", "-q", cwd=outer)
+    leaked = {
+        "GIT_DIR": str(outer / ".git"),
+        "GIT_COMMON_DIR": str(outer / ".git"),
+        "GIT_WORK_TREE": str(outer),
+        "GIT_INDEX_FILE": str(outer / ".git" / "index"),
+        "GIT_OBJECT_DIRECTORY": str(outer / ".git" / "objects"),
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "core.worktree",
+        "GIT_CONFIG_VALUE_0": str(outer),
+        "GIT_CONFIG_KEY_1": "core.bare",
+        "GIT_CONFIG_VALUE_1": "true",
+        "GIT_CONFIG_PARAMETERS": f"'core.worktree'='{outer}'",
+    }
+    saved = dict(os.environ)
+    os.environ.update(leaked)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            failures = box3d_failures()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    failures = [f"under an inherited git environment: {failure}" for failure in failures]
+    unborn = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=outer, capture_output=True, env=isolated()).returncode != 0
+    touched = (
+        git("status", "--porcelain", "--ignored", cwd=outer)
+        or git("config", "--get-all", "core.bare", cwd=outer) != "false"
+        or any((outer / ".git" / "objects").glob("??/*"))
+    )
+    if not unborn or touched:
+        failures.append("under an inherited git environment: the outer repository was committed to, written to or reconfigured")
+    if not failures:
+        print("pins check cases give the same answers under an inherited git environment, and leave its repository alone")
+    return failures
 
 
 def main():
@@ -248,6 +295,7 @@ def main():
             print(f"pins check refuses a manifest where {name}")
     failures += box3d_failures()
     failures += hostile_config_failures()
+    failures += leaked_environment_failures()
     for failure in failures:
         print(f"pins-test: {failure}", file=sys.stderr)
     return 1 if failures else 0
