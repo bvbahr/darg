@@ -162,7 +162,7 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
 }
 
 // Every edge of the region's triangles is crossed once each way, so the mesh is closed, wound one way
-// and has no edge of three triangles or more. Counted from each vertex's outgoing edges, one pass.
+// and has no edge of three triangles or more and no triangle with a vertex twice. Counted from each vertex's outgoing edges, one pass.
 fn closed(p: const Paving&, region: Region) -> bool {
     let triangles = p.triangles[region.first_triangle..region.first_triangle + region.triangle_count];
     var first: i64[>..] = [];
@@ -182,6 +182,7 @@ fn closed(p: const Paving&, region: Region) -> bool {
         }
     }
     for t in triangles {
+        guard t.x != t.y && t.y != t.z && t.z != t.x else { return false; }
         for k in 3 {
             let a = corner(t, k);
             let b = corner(t, (k + 1) % 3);

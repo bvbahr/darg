@@ -218,6 +218,16 @@ fn the_closure_check_finds_a_broken_mesh() {
     var missing = region;
     missing.triangle_count--;
     harness::check("paving: a region with a triangle missing is not closed", !paving::closed(p, missing));
+    // A triangle with a vertex twice has its self-edge crossed once each way: only a check of its own
+    // finds it.
+    var degenerate = paving::Paving { .. };
+    degenerate.vertices.push(float3_0);
+    degenerate.vertices.push(frame::UP);
+    degenerate.triangles.push(int3 { 0, 0, 1 });
+    let flat = paving::Region { first_member: 0, member_count: 0, first_vertex: 0, vertex_count: 2,
+                                first_triangle: 0, triangle_count: 1 };
+    harness::check("paving: a region of one triangle with a vertex twice is not closed",
+                   !paving::closed(degenerate, flat));
 }
 
 // A box of the ramps fixture, written as the fixture writes one.
