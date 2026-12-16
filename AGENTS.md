@@ -1,5 +1,7 @@
 adhere to agent-herder.local.toml
 
+@AGENTS.local.md holds what this host can carry (parallelism among it), untracked.
+
 commit often ; commit coherently ; commit as you go
 adhere to the project's rules and pillars (PILLARS.md)
 do not take short cuts for code that will be merged
