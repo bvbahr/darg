@@ -31,6 +31,13 @@ fn run() {
     the_lanes_are_one_region(lanes, p);
     regions_are_closed_slabs("the lanes fixture", lanes, p);
 
+    var turned = course::Course { .. };
+    harness::check("paving: the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
+    harness::check("paving: the turned fixture paves", paving::pave(turned, p).len == 0);
+    harness::check(str("paving: slabs upright, rolled over and on their side are one region: ", members(turned, p)),
+                   p.regions.len == 1 && members(turned, p) == "upright rolled swapped ");
+    regions_are_closed_slabs("the turned fixture", turned, p);
+
     var shipped = course::Course { .. };
     harness::check("paving: the shipped course loads", course_load::read(SHIPPED_PATH, shipped).len == 0);
     harness::check("paving: the shipped course paves", paving::pave(shipped, p).len == 0);
@@ -40,12 +47,17 @@ fn run() {
 // The run-up and the four lanes meet edge to edge at one height; the dirt under them, the kicker's
 // approach, which touches none, and the kicker, which is no box, stay alone.
 fn the_lanes_are_one_region(c: const course::Course&, p: const paving::Paving&) {
-    var members: u8[>..] = [];
+    harness::check(str("paving: the lanes fixture's one region is its run-up and lanes: ", members(c, p)),
+                   p.regions.len == 1 && members(c, p) == "run_up lane_dry lane_wet lane_loose lane_ice ");
+}
+
+// The ids of the elements in any region, each followed by a space.
+fn members(c: const course::Course&, p: const paving::Paving&) -> u8[] {
+    var ids: u8[>..] = [];
     for i in c.elements.len {
-        if p.region_of[i] != paving::NONE { members.append(str(c.elements[i].id, " ")); }
+        if p.region_of[i] != paving::NONE { ids.append(str(c.elements[i].id, " ")); }
     }
-    harness::check(str("paving: the lanes fixture's one region is its run-up and lanes: ", members),
-                   p.regions.len == 1 && members == "run_up lane_dry lane_wet lane_loose lane_ice ");
+    return ids;
 }
 
 // Every edge of a region's triangles is crossed once each way, so the mesh is closed, wound one way
@@ -66,12 +78,20 @@ fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: cons
                 }
             }
         }
+        // Each slab's top as its volume over its height in the world, whichever way it is turned.
         var written: f32 = 0.0;
         for m in r.member_count {
             let e = c.elements[p.members[r.first_member + m]];
             var h = float3_0;
-            for q in course::points(c, e.shape) { h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) }; }
-            written += 4.0 * h.x * h.z;
+            var high: f32 = -course::MAX_EXTENT;
+            var low:  f32 = course::MAX_EXTENT;
+            for q in course::points(c, e.shape) {
+                h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) };
+                let y = physics::transform_point(e.transform, q).y;
+                high = max(high, y);
+                low = min(low, y);
+            }
+            written += 8.0 * h.x * h.y * h.z / (high - low);
         }
         var tops:    f32 = 0.0;
         var bottoms: f32 = 0.0;

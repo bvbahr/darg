@@ -112,27 +112,51 @@ fn region_vertices(p: const Paving&, r: Region) -> const float3[:] {
     return p.vertices[r.first_vertex..r.first_vertex + r.vertex_count];
 }
 
-// Element `i` as a level box, if it is one: a box whose top corners are at one height.
+// Element `i` as a level box, if it is one: a box one of whose faces has all its corners at the box's
+// highest point in the world, whichever local axis that face is across.
 fn slab_of(c: const course::Course&, i: i64) -> Slab, bool {
     let e = c.elements[i];
     var slab = Slab { element: i, material: e.material, corners: [float3_0; 4], top: 0.0, bottom: 0.0 };
     guard e.shape.kind == course::Kind.Box else { return slab, false; }
+    let points = course::points(c, e.shape);
+    var high = physics::transform_point(e.transform, points[0]).y;
+    var low = high;
+    for q in points {
+        let y = physics::transform_point(e.transform, q).y;
+        high = max(high, y);
+        low = min(low, y);
+    }
+    for face in 6 {
+        let corners = face_corners(e.transform, points, face);
+        var level = true;
+        for corner in corners { level = level && high - corner.y <= SAME_POINT; }
+        guard level else { continue; }
+        slab.corners = corners;
+        slab.top = high;
+        slab.bottom = low;
+        return slab, true;
+    }
+    return slab, false;
+}
+
+// The world corners of a box's face `face`: across local axis face / 2, on its negative side for an
+// even face. Seen from above they run round the face the one way every slab's do, an upright box's
+// top's, so that two slabs cross a seam they share in opposite directions.
+fn face_corners(pose: physics::Transform, points: const float3[:], face: i64) -> float3[4] {
     var h = float3_0;
-    for q in course::points(c, e.shape) { h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) }; }
+    for q in points { h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) }; }
+    let side: f32 = if face % 2 == 0 { -1.0 } else { 1.0 };
     let around = [float2 { -1.0, -1.0 }, float2 { -1.0, 1.0 }, float2 { 1.0, 1.0 }, float2 { 1.0, -1.0 }];
+    var corners: float3[4] = [float3_0; 4];
     for k in 4 {
-        slab.corners[k] = physics::transform_point(e.transform, float3 { around[k].x * h.x, h.y, around[k].y * h.z });
+        let u = around[k].x;
+        let v = around[k].y;
+        let local = if face / 2 == 0 { float3 { side, u, v } } else if face / 2 == 1 { float3 { u, side, v } }
+                    else { float3 { u, v, side } };
+        corners[k] = physics::transform_point(pose, local * h);
     }
-    var low = slab.corners[0].y;
-    var high = slab.corners[0].y;
-    for corner in slab.corners {
-        low = min(low, corner.y);
-        high = max(high, corner.y);
-    }
-    guard high - low <= SAME_POINT else { return slab, false; }
-    slab.top = slab.corners[0].y;
-    slab.bottom = physics::transform_point(e.transform, float3 { 0.0, -h.y, 0.0 }).y;
-    return slab, true;
+    guard cross(corners[1] - corners[0], corners[2] - corners[1]).y < 0.0 else { return corners; }
+    return [corners[0], corners[3], corners[2], corners[1]];
 }
 
 fn root(parent: const i64[:], i: i64) -> i64 {

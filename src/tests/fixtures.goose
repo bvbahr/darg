@@ -17,6 +17,8 @@ let LOOK_PATH = "src/tests/fixtures/look.json";
 let COURSE_DIRECTORY = "src/tests/fixtures/course/";
 let COURSE_ROOT = "course.json";
 let LANES_PATH = "src/tests/fixtures/lanes/course.json";
+// Three slabs in a row at one height: one upright, one rolled upside down, one standing on its side.
+let TURNED_PATH = "src/tests/fixtures/paving/turned.json";
 // The box car: a diagnostic car for the wheel-joint scenarios, deleted once the 4x4's spec replaces it.
 let BOXCAR_PATH = "src/tests/fixtures/boxcar.json";
 
