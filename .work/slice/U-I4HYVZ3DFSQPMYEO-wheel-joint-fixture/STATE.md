@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-All scenarios W0 to W12 done. Remaining: success criterion 3 (delete the box car spec, rerun against the 4x4) waits for S4.
+astra review FIX (12 must-fix, 2 nits): /opt/coding/share/darg/agent-herder/darg.w-review.01M9YEQ9H5W1J73N07W50FC2TM.7.md. Fix them on this branch, rerun the affected scenarios, and revisit the findings and Harvest lines they touch, then re-review.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
