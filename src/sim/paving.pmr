@@ -154,7 +154,7 @@ fn unite(mut joined: []mut int, i: int, j: int) {
 
 // The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: the two
 // tables of the regions' finding, a region for each two elements with its eight arrays, and for each slab that could
-// be paved its lined plan and two edges with their joins, the triangles of a fan to every point of its outline, each stretch of the
+// be paved its plan as it is and as lined and the joins of its edges on both axes, the triangles of a fan to every point of its outline, each stretch of the
 // outline with a wall whose two upright edges are cut once for each slab beside it, and the ends of those walls.
 pub fn paving_bytes(course: *course::Course) -> int {
     let count        = course.elements.len()
@@ -170,7 +170,7 @@ pub fn paving_bytes(course: *course::Course) -> int {
         let beside  = Beside.of(course, i, plan)
         let outline = SIDES + beside.corners
         let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
-        set bytes += #sizeof(Plan) + (2 * (#sizeof(Edge) + #sizeof(int)))
+        set bytes += (2 * #sizeof(Plan)) + (4 * #sizeof(int))
         set bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
         set bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
         set bytes += 2 * outline * #sizeof(End)
@@ -392,61 +392,115 @@ struct Edge {
 // would weld them to the first slab's corner, and could leave a corner further than LEVEL from it unwelded, an edge
 // only one side has. Edges that meet nothing are left where they are, however near another's line they end
 // (D-BI2B7SFTJORIACPV: paving changes collision at seams only). A line spread wider than LEVEL is refused for that,
-// naming its first and last slabs: it is the slabs' edges, not the paving, that are too far apart to be one.
-// cost: the plans, and the edges of one axis of the region and their joins, in allocator
+// naming its first and last slabs: it is the slabs' edges, not the paving, that are too far apart to be one. Laying
+// lines moves edges, which can bring an edge that met nothing within LEVEL of another's line, so edges are joined
+// again on the lines laid, each line laid again from the slabs' own edges, until no more join: no two edges are then
+// within LEVEL of each other on different lines, whatever the order of the joins.
+// cost: the plans as the course has them and as lined, and the joins of their edges on both axes, in allocator
 fn lined(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Array[Plan] | course::Refused {
+    let authored: Array[Plan] = region.elements.iter().map_into_array(mut allocator, { slab => plan_in(course, slab) })
     let mut plans: Array[Plan] = region.elements.iter().map_into_array(mut allocator, { slab => plan_in(course, slab) })
-    let count = 2 * plans.len()
-    let mut edges  = Array[Edge].with_len(mut allocator, count)
-    let mut joined = Array[int].with_len(mut allocator, count)
-    for axis in [AXIS_X, AXIS_Z] {
-        let side = 1 - axis
-        for i, plan in plans {
-            set edges[2 * i]       = Edge(at = plan.min[axis], starts = plan.min[side], ends = plan.max[side], slab = i, greater = false)
-            set edges[(2 * i) + 1] = Edge(at = plan.max[axis], starts = plan.min[side], ends = plan.max[side], slab = i, greater = true)
-        }
-        for i in 0..count {
-            set joined[i] = i
-        }
-        for i in 0..count {
-            for j in (i + 1)..count {
-                if on_one_line(edges[i], edges[j]) {
-                    unite(&mut joined, i, j)
-                }
-            }
-        }
-        for first in 0..count {
-            if first_of(joined, first) != first {
-                continue
-            }
-            let mut least = edges[first]
-            let mut most  = edges[first]
-            for i in first..count {
-                if first_of(joined, i) == first {
-                    set least = if edges[i].at < least.at then edges[i] else least
-                    set most  = if edges[i].at > most.at  then edges[i] else most
-                }
-            }
-            if (most.at - least.at) > LEVEL {
-                let at    = course.elements[region.elements[least.slab]]
-                let other = course.elements[region.elements[most.slab]]
-                let name  = if axis == AXIS_X then "x" else "z"
-                return refuse(at.origin, fmt(mut allocator, "has an edge at ${name} ${least.at} m on one line with an edge of element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at ${name} ${most.at} m, ${millimetres(most.at - least.at)} mm from it, over the ${LEVEL} m its edges may be apart, through edges that meet, each within ${LEVEL} m of the next; edges this near that meet are paved as one line"))
-            }
-            let line = (least.at + most.at) / 2.0
-            for i in first..count {
-                if first_of(joined, i) == first {
-                    let edge = edges[i]
-                    if edge.greater {
-                        set plans[edge.slab].max[axis] = line
-                    } else {
-                        set plans[edge.slab].min[axis] = line
-                    }
+    let count = 2 * authored.len()   // the edges across one axis; those across the other follow them in `joined`
+    let mut joined = Array[int].with_len(mut allocator, 2 * count)
+    for i in 0..(2 * count) {
+        set joined[i] = i
+    }
+    while joins_met(&mut joined, plans) {
+        for axis in [AXIS_X, AXIS_Z] {
+            for first in 0..count {
+                if first_of(joined, (axis * count) + first) == ((axis * count) + first) {
+                    lay_line(&mut plans, authored, joined, axis, first)
                 }
             }
         }
     }
+    for axis in [AXIS_X, AXIS_Z] {
+        for first in 0..count {
+            if first_of(joined, (axis * count) + first) != ((axis * count) + first) {
+                continue
+            }
+            let spread = Spread.of(authored, joined, axis, first)
+            if (spread.most.at - spread.least.at) > LEVEL {
+                let at    = course.elements[region.elements[spread.least.slab]]
+                let other = course.elements[region.elements[spread.most.slab]]
+                let name  = if axis == AXIS_X then "x" else "z"
+                return refuse(at.origin, fmt(mut allocator, "has an edge at ${name} ${spread.least.at} m on one line with an edge of element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at ${name} ${spread.most.at} m, ${millimetres(spread.most.at - spread.least.at)} mm from it, over the ${LEVEL} m its edges may be apart, through edges that meet, each within ${LEVEL} m of the next; edges this near that meet are paved as one line"))
+            }
+        }
+    }
     return plans
+}
+
+// Joins in `joined` every two edges of `plans` on different lines that are on one line as `plans` has them, and
+// whether there were any.
+fn joins_met(mut joined: []mut int, plans: []Plan) -> bool {
+    let count = 2 * plans.len()
+    let mut met = false
+    for axis in [AXIS_X, AXIS_Z] {
+        let base = axis * count
+        for i in 0..count {
+            for j in (i + 1)..count {
+                if (first_of(joined, base + i) != first_of(joined, base + j)) and on_one_line(Edge.of(plans, axis, i), Edge.of(plans, axis, j)) {
+                    unite(mut joined, base + i, base + j)
+                    set met = true
+                }
+            }
+        }
+    }
+    return met
+}
+
+// Puts each edge across `axis` joined to edge `first` on their line: the middle of the furthest two of them as the
+// slabs have them, `authored`.
+fn lay_line(mut plans: []mut Plan, authored: []Plan, joined: []int, axis: int, first: int) {
+    let count  = 2 * authored.len()
+    let spread = Spread.of(authored, joined, axis, first)
+    let line   = (spread.least.at + spread.most.at) / 2.0
+    for i in first..count {
+        if first_of(joined, (axis * count) + i) == ((axis * count) + first) {
+            if (i % 2) == 1 {
+                set plans[i / 2].max[axis] = line
+            } else {
+                set plans[i / 2].min[axis] = line
+            }
+        }
+    }
+}
+
+// The edge `i` across `axis` of `plans`: of the slab i / 2, its lesser edge if i is even, its greater if odd.
+fn Edge.of(plans: []Plan, axis: int, i: int) -> Edge {
+    let plan    = plans[i / 2]
+    let side    = 1 - axis
+    let greater = (i % 2) == 1
+    return Edge(at = if greater {
+        plan.max[axis]
+    } else {
+        plan.min[axis]
+    }, starts = plan.min[side], ends = plan.max[side], slab = i / 2, greater = greater)
+}
+
+// The least and the most of the edges of a line, as the slabs have them.
+struct Spread {
+    least: Edge,
+    most:  Edge,
+}
+
+// The spread of the line across `axis` of edge `first`, which comes first of its edges, in `authored`.
+fn Spread.of(authored: []Plan, joined: []int, axis: int, first: int) -> Spread {
+    let count = 2 * authored.len()
+    let mut spread = Spread(least = Edge.of(authored, axis, first), most = Edge.of(authored, axis, first))
+    for i in first..count {
+        if first_of(joined, (axis * count) + i) == ((axis * count) + first) {
+            let edge = Edge.of(authored, axis, i)
+            if edge.at < spread.least.at {
+                set spread.least = edge
+            }
+            if edge.at > spread.most.at {
+                set spread.most = edge
+            }
+        }
+    }
+    return spread
 }
 
 // Whether edges `a` and `b` are on one line: within LEVEL of each other across the axis, and running to within LEVEL

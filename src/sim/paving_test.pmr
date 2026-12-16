@@ -289,7 +289,7 @@ fn reversed_of(allocator: *mut mem::Allocator, slabs: []Str) -> []Str {
 #alloc fn test_slabs_meeting_at_a_point_spread_over_a_millimetre_are_refused_in_either_order() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    for spread in [Spread(step = 0.0008, said = "1.600 mm"), Spread(step = 0.00052, said = "1.040 mm")] {
+    for spread in [Splayed(step = 0.0008, said = "1.600 mm"), Splayed(step = 0.00052, said = "1.040 mm")] {
         let slabs = [
             course_fixture::slab_between(&mut allocator, "sw", "asphalt", -10.0,       0.0,         -10.0,  0.0),
             course_fixture::slab_between(&mut allocator, "se", "asphalt", spread.step, 10.0,        -10.0,  0.0),
@@ -311,9 +311,35 @@ fn reversed_of(allocator: *mut mem::Allocator, slabs: []Str) -> []Str {
 }
 
 // How far apart each of the four slabs' edges along x is from the next, and the spread the refusal is to name.
-struct Spread {
+struct Splayed {
     step: f32,
     said: Str,
+}
+
+// A U whose arms stand 1.2 mm apart, so neither arm's edge meets the other's; a continuation of the west arm, its edge
+// 0.8 mm east of the arm's, is one line with it, laid at 0.4 mm, which comes within 1 mm of the east arm's edge. That
+// edge joins the line too, and the line, then 1.2 mm wide as the slabs have it, is refused, naming the arms, in
+// either order, rather than laid with two edges 0.8 mm apart on different lines.
+#alloc fn test_a_line_laid_within_a_millimetre_of_another_edge_joins_it_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let slabs = [
+        course_fixture::slab_between(&mut allocator, "foot",   "asphalt",  -10.0,   10.0, -10.0,  0.0),
+        course_fixture::slab_between(&mut allocator, "west",   "asphalt",  -10.0,    0.0,   0.0, 20.0),
+        course_fixture::slab_between(&mut allocator, "east",   "asphalt", 0.0012,   10.0,   0.0, 10.0),
+        course_fixture::slab_between(&mut allocator, "beyond", "asphalt",  -10.0, 0.0008,  20.0, 30.0),
+    ]
+    let listed   = course_of(&mut allocator, slabs)
+    let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
+    for course in [listed, reversed] {
+        let regions = regions_of(&course, &mut allocator)
+        assert(regions.len() == 1)
+        let west = course.elements[course.elements.index_of_where({ element =>
+            element.id == "west"
+        }) orelse panic("no west")]
+        let said = refusal(&mut allocator, &course, &regions[0])
+        assert(said.contains(west.origin.at) and said.contains("element \"east\"") and said.contains("1.200 mm"), said)
+    }
 }
 
 // Tabs running east from one spine, a few metres apart, their free ends 0.8 mm apart from one to the next: each tab's
