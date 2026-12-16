@@ -1,0 +1,96 @@
+// A complete camera document, for the tests of every module that runs on it.
+pub let VALID = """
+{
+  "tuning": {
+    "move_speed": 12.0,
+    "fast_multiplier": 5.0,
+    "speed_step": 1.25,
+    "speed_min": 0.5,
+    "speed_max": 200.0,
+    "look_degrees_per_pixel": 0.12,
+    "stick_look_degrees_per_second": 120.0,
+    "pitch_limit_deg": 85.0,
+    "fov_deg": 60.0,
+    "near": 0.1,
+    "far": 1200.0,
+    "start_offset": [0.0, 3.0, -8.0]
+  },
+  "keys": {
+    "forward": ["W"],
+    "back": ["S"],
+    "left": ["A"],
+    "right": ["D"],
+    "rise": ["E", "Space"],
+    "sink": [],
+    "fast": ["Left Shift"],
+    "home": ["Home"],
+    "previous_start": ["["],
+    "next_start": ["]"],
+    "follow": ["T"]
+  },
+  "gamepad": {
+    "move_x": "leftx",
+    "move_y": "lefty",
+    "look_x": "rightx",
+    "look_y": "righty",
+    "rise": "righttrigger",
+    "sink": "lefttrigger",
+    "fast": "rightshoulder"
+  }
+}
+"""
+
+// The VALID fixture, loaded.
+pub fn FreeCamera.valid(arena: *mut mem::Arena) -> FreeCamera {
+    let mut allocator = mut arena.allocator()
+    return FreeCamera.parse(&mut allocator, VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that VALID with `from` replaced by `to` draws.
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    assert(text != VALID, "the edit did not apply")
+    if let _ = FreeCamera.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_valid_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let camera = FreeCamera.valid(&mut arena)
+    assert(camera.tuning.move_speed == 12.0)
+    assert(camera.tuning.start_offset.z == -8.0)
+    assert(camera.keys.rise.len() == 2)
+    assert(camera.keys.sink.len() == 0)
+    assert(camera.gamepad.fast == "rightshoulder")
+}
+
+#alloc fn test_a_pitch_limit_that_leaves_no_up_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"pitch_limit_deg\": 85.0", "\"pitch_limit_deg\": 89.0") == "free_camera: tuning.pitch_limit_deg must be from 1.0 to 87.0")
+}
+
+#alloc fn test_a_depth_range_that_is_backwards_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"near\": 0.1,\n    \"far\": 1200.0", "\"near\": 5.0,\n    \"far\": 2.0") == "free_camera: tuning.near must be below far")
+}
+
+#alloc fn test_a_speed_range_that_is_backwards_or_leaves_the_start_out_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"speed_min\": 0.5", "\"speed_min\": 300.0") == "free_camera: tuning.speed_min must be at most speed_max")
+    assert(refusal(&mut arena, "\"move_speed\": 12.0", "\"move_speed\": 0.25") == "free_camera: tuning.move_speed must be from speed_min to speed_max")
+}
+
+#alloc fn test_a_key_list_that_is_not_strings_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[\"T\"]", "[\"T\", 4]") == "free_camera: keys.follow must be an array of strings")
+}
+
+#alloc fn test_a_missing_and_an_unknown_action_are_refused_by_name() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"home\": [\"Home\"],", "") == "free_camera: keys.home is missing")
+    assert(refusal(&mut arena, "\"follow\": [\"T\"]", "\"follow\": [\"T\"], \"orbit\": []") == "free_camera: keys.orbit is not a key this document has")
+}

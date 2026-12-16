@@ -29,18 +29,28 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
-Initialize: the lead reviews the revised criteria and DESIGN.md. Once S1 and B have merged, execute: format and stages 1 and 2 with their refusal tests, the camera and target path, then (on W's first PR) the sim's world, the build stage, census, seam, probes and friction tests, drawing last.
+First PR (this one): the course content and its loader, the target path and the free camera, all headless. What comes next waits on others:
+- the sim's Box3D world, the build stage, census, seam, probes and the start checks wait on W's first PR (U-OMJTIPX336RZR5EK: import boundary, world settings, friction callback), then on this slice's second PR;
+- the friction tests wait on W's friction callback;
+- drawing the course waits on S2's render extension (U-GO4FAHXPAJENBQ6G: colour) and S1's window;
+- wiring the camera to the devices (key and axis names resolved by input/devices, the mouse look button and wheel read, the frame loop calling camera_rig::advance) waits on drawing.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr, 52 tests).
+- The shipped course loads and has 100..400 elements, 3 targets and over 30 starts (src/loader/course_files_test.pmr).
+- Target path: position and heading error before, at, during and after each waypoint type, a collidable dwell at 90 degrees a second, a snapping non-contact heading, period and return of loop and ping-pong (src/sim/target_path_test.pmr).
+- Free camera: 12 m in 1 s, fast, clamps, wheel steps, determinism, start wrap and offset, home, follow, and the home pose framing the base's eight corners inside 0.9 of the half-field at 60 degrees and 4:3 (src/camera_rig/view_test.pmr, bindings_test.pmr).
+- S1's import check refuses a camera_rig import from the simulation (tools/fixtures/check-imports/refused).
 
 ## Harvest
-<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
-     - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
-     - [ ] backlog: …    → record backlog
-     - [ ] process: …    → retrospective (change the process, or drop it)
--->
+- [ ] decision: the camera's tuning, keys and gamepad axes are their own content document, content/free_camera.json, not sections of tuning.json and controls.json: the camera is view state, and it keeps the S3 first PR clear of W's tuning changes
+- [ ] decision: a pitch limit of 85 degrees instead of the DESIGN's 89, since render's Camera.looking refuses a view within 0.999 of straight up and the document's reader refuses above 87
+- [ ] learning: (pomar, correctness) a continuation line may not start with a binary operator; a long condition has to break after it
+- [ ] learning: (pomar, friction) a folder is one module only through a root file named like the folder (camera_rig/camera_rig.pmr, content/course/course.pmr); files of one module share names across files but not imports, and a function returning a type of the module must be declared on the type
+- [ ] learning: (pomar, friction) a type with no #impl(op::eq) cannot be compared in an assert, so every command and view struct needs one before its test can say "same twice"
+- [ ] learning: (pomar, toolchain) check-imports reads src/sim and src/content only, so file reads live in src/loader and the content tests that need a file move there too
+- [ ] learning: (correctness) the DESIGN's home pose [0, 400, -250] at pitch -60 frames the base with its near corner at about 0.899 of the half-field, a margin of a tenth of a percent; any change of lens or aspect needs the framing test rerun
+- [ ] backlog: the camera's key and axis names are not resolved against SDL until input/devices is wired to them; a wrong name fails at start, not at load
 
 ## Log
 - 2026-12-16 initialized
@@ -50,3 +60,4 @@ Initialize: the lead reviews the revised criteria and DESIGN.md. Once S1 and B h
 - 2026-12-16 first PR, stages 1 and 2: the reader gained records, vec2/vec3 lists, booleans, optional keys and a finite check; src/content/course reads a root and parts from text and assembles them, with a fixture course and a refusal test per rule. Messages follow the DESIGN table but integer ranges print as floats ("from 2.0 to 200.0"), the reader's existing form
 - 2026-12-16 target path: sim/target_path builds a stage timeline (moves and in-place turns) from waypoints and gives the pose as a closed form of the tick; a segment runs at the speed of the waypoint it leaves, as the DESIGN says
 - 2026-12-16 shipped course: eight parts and a root under content/course, generated once by a throwaway script and hand-owned after; loader/ holds the file access (documents, course_files), main reads its documents through it
+- 2026-12-16 free camera: camera_rig (command, view, bindings) and content/free_camera.json; deviations from the DESIGN: its own document, pitch limit 85 not 89, stick look rate and speed range checked at load, key `rise`/`sink` for up/down, follow cycles none then each target

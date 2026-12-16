@@ -1,0 +1,119 @@
+import "content/tuning"
+
+let INPUT = tuning::Input(stick_deadzone = 0.2)
+
+fn Readings.idle() -> Readings {
+    return Readings(
+        forward        = false,
+        back           = false,
+        left           = false,
+        right          = false,
+        rise           = false,
+        sink           = false,
+        fast           = false,
+        move_x         = 0.0,
+        move_y         = 0.0,
+        look_x         = 0.0,
+        look_y         = 0.0,
+        rise_trigger   = 0.0,
+        sink_trigger   = 0.0,
+        mouse_dx       = 0.0,
+        mouse_dy       = 0.0,
+        wheel          = 0,
+        home           = false,
+        previous_start = false,
+        next_start     = false,
+        follow         = false,
+    )
+}
+
+#alloc fn test_nothing_held_is_no_command() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(to_command(Readings.idle(), INPUT, tuned(&mut arena), 0.016) == IDLE)
+}
+
+#alloc fn test_keys_and_sticks_say_the_same_thing() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut keys = Readings.idle()
+    set keys.forward = true
+    set keys.right   = true
+    let mut pad = Readings.idle()
+    set pad.move_y = 1.0
+    set pad.move_x = 1.0
+    assert(to_command(keys, INPUT, values, 0.016) == to_command(pad, INPUT, values, 0.016))
+}
+
+#alloc fn test_opposite_keys_cancel_and_both_devices_are_held_to_one() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.forward = true
+    set readings.back    = true
+    assert(to_command(readings, INPUT, values, 0.016).move_forward == 0.0)
+    set readings.back   = false
+    set readings.move_y = 1.0
+    assert(to_command(readings, INPUT, values, 0.016).move_forward == 1.0)
+}
+
+#alloc fn test_a_stick_inside_its_deadzone_reads_as_zero() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.move_x = 0.15
+    set readings.look_x = 0.15
+    assert(to_command(readings, INPUT, values, 0.016) == IDLE)
+}
+
+#alloc fn test_the_triggers_and_keys_rise_and_sink() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.rise_trigger = 0.5
+    assert(to_command(readings, INPUT, values, 0.016).move_up == 0.5)
+    set readings.sink = true
+    assert(to_command(readings, INPUT, values, 0.016).move_up == -0.5)
+}
+
+#alloc fn test_the_mouse_turns_by_the_tuned_degrees_a_pixel_and_down_looks_down() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.mouse_dx = 100.0
+    set readings.mouse_dy = 50.0
+    let command           = to_command(readings, INPUT, values, 0.016)
+    // 100 pixels at 0.12 degrees is 12 degrees
+    assert(abs(command.look_right - 0.20943952) < 0.0001)
+    assert(abs(command.look_up + 0.10471976) < 0.0001)
+}
+
+#alloc fn test_the_stick_turns_by_the_tuned_rate_over_the_frame() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.look_x = 1.0
+    set readings.look_y = 1.0
+    let command         = to_command(readings, INPUT, values, 0.5)
+    // 120 degrees a second for half a second
+    assert(abs(command.look_right - 1.0471976) < 0.0001)
+    assert(abs(command.look_up - 1.0471976) < 0.0001)
+}
+
+#alloc fn test_the_wheel_the_presses_and_the_fast_key_pass_through() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuned(&mut arena)
+    let mut readings = Readings.idle()
+    set readings.wheel      = -3
+    set readings.fast       = true
+    set readings.home       = true
+    set readings.follow     = true
+    set readings.next_start = true
+    let command             = to_command(readings, INPUT, values, 0.016)
+    assert(command.speed_steps == -3)
+    assert(command.fast and command.home)
+    assert(command.follow == 1)
+    assert(command.next_start == 1)
+    set readings.next_start     = false
+    set readings.previous_start = true
+    assert(to_command(readings, INPUT, values, 0.016).next_start == -1)
+}

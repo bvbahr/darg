@@ -1,0 +1,51 @@
+// How raw device readings become a camera command. Keys and sticks differ only here, in what they say; the
+// camera cannot tell them apart. Pure, so it is tested with no window and no device.
+import "content/free_camera"
+import "content/tuning"
+import "input/bindings"
+
+// What the devices held at one frame, as plain numbers. Keys are down or up; sticks run from -1 to 1 before any
+// deadzone, x to the right and y forward or up, the signs SDL reports flipped on the device side; a trigger runs
+// from 0 to 1. The mouse moved `mouse_dx` pixels right and `mouse_dy` down while its look button was held, and
+// the wheel turned `wheel` notches away from the player. The jumps are presses this frame, not holds.
+pub struct Readings {
+    pub forward:        bool,
+    pub back:           bool,
+    pub left:           bool,
+    pub right:          bool,
+    pub rise:           bool,
+    pub sink:           bool,
+    pub fast:           bool,
+    pub move_x:         f32,
+    pub move_y:         f32,
+    pub look_x:         f32,
+    pub look_y:         f32,
+    pub rise_trigger:   f32,
+    pub sink_trigger:   f32,
+    pub mouse_dx:       f32,
+    pub mouse_dy:       f32,
+    pub wheel:          int,
+    pub home:           bool,
+    pub previous_start: bool,
+    pub next_start:     bool,
+    pub follow:         bool,
+}
+
+// The command the devices ask for over `seconds`, both devices summed and each axis held to its range.
+pub fn to_command(readings: Readings, input: tuning::Input, camera: free_camera::Tuning, seconds: f32) -> Command {
+    let zone       = input.stick_deadzone
+    let stick_turn = radians(camera.stick_look_degrees_per_second) * seconds
+    let mouse_turn = radians(camera.look_degrees_per_pixel)
+    return Command(
+        move_right   = clamp(bindings::key_axis(readings.right) - bindings::key_axis(readings.left) + bindings::deadzone(readings.move_x, zone), -1.0, 1.0),
+        move_up      = clamp(bindings::key_axis(readings.rise) - bindings::key_axis(readings.sink) + readings.rise_trigger - readings.sink_trigger, -1.0, 1.0),
+        move_forward = clamp(bindings::key_axis(readings.forward) - bindings::key_axis(readings.back) + bindings::deadzone(readings.move_y, zone), -1.0, 1.0),
+        look_right   = (readings.mouse_dx * mouse_turn) + (bindings::deadzone(readings.look_x, zone) * stick_turn),
+        look_up      = (-readings.mouse_dy * mouse_turn) + (bindings::deadzone(readings.look_y, zone) * stick_turn),
+        fast         = readings.fast,
+        speed_steps  = readings.wheel,
+        home         = readings.home,
+        next_start   = (if readings.next_start then 1 else 0) - (if readings.previous_start then 1 else 0),
+        follow       = if readings.follow then 1 else 0,
+    )
+}
