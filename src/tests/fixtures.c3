@@ -15,6 +15,9 @@ fn String tuning_text() => (String)$embed("../../fixtures/tuning.json");
 
 fn String look_text() => (String)$embed("../../fixtures/look.json");
 
+// The hand-made glTF of one body node of one triangle (the GLB tests assemble its container).
+fn String triangle_text() => (String)$embed("../../fixtures/triangle.gltf.json");
+
 fn String shipped_tuning_text() => (String)$embed("../../content/tuning.json");
 
 fn String shipped_look_text() => (String)$embed("../../content/look.json");

@@ -37,6 +37,8 @@ Out: the pins and the fetch (already on c3, D-HPCNBJNQ2VAZGZYY); the drivable bo
 ## Next
 PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (GLB reader) is coded and in review, PRs 3 to 5 follow (PR 5 after W's first PR and S3's PR 3), PR 6 after 1 to 3. The owner's native render-check result gates the slice's close.
 
+PR 2 (GLB reader) has been reviewed once (six findings, fixed in the following commit) and awaits a second look; PR 3 reads every pack GLB the 4x4 draws from through it in `sources-tests`.
+
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - PR 1, Mesa 25.0.7 llvmpipe under Xvfb on this host: start line 'GL_VERSION 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1; framebuffer encoding SRGB' (a 3.3 core context was asked); render-check overlap of the two half-opaque panes (187, 0, 136) against (188, 0, 137) within 2, red alone (187, 0, 0), blue alone (0, 0, 187), a plain and a mirrored triangle both (0, 255, 0); mise run smoke passes with the game's sky as authored within 1
@@ -45,6 +47,7 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - Criterion 6 not yet whole: the owner's native render-check result (start line and panes) is owed, and the showroom frames wait for PR 6
 - PR 1 after review: the encoding is queried on GL_BACK_LEFT and smoke still reads SRGB; render-check gains an opaque linear midtone (0.5 expected at 188, read 187) and with a shader-side encode restored (the old toSrgb before the framebuffer's) it reads (223, 0, 0) and fails; the look's colours are decoded once at load (a loaded midtone is tested); the mirrored-centre test lists the plain draw first and expects [1, 0]; mise run test 78 passed (B's tests included)
 - PR 1 CI smoke fix: in a debian:trixie container at the workflow's digest with libsdl3-0 3.2.10, xvfb and Mesa 25.0.7, render-check with the sRGB-capable request failed (createWindow, Invalid window driver data, also with SDL_VIDEO_DRIVER=x11; the XDG_RUNTIME_DIR line is only the Wayland probe); without the request it prints the same start line with encoding SRGB and the six probes pass (187, 0, 136 and the rest as above)
+- Criterion 2, the reader's part (PR 2): src/tests/glb_tests.c3 reads the hand-made triangle GLB with the body node's turn and offset applied, shows a mirrored placement facing its normals once the draw reverses the winding, and refuses each out-of-subset or malformed variant by name with no model handed over and no byte left allocated (a tracking allocator); `mise run test` 58 passed, `mise run check` passes. Every sidecar in the pinned pack that names a body node (1757 of 1768; the other 11 have no `parts.body`) was also read through it once by a throwaway probe under scratch, none refused; the 4x4's own set is PR 3's `sources-tests`.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -61,6 +64,9 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - [ ] learning: C3 0.8.7 traps for the render code: foreach over an initializer list needs a typed array, Quat has no ==, List len() is sz not usz, and a usz index into a List needs a cast
 - [ ] backlog: mise run sdl3-test probes explicit objects, so it does not show the default run refusing a symbol only render-check calls; give it a case once a second windowed target has a call of its own (PR 6's showroom)
 - [ ] process: the pre-commit hook's check rebuilds the format tool and every vehicle-sources scenario, so a commit takes minutes
+- [ ] decision: the GLB reader takes the body node's name from the sidecar and refuses any other mesh node, any transform on the root, a body that is a child of anything but the root, and a BIN chunk more than three bytes past its buffer (pomar's additions to Goose's subset), and hands over a model of per-primitive vertices and u32 indices whole, copied out of the temporary allocator only once read
+- [ ] learning: C3's `foreach` index and `List.len()` are signed (`sz`), so a narrowing check on a JSON number is made with `usz` loops and explicit casts after the bound; `content::Reader.unsigned` holds whole, non-negative, exact and within a width in one place
+- [ ] learning: a content `Node` of a JSON `true` or `false` held no value before PR 2 (`flag` added), so a reader needing a boolean could not have told them apart
 
 ## Log
 - 2026-12-16 initialized
@@ -72,3 +78,4 @@ PR 1 (render contract) is reviewed ready (#45) and merges once CI passes; PR 2 (
 - 2026-12-16 owner ruled showroom-subject = simulated-parts (c3-s2-showroom sheet); DESIGN's subject spot resolved to it; PR 5's `b3Shape_GetHull` and hull-point layout test come from S3's PR 3
 - 2026-12-16 CI smoke failed on PR 1 (run 49868414361): the window asked SDL for an sRGB-capable visual, which SDL 3.2.10's X11 window cannot create in the CI container; the request is dropped and the start check still reads the grant
 - 2026-12-16 PR 1 review (astra, five findings) fixed: GL_BACK_LEFT, midtone probe, colours decoded at load, mirrored-centre test, tolerance comment; rebased onto c3 at 4e51480 (B merged)
+- 2026-12-16 PR 2 coded: src/model/glb.c3 (`darg::model::glb`), the boundary forbidding `darg::model` to the simulation, `content` gaining `unsigned`, `unique_keys`, `optional` and a flag's value; src/tests/glb_tests.c3

@@ -42,6 +42,7 @@ CASES = [
     ("the environment", {"probe.c3": probe("fn void f() { env::get_var(\"X\"); }")}, {}, "std::core::env"),
     ("the window's side of the line", {"probe.c3": probe("fn void f() {}", "import darg::app::devices;")}, {}, "darg::app"),
     ("the renderer's side of the line", {"probe.c3": probe("fn void f() {}", "import darg::view::camera;")}, {}, "darg::view"),
+    ("the models' side of the line", {"probe.c3": probe("fn void f() {}", "import darg::model::glb;")}, {}, "darg::model"),
     ("the input side of the line", {"probe.c3": probe("fn void f() {}", "import darg::input::bindings;")}, {}, "darg::input"),
     ("the frame loop", {"probe.c3": probe("fn void f() {}", "import darg::loop::stepper;")}, {}, "darg::loop"),
     ("the clock through a builtin", {"probe.c3": probe("fn long f() { return $$sysclock(); }")}, {}, "builtin"),

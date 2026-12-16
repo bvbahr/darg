@@ -21,6 +21,7 @@
     { "module": "darg::view", "why": "the renderer's side" },
     { "module": "darg::gl", "why": "the window and the GL context shared by the windowed programs" },
     { "module": "darg::render_check", "why": "a windowed check" },
+    { "module": "darg::model", "why": "the models' side: the simulation works from the sidecars' boxes and needs no mesh" },
     { "module": "darg::input", "why": "the input side of the command boundary" },
     { "module": "darg::loop", "why": "the frame loop" }
   ]
