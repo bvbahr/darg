@@ -835,3 +835,69 @@ fn refuses(body: BodyId, data: MassData) -> bool {
     assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
     #unsafe destroy_world(world)
 }
+
+// ---- inertia, decided exactly ---------------------------------------------------------------------------------------------
+
+// Whether a unit-density hull of unit volume whose tensor is `inertia` is attached to a body with no shapes, which then has
+// exactly that tensor.
+#alloc fn attaches_alone(inertia: Matrix3) -> bool {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
+    set hull.base.volume          = 1.0
+    set hull.base.central_inertia = inertia
+    let shape_def                 = {
+        let mut def = #unsafe default_shape_def()
+        set def.density = 1.0
+        def
+    }
+    let before   = snapshot_of(body)
+    let attached = (#alloc create_hull_shape(body, &shape_def, &hull.base)) != none
+    assert(attached or same_snapshot(snapshot_of(body), before), "a refused shape changed the body")
+    #unsafe destroy_world(world)
+    return attached
+}
+
+// Whether `set_mass_data` takes `inertia` for a body of unit mass; a refusal must leave the body as it was.
+#alloc fn overridden_with(inertia: Matrix3) -> bool {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    let taken  = not refuses(body, MassData(mass = 1.0, center = vecmath::ZERO3, inertia = inertia))
+    assert(taken or same_snapshot(snapshot_of(body), before), "a refused inertia changed the body")
+    #unsafe destroy_world(world)
+    return taken
+}
+
+fn tensor(diagonal: vecmath::Vec3, above: vecmath::Vec3, below: vecmath::Vec3) -> Matrix3 {
+    // above: the entries xy, xz, yz of the columns' upper side, below: yx, zx, zy
+    return Matrix3(cx = vecmath::Vec3(diagonal.x, above.x, above.y), cy = vecmath::Vec3(below.x, diagonal.y, above.z), cz = vecmath::Vec3(below.y, below.z, diagonal.z))
+}
+
+#alloc fn test_an_inertia_a_hair_past_semi_definite_is_refused_by_both_paths() {
+    let ones = vecmath::Vec3(1.0, 1.0, 1.0)
+    // 1 + 2^-22 either side of the diagonal: the 2x2 minor is negative by 2^-21, and so is the determinant in f32
+    let barely: f32 = 1.0000002384185791015625
+    let tight       = tensor(ones, vecmath::Vec3(barely, 0.0, 0.0), vecmath::Vec3(barely, 0.0, 0.0))
+    assert(not (#alloc overridden_with(tight)), "a tensor with a negative minor was taken as an override")
+    assert(not (#alloc attaches_alone(tight)), "a tensor with a negative minor was attached")
+    // all three off-diagonals 1 + 2^-21: the inverse has two negative eigenvalues
+    let wide: f32 = 1.00000047683715820312
+    let squeeze   = tensor(ones, vecmath::Vec3(wide, wide, wide), vecmath::Vec3(wide, wide, wide))
+    assert(not (#alloc overridden_with(squeeze)), "a tensor with negative minors was taken as an override")
+    assert(not (#alloc attaches_alone(squeeze)), "a tensor with negative minors was attached")
+}
+
+#alloc fn test_an_asymmetric_inertia_is_refused_by_both_paths_whatever_its_size() {
+    // b3InvertT reads all nine entries: a 4 above the diagonal in one place only gives a form of -2 along (1, 1, 0)
+    let lopsided = tensor(vecmath::Vec3(1.0, 1.0, 100000.0), vecmath::Vec3(4.0, 0.0, 0.0), vecmath::ZERO3)
+    assert(not (#alloc overridden_with(lopsided)), "an asymmetric tensor was taken as an override")
+    assert(not (#alloc attaches_alone(lopsided)), "an asymmetric tensor was attached")
+}
+
+#alloc fn test_singular_inertias_are_taken_by_both_paths() {
+    let line  = diagonal_inertia(0.0, 1.0, 1.0)
+    let point = Matrix3(cx = vecmath::Vec3(1.0, -1.0, 0.0), cy = vecmath::Vec3(-1.0, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 2.0))
+    assert(#alloc overridden_with(line) and #alloc overridden_with(point) and #alloc overridden_with(diagonal_inertia(0.0, 0.0, 0.0)), "a singular tensor was refused as an override")
+    assert(#alloc attaches_alone(line) and #alloc attaches_alone(point), "a singular tensor was refused as a shape's")
+}

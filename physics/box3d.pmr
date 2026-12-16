@@ -548,59 +548,113 @@ fn body_takes_mass(body: BodyId, added: MassData) -> bool {
     return centre_and_inertia_are_usable(body, centre, inertia)
 }
 
-// How far from symmetric, and how far below zero a principal minor, an inertia tensor may be for rounding's sake, as a
-// fraction of the largest entry and of the minor's own terms.
-let INERTIA_SYMMETRY_TOLERANCE: f64 = 1.0e-4
-let INERTIA_MINOR_TOLERANCE: f64    = 1.0e-6
+// Exact arithmetic for the sign of an inertia's principal minors. Tolerances do not converge (L-BGCBYZ5BKXKDSMUQ): any
+// allowance admits a tensor that Box3D then installs and that is indefinite, so the signs are decided exactly. The entries
+// are f32, so a product of two is exact in f64 and the sign of a 2x2 minor survives its one rounded subtraction; the
+// determinant is a sum of triple products, which two f64 hold exactly (`Pair.triple_of`), and the sign of a sum of f64s is read
+// off an exact expansion of it (`sign_of_sum`). The products are the Dekker-split kind, exact where nothing rounds
+// twice: no fused multiply-add may replace the split's multiply-then-subtract, as x86-64's baseline never does.
+struct Pair { hi: f64, lo: f64 }   // hi + lo, exactly
 
-// Whether a tensor can be the rotational inertia of a body: symmetric, and positive semi-definite, which is every
-// principal minor of it at least zero (the three diagonal terms, the three 2x2 minors, the determinant). A tensor that
-// is not, such as diag(-1, -1, 1), has a determinant that is not negative and so passes Box3D's assert, yet its inverse
-// gives a contact a zero or negative effective mass (contact_solver.c:210-211). Singular tensors, a point's or a line's,
-// are bodies too and pass. The minors are formed in f64: the f32 terms, each up to the f32 limit, are exact there and
-// do not overflow, so what is refused is the tensor's shape and not the arithmetic's.
-fn inertia_is_physical(m: Matrix3) -> bool {
+fn Pair.sum_of(a: f64, b: f64) -> Pair {
+    let sum  = a + b
+    let part = sum - a
+    return Pair(hi = sum, lo = (a - (sum - part)) + (b - part))
+}
+
+fn Pair.split_of(a: f64) -> Pair {
+    let scaled = 134217729.0 * a   // 2^27 + 1
+    let hi     = scaled - (scaled - a)
+    return Pair(hi = hi, lo = a - hi)
+}
+
+fn Pair.product_of(a: f64, b: f64) -> Pair {
+    let product = a * b
+    let left    = Pair.split_of(a)
+    let right   = Pair.split_of(b)
+    let error   = ((left.hi * right.hi - product) + left.hi * right.lo + left.lo * right.hi) + left.lo * right.lo
+    return Pair(hi = product, lo = error)
+}
+
+// `scale` a * b * c, exactly, as two f64s: a * b of two f32 is exact, and the product with the third is split.
+fn Pair.triple_of(a: f32, b: f32, c: f32, scale: f64) -> Pair {
+    let product = Pair.product_of(f64(a) * f64(b), f64(c))
+    return Pair(hi = scale * product.hi, lo = scale * product.lo)
+}
+
+// -1, 0 or 1 by the sign of the exact sum of `terms`: Shewchuk's grow-expansion keeps the sum as non-overlapping
+// components in increasing magnitude, and the sign is the largest's.
+fn sign_of_sum(terms: []f64) -> int {
+    let mut parts = [24]f64(fill = 0.0)
+    let mut count = 0
+    for term in terms {
+        let mut carry = term
+        let mut kept  = 0
+        for i in 0..count {
+            let added = Pair.sum_of(carry, parts[i])
+            set carry = added.hi
+            if added.lo != 0.0 {
+                set parts[kept] = added.lo
+                set kept += 1
+            }
+        }
+        if carry != 0.0 {
+            set parts[kept] = carry
+            set kept += 1
+        }
+        set count = kept
+    }
+    if count == 0 { return 0 }
+    return if parts[count - 1] > 0.0 {
+        1
+    } else {
+        -1
+    }
+}
+
+// The determinant of a symmetric tensor is xx yy zz + 2 xy xz yz - xx yz^2 - yy xz^2 - zz xy^2.
+fn determinant_sign(m: Matrix3) -> int {
+    let a = Pair.triple_of(m.cx.x, m.cy.y, m.cz.z, 1.0)
+    let b = Pair.triple_of(m.cy.x, m.cz.x, m.cz.y, 2.0)
+    let c = Pair.triple_of(m.cx.x, m.cz.y, m.cz.y, -1.0)
+    let d = Pair.triple_of(m.cy.y, m.cz.x, m.cz.x, -1.0)
+    let e = Pair.triple_of(m.cz.z, m.cy.x, m.cy.x, -1.0)
+    return sign_of_sum([a.hi, a.lo, b.hi, b.lo, c.hi, c.lo, d.hi, d.lo, e.hi, e.lo])
+}
+
+// Whether the off-diagonal pairs of a tensor are each one value, as b3InvertT reads all nine entries.
+fn is_symmetric(m: Matrix3) -> bool {
+    return m.cy.x == m.cx.y and m.cz.x == m.cx.z and m.cz.y == m.cy.z
+}
+
+// Whether a symmetric tensor is positive semi-definite, which is every principal minor of it at least zero: the three
+// diagonal terms, the three 2x2 minors and the determinant. Singular tensors (zero, a line's, a point's) have a minor of
+// exactly zero and pass.
+fn is_positive_semi_definite(m: Matrix3) -> bool {
     let xx       = f64(m.cx.x)
     let yy       = f64(m.cy.y)
     let zz       = f64(m.cz.z)
     let xy       = f64(m.cy.x)
     let xz       = f64(m.cz.x)
     let yz       = f64(m.cz.y)
-    let largest  = max(max(max(abs(xx), abs(yy)), max(abs(zz), abs(xy))), max(abs(xz), abs(yz)))
-    let mirrored = mirrors(xy, f64(m.cx.y), largest) and mirrors(xz, f64(m.cx.z), largest) and mirrors(yz, f64(m.cy.z), largest)
-    if not (mirrored and xx >= 0.0 and yy >= 0.0 and zz >= 0.0) {
-        return false
-    }
-    return minor_is_not_negative(xx * yy, xy * xy) and minor_is_not_negative(xx * zz, xz * xz) and minor_is_not_negative(yy * zz, yz * yz) and determinant_is_not_negative(xx, yy, zz, xy, xz, yz)
-}
-
-// Whether two off-diagonal entries of a tensor are one, within rounding of its largest entry.
-fn mirrors(below: f64, above: f64, largest: f64) -> bool {
-    return abs(below - above) <= INERTIA_SYMMETRY_TOLERANCE * largest
-}
-
-// first - second, the two terms of a 2x2 minor, at least zero within rounding of them.
-fn minor_is_not_negative(first: f64, second: f64) -> bool {
-    return first - second >= -INERTIA_MINOR_TOLERANCE * (first + second)
-}
-
-fn determinant_is_not_negative(xx: f64, yy: f64, zz: f64, xy: f64, xz: f64, yz: f64) -> bool {
-    let positive = xx * yy * zz + 2.0 * xy * xz * yz
-    let negative = xx * yz * yz + yy * xz * xz + zz * xy * xy
-    return positive - negative >= -INERTIA_MINOR_TOLERANCE * (abs(positive) + negative)
+    let diagonal = xx >= 0.0 and yy >= 0.0 and zz >= 0.0
+    let minors   = (xx * yy - xy * xy >= 0.0) and (xx * zz - xz * xz >= 0.0) and (yy * zz - yz * yz >= 0.0)
+    return diagonal and minors and determinant_sign(m) >= 0
 }
 
 // What both b3UpdateBodyMassData (body.c:972-995) and b3Body_SetMassData (body.c:1863-1889 at the pin) go on to work out
 // from a body's new centre of mass and inertia, replayed in f32: the determinant, when it is positive the inverse
 // (b3InvertT) turned into the world frame, the centre of mass in the world, and the linear velocity that moving it adds
-// for the body's spin. Each result must be finite, and the inertia one a body can have (`inertia_is_physical`).
+// for the body's spin. Each result must be finite, and the inertia, and the inverse Box3D installs from it, symmetric and positive semi-definite: a contact's effective mass is
+// rn . inverse . rn, and body.c:1876-1877 asserts the determinant after it has changed the body.
 fn centre_and_inertia_are_usable(body: BodyId, centre: vecmath::Vec3, inertia: Matrix3) -> bool {
-    if not inertia_is_physical(inertia) { return false }
+    if not (is_symmetric(inertia) and is_positive_semi_definite(inertia)) { return false }
     let det = determinant(inertia)
-    if not math32::is_finite(det) { return false }
+    if not (math32::is_finite(det) and det >= 0.0) { return false }
     let rotation = #unsafe body_get_rotation(body)
     if det > 0.0 {
-        let local  = (inverted(inertia)) orelse return false
+        let local = (inverted(inertia)) orelse return false
+        if not (is_symmetric(local) and is_positive_semi_definite(local)) { return false }
         let matrix = matrix_of(rotation)
         let turned = mul_matrices(matrix, local)
         let world  = mul_matrices(turned, transpose(matrix))
@@ -630,8 +684,8 @@ pub #impl(core::fmt) fn format(err: UnusableMass, w: *mut string::Writer) {
 
 // `data` as `body`'s mass, centre and inertia, or the body untouched when Box3D would turn it into something not finite:
 // the mass and its reciprocal (body.c:1859, 1867), and what `centre_and_inertia_are_usable` replays. A mass below zero
-// or an inertia no body can have is refused too (`inertia_is_physical`), which Box3D asserts of only by its determinant
-// (body.c:1840-1842, 1877).
+// or an inertia that is not symmetric and positive semi-definite is refused too, which Box3D asserts of only by its
+// determinant (body.c:1840-1842, 1877).
 // Shapes added afterwards keep it only with the shape def's `update_body_mass` off.
 pub fn set_mass_data(body: BodyId, data: MassData) -> Nothing | UnusableMass {
     if not (mass_data_is_finite(data) and data.mass >= 0.0) {
