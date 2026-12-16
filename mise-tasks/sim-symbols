@@ -23,8 +23,10 @@ library's own reaches the filesystem and the process to print a backtrace, and t
 own reach; and the sections that run before main (`.init_array`) are not roots, as they register the whole library
 (`boundary` refuses `@init` and `@finalizer`, which would add roots of the simulation's own). The debug sections are
 dropped before linking: they name symbols of code the linker discarded (`environ`, from the standard library's process
-code, was one, and only on a host whose compiler split the work another way), and a name in DWARF is not a call.
-The compiler is given a fixed thread count, so that the host's core count does not change how it splits the modules.
+code, was one: the DWARF relocation naming it failed the link on GitHub's 2-core runner and not on a 16-core host, a
+difference whose cause is not known), and a name in DWARF is not a call. The compiler is given a fixed thread count
+(`--threads` sizes its code-generation task queue; C3 0.8.7 builds a static library as one module whatever the count),
+so that the host's core count does not change the run.
 
 The build and its objects live in a new directory made under WORK_DIR, which is removed afterwards and is all that is.
 

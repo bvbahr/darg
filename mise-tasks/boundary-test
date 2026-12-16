@@ -87,11 +87,28 @@ def run(sim: dict, elsewhere: dict):
     return subprocess.run([sys.executable, str(BOUNDARY), str(WORK / "sim"), str(WORK / "elsewhere")], capture_output=True, text=True)
 
 
+def conflicting_policy():
+    """A copy of the check beside a forbidden list that also forbids an audited module (std::math), run on a clean simulation."""
+    root = WORK / "conflict"
+    (root / "mise-tasks").mkdir(parents=True)
+    (root / "toolchain").mkdir()
+    (root / "sim").mkdir()
+    shutil.copy(BOUNDARY, root / "mise-tasks" / "boundary")
+    (root / "toolchain" / "sim-boundary.json").write_text('{"forbidden": [{"module": "std::math", "why": "a module also audited"}]}')
+    (root / "sim" / "probe.c3").write_text(CLEAN)
+    return subprocess.run([sys.executable, str(root / "mise-tasks" / "boundary"), str(root / "sim")], capture_output=True, text=True)
+
+
 def main():
     failures = []
     clean = run({"probe.c3": CLEAN}, {})
     if clean.returncode != 0:
         failures.append(f"a clean module was refused: {clean.stdout.strip()}")
+    conflict = conflicting_policy()
+    if conflict.returncode != 2 or "policy conflict: std::math" not in conflict.stderr:
+        failures.append(f"a module both audited and forbidden did not stop the check: {conflict.stdout.strip() or conflict.stderr.strip()}")
+    else:
+        print("boundary refuses to run when a module is both audited and forbidden")
     for what, sim, elsewhere, names in CASES:
         result = run(sim, elsewhere)
         if result.returncode != 1 or names not in result.stdout:

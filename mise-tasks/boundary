@@ -121,6 +121,12 @@ def under(path: str, prefix: str) -> bool:
     return path == prefix or path.startswith(prefix + "::")
 
 
+def policy_conflicts() -> list:
+    """The audited modules that are also forbidden (or lie under a forbidden one): the two lists then disagree, and
+    the audited one would decide, so the scan refuses to run until the policy says one thing."""
+    return [f"{module} is audited and also forbidden ({ROOTS[root]})" for module in sorted(AUDITED) for root in ROOTS if under(module, root)]
+
+
 def reach(path: str) -> str:
     root = next((r for r in ROOTS if under(path, r)), None)
     return f"reaches {ROOTS[root]}" if root else "is not an audited module"
@@ -209,7 +215,12 @@ def elsewhere_problems(file: Path):
 
 
 def main(argv):
-    sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
+    conflicts = policy_conflicts()
+    for conflict in conflicts:
+        print(f"boundary: policy conflict: {conflict} (AUDITED in mise-tasks/boundary, toolchain/sim-boundary.json)", file=sys.stderr)
+    if conflicts:
+        return 2
+    sim =Path(argv[0]) if argv else ROOT / "src" / "sim"
     if argv[1:]:
         elsewhere = [Path(a) for a in argv[1:]]
     elif argv:
