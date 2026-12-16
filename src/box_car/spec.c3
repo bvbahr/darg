@@ -35,6 +35,8 @@ struct Wheel
 {
 	float[<3>] hub; // in the vehicle's frame, where the wheel's centre stands on a level car
 	bool steered;
+	float pedal; // N m the brake pedal holds the wheel with at full travel
+	float handbrake; // N m the handbrake holds it with fully pulled
 }
 
 struct Spec
@@ -127,6 +129,10 @@ fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, ve
 	{
 		String scope = string::tformat("driving.wheels[%d].", i);
 		spec.wheels[i] = { .hub = golden.vector(item, scope, "axle")!, .steered = golden.flag(item, scope, "steered")! };
+		content::Node* brake = golden.object(item, scope, "brake")!;
+		String brake_scope = string::tformat("%sbrake.", scope);
+		spec.wheels[i].pedal = golden.non_negative(brake, brake_scope, "pedal")!;
+		spec.wheels[i].handbrake = golden.non_negative(brake, brake_scope, "handbrake")!;
 		float mass = golden.positive(item, scope, "massKg")!;
 		float radius = golden.positive(item, scope, "rollingRadius")!;
 		float width = golden.positive(item, scope, "width")!;

@@ -6,6 +6,7 @@
 module darg::box_car::theory;
 
 import darg::box_car::spec;
+import std::math;
 
 // How high the car's whole centre stands on level ground: the golden's height in the vehicle's frame, and the lift that
 // stands the car on its lowest wheel.
@@ -26,3 +27,38 @@ fn float[spec::WHEELS] static_loads(spec::Spec* spec)
 
 // What the whole car weighs.
 fn float weight(spec::Spec* spec) => spec.whole_mass * spec.gravity;
+
+// The share of the whole car's weight the rear axle carries at rest, from the whole car's centre.
+fn float rear_share(spec::Spec* spec) => (spec.wheels[0].hub.z - spec.whole_centre.z) / spec.wheelbase();
+
+// The mass a push along the road feels: the car's, and the four wheels' spin as inertia.
+fn float effective_mass(spec::Spec* spec) => spec.whole_mass + (float)spec::WHEELS * spec.axle_inertia() / (spec.tyre_radius * spec.tyre_radius);
+
+// The drag of the tyres' rolling resistance on level ground: their share of the whole car's weight.
+fn float rolling_drag(spec::Spec* spec) => spec.rolling_resistance * spec.whole_mass * spec.gravity;
+
+// How far a car with free wheels rolls from rest down a slope of `slope` radians in `seconds`: gravity along the slope, less the
+// tyres' rolling drag, over the car's mass and what the wheels' spin takes as inertia.
+fn float free_roll_distance(spec::Spec* spec, float slope, float seconds)
+{
+	float pull = spec.whole_mass * spec.gravity * math::sin(slope) - rolling_drag(spec) * math::cos(slope);
+	return 0.5f * pull / effective_mass(spec) * seconds * seconds;
+}
+
+// The torque the wheels must hold against, in all, to keep the car still on a slope of `slope` radians.
+fn float slope_torque(spec::Spec* spec, float slope) => spec.whole_mass * spec.gravity * math::sin(slope) * spec.tyre_radius;
+
+// The torque the handbrake holds the car with, in all, fully pulled.
+fn float handbrake_torque(spec::Spec* spec)
+{
+	float total;
+	foreach (wheel : spec.wheels) total += wheel.handbrake;
+	return total;
+}
+
+// How deep a body of damping ratio `damping` swings below rest the first time, as a share of the height it was released from
+// (a second-order system released at rest: the first minimum is half a damped period on).
+fn float undershoot(float damping) => math::exp(-(float)math::PI * damping / math::sqrt(1.0f - damping * damping));
+
+// When it first reaches that depth, for a body of `hertz` undamped.
+fn float first_minimum_time(float hertz, float damping) => 1.0f / (2.0f * hertz * math::sqrt(1.0f - damping * damping));

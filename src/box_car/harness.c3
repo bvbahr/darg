@@ -8,13 +8,17 @@ module darg::box_car::harness;
 
 import darg::box_car::car;
 import darg::box_car::documents;
+import darg::box_car::driver;
 import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::box_car::wheel;
 import darg::physics;
+import darg::sim::command;
 import darg::sim::tuning;
 import darg::sim::world;
 import std::collections::list;
+import std::io;
+import std::math;
 
 // The step rate and the solver's sub-steps a scenario runs at unless it says otherwise: the Goose scenarios', which parity
 // holds the gates of. The game's own are `the_games`.
@@ -31,6 +35,7 @@ struct Config
 {
 	world::Settings world;
 	float ground_friction;
+	float tilt; // rad the ground is turned about the car's left, rising ahead for a positive angle, the car standing on it level
 }
 
 // The scenarios' own step, on the game's gravity and the dry asphalt of the course, a single worker and no sleep: a scenario
@@ -63,11 +68,11 @@ struct Sample
 	int tick; // steps taken
 	float time; // seconds
 	Transform chassis;
-	Vec3 velocity;
-	Vec3 angular_velocity;
+	physics::Vec3 velocity;
+	physics::Vec3 angular_velocity;
 	wheel::State[spec::WHEELS] wheels;
 	Transform[spec::WHEELS] bodies;
-	Vec3[spec::WHEELS] body_velocities;
+	physics::Vec3[spec::WHEELS] body_velocities;
 }
 
 struct Scenario
@@ -80,24 +85,36 @@ struct Scenario
 	int tick;
 }
 
+const float[<3>] LEFT = { 1.0f, 0.0f, 0.0f };
+
+// The ground's frame: the world's, turned about the car's left so that a tilt rises ahead.
+fn physics::Quat ground_frame(Config* config)
+{
+	float half = -config.tilt * 0.5f;
+	return { maths::plain(LEFT * math::sin(half)), math::cos(half) };
+}
+
 // A world of the config with its ground and the car standing level on it, at rest: the vehicle's origin is the lift above the
-// ground, which stands the car on its lowest wheel.
-fn Scenario create(car::Rig* rig, Config config)
+// ground, which stands the car on its lowest wheel. The car may start `raise` metres above that with its wheels hanging
+// `hang` below where their springs stand them, as a car released from a height.
+fn Scenario create(car::Rig* rig, Config config, float raise = 0.0f, float hang = 0.0f)
 {
 	Scenario scenario = { .config = config, .rig = *rig };
 	scenario.world = world::create(&scenario.config.world);
+	physics::Quat at = ground_frame(&config);
 
 	BodyDef ground_def = physics::default_body_def();
 	ground_def.body_type = BodyType.STATIC;
-	ground_def.position = { 0.0f, -1.0f, GROUND_CENTRE_Z };
+	ground_def.position = maths::plain(maths::rotate(at, { 0.0f, -1.0f, GROUND_CENTRE_Z }));
+	ground_def.rotation = at;
 	scenario.ground = physics::create_body(scenario.world, &ground_def);
 	ShapeDef ground_shape = physics::default_shape_def();
 	ground_shape.base_material.friction = config.ground_friction;
 	BoxHull hull = physics::make_box_hull(GROUND_HALF.x, GROUND_HALF.y, GROUND_HALF.z);
 	physics::create_hull_shape(scenario.ground, &ground_shape, &hull.base);
 
-	float[<3>] origin = { 0.0f, rig.spec.lift(), 0.0f };
-	scenario.car = car::build(scenario.world, &scenario.rig, origin);
+	float[<3>] origin = maths::rotate(at, { 0.0f, rig.spec.lift() + raise, 0.0f });
+	scenario.car = car::build(scenario.world, &scenario.rig, origin, at, hang);
 	return scenario;
 }
 
@@ -127,6 +144,12 @@ fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[spec::WHEELS]
 	return samples;
 }
 
+// The car held to one command for `steps` steps, answered as the driver module has it.
+fn List{Sample} Scenario.drive(&self, command::Command asked, int steps)
+{
+	return self.run_held(steps, driver::commands(&self.rig.spec, asked));
+}
+
 // The wheels free, no motor and no steering, for `steps` steps.
 fn List{Sample} Scenario.run(&self, int steps)
 {
@@ -154,4 +177,34 @@ fn Sample Scenario.sample(&self)
 		sample.body_velocities[i] = physics::body_get_linear_velocity(wheel.body);
 	}
 	return sample;
+}
+
+// ---- what a scenario reports ----
+
+// A measured quantity as `name = value`, pass or fail, so a figure is copied straight from a run and never asserted.
+fn void measure(String name, float value)
+{
+	io::printfn("     %s = %g", name, value);
+}
+
+// A gate that holds or does not: it is printed with its verdict, and a failure stops the test with the line that says which.
+fn void check(String name, bool passed)
+{
+	io::printfn("%s %s", passed ? "ok  " : "FAIL", name);
+	assert(passed, "%s", name);
+}
+
+// The quantity measured, and gated to lie from `low` to `high`, both included: a bound is a reason, so the line says which
+// quantity it was and what it came to.
+fn void within(String name, float value, float low, float high)
+{
+	measure(name, value);
+	check(string::tformat("%s is from %g to %g", name, low, high), value >= low && value <= high);
+}
+
+// The same for a value that must be near `expected`, within the share `tolerance` of it.
+fn void near(String name, float value, float expected, float tolerance)
+{
+	float spread = math::abs(expected * tolerance);
+	within(name, value, expected - spread, expected + spread);
 }

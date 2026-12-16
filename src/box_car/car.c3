@@ -27,14 +27,15 @@ struct Car
 
 const int TUB_CORNERS = 8;
 
-// Builds the car in `world` with the vehicle's origin at `origin` and the car level. The corners come in the golden's order:
-// the front pair first.
-fn Car build(WorldId world, Rig* rig, float[<3>] origin)
+// Builds the car in `world` with the vehicle's origin at `origin`, turned by `orientation`, and every wheel hanging `hang`
+// metres below where its spring stands it. The corners come in the golden's order: the front pair first.
+fn Car build(WorldId world, Rig* rig, float[<3>] origin, Quat orientation = maths::NO_TURN, float hang = 0.0f)
 {
 	spec::Spec* spec = &rig.spec;
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
 	body_def.position = maths::plain(origin);
+	body_def.rotation = orientation;
 	BodyId chassis = physics::create_body(world, &body_def);
 
 	// The tub is a hull of its corners: a box is centred on its body, and the tub is not.
@@ -61,7 +62,7 @@ fn Car build(WorldId world, Rig* rig, float[<3>] origin)
 	);
 
 	Car car = { .chassis = chassis };
-	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, rig.tyre_friction);
+	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, orientation, hang, rig.tyre_friction);
 	return car;
 }
 

@@ -87,6 +87,10 @@
     {
       "why": "reading back what a build set, a shape's surface and a joint's hold, so a test shows the figure reached the body",
       "names": [ "b3Shape_GetSurfaceMaterial", "b3Joint_GetConstraintTuning" ]
+    },
+    {
+      "why": "reading the force a joint's constraint applied in the last step, which W1 sets beside the manifolds' load to show how stale it reads",
+      "names": [ "b3Joint_GetConstraintForce" ]
     }
   ],
   "physics_refused": [

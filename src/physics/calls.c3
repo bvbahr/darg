@@ -175,3 +175,6 @@ extern fn CInt body_get_contact_data(BodyId body, ContactData* contact_data, CIn
 extern fn SurfaceMaterial shape_get_surface_material(ShapeId shape) @cname("b3Shape_GetSurfaceMaterial");
 // How rigidly a joint holds what it holds, as its hertz and damping ratio, written through the two pointers.
 extern fn void joint_get_constraint_tuning(JointId joint, float* hertz, float* damping_ratio) @cname("b3Joint_GetConstraintTuning");
+// The force a joint's constraint applied in the last step, in the world's axes: the figure a wheel's load was once read from,
+// which W1 sets beside the manifolds' (L-7GPZS5R3EZML2HV3).
+extern fn Vec3 joint_get_constraint_force(JointId joint) @cname("b3Joint_GetConstraintForce");

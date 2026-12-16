@@ -12,9 +12,12 @@ module darg::box_car::wheel;
 import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::physics;
+import std::math;
 
-const Quat AXES = { { 0.5f, 0.5f, 0.5f }, 0.5f };
+const physics::Quat AXES = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 const float[<3>] SLIDE = { 1.0f, 0.0f, 0.0f }; // frame A's x, which the frames turn to up
+const float[<3>] SPIN = { 0.0f, 0.0f, 1.0f }; // frame B's z, which the frames turn to the axle
+const float[<3>] HANG = { 0.0f, 1.0f, 0.0f }; // the vehicle's up, which a wheel hangs below
 
 // What a scenario asks of a wheel.
 struct Command
@@ -34,7 +37,10 @@ struct State
 	float steering_angle; // rad
 	float load; // N the ground presses it with, as the solver's last sub-step has it
 	float separation; // m the wheel's centre is off the joint's axis: zero where the joint holds
-	bool grounded; // whether the tyre touches anything
+	float angular_separation; // rad the wheel's axle is off square to the joint's axis: zero where the joint holds
+	bool grounded; // whether the tyre presses anything but its own chassis
+	bool touches_chassis; // whether the tyre presses its own chassis, which the joint's filter keeps apart
+	float step_impulse; // N s the tyre's contacts pushed with over the whole step, the relax pass included: no force
 }
 
 struct Wheel
@@ -48,15 +54,16 @@ struct Wheel
 }
 
 // Builds corner `corner` of the car: its body at the hub, its sphere with `tyre_friction`, and its joint to `chassis`, whose
-// pose is at `origin` of the vehicle's frame and level. The spring and the steering are the spec's; every wheel has its
-// steering on, an unsteered one held at a zero limit, because the solver warm-starts a wheel's spin impulse twice where
-// steering is off (wheel_joint.c).
-fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float[<3>] origin, float tyre_friction)
+// pose is at `origin` of the vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring
+// stands it. The spring and the steering are the spec's; every wheel has its steering on, an unsteered one held at a zero
+// limit, because the solver warm-starts a wheel's spin impulse twice where steering is off (wheel_joint.c).
+fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float[<3>] origin, physics::Quat orientation, float hang, float tyre_friction)
 {
-	float[<3>] hub = origin + spec.wheels[corner].hub;
+	float[<3>] hub = origin + maths::rotate(orientation, spec.wheels[corner].hub - HANG * hang);
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
 	body_def.position = maths::plain(hub);
+	body_def.rotation = orientation;
 	// A wheel turns faster than Box3D's rotation limit would let it.
 	body_def.allow_fast_rotation = true;
 	BodyId body = physics::create_body(world, &body_def);
@@ -145,12 +152,16 @@ fn State Wheel.read(&self, float sub_step)
 		.steering_angle = physics::wheel_joint_get_steering_angle(self.joint),
 		.separation = (offset - axis * travel).length(),
 	};
+	float[<3>] axle = maths::rotate(wheel.q, maths::rotate(frame_b.q, SPIN));
+	state.angular_separation = math::abs(math::asin(math::clamp(maths::dot(axle, axis), -1.0f, 1.0f)));
 	self.read_contacts(sub_step, &state);
 	return state;
 }
 
-// The tyre's contacts into `state`: it is grounded where a point of one is closed or pressing, and its load is what the
-// pressing points push with.
+fn bool same_body(BodyId a, BodyId b) => a.index1 == b.index1 && a.world0 == b.world0 && a.generation == b.generation;
+
+// The tyre's contacts into `state`: a point of one that is closed or pressing counts, as touching the chassis where the other
+// shape is the chassis's and as grounded where it is not, and its load is what the pressing points push with.
 fn void Wheel.read_contacts(&self, float sub_step, State* state)
 {
 	CInt capacity = physics::body_get_contact_capacity(self.body);
@@ -161,6 +172,9 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 		CInt count = physics::body_get_contact_data(self.body, contacts.ptr, capacity);
 		for (int c = 0; c < count; c++)
 		{
+			bool wheel_is_a = same_body(physics::shape_get_body(contacts[c].shape_id_a), self.body);
+			BodyId other = physics::shape_get_body(wheel_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
+			bool chassis = same_body(other, self.chassis);
 			for (int m = 0; m < contacts[c].manifold_count; m++)
 			{
 				Manifold* manifold = &contacts[c].manifolds[m];
@@ -168,8 +182,16 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 				{
 					ManifoldPoint* point = &manifold.points[p];
 					if (!(point.separation < 0.0f || point.normal_impulse > 0.0f)) continue;
-					state.grounded = true;
+					if (chassis)
+					{
+						state.touches_chassis = true;
+					}
+					else
+					{
+						state.grounded = true;
+					}
 					state.load += point.normal_impulse / sub_step;
+					state.step_impulse += point.total_normal_impulse;
 				}
 			}
 		}
