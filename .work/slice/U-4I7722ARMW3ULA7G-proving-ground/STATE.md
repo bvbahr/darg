@@ -16,16 +16,16 @@ success_criteria:
 # slice/proving-ground
 
 ## Purpose
-Give the 4x4 a hand-built course near the origin to be driven and judged on (D-DD5YX23AM4W3IDTS), as JSON content built into a Box3D world and drawn, inspectable with no vehicle.
+Give the 4x4 a hand-built course near the origin to be driven and judged on (D-BI2B7SFTJORIACPV), as JSON content built into a Box3D world and drawn, inspectable with no vehicle.
 
 ## Scope
 In: the course as JSON parts (static boxes, hulls, extruded profiles, materials, starts, scripted targets), its three-stage loader and checks, the sim's Box3D world with its lifetime and per-body poses, building the course into it, drawing it, a free camera with its own bindings, kinematic scripted targets, headless tests (refusals, census, seam, collision probes, planar friction, camera, target).
-Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, driving bindings, typed partial overrides (S4), the friction callback and world settings (W), the render contract's colour extension (S2).
+Out: dynamic props (S5c), heightfields and authored meshes (milestone 2), any vehicle, driving bindings, typed partial overrides (S4), the friction callback and world settings (W), the render contract's colour extension (S2).
 
 ## Context & constraints
 - Adapted from the Goose line's S3 (U-QF2JELBWUYJK2ZYU, retired here; `dp dig U-QF2JELBWUYJK2ZYU`), keeping its owner's calls (100 km/h, separate zones off one straight) and lead's calls (every feature, realistic grip, ice 0.12).
 - Grip: the milestone's tyre friction rule (PLAN.md "Tyre friction rule"), whose dry figure awaits the owner.
-- Binding: D-DD5YX23AM4W3IDTS (bounded course of boxes and hulls near the origin), D-VYHUNOROGJHUMLAJ (content, refusal at load), D-F3G7J4PTL2L7V7IN (command boundary, fixed step).
+- Binding: D-BI2B7SFTJORIACPV (bounded course near the origin, authored as boxes and hulls, each paved region built as one generated mesh), D-VYHUNOROGJHUMLAJ (content, refusal at load), D-F3G7J4PTL2L7V7IN (command boundary, fixed step).
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
@@ -64,7 +64,7 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - [ ] learning: (box3d, friction) the callback's product friction stops a locked slider within 0.6 % of the rule on every surface, so the friction rule needs no per-surface tuning
 - [ ] learning: (pomar, friction) `none` is a keyword, so no local may be named it; a function returning a type of its module is declared on the type; a comparison inside `and` needs parentheses
 - [ ] learning: (pomar, FFI) a C callback with a context pointer works through `*#unsafe fn` with a `*mut u8` context cast from a `*mut` struct, with no adapter, and a callback may write into a fixed array of the struct (queries.pmr)
-- [ ] backlog: the seam fallback (2), a conforming mesh per paved region (shared vertices, T-junctions cut) with a surface per triangle, and its superseding decision of D-DD5YX23AM4W3IDTS: fallback (1) removes none of the course's 20 failing seams, and the mesh removes them on the fixture
+- [x] backlog: the seam fallback (2), a conforming mesh per paved region (shared vertices, T-junctions cut) with a surface per triangle: taken by task U-XU6W6FQX4RFZOS2E under D-BI2B7SFTJORIACPV
 - [ ] backlog: content/course/surfaces.json and content/materials.json state the same surface factors twice
 - [ ] decision: the camera's tuning, keys and gamepad axes are their own content document, content/free_camera.json, not sections of tuning.json and controls.json: the camera is view state, and it keeps the S3 first PR clear of W's tuning changes
 - [ ] decision: a pitch limit of 85 degrees instead of the DESIGN's 89, since render's Camera.looking refuses a view within 0.999 of straight up and the document's reader refuses above 87

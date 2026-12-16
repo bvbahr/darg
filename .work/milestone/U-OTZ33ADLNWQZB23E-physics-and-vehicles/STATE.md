@@ -21,7 +21,7 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
 
 ## Context & constraints
 Binding on this line: kickoff D-DZYKDUKDU4SMWJHG (pomar v0.1.0 pin, Linux only, PRs into pomar with a pomar CI job of its own, herder roles, JSON tuning); parity D-ZGDPJIVDXUXGOJBF (the Goose milestone's acceptance, the evaluation on five dimensions); physics D-75UCGDI4NJ6HMGKU (Box3D at the Goose line's revision through pomar's extern, thin C adapter allowed, proved first by a small test); renderer D-L2CXEDKE2I65SMW6 (SDL3 and OpenGL after a spike, task U-N7KCLZ2K4L2NWWTC).
-Kept from the Goose line, language-free: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CSCEW, wheel joints D-RVOUF5ERZNJVVNK6, proving ground D-DD5YX23AM4W3IDTS, fixed step D-F3G7J4PTL2L7V7IN, licence D-JO7PNQYUUANSDMVD.
+Kept from the Goose line, language-free: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CSCEW, wheel joints D-RVOUF5ERZNJVVNK6, proving ground D-BI2B7SFTJORIACPV (on this line, superseding the Goose line's, for paved regions built as one mesh), fixed step D-F3G7J4PTL2L7V7IN, licence D-JO7PNQYUUANSDMVD.
 No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Next

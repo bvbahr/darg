@@ -48,9 +48,19 @@ pub fn slab(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f
     return slab_at(mut allocator, id, material, x, z, half_x, half_z, 0.0)
 }
 
+// A slab of `material` whose top is at y 0, from `min_x` to `max_x` and `min_z` to `max_z`, as an element.
+pub fn slab_between(allocator: *mut mem::Allocator, id: Str, material: Str, min_x: f32, max_x: f32, min_z: f32, max_z: f32) -> Str {
+    return slab(mut allocator, id, material, (min_x + max_x) / 2.0, (min_z + max_z) / 2.0, (max_x - min_x) / 2.0, (max_z - min_z) / 2.0)
+}
+
 // The same slab with its top at `top`.
 pub fn slab_at(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, half_x: f32, half_z: f32, top: f32) -> Str {
-    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"box\", \"half_extents\": [${half_x}, 0.5, ${half_z}] }, \"position\": [${x}, ${top - 0.5}, ${z}] }")
+    return slab_of_depth(mut allocator, id, material, x, z, half_x, half_z, top, 1.0)
+}
+
+// The same slab, `depth` from its top to its bottom.
+pub fn slab_of_depth(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, half_x: f32, half_z: f32, top: f32, depth: f32) -> Str {
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"box\", \"half_extents\": [${half_x}, ${depth / 2.0}, ${half_z}] }, \"position\": [${x}, ${top - (depth / 2.0)}, ${z}] }")
 }
 
 // A slab whose top is at y 0 and whose edge at z = `z` (it runs `length` along +z) has its top corner cut down by `bevel`

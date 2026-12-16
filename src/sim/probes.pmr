@@ -4,6 +4,7 @@
 import "std/vecmath"
 import "content/course"
 import "sim/course_world"
+import "sim/paving"
 import "sim/physics_world"
 import "sim/queries"
 import "../../physics/box3d"
@@ -29,7 +30,7 @@ let DROP = 0.001
 // stops. The slab must be what a ray down meets first there, and the slider must stop within SLIDE_SECONDS.
 pub #alloc fn slide(world: *mut course_world::CourseWorld, slab: int, x: f32, z: f32, speed: f32) -> f32 {
     let ground = queries::cast_down(world.physics.id, x, z)
-    assert(course_world::element_of(world, ground.items[0].shape) == some(slab))
+    assert(course_world::element_of(world, ground.items[0].shape, ground.items[0].point) == some(slab))
     return #alloc slide_over(mut world, ground.items[0].point.y, x, z, speed)
 }
 
@@ -81,26 +82,6 @@ let LOGGED: f32 = 0.6
 
 let ROLL_SECONDS: f32 = 3.0
 
-// Two heights this close are one, and two edges this close are one seam, in metres.
-let LEVEL: f32 = 0.001
-
-// The narrowest a shared edge may be to count as a seam, in metres: a wheel's own width.
-let SEAM_WIDTH: f32 = 0.3
-
-// The highest a top may be for a seam in it to be driven over, in metres: walls and the like are not.
-let DRIVABLE: f32 = 0.1
-
-// The two ground axes, as indices into a plan.
-let AXIS_X = 0
-let AXIS_Z = 1
-
-// What of an element matters to a seam: the plan of a box that is not turned, and the height of its top.
-struct Plan {
-    min: [2]f32,
-    max: [2]f32,
-    top: f32,
-}
-
 // Where two slabs of one height meet, and the line a wheel is rolled across: off the slab with the most room along
 // the axis, across the middle of the edge they share.
 pub struct Seam {
@@ -109,6 +90,8 @@ pub struct Seam {
     pub axis:      int,
     pub at:        f32,   // where the slabs meet along the axis
     pub across:    f32,   // the middle of their shared edge, on the other axis
+    pub low:       f32,   // their shared edge, on the other axis
+    pub high:      f32,
     pub direction: f32,   // 1.0 along the axis, -1.0 against it
     pub top:       f32,
     pub approach:  f32,   // the room on the slab it rolls off, along the axis
@@ -138,18 +121,14 @@ pub struct Rolled {
     pub samples:      Array[Sample],
 }
 
-// Every seam of the course: two elements that are boxes, not turned, with tops at one height, whose edges meet
-// along a stretch at least a wheel wide.
+// Every seam of the course: two slabs whose edges meet (sim/paving), each of the axes they meet along.
 pub fn seams(course: course::Course, allocator: *mut mem::Allocator) -> Array[Seam] {
     let mut found = Array[Seam].with_cap(mut allocator, 64)
     for i, first in course.elements {
-        let a = plan_of(first) orelse continue
+        let a = paving::Plan.of(first) orelse continue
         for j in (i + 1)..course.elements.len() {
-            let b = plan_of(course.elements[j]) orelse continue
-            if (abs(a.top - b.top) > LEVEL) or (a.top > DRIVABLE) {
-                continue
-            }
-            for axis in [AXIS_X, AXIS_Z] {
+            let b = paving::Plan.of(course.elements[j]) orelse continue
+            for axis in [paving::AXIS_X, paving::AXIS_Z] {
                 if let seam = Seam.between(i, a, j, b, axis) {
                     mut found.push(mut allocator, seam)
                 }
@@ -159,67 +138,290 @@ pub fn seams(course: course::Course, allocator: *mut mem::Allocator) -> Array[Se
     return found
 }
 
-fn plan_of(element: course::Element) -> ?Plan {
-    if element.rotation_deg != vecmath::ZERO3 {
-        return none
-    }
-    let form = element.shape
-    if form as course::Shape.{
-        Box => {
-            let at   = element.position
-            let half = form.half_extents
-            return some(Plan(min = [at.x - half.x, at.z - half.z], max = [at.x + half.x, at.z + half.z], top = at.y + half.y))
-        }
-        Hull => return none
-    }
-}
-
-// The seam of `a` (element `i`) and `b` (element `j`) where their edges meet along `axis`, if they do.
-fn Seam.between(i: int, a: Plan, j: int, b: Plan, axis: int) -> ?Seam {
-    let side   = 1 - axis
-    let low    = max(a.min[side], b.min[side])
-    let high   = min(a.max[side], b.max[side])
-    let a_ends = abs(a.max[axis] - b.min[axis]) <= LEVEL
-    let b_ends = abs(b.max[axis] - a.min[axis]) <= LEVEL
-    if ((high - low) < SEAM_WIDTH) or not (a_ends or b_ends) {
-        return none
-    }
-    let at       = if a_ends then a.max[axis] else a.min[axis]
+// The seam of `a` (element `i`) and `b` (element `j`) where they meet along `axis`, if they do.
+fn Seam.between(i: int, a: paving::Plan, j: int, b: paving::Plan, axis: int) -> ?Seam {
+    let meeting  = paving::Meeting.of(a, b, axis) orelse return none
     let run_a    = a.max[axis] - a.min[axis]
     let run_b    = b.max[axis] - b.min[axis]
     let a_is_off = run_a >= run_b
     // `a` ends where `b` begins, so rolling from `a` to `b` runs along the axis
-    let along    = a_is_off == a_ends
-    let approach = if a_is_off then run_a else run_b
+    let along = a_is_off == meeting.first_ends
     return some(Seam(
         off       = if a_is_off then i else j,
         onto      = if a_is_off then j else i,
         axis      = axis,
-        at        = at,
-        across    = (low + high) / 2.0,
+        at        = meeting.at,
+        across    = (meeting.low + meeting.high) / 2.0,
+        low       = meeting.low,
+        high      = meeting.high,
         direction = if along then 1.0 else -1.0,
         top       = a.top,
-        approach  = approach,
+        approach  = if a_is_off then run_a else run_b,
     ))
 }
 
-// Whether the slab the wheel rolls off has the room for APPROACH and the wheel on it: the baseline has to be 5 m or
-// more from the seam, which a seam between two narrow slabs, such as the lanes, cannot give at this speed.
-pub fn rollable(seam: Seam) -> bool {
-    return seam.approach >= (APPROACH + WHEEL_RADIUS)
+// How a seam is crossed: the way the wheel is rolled over it, and whether its settled height is taken on the course,
+// before the seam, or on the seam's seamless course.
+pub struct Lead {
+    pub seam:              Seam,
+    pub settles_on_course: bool,
+}
+
+// The way across `seam`, one of the course's `seams`, a wheel can be put down APPROACH before it on ground of the
+// seam's height all the way. Its settled height is taken on the course where the slab it rolls off has the room for
+// APPROACH and the wheel, and the stretch it settles over is 5 m or more from every other seam (DESIGN section 4): the
+// seam as it is, or rolled from the other side, if only that one is. Where neither is, as between two narrow slabs
+// such as the lanes, the wheel is rolled from the side the ground runs on, over the slabs beyond the one it rolls off,
+// and settles on the seamless course; every seam is then crossed at one speed after one run.
+pub fn lead_in(course: course::Course, seams: []Seam, seam: Seam) -> ?Lead {
+    let back = Seam(
+        off       = seam.onto,
+        onto      = seam.off,
+        axis      = seam.axis,
+        at        = seam.at,
+        across    = seam.across,
+        low       = seam.low,
+        high      = seam.high,
+        direction = -seam.direction,
+        top       = seam.top,
+        approach  = run_of(course.elements[seam.onto], seam.axis),
+    )
+    let ways = [seam, back]
+    for way in ways {
+        if (way.approach >= (APPROACH + WHEEL_RADIUS)) and (clearance(seams, way) >= BASELINE_TO) {
+            return some(Lead(seam = way, settles_on_course = true))
+        }
+    }
+    for way in ways {
+        if runway(course, way) >= (APPROACH + WHEEL_RADIUS) {
+            return some(Lead(seam = way, settles_on_course = false))
+        }
+    }
+    return none
+}
+
+// How far the stretch a wheel crossing `seam` settles over is from the nearest other seam of `seams`, in metres.
+fn clearance(seams: []Seam, seam: Seam) -> f32 {
+    let settles = Ground.between(seam.axis, seam.at - (seam.direction * BASELINE_FROM), seam.at - (seam.direction * BASELINE_TO), seam.across, seam.across)
+    let mut nearest: f32 = 1.0e9
+    for other in seams {
+        let same = (other.axis == seam.axis) and (min(other.off, other.onto) == min(seam.off, seam.onto)) and (max(other.off, other.onto) == max(seam.off, seam.onto))
+        if not same {
+            set nearest = min(nearest, distance(settles, Ground.between(other.axis, other.at, other.at, other.low, other.high)))
+        }
+    }
+    return nearest
+}
+
+// A box of the ground plane, its least and greatest x and z: a seam's edge, or the line a wheel settles along.
+struct Ground {
+    min: [2]f32,
+    max: [2]f32,
+}
+
+// The ground from `along_a` to `along_b` along `axis` and from `across_a` to `across_b` along the other.
+fn Ground.between(axis: int, along_a: f32, along_b: f32, across_a: f32, across_b: f32) -> Ground {
+    let side = 1 - axis
+    let mut ground = Ground(min = [0.0, 0.0], max = [0.0, 0.0])
+    set ground.min[axis] = min(along_a, along_b)
+    set ground.max[axis] = max(along_a, along_b)
+    set ground.min[side] = min(across_a, across_b)
+    set ground.max[side] = max(across_a, across_b)
+    return ground
+}
+
+fn distance(a: Ground, b: Ground) -> f32 {
+    let x = max(max(a.min[0] - b.max[0], b.min[0] - a.max[0]), 0.0)
+    let z = max(max(a.min[1] - b.max[1], b.min[1] - a.max[1]), 0.0)
+    return sqrt((x * x) + (z * z))
+}
+
+fn run_of(element: course::Element, axis: int) -> f32 {
+    let plan = paving::Plan.of(element) orelse panic("a seam is between boxes")
+    return plan.max[axis] - plan.min[axis]
+}
+
+// How far the ground runs back from `seam` along the wheel's line at the seam's height: across the slab it rolls off
+// and every slab of that height beyond it, edge to edge, up to the first place there is none.
+fn runway(course: course::Course, seam: Seam) -> f32 {
+    let side = 1 - seam.axis
+    let mut back: f32 = 0.0
+    loop {
+        let behind = seam.at - (seam.direction * (back + paving::LEVEL))
+        let mut further = back
+        for element in course.elements {
+            let plan = paving::Plan.of(element) orelse continue
+            let on   = (behind > plan.min[seam.axis]) and (behind < plan.max[seam.axis]) and (seam.across > plan.min[side]) and (seam.across < plan.max[side])
+            if on and (abs(plan.top - seam.top) <= paving::LEVEL) {
+                let end     = if seam.direction > 0.0 then plan.min[seam.axis] else plan.max[seam.axis]
+                set further = (seam.at - end) * seam.direction
+            }
+        }
+        if further <= back {
+            return back
+        }
+        set back = further
+    }
+}
+
+// The course a seam's baseline can be taken on when its own slab is too narrow for one: the slab the wheel rolls off,
+// of its material, height and width across the seam, long enough along it to roll the seam's whole crossing with no
+// seam on the way, and a twin of it beside it, on the side further from the wheel's line. A course paves only slabs
+// that meet (sim/paving), and a wheel settles lower on a box than on a mesh, so the twin has the slab paved as the
+// course's slabs are, along a seam the wheel does not cross. Its starts, targets and markers are left out.
+pub fn seamless(course: course::Course, seam: Seam, allocator: *mut mem::Allocator) -> course::Course {
+    let slab   = course.elements[seam.off]
+    let plan   = paving::Plan.of(slab) orelse panic("a seam is between boxes")
+    let side   = 1 - seam.axis
+    let half   = (plan.top - plan.bottom) / 2.0
+    let reach  = APPROACH + PASSED + WHEEL_RADIUS
+    let wide   = (plan.max[side] - plan.min[side]) / 2.0
+    let mid    = (plan.min[side] + plan.max[side]) / 2.0
+    let beside = if seam.across < mid then mid + (2.0 * wide) else mid - (2.0 * wide)
+    let elements: Array[course::Element] = [mid, beside].iter().map_into_array(mut allocator, { across =>
+        course::Element(
+            id           = slab.id,
+            origin       = slab.origin,
+            material     = slab.material,
+            shape        = course::Shape.Box(half_extents = on_axes(seam.axis, reach, half, wide)),
+            position     = on_axes(seam.axis, seam.at, plan.top - half, across),
+            rotation_deg = vecmath::ZERO3,
+        )
+    })
+    return course::Course(
+        name      = course.name,
+        envelope  = course.envelope,
+        camera    = course.camera,
+        materials = course.materials,
+        elements  = elements,
+        markers   = [],
+        starts    = [],
+        targets   = [],
+    )
+}
+
+// Puts `slab`, a box of the course `world` was built from, into the world as a static box of its own, with its
+// material's grip: a seam where it meets the course's paving is put back, as every seam was before the course was
+// paved, for a test to show its crossing is felt.
+pub #alloc fn butt(world: *course_world::CourseWorld, slab: course::Element) {
+    let form = slab.shape
+    let half = if form as course::Shape.{
+        Box  => form.half_extents
+        Hull => panic("a slab is a box")
+    }
+    let materials = world.course.materials
+    let material  = materials[materials.index_of_where({ material =>
+        material.id == slab.material
+    }) orelse panic("the course has no material ${slab.material}")]
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type = box3d::BODY_STATIC
+    set def.position  = slab.position
+    let body          = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    let hull          = (box3d::BoxHull.of_box(half.x, half.y, half.z)) orelse panic("the box was refused")
+    let shape         = physics_world::shape_def(material.friction)
+    let _ = (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the box has no mass Box3D can use")
+}
+
+// ---- the join ------------------------------------------------------------------------------------------------------
+
+// Where along `seam`'s shared edge, on the other axis, the mesh Box3D built its slabs into first leaves it unjoined, if
+// anywhere. A stretch of the edge is joined where a top triangle of the slab rolled off has an edge along it whose two
+// welded vertices are those of an edge of a top triangle of the slab rolled onto, wound the other way: one edge the
+// two triangles share, which Box3D does not let a wheel catch on. Slabs in two meshes, or an edge on either side
+// whose ends are not welded to the other's, are not joined, however close the triangles lie, and a crossing of the
+// seam may still be smooth at the speed and the phase it is rolled at.
+// cost: the vertices and triangles of the seam's region (course_world::built_mesh) in allocator
+pub fn unjoined(world: *course_world::CourseWorld, seam: Seam, allocator: *mut mem::Allocator) -> ?f32 {
+    let off  = course_world::paved_at(world, seam.off)  orelse return some(seam.low)
+    let onto = course_world::paved_at(world, seam.onto) orelse return some(seam.low)
+    if off.region != onto.region {
+        return some(seam.low)
+    }
+    let mesh = course_world::built_mesh(world, mut allocator, off.region)
+    let mut reached = seam.low
+    loop {
+        let further = joined_past(mesh, seam, off.surface, onto.surface, reached)
+        if further <= reached {
+            return if reached >= (seam.high - paving::LEVEL) then none else some(reached)
+        }
+        set reached = further
+    }
+}
+
+// The furthest along `seam` an edge it shares from slab `off` to slab `onto` reaches, of those that start at
+// `reached` or before it.
+fn joined_past(mesh: course_world::BuiltMesh, seam: Seam, off: int, onto: int, reached: f32) -> f32 {
+    let mut further = reached
+    for triangle in mesh.triangles {
+        if (triangle.surface != off) or not on_top(mesh, triangle, seam.top) {
+            continue
+        }
+        for corner in 0..3 {
+            let from = triangle.corners[corner]
+            let to   = triangle.corners[(corner + 1) % 3]
+            if not on_line(mesh.vertices[from], seam) or not on_line(mesh.vertices[to], seam) or not shared(mesh, onto, seam.top, to, from) {
+                continue
+            }
+            let ends = [across_of(mesh.vertices[from], seam.axis), across_of(mesh.vertices[to], seam.axis)]
+            if (min(ends[0], ends[1]) <= (reached + paving::LEVEL)) and (max(ends[0], ends[1]) > further) {
+                set further = max(ends[0], ends[1])
+            }
+        }
+    }
+    return further
+}
+
+// Whether a top triangle of slab `surface` has an edge from welded vertex `from` to `to`.
+fn shared(mesh: course_world::BuiltMesh, surface: int, top: f32, from: int, to: int) -> bool {
+    return mesh.triangles.contains_where({ triangle =>
+        (triangle.surface == surface) and on_top(mesh, triangle, top) and runs(triangle, from, to)
+    })
+}
+
+fn runs(triangle: course_world::BuiltTriangle, from: int, to: int) -> bool {
+    for corner in 0..3 {
+        if (triangle.corners[corner] == from) and (triangle.corners[(corner + 1) % 3] == to) {
+            return true
+        }
+    }
+    return false
+}
+
+fn on_top(mesh: course_world::BuiltMesh, triangle: course_world::BuiltTriangle, top: f32) -> bool {
+    for corner in triangle.corners {
+        if abs(mesh.vertices[corner].y - top) > paving::LEVEL {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether `point` is on the line of `seam`'s shared edge.
+fn on_line(point: vecmath::Vec3, seam: Seam) -> bool {
+    let along = if seam.axis == paving::AXIS_X then point.x else point.z
+    return abs(along - seam.at) <= paving::LEVEL
+}
+
+fn across_of(point: vecmath::Vec3, axis: int) -> f32 {
+    return if axis == paving::AXIS_X then point.z else point.x
 }
 
 // A point of the ground plane at `along` the seam's axis and `across` it, at height `y`.
 fn point_on(seam: Seam, along: f32, y: f32) -> vecmath::Vec3 {
-    if seam.axis == AXIS_X {
-        return vecmath::Vec3(along, y, seam.across)
+    return on_axes(seam.axis, along, y, seam.across)
+}
+
+// A point at `along` the ground axis `axis`, `across` the other and at height `y`.
+fn on_axes(axis: int, along: f32, y: f32, across: f32) -> vecmath::Vec3 {
+    if axis == paving::AXIS_X {
+        return vecmath::Vec3(along, y, across)
     }
-    return vecmath::Vec3(seam.across, y, along)
+    return vecmath::Vec3(across, y, along)
 }
 
 // The distance of a position past the seam along the way the wheel rolls, in metres.
 fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
-    let along = if seam.axis == AXIS_X then position.x else position.z
+    let along = if seam.axis == paving::AXIS_X then position.x else position.z
     return (along - seam.at) * seam.direction
 }
 
@@ -255,8 +457,21 @@ fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
 // which one step of the world (WHEEL_SPEED over the step rate) makes a different crossing each time. It panics if the
 // wheel never gets PASSED beyond the seam or has no stretch to settle on.
 pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, phase: f32, allocator: *mut mem::Allocator) -> Rolled {
+    return #alloc cross(mut world, seam, wheel, APPROACH + phase, none, mut allocator)
+}
+
+// Rolls a wheel-sized `wheel` across `seam`, whose slab is too narrow to settle on (rollable), from APPROACH before
+// it as `roll` does, over the slabs beyond (lead_in), and reports how far its height strays from `baseline` within
+// FELT of the seam: the settled height rolled on its seamless course, as the 5 m before the seam are not one slab.
+pub #alloc fn roll_from(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, baseline: f32, allocator: *mut mem::Allocator) -> Rolled {
+    return #alloc cross(mut world, seam, wheel, APPROACH, some(baseline), mut allocator)
+}
+
+// Rolls `wheel` across `seam` from `from` before it. The height it strays from is `given`, or else the mean of its
+// height between BASELINE_FROM and BASELINE_TO before the seam.
+#alloc fn cross(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, from: f32, given: ?f32, allocator: *mut mem::Allocator) -> Rolled {
     let way   = point_on(seam, seam.direction, 0.0) - point_on(seam, 0.0, 0.0)
-    let start = point_on(seam, seam.at - (seam.direction * (APPROACH + phase)), seam.top + WHEEL_RADIUS + DROP)
+    let start = point_on(seam, seam.at - (seam.direction * from), seam.top + WHEEL_RADIUS + DROP)
     let mut def = #unsafe box3d::default_body_def()
     set def.body_type        = box3d::BODY_DYNAMIC
     set def.position         = start
@@ -266,9 +481,9 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Whe
     #alloc attach(body, wheel, way)
     let mut sum: f32      = 0.0
     let mut counted       = 0
-    let mut baseline: f32 = 0.0
+    let mut baseline: f32 = given orelse 0.0
     let mut strayed: f32  = 0.0
-    let mut furthest: f32 = -APPROACH
+    let mut furthest: f32 = -from
     let mut seen          = Array[Sample].with_cap(mut allocator, 16)
     let steps = int(ROLL_SECONDS / physics_world::period(&world.physics))
     for _ in 0..steps {
@@ -276,7 +491,7 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Whe
         let position = #unsafe box3d::body_get_position(body)
         let distance = past(seam, position)
         set furthest = max(furthest, distance)
-        if (distance >= -BASELINE_FROM) and (distance <= -BASELINE_TO) {
+        if (given == none) and (distance >= -BASELINE_FROM) and (distance <= -BASELINE_TO) {
             set sum      = sum + position.y
             set counted  = counted + 1
             set baseline = sum / f32(counted)
@@ -291,19 +506,7 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Whe
             break
         }
     }
-    assert(counted > 0)
+    assert((given != none) or (counted > 0))
     assert(furthest > PASSED)
     return Rolled(baseline = baseline, displacement = strayed, samples = seen)
-}
-
-// Whether the two slabs of `seam` are one material and as wide as each other along the seam: then they are one box,
-// and Box3D need not be asked about the seam between them.
-pub fn is_one_box(course: course::Course, seam: Seam) -> bool {
-    let off  = course.elements[seam.off]
-    let onto = course.elements[seam.onto]
-    let a    = plan_of(off)  orelse return false
-    let b    = plan_of(onto) orelse return false
-    let side = 1 - seam.axis
-    let same = (abs(a.min[side] - b.min[side]) <= LEVEL) and (abs(a.max[side] - b.max[side]) <= LEVEL)
-    return same and (off.material == onto.material)
 }

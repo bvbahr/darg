@@ -49,18 +49,6 @@ fn shipped(allocator: *mut mem::Allocator) -> course::Course {
     assert(painted_in(painted.targets[1], vecmath::Vec3(0.5, 0.5, 0.5)))
 }
 
-// The vertices of the hulls Box3D built for the elements of `material`, each hull placed where its body stands, in
-// the course's order.
-fn built_hulls(allocator: *mut mem::Allocator, world: *course_world::CourseWorld, material: Str) -> Array[Array[vecmath::Vec3]] {
-    let mut hulls = Array[Array[vecmath::Vec3]].with_cap(mut allocator, world.course.elements.len())
-    for index, element in world.course.elements {
-        if element.material == material {
-            mut hulls.push(mut allocator, course_world::built_vertices(world, mut allocator, index))
-        }
-    }
-    return hulls
-}
-
 // The index of the vertex of `hull` that `point` is, within what the two placings round apart.
 fn vertex_at(hull: []vecmath::Vec3, point: vecmath::Vec3) -> ?int {
     return hull.index_of_where({ vertex => vecmath::distance(vertex, point) <= PLACED_WITHIN })
@@ -80,53 +68,142 @@ fn closed_once_each_way(triangles: [][3]int) -> bool {
     return true
 }
 
-// The meshes as uploaded are the shapes that collide: each material's mesh is, element after element, the surface
-// of the hull Box3D built for that element where its body stands, a triangle for each of the hull's 2V - 4, each
-// on the hull's surface and facing out of it, every corner one of the hull's vertices and every vertex drawn, and
-// the hull's surface closed and wound one way, each edge drawn exactly once as wound and once the other way.
-#alloc fn test_each_material_is_drawn_closed_as_the_hulls_the_world_built() {
+// The meshes as uploaded are the shapes that collide: each material's mesh is, element after element, the surface of
+// what Box3D built for that element where its body stands. An element with a hull of its own is drawn a triangle for
+// each of the hull's 2V - 4, each on the hull's surface and facing out of it, every corner one of the hull's vertices
+// and every vertex drawn, and the hull's surface closed and wound one way, each edge drawn exactly once as wound and
+// once the other way. A paved slab is drawn as its box, and every triangle of it in its region's mesh lies on the
+// drawn box's surface and faces out of it, its top covered whole.
+#alloc fn test_each_material_is_drawn_closed_as_the_shapes_the_world_built() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let world   = #alloc built(&mut allocator)
     let painted = CourseVertices.of(&mut allocator, &world.course)
     let mut mesh = 0
     for material in world.course.materials {
-        let hulls = built_hulls(&mut allocator, &world, material.id)
-        if hulls.len() == 0 then continue
+        if not world.course.elements.contains_where({ element => element.material == material.id }) then continue
         let vertices = painted.grounds[mesh].vertices
         assert(painted_in(painted.grounds[mesh], material.color), material.id)
         let mut first = 0
-        for hull in &hulls {
-            let triangles = (2 * hull.len()) - 4
-            assert((first + triangles) * 3 * render::VERTEX_FLOATS <= vertices.len(), "${material.id} draws fewer triangles than its hulls have")
-            let mut drawn   = Array[bool].with_len(&mut allocator, hull.len())
-            let mut corners = Array[[3]int].with_cap(&mut allocator, triangles)
-            for triangle in first..(first + triangles) {
-                let start          = corner(vertices, 3 * triangle)
-                let middle         = corner(vertices, (3 * triangle) + 1)
-                let end            = corner(vertices, (3 * triangle) + 2)
-                let at: Array[int] = [start, middle, end].iter().map_into_array(&mut allocator, { point =>
-                    vertex_at(hull, point) orelse panic("${material.id} draws a corner that is no vertex of the built hull")
-                })
-                for index in at {
-                    set drawn[index] = true
-                }
-                mut corners.push(&mut allocator, [at[0], at[1], at[2]])
-                let outward = vecmath::normalize(vecmath::cross(middle - start, end - start))
-                for vertex in hull {
-                    assert(vecmath::dot(vertex - start, outward) <= PLACED_WITHIN, "${material.id} draws a triangle off the built hull's surface or facing into it")
-                }
+        for index, element in world.course.elements {
+            if element.material != material.id then continue
+            let drawn = Drawn(vertices = vertices, first = first, label = material.id)
+            set first += if let slab = course_world::paved_at(&world, index) {
+                drawn_as_paved(&mut allocator, drawn, course_world::built_triangles(&world, &mut allocator, slab))
+            } else {
+                drawn_as_hull(&mut allocator, drawn, course_world::built_vertices(&world, &mut allocator, index))
             }
-            assert(drawn.count_where({ seen =>
-                seen
-            }) == drawn.len(), "${material.id} leaves a vertex of a built hull undrawn")
-            assert(closed_once_each_way(corners), "${material.id} draws a built hull open or wound both ways")
-            set first += triangles
         }
-        assert(vertices.len() == first * 3 * render::VERTEX_FLOATS, "${material.id} draws more triangles than its hulls have")
+        assert(vertices.len() == first * 3 * render::VERTEX_FLOATS, "${material.id} draws more triangles than its shapes have")
         set mesh += 1
     }
     course_world::destroy(world)
+}
+
+// The triangles a material's mesh draws, from its triangle `first` on: the drawing of one element.
+struct Drawn {
+    vertices: []f32,
+    first:    int,
+    label:    Str,
+}
+
+// The corners of the drawing's triangle `triangle`.
+fn drawn_triangle(drawn: Drawn, triangle: int) -> [3]vecmath::Vec3 {
+    let first = 3 * (drawn.first + triangle)
+    return [corner(drawn.vertices, first), corner(drawn.vertices, first + 1), corner(drawn.vertices, first + 2)]
+}
+
+// Whether the drawing holds `triangles` more triangles.
+fn holds(drawn: Drawn, triangles: int) -> bool {
+    return ((drawn.first + triangles) * 3 * render::VERTEX_FLOATS) <= drawn.vertices.len()
+}
+
+// Checks an element is drawn as `hull`, the vertices of its hull as built, and gives the triangles it is drawn with.
+fn drawn_as_hull(allocator: *mut mem::Allocator, drawn: Drawn, hull: Array[vecmath::Vec3]) -> int {
+    let triangles = (2 * hull.len()) - 4
+    assert(holds(drawn, triangles), "${drawn.label} draws fewer triangles than its hulls have")
+    let mut seen    = Array[bool].with_len(mut allocator, hull.len())
+    let mut corners = Array[[3]int].with_cap(mut allocator, triangles)
+    for triangle in 0..triangles {
+        let points         = drawn_triangle(drawn, triangle)
+        let start          = points[0]
+        let middle         = points[1]
+        let end            = points[2]
+        let at: Array[int] = points.iter().map_into_array(mut allocator, { point =>
+            vertex_at(hull, point) orelse panic("${drawn.label} draws a corner that is no vertex of the built hull")
+        })
+        for index in at {
+            set seen[index] = true
+        }
+        mut corners.push(mut allocator, [at[0], at[1], at[2]])
+        let outward = vecmath::normalize(vecmath::cross(middle - start, end - start))
+        for vertex in hull {
+            assert(vecmath::dot(vertex - start, outward) <= PLACED_WITHIN, "${drawn.label} draws a triangle off the built hull's surface or facing into it")
+        }
+    }
+    assert(seen.count_where({ vertex_seen =>
+        vertex_seen
+    }) == seen.len(), "${drawn.label} leaves a vertex of a built hull undrawn")
+    assert(closed_once_each_way(corners), "${drawn.label} draws a built hull open or wound both ways")
+    return triangles
+}
+
+// A box is drawn as twelve triangles, two to a face.
+let BOX_TRIANGLES = 12
+
+// Checks a paved slab is drawn as a box whose surface holds `built`, its triangles in its region's mesh, each facing
+// out of it, with the box's top covered by them whole, and gives the triangles it is drawn with.
+fn drawn_as_paved(allocator: *mut mem::Allocator, drawn: Drawn, built: Array[[3]vecmath::Vec3]) -> int {
+    assert(holds(drawn, BOX_TRIANGLES), "${drawn.label} draws fewer triangles than a paved slab's box has")
+    let mut box_corners = Array[vecmath::Vec3].with_cap(mut allocator, 3 * BOX_TRIANGLES)
+    let top_drawn = {
+        let mut area: f32 = 0.0
+        for triangle in 0..BOX_TRIANGLES {
+            let at = drawn_triangle(drawn, triangle)
+            mut box_corners.extend(mut allocator, at)
+            set area += top_area(at)
+        }
+        area
+    }
+    // a paved slab is not turned, so its box is the bounds of its corners; a corner within them with every corner of
+    // the box behind the triangle's plane is on the box's surface, and the triangle on the face of that plane
+    let low = box_corners.iter().fold(box_corners[0], { least, vertex =>
+        vecmath::Vec3(min(least.x, vertex.x), min(least.y, vertex.y), min(least.z, vertex.z))
+    })
+    let high = box_corners.iter().fold(box_corners[0], { most, vertex =>
+        vecmath::Vec3(max(most.x, vertex.x), max(most.y, vertex.y), max(most.z, vertex.z))
+    })
+    let mut top_built: f32 = 0.0
+    for triangle in built {
+        let outward = vecmath::normalize(vecmath::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]))
+        for vertex in box_corners {
+            assert(vecmath::dot(vertex - triangle[0], outward) <= PLACED_WITHIN, "${drawn.label} is paved with a triangle off its drawn box's surface or facing into it")
+        }
+        for point in triangle {
+            assert(within(low, high, point), "${drawn.label} is paved with a corner outside its drawn box")
+        }
+        set top_built += top_area(triangle)
+    }
+    assert(top_drawn > 0.0)
+    assert(abs(top_built - top_drawn) <= (0.0001 * top_drawn), "${drawn.label} is paved with a top of ${top_built} m2, drawn ${top_drawn} m2")
+    return BOX_TRIANGLES
+}
+
+// The area of `triangle` if it faces straight up, else 0.
+fn top_area(triangle: [3]vecmath::Vec3) -> f32 {
+    let normal = vecmath::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
+    return if (normal.y > 0.0) and ((abs(normal.x) + abs(normal.z)) <= (PLACED_WITHIN * normal.y)) {
+        normal.y / 2.0
+    } else {
+        0.0
+    }
+}
+
+// Whether `point` is between `low` and `high` on every axis, within what placing rounds.
+fn within(low: vecmath::Vec3, high: vecmath::Vec3, point: vecmath::Vec3) -> bool {
+    let above_low  = (point.x >= (low.x - PLACED_WITHIN)) and (point.y >= (low.y - PLACED_WITHIN)) and (point.z >= (low.z - PLACED_WITHIN))
+    let below_high = (point.x <= (high.x + PLACED_WITHIN)) and (point.y <= (high.y + PLACED_WITHIN)) and (point.z <= (high.z + PLACED_WITHIN))
+    return above_low and below_high
 }
 
 // Every shipped shape's mesh is closed and wound counterclockwise from outside, so none is culled from where it

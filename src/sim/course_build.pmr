@@ -1,13 +1,15 @@
 // Stage three of loading the course: building it into a physics world, and the checks only a world can make. Each
-// element becomes a static body and each target a kinematic one, with one hull shape each, made from the same points
-// the drawing is made from, and each start is checked against the ground under it and the space around it. A refusal names the file and the record,
-// as the content's own do, and leaves no world behind.
+// paved region (sim/paving) becomes a static body with one mesh shape, each other element a static body and each target
+// a kinematic one with one hull shape, all made from the same points the drawing is made from, and each start is
+// checked against the ground under it and the space around it. A refusal names the file and the record, as the
+// content's own do, and leaves no world behind.
 import "std/math"
 import "std/vecmath"
 import "content/course"
 import "content/world_settings"
 import "sim/body_pose"
 import "sim/course_world"
+import "sim/paving"
 import "sim/physics_world"
 import "sim/start_check"
 import "sim/target_path"
@@ -23,12 +25,14 @@ let VERTEX_TOLERANCE = 0.0001
 let HULL_MOST = 128
 
 // The bytes `build` takes from its allocator for `course`, whatever the course holds, a refusal included: the bodies
-// of its elements and of its targets, each array past an alignment, the targets' paths, and the text of the one
-// refusal that ends a build (the longest, a start's, is a few hundred bytes with the id of the record it names). A
-// build that succeeds writes no text.
+// of its elements and of its targets, each array past an alignment, the targets' paths, the paved regions with their
+// triangles and surfaces, and the text of the one refusal that ends a build (the longest, a start's, is a few hundred
+// bytes with the id of the record it names). A build that succeeds writes no text.
 pub fn world_bytes(course: *course::Course) -> int {
-    let bodies = (course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)
-    return bodies + (2 * ALIGN_MOST) + targets::targets_bytes(course) + REFUSAL_BYTES
+    let bodies       = (course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)
+    let regions_most = course.elements.len() / 2
+    let paved        = (regions_most * (#sizeof(course_world::Paved) + ALIGN_MOST)) + (course.elements.len() * #sizeof(box3d::SurfaceMaterial))
+    return bodies + (3 * ALIGN_MOST) + targets::targets_bytes(course) + paving::paving_bytes(course) + paved + REFUSAL_BYTES
 }
 
 // The furthest an allocator may start an array past the end of the one before.
@@ -46,6 +50,7 @@ pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::Wo
         physics = #alloc physics_world::PhysicsWorld.create(settings, step_hz),
         course  = course,
         bodies  = Array[course_world::Body].with_cap(mut allocator, course.elements.len()),
+        paved   = [],
         targets = Array[course_world::Body].with_cap(mut allocator, course.targets.len()),
         paths   = paths,
         ticks   = 0,
@@ -82,7 +87,18 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
 }
 
 #alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
-    for element in world.course.elements {
+    let regions     = paving::regions_of(&world.course, mut allocator)
+    set world.paved = Array[course_world::Paved].with_cap(mut allocator, regions.len())
+    for region in regions {
+        let paved = #alloc pave(world, region, mut allocator) orelse return
+        mut world.paved.push(mut allocator, paved)
+    }
+    for i, element in world.course.elements {
+        if let slab = course_world::paved_at(world, i) {
+            let paved = world.paved[slab.region]
+            mut world.bodies.push(mut allocator, course_world::Body.at_rest(paved.body, paved.shape))
+            continue
+        }
         let making = Making(
             body_type = box3d::BODY_STATIC,
             position  = element.position,
@@ -111,6 +127,51 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
         let body = #alloc add_body(world, making, mut allocator) orelse return
         mut world.targets.push(mut allocator, body)
     }
+}
+
+// The mesh of `region` on a static body of its own at the origin, with a surface for each of its slabs, made of the
+// slab's material. Box3D welds the points the slabs share and finds the edges their triangles share, so none of
+// those edges is felt; it must keep every triangle, or the region has a hole.
+#alloc fn pave(world: *course_world::CourseWorld, region: paving::Region, allocator: *mut mem::Allocator) -> course_world::Paved | course::Refused {
+    let made  = paving::Triangles.of(&world.course, &region, mut allocator) orelse return
+    let first = world.course.elements[region.elements[0]].origin
+    let def   = box3d::MeshDef(
+        vertices           = &made.points[0],
+        stride             = 0,
+        indices            = &made.indices[0],
+        material_indices   = &made.surfaces[0],
+        weld_tolerance     = paving::LEVEL,
+        vertex_count       = i32(made.points.len()),
+        triangle_count     = i32(made.surfaces.len()),
+        weld_vertices      = true,
+        use_median_split   = false,
+        identify_edges     = true,
+        clock_wise_winding = false,
+    )
+    let mesh = (#alloc #unsafe box3d::create_mesh(&def, none, 0)) orelse {
+        return refuse(first, "is paved in a region Box3D builds no mesh of")
+    }
+    if mesh.triangle_count != def.triangle_count {
+        let dropped = def.triangle_count - mesh.triangle_count
+        #unsafe box3d::destroy_mesh(mesh)
+        return refuse(first, fmt(mut allocator, "is paved in a region whose mesh Box3D dropped ${dropped} of ${def.triangle_count} triangles from, as having no area"))
+    }
+    let surfaces: Array[box3d::SurfaceMaterial] = region.elements.iter().map_into_array(mut allocator, { slab =>
+        let material = index_of_material(world.course, world.course.elements[slab].material)
+        surface_of(world.course.materials[material], material).base_material
+    })
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.body_type = box3d::BODY_STATIC
+    let body               = #alloc #unsafe box3d::create_body(world.physics.id, &body_def)
+    let mut shape_def = #unsafe box3d::default_shape_def()
+    set shape_def.materials            = &surfaces[0]
+    set shape_def.material_count       = i32(surfaces.len())
+    set shape_def.filter.category_bits = physics_world::CATEGORY_ELEMENT
+    let shape = (#alloc box3d::create_mesh_shape(body, &shape_def, mesh, vecmath::ONE3)) orelse {
+        #unsafe box3d::destroy_mesh(mesh)
+        return refuse(first, "is paved in a region whose mesh Box3D cannot attach")
+    }
+    return course_world::Paved(region = region, body = body, shape = shape, mesh = mesh)
 }
 
 // The index of the course's material called `id`, which assembly has seen is there.

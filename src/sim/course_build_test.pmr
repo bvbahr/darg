@@ -80,8 +80,9 @@ fn block(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, half: 
     let world  = #alloc build(&mut allocator, course_fixture::settings(&mut allocator), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
-    assert(course_world::element_of(&world, world.bodies[1].shape) == some(1))
-    assert(course_world::element_of(&world, queries::cast_down(world.physics.id, 5.0, 5.0).items[0].shape) == some(1))
+    let hit = queries::cast_down(world.physics.id, 5.0, 5.0).items[0]
+    assert(course_world::element_of(&world, world.bodies[1].shape, hit.point) == some(1))
+    assert(course_world::element_of(&world, hit.shape, hit.point) == some(1))
     course_world::destroy(world)
 }
 
@@ -146,6 +147,17 @@ fn block(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, half: 
     let gantry = block(&mut allocator, "gantry", 0.0, 1.5, 1.0, 0.5)
     let said   = #alloc refusal(&mut allocator, [ground(&mut allocator), gantry], [start_at(&mut allocator, 0.0, 0.0, 0.0, 0.0)])
     assert(said == "course: slabs.json: starts[0] \"mark\" has its vehicle envelope overlapping element \"gantry\"")
+}
+
+// A kerb paved as one region of two slabs: the one beside the start is nearer it, but the envelope reaches back over
+// the one behind it, which is the one the refusal names.
+#alloc fn test_a_paved_slab_the_envelope_overlaps_is_named_and_not_the_nearest() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let behind = course_fixture::slab_at(&mut allocator, "behind", "asphalt", 0.0, -2.65, 3.0, 0.35, 0.08)
+    let beside = course_fixture::slab_at(&mut allocator, "beside", "asphalt", 2.1, 0.35, 0.9, 2.65, 0.08)
+    let said   = #alloc refusal(&mut allocator, [ground(&mut allocator), behind, beside], [start_at(&mut allocator, 0.0, 0.0, 0.0, 0.0)])
+    assert(said == "course: slabs.json: starts[0] \"mark\" has its vehicle envelope overlapping element \"behind\"", said)
 }
 
 // The vehicle is 2.2 m wide and 4.8 m long, so a box 2.5 m to the east is clear of a start heading north and in the

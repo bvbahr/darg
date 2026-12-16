@@ -1,0 +1,699 @@
+// The paved regions of a course, and the triangles each is built of. A region is the slabs a wheel crosses from one to
+// the next: boxes, not turned, with their tops at one drivable height, each meeting another edge to edge along a
+// wheel's width or more. A region is built as one mesh (sim/course_build), so a wheel meets no edge where two of its
+// slabs meet: Box3D sees the triangles on both sides share it. Butted boxes each have an edge there, which throws a
+// wheel at speed (D-BI2B7SFTJORIACPV).
+//
+// Each slab's top is a fan of triangles about its middle, to every point of its outline: its corners, and every
+// corner of another slab of the region on one of its sides. Where two slabs meet, both outlines have the corners of
+// both, so the triangles on either side share their vertices (no T-junction). The outline of the region has a wall
+// down to the slab's bottom, the side of the box it stands for, since a mesh's triangles collide on their front only;
+// where walls of slabs of different depths share an upright edge, the deeper is cut at the shallower one's bottom, so
+// that edge has no T-junction either. A region is laid at one height, so its slabs' tops must agree within LEVEL, and
+// its slabs' edges within LEVEL of each other are laid on one line, so the corners that meet are one point.
+import "std/vecmath"
+import "content/course"
+
+// Two heights this close are one, and two edges this close are one, in metres.
+pub let LEVEL: f32 = 0.001
+
+// The narrowest a shared edge may be for two slabs to meet, in metres: a wheel's own width.
+pub let SEAM_WIDTH: f32 = 0.3
+
+// The highest a top may be for a seam in it to be driven over, in metres: walls and the like are not.
+pub let DRIVABLE: f32 = 0.1
+
+// The two ground axes, as indices into a plan.
+pub let AXIS_X = 0
+pub let AXIS_Z = 1
+
+// The most slabs a region holds: a triangle names its slab's surface in a byte (b3MeshDef's material indices).
+pub let SLABS_MOST = 256
+
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// What of an element a region is made of: the plan of a box that is not turned, the height of its top and of its
+// bottom.
+pub struct Plan {
+    pub min:    [2]f32,
+    pub max:    [2]f32,
+    pub top:    f32,
+    pub bottom: f32,
+}
+
+// The plan of `element`, if it is a box that is not turned.
+pub fn Plan.of(element: course::Element) -> ?Plan {
+    if element.rotation_deg != vecmath::ZERO3 {
+        return none
+    }
+    let form = element.shape
+    if form as course::Shape.{
+        Box => {
+            let at   = element.position
+            let half = form.half_extents
+            return some(Plan(min = [at.x - half.x, at.z - half.z], max = [at.x + half.x, at.z + half.z], top = at.y + half.y, bottom = at.y - half.y))
+        }
+        Hull => return none
+    }
+}
+
+// Where two plans of one drivable height meet edge to edge along `axis`: the first ends where the second begins, or
+// the other way round, along a stretch of the other axis at least SEAM_WIDTH long.
+pub struct Meeting {
+    pub at:         f32,    // where along the axis
+    pub low:        f32,    // the shared stretch, along the other axis
+    pub high:       f32,
+    pub first_ends: bool,   // the first plan ends at `at`, and the second begins there
+}
+
+pub fn Meeting.of(a: Plan, b: Plan, axis: int) -> ?Meeting {
+    if not pavable(a) or not pavable(b) or (abs(a.top - b.top) > LEVEL) {
+        return none
+    }
+    let side   = 1 - axis
+    let low    = max(a.min[side], b.min[side])
+    let high   = min(a.max[side], b.max[side])
+    let a_ends = abs(a.max[axis] - b.min[axis]) <= LEVEL
+    let b_ends = abs(b.max[axis] - a.min[axis]) <= LEVEL
+    if ((high - low) < SEAM_WIDTH) or not (a_ends or b_ends) {
+        return none
+    }
+    return some(Meeting(at = if a_ends then a.max[axis] else a.min[axis], low = low, high = high, first_ends = a_ends))
+}
+
+// Whether a slab of `plan` may be paved: the one test of a slab, for what paving takes (paving_bytes) as for the
+// regions it is part of (Meeting), so neither counts a slab the other leaves out.
+fn pavable(plan: Plan) -> bool {
+    return plan.top <= DRIVABLE
+}
+
+fn meet(a: Plan, b: Plan) -> bool {
+    return (Meeting.of(a, b, AXIS_X) != none) or (Meeting.of(a, b, AXIS_Z) != none)
+}
+
+// The slabs of one region, as indices into the course's elements, in the course's order.
+pub struct Region {
+    pub elements: Array[int],
+}
+
+// Every region of `course`: each two or more slabs that meet, one after another. Which slabs a region holds does not
+// hang on the order the course lists them in; regions come in the order of their first slab.
+// cost: paving_bytes(course) in allocator, with the triangles of every region
+pub fn regions_of(course: *course::Course, allocator: *mut mem::Allocator) -> Array[Region] {
+    let count = course.elements.len()
+    // each slab names one of its region's slabs, which names the first of them in the end
+    let mut joined = Array[int].with_len(mut allocator, count)
+    for i in 0..count {
+        set joined[i] = i
+    }
+    for i, first in course.elements {
+        let a = Plan.of(first) orelse continue
+        for j in (i + 1)..count {
+            let b = Plan.of(course.elements[j]) orelse continue
+            if meet(a, b) {
+                unite(&mut joined, i, j)
+            }
+        }
+    }
+    let mut sizes = Array[int].with_len(mut allocator, count)
+    for i in 0..count {
+        set sizes[first_of(joined, i)] += 1
+    }
+    let mut regions = Array[Region].with_cap(mut allocator, sizes.count_where({ size => size > 1 }))
+    for first in 0..count {
+        if sizes[first] < 2 {
+            continue
+        }
+        let mut elements = Array[int].with_cap(mut allocator, sizes[first])
+        for i in first..count {
+            if first_of(joined, i) == first {
+                mut elements.push(mut allocator, i)
+            }
+        }
+        mut regions.push(mut allocator, Region(elements = elements))
+    }
+    return regions
+}
+
+// The first slab of the region of slab `i`.
+fn first_of(joined: []int, i: int) -> int {
+    let mut at = i
+    while joined[at] != at {
+        set at = joined[at]
+    }
+    return at
+}
+
+// Puts slabs `i` and `j` in one region, named by the first slab of both.
+fn unite(mut joined: []mut int, i: int, j: int) {
+    let a                 = first_of(joined, i)
+    let b                 = first_of(joined, j)
+    set joined[max(a, b)] = min(a, b)
+}
+
+// The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: the two
+// tables of the regions' finding, a region for each two elements with its eight arrays, and for each slab that could
+// be paved its plan as it is and as lined and the joins of its edges on both axes, the triangles of a fan to every point of its outline, each stretch of the
+// outline with a wall whose two upright edges are cut once for each slab beside it, and the ends of those walls.
+pub fn paving_bytes(course: *course::Course) -> int {
+    let count        = course.elements.len()
+    let regions_most = count / 2
+    let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
+    let regions      = (regions_most * (#sizeof(Region) + (8 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
+    let mut bytes = tables + regions
+    for i, element in course.elements {
+        let plan = Plan.of(element) orelse continue
+        if not pavable(plan) {
+            continue
+        }
+        let beside  = Beside.of(course, i, plan)
+        let outline = SIDES + beside.corners
+        let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
+        set bytes += (2 * #sizeof(Plan)) + (4 * #sizeof(int))
+        set bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
+        set bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
+        set bytes += 2 * outline * #sizeof(End)
+    }
+    return bytes
+}
+
+// What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it, and
+// how many of their corners are on its sides, short of its own corners. A region holds no more of either, as its
+// slabs are level with each other (Triangles.of).
+struct Beside {
+    slabs:   int,
+    corners: int,
+}
+
+fn Beside.of(course: *course::Course, slab: int, plan: Plan) -> Beside {
+    let mut beside = Beside(slabs = 0, corners = 0)
+    for j, element in course.elements {
+        let other = Plan.of(element) orelse continue
+        if (j == slab) or not pavable(other) or (abs(other.top - plan.top) > LEVEL) or not touch(plan, other) {
+            continue
+        }
+        set beside.slabs += 1
+        for index in 0..SIDES {
+            let side = Side.of(plan, index)
+            for corner in corners_of(other) {
+                if along_side(side, corner) != none {
+                    set beside.corners += 1
+                }
+            }
+        }
+    }
+    return beside
+}
+
+// The slab of `region` at (`x`, `z`), or the nearest to it outside them all.
+pub fn slab_at(course: *course::Course, region: *Region, x: f32, z: f32) -> int {
+    let mut nearest  = region.elements[0]
+    let mut distance = off_plan(plan_in(course, nearest), x, z)
+    for element in region.elements {
+        let off = off_plan(plan_in(course, element), x, z)
+        if off < distance {
+            set nearest  = element
+            set distance = off
+        }
+    }
+    return nearest
+}
+
+// The square of how far (`x`, `z`) is outside `plan`: 0 inside it.
+fn off_plan(plan: Plan, x: f32, z: f32) -> f32 {
+    let across = max(max(plan.min[0] - x, x - plan.max[0]), 0.0)
+    let along  = max(max(plan.min[1] - z, z - plan.max[1]), 0.0)
+    return (across * across) + (along * along)
+}
+
+// The plan of an element a region holds.
+fn plan_in(course: *course::Course, element: int) -> Plan {
+    return Plan.of(course.elements[element]) orelse panic("a region holds a slab that is no box")
+}
+
+// ---- the triangles -----------------------------------------------------------------------------------------------
+
+// What a mesh of a region is made of: points and, three to a triangle, indices into them, each triangle wound
+// counter-clockwise seen from outside, and the surface of each triangle, the index in the region of the slab it is
+// part of. The points of two slabs that meet are given once for each, at one place, for Box3D to weld.
+pub struct Triangles {
+    pub points:   Array[vecmath::Vec3],
+    pub indices:  Array[i32],
+    pub surfaces: Array[u8],
+}
+
+// One side of a slab's plan, gone round counter-clockwise seen from above: from `start`, `length` along `direction`,
+// with the slab on the side away from `outward`.
+struct Side {
+    start:     [2]f32,
+    direction: [2]f32,
+    outward:   [2]f32,
+    length:    f32,
+}
+
+// The four sides of a plan in turn: from its corner at the least x and z, up z, along x, down z and back along x.
+fn Side.of(plan: Plan, index: int) -> Side {
+    let span = [plan.max[0] - plan.min[0], plan.max[1] - plan.min[1]]
+    if index == {
+        0    => return Side(start = plan.min, direction = [0.0, 1.0], outward = [-1.0, 0.0], length = span[1])
+        1    => return Side(start = [plan.min[0], plan.max[1]], direction = [1.0, 0.0], outward = [0.0, 1.0], length = span[0])
+        2    => return Side(start = plan.max, direction = [0.0, -1.0], outward = [1.0, 0.0], length = span[1])
+        else => return Side(start = [plan.max[0], plan.min[1]], direction = [-1.0, 0.0], outward = [0.0, -1.0], length = span[0])
+    }
+}
+
+let SIDES = 4
+
+fn point_on(side: Side, along: f32) -> [2]f32 {
+    return [side.start[0] + (side.direction[0] * along), side.start[1] + (side.direction[1] * along)]
+}
+
+// How far along `side` the corner `corner` is, if it is on the side and short of both its ends.
+fn along_side(side: Side, corner: [2]f32) -> ?f32 {
+    let off   = [corner[0] - side.start[0], corner[1] - side.start[1]]
+    let away  = (off[0] * side.outward[0]) + (off[1] * side.outward[1])
+    let along = (off[0] * side.direction[0]) + (off[1] * side.direction[1])
+    if (abs(away) > LEVEL) or (along <= LEVEL) or (along >= (side.length - LEVEL)) {
+        return none
+    }
+    return some(along)
+}
+
+fn corners_of(plan: Plan) -> [4][2]f32 {
+    return [plan.min, [plan.min[0], plan.max[1]], plan.max, [plan.max[0], plan.min[1]]]
+}
+
+// The next point of the outline of slab `slab` of `plans` along `side` past `from`: the nearest corner of another slab
+// on the side, or the side's end.
+fn next_on(plans: []Plan, slab: int, side: Side, from: f32) -> f32 {
+    let mut next = side.length
+    for other, plan in plans {
+        if other == slab {
+            continue
+        }
+        for corner in corners_of(plan) {
+            if let along = along_side(side, corner) and (along > (from + LEVEL)) and (along < next) {
+                set next = along
+            }
+        }
+    }
+    return next
+}
+
+// Whether the stretch of `side` between `from` and `to` is faced by another slab of `plans` than `slab`: one of that
+// slab's sides runs the other way along the same line, within LEVEL, over the whole stretch. A slab further off than
+// that, however near, leaves the stretch open.
+fn faced(plans: []Plan, slab: int, side: Side, from: f32, to: f32) -> bool {
+    for other, plan in plans {
+        if other == slab {
+            continue
+        }
+        for index in 0..SIDES {
+            let facing = Side.of(plan, index)
+            let toward = (facing.outward[0] * side.outward[0]) + (facing.outward[1] * side.outward[1])
+            let off    = [facing.start[0] - side.start[0], facing.start[1] - side.start[1]]
+            let away   = (off[0] * side.outward[0]) + (off[1] * side.outward[1])
+            let ends   = (off[0] * side.direction[0]) + (off[1] * side.direction[1])
+            // the facing side runs against `side`, from `ends` back to `ends - facing.length`
+            if (toward < 0.0) and (abs(away) <= LEVEL) and ((ends - facing.length) <= (from + LEVEL)) and (ends >= (to - LEVEL)) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// The triangles of `region`, or why it cannot be one mesh: its slabs' tops are further apart than LEVEL, which one
+// height would lay some of them lower or higher than they are drawn; edges of its slabs run on into each other over
+// more than LEVEL (lined); two of its slabs overlap, which would lay two surfaces at one height (census); or it has
+// more slabs than a triangle can name.
+// cost: within paving_bytes(course) in allocator
+pub fn Triangles.of(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Triangles | course::Refused {
+    let first = course.elements[region.elements[0]]
+    if region.elements.len() > SLABS_MOST {
+        return refuse(first.origin, fmt(mut allocator, "is paved in one region with ${region.elements.len() - 1} other slabs, over the ${SLABS_MOST} one mesh may hold; split the region"))
+    }
+    let level = Level.of(course, region)
+    if (level.high - level.low) > LEVEL {
+        let lowest  = course.elements[level.lowest]
+        let highest = course.elements[level.highest]
+        return refuse(lowest.origin, fmt(mut allocator, "is paved in one region with element \"${highest.id}\" (${highest.origin.file} ${highest.origin.at}), whose top is ${millimetres(level.high - level.low)} mm higher; the slabs of a region are laid at one height, so their tops must be within ${LEVEL} m of each other"))
+    }
+    let plans = lined(course, region, mut allocator) orelse refused { return refused }
+    for i, plan in plans {
+        for later in (i + 1)..plans.len() {
+            if overlap(plan, plans[later]) {
+                let other = course.elements[region.elements[later]]
+                return refuse(course.elements[region.elements[i]].origin, fmt(mut allocator, "overlaps element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at the height they are paved at; slabs of one height meet edge to edge"))
+            }
+        }
+    }
+    let outline = Outline.of(plans)
+    let ends    = ends_of(plans, outline.open, mut allocator)
+    let top     = (level.low + level.high) / 2.0
+    let mut point_count    = plans.len() + outline.stretches
+    let mut triangle_count = outline.stretches
+    for slab in 0..plans.len() {
+        for stretch in each_stretch(plans, slab) {
+            if stretch.open {
+                let cuts = cuts_at(ends, stretch.near, top, stretch.bottom) + cuts_at(ends, stretch.far, top, stretch.bottom)
+                set point_count    += 4 + cuts
+                set triangle_count += 2 + cuts
+            }
+        }
+    }
+    let mut made = Triangles(
+        points   = Array[vecmath::Vec3].with_cap(mut allocator, point_count),
+        indices  = Array[i32].with_cap(mut allocator, 3 * triangle_count),
+        surfaces = Array[u8].with_cap(mut allocator, triangle_count),
+    )
+    for slab in 0..plans.len() {
+        lay(&mut made, plans, slab, top, ends, mut allocator)
+    }
+    return made
+}
+
+// An edge of a slab of a region across one axis: where it is along the axis, from where to where it runs along the
+// other, the slab's place in the region, and whether it is the slab's greater edge or its lesser.
+struct Edge {
+    at:      f32,
+    starts:  f32,
+    ends:    f32,
+    slab:    int,
+    greater: bool,
+}
+
+// The plans of `region`'s slabs, in its order, each edge put on its line. Two edges across one axis join where they
+// lie within LEVEL of each other along it and run along the other axis to within LEVEL of each other, or past: the
+// edges of slabs that meet, and through the corners they share, the edges of slabs that meet those. The edges joined
+// so, one after another, are one line, at the middle of the furthest two. Slabs that meet then have their corners at
+// one point, whatever order they come in, where Box3D, which welds each point to the first it meets within LEVEL,
+// would weld them to the first slab's corner, and could leave a corner further than LEVEL from it unwelded, an edge
+// only one side has. Edges that meet nothing are left where they are, however near another's line they end
+// (D-BI2B7SFTJORIACPV: paving changes collision at seams only). A line spread wider than LEVEL is refused for that,
+// naming its first and last slabs: it is the slabs' edges, not the paving, that are too far apart to be one. Laying
+// lines moves edges, which can bring an edge that met nothing within LEVEL of another's line, so edges are joined
+// again on the lines laid, each line laid again from the slabs' own edges, until no more join: no two edges are then
+// within LEVEL of each other on different lines, whatever the order of the joins.
+// cost: the plans as the course has them and as lined, and the joins of their edges on both axes, in allocator
+fn lined(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Array[Plan] | course::Refused {
+    let authored: Array[Plan] = region.elements.iter().map_into_array(mut allocator, { slab => plan_in(course, slab) })
+    let mut plans: Array[Plan] = region.elements.iter().map_into_array(mut allocator, { slab => plan_in(course, slab) })
+    let count = 2 * authored.len()   // the edges across one axis; those across the other follow them in `joined`
+    let mut joined = Array[int].with_len(mut allocator, 2 * count)
+    for i in 0..(2 * count) {
+        set joined[i] = i
+    }
+    while joins_met(&mut joined, plans) {
+        for axis in [AXIS_X, AXIS_Z] {
+            for first in 0..count {
+                if first_of(joined, (axis * count) + first) == ((axis * count) + first) {
+                    lay_line(&mut plans, authored, joined, axis, first)
+                }
+            }
+        }
+    }
+    for axis in [AXIS_X, AXIS_Z] {
+        for first in 0..count {
+            if first_of(joined, (axis * count) + first) != ((axis * count) + first) {
+                continue
+            }
+            let spread = Spread.of(authored, joined, axis, first)
+            if (spread.most.at - spread.least.at) > LEVEL {
+                let at    = course.elements[region.elements[spread.least.slab]]
+                let other = course.elements[region.elements[spread.most.slab]]
+                let name  = if axis == AXIS_X then "x" else "z"
+                return refuse(at.origin, fmt(mut allocator, "has an edge at ${name} ${spread.least.at} m on one line with an edge of element \"${other.id}\" (${other.origin.file} ${other.origin.at}) at ${name} ${spread.most.at} m, ${millimetres(spread.most.at - spread.least.at)} mm from it, over the ${LEVEL} m its edges may be apart, through edges that meet, each within ${LEVEL} m of the next; edges this near that meet are paved as one line"))
+            }
+        }
+    }
+    return plans
+}
+
+// Joins in `joined` every two edges of `plans` on different lines that are on one line as `plans` has them, and
+// whether there were any.
+fn joins_met(mut joined: []mut int, plans: []Plan) -> bool {
+    let count = 2 * plans.len()
+    let mut met = false
+    for axis in [AXIS_X, AXIS_Z] {
+        let base = axis * count
+        for i in 0..count {
+            for j in (i + 1)..count {
+                if (first_of(joined, base + i) != first_of(joined, base + j)) and on_one_line(Edge.of(plans, axis, i), Edge.of(plans, axis, j)) {
+                    unite(mut joined, base + i, base + j)
+                    set met = true
+                }
+            }
+        }
+    }
+    return met
+}
+
+// Puts each edge across `axis` joined to edge `first` on their line: the middle of the furthest two of them as the
+// slabs have them, `authored`.
+fn lay_line(mut plans: []mut Plan, authored: []Plan, joined: []int, axis: int, first: int) {
+    let count  = 2 * authored.len()
+    let spread = Spread.of(authored, joined, axis, first)
+    let line   = (spread.least.at + spread.most.at) / 2.0
+    for i in first..count {
+        if first_of(joined, (axis * count) + i) == ((axis * count) + first) {
+            if (i % 2) == 1 {
+                set plans[i / 2].max[axis] = line
+            } else {
+                set plans[i / 2].min[axis] = line
+            }
+        }
+    }
+}
+
+// The edge `i` across `axis` of `plans`: of the slab i / 2, its lesser edge if i is even, its greater if odd.
+fn Edge.of(plans: []Plan, axis: int, i: int) -> Edge {
+    let plan    = plans[i / 2]
+    let side    = 1 - axis
+    let greater = (i % 2) == 1
+    return Edge(at = if greater {
+        plan.max[axis]
+    } else {
+        plan.min[axis]
+    }, starts = plan.min[side], ends = plan.max[side], slab = i / 2, greater = greater)
+}
+
+// The least and the most of the edges of a line, as the slabs have them.
+struct Spread {
+    least: Edge,
+    most:  Edge,
+}
+
+// The spread of the line across `axis` of edge `first`, which comes first of its edges, in `authored`.
+fn Spread.of(authored: []Plan, joined: []int, axis: int, first: int) -> Spread {
+    let count = 2 * authored.len()
+    let mut spread = Spread(least = Edge.of(authored, axis, first), most = Edge.of(authored, axis, first))
+    for i in first..count {
+        if first_of(joined, (axis * count) + i) == ((axis * count) + first) {
+            let edge = Edge.of(authored, axis, i)
+            if edge.at < spread.least.at {
+                set spread.least = edge
+            }
+            if edge.at > spread.most.at {
+                set spread.most = edge
+            }
+        }
+    }
+    return spread
+}
+
+// Whether edges `a` and `b` are on one line: within LEVEL of each other across the axis, and running to within LEVEL
+// of each other, or past, along the other.
+fn on_one_line(a: Edge, b: Edge) -> bool {
+    return (abs(a.at - b.at) <= LEVEL) and (a.starts <= (b.ends + LEVEL)) and (b.starts <= (a.ends + LEVEL))
+}
+
+// `metres` in millimetres, to the micrometre, so a length just over a limit does not print as the limit.
+fn millimetres(metres: f32) -> Fixed {
+    return Fixed.from(metres * 1000.0, 3)
+}
+
+// How many stretches the outlines of a region's slabs have, and how many of them are open.
+struct Outline {
+    stretches: int,
+    open:      int,
+}
+
+fn Outline.of(plans: []Plan) -> Outline {
+    let mut outline = Outline(stretches = 0, open = 0)
+    for slab in 0..plans.len() {
+        for stretch in each_stretch(plans, slab) {
+            set outline.stretches += 1
+            if stretch.open {
+                set outline.open += 1
+            }
+        }
+    }
+    return outline
+}
+
+// The ends of the `open` walls of the slabs of `plans`, two to a wall.
+fn ends_of(plans: []Plan, open: int, allocator: *mut mem::Allocator) -> Array[End] {
+    let mut ends = Array[End].with_cap(mut allocator, 2 * open)
+    for slab in 0..plans.len() {
+        for stretch in each_stretch(plans, slab) {
+            if stretch.open {
+                mut ends.push(mut allocator, End(at = stretch.near, bottom = stretch.bottom))
+                mut ends.push(mut allocator, End(at = stretch.far, bottom = stretch.bottom))
+            }
+        }
+    }
+    return ends
+}
+
+// The lowest and the highest top of a region's slabs, and the first slab of each.
+struct Level {
+    low:     f32,
+    high:    f32,
+    lowest:  int,
+    highest: int,
+}
+
+fn Level.of(course: *course::Course, region: *Region) -> Level {
+    let first = region.elements[0]
+    let mut level = Level(low = plan_in(course, first).top, high = plan_in(course, first).top, lowest = first, highest = first)
+    for slab in region.elements {
+        let top = plan_in(course, slab).top
+        if top < level.low {
+            set level.low    = top
+            set level.lowest = slab
+        }
+        if top > level.high {
+            set level.high    = top
+            set level.highest = slab
+        }
+    }
+    return level
+}
+
+// A stretch of a slab's outline between two of its points, whether it is open, faced by no slab of the region, and
+// the slab's bottom, which a wall of it goes down to.
+struct Stretch {
+    near:   [2]f32,
+    far:    [2]f32,
+    open:   bool,
+    bottom: f32,
+}
+
+// Each stretch of the outline of slab `slab` of `plans`, round it in turn.
+fn each_stretch(plans: []Plan, slab: int, body: #block(stretch: Stretch)) {
+    let plan = plans[slab]
+    for index in 0..SIDES {
+        let side = Side.of(plan, index)
+        let mut from: f32 = 0.0
+        while from < side.length {
+            let to = next_on(plans, slab, side, from)
+            body(Stretch(near = point_on(side, from), far = point_on(side, to), open = not faced(plans, slab, side, from, to), bottom = plan.bottom))
+            set from = to
+        }
+    }
+}
+
+// Where a wall's upright edge stands, and how far down it goes: an edge of another wall at the same place is cut at
+// that height, so the two share the point there.
+struct End {
+    at:     [2]f32,
+    bottom: f32,
+}
+
+// The highest bottom of a wall that ends at `at`, below `from` and above `floor` by more than LEVEL, or else `floor`.
+fn below(ends: []End, at: [2]f32, from: f32, floor: f32) -> f32 {
+    let mut next = floor
+    for end in ends {
+        let here = (abs(end.at[0] - at[0]) <= LEVEL) and (abs(end.at[1] - at[1]) <= LEVEL)
+        if here and (end.bottom > (floor + LEVEL)) and (end.bottom < (from - LEVEL)) and (end.bottom > next) {
+            set next = end.bottom
+        }
+    }
+    return next
+}
+
+// How many times an upright edge at `at`, from `top` down to `floor`, is cut.
+fn cuts_at(ends: []End, at: [2]f32, top: f32, floor: f32) -> int {
+    let mut cuts = 0
+    let mut down = below(ends, at, top, floor)
+    while down != floor {
+        set cuts += 1
+        set down = below(ends, at, down, floor)
+    }
+    return cuts
+}
+
+// Lays the fan of the top of slab `slab` of `plans` at height `top`, about its middle, and the wall of each open
+// stretch of its outline, all of the slab's surface, its place in the region.
+fn lay(made: *mut Triangles, plans: []Plan, slab: int, top: f32, ends: []End, allocator: *mut mem::Allocator) {
+    let plan    = plans[slab]
+    let surface = u8(slab)
+    let middle  = add_point(mut made, [(plan.min[0] + plan.max[0]) / 2.0, (plan.min[1] + plan.max[1]) / 2.0], top, mut allocator)
+    let first   = made.points.len()
+    for stretch in each_stretch(plans, slab) {
+        let _ = add_point(mut made, stretch.near, top, mut allocator)
+    }
+    let end = made.points.len()
+    for at in first..end {
+        add_triangle(mut made, [middle, at, if (at + 1) == end then first else at + 1], surface, mut allocator)
+    }
+    for stretch in each_stretch(plans, slab) {
+        if stretch.open {
+            wall(mut made, stretch, top, ends, surface, mut allocator)
+        }
+    }
+}
+
+// The wall of an open stretch, from `top` down to the slab's bottom, facing out: a strip down its near and far edges,
+// each cut where another wall ending there has its bottom, stepping down whichever edge has the higher next point.
+fn wall(made: *mut Triangles, stretch: Stretch, top: f32, ends: []End, surface: u8, allocator: *mut mem::Allocator) {
+    let floor = stretch.bottom
+    let mut near        = add_point(mut made, stretch.near, top, mut allocator)
+    let mut far         = add_point(mut made, stretch.far, top, mut allocator)
+    let mut near_y: f32 = top
+    let mut far_y: f32  = top
+    while (near_y != floor) or (far_y != floor) {
+        let near_next = below(ends, stretch.near, near_y, floor)
+        let far_next  = below(ends, stretch.far, far_y, floor)
+        if (near_y != floor) and ((far_y == floor) or (near_next >= far_next)) {
+            let lower = add_point(mut made, stretch.near, near_next, mut allocator)
+            add_triangle(mut made, [near, lower, far], surface, mut allocator)
+            set near   = lower
+            set near_y = near_next
+        } else {
+            let lower = add_point(mut made, stretch.far, far_next, mut allocator)
+            add_triangle(mut made, [far, near, lower], surface, mut allocator)
+            set far   = lower
+            set far_y = far_next
+        }
+    }
+}
+
+fn add_point(made: *mut Triangles, at: [2]f32, y: f32, allocator: *mut mem::Allocator) -> int {
+    mut made.points.push(mut allocator, vecmath::Vec3(at[0], y, at[1]))
+    return made.points.len() - 1
+}
+
+fn add_triangle(made: *mut Triangles, corners: [3]int, surface: u8, allocator: *mut mem::Allocator) {
+    mut made.indices.extend_as(mut allocator, corners, { corner => i32(corner) })
+    mut made.surfaces.push(mut allocator, surface)
+}
+
+// Whether `a` and `b` overlap or meet, as far apart as LEVEL.
+fn touch(a: Plan, b: Plan) -> bool {
+    let x = min(a.max[0], b.max[0]) - max(a.min[0], b.min[0])
+    let z = min(a.max[1], b.max[1]) - max(a.min[1], b.min[1])
+    return (x >= -LEVEL) and (z >= -LEVEL)
+}
+
+fn overlap(a: Plan, b: Plan) -> bool {
+    let x = min(a.max[0], b.max[0]) - max(a.min[0], b.min[0])
+    let z = min(a.max[1], b.max[1]) - max(a.min[1], b.min[1])
+    return (x > LEVEL) and (z > LEVEL)
+}
+
+fn refuse(origin: course::Origin, what: Str) -> course::Refused {
+    return course::Refused(file = origin.file, at = origin.at, what = what)
+}

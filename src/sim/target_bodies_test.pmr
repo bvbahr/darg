@@ -230,7 +230,7 @@ struct Worst {
     let at    = world.paths.pose_at(PUSHER, 0).position
     let hits  = queries::cast_down(world.physics.id, at.x, at.z)
     assert(hits.found == 1)
-    assert(course_world::element_of(&world, hits.items[0].shape) == some(0))
+    assert(course_world::element_of(&world, hits.items[0].shape, hits.items[0].point) == some(0))
     course_world::destroy(world)
 }
 

@@ -54,7 +54,7 @@ pub fn check_extent(r: *reader::Reader, shape: Shape, position: vecmath::Vec3, r
 // when it got there, if it was more than standing: it begins with a space.
 pub fn check_reach(r: *reader::Reader, key: Str, reach: f32, doing: Str, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
     if reach > MAX_EXTENT {
-        return r.breaks(key, fmt(mut allocator, "keep the body within ${MAX_EXTENT} m of the origin, it reaches ${Fixed.from(reach, 1)} m${doing} (D-DD5YX23AM4W3IDTS)"))
+        return r.breaks(key, fmt(mut allocator, "keep the body within ${MAX_EXTENT} m of the origin, it reaches ${Fixed.from(reach, 1)} m${doing} (D-BI2B7SFTJORIACPV)"))
     }
 }
 
