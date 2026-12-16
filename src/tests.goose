@@ -17,6 +17,7 @@ import tests.brake_tests;
 import tests.bump_tests;
 import tests.carspec_tests;
 import tests.drive_tests;
+import tests.grip_tests;
 import tests.rest_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
@@ -38,5 +39,6 @@ fn main() {
     brake_tests::run();
     steering_tests::run();
     bump_tests::run();
+    grip_tests::run();
     harness::finish();
 }

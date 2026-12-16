@@ -55,6 +55,11 @@ fn lateral_acceleration_of(s: scenario::Sample) -> f32 {
     return yaw_rate(s) * ground_speed(s);
 }
 
+// The angle between where the chassis points and where it moves, to its left positive, for `mean`.
+fn sideslip_of(s: scenario::Sample) -> f32 {
+    return atan2(sideways(s), speed(s));
+}
+
 // Speed along the car's own forward.
 fn speed(s: scenario::Sample) -> f32 {
     return dot(s.velocity, forward(s.at));

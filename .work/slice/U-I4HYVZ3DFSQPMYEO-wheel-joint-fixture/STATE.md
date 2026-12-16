@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W7 next: grip change mid-corner (a patch, and a variant that switches the shape's friction), then W8 to W12 in DESIGN's order.
+W8 next: landing from a drop (0.1, 0.5, 2.0 m; constraint hertz and sub-steps), then W9 to W12 in DESIGN's order.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -60,6 +60,11 @@ W6 (bump), box car:
 - 0.20 m ridge at 6 m/s: the stop is not reached (travel 0.111 m of 0.2); the car is thrown up (hub 0.36 m, chassis 0.19 m), joint separation 0.012 m. At 15 m/s the stop is hit and held (0.201 m, no more than 3 cm over) but the joint is pulled 0.158 m off line, against the 3 cm asked; constraint hertz 60 to 480 changes nothing there (it is capped by the sub-step rate) and 8 sub-steps make it 0.2 m, so the cause is the size of the blow, not the softness; W8 and W9 sweep the settings.
 - Crossed ground, 2 m/s: lifting two corners by h leaves the others h/2 below the chassis's plane, and a wheel keeps load only while that is under the spring's sag (0.062 m): the 0.15 m slabs (0.075 m) unload a wheel completely, and even 0.08 m leaves the lightest wheel with 6% of its load (statically 35%). The DESIGN's 10% floor is not met; tilt is 2.0 and 3.3 degrees.
 
+W7 (grip change mid-corner), box car, 6.5 m/s and half a command:
+- Before the patch the car corners at 3.6 m/s2, 0.77 of the bicycle's 4.79 (DESIGN asked within 12%): at 61% of the friction limit the tyres creep sideways more than the bicycle has them, the lateral twin of W2's and W3's spin creep (W5.2 at 5 m/s was within 4%).
+- On the 0.4 patch (limit 3.06 m/s2) the lateral acceleration is 1.04 of the limit, the peak yaw rate 1.12 of the steady one, roll 2.1 degrees, peak angular velocity 0.70 rad/s: no spin, no energy from nowhere. Side-slip 1 s after the car leaves it is 1.6 degrees (bound 5).
+- Switching the ground shape's friction to 0.4 at 1 s while the car rolls takes hold at once: 3.37 m/s2 after against 3.06 for the limit and 3.68 before; Box3D reads the shape's friction each step, not the one a contact was made with. The proving ground may change materials at run time.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -71,7 +76,7 @@ W6 (bump), box car:
 - [ ] learning: suspension hertz acts on the joint's reduced mass (about the wheel mass), so body frequency needs the m_eff conversion (confirmed by W1: with the conversion the car stands on the spring theory's sag to 6e-6 and rings at 1.87 Hz, damping 0.69, for 2 Hz and 0.7 asked)
 - [ ] learning: wheel bodies need allow_fast_rotation, else spin clamps at 0.25 pi / dt (17.7 m/s for the 0.375 m wheel at 60 Hz; confirmed by W2.2: without the flag the car tops out at 16.9 m/s against the 17.67 predicted, with it the car passes 26 m/s)
 - [ ] learning: constraint_force on a wheel joint looks stale in b3GetWheelJointForce; take wheel load from contact manifolds
-- [ ] decision: tyre friction 0.78 with MIX_MULTIPLY (W3.4 passes: 3.13 m/s2 on a 0.4 patch against 3.06 predicted, where the default rule gives 4.84; still conditional on W7)
+- [ ] decision: tyre friction 0.78 with MIX_MULTIPLY (W3.4: 3.13 m/s2 on a 0.4 patch against 3.06 predicted, where the default rule gives 4.84; W7: the car on a 0.4 patch holds 1.04 of its limit without spinning)
 - [ ] decision: wheel and chassis separated by collide_connected = false, no group filter
 - [ ] backlog: slip-angle sweep for a progressive grip curve (S5a)
 - [ ] backlog: tilted or three-wheel landings and rollover (S5b)
@@ -87,6 +92,8 @@ W6 (bump), box car:
 - [ ] learning: Ackermann geometry is not measurable against parallel steering at a gentle corner on joint wheels (curvature -3.6% against +2.1% of the bicycle's); choose it for the look and for the limit, not for the gentle corner.
 - [ ] learning: independent 2 Hz corner springs on a rigid chassis cannot hold four wheels on crossed ground: a wheel unloads once the plane's miss at it exceeds the spring's sag (0.062 m); the real 4x4's solid axles articulate to 0.4 m instead, so S2/S3 should not size the 4x4's travel from the box car's corners.
 - [ ] learning: a wheel joint is pulled 0.16 to 0.20 m off its line when a wheel is struck at 15 m/s by a 0.2 m ridge, whatever the constraint hertz; the soft hold is capped by the sub-step rate, so only sub-steps or speed limits protect it (W8, W9).
+- [ ] learning: a shape's friction can be changed while a car is on it (set_friction): the next step's contacts use the new value, so the proving ground may switch materials at run time.
+- [ ] learning: at 61% of its friction limit the box car corners 23% short of the kinematic bicycle (W7), against 4% short at 36% (W5): the joint-wheel car understeers progressively before the limit, which is a grip curve the design did not ask for and S5a may keep.
 
 ## Log
 - 2026-12-16 initialized
@@ -99,3 +106,4 @@ W6 (bump), box car:
 - 2026-12-16 W3 passes: locked, pedal, handbrake and patch braking within their bounds; the mixing decision stands on W3.4
 - 2026-12-16 W5 passes with two departures from DESIGN: the limit turn's window moves to [1, 2] s and its speed-loss bound is recorded as a finding
 - 2026-12-16 W6 passes with its bounds revised where the design's predictions did not hold; findings recorded
+- 2026-12-16 W7 passes: a patch takes the car wide by its limit with no spin; the material switch takes hold; the approach corner is a finding
