@@ -341,8 +341,8 @@ struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear
 // A stop's course: the time and the path to rest, whether either axle locked at any step, whether any step
 // was taken as the engine-off integral because the pedal alone saturated both axles (`by_pedal`, see
 // `try_stop`), and the largest residual of the steps' force balance (m/s2: how far the deceleration found is
-// from balancing the forces).
-struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool, by_pedal: bool, residual: f32 }
+// from balancing the forces), and the steps it took.
+struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool, by_pedal: bool, residual: f32, steps: i64 }
 
 // What the tyres give at one deceleration `a`, and the lock state they imply, when engine braking holds the
 // two axles back with `engine_front` and `engine_rear` of torque. Each axle's brake demand is
@@ -420,7 +420,8 @@ fn settle(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Settled {
     return Settled { a: a, front_locked: b.front_locked, rear_locked: b.rear_locked, residual: (b.force + drag) / m - a };
 }
 
-// A car braked from `speed` with `s`, step by step, by G6's force balance, solved once a step. The air pulls
+// A car braked from `speed` with `s`, step by step, by G6's force balance, solved once a step, and a second time on
+// the pedal alone at a step where the engine is on and an axle is over its grip (the saturated path). The air pulls
 // outside the tyres, whether or not the wheels lock. This is the checked entry point for ordinary callers: a
 // stop the reference does not cover, or that does not come to rest, aborts with `try_stop`'s message, so a
 // rejected stop can never be read as a distance of nothing. A caller that expects a rejection (the rejection
@@ -450,11 +451,17 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
 // not have locked at), so a quasi-static reference has no unique answer there, and a balance with the
 // engine's torque made to follow the lock state has no root or two.
 fn try_stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
-    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, by_pedal: false, residual: 0.0 };
+    return try_stop_within(r, gravity, s, speed, MAX_STEPS);
+}
+
+// `try_stop` with the steps it may take given, so that a stop that comes to rest on the last of them can be tried
+// without a run of MAX_STEPS.
+fn try_stop_within(r: rig::Rig, gravity: f32, s: Stopping, speed: f32, budget: i64) -> Stop, u8[] {
+    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, by_pedal: false, residual: 0.0, steps: 0 };
     var v = speed;
     var pedal = s;
     pedal.braking = 0.0;
-    for _ in MAX_STEPS {
+    for _ in budget {
         guard v > STOPPED else { return out, ""; }
         var lock = settle(r, gravity, s, v);
         if s.braking > 0.0 && (lock.front_locked || lock.rear_locked) {
@@ -473,8 +480,11 @@ fn try_stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
         out.distance += v * STEP - 0.5 * lock.a * STEP * STEP;
         v -= lock.a * STEP;
         out.time += STEP;
+        out.steps++;
     }
-    return out, str("theory::stop: no rest within ", MAX_STEPS, " steps (", out.time, " s), at ", v, " m/s");
+    // A stop that came to rest on the last permitted step is a stop: the top of the loop is where rest is read.
+    guard v > STOPPED else { return out, ""; }
+    return out, str("theory::stop: no rest within ", budget, " steps (", out.time, " s), at ", v, " m/s");
 }
 
 // The most force, in N at the tyres, the rig's centre coupling can move from one axle to the other: its torque

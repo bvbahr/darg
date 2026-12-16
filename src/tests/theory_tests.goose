@@ -502,6 +502,14 @@ fn checked_and_fallible(r: rig::Rig) {
     let _, err = theory::try_stop(r, GRAVITY, coasting, 100.0);
     harness::check("theory: a stop that does not rest within MAX_STEPS is an error", err.len > 0);
     harness::check("theory: ... which says so", find(err, "no rest within") >= 0);
+    // A stop that rests on the last step it is given is a stop, and one step fewer is not: 20 m/s in no air, from
+    // a budget no stop needs, takes some steps; a budget of exactly that many accepts it, one fewer refuses it.
+    let whole, whole_err = theory::try_stop_within(r, GRAVITY, coasting, 5.0, 100000);
+    harness::check("theory: a stop's steps are counted", whole_err.len == 0 && whole.steps > 1);
+    let exact, exact_err = theory::try_stop_within(r, GRAVITY, coasting, 5.0, whole.steps);
+    harness::check(str("theory: a stop that rests on the last permitted step is accepted: ", exact_err), exact_err.len == 0 && exact.steps == whole.steps);
+    let _, short_err = theory::try_stop_within(r, GRAVITY, coasting, 5.0, whole.steps - 1);
+    harness::check("theory: one step fewer is exhaustion", find(short_err, "no rest within") >= 0);
     let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
     let s = skelly_stopping(dry, 5000.0);
     harness::check("theory: stop returns try_stop's course", theory::stop(r, GRAVITY, s, ROAD_SPEED).distance == accepted(r, s, ROAD_SPEED).distance);
