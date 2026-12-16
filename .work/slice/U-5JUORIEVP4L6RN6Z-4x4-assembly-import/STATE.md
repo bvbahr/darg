@@ -5,10 +5,10 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - A skelly-assets release is pinned by tag and digest (manifest and every needed pack archive) and fetched into a digest-keyed cache outside the repo
+  - A skelly-assets release and skelly's vehicle content are pinned by tag or commit and digest, fetched into a digest-keyed cache outside the repo, and a skelly commit built on another release is refused
   - A headless test loads the classic 4x4 from its placements through a GLB reader limited to the exporter's subset, and malformed input is refused with a clear error
-  - Mass, centre and inertia are aggregated from the placed parts (mirroring handled, spare excluded, wheels separate) and agree with skelly-assets' mass tool within a stated tolerance
-  - Wheel radius is derived from the export, and each driving value the export lacks is listed as upstream or darg tuning
+  - Mass, centre and inertia are assembled by skelly's rule (mirroring handled, spare kept as chassis kit, road wheels separate) and match a golden taken from skelly's own `assembledVehicle` at the pin within a stated tolerance
+  - Wheel radius is derived from the export, and the driving values are read from skelly's content into a typed vehicle; the values skelly keeps only as code constants are darg tuning content that cites them
   - The assembled 4x4 is drawn in an orbit view, and a software-Vulkan render smoke test runs in CI
 ---
 
@@ -26,7 +26,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-DESIGN.md is reworked from skelly origin/main. Implementation waits on the lead recording the two pin decisions and the owner's answer on the dry 1687.0 kg mass (DESIGN, open question 1). The success criteria above still speak of an upstream mass tool and of listing missing driving values; the lead updates them to skelly's `assembledVehicle` golden and to DESIGN's table.
+Code waits on S1 (PR #1) merging: then implement DESIGN.md (pins and fetch first, then GLB reader, assembly golden, orbit view).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -39,8 +39,8 @@ DESIGN.md is reworked from skelly origin/main. Implementation waits on the lead 
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] decision: pin skelly-assets by tag, commit and the sha256 of manifest.json and each pack archive in a darg pin file (the manifest holds no file hashes); v0.19.0 / c371682c; fetch, verify and extract run outside Goose (no hash, gunzip or spawn in its stdlib) into a digest-keyed cache under /scratch locally
-- [ ] decision: pin skelly's vehicle content beside the release, amending D-QK4BZOW25UVCVYZ7 (which names only the skelly-assets release) to "pinned skelly-assets release and the skelly content built on it": a darg pin file adds `roobie/skelly` commit 2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5 with the sha256 of `packages/mods/skelly.ground-vehicles/vehicles.json` (4a29863b...) and of `tools/skelly-assets/release.json` (5cdfec31...), both fetched by raw URL at that commit outside Goose into the digest-keyed cache and never committed; the fetch step refuses a skelly commit whose `release.json` tag, commit or archive digests differ from darg's skelly-assets pin, and the loader refuses a part whose `vehicles.json` model parts or blueprint `at`/`part`/`mirror` differ from the release's sidecar and placements (all equal today); licence: skelly is EUPL-1.2 like darg, the numbers inside derive from CC-BY-NC-SA-4.0 assets, so published builds carry the release credits (D-JO7PNQYUUANSDMVD)
-- [ ] decision: the assembly is skelly's: the blueprint's 71 fittings plus the stowed spare as rigid chassis kit (owner), four road wheels separate; it weighs skelly's 1687.0 kg dry (the six liquid sites, 98.0 kg, are vessel contents), not the 1785.0 kg kerb weight of the release's tool (owner to confirm)
+- [x] decision (D-VI6GHHVTED4CSCEW): pin skelly's vehicle content beside the release, amending D-QK4BZOW25UVCVYZ7 (which names only the skelly-assets release) to "pinned skelly-assets release and the skelly content built on it": a darg pin file adds `roobie/skelly` commit 2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5 with the sha256 of `packages/mods/skelly.ground-vehicles/vehicles.json` (4a29863b...) and of `tools/skelly-assets/release.json` (5cdfec31...), both fetched by raw URL at that commit outside Goose into the digest-keyed cache and never committed; the fetch step refuses a skelly commit whose `release.json` tag, commit or archive digests differ from darg's skelly-assets pin, and the loader refuses a part whose `vehicles.json` model parts or blueprint `at`/`part`/`mirror` differ from the release's sidecar and placements (all equal today); licence: skelly is EUPL-1.2 like darg, the numbers inside derive from CC-BY-NC-SA-4.0 assets, so published builds carry the release credits (D-JO7PNQYUUANSDMVD)
+- [ ] decision: the assembly is skelly's: the blueprint's 71 fittings plus the stowed spare as rigid chassis kit (owner), four road wheels separate; it weighs skelly's 1687.0 kg dry (the six liquid sites, 98.0 kg, are vessel contents), not the 1785.0 kg kerb weight of the release's tool (D-VI6GHHVTED4CSCEW follows skelly's dry build)
 - [ ] decision: darg takes mass, centre and inertia by skelly's `assembledVehicle` rule (each part's mass spread over its boxes by volume, cuboid plus parallel-axis about the build centre, diagonal only), 3068 / 3206 / 655 kg m2 whole and 2879 / 2972 / 582 for the chassis without road wheels; it is 2 to 6 % above darg's earlier re-centred box method and the mesh integral, which is within the method's few-percent limit, and is golden-tested against skelly's own code at the pin
 - [ ] decision: S4's driving values are read from skelly's part `vehicle` blocks (roles, ratios, torques, brakes, tyre grip, suspension kind), and only the steering lock (0.5 rad), spring (2 Hz, ratio 0.7) and drag, which skelly keeps as drive-spike constants, are darg tuning that cites them
 - [ ] learning: the export is an assembly: 77 placements sites (key `part`, not `model`), 62 models in one pack, sidecar parts hold massKg, centreOfMass and axis-aligned boxes (no inertia, no hull); every GLB body node carries a -90 degree y rotation that must be applied to match the sidecar frame
@@ -60,3 +60,4 @@ DESIGN.md is reworked from skelly origin/main. Implementation waits on the lead 
 - 2026-12-16 research: v0.19.0 fetched under /scratch, 62 GLBs surveyed, mass and inertia aggregated against upstream's tool, DESIGN.md filled
 - 2026-12-16 Owner (s2-import sheet): spare keeps its mass and collision on the chassis, only four wheels roll; inertia and driving values come from skelly, whose main has them (vehicles.json in skelly.ground-vehicles, items schema, driveSpike carModel's assembled inertia), so the gap list and the inertia method are to be redone from there.
 - 2026-12-16 redesign: read skelly origin/main 2fef84e1 and skelly-assets origin/main through git; DESIGN.md now takes the driving values and inertia from skelly's vehicles.json and `assembledVehicle` (skelly figure 3068 / 3206 / 655 whole, 2879 / 2972 / 582 chassis, 1687.0 kg dry), adds the skelly content pin, and lists what skelly still lacks
+- 2026-12-16 lead: recorded D-VI6GHHVTED4CSCEW (skelly-assets release plus skelly content, superseding D-QK4BZOW25UVCVYZ7); criteria now name skelly's assembledVehicle golden and the typed driving values; the 4x4 weighs skelly's dry 1687.0 kg
