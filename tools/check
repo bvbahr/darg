@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The static checks every commit, push and pull request must pass (D-VYHUNOROGJHUMLAJ): the same four in
+# The static checks every commit, push and pull request must pass (D-VYHUNOROGJHUMLAJ): the same checks in
 # the hooks and in CI. dp check is not among them: it runs in the hooks only (D-WO4W2ON33AWJCDHG).
 set -euo pipefail
 shopt -s inherit_errexit
@@ -9,5 +9,8 @@ cd "$repo"
 
 tools/pomar check src --deny-warnings
 tools/pomar fmt src --check
-tools/reuse lint --quiet
+tools/pomar check physics --deny-warnings
+tools/pomar fmt physics --check
+# The submodule Box3D is a checkout of its own, which plain `reuse lint` does not read.
+tools/reuse --include-submodules lint --quiet
 tools/check-imports

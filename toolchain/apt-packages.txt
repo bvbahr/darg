@@ -23,6 +23,10 @@ libgl1
 libgl1-mesa-dri
 # tools/frames-to-media turns captured frames into PNG and GIF.
 python3-pil
-# tools/test-hooks makes throwaway clones to push from. CI installs it after the checkout, which so stays a
-# plain download.
+# git: tools/test-hooks makes throwaway clones to push from, and physics/box3d.sh checks out the Box3D submodule
+# (CI installs it before the checkout too, which needs it to fetch submodules).
 git
+# physics/box3d.sh builds Box3D, a submodule, with CMake; its CMakeLists declares C and C++, so g++ and make come too.
+cmake
+g++
+make

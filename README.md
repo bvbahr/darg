@@ -11,16 +11,17 @@ Linux only, for now, on Debian 13 or the like.
 
 ## Build, run and test
 
-You need `git`, `curl`, `python3` with `venv`, a C compiler, SDL3 3.2.10 or later with its headers, and OpenGL 3.3 core or later. Headless runs need Xvfb and Mesa, and captures need Pillow.
+You need `git`, `curl`, `python3` with `venv`, a C compiler, `cmake` and a C++ compiler (for Box3D), SDL3 3.2.10 or later with its headers, and OpenGL 3.3 core or later. Headless runs need Xvfb and Mesa, and captures need Pillow.
 
 ```sh
 tools/install-packages    # the system packages on Debian 13 (prints the sudo command when you are not root)
 git config extensions.worktreeConfig true   # once per clone, so each worktree can run its own hooks
 tools/install-hooks       # once per worktree: pre-commit and pre-push run the checks and dp check
-tools/check               # type-check with warnings denied, format, licences, simulation imports
+tools/check               # type-check with warnings denied, format, licences (the Box3D submodule too), simulation imports
 tools/test-check-imports  # the import check against fixtures that try to get round it
 tools/test-hooks          # install-hooks and pre-push on a throwaway clone
 tools/pomar test src      # the headless tests: CPU only, no display, no GPU
+physics/box3d.sh test     # build Box3D at its pinned revision and run the binding's proof against it
 tools/run                 # build and run darg from the checkout
 tools/smoke               # build and draw a few frames on a virtual display, as CI does
 tools/capture DIR         # a release build driven through a turn headless: stills, a clip and the poses, in DIR
@@ -35,6 +36,7 @@ Builds, caches and the fetched toolchain go under `/scratch/$USER/darg` when `/s
 ## Layout
 
 - `src/` is the pomar project. `src/sim/` is the fixed-step simulation, `src/content/` loads and validates the content it runs on, `src/input/` turns devices into commands, `src/render/` is the render contract everything is drawn through, `src/stage/` is what S1 draws with it, and `src/main.pmr` is the program and its loop.
+- `physics/` binds Box3D, the physics engine the Goose line also uses, to pomar through `extern`, with no C adapter: `box3d.pmr` is the binding and `box3d_test.pmr` its proof. Box3D itself is the submodule `physics/box3d`, pinned at the revision of the Goose line; `git clone --recurse-submodules`, or `git submodule update --init`, fetches it, and `physics/box3d.sh` builds it. Nothing in `src/` imports `physics/` yet.
 - `content/` holds the tuning, the controls and the scene, loaded and validated at start.
 - `toolchain/` pins the compiler, the licence linter and the system packages.
 - `tools/` holds the scripts the hooks, CI and developers all run; `.githooks/` and `.github/workflows/` call them.
