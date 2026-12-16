@@ -15,8 +15,8 @@ import tuning;
 
 let STEP_HZ = 60;
 // A frame of exactly two and a half steps, so no rounding decides the count.
-let TWO_AND_A_HALF_STEPS = 2.5 / 60.0;
-let THREE_QUARTERS_OF_A_STEP = 0.75 / 60.0;
+let TWO_AND_A_HALF_STEPS = 2.5 / STEP_HZ as f64;
+let THREE_QUARTERS_OF_A_STEP = 0.75 / STEP_HZ as f64;
 let TOLERANCE: f32 = 0.0001;
 
 fn run() {
@@ -60,8 +60,13 @@ fn bindings_merge_devices() {
     let halfway = bindings::to_command(bindings::Readings { stick_x: 0.6, .. }, input);
     harness::check("outside the deadzone the stick rescales from zero", abs(halfway.steer - 0.5) < TOLERANCE);
 
-    let both = bindings::to_command(bindings::Readings { forward: true, back: true, accelerate: 1.0, .. }, input);
-    harness::check("merged devices stay within the command's range", both.throttle <= 1.0 && both.throttle >= -1.0);
+    let both = bindings::to_command(bindings::Readings { forward: true, right: true, stick_x: 1.0, accelerate: 1.0, .. },
+                                    input);
+    harness::check("keys and gamepad pushing the same way stay within the command's range",
+                   both.throttle == 1.0 && both.steer == 1.0);
+    let both_back = bindings::to_command(bindings::Readings { back: true, left: true, stick_x: -1.0, brake: 1.0, .. },
+                                         input);
+    harness::check("and so they do pushing back and left", both_back.throttle == -1.0 && both_back.steer == -1.0);
 
     let brake = bindings::to_command(bindings::Readings { brake: 1.0, .. }, input);
     harness::check("the brake trigger reverses", brake.throttle == -1.0);

@@ -75,3 +75,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 the pre-commit hook checks a copy of what is staged, not the working tree
 - 2026-12-16 CI builds the windowed entry point with its system packages, as criterion 1 asks for a clean build on the runner
 - 2026-12-16 how far the ambient light leans to the sky's colour is content (light.sky_tint), not a constant in the shader
+- 2026-12-16 the tests mutate and simulate their own fixtures (src/tests/fixtures/) and only check that the shipped content loads; step counts come from the step rate; the determinism check compares whole quaternions, and the clamp check pushes keys and gamepad the same way

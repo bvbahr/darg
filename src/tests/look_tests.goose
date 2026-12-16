@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The look's content refused at load when malformed, and the follow camera's maths.
+// The look's content refused at load when malformed, and the follow camera's maths. Both use the
+// tests' own fixture; the shipped look is only checked to load.
 
 namespace look_tests;
 
@@ -10,19 +11,21 @@ import frame;
 import look;
 import mat;
 import math;
-import os;
 import physics;
+import tests.fixtures;
 import tests.harness;
 import vec;
 
-let LOOK_PATH = "content/look.json";
+let SHIPPED_PATH = "content/look.json";
 let TOLERANCE: f32 = 0.0001;
 
 fn run() {
-    var valid: u8[>..] = [];
-    guard read_file(LOOK_PATH, valid) else { abort(str("cannot read ", LOOK_PATH)); }
-    let l, err = look::read(LOOK_PATH);
-    harness::check("the shipped look loads", err.len == 0);
+    let _, shipped_err = look::read(SHIPPED_PATH);
+    harness::check("the shipped look loads", shipped_err.len == 0);
+
+    let valid = fixtures::text(fixtures::LOOK_PATH);
+    let l, err = look::load(valid);
+    harness::check("the fixture loads", err.len == 0);
 
     refuses(valid, "the camera sits on the subject", "\"distance\": 6.0", "\"distance\": 0.0",
             "camera.distance");

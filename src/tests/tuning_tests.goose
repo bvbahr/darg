@@ -1,23 +1,25 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// Bad tuning content is refused at load, with a message that names the key.
+// Bad tuning content is refused at load, with a message that names the key. The mutations are made
+// to the tests' own fixture; the shipped tuning is only checked to load.
 
 namespace tuning_tests;
 
-import os;
+import tests.fixtures;
 import tests.harness;
 import tuning;
 
-let TUNING_PATH = "content/tuning.json";
+let SHIPPED_PATH = "content/tuning.json";
 
 fn run() {
-    var valid: u8[>..] = [];
-    guard read_file(TUNING_PATH, valid) else { abort(str("cannot read ", TUNING_PATH)); }
+    let _, shipped_err = tuning::read(SHIPPED_PATH);
+    harness::check("the shipped tuning loads", shipped_err.len == 0);
 
-    let t, err = tuning::read(TUNING_PATH);
-    harness::check("the shipped tuning loads", err.len == 0);
-    harness::check("the shipped step rate is read", t.step_hz == 60);
+    let valid = fixtures::text(fixtures::TUNING_PATH);
+    let t, err = tuning::load(valid);
+    harness::check("the fixture loads", err.len == 0);
+    harness::check("the fixture's step rate is read", t.step_hz == 60);
 
     refuses(valid, "step_hz is zero", "\"step_hz\": 60", "\"step_hz\": 0", "step_hz");
     refuses(valid, "step_hz is not a whole number", "\"step_hz\": 60", "\"step_hz\": 60.5", "step_hz");
@@ -34,7 +36,7 @@ fn run() {
             "\"stick_deadzone\": 0.15, \"dead_zone\": 0.2", "dead_zone");
     refuses(valid, "the document is not JSON", "{", "[", "tuning:");
 
-    let missing, missing_err = tuning::read("content/no_such_tuning.json");
+    let _, missing_err = tuning::read("src/tests/fixtures/no_such_tuning.json");
     harness::check("a missing file is refused", missing_err.len > 0);
 }
 

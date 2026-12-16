@@ -10,19 +10,16 @@ import math;
 import tests.harness;
 import physics;
 import sim;
+import tests.fixtures;
 import tuning;
 
-let TUNING_PATH = "content/tuning.json";
 // The box lands from its spawn height with a little sideways settling; a centimetre is still "put".
 let SETTLE_TOLERANCE: f32 = 0.01;
 // A push along one axis may bleed this fraction of its travel into the other.
 let CROSS_AXIS_SHARE: f32 = 0.01;
-let SECOND_OF_STEPS = 60;
 
 fn run() {
-    let t, err = tuning::read(TUNING_PATH);
-    guard err.len == 0 else { abort(err); }
-
+    let t = fixtures::read_tuning();
     ticks_advance_time_exactly(t);
     idle_box_stays_put(t);
     throttle_pushes_forward(t);
@@ -43,7 +40,7 @@ fn ticks_advance_time_exactly(t: tuning::Tuning) {
 fn idle_box_stays_put(t: tuning::Tuning) {
     var s = sim::create(t);
     defer sim::destroy(s);
-    for _ in 2 * SECOND_OF_STEPS { sim::step(s, command::IDLE); }
+    for _ in 2 * t.step_hz { sim::step(s, command::IDLE); }
     let p = s.box_pose.current.p;
     harness::check("an idle box does not slide", abs(p.x - t.box.spawn.x) < SETTLE_TOLERANCE
                                                && abs(p.z - t.box.spawn.z) < SETTLE_TOLERANCE);
@@ -53,7 +50,7 @@ fn idle_box_stays_put(t: tuning::Tuning) {
 fn throttle_pushes_forward(t: tuning::Tuning) {
     var s = sim::create(t);
     defer sim::destroy(s);
-    for _ in SECOND_OF_STEPS { sim::step(s, command::Command { throttle: 1.0, steer: 0.0 }); }
+    for _ in t.step_hz { sim::step(s, command::Command { throttle: 1.0, steer: 0.0 }); }
     let p = s.box_pose.current.p;
     harness::check("full throttle moves the box forward, along +z", p.z > t.box.spawn.z + 0.1);
     harness::check("full throttle does not move it sideways",
@@ -63,7 +60,7 @@ fn throttle_pushes_forward(t: tuning::Tuning) {
 fn steer_pushes_right(t: tuning::Tuning) {
     var s = sim::create(t);
     defer sim::destroy(s);
-    for _ in SECOND_OF_STEPS { sim::step(s, command::Command { throttle: 0.0, steer: 1.0 }); }
+    for _ in t.step_hz { sim::step(s, command::Command { throttle: 0.0, steer: 1.0 }); }
     let p = s.box_pose.current.p;
     harness::check("full steer moves the box right, along -x", p.x < t.box.spawn.x - 0.1);
 }
@@ -74,7 +71,7 @@ fn out_of_range_commands_are_clamped(t: tuning::Tuning) {
     defer sim::destroy(full);
     var over = sim::create(t);
     defer sim::destroy(over);
-    for _ in SECOND_OF_STEPS {
+    for _ in t.step_hz {
         sim::step(full, command::Command { throttle: 1.0, steer: 0.0 });
         sim::step(over, command::Command { throttle: 50.0, steer: 0.0 });
     }
@@ -86,7 +83,7 @@ fn same_commands_give_the_same_world(t: tuning::Tuning) {
     defer sim::destroy(a);
     var b = sim::create(t);
     defer sim::destroy(b);
-    for i in SECOND_OF_STEPS {
+    for i in t.step_hz {
         let c = command::Command { throttle: if i % 7 < 3 { 1.0 } else { 0.0 }, steer: 0.5 };
         sim::step(a, c);
         sim::step(b, c);
@@ -94,7 +91,8 @@ fn same_commands_give_the_same_world(t: tuning::Tuning) {
     let pa = a.box_pose.current;
     let pb = b.box_pose.current;
     harness::check("two runs of the same commands end at the same pose",
-                   pa.p.x == pb.p.x && pa.p.y == pb.p.y && pa.p.z == pb.p.z && pa.q.w == pb.q.w);
+                   pa.p.x == pb.p.x && pa.p.y == pb.p.y && pa.p.z == pb.p.z
+                   && pa.q.x == pb.q.x && pa.q.y == pb.q.y && pa.q.z == pb.q.z && pa.q.w == pb.q.w);
 }
 
 fn poses_follow_steps(t: tuning::Tuning) {
