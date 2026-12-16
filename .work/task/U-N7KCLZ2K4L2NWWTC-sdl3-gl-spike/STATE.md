@@ -29,11 +29,11 @@ Owner runs the release binary on a real display (requirements under Evidence). T
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
-Links (session scratchpad on gpc21, cleared on reboot):
-- stills, clip, logs: http://10.11.1.21:8766/_/s/636r37yopr
-- clip (240 frames at a fixed 60 Hz step, every 4th, 4 s): http://10.11.1.21:8766/_/s/nxq2uijeix
-- release binary facts (file, ldd, NEEDED, glibc and SDL symbols, sha256): http://10.11.1.21:8766/_/s/xgpqsufvlv
-- pomar probes (line-leading operators, a 3.4-only SDL call, reproducibility): http://10.11.1.21:8766/_/s/ecqtqur5bs
+Links (darg's dert shelf, gpc21:/opt/coding/share/darg/sdl3-gl-spike):
+- stills, clip, logs: http://10.11.1.21:8766/_/s/mygh2igu6v
+- clip (240 frames at a fixed 60 Hz step, every 4th, 4 s): http://10.11.1.21:8766/_/s/hh73e4npnh
+- release binary facts (file, ldd, NEEDED, glibc and SDL symbols, sha256): http://10.11.1.21:8766/_/s/7wrtzc7v45
+- pomar probes (line-leading operators, a 3.4-only SDL call, reproducibility): http://10.11.1.21:8766/_/s/j35ev47tfu
 
 Pins:
 - pomar v0.1.0, `gh release download v0.1.0 -R bbodi/pomarlang -p 'pomar-0.1.0-linux-x64.tar.gz' -p SHA256SUMS.txt`, `sha256sum -c --ignore-missing SHA256SUMS.txt` OK (96cd995a…3a99), unpacked to /scratch/agent2/darg/sdl3-gl-spike/toolchain.
