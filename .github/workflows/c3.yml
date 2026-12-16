@@ -1,0 +1,78 @@
+# The C3 line's own CI: every pull request into c3 runs the checks and the headless tests, builds the windowed
+# program against libSDL3 3.2.10 and draws a few frames of it on a virtual display, in a Debian 13 container so that
+# SDL3 is the line's minimum (D-7BBKXTFJTUQJVHSQ). dp check is not here, as dev-proc is not on GitHub's runners; it
+# runs in the local pre-commit hook.
+name: c3
+
+on:
+  pull_request:
+    branches: [c3]
+
+# A newer push to the same pull request makes the running job's answer stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  c3:
+    name: Checks, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt.
+      image: debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    env:
+      # A job-level variable cannot use the runner context, so DARG_BUILD is exported in the first step.
+      # mise's github backend downloads the pinned compiler with this token, which lifts the anonymous API limit.
+      GITHUB_TOKEN: ${{ github.token }}
+      # A libSDL3 other than the line's minimum fails the SDL3 check instead of passing on its record alone.
+      DARG_REQUIRE_MINIMUM_SDL3: "1"
+    steps:
+      - name: Point the build directory at the runner's temp
+        run: echo "DARG_BUILD=$RUNNER_TEMP/darg" >> "$GITHUB_ENV"
+
+      # The container has no git, so without it the checkout below downloads an archive, not a clone.
+      - name: Install git for the checkout
+        run: apt-get update && apt-get install --yes --no-install-recommends git ca-certificates
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory '*'
+
+      - name: Install the system packages
+        run: mise-tasks/install-packages
+
+      # mise is fetched by version and verified against the release's published checksum, as the compiler is
+      # through mise.lock.
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.12.6
+          MISE_SHA256: 073b574ef96a105ce36b0a7cfd714f5f2030b4da6639a5189e08cf95d32377a8
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/mise.tar.gz" \
+            "https://github.com/jdx/mise/releases/download/$MISE_VERSION/mise-$MISE_VERSION-linux-x64.tar.gz"
+          echo "$MISE_SHA256  $RUNNER_TEMP/mise.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/mise.tar.gz" --directory /opt
+          echo /opt/mise/bin >> "$GITHUB_PATH"
+
+      - name: Install the pinned tools
+        run: mise trust && mise install
+
+      - name: Checks
+        run: mise run check
+
+      - name: Headless tests
+        run: env -u DISPLAY mise run test
+
+      # Links against libSDL3 3.2.10, so a call to a function it lacks fails here too.
+      - name: Build the windowed program
+        run: mise run build
+
+      # Opens the window on a virtual display, draws frames through Mesa's software renderer and reads one back, so
+      # the GL context, the shaders, the content and the shutdown are proved on every pull request.
+      - name: Draw a few frames headless
+        run: mise run smoke

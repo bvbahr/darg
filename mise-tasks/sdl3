@@ -97,8 +97,12 @@ def check(paths) -> int:
     try:
         version, symbols = installed()
     except (OSError, subprocess.CalledProcessError):
-        print("sdl3: no libSDL3 to check the record against (pkg-config finds none)", file=sys.stderr)
-        return 1 if failed else 0
+        version, symbols = None, set()
+    # CI sets the variable, so a job whose libSDL3 is not the minimum (or is missing) fails instead of passing on
+    # the record alone; on a developer's host another version only costs the comparison.
+    if os.environ.get("DARG_REQUIRE_MINIMUM_SDL3") == "1" and version != minimum():
+        print(f"sdl3: libSDL3 is {version or 'not found'}, and the line's minimum {minimum()} is required here")
+        failed += 1
     if version == minimum() and symbols != known:
         print(f"sdl3: the record differs from libSDL3 {version}: run `mise run sdl3 --record` and review the change")
         failed += 1

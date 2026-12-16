@@ -6,13 +6,15 @@ shopt -s inherit_errexit
 mise install
 git config core.hooksPath .githooks
 
-# A windowed build of SDL needs these; headless runs and the checks do not.
-mapfile -t wanted < <(grep -v '^#' toolchain/apt-packages.txt)
+# The window and the SDL3 check need these; the headless tests need none.
+mapfile -t wanted < <(grep --invert-match --regexp '^#' --regexp '^$' toolchain/apt-packages.txt)
 missing=()
 for package in "${wanted[@]}"; do
-    dpkg -s "$package" > /dev/null 2>&1 || missing+=("$package")
+    # A locked package is name=version; dpkg knows the name, and the lock is checked against its version.
+    installed=$(dpkg-query --show --showformat='${Version}' "${package%%=*}" 2> /dev/null || true)
+    if [[ -z $installed || ($package == *=* && $installed != "${package#*=}") ]]; then missing+=("$package"); fi
 done
 if ((${#missing[@]})); then
-    echo "A windowed build may need these system packages (a provisional list); setup does not use sudo, so run:"
-    echo "  sudo apt install ${missing[*]}"
+    echo "Missing or of another version: ${missing[*]}"
+    echo "setup does not use sudo, so run: mise run install-packages"
 fi

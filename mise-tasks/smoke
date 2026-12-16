@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+#MISE description="Run the windowed game on a virtual display for a few frames and read the frame back; fails on a blank or black window"
+"""Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
+frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
+DARG_OUT/smoke. The frame must show the sky above the horizon, ground below it and the body between them, each a
+different colour, so a blank, black or missing window fails.
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(os.environ["DARG_OUT"])
+SHOTS = OUT / "smoke"
+FRAMES = "240"
+
+
+def main():
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    bmp = SHOTS / "frame.bmp"
+    bmp.unlink(missing_ok=True)
+    environment = {**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"}
+    subprocess.run(
+        ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", str(OUT / "bin" / "darg"), "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp)],
+        check=True,
+        env=environment,
+        timeout=120,
+    )
+    image = Image.open(bmp).convert("RGB")
+    image.save(SHOTS / "frame.png")
+    width, height = image.size
+    sky, ground, body = image.getpixel((width // 2, 10)), image.getpixel((width // 2, height - 10)), image.getpixel((width // 2, height // 2 - 20))
+    if len({sky, ground, body}) != 3:
+        print(f"smoke: the frame is not sky, ground and body: {sky} {ground} {body} (see {SHOTS / 'frame.png'})")
+        return 1
+    print(f"smoke: drew {FRAMES} frames; sky {sky}, ground {ground}, body {body}")
+    return 0
+
+
+sys.exit(main())
