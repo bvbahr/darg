@@ -255,6 +255,13 @@ The inventory above, the constructor's steps, the binding list and the settings'
 ## Owner questions
 Each is a point where the Goose and pomar lines took different paths that W meets and that parity does not already settle, or one only the owner can place. None is decided here, and no option is a default (D-5JO7DWGY6YPT64RZ). Each option states its cost. The sheet is c3-w-questions on the dert shelf (STATE's Next names it).
 
+**Rulings (2026-12-16, the owner, each the first option listed):** 1a, 2a, 3b, 4a, 5a.
+- 1a: the world settings (sub-steps, workers) live in content/tuning.json. Every "or the constants module under 1c" in this design is void, and the content loader refuses the invalid counts.
+- 2a: the box car keeps Goose's tub and test-only fender probes.
+- 3b: the squat and dive prediction uses the whole car's `M h / L`.
+- 4a: W3.2's rear-margin prediction takes the wheel's spin-down torque off the pedal torque.
+- 5a: S4 carries W2.4 with the 4x4's drivetrain, as a mandatory gate.
+
 Settled elsewhere, so not asked:
 - the binding's surface, by the PLAN's boundary (Approach);
 - the measurement divergences, by parity ("Settled by parity").
