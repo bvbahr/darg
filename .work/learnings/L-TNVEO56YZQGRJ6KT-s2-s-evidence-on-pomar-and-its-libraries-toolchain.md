@@ -23,7 +23,7 @@ Toolchain
 
 Friction
 - pomar: names are package-wide, so shared test setup needs a module of its own, and a test of X cannot import a module that imports X; the first error batch stops further checks, so fixes arrive in waves. Most other slips are compile errors that name the fix, already recorded in L-AW2FYPJ4AN6OMJFC; a line starting with an operator is a silent hazard (L-L4QOBY5Y7ZUK4JIV). A wholesale rewrite of a test file's tail once dropped tests, which a diff of the test list would have shown.
-- Review rounds: most were facts read once (L-DQOAUKJRYRUWI3BL), not language trouble. A test that skips when a file is absent must not skip when the path is of the wrong kind; only absence is offline.
+- Review rounds: in #12 and #16 they were mostly facts read once (L-DQOAUKJRYRUWI3BL), not language trouble. #22's six rounds were binding work apart from that: mass arithmetic, shape coverage and fixture enforcement (FFI, below).
 
 FFI
 - Box3D: its mass update semantics are L-TZDGHK2MIBRSVCAG. The chassis hand-off needed no new binding call, but the binding itself changed substantially during review (a checked mass setter, a step-for-step replay of Box3D's mass update, exact inertia checks), per D-PQ5SAHZVM73KPKU7.

@@ -25,4 +25,4 @@ The whole-build row of skelly's golden spreads each part's mass by part, so it c
 
 ## Consequences
 - S4 builds its bodies from this partition; the 742 chassis boxes are its to measure.
-- The Box3D read-back of the chassis equals the assembly's figures (D-PQ5SAHZVM73KPKU7 keeps the override from being replaced).
+- The Box3D read-back of the chassis equals the assembly's figures because every shape is added with the mass update disabled; one added with it on would replace the override (L-TZDGHK2MIBRSVCAG, shown in src/assets/pack_test.pmr).

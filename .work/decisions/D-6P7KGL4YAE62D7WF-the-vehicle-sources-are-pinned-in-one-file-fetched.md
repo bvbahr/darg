@@ -3,6 +3,7 @@ status: accepted
 date: 2026-12-16
 read_if:
   - you bump the skelly-assets or skelly pin
+  - you write an asset test that skips when the pack is not fetched
   - you change where a vehicle file is downloaded, verified or read
 refs:
   - toolchain/vehicle-sources.json
@@ -27,4 +28,5 @@ Two verifiers would be one too many, and the toolchain's fetch runs before pomar
 ## Consequences
 - A pin bump is a change of its own, with the golden regenerated (D-ZGDPJIVDXUXGOJBF keeps both lines on the same pins).
 - Digests are verified at fetch, where a cache hit is verified again under the lock so a restored CI cache is no more trusted. Runtime loading reads the cache by name and does not re-verify, and the agreement of release.json with the pin is a test, not a load step.
+- A test that skips offline skips only when a fetched file is absent; a path of the wrong kind fails, so a bad cache cannot pass as offline.
 - Readers under src/content take bytes; the cache lookup lives outside it.
