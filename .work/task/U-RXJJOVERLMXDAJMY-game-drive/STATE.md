@@ -52,6 +52,7 @@ TODO
 - Review round 1: placement resolved before the first step's command (pilot_test, both placements, held and released, 4-step frame); presses never taken under a script; orbit framebuffer test moves the car; wheel parts' composition tested with signed steering; whole 44.7 MB load overwritten, chassis left borrowed fails it; real-pack fittings test in src/assets; -start and -handbrake options tested. Checks: mise run check 0, mise run test 918 passed 0 failed, mise run smoke 6 passed.
 - Review round 2: orbit framebuffer test asserts the moved car's centre at the viewport middle and the launch centre apart; distinct wheel poses at a nonzero wheel index; pending press carried through zero-step and one-step frames; camera placement at one step. mise run check 0, tests 919 passed 0 failed, smoke 6 passed.
 - Review round 3: the orbit test asserts each opening shows the view it names and gates the projection checks on the opening. Harvested.
+- CI green on 658f11f; merged as 31b1595 (#64)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -71,3 +72,4 @@ TODO
 - 2026-12-16 game_test added; DERIVE_BYTES measured and tightened
 - 2026-12-16 Round 1 review fixes done
 - 2026-12-16 phase execute → finalize
+- 2026-12-16 astra round 4: ready after a learning trimmed to its reasons (658f11f); merged #64
