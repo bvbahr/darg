@@ -34,6 +34,7 @@ TODO: what is already true, what must stay true, resources available.
 - assets/session_test: reset reloads then recovers at rest and restart reloads then launches at 16.7 m/s on s5a_cruise_60 (new lock 0.45, ice 0.2 read back); refusals at a loader's value, unknown key, unknown surface id, unknown binding name, unknown start, changed vehicle, unbuildable world leave pose, speed, ticks, bindings, tuning unchanged; target-count change refused; generation holds 2x the shipped world. mise run test: 929 passed, 0 failed. Mutations: refusal keeping the press fails the refusal test; success dropping the press fails both pairing tests.
 - mutation: skipping the swap of the live generation on success fails the reset, restart and refusal session tests; restored.
 - astra round 1, 11 findings fixed, each with a test and a mutation: refusal arena 128 documents (test_a_refusal_quoting_the_longest_key...; 64 KB arena panics); offline skip of reloaded_by (9 pass offline, DARG_REQUIRE_VEHICLE_SOURCES=1 fails); effective_text runs the loaders (test_the_printed_tuning_is_refused_where_the_loaders_refuse_it); a course without surfaces.json is refused (test_a_course_that_leaves_out_the_surfaces_document_is_refused); reload frame counted at the new rate (test_a_reload_to_another_step_rate_counts_the_frame_at_the_new_rate); refusal matrix on both presses at s5a_cruise_60 comparing all five bodies' velocities, bindings and identity; rebinding the look button lets go of a held look (test_rebinding_the_look_button_lets_go_of_a_held_look); stage keeps only light, checker and sky; comments and PILLARS. mise run test 935 passed, also with DARG_REQUIRE_VEHICLE_SOURCES=1; smoke 6 passed.
+- round 2: effective_text validates and prints one snapshot (Source.snapshot; test + mutation), rate test at 11 ticks (mutation: old stepper fails), NoSurfaces asserts type, root parts path, surfaces.json; 936 tests pass
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,4 +57,6 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 Reload as a transaction (drive/session): a reset or restart builds the next generation (documents, override, bindings, course, rig, world, car) beside the live one and swaps only when whole; each refusal stage leaves the old world, car, bindings and content, and names the document and path. -tuning-override and -print-tuning wired into Options and main.
 - 2026-12-16 phase execute → finalize
 - 2026-12-16 phase finalize → execute
+- 2026-12-17 phase execute → finalize
+- 2026-12-17 phase finalize → execute
 - 2026-12-17 phase execute → finalize

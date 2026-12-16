@@ -108,7 +108,7 @@ let GRIP_SLABS = ["lane_dry", "lane_wet", "lane_loose", "lane_ice", "base"]
         let file = override_fixture::written(&mut allocator, "slide", text)
         let over = tuning_source::Override.read(&mut allocator, file) orelse err { panic("${err}") }
         override_fixture::removed(file)
-        let source = tuning_source::Source(folder = "content", over = some(over))
+        let source = tuning_source::Source(folder = "content", over = some(over), taken = none)
         let slid   = #alloc slid_on(&mut allocator, &source, case.slab, rate)
         let wanted = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * case.friction * GRAVITY)
         let before = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * case.was * GRAVITY)

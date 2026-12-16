@@ -94,11 +94,21 @@ pub fn Override.read(allocator: *mut mem::Allocator, file: Str) -> Override | Ov
 pub struct Source {
     pub folder: Str,
     pub over:   ?Override,
+    pub taken:  ?json::Value,   // the documents as one read of them left them (`Source.snapshot`), which are then read no more
 }
 
 // The content in `folder` as it is on disk.
 pub fn Source.of(folder: Str) -> Source {
-    return Source(folder = folder, over = none)
+    return Source(folder = folder, over = none, taken = none)
+}
+
+// The content `source` holds, every tuning document read once and kept: what is then read through the result is that one
+// read, whatever the files do after it, so what is checked and what is printed cannot differ. The course's other parts
+// are not kept, and are read where they are.
+// cost: every tuning document's text and parse, and a copy of it, in allocator
+pub fn Source.snapshot(source: *Source, allocator: *mut mem::Allocator) -> Source | SourceError {
+    let all = effective(source, mut allocator) orelse return
+    return Source(folder = source.folder, over = none, taken = some(all))
 }
 
 // The content in `folder` with the override in the file `file` laid on it, if there is one.
@@ -106,13 +116,16 @@ pub fn Source.of(folder: Str) -> Source {
 pub fn Source.open(allocator: *mut mem::Allocator, folder: Str, file: ?Str) -> Source | OverrideError {
     let path = file orelse return Source.of(folder)
     let over = Override.read(mut allocator, path) orelse return
-    return Source(folder = folder, over = some(over))
+    return Source(folder = folder, over = some(over), taken = none)
 }
 
 // The text of `document`, a path under the content folder: the file, or, where the override has the document,
 // the file's JSON with the override merged in, written as compact JSON.
 // cost: the file's text, and where it is overridden twice its parse and the merged text, in allocator
 pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> Str | SourceError {
+    if let kept = source.taken {
+        if let part = json::get(&kept, document) then return fmt(mut allocator, "${part}")
+    }
     let path = fmt(mut allocator, "${source.folder}/${document}")
     let base = documents::read_document(mut allocator, path) orelse return
     let over = source.over                                   orelse return base

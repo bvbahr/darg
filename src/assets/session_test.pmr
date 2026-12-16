@@ -267,8 +267,10 @@ enum Spoil {
 }
 
 // A reload to a world that steps at another rate takes the frame's steps at the new world's rate, and its stepper
-// interpolates from there: 12 ticks of a 144 Hz clock are 20 steps at 240 Hz and 5 at 60 Hz, and the 20 are not taken by
-// the world that steps 60 times a second, whose frame they would advance four times as far.
+// interpolates from there: 11 ticks of a 144 Hz clock are 18 steps and a third over at 240 Hz and 4 and 7/12 over at 60 Hz,
+// and the 18 are not taken by the world that steps 60 times a second, whose frame they would advance four times as far.
+let ELEVEN = 11
+
 #alloc fn test_a_reload_to_another_step_rate_counts_the_frame_at_the_new_rate() {
     let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -281,10 +283,10 @@ enum Spoil {
     }
     assert(drive.now.content.tuning.step_hz == 240)
     let mut old = session::counting(some(144), 240)
-    let was = mut old.advance_ticks(12)
-    assert(was == 20)
+    let was = mut old.advance_ticks(ELEVEN)
+    assert(was == 18 and abs(old.alpha() - 1.0 / 3.0) < 0.01, "at 240 Hz: 18 steps and a third of a step over")
     override_fixture::rewritten(file, "{\"tuning.json\": {\"step_hz\": 60}}")
-    let frame = session::Frame(frame_hz = some(144), ticks = 12, steps = old, taking = was)
+    let frame = session::Frame(frame_hz = some(144), ticks = ELEVEN, steps = old, taking = was)
     let taken = #alloc session::reloading(&mut drive, RESET, frame)
     override_fixture::removed(file)
     assert_at_the_new_rate(&drive, taken)
@@ -292,9 +294,10 @@ enum Spoil {
 
 fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     assert(taken.reloaded and drive.now.content.tuning.step_hz == 60, "the world steps at 60 Hz")
-    assert(taken.taking == 5, "the frame's 12 ticks are 5 steps at the new rate, not the 20 of the old")
+    assert(taken.taking == 4, "the frame's 11 ticks are 4 steps at the new rate, not the 18 of the old")
+    assert(abs(taken.steps.alpha() - 0.5833) < 0.01, "and 7/12 of a step over, which is not the old stepper's third")
     let mut expected = session::counting(some(144), 60)
-    let _ = mut expected.advance_ticks(12)
+    let _ = mut expected.advance_ticks(ELEVEN)
     assert(taken.steps.alpha() == expected.alpha(), "the new world blends from its own stepper")
     course_world::destroy(drive.now.world)
 }

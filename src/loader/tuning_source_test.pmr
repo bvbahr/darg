@@ -1,3 +1,4 @@
+import "std/os"
 import "content/vehicle_tuning"
 import "loader/override_fixture"
 
@@ -6,7 +7,7 @@ fn Source.overridden(allocator: *mut mem::Allocator, name: Str, text: Str) -> So
     let file = override_fixture::written(mut allocator, name, text)
     let over = Override.read(mut allocator, file) orelse err { panic("${err}") }
     override_fixture::removed(file)
-    return Source(folder = "content", over = some(over))
+    return Source(folder = "content", over = some(over), taken = none)
 }
 
 // The text an override that Override.read or a read refuses is refused with, the file removed.
@@ -20,9 +21,28 @@ fn refused_with(allocator: *mut mem::Allocator, name: Str, text: Str, document: 
 // The file's path, a bar and the refusal of reading `document` through the override in `file`.
 fn refusal(allocator: *mut mem::Allocator, file: Str, document: Str) -> Str {
     let over   = Override.read(mut allocator, file) orelse err { return fmt(mut allocator, "${file}|${err}") }
-    let source = Source(folder = "content", over = some(over))
+    let source = Source(folder = "content", over = some(over), taken = none)
     let _ = read(&source, mut allocator, document) orelse err { return fmt(mut allocator, "${file}|${err}") }
     panic("the override was accepted")
+}
+
+// A snapshot is one read of the documents: a file changed after it is read as it was, and a read of the live source
+// sees the change. What -print-tuning checks and what it prints are read through one snapshot, so they cannot differ; the
+// race itself, a file edited between two reads inside one call, cannot be made to happen by a test, which is why the test
+// is on the snapshot.
+#alloc fn test_a_snapshot_reads_the_documents_as_they_were_and_not_as_the_files_become() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = override_fixture::copied(&mut allocator, "snapshot")
+    let live   = Source.of(folder)
+    let kept   = Source.snapshot(&live, &mut allocator)             orelse err { panic("${err}") }
+    let before = read(&kept, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    override_fixture::spoiled(&mut allocator, folder, "vehicle_tuning.json", "\"lock_radians\": 0.5", "\"lock_radians\": 0.9")
+    let after = read(&kept, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    let now   = read(&live, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+    assert(after == before and before.contains("0.5"), "the snapshot is the read it took")
+    assert(now.contains("0.9"), "the live source reads the file as it is now")
 }
 
 #alloc fn test_without_an_override_a_document_is_its_file() {

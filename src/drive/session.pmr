@@ -258,7 +258,8 @@ pub #alloc fn reloading(drive: *mut Drive, pressed: bindings::Presses, frame: Fr
 pub #alloc fn effective_text(allocator: *mut mem::Allocator, request: Request) -> Str | Refused {
     let mut arena   = #alloc mem::Arena.create(generation_bytes(request.folder), name = "print")
     let mut scratch = mut arena.allocator()
-    let source  = tuning_source::Source.open(&mut scratch, request.folder, request.over)            orelse return
+    let live    = tuning_source::Source.open(&mut scratch, request.folder, request.over)            orelse return
+    let source  = tuning_source::Source.snapshot(&live, &mut scratch)                               orelse return
     let content = content_files::Content.load(&mut scratch, &source)                                orelse return
     let _ = devices::Bound.resolve(&mut scratch, content.controls, content.camera)                  orelse return
     let _ = course_files::load_course(&mut scratch, &source, content.camera.tuning.pitch_limit_deg) orelse return
