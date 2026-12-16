@@ -17,6 +17,7 @@ pub enum Why {
     NotStrings,
     WrongLength { want: int },
     OutOfRange { min: f64, max: f64 },
+    Rule { must: Str },   // a loader's own rule over a value read whole, such as a vector's length
 }
 
 // Prints as `document: section.key why`; the section is empty at the top of the document.
@@ -45,6 +46,7 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
         NotStrings   => mut w.put_str(" must be an array of strings")
         WrongLength  => write(mut w, " must have ${why.want} numbers")
         OutOfRange   => write(mut w, " must be from ${why.min} to ${why.max}")
+        Rule         => write(mut w, " must ${why.must}")
     }
 }
 
@@ -132,6 +134,11 @@ pub fn texts(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Array[
         mut out.push(mut allocator, word)
     }
     return out
+}
+
+// The refusal of the value under `key`, already read, for breaking a rule of the loader's: it `must` what.
+pub fn breaks(r: *Reader, key: Str, must: Str) -> Invalid {
+    return r.invalid(key, Why.Rule(must = must))
 }
 
 // Ends the read: a key the loader never asked for is an error, in the order the file has them.

@@ -47,6 +47,36 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(refusal(&mut arena, "\"tiles\": 4", "\"tiles\": 4.5") == "scene: ground.tiles must be an integer")
 }
 
+#alloc fn test_a_camera_straight_above_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.0, 5.0, 0.0]")
+    assert(message == "scene: camera.offset must lean off straight up or down")
+}
+
+#alloc fn test_a_camera_straight_below_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.05, -5.0, 0.0]")
+    assert(message == "scene: camera.offset must lean off straight up or down")
+}
+
+#alloc fn test_a_camera_on_the_stand_in_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "[0.0, 4.0, -10.0]", "[0.0, 0.0, 0.0]")
+    assert(message == "scene: camera.offset must be at least 0.5 long")
+}
+
+#alloc fn test_a_far_plane_at_the_near_plane_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"near\": 0.1, \"far\": 300.0", "\"near\": 10.0, \"far\": 10.0")
+    assert(message == "scene: camera.far must be from 20.0 to 100000.0")
+}
+
+#alloc fn test_a_light_with_no_direction_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "[0.0, 1.0, 0.0]", "[0.0, 0.0, 0.0]")
+    assert(message == "scene: light.towards must be at least 0.1 long")
+}
+
 #alloc fn test_an_unknown_camera_key_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let message = refusal(&mut arena, "\"near\": 0.1,", "\"near\": 0.1, \"zoom\": 2.0,")

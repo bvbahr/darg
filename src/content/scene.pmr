@@ -3,6 +3,7 @@
 // of sim/frame.
 import "std/vecmath"
 import "content/reader"
+import "sim/frame"
 
 pub struct Window {
     pub width:  int,   // pixels, at open; the window may then be resized
@@ -73,14 +74,29 @@ fn Window.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Win
     return window
 }
 
+// The camera looks along its offset with the world's up kept up, which gives no direction when the offset is
+// (nearly) vertical, and no direction at all when it is (nearly) zero; render/camera asserts the first. These
+// leave a margin inside what the camera takes.
+let OFFSET_SHORTEST  = 0.5    // metres
+let OFFSET_STEEPEST  = 0.99   // the most of the offset's length that may point straight up or down
+let TOWARDS_SHORTEST = 0.1    // the light's direction is normalized, so it needs a length to normalize
+
 fn Camera.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Camera | reader::Invalid {
     let mut section = mut root.section(mut allocator, "camera") orelse return
+    // near and far have ranges apart, so far is always past near and the projection never divides by zero
     let camera = Camera(
         offset      = mut section.vec3("offset", -1000.0, 1000.0) orelse return,
         fov_degrees = mut section.float("fov_degrees", 10.0, 120.0) orelse return,
         near        = mut section.float("near", 0.01, 10.0) orelse return,
-        far         = mut section.float("far", 10.0, 100000.0) orelse return,
+        far         = mut section.float("far", 20.0, 100000.0) orelse return,
     )
+    let length = vecmath::length(camera.offset)
+    if length < OFFSET_SHORTEST {
+        return section.breaks("offset", fmt(mut allocator, "be at least ${OFFSET_SHORTEST} long"))
+    }
+    if abs(vecmath::dot(camera.offset, frame::AXIS_UP)) > length * OFFSET_STEEPEST {
+        return section.breaks("offset", "lean off straight up or down")
+    }
     section.finish() orelse return
     return camera
 }
@@ -91,6 +107,9 @@ fn Light.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Ligh
         towards = mut section.vec3("towards", -1.0, 1.0) orelse return,
         ambient = mut section.float("ambient", 0.0, 1.0) orelse return,
     )
+    if vecmath::length(light.towards) < TOWARDS_SHORTEST {
+        return section.breaks("towards", fmt(mut allocator, "be at least ${TOWARDS_SHORTEST} long"))
+    }
     section.finish() orelse return
     return light
 }
