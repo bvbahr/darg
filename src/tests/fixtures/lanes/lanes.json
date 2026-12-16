@@ -30,7 +30,10 @@
       "position": [15.0, -0.23, 35.0] },
     { "id": "kicker", "material": "dry",
       "shape": { "kind": "profile", "width": 4.0, "points": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },
-      "position": [15.0, 0.0, 46.0] }
+      "position": [15.0, 0.0, 46.0] },
+    { "id": "lane_kicker", "material": "dry",
+      "shape": { "kind": "profile", "width": 2.0, "points": [[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]] },
+      "position": [8.0, 0.0, 46.0] }
   ],
   "markers": [],
   "starts": [

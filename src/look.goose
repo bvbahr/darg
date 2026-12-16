@@ -8,6 +8,7 @@ namespace look;
 
 import camera;
 import content;
+import exception;
 import free_camera;
 import json;
 
@@ -18,8 +19,8 @@ struct Light {
     sky_tint: f32,    // how far the ambient light leans from white to the sky's colour, 0 to 1
 }
 
-// Lines drawn on a surface along the world's x and z axes.
-struct Grid { color: float3, spacing: f32 }
+// Lines drawn on a surface along the world's x and z axes, `line_width` wide on the surface.
+struct Grid { color: float3, spacing: f32, line_width: f32 }
 
 // The course's own colours are its materials' and markers' (content/course/); the grid is drawn on
 // every element.
@@ -45,8 +46,8 @@ fn parse(root: json::Node&) -> Look {
     let light .= content::object(root, "", "light");
     content::only_keys(light, "light.", ["toward", "ambient", "sky", "sky_tint"]);
     let grid .= content::object(root, "", "grid");
-    content::only_keys(grid, "grid.", ["color", "spacing"]);
-    return Look {
+    content::only_keys(grid, "grid.", ["color", "spacing", "line_width"]);
+    let l = Look {
         camera:      camera::parse_tuning(content::object(root, "", "camera"), "camera."),
         free_camera: free_camera::parse_tuning(content::object(root, "", "free_camera"), "free_camera."),
         light: Light {
@@ -56,8 +57,14 @@ fn parse(root: json::Node&) -> Look {
             sky_tint: content::share(light, "light.", "sky_tint"),
         },
         grid: Grid {
-            color:   content::color(grid, "grid.", "color"),
-            spacing: content::positive(grid, "grid.", "spacing"),
+            color:      content::color(grid, "grid.", "color"),
+            spacing:    content::positive(grid, "grid.", "spacing"),
+            line_width: content::positive(grid, "grid.", "line_width"),
         },
     };
+    // Lines as wide as the spacing would cover every surface whole.
+    guard l.grid.line_width < l.grid.spacing else {
+        exception::throw(str("grid.line_width must be under grid.spacing"));
+    }
+    return l;
 }

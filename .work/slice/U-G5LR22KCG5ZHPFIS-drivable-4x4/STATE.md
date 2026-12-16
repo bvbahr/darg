@@ -56,7 +56,7 @@ W's box car (src/carspec.goose, src/tests/fixtures/boxcar.json) types in figures
 
 
 ## Next
-The commits carry failing tests on purpose: the original W gates the 4x4 does not meet (W2.1 and W6 lean at 60 Hz; W3.2 rear lag; W6.1 and W11.2 speed after; W11.1's non-continuous control; W11.3's outcome), kept unloosened for the owner to rule on each with its numbers and a proposed criterion (Evidence). Then merge main once when the coordinator says, review, the owner drives it and answers the feel sheet, and the harvest is recorded.
+The commits carry failing tests on purpose: the original W gates the 4x4 does not meet (W2.1 and W6 lean at 60 Hz; W3.2 rear lag; W6.1 and W11.2 speed after; W11.1's non-continuous control; W11.3's outcome), kept unloosened for the owner to rule on each with its numbers and a proposed criterion (Evidence). Main is merged (19b8267). Then review, the owner drives it and answers the feel sheet, and the harvest is recorded.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -79,6 +79,7 @@ The commits carry failing tests on purpose: the original W gates the 4x4 does no
 - Production step: sim::SUB_STEPS is 8 (was 4), so the game steps 1/240 s in 8 sub-steps. Box3D's step profile at 240 Hz coasting at 25 m/s: 0.240 ms at 4 sub-steps, 0.244 to 0.253 ms at 8; the 742 chassis boxes' collision costs most of a step. scenario::the_games() is that step (content/tuning.json's step_hz, sim::SUB_STEPS) and the 240 Hz checks of W2.1, W2.5 and W3.2 run at it.
 - Input: bindings::to_command merges keyboard and the first connected gamepad (deadzones 0.15 stick, 0.05 trigger, rescaled to reach 1); keys steer at a rate (0.35 s to lock, 0.2 s back) and less lock at speed (half at 20 m/s). Mutations: centring at the steering rate fails "let go, it is back at centre" and "leaves the lock at the centring rate".
 - Reset: car::place moves the chassis and wheels to the start at loaded rest and clears their velocities; sim::step then settles the poses so nothing is drawn sliding from the old place. Mutation: leave the wheels' angular velocity uncleared, three reset checks fail (distance 0.002, drawn motion 0.002, fastest body 0.1).
+- Props with the 4x4 (main merged at 19b8267): the reset command also calls sim::reset_props, which settles B-F2RKJIFYFZ6SWFH7 (drop it at finalize). prop_tests run on the game's sim with the 4x4 at the fixture start, clear of every prop, and gain "a reset command's step draws the thrown cone from its authored pose" and "and leaves it this far from there" (within 0.002 m). Mutation: leave reset_props out of sim::step, both fail. The props are drawn after the vehicle's parts and the targets (view::prop_item), and render-check throws a prop in the same world it draws the 4x4 in.
 - W0 to W12 on the 4x4, 60 Hz and 4 sub-steps unless said, 4x4 against the box car at 40fe618; `mise run test` fails 11 checks, the original gates listed further down:
   - W1.1 height drift 0.0011 / 0.0012; travel error 0.00044 / 0.000016; front share 0.505 / 0.487; loads within 0.0004 of skelly's shares. W1.4 slope roll 10.41 / 11.08 m.
   - W2 predicted 2.846 / 2.838 m/s2, speed error 0.028 / 0.029; spin lead at 60 Hz 0.091 / 0.093; W2.3 0.994 / 0.993 of grip; W2.4 pulls away at 1.001 of the prediction in first, changes up twice, 34.3 m/s at 9 s.
@@ -137,3 +138,4 @@ The commits carry failing tests on purpose: the original W gates the 4x4 does no
 - 2026-12-16 the game shows an overlay, reads its tuning again on F5, turns and zooms its chase camera by view commands, plays driving scripts, and the README says how to build, run and drive it
 - 2026-12-16 review (runtime): a reload is checked whole before the drive is let go; override keys given twice are refused; scripts count whole frames, step without the stall cap, refuse segments that are not an array, and are the only source of sim commands
 - 2026-12-16 review (physics): the original W gates are restored, the game's step checked beside 60 Hz, and the game steps in 8 sub-steps; a wheel two suspension parts claim is coupled by neither; the drive is checked against hand-worked numbers
+- 2026-12-16 main merged: props, the grid's line width, the joined profile's toe and the closure check; the reset puts the props back too

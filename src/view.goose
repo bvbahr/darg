@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// What the player sees of the simulation: the course and its bodies and the 4x4, drawn through the
+// What the player sees of the simulation: the course, its bodies and props and the 4x4, drawn through the
 // follow camera behind the 4x4 or through the free camera. It reads the simulation and never changes it. Moving
 // bodies are drawn at their pose between the last two steps (pose.goose), so motion is smooth at any
 // frame rate. The course's static elements are drawn from their bodies' hulls and its paved regions
@@ -32,10 +32,15 @@ root struct View {
     follow:   camera::Camera      = default<camera::Camera>(),
     free:     free_camera::Camera = default<free_camera::Camera>(),
     library:  render::Mesh        = default<render::Mesh>(),          // the vehicle's; its parts' meshes are parts of it
-    // The vehicle's parts, then each of the course's targets, then the static meshes.
+    // The vehicle's parts, then each of the course's targets, then each of its props, then the static meshes.
     items:        render::Item[>..]       = [],
     parts:        vehicle_draw::Part[>..] = [],
     first_target: i64                     = 0,
+}
+
+// Where prop `i` of `s`'s course is among `v`'s items: after the vehicle's parts and the targets.
+fn prop_item(v: View&, s: sim::Sim&, i: i64) -> i64 {
+    return v.first_target + s.course.targets.len + i;
 }
 
 // Sets `v` up to show `s`, whose vehicle is assembled in `a` from `meshes`.
@@ -48,11 +53,10 @@ fn create(v: View&, l: look::Look, s: sim::Sim&, a: assembly::Assembly&, meshes:
     v.library = vehicle_draw::add(v.items, v.parts, meshes, a, s.car.rig);
     v.first_target = v.items.len;
     for i in c.targets.len {
-        var vertices: mesh::Vertex[>..] = [];
-        let hull = physics::hull(physics::shapes(sim::target_body(s, i))[0]);
-        mesh::append_hull(vertices, hull, physics::transform_identity);
-        physics::destroy(hull);
-        v.items.push(still(render::upload(vertices), c.materials[c.targets[i].material].color, false));
+        v.items.push(moving(sim::target_body(s, i), c.materials[c.targets[i].material].color));
+    }
+    for i in c.props.len {
+        v.items.push(moving(sim::prop_body(s, i), c.materials[c.props[i].material].color));
     }
     var p = paving::Paving { .. };
     let paved = paving::pave(c, p);
@@ -87,6 +91,15 @@ fn create(v: View&, l: look::Look, s: sim::Sim&, a: assembly::Assembly&, meshes:
     }
 }
 
+// The item of a moving body's hull, in the body's own frame, which `draw` places each frame.
+fn moving(body: physics::Body, color: float3) -> render::Item {
+    var vertices: mesh::Vertex[>..] = [];
+    let hull = physics::hull(physics::shapes(body)[0]);
+    mesh::append_hull(vertices, hull, physics::transform_identity);
+    physics::destroy(hull);
+    return still(render::upload(vertices), color, false);
+}
+
 // An opaque item where its mesh's own frame puts it, in a colour picked as it shows on screen; the
 // moving ones are placed again each frame.
 fn still(m: render::Mesh, color: float3, gridded: bool) -> render::Item {
@@ -116,6 +129,9 @@ fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd:
     for i in s.course.targets.len {
         targets.push(sim::target_pose(s, i, alpha));
         v.items[v.first_target + i].model = render::model_matrix(targets[i]);
+    }
+    for i in s.course.props.len {
+        v.items[prop_item(v, s, i)].model = render::model_matrix(sim::prop_pose(s, i, alpha));
     }
     camera::steer(v.follow, chase);
     camera::follow(v.follow, chassis, seconds);

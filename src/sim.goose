@@ -35,12 +35,13 @@ struct Sim {
     world:  physics::World,
     car:    car::Car,
     start:  course::Start,
-    // The chassis's and each wheel's pose across the latest step, for drawing between steps.
+    // The chassis's, each wheel's and each prop's pose across the latest step, for drawing between steps.
     chassis_pose: pose::Pose,
     wheel_poses:  pose::Pose[rig::CORNERS],
+    prop_poses:   pose::Pose[..course::MAX_PROPS],
     tick:         i64,
-    // The course's bodies: each element's, then one per target, in the course's order. The elements of
-    // a paved region share its body (course_world::build).
+    // The course's bodies: each element's, then one per target, then one per prop, in the course's
+    // order. The elements of a paved region share its body (course_world::build).
     bodies: physics::Body[>..],
 }
 
@@ -58,12 +59,14 @@ fn create(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, boxes: const
         start:        at,
         chassis_pose: default<pose::Pose>(),
         wheel_poses:  [default<pose::Pose>(); rig::CORNERS],
+        prop_poses:   [],
         tick:         0,
         bodies:       [],
     };
     let err = course_world::build(world, c, s.bodies);
     // course_load builds the same course into a world of its own before it hands it over.
     guard err.len == 0 else { abort(str("a checked course failed to build: ", err)); }
+    for p in c.props { s.prop_poses.push(pose::at_rest(p.transform)); }
     settle_poses(s);
     return s;
 }
@@ -86,8 +89,8 @@ fn destroy(s: Sim&) {
     physics::destroy(s.world);
 }
 
-// Advances the world by one fixed step under `cmd`. A reset puts the car back at its start before the
-// step, still and with no motion to draw between its old place and the new.
+// Advances the world by one fixed step under `cmd`. A reset puts the car back at its start and every
+// prop at its authored pose before the step, still and with no motion to draw from their old places.
 fn step(s: Sim&, cmd: command::Command) {
     let seconds = 1.0 / s.tuning.step_hz;
     for i in s.course.targets.len {
@@ -96,12 +99,14 @@ fn step(s: Sim&, cmd: command::Command) {
     }
     if cmd.reset {
         car::place(s.car, spawn_position(s.start, s.car.rig), course::rotation(s.start));
+        reset_props(s);
         settle_poses(s);
     }
     car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below));
     physics::step(s.world, seconds, SUB_STEPS);
     pose::advance(s.chassis_pose, physics::transform(s.car.chassis));
     for w, i in s.car.wheels { pose::advance(s.wheel_poses[i], physics::transform(w.body)); }
+    for i in s.prop_poses.len { pose::advance(s.prop_poses[i], physics::transform(prop_body(s, i))); }
     s.tick++;
 }
 
@@ -126,6 +131,19 @@ fn settle_poses(s: Sim&) {
     for w, i in s.car.wheels { s.wheel_poses[i] = pose::at_rest(physics::transform(w.body)); }
 }
 
+// Puts every prop back at its authored pose, at rest. The rest of the world carries on from where it is.
+fn reset_props(s: Sim&) {
+    for i in s.prop_poses.len {
+        let body = prop_body(s, i);
+        let authored = s.course.props[i].transform;
+        physics::set_transform(body, authored.p, authored.q);
+        physics::set_linear_velocity(body, float3_0);
+        physics::set_angular_velocity(body, float3_0);
+        physics::set_awake(body, true);
+        s.prop_poses[i] = pose::at_rest(authored);
+    }
+}
+
 // Simulated seconds so far: whole steps over the rate, so it never drifts.
 fn elapsed(s: Sim&) -> f64 {
     return s.tick as f64 / s.tuning.step_hz;
@@ -137,6 +155,15 @@ fn element_body(s: Sim&, i: i64) -> physics::Body {
 
 fn target_body(s: Sim&, i: i64) -> physics::Body {
     return s.bodies[s.course.elements.len + i];
+}
+
+fn prop_body(s: Sim&, i: i64) -> physics::Body {
+    return s.bodies[s.course.elements.len + s.course.targets.len + i];
+}
+
+// Prop `i`'s pose `alpha` of the way from the last step to the current one, for drawing.
+fn prop_pose(s: Sim&, i: i64, alpha: f32) -> physics::Transform {
+    return pose::between(s.prop_poses[i], alpha);
 }
 
 // Target `i`'s pose `alpha` of the way from the last step to the current one, for drawing.

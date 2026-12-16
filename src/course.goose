@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The proving ground as data (content/course/): static bodies of convex shapes, drawn-only markers,
-// named start points and scripted targets. course_load.goose reads and checks it; course_world.goose
+// named start points, scripted targets and loose dynamic props. course_load.goose reads and checks it; course_world.goose
 // builds it into a physics world. Every shape is held as the points of its convex hull, in its body's
 // frame, so what collides and what is drawn come from the same points.
 
@@ -18,6 +18,9 @@ let FORMAT = 1;
 // The longest id. A repeated element's instances add "_" and a number, so they get room for it.
 let MAX_ID = 40;
 let MAX_INSTANCE_ID = 44;
+
+// The most props a course holds: the simulation keeps each one's pose for drawing in a fixed list.
+let MAX_PROPS = 256;
 
 // Shapes thinner than this in every direction are a tyre-width of geometry the solver could pop a
 // wheel off or tunnel through: the wheel radius is 0.375 m and Box3D's linear slop 5 mm.
@@ -85,6 +88,20 @@ struct Target {
     path:        target::Path,
 }
 
+// A loose dynamic body: it starts at rest where it is authored and is moved by what touches it. Its
+// weight is given as exactly one of a mass or a density, the other 0 (course_load.goose refuses both
+// and neither).
+struct Prop {
+    id:          u8[..MAX_INSTANCE_ID],
+    origin:      Origin,
+    material_id: u8[..MAX_ID],
+    material:    i64,
+    shape:       Shape,
+    transform:   physics::Transform,
+    mass:        f32,  // kilograms
+    density:     f32,  // kilograms per cubic metre
+}
+
 // The space the largest vehicle needs above its start, in the vehicle's frame.
 struct Envelope { min: float3, max: float3 }
 
@@ -101,6 +118,7 @@ root struct Course {
     markers:   Marker[>..]   = [],
     starts:    Start[>..]    = [],
     targets:   Target[>..]   = [],
+    props:     Prop[>..]     = [],
     points:    float3[>..]   = [],
 }
 

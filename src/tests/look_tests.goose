@@ -38,7 +38,7 @@ fn run() {
             "camera.far");
     refuses(valid, "a camera key is unknown", "\"distance\": 6.0", "\"distance\": 6.0, \"zoom\": 2.0",
             "camera.zoom");
-    refuses(valid, "the grid is a bare colour", "\"grid\": {\n    \"color\": [0.22, 0.25, 0.2],\n    \"spacing\": 1.0\n  }",
+    refuses(valid, "the grid is a bare colour", "\"grid\": {\n    \"color\": [0.22, 0.25, 0.2],\n    \"spacing\": 1.0,\n    \"line_width\": 0.05\n  }",
             "\"grid\": [0.22, 0.25, 0.2]", "grid must be an object");
     refuses(valid, "the light comes from nowhere", "\"toward\": [-0.5, 1.0, -0.8]",
             "\"toward\": [0.0, 0.0, 0.0]", "light.toward");
@@ -50,6 +50,10 @@ fn run() {
     refuses(valid, "a colour channel is beyond f32", "\"color\": [0.22, 0.25, 0.2]",
             "\"color\": [0.22, 1e39, 0.2]", "grid.color is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "look:");
+    refuses(valid, "the grid's lines are missing their width", "\"spacing\": 1.0,\n    \"line_width\": 0.05",
+            "\"spacing\": 1.0", "grid.line_width is missing");
+    refuses(valid, "the grid's lines fill their cells", "\"line_width\": 0.05", "\"line_width\": 1.0",
+            "grid.line_width must be under grid.spacing");
     refuses(valid, "the free camera's speed step does not change it", "\"speed_step\": 2.0", "\"speed_step\": 1.0",
             "free_camera.speed_step must be above 1");
     refuses(valid, "the free camera starts slower than its least", "\"move_speed\": 10.0", "\"move_speed\": 0.5",

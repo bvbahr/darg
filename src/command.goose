@@ -8,7 +8,8 @@
 namespace command;
 
 // The pedals and the handbrake run from 0 to 1 and steer from -1 to 1 towards the vehicle's right, as
-// frame.goose defines it. `reset` puts the vehicle back at its start, still.
+// frame.goose defines it. `reset` puts the vehicle back at its start and the props at their authored
+// places, all still.
 struct Command { throttle: f32, brake: f32, handbrake: f32, steer: f32, reset: bool }
 
 let IDLE = Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: false };
