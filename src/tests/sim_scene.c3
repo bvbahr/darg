@@ -38,14 +38,18 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 // A loose cube of friction 1.0 (the reference tyre of the friction rule), CUBE_HALF to a side's half, at `at`, moving at `velocity`.
 const float CUBE_HALF = 0.1f;
 
-fn physics::BodyId drop_cube(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity)
+fn physics::BodyId drop_cube(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity) => drop_box(world, at, velocity, CUBE_HALF, CUBE_HALF, CUBE_HALF);
+
+// A box of the same friction and density with half-extents `hx`, `hy`, `hz`. A flat one slides where a cube would tip
+// over on a surface of friction near 1.
+fn physics::BodyId drop_box(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity, float hx, float hy, float hz)
 {
 	physics::BodyDef body_def = physics::default_body_def();
 	body_def.body_type = physics::BodyType.DYNAMIC;
 	body_def.position = solid::vec_to_box3d(at);
 	body_def.linear_velocity = solid::vec_to_box3d(velocity);
 	physics::BodyId body = physics::create_body(world, &body_def);
-	physics::BoxHull box = physics::make_box_hull(CUBE_HALF, CUBE_HALF, CUBE_HALF);
+	physics::BoxHull box = physics::make_box_hull(hx, hy, hz);
 	physics::ShapeDef shape_def = physics::default_shape_def();
 	shape_def.density = 500.0f;
 	shape_def.base_material.friction = 1.0f;

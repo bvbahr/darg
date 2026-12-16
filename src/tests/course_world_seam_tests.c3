@@ -26,6 +26,9 @@ const float SPEED = 14.0f;
 const float SEAM_TOLERANCE = 0.003f;
 // Bisection's resolution.
 const float RESOLUTION = 0.0001f;
+// The box settles a few millimetres into the surface (Box3D's slop), and no more than a centimetre from its rest.
+const float BOX_TOLERANCE = 0.01f;
+const float BOX_VERTICAL_SPEED = 0.05f;
 // A sphere is on the ground while its centre is within this of one radius from it.
 const float TOUCHING = 0.01f;
 
@@ -148,4 +151,30 @@ fn void a_sphere_crosses_the_shipped_jump_toes() @test
 {
 	rolls_hold_their_clearance("j1 kicker", fixtures::shipped_course_texts(), "s5a_standing_runup", 40.0f, -30.0f, -0.5f, 30);
 	rolls_hold_their_clearance("j2 kicker", fixtures::shipped_course_texts(), "s5a_standing_runup", 64.0f, -30.0f, -0.5f, 30);
+}
+
+// A flat box slid across the seams between the lanes' slabs, which a sphere rolled along a lane never meets: a box's edge
+// catches an internal edge of the mesh that is not marked, a ghost, and is thrown up by it (a metre, with the marking
+// off). With the edges identified the box keeps to the surface within a centimetre and its vertical speed stays small.
+fn void a_box_slid_across_the_lane_seams_stays_down() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::lanes_course_texts(), &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("run_up");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	BodyId box = sim_scene::drop_box(sim.world, { 9.5f, 0.02f + 0.04f + 0.0005f, 10.0f }, { -20.0f, 0.0f, 0.0f }, 0.2f, 0.04f, 0.2f);
+	float worst = 0.0f;
+	float worst_speed = 0.0f;
+	for (int i = 0; i < sim.tuning.step_hz / 2; i++)
+	{
+		world::step(sim.world, &sim.settings);
+		physics::Vec3 at = physics::body_get_position(box);
+		if (at.x > 6.5f || at.x < -5.0f) continue;
+		worst = math::max(worst, math::abs(at.y - 0.06f));
+		worst_speed = math::max(worst_speed, math::abs(physics::body_get_linear_velocity(box).y));
+	}
+	assert(worst < BOX_TOLERANCE, "the box left the surface by %g m", worst);
+	assert(worst_speed < BOX_VERTICAL_SPEED, "the box was thrown up at %g m/s", worst_speed);
 }
