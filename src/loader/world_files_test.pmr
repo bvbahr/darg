@@ -129,11 +129,28 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
     return fmt(mut allocator, "${course.elements[seam.off].id}>${course.elements[seam.onto].id}")
 }
 
+// Every seam of the shipped course is joined in the mesh Box3D built: along the whole of the edge two slabs share, the
+// top triangles of each have edges between the same welded vertices, wound one each way. A crossing can be smooth at
+// the speed and phase it is rolled at over an edge that is not joined, so the mesh itself is asked.
+#alloc fn test_every_shipped_seam_is_joined_in_the_built_mesh() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let world = #alloc built(&mut allocator)
+    let found = probes::seams(world.course, &mut allocator)
+    assert(found.len() == SEAM_COUNT)
+    for seam in found {
+        if let gap = probes::unjoined(&world, seam, &mut allocator) {
+            panic("seam ${named(&mut allocator, world.course, seam)} is not joined from ${gap} m of its shared edge, ${seam.low} to ${seam.high} m")
+        }
+    }
+    course_world::destroy(world)
+}
+
 // A wheel-sized sphere rolled at 14 m/s over every seam between slabs of one height is seen past the seam, and strays
-// no more than 3 mm from its settled height: the criterion. Every wheel is put down 9 m before its seam. A seam whose
-// slab has room settles the wheel 5 m or more before it; a seam between lanes, which have not, is rolled onto from the
-// lane beyond and takes its settled height on a seamless slab of the same material, which for every other seam is
-// shown to be the height the wheel settles at on the course.
+// no more than 3 mm from its settled height: the criterion. Every wheel is put down 9 m before its seam, from the side
+// whose slab has the room for it and settles the wheel 5 m or more from every seam (probes::lead_in). A seam between
+// lanes, which neither side gives, is rolled onto from the lane beyond and takes its settled height on a seamless slab
+// of the same material, which for every other seam is shown to be the height the wheel settles at on the course.
 #alloc fn test_a_wheel_rolls_over_every_shipped_seam_within_three_millimetres() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -142,9 +159,10 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
     assert(found.len() == SEAM_COUNT)
     let mut worst: f32 = 0.0
     for seam in found {
-        let crossed = #alloc Crossed.of(&mut allocator, course, seam, Onto.Paved)
-        let name    = named(&mut allocator, course, crossed.seam)
-        println("seam ${name} at ${seam.at}: strayed ${crossed.rolled.displacement * 1000.0} mm from ${crossed.rolled.baseline}, settled at ${crossed.settled} on its seamless slab")
+        let crossed = #alloc Crossed.of(&mut allocator, course, found, seam, Onto.Paved)
+        let name    = named(&mut allocator, course, crossed.lead.seam)
+        let where   = if crossed.lead.settles_on_course then "the course" else "its seamless slab"
+        println("seam ${name} at ${seam.at}: strayed ${crossed.rolled.displacement * 1000.0} mm from ${crossed.rolled.baseline}, settled on ${where}, at ${crossed.settled} on its seamless slab")
         assert(abs(crossed.rolled.baseline - (seam.top + probes::WHEEL_RADIUS)) < 0.01)
         assert(abs(crossed.rolled.baseline - crossed.settled) <= BASELINES_WITHIN)
         assert(crossed.rolled.displacement <= SEAM_WITHIN)
@@ -162,10 +180,10 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
     let course = shipped(&mut allocator)
     let found  = probes::seams(course, &mut allocator)
     let lanes  = found[found.index_of_where({ seam =>
-        not probes::rollable(seam)
+        not (probes::lead_in(course, found, seam) orelse panic("a seam has no run")).settles_on_course
     }) orelse panic("the course has no seam between lanes")]
-    let crossed = #alloc Crossed.of(&mut allocator, course, lanes, Onto.Apart)
-    let name    = named(&mut allocator, course, crossed.seam)
+    let crossed = #alloc Crossed.of(&mut allocator, course, found, lanes, Onto.Apart)
+    let name    = named(&mut allocator, course, crossed.lead.seam)
     println("seam ${name} put back: strayed ${crossed.rolled.displacement * 1000.0} mm from ${crossed.rolled.baseline}")
     for sample in crossed.rolled.samples {
         println("  ${sample.distance}: ${(sample.height - crossed.rolled.baseline) * 1000.0} mm, climbing ${sample.climb}")
@@ -177,10 +195,10 @@ fn shipped(allocator: *mut mem::Allocator) -> course::Course {
     return course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
 }
 
-// How a wheel crossed a seam: the seam the way it was rolled, how it rolled, and its settled height on the seamless
-// course of that seam.
+// How a wheel crossed a seam: the way it was rolled, how it rolled, and its settled height on the seamless course of
+// that seam.
 struct Crossed {
-    seam:    probes::Seam,
+    lead:    probes::Lead,
     rolled:  probes::Rolled,
     settled: f32,
 }
@@ -189,9 +207,10 @@ struct Crossed {
 // was before the course was paved.
 enum Onto { Paved, Apart }
 
-// Rolls a ball across `seam` of `course`, the way it has room for (probes::lead_in).
-#alloc fn Crossed.of(allocator: *mut mem::Allocator, course: course::Course, seam: probes::Seam, onto: Onto) -> Crossed {
-    let led = probes::lead_in(course, seam) orelse panic("seam ${named(mut allocator, course, seam)} has no ground for a run either way")
+// Rolls a ball across `seam`, one of the `seams` of `course`, the way it has room for (probes::lead_in).
+#alloc fn Crossed.of(allocator: *mut mem::Allocator, course: course::Course, seams: []probes::Seam, seam: probes::Seam, onto: Onto) -> Crossed {
+    let lead = probes::lead_in(course, seams, seam) orelse panic("seam ${named(mut allocator, course, seam)} has no ground for a run either way")
+    let led  = lead.seam
     let mut flat = #alloc built_of(mut allocator, probes::seamless(course, led, mut allocator))
     let settled = #alloc probes::roll(&mut flat, led, probes::Wheel.Ball, 0.0, mut allocator)
     course_world::destroy(flat)
@@ -203,13 +222,13 @@ enum Onto { Paved, Apart }
     if onto == Onto.Apart {
         #alloc probes::butt(&world, course.elements[led.onto])
     }
-    let rolled = if probes::rollable(led) {
+    let rolled = if lead.settles_on_course {
         #alloc probes::roll(&mut world, led, probes::Wheel.Ball, 0.0, mut allocator)
     } else {
         #alloc probes::roll_from(&mut world, led, probes::Wheel.Ball, settled.baseline, mut allocator)
     }
     course_world::destroy(world)
-    return Crossed(seam = led, rolled = rolled, settled = settled.baseline)
+    return Crossed(lead = lead, rolled = rolled, settled = settled.baseline)
 }
 
 // `course` with element `left` taken out.

@@ -164,6 +164,38 @@ pub fn built_triangles(world: *CourseWorld, allocator: *mut mem::Allocator, slab
     return triangles
 }
 
+// The mesh of paved region `region` as Box3D built it: its welded vertices, placed where the body stands, and its
+// triangles, each the indices of its corners into them, as wound, and its surface, the slab of the region it is of.
+// Two triangles that share a welded vertex share its index, which is what joins them for a wheel.
+pub struct BuiltMesh {
+    pub vertices:  Array[vecmath::Vec3],
+    pub triangles: Array[BuiltTriangle],
+}
+
+pub struct BuiltTriangle {
+    pub corners: [3]int,
+    pub surface: int,
+}
+
+pub fn built_mesh(world: *CourseWorld, allocator: *mut mem::Allocator, region: int) -> BuiltMesh {
+    let paved  = world.paved[region]
+    let placed = #unsafe box3d::body_get_transform(paved.body)
+    let mesh   = paved.mesh
+    let mut vertices = Array[vecmath::Vec3].with_cap(mut allocator, int(mesh.vertex_count))
+    for i in 0..int(mesh.vertex_count) {
+        mut vertices.push(mut allocator, placed_vertex(mesh, placed, i32(i)))
+    }
+    let mut triangles = Array[BuiltTriangle].with_cap(mut allocator, int(mesh.triangle_count))
+    for i in 0..int(mesh.triangle_count) {
+        let triangle = #unsafe box3d::mesh_triangle(mesh, i)
+        mut triangles.push(mut allocator, BuiltTriangle(
+            corners = [int(triangle.index1), int(triangle.index2), int(triangle.index3)],
+            surface = int(#unsafe box3d::mesh_material_index(mesh, i)),
+        ))
+    }
+    return BuiltMesh(vertices = vertices, triangles = triangles)
+}
+
 fn placed_vertex(mesh: *box3d::MeshData, placed: box3d::Transform, index: i32) -> vecmath::Vec3 {
     return placed.p + vecmath::rotate(placed.q, #unsafe box3d::mesh_vertex(mesh, int(index)))
 }

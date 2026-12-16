@@ -251,7 +251,7 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
 
 let CROSSES = 8
 
-fn reversed_of(allocator: *mut mem::Allocator, slabs: Array[Str]) -> []Str {
+fn reversed_of(allocator: *mut mem::Allocator, slabs: []Str) -> []Str {
     let mut backwards = Array[Str].with_cap(mut allocator, slabs.len())
     for i in 0..slabs.len() {
         mut backwards.push(mut allocator, slabs[slabs.len() - 1 - i])
@@ -279,5 +279,30 @@ fn reversed_of(allocator: *mut mem::Allocator, slabs: Array[Str]) -> []Str {
         }) orelse panic("no step0")]
         let said = refusal(&mut allocator, &course, &regions[0])
         assert(said.contains(lowest.origin.at) and said.contains("element \"step4\"") and said.contains("3.6 mm higher"), said)
+    }
+}
+
+// Four slabs meeting at a point, each pair of neighbours butted within 1 mm of each other, but the four of them spread
+// 1.6 mm along x: Box3D would weld the corners nearest the first slab's and leave the furthest apart, so the region is
+// refused, naming the slabs at either end of the spread, in either order.
+#alloc fn test_slabs_meeting_at_a_point_spread_over_a_millimetre_are_refused_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let slabs = [
+        course_fixture::slab_between(&mut allocator, "sw", "asphalt",  -10.0,    0.0, -10.0,  0.0),
+        course_fixture::slab_between(&mut allocator, "se", "asphalt", 0.0008,   10.0, -10.0,  0.0),
+        course_fixture::slab_between(&mut allocator, "nw", "asphalt",  -10.0, 0.0008,   0.0, 10.0),
+        course_fixture::slab_between(&mut allocator, "ne", "asphalt", 0.0016,   10.0,   0.0, 10.0),
+    ]
+    let listed   = course_of(&mut allocator, slabs)
+    let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
+    for course in [listed, reversed] {
+        let regions = regions_of(&course, &mut allocator)
+        assert(regions.len() == 1)
+        let first = course.elements[course.elements.index_of_where({ element =>
+            element.id == "sw"
+        }) orelse panic("no sw")]
+        let said = refusal(&mut allocator, &course, &regions[0])
+        assert(said.contains(first.origin.at) and said.contains("element \"ne\"") and said.contains("1.6 mm"), said)
     }
 }

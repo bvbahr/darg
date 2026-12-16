@@ -48,6 +48,11 @@ pub fn slab(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f
     return slab_at(mut allocator, id, material, x, z, half_x, half_z, 0.0)
 }
 
+// A slab of `material` whose top is at y 0, from `min_x` to `max_x` and `min_z` to `max_z`, as an element.
+pub fn slab_between(allocator: *mut mem::Allocator, id: Str, material: Str, min_x: f32, max_x: f32, min_z: f32, max_z: f32) -> Str {
+    return slab(mut allocator, id, material, (min_x + max_x) / 2.0, (min_z + max_z) / 2.0, (max_x - min_x) / 2.0, (max_z - min_z) / 2.0)
+}
+
 // The same slab with its top at `top`.
 pub fn slab_at(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, half_x: f32, half_z: f32, top: f32) -> Str {
     return slab_of_depth(mut allocator, id, material, x, z, half_x, half_z, top, 1.0)
