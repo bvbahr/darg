@@ -684,6 +684,16 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 				string::tformat("touches slab \"%s\", which is no region's, as well as a paved region", under_ids[k])
 			);
 		}
+		// A slab pitched 0.0043 degrees, level within the weld on top, whose near side retreats going down: seen from above
+		// the toe is over its top face, but its bottom edge protrudes 0.128 mm through the side.
+		String retreating = turned_box_element("retreating_support", "[2.0, 0.25, 0.6]", "[1.9, -0.26, 10.60011]", "[-0.0043, 0.0, 0.0]");
+		refuses(
+			"a slab of none whose side retreats under the toe",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", retreating), "3.8", "[[0.0, -0.5], [1.0, -0.5], [1.0, 0.2], [0.0, 0.0]]", "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"retreating_support\", which is no region's, as well as a paved region"
+		);
 		course::Course approached;
 		defer approached.free();
 		paving::Paving approach_paving;
