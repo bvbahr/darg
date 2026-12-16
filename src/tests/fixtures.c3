@@ -17,12 +17,23 @@ fn String shipped_tuning_text() => (String)$embed("../../content/tuning.json");
 
 fn String shipped_look_text() => (String)$embed("../../content/look.json");
 
-// The tests' tuning, which must load.
+// The tests' own tuning, whose values differ from the game's on purpose (its step rate among them), so that a test of
+// what is read or configured cannot pass by the shipped numbers.
 fn tuning::Tuning read_tuning()
 {
 	tuning::Tuning loaded;
 	content::Refusal refusal;
 	assert(tuning::load(tuning_text(), &loaded, &refusal), "the fixture tuning: %s", refusal.message());
+	return loaded;
+}
+
+// The game's tuning as shipped, the one entry through which a test of the game's step takes its rate and its numbers
+// (D-WLIIH7NBQGAYV46D): such a test derives its counts and expectations from what this holds, and copies none of it.
+fn tuning::Tuning read_game_tuning()
+{
+	tuning::Tuning loaded;
+	content::Refusal refusal;
+	assert(tuning::load(shipped_tuning_text(), &loaded, &refusal), "the shipped tuning: %s", refusal.message());
 	return loaded;
 }
 

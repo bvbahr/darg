@@ -17,10 +17,10 @@ A window with a GL context shows a lit stand-in cube on a gridded ground behind 
 
 Debian 13 or alike, with [mise](https://mise.jdx.dev).
 
-- `mise run setup` installs the pinned tools (the C3 compiler among them) and enables the pre-commit hook; `mise run install-packages` installs the system packages the window and the checks need (libSDL3 3.2.10, libGL, Mesa, Xvfb; `toolchain/apt-packages.txt`).
+- `mise trust` once in a fresh checkout, then `mise run setup` installs the pinned tools (the C3 compiler among them) and enables the pre-commit hook. `mise run install-packages` installs the system packages the window and the checks need (libSDL3 3.2.10, libGL, Mesa, Xvfb; `toolchain/apt-packages.txt`); it refuses to run as anyone but root and prints the `sudo` command to run instead.
 - `mise run build` builds the game, `mise run run` builds and runs it (`-- --frames N --screenshot FILE.bmp --demo` for a capture), and `mise run smoke` draws frames on a virtual display and judges the frame.
 - `mise run test` runs the headless tests: no window, no input, no GPU.
-- `mise run check` is what the hook and CI run: typecheck, the boundary, SDL3 and pin checks, the licence lint and the vehicle-sources test.
+- `mise run check` is what the hook and CI run: typecheck, the boundary, SDL3 and pin checks with their negative tests, the licence lint and the vehicle-sources test.
 
 Everything built goes under `DARG_BUILD` (`/scratch/$USER/darg` by default), never the checkout.
 

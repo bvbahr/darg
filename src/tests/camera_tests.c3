@@ -36,7 +36,7 @@ fn float reach(camera::Camera* camera)
 fn void the_camera_rests_behind_the_heading_and_above() @test
 {
 	look::Look look = fixtures::read_look();
-	// Facing +x: a quarter turn right of +z, about +y.
+	// Facing +x, which is LEFT of +z in frame.c3 (RIGHT is -x): a quarter turn about +y.
 	pose::Transform facing_x = at({ 3.0f, 1.0f, 5.0f }, turn(math::PI / 2.0f));
 	camera::Camera camera = camera::create(&look.camera, facing_x);
 	frame::Vec3 expected = facing_x.position + (frame::Vec3){ -look.camera.distance, look.camera.height, 0.0f };

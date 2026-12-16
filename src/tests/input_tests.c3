@@ -99,6 +99,21 @@ fn void a_released_key_returns_to_centre_faster() @test
 		"turning the other way it leaves the lock at the centring rate");
 }
 
+// The frame that crosses centre is split there: 0.1 of the lock at the centring rate takes 0.025 s, and the other
+// 0.075 s of a 0.1 s frame turn at the steering rate, which is 0.15 of the lock.
+fn void a_frame_across_centre_is_split_at_centre() @test
+{
+	tuning::Input input = INPUT;
+	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.1f) - -0.15f) < TOLERANCE,
+		"a long frame turned the other way leaves centre at the steering rate for what is left of it");
+	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.01f) - 0.06f) < TOLERANCE,
+		"a frame too short to reach centre only returns towards it, at the centring rate");
+	float whole = bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.1f);
+	float in_pieces = 0.1f;
+	for (int i = 0; i < 100; i++) in_pieces = bindings::key_steer(in_pieces, -1.0f, &input, 0.0f, 0.001f);
+	assert(math::abs(whole - in_pieces) < 0.001f, "one long frame and many short ones agree");
+}
+
 fn void speed_reduces_the_lock_a_held_key_reaches() @test
 {
 	bindings::KeySteer held = { .value = 0.0f };

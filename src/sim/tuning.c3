@@ -61,15 +61,28 @@ struct Input
 	float half_lock_speed; // m/s at which a held key reaches half the lock
 }
 
+// The body the simulation moves until the physics world and the vehicle replace it: a cube resting on the ground
+// plane y = 0. The one `half_extent` is both what it collides with and what the renderer draws.
+struct StandIn
+{
+	float half_extent;   // m
+	float spawn_height;  // m, of its centre at the start
+	float push;          // m/s^2 at full throttle or full steer
+	float brake;         // m/s^2 at full brake, on the ground
+	float rolling_drag;  // 1/s, how fast it slows on the ground with no pedal
+}
+
 struct Tuning
 {
 	int step_hz;
 	frame::Vec3 gravity;
 	Vehicle vehicle;
 	Input input;
+	StandIn stand_in;
 }
 
-const String[] KEYS = { "step_hz", "gravity", "vehicle", "input" };
+const String[] KEYS = { "step_hz", "gravity", "vehicle", "input", "stand_in" };
+const String[] STAND_IN_KEYS = { "half_extent", "spawn_height", "push", "brake", "rolling_drag" };
 const String[] VEHICLE_KEYS = { "blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below" };
 const String[] STEERING_KEYS = { "hertz", "damping_ratio", "max_torque" };
 const String[] HOLD_KEYS = { "hertz", "damping_ratio" };
@@ -101,6 +114,20 @@ fn void? parse(content::Reader* reader, String text, Tuning* tuning)
 	tuning.gravity = reader.vector(root, "", "gravity")!;
 	parse_vehicle(reader, reader.object(root, "", "vehicle")!, &tuning.vehicle)!;
 	parse_input(reader, reader.object(root, "", "input")!, &tuning.input)!;
+	parse_stand_in(reader, reader.object(root, "", "stand_in")!, &tuning.stand_in)!;
+}
+
+fn void? parse_stand_in(content::Reader* reader, content::Node* node, StandIn* stand_in)
+{
+	String scope = "stand_in.";
+	reader.only_keys(node, scope, STAND_IN_KEYS)!;
+	stand_in.half_extent = reader.positive(node, scope, "half_extent")!;
+	stand_in.spawn_height = reader.positive(node, scope, "spawn_height")!;
+	// Spawning inside the ground would be pushed out on the first step.
+	if (stand_in.spawn_height < stand_in.half_extent) return reader.refuse("stand_in.spawn_height must be at least stand_in.half_extent")~;
+	stand_in.push = reader.positive(node, scope, "push")!;
+	stand_in.brake = reader.positive(node, scope, "brake")!;
+	stand_in.rolling_drag = reader.non_negative(node, scope, "rolling_drag")!;
 }
 
 fn void? parse_vehicle(content::Reader* reader, content::Node* node, Vehicle* vehicle)
@@ -142,6 +169,8 @@ fn void? parse_input(content::Reader* reader, content::Node* node, Input* input)
 	input.steer_seconds = reader.positive(node, scope, "steer_seconds")!;
 	input.centre_seconds = reader.positive(node, scope, "centre_seconds")!;
 	input.half_lock_speed = reader.positive(node, scope, "half_lock_speed")!;
+	// A released key returns faster than a held one turns; the steering assistance splits a frame at centre on that.
+	if (input.centre_seconds >= input.steer_seconds) return reader.refuse("input.centre_seconds must be under input.steer_seconds")~;
 }
 
 fn Name? name(content::Reader* reader, content::Node* parent, String scope, String key)

@@ -47,13 +47,22 @@ fn command::Command to_command(Readings readings, tuning::Input* input, KeySteer
 
 // The keyboard's steer a frame of `seconds` on from `now`, the keys asking for `asked` (-1, 0 or 1) at `speed`:
 // towards the lock the speed allows at the turning rate, and back towards centre at the centring rate, never past
-// where it is going.
+// where it is going. A frame that turns the other way is split at centre: the way back to it takes the centring
+// rate's time, and only what is left of the frame turns at the steering rate, so a long frame and short ones agree.
 fn float key_steer(float now, float asked, tuning::Input* input, float speed, float seconds)
 {
 	float target = asked * lock_share(input, speed);
-	bool returning = math::abs(target) < math::abs(now) || target * now < 0.0f;
+	float left = seconds;
+	if (target * now < 0.0f)
+	{
+		float to_centre = math::abs(now) * input.centre_seconds;
+		if (to_centre >= left) return now - math::sign(now) * left / input.centre_seconds;
+		left -= to_centre;
+		now = 0.0f;
+	}
+	bool returning = math::abs(target) < math::abs(now);
 	float rate = 1.0f / (returning ? input.centre_seconds : input.steer_seconds);
-	float reach = rate * seconds;
+	float reach = rate * left;
 	return now + math::clamp(target - now, -reach, reach);
 }
 

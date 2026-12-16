@@ -25,6 +25,7 @@ import std::io;
 const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
+const uint IDLE_MILLISECONDS = 16;
 const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp] [--demo]";
 
 struct Options
@@ -75,6 +76,12 @@ fn int main(String[] args)
 			return 2;
 		}
 	}
+	// A capture is the last frame of a run that ends; one that never ends, or ends before drawing, would write nothing.
+	if (options.screenshot.len > 0 && options.frames == 0)
+	{
+		io::eprintfn("--screenshot needs --frames N with N above 0\n%s", USAGE);
+		return 2;
+	}
 	tuning::Tuning tuning;
 	look::Look look;
 	if (!load_content(options.content, &tuning, &look)) return 1;
@@ -124,11 +131,11 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 	}
 	defer sdl3::quit();
 
-	sdlgl::setAttribute(SdlGLAttr.CONTEXT_MAJOR_VERSION, 3);
-	sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, 3);
-	sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE);
-	sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, 24);
-	sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
+	if (!request_context_attributes())
+	{
+		io::eprintfn("SDL_GL_SetAttribute failed: %s", (ZString)sdl3::getError());
+		return 1;
+	}
 	SdlWindow* window = sdl3::createWindow("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .opengl = true, .resizable = true });
 	if (!window)
 	{
@@ -143,7 +150,8 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 		return 1;
 	}
 	defer sdlgl::destroyContext(context);
-	sdlgl::setSwapInterval(1);
+	// Without vertical sync the loop still runs, only unpaced and tearing: said, not fatal.
+	if (!sdlgl::setSwapInterval(1)) io::eprintfn("no vertical sync: %s", (ZString)sdl3::getError());
 
 	render::Renderer renderer;
 	if (catch err = renderer.init())
@@ -180,7 +188,18 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 				default:
 			}
 		}
-		sdl3::getWindowSizeInPixels(window, &width, &height);
+		if (!sdl3::getWindowSizeInPixels(window, &width, &height))
+		{
+			io::eprintfn("SDL_GetWindowSizeInPixels failed: %s", (ZString)sdl3::getError());
+			return 1;
+		}
+		// A minimised window has no surface to draw into, and its aspect would divide by zero. Time passes unobserved.
+		if (width <= 0 || height <= 0)
+		{
+			sdl3::delay(IDLE_MILLISECONDS);
+			last = sdl3::getTicksNS();
+			continue;
+		}
 
 		ulong now = sdl3::getTicksNS();
 		double frame_seconds = (double)(now - last) / NANOSECONDS;
@@ -193,7 +212,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 
 		pose::Transform shown = sim.body.between(stepper.alpha());
 		camera.follow(shown, (float)frame_seconds);
-		renderer.draw(&camera, look, shown, width, height);
+		renderer.draw(&camera, look, shown, tuning.stand_in.half_extent, width, height);
 		frame++;
 		bool last_frame = options.frames > 0 && frame >= options.frames;
 		if (last_frame && options.screenshot.len > 0 && !renderer.save_bmp(options.screenshot, width, height))
@@ -201,8 +220,22 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 			io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
 			return 1;
 		}
-		sdlgl::swapWindow(window);
+		if (!sdlgl::swapWindow(window))
+		{
+			io::eprintfn("SDL_GL_SwapWindow failed: %s", (ZString)sdl3::getError());
+			return 1;
+		}
 		if (last_frame) running = false;
 	}
 	return 0;
+}
+
+// The GL 3.3 core context with a 24-bit depth buffer and double buffering, which the renderer draws with.
+fn bool request_context_attributes()
+{
+	return sdlgl::setAttribute(SdlGLAttr.CONTEXT_MAJOR_VERSION, 3)
+		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, 3)
+		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE)
+		&& sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, 24)
+		&& sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
 }

@@ -32,8 +32,6 @@ struct Refusal
 
 fn String Refusal.message(&self) => (String)self.buffer[:self.len];
 
-fn bool Refusal.refused(&self) => self.len > 0;
-
 // Records why the document is refused, and returns the fault that unwinds the reading.
 fn fault Refusal.refuse(&self, String format, args...)
 {
@@ -62,6 +60,9 @@ struct Node
 {
 	Kind kind;
 	double number;
+	// For a number: false when its text is a number JSON allows but a double cannot hold (1e1000). The grammar is the
+	// parser's to refuse, with an offset; the range is a key's, so it is refused where the key is known.
+	bool representable;
 	String text;
 	List{Node*} items;
 	List{Member} members;
@@ -172,7 +173,7 @@ fn Node*? Parser.value(&self)
 			if (!self.take_word("null")) return self.fail("unexpected character")~;
 		default:
 			node.kind = NUMBER;
-			node.number = self.number()!;
+			self.number_into(node)!;
 	}
 	return node;
 }
@@ -230,8 +231,9 @@ fn bool Parser.digits(&self)
 	return self.at > start;
 }
 
-// A number as JSON writes it: no leading plus, no leading zeros, digits on both sides of a point.
-fn double? Parser.number(&self)
+// A number as JSON writes it: no leading plus, no leading zeros, digits on both sides of a point. Its text is kept
+// for a message.
+fn void? Parser.number_into(&self, Node* node)
 {
 	usz start = self.at;
 	if (self.at < self.source.len && self.source[self.at] == '-') self.at++;
@@ -254,9 +256,10 @@ fn double? Parser.number(&self)
 		if (self.at < self.source.len && (self.source[self.at] == '+' || self.source[self.at] == '-')) self.at++;
 		if (!self.digits()) return self.fail("a number has no exponent digits")~;
 	}
-	double? value = self.source[start : self.at - start].to_double();
-	if (catch value) return self.fail("a number is not valid")~;
-	return value;
+	node.text = self.source[start : self.at - start];
+	double? value = node.text.to_double();
+	node.representable = !@catch(value);
+	if (node.representable) node.number = value!!;
 }
 
 // --- the checks every value goes through ------------------------------------------------------------------------
@@ -304,11 +307,17 @@ fn void? Reader.require_object(&self, Node* root)
 fn long? Reader.integer(&self, Node* parent, String scope, String key)
 {
 	Node* node = self.member(parent, scope, key)!;
-	if (node.kind != NUMBER || node.number != math::floor(node.number) || math::abs(node.number) > MAX_EXACT_INTEGER)
-	{
-		return self.refuse("%s%s must be an integer", scope, key)~;
-	}
-	return (long)node.number;
+	if (node.kind != NUMBER) return self.refuse("%s%s must be an integer", scope, key)~;
+	double value = self.held(node, scope, key)!;
+	if (value != math::floor(value) || math::abs(value) > MAX_EXACT_INTEGER) return self.refuse("%s%s must be an integer", scope, key)~;
+	return (long)value;
+}
+
+// The double a number node holds, or a refusal naming `key` if its text is beyond what a double holds.
+fn double? Reader.held(&self, Node* node, String scope, String key)
+{
+	if (!node.representable) return self.refuse("%s%s is out of range, got %s", scope, key, shorten(node.text))~;
+	return node.number;
 }
 
 // A number as the float everything downstream works in. One beyond float's range would become an infinity, which
@@ -324,7 +333,7 @@ fn float? Reader.number(&self, Node* parent, String scope, String key)
 {
 	Node* node = self.member(parent, scope, key)!;
 	if (node.kind != NUMBER) return self.refuse("%s%s must be a number", scope, key)~;
-	return self.narrowed(node.number, scope, key);
+	return self.narrowed(self.held(node, scope, key)!, scope, key);
 }
 
 fn float? Reader.positive(&self, Node* parent, String scope, String key)
@@ -381,18 +390,20 @@ fn float[<3>]? Reader.vector(&self, Node* parent, String scope, String key)
 	foreach (i, item : node.items)
 	{
 		if (item.kind != NUMBER) return self.refuse("%s%s must hold numbers", scope, key)~;
-		result[i] = self.narrowed(item.number, scope, key)!;
+		result[i] = self.narrowed(self.held(item, scope, key)!, scope, key)!;
 	}
 	return result;
 }
 
-// A direction: any vector but zero, returned at unit length.
+// A direction: any vector but zero, returned at unit length. It is scaled by its largest component first, so that a
+// long vector's length cannot overflow to infinity and normalise to zero.
 fn float[<3>]? Reader.direction(&self, Node* parent, String scope, String key)
 {
 	float[<3>] v = self.vector(parent, scope, key)!;
-	float length = v.length();
-	if (!(length > 0.0f)) return self.refuse("%s%s must not be zero", scope, key)~;
-	return v / length;
+	float largest = math::max(math::max(math::abs(v.x), math::abs(v.y)), math::abs(v.z));
+	if (!(largest > 0.0f)) return self.refuse("%s%s must not be zero", scope, key)~;
+	float[<3>] scaled = v / largest;
+	return scaled / scaled.length();
 }
 
 // An RGB colour, each channel from 0 to 1.

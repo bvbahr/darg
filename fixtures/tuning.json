@@ -16,5 +16,12 @@
     "steer_seconds": 0.5,
     "centre_seconds": 0.25,
     "half_lock_speed": 20.0
+  },
+  "stand_in": {
+    "half_extent": 0.4,
+    "spawn_height": 1.5,
+    "push": 10.0,
+    "brake": 16.0,
+    "rolling_drag": 0.6
   }
 }

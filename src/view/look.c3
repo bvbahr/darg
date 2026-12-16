@@ -58,16 +58,34 @@ struct Grid
 	float line_width;
 }
 
+// The ground plane y = 0, a square `size` metres on a side centred on the origin. Colours in this document are authored
+// on screen (sRGB); the renderer decodes them to linear light (D-YWWE2DED6BWR7HIY).
+struct Ground
+{
+	frame::Vec3 color;
+	float size;
+}
+
+// What the stand-in body looks like; its size is the tuning's `stand_in.half_extent`.
+struct StandInLook
+{
+	frame::Vec3 color;
+}
+
 struct Look
 {
 	CameraTuning camera;
 	FreeCameraTuning free_camera;
 	Light light;
 	Grid grid;
+	Ground ground;
+	StandInLook stand_in;
 }
 
 const String DOCUMENT = "look";
-const String[] KEYS = { "camera", "free_camera", "light", "grid" };
+const String[] KEYS = { "camera", "free_camera", "light", "grid", "ground", "stand_in" };
+const String[] GROUND_KEYS = { "color", "size" };
+const String[] STAND_IN_KEYS = { "color" };
 const String[] CAMERA_KEYS = {
 	"distance", "min_distance", "max_distance", "height", "fov_degrees", "smoothing", "near", "far",
 	"degrees_per_pixel", "stick_degrees_per_second", "zoom_per_step", "stick_steps_per_second"
@@ -114,6 +132,15 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	look.grid.line_width = reader.positive(grid, "grid.", "line_width")!;
 	// Lines as wide as the spacing would cover every surface whole.
 	if (look.grid.line_width >= look.grid.spacing) return reader.refuse("grid.line_width must be under grid.spacing")~;
+
+	content::Node* ground = reader.object(root, "", "ground")!;
+	reader.only_keys(ground, "ground.", GROUND_KEYS)!;
+	look.ground.color = reader.color(ground, "ground.", "color")!;
+	look.ground.size = reader.positive(ground, "ground.", "size")!;
+
+	content::Node* stand_in = reader.object(root, "", "stand_in")!;
+	reader.only_keys(stand_in, "stand_in.", STAND_IN_KEYS)!;
+	look.stand_in.color = reader.color(stand_in, "stand_in.", "color")!;
 }
 
 fn void? parse_camera(content::Reader* reader, content::Node* node, CameraTuning* camera)

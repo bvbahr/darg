@@ -36,6 +36,16 @@ fn void the_fixture_is_read() @test
 	assert(math::abs(loaded.light.toward.length() - 1.0f) < 0.0001f, "the light's direction is a unit vector");
 }
 
+// A long direction would overflow its own length to infinity and normalise to zero.
+fn void a_long_direction_keeps_its_direction() @test
+{
+	String text = fixtures::replaced(fixtures::look_text(), "\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [1e30, 0.0, 0.0]");
+	look::Look loaded;
+	content::Refusal refusal;
+	assert(look::load(text, &loaded, &refusal), "%s", refusal.message());
+	assert(loaded.light.toward.x == 1.0f && loaded.light.toward.y == 0.0f && loaded.light.toward.z == 0.0f, "got %g %g %g", loaded.light.toward.x, loaded.light.toward.y, loaded.light.toward.z);
+}
+
 fn void a_bad_look_is_refused_naming_the_key() @test
 {
 	refuses("the camera has no smoothing", "\"smoothing\": 0.25", "\"smoothing\": 0.0", "camera.smoothing");
@@ -44,7 +54,14 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the camera keeps further than it rests", "\"min_distance\": 2.0", "\"min_distance\": 7.0", "camera.min_distance");
 	refuses("the camera key is unknown", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"damping\": 1.0", "camera.damping is not a known key");
 	refuses("a camera key is given twice", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"smoothing\": 0.5", "camera.smoothing is given 2 times");
-	refuses("the light has no direction", "\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [0.0, 0.0, 0.0]", "light.toward must not be zero");
+	refuses("the ground has no size", "\"size\": 300.0", "\"size\": 0.0", "ground.size");
+	refuses("the ground's colour is beyond 1", "\"color\": [0.3, 0.5, 0.3]", "\"color\": [0.3, 1.5, 0.3]", "ground.color");
+	refuses("a ground key is unknown", "\"size\": 300.0", "\"size\": 300.0, \"tiles\": 1", "ground.tiles is not a known key");
+	refuses("the stand-in's colour is beyond 1", "\"color\": [0.8, 0.3, 0.2]", "\"color\": [0.8, 3.0, 0.2]", "stand_in.color");
+	refuses("the stand-in section is misnamed", "\"stand_in\": {", "\"stand_out\": {", "stand_out is not a known key");
+	refuses("a stand-in colour is missing", "    \"color\": [0.8, 0.3, 0.2]\n", "", "stand_in.color is missing");
+	refuses("a number is beyond double", "\"ambient\": 0.3", "\"ambient\": 1e1000", "light.ambient is out of range, got 1e1000");
+	refuses("the light has no direction","\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [0.0, 0.0, 0.0]", "light.toward must not be zero");
 	refuses("the sky's colour is beyond 1", "\"sky\": [0.55, 0.68, 0.82]", "\"sky\": [0.55, 1.68, 0.82]", "light.sky");
 	refuses("the grid's lines cover its spacing", "\"line_width\": 0.05", "\"line_width\": 1.0", "grid.line_width must be under grid.spacing");
 	refuses("the grid key is unknown", "\"spacing\": 1.0", "\"spacing\": 1.0, \"fade\": 1.0", "grid.fade is not a known key");
