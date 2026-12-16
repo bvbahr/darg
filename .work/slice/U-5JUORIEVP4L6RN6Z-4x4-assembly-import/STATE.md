@@ -26,11 +26,12 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges. Next: the GLB reader, then the assembly and its golden, the typed vehicle, the orbit view and the render smoke test in CI.
+Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges. Next: the assembly and its golden, the typed vehicle, the orbit view and the render smoke test in CI.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Criterion 1: `toolchain/vehicle-sources.json` pins skelly-assets v0.19.0 (c371682c, sha256 of manifest.json and the skelly.ground-vehicles pack) and skelly 2fef84e1 (sha256 of vehicles.json and release.json); `mise run vehicle-sources` fetches, verifies and extracts them into `$DARG_CACHE/sha256/<digest>/` (`/scratch/agent2/darg/cache` here, an actions/cache-keyed folder in CI); `mise run vehicle-sources-test` (in `mise run check`) shows a pin pair whose tag, commit, manifest or pack digest disagree with skelly's release.json refused, naming the field.
+- Criterion 2 (reader half): `src/glb.goose` reads the exporter's subset; `glb_tests` (in `mise run test`) reads a hand-made one-triangle GLB with the body node's quarter turn and offset applied, mirrors it into a twin that still faces its normals, and refuses 24 malformed variants (16-bit indices, texture coordinates, lines, textures, MASK, double-sided, a scaled node, a non-unit rotation, extensionsRequired, an external buffer, out-of-range views, accessors and indices, a NaN, an inside-out triangle, a bad magic, version or length, a missing BIN chunk) by name, leaving nothing half-read. A throwaway run over all 1768 GLBs of the pinned pack read every one (4057 primitives, 1.8 M corners, 1.3 s) and found no triangle wound against its normal.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -53,6 +54,8 @@ Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges.
 - [ ] learning: skelly's `vehicles.json` is generated from `vehicles.jsonnet` and embeds the release's sidecar parts and the blueprint; for the classic 4x4 it equals the release (56 parts, 71 fittings), skelly's gitlink and `tools/skelly-assets/release.json` both say v0.19.0, and the driving values sit on the part items (`vehicle.engine`, `gearbox`, `finalDrive`, `split`, `lowRange`, `brake`, `suspension`, `antiRoll`, `tyre`, capability `steered`)
 - [ ] learning: skelly keeps the steering lock, spring rate and damping and body drag as drive-spike constants (`MAX_STEER_RADIANS`, `RAYCAST_TUNING`, `RESISTANCE`), not as content, and models solid axles with a slip-based tyre, which Box3D wheel joints do not map to one to one
 - [ ] backlog: ask skelly to move the steering lock, spring rate, damping and rest length into part content, and the inertia into its export if it wants darg to read rather than recompute them
+- [ ] learning: in Goose a `return` inside a block passed to a function (`each`, `each_split`) returns from the enclosing function, and a non-generic function that can throw must be reachable only under an `exception::try`, or the whole module fails to check even if it is never called
+- [ ] learning: the worktree's shared git config sets `core.hooksPath` to an absolute path in the main checkout that does not exist, so a commit there runs no hook at all; commit with `git -c core.hooksPath=.githooks commit`
 - [ ] backlog: measure about 750 box shapes on one dynamic body (cost, thin-slab tunnelling at road speed) and merge boxes if needed, without changing MassData
 
 ## Log
@@ -63,3 +66,4 @@ Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges.
 - 2026-12-16 redesign: read skelly origin/main 2fef84e1 and skelly-assets origin/main through git; DESIGN.md now takes the driving values and inertia from skelly's vehicles.json and `assembledVehicle` (skelly figure 3068 / 3206 / 655 whole, 2879 / 2972 / 582 chassis, 1687.0 kg dry), adds the skelly content pin, and lists what skelly still lacks
 - 2026-12-16 lead: recorded D-VI6GHHVTED4CSCEW (skelly-assets release plus skelly content, superseding D-QK4BZOW25UVCVYZ7); criteria now name skelly's assembledVehicle golden and the typed driving values; the 4x4 weighs skelly's dry 1687.0 kg
 - 2026-12-16 vehicle sources pinned and fetched by digest outside the repo; a skelly commit built on another release is refused
+- 2026-12-16 GLB reader for the exporter's subset, with hand-made fixture tests

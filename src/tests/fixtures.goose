@@ -11,6 +11,7 @@ import tuning;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
+let TRIANGLE_PATH = "src/tests/fixtures/triangle.gltf.json";
 
 // The fixture at `path` as text, for a test to mutate.
 fn text(path: const u8[:]) -> u8[] {
