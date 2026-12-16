@@ -1,0 +1,9 @@
+import "std/os"
+
+// The tuning that ships is the tuning the program starts on, so a key added to one and not the other fails here.
+#alloc fn test_the_shipped_tuning_loads() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let text = os::read_file(&mut allocator, TUNING_PATH) orelse err { panic("cannot read ", TUNING_PATH, ": ", err) }
+    let _ = tuning::Tuning.parse(&mut allocator, Str.from_bytes(text)) orelse err { panic("${err}") }
+}

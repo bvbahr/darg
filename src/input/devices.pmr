@@ -1,0 +1,10 @@
+// The devices as SDL3 sees them. The window, the keyboard state and the gamepads are read here and nowhere
+// else, and handed on as bindings::Readings. For now it only names the library darg links against, so that a
+// build proves the link; the window joins it with the render loop.
+import "vendor/sdl3"
+
+// The SDL3 version the program runs against, as major.minor.micro.
+pub fn sdl_version(allocator: *mut mem::Allocator) -> String {
+    let version = #unsafe sdl3::get_version()
+    return fmt(mut allocator, "${version / 1000000}.${(version / 1000) % 1000}.${version % 1000}")
+}

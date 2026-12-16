@@ -1,0 +1,18 @@
+// darg: the vehicle playground. Loads the tuning, which is the one place the program reads content from.
+import "std/os"
+import "content/tuning"
+import "input/devices"
+
+let TUNING_PATH = "content/tuning.json"
+
+#alloc fn main() {
+    let mut setup_arena = #alloc mem::Arena.create(4 * mem::MB, name = "setup")
+    let mut setup       = mut setup_arena.allocator()
+
+    let text   = os::read_file(&mut setup, TUNING_PATH) orelse err { panic("cannot read ", TUNING_PATH, ": ", err) }
+    let values = tuning::Tuning.parse(&mut setup, Str.from_bytes(text)) orelse err {
+        eprintln(err)
+        os::exit(1)
+    }
+    println("darg: SDL3 ${devices::sdl_version(&mut setup)}, ${values.step_hz} steps a second")
+}

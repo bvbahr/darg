@@ -1,0 +1,141 @@
+// Typed reads of one JSON document, shared by every loader of content (tuning now, the course and the vehicle
+// later). A document is read whole or refused: every key a loader asks for must be there, every key in the
+// file must have been asked for, and the first failure is an error naming the key. There is no fallback value
+// (D-VYHUNOROGJHUMLAJ).
+import "std/json"
+import "std/vecmath"
+
+pub enum Why {
+    Missing,
+    Unknown,
+    NotAnObject,
+    NotANumber,
+    NotAnInteger,
+    NotAnArray,
+    WrongLength { want: int },
+    OutOfRange { min: f64, max: f64 },
+}
+
+// Prints as `document: section.key why`; the section is empty at the top of the document.
+pub error Invalid { document: Str, section: Str, key: Str, why: Why }
+
+pub error LoadError = Invalid | json::BadJson
+
+pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
+    mut w.put_str(err.document)
+    mut w.put_str(": ")
+    if err.section != "" {
+        mut w.put_str(err.section)
+        mut w.put_str(".")
+    }
+    mut w.put_str(err.key)
+    let why = err.why
+    if why as Why.{
+        Missing      => mut w.put_str(" is missing")
+        Unknown      => mut w.put_str(" is not a key this document has")
+        NotAnObject  => mut w.put_str(" must be an object")
+        NotANumber   => mut w.put_str(" must be a number")
+        NotAnInteger => mut w.put_str(" must be an integer")
+        NotAnArray   => mut w.put_str(" must be an array")
+        WrongLength  => write(mut w, " must have ${why.want} numbers")
+        OutOfRange   => write(mut w, " must be from ${why.min} to ${why.max}")
+    }
+}
+
+// One JSON object being read, and the keys read from it so far.
+pub struct Reader {
+    document: Str,
+    section:  Str,
+    members:  json::Value,
+    read:     Array[Str],
+}
+
+// Reads text, which must be one JSON object, as the document called `document`.
+pub fn Reader.open(allocator: *mut mem::Allocator, document: Str, text: Str) -> Reader | LoadError {
+    let members = json::Value.parse(mut allocator, text)   orelse return
+    return Reader.of(mut allocator, document, "", members) orelse return
+}
+
+// The object under `key`, read as a section of its own.
+pub fn section(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Reader | Invalid {
+    let members = mut r.member(key) orelse return
+    let name    = if r.section == "" then key else fmt(mut allocator, "${r.section}.${key}")
+    return Reader.of(mut allocator, r.document, name, members) orelse return
+}
+
+// The number under `key`, from min to max.
+pub fn float(r: *mut Reader, key: Str, min: f64, max: f64) -> f32 | Invalid {
+    let value  = mut r.member(key)    orelse return
+    let number = json::as_f64(&value) orelse return r.invalid(key, Why.NotANumber)
+    if number < min or number > max {
+        return r.invalid(key, Why.OutOfRange(min = min, max = max))
+    }
+    return f32(number)
+}
+
+// The integer under `key`, from min to max.
+pub fn integer(r: *mut Reader, key: Str, min: int, max: int) -> int | Invalid {
+    let value = mut r.member(key) orelse return
+    if json::kind(&value) != json::Kind.Number {
+        return r.invalid(key, Why.NotANumber)
+    }
+    let number = json::as_int(&value) orelse return r.invalid(key, Why.NotAnInteger)
+    if number < min or number > max {
+        return r.invalid(key, Why.OutOfRange(min = f64(min), max = f64(max)))
+    }
+    return number
+}
+
+// The array of three numbers under `key`, each from min to max.
+pub fn vec3(r: *mut Reader, key: Str, min: f64, max: f64) -> vecmath::Vec3 | Invalid {
+    let value = mut r.member(key) orelse return
+    if json::kind(&value) != json::Kind.Array {
+        return r.invalid(key, Why.NotAnArray)
+    }
+    if json::len(&value) != 3 {
+        return r.invalid(key, Why.WrongLength(want = 3))
+    }
+    let mut parts = [3]f32(fill = 0.0)
+    for i in 0..3 {
+        let part   = json::at(&value, i) orelse return r.invalid(key, Why.NotANumber)
+        let number = json::as_f64(&part) orelse return r.invalid(key, Why.NotANumber)
+        if number < min or number > max {
+            return r.invalid(key, Why.OutOfRange(min = min, max = max))
+        }
+        set parts[i] = f32(number)
+    }
+    return vecmath::Vec3(parts[0], parts[1], parts[2])
+}
+
+// Ends the read: a key the loader never asked for is an error, in the order the file has them.
+pub fn finish(r: *Reader) -> Nothing | Invalid {
+    json::members(&r.members, { key, _ =>
+        if not r.read.contains(key) {
+            return r.invalid(key, Why.Unknown)
+        }
+    })
+}
+
+fn Reader.of(allocator: *mut mem::Allocator, document: Str, section: Str, members: json::Value) -> Reader | Invalid {
+    if json::kind(&members) != json::Kind.Object {
+        return Invalid(document = document, section = "", key = if section == "" {
+            "the document"
+        } else {
+            section
+        }, why = Why.NotAnObject)
+    }
+    return Reader(document = document, section = section, members = members, read = Array[Str].with_cap(mut allocator, json::len(&members)))
+}
+
+// The member under `key`, which is marked as read.
+fn member(r: *mut Reader, key: Str) -> json::Value | Invalid {
+    let value = json::get(&r.members, key) orelse return r.invalid(key, Why.Missing)
+    if not r.read.contains(key) {
+        mut r.read.try_push(key)
+    }
+    return value
+}
+
+fn invalid(r: *Reader, key: Str, why: Why) -> Invalid {
+    return Invalid(document = r.document, section = r.section, key = key, why = why)
+}

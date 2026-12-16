@@ -1,0 +1,103 @@
+// A complete tuning document with every key, for the tests of every module that runs on tuning.
+pub let VALID = """
+{
+  "step_hz": 50,
+  "stand_in": {
+    "spawn": [1.0, 2.0, 3.0],
+    "accel": 5.0,
+    "brake_decel": 10.0,
+    "top_speed": 20.0,
+    "turn_rate": 2.0
+  },
+  "input": {
+    "stick_deadzone": 0.25
+  }
+}
+"""
+
+// The VALID fixture, loaded.
+pub fn Tuning.valid(arena: *mut mem::Arena) -> Tuning {
+    let mut allocator = mut arena.allocator()
+    return Tuning.parse(&mut allocator, VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that VALID with `from` replaced by `to` draws.
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    if let _ = Tuning.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_valid_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = Tuning.valid(&mut arena)
+    assert(values.step_hz == 50)
+    assert(values.stand_in.spawn.y == 2.0)
+    assert(values.stand_in.turn_rate == 2.0)
+    assert(values.input.stick_deadzone == 0.25)
+}
+
+#alloc fn test_missing_key_names_the_key() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"accel\": 5.0,", "") == "tuning: stand_in.accel is missing")
+}
+
+#alloc fn test_unknown_key_names_the_key() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"step_hz\": 50,", "\"step_hz\": 50, \"gravity\": 9.8,")
+    assert(message == "tuning: gravity is not a key this document has")
+}
+
+#alloc fn test_unknown_key_in_a_section_names_the_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"accel\": 5.0,", "\"accel\": 5.0, \"drag\": 1.0,")
+    assert(message == "tuning: stand_in.drag is not a key this document has")
+}
+
+#alloc fn test_wrong_kind_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"accel\": 5.0", "\"accel\": \"fast\"") == "tuning: stand_in.accel must be a number")
+}
+
+#alloc fn test_fractional_step_rate_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"step_hz\": 50", "\"step_hz\": 50.5") == "tuning: step_hz must be an integer")
+}
+
+#alloc fn test_out_of_range_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"stick_deadzone\": 0.25", "\"stick_deadzone\": 1.0")
+    assert(message == "tuning: input.stick_deadzone must be from 0.0 to 0.9")
+}
+
+#alloc fn test_short_vector_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[1.0, 2.0, 3.0]", "[1.0, 2.0]") == "tuning: stand_in.spawn must have 3 numbers")
+}
+
+#alloc fn test_section_that_is_not_an_object_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "{\n    \"stick_deadzone\": 0.25\n  }", "3")
+    assert(message == "tuning: input must be an object")
+}
+
+#alloc fn test_text_that_is_not_json_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = if let _ = Tuning.parse(&mut allocator, "{ \"step_hz\": ") then false else true
+    assert(refused)
+}
+
+#alloc fn test_document_that_is_not_an_object_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    if let _ = Tuning.parse(&mut allocator, "[1, 2]") {
+        panic("an array loads as tuning")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "tuning: the document must be an object")
+    }
+}

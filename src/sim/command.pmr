@@ -1,0 +1,21 @@
+// The input-command boundary (D-F3G7J4PTL2L7V7IN): everything a player can ask of the simulation, as plain
+// data. Devices become commands on the input side (input/bindings); the simulation sees only this, so a
+// server, a replay or a test can drive it with no window.
+
+// Throttle and brake run from 0 to 1. Steer runs from -1, full left, to 1, full right.
+pub struct Command {
+    pub throttle: f32,
+    pub brake:    f32,
+    pub steer:    f32,
+}
+
+pub let IDLE = Command(throttle = 0.0, brake = 0.0, steer = 0.0)
+
+pub #impl(op::eq) fn equals(a: Command, b: Command) -> bool {
+    return a.throttle == b.throttle and a.brake == b.brake and a.steer == b.steer
+}
+
+// The command with every axis held to its range.
+pub fn clamped(command: Command) -> Command {
+    return Command(throttle = clamp(command.throttle, 0.0, 1.0), brake = clamp(command.brake, 0.0, 1.0), steer = clamp(command.steer, -1.0, 1.0))
+}

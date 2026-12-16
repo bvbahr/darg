@@ -1,0 +1,56 @@
+// What the devices hold when `Readings.of(...)` names only some of them.
+fn Readings.of(
+    forward:    bool = false,
+    back:       bool = false,
+    left:       bool = false,
+    right:      bool = false,
+    stick_x:    f32  = 0.0,
+    accelerate: f32  = 0.0,
+    brake:      f32  = 0.0,
+) -> Readings {
+    return Readings(forward = forward, back = back, left = left, right = right, stick_x = stick_x, accelerate = accelerate, brake = brake)
+}
+
+let ZONE = tuning::Input(stick_deadzone = 0.2)
+
+fn test_no_readings_is_the_idle_command() {
+    assert(to_command(Readings.of(), ZONE) == command::IDLE)
+}
+
+fn test_forward_and_back_keys_are_throttle_and_brake() {
+    let throttle = to_command(Readings.of(forward = true), ZONE)
+    assert(throttle.throttle == 1.0)
+    assert(throttle.brake == 0.0)
+    let brake = to_command(Readings.of(back = true), ZONE)
+    assert(brake.brake == 1.0)
+    assert(brake.throttle == 0.0)
+}
+
+fn test_the_triggers_are_throttle_and_brake() {
+    let cmd = to_command(Readings.of(accelerate = 0.5, brake = 0.25), ZONE)
+    assert(cmd.throttle == 0.5)
+    assert(cmd.brake == 0.25)
+}
+
+fn test_the_keys_steer_to_their_side() {
+    assert(to_command(Readings.of(left = true), ZONE).steer == -1.0)
+    assert(to_command(Readings.of(right = true), ZONE).steer == 1.0)
+    assert(to_command(Readings.of(left = true, right = true), ZONE).steer == 0.0)
+}
+
+fn test_the_stick_inside_the_deadzone_reads_zero() {
+    assert(to_command(Readings.of(stick_x = 0.2), ZONE).steer == 0.0)
+    assert(to_command(Readings.of(stick_x = -0.1), ZONE).steer == 0.0)
+}
+
+fn test_the_stick_is_rescaled_past_the_deadzone() {
+    assert(abs(to_command(Readings.of(stick_x = 0.6), ZONE).steer - 0.5) < 0.0001)
+    assert(abs(to_command(Readings.of(stick_x = -0.6), ZONE).steer + 0.5) < 0.0001)
+    assert(to_command(Readings.of(stick_x = 1.0), ZONE).steer == 1.0)
+}
+
+fn test_both_devices_together_stay_in_range() {
+    let cmd = to_command(Readings.of(forward = true, right = true, stick_x = 1.0, accelerate = 1.0), ZONE)
+    assert(cmd.throttle == 1.0)
+    assert(cmd.steer == 1.0)
+}

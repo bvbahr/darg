@@ -1,0 +1,20 @@
+// Where a body is and which way it faces: what the simulation hands the renderer, and what the renderer
+// blends between two steps.
+import "std/vecmath"
+
+pub struct Pose {
+    pub position: vecmath::Vec3,
+    pub yaw:      f32,   // radians about +y, see sim/frame
+}
+
+pub #impl(op::eq) fn equals(a: Pose, b: Pose) -> bool {
+    return a.position == b.position and a.yaw == b.yaw
+}
+
+// The pose `alpha` of the way from `previous` to `current`, alpha from 0 to 1.
+pub fn blend(previous: Pose, current: Pose, alpha: f32) -> Pose {
+    return Pose(
+        position = vecmath::lerp(previous.position, current.position, alpha),
+        yaw      = previous.yaw + ((current.yaw - previous.yaw) * alpha),
+    )
+}
