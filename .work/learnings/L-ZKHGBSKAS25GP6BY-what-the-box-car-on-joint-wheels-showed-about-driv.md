@@ -9,7 +9,7 @@ refs:
   - src/tests/grip_tests.goose
   - src/tests/bump_tests.goose
   - src/tests/motion.goose#mean_acceleration
-  - src/carspec.goose#steering_angles
+  - src/rig.goose#steering_angles
 ---
 
 # L-ZKHGBSKAS25GP6BY What the box car on joint wheels showed about driving

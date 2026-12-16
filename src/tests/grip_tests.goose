@@ -8,9 +8,9 @@
 namespace grip_tests;
 
 import car;
-import carspec;
 import math;
 import physics;
+import rig;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
@@ -19,9 +19,11 @@ import tests.theory;
 import vec;
 import wheel;
 
-let SPEED:          f32 = 6.5;
-let COMMAND:        f32 = 0.5;
-let PATCH_FRICTION: f32 = 0.4;
+let SPEED:   f32 = 6.5;
+let COMMAND: f32 = 0.5;
+// Low enough that the 4x4, whose long wheelbase turns a wide circle at COMMAND, still corners on plain
+// ground well over the patch's limit.
+let PATCH_FRICTION: f32 = 0.35;
 let PATCH_Z:        f32 = 6.0;
 let PATCH_LENGTH:   f32 = 14.0;
 let PATCH_X_START:  f32 = -4.0;
@@ -36,9 +38,9 @@ let BEFORE_FROM:  f32 = 0.4;
 let BEFORE_TO:    f32 = 0.65;
 
 fn run() {
-    let spec = fixtures::read_boxcar();
-    holds_on_a_patch(spec);
-    switches_the_ground(spec);
+    let r = fixtures::the_4x4();
+    holds_on_a_patch(r);
+    switches_the_ground(r);
 }
 
 fn left(amount: f32) -> car::Controls {
@@ -47,8 +49,8 @@ fn left(amount: f32) -> car::Controls {
 
 // A run of the corner on the plain ground, over the patch, or with the ground's own friction switched
 // at `SWITCH_AT`.
-fn cornering(spec: carspec::Spec, patch: bool, switch: bool) -> scenario::Sample[>..] {
-    var s = scenario::rolling(spec, scenario::Config {}, SPEED);
+fn cornering(r: rig::Rig, patch: bool, switch: bool) -> scenario::Sample[>..] {
+    var s = scenario::rolling(r, scenario::Config {}, SPEED);
     defer scenario::destroy(s);
     if patch {
         let _ = scenario::add_slab(s, float3 { 0.5 * (PATCH_X_END + PATCH_X_START), -0.5 + PATCH_RAISE, PATCH_Z + 0.5 * PATCH_LENGTH },
@@ -104,14 +106,14 @@ fn presence(trace: scenario::Sample[:], radius: f32) -> Presence {
     return p;
 }
 
-fn holds_on_a_patch(spec: carspec::Spec) {
-    let clear = cornering(spec, false, false);
-    let trace = cornering(spec, true, false);
+fn holds_on_a_patch(r: rig::Rig) {
+    let clear = cornering(r, false, false);
+    let trace = cornering(r, true, false);
     let g = scenario::Config {}.gravity;
-    let limit = spec.tyre.friction * PATCH_FRICTION * g;
-    let curvature = theory::curvature(spec, theory::tan_steer(spec, COMMAND));
+    let limit = theory::tyre(r).friction * PATCH_FRICTION * g;
+    let curvature = theory::curvature(r, theory::tan_steer(r, COMMAND));
     // Before the patch: the lateral acceleration the bicycle's curvature asks at the speed the car then has.
-    let there = presence(trace, spec.tyre.radius);
+    let there = presence(trace, theory::tyre(r).radius);
     harness::check("W7.1 the pre-patch window ends before any wheel is on the patch", there.seen && there.any_from > BEFORE_TO);
     let before = across(trace, BEFORE_FROM, BEFORE_TO);
     let speed = motion::ground_speed(motion::at_time(trace, 0.5 * (BEFORE_FROM + BEFORE_TO)));
@@ -155,11 +157,11 @@ fn holds_on_a_patch(spec: carspec::Spec) {
 
 // The friction of the ground's own shape changed in the middle of the corner. The run is the same as one
 // with no switch up to the switch, bit for bit, so the difference after it is the switch's.
-fn switches_the_ground(spec: carspec::Spec) {
-    let held = cornering(spec, false, false);
-    let switched = cornering(spec, false, true);
+fn switches_the_ground(r: rig::Rig) {
+    let held = cornering(r, false, false);
+    let switched = cornering(r, false, true);
     let g = scenario::Config {}.gravity;
-    let limit = spec.tyre.friction * PATCH_FRICTION * g;
+    let limit = theory::tyre(r).friction * PATCH_FRICTION * g;
     let step = scenario::Config {}.step;
     let at = (SWITCH_AT / step + 0.5) as i64;
     // Sample `at` is the state the switch is applied to, so the two agree through it and part at the next.

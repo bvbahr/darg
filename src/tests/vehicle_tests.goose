@@ -29,10 +29,13 @@ let WHEEL_HALF = float3 { 0.1, 0.25, 0.25 };
 let PART_MASS:        f32 = 10.0;
 let EXACT:            f32 = 0.00001;
 let CENTRE_TOLERANCE: f32 = 0.001; // m
+// skelly sums the shares in f64, darg in f32.
+let SHARE_TOLERANCE: f32 = 0.00001;
 
 fn run() {
     the_cart_takes_its_roles_from_its_links();
     an_unsound_cart_is_refused();
+    a_wheel_on_two_suspensions_is_coupled_by_neither();
     the_classic_4x4_drives_as_in_skelly();
     the_tuning_cites_skelly();
 }
@@ -94,6 +97,38 @@ fn the_cart_takes_its_roles_from_its_links() {
                    && a.fittings[v.bars[0].fitting].id == "front_axle" && v.bars[0].stiffness == 5000.0);
     // Its wheels' axles are 0.3 m up and roll on 0.25 m, so they hang 0.05 m clear of y = 0.
     harness::check("vehicle: the cart stands with its wheels on the ground", abs(vehicle::standing_height(v) + 0.05) < EXACT);
+    var claimed_once = true;
+    for w in v.wheels { claimed_once = claimed_once && w.claims == 1; }
+    let beams = vehicle::beams(v);
+    harness::check("vehicle: each wheel rests on one suspension part, and the front axle makes the one beam",
+                   claimed_once && beams.len == 1 && a.fittings[v.hangers[beams[0].hanger].fitting].id == "front_axle");
+}
+
+// A wheel resting on two suspension parts, skelly's unique claim: neither couples it, so the front axle,
+// left with one wheel of its own, makes no beam.
+fn a_wheel_on_two_suspensions_is_coupled_by_neither() {
+    var text: u8[>..] = [];
+    format_replaced(text, fixtures::text(fixtures::CART_PATH), "[0.6, 0.3, 1], \"supportedBy\": [\"front_axle\"]",
+                    "[0.6, 0.3, 1], \"supportedBy\": [\"front_axle\", \"rear_axle\"]");
+    var doc:     json::Node[>..] = [];
+    var decoded: u8[>..]         = [];
+    var a = assembly::Assembly { .. };
+    var v = vehicle::Vehicle { .. };
+    fn read() {
+        let registry .= parsed(text, doc, decoded);
+        assembled(a, registry);
+        vehicle::read(v, a, registry, CART);
+    }
+    var refusal: u8[>..] = [];
+    exception::try<u8[]>(read) { message => refusal.append(message); };
+    harness::check(str("vehicle: the cart with a wheel on both axles reads", refusal), refusal.len == 0);
+    guard refusal.len == 0 else { return; }
+    var claims = 0;
+    for w in v.wheels {
+        if a.fittings[w.fitting].id == "front_left" { claims = w.claims; }
+    }
+    harness::check("vehicle: the wheel on both axles is claimed by both", claims == 2);
+    harness::check("vehicle: no beam couples a wheel two suspension parts claim", vehicle::beams(v).len == 0);
 }
 
 fn an_unsound_cart_is_refused() {
@@ -289,6 +324,42 @@ fn the_classic_4x4_drives_as_in_skelly() {
         coupling++;
     };
     harness::check("vehicle: the drive's couplings are skelly's", couplings_same && o == v.outputs.len);
+
+    let t, tuning_err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
+    harness::check(str("vehicle: the shipped tuning loads for the shares: ", tuning_err), tuning_err.len == 0);
+    let shares = vehicle::static_load_shares(v, vector(json::member(golden_root, "whole"), "centreOfMass"), t.min_load_share);
+    var k = 0;
+    var shares_same = true;
+    json::each(content_member(golden, "staticLoadShares")) { expected =>
+        let share, _ = json::as_f64(expected);
+        shares_same = shares_same && k < shares.len && abs(shares[k] - share as f32) < SHARE_TOLERANCE;
+        k++;
+    };
+    harness::check("vehicle: each road wheel's static load share is skelly's", shares_same && k == shares.len);
+
+    var hung = true;
+    for wheel in v.wheels {
+        let axle = if wheel.axle.z > 0.0 { "front_axle" } else { "rear_axle" };
+        hung = hung && wheel.hanger >= 0 && a.fittings[v.hangers[wheel.hanger].fitting].id == axle;
+    }
+    harness::check("vehicle: each road wheel hangs from its own axle's suspension", hung);
+
+    let beams = vehicle::beams(v);
+    var b = 0;
+    var beams_same = true;
+    json::each(content_member(golden, "suspensionBeams")) { expected =>
+        let id, _ = json::as_string(json::member(expected, "fittingId"));
+        let ends .= content_member(expected, "ends");
+        let offsets .= content_member(expected, "offsets");
+        beams_same = beams_same && b < beams.len && a.fittings[v.hangers[beams[b].hanger].fitting].id == id
+                     && beams[b].ends[0] == number_at(ends, 0) as i64 && beams[b].ends[1] == number_at(ends, 1) as i64
+                     && beams[b].along == integer(expected, "along") && length(beams[b].pivot - vector(expected, "pivot")) < EXACT
+                     && abs(beams[b].offsets.x - number_at(offsets, 0)) < EXACT && abs(beams[b].offsets.y - number_at(offsets, 1)) < EXACT
+                     && beams[b].articulation == number(expected, "articulationMetres")
+                     && abs(beams[b].twist_share - number(expected, "twistShare")) < SHARE_TOLERANCE;
+        b++;
+    };
+    harness::check("vehicle: each axle's beam is skelly's", beams_same && b == beams.len);
 }
 
 fn same_grip(g: vehicle::Grip, expected: json::Node?) -> bool {
@@ -331,8 +402,6 @@ fn vector(n: json::Node?, key: const u8[:]) -> float3 {
 
 // --- the tuning ----------------------------------------------------------------------------------
 
-let SHIPPED_TUNING_PATH = "content/vehicle_tuning.json";
-
 // The commit the fixture's citations name.
 let FIXTURE_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -341,7 +410,7 @@ fn the_tuning_cites_skelly() {
     fn locate() { sources::locate(s); }
     var refusal: u8[>..] = [];
     exception::try<u8[]>(locate) { message => refusal.append(message); };
-    let _, shipped_err = vehicle_tuning::read(SHIPPED_TUNING_PATH, s.skelly_commit);
+    let _, shipped_err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
     harness::check("vehicle tuning: the shipped tuning loads, citing the pinned skelly commit",
                    refusal.len == 0 && shipped_err.len == 0);
 
@@ -350,7 +419,7 @@ fn the_tuning_cites_skelly() {
     harness::check("vehicle tuning: the fixture loads", err.len == 0);
     harness::check("vehicle tuning: the fixture's values are read", t.steering_lock == 0.6 && t.spring_hz == 1.5
                    && t.damping_ratio == 0.5 && t.parked_length == 0.2 && t.drag_coefficient == 0.3
-                   && t.air_density == 1.0 && t.rolling_resistance == 0.02);
+                   && t.air_density == 1.0 && t.rolling_resistance == 0.02 && t.min_load_share == 0.05);
     let _, other_err = vehicle_tuning::load(valid, "fedcba9876543210fedcba9876543210fedcba98");
     harness::check("vehicle tuning: citations of another commit than the pinned one are refused",
                    find(other_err, "steering_lock.skelly.commit must be the skelly commit the vehicle sources pin") >= 0);
@@ -386,6 +455,8 @@ fn the_tuning_cites_skelly() {
                    "steering_lock.skelly.line is not a known key");
     tuning_refuses(valid, "a lock past a right angle", "\"value\": 0.6", "\"value\": 1.6", "steering_lock.value must be between");
     tuning_refuses(valid, "a spring that does not spring", "\"value\": 1.5", "\"value\": 0", "spring_hz.value must be greater than 0");
+    tuning_refuses(valid, "a least share of the whole weight", "\"value\": 0.05", "\"value\": 1.0",
+                   "min_load_share.value must be from 0 up to but not including 1");
     tuning_refuses(valid, "an unknown key", "\"rolling_resistance\"", "\"rolling\"", "rolling is not a known key");
 }
 

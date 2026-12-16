@@ -58,6 +58,8 @@ struct Wheel {
     tyre:    Tyre,
     steered: bool,
     leg:     i64,    // the leg of the drive that turns it, or NONE
+    hanger:  i64,    // the suspension it hangs from, or NONE
+    claims:  i64,    // the parts with a suspension or an anti-roll bar that carry it
     brake:   Brake,
 }
 
@@ -85,6 +87,21 @@ enum Suspension { Solid { articulation: f32, spring_track: f32 }, Bogie { articu
 
 // A part's suspension; the wheels resting on it hang from it.
 struct Hanger { fitting: i64, suspension: Suspension }
+
+// Two wheels a hanger's beam joins, as skelly's suspensionOf (vehicleSuspension.ts) lays it: a solid axle's
+// far (+x) and near wheel, or one side of a bogie's front and back wheel. The beam turns about `pivot`;
+// each end sits `offsets` from it along `along` (0, x across, for an axle; 2, z along, for a bogie), the
+// first end's positive. `twist_share` is the share of the roll stiffness its springs give against springs
+// at the wheels: their spacing over the track, squared, for an axle; none for a bogie, which turns freely.
+struct Beam {
+    hanger:       i64,
+    ends:         i64[2],
+    along:        i64,
+    pivot:        float3,
+    offsets:      float2,
+    articulation: f32,
+    twist_share:  f32,
+}
 
 // A part's anti-roll bar across the wheels it carries: N/m and N s/m.
 struct Bar { fitting: i64, stiffness: f32, damping: f32 }
@@ -137,6 +154,91 @@ fn standing_height(v: Vehicle&) -> f32 {
     var lowest: f32 = INF;
     for w in v.wheels { lowest = min(lowest, w.axle.y - w.radius); }
     return -lowest;
+}
+
+// Each road wheel's share of the weight of a body with its centre of mass at `centre`, standing on
+// level ground, by skelly's lever rule (`vehicleWeight.ts`, `staticLoadShares`): even, then tilted
+// along x and along z until the shares balance on the centre, and none below `least`. Every road wheel
+// darg rolls stands, so none is left out as skelly leaves out a track's hanging ones.
+fn static_load_shares(v: Vehicle&, centre: float3, least: f32) -> f32[] {
+    let n = v.wheels.len as f32;
+    var mean = float3_0;
+    for w in v.wheels { mean = mean + w.axle / n; }
+    var spread = float3_0;
+    for w in v.wheels {
+        let d = w.axle - mean;
+        spread = spread + d * d;
+    }
+    let lever_x = if spread.x > 0.0 { (centre.x - mean.x) / spread.x } else { 0.0 };
+    let lever_z = if spread.z > 0.0 { (centre.z - mean.z) / spread.z } else { 0.0 };
+    var shares: f32[>..] = [];
+    var total:  f32      = 0.0;
+    for w in v.wheels {
+        let share = max(least, 1.0 / n + lever_x * (w.axle.x - mean.x) + lever_z * (w.axle.z - mean.z));
+        shares.push(share);
+        total += share;
+    }
+    for i in shares.len { shares[i] /= total; }
+    return shares;
+}
+
+// The beams the hangers make of the road wheels, by skelly's suspensionOf. A hanger that carries the wrong
+// wheels makes none, and its wheels hang on their own springs, as skelly leaves them; the parts riding a
+// beam are not read, as darg's chassis is one rigid body. A wheel that more than one part with a
+// suspension or an anti-roll bar carries is coupled by none of them, as skelly will not choose between
+// them.
+fn beams(v: Vehicle&) -> Beam[] {
+    var out: Beam[>..] = [];
+    for h, i in v.hangers {
+        var carried: i64[>..] = [];
+        for w, k in v.wheels { if w.hanger == i && w.claims == 1 { carried.push(k); } }
+        match h.suspension {
+            Solid solid => {
+                guard carried.len == 2 else { continue; }
+                let first_far = v.wheels[carried[0]].axle.x > v.wheels[carried[1]].axle.x;
+                let far = if first_far { carried[0] } else { carried[1] };
+                let near = if first_far { carried[1] } else { carried[0] };
+                let left = v.wheels[far].axle;
+                let right = v.wheels[near].axle;
+                let track = left.x - right.x;
+                guard left.x > 0.0 && right.x < 0.0 && solid.spring_track <= track else { continue; }
+                let spacing = solid.spring_track / track;
+                let beam = beam_of(v, i, [far, near], 0, (left + right) / 2.0, solid.articulation, spacing * spacing);
+                if beam.offsets.x > 0.0 && beam.offsets.y < 0.0 { out.push(beam); }
+            },
+            Bogie bogie => {
+                var centred = false;
+                for k in carried { centred = centred || v.wheels[k].axle.x == bogie.pivot.x; }
+                guard !centred else { continue; }
+                for side in [1.0, -1.0] {
+                    var front = NONE;
+                    var back = NONE;
+                    var count = 0;
+                    for k in carried {
+                        guard (v.wheels[k].axle.x - bogie.pivot.x) * side > 0.0 else { continue; }
+                        count++;
+                        if front == NONE || v.wheels[k].axle.z > v.wheels[front].axle.z { front = k; }
+                        if back == NONE || v.wheels[k].axle.z < v.wheels[back].axle.z { back = k; }
+                    }
+                    guard count == 2 else { continue; }
+                    let beam = beam_of(v, i, [front, back], 2, bogie.pivot, bogie.articulation, 0.0);
+                    if beam.offsets.x > 0.0 && beam.offsets.y < 0.0 { out.push(beam); }
+                }
+            },
+        }
+    }
+    return out;
+}
+
+fn beam_of(v: Vehicle&, hanger: i64, ends: i64[2], along: i64, pivot: float3, articulation: f32, twist_share: f32) -> Beam {
+    let offsets = float2 { on_axis(v.wheels[ends[0]].axle - pivot, along), on_axis(v.wheels[ends[1]].axle - pivot, along) };
+    return Beam { hanger: hanger, ends: ends, along: along, pivot: pivot, offsets: offsets, articulation: articulation,
+                  twist_share: twist_share };
+}
+
+// The component of `p` on axis 0 (x), 1 (y) or 2 (z).
+fn on_axis(p: float3, axis: i64) -> f32 {
+    return if axis == 0 { p.x } else if axis == 1 { p.y } else { p.z };
 }
 
 // --- each part's links and ratings ---------------------------------------------------------------
@@ -663,17 +765,16 @@ fn new_output(pl: Plan&, coupling: i64) -> i64 {
 // --- the road wheels -------------------------------------------------------------------------------
 
 fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
-    // A wheel takes its roles down its support chain: one resting on a steered part is steered, and one
-    // resting on a leg's part is driven by that leg.
+    // A wheel takes its roles down its support chain: one resting on a steered part is steered, one
+    // resting on a leg's part is driven by that leg, and one resting on a part with a suspension hangs
+    // from it.
     var steered: bool[>..] = [];
     for part in p.parts { steered.push(part.steered); }
     rest_on(p, steered);
-    var carried: bool[>..] = [];
-    for l in v.legs.len {
-        let first = carried.len;
-        for i in p.parts.len { carried.push(i == v.legs[l].fitting); }
-        rest_on(p, carried[first..first + p.parts.len]);
-    }
+    let carried = resting_on(p, v.legs.len) { l => v.legs[l].fitting };
+    let hung = resting_on(p, v.hangers.len) { h => v.hangers[h].fitting };
+    let claimants = claimants_of(v);
+    let claimed = resting_on(p, claimants.len) { c => claimants[c] };
 
     for i in p.parts.len {
         let part = p.parts[i];
@@ -684,10 +785,8 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
         }
         guard part.wheel else { continue; }
         guard part.has_tyre else { exception::throw(str(at, "part ", f.part, " is a wheel with no tyre")); }
-        var leg = NONE;
-        for l in v.legs.len {
-            if leg == NONE && carried[l * p.parts.len + i] { leg = l; }
-        }
+        let leg = first_resting(carried, v.legs.len, p.parts.len, i);
+        let hanger = first_resting(hung, v.hangers.len, p.parts.len, i);
         var lowest:  f32 = INF;
         var highest: f32 = -INF;
         for b in f.body.boxes.count {
@@ -695,8 +794,8 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
             highest = max(highest, a.boxes[f.body.boxes.first + b].max.x);
         }
         v.wheels.push(Wheel { fitting: i, axle: f.at, radius: assembly::rolling_radius(a, f), width: highest - lowest,
-                              mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg,
-                              brake: Brake { 0.0, 0.0 } });
+                              mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg, hanger: hanger,
+                              claims: count_resting(claimed, claimants.len, p.parts.len, i), brake: Brake { 0.0, 0.0 } });
     }
     guard v.wheels.len > 0 else { exception::throw(str(scope, "fittings: no part is a road wheel, so nothing rolls")); }
 
@@ -716,6 +815,47 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
             }
         }
     }
+}
+
+// For each of `count` roots, the fitting `Root(k)` names, which fittings rest on it however far down
+// their chain: a row of the parts' length per root.
+fn resting_on<Root>(p: Parts&, count: i64) -> bool[>..] {
+    var carried: bool[>..] = [];
+    for k in count {
+        let first = carried.len;
+        for i in p.parts.len { carried.push(i == Root(k)); }
+        rest_on(p, carried[first..first + p.parts.len]);
+    }
+    return carried;
+}
+
+// The fittings whose part has a suspension or an anti-roll bar, each once: skelly's suspension parts.
+fn claimants_of(v: Vehicle&) -> i64[] {
+    var out: i64[>..] = [];
+    for h in v.hangers { out.push(h.fitting); }
+    for b in v.bars {
+        var listed = false;
+        for f in out { listed = listed || f == b.fitting; }
+        if !listed { out.push(b.fitting); }
+    }
+    return out;
+}
+
+// How many of `count` roots' rows of `carried` hold fitting `i`.
+fn count_resting(carried: bool[:], count: i64, parts: i64, i: i64) -> i64 {
+    var n = 0;
+    for k in count {
+        if carried[k * parts + i] { n++; }
+    }
+    return n;
+}
+
+// The first of `count` roots whose row of `carried` holds fitting `i`, or NONE.
+fn first_resting(carried: bool[:], count: i64, parts: i64, i: i64) -> i64 {
+    for k in count {
+        if carried[k * parts + i] { return k; }
+    }
+    return NONE;
 }
 
 // Grows `carried` to every fitting resting, however far down its chain, on one it already holds.

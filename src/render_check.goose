@@ -13,6 +13,7 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import assembly;
+import camera;
 import command;
 import course;
 import course_load;
@@ -20,10 +21,12 @@ import exception;
 import free_camera;
 import glb;
 import look;
+import mass;
 import mat;
 import mesh;
 import orbit;
 import render;
+import rig;
 import showroom_view;
 import sim;
 import sources;
@@ -41,8 +44,8 @@ let COURSE = "content/course/course.json";
 let STAGE = "content/showroom.json";
 
 // The least share of the screen each view's subject must change from the background alone: half of what
-// it covers from where its camera starts, the game's box 0.014 and the showroom's vehicle 0.12.
-let BOX_SHARE = 0.007;
+// it covers from where its camera starts, the game's 4x4 0.074 and the showroom's vehicle 0.12.
+let CAR_SHARE = 0.037;
 let VEHICLE_SHARE = 0.06;
 
 // A prop thrown up at this speed for this many steps has left its authored place.
@@ -91,7 +94,7 @@ let WALL_CORNER:  float3 = float3 { 5.29, 2.0, 3.0 };
 fn main() {
     guard gfx::open_headless(WIDTH, HEIGHT) else { abort(str("gfx: ", gfx::error())); }
     defer gfx::close();
-    let failures = game_draws_its_box() + game_draws_props_at_their_pose() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
+    let failures = game_draws_its_4x4_and_props() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
                  + far_grid_shows_its_cells_mean()
                  + flat_grid_matches("near lines are drawn sharp at their width", ABOVE_RIGHT, ABOVE_DOWN,
                                      ABOVE_CORNER, 0.02, 0.1)
@@ -106,7 +109,8 @@ fn main() {
     guard failures == 0 else { abort(str("render-check: ", failures, " failed")); }
 }
 
-fn game_draws_its_box() -> i64 {
+// The game as it starts, checked for its 4x4 and then for a prop thrown up.
+fn game_draws_its_4x4_and_props() -> i64 {
     let t, tuning_err = tuning::read(TUNING);
     guard tuning_err.len == 0 else { abort(tuning_err); }
     let l, look_err = look::read(LOOK);
@@ -114,45 +118,45 @@ fn game_draws_its_box() -> i64 {
     var c = course::Course { .. };
     let course_err = course_load::read(COURSE, c);
     guard course_err.len == 0 else { abort(course_err); }
-    var world = sim::create(t, c);
+    let start = course::start_named(c, t.vehicle.start);
+    guard start != course::NO_START else { abort(str("tuning: vehicle.start names no start of ", COURSE)); }
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let r, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    guard refusal.len == 0 else { abort(refusal); }
+    var world = sim::create(t, c, r, boxes, start);
     defer sim::destroy(world);
-    var scene = view::create(l, world);
+    var scene = view::View { .. };
+    view::create(scene, l, world, a, meshes);
     defer view::release(scene);
+    guard c.props.len > 0 else { abort("render-check: the shipped course has no props to draw"); }
+    return game_draws_its_4x4(scene, world) + game_draws_props_at_their_pose(scene, world);
+}
 
+fn game_draws_its_4x4(scene: view::View&, world: sim::Sim&) -> i64 {
     gfx::frame();
-    view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE);
+    view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE, camera::IDLE);
     let drawn = gfx::read_pixels(gfx::screen());
-    // The same frame without the box, which is the view's first item.
+    // The same frame without the vehicle, whose parts are the view's first items.
     gfx::frame();
-    render::draw(scene.renderer, scene.items[1..scene.items.len], view::follow_view_projection(scene),
+    render::draw(scene.renderer, scene.items[scene.first_target..scene.items.len], view::follow_view_projection(scene),
                  scene.follow.eye);
     let background = gfx::read_pixels(gfx::screen());
-    return over_background("the game draws its box", drawn, background, BOX_SHARE);
+    return over_background("the game draws its 4x4", drawn, background, CAR_SHARE);
 }
 
 // A prop thrown into the air is drawn at its simulated pose half way between the last two steps, not where
 // it was authored.
-fn game_draws_props_at_their_pose() -> i64 {
-    let t, tuning_err = tuning::read(TUNING);
-    guard tuning_err.len == 0 else { abort(tuning_err); }
-    let l, look_err = look::read(LOOK);
-    guard look_err.len == 0 else { abort(look_err); }
-    var c = course::Course { .. };
-    let course_err = course_load::read(COURSE, c);
-    guard course_err.len == 0 else { abort(course_err); }
-    guard c.props.len > 0 else { abort("render-check: the shipped course has no props to draw"); }
-    var world = sim::create(t, c);
-    defer sim::destroy(world);
-    var scene = view::create(l, world);
-    defer view::release(scene);
-
+fn game_draws_props_at_their_pose(scene: view::View&, world: sim::Sim&) -> i64 {
     physics::set_linear_velocity(sim::prop_body(world, 0), float3 { 0.0, THROWN_SPEED, 0.0 });
     for _ in THROWN_STEPS { sim::step(world, command::IDLE); }
     gfx::frame();
-    view::draw(scene, world, 0.5, 0.0, false, free_camera::IDLE);
-    let drawn = scene.items[view::prop_item(world, 0)].model;
+    view::draw(scene, world, 0.5, 0.0, false, free_camera::IDLE, camera::IDLE);
+    let drawn = scene.items[view::prop_item(scene, world, 0)].model;
     let simulated = render::model_matrix(sim::prop_pose(world, 0, 0.5));
-    let authored = render::model_matrix(c.props[0].transform);
+    let authored = render::model_matrix(world.course.props[0].transform);
     var failures = 0;
     if drawn != simulated || drawn == authored {
         print("FAIL render-check: a prop is drawn at its simulated pose, not its authored one");

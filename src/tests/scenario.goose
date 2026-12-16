@@ -8,12 +8,12 @@
 namespace scenario;
 
 import car;
-import carspec;
 import frame;
 import math;
 import physics;
+import rig;
 import sim;
-import tests.probes;
+import tests.fixtures;
 import vec;
 import wheel;
 
@@ -33,6 +33,11 @@ struct Config {
     bank:            f32  = 0.0, // the ground tipped about the car's long axis, its left side rising
 }
 
+// The step and sub-steps the game ships with; the W scenarios' own default is the design's 60 Hz.
+fn the_games() -> Config {
+    return Config { step: 1.0 / fixtures::shipped_tuning().step_hz, sub_steps: sim::SUB_STEPS };
+}
+
 struct Scenario {
     config: Config,
     world:  physics::World,
@@ -48,9 +53,9 @@ fn ground_frame(config: Config) -> physics::Quat {
     return physics::mul(physics::quat_axis_angle(frame::FORWARD, config.bank), slope);
 }
 
-// A car spawned at `position` in the ground's frame, on a ground whose top is y = 0 there, wheels
-// hanging `hang` below rest.
-fn create(spec: carspec::Spec, config: Config, position: float3, hang: f32) -> Scenario {
+// A car of rig `r` with the 4x4's chassis boxes, spawned `position` in the ground's frame from where it
+// stands at rest on a ground whose top is y = 0 there, wheels hanging `hang` below rest.
+fn create(r: rig::Rig, config: Config, position: float3, hang: f32) -> Scenario {
     let world = physics::create_world(physics::WorldDef {
         gravity:           float3 { 0.0, -config.gravity, 0.0 },
         enable_sleep:      config.sleep,
@@ -70,8 +75,9 @@ fn create(spec: carspec::Spec, config: Config, position: float3, hang: f32) -> S
         material: physics::SurfaceMaterial { friction: config.ground_friction, .. },
         ..
     }, float3 { 400.0, 1.0, 800.0 });
-    let car = car::create(world, spec, car::Spawn { position: physics::rotate(at, position), rotation: at, hang: hang });
-    probes::attach(car.chassis, spec, probes::read());
+    let standing = position + frame::UP * r.standing_height;
+    let car = car::create(world, r, fixtures::chassis_boxes(),
+                          car::Spawn { position: physics::rotate(at, standing), rotation: at, hang: hang });
     return Scenario { config: config, world: world, ground: ground, car: car, tick: 0 };
 }
 
@@ -80,15 +86,43 @@ fn destroy(s: Scenario&) {
 }
 
 // The car at the origin at its loaded rest, wheels just touching.
-fn at_rest(spec: carspec::Spec, config: Config) -> Scenario {
-    return create(spec, config, float3_0, 0.0);
+fn at_rest(r: rig::Rig, config: Config) -> Scenario {
+    return create(r, config, float3_0, 0.0);
 }
 
 // The car at rest with every wheel turning to match `speed` forward, so no slip has to settle first.
-fn rolling(spec: carspec::Spec, config: Config, speed: f32) -> Scenario {
-    let s = at_rest(spec, config);
+fn rolling(r: rig::Rig, config: Config, speed: f32) -> Scenario {
+    let s = at_rest(r, config);
     car::set_velocity(s.car, physics::rotate(ground_frame(config), frame::FORWARD) * speed);
     return s;
+}
+
+// The road speed the constant drive's wheels are driven towards: above any the scenarios reach, and low
+// enough that a wheel spinning free of the road turns well under a radian a sub-step. A tyre spun at
+// the engine's redline through no gearing (2.3 rad a sub-step) sinks into the ground, as the contact's
+// anchors turn away from the ground within the step.
+let CONSTANT_DRIVE_TOP_SPEED: f32 = 40.0;
+
+// The torque at each wheel the constant-drive runs drive with: skelly's peak 400 N m through third gear
+// 1.4 and final drive 3.5 over four wheels, a middling pull the spin clamp's speed is reached under.
+let STEADY_TORQUE: f32 = 490.0;
+
+// The rig with its engine and gears replaced by one that gives every wheel `torque` at full throttle
+// whatever its speed, towards a spin it never reaches: the drive the wheel scenarios predict a car's
+// response to, as a torque the engine's curve and gear changes would only blur.
+fn constant_drive(r: rig::Rig, torque: f32) -> rig::Rig {
+    var out = r;
+    out.drive.redline = CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * car::RPM_PER_RADIAN_PER_SECOND;
+    out.drive.curve.clear();
+    out.drive.curve.push(float2 { r.drive.idle, torque });
+    out.drive.ratios.clear();
+    out.drive.ratios.push(1.0);
+    out.drive.reverse = 1.0;
+    for i in rig::CORNERS {
+        out.corners[i].drive_share = 1.0;
+        out.corners[i].final_drive = 1.0;
+    }
+    return out;
 }
 
 // Whole steps over their length, so time never drifts.
@@ -154,27 +188,32 @@ struct Sample {
     at:       physics::Transform,
     velocity: float3,
     spin:     float3, // the chassis's angular velocity
-    wheels:   wheel::State[4],
+    wheels:   wheel::State[rig::CORNERS],
     // The wheel bodies themselves, which a replay's bits and a blown-up world show in.
-    wheel_at:       physics::Transform[4],
-    wheel_velocity: float3[4],
-    wheel_spin:     float3[4],
+    wheel_at:       physics::Transform[rig::CORNERS],
+    wheel_velocity: float3[rig::CORNERS],
+    wheel_spin:     float3[rig::CORNERS],
+    gear:           i64,
 }
 
 fn sample(s: Scenario) -> Sample {
-    return Sample {
-        time:     time(s),
-        at:       physics::transform(s.car.chassis),
-        velocity: physics::linear_velocity(s.car.chassis),
-        spin:     physics::angular_velocity(s.car.chassis),
-        wheels:   car::read(s.car, sub_step(s)),
-        wheel_at: [physics::transform(s.car.wheels[0].body), physics::transform(s.car.wheels[1].body),
-                   physics::transform(s.car.wheels[2].body), physics::transform(s.car.wheels[3].body)],
-        wheel_velocity: [physics::linear_velocity(s.car.wheels[0].body), physics::linear_velocity(s.car.wheels[1].body),
-                         physics::linear_velocity(s.car.wheels[2].body), physics::linear_velocity(s.car.wheels[3].body)],
-        wheel_spin: [physics::angular_velocity(s.car.wheels[0].body), physics::angular_velocity(s.car.wheels[1].body),
-                     physics::angular_velocity(s.car.wheels[2].body), physics::angular_velocity(s.car.wheels[3].body)],
+    var out = Sample {
+        time:           time(s),
+        at:             physics::transform(s.car.chassis),
+        velocity:       physics::linear_velocity(s.car.chassis),
+        spin:           physics::angular_velocity(s.car.chassis),
+        wheels:         car::read(s.car, sub_step(s)),
+        wheel_at:       [default<physics::Transform>(); rig::CORNERS],
+        wheel_velocity: [float3_0; rig::CORNERS],
+        wheel_spin:     [float3_0; rig::CORNERS],
+        gear:           s.car.gear,
     };
+    for w, i in s.car.wheels {
+        out.wheel_at[i] = physics::transform(w.body);
+        out.wheel_velocity[i] = physics::linear_velocity(w.body);
+        out.wheel_spin[i] = physics::angular_velocity(w.body);
+    }
+    return out;
 }
 
 // Controls from `at` seconds until the next key.

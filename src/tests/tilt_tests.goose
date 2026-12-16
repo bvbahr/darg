@@ -7,9 +7,10 @@
 namespace tilt_tests;
 
 import car;
-import carspec;
+import frame;
 import math;
 import physics;
+import rig;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
@@ -29,27 +30,27 @@ let OVER: f32 = 60.0;
 let GRIP: f32 = 10.0;
 
 fn run() {
-    let spec = fixtures::read_boxcar();
+    let r = fixtures::the_4x4();
     var first_over: i64 = 0;
     for step in TOP_DEGREES / STEP_DEGREES + 1 {
         let degrees = step * STEP_DEGREES;
-        let tilted, drift = bank(spec, degrees);
+        let tilted, drift = bank(r, degrees);
         if tilted > OVER && first_over == 0 { first_over = degrees; }
         if degrees == STABLE_AT {
             harness::check(str("W12 stable at ", degrees, " degrees"), tilted < OVER);
             harness::within(str("W12 drift at ", degrees, " degrees"), drift, 0.0, 0.05);
         }
     }
-    let theory = theory::tipping_bank(spec) * 180.0 / PI;
+    let theory = theory::tipping_bank(r) * 180.0 / PI;
     harness::measure("W12 static tipping angle in degrees", theory);
     harness::within("W12 the car tips over by 55 degrees, first angle over in degrees", first_over as f32, 1.0, TOP_DEGREES as f32);
     harness::within("W12 first angle over, as a share of the static angle", first_over / theory, 0.8, 1.0);
 }
 
 // The car's lean away from the ground's normal at the end, and how far it moved over the last seconds.
-fn bank(spec: carspec::Spec, degrees: f32) -> f32, f32 {
+fn bank(r: rig::Rig, degrees: f32) -> f32, f32 {
     let config = scenario::Config { bank: degrees * PI / 180.0, ground_friction: GRIP };
-    var s = scenario::at_rest(spec, config);
+    var s = scenario::at_rest(r, config);
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, car::Controls { handbrake: 1.0, .. }, SECONDS);
     harness::check(str("W12 bank ", degrees, " degrees: every state stays finite"), motion::all_finite(trace));

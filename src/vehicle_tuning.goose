@@ -21,10 +21,13 @@ struct VehicleTuning {
     drag_coefficient:   f32,
     air_density:        f32, // kg/m3
     rolling_resistance: f32, // of the load
+    min_load_share:     f32, // the least share of the weight the lever rule leaves a wheel
 }
 
+let PATH = "content/vehicle_tuning.json";
+
 let KEYS = ["steering_lock", "spring_hz", "damping_ratio", "parked_length", "drag_coefficient", "air_density",
-            "rolling_resistance"];
+            "rolling_resistance", "min_load_share"];
 
 // Reads and validates the file at `path`, whose citations must name `skelly_commit`. The error is empty
 // on success.
@@ -52,6 +55,7 @@ fn parse(root: json::Node&, commit: const u8[:]) -> VehicleTuning {
         air_density:      content::non_negative(cited(root, "air_density", commit), "air_density.", "value"),
         rolling_resistance: content::non_negative(cited(root, "rolling_resistance", commit), "rolling_resistance.",
                                                   "value"),
+        min_load_share: content::fraction(cited(root, "min_load_share", commit), "min_load_share.", "value"),
     };
 }
 

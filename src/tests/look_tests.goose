@@ -38,17 +38,17 @@ fn run() {
             "camera.far");
     refuses(valid, "a camera key is unknown", "\"distance\": 6.0", "\"distance\": 6.0, \"zoom\": 2.0",
             "camera.zoom");
-    refuses(valid, "the box is a bare colour", "\"box\": {\n    \"color\": [0.9, 0.48, 0.16]\n  }",
-            "\"box\": [0.9, 0.48, 0.16]", "box must be an object");
+    refuses(valid, "the grid is a bare colour", "\"grid\": {\n    \"color\": [0.22, 0.25, 0.2],\n    \"spacing\": 1.0,\n    \"line_width\": 0.05\n  }",
+            "\"grid\": [0.22, 0.25, 0.2]", "grid must be an object");
     refuses(valid, "the light comes from nowhere", "\"toward\": [-0.5, 1.0, -0.8]",
             "\"toward\": [0.0, 0.0, 0.0]", "light.toward");
-    refuses(valid, "a colour channel is past 1", "\"color\": [0.9, 0.48, 0.16]",
-            "\"color\": [1.5, 0.48, 0.16]", "box.color");
+    refuses(valid, "a colour channel is past 1", "\"color\": [0.22, 0.25, 0.2]",
+            "\"color\": [1.5, 0.25, 0.2]", "grid.color");
     refuses(valid, "a camera key is given twice", "\"distance\": 6.0", "\"distance\": 6.0, \"distance\": 0.0",
             "camera.distance is given 2 times");
     refuses(valid, "the far plane is beyond f32", "\"far\": 300.0", "\"far\": 1e39", "camera.far is out of range");
-    refuses(valid, "a colour channel is beyond f32", "\"color\": [0.9, 0.48, 0.16]",
-            "\"color\": [0.9, 1e39, 0.16]", "box.color is out of range");
+    refuses(valid, "a colour channel is beyond f32", "\"color\": [0.22, 0.25, 0.2]",
+            "\"color\": [0.22, 1e39, 0.2]", "grid.color is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "look:");
     refuses(valid, "the grid's lines are missing their width", "\"spacing\": 1.0,\n    \"line_width\": 0.05",
             "\"spacing\": 1.0", "grid.line_width is missing");
@@ -67,6 +67,43 @@ fn run() {
     camera_eases_alike_at_any_frame_rate(l.camera);
     camera_keeps_its_heading_when_the_subject_points_up(l.camera);
     camera_goes_round_a_subject_reversing_through_it(l.camera);
+    camera_turns_and_zooms_as_asked(l.camera);
+    refuses(valid, "the camera zooms out short of its resting distance", "\"max_distance\": 30.0", "\"max_distance\": 5.0",
+            "camera.max_distance must not be short of camera.distance");
+    refuses(valid, "a zoom step closes the whole distance", "\"zoom_per_step\": 0.1", "\"zoom_per_step\": 1.0",
+            "camera.zoom_per_step");
+}
+
+// A quarter turn right brings the camera to rest on the subject's right, and stays as the subject turns;
+// zooming moves it along the same line within its limits; recentring puts it back behind.
+fn camera_turns_and_zooms_as_asked(t: camera::Tuning) {
+    let subject = physics::transform_identity;
+    var c = camera::create(t, subject);
+    camera::steer(c, camera::Command { turn_degrees: 90.0, zoom_steps: 0.0, recentre: false });
+    harness::check("a quarter turn right rests the camera on the subject's right",
+                   length(camera::place(c) - (frame::RIGHT * t.distance + frame::UP * t.height)) < TOLERANCE);
+    let facing_left = physics::Transform { p: float3_0, q: physics::quat_axis_angle(frame::UP, PI / 2.0) };
+    camera::aim(c, facing_left);
+    let right_of_left = physics::rotate(facing_left.q, frame::RIGHT);
+    harness::check("the turn stays with the subject as it turns",
+                   length(camera::place(c) - (right_of_left * t.distance + frame::UP * t.height)) < TOLERANCE);
+    camera::steer(c, camera::Command { turn_degrees: 0.0, zoom_steps: 1000.0, recentre: false });
+    harness::check("zooming in stops at the closest distance", abs(reach_at_rest(c) - t.min_distance) < TOLERANCE);
+    camera::steer(c, camera::Command { turn_degrees: 0.0, zoom_steps: -1000.0, recentre: false });
+    harness::check("zooming out stops at the farthest distance", abs(reach_at_rest(c) - t.max_distance) < 0.001);
+    camera::steer(c, camera::Command { turn_degrees: 0.0, zoom_steps: 0.0, recentre: true });
+    camera::aim(c, subject);
+    harness::check("recentring rests the camera behind at its distance", length(camera::place(c) - camera::create(t, subject).eye) < TOLERANCE);
+    var eased = camera::create(t, subject);
+    camera::steer(eased, camera::Command { turn_degrees: 180.0, zoom_steps: 0.0, recentre: false });
+    for _ in 20 { camera::follow(eased, subject, t.smoothing); }
+    harness::check("following, the camera eases round to its turned place", length(eased.eye - camera::place(eased)) < 0.01);
+}
+
+// The camera's resting distance from the target along the ground.
+fn reach_at_rest(c: camera::Camera) -> f32 {
+    let offset = camera::place(c) - c.target;
+    return length(offset - frame::UP * dot(offset, frame::UP));
 }
 
 fn refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {

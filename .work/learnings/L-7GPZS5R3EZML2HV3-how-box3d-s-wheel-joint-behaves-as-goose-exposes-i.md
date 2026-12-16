@@ -23,6 +23,8 @@ Measured on the W box car at the physics pin:
 - The spin impulse is warm-started twice when steering is off, so an unsteered wheel at its motor limit gives 1.98 times its torque. Enabling steering on every wheel with a zero limit on the unsteered ones gives 1.000, and loaded rear wheels stay within 0.07 degrees.
 - Spin runs ahead of the road by about 9% at 60 Hz and 50 rad/s (1.5% at 240 Hz) without changing the force on the car.
 - A shape's friction can change under a car: the next step's contacts use the new value.
+- ManifoldPoint.total_normal_impulse counts the relax pass as well as the sub-steps, so over the step it is about twice the weight a resting car puts on the ground: it tells whether a contact pressed at all in the step, but is no force.
+- wheel::read's normal force is the last sub-step's impulse, so a rolling wheel can read 0 while grounded (separation < 0) when only earlier sub-steps pushed; contact is read from `grounded`.
 
 ## Why it matters
 Each of these silently gives wrong numbers rather than an error: a misread axis, a spring off by the mass ratio, a top speed capped by the solver, a load read from a stale force, a doubled drive torque. The 4x4 (S4) builds on the same joint.

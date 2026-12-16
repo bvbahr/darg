@@ -9,15 +9,15 @@ namespace stability_tests;
 
 import binary;
 import car;
-import carspec;
 import math;
 import physics;
+import rig;
 import suspension;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
-import tests.theory;
 import tests.scenario;
+import tests.theory;
 import vec;
 import wheel;
 
@@ -41,22 +41,23 @@ struct Drive {
 }
 
 fn run() {
-    let spec = fixtures::read_boxcar();
-    var reference = drive(spec, scenario::Config { step: 1.0 / 240.0 });
+    // A constant torque at the wheels, whose pull theory gives as a t, the same at every step.
+    let r = scenario::constant_drive(fixtures::the_4x4(), scenario::STEADY_TORQUE);
+    var reference = drive(r, scenario::Config { step: 1.0 / 240.0 });
     for i in 5 {
         for j in 3 {
             let config = scenario::Config { step: STEPS[i], sub_steps: SUB_STEPS[j] };
-            check_cell(spec, config, reference);
+            check_cell(r, config, reference);
         }
     }
-    check_cell(spec, scenario::Config { step: 0.001, sub_steps: 1 }, reference);
-    stands_still_at_a_fine_step(spec);
+    check_cell(r, scenario::Config { step: 0.001, sub_steps: 1 }, reference);
+    stands_still_at_a_fine_step(r);
     tells_signed_zeros_apart();
-    repeats_to_the_bit(spec);
+    repeats_to_the_bit(r);
 }
 
-fn drive(spec: carspec::Spec, config: scenario::Config) -> Drive {
-    var s = scenario::at_rest(spec, config);
+fn drive(r: rig::Rig, config: scenario::Config) -> Drive {
+    var s = scenario::at_rest(r, config);
     defer scenario::destroy(s);
     let keys = [
         scenario::Key { at: 0.0, controls: car::COASTING },
@@ -78,10 +79,10 @@ fn drive(spec: carspec::Spec, config: scenario::Config) -> Drive {
     };
 }
 
-fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) {
+fn check_cell(r: rig::Rig, config: scenario::Config, reference: Drive&) {
     let name = str("W9 step 1/", (1.0 / config.step + 0.5) as i64, ", ", config.sub_steps, " sub-steps: ");
-    let run = drive(spec, config);
-    let corner = suspension::derive(spec, config.gravity).front.spring;
+    let run = drive(r, config);
+    let corner = suspension::corner(r, rig::FRONT_LEFT, config.gravity).spring;
     var finite = true;
     var speed: f32 = 0.0;
     var spin:  f32 = 0.0;
@@ -109,16 +110,14 @@ fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) 
     harness::within(str(name, "ride height after the first settle, from the fine reference"),
                     abs(run.settled.at.p.y - reference.settled.at.p.y), 0.0, ride_margin(config));
     if config.step <= 1.0 / 60.0 + 1.0e-6 {
-        let a = theory::drive_acceleration(spec, spec.drive.torque_per_wheel);
+        let a = theory::drive_acceleration(r, scenario::STEADY_TORQUE, config.gravity);
         harness::within(str(name, "speed after the throttle, against a t"), motion::speed(run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), 0.9, 1.1);
     }
 }
 
 // How far a wheel's travel may go past its upper stop: 0.1 m everywhere but the 1/15 s, 1 sub-step cell,
-// which measured 0.105 m (and at most 0.100 m before the probes were attached after the wheels, so the
-// cell's peak moves by about 5 mm with nothing but the order of the car's shapes). That cell alone is allowed
-// 0.115 m, the 0.105 observed, the 5 mm variation and 5 mm more; its lower side keeps 0.1 m, where it
-// is 0.07 m inside.
+// where the box car measured 0.105 m and the cell's peak moved by about 5 mm with nothing but the order of
+// the car's shapes. That cell alone is allowed 0.115 m; its lower side keeps 0.1 m.
 fn upper_margin(config: scenario::Config) -> f32 {
     return if config.step > 1.0 / 20.0 && config.sub_steps == 1 { 0.115 } else { TRAVEL_MARGIN };
 }
@@ -134,8 +133,8 @@ fn ride_margin(config: scenario::Config) -> f32 {
 }
 
 // Shrinking the step does not wake a creep: at 1 ms the car at rest stays still.
-fn stands_still_at_a_fine_step(spec: carspec::Spec) {
-    var s = scenario::at_rest(spec, scenario::Config { step: 0.001, sub_steps: 1 });
+fn stands_still_at_a_fine_step(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config { step: 0.001, sub_steps: 1 });
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, car::COASTING, 2.0);
     harness::within("W9 speed at rest after 2 s at a step of 1 ms", length(trace[trace.len - 1].velocity), 0.0, 0.005);
@@ -156,7 +155,7 @@ fn same_drive(a: Drive&, b: Drive&) -> bool {
     if a.trace.len != b.trace.len { return false; }
     for i in a.trace.len {
         if !same_transform(a.trace[i].at, b.trace[i].at) { return false; }
-        for k in 4 {
+        for k in rig::CORNERS {
             if !same_transform(a.trace[i].wheel_at[k], b.trace[i].wheel_at[k]) { return false; }
         }
     }
@@ -168,11 +167,11 @@ fn tells_signed_zeros_apart() {
     harness::check("W9 the comparison sees +0 and -0 as different", !same_bits(0.0, -0.0) && 0.0 == -0.0 && same_bits(1.5, 1.5));
 }
 
-fn repeats_to_the_bit(spec: carspec::Spec) {
+fn repeats_to_the_bit(r: rig::Rig) {
     let config = scenario::Config {};
-    var once = drive(spec, config);
-    var twice = drive(spec, config);
+    var once = drive(r, config);
+    var twice = drive(r, config);
     harness::check("W9 the same drive twice agrees in every component of every transform", same_drive(once, twice));
-    var threaded = drive(spec, scenario::Config { workers: 4 });
+    var threaded = drive(r, scenario::Config { workers: 4 });
     harness::check("W9 finding: this drive at 1/60 s with 4 sub-steps agrees between 1 worker and 4", same_drive(once, threaded));
 }

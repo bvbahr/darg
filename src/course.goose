@@ -136,6 +136,16 @@ fn start_pose(t: const Target&) -> physics::Transform {
     return target::pose_at(t.path, 0, 1);
 }
 
+// The index of the start named `id`, or NO_START.
+fn start_named(c: const Course&, id: const u8[:]) -> i64 {
+    for s, i in c.starts {
+        if s.id == id { return i; }
+    }
+    return NO_START;
+}
+
+let NO_START = -1;
+
 // The heading of a start: frame::FORWARD turned by its yaw.
 fn rotation(s: const Start&) -> physics::Quat {
     return physics::quat_axis_angle(frame::UP, s.yaw);

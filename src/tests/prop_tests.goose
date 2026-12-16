@@ -3,7 +3,7 @@
 
 // A course's props as bodies in the simulation: they weigh what they were authored to, rest where they
 // were put, are knocked by what moves into them, are drawn at the pose the simulation records between
-// steps, and go back to their authored pose when reset. The fixture course's crate stands in the path
+// steps, and go back to their authored pose when reset, alone or with the car. The fixture course's crate stands in the path
 // of its target, which runs from 10 m south of it at 5 m/s, and its cone stands clear of it.
 
 namespace prop_tests;
@@ -43,11 +43,17 @@ fn run() {
     is_knocked_by_a_moving_body(t, c);
     resets_to_its_authored_pose(t, c);
     resets_while_asleep(t, c);
+    resets_with_the_car(t, c);
     is_drawn_between_its_steps(t, c);
 }
 
+// The game on the fixture course, its 4x4 at the tuning's start, clear of every prop.
+fn create(t: tuning::Tuning, c: const course::Course&) -> sim::Sim {
+    return sim::create(t, c, fixtures::the_4x4(), fixtures::chassis_boxes(), course::start_named(c, t.vehicle.start));
+}
+
 fn weighs_what_it_was_authored_to(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     harness::near("the crate's mass in kilograms, as authored", physics::mass(sim::prop_body(s, CRATE)), 20.0,
                   MASS_TOLERANCE);
@@ -60,7 +66,7 @@ fn weighs_what_it_was_authored_to(t: tuning::Tuning, c: const course::Course&) {
 
 // A prop placed on the ground, and not touched, stays where it is.
 fn rests_where_it_was_put(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     for _ in REST_STEPS { sim::step(s, command::IDLE); }
     let cone = physics::transform(sim::prop_body(s, CONE));
@@ -69,7 +75,7 @@ fn rests_where_it_was_put(t: tuning::Tuning, c: const course::Course&) {
     harness::within("the cone's speed after 3 s, in metres per second",
                     length(physics::linear_velocity(sim::prop_body(s, CONE))), 0.0, SETTLED);
     // The crate is in the target's way, which has not yet reached it at 1 s.
-    var early = sim::create(t, c);
+    var early = create(t, c);
     defer sim::destroy(early);
     for _ in t.step_hz { sim::step(early, command::IDLE); }
     harness::within("the crate's drift from its authored place after 1 s, in metres",
@@ -78,7 +84,7 @@ fn rests_where_it_was_put(t: tuning::Tuning, c: const course::Course&) {
 
 // The target runs into the crate and carries it along ahead of it; the cone it never nears stays.
 fn is_knocked_by_a_moving_body(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     for _ in KNOCK_STEPS { sim::step(s, command::IDLE); }
     let pushed = physics::position(sim::prop_body(s, CRATE)) - c.props[CRATE].transform.p;
@@ -90,7 +96,7 @@ fn is_knocked_by_a_moving_body(t: tuning::Tuning, c: const course::Course&) {
 }
 
 fn resets_to_its_authored_pose(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     for _ in KNOCK_STEPS - THROWN_STEPS { sim::step(s, command::IDLE); }
     // The cone is thrown up and spun, and still in the air when it is reset.
@@ -121,7 +127,7 @@ fn resets_to_its_authored_pose(t: tuning::Tuning, c: const course::Course&) {
 
 // A prop reset while asleep, and away from its authored place, wakes and goes back.
 fn resets_while_asleep(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     for _ in REST_STEPS { sim::step(s, command::IDLE); }
     let body = sim::prop_body(s, CONE);
@@ -135,11 +141,27 @@ fn resets_while_asleep(t: tuning::Tuning, c: const course::Course&) {
     harness::check("and back at its authored pose", same(physics::transform(body), authored));
 }
 
+// The player's reset puts the props back as well as the car: the thrown cone is drawn from its authored
+// pose in the reset's step and ends it where it was authored.
+fn resets_with_the_car(t: tuning::Tuning, c: const course::Course&) {
+    var s = create(t, c);
+    defer sim::destroy(s);
+    physics::set_linear_velocity(sim::prop_body(s, CONE), float3 { 1.0, 5.0, 0.0 });
+    for _ in THROWN_STEPS { sim::step(s, command::IDLE); }
+    let reset = command::Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: true };
+    sim::step(s, reset);
+    let authored = c.props[CONE].transform;
+    harness::check("a reset command's step draws the thrown cone from its authored pose",
+                   same(sim::prop_pose(s, CONE, 0.0), authored));
+    harness::within("and leaves it this far from there, in metres",
+                    length(physics::position(sim::prop_body(s, CONE)) - authored.p), 0.0, SETTLED);
+}
+
 // A prop is drawn at the pose its body had before the last step when `alpha` is 0 and at the pose it has
 // after it when `alpha` is 1, and between the two at 0.5: the position half way and the rotation half way
 // round. The cone is thrown spinning, so both move. The expected poses are the body's, read around the step.
 fn is_drawn_between_its_steps(t: tuning::Tuning, c: const course::Course&) {
-    var s = sim::create(t, c);
+    var s = create(t, c);
     defer sim::destroy(s);
     let body = sim::prop_body(s, CONE);
     physics::set_linear_velocity(body, float3 { 1.0, 5.0, 0.0 });

@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// W2: full throttle on flat ground. The motors' torque is the car's acceleration; past what grip can
-// give the car gets grip's limit and no more; and a wheel left to the solver's default spin clamp caps
-// the car's speed.
+// W2: full throttle on flat ground. A constant torque at the wheels is the car's acceleration; past what
+// grip can give the car gets grip's limit and no more; a wheel left to the solver's default spin clamp
+// caps the car's speed; the 4x4's own engine pulls away in first and changes up; and at road speed the
+// car rides on its tyres.
 
 namespace drive_tests;
 
 import car;
-import carspec;
 import math;
 import physics;
+import rig;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
@@ -22,22 +23,61 @@ let FULL_THROTTLE = car::Controls { throttle: 1.0, brake: 0.0, handbrake: 0.0, s
 let RUN_SECONDS:      f32 = 9.0;
 let TRACTION_SECONDS: f32 = 2.0;
 let SPIN_SECONDS:     f32 = 6.0;
+let WHEEL_TORQUE = scenario::STEADY_TORQUE;
 // A torque above what any wheel's grip can pass to the road, to see what grip gives alone.
 let TRACTION_TORQUE: f32 = 2760.0;
+// How long the engine stays at idle revs in first from a standstill, well inside the time it takes.
+let PULL_AWAY_SECONDS: f32 = 0.4;
+let ROAD_SPEED:        f32 = 25.0;
+let ROAD_SECONDS:      f32 = 3.0;
+// Skelly's numbers for the 4x4's drive (classic_4x4_golden.json), worked by hand rather than read through
+// the rig: the curve's torque at idle, first's and reverse's ratios, the final drive and each wheel's share.
+let IDLE_TORQUE:   f32 = 280.0;
+let FIRST_RATIO:   f32 = 2.9;
+let REVERSE_RATIO: f32 = 2.6;
+let FINAL_DRIVE:   f32 = 3.5;
+let WHEEL_SHARE:   f32 = 0.25;
 
 fn run() {
-    let spec = fixtures::read_boxcar();
-    accelerates(spec);
-    spins_with_the_road(spec);
-    stops_at_the_spin_clamp(spec);
-    is_limited_by_grip(spec);
+    let r = fixtures::the_4x4();
+    let steady = scenario::constant_drive(r, WHEEL_TORQUE);
+    accelerates(steady);
+    spins_with_the_road(steady);
+    stops_at_the_spin_clamp(steady);
+    is_limited_by_grip(scenario::constant_drive(r, TRACTION_TORQUE));
+    drives_by_its_numbers(r);
+    pulls_away_in_first(r);
+    rides_at_road_speed(r);
 }
 
-fn accelerates(spec: carspec::Spec) {
-    var s = scenario::at_rest(spec, scenario::Config {});
+// W2.5: coasting at road speed the car stands on its tyres as it does at rest. A tyre turning far in one
+// step leaves its contact behind within the step, and the solver lets it sink into the ground: at 60 Hz
+// the 4x4 at 25 m/s rides about a tenth of a metre low (finding). At the game's step the drop is within
+// the bound.
+fn rides_at_road_speed(r: rig::Rig) {
+    harness::measure("W2.5 finding: drop below the rest height at road speed, 60 Hz", road_drop(r, scenario::Config {}));
+    harness::within("W2.5 drop below the rest height at road speed, the game's step", road_drop(r, scenario::the_games()), 0.0, 0.01);
+}
+
+// How far the chassis sinks below its height at rest while coasting at road speed.
+fn road_drop(r: rig::Rig, config: scenario::Config) -> f32 {
+    var rest = scenario::at_rest(r, config);
+    defer scenario::destroy(rest);
+    let standing = scenario::run_held(rest, car::COASTING, 1.0);
+    var s = scenario::rolling(r, config, ROAD_SPEED);
+    defer scenario::destroy(s);
+    var lowest: f32 = 100.0;
+    for sample in scenario::run_held(s, car::COASTING, ROAD_SECONDS) {
+        if sample.time >= 0.5 { lowest = min(lowest, sample.at.p.y); }
+    }
+    return standing[standing.len - 1].at.p.y - lowest;
+}
+
+fn accelerates(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
-    let a = theory::drive_acceleration(spec, spec.drive.torque_per_wheel);
+    let a = theory::drive_acceleration(r, WHEEL_TORQUE, s.config.gravity);
     harness::measure("W2 predicted acceleration", a);
     var worst: f32 = 0.0;
     for sample in trace {
@@ -47,62 +87,157 @@ fn accelerates(spec: carspec::Spec) {
     }
     harness::within("W2.1 largest speed error against a t, as a share of a t", worst, 0.0, 0.08);
     let last = trace[trace.len - 1];
-    harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(last), spin_clamp(spec, s.config), 100.0);
-    harness::within("W2.1 heading drift in degrees", abs(motion::heading(last.at)) * 180.0 / PI, 0.0, 0.5);
-    harness::within("W2.1 lateral drift", abs(last.at.p.x), 0.0, 1.0);
+    harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(last), spin_clamp(r, s.config), 100.0);
     harness::within("W2.1 largest rear wheel steering angle under full throttle, degrees", motion::rear_steering_error(trace), 0.0, 0.05);
-    let squat = theory::squat(spec, a, s.config.gravity) * 180.0 / PI;
+    // The drift shrinks with the solver's sub-step, which is why the game takes 8 (sim::SUB_STEPS); the gate
+    // holds at the game's step and the 60 Hz drift is measured.
+    measures_drift(last, "60 Hz");
+    keeps_straight(drive_end(r, scenario::the_games()), "the game's step");
+    // The control: the same car with its chassis's centre on the midline, each corner's share worked again
+    // for it, shows that the 60 Hz drift comes of the push about the off-centre centre of mass.
+    harness::measure("W2.1 the chassis's centre of mass, left of the midline", r.chassis.center.x);
+    var centre = r.chassis.center;
+    centre.x = 0.0;
+    let moved = fixtures::the_4x4_with_centre(centre);
+    var balance: f32 = 0.0;
+    for c in moved.corners { balance += c.share * c.site.x; }
+    harness::within("W2.1 control: the corners' shares balance across on the moved centre, m", balance, -0.001, 0.001);
+    let centred = scenario::constant_drive(moved, WHEEL_TORQUE);
+    measures_drift(drive_end(centred, scenario::Config {}), "60 Hz, control: centre on the midline");
+    let squat = theory::squat(r, a, s.config.gravity) * 180.0 / PI;
     let pitch = motion::mean(trace, 3.0, RUN_SECONDS, motion::pitch_of) * 180.0 / PI;
     harness::within("W2.1 steady pitch in degrees against the springs' squat", pitch, squat - 0.25, squat + 0.25);
 }
 
-// A wheel's spin runs ahead of the road by an amount that follows the size of its turn per step: at the
-// 60 Hz step and 50 rad/s a wheel gets 9% ahead of the speed it rolls at, though the car still gains
-// speed as the torque says. At a quarter of the step the lead is within the bound the design asked for.
-fn spins_with_the_road(spec: carspec::Spec) {
-    let slow = spin_lead(spec, scenario::Config {});
-    let fine = spin_lead(spec, scenario::Config { step: 1.0 / 240.0 });
-    harness::within("W2.1 finding: wheel spin ahead of the road at 60 Hz", slow, 0.0, 0.15);
-    harness::within("W2.1 wheel spin ahead of the road at 240 Hz", fine, 0.0, 0.03);
+// The last state of the full-throttle run under `config`.
+fn drive_end(r: rig::Rig, config: scenario::Config) -> scenario::Sample {
+    var s = scenario::at_rest(r, config);
+    defer scenario::destroy(s);
+    let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
+    return trace[trace.len - 1];
 }
 
-fn spin_lead(spec: carspec::Spec, config: scenario::Config) -> f32 {
-    var s = scenario::at_rest(spec, config);
+// The design's straight line: full throttle for 9 s turns the car at most half a degree and moves it at
+// most a metre sideways.
+fn keeps_straight(last: scenario::Sample, name: const u8[:]) {
+    measures_drift(last, name);
+    harness::within(str("W2.1 heading drift in degrees, ", name), abs(motion::degrees(motion::heading(last.at))), 0.0, 0.5);
+    harness::within(str("W2.1 lateral drift, ", name), abs(last.at.p.x), 0.0, 1.0);
+}
+
+fn measures_drift(last: scenario::Sample, name: const u8[:]) {
+    harness::measure(str("W2.1 heading at the end in degrees, left positive, ", name), motion::degrees(motion::heading(last.at)));
+    harness::measure(str("W2.1 sideways at the end, left positive, ", name), last.at.p.x);
+}
+
+// A wheel's spin runs ahead of the road by an amount that follows the size of its turn per step: at the
+// 60 Hz step a wheel gets ahead of the speed it rolls at, though the car still gains speed as the torque
+// says. At the game's step the lead is within the bound the design asked for.
+fn spins_with_the_road(r: rig::Rig) {
+    let slow = spin_lead(r, scenario::Config {});
+    let fine = spin_lead(r, scenario::the_games());
+    harness::within("W2.1 finding: wheel spin ahead of the road at 60 Hz", slow, 0.0, 0.15);
+    harness::within("W2.1 wheel spin ahead of the road at the game's step", fine, 0.0, 0.03);
+}
+
+fn spin_lead(r: rig::Rig, config: scenario::Config) -> f32 {
+    var s = scenario::at_rest(r, config);
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, SPIN_SECONDS);
     let last = trace[trace.len - 1];
     var worst: f32 = 0.0;
-    for w in last.wheels {
-        worst = max(worst, abs(w.spin_speed * spec.tyre.radius / motion::speed(last) - 1.0));
+    for w, i in last.wheels {
+        worst = max(worst, abs(w.spin_speed * r.corners[i].tyre.radius / motion::speed(last) - 1.0));
     }
     return worst;
 }
 
-fn spin_clamp(spec: carspec::Spec, config: scenario::Config) -> f32 {
-    return 0.25 * PI * spec.tyre.radius / config.step;
+fn spin_clamp(r: rig::Rig, config: scenario::Config) -> f32 {
+    return 0.25 * PI * theory::tyre(r).radius / config.step;
 }
 
-fn stops_at_the_spin_clamp(spec: carspec::Spec) {
-    var s = scenario::at_rest(spec, scenario::Config {});
+fn stops_at_the_spin_clamp(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     for w in s.car.wheels { physics::allow_fast_rotation(w.body, false); }
     let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
-    let cap = spin_clamp(spec, s.config);
+    let cap = spin_clamp(r, s.config);
     let last = trace[trace.len - 1];
     harness::measure("W2.2 predicted clamp speed without allow_fast_rotation", cap);
     harness::within("W2.2 speed at the end without allow_fast_rotation", motion::speed(last), 0.0, cap * 1.05);
 }
 
-fn is_limited_by_grip(spec: carspec::Spec) {
-    var strong = spec;
-    strong.drive.torque_per_wheel = TRACTION_TORQUE;
-    var s = scenario::at_rest(strong, scenario::Config {});
+fn is_limited_by_grip(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, TRACTION_SECONDS);
     let last = trace[trace.len - 1];
-    let grip = theory::grip_acceleration(spec, s.config.gravity);
+    let grip = theory::grip_acceleration(r, s.config.gravity);
     let a = (motion::speed(last) - motion::speed(motion::at_time(trace, 0.5))) / (last.time - 0.5);
     harness::measure("W2.3 predicted grip acceleration", grip);
     harness::within("W2.3 acceleration as a share of grip's", a / grip, 0.9, 1.02);
     harness::within("W2.3 pitch in degrees", abs(motion::pitch(last.at)) * 180.0 / PI, 0.0, 6.0);
+}
+
+// The 4x4's drive worked by hand from skelly's numbers (classic_4x4_golden.json): idle 700 and redline
+// 5200 rpm, the curve (700, 280), (1800, 360), (3000, 400), (4200, 370), (5200, 290) N m, gears 2.9, 1.9,
+// 1.4, 1.0, 0.8, reverse 2.6, final drive 3.5 on each axle's leg of half the drive.
+fn drives_by_its_numbers(r: rig::Rig) {
+    let d = r.drive;
+    // Between points the curve is straight, and past its ends it holds.
+    let curve_points = [float2 { 500.0, 280.0 }, float2 { 1250.0, 320.0 }, float2 { 2400.0, 380.0 }, float2 { 3600.0, 385.0 },
+                        float2 { 4700.0, 330.0 }, float2 { 6000.0, 290.0 }];
+    var on_curve = true;
+    for p in curve_points { on_curve = on_curve && abs(car::engine_torque(d, p.x) - p.y) < 0.01; }
+    harness::check("W2.4 the engine's torque between and past the curve's points is skelly's, worked by hand", on_curve);
+    // The gearbox takes the gear that gives the most torque at its output below the redline. First to
+    // fourth each hold to the redline, as the next gear's torque there is less (for 2nd to 3rd, 290 x 1.9
+    // = 551 against 379 x 1.4 = 531 N m); fourth gives way to fifth at 5093.75 rpm, where 706 - 0.08 rpm
+    // in fourth meets 0.8 (380 - 0.016 rpm) in fifth. The output's speed at each change, rad/s:
+    let changes: f32[4] = [5200.0 / 2.9, 5200.0 / 1.9, 5200.0 / 1.4, 5093.75 / 1.0];
+    var shifts = true;
+    for at, gear in changes {
+        let shaft = at / car::RPM_PER_RADIAN_PER_SECOND;
+        shifts = shifts && car::best_gear(d, shaft * 0.999) == gear && car::best_gear(d, shaft * 1.001) == gear + 1;
+    }
+    harness::check("W2.4 the gearbox changes up where the curve says, worked by hand", shifts);
+    harness::check("W2.4 past fifth's redline the gearbox holds fifth", car::best_gear(d, 2.0 * 5200.0 / 0.8 / car::RPM_PER_RADIAN_PER_SECOND) == 4);
+    // Reverse: the wheels driven backwards towards the redline through 2.6 and 3.5, at idle torque from
+    // a standstill, a quarter of it at each wheel.
+    var s = scenario::at_rest(r, scenario::Config {});
+    defer scenario::destroy(s);
+    let back = car::Controls { throttle: -1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 };
+    car::apply(s.car, back);
+    let command = car::wheel_command(s.car, rig::REAR_LEFT, back, 0.0, 0.0);
+    harness::check("W2.4 a reversing throttle puts the gearbox in reverse", s.car.gear == car::REVERSE);
+    harness::near("W2.4 reverse drives the wheel back towards the redline, rad/s", command.spin_speed,
+                  -5200.0 / car::RPM_PER_RADIAN_PER_SECOND / (REVERSE_RATIO * FINAL_DRIVE), 0.001);
+    harness::near("W2.4 reverse's torque at the wheel from a standstill, N m", command.spin_torque,
+                  IDLE_TORQUE * REVERSE_RATIO * FINAL_DRIVE * WHEEL_SHARE, 0.001);
+}
+
+// The 4x4's engine from a standstill: first gear, the clutch holding the engine at idle, so each wheel
+// gets idle torque through first and its leg; then, as the revs rise, the gearbox changes up and never
+// down while the throttle is held.
+fn pulls_away_in_first(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
+    defer scenario::destroy(s);
+    let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
+    let d = r.drive;
+    let torque = IDLE_TORQUE * FIRST_RATIO * FINAL_DRIVE * WHEEL_SHARE;
+    let a = theory::drive_acceleration(r, torque, s.config.gravity);
+    let measured = motion::speed(motion::at_time(trace, PULL_AWAY_SECONDS)) / PULL_AWAY_SECONDS;
+    harness::measure("W2.4 predicted acceleration in first at idle torque", a);
+    harness::within("W2.4 acceleration pulling away, as a share of the prediction", measured / a, 0.9, 1.05);
+    harness::check("W2.4: pulls away in first", motion::at_time(trace, PULL_AWAY_SECONDS).gear == 0);
+    // A change that skips a gear is one change.
+    var changes = 0;
+    var downshift = false;
+    for i in 1..trace.len {
+        if trace[i].gear > trace[i - 1].gear { changes++; }
+        downshift = downshift || trace[i].gear < trace[i - 1].gear;
+    }
+    harness::measure("W2.4 speed after 9 s at full throttle", motion::speed(trace[trace.len - 1]));
+    harness::within("W2.4 gears changed up in 9 s", changes as f32, 2.0, (d.ratios.len - 1) as f32);
+    harness::check("W2.4: never changes down under a held throttle", !downshift);
 }

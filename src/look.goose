@@ -29,7 +29,6 @@ struct Look {
     free_camera: free_camera::Tuning,
     light:       Light,
     grid:        Grid,
-    box_color:   float3,
 }
 
 // Reads and validates the file at `path`. The error is empty on success.
@@ -43,13 +42,11 @@ fn load(text: u8[:]) -> Look, u8[] {
 }
 
 fn parse(root: json::Node&) -> Look {
-    content::only_keys(root, "", ["camera", "free_camera", "light", "grid", "box"]);
+    content::only_keys(root, "", ["camera", "free_camera", "light", "grid"]);
     let light .= content::object(root, "", "light");
     content::only_keys(light, "light.", ["toward", "ambient", "sky", "sky_tint"]);
     let grid .= content::object(root, "", "grid");
     content::only_keys(grid, "grid.", ["color", "spacing", "line_width"]);
-    let box .= content::object(root, "", "box");
-    content::only_keys(box, "box.", ["color"]);
     let l = Look {
         camera:      camera::parse_tuning(content::object(root, "", "camera"), "camera."),
         free_camera: free_camera::parse_tuning(content::object(root, "", "free_camera"), "free_camera."),
@@ -64,7 +61,6 @@ fn parse(root: json::Node&) -> Look {
             spacing:    content::positive(grid, "grid.", "spacing"),
             line_width: content::positive(grid, "grid.", "line_width"),
         },
-        box_color: content::color(box, "box.", "color"),
     };
     // Lines as wide as the spacing would cover every surface whole.
     guard l.grid.line_width < l.grid.spacing else {

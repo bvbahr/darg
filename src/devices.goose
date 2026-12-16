@@ -1,27 +1,46 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// Reads the keyboard, the mouse and the first gamepad through gfx. This is the only file that touches
+// Reads the keyboard, the mouse and the gamepads through gfx. This is the only file that touches
 // a device.
 
 namespace devices;
 
 import bindings;
+import chase_bindings;
 import free_camera_bindings;
 import gfx;
 
-// The pad that drives: gfx fills the slots in the order pads connect.
+// The pad the free camera reads: gfx fills the slots in the order pads connect.
 let PAD_SLOT = 0;
 
+// The pad that drives: the first connected one, or NO_PAD. A pad pulled out mid-drive leaves its slot,
+// so the car is never left holding its last throttle; the next pad in takes over.
+let NO_PAD = -1;
+
+fn driving_pad() -> i64 {
+    for slot in gfx::MAX_GAMEPADS {
+        if gfx::gamepad_connected(slot) { return slot; }
+    }
+    return NO_PAD;
+}
+
+// The keys and the driving pad. Keyboard: W or Up drives, S or Down brakes and then reverses, A and D
+// or Left and Right steer, Space holds the handbrake, R resets. Gamepad: the right trigger drives, the
+// left brakes and reverses, the left stick steers, South (A) holds the handbrake, North (Y) resets.
 fn poll() -> bindings::Readings {
+    let slot = driving_pad();
+    let connected = slot != NO_PAD;
     return bindings::Readings {
         forward:    gfx::key_down("W") || gfx::key_down("Up"),
         back:       gfx::key_down("S") || gfx::key_down("Down"),
         left:       gfx::key_down("A") || gfx::key_down("Left"),
         right:      gfx::key_down("D") || gfx::key_down("Right"),
-        stick_x:    gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_LEFT_X),
-        accelerate: gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_RIGHT_TRIGGER),
-        brake:      gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_LEFT_TRIGGER),
+        handbrake:  gfx::key_down("Space") || (connected && gfx::gamepad_down(slot, gfx::GAMEPAD_SOUTH)),
+        reset:      gfx::key_pressed("R") || (connected && gfx::gamepad_pressed(slot, gfx::GAMEPAD_NORTH)),
+        stick_x:    if connected { gfx::gamepad_axis(slot, gfx::AXIS_LEFT_X) } else { 0.0 },
+        accelerate: if connected { gfx::gamepad_axis(slot, gfx::AXIS_RIGHT_TRIGGER) } else { 0.0 },
+        brake:      if connected { gfx::gamepad_axis(slot, gfx::AXIS_LEFT_TRIGGER) } else { 0.0 },
     };
 }
 
@@ -32,6 +51,21 @@ struct Pointer { drag: float2, wheel: f32 }
 fn pointer() -> Pointer {
     return Pointer { drag: if gfx::mouse_down(gfx::MOUSE_LEFT) { gfx::mouse_delta() } else { float2_0 },
                      wheel: gfx::mouse_wheel() };
+}
+
+// The chase camera's devices while driving: the mouse dragged with its left button and its wheel, and the
+// driving pad's right stick; C or the right stick's click puts it back behind.
+fn poll_chase() -> chase_bindings::Readings {
+    let slot = driving_pad();
+    let connected = slot != NO_PAD;
+    let pointer = pointer();
+    return chase_bindings::Readings {
+        drag:  pointer.drag,
+        wheel: pointer.wheel,
+        stick: if connected { float2 { gfx::gamepad_axis(slot, gfx::AXIS_RIGHT_X), gfx::gamepad_axis(slot, gfx::AXIS_RIGHT_Y) } }
+                  else { float2_0 },
+        recentre: gfx::key_pressed("C") || (connected && gfx::gamepad_pressed(slot, gfx::GAMEPAD_RIGHT_STICK)),
+    };
 }
 
 // The free camera's devices. Holding the right mouse button turns the view, with the cursor captured

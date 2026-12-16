@@ -4,7 +4,7 @@ date: 2026-12-16
 read_if:
   - setting tyre or ground friction
 refs:
-  - src/tests/fixtures/boxcar.json
+  - src/rig.goose#tyre
   - src/tests/grip_tests.goose
 ---
 
