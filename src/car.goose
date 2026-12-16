@@ -178,13 +178,16 @@ fn shaft_speed(car: Car) -> f32 {
     return sum;
 }
 
-// What the free driven wheels, turned back through their final drives, give the gearbox's output as inertia.
+// What the free driven wheels give the gearbox's output as inertia: the output is a shaft that turns each wheel
+// by its share times its final drive, and a shaft's inertia is the wheels' through those gains (`shaft_inertia`).
 fn free_inertia(r: rig::Rig) -> f32 {
-    var sum: f32 = 0.0;
-    for c in r.corners {
-        if c.final_drive > 0.0 { sum += c.tyre.inertia.x / (c.final_drive * c.final_drive); }
+    var output = rig::Shaft { corners: [], gains: [] };
+    for i in rig::CORNERS {
+        guard rig::output_gain(r, i) > 0.0 else { continue; }
+        output.corners.push(i);
+        output.gains.push(rig::output_gain(r, i));
     }
-    return sum;
+    return shaft_inertia(r, output);
 }
 
 // The gearbox's one signed output torque for the controls `c`: the throttle's share of the engine's torque

@@ -76,7 +76,7 @@ struct Air { density: f32, coefficient: f32, area: f32 }
 // The most wheels a shaft of a typed coupling turns together: all of the rig's.
 let MAX_SHAFT_WHEELS = CORNERS;
 
-// The most couplings a rig holds: the 4x4's one transfer case.
+// The most couplings a rig holds: room for a second beside the 4x4's one transfer case.
 let MAX_LINKS = 2;
 
 // The torque a coupling can pass at most, in N m about its own shaft (a prop shaft for the centre, a
@@ -169,6 +169,8 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
     };
     place_corners(r, v, a, vt, t, body.centre);
     couple(r, v, a);
+    let unsupported = unsupported_driveline(r);
+    guard unsupported.len == 0 else { exception::throw(str(a.vehicle, ": ", unsupported)); }
     guard tan(r.steering.centre_lock) * half_track(r) < wheelbase(r) else {
         exception::throw("steering_lock turns the car about a point inside its track");
     }
@@ -260,6 +262,41 @@ fn couple(r: Rig&, v: vehicle::Vehicle&, a: assembly::Assembly&) {
         guard r.links.len < MAX_LINKS else { exception::throw(str(a.vehicle, ": a rig holds ", MAX_LINKS, " couplings")); }
         r.links.push(Link { a: shafts[0], b: shafts[1] });
     }
+}
+
+// The gain from `shaft` to `corner`: 0 for a wheel it does not turn.
+fn gain_to(shaft: Shaft, corner: i64) -> f32 {
+    for k in shaft.corners.len {
+        if shaft.corners[k] == corner { return shaft.gains[k]; }
+    }
+    return 0.0;
+}
+
+// The gearbox's output reaches `corner` with this gain: its share of the output times its final drive.
+fn output_gain(r: Rig, corner: i64) -> f32 {
+    return r.corners[corner].drive_share * r.corners[corner].final_drive;
+}
+
+// Why the rig's driveline is one the car's torque model does not carry, or empty if it is carried. An axle's
+// differential averages (open) or splits (locked) the torque its two wheels are given, and the shafts' speeds and
+// inertias are worked from the gains as they are, so power duality and the shaft's reflected inertia hold only
+// where the two wheels of every axle have the same gain from the gearbox's output and from each coupled
+// shaft. A rig whose axle is skewed is refused here and not driven wrongly.
+fn unsupported_driveline(r: Rig) -> u8[] {
+    for left in [FRONT_LEFT, REAR_LEFT] {
+        let right = left + 1;
+        guard output_gain(r, left) == output_gain(r, right) else {
+            return str("the ", CORNER_NAMES[left], " and ", CORNER_NAMES[right], " wheels take different shares of the drive");
+        }
+        for link in r.links {
+            for shaft in [link.a, link.b] {
+                guard gain_to(shaft, left) == gain_to(shaft, right) else {
+                    return str("a coupled shaft turns the ", CORNER_NAMES[left], " and ", CORNER_NAMES[right], " wheels by different gains");
+                }
+            }
+        }
+    }
+    return "";
 }
 
 // The shaft that `output` turns: the corners of the wheels on its legs that drive any, in the corners' order,

@@ -25,6 +25,7 @@ import vehicle;
 fn run() {
     let r = fixtures::the_4x4();
     reads_the_typed_coupling(r);
+    refuses_a_skewed_driveline(r);
     carries_the_differential_through_the_rig();
     the_coupling_is_rate_safe();
     the_free_pair_is_passive_and_stable();
@@ -54,6 +55,26 @@ fn reads_the_typed_coupling(r: rig::Rig) {
                    !r.driveline.centre_bypass && !r.driveline.lock_bypass && r.driveline.open_left_share == 0.5);
     harness::near("G4: the centre coupling's torque limit, N m", r.driveline.centre_max_torque, rig::CENTRE_MAX_TORQUE, 0.0001);
     harness::near("G4: the axle lock's torque limit, N m", r.driveline.axle_lock_max_torque, rig::AXLE_LOCK_MAX_TORQUE, 0.0001);
+}
+
+// The torque model carries only an axle whose two wheels have the same gain from the gearbox's output and from
+// each coupled shaft (power duality through the differential), and a rig that is not so is refused, not
+// driven wrongly. The shipped rig is carried; a rig whose left front wheel takes a different share of the drive,
+// or that one coupled shaft turns by different gains, is refused naming the wheels.
+fn refuses_a_skewed_driveline(r: rig::Rig) {
+    harness::check("G4: the shipped driveline is carried", rig::unsupported_driveline(r).len == 0);
+    var skewed_share = r;
+    skewed_share.corners[rig::FRONT_LEFT].drive_share *= 1.5;
+    let share = rig::unsupported_driveline(skewed_share);
+    harness::check(str("G4: unequal shares on an axle are refused: ", share), share.len > 0);
+    var skewed_gain = r;
+    skewed_gain.links[0].a.gains[0] *= 1.5;
+    let gain = rig::unsupported_driveline(skewed_gain);
+    harness::check(str("G4: unequal gains of one shaft on an axle are refused: ", gain), gain.len > 0);
+    var one_wheel = r;
+    one_wheel.links[0].b.corners.pop();
+    one_wheel.links[0].b.gains.pop();
+    harness::check("G4: a shaft that turns one wheel of an axle is refused", rig::unsupported_driveline(one_wheel).len > 0);
 }
 
 // A tuning's differential reaches the rig read from it, as an F5 reload reads one (darg::refusal_of and
