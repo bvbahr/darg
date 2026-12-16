@@ -1,2 +1,0 @@
-# The reuse release (PyPI) that lints licences in the hooks and in CI, and the only place its version is written.
-REUSE_VERSION=6.3.0

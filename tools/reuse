@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Runs the pinned reuse with the arguments given, installing it first into a virtualenv of its own when
-# this machine has not got that version.
+# Runs the locked reuse with the arguments given, installing it first into a virtualenv of its own when this
+# machine has not got that lock installed.
 set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
-source "$repo/toolchain/reuse.pin"
 
-venv=$DARG_BUILD/reuse/$REUSE_VERSION
+lock_file=$repo/toolchain/reuse.lock
+# Keyed on the lock's digest, so a changed lock installs afresh beside the old one instead of over it.
+venv=$DARG_BUILD/reuse/$(sha256sum "$lock_file" | cut -d' ' -f1)
 
 install_reuse() {
     mkdir -p "$DARG_BUILD/reuse"
@@ -15,13 +16,14 @@ install_reuse() {
     flock "$lock"
     [[ -x $venv/bin/reuse ]] && return
 
-    echo "tools/reuse: installing reuse $REUSE_VERSION" >&2
+    echo "tools/reuse: installing toolchain/reuse.lock" >&2
     # A virtualenv names the path it was made at, so it is made where it stays and removed if it fails.
     rm -rf "$venv"
     {
         python3 -m venv "$venv"
-        # reuse needs something to detect file encodings; this extra brings it with no system package.
-        "$venv/bin/pip" install --quiet --disable-pip-version-check "reuse[charset-normalizer]==$REUSE_VERSION"
+        # Every file pip fetches must match a hash in the lock, and nothing outside it is pulled in.
+        "$venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --no-deps \
+            --requirement "$lock_file"
     } || { rm -rf "$venv"; exit 1; }
 }
 
