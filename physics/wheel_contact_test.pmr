@@ -68,7 +68,8 @@ let RATES          = [60, 120, 240]
 let SPEEDS: [3]f32 = [5.0, 15.0, 30.0]   // a crawl, a track and a road speed of the 4x4, in m/s
 
 let SETTLE_SECONDS: f32 = 1.0
-let RUN_UP_SECONDS: f32 = 2.0     // rolled before the measure begins: the spring's ring from the launch is gone by then
+let RUN_UP_SECONDS: f32 = 2.0     // the run-up is the distance the nominal speed covers in this time (2 v metres), not this long in time:
+// rolled before the measure begins, so the spring's ring from the launch is gone by then
 // A driven corner gathers the speed first: it counts as there when the wheel's spin is within 1 % of the motor's target
 // (the chassis point may lie a few per cent short of the road speed the target means: the run-up follows, and the table
 // says the road speed it kept). The drive gives the corner about 3 m/s2, so 30 m/s takes some 10 s; a corner whose
@@ -76,6 +77,8 @@ let RUN_UP_SECONDS: f32 = 2.0     // rolled before the measure begins: the sprin
 let GATHER_SECONDS: f32 = 30.0
 let SPEED_REACHED: f32  = 0.99
 let DISTANCE: f32       = 100.0   // metres measured
+// The window's first and last this many metres give the road speed at its start and end: the speed is steady where they agree.
+let EDGE_METRES: f32 = 10.0
 // The ground is a box this long from its middle; the roll starts near its far end: a driven corner at 30 m/s gathers its
 // speed in about 150 m, then the run-up and the measure cover 160 m.
 let GROUND_HALF_LENGTH: f32 = 350.0
@@ -116,6 +119,24 @@ struct Corner {
     drive:   Drive,
 }
 
+// What the steps of the measured window add up to.
+struct Tally {
+    steps:       int,
+    lost:        int,
+    spin:        f32,
+    first_z:     f32,
+    last_z:      f32,
+    in_sum:      f32,
+    in_count:    int,
+    out_sum:     f32,
+    out_count:   int,
+    trail:       f32,
+    lowest:      f32,
+    highest:     f32,
+    hub_lowest:  f32,
+    hub_highest: f32,
+}
+
 // What one roll measured over the distance.
 struct Measured {
     steps:         int,
@@ -124,7 +145,10 @@ struct Measured {
     lost_steps:    int,   // steps in which no contact of the wheel bore on anything
     hub_trail:     f32,   // the most the hub lay behind or ahead of the chassis point along the road, in metres
     road_speed:    f32,   // the chassis point's mean speed along the road over the window, in m/s
-    spin_ratio:    f32,   // the wheel's mean spin over the road speed over its radius: 1 is rolling without slip
+    speed_in:      f32,   // its mean speed over the window's first EDGE_METRES, in m/s
+    speed_out:     f32,   // its mean speed over the window's last EDGE_METRES, in m/s
+    spin_nominal:  f32,   // the wheel's mean spin over the nominal speed over its radius (the held-speed table's column)
+    spin_road:     f32,   // the wheel's mean spin over the measured road speed over its radius: 1 is rolling without slip
 }
 
 // ---- the corner's numbers, computed from the spec ---------------------------------------------------------------------------
@@ -347,8 +371,9 @@ fn travel(corner: Corner) -> f32 {
     #alloc #unsafe body_set_linear_velocity(corner.chassis, vecmath::Vec3(0.0, rising.y, speed))
 }
 
-// Rolls the corner from rest for `RUN_UP_SECONDS` and then `DISTANCE` metres more, and measures the second stretch. A held
-// corner is at its speed from the launch; a driven one gathers it first, and the run-up begins when its chassis point has it.
+// Rolls the corner for a run-up of `RUN_UP_SECONDS` times the nominal speed in metres and then `DISTANCE` metres more, and
+// measures the second stretch. A held corner is at its speed from the launch; a driven one gathers it first, and the run-up
+// begins when its wheel's spin has reached the motor's target.
 #alloc fn roll(corner: Corner, speed: f32) -> Measured {
     #alloc settle_and_launch(corner, speed)
     let held = corner.drive == Drive.Held
@@ -364,17 +389,8 @@ fn travel(corner: Corner) -> f32 {
         GATHER_SECONDS
     }
     let step_cap = int((gather + RUN_UP_SECONDS + (DISTANCE / speed)) * f32(corner.rate) * 1.5)
-    let mut steps        = 0
-    let mut taken        = 0
-    let mut lost         = 0
-    let mut spin: f32    = 0.0
-    let mut first_z: f32 = 0.0
-    let mut last_z: f32  = 0.0
-    let mut trail: f32   = 0.0
-    let mut lowest       = math32::INF
-    let mut highest      = math32::NEG_INF
-    let mut hub_lowest   = math32::INF
-    let mut hub_highest  = math32::NEG_INF
+    let mut taken = 0
+    let mut tally = Tally(steps = 0, lost = 0, spin = 0.0, first_z = 0.0, last_z = 0.0, in_sum = 0.0, in_count = 0, out_sum = 0.0, out_count = 0, trail = 0.0, lowest = math32::INF, highest = math32::NEG_INF, hub_lowest = math32::INF, hub_highest = math32::NEG_INF)
     for _ in 0..step_cap {
         if held {
             #alloc hold_speed(corner, speed)
@@ -397,27 +413,48 @@ fn travel(corner: Corner) -> f32 {
             break
         }
         if chassis.z >= start {
-            if steps == 0 {
-                set first_z = chassis.z
+            if tally.steps == 0 {
+                set tally.first_z = chassis.z
             }
-            set last_z      = chassis.z
-            set steps       = steps + 1
-            set lowest      = min(lowest, chassis.y)
-            set highest     = max(highest, chassis.y)
-            set hub_lowest  = min(hub_lowest, hub.y)
-            set hub_highest = max(hub_highest, hub.y)
-            set spin        = spin + spinning
-            set trail       = max(trail, abs(hub.z - chassis.z))
+            set tally.last_z = chassis.z
+            let along        = (#unsafe body_get_linear_velocity(corner.chassis)).z
+            if chassis.z < start + EDGE_METRES {
+                set tally.in_sum   = tally.in_sum + along
+                set tally.in_count = tally.in_count + 1
+            }
+            if chassis.z >= start + DISTANCE - EDGE_METRES {
+                set tally.out_sum   = tally.out_sum + along
+                set tally.out_count = tally.out_count + 1
+            }
+            set tally.steps       = tally.steps + 1
+            set tally.lowest      = min(tally.lowest, chassis.y)
+            set tally.highest     = max(tally.highest, chassis.y)
+            set tally.hub_lowest  = min(tally.hub_lowest, hub.y)
+            set tally.hub_highest = max(tally.hub_highest, hub.y)
+            set tally.spin        = tally.spin + spinning
+            set tally.trail       = max(tally.trail, abs(hub.z - chassis.z))
             if impulse <= 0.0 {
-                set lost = lost + 1
+                set tally.lost = tally.lost + 1
             }
         }
     }
-    assert(steps > 0, "the measured stretch held no step")
     assert(chassis_position(corner).z >= start + DISTANCE, "the roll covered ${chassis_position(corner).z - START_Z} m and did not finish the ${DISTANCE} m window")
+    return measured_of(tally, corner.rate, speed)
+}
+
+// The measured window's figures from what the steps added up, and the invariants of a measurement: a speed needs two steps,
+// and the speed and the ratios must be finite and the speed positive.
+fn measured_of(self: Tally, rate: int, speed: f32) -> Measured {
+    assert(self.steps >= 2, "the measured stretch held ${self.steps} steps, a speed needs two")
+    assert((self.in_count > 0) and (self.out_count > 0), "the window's ends held no step")
     // The window's first and last steps bound `steps - 1` intervals.
-    let road_speed = (last_z - first_z) * f32(corner.rate) / f32(max(steps - 1, 1))
-    return Measured(steps = steps, chassis_swing = highest - lowest, hub_swing = hub_highest - hub_lowest, lost_steps = lost, hub_trail = trail, road_speed = road_speed, spin_ratio = (spin / f32(steps)) * (WHEEL_RADIUS / road_speed))
+    let road_speed = (self.last_z - self.first_z) * f32(rate) / f32(self.steps - 1)
+    assert(math32::is_finite(road_speed) and (road_speed > 0.0), "the road speed over the window is ${road_speed} m/s")
+    let mean_spin    = self.spin / f32(self.steps)
+    let spin_nominal = mean_spin * (WHEEL_RADIUS / speed)
+    let spin_road    = mean_spin * (WHEEL_RADIUS / road_speed)
+    assert(math32::is_finite(spin_nominal) and math32::is_finite(spin_road), "the spin ratios ${spin_nominal} and ${spin_road} are not finite")
+    return Measured(steps = self.steps, chassis_swing = self.highest - self.lowest, hub_swing = self.hub_highest - self.hub_lowest, lost_steps = self.lost, hub_trail = self.trail, road_speed = road_speed, speed_in = self.in_sum / f32(self.in_count), speed_out = self.out_sum / f32(self.out_count), spin_nominal = spin_nominal, spin_road = spin_road)
 }
 
 // ---- the table ---------------------------------------------------------------------------------------------------------------
@@ -431,7 +468,7 @@ fn millimetres(metres: f32) -> Fixed {
         for speed in SPEEDS {
             let corner   = #alloc Corner.build(shape, rate, drive)
             let measured = #alloc roll(corner, speed)
-            println("| ${name_of_drive(drive)} | ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_ratio), 3)} | ${Fixed.from(f64(measured.road_speed), 3)} |")
+            println("| ${name_of_drive(drive)} | ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_nominal), 3)} | ${Fixed.from(f64(measured.spin_road), 3)} | ${Fixed.from(f64(measured.road_speed), 3)} | ${Fixed.from(f64(measured.speed_in), 3)} | ${Fixed.from(f64(measured.speed_out), 3)} |")
             #unsafe destroy_world(corner.world)
         }
     }
