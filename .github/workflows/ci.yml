@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: EUPL-1.2
 
 # Every pull request is checked: the pinned Goose is built, then the same `mise run check` the
-# pre-commit hook runs (less dev-proc, which is not on GitHub's runners) and the headless tests.
-# A push to main is not gated. The windowed entry point is typechecked here, not run: running it
-# needs SDL's system packages and a display, and arrives with the render slice's own smoke test.
+# pre-commit hook runs (less dev-proc, which is not on GitHub's runners), the headless tests, and a
+# build of the windowed entry point. A push to main is not gated. The windowed build is not run here:
+# running it needs a display, and arrives with a smoke test under Xvfb.
 name: CI
 
 on:
@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   check:
-    name: Checks and headless tests
+    name: Checks, headless tests and windowed build
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,3 +45,12 @@ jobs:
 
       - name: Headless tests
         run: mise run test
+
+      # Only the windowed build needs these, so the checks and tests above run without them.
+      - name: Install the windowed build's system packages
+        run: |
+          sudo apt-get update
+          grep -v '^#' toolchain/apt-packages.txt | xargs sudo apt-get install --yes --no-install-recommends
+
+      - name: Build the windowed entry point
+        run: mise run build
