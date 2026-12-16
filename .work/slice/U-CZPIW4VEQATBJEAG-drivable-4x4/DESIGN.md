@@ -156,7 +156,7 @@ Each task's PR carries a learning on the five dimensions (toolchain, development
 - **Parity drift**: each departure (fly-by placement, the override covering several documents, the identity block, R reloading if Q7a) is named in the learnings so the evaluation does not read it as the language's.
 
 ## Questions for the owner
-Recommended option first. Each has one line of context.
+Answered 2026-12-16 on drive-calls/pomar-s4-design (each the recommended option): Q3 (a), Q6 (a), Q7 (a), Q8 (a), Q9 (a), Q10 (a). Where this design reads "under Q7(a)" or "under Q10(a)", that branch holds; the others stay as the record of what was weighed. On drive-calls/pomar-s2-showcase the owner accepted S2's showcase drawing, so S4 draws exactly the parts it simulates, the spare included.
 
 - **Q3, how deep the engine goes.** Context: the Goose line's 4x4 drove through an automatic gearbox and you found its gearing and power off ("it reaches 80 km/h in 1st gear"); S4 is the first drive, S5a tunes road speed.
   - (a) The same automatic gearbox in high range, reverse on the brake below 1 m/s, so both lines' notes are on the same car; the gearing complaint is carried to S5a untouched.
