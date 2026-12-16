@@ -60,3 +60,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: owner answered s5-decisions (all 10); S5a and S5b released with the answers; S5a round-5 designer folds them in with astra's round-5 fixes; S5c round 7 under astra review (1e36025); S5b design update waits for a slot
 - 2026-12-16 drive: S5a design approved by astra (round 8, 6d97b9a); pi Sonnet coder started on PLAN steps 1-3. S5c P2a redesign (1196b9c) under astra round 9
 - 2026-12-16 drive: S5a step 1–3 code review returned FIX (coupled-brake inertia model, non-finite brake torque); fix brief queued. mise-tools coder (U-BPGDJI4J7UYABJIC) started.
+- 2026-12-16 drive: mise task U-BPGDJI4J7UYABJIC merged (PR #53): node, actionlint and shellcheck pinned, mise.lock with CI in locked mode, every hook and CI task through mise run. S5c round 11 FIX, gated on the owner's tunnel-scope sheet. S5a code fixes in their third round (consistent coupled-braking model).
