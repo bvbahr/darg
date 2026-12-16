@@ -2,6 +2,7 @@ import "std/vecmath"
 import "content/assembly"
 import "content/vehicle"
 import "assets/vehicle_load"
+import "sim/rig"
 import "sim/suspension"
 import "assets/classic_fixture"
 
@@ -148,6 +149,21 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     for place in suspension::PLACES {
         assert(made.fittings[int(place)] == want.fittings[int(place)], "the fitting at ${int(place)}")
     }
+}
+
+// The game derives the rig in an arena of rig::DERIVE_BYTES, which fails at its cap: the 4x4 derives in it, and takes
+// more than half of it, so the allowance stays near what was measured.
+#alloc fn test_the_rig_derives_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut rigs      = #alloc mem::Arena.create(rig::DERIVE_BYTES, name = "rig")
+    let mut kept      = mut rigs.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let _ = classic_fixture::derive(&inputs, &mut kept) orelse err { panic("${err}") }
+    let peak = rigs.usage().peak
+    let half = rig::DERIVE_BYTES / 2
+    assert((peak <= rig::DERIVE_BYTES) and (peak > half), "the rig took ${peak} bytes")
 }
 
 #alloc fn test_the_order_the_wheels_are_listed_in_changes_nothing() {

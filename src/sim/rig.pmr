@@ -114,8 +114,8 @@ pub struct Rig {
 }
 
 // The bytes Rig.derive takes at most for the shipped 4x4, its own and what it keeps, which lasts as long as the car built from
-// it: measured, with room for a vehicle of a few more boxes.
-pub let DERIVE_BYTES = 4 * mem::MB
+// it: the 4x4's measured 21 KB, with room for a vehicle of a few more boxes.
+pub let DERIVE_BYTES = 32 * mem::KB
 
 // A road wheel as the rig reads it: the typed vehicle's wheel and the assembly's body of it.
 struct Seat {
