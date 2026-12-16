@@ -117,14 +117,17 @@ git -C "$clone" push --quiet --no-verify "$work/push-only.git" main~1:refs/heads
 git -C "$clone" remote add split "$remote"
 git -C "$clone" remote set-url --push split "$work/push-only.git"
 expect "pushing to a pushurl that lacks a broken parent the url holds" fails git -C "$clone" push --quiet split mended
+git --git-dir="$remote" update-ref -d refs/heads/fetched-only
 : >"$work/dp.log"
 
 # A branch deleted on the remote by someone else stays in this clone's remote-tracking refs; its commits are not
-# the remote's any more, so they are checked again.
+# the remote's any more, so they are checked again: here the broken parent of a clean tip.
 git -C "$clone" push --quiet --no-verify origin broken:gone
 git -C "$clone" fetch --quiet origin
 git --git-dir="$remote" update-ref -d refs/heads/gone
-expect "pushing a commit only a stale tracking ref knows" fails git -C "$clone" push --quiet origin broken:again
+expect "pushing a parent only a stale tracking ref knows" fails git -C "$clone" push --quiet origin mended:again
+grep --quiet 'checking .* broken-1$' "$work/out" || fail "the parent only a stale tracking ref knows was not checked"
+: >"$work/dp.log"
 
 # A push by URL has no tracking refs at all: what the remote holds is still not checked again.
 expect "pushing by URL" ok git -C "$clone" push --quiet "$remote" main
