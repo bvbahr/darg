@@ -19,6 +19,11 @@ let REPEAT_MOST = 200
 // The fastest a start, or a target on its way, may go, in m/s.
 let SPEED_MOST = 60.0
 
+// The slowest a target may go between waypoints, in m/s. The longest segment the reach limit allows is about
+// 1.8 km, which at this speed is five hours: a segment's steps fit an int at any step rate, and the round
+// check below holds the sum of them to PERIOD_MOST.
+let SPEED_LEAST = 0.1
+
 // The most waypoints a target may have.
 let WAYPOINTS_MOST = 64
 
@@ -179,10 +184,7 @@ fn read_waypoints(record: *mut reader::Reader, allocator: *mut mem::Allocator, m
     let mut out     = Array[Waypoint].with_cap(mut allocator, records.len())
     for mut waypoint in &mut records {
         let at    = mut waypoint.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return
-        let speed = mut waypoint.float("speed", 0.0, SPEED_MOST) orelse return
-        if speed <= 0.0 {
-            return waypoint.breaks("speed", "be greater than 0")
-        }
+        let speed = mut waypoint.float("speed", SPEED_LEAST, SPEED_MOST)             orelse return
         if out.len() > 0 and vecmath::distance(out[out.len() - 1].position, at) < SAME_POINT {
             return waypoint.breaks("position", "differ from the waypoint before it")
         }

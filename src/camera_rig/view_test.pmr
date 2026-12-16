@@ -265,8 +265,9 @@ fn frames(element: course::Element) -> bool {
     let mut seen = 0
     for element in shipped.elements {
         if frames(element) {
+            let turn = course::rotation_of(element.rotation_deg)
             for corner in course::points_of(element.shape, &mut allocator) {
-                let at = vecmath::project(screen.view_projection, element.position + corner)
+                let at = vecmath::project(screen.view_projection, element.position + vecmath::rotate(turn, corner))
                 assert(abs(at.x) < FRAMING)
                 assert(abs(at.y) < FRAMING)
                 assert(at.z > -1.0 and at.z < 1.0)

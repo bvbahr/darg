@@ -565,8 +565,29 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_a_target_waypoint_speed_of_zero_and_a_bad_mode_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(refusal(&mut arena, "extra.json", EXTRA, "\"speed\": 8.0 }, { \"position\": [50.0, 0.7, -10.0]", "\"speed\": 0.0 }, { \"position\": [50.0, 0.7, -10.0]") ==
-        "course: extra.json: targets[1] \"orbit\".waypoints[0].speed must be greater than 0")
+        "course: extra.json: targets[1] \"orbit\".waypoints[0].speed must be from 0.1 to 60.0")
     assert(refusal(&mut arena, "extra.json", EXTRA, "\"mode\": \"once\"", "\"mode\": \"bounce\"") == "course: extra.json: targets[0] \"pace\".mode must be once, loop or pingpong")
+}
+
+#alloc fn test_a_target_speed_too_slow_to_have_its_steps_counted_is_refused() {
+    let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"speed\": 8.0 }, { \"position\": [50.0, 0.7, -10.0]", "\"speed\": 1e-20 }, { \"position\": [50.0, 0.7, -10.0]") ==
+        "course: extra.json: targets[1] \"orbit\".waypoints[0].speed must be from 0.1 to 60.0")
+}
+
+#alloc fn test_a_target_that_takes_more_than_a_day_to_go_round_is_refused() {
+    // 100 m at the slowest speed is 1000 s, and 64 waypoints go and come back
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut points    = String.with_cap(&mut allocator, 8192)
+    for i in 0..64 {
+        if i > 0 {
+            mut points.push_str(&mut allocator, ", ")
+        }
+        mut points.push_str(&mut allocator, fmt(&mut allocator, "{ \"position\": [${if i % 2 == 0 then 0 else 400}, 0.7, 0.0], \"speed\": 0.1 }"))
+    }
+    let message = refusal(&mut arena, "extra.json", EXTRA, PACE_WAYPOINTS, fmt(&mut allocator, "[${points.as_str()}]"))
+    assert(message.starts_with("course: extra.json: targets[0] \"pace\".waypoints must take at most 86400.0 s to go once round at their speeds, it takes "))
 }
 
 #alloc fn test_a_target_that_collides_must_say_so_as_a_boolean() {

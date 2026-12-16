@@ -5,6 +5,10 @@ import "std/math"
 import "std/vecmath"
 import "content/reader"
 
+// The longest a target may take to go once round its waypoints, in seconds, which keeps its timeline of steps
+// inside an int at any rate a simulation steps at.
+pub let PERIOD_MOST = 86400.0
+
 // A turn shorter than this, in radians, is none: the path goes on straight.
 let SWING_LEAST = 0.000000001
 
@@ -81,10 +85,17 @@ fn Leg.between(waypoints: []Waypoint, first: int, last: int) -> Leg {
     )
 }
 
-// Refuses a target that goes out of reach of the origin anywhere it can be: at both ends of every leg, facing
+// Refuses a target that takes too long to go round, or goes out of reach of the origin anywhere it can be: at both ends of every leg, facing
 // along it, and, when it `collides` and so turns in place, at every heading it passes through on the way round.
 pub fn check_route(r: *reader::Reader, shape: Shape, waypoints: []Waypoint, mode: Mode, collides: bool, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
     let legs = legs_of(mut allocator, waypoints, mode)
+    let mut period = 0.0
+    for leg in legs {
+        set period += leg.seconds
+    }
+    if period > PERIOD_MOST {
+        return r.breaks("waypoints", fmt(mut allocator, "take at most ${PERIOD_MOST} s to go once round at their speeds, it takes ${Fixed.from(period, 0)} s"))
+    }
     for leg in legs {
         check_facing(r, shape, leg.start, leg.yaw, leg.first, mut allocator) orelse return
         check_facing(r, shape, leg.finish, leg.yaw, leg.last, mut allocator) orelse return

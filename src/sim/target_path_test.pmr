@@ -12,7 +12,7 @@ fn Path.around_corner(allocator: *mut mem::Allocator, mode: course::Mode, collid
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 5.0),
         course::Waypoint(position = vecmath::Vec3(50.0, 0.0, 100.0), speed = 5.0),
     ]
-    return Path.build(mut allocator, waypoints, mode, collides)
+    return Path.build(mut allocator, waypoints, mode, STEP_HZ, collides)
 }
 
 fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
@@ -29,20 +29,20 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
     // 10 s along the first segment, 10 s along the second at 5 m/s
     assert(path.seconds() == 20.0)
-    assert(near(pose_at(&path, 0, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
-    assert(near(pose_at(&path, 300, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 50.0)))
-    assert(near(pose_at(&path, 540, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 90.0)))
-    assert(near(pose_at(&path, 900, STEP_HZ).position, vecmath::Vec3(25.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 0).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    assert(near(pose_at(&path, 300).position, vecmath::Vec3(0.0, 0.0, 50.0)))
+    assert(near(pose_at(&path, 540).position, vecmath::Vec3(0.0, 0.0, 90.0)))
+    assert(near(pose_at(&path, 900).position, vecmath::Vec3(25.0, 0.0, 100.0)))
 }
 
 #alloc fn test_a_snapping_target_changes_heading_at_the_waypoint_and_not_before() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
-    assert(turned(pose_at(&path, 0, STEP_HZ).yaw, 0.0))
-    assert(turned(pose_at(&path, 599, STEP_HZ).yaw, 0.0))
-    assert(turned(pose_at(&path, 600, STEP_HZ).yaw, math::PI / 2.0))
-    assert(turned(pose_at(&path, 601, STEP_HZ).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 0).yaw, 0.0))
+    assert(turned(pose_at(&path, 599).yaw, 0.0))
+    assert(turned(pose_at(&path, 600).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 601).yaw, math::PI / 2.0))
 }
 
 #alloc fn test_a_once_target_holds_its_last_pose_after_its_end() {
@@ -50,7 +50,7 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let mut allocator = mut arena.allocator()
     let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
     for tick in [1200, 1201, 5000, 1000000] {
-        let pose = pose_at(&path, tick, STEP_HZ)
+        let pose = pose_at(&path, tick)
         assert(near(pose.position, vecmath::Vec3(50.0, 0.0, 100.0)))
         assert(turned(pose.yaw, math::PI / 2.0))
     }
@@ -62,14 +62,15 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let path = Path.around_corner(&mut allocator, course::Mode.Loop, collides = false)
     // the closing leg from (50,0,100) back to the origin
     let closing = vecmath::length(vecmath::Vec3(50.0, 0.0, 100.0)) / 5.0
-    assert(abs(path.seconds() - (20.0 + f64(closing))) < 0.0001)
-    assert(near(pose_at(&path, 0, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    // to the nearest step
+    assert(abs(path.seconds() - (20.0 + f64(closing))) < 1.0 / 60.0)
+    assert(near(pose_at(&path, 0).position, vecmath::Vec3(0.0, 0.0, 0.0)))
     let period_ticks = 60 * 20
-    let first        = pose_at(&path, 700, STEP_HZ)
-    let second       = pose_at(&path, 700 + period_ticks * 0 + 0, STEP_HZ)
+    let first        = pose_at(&path, 700)
+    let second       = pose_at(&path, 700 + period_ticks * 0 + 0)
     assert(first == second)
     // the heading of the closing leg points from the last waypoint back at the first
-    let heading = pose_at(&path, 1260, STEP_HZ).yaw
+    let heading = pose_at(&path, 1260).yaw
     assert(turned(heading, atan2(-50.0, -100.0)))
 }
 
@@ -79,12 +80,12 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let path = Path.around_corner(&mut allocator, course::Mode.PingPong, collides = false)
     assert(path.seconds() == 40.0)
     // the turning point and the way back: the second segment first, at 5 m/s, facing -x
-    assert(near(pose_at(&path, 1200, STEP_HZ).position, vecmath::Vec3(50.0, 0.0, 100.0)))
-    assert(near(pose_at(&path, 1500, STEP_HZ).position, vecmath::Vec3(25.0, 0.0, 100.0)))
-    assert(turned(pose_at(&path, 1500, STEP_HZ).yaw, -math::PI / 2.0))
-    assert(near(pose_at(&path, 2400, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    assert(near(pose_at(&path, 1200).position, vecmath::Vec3(50.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 1500).position, vecmath::Vec3(25.0, 0.0, 100.0)))
+    assert(turned(pose_at(&path, 1500).yaw, -math::PI / 2.0))
+    assert(near(pose_at(&path, 2400).position, vecmath::Vec3(0.0, 0.0, 0.0)))
     // and the period is the whole way there and back
-    assert(near(pose_at(&path, 2400 + 300, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 50.0)))
+    assert(near(pose_at(&path, 2400 + 300).position, vecmath::Vec3(0.0, 0.0, 50.0)))
 }
 
 #alloc fn test_a_colliding_target_holds_still_and_turns_at_ninety_degrees_a_second() {
@@ -93,19 +94,19 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = true)
     // the 90 degree corner takes one second, in place, after the first segment's 10 s
     assert(path.seconds() == 21.0)
-    let before = pose_at(&path, 599, STEP_HZ)
+    let before = pose_at(&path, 599)
     assert(turned(before.yaw, 0.0))
-    let at_start = pose_at(&path, 600, STEP_HZ)
+    let at_start = pose_at(&path, 600)
     assert(near(at_start.position, vecmath::Vec3(0.0, 0.0, 100.0)))
     assert(turned(at_start.yaw, 0.0))
-    let halfway = pose_at(&path, 630, STEP_HZ)
+    let halfway = pose_at(&path, 630)
     assert(near(halfway.position, vecmath::Vec3(0.0, 0.0, 100.0)))
     assert(turned(halfway.yaw, math::PI / 4.0))
-    let done = pose_at(&path, 660, STEP_HZ)
+    let done = pose_at(&path, 660)
     assert(near(done.position, vecmath::Vec3(0.0, 0.0, 100.0)))
     assert(turned(done.yaw, math::PI / 2.0))
     // then the second segment, from its start, at its own speed
-    let after = pose_at(&path, 720, STEP_HZ)
+    let after = pose_at(&path, 720)
     assert(near(after.position, vecmath::Vec3(5.0, 0.0, 100.0)))
     assert(turned(after.yaw, math::PI / 2.0))
 }
@@ -119,8 +120,8 @@ fn turned(yaw: f32, expected: f64) -> bool {
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 10.0), speed = 10.0),
         course::Waypoint(position = vecmath::Vec3(-10.0, 0.0, 10.0), speed = 10.0),
     ]
-    let path = Path.build(&mut allocator, turn, course::Mode.Once, collides = true)
-    let mid  = pose_at(&path, 60 + 30, STEP_HZ)
+    let path = Path.build(&mut allocator, turn, course::Mode.Once, STEP_HZ, collides = true)
+    let mid  = pose_at(&path, 60 + 30)
     assert(turned(mid.yaw, -math::PI / 4.0))
 }
 
@@ -131,17 +132,17 @@ fn turned(yaw: f32, expected: f64) -> bool {
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 10.0),
     ]
-    let path = Path.build(&mut allocator, line, course::Mode.PingPong, collides = true)
+    let path = Path.build(&mut allocator, line, course::Mode.PingPong, STEP_HZ, collides = true)
     assert(path.seconds() == 24.0)
     // standing at the far end through the first second of the half turn
-    assert(near(pose_at(&path, 600 + 60, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 100.0)))
-    assert(near(pose_at(&path, 600 + 120, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 600 + 60).position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 600 + 120).position, vecmath::Vec3(0.0, 0.0, 100.0)))
     // facing back along -z when the turn is done, and on its way
-    assert(turned(pose_at(&path, 600 + 120, STEP_HZ).yaw, math::PI))
-    assert(near(pose_at(&path, 600 + 120 + 60, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 90.0)))
+    assert(turned(pose_at(&path, 600 + 120).yaw, math::PI))
+    assert(near(pose_at(&path, 600 + 120 + 60).position, vecmath::Vec3(0.0, 0.0, 90.0)))
     // and back at the start the target turns round again, ready for the next period
-    assert(turned(pose_at(&path, 1380, STEP_HZ).yaw, math::PI / 2.0))
-    assert(turned(pose_at(&path, 1440 + 120, STEP_HZ).yaw, 0.0))
+    assert(turned(pose_at(&path, 1380).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 1440 + 120).yaw, 0.0))
 }
 
 #alloc fn test_a_collidable_loop_turns_at_its_wrap_and_repeats_each_period() {
@@ -151,12 +152,12 @@ fn turned(yaw: f32, expected: f64) -> bool {
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
         course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 10.0),
     ]
-    let path = Path.build(&mut allocator, line, course::Mode.Loop, collides = true)
+    let path = Path.build(&mut allocator, line, course::Mode.Loop, STEP_HZ, collides = true)
     // 10 s out, a 2 s half turn, 10 s back, a 2 s half turn
     assert(path.seconds() == 24.0)
     for tick in [0, 7, 599, 700, 840, 1300, 1439] {
-        let now   = pose_at(&path, tick, STEP_HZ)
-        let later = pose_at(&path, tick + 1440 * 3, STEP_HZ)
+        let now   = pose_at(&path, tick)
+        let later = pose_at(&path, tick + 1440 * 3)
         assert(near(now.position, later.position))
         assert(turned(later.yaw, f64(now.yaw)))
     }
@@ -167,52 +168,78 @@ fn turned(yaw: f32, expected: f64) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let path  = Path.around_corner(&mut allocator, course::Mode.PingPong, collides = true)
-    let early = pose_at(&path, 661, STEP_HZ)
-    let _ = pose_at(&path, 99999, STEP_HZ)
-    assert(pose_at(&path, 661, STEP_HZ) == early)
+    let early = pose_at(&path, 661)
+    let _ = pose_at(&path, 99999)
+    assert(pose_at(&path, 661) == early)
 }
 
-// A path along z of 1 m and 2 m at 10 m/s, then a corner towards +x: its stage boundaries, at 0.1 s and 0.3 s,
-// are not what adding 0.1 and 0.2 comes to, and the corner is at step 18.
-fn Path.fractional(allocator: *mut mem::Allocator, mode: course::Mode) -> Path {
+// A line along z of two legs of 1 m and 2 m, then a corner towards +x, at 10 m/s: 6 steps, 12 steps, so the corners
+// are the steps 6 and 18, whatever adding 0.1 and 0.2 comes to.
+fn Path.fractional(allocator: *mut mem::Allocator, mode: course::Mode, speed: f32) -> Path {
     let waypoints = [
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 1.0), speed = 10.0),
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 3.0), speed = 10.0),
-        course::Waypoint(position = vecmath::Vec3(2.0, 0.0, 3.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = speed),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 1.0), speed = speed),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 3.0), speed = speed),
+        course::Waypoint(position = vecmath::Vec3(2.0, 0.0, 3.0), speed = speed),
     ]
-    return Path.build(mut allocator, waypoints, mode, collides = false)
+    return Path.build(mut allocator, waypoints, mode, STEP_HZ, collides = false)
 }
 
 #alloc fn test_a_boundary_at_a_fractional_time_is_taken_on_its_own_step() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let path = Path.fractional(&mut allocator, course::Mode.Once)
-    // the first corner, at 0.1 s, is step 6, and the second, at 0.1 + 0.2 s, is step 18
-    assert(turned(pose_at(&path, 5, STEP_HZ).yaw, 0.0))
-    assert(turned(pose_at(&path, 6, STEP_HZ).yaw, 0.0))
-    assert(turned(pose_at(&path, 17, STEP_HZ).yaw, 0.0))
-    assert(turned(pose_at(&path, 18, STEP_HZ).yaw, math::PI / 2.0))
-    assert(turned(pose_at(&path, 19, STEP_HZ).yaw, math::PI / 2.0))
-    assert(near(pose_at(&path, 18, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 3.0)))
+    let path = Path.fractional(&mut allocator, course::Mode.Once, 10.0)
+    assert(turned(pose_at(&path, 5).yaw, 0.0))
+    assert(turned(pose_at(&path, 17).yaw, 0.0))
+    assert(turned(pose_at(&path, 18).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 19).yaw, math::PI / 2.0))
+    assert(near(pose_at(&path, 18).position, vecmath::Vec3(0.0, 0.0, 3.0)))
 }
 
-#alloc fn test_a_round_that_ends_at_a_fractional_time_begins_on_its_own_step() {
+#alloc fn test_a_speed_a_hair_under_a_whole_step_snaps_at_its_waypoint_and_not_before() {
+    // 1 m at 59.99999 m/s is a hair over one step: it is one step, and the corner is the step 1
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.fractional(&mut allocator, course::Mode.Once, 59.99999)
+    assert(turned(pose_at(&path, 0).yaw, 0.0))
+    assert(near(pose_at(&path, 1).position, vecmath::Vec3(0.0, 0.0, 1.0)))
+    assert(near(pose_at(&path, 3).position, vecmath::Vec3(0.0, 0.0, 3.0)))
+    assert(turned(pose_at(&path, 3).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 2).yaw, 0.0))
+}
+
+#alloc fn test_a_leg_that_is_not_a_whole_number_of_steps_is_the_steps_it_rounds_to() {
+    // 1 m at 7 m/s is 8.57 steps: nine, on whole steps, so its end is the step 9 and not a step in between
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let line = [
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 1.0), speed = 10.0),
-        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 3.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 7.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 1.0), speed = 7.0),
+        course::Waypoint(position = vecmath::Vec3(1.0, 0.0, 1.0), speed = 7.0),
     ]
-    let path = Path.build(&mut allocator, line, course::Mode.Loop, collides = false)
-    // a round of 0.1 + 0.2 + 0.3 s is 36 steps, and heads +z from its first
-    for round in [1, 2, 7, 100] {
-        let first = 36 * round
-        assert(turned(pose_at(&path, first - 1, STEP_HZ).yaw, math::PI))
-        assert(near(pose_at(&path, first, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
-        assert(turned(pose_at(&path, first, STEP_HZ).yaw, 0.0))
-        assert(turned(pose_at(&path, first + 1, STEP_HZ).yaw, 0.0))
+    let path = Path.build(&mut allocator, line, course::Mode.Once, STEP_HZ, collides = false)
+    assert(turned(pose_at(&path, 8).yaw, 0.0))
+    assert(near(pose_at(&path, 9).position, vecmath::Vec3(0.0, 0.0, 1.0)))
+    assert(turned(pose_at(&path, 9).yaw, math::PI / 2.0))
+    assert(path.seconds() == 18.0 / 60.0)
+}
+
+#alloc fn test_a_round_begins_on_its_own_step_however_many_rounds_in() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let line = [
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 7.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 1.0), speed = 7.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 3.0), speed = 7.0),
+    ]
+    let path = Path.build(&mut allocator, line, course::Mode.Loop, STEP_HZ, collides = false)
+    // 9 + 17 + 26 steps
+    let round = 52
+    for count in [1, 2, 7, 100000] {
+        let first = round * count
+        assert(turned(pose_at(&path, first - 1).yaw, math::PI))
+        assert(near(pose_at(&path, first).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+        assert(turned(pose_at(&path, first).yaw, 0.0))
     }
 }
 
@@ -230,9 +257,9 @@ fn Path.fractional(allocator: *mut mem::Allocator, mode: course::Mode) -> Path {
         course::Waypoint(position = middle, speed = 10.0),
         course::Waypoint(position = finish, speed = 10.0),
     ]
-    let path = Path.build(&mut allocator, waypoints, course::Mode.Once, collides = true)
-    assert(turned(pose_at(&path, 60, STEP_HZ).yaw, math::deg_to_rad(179.0)))
-    // a turn of 2 degrees at 90 a second takes 4/3 steps: 0.75 of it is done at the next step
-    assert(turned(pose_at(&path, 61, STEP_HZ).yaw, math::deg_to_rad(180.5)))
-    assert(turned(pose_at(&path, 62, STEP_HZ).yaw, math::deg_to_rad(-179.0)))
+    let path = Path.build(&mut allocator, waypoints, course::Mode.Once, STEP_HZ, collides = true)
+    assert(turned(pose_at(&path, 60).yaw, math::deg_to_rad(179.0)))
+    // a turn of 2 degrees at 90 a second is 4/3 steps, which is one: done at the next step
+    assert(turned(pose_at(&path, 61).yaw, math::deg_to_rad(-179.0)))
+    assert(turned(pose_at(&path, 62).yaw, math::deg_to_rad(-179.0)))
 }
