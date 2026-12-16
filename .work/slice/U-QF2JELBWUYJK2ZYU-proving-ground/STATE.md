@@ -135,3 +135,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Review finding 3: slabs touching only at a corner keep their vertices apart there
 - 2026-12-16 Review finding 4: targets turn in place within Box3D's rotation cap, body and drawing agree
 - 2026-12-16 Review finding 5: the strike is measured from the cube's drop point
+- 2026-12-16 Review finding 6: leaving inspection frees the captured cursor

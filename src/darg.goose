@@ -65,7 +65,10 @@ fn main() {
     var drawn = 0;
     while gfx::frame() {
         if gfx::key_pressed("Escape") { break; }
-        if gfx::key_pressed(SWITCH_KEY) { inspecting = !inspecting; }
+        if gfx::key_pressed(SWITCH_KEY) {
+            inspecting = !inspecting;
+            if !inspecting { devices::release_mouse(); }
+        }
         let seconds = gfx::delta_time();
         let cmd = if inspecting { command::IDLE } else { bindings::to_command(devices::poll(), t.input) };
         let look_cmd = if inspecting {

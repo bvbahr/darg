@@ -53,3 +53,8 @@ fn poll_free_camera() -> free_camera_bindings::Readings {
         lower: gfx::gamepad_axis(PAD_SLOT, gfx::AXIS_LEFT_TRIGGER),
     };
 }
+
+// Frees the cursor the free camera captured: once it is no longer polled, nothing else would.
+fn release_mouse() {
+    if gfx::mouse_relative() { gfx::set_mouse_relative(false); }
+}
