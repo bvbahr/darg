@@ -1,43 +1,26 @@
-import "std/vecmath"
 import "content/course"
-import "sim/pose"
 import "sim/target_path"
 
-// Each target's pose is its own path's, blended between the step before and the step of the count.
-#alloc fn test_each_target_is_where_its_path_puts_it_between_steps() {
+// Each target is where its own path puts it, and every target starts where its path begins.
+#alloc fn test_each_target_is_where_its_path_puts_it() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let fixture = course::Course.fixture(&mut allocator)
     let targets = Targets.of(&mut allocator, &fixture, 60)
     assert(targets.count() == fixture.targets.len())
-    let mut poses = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
-    targets.poses_at(120, 0.25, &mut poses)
     for i, path in targets.paths {
-        assert(poses[i] == pose::blend(target_path::pose_at(&path, 119), target_path::pose_at(&path, 120), 0.25))
+        assert(targets.pose_at(i, 120) == target_path::pose_at(&path, 120))
+        assert(targets.pose_at(i, 0).position == fixture.targets[i].waypoints[0].position)
     }
 }
 
-// Before the first step there is no step before it, so every target stands where its path begins.
-#alloc fn test_before_the_first_step_each_target_stands_where_it_begins() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let fixture = course::Course.fixture(&mut allocator)
-    let targets = Targets.of(&mut allocator, &fixture, 60)
-    let mut poses = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
-    targets.poses_at(0, 0.5, &mut poses)
-    for i, target in fixture.targets {
-        assert(poses[i].position == target.waypoints[0].position)
-    }
-}
-
-// The fixture's paths and a pose for each fit in what targets_bytes asks for, in an arena that fails at its cap.
+// The fixture's paths fit in what targets_bytes asks for, in an arena that fails at its cap.
 #alloc fn test_the_targets_build_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let fixture = course::Course.fixture(&mut scratch)
     let mut arena     = #alloc mem::Arena.create(targets_bytes(&fixture), name = "targets")
     let mut allocator = mut arena.allocator()
-    let targets = Targets.of(&mut allocator, &fixture, 60)
-    let _ = Array[pose::Pose].with_len(&mut allocator, targets.count())
+    let _ = Targets.of(&mut allocator, &fixture, 60)
     assert(arena.usage().peak <= targets_bytes(&fixture))
 }

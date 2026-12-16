@@ -25,16 +25,18 @@ import "input/bindings"
 import "input/devices"
 import "loader/course_files"
 import "loader/documents"
+import "loader/world_files"
 import "render/render"
 import "sim/command"
+import "sim/course_build"
+import "sim/course_world"
 import "sim/pose"
 import "sim/stepper"
-import "sim/targets"
 import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | UnknownView | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | world_files::SettingsLoadError | course::Refused | UnknownView | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // A -view that names a start or a target the course does not have.
 pub error UnknownView {
@@ -83,8 +85,8 @@ let COURSE_FOLDER = "course"
 
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
 // content or the window are sized from what bounds it: the content from the longest documents it may read, the
-// course and the vehicle from what the shipped ones were measured to take, the targets from the course, the
-// meshes and the stage from the course and the vehicle (play), a capture from the largest frame it takes.
+// course and the vehicle from what the shipped ones were measured to take, the world's bodies and the targets' paths
+// from the course, the meshes and the stage from the course and the vehicle (play), a capture from the largest frame it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
@@ -117,7 +119,18 @@ let COURSE_FOLDER = "course"
     let window = content.scene.window
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &course, opened, &vehicle, bound, options)
+    let settings = world_files::load_world_settings(&mut setup, options.content) orelse err {
+        sdl3::close(own view)
+        return err
+    }
+    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
+    let mut bodies      = mut world_arena.allocator()
+    let mut world       = #alloc course_build::build(&mut bodies, settings, content.tuning.step_hz, course) orelse err {
+        sdl3::close(own view)
+        return err
+    }
+    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &mut world, opened, &vehicle, bound, options)
+    course_world::destroy(world)
     sdl3::close(own view)
     return played
 }
@@ -130,7 +143,7 @@ let COURSE_FOLDER = "course"
     vehicle_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
     content:       Content,
-    course:        *course::Course,
+    course_world:  *mut course_world::CourseWorld,   // the course in its world
     opened:        camera_rig::Viewer,
     vehicle:       *vehicle_look::VehicleLook,
     bound:         devices::Bound,
@@ -141,6 +154,7 @@ let COURSE_FOLDER = "course"
         devices::close(own inputs)
         return err
     }
+    let course = &course_world.course
     let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
     let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
     let mut kept        = mut stage_arena.allocator()
@@ -151,22 +165,12 @@ let COURSE_FOLDER = "course"
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle, course))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
     mut vehicle_arena.free_all()
-    let mut targets_arena = #alloc mem::Arena.create(targets::targets_bytes(course), name = "targets")
-    let mut paths         = mut targets_arena.allocator()
-    let scripted = targets::Targets.of(&mut paths, course, content.tuning.step_hz)
-    let mut poses = Array[pose::Pose].with_len(&mut paths, scripted.count())
-    let scenery = Scenery(course = course, targets = &scripted)
-    let ran     = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, scenery, &mut poses, opened, options)
+    let mut poses = Array[pose::Pose].with_len(mut setup, course_world.targets.len())
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, mut course_world, &mut poses, opened, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
     return ran
-}
-
-// The course and its scripted targets.
-struct Scenery {
-    course:  *course::Course,
-    targets: *targets::Targets,
 }
 
 // The loop: read the devices, step the world for the time that passed, move the camera shown by the frame's
@@ -180,8 +184,8 @@ struct Scenery {
     shown:         *stage::Stage,
     list:          *mut render::DrawList,
     content:       Content,
-    scenery:       Scenery,
-    mut poses:     []mut pose::Pose,   // where each target is drawn this frame, in the course's order
+    course_world:  *mut course_world::CourseWorld,   // the course, which draws its targets where its bodies are
+    mut poses:     []mut pose::Pose,                 // where each target is drawn this frame, in the course's order
     opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
@@ -212,11 +216,12 @@ struct Scenery {
         }
         for _ in 0..(mut steps.advance(seconds)) {
             mut state.step(wanted)
+            #alloc course_world::step(mut course_world)
         }
         let alpha = steps.alpha()
         let at    = state.pose_at(alpha)
-        scenery.targets.poses_at(state.ticks(), alpha, mut poses)
-        set viewer = viewer.advance(looked, f32(seconds), free, *scenery.course, poses)
+        course_world::target_poses_at(course_world, alpha, mut poses)
+        set viewer = viewer.advance(looked, f32(seconds), free, course_world.course, poses)
         let size   = sdl3::drawable_size(view)
         let frame  = render::Frame(width = size.w, height = size.h)
         let aspect = f32(frame.width) / f32(max(frame.height, 1))

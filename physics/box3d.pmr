@@ -330,3 +330,14 @@ pub struct MeshData { pub version: u64 }
 #link("b3CreateMesh")      pub #alloc extern fn create_mesh(def: *MeshDef, degenerate: ?*mut i32, degenerate_capacity: i32) -> ?*MeshData
 #link("b3DestroyMesh")     pub extern fn destroy_mesh(mesh: *MeshData)
 #link("b3CreateMeshShape") pub #alloc extern fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId
+
+// ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------
+
+// Puts a body at `position` turned by `rotation` at once, with no velocity: it is where it is put when the next step
+// begins, and a body it was touching is not moved by the jump.
+#link("b3Body_SetTransform") pub #alloc extern fn body_set_transform(body: BodyId, position: vecmath::Vec3, rotation: vecmath::Quat)
+
+// Gives a body the velocity that carries it from where it is to `target` in `time_step` seconds, the linear one from
+// the centres and the angular one from the difference of the two rotations, which is exact only for a small angle. A
+// sleeping body is woken if `wake`, and left asleep if it is not, or when the move is too slow to wake it.
+#link("b3Body_SetTargetTransform") pub #alloc extern fn body_set_target_transform(body: BodyId, target: Transform, time_step: f32, wake: bool)

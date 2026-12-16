@@ -2,6 +2,7 @@
 // meets, and the shapes a box of space overlaps. Box3D calls back once for each shape found, in any order, so the
 // answers are gathered into a fixed table the callback fills, and sorted when the query returns.
 import "std/vecmath"
+import "sim/physics_world"
 import "../../physics/box3d"
 
 // The most shapes one query keeps. A query that finds more says so (`found`), so no one reads a cut-off table as
@@ -57,6 +58,13 @@ pub fn same_shape(a: box3d::ShapeId, b: box3d::ShapeId) -> bool {
     return a.index1 == b.index1 and a.world0 == b.world0 and a.generation == b.generation
 }
 
+// What a query about the course sees: its elements, and no scripted target, which moves over and through it.
+fn course_filter() -> box3d::QueryFilter {
+    let mut filter = #unsafe box3d::default_query_filter()
+    set filter.mask_bits = physics_world::CATEGORY_ELEMENT
+    return filter
+}
+
 // Every shape the vertical line through (`x`, `z`) crosses, from the sky down, the highest first.
 pub fn cast_down(world: box3d::WorldId, x: f32, z: f32) -> Hits {
     let mut hits = Hits.empty()
@@ -64,7 +72,7 @@ pub fn cast_down(world: box3d::WorldId, x: f32, z: f32) -> Hits {
         world,
         vecmath::Vec3(x, SKY, z),
         vecmath::Vec3(0.0, -DEPTH, 0.0),
-        #unsafe box3d::default_query_filter(),
+        course_filter(),
         collect_hit,
         mut #cast(*mut u8, &mut hits),
     )
@@ -80,7 +88,7 @@ pub fn overlap_hull(world: box3d::WorldId, origin: vecmath::Vec3, points: []vecm
         world,
         origin,
         &proxy,
-        #unsafe box3d::default_query_filter(),
+        course_filter(),
         collect_overlap,
         mut #cast(*mut u8, &mut overlaps),
     )
