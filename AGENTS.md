@@ -15,7 +15,7 @@ Commit often and coherently, each commit describing the final state of the chang
 
 ## Checks
 
-`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` and `dp check --staged` and blocks the commit if either fails. CI runs the same `mise run check` and the tests on every pull request; it cannot run `dp check`, as dev-proc is not on GitHub's runners. Fix what a check reports instead of bypassing it.
+`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. CI runs the same `mise run check`, the tests and the windowed build on every pull request; it cannot run `dp check`, as dev-proc is not on GitHub's runners. Fix what a check reports instead of bypassing it.
 
 ## Where things live
 
