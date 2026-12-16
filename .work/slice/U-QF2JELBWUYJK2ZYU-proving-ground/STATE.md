@@ -26,9 +26,7 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 "Assumed from S1" predates that and is read against it.
 
 ## Next
-astra's review of PR 8 (`/opt/coding/share/darg/agent-herder/darg.s3-review.01M9YGT2V4KZT6KJGFRTN2TF6F.5.md`),
-FIX, eight findings, each fixed (Log): astra's re-review of the fixes. The ramp toe stays backlog. Then the owner's
-look at the screenshots, then finalize.
+Approved by astra (re-review); merge after green CI, then finalize
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
@@ -55,9 +53,9 @@ look at the screenshots, then finalize.
   Slabs touching only at a corner on a region's edge get a vertex each there, so no edge carries four walls:
   `src/tests/fixtures/paving/ring.json` (a 3 by 3 grid without its centre and north-east tile) paves closed
   (mutations: no split fails its closure; splitting every vertex fails six seam rolls).
-- Target turns: a target stands at a waypoint and turns at an eighth of a turn per step, half Box3D's cap, so its
+- Target turns: a target stands at a waypoint and turns at pi/8 (a sixteenth of a revolution) per step, half Box3D's cap, so its
   kinematic body keeps the pose it is drawn at. `src/tests/target_tests.goose` times the turns by hand and holds
-  every step to an eighth; `src/tests/sim_tests.goose` runs `src/tests/fixtures/turns/` (an L out and back) and
+  every step to pi/8; `src/tests/sim_tests.goose` runs `src/tests/fixtures/turns/` (an L out and back) and
   finds the body within 0.0029 rad and 1 mm of its drawn pose through the quarter and half turns (mutation: a half
   turn per step misses by 2.36 rad).
 - The struck cube is held to more than 1 m across the ground from where it was dropped (mutation: a target that is
@@ -84,7 +82,8 @@ look at the screenshots, then finalize.
   corners, ground under all
   one-metre census points of the shipped course with no two materials at one height, and 1 m-spaced cubes
   dropped on every element's exposed top resting or sliding as slope and grip say (the dirt ladder: g05 to g45
-  hold, g100 slides). A cube slid at 8 m/s stops within 0.5 % of v^2/(2 mu g) on dry, wet, loose, ice and dirt.
+  hold, g100 slides). A box's drops are sampled on its upper face in the world (`paving::upper_face`), and the
+  turned fixture runs them too (mutation: sampling the local +y face drops off the on-its-side slab). A cube slid at 8 m/s stops within 0.5 % of v^2/(2 mu g) on dry, wet, loose, ice and dirt.
   `src/tests/target_tests.goose` times paths against hand values; `src/tests/sim_tests.goose` holds the kinematic
   body to its path after 600 steps and replays targets and a struck box exactly.
 - Screenshots under xvfb (lavapipe), `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/shots/`: the straight's start
@@ -136,3 +135,4 @@ look at the screenshots, then finalize.
 - 2026-12-16 Review finding 5: the strike is measured from the cube's drop point
 - 2026-12-16 Review finding 6: leaving inspection frees the captured cursor
 - 2026-12-16 Review finding 7: the drawn paving is probed triangle for triangle against the paving's count
+- 2026-12-16 astra's re-review approves; its nits: the drop test samples a box's world upper face (paving's rule) and runs on the turned fixture, and the target's turn rate and timings are stated as pi/8 per step

@@ -114,7 +114,7 @@ fn region_vertices(p: const Paving&, r: Region) -> const float3[:] {
     return p.vertices[r.first_vertex..r.first_vertex + r.vertex_count];
 }
 
-// Element `i` as a level box, if it is one: a box one of whose faces has all its corners at the box's
+// Element `i` as a level box, if it is one: a box whose upper face has all its corners at the box's
 // highest point in the world, whichever local axis that face is across.
 fn slab_of(c: const course::Course&, i: i64) -> Slab, bool {
     let e = c.elements[i];
@@ -128,35 +128,47 @@ fn slab_of(c: const course::Course&, i: i64) -> Slab, bool {
         high = max(high, y);
         low = min(low, y);
     }
-    for face in 6 {
-        let corners = face_corners(e.transform, points, face);
-        var level = true;
-        for corner in corners { level = level && high - corner.y <= SAME_POINT; }
-        guard level else { continue; }
-        slab.corners = corners;
-        slab.top = high;
-        slab.bottom = low;
-        return slab, true;
+    let corners = upper_face(e.transform, points);
+    for corner in corners {
+        guard high - corner.y <= SAME_POINT else { return slab, false; }
     }
-    return slab, false;
+    slab.corners = corners;
+    slab.top = high;
+    slab.bottom = low;
+    return slab, true;
 }
 
-// The world corners of a box's face `face`: across local axis face / 2, on its negative side for an
-// even face. Seen from above they run round the face the one way every slab's do, an upright box's
-// top's, so that two slabs cross a seam they share in opposite directions.
+// The world corners of the face of a box (its corner `points` about `pose`) whose outward normal
+// points most nearly up, wound as face_corners winds them.
+fn upper_face(pose: physics::Transform, points: const float3[:]) -> float3[4] {
+    var best = 0;
+    var up: f32 = -2.0;
+    for face in 6 {
+        let normal = physics::rotate(pose.q, on_face(face, 0.0, 0.0));
+        if normal.y > up {
+            best = face;
+            up = normal.y;
+        }
+    }
+    return face_corners(pose, points, best);
+}
+
+// A point of the unit box: on face `face` (across local axis face / 2, on its negative side for an
+// even face) at (u, v) along the other two axes in order.
+fn on_face(face: i64, u: f32, v: f32) -> float3 {
+    let side: f32 = if face % 2 == 0 { -1.0 } else { 1.0 };
+    return if face / 2 == 0 { float3 { side, u, v } } else if face / 2 == 1 { float3 { u, side, v } }
+           else { float3 { u, v, side } };
+}
+
+// The world corners of a box's face `face`. Seen from above they run round the face the one way every
+// slab's do, an upright box's top's, so that two slabs cross a seam they share in opposite directions.
 fn face_corners(pose: physics::Transform, points: const float3[:], face: i64) -> float3[4] {
     var h = float3_0;
     for q in points { h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) }; }
-    let side: f32 = if face % 2 == 0 { -1.0 } else { 1.0 };
     let around = [float2 { -1.0, -1.0 }, float2 { -1.0, 1.0 }, float2 { 1.0, 1.0 }, float2 { 1.0, -1.0 }];
     var corners: float3[4] = [float3_0; 4];
-    for k in 4 {
-        let u = around[k].x;
-        let v = around[k].y;
-        let local = if face / 2 == 0 { float3 { side, u, v } } else if face / 2 == 1 { float3 { u, side, v } }
-                    else { float3 { u, v, side } };
-        corners[k] = physics::transform_point(pose, local * h);
-    }
+    for k in 4 { corners[k] = physics::transform_point(pose, on_face(face, around[k].x, around[k].y) * h); }
     guard cross(corners[1] - corners[0], corners[2] - corners[1]).y < 0.0 else { return corners; }
     return [corners[0], corners[3], corners[2], corners[1]];
 }

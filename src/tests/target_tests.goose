@@ -3,7 +3,7 @@
 
 // A scripted target's pose as a function of the step count, against poses worked out by hand.
 // The paths are the test's own: an L of two segments run at different speeds, and a square. Times
-// are in steps at 60 Hz, where a turn of an eighth of pi a step takes 4 steps for a quarter turn and 8
+// are in steps at 60 Hz, where a turn of pi/8 a step takes 4 steps for a quarter turn and 8
 // for a half.
 
 namespace target_tests;
@@ -52,7 +52,7 @@ fn once_holds_at_the_end(l: const target::Path&) {
     harness::check("at 2 m/s it is 5 m along after 2.5 s", is(at(l, 150), float3 { 0.0, 0.0, 5.0 }, frame::FORWARD));
     harness::check("it stands at the waypoint to turn, half way round 2 of its 4 steps in",
                    is(at(l, 302), float3 { 0.0, 0.0, 10.0 }, normalize(frame::FORWARD + LEFT)));
-    harness::check("no step of a turn is more than an eighth of a turn", turns_at_most_an_eighth(l, 424));
+    harness::check("no step of a turn is more than a sixteenth of a turn", turns_at_most_a_sixteenth(l, 424));
     harness::check("the second segment, at its own 5 m/s, is half run 1 s into it",
                    is(at(l, 364), float3 { 5.0, 0.0, 10.0 }, LEFT));
     harness::check("its period is the segments' lengths over their speeds and its turn", period_is(l, 424));
@@ -70,7 +70,7 @@ fn pingpong_returns_at_twice_the_period(once: const target::Path&) {
                    is(at(l, 492), float3 { 5.0, 0.0, 10.0 }, -LEFT));
     harness::check("the first segment back is run at its own speed",
                    is(at(l, 706), float3 { 0.0, 0.0, 5.0 }, -frame::FORWARD));
-    harness::check("no step of a pingpong turns more than an eighth of a turn", turns_at_most_an_eighth(l, 864));
+    harness::check("no step of a pingpong turns more than a sixteenth of a turn", turns_at_most_a_sixteenth(l, 864));
     harness::check("its period is out and back with a turn at each waypoint", period_is(l, 864));
     harness::check("at its period it is back at the start", length(at(l, 864).p) < TOLERANCE);
     harness::check("and sets out again", is(at(l, 1014), float3 { 0.0, 0.0, 5.0 }, frame::FORWARD));
@@ -99,8 +99,8 @@ fn loop_repeats_with_its_period() {
     harness::check("every step of a lap is where and how the same step of the next lap is", same);
 }
 
-// Over `steps`, the heading never turns more than an eighth of a turn from one step to the next.
-fn turns_at_most_an_eighth(path: const target::Path&, steps: i64) -> bool {
+// Over `steps`, the heading never turns more than pi/8, a sixteenth of a turn, from one step to the next.
+fn turns_at_most_a_sixteenth(path: const target::Path&, steps: i64) -> bool {
     var most: f32 = 0.0;
     for tick in steps {
         let a = physics::rotate(at(path, tick).q, frame::FORWARD);

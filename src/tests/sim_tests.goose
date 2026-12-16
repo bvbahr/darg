@@ -26,7 +26,7 @@ let TARGET_STEPS = 600;
 // The kinematic body is moved by a velocity that reaches the pose in one step; f32 leaves it this near.
 let TARGET_TOLERANCE: f32 = 0.001;
 // Box3D turns a kinematic body by the sine of half its target turn and integrates that to first
-// order, so a step of an eighth of a turn falls about 0.003 rad short (theta^3 / 24 and the sub-steps'
+// order, so a step of pi/8 falls about 0.003 rad short (theta^3 / 24 and the sub-steps'
 // own); the next step aims at the path again, so it never adds up. Turning past Box3D's cap, a half turn a step misses by 2.4 rad.
 let TURN_TOLERANCE: f32 = 0.004;
 // Across the ground from where it was dropped: a cube left alone settles in place, well within this.

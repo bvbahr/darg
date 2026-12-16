@@ -98,8 +98,8 @@ convention only.
 **target** `{ id, material, shape, mode, waypoints }`: a scripted kinematic body. `mode` is `once` (stops at the
 last waypoint), `loop` (last waypoint back to the first) or `pingpong`. `waypoints` is 2 to 64 of `{ position, speed }`:
 the target travels from each waypoint to the next at that waypoint's `speed` (m/s, > 0, at most 60). Its heading
-follows the segment it is on. At a waypoint it stands and turns at an eighth of a turn per step: Box3D caps a
-body's rotation at a quarter of pi per step, so an instant turn left the body behind the pose it was drawn at
+follows the segment it is on. At a waypoint it stands and turns at pi/8 (a sixteenth of a revolution) per step:
+Box3D caps a body's rotation at pi/4 per step, and a target turning faster is left behind the pose it is drawn at
 (astra's review of PR 8). The initial pose is the first waypoint.
 
 **id**: `^[a-z][a-z0-9_]{0,39}$`. Unique across elements, markers and targets together (they are all bodies or draw
@@ -359,8 +359,8 @@ Landing zone ticks every 10 m. The skid-pad ticks are rotated boxes, hence `rota
 | id | where | shape | path |
 |---|---|---|---|
 | `tgt_pace` | straight, x = -9 | box 4.6 x 1.4 x 2.1 (half extents `[1.05, 0.7, 2.3]`), `target_orange` | `once`, (-9, 0.72, -190) to (-9, 0.72, 250) at 27.8 m/s: a lead car that runs the course in 15.8 s |
-| `tgt_crossing` | straight at z = 120 | same | `pingpong`, (-30, 0.72, 120) to (30, 0.72, 120) at 6 m/s: broadside across the road every 10 s |
-| `tgt_orbit` | skid pad | same | `loop`, (130, 0.72, -30), (190, 0.72, -30), (190, 0.72, 30), (130, 0.72, 30) at 8 m/s: a lap of 240 m in 30 s |
+| `tgt_crossing` | straight at z = 120 | same | `pingpong`, (-30, 0.72, 120) to (30, 0.72, 120) at 6 m/s: broadside across the road every 10 + 8/step_hz s (a half turn at each end) |
+| `tgt_orbit` | skid pad | same | `loop`, (130, 0.72, -30), (190, 0.72, -30), (190, 0.72, 30), (130, 0.72, 30) at 8 m/s: a lap of 240 m in 30 + 16/step_hz s (four quarter turns) |
 They are inert scenery for S3 (inspection and camera-follow); S5c is where they hit and are hit. Their start poses
 are not checked for clearance against starts.
 
@@ -410,10 +410,12 @@ object, validated like the rest): `move_speed` 12, `fast_multiplier` 5, `speed_s
 
 ### Path sampling (`target::pose_at`)
 Segment i has length L_i and speed v_i, so duration T_i = L_i / v_i; cumulative time is summed in f64 from integers' worth
-of ticks (`t = tick / step_hz`). `once`: clamp t to the total T and stay. `loop`: t mod T with the last segment going
-from the last waypoint to the first. `pingpong`: period 2T, forward then back along the same segments at the same
-speeds. Position is the linear interpolation inside the segment; heading is the segment's direction, reversed on the
-way back. Between two segments the target turns in place, and the turns count in the period. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
+of ticks (`t = tick / step_hz`). Between two segments the target stands at the waypoint and turns in place at pi/8
+per step, the shorter way round; a turn of angle A takes A / (pi/8 * step_hz) s. `once`: the segments and the turns
+between them, then t is clamped to that total and the target stays. `loop`: t mod the segments, with the last going
+from the last waypoint to the first, and a turn after each. `pingpong`: forward then back along the same segments at
+the same speeds, with a turn after each, including a half turn at either end. Position is the linear interpolation
+inside the segment; heading is the segment's direction, reversed on the way back. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
 
 ## 4. Tests (headless: no window, no GPU; physics only)
 All new tests join `src/tests.goose` as `course_tests`, `course_world_tests`, `camera_tests` and `target_tests`, using
@@ -471,9 +473,10 @@ as well, so W and S4 learn what Box3D does. The slab lengths (200 m) exceed the 
 - `camera::advance` with scripted commands: 1 s of `move.z = 1` at `move_speed` 12 moves 12 m along the heading; `fast`
   multiplies; look clamps pitch at the limit; wheel steps clamp speed; the same commands give the same state (run twice,
   compare); `next_start` wraps and places the camera at `start_offset` in the start's frame; `home` restores the pose;
-- `target::pose_at`: `once` holds at the end, `loop` repeats with period T, `pingpong` returns at 2T; headings follow
-  the segments; positions at 5 sampled ticks match hand-computed values; a path with speeds differing per segment
-  is timed by L/v per segment;
+- `target::pose_at`: `once` holds at the end, `loop` and `pingpong` repeat with their periods, turns included;
+  headings follow the segments and turn in place at the waypoints, no step by more than pi/8; poses at sampled ticks
+  match hand-computed values; a path with speeds differing per segment is timed by L/v per segment;
+- the kinematic body turns with its drawn pose through a quarter turn and a half turn;
 - the kinematic body: after 600 steps of `sim::step` with `IDLE`, the target body's position is within 1 mm of
   `pose_at(600)`; two sims stepped identically have identical target and dropped-cube poses (determinism).
 
@@ -567,7 +570,8 @@ Settled (s3-ground sheet and the lead's calls):
 4. **Grip** starts realistic, ice at 0.12 (lead), revisited after the owner's first drive.
 
 Still open, defaults hold unless the owner says otherwise:
-5. **Targets turn instantly at waypoints.** Fine as scenery; if S5c wants a believable second vehicle path, say so now.
+5. **Targets stop and turn in place at waypoints**, at pi/8 per step (Box3D's cap on a body's rotation is pi/4).
+   Fine as scenery; if S5c wants a believable second vehicle path, say so now.
 6. **Drawing.** A world-space 10 m checker in the ground's shader (a render-only mechanism, helps perceive speed), the
    colours above, and whether markers should be in the first drawing: yes by default.
 7. **Camera keys and gamepad layout** are defaults to be changed on the owner's say.

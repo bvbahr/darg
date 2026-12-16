@@ -52,6 +52,9 @@ let DROP_SECONDS = 4;
 let CUBE_SPACING: f32 = 1.0;
 // An element's top is sampled on a grid this many points across each way, besides its centre.
 let SAMPLES_ACROSS = 4;
+// The grid's outer samples are an eighth of the face in from its edges, 25 mm on the thinnest element
+// (0.2 m); a sample on an edge is not on the face.
+let EDGE_CLEARANCE: f32 = 0.01;
 // At rest: slower than this, or asleep.
 let REST_SPEED: f32 = 0.01;
 // Box3D's 5 mm linear slop, with a margin.
@@ -91,6 +94,9 @@ fn run() {
     holds_its_rules("the fixture course", t, ground);
     holds_its_rules("the lanes fixture", t, lanes);
     holds_its_rules("the shipped course", t, shipped);
+    var turned = course::Course { .. };
+    harness::check("the turned fixture loads", course_load::read(fixtures::TURNED_PATH, turned).len == 0);
+    holds_its_rules("the turned fixture", t, turned);
     seams_are_level(t, lanes);
     shipped_seams_are_level(t, shipped);
     grip_stops_a_slide(t, lanes);
@@ -255,7 +261,7 @@ fn dropped_cubes_obey_slope_and_grip(name: const u8[:], t: tuning::Tuning, world
     var drops:  Drop[>..] = [];
     var failed: u8[>..]   = [];
     for i in c.elements.len {
-        guard place_drops(world, c, bodies, i, drops) else {
+        guard place_drops(world, c, bodies, i, drops, failed) else {
             failed.append(str("; element \"", c.elements[i].id, "\" is entirely covered"));
             continue;
         };
@@ -284,9 +290,9 @@ fn dropped_cubes_obey_slope_and_grip(name: const u8[:], t: tuning::Tuning, world
 // A drop on every exposed sample of the element's top that keeps clear of the drops before it. The
 // samples are the centre of its extent seen from above and a 4 by 4 grid at the eighths, so each
 // face of a hill (toe slope, crest, far slope) is sampled off its edges. False when nothing of it is
-// exposed.
+// exposed. An exposed sample of a box off its upper face is appended to `failed`.
 fn place_drops(world: physics::World, c: const course::Course&, bodies: const physics::Body[:], i: i64,
-               drops: Drop[>..]&) -> bool {
+               drops: Drop[>..]&, failed: u8[>..]&) -> bool {
     let e = c.elements[i];
     let points = course::points(c, e.shape);
     var low = points[0];
@@ -302,12 +308,25 @@ fn place_drops(world: physics::World, c: const course::Course&, bodies: const ph
                                   (2 * v + 1) as f32 / (2 * SAMPLES_ACROSS) });
         }
     }
+    // A box's top is its upper face in the world (paving's rule), however it is turned; a hull's and a
+    // profile's are written upright.
+    let face = paving::upper_face(e.transform, points);
     var exposed = false;
     for s in samples {
-        let local = float3 { lerp(low.x, high.x, s.x), high.y, lerp(low.z, high.z, s.y) };
-        let hit = top_at(world, physics::transform_point(e.transform, local));
+        let box = e.shape.kind == course::Kind.Box;
+        let at = if box {
+            lerp(lerp(face[0], face[1], s.y), lerp(face[3], face[2], s.y), s.x)
+        } else {
+            physics::transform_point(e.transform, float3 { lerp(low.x, high.x, s.x), high.y, lerp(low.z, high.z, s.y) })
+        };
+        let hit = top_at(world, at);
         guard hit.hit && physics::body(hit.shape) == bodies[i] else { continue; }
         exposed = true;
+        guard !box || within(face, hit.point) else {
+            failed.append(str("; element \"", e.id, "\" is sampled off its upper face at (", hit.point.x, ", ",
+                              hit.point.z, ")"));
+            continue;
+        }
         var clear = true;
         for d in drops { clear = clear && length(d.hit.point - hit.point) >= CUBE_SPACING; }
         guard clear else { continue; }
@@ -315,6 +334,17 @@ fn place_drops(world: physics::World, c: const course::Course&, bodies: const ph
                           tunnelled: false });
     }
     return exposed;
+}
+
+// `p` is inside the face seen from above, clear of its edges.
+fn within(face: float3[4], p: float3) -> bool {
+    for k in 4 {
+        let edge = face[(k + 1) % 4] - face[k];
+        let to = p - face[k];
+        let inside = (edge.z * to.x - edge.x * to.z) / length(float3 { edge.x, 0.0, edge.z });
+        guard inside > EDGE_CLEARANCE else { return false; }
+    }
+    return true;
 }
 
 // The cube's footprint, laid on the face at `hit`, stands on that face at every corner.

@@ -27,7 +27,7 @@ struct Waypoint { position: float3, speed: f32 }
 struct Path { mode: Mode, waypoints: Waypoint[..MAX_WAYPOINTS] }
 
 // The most a target turns in one step: half of Box3D's cap on a body's rotation per step
-// (B3_MAX_ROTATION, a quarter turn of pi), so the kinematic body always reaches its path's heading
+// (B3_MAX_ROTATION, pi/4), so the kinematic body always reaches its path's heading
 // and f32 rounding never meets the cap.
 let TURN_PER_STEP: f64 = PI / 8.0;
 
