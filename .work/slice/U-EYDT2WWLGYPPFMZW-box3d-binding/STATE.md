@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -48,16 +48,17 @@ All from `physics/box3d.sh test` (builds Box3D, then `pomar test physics`), head
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: toolchain (pomar): `#library` took a path to a static archive relative to where pomar runs and `#c_source(..., include = ...)` compiled test-only C in a `_test` file, so Box3D needed no pomar-side build support; the cost is that every pomar command must run from the repo top, and Box3D's cmake step is outside pomar (4.1 s cold on 16 cores, 29 s of CPU)
-- [ ] learning: FFI (pomar): the ABI crossed everything with no adapter: WorldDef (about 150 bytes) returned by value, a 52-byte MassData and a 28-byte Transform by value, a BoxHull with array fields returned by value, an enum as `i32`, `?*T` for pointers, ids as small structs; std/vecmath's Vec3 and Quat have b3Vec3's and b3Quat's layout and cross as they are. What pomar cannot do: take an extern's address (`a C function has no address here`), so a table of C functions needs a pomar wrapper per function; there is no offsetof, so the layout test builds on addresses and `#cast`
-- [ ] learning: friction (pomar): the language steers constructors (`fn Type.make`), `mut` on every `*mut` argument passed on, and `#alloc` through every caller up to the test; each is a compile error with the fix named, so the cost was one round of edits, not time lost
-- [ ] learning: correctness (pomar): a pomar test that sets every leaf of a definition to a distinct value and reads it back through C by field name caught a bool mirror swap only once each leaf moved on its own; two same-default flags flip to the same value together. A layout check needs one-at-a-time moves, and it must run on every Box3D bump (the enum as i32 is a promise the compiler cannot check)
-- [ ] learning: correctness (Box3D): the wheel joint's spring is exactly the soft constraint on the reduced mass the W design derived: travel 0.0570 m measured against 0.0570 m predicted from `1 / (1/m_chassis + 1/m_wheel + lever terms)` and `m_eff (2 pi f)^2`; the spin motor reaches its target to 0.001 rad/s; a sleeping car ignores motor setters and stays asleep, so the wheel seam must wake it
-- [ ] learning: correctness (Box3D): the axes the W design took from the solver hold at this revision: the wheel slides along frame A's x and spins about frame B's z, and a positive spin speed drives the car along +z when B's z is world +x
-- [ ] learning: performance: Box3D steps this 6-body car in 15 to 20 microseconds a step (600 steps in 9.1 ms with a --release pomar program, 12.2 ms debug; the Box3D archive is the same -O2 one in both), single worker; not a benchmark, W9 is where workers are compared
-- [ ] learning: process: the repo's core.hooksPath points the shared checkout's Goose hooks (compiler-pin check) at every worktree; a pomar-line commit needed `git -c core.hooksPath=/dev/null` until S1's hooks land
-- [ ] backlog: bind the further Box3D calls W needs (steering, joint limits and motor getters, friction callback, cylinder hull, body velocities) as W asks for them; each gets a leaf-list entry in the layout probe
-- [ ] backlog: S1's CI: Box3D's build is 29 s of CPU cold, so cache the build directory on the Box3D submodule commit
+- [x] learning: toolchain (pomar): `#library` took a path to a static archive relative to where pomar runs and `#c_source(..., include = ...)` compiled test-only C in a `_test` file, so Box3D needed no pomar-side build support; the cost is that every pomar command must run from the repo top, and Box3D's cmake step is outside pomar (4.1 s cold on 16 cores, 29 s of CPU) (recorded as L-D7P4YRP35IE64ZGI)
+- [x] learning: FFI (pomar): the ABI crossed everything with no adapter: WorldDef (about 150 bytes) returned by value, a 52-byte MassData and a 28-byte Transform by value, a BoxHull with array fields returned by value, an enum as `i32`, `?*T` for pointers, ids as small structs; std/vecmath's Vec3 and Quat have b3Vec3's and b3Quat's layout and cross as they are. What pomar cannot do: take an extern's address (`a C function has no address here`), so a table of C functions needs a pomar wrapper per function; there is no offsetof, so the layout test builds on addresses and `#cast` (recorded as L-GZCN7JGA37YTOIWD)
+- [x] learning: friction (pomar): the language steers constructors (`fn Type.make`), `mut` on every `*mut` argument passed on, and `#alloc` through every caller up to the test; each is a compile error with the fix named, so the cost was one round of edits, not time lost (recorded as L-AW2FYPJ4AN6OMJFC)
+- [x] learning: correctness (pomar): a pomar test that sets every leaf of a definition to a distinct value and reads it back through C by field name caught a bool mirror swap only once each leaf moved on its own; two same-default flags flip to the same value together. A layout check needs one-at-a-time moves, and it must run on every Box3D bump (the enum as i32 is a promise the compiler cannot check) (recorded as L-45OUMV3VUSKRGBC4)
+- [x] learning: correctness (Box3D): the wheel joint's spring is exactly the soft constraint on the reduced mass the W design derived: travel 0.0570 m measured against 0.0570 m predicted from `1 / (1/m_chassis + 1/m_wheel + lever terms)` and `m_eff (2 pi f)^2`; the spin motor reaches its target to 0.001 rad/s; a sleeping car ignores motor setters and stays asleep, so the wheel seam must wake it (recorded as L-IC5C5BYVPS33XTCL)
+- [x] learning: correctness (Box3D): the axes the W design took from the solver hold at this revision: the wheel slides along frame A's x and spins about frame B's z, and a positive spin speed drives the car along +z when B's z is world +x (recorded as L-IC5C5BYVPS33XTCL)
+- [x] learning: performance: Box3D steps this 6-body car in 15 to 20 microseconds a step (600 steps in 9.1 ms with a --release pomar program, 12.2 ms debug; the Box3D archive is the same -O2 one in both), single worker; not a benchmark, W9 is where workers are compared (recorded as L-YX6ZUXSKCVDXM2D6)
+- [x] learning: process: the repo's core.hooksPath points the shared checkout's Goose hooks (compiler-pin check) at every worktree; a pomar-line commit needed `git -c core.hooksPath=/dev/null` until S1's hooks land (covered by L-PRAXW2ORLT2LCECF)
+- [x] backlog: bind the further Box3D calls W needs (steering, joint limits and motor getters, friction callback, cylinder hull, body velocities) as W asks for them; each gets a leaf-list entry in the layout probe (recorded as B-GWSAMYUH6QLSSO3Y)
+- [x] backlog: S1's CI: Box3D's build is 29 s of CPU cold, so cache the build directory on the Box3D submodule commit (dropped: Box3D builds in about 4 s in CI, a cache would cost more than it saves)
+- [x] learning: process: a submodule needs its pinned sources in the hooks, REUSE, CI and the build, as pinned (recorded as L-CGUCS3W43FKCOZMN)
 
 ## Log
 - 2026-12-16 initialized
@@ -71,3 +72,5 @@ All from `physics/box3d.sh test` (builds Box3D, then `pomar test physics`), head
 - 2026-12-16 rebased onto S1; build script on tools/env and tools/pomar; tools/check and the hooks read the submodule; CI installs git, cmake and g++, checks out the submodule and runs the proof (no build cache: Box3D builds in about 4 s)
 - 2026-12-16 rebased onto pomar after S1 merged (222d515): hooks' add_submodules takes the gitlink's revision, so every outgoing commit's snapshot gets Box3D as of that commit; CI keeps its pre-checkout git install and submodules: true
 - 2026-12-16 astra final review: DARG_BUILD absolute in tools/env; tools/test-hooks covers the submodule snapshots; box3d.sh refuses modified Box3D sources; Evidence updated
+- 2026-12-16 phase execute → finalize
+- 2026-12-16 finalize: harvest recorded (7 learnings, 2 backlog items, one item covered by an existing learning, one dropped); the earcut ISC annotation awaits the owner (backlog)
