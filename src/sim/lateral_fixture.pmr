@@ -1,0 +1,181 @@
+// What the whole car's ground force says of a corner (W, DESIGN.md "W5 Steering and cornering", "W7 Grip change mid-corner").
+//
+// Only tyre friction acts horizontally on a coasting car on flat ground, and each tyre's friction is at most the tyre's
+// friction times its own normal force. A wheel's own force is not measured (D-VYULNJ4BUTLR2Q4U), so the whole car's is: the
+// resultant `car::resultant` reads from its momentum, split along the road's normal. Its normal part is the sum over the four
+// wheels of the normal impulses where DESIGN asks for that, which per-wheel readings cannot give on a rolling car, and its
+// rest is the sum of the frictions.
+//
+// A reading is over a window of steps, and is readable only if the chassis touched nothing in any of them: a contact on the
+// chassis would be taken for a wheel's.
+//
+// Turns here are to the right, as the player's positive steer is: "inward" is to the right of the way the car goes.
+import "std/vecmath"
+import "content/car_spec"
+import "sim/scenario_fixture"
+import "sim/theory_fixture"
+
+// A window is at least six steps, a tenth of a second at the shipped step: the length DESIGN measures the momentum over.
+pub let WINDOW_STEPS = 6
+
+// The car moves faster than this, in metres a second, for the way it goes to be a direction.
+let MOVING_ABOVE: f32 = 0.1
+
+// What the ground did to the car over the steps of a window.
+pub struct Window {
+    pub readable: bool,   // every step's resultant was available
+    pub seconds:  f32,
+    pub normal:   f32,    // newton seconds along the road's normal: the sum of the wheels' normal impulses
+    pub friction: f32,    // newton seconds across it, as the length of the sum of the friction impulses
+    pub inward:   f32,    // the part of that sum that is to the right of the way the car goes
+    pub speed:    f32,    // the whole car's mean horizontal speed, metres a second
+    pub squared:  f32,    // the mean of that speed's square
+}
+
+// The window of `steps` steps after the sample at `first`: the steps that end at the samples that follow it.
+pub fn Window.over(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, first: int, steps: int) -> Window {
+    let mass = theory_fixture::total_mass(spec)
+    let mut window = Window(readable = true, seconds = trace[first + steps].time - trace[first].time, normal = 0.0, friction = 0.0, inward = 0.0, speed = 0.0, squared = 0.0)
+    let mut push   = vecmath::ZERO3
+    for index in (first + 1)..(first + steps + 1) {
+        let sample          = trace[index]
+        let period          = sample.time - trace[index - 1].time
+        let impulse         = sample.resultant.friction * period
+        let motion          = horizontal(scenario_fixture::momentum(trace[index - 1], spec) + scenario_fixture::momentum(sample, spec))
+        let speed           = vecmath::length(horizontal(scenario_fixture::momentum(sample, spec))) / mass
+        set window.readable = window.readable and sample.resultant.available
+        set window.normal   = window.normal + (sample.resultant.load * period)
+        set window.inward   = window.inward + (if vecmath::length(motion) > MOVING_ABOVE * mass {
+            vecmath::dot(impulse, rightwards(motion))
+        } else {
+            0.0
+        })
+        set window.speed   = window.speed + speed
+        set window.squared = window.squared + (speed * speed)
+        set push           = push + impulse
+    }
+    set window.friction = vecmath::length(push)
+    set window.speed    = window.speed / f32(steps)
+    set window.squared  = window.squared / f32(steps)
+    return window
+}
+
+fn horizontal(vector: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(vector.x, 0.0, vector.z)
+}
+
+// The unit vector to the right of a horizontal direction of travel: forward is +z and the car's left +x.
+fn rightwards(motion: vecmath::Vec3) -> vecmath::Vec3 {
+    let ahead = vecmath::normalize(motion)
+    return vecmath::Vec3(-ahead.z, 0.0, ahead.x)
+}
+
+// The sideways acceleration the window's friction gave the whole car, to the right.
+pub fn inward_acceleration(window: Window, mass: f32) -> f32 {
+    return window.inward / (mass * window.seconds)
+}
+
+// How much of a window's normal impulse its friction used, as a share of the tyre's friction `grip`: the friction a tyre can
+// give is at most its grip times its normal force, so a window above one has more than the tyres can give.
+pub fn grip_used(window: Window, grip: f32) -> f32 {
+    return window.friction / (grip * window.normal)
+}
+
+// What every window of `WINDOW_STEPS` steps that begins at a sample from `first` and ends at or before `last` came to, each one
+// a sample after the one before so that none is missed: the most of the grip any of them used and the most sideways
+// acceleration any gave, with the count of windows, and whether every step in them was readable.
+pub struct Scan {
+    pub windows:  int,
+    pub readable: bool,
+    pub grip:     f32,   // the most grip used by a window
+    pub inward:   f32,   // the most sideways acceleration of a window
+}
+
+pub fn Scan.over(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, first: int, last: int, grip: f32) -> Scan {
+    let mass = theory_fixture::total_mass(spec)
+    let mut scan = Scan(windows = 0, readable = true, grip = 0.0, inward = 0.0)
+    let mut from = first
+    while from + WINDOW_STEPS <= last {
+        let window        = Window.over(trace, spec, from, WINDOW_STEPS)
+        set scan.windows  = scan.windows + 1
+        set scan.readable = scan.readable and window.readable
+        set scan.grip     = max(scan.grip, grip_used(window, grip))
+        set scan.inward   = max(scan.inward, inward_acceleration(window, mass))
+        set from          = from + 1
+    }
+    return scan
+}
+
+// The index of the first sample at or after `seconds`.
+pub fn index_at(trace: Array[scenario_fixture::Sample], seconds: f32) -> int {
+    for index in 0..trace.len() {
+        if trace[index].time >= seconds - 1.0e-4 {
+            return index
+        }
+    }
+    return trace.len() - 1
+}
+
+// The number of steps in `seconds` at `step_hz`.
+pub fn steps_in(seconds: f32, step_hz: int) -> int {
+    return int((seconds * f32(step_hz)) + 0.5)
+}
+
+// ---- how the car sits ----------------------------------------------------------------------------------------------------------
+
+// The car's yaw rate about the world's up, positive to the left.
+pub fn yaw_rate(sample: scenario_fixture::Sample) -> f32 {
+    return sample.spin.y
+}
+
+// The car's speed over the road, horizontally, from the chassis' velocity.
+pub fn ground_speed(sample: scenario_fixture::Sample) -> f32 {
+    return sqrt((sample.velocity.x * sample.velocity.x) + (sample.velocity.z * sample.velocity.z))
+}
+
+// The angle between where the nose points and where the car goes, in radians, in the road's plane.
+pub fn slip_angle(sample: scenario_fixture::Sample) -> f32 {
+    let nose = scenario_fixture::forward_of(sample)
+    let goes = sample.velocity
+    return atan2((nose.z * goes.x) - (nose.x * goes.z), (nose.x * goes.x) + (nose.z * goes.z))
+}
+
+// How far the chassis' up is tilted from the world's, in radians.
+pub fn tilt(sample: scenario_fixture::Sample) -> f32 {
+    return acos(clamp(vecmath::rotate(sample.turn, vecmath::AXIS_Y).y, -1.0, 1.0))
+}
+
+// The chassis' roll to its outer side in a right turn, positive when the left side is lowered.
+pub fn outward_roll(sample: scenario_fixture::Sample) -> f32 {
+    return -scenario_fixture::roll_of(sample)
+}
+
+// The mean of `reading` over the samples from `from` to `until` seconds, and how many samples that is.
+pub struct Mean {
+    pub count: int,
+    pub value: f32,
+}
+
+pub enum Reading {
+    YawPerMetre,   // |yaw rate| over the ground speed: the path's curvature
+    OutwardRoll,
+}
+
+fn read(reading: Reading, sample: scenario_fixture::Sample) -> f32 {
+    return if reading == {
+        Reading.YawPerMetre => abs(yaw_rate(sample)) / ground_speed(sample)
+        Reading.OutwardRoll => outward_roll(sample)
+    }
+}
+
+pub fn mean_of(trace: Array[scenario_fixture::Sample], reading: Reading, from: f32, until: f32) -> Mean {
+    let mut total: f32 = 0.0
+    let mut count      = 0
+    for sample in trace {
+        if (sample.time >= from - 1.0e-4) and (sample.time <= until + 1.0e-4) {
+            set total = total + read(reading, sample)
+            set count = count + 1
+        }
+    }
+    return Mean(count = count, value = total / f32(count))
+}

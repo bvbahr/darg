@@ -14,7 +14,6 @@ import "sim/command"
 import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
-import "sim/wheel"
 
 let ROLL_SPEED: f32  = 15.0
 let PATCH_SPEED: f32 = 10.0
@@ -424,28 +423,6 @@ struct Slabs {
     after:  box3d::ShapeId,
 }
 
-// Whether every wheel is on `shape` and on nothing else.
-fn all_on_only(sample: scenario_fixture::Sample, shape: box3d::ShapeId) -> bool {
-    for place in suspension::PLACES {
-        if not on_only(sample.wheels[int(place)], shape) {
-            return false
-        }
-    }
-    return true
-}
-
-fn on_only(state: wheel::WheelState, shape: box3d::ShapeId) -> bool {
-    if state.grounds == 0 {
-        return false
-    }
-    for index in 0..state.grounds {
-        if not wheel::same_shape(state.ground[index], shape) {
-            return false
-        }
-    }
-    return true
-}
-
 // Whether a wheel bears on more than one shape.
 fn mixed(sample: scenario_fixture::Sample) -> bool {
     for place in suspension::PLACES {
@@ -497,9 +474,9 @@ fn last_index(span: Span) -> int {
 // sample has them all on it.
 fn from_arrival(trace: Array[scenario_fixture::Sample], shape: box3d::ShapeId) -> Span {
     for index in 0..trace.len() {
-        if all_on_only(trace[index], shape) {
+        if scenario_fixture::every_wheel_only_on(trace[index], shape) {
             let mut samples = 1
-            while ((index + samples) < trace.len()) and all_on_only(trace[index + samples], shape) {
+            while ((index + samples) < trace.len()) and scenario_fixture::every_wheel_only_on(trace[index + samples], shape) {
                 set samples = samples + 1
             }
             return Span(first = index, samples = samples)

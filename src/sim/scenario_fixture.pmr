@@ -520,6 +520,37 @@ pub fn last(trace: Array[Sample]) -> Sample {
     return trace[trace.len() - 1]
 }
 
+// Whether some wheel bears on `shape`, whatever else it bears on.
+pub fn any_wheel_on(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        if wheel::bears_on(sample.wheels[int(place)], shape) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether every wheel bears on something and none of them on `shape`.
+pub fn every_wheel_off(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        let state = sample.wheels[int(place)]
+        if state.grounds == 0 or wheel::bears_on(state, shape) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether every wheel bears on `shape` and on nothing else.
+pub fn every_wheel_only_on(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        if not wheel::bears_only_on(sample.wheels[int(place)], shape) {
+            return false
+        }
+    }
+    return true
+}
+
 fn vector_is_finite(v: vecmath::Vec3) -> bool {
     return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
 }
@@ -629,6 +660,21 @@ pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) 
     let ok = value >= low and value <= high and math32::is_finite(value)
     println("${label} = ${value}   [${low}, ${high}] ${verdict(report, ok)}")
     count(mut report, ok)
+}
+
+// A bound the car is known not to meet, DESIGN's own and not loosened, held so that the run fails if the figure stops failing:
+// its figures are in the unit's Evidence, and the pin comes off with them when the car or the bound's reason changes.
+pub fn known_to_miss(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
+    let misses = math32::is_finite(value) and not (value >= low and value <= high)
+    println("${label} = ${value}   [${low}, ${high}] known failure ${pin_verdict(report, misses)}")
+    count(mut report, misses)
+}
+
+fn pin_verdict(report: *Report, misses: bool) -> Str {
+    if report.mode == Mode.Record {
+        return "recorded"
+    }
+    return if misses then "held" else "NO LONGER FAILS: lift the pin"
 }
 
 // `value` within a share `tolerance` of `expected`.

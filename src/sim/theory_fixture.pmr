@@ -79,6 +79,32 @@ pub fn rear_lock_deceleration(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
     return mu * rear_share * gravity / (1.0 + (mu * centre_height(spec) / car_spec::wheelbase(spec)))
 }
 
+// The path's curvature, per metre, of the kinematic bicycle at a steer command, which the spec's lock scales: `cos(beta) tan(delta) /
+// L`, with `beta = atan(l_r tan(delta) / L)` the body's slip at its centre, l_r the centre's distance to the rear axle.
+pub fn bicycle_curvature(spec: *car_spec::CarSpec, tangent_of_steer: f32) -> f32 {
+    let wheelbase = car_spec::wheelbase(spec)
+    let slip      = atan(centre_ahead_of_rear(spec) * tangent_of_steer / wheelbase)
+    return cos(slip) * tangent_of_steer / wheelbase
+}
+
+// How much the springs, which act as a roll spring of `sum k (t / 2)^2` about the car's length, turn a car that pulls
+// `acceleration` sideways at its centre's height: `M a h` over that stiffness, in radians.
+pub fn roll_in_a_corner(spec: *car_spec::CarSpec, acceleration: f32, gravity: f32) -> f32 {
+    let omega = 2.0 * math32::PI * spec.ride.body_hertz
+    let mut stiffness: f32 = 0.0
+    for place in suspension::PLACES {
+        let corner    = suspension::Corner.derive(spec, place, gravity)
+        set stiffness = stiffness + (corner.sprung_kg * omega * omega * spec.axles.half_track * spec.axles.half_track)
+    }
+    return total_mass(spec) * acceleration * centre_height(spec) / stiffness
+}
+
+// The share of its static load a wheel keeps when two diagonal wheels are lifted by `lift` and the rest of the car is a
+// rigid body on four springs, which takes the mean: each corner is `lift / 2` off its static compression `sag`.
+pub fn diagonal_lift_load_share(sag: f32, lift: f32) -> f32 {
+    return 1.0 - (lift / (2.0 * sag))
+}
+
 // How far the torque the road must supply at a rear wheel is under what its tyre can hold while the car brakes at its pedal's
 // deceleration, as a share of that torque. The road supplies the pedal's torque less what turning the wheel down takes, its
 // spin inertia over the radius times the deceleration; the tyre holds the rear's static load less the load that moved

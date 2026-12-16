@@ -1,0 +1,183 @@
+// W5, steering and cornering (W, DESIGN.md "W5 Steering and cornering"): that the front wheels reach their lock, that a slow
+// corner follows the kinematic bicycle, and that a fast one slides at the tyres' friction and no more. Every figure a bound is
+// made of is worked from the car's spec (`theory_fixture`); the cornering is the whole car's, from its momentum
+// (`lateral_fixture`), since a wheel's own load and friction cannot be measured on a rolling car (D-VYULNJ4BUTLR2Q4U).
+import "std/vecmath"
+import "content/car_spec"
+import "sim/car"
+import "sim/command"
+import "sim/lateral_fixture"
+import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/theory_fixture"
+import "sim/wheel"
+
+// A right turn of `steer`, coasting: nothing drives or brakes.
+pub fn coasting_turn(steer: f32) -> command::Command {
+    return command::Command(throttle = 0.0, brake = 0.0, steer = steer, handbrake = 0.0)
+}
+
+// ---- W5.1, full lock from rest -------------------------------------------------------------------------------------------------
+
+// The inner wheel is within a degree of its angle within half a second, and the car does not move more than 2 cm.
+let LOCK_WITHIN_DEGREES: f32 = 1.0
+let LOCK_BY: f32             = 0.5
+let LOCK_RUN: f32            = 1.0
+let STANDSTILL_BOUND: f32    = 0.02
+
+pub #alloc fn locks_at_standstill(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let commands = car::wheel_commands(&spec, coasting_turn(1.0))
+    let run      = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), scenario_fixture::FROM_REST, commands, LOCK_RUN)
+    let inner    = scenario_fixture::degrees(-car::steering_angles(&spec, 1.0).right)
+    let outer    = scenario_fixture::degrees(-car::steering_angles(&spec, 1.0).left)
+    let right    = int(suspension::Place.FrontRight)
+    let left     = int(suspension::Place.FrontLeft)
+    let reached  = scenario_fixture::at_time(run.trace, LOCK_BY)
+    scenario_fixture::near(&mut report, "W5.1 the inner wheel's angle in degrees at half a second", -scenario_fixture::degrees(reached.wheels[right].steering_angle), inner, LOCK_WITHIN_DEGREES / inner)
+    scenario_fixture::record("W5.1 the outer wheel's angle in degrees at half a second", -scenario_fixture::degrees(reached.wheels[left].steering_angle))
+    scenario_fixture::record("W5.1 the outer wheel's angle in degrees it is asked for", outer)
+    let end = scenario_fixture::last(run.trace)
+    scenario_fixture::near(&mut report, "W5.1 the inner wheel's angle in degrees at the end of the run", -scenario_fixture::degrees(end.wheels[right].steering_angle), inner, LOCK_WITHIN_DEGREES / inner)
+    let start = run.trace[0]
+    let mut moved: f32 = 0.0
+    for sample in run.trace {
+        set moved = max(moved, vecmath::length(sample.at - start.at))
+    }
+    scenario_fixture::within(&mut report, "W5.1 the chassis' furthest displacement in metres", moved, 0.0, STANDSTILL_BOUND)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// ---- W5.2, the kinematic corner ------------------------------------------------------------------------------------------------
+
+let CORNER_SPEED: f32     = 5.0
+pub let CORNER_STEER: f32 = 0.5
+let CORNER_RUN: f32       = 5.0
+let CORNER_FROM: f32      = 1.5
+let CORNER_TO: f32        = 4.0
+let BICYCLE_SHARE: f32    = 0.08
+
+// The same turn with both front wheels at the bicycle's own angle, which is no Ackermann: a control, no ranking is asserted.
+fn parallel_commands(spec: *car_spec::CarSpec, steer: f32) -> [car::WHEELS]wheel::WheelCommand {
+    let mut commands = car::wheel_commands(spec, coasting_turn(steer))
+    let angle                                                   = -atan(steer * car::full_lock_tangent(spec))
+    set commands[int(suspension::Place.FrontLeft)].steer_angle  = angle
+    set commands[int(suspension::Place.FrontRight)].steer_angle = angle
+    return commands
+}
+
+// The path's curvature the corner has over the window, as a share of the bicycle's.
+fn curvature_share(run: scenario_fixture::Run, predicted: f32) -> f32 {
+    return lateral_fixture::mean_of(run.trace, lateral_fixture::Reading.YawPerMetre, CORNER_FROM, CORNER_TO).value / predicted
+}
+
+pub #alloc fn follows_the_bicycle(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let predicted = theory_fixture::bicycle_curvature(&spec, CORNER_STEER * car::full_lock_tangent(&spec))
+    let start     = scenario_fixture::Start(hang = 0.0, speed = CORNER_SPEED)
+    let config    = scenario_fixture::Config.standard()
+    let run       = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, start, car::wheel_commands(&spec, coasting_turn(CORNER_STEER)), CORNER_RUN)
+    let parallel  = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, start, parallel_commands(&spec, CORNER_STEER), CORNER_RUN)
+    let mean      = lateral_fixture::mean_of(run.trace, lateral_fixture::Reading.YawPerMetre, CORNER_FROM, CORNER_TO)
+    scenario_fixture::record("W5.2 the bicycle's curvature per metre", predicted)
+    scenario_fixture::check(&mut report, "W5.2 the window holds every step of its seconds", mean.count == lateral_fixture::steps_in(CORNER_TO - CORNER_FROM, config.step_hz) + 1)
+    scenario_fixture::near(&mut report, "W5.2 the corner's mean yaw rate over speed, per metre", mean.value, predicted, BICYCLE_SHARE)
+    let yaw = lateral_fixture::yaw_rate(scenario_fixture::at_time(run.trace, 0.5 * (CORNER_FROM + CORNER_TO)))
+    scenario_fixture::check(&mut report, "W5.2 a right command turns about the world's up the negative way, towards -x", yaw < 0.0)
+    let roll = lateral_fixture::mean_of(run.trace, lateral_fixture::Reading.OutwardRoll, CORNER_FROM, CORNER_TO).value
+    scenario_fixture::record("W5.2 the outward roll in degrees", scenario_fixture::degrees(roll))
+    scenario_fixture::check(&mut report, "W5.2 the car rolls outward, its left side down, in a right turn", roll > 0.0)
+    scenario_fixture::record("W5.2 control, parallel steering: the curvature as a share of the bicycle's, less one", curvature_share(parallel, predicted) - 1.0)
+    scenario_fixture::record("W5.2 Ackermann steering: the curvature as a share of the bicycle's, less one", curvature_share(run, predicted) - 1.0)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+    scenario_fixture::destroy(&parallel.scenario)
+}
+
+// ---- W5.3, the limit -----------------------------------------------------------------------------------------------------------
+
+let LIMIT_SPEED: f32 = 12.0
+let LIMIT_RUN: f32   = 4.5
+// The car's friction used in a window is at most the tyres' own, with a twentieth for the window's rounding.
+let GRIP_SLACK: f32 = 1.05
+// The sideways impulse over the first second and a half comes to between 0.8 and 1.05 of what the tyres can give.
+let REACH_SECONDS: f32 = 1.5
+let REACH_LOW: f32     = 0.8
+// A body's roll is the springs' within two fifths, and it does not roll over.
+let ROLL_SHARE: f32        = 0.4
+let ROLL_FROM: f32         = 0.5
+let ROLL_OVER_DEGREES: f32 = 20.0
+// The yaw rate is on when it has reached half of what the bicycle gives at the speed the car had.
+let YAW_ONSET_SHARE: f32 = 0.5
+
+fn first_time_yaw_reaches(trace: Array[scenario_fixture::Sample], rate: f32) -> f32 {
+    for sample in trace {
+        if abs(lateral_fixture::yaw_rate(sample)) >= rate {
+            return sample.time
+        }
+    }
+    return -1.0
+}
+
+pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let spec = vehicle.spec
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let config  = scenario_fixture::Config.standard()
+    let run     = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, config, scenario_fixture::Start(hang = 0.0, speed = LIMIT_SPEED), car::wheel_commands(&spec, coasting_turn(CORNER_STEER)), LIMIT_RUN)
+    let trace   = run.trace
+    let gravity = run.scenario.gravity
+    let grip    = car_spec::tyre_friction(&spec) * config.ground_friction
+    #alloc record_the_slide(&mut allocator, &spec, trace, grip)
+    let mut report = scenario_fixture::Report.begin(mode)
+
+    // The ground's force is the whole car's, so it is the tyres' alone: no window of the run may be taken for a wheel's if the
+    // chassis touched, and none may use more than the tyres give.
+    let scan = lateral_fixture::Scan.over(trace, &spec, 0, trace.len() - 1, grip)
+    scenario_fixture::check(&mut report, "W5.3 the chassis touches nothing, so every step's ground force is the wheels'", scan.readable)
+    scenario_fixture::record("W5.3 the windows of six steps", f32(scan.windows))
+    scenario_fixture::within(&mut report, "W5.3 the most of the tyres' friction any window used, as a share", scan.grip, 0.0, GRIP_SLACK)
+    scenario_fixture::record("W5.3 the most sideways acceleration a window gave, in m/s^2", scan.inward)
+    scenario_fixture::record("W5.3 the tyres' limit, mu g, in m/s^2", grip * gravity)
+
+    // The first second and a half after the command: the sideways impulse as a share of what the normal impulses would give.
+    let reach = lateral_fixture::Window.over(trace, &spec, 0, lateral_fixture::steps_in(REACH_SECONDS, config.step_hz))
+    scenario_fixture::known_to_miss(&mut report, "W5.3 the sideways impulse over the first 1.5 s as a share of mu times the normal impulses", reach.inward / (grip * reach.normal), REACH_LOW, GRIP_SLACK)
+
+    // The roll the sideways force at the limit gives, outward and short of a roll-over.
+    let rolled = theory_fixture::roll_in_a_corner(&spec, grip * gravity, gravity)
+    let roll   = lateral_fixture::mean_of(trace, lateral_fixture::Reading.OutwardRoll, ROLL_FROM, REACH_SECONDS).value
+    scenario_fixture::record("W5.3 the springs' roll at the tyres' limit in degrees", scenario_fixture::degrees(rolled))
+    scenario_fixture::near(&mut report, "W5.3 the outward roll over [0.5, 1.5] s in degrees", scenario_fixture::degrees(roll), scenario_fixture::degrees(rolled), ROLL_SHARE)
+    let mut tilted: f32 = 0.0
+    for sample in trace {
+        set tilted = max(tilted, lateral_fixture::tilt(sample))
+    }
+    scenario_fixture::within(&mut report, "W5.3 the chassis' greatest tilt in degrees", scenario_fixture::degrees(tilted), 0.0, ROLL_OVER_DEGREES)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// What the slide costs, recorded for the owner's feel and judged by nothing: the speed it loses, the car's slip, and when the yaw
+// rate comes on, as the bicycle's would at the speed the car began with.
+#alloc fn record_the_slide(allocator: *mut mem::Allocator, spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], grip: f32) {
+    let begun = scenario_fixture::speed(trace[0])
+    for seconds in [REACH_SECONDS, 3.0, LIMIT_RUN] {
+        let sample = scenario_fixture::at_time(trace, seconds)
+        let before = lateral_fixture::index_at(trace, seconds - REACH_SECONDS)
+        let window = lateral_fixture::Window.over(trace, spec, before, lateral_fixture::index_at(trace, seconds) - before)
+        scenario_fixture::record(fmt(mut allocator, "W5.3 the sideways impulse over the 1.5 s up to ${seconds} s as a share of mu times the normal impulses"), window.inward / (grip * window.normal))
+        scenario_fixture::record(fmt(mut allocator, "W5.3 speed lost by ${seconds} s in m/s"), begun - lateral_fixture::ground_speed(sample))
+        scenario_fixture::record(fmt(mut allocator, "W5.3 slip angle at ${seconds} s in degrees"), scenario_fixture::degrees(abs(lateral_fixture::slip_angle(sample))))
+    }
+    let curvature = theory_fixture::bicycle_curvature(spec, CORNER_STEER * car::full_lock_tangent(spec))
+    scenario_fixture::record("W5.3 the bicycle would ask a lateral acceleration, in m/s^2", curvature * LIMIT_SPEED * LIMIT_SPEED)
+    scenario_fixture::record("W5.3 seconds until the yaw rate is half the bicycle's at the first speed", first_time_yaw_reaches(trace, YAW_ONSET_SHARE * curvature * LIMIT_SPEED))
+}

@@ -141,6 +141,29 @@ pub fn same_shape(a: box3d::ShapeId, b: box3d::ShapeId) -> bool {
     return a.index1 == b.index1 and a.world0 == b.world0 and a.generation == b.generation
 }
 
+// Whether the wheel bears on `shape`, whatever else it bears on.
+pub fn bears_on(state: WheelState, shape: box3d::ShapeId) -> bool {
+    for index in 0..state.grounds {
+        if same_shape(state.ground[index], shape) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the wheel bears on `shape` and on nothing else.
+pub fn bears_only_on(state: WheelState, shape: box3d::ShapeId) -> bool {
+    if state.grounds == 0 {
+        return false
+    }
+    for index in 0..state.grounds {
+        if not same_shape(state.ground[index], shape) {
+            return false
+        }
+    }
+    return true
+}
+
 // The turn of the cyclic axes, x to y, y to z and z to x, which both of a wheel joint's frames have.
 fn cyclic_axes() -> vecmath::Quat {
     return vecmath::Quat(0.5, 0.5, 0.5, 0.5)

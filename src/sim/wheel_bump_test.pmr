@@ -1,0 +1,22 @@
+// W6 on the box car (W, DESIGN.md "W6 Bumps"): the scenarios of `bump_fixture` under the bounds worked from the box car's spec.
+import "sim/box_car_fixture"
+import "sim/bump_fixture"
+import "sim/scenario_fixture"
+
+#alloc fn test_a_high_ridge_at_speed_meets_the_stop_within_its_overshoot_and_the_wheels_return_to_their_lines() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc bump_fixture::meets_its_stop_at_speed(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_two_diagonal_steps_leave_the_other_wheels_a_share_of_their_load() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc bump_fixture::crosses_two_diagonal_steps(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_a_ridge_at_a_walk_is_taken_in_the_stroke_and_the_car_settles_after_it() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc bump_fixture::takes_a_ridge_at_a_walk(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+}
