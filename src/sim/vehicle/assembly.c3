@@ -426,7 +426,7 @@ fn void? Builder.check_site(&self, content::Node* site)
 		if (fitting.id.str() == id) return;
 	}
 	String part = self.placements_text(site, scope, "part")!;
-	if (self.count_ids(self.items, part) > 0)
+	if (self.count_ids(self.items, part)! > 0)
 	{
 		return self.placements.refuse("%spart %s is a skelly part, but vehicles.json's blueprint does not fit it", scope, part)~;
 	}
@@ -531,7 +531,7 @@ fn content::Node*? Builder.port(&self, content::Node* model, String kind, String
 	content::Node* match = null;
 	foreach (port : ports.items)
 	{
-		content::Node* found = self.vehicles.optional(port, key);
+		content::Node* found = sole(&self.vehicles, port, string::tformat("%s%s[].", scope, kind), key)!;
 		if (!found || found.kind != content::Kind.TEXT || found.text != value) continue;
 		if (match) return self.vehicles.refuse("%s%s has more than one with %s %s", scope, kind, key, value)~;
 		match = port;
@@ -551,7 +551,7 @@ fn content::Node*? Builder.accepted_seat(&self, content::Node* model, content::N
 	content::Node* accepts = self.vehicles.member(slot, string::tformat("slot %s.", slot_id), "accepts")!;
 	foreach (seat : seats.items)
 	{
-		content::Node* standard = self.vehicles.optional(seat, "standard");
+		content::Node* standard = sole(&self.vehicles, seat, string::tformat("%sseats[].", scope), "standard")!;
 		if (!standard || standard.kind != content::Kind.TEXT) continue;
 		foreach (word : accepts.items)
 		{
@@ -678,13 +678,23 @@ fn content::Node*? Builder.array(&self, content::Reader* reader, content::Node* 
 	return node;
 }
 
+// The member `key` of `element`, or null where it has none. A key given twice is refused before it is compared, as the
+// second may be the one a lookup asks for.
+fn content::Node*? sole(content::Reader* reader, content::Node* element, String scope, String key)
+{
+	usz given = 0;
+	foreach (member : element.members) given += member.key == key ? 1 : 0;
+	if (given > 1) return reader.refuse("%s%s is given %d times", scope, key, given)~;
+	return reader.optional(element, key);
+}
+
 // How many of `array`'s elements have the text `id` for their "id".
-fn usz Builder.count_ids(&self, content::Node* array, String id)
+fn usz? Builder.count_ids(&self, content::Node* array, String id)
 {
 	usz found = 0;
 	foreach (element : array.items)
 	{
-		content::Node* held = self.vehicles.optional(element, "id");
+		content::Node* held = sole(&self.vehicles, element, "items[].", "id")!;
 		if (held && held.kind == content::Kind.TEXT && held.text == id) found++;
 	}
 	return found;
@@ -698,7 +708,7 @@ fn content::Node*? Builder.by_id(&self, content::Reader* reader, content::Node* 
 	usz count = 0;
 	foreach (element : array.items)
 	{
-		content::Node* held = reader.optional(element, "id");
+		content::Node* held = sole(reader, element, string::tformat("%s[].", what), "id")!;
 		if (!held || held.kind != content::Kind.TEXT || held.text != id) continue;
 		found = element;
 		count++;
@@ -789,10 +799,13 @@ fn bool same(content::Node* a, content::Node* b)
 			return true;
 		case OBJECT:
 			if (a.members.len() != b.members.len()) return false;
-			foreach (member : a.members)
+			foreach (i, member : a.members)
 			{
 				if (occurrences(a, member.key) != occurrences(b, member.key)) return false;
-				if (!same(member.value, find(b, member.key))) return false;
+				// A key given more than once is compared occurrence by occurrence, so no value escapes the comparison.
+				usz before = 0;
+				for (sz k = 0; k < i; k++) before += a.members[k].key == member.key ? 1 : 0;
+				if (!same(member.value, find(b, member.key, before))) return false;
 			}
 			return true;
 	}
@@ -805,11 +818,14 @@ fn usz occurrences(content::Node* object, String key)
 	return found;
 }
 
-fn content::Node* find(content::Node* object, String key)
+// The value of the `skipped`+1th member named `key`.
+fn content::Node* find(content::Node* object, String key, usz skipped)
 {
 	foreach (member : object.members)
 	{
-		if (member.key == key) return member.value;
+		if (member.key != key) continue;
+		if (skipped == 0) return member.value;
+		skipped--;
 	}
 	return null;
 }

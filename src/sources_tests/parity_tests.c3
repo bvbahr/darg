@@ -405,6 +405,34 @@ fn void a_model_with_two_slots_of_one_id_is_refused() @test
 	};
 }
 
+// An extra record whose first "id" is another and whose second is the selected one, put beside the selected record.
+fn String with_decoy(content::Node* selected, String selected_id)
+{
+	return string::tformat("%s,{\"id\":\"unused\",\"id\":%s}", support::formatted(selected), support::quoted(selected_id));
+}
+
+fn void an_extra_item_whose_second_id_is_the_selected_one_is_refused() @test
+{
+	@case(; Case* c, Anchors* a)
+	{
+		c.swap_vehicles(a.item, with_decoy(a.item, a.part));
+		c.refuses("items[].id is given 2 times");
+	};
+}
+
+fn void an_extra_slot_whose_second_id_is_the_selected_one_is_refused() @test
+{
+	@case(; Case* c, Anchors* a)
+	{
+		String decoy = with_decoy(a.slot, a.slot_id);
+		c.swap_vehicles(a.slot, decoy);
+		content::Node* sidecar = c.sidecar(a.owner_id);
+		content::Node* slot = support::element(support::get(support::get(sidecar, "stowage"), "slots"), a.slot_id);
+		c.swap_sidecar(a.owner_id, slot, decoy);
+		c.refuses("slots[].id is given 2 times");
+	};
+}
+
 // --- an id too long to hold ----------------------------------------------------------------------------------------
 
 fn String long_id()
