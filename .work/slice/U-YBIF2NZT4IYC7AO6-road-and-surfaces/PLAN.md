@@ -2,7 +2,7 @@
 
 Each step is a coherent commit, or a short run of them, by a Sonnet coder, reviewed by an Opus reviewer. Every gate runs on `scenario::the_games()`. Each step lists the mutation checks that must make its gates fail; the coder runs each one once, by hand, and records the result in STATE.md's Evidence.
 
-The mechanisms land in the order their gates need them: drag, the brake override and the per-axle differential come before the gearbox, so the gearbox's gates run in the full reference configuration (DESIGN, Approach). A gate that runs before its whole configuration exists runs with the provisional setting its step names, and the step that completes the configuration reruns it; no step is asked to pass a gate that needs a later mechanism. Steps 1–8 depend on no owner answer: each mechanism lands with its parity/realistic default (`open` for the differential, parity for the other mechanisms) and is gated in both settings. Step 9 only changes shipped defaults.
+The mechanisms land in the order their gates need them: drag, the brake override and the per-axle differential come before the gearbox, so the gearbox's gates run in the full reference configuration (DESIGN, Approach). A gate that runs before its whole configuration exists runs with the provisional setting its step names, and the step that completes the configuration reruns it; no step is asked to pass a gate that needs a later mechanism. The owner has decided all shipped defaults (DESIGN, "Owner decisions"): steps 1–8 build and gate each mechanism in both its parity/override and shipped settings, and step 9 finalises the shipped defaults (`differential = "open"`, `brake_scale = 1.0/1.0`, `shift_interruption = true`, `steering_aid = "keys"`) and records the decisions.
 
 ## Steps
 - [ ] **1. Baselines and helpers, before behaviour changes.**
@@ -32,16 +32,18 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - `rig::Rig` copies skelly's typed `Vehicle.outputs` / `Vehicle.coupled_legs` as power-dual gain vectors. `vehicle.differential` in tuning (`"open"` | `"locked"`, validated at load, shipped default `"open"`), copied onto `rig::Rig`, rebuilt on F5 reload. No driver control or `command::Command` field in S5a (D-F3G7J4PTL2L7V7IN).
   - `car::Car` computes one signed gearbox output torque (with the predictive free-wheel-inertia redline limiter and explicit zero-drive denominator guard; engine braking joins in step 5), applies the rate-adapted compliant torsional `Coupling` primitive (`COUPLING_HZ = 15.0` Hz, `OMEGA_DT_MAX = 0.40`, `ω_n = min(2π·15, 0.40/dt)` safe at 240 Hz, 60 Hz and all lower supported `step_hz`, pre-step free-pair passivity interval `[τ_lo, τ_hi]` + post-step trapezoidal update on every completed step including the last) for each typed centre coupling and (in `locked` mode) each driven axle. Couplings stay engaged under wheel brakes and clear only on `car::place`.
   - Validation, partial override, F5 reload and reset tests. The drift baseline (`baseline_tests::drifts_under_full_throttle`, which asserted signed bounds for independent motors) flips into G4's coupled-driveline calibration; the 900/850 parity stop and W3.2 full-pedal lock expectation update for the coupled transfer case (with G5's failing mutation updated to `centre_bypass = true` under 900/850).
-  - G4 (game-rate 240 Hz × 8 calibration, with measured yaw rate ≤ 0.01 rad/s after 1 s) and G4b, separating (1) physical invariants (independent 0g wheel/chassis angular impulse with world-velocity orbital `L` at 240 & 60 Hz, per-step torque conservation, `rr = 0` impulse balance, equal open torque across split grip/transitions/reverse, airborne/reverse limiter & zero-drive guard at 240 & 60 Hz, proven free-pair passivity and discrete stability, mechanical engagement under brakes, qualitative split-grip direction on slabs, qualitative cornering kinematics, actual geometric pit crossing & qualitative post-pit / saturation-release recovery), (2) numerical/rate-dependent coupling envelopes (empirical regression envelopes across all three couplings `f/r/c`: sampled pit-airborne counts, numerical endpoint and settling-window tolerances including post-release `[t_rel + 0.5 s, t_rel + 1.5 s]` and post-pit `[2.0, 2.5] s`, contact-dependent peak speed mismatches, strict pre- & post-step F/R slab window with snapshotted coupling energy, unloaded-front scenario envelopes under continued forcing, loaded-scenario cumulative `E_net ≤ 1e-2 J`, and single-step ZOH estimated work residuals with elevated pit-traversal caps restricted to observed impact/reversal steps; handling is not rate-equivalent), and (3) Coulomb-tyre/game-rate calibrations (`a_[3,5s]`, split-grip headings, R30 `ω_out ≥ 1.03 · ω_in` and radius widening at 240 Hz × 8; F/R `> 70 %` rear share at 240 & 60 Hz), provisional on redline-aware `best_gear`; step 5 reruns them with the new gearbox and engine braking.
+  - G4 (game-rate 240 Hz × 8 calibration, with measured yaw rate ≤ 0.01 rad/s after 1 s) and G4b, separating (1) physical invariants (independent 0g wheel/chassis angular impulse with world-velocity orbital `L` at 240 & 60 Hz, per-step torque conservation, `rr = 0` impulse balance, equal open torque across split grip/transitions/reverse, airborne/reverse limiter & zero-drive guard at 240 & 60 Hz, proven free-pair passivity and discrete stability, mechanical engagement under brakes, qualitative split-grip direction on slabs, qualitative cornering kinematics, actual geometric pit crossing & qualitative post-pit / saturation-release recovery), (2) numerical/rate-dependent coupling envelopes (empirical regression envelopes across all three couplings `f/r/c`: sampled pit-airborne counts, numerical endpoint and inclusive settling-window tolerances including post-release `[t_rel + 0.5 s, t_rel + 1.5 s]` (`rk + 1 >= win_start`) and post-pit `[2.0, 2.5] s` (`k + 1 >= pit_settle_at`), contact-dependent peak speed mismatches, strict pre- & post-step F/R slab window with snapshotted coupling energy, front-overhang-then-rear-unloading scenario envelopes, loaded-scenario cumulative `E_net ≤ 1e-2 J`, and single-step ZOH estimated work residuals with elevated pit-traversal caps restricted strictly to the bounded `35 ms` / min-2-step pit-lip impact-response window with geometric `z ∈ [6.0, 8.5] m` and contact evidence `!prev_gnd && grounded` or `normal_force > 15 kN`, admitting zero steps in `[2.0, 2.5] s`; handling is not rate-equivalent), and (3) Coulomb-tyre/game-rate calibrations (`a_[3,5s]`, split-grip headings, R30 `ω_out ≥ 1.03 · ω_in` and radius widening at 240 Hz × 8; F/R `> 70 %` rear share at 240 & 60 Hz gated strictly while the rear axle is demonstrably loaded by measured normal force `F_RL + F_RR > 100 N`), provisional on redline-aware `best_gear`; step 5 reruns them with the new gearbox and engine braking.
   - Isolated mutations against the full reference drivetrain: open torque asymmetry (`35 / 65` axle split) against G4b (a) open; centre coupling bypass (`centre_bypass = true`) against G4b (d) and G5 900/850 parity; explicit axle-lock bypass (`lock_bypass = true`, no division by zero) against G4 locked and G4b (a, f) locked.
-- [ ] **5. Gearbox and engine braking.**
-  - Brake torque, curve, and the typed shift (manual time, or automatic margin) pass from the typed vehicle through the rig. `vehicle_tuning` gains the 0.05 bench margin as a stand-in citing `spikeWorld.ts:69–80`, the fallback for a manual-typed vehicle only. Tuning gains `vehicle.shift_interruption`, default false.
-  - The gearbox becomes its own state: held gear, shift state, inhibit. It runs skelly's automatic rule with pullIn and the limiter, the over-rev guard on planar road speed, and the precedence in DESIGN approach 3. A reset puts it in 1st, idle, inhibit cleared.
+- [ ] **5. Gearbox, engine braking, and overlay readouts.**
+  - Brake torque, curve, and the typed shift (manual time, or automatic margin) pass from the typed vehicle through the rig. `vehicle_tuning` gains the 0.05 bench margin as a stand-in citing `spikeWorld.ts:69–80`, the fallback for a manual-typed vehicle only. Tuning gains `vehicle.shift_interruption` (shipped default `true`; parity setting `false` stays tested).
+  - The gearbox becomes its own state: held gear, shift state, inhibit. It runs skelly's automatic rule with pullIn and the limiter, the over-rev guard on planar road speed, skelly's open-clutch shift (`T_drive = 0`, `T_eng_brake = 0`, `revs = freeRevs(|throttle|)` for `shiftSimSeconds = 0.25 s` when `shift_interruption` is on), and the precedence in DESIGN approach 3. A reset puts it in 1st, idle, inhibit cleared.
   - The interface S5b builds on (read the gear, the shift state and the inhibit; set the inhibit) is public and tested.
+  - **Overlay acceleration readout and pause on unfocus:** `sim::Sim` tracks a `0.1 s` moving mean of fixed-step forward acceleration (`sim::acceleration(s)`, cleared on create and reset, never reading the frame clock). `src/overlay.goose` displays `accel` in `m/s²` and `g` directly below `speed`, alongside the gearbox's held gear, revs (including `freeRevs` during a shift), and shift state. `src/darg.goose:drive` pauses stepping when `!scripted && !gfx::focused()`, discards elapsed `gfx::delta_time()` so regaining focus never causes a catch-up burst, and shows `PAUSED (unfocused)` in the overlay.
   - **Tests owned here:**
     - `shift_interruption`: validation refuses a non-boolean; a partial override sets it alone; F5 reload rebuilds the car with it; a reset mid-shift leaves the gearbox idle in 1st;
     - a typed `Shift.Automatic { margin }` vehicle shifts at its own margin, and the interruption leaves its shifts instant;
-    - the overlay shows the held gear, the gearbox's revs and the shift state, interruption included, from the gearbox's state.
+    - the overlay shows the held gear, the gearbox's revs (including `freeRevs` during an open-clutch shift), the shift state, and the `0.1 s`-smoothed fixed-step acceleration;
+    - `sim::acceleration` tracks known constant acceleration and resets to 0; host focus-loss pause logic skips stepping while unfocused and resumes without a catch-up burst.
   - **Replaced assertions:**
     - in `src/tests/drive_tests.goose:193–242`, W2.4's "most torque" change points, "holds fifth" and the idle-torque pull-away become skelly's rule's change points and the launch-revs pull-away;
     - "never changes down under a held throttle" stays.
@@ -70,22 +72,19 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - The frame-rate paths are measured first and recorded; their bound is set from DESIGN's proposal only if they meet it, and returns to the design if not.
   - Proof: G8; tuning validation, partial override, reload and reset tests for each key.
   - Mutation: window 0; window at full lock; β_f's sign flipped; the aid live only for a ≠ 0.
-- [ ] **9. Owner defaults [owner].** The s5a-decisions dert sheet carries DESIGN's "For the owner" questions; it is answered before this step. The gates already pass in both settings, so the tuning defaults and the overlay's are all that change (`vehicle.differential` stays `"open"`):
-  - question 1: `brake_scale`;
-  - question 2: `shift_interruption`;
-  - question 3: the aid's setting;
-  - question 4:
-    - **(a) defer:** the third success criterion is reworded to "A slip-angle sweep at fixed speeds measures side-slip against lateral acceleration; the decision whether the tyre needs a slip curve is recorded; lean is progressive by G9, and grip and slide are measured by G10 as the follow-up's baseline". The follow-up is recorded as a backlog item, and STATE's scope keeps the slip tyre out;
-    - **(b) keep:** the follow-up spike becomes a child task of S5a, STATE's scope takes it in, and the slice stays open until the spike passes. If it is killed, question 4 goes back to the owner.
-
-  Record the decisions.
+- [ ] **9. Ship decided defaults and record decisions.** All owner answers from `s5-decisions` are folded into DESIGN.md; the gates already pass in both settings, so this step verifies the shipped `content/tuning.json` defaults and records the decisions:
+  - `vehicle.differential = "open"`;
+  - `vehicle.brake_scale = { front: 1.0, rear: 1.0 }` (skelly's 900/850 with coupled shafts, tunable via `content/tuning.json`);
+  - `vehicle.shift_interruption = true` (skelly's 0.25 s open-clutch shift);
+  - `input.steering_aid = "keys"` (pipeline (a): aid on keys with 3° window, stick raw);
+  - progressive slide (slip-curve spike) deferred to backlog; third success criterion already updated in `STATE.md`.
 - [ ] **10. Feel check.** A dert sheet s5a-feel with DESIGN's list, the build hash and the tuning.
 
-## Follow-up: the slip-curve spike
-A backlog task under question 4 (a), a child of S5a under (b). Schedule each tyre's friction each step from skelly's combined slip, behind a tuning switch, with its parity setting today's Coulomb tyre.
+## Follow-up: the slip-curve spike (deferred to backlog)
+Recorded as a backlog task at harvest (owner deferred progressive slide). Schedule each tyre's friction each step from skelly's combined slip, behind a tuning switch, with its parity setting today's Coulomb tyre.
 
 - **Kill criterion.** Any one of these kills the spike:
-  - full-pedal stop from 100 km/h with the reference brakes (1000/600): heading excursion > 5° at any step. The stop with the owner's chosen balance is run too and reported beside it (both 900/850 and 1000/600 stop straight on the coupled Coulomb tyre), while the kill criterion stays anchored to the reference 1000/600 configuration so the spike's pass/fail does not depend on question 1;
+  - full-pedal stop from 100 km/h with the reference 1000/600 brakes: heading excursion > 5° at any step. The stop with the shipped 900/850 balance is run too and reported beside it (both 900/850 and 1000/600 stop straight on the coupled Coulomb tyre);
   - held key at 72 km/h with the aid: |side-slip| > 10° held for 0.25 s or more;
   - steady corner at 72 km/h: any tyre's friction changes by more than 20 % of its 1 s mean between consecutive steps, for more than 5 % of a 2 s window;
   - standing on flat ground for 10 s after a true rest: more than 0.01 m of chassis displacement.
@@ -97,19 +96,19 @@ A backlog task under question 4 (a), a child of S5a under (b). Schedule each tyr
 - **What a pass does not change.** It does not supersede D-RVOUF5ERZNJVVNK6; that still needs its envelope failure reproduced.
 
 ## Children
-None today. Under question 4 (b), the slip-curve spike.
+None. The slip-curve spike is deferred to backlog.
 
 ## Verification
 - **Each owner note:**
   - coast: G1;
   - understeer: G8 and the feel check;
-  - power and gearing: G2, G3 and question 2;
-  - "80 in 1st": the baseline reproduction, then G2 (d) and (d′).
+  - power and gearing: G2, G3, and the `s5a-feel` check after drag and engine braking land;
+  - "80 in 1st": `U-YBIF2NZT4IYC7AO6_first_gear_probe` (72.4 km/h mechanical redline from skelly's ratios + partial-throttle holding + ice wheelspin sticking), the braking baseline reproduction, G2 (a, d, d′), and the overlay acceleration readout + pause-on-unfocus for `s5a-feel`.
 - **Road-speed gates.** Acceleration G3, braking G5 and G6, cornering G7, each from the source in DESIGN's gate list.
 - **Slip sweep and progressive behaviour:**
   - the sweep is G10;
   - lean is G9;
-  - progressive slide is the owner's question 4, with step 9's consequences for either answer.
+  - progressive slide is deferred to backlog; G10 records the follow-up's baseline.
 - **Grip patches.** G6, G7.
 - **Drag, ranges, gearing.** Steps 2 and 5; low range is read, and S5b selects it.
 - **Driveline and drift.** G4 (calibration), G4b (physical invariants, numerical coupling envelopes, and calibrations for open diff, mechanical lock, and centre coupling), and the measured figures reported to the owner on an informational dert sheet.
