@@ -239,11 +239,16 @@ struct Worst {
 // The text of the refusal of a course whose one target goes to and fro 12 m at `speed`, built at `step_hz` under
 // settings that cap a body's speed at `cap`; none if it builds.
 #alloc fn refusal_of(allocator: *mut mem::Allocator, step_hz: int, cap: Str, collides: bool, speed: f32) -> ?Str {
+    return #alloc refusal_along(mut allocator, step_hz, cap, collides, from_x = -6.0, to_x = 6.0, speed = speed)
+}
+
+// The same, for a target that goes from `from_x` to `to_x` and back at `speed`.
+#alloc fn refusal_along(allocator: *mut mem::Allocator, step_hz: int, cap: Str, collides: bool, from_x: f32, to_x: f32, speed: f32) -> ?Str {
     let ground = course_fixture::slab(mut allocator, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
     let start  = course_fixture::start(mut allocator, "mark", 0.0, 0.0, 0.0, 0.0)
     let target = course_fixture::target(mut allocator, "runner", "loop", collides = collides, half = HALF_BOX, waypoints = [
-        course_fixture::waypoint(mut allocator, -6.0, HALF_BOX, -6.0, speed),
-        course_fixture::waypoint(mut allocator, 6.0, HALF_BOX, -6.0, speed),
+        course_fixture::waypoint(mut allocator, from_x, HALF_BOX, -6.0, speed),
+        course_fixture::waypoint(mut allocator, to_x, HALF_BOX, -6.0, speed),
     ])
     let course   = course_fixture::course_with_targets(mut allocator, [ground], [start], [target])
     let settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS.replace(mut allocator, "400.0", cap)) orelse err {
@@ -275,6 +280,19 @@ struct Worst {
     assert(refused.contains("moves at 27.7 m/s"), refused)
     assert(refused.contains("maximum_linear_speed of 10.0 m/s"), refused)
     assert((#alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 8.0)) == none)
+}
+
+// Far from the origin the f32 positions a target is given are spaced 1/32768 m apart at 300 m, so a path at 1.02 m/s
+// and 1000 Hz is stepped by 33 or 34 of them, 1.037 m/s at the larger, over a 1.021 m/s cap that the average speed
+// is under: the solver's clamp would let the body travel at most 9.874 of the 10 m. Near the origin the same path
+// and cap are carried.
+#alloc fn test_a_collidable_target_whose_poses_are_stepped_over_the_cap_by_f32_spacing_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 300.0, to_x = 310.0, speed = 1.02) orelse panic("the course was built")
+    assert(refused.contains("moves at 1.0"), refused)
+    assert(refused.contains("maximum_linear_speed of 1.0 m/s"), refused)
+    assert((#alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 0.0, to_x = 10.0, speed = 1.02)) == none)
 }
 
 // A target that does not collide is set at its pose and asked nothing of the solver, so neither limit binds it.

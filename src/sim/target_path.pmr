@@ -20,7 +20,9 @@ pub let TARGET_TURN_RATE_DEG = 90.0
 // The most a collidable target turns in one step, in degrees. Box3D clamps a body's turn to 45 degrees a step, but
 // well before that it integrates the angular velocity it derives from two poses with an error: that velocity is
 // 2 sin(theta / 2) / dt and the rotation it integrates to is 2 atan(sin(theta / 2)), which differs from theta by
-// about theta^3 / 8 radians a step, 0.04 degrees at 10 and a tenth of a degree at 14. A step's error is corrected
+// about theta^3 / 8 radians a step, 0.04 degrees at 10 and a tenth of a degree at 14. That is for one solver
+// substep; with n of them the angle integrated is 2n atan(sin(theta / 2) / n), which is closer to theta, so this is
+// the worst case. A step's error is corrected
 // by the next step's velocity, which is taken from where the body is, so it does not add up; 10 degrees keeps it
 // inside the tenth of a degree a target's heading is held to.
 pub let TURN_STEP_MOST_DEG = 10.0
@@ -101,20 +103,34 @@ pub fn pose_at(path: *Path, tick: int) -> pose::Pose {
     return sample(path.stages[path.stages.len() - 1], 1.0)
 }
 
-// The fastest a path moves and turns, as a solver sees it: metres a second along a move and radians a step in a turn
-// in place, at the most of any stage. A heading that is held through a move is no turn.
+// The fastest a path moves and turns, as a solver sees it: metres a second between two successive poses the world is
+// given and radians a step in a turn in place, at the most of any stage. A heading that is held through a move is no
+// turn.
 pub struct Reach {
     pub speed: f64,
     pub turn:  f64,
 }
 
+// What the speed is raised by, relatively, for the solver's own f32 arithmetic on the poses it is given.
+let SPEED_MARGIN = 1.0e-6
+
+// The speed is measured on the poses themselves, not on the stage's average: a pose is an f32 and far from the
+// origin the spacing of f32 positions is a large part of a step, so the steps of a slow move are uneven and the
+// longest of them is what the solver's speed clamp meets.
 pub fn reach(path: *Path) -> Reach {
     let mut most = Reach(speed = 0.0, turn = 0.0)
     for stage in path.stages {
         if stage as Stage.{
-            Move => set most.speed = max(most.speed, f64(vecmath::distance(stage.start, stage.finish)) * f64(path.step_hz) / f64(stage.steps))
+            Move => {}
             Turn => set most.turn = max(most.turn, abs(stage.turn) / f64(stage.steps))
         }
+    }
+    let length = path.ends[path.ends.len() - 1]
+    let mut here = pose_at(path, 0).position
+    for tick in 1..(length + 1) {
+        let next       = pose_at(path, tick).position
+        set most.speed = max(most.speed, f64(vecmath::distance(here, next)) * f64(path.step_hz) * (1.0 + SPEED_MARGIN))
+        set here       = next
     }
     return most
 }
