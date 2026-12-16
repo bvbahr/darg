@@ -30,7 +30,7 @@ def pin() -> dict:
 def binary() -> Path:
     """The pinned c3fmt, built when this compiler has not yet built it."""
     wanted = pin()
-    compiler = subprocess.run(["c3c", "--version"], capture_output=True, text=True, check=True).stdout.split()[2]
+    compiler = subprocess.run(["c3c", "--version"], capture_output=True, text=True, check=True).stdout.split()[3]
     home = CACHE / f"{wanted['commit']}-c3c{compiler}-ts{wanted['tree_sitter']}"
     built = home / "src" / "build" / "c3fmt"
     if built.is_file():

@@ -28,7 +28,8 @@ xvfb
 xauth
 libgl1
 libgl1-mesa-dri
-# The formatter (mise-tasks/format) links tree-sitter, which it builds with cmake.
+# The formatter (mise-tasks/format) links tree-sitter, which it builds with cmake and make.
 cmake
+make
 # Turns a captured BMP into a PNG (SDL 3.2 writes only BMP).
 python3-pil
