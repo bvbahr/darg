@@ -520,7 +520,6 @@ struct Window {
     speed:    f32,
     rear:     f32,
     e_net:    f32[watch::COUPLINGS],
-    ended_at: f32,
     watch:    watch::Watch,
 }
 
@@ -528,7 +527,7 @@ struct Window {
 fn window_run(s: scenario::Scenario&, c: car::Controls, seconds: f32) -> Window {
     var w = watch::watch_for(s.config);
     var out = Window { steps: 0, loaded: 0, unloaded: false, speed: 0.0, rear: 0.0,
-                       e_net: [default<f32>(); watch::COUPLINGS], ended_at: 0.0, watch: w };
+                       e_net: [default<f32>(); watch::COUPLINGS], watch: w };
     var rear_torque: f32 = 0.0;
     var all_torque:  f32 = 0.0;
     var loaded = true;
@@ -540,7 +539,6 @@ fn window_run(s: scenario::Scenario&, c: car::Controls, seconds: f32) -> Window 
         guard in_the_window(sample) else { w = kept; break; }
         out.steps++;
         out.speed = motion::speed(sample);
-        out.ended_at = scenario::time(s);
         for k in watch::COUPLINGS { out.e_net[k] = watch::e_net(s, w, k) as f32; }
         let d = s.car.delivered;
         loaded = loaded && sample.wheels[rig::REAR_LEFT].normal_force + sample.wheels[rig::REAR_RIGHT].normal_force > 100.0;
@@ -643,12 +641,11 @@ fn overhangs(r: rig::Rig, hz: i64) {
 // --- (e) lock and coupling stress ----------------------------------------------------------------------------
 
 // A run of the locked differential's three couplings, step by step: the time after each step, each coupling's speed
-// difference after it and the work its step did plus the change of stored energy (three values a step, in the
-// order of FRONT_LOCK, REAR_LOCK, CENTRE).
+// difference after it and the coupling's net energy after it (three values a step, in the order of FRONT_LOCK,
+// REAR_LOCK, CENTRE).
 root struct Series {
     time: f32[>..] = [],
     dw:   f32[>..] = [],
-    step: f32[>..] = [],
     net:  f32[>..] = [],
 }
 
@@ -658,7 +655,6 @@ fn series_step(s: scenario::Scenario&, w: watch::Watch&, series: Series&, c: car
     series.time.push(scenario::time(s));
     for k in watch::COUPLINGS {
         series.dw.push(watch::mismatch(s.car, k));
-        series.step.push(w.last_step_e[k]);
         series.net.push(watch::e_net(s, w, k) as f32);
     }
 }
@@ -746,6 +742,11 @@ let NEAR_EDGE_BOUND: f32 = 0.05;
 
 fn in_near_edge(z: f32) -> bool { return z >= 4.0 && z <= 4.5; }
 
+fn all_grounded(sample: scenario::Sample) -> bool {
+    for i in rig::CORNERS { guard sample.wheels[i].grounded else { return false; } }
+    return true;
+}
+
 // (ii) A pit under the left wheels: the ground ends at z = 4 m, the right half continues, and the left half
 // resumes at z = 6.5 m, so the left wheels cross a 2.5 m gap (a bottomless pit's width) at 50 km/h, coasting, the
 // differentials locked, and land on its far lip. Both left wheels become airborne inside the pit's extent, for
@@ -816,7 +817,7 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
     let name = str("pit, ", hz, " Hz");
     let last = scenario::sample(s);
     harness::check(str("G4b e: ", name, ": finite, and every wheel is back on the ground at the end"),
-                   motion::finite(last) && last.wheels[rig::FRONT_LEFT].grounded && last.wheels[rig::REAR_LEFT].grounded);
+                   motion::finite(last) && all_grounded(last));
     harness::within(str("G4b e: ", name, ": the front left wheel's airborne steps inside the pit's extent"), airborne[0], 5, 100000);
     harness::within(str("G4b e: ", name, ": the rear left wheel's airborne steps inside the pit's extent"), airborne[1], 5, 100000);
     harness::check(str("G4b e: ", name, ": the car is past the pit at the end"), last.at.p.z > 8.5);

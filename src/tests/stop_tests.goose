@@ -56,8 +56,8 @@ fn run() {
 struct Stop { watch: watch::Watch, net: f32[watch::COUPLINGS], trace: scenario::Sample[>..] }
 
 // The full pedal held for `REST_BEFORE + motion::REST_HELD` seconds from `ROAD_SPEED` on dry asphalt at `config`'s
-// rate, every step watched including the last, and what the couplings did: they only dissipate, and no step of
-// them gave anything.
+// rate, every step watched including the last, and what the couplings did: they only dissipate, and no
+// step's estimated work exceeds the bound the step size allows (the empirical largest is in the comment below).
 fn watched_stop(r: rig::Rig, config: scenario::Config, name: const u8[:]) -> Stop {
     var s = scenario::rolling(r, scenario::uniform(config, "asphalt_dry"), ROAD_SPEED);
     defer scenario::destroy(s);
