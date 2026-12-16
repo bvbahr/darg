@@ -53,3 +53,11 @@ SPDX-License-Identifier = "MIT OR Unlicense"
 path = ["physics/box3d/samples/earcut.h"]
 SPDX-FileCopyrightText = "Mapbox"
 SPDX-License-Identifier = "ISC"
+
+# The golden fixture holds figures skelly's code computed from skelly-assets' models, which the release licenses
+# CC-BY-NC-SA-4.0 to its author (the credits of the models in its manifest.json, read from its REUSE.toml). It stays
+# below the base annotation, which it overrides. The generator beside it is darg's own code and keeps the base.
+[[annotations]]
+path = ["tools/skelly-golden/classic_4x4_golden.json"]
+SPDX-FileCopyrightText = "Björn Roberg"
+SPDX-License-Identifier = "CC-BY-NC-SA-4.0"

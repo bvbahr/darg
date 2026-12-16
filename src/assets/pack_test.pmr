@@ -1,3 +1,5 @@
+import "std/gzip"
+import "std/json"
 import "std/os"
 import "std/vecmath"
 import "assets/cache"
@@ -7,28 +9,35 @@ import "content/mass"
 import "content/reader"
 import "content/sidecar"
 import "content/sources"
+import "content/tar"
 import "content/vehicle"
 import "sim/rigid_body_fixture"
 
-// Tests of the fetched sources: the pin, the cache and the unpacked pack. Where nothing was fetched they say so
-// and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so
-// what the sources must satisfy is never skipped there.
+// Tests of the fetched sources: the pin, the cache and the pack read from its archive. Where nothing was fetched
+// they say so and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a
+// failure, so what the sources must satisfy is never skipped there.
 let REQUIRE_VARIABLE = "DARG_REQUIRE_VEHICLE_SOURCES"
 
 pub struct Fetched {
     pub sources: sources::Sources,
     pub cache:   cache::Cache,
-    pub pack:    Str,
+    pub pack:    tar::Archive,
 }
 
-// What the offline checkout may lack: the cache, its files and the unpacked pack, which is NotFetched. A pin that
-// does not read, a path of the wrong kind or a file that does not open is a failure wherever the tests run.
+// What the offline checkout may lack: the cache and its files, which is NotFetched. A pin that does not read, a
+// path of the wrong kind, a file that does not open and a pack that does not inflate or index is a failure
+// wherever the tests run.
 fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::Refused {
-    let cache = cache::Cache.open(mut allocator)                          orelse return
-    cache::require(&cache, mut allocator, sources.skelly.vehicles)        orelse return
-    cache::require(&cache, mut allocator, sources.skelly.release)         orelse return
-    let pack = cache::pack_folder(&cache, mut allocator, &sources.assets) orelse return
+    let cache = cache::Cache.open(mut allocator)                   orelse return
+    cache::require(&cache, mut allocator, sources.skelly.vehicles) orelse return
+    cache::require(&cache, mut allocator, sources.skelly.release)  orelse return
+    let pack = cache::pack(&cache, mut allocator, &sources.assets) orelse return
     return Fetched(sources = sources, cache = cache, pack = pack)
+}
+
+// The bytes of the pack's file at `path`.
+fn pack_file(fetched: *Fetched, path: Str) -> []u8 {
+    return tar::file(&fetched.pack, path) orelse err { panic("${err}") }
 }
 
 // The fetched sources, or none after saying what is not fetched.
@@ -61,9 +70,7 @@ fn vehicles_text(allocator: *mut mem::Allocator, fetched: *Fetched) -> Str {
 
 // The classic 4x4 read from `text`, the fetched vehicles.json or a spoiled copy of it.
 fn read_classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, text: Str) -> vehicle::Vehicle | reader::LoadError {
-    let sidecar = cache::pack_file(fetched.pack, mut allocator, fmt(mut allocator, "things/${WHEEL_PART}.model.json")) orelse err {
-        panic("${err}")
-    }
+    let sidecar = pack_file(fetched, fmt(mut allocator, "things/${WHEEL_PART}.model.json"))
     return vehicle::Vehicle.parse(mut allocator, text, BLUEPRINT, Str.from_bytes(sidecar))
 }
 
@@ -122,11 +129,9 @@ fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle::Ve
     let car     = classic_4x4(&mut allocator, &fetched)
     assert(car.models.len() == 56)
     for model in car.models {
-        let file  = fmt(&mut allocator, "assets/models/${model}.glb")
-        let bytes = cache::pack_file(fetched.pack, &mut allocator, file) orelse err { panic("${err}") }
-        let thing = cache::pack_file(fetched.pack, &mut allocator, fmt(&mut allocator, "things/${model}.model.json")) orelse err {
-            panic("${err}")
-        }
+        let file    = fmt(&mut allocator, "assets/models/${model}.glb")
+        let bytes   = pack_file(&fetched, file)
+        let thing   = pack_file(&fetched, fmt(&mut allocator, "things/${model}.model.json"))
         let sidecar = sidecar::Sidecar.parse(&mut allocator, model, Str.from_bytes(thing)) orelse err {
             panic("${err}")
         }
@@ -178,11 +183,11 @@ fn assembly_sources(allocator: *mut mem::Allocator, fetched: *Fetched, car: *veh
     let manifest = cache::download(&fetched.cache, mut allocator, fetched.sources.assets.manifest) orelse err {
         panic("${err}")
     }
-    let placements = cache::pack_file(fetched.pack, mut allocator, PLACEMENTS) orelse err { panic("${err}") }
+    let placements = pack_file(fetched, PLACEMENTS)
     let paths      = assembly::pack_paths(mut allocator, car)
     let mut files = Array[assembly::PackFile].with_cap(mut allocator, paths.len())
     for path in paths {
-        let bytes = cache::pack_file(fetched.pack, mut allocator, path) orelse err { panic("${err}") }
+        let bytes = pack_file(fetched, path)
         mut files.push(mut allocator, assembly::PackFile(path = path, bytes = bytes))
     }
     return assembly::Sources(
@@ -214,16 +219,48 @@ fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicl
     let fetched = Fetched.find(&mut allocator) orelse return
     let car     = classic_4x4(&mut allocator, &fetched)
     let built   = assembled_4x4(&mut allocator, &fetched, &car)
-    assert(is_golden_chassis(built.chassis.mass_kg, built.chassis.centre, built.chassis.inertia))
+    let golden  = Golden.read(&mut allocator)
+    assert(is_golden_chassis(built.chassis.mass_kg, built.chassis.centre, built.chassis.inertia, &golden))
     assert(built.chassis.boxes.len() == 742)
 }
 
-// Whether a mass, centre and inertia diagonal are skelly's own assembledVehicle chassis at the pin, as DESIGN.md
-// records it: within 0.1 kg, 1 mm and 0.5 %.
-fn is_golden_chassis(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3) -> bool {
-    let centred = within(centre.x, -0.025, 0.001) and within(centre.y, 0.659, 0.001) and within(centre.z, 0.084, 0.001)
-    let turning = within_percent(inertia.x, 2879.0) and within_percent(inertia.y, 2972.0) and within_percent(inertia.z, 582.0)
-    return within(mass_kg, 1580.6, 0.1) and centred and turning
+// A body skelly's own code weighed: its mass, centre and inertia diagonal, as the golden fixture holds them.
+struct GoldenBody {
+    massKg:          f64,
+    centreOfMass:    Array[f64],
+    inertiaDiagonal: Array[f64],
+}
+
+struct GoldenWheel {
+    id:           Str,
+    massKg:       f64,
+    centreOfMass: Array[f64],
+}
+
+// The classic 4x4 as skelly's assembledBuild and assembledVehicle weigh it at the pin: the fixture, with its
+// provenance, is beside the generator that wrote it (tools/skelly-golden/).
+struct Golden {
+    whole:   GoldenBody,
+    chassis: GoldenBody,
+    wheels:  Array[GoldenWheel],
+}
+
+let GOLDEN_FILE = "tools/skelly-golden/classic_4x4_golden.json"
+
+fn Golden.read(allocator: *mut mem::Allocator) -> Golden {
+    let text = os::read_text(mut allocator, GOLDEN_FILE) orelse err { panic("${err}") }
+    return json::decode[Golden](mut allocator, text)     orelse err { panic("${err}") }
+}
+
+// Whether a mass, centre and inertia diagonal are `golden`'s, within DESIGN.md's tolerances: 0.1 kg, 1 mm and 0.5 %.
+fn is_golden(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3, golden: *GoldenBody) -> bool {
+    let centred = within(centre.x, f32(golden.centreOfMass[0]), 0.001) and within(centre.y, f32(golden.centreOfMass[1]), 0.001) and within(centre.z, f32(golden.centreOfMass[2]), 0.001)
+    let turning = within_percent(inertia.x, f32(golden.inertiaDiagonal[0])) and within_percent(inertia.y, f32(golden.inertiaDiagonal[1])) and within_percent(inertia.z, f32(golden.inertiaDiagonal[2]))
+    return within(mass_kg, f32(golden.massKg), 0.1) and centred and turning
+}
+
+fn is_golden_chassis(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3, golden: *Golden) -> bool {
+    return is_golden(mass_kg, centre, inertia, &golden.chassis)
 }
 
 // What the chassis, built into a Box3D body as S4 builds it, reads back after `afterwards`.
@@ -231,8 +268,8 @@ fn is_golden_chassis(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3
     return #alloc rigid_body_fixture::read_back(rigid, afterwards) orelse err { panic("${err}") }
 }
 
-fn is_golden_readback(read: rigid_body_fixture::Readback) -> bool {
-    return is_golden_chassis(read.mass_kg, read.centre, read.inertia)
+fn is_golden_readback(read: rigid_body_fixture::Readback, golden: *Golden) -> bool {
+    return is_golden_chassis(read.mass_kg, read.centre, read.inertia, golden)
 }
 
 // What the assembly says, to the bit: Box3D stores the mass data it is given.
@@ -249,7 +286,8 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.Nothing)
     // the read-back is the assembly's figures, and so the golden's within the tolerances the assembly meets it by
     assert(is_the_assemblys(read, built.chassis), "the body reads ${read.mass_kg} kg")
-    assert(is_golden_readback(read), "the body reads ${read.mass_kg} kg about ${read.centre.x}, ${read.centre.y}, ${read.centre.z}")
+    let golden = Golden.read(&mut allocator)
+    assert(is_golden_readback(read, &golden), "the body reads ${read.mass_kg} kg about ${read.centre.x}, ${read.centre.y}, ${read.centre.z}")
 }
 
 #alloc fn test_a_shape_added_to_the_chassis_with_the_mass_update_replaces_the_golden() {
@@ -263,7 +301,8 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     // body's mass is the shapes' sum and its centre is drawn toward the block, where the golden's is not
     assert(within(read.mass_kg, built.chassis.mass_kg + rigid_body_fixture::BLOCK_KG, 1.0), "the body reads ${read.mass_kg} kg")
     assert(read.centre.x > built.chassis.centre.x + 1.0, "the body's centre is at x ${read.centre.x}, the golden's is ${built.chassis.centre.x}")
-    assert(not is_golden_readback(read))
+    let golden = Golden.read(&mut allocator)
+    assert(not is_golden_readback(read, &golden))
 }
 
 #alloc fn test_a_shape_added_to_the_chassis_without_the_mass_update_keeps_the_golden() {
@@ -288,12 +327,9 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     let pieces: Array[mass::Piece] = built.parts.iter().map_into_array(&mut allocator, { part =>
         mass::Piece.place(&mut allocator, built.models[part.model].sidecar.body, part.at, part.turn)
     })
-    let whole = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
-    assert(within(whole.mass_kg, 1687.0, 0.1))
-    assert(within(whole.centre.x, -0.023, 0.001) and within(whole.centre.y, 0.641, 0.001) and within(whole.centre.z, 0.083, 0.001))
-    assert(within_percent(whole.inertia.x, 3068.0))
-    assert(within_percent(whole.inertia.y, 3206.0))
-    assert(within_percent(whole.inertia.z, 655.0))
+    let whole  = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    let golden = Golden.read(&mut allocator)
+    assert(is_golden(whole.mass_kg, whole.centre, whole.inertia, &golden.whole))
     assert(whole.boxes.len() == 750)
 }
 
@@ -303,17 +339,20 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     let fetched = Fetched.find(&mut allocator) orelse return
     let car     = classic_4x4(&mut allocator, &fetched)
     let built   = assembled_4x4(&mut allocator, &fetched, &car)
-    assert(built.wheels.len() == 4)
-    for wheel in built.wheels {
-        assert(within(wheel.body.mass_kg, 26.6, 0.1) and near(wheel.radius, 0.375) and near(wheel.width, 0.1875))
+    let golden  = Golden.read(&mut allocator)
+    assert(built.wheels.len() == 4 and golden.wheels.len() == 4)
+    for index, wheel in built.wheels {
+        let weighed = golden.wheels[index]
+        assert(within(wheel.body.mass_kg, f32(weighed.massKg), 0.1) and near(wheel.radius, 0.375) and near(wheel.width, 0.1875))
         assert(near(wheel.body.centre.x, 0.0) and near(wheel.body.centre.y, 0.0) and near(wheel.body.centre.z, 0.0))
+        // skelly gives a wheel no inertia: it is pomar's disc rule, mass::disc_inertia, about the hub
         assert(within_percent(wheel.body.inertia.x, 1.870))
         assert(within_percent(wheel.body.inertia.y, 1.013) and within_percent(wheel.body.inertia.z, 1.013))
         assert(wheel.body.boxes.len() == 2)
+        // the hub is where skelly puts the wheel's own centre of mass
+        assert(within(wheel.hub.x, f32(weighed.centreOfMass[0]), 0.001) and within(wheel.hub.y, f32(weighed.centreOfMass[1]), 0.001))
+        assert(within(wheel.hub.z, f32(weighed.centreOfMass[2]), 0.001))
     }
-    // near on the left (x -0.743) and far on the right, the front axle ahead
-    assert(near(built.wheels[0].hub.x, -0.743) and near(built.wheels[1].hub.x, 0.743))
-    assert(near(built.wheels[0].hub.z, 1.34) and near(built.wheels[3].hub.z, -1.2))
 }
 
 #alloc fn test_the_spare_is_kit_on_the_chassis_seated_in_its_carrier() {
@@ -329,4 +368,24 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     }) orelse panic("no spare")]
     assert(spare.turn == mass::Turn.HalfTurn)
     assert(near(spare.at.x, -0.44875) and near(spare.at.y, 1.25) and near(spare.at.z, -1.73625))
+}
+
+// The pinned archive as the system tar lists it (`tar -tzf <archive> | grep -c /$` is 5, `grep -vc /$` is 3649), and
+// one entry as the system tar extracts it (`tar -xzOf <archive> skelly.ground-vehicles/vehicles/classic_4x4.placements.json
+// | tee >(wc -c) | cksum -a crc32b`): std has no SHA-256, and a CRC-32 of the entry with its length tells a reader that
+// took the wrong bytes, or the right bytes at the wrong place, from one that did not.
+let PACK_FILES       = 3649
+let PACK_DIRECTORIES = 5
+let ENTRY_BYTES      = 11732
+let ENTRY_CRC32      = 3779874548
+
+#alloc fn test_the_pinned_archive_indexes_to_its_files_and_one_entry_matches_its_digest() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    assert(fetched.pack.files.len() == PACK_FILES)
+    assert(fetched.pack.directories == PACK_DIRECTORIES)
+    let entry = pack_file(&fetched, PLACEMENTS)
+    assert(entry.len() == ENTRY_BYTES)
+    assert(gzip::crc32(entry) == u32(ENTRY_CRC32))
 }

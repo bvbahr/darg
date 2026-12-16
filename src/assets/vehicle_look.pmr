@@ -1,5 +1,5 @@
 // A vehicle's look, read from the fetched pack: the model of each of its parts once, and where each of its sites
-// puts one. It reads the files and hands their bytes to the content readers, which take bytes only.
+// puts one. It finds the pack and hands the bytes of its files to the content readers, which take bytes only.
 import "std/os"
 import "std/vecmath"
 import "assets/cache"
@@ -8,12 +8,13 @@ import "content/placements"
 import "content/reader"
 import "content/sidecar"
 import "content/sources"
+import "content/tar"
 
 // The pin file, from the checkout's top, where darg runs.
 pub let PIN = "toolchain/vehicle-sources.json"
 
 // What may stop a look from loading.
-pub error Refused = cache::Refused | reader::LoadError | glb::Refused
+pub error Refused = cache::Refused | reader::LoadError | glb::Refused | tar::Absent
 
 // One part where a site puts it.
 pub struct PartAt {
@@ -26,30 +27,36 @@ pub struct VehicleLook {
     pub sites: Array[PartAt],
 }
 
-// The bytes finding the pack and loading the showcased vehicle's look take, measured, not bounded: a vehicle's
-// models may be any size. The shipped showcase, classic_4x4, takes 4.4 MB, and its test loads it in these; a
-// showcase of another vehicle needs that test to name it.
+// The bytes loading the showcased vehicle's look takes, measured, not bounded: a vehicle's models may be any
+// size. The shipped showcase, classic_4x4, takes 4.4 MB, and its test loads it in these; a showcase of another
+// vehicle needs that test to name it.
 pub let LOAD_BYTES = 16 * mem::MB
 
-// The folder of the pinned pack, unpacked in the cache of DARG_BUILD.
-pub fn pack(allocator: *mut mem::Allocator) -> Str | Refused {
-    let pin     = os::read_text(mut allocator, PIN)                    orelse return
-    let pinned  = sources::Sources.parse(mut allocator, pin)           orelse return
-    let fetched = cache::Cache.open(mut allocator)                     orelse return
-    return cache::pack_folder(&fetched, mut allocator, &pinned.assets) orelse return
+// The bytes reading the pinned pack takes: its archive and the 55 MB it inflates to, in what the loader allows,
+// and the index of its 3649 files, and the compressed archive beside them.
+pub let PACK_BYTES = 192 * mem::MB
+
+// The pinned pack, read from the verified archive in the cache of DARG_BUILD. Its files are views of memory in
+// `allocator`, which must outlive the pack.
+// cost: within PACK_BYTES in allocator
+pub fn pack(allocator: *mut mem::Allocator) -> tar::Archive | Refused {
+    let pin     = os::read_text(mut allocator, PIN)             orelse return
+    let pinned  = sources::Sources.parse(mut allocator, pin)    orelse return
+    let fetched = cache::Cache.open(mut allocator)              orelse return
+    return cache::pack(&fetched, mut allocator, &pinned.assets) orelse return
 }
 
-// The look of the vehicle called `vehicle` in the unpacked pack in `folder`. Its placements are at
-// `vehicles/<vehicle>.placements.json`, where skelly-assets' packer puts every vehicle's.
+// The look of the vehicle called `vehicle` in `pack`. Its placements are at `vehicles/<vehicle>.placements.json`,
+// where skelly-assets' packer puts every vehicle's.
 // cost: within LOAD_BYTES in allocator for the shipped showcase, as measured; another vehicle is unbounded
-pub fn VehicleLook.load(allocator: *mut mem::Allocator, folder: Str, vehicle: Str) -> VehicleLook | Refused {
+pub fn VehicleLook.load(allocator: *mut mem::Allocator, pack: *tar::Archive, vehicle: Str) -> VehicleLook | Refused {
     let document = fmt(mut allocator, "vehicles/${vehicle}.placements.json")
-    let text     = cache::pack_file(folder, mut allocator, document) orelse return
+    let text     = tar::file(pack, document) orelse return
     let placed   = placements::read_sites(mut allocator, document, Str.from_bytes(text)) orelse return
     let names    = placements::parts(placed, mut allocator)
     let mut parts = Array[glb::Model].with_cap(mut allocator, names.len())
     for name in names {
-        mut parts.push(mut allocator, part(mut allocator, folder, name) orelse return)
+        mut parts.push(mut allocator, part(mut allocator, pack, name) orelse return)
     }
     let mut sites = Array[PartAt].with_cap(mut allocator, placed.len())
     for site in placed {
@@ -60,11 +67,11 @@ pub fn VehicleLook.load(allocator: *mut mem::Allocator, folder: Str, vehicle: St
 }
 
 // The model of the part called `name`, on the node its sidecar names.
-fn part(allocator: *mut mem::Allocator, folder: Str, name: Str) -> glb::Model | Refused {
+fn part(allocator: *mut mem::Allocator, pack: *tar::Archive, name: Str) -> glb::Model | Refused {
     let thing = fmt(mut allocator, "things/${name}.model.json")
-    let text  = cache::pack_file(folder, mut allocator, thing) orelse return
+    let text  = tar::file(pack, thing) orelse return
     let body  = sidecar::Sidecar.parse(mut allocator, thing, Str.from_bytes(text)) orelse return
     let file  = fmt(mut allocator, "assets/models/${name}.glb")
-    let bytes = cache::pack_file(folder, mut allocator, file)           orelse return
+    let bytes = tar::file(pack, file) orelse return
     return glb::Model.parse(mut allocator, file, body.body.node, bytes) orelse return
 }
