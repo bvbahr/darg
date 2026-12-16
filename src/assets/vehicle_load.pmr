@@ -60,7 +60,6 @@ pub fn Fetched.open(allocator: *mut mem::Allocator) -> Fetched | Refused {
     let pinned  = sources::Sources.parse(mut allocator, pin)        orelse return
     let fetched = cache::Cache.open(mut allocator)                  orelse return
     cache::require(&fetched, mut allocator, pinned.skelly.vehicles) orelse return
-    cache::require(&fetched, mut allocator, pinned.skelly.release)  orelse return
     cache::require(&fetched, mut allocator, pinned.assets.manifest) orelse return
     let pack = cache::pack(&fetched, mut allocator, &pinned.assets) orelse return
     return Fetched(sources = pinned, cache = fetched, pack = pack)

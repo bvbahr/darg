@@ -53,3 +53,4 @@ Held for the lead's review and the astra review of the branch.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 executed: showroom draws Assembly.parts through assets/vehicle_load; VehicleLook, placements::parts and placements::placing retired; pack reader kept as vehicle_load::Fetched.open
+- 2026-12-16 astra review fixes: release.json required only by the test fixture; emitted pieces walked beside parts (fails under a spare-transform swap: shown[next].local of wheel_205r16 was identity); D-TYZO prose describes the one assembly path

@@ -189,6 +189,34 @@ let FLUIDS: Array[Str] = ["classic_4x4_fuel", "classic_4x4_engine_oil", "classic
     assert(vehicle.parts.len() == 72)
     assert(shown.len() == shown_count(vehicle))
     assert(piece_count(vehicle) < shown.len(), "a model placed by many parts is uploaded once")
+    // the emitted pieces, walked beside the parts and their models' primitives: each one's piece and transform
+    let first = firsts(&mut allocator, vehicle)
+    let mut next = 0
+    for placed in vehicle.parts {
+        for piece in first[placed.model]..first[placed.model + 1] {
+            assert(shown[next].piece == piece, placed.fitting)
+            assert(shown[next].local == placed.transform(), placed.fitting)
+            set next += 1
+        }
+    }
+    assert(next == shown.len())
+    // the spare, seated by the assembly, is drawn half turned at its seat, however the parts' transforms are made
+    let seat  = vecmath::Vec3(-0.44875, 1.25, -1.73625)
+    let spare = vehicle.parts.index_of_where({ placed =>
+        placed.fitting == classic_fixture::WHEEL_PART and placed.turn == mass::Turn.HalfTurn
+    }) orelse panic("no spare")
+    let mut drawn = 0
+    for at in shown {
+        let want = vecmath::Mat4.translation(seat) * vecmath::Mat4.scaling(vecmath::Vec3(-1.0, 1.0, -1.0))
+        let mut apart = 0.0
+        for element in 0..16 {
+            set apart = max(apart, abs(at.local.elements[element] - want.elements[element]))
+        }
+        if apart < 0.0001 {
+            set drawn += 1
+        }
+    }
+    assert(drawn == vehicle.models[vehicle.parts[spare].model].primitives.len())
     for fluid in FLUIDS {
         assert(not vehicle.models.contains_where({ model => model.id == fluid }), fluid)
         assert(not vehicle.parts.contains_where({ part => part.fitting == fluid }), fluid)

@@ -26,13 +26,21 @@ pub fn pack_file(fetched: *vehicle_load::Fetched, path: Str) -> []u8 {
 // its files, which is NotFetched: a pin that does not read, a path of the wrong kind, a file that does not open and a
 // pack that does not inflate or index is a failure wherever the tests run.
 pub fn fetched(allocator: *mut mem::Allocator) -> ?vehicle_load::Fetched {
-    return vehicle_load::Fetched.open(mut allocator) orelse err {
+    return open_with_release(mut allocator) orelse err {
         if not (err as cache::NotFetched) or os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
             panic("${err}")
         }
         println("skipped: ${err}")
         return none
     }
+}
+
+// The sources the game opens, and skelly's release.json beside them, which only the agreement test reads: the game
+// does not need it fetched.
+fn open_with_release(allocator: *mut mem::Allocator) -> vehicle_load::Fetched | vehicle_load::Refused {
+    let opened = vehicle_load::Fetched.open(mut allocator) orelse return
+    cache::require(&opened.cache, mut allocator, opened.sources.skelly.release) orelse return
+    return opened
 }
 
 pub let BLUEPRINT  = vehicle_load::CLASSIC_4X4
