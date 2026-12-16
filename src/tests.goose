@@ -17,6 +17,7 @@ import tests.coast_tests;
 import tests.course_tests;
 import tests.course_world_tests;
 import tests.drive_tests;
+import tests.driveline_tests;
 import tests.free_camera_tests;
 import tests.glb_tests;
 import tests.grip_tests;
@@ -64,6 +65,7 @@ fn main() {
     wheel_motor_tests::run();
     rest_tests::run();
     drive_tests::run();
+    driveline_tests::run();
     brake_tests::run();
     steering_tests::run();
     bump_tests::run();

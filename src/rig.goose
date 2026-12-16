@@ -73,6 +73,40 @@ struct Drive {
 // What the air does to a car (car::drag): its density, the car's drag coefficient and its frontal area.
 struct Air { density: f32, coefficient: f32, area: f32 }
 
+// The most wheels a shaft of a typed coupling turns together: all of the rig's.
+let MAX_SHAFT_WHEELS = CORNERS;
+
+// The most couplings a rig holds: the 4x4's one transfer case.
+let MAX_LINKS = 2;
+
+// The torque a coupling can pass at most, in N m about its own shaft (a prop shaft for the centre, a
+// half-shaft for an axle's lock): what a transfer case's and a locking differential's clutches could hold,
+// well above what the 4x4's engine puts through either.
+let CENTRE_MAX_TORQUE:    f32 = 4000.0;
+let AXLE_LOCK_MAX_TORQUE: f32 = 4000.0;
+
+// A shaft a coupling turns: the corners it reaches and, for each, the gain from the shaft to it. A torque on
+// the shaft is the gain times that torque on the wheel, and the shaft's speed is the wheels' speeds times
+// the same gains, so a gain is the wheel's share of the shaft and its final drive over its wheels, as
+// skelly's `couplingsOf` has it (`vehicleDriveline.ts:955–963`): torque and speed are dual, so a shaft's
+// work is the wheels'.
+struct Shaft { corners: i64[..MAX_SHAFT_WHEELS], gains: f32[..MAX_SHAFT_WHEELS] }
+
+// A coupling of the typed vehicle (`Vehicle.outputs`, `Vehicle.coupled_legs`): two shafts turned together.
+struct Link { a: Shaft, b: Shaft }
+
+// How the driveline passes torque between wheels: the axles' differential, and what a mechanism test may set
+// on a copy of the rig to take one mechanism out alone and see its gate fail: the coupling's or the lock's
+// bypass, and an open differential's share to the left wheel (a half unless a test unbalances it).
+struct Driveline {
+    differential:         tuning::Differential,
+    centre_max_torque:    f32,
+    axle_lock_max_torque: f32,
+    centre_bypass:        bool,
+    lock_bypass:          bool,
+    open_left_share:      f32,
+}
+
 struct Rig {
     chassis:         Chassis,
     corners:         Corner[CORNERS],
@@ -81,6 +115,8 @@ struct Rig {
     hold:            wheel::Hold,
     drive:           Drive,
     air:             Air,
+    links:           Link[..MAX_LINKS],
+    driveline:       Driveline,
     standing_height: f32,  // how far the vehicle frame's origin stands above level ground at rest
 }
 
@@ -122,12 +158,17 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
         ride:    Ride { hertz: vt.spring_hz, damping_ratio: vt.damping_ratio },
         steering: Steering { hertz: t.steering.hertz, damping_ratio: t.steering.damping_ratio,
                              max_torque: t.steering.max_torque, limit: 0.0, centre_lock: vt.steering_lock },
-        hold:            t.hold,
-        drive:           drive(v),
-        air:             Air { density: vt.air_density, coefficient: vt.drag_coefficient, area: frontal_area(a) },
+        hold:  t.hold,
+        drive: drive(v),
+        air:   Air { density: vt.air_density, coefficient: vt.drag_coefficient, area: frontal_area(a) },
+        links: [],
+        driveline: Driveline { differential: t.differential, centre_max_torque: CENTRE_MAX_TORQUE,
+                               axle_lock_max_torque: AXLE_LOCK_MAX_TORQUE, centre_bypass: false,
+                               lock_bypass: false, open_left_share: 0.5 },
         standing_height: vehicle::standing_height(v),
     };
     place_corners(r, v, a, vt, t, body.centre);
+    couple(r, v, a);
     guard tan(r.steering.centre_lock) * half_track(r) < wheelbase(r) else {
         exception::throw("steering_lock turns the car about a point inside its track");
     }
@@ -194,6 +235,57 @@ fn place_corners(r: Rig&, v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehi
             exception::throw(str(a.vehicle, ": a rig steers its front wheels and no other"));
         }
     }
+}
+
+// The rig's couplings from the typed vehicle's: each coupling joins two shafts, each shaft the driven wheels
+// of the legs behind one output. A leg that drives no wheel takes no part, and the legs' shares among those
+// that do are worked again between them, as skelly's `shaftOf` does. Throws for a coupling of more than two
+// shafts, which a rig does not hold.
+fn couple(r: Rig&, v: vehicle::Vehicle&, a: assembly::Assembly&) {
+    var coupling = 0;
+    while coupling < v.outputs.len {
+        let id = v.outputs[coupling].coupling;
+        var shafts = [default<Shaft>(); MAX_LINKS];
+        var count = 0;
+        var last = coupling;
+        for o in coupling..v.outputs.len {
+            guard v.outputs[o].coupling == id else { break; }
+            guard count < 2 else { exception::throw(str(a.vehicle, ": a rig couples two shafts at a time, coupling ", id, " has more")); }
+            shafts[count] = shaft_of(r, v, v.outputs[o]);
+            count++;
+            last = o;
+        }
+        coupling = last + 1;
+        guard count == 2 && shafts[0].corners.len > 0 && shafts[1].corners.len > 0 else { continue; }
+        guard r.links.len < MAX_LINKS else { exception::throw(str(a.vehicle, ": a rig holds ", MAX_LINKS, " couplings")); }
+        r.links.push(Link { a: shafts[0], b: shafts[1] });
+    }
+}
+
+// The shaft that `output` turns: the corners of the wheels on its legs that drive any, in the corners' order,
+// each with the gain from the shaft to it.
+fn shaft_of(r: Rig&, v: vehicle::Vehicle&, output: vehicle::Output) -> Shaft {
+    var shaft = Shaft { corners: [], gains: [] };
+    var shares: f32 = 0.0;
+    for k in output.legs.count {
+        let leg = v.coupled_legs[output.legs.first + k];
+        if wheels_on(v, leg) > 0.0 { shares += v.legs[leg].share; }
+    }
+    guard shares > 0.0 else { return shaft; }
+    for c in CORNERS {
+        for w in v.wheels {
+            guard w.fitting == r.corners[c].fitting && w.leg != vehicle::NONE else { continue; }
+            var behind = false;
+            for k in output.legs.count {
+                if v.coupled_legs[output.legs.first + k] == w.leg { behind = true; }
+            }
+            guard behind else { continue; }
+            let leg = v.legs[w.leg];
+            shaft.corners.push(c);
+            shaft.gains.push((leg.share / shares) * leg.final_drive / wheels_on(v, w.leg));
+        }
+    }
+    return shaft;
 }
 
 // How far a suspension lets a wheel travel, end to end.

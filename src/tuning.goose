@@ -23,6 +23,10 @@ struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32 }
 // without editing the vehicle content. 1 and 1 is skelly's (parity); the handbrake is not scaled.
 struct BrakeScale { front: f32, rear: f32 }
 
+// How each driven axle's wheels turn against one another: free, as an open differential lets them (the
+// axle's torque shared equally, whatever the grip), or held to one speed by a locked differential.
+enum Differential { Open, Locked }
+
 struct Vehicle {
     blueprint:        Name,  // a blueprint of skelly's registry
     start:            Name,  // a start of the course
@@ -32,6 +36,7 @@ struct Vehicle {
     hold:             wheel::Hold,
     reverse_below:    f32,   // m/s: below this forward speed the brake pedal drives backwards
     brake_scale:      BrakeScale,
+    differential:     Differential,
 }
 
 // How the devices become commands (bindings.goose). A keyboard key is all or nothing, so its steer
@@ -50,7 +55,7 @@ struct Tuning { step_hz: i64, gravity: float3, vehicle: Vehicle, input: Input }
 let MAX_STEP_HZ = 1000;
 
 let KEYS = ["step_hz", "gravity", "vehicle", "input"];
-let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below", "brake_scale"];
+let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below", "brake_scale", "differential"];
 let BRAKE_SCALE_KEYS = ["front", "rear"];
 let STEERING_KEYS = ["hertz", "damping_ratio", "max_torque"];
 let HOLD_KEYS = ["hertz", "damping_ratio"];
@@ -133,7 +138,17 @@ fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
             front: content::positive(brake_scale, brake_scale_scope, "front"),
             rear:  content::positive(brake_scale, brake_scale_scope, "rear"),
         },
+        differential: differential(v, scope),
     };
+}
+
+// The axle differential `vehicle.differential` names, "open" or "locked".
+fn differential(v: json::Node&, scope: const u8[:]) -> Differential {
+    let text, ok = json::as_string(content::member(v, scope, "differential"));
+    guard ok else { exception::throw(str(scope, "differential must be \"open\" or \"locked\"")); }
+    if text == "open" { return Differential.Open; }
+    if text == "locked" { return Differential.Locked; }
+    exception::throw(str(scope, "differential must be \"open\" or \"locked\", got \"", text, "\""));
 }
 
 fn parse_input(i: json::Node&, scope: const u8[:]) -> Input {

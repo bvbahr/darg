@@ -9,7 +9,8 @@
     "steering": { "hertz": 10.0, "damping_ratio": 1.0, "max_torque": 1500.0 },
     "hold": { "hertz": 60.0, "damping_ratio": 2.0 },
     "reverse_below": 1.0,
-    "brake_scale": { "front": 1.0, "rear": 1.0 }
+    "brake_scale": { "front": 1.0, "rear": 1.0 },
+    "differential": "open"
   },
   "input": {
     "stick_deadzone": 0.15,

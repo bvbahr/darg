@@ -46,6 +46,11 @@ fn run() {
             "vehicle.brake_scale must be an object");
     refuses(valid, "the brake scale is missing", ",\n    \"brake_scale\": { \"front\": 1.0, \"rear\": 1.0 }", "", "vehicle.brake_scale is missing");
     refuses(valid, "a brake scale key is unknown", "\"rear\": 1.0", "\"rear\": 1.0, \"centre\": 1.0", "vehicle.brake_scale.centre");
+    harness::check("the fixture's differential is open", t.vehicle.differential == tuning::Differential.Open);
+    harness::check("the shipped differential is open", shipped.vehicle.differential == tuning::Differential.Open);
+    refuses(valid, "the differential is not a known one", "\"differential\": \"open\"", "\"differential\": \"limited\"", "vehicle.differential must be \"open\" or \"locked\", got \"limited\"");
+    refuses(valid, "the differential is not text", "\"differential\": \"open\"", "\"differential\": 1", "vehicle.differential must be \"open\" or \"locked\"");
+    refuses(valid, "the differential is missing", ",\n    \"differential\": \"open\"", "", "vehicle.differential is missing");
     refuses(valid, "the deadzone covers the whole stick", "\"stick_deadzone\": 0.15",
             "\"stick_deadzone\": 1.0", "input.stick_deadzone");
     refuses(valid, "the trigger deadzone is negative", "\"trigger_deadzone\": 0.05",
@@ -85,12 +90,18 @@ fn overrides(valid: u8[:]) {
     harness::check(str("tuning override: a brake scale override loads: ", braked_err), braked_err.len == 0);
     harness::check("tuning override: the rear scale alone changes, the front stays",
                    braked.vehicle.brake_scale.rear == 0.7 && braked.vehicle.brake_scale.front == base.vehicle.brake_scale.front);
+    let locked, locked_err = tuning::load_overridden(valid, "{\"vehicle\": {\"differential\": \"locked\"}}");
+    harness::check(str("tuning override: a differential override loads: ", locked_err), locked_err.len == 0);
+    harness::check("tuning override: the differential alone changes",
+                   locked.vehicle.differential == tuning::Differential.Locked && locked.vehicle.brake_scale.front == base.vehicle.brake_scale.front
+                   && locked.vehicle.reverse_below == base.vehicle.reverse_below);
     let _, empty_err = tuning::load_overridden(valid, "{}");
     harness::check("tuning override: an empty override loads", empty_err.len == 0);
 
     refuses_override(valid, "an unknown key", "{\"vehicle\": {\"steering\": {\"hertzz\": 4.0}}}", "vehicle.steering.hertzz is not a known key");
     refuses_override(valid, "a brake scale of nothing", "{\"vehicle\": {\"brake_scale\": {\"rear\": 0}}}", "vehicle.brake_scale.rear must be greater than 0");
     refuses_override(valid, "an unknown brake scale key", "{\"vehicle\": {\"brake_scale\": {\"middle\": 1.0}}}", "vehicle.brake_scale.middle is not a known key");
+    refuses_override(valid, "a differential that is not known", "{\"vehicle\": {\"differential\": \"viscous\"}}", "vehicle.differential must be \"open\" or \"locked\", got \"viscous\"");
     refuses_override(valid, "an unknown top-level key", "{\"step\": 240}", "step is not a known key");
     refuses_override(valid, "a key given twice", "{\"step_hz\": 240, \"step_hz\": 120}", "step_hz is given 2 times");
     refuses_override(valid, "a nested key given twice", "{\"vehicle\": {\"steering\": {\"hertz\": 4.0, \"hertz\": 5.0}}}",
