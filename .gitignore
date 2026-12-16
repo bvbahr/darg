@@ -1,0 +1,2 @@
+# This host only (agent-herder.local.toml, mise.local.toml).
+*.local.toml
