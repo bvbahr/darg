@@ -1,0 +1,47 @@
+import "std/math"
+
+// The free camera's own command boundary. The camera is not the simulation: it is view state advanced once a
+// frame, and nothing here is ever a driving command (D-F3G7J4PTL2L7V7IN). Devices become this on the input side
+// (camera_rig/bindings); the camera sees only this, so a test drives it with no window.
+
+// What the player asked of the camera for one frame. Moves run from -1 to 1; looks are the turn asked for, in
+// radians, already scaled to the device; the steps and the jumps are counts, not holds.
+pub struct Command {
+    pub move_right:   f32,   // -1 left to 1 right
+    pub move_up:      f32,   // -1 down to 1 up
+    pub move_forward: f32,   // -1 back to 1 forward
+    pub look_right:   f32,   // radians to turn right
+    pub look_up:      f32,   // radians to turn up
+    pub fast:         bool,
+    pub speed_steps:  int,   // wheel notches, positive to speed up
+    pub home:         bool,
+    pub next_start:   int,   // -1, 0 or 1: which start to go to, from the one before
+    pub follow:       int,   // -1, 0 or 1: which target to follow, from the one before, none between the last and the first
+}
+
+pub #impl(op::eq) fn equals(a: Command, b: Command) -> bool {
+    return a.move_right == b.move_right and a.move_up == b.move_up and a.move_forward == b.move_forward and a.look_right == b.look_right and a.look_up == b.look_up and a.fast == b.fast and a.speed_steps == b.speed_steps and a.home == b.home and a.next_start == b.next_start and a.follow == b.follow
+}
+
+pub let IDLE = Command(
+    move_right   = 0.0,
+    move_up      = 0.0,
+    move_forward = 0.0,
+    look_right   = 0.0,
+    look_up      = 0.0,
+    fast         = false,
+    speed_steps  = 0,
+    home         = false,
+    next_start   = 0,
+    follow       = 0,
+)
+
+// Whether the command moves or turns the camera by hand, which takes it off a target it follows.
+pub fn steers(command: Command) -> bool {
+    return command.move_right != 0.0 or command.move_up != 0.0 or command.move_forward != 0.0 or command.look_right != 0.0 or command.look_up != 0.0
+}
+
+// `degrees` in radians.
+fn radians(degrees: f32) -> f32 {
+    return f32(math::deg_to_rad(f64(degrees)))
+}

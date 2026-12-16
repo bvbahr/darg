@@ -1,0 +1,29 @@
+// Reading a content document's bytes from a file: the one place the content folder is touched, so the content
+// modules read text and nothing else.
+import "std/os"
+import "content/reader"
+
+// The content document at `path` is longer than reader::DOCUMENT_MOST.
+pub error TooLong { path: Str }
+
+pub #impl(core::fmt) fn format(err: TooLong, w: *mut string::Writer) {
+    write(mut w, "${err.path} is longer than ${reader::DOCUMENT_MOST} bytes, the most a content document may be")
+}
+
+// The file at `path` could not be read: it is missing, or not a file this program may open.
+pub error Unreadable { path: Str }
+
+pub #impl(core::fmt) fn format_unreadable(err: Unreadable, w: *mut string::Writer) {
+    write(mut w, "cannot read ${err.path}")
+}
+
+// Why a document could not be read.
+pub error ReadError = Unreadable | TooLong
+
+// The text of the file at `path`. It reads one byte past the most a document may be, so a longer one is refused
+// without its length ever being allocated, even if it grows while being read.
+pub fn read_document(allocator: *mut mem::Allocator, path: Str) -> Str | ReadError {
+    let bytes = os::read_file_at(mut allocator, path, 0, reader::DOCUMENT_MOST + 1) orelse return Unreadable(path = path)
+    if bytes.len() > reader::DOCUMENT_MOST then return TooLong(path = path)
+    return Str.from_bytes(bytes)
+}

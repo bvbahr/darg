@@ -1,0 +1,287 @@
+// Stage one of reading the course: one part document, checked alone. Every key is required but the two a body
+// may leave out, `rotation_deg` and `repeat`, and a key the format does not name is refused.
+import "std/math"
+import "std/vecmath"
+import "content/reader"
+
+// The longest an id may be, in bytes.
+let ID_LONGEST = 40
+
+// The bytes a copy's number adds to an id: an underscore and up to three digits.
+let COPY_SUFFIX = 4
+
+// The longest a `note` may be, and the longest a course name, in bytes.
+let NOTE_LONGEST = 80
+
+// How many copies `repeat` may make, which the ids numbered from 1 in two digits have room for and no more.
+let REPEAT_MOST = 200
+
+// The fastest a start, or a target on its way, may go, in m/s.
+let SPEED_MOST = 60.0
+
+// The slowest a target may go between waypoints, in m/s. The longest segment the reach limit allows is about
+// 1.8 km, which at this speed is five hours: a segment's steps fit an int at any step rate, and the round
+// check below holds the sum of them to PERIOD_MOST.
+let SPEED_LEAST = 0.1
+
+// The most waypoints a target may have.
+let WAYPOINTS_MOST = 64
+
+// Reads the text of the part document `file`, or says which key is wrong.
+pub fn Part.parse(allocator: *mut mem::Allocator, file: Str, text: Str) -> Part | CourseError {
+    let mut root = open(mut allocator, file, text) orelse return
+    let part = Part(
+        file      = file,
+        materials = read_materials(&mut root, mut allocator, file) orelse return,
+        elements  = read_elements(&mut root, mut allocator, file) orelse return,
+        markers   = read_markers(&mut root, mut allocator, file) orelse return,
+        starts    = read_starts(&mut root, mut allocator, file) orelse return,
+        targets   = read_targets(&mut root, mut allocator, file) orelse return,
+    )
+    root.finish() orelse return
+    return part
+}
+
+// Opens a document as a reader, or refuses text that is not JSON naming the document and where it goes wrong.
+fn open(allocator: *mut mem::Allocator, file: Str, text: Str) -> reader::Reader | CourseError {
+    let document = fmt(mut allocator, "course: ${file}")
+    let opened   = reader::Reader.open(mut allocator, document, text) orelse err {
+        if err as reader::LoadError.{
+            BadJson => return Refused(file = file, at = "json", what = fmt(mut allocator, "is not JSON: ${err.why} at byte ${err.at}"))
+            Invalid => return err
+        }
+    }
+    return opened
+}
+
+fn read_materials(root: *mut reader::Reader, allocator: *mut mem::Allocator, file: Str) -> Array[Material] | reader::Invalid {
+    let mut records = mut root.records(mut allocator, "materials", 0, MAX_ELEMENTS) orelse return
+    let mut out     = Array[Material].with_cap(mut allocator, records.len())
+    for mut record in &mut records {
+        mut out.push(mut allocator, Material(
+            id                 = read_id(mut record, mut allocator) orelse return,
+            origin             = Origin(file = file, at = record.name()),
+            friction           = mut record.float("friction", 0.0, 2.0) orelse return,
+            restitution        = mut record.float("restitution", 0.0, 1.0) orelse return,
+            rolling_resistance = mut record.float("rolling_resistance", 0.0, 1.0) orelse return,
+            color              = mut record.vec3("color", 0.0, 1.0) orelse return,
+        ))
+        record.finish() orelse return
+    }
+    return out
+}
+
+fn read_elements(root: *mut reader::Reader, allocator: *mut mem::Allocator, file: Str) -> Array[Element] | reader::Invalid {
+    let mut records = mut root.records(mut allocator, "elements", 0, MAX_ELEMENTS) orelse return
+    let mut out     = Array[Element].with_cap(mut allocator, records.len())
+    for mut record in &mut records {
+        let id       = read_id(mut record, mut allocator)                            orelse return
+        let material = mut record.text("material")                                   orelse return
+        let shape    = Shape.read(mut record, mut allocator, "shape")                orelse return
+        check_solid(record, shape, mut allocator)                                    orelse return
+        let placed = read_placement(mut record, mut allocator, shape, id, out.len()) orelse return
+        mut out.extend_as(mut allocator, placed.copies(id, mut allocator), { copy =>
+            Element(
+                id           = copy.id,
+                origin       = Origin(file = file, at = record.name()),
+                material     = material,
+                shape        = shape,
+                position     = copy.position,
+                rotation_deg = placed.rotation_deg,
+            )
+        })
+        record.finish() orelse return
+    }
+    return out
+}
+
+fn read_markers(root: *mut reader::Reader, allocator: *mut mem::Allocator, file: Str) -> Array[Marker] | reader::Invalid {
+    let mut records = mut root.records(mut allocator, "markers", 0, MAX_ELEMENTS) orelse return
+    let mut out     = Array[Marker].with_cap(mut allocator, records.len())
+    for mut record in &mut records {
+        let id     = read_id(mut record, mut allocator)             orelse return
+        let color  = mut record.vec3("color", 0.0, 1.0)             orelse return
+        let shape  = Shape.read(mut record, mut allocator, "shape") orelse return
+        let half   = if shape as Shape.Box then shape.half_extents else return record.breaks("shape", "be a box")
+        let placed = read_placement(mut record, mut allocator, shape, id, out.len()) orelse return
+        mut out.extend_as(mut allocator, placed.copies(id, mut allocator), { copy =>
+            Marker(
+                id           = copy.id,
+                origin       = Origin(file = file, at = record.name()),
+                color        = color,
+                half_extents = half,
+                position     = copy.position,
+                rotation_deg = placed.rotation_deg,
+            )
+        })
+        record.finish() orelse return
+    }
+    return out
+}
+
+fn read_starts(root: *mut reader::Reader, allocator: *mut mem::Allocator, file: Str) -> Array[Start] | reader::Invalid {
+    let mut records = mut root.records(mut allocator, "starts", 0, MAX_ELEMENTS) orelse return
+    let mut out     = Array[Start].with_cap(mut allocator, records.len())
+    for mut record in &mut records {
+        let id   = read_id(mut record, mut allocator) orelse return
+        let note = mut record.text("note")            orelse return
+        if note.len() < 1 or note.len() > NOTE_LONGEST {
+            return record.breaks("note", fmt(mut allocator, "be from 1 to ${NOTE_LONGEST} bytes"))
+        }
+        mut out.push(mut allocator, Start(
+            id       = id,
+            origin   = Origin(file = file, at = record.name()),
+            note     = note,
+            position = mut record.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return,
+            yaw_deg  = mut record.float("yaw_deg", -COORDINATE_MOST, COORDINATE_MOST) orelse return,
+            speed    = mut record.float("speed", 0.0, SPEED_MOST) orelse return,
+        ))
+        record.finish() orelse return
+    }
+    return out
+}
+
+fn read_targets(root: *mut reader::Reader, allocator: *mut mem::Allocator, file: Str) -> Array[Target] | reader::Invalid {
+    let mut records = mut root.records(mut allocator, "targets", 0, MAX_ELEMENTS) orelse return
+    let mut out     = Array[Target].with_cap(mut allocator, records.len())
+    for mut record in &mut records {
+        let id       = read_id(mut record, mut allocator)                    orelse return
+        let material = mut record.text("material")                           orelse return
+        let shape    = Shape.read(mut record, mut allocator, "shape")        orelse return
+        check_solid(record, shape, mut allocator)                            orelse return
+        let mode      = read_mode(mut record)                                orelse return
+        let collides  = mut record.flag("collides")                          orelse return
+        let waypoints = read_waypoints(mut record, mut allocator, mode)      orelse return
+        check_route(record, shape, waypoints, mode, collides, mut allocator) orelse return
+        mut out.push(mut allocator, Target(
+            id        = id,
+            origin    = Origin(file = file, at = record.name()),
+            material  = material,
+            shape     = shape,
+            mode      = mode,
+            collides  = collides,
+            waypoints = waypoints,
+        ))
+        record.finish() orelse return
+    }
+    return out
+}
+
+fn read_mode(record: *mut reader::Reader) -> Mode | reader::Invalid {
+    let word = mut record.text("mode") orelse return
+    return if word == {
+        "once"     => Mode.Once
+        "loop"     => Mode.Loop
+        "pingpong" => Mode.PingPong
+        else       => return record.breaks("mode", "be once, loop or pingpong")
+    }
+}
+
+// The 2 to 64 waypoints of a target, each a place and the speed it leaves for the next at. No two that follow
+// each other, the last and first of a loop included, may be the same point.
+fn read_waypoints(record: *mut reader::Reader, allocator: *mut mem::Allocator, mode: Mode) -> Array[Waypoint] | reader::Invalid {
+    let mut records = mut record.records(mut allocator, "waypoints", 2, WAYPOINTS_MOST) orelse return
+    let mut out     = Array[Waypoint].with_cap(mut allocator, records.len())
+    for mut waypoint in &mut records {
+        let at    = mut waypoint.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return
+        let speed = mut waypoint.float("speed", SPEED_LEAST, SPEED_MOST)             orelse return
+        if out.len() > 0 and vecmath::distance(out[out.len() - 1].position, at) < SAME_POINT {
+            return waypoint.breaks("position", "differ from the waypoint before it")
+        }
+        mut out.push(mut allocator, Waypoint(position = at, speed = speed))
+        waypoint.finish() orelse return
+    }
+    if mode == Mode.Loop and vecmath::distance(out[out.len() - 1].position, out[0].position) < SAME_POINT {
+        return record.breaks("waypoints", "not end where they began, since the target loops")
+    }
+    return out
+}
+
+// An id: a lower-case letter, then lower-case letters, digits and underscores, from 1 to 40 bytes. The record is
+// called by it in every message from then on.
+fn read_id(record: *mut reader::Reader, allocator: *mut mem::Allocator) -> Str | reader::Invalid {
+    let id = mut record.text("id") orelse return
+    if not is_id(id) {
+        return record.breaks("id", fmt(mut allocator, "match ^[a-z][a-z0-9_]{0,${ID_LONGEST - 1}}$, got \"${id}\""))
+    }
+    mut record.identify(mut allocator, id)
+    return id
+}
+
+fn is_id(id: Str) -> bool {
+    if id.len() < 1 or id.len() > ID_LONGEST {
+        return false
+    }
+    for i, byte in id.as_bytes() {
+        let letter = byte >= c'a' and byte <= c'z'
+        let digit  = byte >= c'0' and byte <= c'9'
+        if not (letter or ((digit or byte == c'_') and i > 0)) {
+            return false
+        }
+    }
+    return true
+}
+
+// Where a body is, and how often it is copied.
+struct Placement {
+    position:     vecmath::Vec3,
+    rotation_deg: vecmath::Vec3,
+    count:        int,
+    step:         vecmath::Vec3,
+}
+
+// One copy a `repeat` makes of a body.
+struct Copy {
+    id:       Str,
+    position: vecmath::Vec3,
+}
+
+// Reads where a body is placed, and checks that the part has room for it, `made` records being made already, and
+// that all of it, every copy, stays in reach. The room is checked before any copy is made or measured: a part
+// that asks for more than it may is refused for what it asks, not after it has been given it.
+fn read_placement(record: *mut reader::Reader, allocator: *mut mem::Allocator, shape: Shape, id: Str, made: int) -> Placement | reader::Invalid {
+    let position     = mut record.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return
+    let rotation_deg = if record.has("rotation_deg") {
+        mut record.vec3("rotation_deg", -COORDINATE_MOST, COORDINATE_MOST) orelse return
+    } else {
+        vecmath::ZERO3
+    }
+    let mut placement = Placement(position = position, rotation_deg = rotation_deg, count = 1, step = vecmath::ZERO3)
+    if record.has("repeat") {
+        let mut repeat = mut record.section(mut allocator, "repeat")                     orelse return
+        set placement.count = mut repeat.integer("count", 2, REPEAT_MOST)                orelse return
+        set placement.step  = mut repeat.vec3("step", -COORDINATE_MOST, COORDINATE_MOST) orelse return
+        if vecmath::length(placement.step) == 0.0 {
+            return repeat.breaks("step", "not be zero")
+        }
+        repeat.finish() orelse return
+        if id.len() + COPY_SUFFIX > ID_LONGEST {
+            return record.breaks("id", fmt(mut allocator, "leave room for the copies' numbers, at most ${ID_LONGEST - COPY_SUFFIX} bytes"))
+        }
+    }
+    if made + placement.count > MAX_ELEMENTS {
+        return record.breaks(if placement.count > 1 {
+            "repeat.count"
+        } else {
+            "id"
+        }, fmt(mut allocator, "keep the part to ${MAX_ELEMENTS} records, repeats counted, it would make ${made + placement.count}"))
+    }
+    for number in 0..placement.count {
+        check_extent(record, shape, position + (placement.step * f32(number)), rotation_deg, "position", mut allocator) orelse return
+    }
+    return placement
+}
+
+// The copies of a body: itself, or `count` of them a `step` apart, numbered from 1 in two digits after its id.
+fn copies(placement: Placement, id: Str, allocator: *mut mem::Allocator) -> Array[Copy] {
+    let mut out = Array[Copy].with_cap(mut allocator, placement.count)
+    if placement.count == 1 {
+        mut out.push(mut allocator, Copy(id = id, position = placement.position))
+        return out
+    }
+    for number in 0..placement.count {
+        let name = fmt(mut allocator, "${id}_${if number < 9 then "0" else ""}${number + 1}")
+        mut out.push(mut allocator, Copy(id = name, position = placement.position + (placement.step * f32(number))))
+    }
+    return out
+}

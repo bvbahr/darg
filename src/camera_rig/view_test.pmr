@@ -1,0 +1,280 @@
+import "std/math"
+import "std/vecmath"
+import "content/course"
+import "content/free_camera"
+import "loader/camera_files"
+import "loader/course_files"
+import "render/render"
+import "sim/pose"
+
+let FRAME_RATE = 60.0
+
+fn tuned(arena: *mut mem::Arena) -> free_camera::Tuning {
+    return free_camera::FreeCamera.valid(mut arena).tuning
+}
+
+// A view at the origin, level, looking along +z.
+fn View.level() -> View {
+    return View(position = vecmath::ZERO3, yaw = 0.0, pitch = 0.0, speed = 12.0, placed = -1, following = -1)
+}
+
+fn Command.moving(forward: f32, right: f32, up: f32) -> Command {
+    let mut command = IDLE
+    set command.move_forward = forward
+    set command.move_right   = right
+    set command.move_up      = up
+    return command
+}
+
+fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return vecmath::length(a - b) < 0.001
+}
+
+fn Command.going_to_start(step: int) -> Command {
+    let mut command = IDLE
+    set command.next_start = step
+    return command
+}
+
+fn Command.following(step: int) -> Command {
+    let mut command = IDLE
+    set command.follow = step
+    return command
+}
+
+fn no_targets() -> []pose::Pose {
+    return []
+}
+
+#alloc fn test_a_second_of_forward_flight_moves_the_tuned_speed_along_the_heading() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let moved  = advance(View.level(), Command.moving(1.0, 0.0, 0.0), 1.0, tuned(&mut arena), course, no_targets())
+    assert(near(moved.position, vecmath::Vec3(0.0, 0.0, 12.0)))
+}
+
+#alloc fn test_the_fast_key_multiplies_the_speed() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let mut command = Command.moving(1.0, 0.0, 0.0)
+    set command.fast = true
+    let moved        = advance(View.level(), command, 1.0, tuned(&mut arena), course, no_targets())
+    assert(near(moved.position, vecmath::Vec3(0.0, 0.0, 60.0)))
+}
+
+#alloc fn test_right_is_to_the_right_of_the_heading_and_up_is_up() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let right  = advance(View.level(), Command.moving(0.0, 1.0, 0.0), 1.0, tuned(&mut arena), course, no_targets())
+    // +x is the left of a body heading +z, so the right is -x
+    assert(near(right.position, vecmath::Vec3(-12.0, 0.0, 0.0)))
+    let up = advance(View.level(), Command.moving(0.0, 0.0, 1.0), 1.0, tuned(&mut arena), course, no_targets())
+    assert(near(up.position, vecmath::Vec3(0.0, 12.0, 0.0)))
+}
+
+#alloc fn test_flight_follows_the_heading_when_the_view_is_turned() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let mut view = View.level()
+    set view.yaw = f32(math::PI / 2.0)
+    let moved    = advance(view, Command.moving(1.0, 0.0, 0.0), 1.0, tuned(&mut arena), course, no_targets())
+    assert(near(moved.position, vecmath::Vec3(12.0, 0.0, 0.0)))
+}
+
+#alloc fn test_a_diagonal_is_no_faster_than_a_straight_line() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let moved  = advance(View.level(), Command.moving(1.0, 1.0, 1.0), 1.0, tuned(&mut arena), course, no_targets())
+    assert(abs(vecmath::length(moved.position) - 12.0) < 0.001)
+}
+
+#alloc fn test_turning_right_turns_the_heading_towards_the_right() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let mut command = IDLE
+    set command.look_right = 0.5
+    let turned             = advance(View.level(), command, 0.016, tuned(&mut arena), course, no_targets())
+    assert(turned.yaw == -0.5)
+    assert(forward(turned).x < 0.0)
+}
+
+#alloc fn test_the_pitch_is_held_at_the_limit_looking_up_and_down() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let limit  = f32(math::deg_to_rad(f64(values.pitch_limit_deg)))
+    let mut up = IDLE
+    set up.look_up = 3.0
+    assert(abs(advance(View.level(), up, 0.016, values, course, no_targets()).pitch - limit) < 0.0001)
+    let mut down = IDLE
+    set down.look_up = -3.0
+    assert(abs(advance(View.level(), down, 0.016, values, course, no_targets()).pitch + limit) < 0.0001)
+}
+
+#alloc fn test_wheel_steps_scale_the_speed_and_stop_at_the_ends() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let mut one = IDLE
+    set one.speed_steps = 1
+    assert(abs(advance(View.level(), one, 0.016, values, course, no_targets()).speed - 15.0) < 0.0001)
+    set one.speed_steps = -1
+    assert(abs(advance(View.level(), one, 0.016, values, course, no_targets()).speed - 9.6) < 0.0001)
+    set one.speed_steps = 100
+    assert(advance(View.level(), one, 0.016, values, course, no_targets()).speed == values.speed_max)
+    set one.speed_steps = -100
+    assert(advance(View.level(), one, 0.016, values, course, no_targets()).speed == values.speed_min)
+}
+
+#alloc fn test_the_same_commands_give_the_same_view_twice() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let mut command = Command.moving(1.0, 0.3, 0.2)
+    set command.look_right = 0.01
+    set command.look_up    = -0.02
+    let mut first  = View.level()
+    let mut second = View.level()
+    for _ in 0..100 {
+        set first  = advance(first, command, 1.0 / FRAME_RATE, values, course, no_targets())
+        set second = advance(second, command, 1.0 / FRAME_RATE, values, course, no_targets())
+    }
+    assert(first == second)
+}
+
+#alloc fn test_the_next_start_goes_round_and_stands_at_the_offset_in_the_starts_frame() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let next   = Command.going_to_start(1)
+    let first  = advance(View.level(), next, 0.016, values, course, no_targets())
+    assert(first.placed == 0)
+    // start_a is at (0, 0, -90) heading +z: 8 m behind and 3 m above, looking down at it
+    assert(near(first.position, vecmath::Vec3(0.0, 3.0, -98.0)))
+    assert(first.yaw == 0.0)
+    assert(abs(first.pitch + atan2(3.0, 8.0)) < 0.0001)
+    // start_b is at (3, 0, -90) heading +x: the offset behind it is -x
+    let second = advance(first, next, 0.016, values, course, no_targets())
+    assert(second.placed == 1)
+    assert(near(second.position, vecmath::Vec3(-5.0, 3.0, -90.0)))
+    assert(abs(second.yaw - f32(math::PI / 2.0)) < 0.0001)
+    // and past the last goes back to the first
+    assert(advance(second, next, 0.016, values, course, no_targets()).placed == 0)
+    let previous = Command.going_to_start(-1)
+    assert(advance(first, previous, 0.016, values, course, no_targets()).placed == 1)
+    assert(advance(View.level(), previous, 0.016, values, course, no_targets()).placed == 1)
+}
+
+#alloc fn test_home_restores_the_courses_pose_and_keeps_the_speed() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let mut away = View.level()
+    set away.position = vecmath::Vec3(5.0, 6.0, 7.0)
+    let mut command = IDLE
+    set command.home        = true
+    set command.speed_steps = 1
+    let homed               = advance(away, command, 0.016, values, course, no_targets())
+    assert(homed.position == vecmath::Vec3(0.0, 400.0, -250.0))
+    assert(abs(homed.pitch + f32(math::deg_to_rad(60.0))) < 0.0001)
+    assert(homed.yaw == 0.0)
+    assert(abs(homed.speed - 15.0) < 0.0001)
+}
+
+#alloc fn test_follow_goes_through_the_targets_then_none_and_tracks_each_pose() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = tuned(&mut arena)
+    let poses  = [
+        pose::Pose(position = vecmath::Vec3(10.0, 0.7, 0.0), yaw = 0.0),
+        pose::Pose(position = vecmath::Vec3(20.0, 0.7, 0.0), yaw = 0.0),
+    ]
+    let follow = Command.following(1)
+    let first  = advance(View.level(), follow, 0.016, values, course, poses)
+    assert(first.following == 0)
+    assert(near(first.position, vecmath::Vec3(10.0, 3.7, -8.0)))
+    let second = advance(first, follow, 0.016, values, course, poses)
+    assert(second.following == 1)
+    assert(advance(second, follow, 0.016, values, course, poses).following == -1)
+    // with no command it stays on the target as it moves
+    let moved   = [pose::Pose(position = vecmath::Vec3(30.0, 0.7, 0.0), yaw = 0.0), poses[1]]
+    let tracked = advance(first, IDLE, 0.016, values, course, moved)
+    assert(near(tracked.position, vecmath::Vec3(30.0, 3.7, -8.0)))
+    // and steering by hand lets go
+    let released = advance(first, Command.moving(1.0, 0.0, 0.0), 0.016, values, course, poses)
+    assert(released.following == -1)
+}
+
+#alloc fn test_the_follow_key_does_nothing_when_the_course_has_no_target() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let follow = Command.following(1)
+    assert(advance(View.level(), follow, 0.016, tuned(&mut arena), course, no_targets()).following == -1)
+}
+
+#alloc fn test_a_home_pitch_beyond_the_limit_is_held_to_it_by_every_way_home() {
+    // the load refuses such a course, and the view does not rely on it: it would aim the renderer straight down
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut course    = course::Course.fixture(&mut allocator)
+    set course.camera.pitch_deg = -90.0
+    let values = tuned(&mut arena)
+    let limit  = f32(math::deg_to_rad(f64(values.pitch_limit_deg)))
+    assert(abs(View.home(course, values).pitch + limit) < 0.0001)
+    let mut command = IDLE
+    set command.home = true
+    assert(abs(advance(View.level(), command, 0.016, values, course, no_targets()).pitch + limit) < 0.0001)
+    // a reduced limit holds the common home pose as well
+    let mut tight = values
+    set tight.pitch_limit_deg   = 40.0
+    set course.camera.pitch_deg = -60.0
+    assert(abs(View.home(course, tight).pitch + f32(math::deg_to_rad(40.0))) < 0.0001)
+}
+
+// The share of the half-field the home pose may fill, so the whole base shows with a margin.
+let FRAMING = 0.9
+
+// The elements the home pose has to show whole: the base, and the walls round it.
+fn frames(element: course::Element) -> bool {
+    return element.id == "base" or element.id.starts_with("wall_")
+}
+
+#alloc fn test_the_home_pose_shows_the_whole_base_at_the_tuned_field_and_a_window_of_four_to_three() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let camera  = camera_files::load_free_camera(&mut allocator, "content") orelse err { panic("${err}") }
+    let values  = camera.tuning
+    let shipped = course_files::load_course(&mut allocator, "content/course", values.pitch_limit_deg) orelse err {
+        panic("${err}")
+    }
+    let view   = View.home(shipped, values)
+    let screen = drawn(view, values, 4.0 / 3.0)
+    let mut seen = 0
+    for element in shipped.elements {
+        if frames(element) {
+            let turn = course::rotation_of(element.rotation_deg)
+            for corner in course::points_of(element.shape, &mut allocator) {
+                let at = vecmath::project(screen.view_projection, element.position + vecmath::rotate(turn, corner))
+                assert(abs(at.x) < FRAMING)
+                assert(abs(at.y) < FRAMING)
+                assert(at.z > -1.0 and at.z < 1.0)
+                set seen += 1
+            }
+        }
+    }
+    // the base and four walls, eight corners each
+    assert(seen == 5 * 8)
+}

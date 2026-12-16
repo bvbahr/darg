@@ -1,0 +1,32 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "runup", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [12.0, 0.25, 100.0]}, "position": [0.0, -0.23, -100.0]},
+    {"id": "lane_dry", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [3.0, 0.25, 100.0]}, "position": [-9.0, -0.23, 100.0]},
+    {"id": "lane_wet", "material": "asphalt_wet", "shape": {"kind": "box", "half_extents": [3.0, 0.25, 100.0]}, "position": [-3.0, -0.23, 100.0]},
+    {"id": "lane_loose", "material": "loose_gravel", "shape": {"kind": "box", "half_extents": [3.0, 0.25, 100.0]}, "position": [3.0, -0.23, 100.0]},
+    {"id": "lane_ice", "material": "ice", "shape": {"kind": "box", "half_extents": [3.0, 0.25, 100.0]}, "position": [9.0, -0.23, 100.0]},
+    {"id": "gravel_trap", "material": "loose_gravel", "shape": {"kind": "box", "half_extents": [12.0, 0.25, 30.0]}, "position": [0.0, -0.23, 230.0]},
+    {"id": "end_berm", "material": "concrete", "shape": {"kind": "box", "half_extents": [12.0, 1.75, 2.0]}, "position": [0.0, 1.25, 264.0]}
+  ],
+  "markers": [
+    {"id": "braking_line", "color": [1.0, 1.0, 1.0], "shape": {"kind": "box", "half_extents": [12, 0.0025, 0.15]}, "position": [0, 0.0225, 0]},
+    {"id": "tick_10", "color": [1.0, 1.0, 1.0], "shape": {"kind": "box", "half_extents": [12, 0.0025, 0.15]}, "position": [0, 0.0225, 10], "repeat": {"count": 19, "step": [0, 0, 10]}},
+    {"id": "tick_50", "color": [1.0, 1.0, 1.0], "shape": {"kind": "box", "half_extents": [12, 0.003, 0.3]}, "position": [0, 0.0235, 50], "repeat": {"count": 4, "step": [0, 0, 50]}},
+    {"id": "post_west", "color": [1.0, 1.0, 1.0], "shape": {"kind": "box", "half_extents": [0.1, 0.5, 0.1]}, "position": [-13, 0.5, -200], "repeat": {"count": 41, "step": [0, 0, 10]}},
+    {"id": "post_east", "color": [1.0, 1.0, 1.0], "shape": {"kind": "box", "half_extents": [0.1, 0.5, 0.1]}, "position": [13, 0.5, -200], "repeat": {"count": 41, "step": [0, 0, 10]}}
+  ],
+  "starts": [
+    {"id": "s5a_standing_runup", "note": "acceleration from rest over the whole 200 m", "position": [0, 0.02, -195], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5a_cruise_100", "note": "road speed 2.2 s before the braking line, dry lane", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_cruise_60", "note": "60 km/h, for corners and braking", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 16.7},
+    {"id": "s5a_brake_dry_100", "note": "dry braking from 100 km/h, a 50.7 m limit", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_wet_100", "note": "wet braking from 100 km/h, a 71.5 m limit", "position": [-3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_loose_100", "note": "loose braking from 100 km/h, a 98.3 m limit", "position": [3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_ice_50", "note": "ice braking from 50 km/h, an 81.8 m limit", "position": [9, 0.02, -60], "yaw_deg": 0.0, "speed": 13.9}
+  ],
+  "targets": [
+    {"id": "tgt_pace", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "once", "collides": true, "waypoints": [{"position": [-9, 0.72, -190], "speed": 27.8}, {"position": [-9, 0.72, 250], "speed": 27.8}]},
+    {"id": "tgt_crossing", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "pingpong", "collides": true, "waypoints": [{"position": [-30, 0.72, 120], "speed": 6.0}, {"position": [30, 0.72, 120], "speed": 6.0}]}
+  ]
+}

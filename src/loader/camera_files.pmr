@@ -1,0 +1,13 @@
+// Loading the free camera's document from the content folder.
+import "content/free_camera"
+import "content/reader"
+import "loader/documents"
+
+// Why the camera document could not be loaded.
+pub error CameraLoadError = documents::ReadError | reader::LoadError
+
+// The camera document in `folder`.
+pub fn load_free_camera(allocator: *mut mem::Allocator, folder: Str) -> free_camera::FreeCamera | CameraLoadError {
+    let text = documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${free_camera::DOCUMENT}.json")) orelse return
+    return free_camera::FreeCamera.parse(mut allocator, text) orelse return
+}

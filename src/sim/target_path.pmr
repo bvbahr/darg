@@ -1,0 +1,107 @@
+// Where a scripted target is, as a pure function of the step count. A target takes no command and reads no clock:
+// its pose at step n is a closed form of n, never a sum of steps, so a replay of nothing reproduces it exactly
+// and it cannot drift.
+//
+// The orientation policy follows from what a physics step can do with a kinematic body. Box3D moves one toward a
+// target pose by a velocity it derives from the difference of the two rotations, exact only for small angles, and
+// clamps a step's rotation to 45 degrees, so a 90 degree turn in one step is neither reached nor what a struck
+// body should feel. A target that cannot collide has its pose set outright, and its heading snaps to the next
+// segment at a waypoint. A target that can collide holds its position at a waypoint and turns in place at
+// TARGET_TURN_RATE, the shorter way, before the next segment starts; the turn is part of the path's timeline.
+import "std/math"
+import "std/vecmath"
+import "content/course"
+import "sim/pose"
+
+// How fast a collidable target turns at a waypoint, in degrees a second: 1.5 degrees a step at 60 Hz, far inside
+// the solver's clamp and the range where its small-angle velocity is exact.
+pub let TARGET_TURN_RATE_DEG = 90.0
+
+// One stretch of a path: a move along a segment, or a turn in place at a waypoint, each a whole number of steps
+// long. Angles are radians about +y.
+enum Stage {
+    Move { start: vecmath::Vec3, finish: vecmath::Vec3, yaw: f64, steps: int },
+    Turn { at: vecmath::Vec3, from_yaw: f64, turn: f64, steps: int },
+}
+
+// A target's path, built once from its waypoints for a simulation stepping `step_hz` times a second. It is a
+// timeline of whole steps: each stage is as many steps as its duration comes to, at least one, so every waypoint
+// is on a step and no comparison of seconds decides which stage a step is in. The speed a waypoint is authored
+// with is the nominal one: the target covers the segment in the steps its duration rounds to.
+pub struct Path {
+    stages:  Array[Stage],
+    ends:    Array[int],   // the step of a round at which each stage ends; the last is the round's length
+    step_hz: int,
+    mode:    course::Mode,
+}
+
+// The path of a target through `waypoints`, in `mode`, which turns in place at each waypoint if `collides`.
+// A loop and a ping-pong turn at the end of a round as well, back to where it began. The content checks keep
+// a round to PERIOD_MOST seconds, so its steps fit an int at any rate a simulation steps at.
+pub fn Path.build(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode, step_hz: int, collides: bool) -> Path {
+    let legs  = course::legs_of(mut allocator, waypoints, mode)
+    let turns = if collides {
+        course::turns_of(mut allocator, legs, mode)
+    } else {
+        Array[course::Turn].with_cap(mut allocator, 0)
+    }
+    let mut stages = Array[Stage].with_cap(mut allocator, legs.len() + turns.len())
+    let mut ends   = Array[int].with_cap(mut allocator, legs.len() + turns.len())
+    let mut length = 0
+    let mut next   = 0
+    for i, leg in legs {
+        let steps = steps_of(leg.seconds, step_hz)
+        mut stages.push(mut allocator, Stage.Move(start = leg.start, finish = leg.finish, yaw = leg.yaw, steps = steps))
+        set length += steps
+        mut ends.push(mut allocator, length)
+        if next < turns.len() and turns[next].after == i {
+            let turn  = turns[next]
+            let spent = steps_of(abs(turn.turn) / math::deg_to_rad(TARGET_TURN_RATE_DEG), step_hz)
+            mut stages.push(mut allocator, Stage.Turn(at = turn.at, from_yaw = turn.from_yaw, turn = turn.turn, steps = spent))
+            set length += spent
+            mut ends.push(mut allocator, length)
+            set next += 1
+        }
+    }
+    return Path(stages = stages, ends = ends, step_hz = step_hz, mode = mode)
+}
+
+// The pose of the target at step `tick`. Which stage a step is in, and how far through it, is whole steps
+// throughout: a stage that is `n` steps long is `k / n` of the way through at its k-th step.
+pub fn pose_at(path: *Path, tick: int) -> pose::Pose {
+    let length = path.ends[path.ends.len() - 1]
+    let local  = if path.mode == course::Mode.Once then min(tick, length) else tick % length
+    for i, stage in path.stages {
+        if local < path.ends[i] {
+            let began = if i == 0 then 0 else path.ends[i - 1]
+            return sample(stage, f64(local - began) / f64(steps_of_stage(stage)))
+        }
+    }
+    return sample(path.stages[path.stages.len() - 1], 1.0)
+}
+
+// The whole steps a stretch of `seconds` takes at `step_hz`: the nearest, and never none.
+fn steps_of(seconds: f64, step_hz: int) -> int {
+    return max(1, int(floor((seconds * f64(step_hz)) + 0.5)))
+}
+
+// How long one trip round the path takes, in seconds: a once path's whole length, and a loop's or a ping-pong's
+// period.
+pub fn seconds(path: *Path) -> f64 {
+    return f64(path.ends[path.ends.len() - 1]) / f64(path.step_hz)
+}
+
+fn steps_of_stage(stage: Stage) -> int {
+    return if stage as Stage.{
+        Move => stage.steps
+        Turn => stage.steps
+    }
+}
+
+// The pose `fraction`, from 0 to 1, of the way through a stage.
+fn sample(stage: Stage, fraction: f64) -> pose::Pose {
+    return if stage as Stage.{
+        Move => pose::Pose(position = vecmath::lerp(stage.start, stage.finish, f32(fraction)), yaw = f32(stage.yaw))
+        Turn => pose::Pose(position = stage.at, yaw = f32(stage.from_yaw + (stage.turn * fraction)))
+    }
+}

@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -29,20 +29,44 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
-Initialize: the lead reviews the revised criteria and DESIGN.md. Once S1 and B have merged, execute: format and stages 1 and 2 with their refusal tests, the camera and target path, then (on W's first PR) the sim's world, the build stage, census, seam, probes and friction tests, drawing last.
+First PR (this one): the course content and its loader, the target path and the free camera, all headless. The second PR builds the course into the sim's Box3D world, draws it and wires the camera, and waits on W's world settings (U-OMJTIPX336RZR5EK) and S2's render extension (U-GO4FAHXPAJENBQ6G):
+- the sim's Box3D world, the build stage, census, seam, probes and the start checks wait on W's first PR (U-OMJTIPX336RZR5EK: import boundary, world settings, friction callback), then on this slice's second PR;
+- the friction tests wait on W's friction callback;
+- drawing the course waits on S2's render extension (U-GO4FAHXPAJENBQ6G: colour) and S1's window;
+- wiring the camera to the devices (key and axis names resolved by input/devices, the mouse look button and wheel read, the frame loop calling camera_rig::advance) waits on drawing.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr; the reader's new record, list and flag functions are covered through them). Review fixes: a target is held to the reach limit facing along each segment at both ends and, when it turns in place, through the turn (route.pmr, refusal tests for both); a part's repeats are counted before any copy is made, refused within the reader's own budget; messages name the record by its id and a target's waypoint by its index; assembly takes exactly the root's parts.
+- The shipped course loads and has 100..400 elements, 3 targets and over 30 starts, and the world-space top of each of the 36 rubble rocks, turned, is within 0.049 and 0.201 m (src/loader/course_files_test.pmr).
+- Target path: the timeline is whole steps by construction (each segment and dwell is round(duration x rate) steps, at least one), so the authored speed is nominal; tested with a boundary at 0.1 + 0.2 s, 59.99999 m/s, a leg that is not a whole number of steps, round wrap far into a loop, refusal of speed 1e-20 and of a round over a day, and a real +179 to -179 degree turn; position and heading error before, at, during and after each waypoint type, a collidable dwell at 90 degrees a second, a snapping non-contact heading, period and return of loop and ping-pong (src/sim/target_path_test.pmr).
+- Free camera: 12 m in 1 s, fast, clamps, wheel steps, determinism, start wrap and offset, home, follow, and the home pose framing the corners of the loaded base and its four walls inside 0.9 of the half-field at 60 degrees and 4:3 (derived from the shipped course, so moving a wall fails it); a home pitch beyond the tuning's limit is refused at load (±90 degrees and a reduced limit tested) and held to the limit by every way home (src/camera_rig/view_test.pmr, bindings_test.pmr).
+- S1's import check refuses a camera_rig import from the simulation (tools/fixtures/check-imports/refused).
 
 ## Harvest
-<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
-     - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
-     - [ ] backlog: …    → record backlog
-     - [ ] process: …    → retrospective (change the process, or drop it)
--->
+- [ ] decision: the camera's tuning, keys and gamepad axes are their own content document, content/free_camera.json, not sections of tuning.json and controls.json: the camera is view state, and it keeps the S3 first PR clear of W's tuning changes
+- [ ] decision: a pitch limit of 85 degrees instead of the DESIGN's 89, since render's Camera.looking refuses a view within 0.999 of straight up and the document's reader refuses above 87
+- [ ] learning: (pomar, correctness) a continuation line may not start with a binary operator; a long condition has to break after it
+- [ ] learning: (pomar, friction) a folder is one module only through a root file named like the folder (camera_rig/camera_rig.pmr, content/course/course.pmr); files of one module share names across files but not imports, and a function returning a type of the module must be declared on the type
+- [ ] learning: (pomar, friction) a type with no #impl(op::eq) cannot be compared in an assert, so every command and view struct needs one before its test can say "same twice"
+- [ ] learning: (pomar, toolchain) check-imports reads src/sim and src/content only, so file reads live in src/loader and the content tests that need a file move there too
+- [ ] learning: (correctness) the DESIGN's home pose [0, 400, -250] at pitch -60 frames the base with its near corner at about 0.899 of the half-field, a margin of a tenth of a percent; any change of lens or aspect needs the framing test rerun
+- [ ] learning: (correctness) a stage boundary is a time, and no tolerance on a comparison of seconds is sound for every accepted duration (a 1e-6 slack snapped 59.99999 m/s a step early; 1e-20 m/s overflowed the step range): make the timeline integer by construction, rounding each duration to whole steps once at build, and bound speed and period at load
+- [ ] decision: a target's authored speed is nominal: it covers each segment in round(duration x rate) steps, at least one, so waypoints land on steps
+- [ ] learning: (correctness) a bound on a body's reach has to be checked at the pose the body will have, its heading included, and through a turn in place: a point of a turning body is furthest out where it lines up with the line from the origin, which is not at either end of the turn
+- [ ] learning: (performance) a limit on what a document may expand to has to be checked before the expansion is allocated: the loader that rejected an over-long repeat only after making every copy could be made to exhaust its arena with a document under the size limit
+- [ ] backlog: the camera's key and axis names are not resolved against SDL until input/devices is wired to them; a wrong name fails at start, not at load
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S3 (U-QF2JELBWUYJK2ZYU), adapted to pomar: S1's content module, B's binding, W's world settings, and grip as surface factors under the milestone's friction rule
 - 2026-12-16 design review (astra): S3 owns the sim's world and poses; target orientation policy; collecting ray and overlap queries with fixtures; probe split into collision and planar friction; dry reference circle; camera framing; seam baseline and pass after fallback; readers take bytes; figures corrected
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 first PR, stages 1 and 2: the reader gained records, vec2/vec3 lists, booleans, optional keys and a finite check; src/content/course reads a root and parts from text and assembles them, with a fixture course and a refusal test per rule. Messages follow the DESIGN table but integer ranges print as floats ("from 2.0 to 200.0"), the reader's existing form
+- 2026-12-16 target path: sim/target_path builds a stage timeline (moves and in-place turns) from waypoints and gives the pose as a closed form of the tick; a segment runs at the speed of the waypoint it leaves, as the DESIGN says
+- 2026-12-16 shipped course: eight parts and a root under content/course, generated once by a throwaway script and hand-owned after; loader/ holds the file access (documents, course_files), main reads its documents through it
+- 2026-12-16 free camera: camera_rig (command, view, bindings) and content/free_camera.json; deviations from the DESIGN: its own document, pitch limit 85 not 89, stick look rate and speed range checked at load, key `rise`/`sink` for up/down, follow cycles none then each target
+- 2026-12-16 review of the first PR (astra): findings 1, 3, 4, 7 and 8 fixed here: sim and content share one route (content/course/route.pmr: legs and turns), the target path puts its boundaries on whole steps, repeats are counted before copies, records are named by id in every message, assembly takes the root's parts and no others
+- 2026-12-16 review findings 2 and 6 fixed: load_course takes the camera's pitch limit and refuses a home pitch beyond it, View.home holds to the limit as well, and the framing test projects the loaded base and walls
+- 2026-12-16 review finding 5 fixed: the rubble's heights are set from the rotated vertices (the generator was a throwaway; content/course/rough.json regenerated with the same random draws), and a loader test pins the world-space tops
+- 2026-12-16 re-review (astra) fixes: the path is whole steps by construction with load-time speed (0.1..60) and round (a day) bounds; the framing test rotates before translating; the generator is committed as tools/course-gen (deterministic offline aid, run again to byte-identical output; the JSON remains the maintained source)
+- 2026-12-16 DESIGN: the half-step error bound states its one-step minimum, and that the turn rate is nominal too
