@@ -6,8 +6,8 @@ shopt -s inherit_errexit
 source "$(dirname "${BASH_SOURCE[0]}")/lib"
 
 # The checks run on a copy of what is being committed, so an unstaged edit can neither hide a broken staged
-# file nor break a good one; dp check reads the index itself. Their tools are the checkout's, which run_checks
-# refuses unless they are the copy's too: an unstaged edit to a pin could change what the checks run with.
+# file nor break a good one; dp check reads the index itself. That holds for the pins too: the copy's tools are
+# the ones its own mise.toml and mise.lock name (run_checks).
 snapshot=$(mktemp -d "$tmpdir/pre-commit.XXXXXX")
 trap 'rm -rf "$snapshot"' EXIT
 in_hook git checkout-index --all --prefix="$snapshot/"

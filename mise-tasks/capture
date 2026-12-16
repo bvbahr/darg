@@ -16,6 +16,9 @@ views=("${@:-chase}")
 frame_hz=144
 every=5   # 2 1/12 steps apart, so the captured frames walk through twelve blend weights; the clip runs in real time
 frames=$DARG_BUILD/capture/frames
+# The media helpers need Pillow, which toolchain/apt-packages.txt (python3-pil) installs for the system's python only;
+# mise's pinned python (mise.toml) comes first on PATH and has none.
+system_python=/usr/bin/python3
 
 "$tasks/build" --release
 cd "$repo"
@@ -26,7 +29,7 @@ for view in "${views[@]}"; do
     mkdir -p "$folder"
     "$tasks/headless" "$DARG_BUILD/out/darg" -view "$view" -frames 576 -frame-hz "$frame_hz" -throttle 1 \
         -steer 0.35 -capture "$frames" -every "$every" >"$folder/frames.tsv"
-    python3 -I "$repo/tools/frames-to-media" "$frames" "$folder" $((1000 * every / frame_hz))
+    "$system_python" -I "$repo/tools/frames-to-media" "$frames" "$folder" $((1000 * every / frame_hz))
     folders+=("$folder")
 done
-python3 -I "$repo/tools/contact-sheet" "$evidence/contact.png" "${folders[@]}"
+"$system_python" -I "$repo/tools/contact-sheet" "$evidence/contact.png" "${folders[@]}"

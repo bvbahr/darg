@@ -60,9 +60,11 @@ Reviewed by astra, then the lead pushes and proves CI
 - [ ] process: nothing in CI could be run here; the workflow copies the C3 line's mise install and token steps, to be proved by the lead after the push
 - [ ] learning: mise's lockfile = true alone does not enforce the lock: an unlocked install records missing checksums and rewrites a stale lock, and the locked setting also refuses the user's global tools, so CI and the setup use mise install --locked, and a locked pipx tool needs a pinned python
 - [ ] learning: reuse needs an encoding module (python-magic with libmagic, or charset-normalizer), none ships with it: the extra, locked, replaces an apt package; a hook's snapshot is checked with the checkout's tools, so differing pins are refused
+- [ ] learning: a mise-pinned python shadows the system python3 on PATH, so a helper that needs a distro package (Pillow) names /usr/bin/python3; checking a commit with the checkout's tools refuses every pin bump, so each snapshot trusts itself (MISE_TRUSTED_CONFIG_PATHS), takes no global config and runs mise install --locked
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 mise.toml, mise.lock, tasks, hooks, CI, docs done; all tasks proved locally
 - 2026-12-16 Review round: lock enforced by mise install --locked in CI (a deleted checksum fails it, an unlocked install rewrites the lock); run_checks refuses a snapshot whose mise.toml, mise.lock or .mise/locks differ from the checkout's; tools/darg-env makes TMPDIR and the cache folder and refuses a relative or in-checkout DARG_BUILD; token scoped to the install step; reuse installed with its charset-normalizer extra (python pinned for locked pipx); fallback test runs the real scripts of 5898ec1; python3-venv kept for that fallback
+- 2026-12-16 Round 3: capture's Pillow helpers run on /usr/bin/python3 (mise's pinned python has none); darg-env compares resolved paths and stops when the folders cannot be made; each hook snapshot is trusted for its own run and installs its own pins locked, so a branch that bumps a pin pushes in one go; pomar 0.1.1 bump (B-YX7AWWBBVSEKOG4J) is such a branch

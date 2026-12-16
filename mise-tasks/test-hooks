@@ -3,7 +3,8 @@
 # Each test commit writes its name into a file `marker`; dp is a stand-in that fails unless it is called as
 # `dp check` inside a copy the hook made, and logs the marker it finds there, so the log says which commits were
 # checked, each as committed. CI has no dev-proc. mise is a stand-in too: the throwaway clone's configuration is
-# not trusted, so it runs its command as given, with the tools this run already has.
+# not trusted, so it runs its command as given, with the tools this run already has, and checks that an install is
+# locked and trusts only the copy it runs in.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -24,11 +25,17 @@ cat >"$work/bin/dp" <<EOF
 [[ \$PWD == "\$TMPDIR"/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
 cat marker >>"$work/dp.log"
 EOF
-cat >"$work/bin/mise" <<'EOF'
+cat >"$work/bin/mise" <<EOF
 #!/usr/bin/env bash
-[[ $1 == x && $2 == -- ]] || { echo "mise stand-in: called as mise $*" >&2; exit 1; }
+if [[ \$* == "install --locked" ]]; then
+    [[ \${MISE_TRUSTED_CONFIG_PATHS:-} == "\$PWD" && \$PWD == "\$TMPDIR"/pre-* ]] \\
+        || { echo "mise stand-in: install in \$PWD, trusting \${MISE_TRUSTED_CONFIG_PATHS:-nothing}" >&2; exit 1; }
+    tail -n 1 mise.toml >>"$work/installs.log"
+    exit 0
+fi
+[[ \$1 == x && \$2 == -- ]] || { echo "mise stand-in: called as mise \$*" >&2; exit 1; }
 shift 2
-exec "$@"
+exec "\$@"
 EOF
 chmod +x "$work/bin/dp" "$work/bin/mise"
 export PATH=$work/bin:$PATH
@@ -155,27 +162,23 @@ expect "a commit that cannot be walked" fails run_hook origin "$remote" \
 expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :side
 checked "a deletion"
 
-# The checks run with the checkout's tools, so a commit whose pins are not the checkout's is refused, as is an edit to
-# a pin that is not committed (pre-commit checks a copy of the index, so the working tree's edit would go unseen).
-run_in_clone() { (cd "$clone" && "$@"); }
+# Each commit is checked with the tools its own pins name, so a branch that bumps a pin is pushed in one go: the
+# commits before the bump are installed from their mise.toml, the bump and what follows from theirs. The mise stand-in
+# logs the last line of the mise.toml it installs from, and that it was trusted for this copy and locked.
 lockfiles=("$clone"/.mise/locks/*/*/uv.lock)
-pins=(mise.toml mise.lock "${lockfiles[0]#"$clone"/}")
-for index in "${!pins[@]}"; do
-    pin=${pins[index]}
-    branch=pinned-$index
-    named=$pin   # the refusal names a lock's folder, not the file in it
-    [[ $pin == .mise/locks/* ]] && named=.mise/locks
-    git -C "$clone" switch --quiet -c "$branch" main
-    echo "# another pin" >>"$clone/$pin"
-    commit "pinned $pin"
-    git -C "$clone" switch --quiet main
-    expect "pushing a commit that edits $pin" fails git -C "$clone" push --quiet origin "$branch"
-    grep --quiet "$named is not the same" "$work/out" || fail "the refusal for $pin did not name it: $(<"$work/out")"
-    echo "# another pin" >>"$clone/$pin"
-    expect "committing with an unstaged edit to $pin" fails run_in_clone .githooks/pre-commit
-    grep --quiet "$named is not the same" "$work/out" || fail "the pre-commit refusal for $pin did not name it: $(<"$work/out")"
-    git -C "$clone" checkout --quiet -- "$pin"
+unbumped=$(tail -n 1 "$clone/mise.toml")
+git -C "$clone" switch --quiet -c bump main
+commit before-the-bump
+for pin in mise.toml mise.lock "${lockfiles[0]#"$clone"/}"; do
+    echo "# a bumped pin" >>"$clone/$pin"
 done
+commit the-bump
+commit after-the-bump
+git -C "$clone" switch --quiet main
+: >"$work/installs.log"
+expect "pushing a branch that bumps a pin" ok git -C "$clone" push --quiet origin bump
+[[ $(tail -n 3 "$work/installs.log") == "$unbumped"$'\n# a bumped pin\n# a bumped pin' ]] \
+    || fail "the commits were not each installed from their own pins: $(<"$work/installs.log")"
 : >"$work/dp.log"
 
 # A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the

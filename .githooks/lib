@@ -16,23 +16,25 @@ in_hook() {
     fi
 }
 
-# The copies the hooks check live under TMPDIR, which mise sets and makes (mise.toml). mise runs here, in the
-# checkout, because it trusts only the checkout's configuration, never a copy's.
+# The copies the hooks check live under TMPDIR, which mise sets and makes (mise.toml), read here in the checkout.
 tmpdir=$(mise x -- printenv TMPDIR)
 
-# run_checks SNAPSHOT runs the checks of a copy of a commit, with the tools the checkout's mise installs. Those are the
-# checkout's pins, not the copy's, so a copy whose pins differ is refused: its checks would run with other tools than
-# the commit names. A copy from before mise has the checks as scripts of its own, with their own tools.
+# run_checks SNAPSHOT runs the checks of a copy of a commit with the tools that copy pins, not the checkout's: a commit
+# that bumps a pin is checked with the bump, and the commits either side of it with theirs. mise trusts only the
+# configuration it is told to, so the copy is trusted for this run alone, and installs its tools locked, from the
+# cache the checkout shares (a new pin costs one install). The user's own global tools stay out of it: under
+# --locked they would be refused for want of a lock. A copy from before mise has the checks as scripts of its own,
+# with their own tools.
 run_checks() {
-    local snapshot=$1 pin
+    local snapshot=$1 global=$tmpdir/no-global-config.toml
     if [[ -x $snapshot/mise-tasks/check ]]; then
-        for pin in mise.toml mise.lock .mise/locks; do
-            diff --recursive --brief "$repo/$pin" "$snapshot/$pin" >/dev/null 2>&1 || {
-                echo "$(basename "$0"): $pin is not the same in the checkout and in what is being checked, and the checks run with the checkout's tools; stage or drop the edit, or check out the commit being pushed and install its tools: mise install --locked" >&2
-                exit 1
-            }
-        done
-        mise x -- bash -c 'cd "$1" && exec mise-tasks/check' check "$snapshot"
+        : >"$global"
+        (
+            cd "$snapshot"
+            export MISE_TRUSTED_CONFIG_PATHS=$snapshot MISE_GLOBAL_CONFIG_FILE=$global
+            mise install --locked
+            mise x -- mise-tasks/check
+        )
     else
         "$snapshot/tools/check"
     fi

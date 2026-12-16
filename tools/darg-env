@@ -6,15 +6,22 @@
 # mise runs this in a shell of its own, and only an exit stops it: a return is ignored.
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-case $DARG_BUILD in
-"$root" | "$root"/*)
-    echo "darg-env: DARG_BUILD=$DARG_BUILD is inside the checkout; build output goes outside it" >&2
-    exit 1
-    ;;
-/*) ;;
-*)
+if [[ $DARG_BUILD != /* ]]; then
     echo "darg-env: DARG_BUILD=$DARG_BUILD is not an absolute path" >&2
+    exit 1
+fi
+
+# Compared as resolved paths: a `..` or a symlink can lead into the checkout from a path that does not look like it.
+build=$(realpath --canonicalize-missing -- "$DARG_BUILD")
+checkout=$(realpath -- "$root")
+case $build in
+"$checkout" | "$checkout"/*)
+    echo "darg-env: DARG_BUILD=$DARG_BUILD is inside the checkout ($build); build output goes outside it" >&2
     exit 1
     ;;
 esac
-mkdir -p "$DARG_BUILD" "$XDG_CACHE_HOME" "$TMPDIR"
+
+mkdir -p -- "$DARG_BUILD" "$XDG_CACHE_HOME" "$TMPDIR" || {
+    echo "darg-env: cannot make the folders under DARG_BUILD=$DARG_BUILD" >&2
+    exit 1
+}

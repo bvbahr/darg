@@ -20,7 +20,19 @@ got=$(DARG_BUILD=$build mise x -- bash -c 'test -d "$XDG_CACHE_HOME" && test -d 
     || fail "a first run in a build root that does not exist failed"
 [[ $got == *"$build/cache" ]] || fail "XDG_CACHE_HOME was not under the build root: $got"
 
-for refused in relative/build "$repo/out"; do
+# A path inside the checkout, written plainly, through a `..` and through a symlink; and a relative one. A file where
+# a folder should be makes the folders impossible, which must stop the run too.
+ln -s "$repo" "$work/alias"
+mkdir -p "$work/blocked"
+: >"$work/blocked/tmp"
+refusals=(
+    "relative/build"
+    "$repo/out"
+    "/../..$repo/out"
+    "$work/alias/out"
+    "$work/blocked"
+)
+for refused in "${refusals[@]}"; do
     if DARG_BUILD=$refused mise x -- true >"$work/out" 2>&1; then
         fail "DARG_BUILD=$refused was accepted"
     elif ! grep --quiet 'darg-env' "$work/out"; then
