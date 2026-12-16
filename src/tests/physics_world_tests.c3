@@ -11,18 +11,14 @@
 module darg::tests::physics_world_tests;
 
 import darg::physics;
-import darg::sim::tuning;
-import darg::tests::fixtures;
+import darg::tests::physics_step;
 import std::math;
 
 // std::math has a Vec3 and a Quat of its own; these are the binding's.
 alias Vec3 = physics::Vec3;
 alias Quat = physics::Quat;
 
-// The world steps as the game does: the rate and the gravity are the shipped tuning's (D-WLIIH7NBQGAYV46D), read through
-// fixtures::read_game_tuning, and a time is turned into steps by that rate, never counted at an assumed one. The
-// number of solver sub-steps is Box3D's own recommendation; the tuning has no key for it, and W settles it.
-const CInt SUB_STEPS = 4;
+// The world steps as the game does, through physics_step: the times below are turned into steps by the game's rate.
 const float SETTLE_SECONDS = 3.0f;
 const float DRIVE_SECONDS = 2.0f;
 const float SLEEP_CHECK_SECONDS = 1.0f;
@@ -43,7 +39,6 @@ const Quat AXES_TO_WORLD = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 
 struct Car
 {
-	int step_hz;
 	float gravity_y;
 	WorldId world;
 	BodyId ground;
@@ -84,12 +79,9 @@ fn MassData mass_of_sphere(float mass, float radius)
 // Box3D reads the hulls for as long as the world stands, so the caller holds them.
 fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 {
-	tuning::Tuning game = fixtures::read_game_tuning();
 	Car car;
-	car.step_hz = game.step_hz;
-	car.gravity_y = game.gravity.y;
-	WorldDef world_def = physics::default_world_def();
-	world_def.gravity = { game.gravity.x, game.gravity.y, game.gravity.z };
+	car.gravity_y = physics_step::game_gravity_y();
+	WorldDef world_def = physics_step::game_world_def();
 	world_def.enable_sleep = sleeping;
 	world_def.worker_count = 1;
 	car.world = physics::create_world(&world_def);
@@ -141,12 +133,7 @@ fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 	return car;
 }
 
-// Steps the world for the time given, in the game's steps.
-fn void run_for(Car* car, float seconds)
-{
-	int steps = (int)(seconds * car.step_hz + 0.5f);
-	for (int i = 0; i < steps; i++) physics::world_step(car.world, 1.0f / car.step_hz, SUB_STEPS);
-}
+fn void run_for(Car* car, float seconds) => physics_step::run_for(car.world, seconds);
 
 fn void set_motors(Car* car)
 {

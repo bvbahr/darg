@@ -8,8 +8,7 @@
 module darg::tests::physics_friction_tests;
 
 import darg::physics;
-import darg::sim::tuning;
-import darg::tests::fixtures;
+import darg::tests::physics_step;
 import std::io;
 import std::math;
 
@@ -24,26 +23,6 @@ const float PRODUCT = GROUND_FRICTION * BOX_FRICTION;
 const float SPEED = 5.0f;
 const float SLIDE_SECONDS = 0.5f;
 
-// Every world here steps as the game does: at the shipped tuning's rate and gravity (D-WLIIH7NBQGAYV46D), read through
-// fixtures::read_game_tuning. The number of solver sub-steps is Box3D's own recommendation; W settles it.
-const CInt SUB_STEPS = 4;
-
-fn WorldDef game_world_def()
-{
-	tuning::Tuning game = fixtures::read_game_tuning();
-	WorldDef world_def = physics::default_world_def();
-	world_def.gravity = { game.gravity.x, game.gravity.y, game.gravity.z };
-	return world_def;
-}
-
-// Steps the world for the time given, in the game's steps.
-fn void run_for(WorldId world, float seconds)
-{
-	int step_hz = fixtures::read_game_tuning().step_hz;
-	int steps = (int)(seconds * step_hz + 0.5f);
-	for (int i = 0; i < steps; i++) physics::world_step(world, 1.0f / step_hz, SUB_STEPS);
-}
-
 enum Install
 {
 	NONE,
@@ -54,7 +33,7 @@ enum Install
 // The friction a box slides to a stop by on a ground, from how much speed it loses in half a second: mu g t.
 fn float measured_friction(Install install, FrictionFn rule)
 {
-	WorldDef world_def = game_world_def();
+	WorldDef world_def = physics_step::game_world_def();
 	world_def.enable_sleep = false;
 	world_def.worker_count = 1;
 	if (install == Install.IN_THE_DEFINITION) world_def.friction_callback = rule;
@@ -80,9 +59,9 @@ fn float measured_friction(Install install, FrictionFn rule)
 	ShapeId box_id = physics::create_hull_shape(box, &box_shape, &box_hull.base);
 	assert(physics::shape_get_friction(ground_id) == GROUND_FRICTION && physics::shape_get_friction(box_id) == BOX_FRICTION, "the shapes did not keep their frictions");
 
-	run_for(world, SLIDE_SECONDS);
+	physics_step::run_for(world, SLIDE_SECONDS);
 	physics::body_set_linear_velocity(box, { SPEED, 0.0f, 0.0f });
-	run_for(world, SLIDE_SECONDS);
+	physics_step::run_for(world, SLIDE_SECONDS);
 
 	float lost = SPEED - physics::body_get_linear_velocity(box).x;
 	float gravity = -physics::world_get_gravity(world).y;
@@ -133,7 +112,7 @@ const int RUNS = 10;
 fn int threads_the_rule_ran_on(uint workers)
 {
 	darg_threads_reset();
-	WorldDef world_def = game_world_def();
+	WorldDef world_def = physics_step::game_world_def();
 	world_def.worker_count = workers;
 	world_def.friction_callback = &noting_product;
 	WorldId world = physics::create_world(&world_def);
@@ -158,7 +137,7 @@ fn int threads_the_rule_ran_on(uint workers)
 		}
 	}
 	assert(physics::world_get_worker_count(world) == (CInt)workers, "the world did not keep its worker count");
-	run_for(world, PILE_SECONDS);
+	physics_step::run_for(world, PILE_SECONDS);
 	physics::destroy_world(world);
 	return darg_threads_count();
 }

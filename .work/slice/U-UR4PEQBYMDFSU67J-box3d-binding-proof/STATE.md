@@ -49,6 +49,7 @@ Done for review: rebase onto c3 when S1 merges; W extends the boundary check so 
 - [ ] backlog: c3fmt ships in the c3c 0.8.7 install; S1's open format question can use it
 - [ ] process: calls.c3 needs the physics:: prefix on every function; consider whether the simulation imports it through one thin module to keep call sites short
 - [ ] backlog: friction mixing is installed per world by convention until W adds one world constructor every world is made through; until then a world that skips it mixes by the square root with no error
+- [ ] backlog: W's first PR moves the world settings (the 8 sub-steps, with the rate and gravity the tuning already holds) into content and has src/tests/physics_step.c3 read them from there; until then the sub-step count is typed once, in that helper (D-WLIIH7NBQGAYV46D)
 
 ## Log
 - 2026-12-16 initialized
@@ -56,3 +57,4 @@ Done for review: rebase onto c3 when S1 merges; W extends the boundary check so 
 - 2026-12-16 review item 1: the pin check refuses untracked and ignored files in the Box3D sources and fails closed on a git error; pins-test shows it in real repositories with a submodule
 - 2026-12-16 review item 2: the layout probe emits field names and the test holds each mirror member's name to them; a swapped-fields mirror is refused
 - 2026-12-16 review items 3-6: tests step at the game's rate, the thread test counts the production rule, the unbound check scans all physics sources with its refusal fixtures
+- 2026-12-16 re-review item 1: the Box3D tests step through one helper, physics_step, at the game's rate, gravity and 8 sub-steps
