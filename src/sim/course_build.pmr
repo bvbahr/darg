@@ -71,9 +71,9 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
         if not target.collides {
             continue
         }
-        let reach = paths.reach(i)
-        if reach.speed > f64(settings.maximum_linear_speed) {
-            return refuse(target.origin, fmt(mut allocator, "moves at ${Fixed.from(reach.speed, 1)} m/s, over the world's maximum_linear_speed of ${Fixed.from(settings.maximum_linear_speed, 1)} m/s, so it could not follow its path"))
+        let reach = paths.reach(i, physics_world::step_seconds_of(step_hz), settings.maximum_linear_speed)
+        if reach.capped {
+            return refuse(target.origin, fmt(mut allocator, "moves at ${Fixed.from(f64(reach.speed), 6)} m/s between two of its poses, over the world's maximum_linear_speed of ${Fixed.from(f64(settings.maximum_linear_speed), 6)} m/s, so it could not follow its path"))
         }
         if reach.turn > turn_most {
             return refuse(target.origin, fmt(mut allocator, "turns ${Fixed.from(math::rad_to_deg(reach.turn), 1)} degrees in a step, over the ${Fixed.from(target_path::TURN_STEP_MOST_DEG, 1)} a step may turn, at ${step_hz} steps a second"))

@@ -48,7 +48,12 @@ pub #alloc fn PhysicsWorld.create(settings: world_settings::WorldSettings, step_
     set def.worker_count          = u32(settings.workers)
     #unsafe box3d::set_log_function(log_to_diagnostics)
     let id = #alloc #unsafe box3d::create_world(&def)
-    return PhysicsWorld(id = id, settings = settings, step_seconds = 1.0 / f32(step_hz))
+    return PhysicsWorld(id = id, settings = settings, step_seconds = step_seconds_of(step_hz))
+}
+
+// The seconds one step takes at `step_hz`, as the world is stepped by it.
+pub fn step_seconds_of(step_hz: int) -> f32 {
+    return 1.0 / f32(step_hz)
 }
 
 // Ends the world and everything in it.

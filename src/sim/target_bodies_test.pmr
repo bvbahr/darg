@@ -277,8 +277,8 @@ struct Worst {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let refused = #alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 27.8) orelse panic("the course was built")
-    assert(refused.contains("moves at 27.7 m/s"), refused)
-    assert(refused.contains("maximum_linear_speed of 10.0 m/s"), refused)
+    assert(refused.contains("moves at 27.69"), refused)
+    assert(refused.contains("maximum_linear_speed of 10.000000 m/s"), refused)
     assert((#alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 8.0)) == none)
 }
 
@@ -290,9 +290,20 @@ struct Worst {
     let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let refused = #alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 300.0, to_x = 310.0, speed = 1.02) orelse panic("the course was built")
-    assert(refused.contains("moves at 1.0"), refused)
-    assert(refused.contains("maximum_linear_speed of 1.0 m/s"), refused)
+    assert(refused.contains("moves at 1.03"), refused)
+    assert(refused.contains("maximum_linear_speed of 1.021"), refused)
     assert((#alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 0.0, to_x = 10.0, speed = 1.02)) == none)
+}
+
+// The solver clamps only a velocity over the cap: 0.5 m a step at 16 Hz is 8 m/s exactly, which an 8 m/s cap lets by,
+// and a cap a hair under it does not.
+#alloc fn test_a_collidable_target_at_exactly_the_cap_is_carried() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert((#alloc refusal_along(&mut allocator, 16, "8.0", collides = true, from_x = 0.0, to_x = 8.0, speed = 8.0)) == none)
+    let refused = #alloc refusal_along(&mut allocator, 16, "7.999999", collides = true, from_x = 0.0, to_x = 8.0, speed = 8.0) orelse panic("the course was built")
+    assert(refused.contains("moves at 8.000000 m/s"), refused)
+    assert(refused.contains("maximum_linear_speed of 7.999999 m/s"), refused)
 }
 
 // A target that does not collide is set at its pose and asked nothing of the solver, so neither limit binds it.

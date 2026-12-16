@@ -35,9 +35,9 @@ pub fn seconds(targets: *Targets, index: int) -> f64 {
     return target_path::seconds(&targets.paths[index])
 }
 
-// The fastest target `index` moves and turns (sim/target_path).
-pub fn reach(targets: *Targets, index: int) -> target_path::Reach {
-    return target_path::reach(&targets.paths[index])
+// What the solver would make of target `index`'s path (sim/target_path).
+pub fn reach(targets: *Targets, index: int, step_seconds: f32, maximum_linear_speed: f32) -> target_path::Reach {
+    return target_path::reach(&targets.paths[index], step_seconds, maximum_linear_speed)
 }
 
 // Where target `index` is at step `tick`; at step 0 it is where it starts.
