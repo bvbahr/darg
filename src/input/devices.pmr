@@ -184,7 +184,7 @@ pub #alloc fn pump(devices: *mut Devices) -> Wish {
                 }
             }
             sdl3::EVENT_GAMEPAD_BUTTON_DOWN => {
-                if i32(sdl3::gamepad_button_button(&event)) == devices.bound.pad.switch {
+                if devices.in_use(sdl3::gamepad_button_which(&event)) and i32(sdl3::gamepad_button_button(&event)) == devices.bound.pad.switch {
                     set devices.since.switch = true
                 }
             }
@@ -307,10 +307,16 @@ pub fn sdl_version(allocator: *mut mem::Allocator) -> String {
     return fmt(mut allocator, "${version / 1000000}.${(version / 1000) % 1000}.${version % 1000}")
 }
 
+// Whether `which` is the gamepad in use, as the axes read it, so another gamepad's buttons do nothing.
+fn in_use(devices: *Devices, which: u32) -> bool {
+    let pad = devices.pad orelse return false
+    return (#unsafe sdl3::get_gamepad_id(pad)) == which
+}
+
 // If the gamepad pulled out is the one in use, closes it and opens another that is still plugged in, if any.
 #alloc fn drop_pad(devices: *mut Devices, gone: u32) {
+    if not devices.in_use(gone) then return
     let pad = devices.pad orelse return
-    if (#unsafe sdl3::get_gamepad_id(pad)) != gone then return
     #unsafe sdl3::close_gamepad(pad)
     set devices.pad = none
     let mut count: i32 = 0

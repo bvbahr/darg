@@ -16,23 +16,20 @@ pub struct Viewer {
     pub free:  View,
 }
 
-// The viewer after `seconds` of `command`: switched when it asks, and then the free camera advanced by it if that
-// is the one shown. `targets` are as View.advance takes them.
+// The viewer switched to the other camera when `command` asks. A frame switches first, so all it reads goes to
+// the camera it then shows: driving when that is the chase camera (drives), the free camera otherwise (advance).
+pub fn switched(viewer: Viewer, command: Command) -> Viewer {
+    if not command.switch then return viewer
+    let shown = if viewer.shown == Shown.Free then Shown.Chase else Shown.Free
+    return Viewer(shown = shown, free = viewer.free)
+}
+
+// The viewer after `seconds` of `command`: the free camera advanced by it if that is the one shown, and held
+// still otherwise, since the chase camera follows the driven alone. The switch is switched's, read already.
+// `targets` are as View.advance takes them.
 pub fn advance(viewer: Viewer, command: Command, seconds: f32, tuning: free_camera::Tuning, course: course::Course, targets: []pose::Pose) -> Viewer {
-    let shown = if not command.switch {
-        viewer.shown
-    } else if viewer.shown == Shown.Free {
-        Shown.Chase
-    } else {
-        Shown.Free
-    }
-    // the switch is the whole of the command's meaning for the chase camera, which follows the driven alone
-    let free = if shown == Shown.Free {
-        viewer.free.advance(command, seconds, tuning, course, targets)
-    } else {
-        viewer.free
-    }
-    return Viewer(shown = shown, free = free)
+    if viewer.shown == Shown.Chase then return viewer
+    return Viewer(shown = viewer.shown, free = viewer.free.advance(command, seconds, tuning, course, targets))
 }
 
 // Whether what the devices say drives: only while the chase camera is shown.

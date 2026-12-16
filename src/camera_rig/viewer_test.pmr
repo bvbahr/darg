@@ -7,6 +7,13 @@ fn Command.switching() -> Command {
     return command
 }
 
+// The switch pressed while moving forward is held.
+fn Command.switching_flying() -> Command {
+    let mut command = Command.switching()
+    set command.move_forward = 1.0
+    return command
+}
+
 #alloc fn test_the_switch_goes_back_and_forth_and_only_the_chase_camera_drives() {
     let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -14,9 +21,30 @@ fn Command.switching() -> Command {
     let values = free_camera::FreeCamera.valid(&mut arena).tuning
     let free   = Viewer(shown = Shown.Free, free = View.home(course, values))
     assert(not free.drives())
-    let chase = free.advance(Command.switching(), 0.016, values, course, [])
+    let chase = free.switched(Command.switching())
     assert(chase.shown == Shown.Chase and chase.drives())
-    assert(chase.advance(Command.switching(), 0.016, values, course, []).shown == Shown.Free)
+    assert(chase.switched(Command.switching()).shown == Shown.Free)
+    assert(chase.switched(IDLE).shown == Shown.Chase)
+}
+
+// A frame that switches while moving is held gives it all to the camera it switches to: from the free camera to
+// the chase camera it drives and the free camera holds still; back again it flies the free camera and does not
+// drive.
+#alloc fn test_a_switch_with_moving_held_gives_the_frame_to_the_camera_switched_to() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course::Course.fixture(&mut allocator)
+    let values = free_camera::FreeCamera.valid(&mut arena).tuning
+    let held   = Command.switching_flying()
+    let free   = Viewer(shown = Shown.Free, free = View.home(course, values))
+
+    let to_chase = free.switched(held)
+    assert(to_chase.drives())
+    assert(to_chase.advance(held, 1.0, values, course, []).free == free.free)
+
+    let to_free = to_chase.switched(held)
+    assert(not to_free.drives())
+    assert(to_free.advance(held, 1.0, values, course, []).free != free.free)
 }
 
 // While the chase camera is shown, what the devices say moves the stand-in and not the free camera, which is

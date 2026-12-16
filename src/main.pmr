@@ -202,6 +202,7 @@ struct Scenery {
         } else {
             camera_rig::to_command(inputs.camera_readings(), content.tuning.input, free, f32(seconds))
         }
+        set viewer = viewer.switched(looked)
         let wanted = if let script = options.script {
             script.command
         } else if viewer.drives() {
