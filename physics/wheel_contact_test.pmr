@@ -730,12 +730,6 @@ struct Reading {
     impulse:  f32,   // the loaded points' total normal impulses summed, Box3D's own figure the force is not taken from
 }
 
-// The manifold `index` of a contact, which Box3D holds in an array of its own.
-#unsafe fn manifold_at(data: ContactData, index: int) -> Manifold {
-    let manifolds = data.manifolds orelse panic("a touching contact holds no manifolds")
-    return *#cast(*Manifold, #cast(usize, manifolds) + usize(index * #sizeof(Manifold)))
-}
-
 // The wheel's axle and its heading (the axle's horizontal normal), in the world.
 struct WheelFrame {
     axle:    vecmath::Vec3,
