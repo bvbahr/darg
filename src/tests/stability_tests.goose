@@ -29,6 +29,7 @@ let STEER_UNTIL:     f32    = 7.0;
 let BRAKE_UNTIL:     f32    = 11.0;
 let DROP:            f32    = 0.3;
 let LANDING_SECONDS: f32    = 3.0;
+let TRAVEL_MARGIN:   f32    = 0.1;
 let MAX_SPEED:       f32    = 60.0;
 let MAX_SPIN:        f32    = 30.0;
 
@@ -101,8 +102,8 @@ fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) 
     harness::check(str(name, "every state stays finite"), finite);
     harness::within(str(name, "fastest chassis speed"), speed, 0.0, MAX_SPEED);
     harness::within(str(name, "fastest chassis rotation"), spin, 0.0, MAX_SPIN);
-    harness::within(str(name, "travel against its limits, below"), low, corner.lower - travel_margin(config), 100.0);
-    harness::within(str(name, "travel against its limits, above"), high, -100.0, corner.upper + travel_margin(config));
+    harness::within(str(name, "travel against its limits, below"), low, corner.lower - TRAVEL_MARGIN, 100.0);
+    harness::within(str(name, "travel against its limits, above"), high, -100.0, corner.upper + upper_margin(config));
     harness::within(str(name, "largest lean of the chassis' up, degrees"), lean, 0.0, 30.0);
     harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 30.0);
     harness::within(str(name, "ride height after the first settle, from the fine reference"),
@@ -113,10 +114,13 @@ fn check_cell(spec: carspec::Spec, config: scenario::Config, reference: Drive&) 
     }
 }
 
-// How far past its stops a wheel's travel may go: 0.1 m, and 0.15 m in the 1/15 s, 1 sub-step cell, which
-// is chaotic (a change as small as the order of the car's shapes moves its peak by 5 mm; 0.105 m measured).
-fn travel_margin(config: scenario::Config) -> f32 {
-    return if config.step > 1.0 / 20.0 && config.sub_steps == 1 { 0.15 } else { 0.1 };
+// How far a wheel's travel may go past its upper stop: 0.1 m everywhere but the 1/15 s, 1 sub-step cell,
+// which measured 0.105 m (and at most 0.100 m before the probes were attached after the wheels, so the
+// cell's peak moves by about 5 mm with nothing but the order of the car's shapes). That cell alone is allowed
+// 0.115 m, the 0.105 observed, the 5 mm variation and 5 mm more; its lower side keeps 0.1 m, where it
+// is 0.07 m inside.
+fn upper_margin(config: scenario::Config) -> f32 {
+    return if config.step > 1.0 / 20.0 && config.sub_steps == 1 { 0.115 } else { TRAVEL_MARGIN };
 }
 
 // How far the ride height may sit from the fine reference. Within 1/60 s it is a few millimetres, and the
