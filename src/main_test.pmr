@@ -7,6 +7,18 @@
     let _ = devices::Bound.resolve(&mut allocator, content.controls) orelse err { panic("${err}") }
 }
 
+// The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes
+// keeps beside the image. Test and release builds fail at an arena's cap, where a debug build would let it grow.
+#alloc fn test_a_capture_path_fits_beside_the_image() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut long     = mut fixtures.allocator()
+    let folder = "d".pad_left(&mut long, 4096, fill = c'd')
+    let mut arena     = #alloc mem::Arena.create(capture_bytes(some(folder)) - render::ppm_bytes(), name = "capture")
+    let mut allocator = mut arena.allocator()
+    let path = capture_path(&mut allocator, folder, 9223372036854775807)
+    assert(path.len() == (folder.len() + 30))
+}
+
 fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
     let mut clock = Clock.start(some(Script(frames = 3, frame_seconds = 0.25, command = command::IDLE)))
     assert(mut clock.tick() == 0.25)

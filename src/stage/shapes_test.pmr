@@ -1,5 +1,6 @@
 import "std/vecmath"
 import "sim/frame"
+import "content/scene"
 import "render/render"
 
 fn corner(vertices: []f32, index: int) -> vecmath::Vec3 {
@@ -55,6 +56,26 @@ fn signed_volume(vertices: []f32) -> f32 {
         if vecmath::dot(at, frame::AXIS_FORWARD) > 0.0 {
             assert(vecmath::dot(at, frame::AXIS_UP) < -0.04)
         }
+    }
+}
+
+// The largest ground a scene takes builds in an arena of the bytes build_bytes asks for, an odd count as well,
+// whose even colour has a square more. Test and release builds fail at an arena's cap, where a debug build
+// would let it grow.
+#alloc fn test_the_largest_ground_builds_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let tile_counts: [2]int = [scene::TILES_MOST, scene::TILES_MOST - 1]
+    for tiles in tile_counts {
+        let look = {
+            let mut edited = scene::Scene.valid(&mut fixtures)
+            set edited.ground.tiles = tiles
+            edited
+        }
+        let mut arena     = #alloc mem::Arena.create(build_bytes(look), name = "meshes")
+        let mut allocator = mut arena.allocator()
+        let vertices = Vertices.of(&mut allocator, look)
+        assert((vertices.ground.len() + vertices.ground_alt.len()) == (tiles * tiles * 6 * render::VERTEX_FLOATS))
+        assert(arena.usage().peak <= build_bytes(look))
     }
 }
 

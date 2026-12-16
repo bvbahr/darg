@@ -42,6 +42,11 @@ jobs:
       - name: Headless tests
         run: tools/pomar test src
 
+      # The program ships as a release build, so the tests run as one too: the boundary tests size arenas for
+      # the largest content a release build must take.
+      - name: Headless tests, release build
+        run: tools/pomar test src --release
+
       # Links against SDL3, so a call to a function the installed 3.2.10 lacks fails here.
       - name: Build the graphical program
         run: tools/build

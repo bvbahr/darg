@@ -23,7 +23,7 @@ import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError
+pub error StartError = os::IoError | os::FsError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // How the program runs, from the command line.
 struct Options {
@@ -47,12 +47,15 @@ struct Content {
     controls: controls::Controls,
 }
 
+// Setup holds the content documents and what is read at start, all small; the arenas that hold what grows with
+// content or the window are sized from it: the meshes from the scene (play), a capture from the largest frame
+// it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
-    let mut frame_arena = #alloc mem::Arena.create(32 * mem::MB, name = "frame")
 
     let options = Options.parse(&mut setup)
+    let mut capture_arena = #alloc mem::Arena.create(capture_bytes(options.capture), name = "capture")
     let content = Content.load(&mut setup, options.content)            orelse return
     let bound   = devices::Bound.resolve(&mut setup, content.controls) orelse return
     if let folder = options.capture {
@@ -62,27 +65,32 @@ struct Content {
     let window = content.scene.window
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let played = #alloc play(&mut setup, &mut frame_arena, &view, content, bound, options)
+    let played = #alloc play(&mut setup, &mut capture_arena, &view, content, bound, options)
     sdl3::close(own view)
     return played
 }
 
 // Opens the devices, the renderer and the stage in the window's context, runs the loop and closes them again.
 #alloc fn play(
-    setup:       *mut mem::Allocator,
-    frame_arena: *mut mem::Arena,
-    view:        *sdl3::GlWindow,
-    content:     Content,
-    bound:       devices::Bound,
-    options:     Options,
+    setup:         *mut mem::Allocator,
+    capture_arena: *mut mem::Arena,
+    view:          *sdl3::GlWindow,
+    content:       Content,
+    bound:         devices::Bound,
+    options:       Options,
 ) -> Nothing | StartError {
     let own inputs   = #alloc devices::Devices.open(mut setup, bound) orelse return
     let own renderer = #alloc render::Renderer.open(mut setup) orelse err {
         devices::close(own inputs)
         return err
     }
-    let own shown = #alloc stage::Stage.build(mut setup, content.scene)
-    let ran = #alloc run(mut frame_arena, view, &mut inputs, &renderer, &shown, content, options)
+    let mut mesh_arena = #alloc mem::Arena.create(stage::build_bytes(content.scene), name = "meshes")
+    let own shown      = {
+        let mut meshes = mut mesh_arena.allocator()
+        #alloc stage::Stage.build(&mut meshes, content.scene)
+    }
+    mut mesh_arena.free_all()   // the GPU holds the meshes now
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &renderer, &shown, content, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
@@ -92,13 +100,13 @@ struct Content {
 // The loop: read the devices, step the world for the time that passed, draw it blended between its last two
 // steps, show it.
 #alloc fn run(
-    frame_arena: *mut mem::Arena,
-    view:        *sdl3::GlWindow,
-    inputs:      *mut devices::Devices,
-    renderer:    *render::Renderer,
-    shown:       *stage::Stage,
-    content:     Content,
-    options:     Options,
+    capture_arena: *mut mem::Arena,
+    view:          *sdl3::GlWindow,
+    inputs:        *mut devices::Devices,
+    renderer:      *render::Renderer,
+    shown:         *stage::Stage,
+    content:       Content,
+    options:       Options,
 ) -> Nothing | StartError {
     let mut steps = stepper::Stepper.at(content.tuning.step_hz)
     let mut state = world::World.at_spawn(content.tuning)
@@ -123,11 +131,11 @@ struct Content {
         shown.draw(renderer, frame, at) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
-                let mut scratch = mut frame_arena.allocator()
-                let number = fmt(&mut scratch, "${drawn}").pad_left(&mut scratch, 5, fill = c'0')
-                os::write_file(fmt(&mut scratch, "${folder}/frame-${number}.ppm"), render::ppm(&mut scratch, frame)) orelse return
+                let mut scratch = mut capture_arena.allocator()
+                let image = render::Ppm.read(&mut scratch, frame)             orelse return
+                write_image(capture_path(&mut scratch, folder, drawn), image) orelse return
                 println(drawn, "\t", state.ticks(), "\t", Fixed.from(alpha, 4), "\t", Fixed.from(at.position.x, 4), "\t", Fixed.from(at.position.y, 4), "\t", Fixed.from(at.position.z, 4), "\t", Fixed.from(at.yaw, 4))
-                mut frame_arena.free_all()
+                mut capture_arena.free_all()
             }
         }
         sdl3::swap(view)
@@ -155,6 +163,32 @@ fn tick(clock: *mut Clock) -> f64 {
     let seconds    = (now - clock.last).secs()
     set clock.last = now
     return seconds
+}
+
+// The bytes one captured frame takes: its image, and its path from capture_path, whose texts fmt grows by
+// doubling, so each may take up to twice its length.
+fn capture_bytes(folder: ?Str) -> int {
+    if let path = folder then return render::ppm_bytes() + (4 * (path.len() + 64))
+    return mem::KB
+}
+
+// The file the frame numbered `drawn` is captured to in `folder`, numbered so the files sort in frame order.
+fn capture_path(allocator: *mut mem::Allocator, folder: Str, drawn: int) -> Str {
+    let number = fmt(mut allocator, "${drawn}").pad_left(mut allocator, 5, fill = c'0')
+    return fmt(mut allocator, "${folder}/frame-${number}.ppm")
+}
+
+// Writes a captured image to the file at `path`.
+fn write_image(path: Str, image: render::Ppm) -> Nothing | os::FsError {
+    let own file = os::File.create(path) orelse return
+    let written = write_parts(&mut file, image)
+    os::close(own file)
+    return written
+}
+
+fn write_parts(file: *mut os::File, image: render::Ppm) -> Nothing | os::FsError {
+    mut file.write(image.header) orelse return
+    mut file.write(image.pixels) orelse return
 }
 
 fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {

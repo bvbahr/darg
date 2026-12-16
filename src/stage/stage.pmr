@@ -14,16 +14,42 @@ pub own struct Stage {
     ground_alt: own render::Mesh,
 }
 
+// The vertices of the meshes `look` asks for, before they go to the GPU.
+struct Vertices {
+    stand_in:   Array[f32],
+    ground:     Array[f32],
+    ground_alt: Array[f32],
+}
+
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Stage.build takes from its allocator for `look`. The ground grows with the square of its tiles,
+// so no fixed arena fits every scene: size one from this.
+pub fn build_bytes(look: scene::Scene) -> int {
+    let floats = WEDGE_FLOATS + (2 * checker_floats(look.ground.tiles))
+    return (floats * #sizeof(f32)) + (3 * ALIGN_MOST)
+}
+
 // Uploads the meshes `look` asks for.
 // needs: the window's GL context current
-// cost: allocates the vertices in allocator; the GPU keeps its own copy
+// cost: build_bytes(look) in allocator, which may be freed once this returns: the GPU keeps its own copy
 pub #alloc fn Stage.build(allocator: *mut mem::Allocator, look: scene::Scene) -> own Stage {
-    let ground = look.ground
+    let vertices = Vertices.of(mut allocator, look)
     return Stage(
         look       = look,
-        stand_in   = #alloc render::Mesh.upload(wedge(mut allocator, look.stand_in.nose)),
-        ground     = #alloc render::Mesh.upload(checker(mut allocator, ground.tiles, ground.tile_size, odd = false)),
-        ground_alt = #alloc render::Mesh.upload(checker(mut allocator, ground.tiles, ground.tile_size, odd = true)),
+        stand_in   = #alloc render::Mesh.upload(vertices.stand_in),
+        ground     = #alloc render::Mesh.upload(vertices.ground),
+        ground_alt = #alloc render::Mesh.upload(vertices.ground_alt),
+    )
+}
+
+fn Vertices.of(allocator: *mut mem::Allocator, look: scene::Scene) -> Vertices {
+    let ground = look.ground
+    return Vertices(
+        stand_in   = wedge(mut allocator, look.stand_in.nose),
+        ground     = checker(mut allocator, ground.tiles, ground.tile_size, odd = false),
+        ground_alt = checker(mut allocator, ground.tiles, ground.tile_size, odd = true),
     )
 }
 

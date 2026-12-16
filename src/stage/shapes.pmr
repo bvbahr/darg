@@ -2,6 +2,15 @@ import "std/vecmath"
 import "sim/frame"
 import "render/render"
 
+// The floats a wedge takes: six faces of two triangles.
+let WEDGE_FLOATS = 36 * render::VERTEX_FLOATS
+
+// The floats one colour of a checker `tiles` squares on a side takes at most; the even colour has the odd
+// square out.
+fn checker_floats(tiles: int) -> int {
+    return (((tiles * tiles) / 2) + 1) * 6 * render::VERTEX_FLOATS
+}
+
 // The stand-in's shape: a box one unit on each side, centred on its origin, whose top slopes down to a front
 // `nose` of its height, so which way it heads shows from any side. Front is +z, as for every mesh.
 // cost: allocates the vertices in allocator
@@ -15,7 +24,7 @@ fn wedge(allocator: *mut mem::Allocator, nose: f32) -> Array[f32] {
     let nose_low  = (up * -0.5) + forward
     let nose_high = (up * front_top) + forward
     let centre    = up * ((front_top - 0.5) / 4.0)   // inside, which is all an outward test needs
-    let mut out = Array[f32].with_cap(mut allocator, 36 * render::VERTEX_FLOATS)
+    let mut out = Array[f32].with_cap(mut allocator, WEDGE_FLOATS)
     face(&mut out, mut allocator, centre, [back_low + left, back_low - left, back_high - left, back_high + left])
     face(&mut out, mut allocator, centre, [nose_low + left, nose_low - left, nose_high - left, nose_high + left])
     face(&mut out, mut allocator, centre, [back_low + left, back_low - left, nose_low - left, nose_low + left])
@@ -31,7 +40,7 @@ fn wedge(allocator: *mut mem::Allocator, nose: f32) -> Array[f32] {
 fn checker(allocator: *mut mem::Allocator, tiles: int, size: f32, odd: bool) -> Array[f32] {
     let half  = (f32(tiles) * size) / 2.0
     let below = frame::AXIS_UP * -1.0
-    let mut out = Array[f32].with_cap(mut allocator, ((tiles * tiles) / 2 + 1) * 6 * render::VERTEX_FLOATS)
+    let mut out = Array[f32].with_cap(mut allocator, checker_floats(tiles))
     for column in 0..tiles {
         for row in 0..tiles {
             if (((column + row) % 2) == 1) != odd then continue
