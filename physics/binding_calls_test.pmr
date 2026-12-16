@@ -62,7 +62,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     let height: f32 = 2.0
     let radius: f32 = 0.5
     let sides: i32  = 16
-    let hull = (#alloc #unsafe create_cylinder(height, radius, 0.25, sides)) orelse panic("Box3D made no cylinder")
+    let hull        = (#alloc create_cylinder(height, radius, 0.25, sides)) orelse panic("Box3D made no cylinder")
     assert(hull.vertex_count == (2 * sides), "the cylinder has ${hull.vertex_count} vertices")
     assert(hull.face_count == (sides + 2), "the cylinder has ${hull.face_count} faces")
     assert(near(hull.aabb.lower_bound.y, 0.25, 0.0001) and near(hull.aabb.upper_bound.y, 0.25 + height, 0.0001), "the cylinder spans y ${hull.aabb.lower_bound.y} to ${hull.aabb.upper_bound.y}")
@@ -80,6 +80,24 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     assert(near(mass.center.y, 0.25 + (height / 2.0), 0.001), "the cylinder's centre of mass is at y ${mass.center.y}")
     assert(near(mass.mass, shape_def.density * area * height, 0.01 * mass.mass), "the cylinder weighs ${mass.mass}")
     #unsafe destroy_world(world)
+}
+
+// The limits of the cylinder the wrapper guards: each edge made, each step outside refused.
+#alloc fn test_the_cylinder_wrapper_refuses_what_box3d_only_asserts() {
+    for sides in [CYLINDER_MIN_SIDES, CYLINDER_MAX_SIDES] {
+        let hull = (#alloc create_cylinder(1.0, 1.0, 0.0, sides)) orelse panic("a cylinder of ${sides} sides was refused")
+        assert(hull.vertex_count == (2 * sides), "the ${sides}-sided cylinder has ${hull.vertex_count} vertices")
+        #unsafe destroy_hull(hull)
+    }
+    let tiny = (#alloc create_cylinder(0.001, 0.001, 0.0, 8)) orelse panic("a small positive cylinder was refused")
+    #unsafe destroy_hull(tiny)
+    for sides in [CYLINDER_MIN_SIDES - 1, CYLINDER_MAX_SIDES + 1, 0, -4] {
+        assert((#alloc create_cylinder(1.0, 1.0, 0.0, sides)) == none, "a cylinder of ${sides} sides was made")
+    }
+    for size in [f32(0.0), f32(-1.0)] {
+        assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
+        assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
+    }
 }
 
 // ---- body velocities ------------------------------------------------------------------------------------------------
@@ -112,36 +130,75 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     #unsafe destroy_world(world)
 }
 
+// Each setter wakes on its own: the linear one must not be what woke the body in the test above.
+#alloc fn test_a_spin_alone_wakes_a_sleeping_body() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+    #alloc #unsafe body_set_awake(body, false)
+    assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.5, 0.0))
+    assert(#unsafe body_is_awake(body), "a spin did not wake the body")
+    assert(#unsafe body_get_linear_velocity(body) == vecmath::ZERO3, "a spin gave the body a linear velocity")
+    #unsafe destroy_world(world)
+}
+
 // ---- the friction mixing callback ---------------------------------------------------------------------------------------
 
-#unsafe let mut MIXED_PAIRS: int  = 0
-#unsafe let mut MIXED_FIRST: f32  = -1.0
-#unsafe let mut MIXED_SECOND: f32 = -1.0
+// Each shape has a friction and a material id of its own, ids with high bits set so that a 32-bit truncation shows.
+let GROUND_FRICTION: f32 = 0.3
+let GROUND_MATERIAL: u64 = 0xAB00000000000011
+let SLIDER_FRICTION: f32 = 0.8
+let SLIDER_MATERIAL: u64 = 0xCD00000000000022
+
+#unsafe let mut MIXED_PAIRS: int      = 0
+#unsafe let mut MIXED_FRICTION_A: f32 = -1.0
+#unsafe let mut MIXED_MATERIAL_A: u64 = 0
+#unsafe let mut MIXED_FRICTION_B: f32 = -1.0
+#unsafe let mut MIXED_MATERIAL_B: u64 = 0
 
 // A pomar function as Box3D's callback: ice, whatever the two shapes are made of.
 fn slippery(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
-    #unsafe set MIXED_PAIRS  = MIXED_PAIRS + 1
-    #unsafe set MIXED_FIRST  = friction_a
-    #unsafe set MIXED_SECOND = friction_b
+    #unsafe set MIXED_PAIRS      = MIXED_PAIRS + 1
+    #unsafe set MIXED_FRICTION_A = friction_a
+    #unsafe set MIXED_MATERIAL_A = material_a
+    #unsafe set MIXED_FRICTION_B = friction_b
+    #unsafe set MIXED_MATERIAL_B = material_b
     return 0.0
+}
+
+// A shape's material as the callback is to see it.
+fn material_def(friction: f32, material: u64) -> ShapeDef {
+    let mut def = #unsafe default_shape_def()
+    set def.base_material.friction         = friction
+    set def.base_material.user_material_id = material
+    return def
 }
 
 // A box shoved along the ground, and its speed a second on.
 #alloc fn slide_speed(callback: ?*#unsafe fn(f32, u64, f32, u64) -> f32) -> f32 {
     let world = #alloc new_world(vecmath::Vec3(0.0, -10.0, 0.0))
     #unsafe world_set_friction_callback(world, callback)
-    let shape_def   = #unsafe default_shape_def()
+    let ground_def  = material_def(GROUND_FRICTION, GROUND_MATERIAL)
+    let slider_def  = material_def(SLIDER_FRICTION, SLIDER_MATERIAL)
     let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
     let ground_hull = #unsafe make_box_hull(50.0, 1.0, 50.0)
-    let _ = #alloc #unsafe create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let _ = #alloc #unsafe create_hull_shape(ground, &ground_def, &ground_hull.base)
     let slider      = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
     let slider_hull = #unsafe make_box_hull(0.5, 0.5, 0.5)
-    let _ = #alloc #unsafe create_hull_shape(slider, &shape_def, &slider_hull.base)
+    let _ = #alloc #unsafe create_hull_shape(slider, &slider_def, &slider_hull.base)
     #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
     #alloc run(world, 60)
     let velocity = #unsafe body_get_linear_velocity(slider)
     #unsafe destroy_world(world)
     return velocity.x
+}
+
+// Whether the callback got the pair as (ground, slider) or (slider, ground): each friction with its own id.
+fn mixed_pair_is(first_friction: f32, first_material: u64, second_friction: f32, second_material: u64) -> bool {
+    return near(MIXED_FRICTION_A, first_friction, 0.0001) and (MIXED_MATERIAL_A == first_material) and near(MIXED_FRICTION_B, second_friction, 0.0001) and (MIXED_MATERIAL_B == second_material)
 }
 
 #alloc fn test_the_friction_callback_mixes_the_contact() {
@@ -151,7 +208,9 @@ fn slippery(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) 
     let slippy = #alloc slide_speed(slippery)
     println("a box shoved at 5 m/s: ${Fixed.from(f64(grippy), 3)} m/s on Box3D's mix, ${Fixed.from(f64(slippy), 3)} m/s on the callback's")
     assert(MIXED_PAIRS > 0, "the callback was never called")
-    assert(near(MIXED_FIRST, 0.6, 0.0001) and near(MIXED_SECOND, 0.6, 0.0001), "the callback got frictions ${MIXED_FIRST} and ${MIXED_SECOND}, not the shapes' 0.6")
+    let in_order = mixed_pair_is(GROUND_FRICTION, GROUND_MATERIAL, SLIDER_FRICTION, SLIDER_MATERIAL)
+    let reversed = mixed_pair_is(SLIDER_FRICTION, SLIDER_MATERIAL, GROUND_FRICTION, GROUND_MATERIAL)
+    assert(in_order or reversed, "the callback got ${MIXED_FRICTION_A} with ${MIXED_MATERIAL_A} and ${MIXED_FRICTION_B} with ${MIXED_MATERIAL_B}, not the shapes' own")
     assert(slippy > 4.99, "with the callback's no friction the box slows to ${slippy} m/s")
 }
 
@@ -219,6 +278,11 @@ struct Hub {
 
     #unsafe wheel_joint_set_target_steering_angle(joint, 0.3)
     assert(#unsafe wheel_joint_get_target_steering_angle(joint) == 0.3, "the target steering angle did not read back")
+
+    // While the wheel is still turning toward the target the spring pushes, and the push is the motor's, never more.
+    #alloc run(hub.world, 3)
+    let pushing = #unsafe wheel_joint_get_steering_torque(joint)
+    assert((abs(pushing) > 0.0) and (abs(pushing) <= 500.0), "the steering torque is ${pushing} N m three steps in, the motor's limit is 500")
     #alloc run(hub.world, 120)
     let angle = #unsafe wheel_joint_get_steering_angle(joint)
     println("steering: target 0.3 rad, angle ${Fixed.from(f64(angle), 4)} rad, torque ${Fixed.from(f64(#unsafe wheel_joint_get_steering_torque(joint)), 3)} N m")
@@ -296,8 +360,13 @@ struct Hinge {
     assert(#unsafe revolute_joint_get_max_motor_torque(joint) == 100.0, "the max motor torque did not read back")
     assert(#unsafe revolute_joint_get_motor_speed(joint) == 2.0, "the motor speed did not read back")
 
+    // Spinning the bar up takes torque, and the motor's limit holds.
+    #alloc run(hinge.world, 3)
+    let starting = #unsafe revolute_joint_get_motor_torque(joint)
+    assert((abs(starting) > 0.0) and (abs(starting) <= 100.0), "the motor torque is ${starting} N m three steps in, its limit is 100")
+
     // Half a second at 2 rad/s: a radian, less the motor's start-up.
-    #alloc run(hinge.world, 30)
+    #alloc run(hinge.world, 27)
     let angle = #unsafe revolute_joint_get_angle(joint)
     println("revolute: ${Fixed.from(f64(angle), 3)} rad after half a second at 2 rad/s, motor torque ${Fixed.from(f64(#unsafe revolute_joint_get_motor_torque(joint)), 3)} N m")
     assert(near(angle, 1.0, 0.1), "the hinge turned ${angle} rad in half a second, the motor runs at 2 rad/s")

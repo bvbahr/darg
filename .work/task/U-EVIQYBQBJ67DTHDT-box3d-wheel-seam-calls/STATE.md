@@ -46,6 +46,7 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 - Bound at the pin: b3MakeOffsetBoxHull, b3CreateCylinder + b3DestroyHull, b3Body_{Get,Set}{Linear,Angular}Velocity, b3Joint_SetLocalFrame{A,B}, wheel joint suspension/spin/steering getters+setters+limits, revolute joint def/create/angle/target/limit/motor calls, b3World_SetFrictionCallback (a pomar fn passes as the C callback)
 - Absent at the pin: no cylinder hull as a value (b3CreateCylinder returns a heap hull, freed with b3DestroyHull); no wheel joint getter for suspension travel (W computes it from the frames, as the car test does); revolute spring calls exist but are left unbound (nothing asks)
 - merged origin/pomar (W's #11): layout proof now in physics/binding_test.pmr; the seam's externs join toolchain/sim-physics.txt after reading their sources (no device, clock or file in hull.c, wheel_joint.c, revolute_joint.c, body/joint setters)
+- review fixes: create_cylinder is a checked wrapper over a private b3CreateCylinder (boundaries and refusals tested; sim-physics.txt unchanged, still lists the one extern and tools/check passes); torque asserted nonzero and bounded early; friction callback sees distinct frictions and high-bit 64-bit ids; a spin alone wakes a sleeping body. physics/box3d.sh test: 22 passed
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:

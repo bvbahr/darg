@@ -261,10 +261,24 @@ pub struct BoxHull {
 #link("b3DefaultShapeDef")   pub extern fn default_shape_def   () -> ShapeDef
 #link("b3MakeBoxHull")       pub extern fn make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
 #link("b3MakeOffsetBoxHull") pub extern fn make_offset_box_hull(hx: f32, hy: f32, hz: f32, offset: vecmath::Vec3) -> BoxHull
+// The raw call, which `create_cylinder` guards: Box3D's own checks on its arguments are asserts, gone from a release
+// build, and a hull too complex for its limits is logged to the console.
+#link("b3CreateCylinder") #alloc extern fn raw_create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData
+#link("b3DestroyHull")    pub extern fn destroy_hull(hull: *HullData)
+
+pub let CYLINDER_MIN_SIDES: i32 = 3
+pub let CYLINDER_MAX_SIDES: i32 = 32
+
 // A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
-// `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape).
-#link("b3CreateCylinder")    pub #alloc extern fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData
-#link("b3DestroyHull")       pub extern fn destroy_hull(hull: *HullData)
+// `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape). None for a height
+// or radius that is not positive, or sides outside 3 to 32, where Box3D would assert in a debug build and carry on
+// with a broken hull in a release build.
+#alloc pub fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData {
+    if not (height > 0.0 and radius > 0.0 and sides >= CYLINDER_MIN_SIDES and sides <= CYLINDER_MAX_SIDES) {
+        return none
+    }
+    return #alloc #unsafe raw_create_cylinder(height, radius, y_offset, sides)
+}
 #link("b3CreateHullShape")   pub #alloc extern fn create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
 #link("b3CreateSphereShape") pub #alloc extern fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
 
