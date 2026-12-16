@@ -49,3 +49,4 @@ First PR (branch pomar-s2-reader): pins and fetch, the GLB reader, the typed veh
 - 2026-12-16 design review (astra): GNU tar subset tested on the real archive, readers take bytes, mass-flag controls, framebuffer assertion, owner of the render extension; the golden committed minimal with generator and provenance
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 execute: tools/fetch is the one digest-verified download (pomar uses it too); toolchain/vehicle-sources.json pins the four files
+- 2026-12-16 execute: GLB subset reader (bytes in, node named by the sidecar), one test per refusal; std/bin joins the reviewed list
