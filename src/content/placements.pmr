@@ -28,12 +28,9 @@ pub struct Site {
 
 // Reads the text of the placements file called `document`.
 pub fn read_sites(allocator: *mut mem::Allocator, document: Str, text: Str) -> Array[Site] | reader::LoadError {
-    let mut root    = reader::Reader.open(mut allocator, document, text) orelse return
-    let mut entries = mut root.objects(mut allocator, "sites")           orelse return
-    root.finish()                                                        orelse return
-    if entries.len() == 0 or entries.len() > SITES_MOST {
-        return root.breaks("sites", fmt(mut allocator, "have from 1 to ${SITES_MOST} sites"))
-    }
+    let mut root    = reader::Reader.open(mut allocator, document, text)      orelse return
+    let mut entries = mut root.records(mut allocator, "sites", 1, SITES_MOST) orelse return
+    root.finish()                                                             orelse return
     let mut sites = Array[Site].with_cap(mut allocator, entries.len())
     for mut entry in &mut entries {
         let id = mut entry.text("id") orelse return

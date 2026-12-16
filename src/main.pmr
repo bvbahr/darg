@@ -51,7 +51,7 @@ struct Content {
 
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
 // content or the window are sized from what bounds it: the content from the longest documents it may read,
-// the vehicle from the most one may take, the meshes and the stage from the scene and the vehicle (play), a
+// the vehicle from what the shipped showcase was measured to take (nothing bounds a vehicle), the meshes and the stage from the scene and the vehicle (play), a
 // capture from the largest frame it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")

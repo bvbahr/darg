@@ -142,7 +142,26 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     if let _ = read_sites(&mut allocator, "empty.placements.json", text) {
         panic("loads")
     } else err {
-        assert(fmt(&mut allocator, "${err}") == "empty.placements.json: sites must have from 1 to 256 sites")
+        assert(fmt(&mut allocator, "${err}") == "empty.placements.json: sites must have from 1 to 256 entries")
+    }
+}
+
+#alloc fn test_placements_with_more_sites_than_the_most_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut text      = String.with_cap(&mut allocator, 64 * (SITES_MOST + 1))
+    mut text.push_str(&mut allocator, "{ \"sites\": [")
+    for i in 0..SITES_MOST + 1 {
+        if i > 0 {
+            mut text.push_str(&mut allocator, ", ")
+        }
+        mut text.push_str(&mut allocator, fmt(&mut allocator, "{ \"at\": [0, 0, 0], \"id\": \"site_${i}\", \"part\": \"body_shell\" }"))
+    }
+    mut text.push_str(&mut allocator, "] }")
+    if let _ = read_sites(&mut allocator, "crowded.placements.json", text.as_str()) {
+        panic("${SITES_MOST + 1} sites load")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "crowded.placements.json: sites must have from 1 to 256 entries")
     }
 }
 

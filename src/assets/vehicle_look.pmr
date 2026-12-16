@@ -41,7 +41,7 @@ pub fn pack(allocator: *mut mem::Allocator) -> Str | Refused {
 
 // The look of the vehicle called `vehicle` in the unpacked pack in `folder`. Its placements are at
 // `vehicles/<vehicle>.placements.json`, where skelly-assets' packer puts every vehicle's.
-// cost: up to LOAD_BYTES in allocator
+// cost: within LOAD_BYTES in allocator for the shipped showcase, as measured; another vehicle is unbounded
 pub fn VehicleLook.load(allocator: *mut mem::Allocator, folder: Str, vehicle: Str) -> VehicleLook | Refused {
     let document = fmt(mut allocator, "vehicles/${vehicle}.placements.json")
     let text     = cache::pack_file(folder, mut allocator, document) orelse return
