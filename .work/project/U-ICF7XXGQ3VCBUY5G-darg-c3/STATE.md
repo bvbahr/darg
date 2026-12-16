@@ -93,3 +93,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: W PR 5 adopts the fitted-box wheel inertia (983d081; all W0-W3 gates pass, W3.2 0.808 against Goose's 0.807), in astra re-review 2; S3 PR 4's four re-review-2 fixes started
 - 2026-12-16 drive: W PR 5 re-review 2 confirms the fitted tensor matches Goose; four small fixes under way; W PR 7 five fixes in (1340dea), in astra re-review; W6.3 still with the owner
 - 2026-12-16 drive: W PR 7 re-review ready (W6.3 with the owner); W PR 6 impulse share now pomar's whole-car observable (0.584 against pomar's 0.614), in astra re-review 2; W PR 8 (W8 landing) started
+- 2026-12-16 drive: W PR 5 re-review 3 ready, PR #69 open, merging once CI passes
