@@ -1,6 +1,5 @@
 ---
-phase: initialize
-awaiting: owner
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -33,8 +32,6 @@ Out: any further drivetrain or suspension mechanism (low range, clutch, engine b
 - Pinned pomar v0.1.0; checks through tools/; build output under DARG_BUILD.
 
 ## Next
-Held: the owner paused new starts on 2026-12-16; the design's questions are answered (DESIGN, Questions for the owner) and S3's lead agreed the single surface source (tuning-integration owns it), so execute opens when the owner resumes.
-Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; override-merge and render-text start beside it.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -78,3 +75,5 @@ Durable records promoted from these keep the why and resolving refs (path#symbol
 - 2026-12-16 re-review 2 (astra, not ready, 9 findings) answered: anchor below the site by the 62.1 mm sag, W1.1's lean bound; the gate table splits kept from Q10(a) assertions with rates and controls, W11.3 at production rolling resistance; reload apart from placement, restart launches; step-rate ships only a passing candidate, after #28, with an 8/60 s catch-up and a labelled 1 ms budget; W7 read on the matched unswitched control; W10's runs named
 - 2026-12-16 re-review 3 (astra, not ready, 6 findings; the lead corrected the sheet's Q10(a)) answered: the gate table splits always, replaced and added gates, step-rate's unconditional; W11.3's continuous-off penetration diagnostic; W3.2's exact spin ratios; the cost workload on a fixed runup route at 15 m/s; W6.3's tilt and W11.2's control restored
 - 2026-12-16 2026-12-16 owner answered Q3, Q6 to Q10 (each (a)) and accepted S2's showcase (S4 draws the parts it simulates, spare included); held on the owner's pause of new starts
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 owner resumed new starts; tasks rig (U-RD5ITCW2WHZKO72U), input (U-BEUYFN5P5LVGUY4I) and override-merge (U-APP5JNLMI562SW3J) opened

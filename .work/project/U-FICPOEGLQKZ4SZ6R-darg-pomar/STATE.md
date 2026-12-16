@@ -73,3 +73,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: settle-step delivered (#35, adf9a32); S2 delivered and closed (#29, da54a6e) on the owner's accept-showcase; W5-W7 in review fixes; new starts paused by the owner
 - 2026-12-16 drive: W5-W7 delivered (#36, 364b15a) after three astra rounds; W slice has no open task; nothing running; holding on the owner's pause
 - 2026-12-16 lead handed over from agent2 to agent1 (owner's word), in agent1's own clone ~/devel/darg-pomar; the host's drive settings read from an untracked AGENTS.local.md; still holding on the owner's pause
+- 2026-12-16 drive: owner resumed; S4 to execute; rig, input and override-merge started (3 slots)
