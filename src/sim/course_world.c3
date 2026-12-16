@@ -28,11 +28,9 @@ import std::math::quaternion;
 alias Vec3 @private = physics::Vec3;
 
 // Box3D keeps a hull's corners where they were written, so a point farther than this from every corner was dropped:
-// inside the hull, or on one of its faces or edges.
+// inside the hull, or on one of its faces or edges. A point written twice, exactly, is one point; any other point must
+// have a corner of its own, which no other point has taken.
 const float VERTEX_TOLERANCE = 0.001f;
-// Two authored points farther apart than this are two points, each of which the hull must keep as a corner of its own;
-// nearer, they are one point written twice.
-const float DISTINCT_POINTS = 0.0001f;
 // A start's written height may differ from the ground's by this much: under a millimetre of f32 and solver error on
 // either side, with a margin.
 const float START_GROUND_TOLERANCE = 0.002f;
@@ -169,19 +167,23 @@ fn solid::Solid? Builder.hull_body(&self, course::Label id, course::Origin origi
 	foreach (&t : taken) *t = -1;
 	foreach (i, corner : corners)
 	{
+		// A point written twice, exactly, is one point.
+		bool repeated = false;
+		for (usz j = 0; j < (usz)i; j++)
+		{
+			if (same_point(corners[j], corner)) repeated = true;
+		}
+		if (repeated) continue;
 		usz by = nearest(kept, corner);
 		if (distance(kept[by], corner) > VERTEX_TOLERANCE)
 		{
 			return self.refuse(origin, "shape.points[%d] is not a vertex of the hull Box3D makes of them (it lies inside it, or flat on a face or an edge)", i)~;
 		}
-		if (taken[by] < 0)
-		{
-			taken[by] = (int)i;
-		}
-		else if (distance(corners[(usz)taken[by]], corner) > DISTINCT_POINTS)
+		if (taken[by] >= 0)
 		{
 			return self.refuse(origin, "shape.points[%d] is not a vertex of the hull Box3D makes of them (points[%d] is the corner it lies by)", i, taken[by])~;
 		}
+		taken[by] = (int)i;
 	}
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = type;
@@ -251,6 +253,8 @@ fn SurfaceMaterial surface(course::Material* material, usz index)
 
 // The id as the zero-terminated name Box3D copies.
 fn ZString named(course::Label id) => id.str().zstr_tcopy();
+
+fn bool same_point(Vec3 a, Vec3 b) => a.x == b.x && a.y == b.y && a.z == b.z;
 
 fn float distance(Vec3 a, Vec3 b)
 {

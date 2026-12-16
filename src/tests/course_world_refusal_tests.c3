@@ -153,6 +153,24 @@ fn void a_hull_point_that_is_not_a_corner_is_refused() @test
 	// A dropped point half a millimetre under the apex lies within the tolerance of a corner that is another point's.
 	fixtures::CourseTexts beside = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump.replace(tmem, "[0.0, 0.3, 0.0]", "[0.0, 0.9995, 0.0]"));
 	refuses("a point beside the apex", beside, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them (points[4] is the corner");
+	// 0.05 mm under the apex is inside the pyramid and a point of its own, distinct in f32; it is no corner.
+	fixtures::CourseTexts under = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump.replace(tmem, "[0.0, 0.3, 0.0]", "[0.0, 0.99995, 0.0]"));
+	refuses("a point 0.05 mm under the apex", under, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them");
+}
+
+// The apex written twice, exactly, is one point and the hull is the pyramid's.
+fn void a_point_written_twice_is_one_point() @test
+{
+	String lump = "\"elements\": [\n    { \"id\": \"lump\", \"material\": \"dirt\", \"shape\": { \"kind\": \"hull\", \"points\": [[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]] }, \"position\": [5.0, 0.0, 5.0] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump);
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(texts, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim made;
+	content::Refusal refusal;
+	assert(sim::create(&tuning, &loaded, &made, &refusal), "%s", refusal.message());
+	made.destroy();
 }
 
 // The paving cannot be made: the refusal is the paving's, and no mesh was made, as none is before every region is paved.
