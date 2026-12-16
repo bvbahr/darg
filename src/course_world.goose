@@ -27,8 +27,12 @@ let MAX_START_SLOPE_DEGREES: f32 = 3.0;
 // region's mesh is given all the course's, so its triangles can name any.
 let MAX_MESH_MATERIALS = 255;
 
-// Builds the course's elements as static bodies and its targets as kinematic bodies at their first
-// pose onto `bodies`: one per element in order, then the targets. Each paved region (paving.goose) is
+// A static or kinematic body's shape gives it no mass, so its density is never used.
+let UNWEIGHED: f32 = 1.0;
+
+// Builds the course's elements as static bodies, its targets as kinematic bodies at their first
+// pose and its props as dynamic bodies at their authored pose onto `bodies`: one per element in order,
+// then the targets, then the props. Each paved region (paving.goose) is
 // one body, which all its elements share, named by its first; every other body is named by its
 // record's id. A surface's `user_material_id` is its material's index in the course, so a hit says
 // what it hit. The error is empty on success.
@@ -48,16 +52,34 @@ fn build(world: physics::World, c: const course::Course&, bodies: physics::Body[
             bodies.push(regions[p.region_of[i]]);
             continue;
         };
-        let body, err = body_of(world, c, e.id, e.shape, e.transform, physics::STATIC, e.material);
+        let body, err = body_of(world, c, e.id, e.shape, e.transform, physics::STATIC, e.material,
+                                  UNWEIGHED);
         guard err.len == 0 else { return refusal(c, e.origin, err); }
         bodies.push(body);
     }
     for t in c.targets {
-        let body, err = body_of(world, c, t.id, t.shape, course::start_pose(t), physics::KINEMATIC, t.material);
+        let body, err = body_of(world, c, t.id, t.shape, course::start_pose(t), physics::KINEMATIC,
+                                  t.material, UNWEIGHED);
         guard err.len == 0 else { return refusal(c, t.origin, err); }
         bodies.push(body);
     }
+    for p in c.props {
+        let density, density_err = prop_density(c, p);
+        guard density_err.len == 0 else { return refusal(c, p.origin, density_err); }
+        let body, err = body_of(world, c, p.id, p.shape, p.transform, physics::DYNAMIC, p.material, density);
+        guard err.len == 0 else { return refusal(c, p.origin, err); }
+        bodies.push(body);
+    }
     return "";
+}
+
+// The density that gives a prop its mass: the one it states, or its mass over the volume of its hull.
+fn prop_density(c: const course::Course&, p: course::Prop) -> f32, u8[] {
+    guard p.mass > 0.0 else { return p.density, ""; }
+    let hull = physics::create_hull(course::points(c, p.shape));
+    guard physics::is_valid(hull) else { return 0.0, physics::error(); }
+    defer physics::destroy(hull);
+    return p.mass / physics::compute_mass(hull, 1.0).mass, "";
 }
 
 // Builds the course into a world of its own and checks what only physics can tell. The error is
@@ -78,6 +100,11 @@ fn check(c: const course::Course&) -> u8[] {
         let err = check_corners(c, t.shape, bodies[c.elements.len + i]);
         guard err.len == 0 else { return str("course: ", course::place(c, t.origin), ".", err); }
     }
+    for i in c.props.len {
+        let p = c.props[i];
+        let err = check_corners(c, p.shape, bodies[c.elements.len + c.targets.len + i]);
+        guard err.len == 0 else { return str("course: ", course::place(c, p.origin), ".", err); }
+    }
     for s in c.starts {
         let err = check_start(world, c, s);
         guard err.len == 0 else { return str("course: ", course::place(c, s.origin), ": ", err); }
@@ -89,15 +116,17 @@ fn refusal(c: const course::Course&, origin: course::Origin, err: const u8[:]) -
     return str("course: ", course::place(c, origin), ".shape points do not form a solid hull: ", err);
 }
 
+// A body of one hull shape. Only a dynamic body weighs anything, by `density`.
 fn body_of(world: physics::World, c: const course::Course&, id: const u8[:], shape: course::Shape,
-           pose: physics::Transform, body_type: i32, material: i64) -> physics::Body, u8[] {
+           pose: physics::Transform, body_type: i32, material: i64, density: f32) -> physics::Body, u8[] {
     let hull = physics::create_hull(course::points(c, shape));
     guard physics::is_valid(hull) else { return physics::Body { 0 }, physics::error(); }
     defer physics::destroy(hull);
     let body = physics::create_body(world, physics::BodyDef { body_type: body_type, position: pose.p,
                                                               rotation: pose.q, .. });
     physics::set_name(body, id);
-    physics::create_hull_shape(body, physics::ShapeDef { material: surface(c, material), .. }, hull);
+    physics::create_hull_shape(body, physics::ShapeDef { material: surface(c, material), density: density, .. },
+                             hull);
     return body, "";
 }
 

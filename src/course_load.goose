@@ -27,6 +27,11 @@ let MAX_EXTENT = course::MAX_EXTENT;
 let MAX_BODIES = 2000;
 // The fastest anything on the course is scripted or started: twice road speed.
 let MAX_SPEED: f32 = 60.0;
+// What a prop weighs, given as a mass or a density: from a handful of grams to a car.
+let MIN_PROP_MASS:    f32 = 0.05;
+let MAX_PROP_MASS:    f32 = 5000.0;
+let MIN_PROP_DENSITY: f32 = 10.0;
+let MAX_PROP_DENSITY: f32 = 20000.0;
 let MAX_PARTS = 32;
 let MIN_HULL_POINTS = 4;
 let MAX_PROFILE_POINTS = 32;
@@ -82,6 +87,7 @@ fn clear(c: course::Course&) {
     c.markers.clear();
     c.starts.clear();
     c.targets.clear();
+    c.props.clear();
     c.points.clear();
 }
 
@@ -146,12 +152,14 @@ fn parse_root(root: json::Node&, c: course::Course&) {
 }
 
 fn parse_part(root: json::Node&, c: course::Course&, part: i64) {
-    content::only_keys(root, "", ["materials", "elements", "markers", "starts", "targets"]);
+    content::only_keys(root, "", ["materials", "elements", "markers", "starts", "targets", "props"]);
     each_record(root, "materials", part) { node, origin => parse_material(node, c, origin); };
     each_record(root, "elements", part) { node, origin => parse_element(node, c, origin); };
     each_record(root, "markers", part) { node, origin => parse_marker(node, c, origin); };
     each_record(root, "starts", part) { node, origin => parse_start(node, c, origin); };
     each_record(root, "targets", part) { node, origin => parse_target(node, c, origin); };
+    // A part with no props may leave the key out.
+    if json::member(root, "props") { each_record(root, "props", part) { node, origin => parse_prop(node, c, origin); }; }
 }
 
 // Calls `Parse(node, origin)` on each object of the array `key`, with the record's id in its origin.
@@ -302,6 +310,41 @@ fn parse_target(node: json::Node&, c: course::Course&, origin: course::Origin) {
     check_count(c);
     c.targets.push(course::Target { id: id, origin: origin, material_id: material, material: -1, shape: shape,
                                     path: path });
+}
+
+fn parse_prop(node: json::Node&, c: course::Course&, origin: course::Origin) {
+    let scope = scope_of(origin);
+    content::only_keys(node, scope, ["id", "material", "shape", "position", "rotation_deg", "repeat", "mass",
+                                     "density"]);
+    let id = parse_id(node, scope);
+    let material = bounded_text(node, scope, "material", 1, course::MAX_ID);
+    let shape = parse_shape(node, scope, c, false);
+    let base = placement(node, scope);
+    let count, step = parse_repeat(node, scope);
+    // Weight is a mass or a density, never both and never neither: with both, one would silently win.
+    let has_mass = present(node, "mass");
+    let has_density = present(node, "density");
+    guard has_mass != has_density else {
+        exception::throw(str(scope, "give exactly one of mass and density, got ",
+                             if has_mass { "both" } else { "neither" }));
+    }
+    let mass = if has_mass { within(node, scope, "mass", MIN_PROP_MASS, MAX_PROP_MASS) } else { 0.0 };
+    let density = if has_density { within(node, scope, "density", MIN_PROP_DENSITY, MAX_PROP_DENSITY) } else { 0.0 };
+    guard c.props.len + count <= course::MAX_PROPS else {
+        exception::throw(str(scope, "would make the course have more than ", course::MAX_PROPS, " props"));
+    }
+    for i in count {
+        let instance = instance_id(id, i, count);
+        let transform = physics::Transform { p: base.p + step * (i as f32), q: base.q };
+        check_body(c, scope, instance, shape, transform);
+        c.props.push(course::Prop { id: instance, origin: origin, material_id: material, material: -1,
+                                    shape: shape, transform: transform, mass: mass, density: density });
+    }
+}
+
+fn present(node: json::Node&, key: const u8[:]) -> bool {
+    guard json::member(node, key) else { return false; }
+    return true;
 }
 
 fn parse_mode(node: json::Node&, scope: const u8[:]) -> target::Mode {
@@ -461,7 +504,7 @@ fn check_body(c: course::Course&, scope: const u8[:], id: const u8[:], shape: co
     check_count(c);
 }
 
-// Elements, markers and targets share one namespace: they are all named in errors and overlays.
+// Elements, markers, targets and props share one namespace: they are all named in errors and overlays.
 fn check_unique(c: course::Course&, scope: const u8[:], id: const u8[:]) {
     for e in c.elements {
         if e.id == id { already_defined(c, scope, id, e.origin); }
@@ -472,11 +515,14 @@ fn check_unique(c: course::Course&, scope: const u8[:], id: const u8[:]) {
     for t in c.targets {
         if t.id == id { already_defined(c, scope, id, t.origin); }
     }
+    for p in c.props {
+        if p.id == id { already_defined(c, scope, id, p.origin); }
+    }
 }
 
 fn check_count(c: course::Course&) {
-    guard c.elements.len + c.markers.len + c.targets.len < MAX_BODIES else {
-        exception::throw(str("the course has more than ", MAX_BODIES, " elements, markers and targets"));
+    guard c.elements.len + c.markers.len + c.targets.len + c.props.len < MAX_BODIES else {
+        exception::throw(str("the course has more than ", MAX_BODIES, " elements, markers, targets and props"));
     }
 }
 
@@ -497,6 +543,9 @@ fn resolve(c: course::Course&) {
     }
     for i in c.targets.len {
         c.targets[i].material = material_index(c, c.targets[i].material_id, c.targets[i].origin);
+    }
+    for i in c.props.len {
+        c.props[i].material = material_index(c, c.props[i].material_id, c.props[i].origin);
     }
     guard c.starts.len > 0 else { exception::throw("course has no start"); }
     guard c.materials.len <= course_world::MAX_MESH_MATERIALS else {

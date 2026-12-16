@@ -26,6 +26,7 @@ import tests.look_tests;
 import tests.obstacle_tests;
 import tests.paving_tests;
 import tests.pose_tests;
+import tests.prop_tests;
 import tests.rest_tests;
 import tests.showroom_tests;
 import tests.sim_tests;
@@ -47,6 +48,7 @@ fn main() {
     course_world_tests::run();
     sim_tests::run();
     pose_tests::run();
+    prop_tests::run();
     input_tests::run();
     free_camera_tests::run();
     target_tests::run();
