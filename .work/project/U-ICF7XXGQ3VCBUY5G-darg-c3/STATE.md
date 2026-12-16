@@ -72,3 +72,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: paving ready after astra's 11th round, PR #60 in CI; S2 PR 5 fixing its review; W PR 2 coding
 - 2026-12-16 drive: PR 5 order test in astra re-review 2, W PR 2 fixing nine review findings, paving CI retry pending
 - 2026-12-16 drive: PR 5 ready as #61; PRs 60 and 61 blocked on Docker Hub pull auth failures, retry at 22:10; W PR 2 fixing re-review 1 (tub height, braking note)
+- 2026-12-16 drive: W PR 2 ready as #62 (CI held by Docker Hub); started W PR 3 (W0, W1) on c3-w-pr2 and S3 PR 4 (world) on c3-s3-paving
