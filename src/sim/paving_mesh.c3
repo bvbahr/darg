@@ -23,6 +23,9 @@ alias Triangle = int[<3>];
 const int NO_VERTEX = -1;
 const sz NONE = paving_slab::NONE;
 
+// A triangle faces upward, as ride surface, when its normal's vertical share is over this (a tenth of a degree).
+const float RIDE_SLOPE = 0.001f;
+
 faultdef NO_POINT;
 
 // A region's mesh, in the temporary allocator.
@@ -190,6 +193,26 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 			paving_join::keep_clear_of_hulls(slabs, e, emitted_triangles(mesh, first))!;
 		};
 	}
+	@pool()
+	{
+		paving_join::keep_ride_surface_clear(slabs, members[0].element, ride_triangles(mesh))!;
+	};
+}
+
+// The points, three to a triangle, of the mesh's upward-facing triangles: the surface a wheel can drive on.
+fn frame::Vec3[] ride_triangles(Mesh* mesh)
+{
+	List{frame::Vec3} points;
+	points.tinit();
+	foreach (t : mesh.triangles)
+	{
+		frame::Vec3 normal = (mesh.vertices[t.y] - mesh.vertices[t.x]).cross(mesh.vertices[t.z] - mesh.vertices[t.x]);
+		if (!(normal.y > normal.length() * RIDE_SLOPE)) continue;
+		points.push(mesh.vertices[t.x]);
+		points.push(mesh.vertices[t.y]);
+		points.push(mesh.vertices[t.z]);
+	}
+	return points.array_view();
 }
 
 // The points, three to a triangle, of the triangles of the mesh from `first` on: exactly those emitted for a profile.

@@ -274,10 +274,11 @@ fn bool comes_near(frame::Vec3[] profile, frame::Vec3[] slab)
 }
 
 // A slab that is no region's holds the profile whose emitted `triangles` (three points to each) these are up only if every
-// vertex is inside the slab's four side planes and above its floor's plane, and no upward-facing triangle has a vertex
-// below its top face's plane: the box is convex, so the profile then lies in its side-and-floor prism and its top stays
-// under the ride surface, and whatever of the profile is buried in it harms neither. Any other contact with a paved
-// region is a hull against a mesh. All of it is plane tests taken from the slab's own oriented box, to within SAME_POINT.
+// vertex is inside the slab's four side planes and above its floor's plane: the box is convex, so the profile then lies in
+// its side-and-floor prism, and whatever of it is buried there harms nothing. That it does not come up through the ride
+// surface is no part of this: `keep_ride_surface_clear` holds every slab of none to that, support or not. Any other
+// contact with a paved region is a hull against a mesh. All of it is plane tests from the slab's own oriented box, to
+// within SAME_POINT.
 fn bool supports(Slab* slab, frame::Vec3[] triangles)
 {
 	frame::Vec3 up = (slab.corners[1] - slab.corners[0]).cross(slab.corners[2] - slab.corners[1]);
@@ -286,16 +287,30 @@ fn bool supports(Slab* slab, frame::Vec3[] triangles)
 	{
 		if (!inside_sides(slab, p) || (p - slab.bottoms[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
 	}
-	for (sz k = 0; k + 2 < (sz)triangles.len; k += 3)
-	{
-		frame::Vec3 normal = (triangles[k + 1] - triangles[k]).cross(triangles[k + 2] - triangles[k]);
-		if (!(normal.dot(up) > 0.0f)) continue;
-		for (sz m = k; m < k + 3; m++)
-		{
-			if ((triangles[m] - slab.corners[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
-		}
-	}
 	return true;
+}
+
+// No slab of none is entered by the ride surface of the region whose first member is element `region`: `ride` holds the upward-facing
+// triangles of the region's finished mesh, joined profiles included (three points to each), and a slab that any of them
+// enters by more than SAME_POINT rises through what a wheel drives on, whether it holds a profile up or not. A slab
+// under the region, touching only its bottoms and walls, is no part of this.
+fn void? keep_ride_surface_clear(Slabs* slabs, sz region, frame::Vec3[] ride)
+{
+	for (sz s = 0; s < (sz)slabs.slabs.len; s++)
+	{
+		if (slabs.size_of(slabs.root(s)) > 1) continue;
+		@pool()
+		{
+			Slab* slab = &slabs.slabs[s];
+			frame::Vec3[] box = slab.solid();
+			if (!comes_near(ride, box)) continue;
+			for (sz k = 0; k + 2 < (sz)ride.len; k += 3)
+			{
+				if (paving_geometry::triangle_apart_from_box(ride[k], ride[k + 1], ride[k + 2], box, -paving_geometry::SAME_POINT)) continue;
+				return slabs.refuse_element(slab.element, "rises through the ride surface of the paved region of \"%s\"", slabs.id_of(region))~;
+			}
+		};
+	}
 }
 
 // The point `p` is on the inner side of each of the slab's four side planes, each through a top edge and the bottom
