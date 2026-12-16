@@ -239,12 +239,69 @@ fn void drawn_hull_corners_are_the_worlds_on_the_shipped_course() @test
 	every_drawn_hull_corner_is_the_worlds("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
 }
 
-// Every triangle of every paved region, up, down or aside, is a surface of the world: a ray along its inward normal
-// from half a metre out on its outward side meets the region's mesh at the triangle's middle, facing the way it does,
-// on a triangle of the same material whose friction is the course's record of it; or another element stands between.
-const float PROBE_STANDOFF = 0.5f;
-fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts, String start)
+// The nearest hit of one shape by a ray, whatever else the ray passes through.
+struct MeshHit
 {
+	bool found;
+	frame::Vec3 point;
+	frame::Vec3 normal;
+	ulong material;
+	float fraction;
+}
+
+struct ShapeQuery
+{
+	MeshHit hit;
+	ShapeId wanted;
+}
+
+// Ignores every shape but the wanted one, and clips the ray to each hit of it, so the last is the nearest.
+fn float keep_the_shape(ShapeId shape, physics::Pos point, physics::Vec3 normal, float fraction, ulong material, CInt triangle, CInt child, void* context)
+{
+	ShapeQuery* query = context;
+	if (shape.index1 != query.wanted.index1) return -1.0f;
+	query.hit = { true, { point.x, point.y, point.z }, { normal.x, normal.y, normal.z }, material, fraction };
+	return fraction;
+}
+
+fn MeshHit cast_at_shape(WorldId world, ShapeId shape, frame::Vec3 from, frame::Vec3 along)
+{
+	ShapeQuery query = { .wanted = shape };
+	physics::world_cast_ray(world, { from.x, from.y, from.z }, { along.x, along.y, along.z }, solid::seeing(solid::ELEMENT), &keep_the_shape, &query);
+	return query.hit;
+}
+
+// Every triangle of every paved region, up, down or aside, is a surface of the world: a ray along its inward normal
+// from just outside it meets the region's own mesh at the triangle's middle, facing the way it does, on a triangle
+// of the same material whose friction is the course's record of it. Every triangle is checked, none skipped.
+const float[3] PROBE_STANDOFFS = { 0.01f, 0.002f, 0.0004f };
+struct Covering
+{
+	ShapeId own;
+	bool found;
+}
+
+fn bool other_shape(ShapeId shape, void* context)
+{
+	Covering* covering = context;
+	if (shape.index1 != covering.own.index1) covering.found = true;
+	return true;
+}
+
+// Whether a point is inside an element of the world other than `own`.
+fn bool covered_by_another(WorldId world, ShapeId own, frame::Vec3 at)
+{
+	Covering covering = { .own = own };
+	physics::Vec3[1] point = { { 0.0f, 0.0f, 0.0f } };
+	ShapeProxy proxy = { .points = &point, .count = 1, .radius = 0.0f };
+	physics::world_overlap_shape(world, { at.x, at.y, at.z }, &proxy, solid::seeing(solid::ELEMENT), &other_shape, &covering);
+	return covering.found;
+}
+
+// Probes every triangle; returns how many had their probe point inside another element, which are probed all the same.
+fn int every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts, String start)
+{
+	int shadowed = 0;
 	Scene scene;
 	scene.open(texts, start);
 	defer scene.close();
@@ -256,7 +313,6 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 	int faces_up = 0;
 	int faces_down = 0;
 	int faces_aside = 0;
-	int covered = 0;
 	int highest_material = 0;
 	foreach (r, region : paved.regions)
 	{
@@ -270,28 +326,26 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 			frame::Vec3 c = vertices[triangle.z];
 			frame::Vec3 normal = (b - a).cross(c - a);
 			float length = normal.length();
-			if (length == 0.0f) continue;
+			assert(length > 0.0f, "%s: triangle %d of region %d has no area", name, t, r);
 			normal = normal / length;
 			frame::Vec3 middle = (a + b + c) / 3.0f;
-			// From the triangle's outward side, whichever way it faces, along its normal.
-			frame::Vec3 from = middle + normal * PROBE_STANDOFF;
-			frame::Vec3 toward = normal * -(2.0f * PROBE_STANDOFF);
-			RayResult hit = physics::world_cast_ray_closest(scene.sim.world, { from.x, from.y, from.z }, { toward.x, toward.y, toward.z }, solid::seeing(solid::ELEMENT));
-			assert(hit.hit, "%s: a ray at triangle %d of region %d meets nothing", name, t, r);
-			frame::Vec3 at = { hit.point.x, hit.point.y, hit.point.z };
-			if (hit.shape_id.index1 != made.shape.index1)
+			// From the triangle's outward side, whichever way it faces, along its normal, at the region's mesh alone
+			// (another element's shape is ignored, so one standing between the probe and the triangle hides nothing).
+			// A face of the same mesh in the way, as at a sliver's acute corner, is passed by a probe closer in.
+			if (covered_by_another(scene.sim.world, made.shape, middle + normal * PROBE_STANDOFFS[0])) shadowed++;
+			MeshHit hit;
+			foreach (standoff : PROBE_STANDOFFS)
 			{
-				// Covered by another element, which then must stand between the probe and the triangle.
-				assert((at - from).length() < PROBE_STANDOFF - PLANE_TOLERANCE, "%s: triangle %d of region %d has a surface behind it that is not in front", name, t, r);
-				covered++;
-				continue;
+				hit = cast_at_shape(scene.sim.world, made.shape, middle + normal * standoff, normal * -(2.0f * standoff));
+				if (hit.found && (hit.point - middle).length() < PLANE_TOLERANCE) break;
 			}
+			assert(hit.found, "%s: a ray at triangle %d of region %d meets nothing of its mesh", name, t, r);
+			frame::Vec3 at = hit.point;
 			assert(math::abs((at - middle).dot(normal)) < PLANE_TOLERANCE, "%s: the ray meets triangle %d of region %d off its plane", name, t, r);
 			assert((at - middle).length() < PLANE_TOLERANCE, "%s: the ray meets triangle %d of region %d away from its middle", name, t, r);
-			frame::Vec3 hit_normal = { hit.normal.x, hit.normal.y, hit.normal.z };
-			assert(hit_normal.dot(normal) > 0.999f, "%s: triangle %d of region %d faces another way", name, t, r);
-			assert(hit.user_material_id == (ulong)materials[t], "%s: triangle %d of region %d is of material %d, the world says %d", name, t, r, materials[t], hit.user_material_id);
-			SurfaceMaterial surface = physics::shape_get_mesh_surface_material(made.shape, (CInt)hit.user_material_id);
+			assert(hit.normal.dot(normal) > 0.999f, "%s: triangle %d of region %d faces another way", name, t, r);
+			assert(hit.material == (ulong)materials[t], "%s: triangle %d of region %d is of material %d, the world says %d", name, t, r, materials[t], hit.material);
+			SurfaceMaterial surface = physics::shape_get_mesh_surface_material(made.shape, (CInt)hit.material);
 			assert(surface.friction == scene.course.materials[(sz)materials[t]].friction, "%s: triangle %d of region %d has friction %g", name, t, r, surface.friction);
 			assert(surface.user_material_id == (ulong)materials[t]);
 			highest_material = math::max(highest_material, (int)materials[t]);
@@ -309,19 +363,24 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 			}
 		}
 	}
-	assert(faces_up > 0 && faces_down > 0
-		&& faces_aside > 0, "%s: %d triangles up, %d down and %d aside were probed uncovered, all three kinds are wanted (%d covered)", name, faces_up, faces_down, faces_aside, covered);
+	int paved_triangles = 0;
+	foreach (region : paved.regions) paved_triangles += (int)paved.triangles_of(region).len;
+	assert(faces_up + faces_down + faces_aside == paved_triangles, "%s: %d of the %d paved triangles were probed", name, faces_up + faces_down + faces_aside, paved_triangles);
+	assert(faces_up > 0 && faces_down > 0 && faces_aside > 0, "%s: %d triangles up, %d down and %d aside were probed, all three kinds are wanted", name, faces_up, faces_down, faces_aside);
 	assert(highest_material > 0, "%s: only material 0 was seen, so the material index is not held", name);
+	return shadowed;
 }
 
 fn void paving_triangles_are_probed_on_the_lanes() @test
 {
-	every_paving_triangle_is_probed("lanes", fixtures::lanes_course_texts(), "run_up");
+	int shadowed = every_paving_triangle_is_probed("lanes", fixtures::lanes_course_texts(), "run_up");
+	assert(shadowed > 0, "no triangle lay inside another element (the slabs' undersides lie in the base), so the test holds nothing of those");
 }
 
 fn void paving_triangles_are_probed_on_the_shipped_course() @test
 {
-	every_paving_triangle_is_probed("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
+	int shadowed = every_paving_triangle_is_probed("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
+	assert(shadowed > 0, "no triangle lay inside another element, so the test holds nothing of those");
 }
 
 // The ground the base element spans, from its authored points and where it stands (the base is not turned).
