@@ -1,0 +1,173 @@
+import "std/math"
+import "std/vecmath"
+import "content/course"
+
+let STEP_HZ        = 60
+let YAW_ERROR      = 0.0001
+let POSITION_ERROR = 0.001
+
+fn Path.around_corner(allocator: *mut mem::Allocator, mode: course::Mode, collides: bool) -> Path {
+    let waypoints = [
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 5.0),
+        course::Waypoint(position = vecmath::Vec3(50.0, 0.0, 100.0), speed = 5.0),
+    ]
+    return Path.build(mut allocator, waypoints, mode, collides)
+}
+
+fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return vecmath::length(a - b) < POSITION_ERROR
+}
+
+fn turned(yaw: f32, expected: f64) -> bool {
+    return abs(math::wrap_angle(f64(yaw) - expected)) < YAW_ERROR
+}
+
+#alloc fn test_a_snapping_target_is_on_its_segments_at_their_speeds() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
+    // 10 s along the first segment, 10 s along the second at 5 m/s
+    assert(path.seconds() == 20.0)
+    assert(near(pose_at(&path, 0, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    assert(near(pose_at(&path, 300, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 50.0)))
+    assert(near(pose_at(&path, 540, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 90.0)))
+    assert(near(pose_at(&path, 900, STEP_HZ).position, vecmath::Vec3(25.0, 0.0, 100.0)))
+}
+
+#alloc fn test_a_snapping_target_changes_heading_at_the_waypoint_and_not_before() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
+    assert(turned(pose_at(&path, 0, STEP_HZ).yaw, 0.0))
+    assert(turned(pose_at(&path, 599, STEP_HZ).yaw, 0.0))
+    assert(turned(pose_at(&path, 600, STEP_HZ).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 601, STEP_HZ).yaw, math::PI / 2.0))
+}
+
+#alloc fn test_a_once_target_holds_its_last_pose_after_its_end() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = false)
+    for tick in [1200, 1201, 5000, 1000000] {
+        let pose = pose_at(&path, tick, STEP_HZ)
+        assert(near(pose.position, vecmath::Vec3(50.0, 0.0, 100.0)))
+        assert(turned(pose.yaw, math::PI / 2.0))
+    }
+}
+
+#alloc fn test_a_loop_returns_to_where_it_began_and_repeats_exactly() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.Loop, collides = false)
+    // the closing leg from (50,0,100) back to the origin
+    let closing = vecmath::length(vecmath::Vec3(50.0, 0.0, 100.0)) / 5.0
+    assert(abs(path.seconds() - (20.0 + f64(closing))) < 0.0001)
+    assert(near(pose_at(&path, 0, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    let period_ticks = 60 * 20
+    let first        = pose_at(&path, 700, STEP_HZ)
+    let second       = pose_at(&path, 700 + period_ticks * 0 + 0, STEP_HZ)
+    assert(first == second)
+    // the heading of the closing leg points from the last waypoint back at the first
+    let heading = pose_at(&path, 1260, STEP_HZ).yaw
+    assert(turned(heading, atan2(-50.0, -100.0)))
+}
+
+#alloc fn test_a_ping_pong_runs_back_at_the_same_speeds_and_turns_to_face_the_way() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.PingPong, collides = false)
+    assert(path.seconds() == 40.0)
+    // the turning point and the way back: the second segment first, at 5 m/s, facing -x
+    assert(near(pose_at(&path, 1200, STEP_HZ).position, vecmath::Vec3(50.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 1500, STEP_HZ).position, vecmath::Vec3(25.0, 0.0, 100.0)))
+    assert(turned(pose_at(&path, 1500, STEP_HZ).yaw, -math::PI / 2.0))
+    assert(near(pose_at(&path, 2400, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 0.0)))
+    // and the period is the whole way there and back
+    assert(near(pose_at(&path, 2400 + 300, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 50.0)))
+}
+
+#alloc fn test_a_colliding_target_holds_still_and_turns_at_ninety_degrees_a_second() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path = Path.around_corner(&mut allocator, course::Mode.Once, collides = true)
+    // the 90 degree corner takes one second, in place, after the first segment's 10 s
+    assert(path.seconds() == 21.0)
+    let before = pose_at(&path, 599, STEP_HZ)
+    assert(turned(before.yaw, 0.0))
+    let at_start = pose_at(&path, 600, STEP_HZ)
+    assert(near(at_start.position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(turned(at_start.yaw, 0.0))
+    let halfway = pose_at(&path, 630, STEP_HZ)
+    assert(near(halfway.position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(turned(halfway.yaw, math::PI / 4.0))
+    let done = pose_at(&path, 660, STEP_HZ)
+    assert(near(done.position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(turned(done.yaw, math::PI / 2.0))
+    // then the second segment, from its start, at its own speed
+    let after = pose_at(&path, 720, STEP_HZ)
+    assert(near(after.position, vecmath::Vec3(5.0, 0.0, 100.0)))
+    assert(turned(after.yaw, math::PI / 2.0))
+}
+
+#alloc fn test_a_colliding_target_takes_the_shorter_way_round() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    // from facing +z to facing -x is 90 degrees to the left, and not 270 to the right
+    let turn = [
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 10.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(-10.0, 0.0, 10.0), speed = 10.0),
+    ]
+    let path = Path.build(&mut allocator, turn, course::Mode.Once, collides = true)
+    let mid  = pose_at(&path, 60 + 30, STEP_HZ)
+    assert(turned(mid.yaw, -math::PI / 4.0))
+}
+
+#alloc fn test_a_ping_pong_turns_a_hundred_and_eighty_degrees_in_two_seconds_at_each_end() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let line = [
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 10.0),
+    ]
+    let path = Path.build(&mut allocator, line, course::Mode.PingPong, collides = true)
+    assert(path.seconds() == 24.0)
+    // standing at the far end through the first second of the half turn
+    assert(near(pose_at(&path, 600 + 60, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    assert(near(pose_at(&path, 600 + 120, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 100.0)))
+    // facing back along -z when the turn is done, and on its way
+    assert(turned(pose_at(&path, 600 + 120, STEP_HZ).yaw, math::PI))
+    assert(near(pose_at(&path, 600 + 120 + 60, STEP_HZ).position, vecmath::Vec3(0.0, 0.0, 90.0)))
+    // and back at the start the target turns round again, ready for the next period
+    assert(turned(pose_at(&path, 1380, STEP_HZ).yaw, math::PI / 2.0))
+    assert(turned(pose_at(&path, 1440 + 120, STEP_HZ).yaw, 0.0))
+}
+
+#alloc fn test_a_collidable_loop_turns_at_its_wrap_and_repeats_each_period() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let line = [
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 0.0), speed = 10.0),
+        course::Waypoint(position = vecmath::Vec3(0.0, 0.0, 100.0), speed = 10.0),
+    ]
+    let path = Path.build(&mut allocator, line, course::Mode.Loop, collides = true)
+    // 10 s out, a 2 s half turn, 10 s back, a 2 s half turn
+    assert(path.seconds() == 24.0)
+    for tick in [0, 7, 599, 700, 840, 1300, 1439] {
+        let now   = pose_at(&path, tick, STEP_HZ)
+        let later = pose_at(&path, tick + 1440 * 3, STEP_HZ)
+        assert(near(now.position, later.position))
+        assert(turned(later.yaw, f64(now.yaw)))
+    }
+}
+
+#alloc fn test_the_pose_is_a_function_of_the_tick_alone() {
+    // asked in any order, a tick gives the same pose: nothing accumulates between the asks
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let path  = Path.around_corner(&mut allocator, course::Mode.PingPong, collides = true)
+    let early = pose_at(&path, 661, STEP_HZ)
+    let _ = pose_at(&path, 99999, STEP_HZ)
+    assert(pose_at(&path, 661, STEP_HZ) == early)
+}

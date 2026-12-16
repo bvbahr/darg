@@ -1,0 +1,133 @@
+// Where a scripted target is, as a pure function of the step count. A target takes no command and reads no clock:
+// its pose at step n is a closed form of n, never a sum of steps, so a replay of nothing reproduces it exactly
+// and it cannot drift.
+//
+// The orientation policy follows from what a physics step can do with a kinematic body. Box3D moves one toward a
+// target pose by a velocity it derives from the difference of the two rotations, exact only for small angles, and
+// clamps a step's rotation to 45 degrees, so a 90 degree turn in one step is neither reached nor what a struck
+// body should feel. A target that cannot collide has its pose set outright, and its heading snaps to the next
+// segment at a waypoint. A target that can collide holds its position at a waypoint and turns in place at
+// TARGET_TURN_RATE, the shorter way, before the next segment starts; the turn is part of the path's timeline.
+import "std/math"
+import "std/vecmath"
+import "content/course"
+import "sim/pose"
+
+// How fast a collidable target turns at a waypoint, in degrees a second: 1.5 degrees a step at 60 Hz, far inside
+// the solver's clamp and the range where its small-angle velocity is exact.
+pub let TARGET_TURN_RATE_DEG = 90.0
+
+// A turn shorter than this, in radians, is none: the path goes on straight.
+let TURN_LEAST = 0.000000001
+
+// One stretch of a path: a move along a segment, or a turn in place at a waypoint. Angles are radians about +y
+// and times seconds, in f64, so a long path's timeline keeps its precision.
+enum Stage {
+    Move { start: vecmath::Vec3, finish: vecmath::Vec3, yaw: f64, seconds: f64 },
+    Turn { at: vecmath::Vec3, from_yaw: f64, turn: f64, seconds: f64 },
+}
+
+// A target's path, built once from its waypoints.
+pub struct Path {
+    stages: Array[Stage],
+    period: f64,   // seconds the stages take, once round
+    mode:   course::Mode,
+}
+
+// The path of a target through `waypoints`, in `mode`, which turns in place at each waypoint if `collides`.
+// A loop and a ping-pong turn at the end of a round as well, back to where it began.
+pub fn Path.build(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode, collides: bool) -> Path {
+    let legs = legs_of(mut allocator, waypoints, mode)
+    let mut stages = Array[Stage].with_cap(mut allocator, 2 * legs.len() + 1)
+    let mut period = 0.0
+    for i, leg in legs {
+        if collides and i > 0 {
+            add_turn(&mut stages, mut allocator, legs[i - 1].yaw, leg)
+        }
+        mut stages.push(mut allocator, Stage.Move(start = leg.start, finish = leg.finish, yaw = leg.yaw, seconds = leg.seconds))
+    }
+    if collides and mode != course::Mode.Once {
+        add_turn(&mut stages, mut allocator, legs[legs.len() - 1].yaw, legs[0])
+    }
+    for stage in stages {
+        set period += seconds_of(stage)
+    }
+    return Path(stages = stages, period = period, mode = mode)
+}
+
+// The pose of the target at step `tick` of a simulation stepping `step_hz` times a second.
+pub fn pose_at(path: *Path, tick: int, step_hz: int) -> pose::Pose {
+    let time = f64(tick) / f64(step_hz)
+    let mut left = if path.mode == course::Mode.Once then min(time, path.period) else fmod(time, path.period)
+    for stage in path.stages {
+        if left < seconds_of(stage) {
+            return sample(stage, left / seconds_of(stage))
+        }
+        set left -= seconds_of(stage)
+    }
+    return sample(path.stages[path.stages.len() - 1], 1.0)
+}
+
+// How long one trip round the path takes, in seconds: a once path's whole length, and a loop's or a ping-pong's
+// period.
+pub fn seconds(path: *Path) -> f64 {
+    return path.period
+}
+
+// One segment travelled: where it goes, which way that faces, and how long it takes.
+struct Leg {
+    start:   vecmath::Vec3,
+    finish:  vecmath::Vec3,
+    yaw:     f64,
+    seconds: f64,
+}
+
+// The segments in the order they are travelled: forward through the waypoints, then for a loop the one from the
+// last back to the first, for a ping-pong the same segments backwards at the same speeds.
+fn legs_of(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode) -> Array[Leg] {
+    let mut legs = Array[Leg].with_cap(mut allocator, 2 * waypoints.len())
+    for i in 0..(waypoints.len() - 1) {
+        mut legs.push(mut allocator, Leg.between(waypoints[i].position, waypoints[i + 1].position, waypoints[i].speed))
+    }
+    if mode == course::Mode.Loop {
+        let last = waypoints.len() - 1
+        mut legs.push(mut allocator, Leg.between(waypoints[last].position, waypoints[0].position, waypoints[last].speed))
+    }
+    if mode == course::Mode.PingPong {
+        let forward = legs.len()
+        for i in 0..forward {
+            let back = legs[forward - 1 - i]
+            mut legs.push(mut allocator, Leg(start = back.finish, finish = back.start, yaw = back.yaw + math::PI, seconds = back.seconds))
+        }
+    }
+    return legs
+}
+
+fn Leg.between(start: vecmath::Vec3, finish: vecmath::Vec3, speed: f32) -> Leg {
+    let along = finish - start
+    return Leg(start = start, finish = finish, yaw = atan2(f64(along.x), f64(along.z)), seconds = f64(vecmath::length(along)) / f64(speed))
+}
+
+// Adds the turn in place from heading `from_yaw` to the heading of `next` at its start, the shorter way, unless
+// they are the same heading.
+fn add_turn(stages: *mut Array[Stage], allocator: *mut mem::Allocator, from_yaw: f64, next: Leg) {
+    let turn = math::wrap_angle(next.yaw - from_yaw)
+    if abs(turn) >= TURN_LEAST {
+        mut stages.push(mut allocator, Stage.Turn(at = next.start, from_yaw = from_yaw, turn = turn, seconds = abs(turn) / math::deg_to_rad(TARGET_TURN_RATE_DEG)))
+    }
+}
+
+fn seconds_of(stage: Stage) -> f64 {
+    return if stage as Stage.{
+        Move => stage.seconds
+        Turn => stage.seconds
+    }
+}
+
+// The pose `fraction`, from 0 to 1, of the way through a stage.
+fn sample(stage: Stage, fraction: f64) -> pose::Pose {
+    return if stage as Stage.{
+        Move => pose::Pose(position = vecmath::lerp(stage.start, stage.finish, f32(fraction)), yaw = f32(stage.yaw))
+        Turn => pose::Pose(position = stage.at, yaw = f32(stage.from_yaw + (stage.turn * fraction)))
+    }
+}
