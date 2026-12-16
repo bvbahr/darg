@@ -239,10 +239,10 @@ fn test_the_default_view_is_the_chase_camera() {
         course_fixture::start(&mut allocator, "second", 5.0, 0.0, 0.0, 90.0),
     ])
     let drive = scene::Drive(vehicle = "classic_4x4", start = "second")
-    assert(start_of(&course, none, drive) == some(1), "the scene's start is where a run without -start begins")
-    assert(start_of(&course, some("first"), drive) == some(0), "-start overrides the scene's")
-    assert(start_of(&course, some("third"), drive) == none)
-    assert(start_of(&course, none, scene::Drive(vehicle = "classic_4x4", start = "third")) == none)
+    assert(session::start_of(&course, none, drive) == some(1), "the scene's start is where a run without -start begins")
+    assert(session::start_of(&course, some("first"), drive) == some(0), "-start overrides the scene's")
+    assert(session::start_of(&course, some("third"), drive) == none)
+    assert(session::start_of(&course, none, scene::Drive(vehicle = "classic_4x4", start = "third")) == none)
 }
 
 // The command line is read into the options a run starts with: -start names the start the 4x4 is put at, which the
@@ -253,6 +253,11 @@ fn test_the_default_view_is_the_chase_camera() {
     let mut allocator = mut arena.allocator()
     let plain = Options.read(&mut allocator, []) orelse err { panic(err.said) }
     assert(plain.start == none and plain.script == none and (plain.opening as Opening.Chase))
+    assert(plain.tuning_override == none and not plain.print_tuning, "nothing asked overrides nothing and prints nothing")
+    let tuned = Options.read(&mut allocator, ["-tuning-override", "tune.json", "-print-tuning"]) orelse err {
+        panic(err.said)
+    }
+    assert(tuned.tuning_override == some("tune.json") and tuned.print_tuning)
     let asked = Options.read(&mut allocator, ["-start", "s5b_kerbs_slow", "-frames", "3", "-throttle", "1", "-handbrake", "1"]) orelse err {
         panic(err.said)
     }
@@ -261,7 +266,7 @@ fn test_the_default_view_is_the_chase_camera() {
     assert(script.frames == 3 and script.command.throttle == 1.0 and script.command.handbrake == 1.0 and script.command.brake == 0.0)
     let course = course_fixture::course_of(&mut allocator, [], [course_fixture::start(&mut allocator, "first", 0.0, 0.0, 0.0, 0.0)])
     let drive  = scene::Drive(vehicle = "classic_4x4", start = "first")
-    assert(start_of(&course, asked.start, drive) == none, "a start the course does not have is refused")
+    assert(session::start_of(&course, asked.start, drive) == none, "a start the course does not have is refused")
     let _ = Options.read(&mut allocator, ["-handbreak", "1"]) orelse err {
         assert(err.status == 2, err.said)
         return
@@ -348,7 +353,7 @@ let CAR_SHARE_MOST  = 0.15
             panic("${err}")
         }
     }
-    let started  = start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
+    let started  = session::start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
     let settings = content.settings
     let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
     let mut bodies      = mut world_arena.allocator()

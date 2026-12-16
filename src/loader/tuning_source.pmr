@@ -101,6 +101,14 @@ pub fn Source.of(folder: Str) -> Source {
     return Source(folder = folder, over = none)
 }
 
+// The content in `folder` with the override in the file `file` laid on it, if there is one.
+// cost: the override's text and parse, within reader::read_bytes() in allocator
+pub fn Source.open(allocator: *mut mem::Allocator, folder: Str, file: ?Str) -> Source | OverrideError {
+    let path = file orelse return Source.of(folder)
+    let over = Override.read(mut allocator, path) orelse return
+    return Source(folder = folder, over = some(over))
+}
+
 // The text of `document`, a path under the content folder: the file, or, where the override has the document,
 // the file's JSON with the override merged in, written as compact JSON.
 // cost: the file's text, and where it is overridden twice its parse and the merged text, in allocator

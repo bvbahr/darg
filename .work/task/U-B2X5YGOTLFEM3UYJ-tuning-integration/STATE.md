@@ -31,6 +31,7 @@ TODO: what is already true, what must stay true, resources available.
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - criterion 1/2: override through world construction: test_an_overridden_surface_is_the_friction_a_slider_slides_on (ice 0.2 and dirt 0.5, within 10% of v2/2fg and not of the file's figure); loader-level and refusal tests in loader/tuning_source_test and course_files_test; mutation (override ignored) fails the slide and the document tests; mise run test 923 passed
+- assets/session_test: reset reloads then recovers at rest and restart reloads then launches at 16.7 m/s on s5a_cruise_60 (new lock 0.45, ice 0.2 read back); refusals at a loader's value, unknown key, unknown surface id, unknown binding name, unknown start, changed vehicle, unbuildable world leave pose, speed, ticks, bindings, tuning unchanged; target-count change refused; generation holds 2x the shipped world. mise run test: 929 passed, 0 failed. Mutations: refusal keeping the press fails the refusal test; success dropping the press fails both pairing tests.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -39,9 +40,11 @@ TODO: what is already true, what must stay true, resources available.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] Decisions: materials.json removed outright (DESIGN said tyre stays); reload refuses a changed vehicle or target count because the GL stage is built once; generation arenas are fixed-size because arenas cannot be destroyed. Learnings: a file named like its directory makes the directory a module; a local fn named like a method is picked by UFCS and recurses; a test file cannot import a module that imports its own module.
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 removed content/materials.json: its surfaces map repeated the course's materials and its tyre the typed vehicle's (D-7RVAN5YMEFSG4HGJ); one source for each surface figure
 - 2026-12-16 tuning_source: the content folder with -tuning-override laid on the documents DESIGN s3 names (plus course/surfaces.json); Content moved to loader/content_files, loaders read through the source
+- 2026-12-16 Reload as a transaction (drive/session): a reset or restart builds the next generation (documents, override, bindings, course, rig, world, car) beside the live one and swaps only when whole; each refusal stage leaves the old world, car, bindings and content, and names the document and path. -tuning-override and -print-tuning wired into Options and main.

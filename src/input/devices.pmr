@@ -17,6 +17,13 @@ pub error UnknownName {
     name:   Str,
 }
 
+// Says the document and the path in it: `controls: keys.forward names "Nope", which SDL has no input called`.
+pub #impl(core::fmt) fn format(err: UnknownName, w: *mut string::Writer) {
+    let camera = err.action.starts_with("camera ")
+    let path   = if camera then err.action.trim_prefix("camera ") else err.action
+    write(mut w, "${if camera then "free_camera" else "controls"}: ${path} names \"${err.name}\", which SDL has no input called")
+}
+
 // What the person at the devices asked for since the last pump.
 pub enum Wish {
     Play,
@@ -200,6 +207,12 @@ pub #alloc fn Devices.open(allocator: *mut mem::Allocator, bound: Bound) -> own 
         return sdl3::OpenFailed(reason = sdl3::error_str(mut allocator))
     }
     return Devices(bound = bound, pad = none, since = NOTHING_SINCE, pending = bindings::NO_PRESSES, looking = false, held = false, wheel = 0.0)
+}
+
+// Takes the names the content binds now, which a reload resolved whole before it let go of the old ones. What the devices
+// hold, the gamepad in use and the presses waiting are not the names' and stay.
+pub fn rebind(devices: *mut Devices, bound: Bound) {
+    set devices.bound = bound
 }
 
 // Drains SDL's events: opens a gamepad plugged in while none is in use, moves to another when the one in use is
