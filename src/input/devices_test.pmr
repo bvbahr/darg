@@ -43,6 +43,16 @@ fn release(pad: VirtualPad, button: i32) {
     assert(#unsafe sdl3::set_joystick_virtual_button(pad.joystick, button, false))
 }
 
+// Queues the press of the key `scancode` as SDL would deliver it, held down again by its auto-repeat when `repeat`.
+// SDL_KeyboardEvent as 64-bit words: type; timestamp; window and which; scancode and key; mod, raw, down, repeat.
+#alloc fn push_key(scancode: i32, repeat: bool) {
+    let mut event = sdl3::Event.new()
+    set event.raw[0] = u64(sdl3::EVENT_KEY_DOWN)
+    set event.raw[3] = u64(u32(scancode))
+    set event.raw[4] = (u64(1) << 32) | (if repeat then u64(1) << 40 else u64(0))
+    assert(#alloc #unsafe sdl3::push_event(&mut event))
+}
+
 fn unplug(pad: VirtualPad) {
     #unsafe sdl3::close_joystick(pad.joystick)
     assert(#unsafe sdl3::detach_virtual_joystick(pad.id))
@@ -148,6 +158,46 @@ fn unplug(pad: VirtualPad) {
     close(own inputs)
 }
 
+// The keyboard's reset, restart, overlay and recentre presses are noted as the pad's are: the reset and the restart
+// kept until one step takes each, the overlay and the recentre for the frame they were pressed in only, and a key
+// held down into auto-repeat counted once.
+#alloc fn test_the_keyboard_presses_are_noted_and_cleared() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena), free_camera::FreeCamera.valid(&mut arena)) orelse err {
+        panic("${err}")
+    }
+    let own inputs = #alloc Devices.open(&mut allocator, bound) orelse err { panic(err.reason) }
+
+    #alloc push_key(sdl3::SCANCODE_R,  repeat = false)
+    #alloc push_key(sdl3::SCANCODE_F1, repeat = false)
+    #alloc push_key(sdl3::SCANCODE_C,  repeat = false)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(inputs.overlay_pressed())
+    assert(inputs.chase_readings().recentre)
+    // a frame that takes no step leaves the reset where it is, and clears what is one frame's
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(not inputs.overlay_pressed())
+    assert(not inputs.chase_readings().recentre)
+    let reset = mut inputs.take_presses()
+    assert(reset.reset)
+    assert(not reset.restart)
+    assert(not mut inputs.take_presses().reset)
+
+    // the restart is its own, taken exactly once, and a key repeating while held is not pressed again
+    #alloc push_key(sdl3::SCANCODE_BACKSPACE, repeat = false)
+    #alloc push_key(sdl3::SCANCODE_BACKSPACE, repeat = true)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    let restart = mut inputs.take_presses()
+    assert(restart.restart)
+    assert(not restart.reset)
+    assert(not mut inputs.take_presses().restart)
+    #alloc push_key(sdl3::SCANCODE_R, repeat = true)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(not mut inputs.take_presses().reset)
+    close(own inputs)
+}
+
 // The content that ships binds these, the Goose line's defaults, so the owner's hands do the same on both lines.
 #alloc fn test_the_shipped_controls_bind_the_drive_and_the_chase_camera() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
@@ -159,7 +209,7 @@ fn unplug(pad: VirtualPad) {
     }
     assert(bound.keys.handbrake.contains(sdl3::SCANCODE_SPACE))
     assert(bound.keys.reset.contains(sdl3::SCANCODE_R))
-    assert(bound.keys.restart.contains(sdl3::SCANCODE_F5))
+    assert(bound.keys.restart.contains(sdl3::SCANCODE_BACKSPACE))
     assert(bound.keys.overlay.contains(sdl3::SCANCODE_F1))
     assert(bound.keys.recentre.contains(sdl3::SCANCODE_C))
     assert(bound.buttons.handbrake == sdl3::GAMEPAD_BUTTON_SOUTH)

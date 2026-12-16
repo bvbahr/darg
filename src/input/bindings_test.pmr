@@ -27,8 +27,8 @@ let INPUT = tuning::Input(
     stick_deadzone         = 0.2,
     trigger_deadzone       = 0.1,
     key_steer_rise_seconds = 0.4,
-    key_steer_fall_seconds = 0.2,
-    key_lock_half_speed    = 20.0,
+    key_steer_fall_seconds = 0.25,
+    key_lock_half_speed    = 25.0,
 )
 
 fn near(a: f32, b: f32) -> bool {
@@ -109,7 +109,7 @@ fn test_both_devices_together_stay_in_range() {
     assert(driven(Readings.of(right = true, stick_x = 1.0), 1.0, 1.0, 0.0).command.steer == 1.0)
 }
 
-// Mutation: the rise taking key_steer_fall_seconds (0.2) or the clock not divided by it.
+// Mutation: the rise taking key_steer_fall_seconds (0.25) or the clock not divided by it.
 fn test_a_held_key_reaches_full_lock_at_the_rise_time_and_not_before() {
     let before = key_steer(0.0, 1.0, 0.39, 0.0, INPUT)
     assert(before < 1.0)
@@ -120,24 +120,31 @@ fn test_a_held_key_reaches_full_lock_at_the_rise_time_and_not_before() {
 
 // Mutation: the return taking key_steer_rise_seconds (0.4) as well, or snapping to centre at once.
 fn test_a_let_go_wheel_is_back_at_centre_at_the_fall_time_and_not_before() {
-    let before = key_steer(1.0, 0.0, 0.19, 0.0, INPUT)
+    let before = key_steer(1.0, 0.0, 0.24, 0.0, INPUT)
     assert(before > 0.0)
-    assert(near(before, 0.05))
-    assert(key_steer(1.0, 0.0, 0.2, 0.0, INPUT) == 0.0)
-    assert(near(key_steer(-1.0, 0.0, 0.1, 0.0, INPUT), -0.5))
+    assert(near(before, 0.04))
+    assert(key_steer(1.0, 0.0, 0.25, 0.0, INPUT) == 0.0)
+    assert(near(key_steer(-1.0, 0.0, 0.125, 0.0, INPUT), -0.5))
 }
 
-// Mutation: the lock not shrunk, or shrunk by the speed raised to something other than a half at 20 m/s.
+// Mutation: the lock not shrunk, or shrunk by the speed raised to something other than a half at 25 m/s.
 fn test_the_lock_the_keys_reach_is_half_at_the_half_speed() {
     assert(near(key_steer(0.0, 1.0, 10.0, 0.0, INPUT), 1.0))
-    assert(near(key_steer(0.0, 1.0, 10.0, 20.0, INPUT), 0.5))
-    assert(near(key_steer(0.0, -1.0, 10.0, 20.0, INPUT), -0.5))
-    assert(near(key_steer(0.0, 1.0, 10.0, 60.0, INPUT), 0.25))
+    assert(near(key_steer(0.0, 1.0, 10.0, 25.0, INPUT), 0.5))
+    assert(near(key_steer(0.0, -1.0, 10.0, 25.0, INPUT), -0.5))
+    assert(near(key_steer(0.0, 1.0, 10.0, 75.0, INPUT), 0.25))
 }
 
-// Mutation: the speed's sign kept, so reversing at 20 m/s keeps the whole lock.
+// Mutation: drive handing the keys a speed of zero, or not at all, so the lock never shrinks on the road.
+fn test_drive_shrinks_the_keys_lock_with_the_speed_it_is_given() {
+    assert(near(driven(Readings.of(right = true), 0.0, 10.0, 0.0).command.steer, 1.0))
+    assert(near(driven(Readings.of(right = true), 0.0, 10.0, 25.0).command.steer, 0.5))
+    assert(near(driven(Readings.of(left = true), 0.0, 10.0, -25.0).keys_steer, -0.5))
+}
+
+// Mutation: the speed's sign kept, so reversing at 25 m/s keeps the whole lock.
 fn test_reversing_shrinks_the_lock_as_driving_forward_does() {
-    assert(near(key_steer(0.0, 1.0, 10.0, -20.0, INPUT), 0.5))
+    assert(near(key_steer(0.0, 1.0, 10.0, -25.0, INPUT), 0.5))
 }
 
 // Mutation: the step not stopped on its goal, so a long frame passes full lock or centre.
@@ -146,7 +153,7 @@ fn test_the_wheel_stops_on_its_goal() {
     assert(key_steer(-0.9, -1.0, 5.0, 0.0, INPUT) == -1.0)
     assert(key_steer(0.1, 0.0, 5.0, 0.0, INPUT) == 0.0)
     assert(key_steer(-0.1, 0.0, 5.0, 0.0, INPUT) == 0.0)
-    assert(near(key_steer(0.9, 1.0, 5.0, 20.0, INPUT), 0.5))
+    assert(near(key_steer(0.9, 1.0, 5.0, 25.0, INPUT), 0.5))
 }
 
 // Mutation: the wheel's direction kept when a key is let go, or its steps all taken as one.
@@ -156,7 +163,7 @@ fn test_the_wheel_follows_the_keys_across_frames() {
         set held = driven(Readings.of(right = true), held, 0.1, 0.0).keys_steer
     }
     assert(near(held, 1.0))
-    set held = driven(Readings.of(), held, 0.1, 0.0).keys_steer
+    set held = driven(Readings.of(), held, 0.125, 0.0).keys_steer
     assert(near(held, 0.5))
     set held = driven(Readings.of(left = true), held, 0.2, 0.0).keys_steer
     assert(near(held, 0.0))
@@ -170,8 +177,8 @@ fn test_the_keys_steer_to_their_side() {
 // Mutation: both keys read as the last one, or as one of them.
 fn test_both_steering_keys_cancel_and_the_wheel_returns() {
     let both = driven(Readings.of(left = true, right = true), 1.0, 0.1, 0.0)
-    assert(near(both.keys_steer, 0.5))
-    assert(near(both.command.steer, 0.5))
+    assert(near(both.keys_steer, 0.6))
+    assert(near(both.command.steer, 0.6))
 }
 
 // Mutation: the stick's value scaled by the keys' lock, which halves a full stick at 20 m/s.
