@@ -2,7 +2,7 @@
 
 Each step is a coherent commit, or a short run of them, by a Sonnet coder, reviewed by an Opus reviewer. Every gate runs on `scenario::the_games()`. Each step lists the mutation checks that must make its gates fail; the coder runs each one once, by hand, and records the result in STATE.md's Evidence.
 
-The mechanisms land in the order their gates need them: drag, the brake override and the drive split come before the gearbox, so the gearbox's gates run in the full reference configuration (DESIGN, Approach). A gate that runs before its whole configuration exists runs with the provisional setting its step names, and the step that completes the configuration reruns it; no step is asked to pass a gate that needs a later mechanism. Steps 1–8 depend on no owner answer: each mechanism lands with its parity setting as the shipped default and is gated in both settings. Step 9 only changes shipped defaults, plus the content work of question 1 (c) if chosen.
+The mechanisms land in the order their gates need them: drag, the brake override and the per-axle differential come before the gearbox, so the gearbox's gates run in the full reference configuration (DESIGN, Approach). A gate that runs before its whole configuration exists runs with the provisional setting its step names, and the step that completes the configuration reruns it; no step is asked to pass a gate that needs a later mechanism. Steps 1–8 depend on no owner answer: each mechanism lands with its parity/realistic default (`open` for the differential, parity for the other mechanisms) and is gated in both settings. Step 9 only changes shipped defaults.
 
 ## Steps
 - [ ] **1. Baselines and helpers, before behaviour changes.**
@@ -27,10 +27,12 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - W3.2 stays at both rates and is re-derived for the scale.
   - Proof: G5 (provisional); tuning validation and partial override tests; a reload with a new scale rebuilds the car with it.
   - Mutation: scale ignored; skelly's 900/850 against G5; no lock samples.
-- [ ] **4. Drive split.**
-  - `vehicle.drive_by_load` in tuning: the rig splits each axle's drive share by static load. Shipped default off, skelly parity. Validation, partial override and reload tests.
-  - G4 in both settings and G4b, provisional: on today's gearbox; step 5 reruns them.
-  - Mutation: equal split against the load-split bound.
+- [ ] **4. Per-axle differential.**
+  - `vehicle.differential` in tuning (`"open"` | `"locked"`, validated at load, shipped default `"open"`), copied onto `rig::Rig`, rebuilt on F5 reload. `car::Car` holds per-axle `DiffAxle` state (`twist`, `prev_driven`, `prev_dir`), cleared on `car::place`, wheel braking and undriven axles. No driver control or `command::Command` field in S5a (D-F3G7J4PTL2L7V7IN).
+  - Open mode enforces the carrier speed ceiling (`2·redline − w_other` on the faster wheel, `max(w_slow, redline)` on the slower wheel) and caps the slower wheel's motor torque to the faster wheel's previous-step `physics::spin_torque`. Locked mode runs the critically damped 15 Hz torsional axle shaft PI controller (`LOCK_HZ`, `LOCK_MAX_TORQUE`), coupling `ω_L = ω_R` while driving and coasting.
+  - Validation, partial override, F5 reload and reset tests. The drift baseline (`baseline_tests::drifts_under_full_throttle`) stays green as G4's open-diff regression guard.
+  - G4 in both modes and G4b (split grip 0.12/0.9, zero grip 0.0/0.9, R30 cornering at 36 km/h), provisional on today's gearbox; step 5 reruns them with the new gearbox and engine braking.
+  - Mutation: open mode against G4's locked bound; locked coupling disabled (`K_p = K_i = 0`) against G4 locked; independent motors (open torque coupling removed) against G4b (a) open; open mode against G4b (c) locked.
 - [ ] **5. Gearbox and engine braking.**
   - Brake torque, curve, and the typed shift (manual time, or automatic margin) pass from the typed vehicle through the rig. `vehicle_tuning` gains the 0.05 bench margin as a stand-in citing `spikeWorld.ts:69–80`, the fallback for a manual-typed vehicle only. Tuning gains `vehicle.shift_interruption`, default false.
   - The gearbox becomes its own state: held gear, shift state, inhibit. It runs skelly's automatic rule with pullIn and the limiter, the over-rev guard on planar road speed, and the precedence in DESIGN approach 3. A reset puts it in 1st, idle, inhibit cleared.
@@ -67,20 +69,19 @@ The mechanisms land in the order their gates need them: drag, the brake override
   - The frame-rate paths are measured first and recorded; their bound is set from DESIGN's proposal only if they meet it, and returns to the design if not.
   - Proof: G8; tuning validation, partial override, reload and reset tests for each key.
   - Mutation: window 0; window at full lock; β_f's sign flipped; the aid live only for a ≠ 0.
-- [ ] **9. Owner defaults [owner].** The s5a-decisions dert sheet carries DESIGN's "For the owner" questions; it is answered before this step. The gates already pass in both settings, so the tuning defaults and the overlay's are all that change:
-  - question 1: `drive_by_load`. Under (c), centring the mass is separate content work in its own commit, with a decision superseding D-DU42U7DAXOV6LMZ7; the drift and spin baselines and G4's equal-split guard move to a fixture with the original centre and keep running;
-  - question 2: `brake_scale`;
-  - question 3: `shift_interruption`;
-  - question 4: the aid's setting;
-  - question 5:
+- [ ] **9. Owner defaults [owner].** The s5a-decisions dert sheet carries DESIGN's "For the owner" questions; it is answered before this step. The gates already pass in both settings, so the tuning defaults and the overlay's are all that change (`vehicle.differential` stays `"open"`):
+  - question 1: `brake_scale`;
+  - question 2: `shift_interruption`;
+  - question 3: the aid's setting;
+  - question 4:
     - **(a) defer:** the third success criterion is reworded to "A slip-angle sweep at fixed speeds measures side-slip against lateral acceleration; the decision whether the tyre needs a slip curve is recorded; lean is progressive by G9, and grip and slide are measured by G10 as the follow-up's baseline". The follow-up is recorded as a backlog item, and STATE's scope keeps the slip tyre out;
-    - **(b) keep:** the follow-up spike becomes a child task of S5a, STATE's scope takes it in, and the slice stays open until the spike passes. If it is killed, question 5 goes back to the owner.
+    - **(b) keep:** the follow-up spike becomes a child task of S5a, STATE's scope takes it in, and the slice stays open until the spike passes. If it is killed, question 4 goes back to the owner.
 
   Record the decisions.
 - [ ] **10. Feel check.** A dert sheet s5a-feel with DESIGN's list, the build hash and the tuning.
 
 ## Follow-up: the slip-curve spike
-A backlog task under question 5 (a), a child of S5a under (b). Schedule each tyre's friction each step from skelly's combined slip, behind a tuning switch, with its parity setting today's Coulomb tyre.
+A backlog task under question 4 (a), a child of S5a under (b). Schedule each tyre's friction each step from skelly's combined slip, behind a tuning switch, with its parity setting today's Coulomb tyre.
 
 - **Kill criterion.** Any one of these kills the spike:
   - full-pedal stop from 100 km/h with the reference brakes (1000/600): heading excursion > 5° at any step. The stop with the owner's chosen balance is run too and reported beside it, but does not kill: a parity balance spins on the Coulomb tyre as well;
@@ -95,20 +96,20 @@ A backlog task under question 5 (a), a child of S5a under (b). Schedule each tyr
 - **What a pass does not change.** It does not supersede D-RVOUF5ERZNJVVNK6; that still needs its envelope failure reproduced.
 
 ## Children
-None today. Under question 5 (b), the slip-curve spike.
+None today. Under question 4 (b), the slip-curve spike.
 
 ## Verification
 - **Each owner note:**
   - coast: G1;
   - understeer: G8 and the feel check;
-  - power and gearing: G2, G3 and question 3;
+  - power and gearing: G2, G3 and question 2;
   - "80 in 1st": the baseline reproduction, then G2 (d) and (d′).
 - **Road-speed gates.** Acceleration G3, braking G5 and G6, cornering G7, each from the source in DESIGN's gate list.
 - **Slip sweep and progressive behaviour:**
   - the sweep is G10;
   - lean is G9;
-  - progressive slide is the owner's question 5, with step 9's consequences for either answer.
+  - progressive slide is the owner's question 4, with step 9's consequences for either answer.
 - **Grip patches.** G6, G7.
 - **Drag, ranges, gearing.** Steps 2 and 5; low range is read, and S5b selects it.
-- **Drift answer.** Question 1 on the s5a-decisions sheet; G4.
+- **Per-axle differential and drift.** G4, G4b, and the measured open/locked/independent figures reported to the owner.
 - **The owner's road feel.** Step 10's s5a-feel sheet.

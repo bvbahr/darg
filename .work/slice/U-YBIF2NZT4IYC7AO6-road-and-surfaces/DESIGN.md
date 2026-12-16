@@ -1,6 +1,6 @@
 # Design
 
-Revised after astra's fourth review (FIX, `/opt/coding/share/darg/agent-herder/darg.s5a-design4.01M9ZDHP2SEDJHJ0VFKNCJ0ZD6.6.md`), which followed the third (`darg.s5a-design3.01M9ZCR5640TRWR6C05SV8F8B0.7.md`, same folder). Skelly means commit 2fef84e1. Paths cite where a claim is checked. Everything runs at the game's step (240 Hz × 8 sub-steps, `scenario::the_games()`) with planar speed.
+Revised after replacing the rejected load-split assist with a per-axle differential (open default, locked mode; unit U-YBIF2NZT4IYC7AO6), following astra's fifth review of the earlier design. Skelly means commit 2fef84e1. Paths cite where a claim is checked. Everything runs at the game's step (240 Hz × 8 sub-steps, `scenario::the_games()`) with planar speed.
 
 The numbers have three sources, and each is marked where it matters:
 - **test**: asserted by `src/tests/baseline_tests.goose`, rerun at this revision;
@@ -21,7 +21,7 @@ They also asked how to stop the car drifting because of its off-centre centre of
   - `car::best_gear` picks, every step, the gear with the most torque at the mean spin of the driven wheels. It does this off throttle too.
   - When the brakes slow the wheels, the spin drops and so does the gear. In a full-pedal stop from 100 km/h on dry, 1st shows at 87.9 km/h, 0.64 s in, while the slowest wheel's tread still turns at 0.48 of road speed: before any wheel locks (test). Under the handbrake 1st shows at 98.8 km/h (test); on wet at 97.4 km/h (probe).
   - At full throttle with nothing in the way, 1st ends at 72 km/h, as the gearing gives (probe).
-  - These runs reproduce a way to see 1st near 80 km/h. Whether it is what the owner saw is not known; that is question 3.
+  - These runs reproduce a way to see 1st near 80 km/h. Whether it is what the owner saw is not known; that is question 2.
   - Off throttle the box also takes 2nd at 100 km/h (probe).
 - **Power.** The torque curve, ratios and final drive are the typed vehicle's, skelly's values (`src/tests/fixtures/classic_4x4_golden.json`). With them the car peaks near 163 kW, 96 W/kg on 1687 kg, and runs 0–100 km/h in 6.39 s (probe).
 - **Understeer.**
@@ -53,9 +53,9 @@ The rule (D-IY3CWO2YAVLHSFOH, PILLARS.md) decides where each value lives:
 
 F5 rebuilds the drive from the tuning (`src/darg.goose:111–181`), so every new tuning key takes effect on reload.
 
-**Mechanisms and defaults are separate.** Every darg mechanism below (drive split, brake override, steering aid, shift interruption) is built and gated in both of its settings. The owner's answers only pick which setting ships, with one exception: question 1 (c), centring the mass, is a content change and a superseding decision (PLAN step 9). The gates use one **reference configuration** whatever the owner picks:
+**Mechanisms and defaults are separate.** Every darg mechanism below (per-axle differential, brake override, steering aid, shift interruption) is built and gated in both of its settings. The differential ships in `open` mode (realistic default; no owner question). For the remaining darg mechanisms, the owner's answers only pick which setting ships (PLAN step 9). The gates use one **reference configuration** whatever the owner picks:
 - brake scale 1.111/0.706 (1000/600 N·m);
-- load-split drive;
+- open per-axle differential (`vehicle.differential = "open"`);
 - shift interruption off; G2 (b) and G3 run it on as well;
 - the aid on the keys with a 3° window. Only G8 goes through the input side; every other gate steps `car::Controls` directly, so the aid is not part of its configuration.
 
@@ -82,7 +82,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
      The car exposes reading all three and setting the inhibit. Nothing in S5a sets it except its own tests. A reset puts the gearbox in 1st, idle, with the inhibit cleared.
    - **Owned by S5b, built on that interface after S5a merges** (B-DTCOKS3Q6YYFOX7M): the in-air inhibit (skelly holds the gear while no wheel is grounded) and the low-range selector.
    - **Darg addition 1, over-rev guard.** No downshift to a gear whose redline speed is below the car's planar road speed. This keeps a car whose wheels the brakes have slowed out of 1st.
-   - **Darg addition 2, shift interruption (a feel choice, question 3).**
+   - **Darg addition 2, shift interruption (a feel choice, question 2).**
      - Skelly's automatic shifts in zero time. The 0.25 s is the typed vehicle's manual `shiftSimSeconds` (`vehicles.jsonnet:68,1326`; `vehicle.goose:391–396`).
      - A tuning switch, `vehicle.shift_interruption`, applies the typed manual duration to the automatic, with the drive cut and the engine braking still acting.
      - A vehicle typed `Shift.Automatic` has no manual duration, so for it the switch changes nothing: its shifts stay instant.
@@ -106,20 +106,38 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
    - **The gear at the latch's edges.** Entering selects the reverse ratio; leaving selects the forward gear the gearbox rule gives at that speed, 1st near rest. Neither is a shift: no interruption, and any shift in progress is cleared, so the drive's direction follows the latch on the same step.
    - `sim::controls` takes the latch in and gives it back, so it stays pure and testable without a world.
    - The braking gates step `car::Controls` directly (`scenario::step`), so they never reverse.
-5. **Drive split: an assist, by choice (question 1).**
-   - Skelly couples the front and rear shafts and leaves each axle open; every ordinary wheel gets equal drive (`vehicles.jsonnet:77–80,1327–1334`; `vehicleDriveline.ts:100,282,820–822`; `wheelDrive.ts:35–46`). So darg's equal split is faithful to skelly.
-   - Splitting each axle's drive by its wheels' static load share is a darg torque-bias assist, not a differential model.
-   - **Measured** (probe; each from its own rest start):
+5. **Per-axle differential: open (default) and locked.**
+   - **Skelly's driveline data (2fef84e1).** Skelly's `classic_4x4_transfer_case` couples the front and rear prop shafts with no centre differential (`packages/mods/skelly.ground-vehicles/vehicles.jsonnet:77–81,1327–1329`, `coupledHalves = { split: { front: 0.5, rear: 0.5 }, coupled: true }`, LT230 `lowRange = 3.32 / 1.22`; exported to `classic_4x4_golden.json:255–276` as `couplings: [[[0], [1]]]`, enforced by `packages/engine/src/core/vehicleDriveline.ts:933–948`). Both axles (`classic_4x4_front_axle`, `classic_4x4_rear_axle`) use `liveAxle` (`vehicles.jsonnet:55–61,1333–1334`) with open differentials and no limited-slip or lock (`vehicleDriveline.ts:98–102,282,820–822,947`: "Only wheel ends sharing an axle are divided by an open differential"). Today's `car::wheel_command` gives each wheel an independent Box3D spin motor, so when one wheel hits its speed target on low grip, its partner on the axle still gets full torque.
+   - **Switch and command boundary.** `vehicle.differential` in `tuning.json` takes `"open"` (default) or `"locked"`, validated at load, copied onto `rig::Rig`, and applied on F5 reload. Tests may also switch the field on a copied `rig::Rig`. No driver control, key binding or `command::Command` field exists in S5a, preserving D-F3G7J4PTL2L7V7IN (the simulation never reads a device); driver lock control is harvested for S5b on the low-range pattern.
+   - **State and where it lives.** `car::Car` holds one `DiffAxle` per driven axle (`[2]`: front `{FRONT_LEFT, FRONT_RIGHT}`, rear `{REAR_LEFT, REAR_RIGHT}`):
+     - `twist: f32` (rad): integrated speed difference `∫(ω_R − ω_L) dt` for locked mode, clamped to `±LOCK_MAX_TORQUE / K_i` against integrator wind-up;
+     - `prev_driven: bool` and `prev_dir: f32` (`−1`, `0`, `+1`): whether the previous step drove the axle in direction `prev_dir`, so open mode reads `physics::spin_torque` only from a driving step in the same direction.
+     Reset (`car::place`), any wheel brake on the axle, or an undriven axle clears `prev_driven`; reset and braking clear `twist` so locked mode never fights individual wheel brakes.
+   - **Open mode (Box3D spin motors, 240 Hz × 8 sub-steps).** For axle `(L, R)` driven in direction `dir ∈ {−1, +1}` with total axle torque `T_axle` (`T_half = 0.5 · T_axle`) and wheel redline `ω_max`:
+     - Carrier speed `(ω_L + ω_R)/2 ≤ ω_max`, so the faster wheel (`dir·ω_fast > dir·ω_slow`) gets speed target `dir · max(0, 2·ω_max − dir·ω_slow)` and full torque cap `T_half`.
+     - The slower wheel keeps a forward speed target `dir · max(dir·ω_slow, ω_max)` (so its motor never brakes it) and, when `prev_driven && prev_dir == dir`, caps its torque to `clamp(dir · physics::spin_torque(fast.joint), 0, T_half)`. When the faster wheel hits the carrier ceiling on low grip, its solver torque drops to its ground resistance and the slower wheel is capped to the same torque on the next 4 ms step; when grip returns, the faster wheel still holds `T_half` and recovers immediately with no latch-up.
+     - Engine braking (when `throttle == 0` and no wheel brake) splits equally (`0.5 · axle_braking`) to both wheels.
+   - **Locked mode (Box3D spin motors, 240 Hz × 8 sub-steps).** A critically damped torsional axle shaft (PI controller on `Δω = ω_R − ω_L`) with natural frequency `LOCK_HZ = 15.0` Hz (`ω_n · dt = 0.39 < 2`, unconditionally stable at 240 Hz) and reduced wheel inertia `I_red = 0.5 · tyre.inertia.x`: `K_i = I_red · ω_n²`, `K_p = 2 · I_red · ω_n`, capped at `LOCK_MAX_TORQUE = 4000.0` N·m (named mechanism constants in `car.goose`):
+     - `twist = clamp(twist + Δω · dt, −LOCK_MAX_TORQUE / K_i, LOCK_MAX_TORQUE / K_i)`;
+     - `τ_lock = clamp(K_p · Δω + K_i · twist, −LOCK_MAX_TORQUE, LOCK_MAX_TORQUE)`;
+     - `τ_L = 0.5 · T_net + τ_lock`, `τ_R = 0.5 · T_net − τ_lock` (so `τ_L + τ_R = T_net` identically, including while coasting with `T_net = 0` or engine braking).
+     - Each wheel's motor targets `dir · ω_max` when `τ_i` drives in `dir`, the partner wheel's speed `ω_other` when `τ_i` opposes `dir` (so it never overshoots or reverses the wheel), and `0.5 · (ω_L + ω_R)` when coasting (`dir == 0`), with `max_spin_torque = |τ_i|`.
+   - **Measured** (probe `U-YBIF2NZT4IYC7AO6_diff_probe`, uniform dry 0.9 unless stated; reproduced by `mise x -- /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe`):
 
-     | Case | Equal split | Load split |
-     |---|---|---|
-     | full throttle, 9 s | −0.97°, −2.23 m | +0.11°, +0.21 m |
-     | throttle 0.3, 9 s | −0.04° | +0.006° |
-     | left tyres at 0.3 grip, 5 s | +22.1° | +26.7° (21 % worse) |
-     | steady corner at 72 km/h | 6.33 m/s² | 6.35 m/s² |
+     | Case | Independent (today) | Open diff | Locked diff |
+     |---|---|---|---|
+     | 9 s full throttle, heading / x | −0.97°, −2.23 m | −0.98°, −2.25 m | −0.47°, −0.73 m |
+     | 9 s throttle 0.3, heading / x | −0.039°, −0.009 m | −0.039°, −0.009 m | −0.012°, −0.008 m |
+     | Split grip 0.12 / 0.9, 5 s (z / v / hdg) | 25.2 m, 28.9 km/h, +47.2° | 19.7 m, 23.6 km/h, +0.26° | 19.3 m, 15.2 km/h, −70.7° (spun) |
+     | Split grip 0.0 / 0.9, 5 s (z / v / hdg) | 17.9 m, 16.1 km/h, +55.6° | 10.4 m, 8.6 km/h, +0.61° | 17.1 m, 16.6 km/h, −82.0° (spun) |
+     | Split grip 0.3 / 0.9, 5 s (z / v / hdg) | 37.5 m, 49.4 km/h, +31.6° | 30.5 m, 40.7 km/h, −0.10° | 30.2 m, 36.2 km/h, +131.2° (spun) |
+     | Steady corner R30 at 36 km/h (R / U / ω_in:ω_out F) | 30.27 m, 0.03°, 26.02:27.34 | 30.27 m, 0.03°, 26.02:27.34 | 40.81 m, 1.27°, 26.95:26.95 |
+     | Steady corner R30 at 46 km/h (R / U / ω_in:ω_out F) | 31.08 m, 0.16°, 33.30:34.96 | 31.08 m, 0.16°, 33.30:34.96 | 47.03 m, 1.75°, 34.37:34.37 |
+     | Limit corner half-lock 72 km/h (R / a_lat / ω_in:ω_out F) | 60.15 m, 6.40 m/s², 53.65:52.63 | 60.31 m, 6.39 m/s², 54.04:52.65 | 63.33 m, 6.13 m/s², 52.72:52.72 |
+     | Step cost (2160 steps at 240 Hz × 8) | 253.9 μs/step | 256.5 μs/step (+1.0 %) | 255.4 μs/step (+0.6 %) |
 
-   - It lives behind a tuning switch, `vehicle.drive_by_load`. Its shipped setting is question 1.
-6. **Brake balance: a validated darg override (question 2).**
+   - **Why open still drifts −0.98° at full throttle.** With the real off-centre centre of mass (`x = −0.023 m`, D-DU42U7DAXOV6LMZ7), equal half-shaft torque produces equal left/right tyre force at unequal lever arms (`0.766 m` left vs `0.720 m` right), giving a genuine rightward yaw moment while the tyres spin and have little lateral grip left to resist it. Locking the differentials halves that drift (−0.47°, −0.73 m) by letting the heavier right wheels take more torque, at the realistic cost of +35–51 % wider cornering radius and +1.2–1.6° understeer on dry asphalt.
+6. **Brake balance: a validated darg override (question 1).**
    - The typed vehicle derives each wheel's pedal torque from the pinned parts (`vehicle.goose:802–814`). The override is `vehicle.brake_scale { front, rear }` in tuning: positive, applied by the rig, 1 and 1 for skelly parity.
    - The golden fixture and imported content stay as they are.
    - **Measured on dry from 100 km/h** (probe; the 900/850 row without extras is also a test):
@@ -138,7 +156,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
    - **On wet (0.55) and loose (0.4), every balance tried locks all four wheels** and the car slides straight: 87.3 m and 117.7 m from 100 km/h, turning under 0.05° (probe).
    - **On ice (0.12) from 50 km/h**, all lock and slide straight; still moving at 15 s, 99 m on (probe), against 106 m predicted.
    - Locked fronts on low grip mean no steering under full pedal. ABS is the alternative, and it stays out of S5a.
-7. **Steering to the grip, on the input side (question 4).**
+7. **Steering to the grip, on the input side (question 3).**
    - D-F3G7J4PTL2L7V7IN puts steering assistance for digital input on the input side. `bindings::to_command` already takes the sim's speed as feedback. The aid adds one more sim reading and keeps the single steer value in `command::Command`. Recorded commands replay as they did: the aid acts before the command.
    - **The feedback.** After each step the sim publishes:
      - u, forward speed;
@@ -153,7 +171,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
      W gives a steering *target*: the wheels reach it through the smoothing, the rig and the joint, so their actual slip can sit above w (3.4–3.8° measured against a 3° window, probe).
    - **Aid conditions.** live = (r ≠ 0) and (u > `input.aid_speed`) and (a front wheel is grounded, or none is but one was since the last reset). u is the signed forward speed and `aid_speed` is 3 m/s, so reverse never makes the aid live; the airborne clause only chooses which β_f the window uses (the last published while grounded) and cannot make the aid live on its own. r is the request of the pipeline below, so with both devices assisted a stick alone brings the aid in.
    - **In the air** the window stays on that last grounded β_f. The wheels steer nothing in the air, and on landing they meet the road near the course they left it on; the first grounded step publishes the new course, and the steer follows it at the applicable smoothing rate.
-   - **Pipeline (a): keys assisted, stick raw** (question 4's recommendation). Two parts, added once:
+   - **Pipeline (a): keys assisted, stick raw** (question 3's recommendation). Two parts, added once:
      - the key's held value k moves, at today's turn and centre rates (`bindings::key_steer`), to a target taken in this order, with r = a: if a = 0, 0; else if the aid is live, W(a); else a·`lock_share` (today's target, full lock standing still);
      - the stick's part s is its deadzoned reading, unsmoothed and never windowed;
      - steer = clamp(k + s, −1, 1). The stick may take the sum outside the window: it is the driver's own input.
@@ -164,7 +182,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
      - steer = h. W is applied once, to the unassisted sum, so nothing is windowed twice and the smoothing always acts on the windowed target.
      - Neutral and release come first: r = 0 (no key, the stick at rest, or the two cancelling, as the right key against the stick fully left) targets 0 at the centring rate, at any speed.
      - The cost: in (b) the stick is smoothed at the key's rates everywhere, so it lags by up to `steer_seconds` from centre to lock.
-   - **Countersteer.** The window is centred on the axle's course, so steering the wheels along the path, which catches a slide, is within reach while that course is within the mechanical lock. A course beyond the lock leaves the wheels at lock. Opposite lock beyond the course plus w is cut, and while the course stays more than w to one side, the wheels cannot cross to the other. That trade is question 4.
+   - **Countersteer.** The window is centred on the axle's course, so steering the wheels along the path, which catches a slide, is within reach while that course is within the mechanical lock. A course beyond the lock leaves the wheels at lock. Opposite lock beyond the course plus w is cut, and while the course stays more than w to one side, the wheels cannot cross to the other. That trade is question 3.
    - **Frame cadence.** The bindings run per frame and read the feedback the last step left; the sim steps at 240 Hz. So the aid's smoothing and its feedback's age depend on the frame rate. G8 drives the bindings at representative frame rates against the fixed step.
    - **Why 3°.** It sits above the front slip at which lateral force stops rising in every sweep (probe): about 2.2° on dry at 36 km/h, 1.7° on wet at 72, 0.9° on ice at 36. So the window, as a target, does not cut grip in use. It is an operating-point value for this Coulomb tyre, not a property of the tyre.
    - **Measured against today's key** (probe), a 3° window, a held key for 4 s then release:
@@ -180,7 +198,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
      - Dry to ice mid-corner at 72 km/h: the peak side-slip is 36° against 85°, and the heading change after release 23° against 70°. Both still slide; at 36 km/h both spin.
      - The probe fed the law's angle to the car directly; it did not run the bindings, so these are the law's numbers, not the shipped path's. G8 measures the shipped path.
    - **The aid does not raise the cornering limit; the radius is unchanged on every surface.** It stops the front tyres scrubbing at 15°, settles faster and cuts the excursion when grip drops.
-8. **The tyre's slip curve: a follow-up spike, or part of S5a (question 5).**
+8. **The tyre's slip curve: a follow-up spike, or part of S5a (question 4).**
    - Box3D's tyre is an isotropic Coulomb cone with no friction callback that Goose exposes. A slip curve can only come from game code setting each tyre's friction each step.
    - That is an isotropic approximation. Skelly's tyre (`vehicleTyres.ts:36–56`) has separate longitudinal and lateral coefficients and peak slips, combined in a normalised ellipse.
    - **The ff4720e spike** (probe) used μ·clamp(s, 0.05, 1), where s is skelly's normalised combined slip.
@@ -202,7 +220,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
 - **Lock.** A wheel is locked while its tread moves along the direction of travel at under 0.1 of the planar speed: (spin · radius · the sign of its forward-rolling spin) / planar speed < 0.1, sampled per wheel every step while the planar speed is above 2 m/s. A wheel spun backwards counts as locked.
 - **Rest.** Planar speed under 0.05 m/s held 0.5 s.
 - **Held speed.** A gate that holds speed does it with a throttle controller on planar speed (throttle = clamp(0.6 · (v_target − v), 0, 1), with v the planar speed; the baselines' corners use the same gain on signed forward speed, `motion::speed`, which a steady corner leaves within a fraction of a percent of it). A run whose speed leaves ±2 % of its target during its measurement window fails; it is never skipped.
-- **Mutation checks.** Gates G1–G9 except G4b each name at least one change of the mechanism they must fail on. G4b guards side effects and G10 is a measurement; neither has one.
+- **Mutation checks.** Gates G1–G9 each name at least one change of the mechanism they must fail on. G10 is a measurement and has none.
 
 **G1 Coast**
 - **Scenario.** Uniform dry. The car rolls at 100 km/h with its wheels matched, in a seeded gear with the inhibit set so the gear cannot change (`car.gear` starts at 0, `car.goose:64`). It settles 0.5 s.
@@ -247,17 +265,24 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
 - **Mutation.** Drag removed; traction ceiling ignored.
 
 **G4 Straight line**
-- **Scenario.** Uniform dry, production drivetrain. Two independent runs, each from its own rest start: full throttle for 9 s; throttle 0.3 for 9 s.
-- **Bound, load split.** |heading| ≤ 0.25° and |x| ≤ 0.5 m at full throttle; |heading| ≤ 0.05° at throttle 0.3.
-- **Bound, equal split** (the parity setting, as a regression guard): |heading| ≤ 1.2° and |x| ≤ 2.7 m at full throttle, rounded budgets about 21–25 % above today's 0.97° and 2.23 m (test); |heading| ≤ 0.1° at throttle 0.3, against today's 0.04° (test).
+- **Scenario.** Uniform dry, production drivetrain. Two independent runs from rest in each differential mode (`open`, the reference configuration and shipped default; and `locked`): full throttle for 9 s; throttle 0.3 for 9 s.
+- **Bound, open** (shipped default and regression guard, matching `baseline_tests::drifts_under_full_throttle`): |heading| ≤ 1.2° and |x| ≤ 2.7 m at full throttle (measured −0.98° and −2.25 m, rounded ~20 % above the physical CoM-offset drift); |heading| ≤ 0.1° at throttle 0.3 (measured −0.039°).
+- **Bound, locked:** |heading| ≤ 0.65° and |x| ≤ 1.0 m at full throttle (measured −0.47° and −0.73 m); |heading| ≤ 0.05° at throttle 0.3 (measured −0.012°); locked full-throttle |heading| < open's.
 - **Secondary bound.** |yaw rate| ≤ 0.01 rad/s after 1 s. Skelly's threshold is from a different raycast test, so it is not the gate.
-- **Bound from.** The owner's tolerance, and today's figures for the parity guard.
-- **Mutation.** The equal split run against the load-split bound.
+- **Bound from.** The real off-centre centre of mass (`x = −0.023 m`, D-DU42U7DAXOV6LMZ7) under equal half-shaft torque (open) vs equal wheel speed (locked), measured by `U-YBIF2NZT4IYC7AO6_diff_probe`.
+- **Mutation.** Open mode run against the locked bound (fails |heading| ≤ 0.65° and |x| ≤ 1.0 m); or locked mode's torsional lock disabled (`K_p = K_i = 0`), which fails the locked bound.
 
-**G4b Assist side effects**
-- **Scenario.** Left tyres at 0.3 of grip, 5 s at full throttle; and a steady corner at 72 km/h. Each with the load split and with the equal split.
-- **Bound.** The split-grip heading with the load split is no more than 1.3× the equal split's (21 % worse measured). The steady corner's lateral acceleration with the load split is within 2 % of the equal split's.
-- **Bound from.** The assist must not trade straight-line drift for worse handling elsewhere.
+**G4b Per-axle differential (split grip and cornering)**
+- **Scenarios:**
+  - a) **Split grip from rest (5 s, full throttle):** two ground slabs meeting at `x = 0`, left wheels on ice (0.12) and right wheels on dry asphalt (0.9), in `open` and `locked`;
+  - b) **Zero-grip split from rest (5 s, full throttle):** left slab friction 0.0, right slab 0.9, in `open` and `locked`;
+  - c) **Steady cornering on uniform dry (0.9):** constant steer for geometric R = 30 m at 36 km/h (10 m/s, ~0.34 g), speed held 5 s, averaged over the last 1 s, in `open` and `locked`.
+- **Bounds:**
+  - a) **open:** |heading| ≤ 2°, |x| ≤ 0.5 m (measured +0.26°, 0.12 m), and left wheels spin far faster than right (`w_FL > 3 · w_FR` and `w_RL > 3 · w_RR`; measured 371 vs 17.5 rad/s). **locked:** equal wheel speed on both axles (`|w_L − w_R| ≤ 0.5 rad/s`; measured < 0.001 rad/s) and asymmetric right-side drive pulls the car strongly left (`|x| ≥ 3 m`; measured 11.2 m);
+  - b) **open:** |heading| ≤ 2° (measured 0.61°), final speed ≤ 12 km/h (measured 8.6 km/h, from left-wheel spin-up inertia reaction alone once the left wheels hit the carrier ceiling), `w_FL > 10 · w_FR`. **locked:** `|w_L − w_R| ≤ 0.5 rad/s` on both axles and `|x| ≥ 3 m` (measured 9.8 m);
+  - c) **open:** radius within ±5 % of 30 m (28.5–31.5 m; measured 30.27 m), understeer U ≤ 0.2° (measured 0.03°), outside wheels faster than inside by ≥ 3 % on both axles (measured 5.1 %). **locked:** `|w_L − w_R| ≤ 0.5 rad/s` on both axles (measured < 0.001 rad/s), radius widens by at least 20 % over open (`R_locked ≥ 1.20 · R_open`; measured 40.81 m, +35 %), understeer U ≥ 0.8° (measured 1.27°).
+- **Bound from.** The kinematic and torque laws of an open differential (`τ_L = τ_R`, `ω_c = (ω_L + ω_R)/2`) and a locked differential (`ω_L = ω_R`, `τ_L + τ_R = T_axle`), measured by `U-YBIF2NZT4IYC7AO6_diff_probe`.
+- **Mutation.** Independent per-wheel motors (open torque coupling removed) against (a) open: fails |heading| ≤ 2° (+47.2°) and `w_FL > 3 · w_FR`; open mode against (c) locked: fails `|w_L − w_R| ≤ 0.5 rad/s` (1.32 rad/s) and `R_locked ≥ 1.20 · R_open`.
 
 **G5 Dry stop**
 - **Scenario.** Uniform dry, 100 km/h, full pedal, drag and engine braking on, reference brakes.
@@ -351,11 +376,12 @@ All G8 runs go through the shipped bindings, `sim::controls` and the sim, with t
   - the progression ratio and G8's settling time are recorded as the baseline the follow-up spike must beat.
 - **Bound from.** The measurement itself; it gates no feel.
 
-**Invariants and calibrations.** A different tyre (question 5) must pass the invariants as they stand; the calibrations were tuned to the Coulomb tyre and are re-derived from its measured curve before they gate it.
+**Invariants and calibrations.** A different tyre (question 4) must pass the invariants as they stand; the calibrations were tuned to the Coulomb tyre and are re-derived from its measured curve before they gate it.
 - **Invariants:** G1–G4b; G5 and G6 rest, direction, lane and no-lock; G7's ceiling and the transitions' entry, exit and finiteness; G8's invariant bounds, its grip-drop bound, its countersteer case and its input cases except their slip limit; G9; G10's detection and its no-fall bound.
 - **Calibrations:** the aid's 3° window and G8's 5° slip limit, for the held keys and the stick alone (the new tyre peaks near 10°); G7's friction-circle floor and its empirical 0.10 μ·g allowance; G5 and G6's ±7 % distance model, which assumes Coulomb saturation.
 
 ## Alternatives considered
+- **Load-split torque assist.** Split each axle's drive by static wheel load (+0.11° straight, +26.7° on 0.3 split grip). Rejected by the owner in favour of a realistic per-axle differential (open default, locked mode).
 - **Centre the centre of mass in content.** +0.013°, but D-DU42U7DAXOV6LMZ7 keeps the real off-centre centre on purpose; this would reverse that decision.
 - **A yaw-damping steer aid against drift.** −0.37° at k = 2 s and −0.26° at k = 8 s. It treats the symptom, inside the car.
 - **More sub-steps or stiffer contacts.** −0.70° and −1.19°.
@@ -376,36 +402,31 @@ All G8 runs go through the shipped bindings, `sim::controls` and the sim, with t
 - **Moving contact is S5c's.** Drag uses world velocity until S5c defines the air over a moving deck.
 
 ## For the owner
-Only what the owner alone can judge. The recommended option comes first. The questions go on a decision sheet, s5a-decisions, before PLAN step 9; the feel check is a later sheet.
+Only what the owner alone can judge. The recommended option comes first. The questions go on a decision sheet, s5a-decisions, before PLAN step 9; the feel check is a later sheet. (The drift question is closed: the load-split assist is replaced by the per-axle differential, open by default, with measured figures reported after review.)
 
-1. **How much straight-line drift is acceptable?**
-   - Skelly's 4x4 drives each wheel of an axle equally. With darg's off-centre centre of mass, a 9 s full-throttle launch ends 0.97° and 2.23 m to the right. At part throttle it is 0.04°.
-   - **(a) Recommended:** a darg assist that splits each axle's drive by wheel load. +0.11° and 0.21 m. A departure from skelly, and 21 % worse when one side has less grip.
-   - (b) Keep skelly's equal split and accept a drift budget of about 1° per full-throttle launch.
-   - (c) Centre the centre of mass (+0.013°). This reverses D-DU42U7DAXOV6LMZ7, which kept the real off-centre centre on purpose: a new decision superseding it, and a content change to the 4x4's centre, not a tuning default. The drift and spin baselines and G4's equal-split guard keep running on a fixture with the original centre, so the off-centre car stays reproducible.
-2. **Braking: predictable stops or strict skelly parity?**
+1. **Braking: predictable stops or strict skelly parity?**
    - Skelly's 900/850 N·m per wheel locks a rear wheel first and turns the car 165° in a full stop from 100 km/h.
    - **(a) Recommended:** a darg override moving braking forward. Measured on dry, 1000/600 stops straight in 70.6 m with drag and engine braking (76.4 m without), and 900/595 in 75.0 m.
    - (b) Skelly's values plus ABS, later. Until ABS lands, what ships is (c), unless you take (a) as the interim.
    - (c) Skelly's values and the spin.
    - On wet and loose, every tested fixed balance without ABS locks all four wheels and slides straight.
-3. **Vehicle character, and where you saw 80 km/h in 1st.**
+2. **Vehicle character, and where you saw 80 km/h in 1st.**
    - The typed engine gives 0–100 km/h in 6.4 s today. Drag adds a little.
    - **(a) Recommended:** keep skelly's curve and judge it after drag and engine braking are in.
    - (b) A slower car, by asking skelly to change its curve (B-ESQVQ5ZIV47TI7JW).
    - Separately, the shift interruption: **(a) recommended**, a 0.25 s cut at each shift, taken from the vehicle's manual box, as a feel choice; or (b) instant shifts, as skelly's automatic.
    - And: when you saw 1st at about 80 km/h, were you accelerating, braking, or sliding?
-4. **Steering help: less scrub, or unrestricted recovery?**
+3. **Steering help: less scrub, or unrestricted recovery?**
    - The aid stops the front tyres scrubbing (15° → 3.4°) and settles the car faster. It does not let the car turn tighter: the limit is grip.
    - The cost: it limits the wheels to within 3° of the front axle's course. That allows steering along the slide's path while the path is within the steering lock, but not opposite lock beyond it, nor steering past the lock when the slide is wider than the lock.
    - Which comes first for you: reduced scrub, or unrestricted recovery inputs?
    - **(a) Recommended:** the aid on the keys; the stick steers raw, so the stick keeps unrestricted recovery.
    - (b) The aid on both keys and stick.
    - (c) No aid; keep the speed-based share.
-5. **Is a progressive slide required for S5a's acceptance?**
+4. **Is a progressive slide required for S5a's acceptance?**
    - Today's tyre grips to a hard ceiling with little warning.
    - **(a) Recommended:** defer it. S5a gates the lean (G9) and measures the slip sweep (G10) as a baseline; a follow-up spike tries a progressive tyre against it. S5a's success criterion then reads that lean is progressive by G9 and that grip and slide are measured by G10, and the slice closes without the spike.
-   - (b) Keep it in S5a's acceptance. The spike becomes part of S5a, and the slice stays open until it passes; if it is killed, the question comes back to you. The spike's stability is judged on the reference brakes, so your answer to question 2 cannot make it fail by itself.
+   - (b) Keep it in S5a's acceptance. The spike becomes part of S5a, and the slice stays open until it passes; if it is killed, the question comes back to you. The spike's stability is judged on the reference brakes, so your answer to question 1 cannot make it fail by itself.
 
 ### Next feel check (s5a-feel)
 Judge against the build and tuning named on the sheet:
