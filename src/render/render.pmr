@@ -22,7 +22,7 @@ void main() {
 
 """
 
-// ENCODE is sRGB's transfer function, colour.pmr's encode.
+// The shader's encode is sRGB's transfer function, the same as colour.pmr's encode.
 let FRAGMENT = """
 #version 330 core
 in vec3 v_normal;
