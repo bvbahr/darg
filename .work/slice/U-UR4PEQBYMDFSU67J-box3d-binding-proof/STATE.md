@@ -63,3 +63,4 @@ Done for review, rebased onto c3; W extends the boundary check so the simulation
 - 2026-12-16 re-review items 2 and 3: raw strings normalised in the unbound check; pins-test isolated from the developer's git config
 - 2026-12-16 Astra's third review: ready (darg.b-rereview3); pushed as c3-b-box3d-binding, rebases onto c3 once S1 merges
 - 2026-12-16 rebased onto c3 with S1 merged: S1's format check now covers the whole tree, so the Box3D binding and its tests are formatted from the commit that adds them; mise-tasks/check runs S1's checks and B's unbound check together; src/physics lies outside the boundary scan of src/sim
+- 2026-12-16 Rebase onto c3 reviewed ready (darg.b-rebase-review); README names the unbound check
