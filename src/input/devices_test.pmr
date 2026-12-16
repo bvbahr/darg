@@ -1,4 +1,5 @@
 import "content/controls"
+import "content/free_camera"
 
 // SDL_JOYSTICK_TYPE_GAMEPAD, and the size of SDL_VirtualJoystickDesc on a 64-bit target, which SDL takes as the
 // version of the descriptor.
@@ -42,7 +43,9 @@ fn unplug(pad: VirtualPad) {
 #alloc fn test_a_gamepad_is_read_while_plugged_in_and_dropped_when_pulled_out() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena), free_camera::FreeCamera.valid(&mut arena)) orelse err {
+        panic("${err}")
+    }
     let own inputs = #alloc Devices.open(&mut allocator, bound) orelse err { panic(err.reason) }
     assert(inputs.readings().stick_x == 0.0)
 
@@ -67,7 +70,9 @@ fn unplug(pad: VirtualPad) {
 #alloc fn test_pulling_out_the_gamepad_in_use_moves_to_another() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena), free_camera::FreeCamera.valid(&mut arena)) orelse err {
+        panic("${err}")
+    }
     let own inputs = #alloc Devices.open(&mut allocator, bound) orelse err { panic(err.reason) }
     let first  = #alloc VirtualPad.plug(&mut allocator)
     let second = #alloc VirtualPad.plug(&mut allocator)
@@ -88,7 +93,9 @@ fn unplug(pad: VirtualPad) {
 #alloc fn test_key_and_axis_names_resolve_to_sdl_codes() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena), free_camera::FreeCamera.valid(&mut arena)) orelse err {
+        panic("${err}")
+    }
     assert(bound.keys.forward.len() == 2)
     assert(bound.keys.forward[0] == sdl3::SCANCODE_W)
     assert(bound.keys.forward[1] == sdl3::SCANCODE_UP)
@@ -101,7 +108,7 @@ fn unplug(pad: VirtualPad) {
     let mut allocator = mut arena.allocator()
     let mut named     = controls::Controls.valid(&mut arena)
     mut named.keys.left.push(&mut allocator, "Leftish")
-    if let _ = Bound.resolve(&mut allocator, named) {
+    if let _ = Bound.resolve(&mut allocator, named, free_camera::FreeCamera.valid(&mut arena)) {
         panic("an unknown key resolved")
     } else err {
         assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${UnknownName(action = "keys.left", name = "Leftish")}"))
@@ -113,10 +120,51 @@ fn unplug(pad: VirtualPad) {
     let mut allocator = mut arena.allocator()
     let mut named     = controls::Controls.valid(&mut arena)
     set named.gamepad.brake = "lefttriggers"
-    if let _ = Bound.resolve(&mut allocator, named) {
+    if let _ = Bound.resolve(&mut allocator, named, free_camera::FreeCamera.valid(&mut arena)) {
         panic("an unknown axis resolved")
     } else err {
         assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${UnknownName(action = "gamepad.brake", name = "lefttriggers")}"))
+    }
+}
+
+#alloc fn test_the_camera_names_resolve_to_sdl_codes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena), free_camera::FreeCamera.valid(&mut arena)) orelse err {
+        panic("${err}")
+    }
+    assert(bound.camera.rise.len() == 2 and bound.camera.rise[1] == sdl3::SCANCODE_SPACE)
+    assert(bound.camera.switch[0] == sdl3::SCANCODE_TAB)
+    assert(bound.pad.look_y == sdl3::GAMEPAD_AXIS_RIGHTY)
+    assert(bound.pad.fast == sdl3::GAMEPAD_BUTTON_RIGHT_SHOULDER)
+    assert(bound.pad.switch == sdl3::GAMEPAD_BUTTON_BACK)
+    assert(i32(bound.pad.look) == sdl3::BUTTON_RIGHT)
+}
+
+// The camera's names are SDL's as the driving ones are, and a wrong one is refused naming the camera's action.
+#alloc fn test_an_unknown_camera_name_names_its_action() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let named = controls::Controls.valid(&mut arena)
+    let cases = [
+        struct(edit = 0, name = "Homeward",       action = "camera keys.home"),
+        struct(edit = 1, name = "rightshoulders", action = "camera gamepad.fast"),
+        struct(edit = 2, name = "rightish",       action = "camera mouse.look"),
+    ]
+    for case in cases {
+        let mut camera = free_camera::FreeCamera.valid(&mut arena)
+        if case.edit == 0 {
+            mut camera.keys.home.push(&mut allocator, case.name)
+        } else if case.edit == 1 {
+            set camera.gamepad.fast = case.name
+        } else {
+            set camera.mouse.look = case.name
+        }
+        if let _ = Bound.resolve(&mut allocator, named, camera) {
+            panic("an unknown camera name resolved")
+        } else err {
+            assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${UnknownName(action = case.action, name = case.name)}"))
+        }
     }
 }
 

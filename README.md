@@ -24,10 +24,10 @@ physics/box3d.sh test     # build Box3D at its pinned revision and run the bindi
 tools/pomar test src      # the headless tests: CPU only, no display, no GPU; they link the Box3D this built
 tools/run                 # build and run darg from the checkout
 tools/smoke               # build and draw a few frames on a virtual display, as CI does
-tools/capture DIR         # a release build driven through a turn headless: stills, a clip and the poses, in DIR
+tools/capture DIR [VIEW…] # a release build driven through a turn headless, seen from each -view: stills, a clip, the poses and a contact sheet, in DIR
 ```
 
-Drive with W A S D or the arrow keys, or a gamepad's left stick and triggers; Escape quits. The keys, the axes and how the world looks are content (`content/controls.json`, `content/scene.json`). `darg -help` lists the options for scripted, captured runs.
+darg opens on the free camera over the whole course: W A S D move it, E and Q rise and sink, the right mouse button held looks around, the wheel sets its speed, `[` and `]` step through the starts, T follows a moving target and Home goes back. Tab, or a gamepad's back button, switches to the chase camera, where W A S D or the arrow keys, or a gamepad's left stick and triggers, drive; Escape quits. The keys, the axes and how the world looks are content (`content/controls.json`, `content/free_camera.json`, `content/scene.json`, `content/course/`). `darg -help` lists the options for scripted, captured runs.
 
 `tools/pomar` and `tools/reuse` fetch the pinned compiler and the licence linter on first use; `tools/pomar` is the pinned pomar, so use it for any other pomar command (`tools/pomar api std/json`).
 

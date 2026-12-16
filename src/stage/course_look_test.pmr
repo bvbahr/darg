@@ -1,0 +1,165 @@
+import "std/vecmath"
+import "content/course"
+import "loader/course_files"
+import "loader/world_files"
+import "render/render"
+import "sim/course_build"
+import "sim/course_world"
+
+// The free camera's own limit, which the shipped course has to home inside.
+let PITCH_LIMIT = 85.0
+
+// How far a drawn corner may be from the built vertex it stands for, and a built vertex outside a drawn triangle's
+// plane, in metres: a few f32 steps where the course reaches (one is 0.015 mm past 128 m), since the drawing and Box3D
+// place the same point by the same pose, each rounding on its own, and a small triangle's plane tilts with them.
+let PLACED_WITHIN = 0.0001
+
+let STEP_HZ = 60
+
+// Whether `mesh` is drawn opaque in linear `rgb`.
+fn painted_in(mesh: Painted, rgb: vecmath::Vec3) -> bool {
+    return mesh.colour.linear == rgb and mesh.colour.alpha == 1.0
+}
+
+fn shipped(allocator: *mut mem::Allocator) -> course::Course {
+    return course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+}
+
+// The shipped course built into a world under the shipped settings.
+#alloc fn built(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
+    let settings = world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
+    return #alloc course_build::build(mut allocator, settings, STEP_HZ, shipped(mut allocator)) orelse err {
+        panic("${err}")
+    }
+}
+
+// The fixture draws a mesh for each material its elements use and for its one colour of marker, in that order,
+// and one for each target in the colour of its material.
+#alloc fn test_the_course_is_drawn_a_mesh_for_each_material_marker_colour_and_target() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fixture = course::Course.fixture(&mut allocator)
+    let painted = CourseVertices.of(&mut allocator, &fixture)
+    assert(painted.grounds.len() == 3)
+    assert(painted_in(painted.grounds[0], vecmath::Vec3(0.5, 0.5, 0.5)))
+    assert(painted_in(painted.grounds[1], vecmath::Vec3(0.4, 0.3, 0.2)))
+    assert(painted_in(painted.grounds[2], vecmath::ONE3))
+    assert(painted.targets.len() == 2)
+    assert(painted_in(painted.targets[0], vecmath::Vec3(0.4, 0.3, 0.2)))
+    assert(painted_in(painted.targets[1], vecmath::Vec3(0.5, 0.5, 0.5)))
+}
+
+// The vertices of the hulls Box3D built for the elements of `material`, each hull placed where its body stands, in
+// the course's order.
+fn built_hulls(allocator: *mut mem::Allocator, world: *course_world::CourseWorld, material: Str) -> Array[Array[vecmath::Vec3]] {
+    let mut hulls = Array[Array[vecmath::Vec3]].with_cap(mut allocator, world.course.elements.len())
+    for index, element in world.course.elements {
+        if element.material == material {
+            mut hulls.push(mut allocator, course_world::built_vertices(world, mut allocator, index))
+        }
+    }
+    return hulls
+}
+
+// The index of the vertex of `hull` that `point` is, within what the two placings round apart.
+fn vertex_at(hull: []vecmath::Vec3, point: vecmath::Vec3) -> ?int {
+    return hull.index_of_where({ vertex => vecmath::distance(vertex, point) <= PLACED_WITHIN })
+}
+
+// Whether `triangles` close a surface wound one way: each edge of each is an edge of exactly one triangle as
+// wound and of exactly one the other way round.
+fn closed_once_each_way(triangles: [][3]int) -> bool {
+    for triangle in triangles {
+        for side in 0..3 {
+            let start = triangle[side]
+            let end   = triangle[(side + 1) % 3]
+            if triangles.count_where({ other => winds(other, start, end) }) != 1 then return false
+            if triangles.count_where({ other => winds(other, end, start) }) != 1 then return false
+        }
+    }
+    return true
+}
+
+// The meshes as uploaded are the shapes that collide: each material's mesh is, element after element, the surface
+// of the hull Box3D built for that element where its body stands, a triangle for each of the hull's 2V - 4, each
+// on the hull's surface and facing out of it, every corner one of the hull's vertices and every vertex drawn, and
+// the hull's surface closed and wound one way, each edge drawn exactly once as wound and once the other way.
+#alloc fn test_each_material_is_drawn_closed_as_the_hulls_the_world_built() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let world   = #alloc built(&mut allocator)
+    let painted = CourseVertices.of(&mut allocator, &world.course)
+    let mut mesh = 0
+    for material in world.course.materials {
+        let hulls = built_hulls(&mut allocator, &world, material.id)
+        if hulls.len() == 0 then continue
+        let vertices = painted.grounds[mesh].vertices
+        assert(painted_in(painted.grounds[mesh], material.color), material.id)
+        let mut first = 0
+        for hull in &hulls {
+            let triangles = (2 * hull.len()) - 4
+            assert((first + triangles) * 3 * render::VERTEX_FLOATS <= vertices.len(), "${material.id} draws fewer triangles than its hulls have")
+            let mut drawn   = Array[bool].with_len(&mut allocator, hull.len())
+            let mut corners = Array[[3]int].with_cap(&mut allocator, triangles)
+            for triangle in first..(first + triangles) {
+                let start          = corner(vertices, 3 * triangle)
+                let middle         = corner(vertices, (3 * triangle) + 1)
+                let end            = corner(vertices, (3 * triangle) + 2)
+                let at: Array[int] = [start, middle, end].iter().map_into_array(&mut allocator, { point =>
+                    vertex_at(hull, point) orelse panic("${material.id} draws a corner that is no vertex of the built hull")
+                })
+                for index in at {
+                    set drawn[index] = true
+                }
+                mut corners.push(&mut allocator, [at[0], at[1], at[2]])
+                let outward = vecmath::normalize(vecmath::cross(middle - start, end - start))
+                for vertex in hull {
+                    assert(vecmath::dot(vertex - start, outward) <= PLACED_WITHIN, "${material.id} draws a triangle off the built hull's surface or facing into it")
+                }
+            }
+            assert(drawn.count_where({ seen =>
+                seen
+            }) == drawn.len(), "${material.id} leaves a vertex of a built hull undrawn")
+            assert(closed_once_each_way(corners), "${material.id} draws a built hull open or wound both ways")
+            set first += triangles
+        }
+        assert(vertices.len() == first * 3 * render::VERTEX_FLOATS, "${material.id} draws more triangles than its hulls have")
+        set mesh += 1
+    }
+    course_world::destroy(world)
+}
+
+// Every shipped shape's mesh is closed and wound counterclockwise from outside, so none is culled from where it
+// is seen: a box holds its whole volume, and a hull a volume, which a face wound inward would take from.
+#alloc fn test_every_shipped_shape_is_closed_and_wound_outward() {
+    let mut arena     = #alloc mem::Arena.create(course_files::LOAD_BYTES + (4 * mem::MB), name = "test")
+    let mut allocator = mut arena.allocator()
+    let loaded = shipped(&mut allocator)
+    for element in loaded.elements {
+        let vertices = shape_vertices(&mut allocator, element.shape, vecmath::ZERO3, vecmath::Quat.identity())
+        let volume   = signed_volume(vertices)
+        let shape    = element.shape
+        if shape as course::Shape.{
+            Box => {
+                let half = shape.half_extents
+                assert(abs(volume - (8.0 * half.x * half.y * half.z)) < (0.0001 * volume), "${element.id}")
+            }
+            Hull => assert(volume > 0.0, "${element.id}")
+        }
+        for index in 0..(vertices.len() / render::VERTEX_FLOATS) {
+            assert(abs(vecmath::length(normal(vertices, index)) - 1.0) < 0.0001, "${element.id}")
+        }
+    }
+}
+
+// The shipped course's meshes build in what course_bytes asks for, in an arena that fails at its cap.
+#alloc fn test_the_shipped_course_builds_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let loaded = shipped(&mut scratch)
+    let mut arena     = #alloc mem::Arena.create(course_bytes(&loaded), name = "meshes")
+    let mut allocator = mut arena.allocator()
+    let painted = CourseVertices.of(&mut allocator, &loaded)
+    assert(painted.targets.len() == loaded.targets.len())
+    assert(arena.usage().peak <= course_bytes(&loaded))
+}

@@ -1,0 +1,206 @@
+// The course as the stage draws it, from the points that build its physics shapes (content/course): the elements
+// of each material together in one mesh placed in the world, in the material's colour; the markers of each colour
+// together in another; each scripted target alone, in its own frame, to be drawn where its path puts it. Every
+// mesh is uploaded once.
+import "std/vecmath"
+import "content/course"
+import "render/render"
+
+// The course on the GPU: what never moves, and the targets, each in its own frame.
+own struct CourseLook {
+    grounds: Array[own Piece],
+    targets: Array[own Piece],   // in the course's order of targets
+}
+
+// The vertices of one mesh of the course before they go to the GPU, and the colour it is drawn in.
+struct Painted {
+    vertices: Array[f32],
+    colour:   render::Colour,
+}
+
+// The course's meshes before they go to the GPU, as CourseLook holds them.
+struct CourseVertices {
+    grounds: Array[Painted],
+    targets: Array[Painted],
+}
+
+// The floats of the triangles a shape of `count` points is drawn with, at most.
+fn shape_floats(count: int) -> int {
+    return hull_triangles_most(count) * 3 * render::VERTEX_FLOATS
+}
+
+// How many points a shape is built from.
+fn point_count(shape: course::Shape) -> int {
+    return if shape as course::Shape.{
+        Box  => 8
+        Hull => shape.points.len()
+    }
+}
+
+// The bytes CourseVertices.of takes for `course`: each shape's points, faces and triangles, and the triangles
+// again in its mesh, which for a target is the shape's own; the marker colours, one mesh's array for each group
+// at most, and the record of each mesh.
+fn course_bytes(course: *course::Course) -> int {
+    let mut bytes = 0
+    for element in course.elements {
+        set bytes += shape_bytes(point_count(element.shape))
+    }
+    set bytes += course.markers.len() * shape_bytes(8)
+    for target in course.targets {
+        set bytes += shape_bytes(point_count(target.shape))
+    }
+    let groups  = course.materials.len() + course.markers.len()
+    let colours = (course.markers.len() * #sizeof(vecmath::Vec3)) + ALIGN_MOST
+    let records = (course_pieces_most(course) * #sizeof(Painted)) + (2 * ALIGN_MOST)
+    return bytes + (groups * ALIGN_MOST) + colours + records
+}
+
+// The bytes of one shape: its points, its faces and its triangles' floats, once in the shape's own array and once
+// in its mesh's.
+fn shape_bytes(count: int) -> int {
+    let points = (count * #sizeof(vecmath::Vec3)) + ALIGN_MOST
+    let floats = 2 * ((shape_floats(count) * #sizeof(f32)) + ALIGN_MOST)
+    return points + hull_bytes(count) + floats
+}
+
+// The bytes the stage keeps for the course's meshes.
+fn course_kept_bytes(course: *course::Course) -> int {
+    return (course_pieces_most(course) * #sizeof(own Piece)) + (2 * ALIGN_MOST)
+}
+
+// How many meshes the course is drawn with: one for each material, one for each colour of marker, one for each
+// target. The colours of the markers are not known before they are read, so this counts one for each marker.
+fn course_pieces_most(course: *course::Course) -> int {
+    return course.materials.len() + course.markers.len() + course.targets.len()
+}
+
+// The vertices of every element of `material`, placed in the world.
+// cost: allocates the vertices and the work of finding the faces in allocator
+fn material_vertices(allocator: *mut mem::Allocator, course: *course::Course, material: Str) -> Array[f32] {
+    let mut out = Array[f32].with_cap(mut allocator, group_floats(course.elements, { element =>
+        element.material == material
+    }))
+    for element in course.elements {
+        if element.material == material {
+            let turn = course::rotation_of(element.rotation_deg)
+            mut out.extend(mut allocator, shape_vertices(mut allocator, element.shape, element.position, turn))
+        }
+    }
+    return out
+}
+
+// The floats of the triangles of the elements `in_group` picks, at most.
+fn group_floats(elements: []course::Element, in_group: #block(element: course::Element) -> bool) -> int {
+    let mut floats = 0
+    for element in elements {
+        if in_group(element) {
+            set floats += shape_floats(point_count(element.shape))
+        }
+    }
+    return floats
+}
+
+// The colours the markers are drawn in, each once, in the order they first appear.
+fn marker_colours(allocator: *mut mem::Allocator, course: *course::Course) -> Array[vecmath::Vec3] {
+    let mut colours = Array[vecmath::Vec3].with_cap(mut allocator, course.markers.len())
+    for marker in course.markers {
+        if not colours.contains(marker.color) {
+            mut colours.push(mut allocator, marker.color)
+        }
+    }
+    return colours
+}
+
+// The vertices of every marker drawn in `colour`, placed in the world.
+// cost: allocates the vertices and the work of finding the faces in allocator
+fn marker_vertices(allocator: *mut mem::Allocator, course: *course::Course, colour: vecmath::Vec3) -> Array[f32] {
+    let mut out = Array[f32].with_cap(mut allocator, course.markers.count_where({ marker =>
+        marker.color == colour
+    }) * shape_floats(8))
+    for marker in course.markers {
+        if marker.color == colour {
+            let turn  = course::rotation_of(marker.rotation_deg)
+            let shape = course::Shape.Box(half_extents = marker.half_extents)
+            mut out.extend(mut allocator, shape_vertices(mut allocator, shape, marker.position, turn))
+        }
+    }
+    return out
+}
+
+// The vertices of `shape` turned by `turn` and put at `position`, each face counterclockwise seen from outside with
+// its normal: the triangles of its hull.
+// cost: allocates the vertices and the work of finding the faces in allocator
+fn shape_vertices(allocator: *mut mem::Allocator, shape: course::Shape, position: vecmath::Vec3, turn: vecmath::Quat) -> Array[f32] {
+    let points = course::points_of(shape, mut allocator)
+    let mut out = Array[f32].with_cap(mut allocator, shape_floats(points.len()))
+    for triangle in hull_triangles(mut allocator, points) {
+        let normal = vecmath::rotate(turn, triangle.normal)
+        for index in triangle.corners {
+            let at = position + vecmath::rotate(turn, points[index])
+            mut out.extend(mut allocator, [at.x, at.y, at.z, normal.x, normal.y, normal.z])
+        }
+    }
+    return out
+}
+
+// The colour a material's elements are drawn in: its colour, which the course gives in linear light.
+fn colour_of_material(course: *course::Course, id: Str) -> render::Colour {
+    let index = course.materials.index_of_where({ material =>
+        material.id == id
+    }) orelse panic("a course assembles only with its materials defined")
+    return linear(course.materials[index].color)
+}
+
+// An opaque colour from linear red, green and blue.
+fn linear(rgb: vecmath::Vec3) -> render::Colour {
+    return render::Colour.linear(vecmath::Vec4.from_xyz(rgb, 1.0))
+}
+
+// The course's meshes: one for each material that elements use and for each colour of marker, placed in the
+// world, and one for each target in its own frame, in the course's order.
+// cost: course_bytes(course) in allocator
+fn CourseVertices.of(allocator: *mut mem::Allocator, course: *course::Course) -> CourseVertices {
+    let mut grounds = Array[Painted].with_cap(mut allocator, course.materials.len() + course.markers.len())
+    for material in course.materials {
+        let vertices = material_vertices(mut allocator, course, material.id)
+        if vertices.len() > 0 {
+            mut grounds.push(mut allocator, Painted(vertices = vertices, colour = linear(material.color)))
+        }
+    }
+    mut grounds.extend_as(mut allocator, marker_colours(mut allocator, course), { colour =>
+        Painted(vertices = marker_vertices(mut allocator, course, colour), colour = linear(colour))
+    })
+    let targets: Array[Painted] = course.targets.iter().map_into_array(mut allocator, { target =>
+        let vertices = shape_vertices(mut allocator, target.shape, vecmath::ZERO3, vecmath::Quat.identity())
+        Painted(vertices = vertices, colour = colour_of_material(course, target.material))
+    })
+    return CourseVertices(grounds = grounds, targets = targets)
+}
+
+// Uploads the course's meshes.
+// needs: the window's GL context current
+// cost: course_kept_bytes(course) in kept; course_bytes(course) in scratch
+#alloc fn CourseLook.upload(kept: *mut mem::Allocator, scratch: *mut mem::Allocator, course: *course::Course) -> own CourseLook {
+    let painted = CourseVertices.of(mut scratch, course)
+    return CourseLook(grounds = own #alloc uploaded(mut kept, painted.grounds), targets = own #alloc uploaded(mut kept, painted.targets))
+}
+
+// The meshes of `painted` on the GPU, in its order.
+// needs: the window's GL context current
+#alloc fn uploaded(kept: *mut mem::Allocator, painted: []Painted) -> Array[own Piece] {
+    let own pieces = Array[own Piece].with_cap(mut kept, painted.len())
+    for mesh in painted {
+        mut pieces.push(mut kept, Piece(mesh = own #alloc render::Mesh.upload(mesh.vertices), colour = mesh.colour))
+    }
+    return own pieces
+}
+
+// Frees the course's meshes.
+fn close(look: own CourseLook) {
+    for piece in consume(own look.grounds) {
+        render::close(own piece.mesh)
+    }
+    for piece in consume(own look.targets) {
+        render::close(own piece.mesh)
+    }
+}

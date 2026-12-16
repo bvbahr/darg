@@ -49,6 +49,30 @@ fn block(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, half: 
     course_world::destroy(world)
 }
 
+// A built shape's vertices stand where the element puts its points: a turned box's corners and a wedge's points.
+#alloc fn test_the_built_vertices_are_the_elements_placed_points() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let tilted = "{ \"id\": \"tilted\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 2.0, 3.0] }, \"position\": [5.0, 4.0, -6.0], \"rotation_deg\": [10.0, 20.0, 30.0] }"
+    let wedge  = "{ \"id\": \"wedge\", \"material\": \"dirt\", \"shape\": { \"kind\": \"hull\", \"points\": [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]] }, \"position\": [-5.0, 0.0, 6.0] }"
+    let course = course_fixture::course_of(&mut allocator, [ground(&mut allocator), tilted, wedge], [start_at(&mut allocator, 0.0, 0.0, 0.0, 0.0)])
+    let world  = #alloc build(&mut allocator, course_fixture::settings(&mut allocator), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+    for index in 1..3 {
+        let element = course.elements[index]
+        let turn    = course::rotation_of(element.rotation_deg)
+        let points  = course::points_of(element.shape, &mut allocator)
+        let built   = course_world::built_vertices(&world, &mut allocator, index)
+        assert(built.len() == points.len(), element.id)
+        for point in points {
+            let placed = element.position + vecmath::rotate(turn, point)
+            assert(built.count_where({ vertex => vecmath::distance(vertex, placed) < 0.0001 }) == 1, element.id)
+        }
+    }
+    course_world::destroy(world)
+}
+
 #alloc fn test_a_shape_is_found_among_the_elements() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()

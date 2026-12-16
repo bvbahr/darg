@@ -1,0 +1,182 @@
+import "std/vecmath"
+
+// The eight corners of a box of `half` half extents about the origin.
+fn box_corners(half: vecmath::Vec3) -> [8]vecmath::Vec3 {
+    let mut out = [8]vecmath::Vec3(fill = vecmath::ZERO3)
+    for i in 0..8 {
+        let x      = if (i & 1) == 0 then -half.x else half.x
+        let y      = if (i & 2) == 0 then -half.y else half.y
+        let z      = if (i & 4) == 0 then -half.z else half.z
+        set out[i] = vecmath::Vec3(x, y, z)
+    }
+    return out
+}
+
+// The points of a prism: a regular polygon of `sides` in the plane y = 0, raised to y = 1.
+fn prism(allocator: *mut mem::Allocator, sides: int) -> Array[vecmath::Vec3] {
+    let mut out = Array[vecmath::Vec3].with_cap(mut allocator, 2 * sides)
+    for side in 0..sides {
+        let angle = (f32(side) * 6.2831853) / f32(sides)
+        let x     = cos(angle)
+        let z     = sin(angle)
+        mut out.push(mut allocator, vecmath::Vec3(x, 0.0, z))
+        mut out.push(mut allocator, vecmath::Vec3(x, 1.0, z))
+    }
+    return out
+}
+
+// The surface is closed and consistently wound: every edge of a triangle is an edge of exactly one other, the
+// other way round, and of no other the same way round.
+fn closed(triangles: []HullTriangle) -> bool {
+    for triangle in triangles {
+        for side in 0..3 {
+            let start = triangle.corners[side]
+            let end   = triangle.corners[(side + 1) % 3]
+            if triangles.count_where({ other => goes(other.corners, start, end) }) != 1 then return false
+            if triangles.count_where({ other => goes(other.corners, end, start) }) != 1 then return false
+        }
+    }
+    return true
+}
+
+// Whether `corners` go from `start` straight to `end`.
+fn goes(corners: [3]int, start: int, end: int) -> bool {
+    for side in 0..3 {
+        if corners[side] == start and corners[(side + 1) % 3] == end then return true
+    }
+    return false
+}
+
+// Every triangle winds counterclockwise about its face's outward normal and leaves every point of the hull on
+// the inside of its own plane.
+fn outward(points: []vecmath::Vec3, triangles: []HullTriangle) -> bool {
+    for triangle in triangles {
+        let first = points[triangle.corners[0]]
+        let turn  = vecmath::cross(points[triangle.corners[1]] - first, points[triangle.corners[2]] - first)
+        if vecmath::dot(turn, triangle.normal) <= 0.0 then return false
+        let facing = vecmath::normalize(turn)
+        for point in points {
+            if vecmath::dot(point - first, facing) > PLANE_SLACK then return false
+        }
+    }
+    return true
+}
+
+// The volume of the hull, from its triangles.
+fn volume_of(points: []vecmath::Vec3, triangles: []HullTriangle) -> f32 {
+    let mut volume: f32 = 0.0
+    for triangle in triangles {
+        let edge = vecmath::cross(points[triangle.corners[1]], points[triangle.corners[2]])
+        set volume += vecmath::dot(points[triangle.corners[0]], edge) / 6.0
+    }
+    return volume
+}
+
+// How many different face normals the triangles are lit with.
+fn faces_lit(allocator: *mut mem::Allocator, triangles: []HullTriangle) -> int {
+    let mut normals = Array[vecmath::Vec3].with_cap(mut allocator, triangles.len())
+    for triangle in triangles {
+        if not normals.contains_where({ normal => vecmath::length(normal - triangle.normal) < 0.0001 }) {
+            mut normals.push(mut allocator, triangle.normal)
+        }
+    }
+    return normals.len()
+}
+
+#alloc fn test_a_box_is_twelve_triangles_lit_as_six_faces() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let corners   = box_corners(vecmath::Vec3(1.0, 0.5, 2.0))
+    let triangles = hull_triangles(&mut allocator, corners)
+    assert(triangles.len() == 12)
+    assert(closed(triangles) and outward(corners, triangles))
+    assert(faces_lit(&mut allocator, triangles) == 6)
+    assert(abs(volume_of(corners, triangles) - 8.0) < 0.0001)
+}
+
+// A prism's sides are each one face and its ends one each, whatever the number of sides.
+#alloc fn test_a_prism_is_lit_as_a_face_for_each_side_and_each_end() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for sides in [3, 5, 12] {
+        let points    = prism(&mut allocator, sides)
+        let triangles = hull_triangles(&mut allocator, points)
+        assert(triangles.len() == (2 * points.len()) - 4)
+        assert(closed(triangles) and outward(points, triangles))
+        assert(faces_lit(&mut allocator, triangles) == sides + 2)
+    }
+}
+
+#alloc fn test_a_tetrahedron_is_four_triangles() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let points    = [vecmath::ZERO3, vecmath::Vec3(2.0, 0.0, 0.0), vecmath::Vec3(0.0, 2.0, 0.0), vecmath::Vec3(0.0, 0.0, 2.0)]
+    let triangles = hull_triangles(&mut allocator, points)
+    assert(triangles.len() == 4)
+    assert(closed(triangles) and outward(points, triangles))
+    assert(abs(volume_of(points, triangles) - (8.0 / 6.0)) < 0.0001)
+}
+
+// A pyramid with a sliver of a face: a plane through three of its points passes within the slack of a fourth
+// that a neighbouring face leaves out, which a finder of faces by plane took for two overlapping faces. Its
+// surface is still six triangles, closed, in the bytes asked for.
+#alloc fn test_a_sliver_of_a_face_leaves_the_surface_closed() {
+    let points = [
+        vecmath::ZERO3,
+        vecmath::Vec3(  1.0,   0.0, 0.0),
+        vecmath::Vec3(100.0,   0.0, 1.0),
+        vecmath::Vec3(  0.0, 0.005, 1.0),
+        vecmath::Vec3(  0.0,  -1.0, 0.0),
+    ]
+    let mut arena     = #alloc mem::Arena.create(hull_bytes(points.len()), name = "triangles")
+    let mut allocator = mut arena.allocator()
+    let triangles = hull_triangles(&mut allocator, points)
+    assert(triangles.len() == 6)
+    assert(closed(triangles) and outward(points, triangles))
+    for index in 0..points.len() {
+        assert(triangles.contains_where({ triangle => triangle.corners.contains(index) }), "point ${index} is a corner")
+    }
+    assert(arena.usage().peak <= hull_bytes(points.len()))
+}
+
+// A sliver along an edge too thin for f32: the last point lies 1e-8 m off the base's diagonal, which subtracting
+// either end of the diagonal rounds away in f32, so a sliver's normal worked there is a zero vector. Every
+// triangle is still lit with a finite outward unit normal, the base as one face facing down.
+#alloc fn test_a_sliver_too_thin_for_f32_is_lit_with_finite_outward_normals() {
+    let points = [
+        vecmath::Vec3(-1.0,        -1.0, 0.0),
+        vecmath::Vec3( 1.0,         1.0, 0.0),
+        vecmath::Vec3( 0.0,         0.0, 1.0),
+        vecmath::Vec3( 0.0,         1.0, 0.0),
+        vecmath::Vec3( 0.0, -0.00000001, 0.0),
+    ]
+    let mut arena     = #alloc mem::Arena.create(hull_bytes(points.len()), name = "triangles")
+    let mut allocator = mut arena.allocator()
+    let triangles = hull_triangles(&mut allocator, points)
+    assert(triangles.len() == 6 and closed(triangles))
+    for triangle in triangles {
+        let normal = triangle.normal
+        assert(normal == normal, "the normal is a number")
+        assert(abs(vecmath::length(normal) - 1.0) < 0.0001, "the normal is a unit")
+        let on = points[triangle.corners[0]]
+        for point in points {
+            assert(vecmath::dot(point - on, normal) <= PLANE_SLACK, "the normal faces out")
+        }
+        if triangle.corners.contains(3) and not triangle.corners.contains(2) {
+            assert(normal == vecmath::Vec3(0.0, 0.0, -1.0), "the base faces down")
+        }
+    }
+    assert(arena.usage().peak <= hull_bytes(points.len()))
+}
+
+// The triangles of a large hull fit in what hull_bytes asks for, in an arena that fails at its cap.
+#alloc fn test_the_triangles_of_a_large_hull_fit_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let points = prism(&mut scratch, 64)
+    let mut arena     = #alloc mem::Arena.create(hull_bytes(points.len()), name = "triangles")
+    let mut allocator = mut arena.allocator()
+    let triangles = hull_triangles(&mut allocator, points)
+    assert(closed(triangles))
+    assert(arena.usage().peak <= hull_bytes(points.len()))
+}

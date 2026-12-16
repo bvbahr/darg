@@ -24,7 +24,8 @@
     "home": ["Home"],
     "previous_start": ["["],
     "next_start": ["]"],
-    "follow": ["T"]
+    "follow": ["T"],
+    "switch": ["Tab"]
   },
   "gamepad": {
     "move_x": "leftx",
@@ -33,6 +34,10 @@
     "look_y": "righty",
     "rise": "righttrigger",
     "sink": "lefttrigger",
-    "fast": "rightshoulder"
+    "fast": "rightshoulder",
+    "switch": "back"
+  },
+  "mouse": {
+    "look": "right"
   }
 }

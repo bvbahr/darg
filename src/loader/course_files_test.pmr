@@ -4,8 +4,9 @@ import "content/course"
 // The free camera's own limit, which the shipped course has to home inside.
 let PITCH_LIMIT = 85.0
 
+// The shipped course loads in what LOAD_BYTES keeps, in an arena that fails at its cap, as main loads it.
 #alloc fn test_the_shipped_course_loads() {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "course")
     let mut allocator = mut arena.allocator()
     let loaded = load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
     assert(loaded.name == "proving ground")

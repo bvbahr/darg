@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Sets the last still of each captured view side by side in one image, each under its view's name.
+
+    contact-sheet SHEET FOLDER...
+
+One image of every view is what a reviewer opens first; the folders keep the rest.
+"""
+import pathlib
+import sys
+
+from PIL import Image, ImageDraw
+
+COLUMNS = 3
+SCALE = 2    # each still at half its size
+LABEL = 20   # pixels of caption above each still
+
+
+def main(sheet: str, folders: list[str]) -> None:
+    tiles = []
+    for folder in map(pathlib.Path, folders):
+        stills = sorted(folder.glob("frame-*.png"))
+        if not stills:
+            sys.exit(f"no stills in {folder}")
+        image = Image.open(stills[-1]).convert("RGB")
+        tiles.append((folder.name, image.resize((image.width // SCALE, image.height // SCALE))))
+    width, height = tiles[0][1].size
+    rows = (len(tiles) + COLUMNS - 1) // COLUMNS
+    out = Image.new("RGB", (min(len(tiles), COLUMNS) * width, rows * (height + LABEL)), "white")
+    draw = ImageDraw.Draw(out)
+    for index, (name, tile) in enumerate(tiles):
+        x, y = (index % COLUMNS) * width, (index // COLUMNS) * (height + LABEL)
+        draw.text((x + 4, y + 4), name, fill="black")
+        out.paste(tile, (x, y + LABEL))
+    out.save(sheet)
+    print(f"{len(tiles)} views to {sheet}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2:])

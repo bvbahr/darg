@@ -76,18 +76,17 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(paint.linear == vecmath::Vec3(0.2, 0.4, 0.6))
 }
 
-// What the stage keeps for the vehicle, and the draw list for it, fit in what kept_bytes asks for, in an arena
-// that fails at its cap, allocated in the order Stage.build and play allocate them.
+// What the stage keeps for the vehicle fits in what vehicle_kept_bytes asks for, in an arena that fails at its
+// cap, allocated in the order Stage.build allocates it.
 #alloc fn test_what_the_stage_keeps_fits_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let vehicle = fixture(&mut scratch)
-    let mut arena     = #alloc mem::Arena.create(kept_bytes(&vehicle), name = "stage")
+    let mut arena     = #alloc mem::Arena.create(vehicle_kept_bytes(&vehicle), name = "stage")
     let mut allocator = mut arena.allocator()
     let own pieces    = Array[own Piece].with_cap(&mut allocator, piece_count(&vehicle))
     let _ = pieces_at(&mut allocator, &vehicle, vecmath::Mat4.identity())
-    let _ = render::DrawList.with_cap(&mut allocator, draws_most(&vehicle))
-    assert(arena.usage().peak <= kept_bytes(&vehicle))
+    assert(arena.usage().peak <= vehicle_kept_bytes(&vehicle))
     for piece in consume(own pieces) {
         render::close(own piece.mesh)
     }

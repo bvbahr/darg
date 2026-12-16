@@ -34,6 +34,18 @@ pub fn View.home(course: course::Course, tuning: free_camera::Tuning) -> View {
     )
 }
 
+// The camera behind the course's start `index`, at the tuned offset, as the jump to a start places it.
+pub fn View.at_start(course: course::Course, tuning: free_camera::Tuning, index: int) -> View {
+    return placed_at(View.home(course, tuning), course, index, tuning)
+}
+
+// The camera set to follow the course's target `index`, which it is behind from the first frame it advances.
+pub fn View.following(course: course::Course, tuning: free_camera::Tuning, index: int) -> View {
+    let mut view = View.home(course, tuning)
+    set view.following = index
+    return view
+}
+
 // The unit direction the camera looks along.
 pub fn forward(view: View) -> vecmath::Vec3 {
     return vecmath::Vec3(sin(view.yaw) * cos(view.pitch), sin(view.pitch), cos(view.yaw) * cos(view.pitch))
@@ -62,12 +74,8 @@ pub fn advance(view: View, command: Command, seconds: f32, tuning: free_camera::
     let mut next = view
     set next.speed = speed
     if command.next_start != 0 and course.starts.len() > 0 {
-        let from           = if view.placed < 0 and command.next_start < 0 then 0 else view.placed
-        let index          = wrapped(from + command.next_start, course.starts.len())
-        let start          = course.starts[index]
-        set next.placed    = index
-        set next.following = -1
-        return watching(next, start.position, radians(start.yaw_deg), tuning)
+        let from = if view.placed < 0 and command.next_start < 0 then 0 else view.placed
+        return placed_at(next, course, wrapped(from + command.next_start, course.starts.len()), tuning)
     }
     if command.follow != 0 {
         set next.following = cycled(view.following, command.follow, targets.len())
@@ -79,6 +87,15 @@ pub fn advance(view: View, command: Command, seconds: f32, tuning: free_camera::
         return watching(next, targets[next.following].position, targets[next.following].yaw, tuning)
     }
     return flown(next, command, seconds, tuning)
+}
+
+// The view behind the course's start `index`, following nothing.
+fn placed_at(view: View, course: course::Course, index: int, tuning: free_camera::Tuning) -> View {
+    let start = course.starts[index]
+    let mut next = view
+    set next.placed    = index
+    set next.following = -1
+    return watching(next, start.position, radians(start.yaw_deg), tuning)
 }
 
 // The view standing at the tuned offset from a subject, in the subject's frame, facing the way it does and

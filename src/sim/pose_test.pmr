@@ -1,3 +1,4 @@
+import "std/math32"
 import "std/vecmath"
 
 fn test_blend_runs_from_previous_to_current() {
@@ -8,4 +9,12 @@ fn test_blend_runs_from_previous_to_current() {
     let half = blend(previous, current, 0.5)
     assert(half.position == vecmath::Vec3(1.0, 0.0, 2.0))
     assert(half.yaw == 0.5)
+}
+
+// A yaw past a whole turn faces where the turn left it, so a step across it blends the short way round.
+fn test_blend_turns_the_shorter_way() {
+    let at       = vecmath::Vec3(0.0, 0.0, 0.0)
+    let previous = Pose(position = at, yaw = 0.1)
+    let current  = Pose(position = at, yaw = math32::TAU - 0.1)
+    assert(abs(blend(previous, current, 0.5).yaw) < 0.0001)
 }

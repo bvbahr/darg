@@ -1,31 +1,57 @@
-// darg: the vehicle playground. Opens a window and drives the stand-in from the keyboard and a gamepad until the
-// window is closed or a quit key pressed.
+// darg: the vehicle playground. Opens a window on the proving ground, seen by the free camera or by one that
+// chases the stand-in, which the keyboard and a gamepad drive, until the window is closed or a quit key pressed.
 //
 //   darg                                    play, with the content in ./content
+//   darg -view start:s5b_kerbs_slow         play, the free camera starting behind that start (also home, chase
+//                                           and follow:<target>)
 //   darg -frames 240 -capture out -every 8  240 frames on a fixed frame clock, driven by a scripted command
-//                                           (-throttle, -brake, -steer), every 8th frame written to out/ as PPM
-//                                           and its step, blend and pose printed, so a run can be checked headless
+//                                           (-throttle, -brake, -steer) and seen from -view, every 8th frame
+//                                           written to out/ as PPM and its step, blend and pose printed, so a
+//                                           run can be checked headless
 import "std/flag"
 import "std/os"
 import "std/time"
 import "vendor/gl"
 import "vendor/sdl3"
 import "assets/vehicle_look"
+import "camera_rig/camera_rig"
 import "content/controls"
+import "content/course"
+import "content/free_camera"
 import "content/reader"
 import "content/scene"
 import "content/tuning"
 import "input/bindings"
 import "input/devices"
+import "loader/course_files"
 import "loader/documents"
 import "render/render"
 import "sim/command"
+import "sim/pose"
 import "sim/stepper"
+import "sim/targets"
 import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | UnknownView | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+
+// A -view that names a start or a target the course does not have.
+pub error UnknownView {
+    view: Str,
+}
+
+pub #impl(core::fmt) fn format(err: UnknownView, w: *mut string::Writer) {
+    write(mut w, "darg: -view ${err.view} names no start or target of the course")
+}
+
+// The camera a run opens with, as -view names it.
+enum Opening {
+    Home,
+    Chase,
+    Start { id: Str },
+    Follow { id: Str },
+}
 
 // How the program runs, from the command line.
 struct Options {
@@ -33,6 +59,8 @@ struct Options {
     script:  ?Script,   // none: play from the devices on the real clock until quit
     capture: ?Str,      // the folder captured frames go to
     every:   int,       // capture every nth frame
+    opening: Opening,
+    view:    Str,       // the -view that names it, for its refusal
 }
 
 // A run of a set number of frames, each `frame_seconds` long whatever the real time, under one command.
@@ -47,12 +75,16 @@ struct Content {
     tuning:   tuning::Tuning,
     scene:    scene::Scene,
     controls: controls::Controls,
+    camera:   free_camera::FreeCamera,
 }
 
+// The course's folder in the content folder.
+let COURSE_FOLDER = "course"
+
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
-// content or the window are sized from what bounds it: the content from the longest documents it may read,
-// the vehicle from what the shipped showcase was measured to take (nothing bounds a vehicle), the meshes and the stage from the scene and the vehicle (play), a
-// capture from the largest frame it takes.
+// content or the window are sized from what bounds it: the content from the longest documents it may read, the
+// course and the vehicle from what the shipped ones were measured to take, the targets from the course, the
+// meshes and the stage from the course and the vehicle (play), a capture from the largest frame it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
@@ -64,7 +96,14 @@ struct Content {
         let mut documents = mut content_arena.allocator()
         Content.load(&mut documents, options.content) orelse return
     }
-    let bound = devices::Bound.resolve(&mut setup, content.controls) orelse return
+    let bound = devices::Bound.resolve(&mut setup, content.controls, content.camera) orelse return
+    let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
+    let course = {
+        let mut files = mut course_arena.allocator()
+        let folder = fmt(&mut files, "${options.content}/${COURSE_FOLDER}")
+        course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse return
+    }
+    let opened = opened_with(&course, content.camera.tuning, options.opening) orelse return UnknownView(view = options.view)
     if let folder = options.capture {
         os::make_dir_all(folder) orelse return
     }
@@ -78,7 +117,7 @@ struct Content {
     let window = content.scene.window
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &vehicle, bound, options)
+    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &course, opened, &vehicle, bound, options)
     sdl3::close(own view)
     return played
 }
@@ -91,6 +130,8 @@ struct Content {
     vehicle_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
     content:       Content,
+    course:        *course::Course,
+    opened:        camera_rig::Viewer,
     vehicle:       *vehicle_look::VehicleLook,
     bound:         devices::Bound,
     options:       Options,
@@ -100,25 +141,37 @@ struct Content {
         devices::close(own inputs)
         return err
     }
-    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle), name = "stage")
-    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(content.scene, vehicle), name = "meshes")
+    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
+    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, vehicle)
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, vehicle, course)
     }
-    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle))
+    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle, course))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
     mut vehicle_arena.free_all()
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, options)
+    let mut targets_arena = #alloc mem::Arena.create(targets::targets_bytes(course), name = "targets")
+    let mut paths         = mut targets_arena.allocator()
+    let scripted = targets::Targets.of(&mut paths, course, content.tuning.step_hz)
+    let mut poses = Array[pose::Pose].with_len(&mut paths, scripted.count())
+    let scenery = Scenery(course = course, targets = &scripted)
+    let ran     = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, scenery, &mut poses, opened, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
     return ran
 }
 
-// The loop: read the devices, step the world for the time that passed, draw it blended between its last two
-// steps, show it.
+// The course and its scripted targets.
+struct Scenery {
+    course:  *course::Course,
+    targets: *targets::Targets,
+}
+
+// The loop: read the devices, step the world for the time that passed, move the camera shown by the frame's
+// time, draw the world blended between its last two steps, show it. The devices drive, or fly the free camera,
+// as the camera shown says; a script drives whatever is shown and leaves the camera where it opened.
 #alloc fn run(
     capture_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
@@ -127,29 +180,48 @@ struct Content {
     shown:         *stage::Stage,
     list:          *mut render::DrawList,
     content:       Content,
+    scenery:       Scenery,
+    mut poses:     []mut pose::Pose,   // where each target is drawn this frame, in the course's order
+    opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
-    let mut steps = stepper::Stepper.at(content.tuning.step_hz)
-    let mut state = world::World.at_spawn(content.tuning)
-    let mut clock = Clock.start(options.script)
-    let mut drawn = 0
+    let mut steps  = stepper::Stepper.at(content.tuning.step_hz)
+    let mut state  = world::World.at_spawn(content.tuning)
+    let mut clock  = Clock.start(options.script)
+    let mut viewer = opened
+    let mut drawn  = 0
+    let free = content.camera.tuning
     if options.capture != none {
         println("frame\tticks\talpha\tx\ty\tz\tyaw")
     }
     while (#alloc mut inputs.pump()) == devices::Wish.Play {
+        mut inputs.hold_pointer(view)
+        let seconds = mut clock.tick()
+        let looked  = if options.script != none {
+            camera_rig::IDLE
+        } else {
+            camera_rig::to_command(inputs.camera_readings(), content.tuning.input, free, f32(seconds))
+        }
+        set viewer = viewer.switched(looked)
         let wanted = if let script = options.script {
             script.command
-        } else {
+        } else if viewer.drives() {
             bindings::to_command(inputs.readings(), content.tuning.input)
+        } else {
+            command::IDLE
         }
-        for _ in 0..(mut steps.advance(mut clock.tick())) {
+        for _ in 0..(mut steps.advance(seconds)) {
             mut state.step(wanted)
         }
         let alpha = steps.alpha()
         let at    = state.pose_at(alpha)
-        let size  = sdl3::drawable_size(view)
-        let frame = render::Frame(width = size.w, height = size.h)
-        #alloc shown.draw(mut renderer, frame, at, mut list) orelse return
+        scenery.targets.poses_at(state.ticks(), alpha, mut poses)
+        set viewer = viewer.advance(looked, f32(seconds), free, *scenery.course, poses)
+        let size   = sdl3::drawable_size(view)
+        let frame  = render::Frame(width = size.w, height = size.h)
+        let aspect = f32(frame.width) / f32(max(frame.height, 1))
+        let camera = if viewer.drives() then shown.chase_camera(at, aspect) else viewer.free.drawn(free, aspect)
+        #alloc shown.draw(mut renderer, frame, camera, at, poses, mut list) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()
@@ -217,6 +289,7 @@ fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartE
         tuning   = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
         scene    = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
         controls = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
+        camera   = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
     )
 }
 
@@ -230,7 +303,12 @@ let ALIGN_MOST = 64
 
 // The bytes Content.load takes at most from the content folder `folder`.
 fn content_bytes(folder: Str) -> int {
-    return document_bytes(folder, tuning::DOCUMENT) + document_bytes(folder, scene::DOCUMENT) + document_bytes(folder, controls::DOCUMENT)
+    let documents = [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT]
+    let mut bytes = 0
+    for document in documents {
+        set bytes += document_bytes(folder, document)
+    }
+    return bytes
 }
 
 // The bytes reading and parsing one document takes at most: its path, whose text fmt grows by doubling, so it
@@ -251,9 +329,14 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
     let steer = mut flags.add_float(mut allocator, "steer", 0.0, "with -frames, the scripted steer, -1 left to 1 right")
     let capture  = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder, and print each one's step, blend and pose")
     let every    = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
+    let view     = mut flags.add_str(mut allocator, "view", "home", "the camera to open with: home, chase, start:<id> or follow:<target id>")
     mut flags.parse_or_exit(mut allocator, os::args())
     if (every.get(&flags) < 1) or (frames.get(&flags) < 0) or (frame_hz.get(&flags) <= 0.0) {
         eprintln("darg: -every wants 1 or more, -frames 0 or more and -frame-hz more than 0")
+        os::exit(2)
+    }
+    let opening = Opening.named(view.get(&flags)) orelse {
+        eprintln("darg: -view wants home, chase, start:<id> or follow:<target id>, got ", view.get(&flags))
         os::exit(2)
     }
     let script = if frames.get(&flags) == 0 {
@@ -270,5 +353,37 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
         script  = script,
         capture = if capture.get(&flags) != "" then some(capture.get(&flags)) else none,
         every   = every.get(&flags),
+        opening = opening,
+        view    = view.get(&flags),
     )
+}
+
+// The opening -view names, if it is one.
+fn Opening.named(view: Str) -> ?Opening {
+    if view == "home" then return some(Opening.Home)
+    if view == "chase" then return some(Opening.Chase)
+    let cut = view.split_once(":") orelse return none
+    if cut.after == "" then return none
+    if cut.before == "start" then return some(Opening.Start(id = cut.after))
+    if cut.before == "follow" then return some(Opening.Follow(id = cut.after))
+    return none
+}
+
+// The viewer `opening` opens with, the free camera at home unless it names another; none when it names a start or
+// a target `course` does not have.
+fn opened_with(course: *course::Course, tuning: free_camera::Tuning, opening: Opening) -> ?camera_rig::Viewer {
+    let home = camera_rig::View.home(*course, tuning)
+    let free = camera_rig::Shown.Free
+    return if opening as Opening.{
+        Home  => some(camera_rig::Viewer(shown = free, free = home))
+        Chase => some(camera_rig::Viewer(shown = camera_rig::Shown.Chase, free = home))
+        Start => {
+            let index = course.starts.index_of_where({ start => start.id == opening.id }) orelse return none
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.at_start(*course, tuning, index)))
+        }
+        Follow => {
+            let index = course.targets.index_of_where({ target => target.id == opening.id }) orelse return none
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.following(*course, tuning, index)))
+        }
+    }
 }

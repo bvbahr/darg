@@ -5,6 +5,7 @@ import "sim/frame"
 // cutscene, a debug view) hands the renderer only this.
 pub struct Camera {
     pub view_projection: vecmath::Mat4,
+    pub far:             f32,   // the farthest it draws, in metres ahead
 }
 
 // The shape of the view: vertical field of view in radians, and the depth range it draws, in metres.
@@ -21,5 +22,5 @@ pub fn Camera.looking(eye: vecmath::Vec3, target: vecmath::Vec3, lens: Lens, asp
     assert(abs(vecmath::dot(forward, frame::AXIS_UP)) < 0.999, "the camera looks straight up or down")
     let view       = vecmath::Mat4.look_at(eye, target, frame::AXIS_UP)
     let projection = vecmath::Mat4.perspective(lens.fov, aspect, lens.near, lens.far)
-    return Camera(view_projection = projection * view)
+    return Camera(view_projection = projection * view, far = lens.far)
 }

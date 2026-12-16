@@ -1,6 +1,7 @@
 import "std/vecmath"
 
-// The frame part of the contract: what one frame draws, each mesh at a transform in a colour. The renderer draws
+// The frame part of the contract: what one frame draws, each mesh at a transform in a colour, and laid in the
+// view's checker or not. The renderer draws
 // the opaque ones first, in the order they were added, then the translucent ones from the farthest to the
 // nearest, each blended over what is behind it; a translucent draw hides nothing behind it from the depth test,
 // so its order is what makes it look right.
@@ -12,8 +13,9 @@ struct Draw {
     mesh:      *Mesh,
     transform: vecmath::Mat4,
     colour:    Colour,
-    added:     int,   // its place in the order of adding
-    depth:     f32,   // how far ahead of the camera its centre lies, set when the list is ordered
+    checkered: bool,   // laid in the view's checker
+    added:     int,    // its place in the order of adding
+    depth:     f32,    // how far ahead of the camera its centre lies, set when the list is ordered
 }
 
 // The bytes DrawList.with_cap takes for `most` draws.
@@ -36,7 +38,18 @@ pub fn clear(list: *mut DrawList) {
 // the list's use.
 // panics: the list has no room left
 pub fn add(list: *mut DrawList, mesh: *Mesh, transform: vecmath::Mat4, colour: Colour) {
-    let draw = Draw(mesh = mesh, transform = transform, colour = colour, added = list.draws.len(), depth = 0.0)
+    mut list.push(mesh, transform, colour, checkered = false)
+}
+
+// Adds the draw of `mesh` as add does, laid in the view's checker.
+// panics: the list has no room left
+pub fn add_checkered(list: *mut DrawList, mesh: *Mesh, transform: vecmath::Mat4, colour: Colour) {
+    mut list.push(mesh, transform, colour, checkered = true)
+}
+
+// panics: the list has no room left
+fn push(list: *mut DrawList, mesh: *Mesh, transform: vecmath::Mat4, colour: Colour, checkered: bool) {
+    let draw = Draw(mesh = mesh, transform = transform, colour = colour, checkered = checkered, added = list.draws.len(), depth = 0.0)
     assert(mut list.draws.try_push(draw), "a draw list takes no more than it was made with room for")
 }
 
