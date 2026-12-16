@@ -103,12 +103,15 @@ pub fn target_poses_at(world: *CourseWorld, alpha: f32, mut out: []mut pose::Pos
 // The element a shape of this world belongs to at `at`, a point of the shape, if it is one of the course's: for a
 // paved region's, the slab of the region there.
 pub fn element_of(world: *CourseWorld, shape: box3d::ShapeId, at: vecmath::Vec3) -> ?int {
-    for paved in &world.paved {
-        if queries::same_shape(paved.shape, shape) {
-            return some(paving::slab_at(&world.course, &paved.region, at.x, at.z))
-        }
+    if let region = paved_of(world, shape) {
+        return some(paving::slab_at(&world.course, &world.paved[region].region, at.x, at.z))
     }
     return world.bodies.index_of_where({ body => queries::same_shape(body.shape, shape) })
+}
+
+// The paved region a shape of this world is the mesh of, as an index into `paved`, if it is one.
+pub fn paved_of(world: *CourseWorld, shape: box3d::ShapeId) -> ?int {
+    return world.paved.index_of_where({ paved => queries::same_shape(paved.shape, shape) })
 }
 
 // The paved region element `index` is a slab of, and its place in the region, if it is paved.

@@ -54,12 +54,105 @@ fn course_of(allocator: *mut mem::Allocator, slabs: []Str) -> course::Course {
     for cut in [vecmath::Vec3(-3.0, 0.0, 0.0), vecmath::Vec3(3.0, 0.0, 0.0)] {
         assert(top_has(made, 0, cut) and top_has(made, 1, cut), "the seam's corner is a point of both fans")
     }
+    assert(conforms(made))
+}
+
+// The two arms of a U, 5 mm apart: too far apart to be one edge, so each arm has its wall down that side, and the
+// slab they stand on has one along the gap between them.
+#alloc fn test_the_arms_of_a_u_a_little_apart_each_have_a_wall() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "foot", "asphalt",      0.0, -5.0,    10.0,  5.0),
+        course_fixture::slab(&mut allocator, "west", "asphalt", -5.00125, 10.0, 4.99875, 10.0),
+        course_fixture::slab(&mut allocator, "east", "dirt",     5.00125, 10.0, 4.99875, 10.0),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    assert(regions.len() == 1)
+    let made = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
+    // the foot: its far side cut at both arms' inner corners, a fan of 6 and 4 walls, one of them the gap's
+    assert(made.surfaces.count_where({ surface => surface == 0 }) == 6 + (2 * 4))
+    // each arm: a fan of 4 and a wall on every side but the one on the foot
+    assert(made.surfaces.count_where({ surface => surface == 1 }) == 4 + (2 * 3))
+    assert(made.surfaces.count_where({ surface => surface == 2 }) == 4 + (2 * 3))
+    assert(walled_at(made, 1, -0.0025) and walled_at(made, 2, 0.0025), "each arm is walled along the gap")
+    assert(conforms(made))
+}
+
+// Two slabs that meet, one twice as deep: the deeper one's walls that end where the shallower one's do are cut at
+// the shallower one's bottom, so the shallower wall's last point is a point of the deeper wall's edge too.
+#alloc fn test_the_wall_of_a_deeper_slab_is_cut_where_a_shallower_one_ends() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab_of_depth(&mut allocator, "shallow", "asphalt", -3.0, 0.0, 3.0, 5.0, 0.0, 1.0),
+        course_fixture::slab_of_depth(&mut allocator, "deep", "dirt", 3.0, 0.0, 3.0, 5.0, 0.0, 2.0),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    let made    = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
+    // the shallow: a fan of 4 and 3 walls of 2; the deep: a fan of 4, 3 walls, and the two that end at the shallow cut once
+    assert(made.surfaces.count_where({ surface => surface == 0 }) == 4 + (2 * 3))
+    assert(made.surfaces.count_where({ surface => surface == 1 }) == 4 + (2 * 3) + 2)
+    for cut in [vecmath::Vec3(0.0, -1.0, -5.0), vecmath::Vec3(0.0, -1.0, 5.0)] {
+        assert(has_point(made, 1, cut), "the deep wall is cut at the shallow one's bottom")
+    }
+    assert(conforms(made))
+}
+
+// Whether a triangle of surface `surface` has a corner at `point`.
+fn has_point(made: Triangles, surface: u8, point: vecmath::Vec3) -> bool {
+    for triangle, of in made.surfaces {
+        if (of == surface) and corners_of(made, triangle).contains_where({ corner => corner == point }) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether surface `surface` has a wall at x = `x`: a triangle upright there.
+fn walled_at(made: Triangles, surface: u8, x: f32) -> bool {
+    for triangle, of in made.surfaces {
+        let corners = corners_of(made, triangle)
+        let upright = (corners[0].y != corners[1].y) or (corners[1].y != corners[2].y)
+        if (of == surface) and upright and corners.iter().all({ corner => abs(corner.x - x) < 0.0001 }) {
+            return true
+        }
+    }
+    return false
+}
+
+fn corners_of(made: Triangles, triangle: int) -> [3]vecmath::Vec3 {
+    return [made.points[int(made.indices[3 * triangle])], made.points[int(made.indices[(3 * triangle) + 1])], made.points[int(made.indices[(3 * triangle) + 2])]]
+}
+
+// Whether no point of `made` is on an edge of a triangle short of the edge's ends: a T-junction, which the weld
+// cannot join, so a wheel would meet that edge.
+fn conforms(made: Triangles) -> bool {
+    for triangle in 0..made.surfaces.len() {
+        let corners = corners_of(made, triangle)
+        for corner in 0..3 {
+            let from = corners[corner]
+            let to   = corners[(corner + 1) % 3]
+            if made.points.contains_where({ point => within_edge(from, to, point) }) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn within_edge(from: vecmath::Vec3, to: vecmath::Vec3, point: vecmath::Vec3) -> bool {
+    let edge  = to - from
+    let along = vecmath::dot(point - from, edge) / vecmath::length_sq(edge)
+    let off   = point - (from + (edge * along))
+    let apart = (vecmath::length(point - from) > LEVEL) and (vecmath::length(point - to) > LEVEL)
+    return apart and (along > 0.0) and (along < 1.0) and (vecmath::length(off) < 0.00001)
 }
 
 // Whether a triangle of the top of surface `surface` has a corner at `point`.
 fn top_has(made: Triangles, surface: u8, point: vecmath::Vec3) -> bool {
     for triangle, of in made.surfaces {
-        let corners = [made.points[int(made.indices[3 * triangle])], made.points[int(made.indices[(3 * triangle) + 1])], made.points[int(made.indices[(3 * triangle) + 2])]]
+        let corners = corners_of(made, triangle)
         let flat    = (corners[0].y == corners[1].y) and (corners[1].y == corners[2].y)
         if (of == surface) and flat and ((corners[0] == point) or (corners[1] == point) or (corners[2] == point)) {
             return true
@@ -120,4 +213,71 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
         let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
     }
     assert(paving.usage().peak <= paving_bytes(&course))
+}
+
+// Slabs just under the drivable height, each with four neighbours just over it: the neighbours are paved with no one,
+// whichever the course lists first, so paving takes no more than paving_bytes, which counts none of them.
+#alloc fn test_a_slab_just_drivable_paves_none_of_its_neighbours_just_not_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut slabs     = Array[Str].with_cap(&mut allocator, 2 + (5 * CROSSES))
+    mut slabs.push(&mut allocator, course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -100.0, 6.0, 10.0))
+    mut slabs.push(&mut allocator, course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, -80.0, 6.0, 10.0))
+    for cross in 0..CROSSES {
+        let x   = 30.0 * f32(cross)
+        let low = fmt(&mut allocator, "low${cross}")
+        mut slabs.push(&mut allocator, course_fixture::slab_at(&mut allocator, low, "asphalt", x, 0.0, 3.0, 3.0, DRIVABLE - 0.0001))
+        for side, at in [[x - 6.0, 0.0], [x + 6.0, 0.0], [x, -6.0], [x, 6.0]] {
+            let high = fmt(&mut allocator, "high${cross}_${side}")
+            mut slabs.push(&mut allocator, course_fixture::slab_at(&mut allocator, high, "dirt", at[0], at[1], 3.0, 3.0, DRIVABLE + 0.0005))
+        }
+    }
+    let listed   = course_of(&mut allocator, slabs.slice(0, slabs.len()))
+    let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
+    for course in [listed, reversed] {
+        let mut paving = #alloc mem::Arena.create(paving_bytes(&course), name = "paving")
+        let mut laid   = mut paving.allocator()
+        let regions = regions_of(&course, &mut laid)
+        for region in regions {
+            let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
+        }
+        assert(regions.len() == 1)
+        let ids: Array[Str] = regions[0].elements.iter().map_into_array(&mut allocator, { slab =>
+            course.elements[slab].id
+        })
+        assert((ids.len() == 2) and ids.contains("near") and ids.contains("far"))
+    }
+}
+
+let CROSSES = 8
+
+fn reversed_of(allocator: *mut mem::Allocator, slabs: Array[Str]) -> []Str {
+    let mut backwards = Array[Str].with_cap(mut allocator, slabs.len())
+    for i in 0..slabs.len() {
+        mut backwards.push(mut allocator, slabs[slabs.len() - 1 - i])
+    }
+    return backwards.slice(0, backwards.len())
+}
+
+// Five slabs in a row, each 0.9 mm above the one before: each meets the next within LEVEL, but one height would lay
+// the last 3.6 mm under its drawn top, so the region is refused, naming the lowest and the highest, in either order.
+#alloc fn test_a_staircase_of_slabs_is_refused_naming_its_lowest_and_highest_in_either_order() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut steps     = Array[Str].with_cap(&mut allocator, 5)
+    for step in 0..5 {
+        let id = fmt(&mut allocator, "step${step}")
+        mut steps.push(&mut allocator, course_fixture::slab_at(&mut allocator, id, "asphalt", 12.0 * f32(step), 0.0, 6.0, 10.0, 0.0009 * f32(step)))
+    }
+    let listed   = course_of(&mut allocator, steps.slice(0, steps.len()))
+    let reversed = course_of(&mut allocator, reversed_of(&mut allocator, steps))
+    for course in [listed, reversed] {
+        let regions = regions_of(&course, &mut allocator)
+        assert(regions.len() == 1)
+        let lowest = course.elements[course.elements.index_of_where({ element =>
+            element.id == "step0"
+        }) orelse panic("no step0")]
+        let said = refusal(&mut allocator, &course, &regions[0])
+        assert(said.contains(lowest.origin.at) and said.contains("element \"step4\"") and said.contains("3.6 mm higher"), said)
+    }
 }

@@ -163,6 +163,56 @@ pub fn rollable(seam: Seam) -> bool {
     return seam.approach >= (APPROACH + WHEEL_RADIUS)
 }
 
+// The way across `seam` a wheel can be put down APPROACH before it, on ground of the seam's height all the way: the
+// seam as it is, or rolled from the other side, if only that one has the room. A narrow slab's crossing then starts
+// on the slab beyond it, so every seam is crossed at one speed after one run, whatever the slab it is rolled off.
+pub fn lead_in(course: course::Course, seam: Seam) -> ?Seam {
+    let back = Seam(
+        off       = seam.onto,
+        onto      = seam.off,
+        axis      = seam.axis,
+        at        = seam.at,
+        across    = seam.across,
+        direction = -seam.direction,
+        top       = seam.top,
+        approach  = run_of(course.elements[seam.onto], seam.axis),
+    )
+    for way in [seam, back] {
+        if runway(course, way) >= (APPROACH + WHEEL_RADIUS) {
+            return some(way)
+        }
+    }
+    return none
+}
+
+fn run_of(element: course::Element, axis: int) -> f32 {
+    let plan = paving::Plan.of(element) orelse panic("a seam is between boxes")
+    return plan.max[axis] - plan.min[axis]
+}
+
+// How far the ground runs back from `seam` along the wheel's line at the seam's height: across the slab it rolls off
+// and every slab of that height beyond it, edge to edge, up to the first place there is none.
+fn runway(course: course::Course, seam: Seam) -> f32 {
+    let side = 1 - seam.axis
+    let mut back: f32 = 0.0
+    loop {
+        let behind = seam.at - (seam.direction * (back + paving::LEVEL))
+        let mut further = back
+        for element in course.elements {
+            let plan = paving::Plan.of(element) orelse continue
+            let on   = (behind > plan.min[seam.axis]) and (behind < plan.max[seam.axis]) and (seam.across > plan.min[side]) and (seam.across < plan.max[side])
+            if on and (abs(plan.top - seam.top) <= paving::LEVEL) {
+                let end     = if seam.direction > 0.0 then plan.min[seam.axis] else plan.max[seam.axis]
+                set further = (seam.at - end) * seam.direction
+            }
+        }
+        if further <= back {
+            return back
+        }
+        set back = further
+    }
+}
+
 // The course a seam's baseline can be taken on when its own slab is too narrow for one: the slab the wheel rolls off,
 // of its material, height and width across the seam, long enough along it to roll the seam's whole crossing with no
 // seam on the way, and a twin of it beside it, on the side further from the wheel's line. A course paves only slabs
@@ -197,6 +247,28 @@ pub fn seamless(course: course::Course, seam: Seam, allocator: *mut mem::Allocat
         starts    = [],
         targets   = [],
     )
+}
+
+// Puts `slab`, a box of the course `world` was built from, into the world as a static box of its own, with its
+// material's grip: a seam where it meets the course's paving is put back, as every seam was before the course was
+// paved, for a test to show its crossing is felt.
+pub #alloc fn butt(world: *course_world::CourseWorld, slab: course::Element) {
+    let form = slab.shape
+    let half = if form as course::Shape.{
+        Box  => form.half_extents
+        Hull => panic("a slab is a box")
+    }
+    let materials = world.course.materials
+    let material  = materials[materials.index_of_where({ material =>
+        material.id == slab.material
+    }) orelse panic("the course has no material ${slab.material}")]
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type = box3d::BODY_STATIC
+    set def.position  = slab.position
+    let body          = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    let hull          = (box3d::BoxHull.of_box(half.x, half.y, half.z)) orelse panic("the box was refused")
+    let shape         = physics_world::shape_def(material.friction)
+    let _ = (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the box has no mass Box3D can use")
 }
 
 // A point of the ground plane at `along` the seam's axis and `across` it, at height `y`.
@@ -253,11 +325,11 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Whe
     return #alloc cross(mut world, seam, wheel, APPROACH + phase, none, mut allocator)
 }
 
-// Rolls a wheel-sized `wheel` across `seam`, whose slab is too narrow to settle on (rollable), from the far side of
-// that slab, and reports how far its height strays from `baseline` within FELT of the seam: the settled height
-// rolled on its seamless course.
+// Rolls a wheel-sized `wheel` across `seam`, whose slab is too narrow to settle on (rollable), from APPROACH before
+// it as `roll` does, over the slabs beyond (lead_in), and reports how far its height strays from `baseline` within
+// FELT of the seam: the settled height rolled on its seamless course, as the 5 m before the seam are not one slab.
 pub #alloc fn roll_from(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, baseline: f32, allocator: *mut mem::Allocator) -> Rolled {
-    return #alloc cross(mut world, seam, wheel, seam.approach - WHEEL_RADIUS, some(baseline), mut allocator)
+    return #alloc cross(mut world, seam, wheel, APPROACH, some(baseline), mut allocator)
 }
 
 // Rolls `wheel` across `seam` from `from` before it. The height it strays from is `given`, or else the mean of its

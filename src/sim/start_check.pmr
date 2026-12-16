@@ -5,6 +5,7 @@ import "std/math"
 import "std/vecmath"
 import "content/course"
 import "sim/course_world"
+import "sim/paving"
 import "sim/queries"
 
 // How far the ground may be from the height a start states, in metres: Box3D's linear slop is 5 mm, and a
@@ -69,10 +70,70 @@ fn check_room(world: *course_world::CourseWorld, start: course::Start, allocator
     }
     let overlaps = queries::overlap_hull(world.physics.id, start.position, corners)
     if overlaps.found > 0 {
-        // an overlap names no point: a paved region's slab is the one nearest the start
-        let element = course_world::element_of(world, overlaps.shapes[0], start.position) orelse panic("the envelope overlaps a shape that is no element")
+        let shape = overlaps.shapes[0]
+        // an overlap names no point: of a paved region, the slab is the one the envelope overlaps
+        if let paved = course_world::paved_of(world, shape) {
+            let region = world.paved[paved].region
+            if let element = overlapped(world.course, region, start.position, corners) {
+                return refuse(start, fmt(mut allocator, "has its vehicle envelope overlapping element \"${world.course.elements[element].id}\""))
+            }
+            return refuse(start, fmt(mut allocator, "has its vehicle envelope overlapping the region paved with element \"${world.course.elements[region.elements[0]].id}\""))
+        }
+        let element = course_world::element_of(world, shape, start.position) orelse panic("the envelope overlaps a shape that is no element")
         return refuse(start, fmt(mut allocator, "has its vehicle envelope overlapping element \"${world.course.elements[element].id}\""))
     }
+}
+
+// The slab of `region` the envelope, its corners about `place`, overlaps, if one does: Box3D finds the region's mesh,
+// the slab is found here, so the refusal names the element to move.
+fn overlapped(course: course::Course, region: paving::Region, place: vecmath::Vec3, corners: [CORNERS]vecmath::Vec3) -> ?int {
+    for slab in region.elements {
+        let plan = paving::Plan.of(course.elements[slab]) orelse continue
+        if envelope_overlaps(plan, place, corners) {
+            return some(slab)
+        }
+    }
+    return none
+}
+
+// Whether the envelope, its corners about `place`, overlaps the box `plan` is of: apart along none of the axes of
+// either. The envelope is turned about y alone, so up and the four axes of the two plans are all there are.
+fn envelope_overlaps(plan: paving::Plan, place: vecmath::Vec3, corners: [CORNERS]vecmath::Vec3) -> bool {
+    let along_x = corners[1] - corners[0]
+    let along_z = corners[4] - corners[0]
+    for axis in [vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0), vecmath::Vec3(0.0, 1.0, 0.0), along_x, along_z] {
+        let envelope = spread(place, corners, axis)
+        let slab     = spread(vecmath::ZERO3, box_corners(plan), axis)
+        if (envelope[1] <= slab[0]) or (slab[1] <= envelope[0]) {
+            return false
+        }
+    }
+    return true
+}
+
+// The least and the most of `points`, each about `place`, along `axis`.
+fn spread(place: vecmath::Vec3, points: [CORNERS]vecmath::Vec3, axis: vecmath::Vec3) -> [2]f32 {
+    let first = vecmath::dot(place + points[0], axis)
+    let mut low  = first
+    let mut high = first
+    for point in points {
+        let along = vecmath::dot(place + point, axis)
+        set low   = min(low, along)
+        set high  = max(high, along)
+    }
+    return [low, high]
+}
+
+fn box_corners(plan: paving::Plan) -> [CORNERS]vecmath::Vec3 {
+    let mut corners = [CORNERS]vecmath::Vec3(fill = vecmath::ZERO3)
+    for i in 0..CORNERS {
+        set corners[i] = vecmath::Vec3(
+            if i % 2 == 0 then plan.min[0] else plan.max[0],
+            if (i / 2) % 2 == 0 then plan.bottom else plan.top,
+            if i / 4 == 0 then plan.min[1] else plan.max[1],
+        )
+    }
+    return corners
 }
 
 fn refuse(start: course::Start, what: Str) -> course::Refused {
