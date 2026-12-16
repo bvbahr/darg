@@ -20,6 +20,7 @@ Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, S5b and S5
 - Reset to a safe spawn that clears velocities and interpolation history. A toggleable overlay: speed, commands, wheel contact and travel, and active tuning.
 - Tuning JSON with typed partial overrides, a reload key and explicit reload errors. A chase camera.
 - A documented Linux build-and-run. Your feel notes come back on a dert sheet that records the build and tuning identity.
+- W's scenarios (W0 to W12) run on the 4x4 with their pass conditions, and the box car fixture is removed: until then it is W's only regression guard.
 
 ## S5: the envelope, in three slices
 - **S5a, road and surfaces:** acceleration, braking and cornering at road speed; progressive lean, grip and slide; grip patches.

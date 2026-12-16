@@ -6,6 +6,7 @@
 
 namespace fixtures;
 
+import carspec;
 import course;
 import course_load;
 import os;
@@ -16,13 +17,16 @@ let LOOK_PATH = "src/tests/fixtures/look.json";
 let COURSE_DIRECTORY = "src/tests/fixtures/course/";
 let COURSE_ROOT = "course.json";
 let LANES_PATH = "src/tests/fixtures/lanes/course.json";
+// The box car: a diagnostic car for the wheel-joint scenarios, deleted once the 4x4's spec replaces it.
+let BOXCAR_PATH = "src/tests/fixtures/boxcar.json";
 
 // The fixture course: a slab with a ramp on it, a marker, a start and a target.
 fn read_course(c: course::Course&) -> u8[] {
     return course_load::read(str(COURSE_DIRECTORY, COURSE_ROOT), c);
 }
 
-// Four grip lanes side by side on dirt, butted to a run-up at one end and to a kicker at the other.
+// Four grip lanes side by side on dirt, butted to a run-up at one end, and a kicker on an approach of
+// its own.
 fn read_lanes(c: course::Course&) -> u8[] {
     return course_load::read(LANES_PATH, c);
 }
@@ -42,4 +46,10 @@ fn read_tuning() -> tuning::Tuning {
     let t, err = tuning::read(TUNING_PATH);
     guard err.len == 0 else { abort(err); }
     return t;
+}
+
+fn read_boxcar() -> carspec::Spec {
+    let spec, err = carspec::read(BOXCAR_PATH);
+    guard err.len == 0 else { abort(err); }
+    return spec;
 }

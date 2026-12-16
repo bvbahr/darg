@@ -1,0 +1,52 @@
+{
+  "chassis": {
+    "source": "S2's aggregate of the 4x4's chassis with the spare as rigid kit (whole car 1785.0 kg), x zeroed; inertia from S2's box method; the tub is the box car's own (DESIGN.md, the box car)",
+    "mass": 1678.6,
+    "center": [0.0, 0.65, 0.034],
+    "inertia": [2994.0, 3101.0, 581.0],
+    "friction": 0.5,
+    "tub": [0.6, 0.3, 2.2],
+    "tub_position": [0.0, 0.62, -0.2]
+  },
+  "tyre": {
+    "source": "S2's derived 205R16 tyre box (radius 0.375, width 0.1875) and its wheel mass 26.6 kg; friction is the mean of skelly's wheel_205r16 lateral 0.75 and longitudinal 0.80, as Box3D's has one figure",
+    "mass": 26.6,
+    "inertia": [2.0, 1.0, 1.0],
+    "radius": 0.375,
+    "width": 0.1875,
+    "friction": 0.78,
+    "rolling_resistance": 0.0,
+    "sides": 0
+  },
+  "axles": {
+    "source": "S2's 4x4: wheelbase 2.54 m, track 1.486 m, the hubs at the tyre's radius above the ground; brakes are skelly's classic_4x4 brakes, 1800 N m front and 1700 N m rear per axle shared by two wheels, handbrake 3400 N m on the rear axle",
+    "half_track": 0.743,
+    "front": { "z": 1.34, "pedal_brake_torque": 900.0, "handbrake_torque": 0.0 },
+    "rear": { "z": -1.2, "pedal_brake_torque": 850.0, "handbrake_torque": 1700.0 }
+  },
+  "ride": {
+    "source": "skelly's raycast model (deadvox driveSpike raycastModel.ts RAYCAST_TUNING): 2 Hz, damping ratio 0.7, stand-ins until S2 finds the 4x4's own; travel is the 4x4's solid axle articulationMetres 0.4 as 0.2 m each way from static",
+    "body_hertz": 2.0,
+    "damping_ratio": 0.7,
+    "droop": 0.2,
+    "bump": 0.2
+  },
+  "steering": {
+    "source": "skelly's MAX_STEER_RADIANS = 0.5 in the debug spike's contactModel.ts, the angle of the centreline wheel at full lock (S2 DESIGN.md, steering lock row); the inner and outer wheels follow by Ackermann, as skelly's steeringOf does; the steering spring and its 1500 N m limit are the box car's own, above the scrub of a flat tyre",
+    "hertz": 10.0,
+    "damping_ratio": 1.0,
+    "max_torque": 1500.0,
+    "limit_degrees": 40.0,
+    "centre_lock_radians": 0.5
+  },
+  "drive": {
+    "source": "skelly's classic_4x4 engine peak 400 N m through third gear 1.4, high range and final drive 3.5 (ratio 4.9) over four wheels: 400 x 4.9 / 4 = 490 N m, constant, as a joint motor takes it",
+    "torque_per_wheel": 490.0,
+    "target_speed": 40.0
+  },
+  "hold": {
+    "source": "Box3D's defaults for a joint's constraint softness, swept in W8",
+    "hertz": 60.0,
+    "damping_ratio": 2.0
+  }
+}

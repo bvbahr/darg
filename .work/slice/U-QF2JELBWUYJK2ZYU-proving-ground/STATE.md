@@ -110,3 +110,4 @@ backlog). The owner's look at the screenshots, then finalize.
 - 2026-12-16 The physics tests of DESIGN section 4; two buried rubble rocks raised; butt seams bump a wheel, measured and escalated
 - 2026-12-16 Screenshots of the start, jumps, rough lanes, rollover rig and a moving target, judged
 - 2026-12-16 Lead's call: fix the butt seams in S3. Paved regions are one mesh each; every seam held to 3 mm on the lanes fixture and the shipped course
+- 2026-12-16 Merged main (W slice, goosew shadow job); W's scenario worlds take the course's friction mixing from sim::FRICTION_MIXING; 1065 checks pass, 624 of them W's

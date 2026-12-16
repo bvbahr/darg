@@ -56,11 +56,13 @@ fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
                  tick: 0, bodies: bodies };
 }
 
+// A surface's friction scales a tyre's only if the two are multiplied; Box3D's default, their
+// geometric mean, would halve every contrast in the course. Shared with the wheel scenarios' worlds.
+let FRICTION_MIXING = physics::MIX_MULTIPLY;
+
 // The world's rules, for a test that builds a course alone to put its own bodies on it.
 fn world_def(t: tuning::Tuning) -> physics::WorldDef {
-    // A surface's friction is the grip it names against a tyre of friction 1.0 only if the two are
-    // multiplied; Box3D's default, their geometric mean, would halve every contrast in the course.
-    return physics::WorldDef { gravity: t.gravity, friction_mixing: physics::MIX_MULTIPLY, .. };
+    return physics::WorldDef { gravity: t.gravity, friction_mixing: FRICTION_MIXING, .. };
 }
 
 fn destroy(s: Sim&) {
