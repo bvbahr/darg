@@ -5,9 +5,9 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - Box3D is pinned at f555ee42084e0b43cbffa863f40bff8117c08896, the revision the Goose line's physics package builds, with the same build options (single precision, static library only), and a clean checkout builds it into darg on this host and in the pomar CI job; its MIT licence is annotated under REUSE
+  - Box3D is pinned at f555ee42084e0b43cbffa863f40bff8117c08896, the revision the Goose line's physics package builds, with the same build (Box3D's own CMake, single precision, static library only, `-ffp-contract=off`), linked from an archive path the binding names, and a clean checkout builds it into darg on this host and in the pomar CI job; its MIT licence is annotated under REUSE
   - A pomar module binds the Box3D calls the proof needs through extern, structs by value where pomar's rules let them cross; each C adapter function, if any, is the minimum to cross the ABI and is listed with the rule that forced it
-  - 'A headless `pomar test` creates a world, a static ground, a dynamic chassis and four wheel bodies joined to it by wheel joints, steps it, and passes: the default definitions read through pomar equal C''s field for field, the chassis settles at the height predicted from the spring and masses, the joint''s spin motor brings the wheel to its target speed, and the world is destroyed with no error'
+  - 'A headless `pomar test` creates a world, a static ground, a dynamic chassis and four wheel bodies joined to it by wheel joints, steps it with sleep off, and passes: the definitions agree with C''s in layout and default values, and non-default values set in pomar read back field for field through C; each suspension travel settles within 20 % of the sag predicted from the spring and reduced mass; spin motors set on the explicitly woken car bring every wheel within 5 % of its target speed within 2 s; and the world is destroyed with no error'
   - The test runs in the pomar CI job with no display and no GPU
   - The pull request into pomar is merged after S1's, after an astra review, and a learning records the slice's evidence on toolchain, development friction, FFI, correctness and performance, separating pomar from Box3D
 ---
@@ -28,7 +28,7 @@ Out: the wheel seam and scenarios W0 to W12 (W), the course (S3), mass data from
 - The Goose line's W design (U-I4HYVZ3DFSQPMYEO, `dp dig U-I4HYVZ3DFSQPMYEO`) holds what Box3D's solver says about wheel joints; DESIGN.md carries what this proof needs from it.
 
 ## Next
-Initialize: the lead reviews the criteria and DESIGN.md (the open question there is how Box3D's source enters the build), then moves the slice to execute and briefs a coder in a worktree.
+Initialize: the lead reviews the criteria and DESIGN.md (open there: whether the pinned source arrives as a submodule or a digest-checked fetch; the build itself is Box3D's CMake), then moves the slice to execute and briefs a coder in a worktree.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -44,3 +44,4 @@ Initialize: the lead reviews the criteria and DESIGN.md (the open question there
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md written from D-75UCGDI4NJ6HMGKU, pomar's FFI spec and the Goose line's W design
+- 2026-12-16 carry-over review: Box3D built by its own CMake for parity (-ffp-contract=off), archive linked by path; proof measures travel, runs with sleep off, round-trips definitions through C
