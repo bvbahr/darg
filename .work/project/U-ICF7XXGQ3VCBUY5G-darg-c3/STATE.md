@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 owner:
   - BR
   - claude
@@ -15,18 +15,18 @@ success_criteria:
 darg's vehicle-physics playground built a third time, in C3 beside the Goose and pomar lines, so the three languages can be judged on the same game. C3 is the owner's pick; source at ~/devel/c3c (v0.8.7).
 
 ## Scope
-In: TODO
-Out: TODO
+In: milestone 1 with the Goose milestone's acceptance and W gate matrix (D-UJCKJY3HR4YHVRY7), on Linux; Box3D through C3's extern, built as on the pomar line (D-X6QECLN7S6XDHDR5); SDL3 and OpenGL after a spike (D-YD3AIBGP4RRUNQEF); the three-way evaluation on the five dimensions.
+Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the Goose milestone 1; the Goose code, which leaves this branch (D-QMUDI4KZELTBSTTF).
 
 ## Context & constraints
-- C3 is pinned to release v0.8.7 (tag v0.8.7, 90de6bb): its linux release tarball is the toolchain, and ~/devel/c3c (checked out at that tag) is the source to read. The vendor bindings (sdl3, opengl, raylib6, glfw) live in c3lang/vendor, read at ~/devel/c3-vendor (bd2c686).
-- The branch `c3` forks darg's main at d4e4fb3 (the Goose line with S4 closed and S5's slices open), so it carries the Goose line's units and records; which of them carry over is open (Next).
-- The pomar line (branch `pomar`) already runs the same experiment; its kickoff answers and records are the precedent this line is set beside.
+- C3 is pinned to 0.8.7 through mise (github:c3lang/c3c, tag v0.8.7, 90de6bb); ~/devel/c3c, checked out at that tag, is the source to read. The vendor bindings come from c3lang/vendor, read at ~/devel/c3-vendor (bd2c686), and are copied in by commit (D-73CFM6YJXEGNM6FO).
+- The branch `c3` forks darg's main at d4e4fb3 (the Goose line with S4 closed and S5's slices open). Owner (C3 kickoff sheet, carry-over): as on pomar, the inherited Goose units retire here, their transferable designs, tests and acceptance carried into C3 units; the language-free decisions hold; the Goose-specific records are superseded; the learnings are sorted into transferable and Goose-only; the backlog is adapted item by item; the pomar line's findings are inputs, not its constraints.
+- The line is driven by its own session in ~/devel/darg-c3, run as though a separate repo, with its own host settings (owner, question driver).
 
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-- Held on the owner's kickoff sheet (shelf c3-kickoff/c3-kickoff.ask.json, reviewed by astra, review-1.md beside it): parity and evaluation, the inherited units and records, the Goose source, CI, platforms, physics engine, Box3D's build, renderer, the C3 and bindings pin, the driving session. Its answers fill Scope and move the project to execute.
+- Carry-over: remove the Goose code and workflows; retire the inherited units; sort the inherited records and backlog; then open the C3 milestone 1 with the Goose milestone's acceptance and a slice plan.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -42,3 +42,5 @@ Out: TODO
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 kickoff sheet reviewed (astra, needs changes: Box3D's build, the SDL3 binding's version gap, the inherited workflows, the vendor pin, the host's capacity) and revised; handed to the owner
+- 2026-12-16 Kickoff sheet answered and applied: D-73CFM6YJXEGNM6FO (supersedes D-23IZ7YJAH4XQ4H5O and D-2LJDRO5D63TRDQVI), D-UJCKJY3HR4YHVRY7, D-X6QECLN7S6XDHDR5, D-YD3AIBGP4RRUNQEF, D-QMUDI4KZELTBSTTF
+- 2026-12-16 phase initialize → execute
