@@ -23,6 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
+    # The tasks below would otherwise install the rest of mise.toml's tools on their first run, outside
+    # the locked install; locked mode holds for the whole job.
+    env:
+      MISE_LOCKED: "true"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
       - name: Point the build directory at the runner's temp
         run: echo "DARG_BUILD=$RUNNER_TEMP/darg" >> "$GITHUB_ENV"
@@ -37,8 +42,6 @@ jobs:
         with:
           version: 2026.12.2
           install_args: node
-        env:
-          MISE_LOCKED: "true"
 
       # Only the archive is cached, keyed by the pin file so a new tag or digest is a miss. It is
       # verified before it is saved, and again by the task on every use, so a cache entry is never

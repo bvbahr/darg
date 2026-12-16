@@ -62,3 +62,4 @@ astra reviews; the owner judges the survey below (python3 and the git/curl/tar/s
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 tools pinned, lock written, workflows moved onto `mise run`
+- 2026-12-16 Re-review: the shadow-wasm job's tasks auto-installed the unlocked rest of mise.toml; locked mode and no task auto-install now hold for the whole job. actionlint is skipped, not run bare, when no workflow exists.
