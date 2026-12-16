@@ -63,3 +63,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: #26 (S2 tar reader and golden) merged; the REUSE samples task scrapped on the owner's call (earcut stays ISC, D-X5ANOMHTIOTAULNZ); #27 (W0-W4) back with the coder after astra's review
 - 2026-12-16 drive: S3 seam mesh (#28) in astra review; capsule against sphere (U-GDPP25ZJPA3MHB23) started; S2 finalize running
 - 2026-12-16 drive: S2 finalize (#29) back with its agent after astra's review; the showcase criterion asked of the owner (drive-calls/pomar-s2-showcase); S4 (U-CZPIW4VEQATBJEAG) opened, its design waits for a slot
+- 2026-12-16 drive: S4 design (#31) in astra review (ten owner questions; Goose S4 found 240 Hz necessary); #27 one Medium left; #28 four-way weld and seam-edge test; #30 contact frame fix
