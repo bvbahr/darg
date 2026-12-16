@@ -41,7 +41,6 @@ struct State
 	bool grounded; // whether the tyre presses anything but its own chassis
 	bool touches_chassis; // whether the tyre presses its own chassis, which the joint's filter keeps apart
 	float step_impulse; // N s the tyre's contacts pushed with over the whole step, the relax pass included: no force
-	float[<3>] friction_impulse; // N s the ground's friction pushed the tyre with in the solver's last sub-step, in the world's axes
 }
 
 struct Wheel
@@ -204,7 +203,6 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 			for (int m = 0; m < contacts[c].manifold_count; m++)
 			{
 				Manifold* manifold = &contacts[c].manifolds[m];
-				bool pressing;
 				for (int p = 0; p < manifold.point_count; p++)
 				{
 					ManifoldPoint* point = &manifold.points[p];
@@ -220,10 +218,7 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 						state.grounded = true;
 					}
 					state.load += point.normal_impulse / sub_step;
-					pressing = true;
 				}
-				// The manifold's friction is applied to its shape B and taken from its A.
-				if (pressing && !chassis) state.friction_impulse += maths::vector(manifold.friction_impulse) * (wheel_is_a ? -1.0f : 1.0f);
 			}
 		}
 	};

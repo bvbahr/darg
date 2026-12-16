@@ -22,6 +22,7 @@ import darg::box_car::car;
 import darg::box_car::documents;
 import darg::box_car::driver;
 import darg::box_car::harness;
+import darg::box_car::maths;
 import darg::box_car::motion;
 import darg::box_car::spec;
 import darg::box_car::theory;
@@ -147,34 +148,38 @@ fn void the_car_turns_the_kinematic_corner() @test
 	};
 }
 
-// The share of the tyres' limit the ground's friction used sideways over the samples from `from` to `to` seconds: the friction
-// impulse of the solver's last sub-step on each wheel, along the left of the way the car travels, over the friction times the
-// normal impulse of the same sub-steps. Pomar's observable for W5.3 (L-RGJ7VACAYVPQBW65), which is a different one from the
-// acceleration Goose gates. A grounded wheel's last sub-step may read no load, and then no friction (L-7GPZS5R3EZML2HV3), so
-// the share is taken over the `readings` wheel-steps that read one, of the `grounded_steps` the window's wheels were grounded
-// for; with none the share is not a number.
-fn float sideways_impulse_share(List{harness::Sample}* trace, float sub_step, float friction, float from, float to, int* readings, int* grounded_steps)
+// The whole car's momentum in a sample: the chassis's and the four wheels', from the velocities the sample holds.
+fn float[<3>] whole_momentum(spec::Spec* spec, harness::Sample* sample)
+{
+	float[<3>] momentum = maths::vector(sample.velocity) * spec.chassis_mass;
+	foreach (velocity : sample.body_velocities) momentum += maths::vector(velocity) * spec.tyre_mass;
+	return momentum;
+}
+
+// The sideways impulse over the first `steps` steps as a share of mu times the normal impulses, which is how pomar reads W5.3
+// (L-RGJ7VACAYVPQBW65; lateral_fixture.pmr `Window.over`, car.pmr `resultant`). The ground's impulse in a step is the whole
+// car's change of momentum less gravity's; its part up is the normal impulse and its horizontal part the friction. The sideways
+// share of it is the friction's part along the left of the midpoint of the step's momenta, summed over the steps, over `friction`
+// times the normal impulses summed. It is another observable from the acceleration Goose gates, and it reads no wheel's own
+// contact. `chassis_touched` is whether any wheel read a contact on the chassis in them, which pomar takes as unreadable.
+fn float sideways_impulse_share(spec::Spec* spec, List{harness::Sample}* trace, float friction, int steps, bool* chassis_touched)
 {
 	float sideways;
-	float pressed;
-	int counted;
-	int grounded;
-	foreach (&sample : *trace)
+	float normal;
+	foreach (i, &sample : *trace)
 	{
-		if (sample.time <= 0.0f || sample.time < from - 1.0e-4f || sample.time > to + 1.0e-4f) continue;
-		float speed = motion::ground_speed(sample);
-		foreach (state : sample.wheels)
-		{
-			if (state.grounded) grounded++;
-			if (state.load <= 0.0f) continue;
-			counted++;
-			sideways += (state.friction_impulse.x * sample.velocity.z - state.friction_impulse.z * sample.velocity.x) / speed;
-			pressed += state.load * sub_step;
-		}
+		if (i == 0 || i > steps) continue;
+		harness::Sample* before = &(*trace)[i - 1];
+		float period = sample.time - before.time;
+		float[<3>] push = whole_momentum(spec, sample) - whole_momentum(spec, before);
+		push.y += spec.whole_mass * spec.gravity * period;
+		float[<3>] motion = whole_momentum(spec, before) + whole_momentum(spec, sample);
+		normal += push.y;
+		float travel = math::sqrt(motion.x * motion.x + motion.z * motion.z);
+		if (travel > 0.1f * spec.whole_mass) sideways += (push.x * motion.z - push.z * motion.x) / travel;
+		foreach (state : sample.wheels) *chassis_touched = *chassis_touched || state.touches_chassis;
 	}
-	*readings = counted;
-	*grounded_steps = grounded;
-	return sideways / (friction * pressed);
+	return sideways / (friction * normal);
 }
 
 // W5.3: at 12 m/s and half the lock the car is past what its tyres hold. It slides wide and does not tip: the force across the
@@ -199,25 +204,11 @@ fn void the_car_slides_wide_at_the_limit() @test
 		motion::Acceleration accel = motion::mean_acceleration(&trace, 1.0f, 2.0f);
 		harness::measure("W5.3 acceleration along the travel, share of mu g", accel.along / grip);
 		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
-		// Pomar's window is the first 1.5 s; Goose's gates read 1.0 to 2.0 s; the last is what remains once the car slides.
-		float[3] from = { 0.0f, 1.0f, 1.5f };
-		float[3] to = { 1.5f, 2.0f, LIMIT_SECONDS };
-		foreach (i, start : from)
-		{
-			int readings;
-			int grounded;
-			float share = sideways_impulse_share(&trace, scenario.sub_step(), mixed, start, to[i], &readings, &grounded);
-			harness::measure(
-				string::tformat(
-					"W5.3 supplementary (pomar's observable, not Goose's): sideways friction impulse from %g to %g s, share of mu times the normal impulse, over the %d of %d grounded wheel-steps that read a load",
-					start,
-					to[i],
-					readings,
-					grounded
-				),
-				share
-			);
-		}
+		// Pomar's observable over his window, the first 1.5 s of the standard input: measured, not Goose's, and not gated.
+		bool chassis_touched;
+		float share = sideways_impulse_share(spec, &trace, mixed, scenario.steps_for(1.5f), &chassis_touched);
+		harness::measure("W5.3 supplementary (pomar's observable, not Goose's): sideways impulse over the first 1.5 s, share of mu times the normal impulses", share);
+		harness::measure("W5.3 supplementary: a wheel read a contact on the chassis in that window (1 yes, 0 no)", chassis_touched ? 1.0f : 0.0f);
 		harness::measure("W5.3 side-slip over the window, in degrees", motion::degrees(motion::mean_of(&trace, 1.0f, 2.0f, &motion::sideslip)));
 		harness::measure("W5.3 side-slip at the end, in degrees", motion::degrees(motion::sideslip(&trace[trace.len() - 1])));
 		harness::within("W5.3 acceleration across the travel, share of mu g", accel.across / grip, 0.6f, 1.1f);
