@@ -76,7 +76,8 @@ fn MassData mass_of_sphere(float mass, float radius)
 	return { mass, { 0, 0, 0 }, { { i, 0, 0 }, { 0, i, 0 }, { 0, 0, i } } };
 }
 
-// Box3D reads the hulls for as long as the world stands, so the caller holds them.
+// Box3D clones a hull into the world when a shape is made of it, so these hulls need only be alive for the calls that
+// make the shapes; they are held here by the caller all the same.
 fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 {
 	Car car;

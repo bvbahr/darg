@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Run the tests that install Box3D's allocation hooks, in a process of their own: the hooks are process globals, so no other test may run beside them"
+set -euo pipefail
+shopt -s inherit_errexit
+
+"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
+mkdir -p "$DARG_OUT/c3-teardown" "$DARG_OUT/bin-teardown"
+c3c test teardown-test --build-dir "$DARG_OUT/c3-teardown" --output-dir "$DARG_OUT/bin-teardown" -L "$DARG_OUT/lib"

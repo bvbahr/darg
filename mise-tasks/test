@@ -7,3 +7,5 @@ shopt -s inherit_errexit
 "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
 c3c test tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"
+# The tests that install Box3D's allocation hooks run in a process of their own, after the others.
+"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/teardown-test"

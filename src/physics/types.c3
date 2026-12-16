@@ -306,3 +306,104 @@ struct WheelJointDef
 	float lower_steering_limit;
 	float upper_steering_limit;
 }
+
+// ---- meshes ----
+
+// What b3CreateMesh reads: no pointer is kept, so every array may be temporary.
+struct MeshDef
+{
+	Vec3* vertices;
+	// Bytes between vertices; zero for contiguous ones.
+	usz stride;
+	// Three per triangle, counter-clockwise unless `clock_wise_winding`.
+	int* indices;
+	// One per triangle, an index into the shape definition's `materials`.
+	char* material_indices;
+	float weld_tolerance;
+	int vertex_count;
+	int triangle_count;
+	bool weld_vertices;
+	bool use_median_split;
+	bool identify_edges;
+	bool clock_wise_winding;
+}
+
+// A mesh as Box3D builds it, in one piece: its arrays hang off the end at the offsets recorded here. A shape made of
+// it keeps a pointer to it, so it outlives the world and is freed with destroy_mesh after the world is gone.
+struct MeshData
+{
+	ulong version;
+	ulong hash;
+	int byte_count;
+	Aabb bounds;
+	float surface_area;
+	int tree_height;
+	int degenerate_count;
+	int node_offset;
+	int node_count;
+	int vertex_offset;
+	int vertex_count;
+	int triangle_offset;
+	int triangle_count;
+	int material_offset;
+	int material_count;
+	int flags_offset;
+	int padding;
+}
+
+// ---- queries ----
+
+// Which shapes a query sees: a shape is seen when its filter's category is in `mask_bits` and the query's category
+// is in the shape's mask. The recorder's `id` and `name` are not used here.
+struct QueryFilter
+{
+	ulong category_bits;
+	ulong mask_bits;
+	ulong id;
+	ZString name;
+}
+
+// The closest hit of b3World_CastRayClosest, which is nothing when `hit` is false.
+struct RayResult
+{
+	ShapeId shape_id;
+	Pos point;
+	Vec3 normal;
+	// A mesh's triangle gives the user material id of its triangle's material, not of the shape's base material.
+	ulong user_material_id;
+	float fraction;
+	// The hit triangle of a mesh; no meaning for another shape (Box3D's header says -1, a hull's hit reports 0).
+	int triangle_index;
+	int child_index;
+	int node_visits;
+	int leaf_visits;
+	bool hit;
+}
+
+// A convex shape for a query: a point cloud wrapped with a radius, so a sphere is one point.
+struct ShapeProxy
+{
+	Vec3* points;
+	int count;
+	float radius;
+}
+
+struct TreeStats
+{
+	int node_visits;
+	int leaf_visits;
+}
+
+// Called by a ray cast for each shape it meets, on the caller's thread during the query, with the context the cast
+// was given. The answer steers the cast: -1 ignores the shape, 0 ends the cast, a fraction clips the ray to it for a
+// closest hit, 1 carries on unclipped.
+alias CastResultFn = fn float(ShapeId shape, Pos point, Vec3 normal, float fraction, ulong user_material_id, CInt triangle_index, CInt child_index, void* context);
+
+// Called by an overlap query for each shape found, with the context it was given; false ends the query.
+alias OverlapResultFn = fn bool(ShapeId shape, void* context);
+
+// ---- memory ----
+
+// Box3D's allocation and free functions: `size` is a byte count and `alignment` a power of two.
+alias AllocFn = fn void*(int size, int alignment);
+alias FreeFn = fn void(void* memory);
