@@ -62,7 +62,7 @@ The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, an
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Next
-PR 1 (boundary, world settings and constructor, handbrake) is built on w-work and awaits review and merge into c3. PR 2 is next (the shared fixture); the tyre reader is agreed with S2 before it. All five owner questions are ruled (DESIGN.md, Owner questions).
+PR 1 (boundary, world settings and constructor, handbrake) is merged into c3. PR 2 (the shared fixture, src/box_car) is built and awaits review. PR 3 is next: W0, the joint axes and signs, on the seam. The harness has no tilt, bank, slab, ridge or command script yet: the scenario that first needs one adds it. The grounded wheel's `angular separation` is left to the scenario that gates it. All five owner questions are ruled (DESIGN.md, Owner questions).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -71,6 +71,11 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 - On c3 after the rebase: `mise run test` 204 passed in the tests target, 1 in teardown-test; `mise run test-sources` 38 passed; `mise run check` exits 0.
 - Review of PR 1 (astra): ready on re-review; six findings fixed in the commit after the rebase onto c3 (an extern is read within its own declaration and comments excluded, the sub-step limit, the foreign-helper compiled case, the forbidden roots generated for the simulation and the binding, files directly under src scanned, wording); the five points I raised are resolved: the car fixture keeps an explicit one-worker override, the allocator hooks stay in the teardown test, no friction_callback field route, MAX_WORKERS stays a tested mechanism limit beside MAX_SUB_STEPS, and the friction literals stay as named PR 1 regression inputs while PR 2 uses the tyre reader.
 - Handbrake criterion: `Command.handbrake` (0 released to 1 pulled, idle 0) and `Command.clamped` in src/sim/command.c3, which `Sim.step` now clamps through; src/tests/sim_tests.c3 holds the range, IDLE, the omitted field and the stand-in ignoring it.
+
+- Box car criterion (PR 2): src/box_car holds the spec, the tyre reader, the wheel seam (`build`, `apply`, `read`), the car, the theory and the harness; every figure is read from the golden, the game's tuning, skelly's stand-ins and fixtures/box_car.json, none typed. The tests of the tests target (src/tests/box_car_tests.c3) hold the golden's mass 1687 kg, chassis 1580.6 kg, both centres, the chassis inertia, standing heights 0.6478 and 0.6662 (lift 0.007), the lever-rule shares (rear left 0.2391, right 0.2556) and loads (3968 and 4224 N), the spring's hertz derived through the reduced mass, the joint frames and stops as built, the three seam calls, and the refusals of a travel, a steering stop, an unknown key and a tyre of sides.
+- Tyre criterion (PR 2): the friction reaches the car as data in `car::Rig`; `tyre::friction` takes it from S2's typed vehicle (the mean of the lateral and longitudinal peaks, all four wheels one tyre), read in src/sources_tests/box_car_tests.c3 from the pinned vehicles.json through `vehicle_source` and `vehicle::read`, so no figure is copied and no second reader exists. That file also holds the box car's spec to the typed vehicle (hubs, tyre, standing height, the lever-rule shares).
+- PR 2 runs: `mise run test` 255 passed in the tests target (239 before the fixture, 16 for it) and 1 in teardown-test; `mise run test-sources` 44 passed (3 new); `mise run check` exits 0.
+- Settle (PR 2): at 60 Hz with 4 sub-steps the car comes to rest in the loads the lever rule gives: 4306.8, 4050.5, 4224.2 and 3967.9 N against 4306.7, 4050.6, 4224.2 and 3968.0 N (within 0.002 %), the sum 16549.5 N the weight, every travel the rest sag 0.06212 m within 0.01 %, the chassis centre 1.1 mm under its standing height, the joint separation under a micrometre, the speed 6e-5 m/s.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -84,6 +89,11 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 - [ ] decision: world creation is routed by names, not by the friction-callback field, since raw creation is already confined and a read of Box3D's default is harmless
 - [ ] process: the pre-commit hook runs the whole check (minutes), past the 120 s tool limit; commits must run in the background or be grouped
 - [ ] process: the harness's secret-echo guard blocks `grep -r`, `cat` of mise config and `env | rg`, and a blocked chain runs nothing
+- [ ] decision: the box car's springs carry each corner's own share of the chassis (sprung mass = chassis mass x lever-rule share), not a quarter or an axle's half as Goose's; every corner then has the same sag g/w^2 and the car stands level in exactly the lever-rule loads
+- [ ] decision: the steering stop is a figure of the box car's own (40 degrees) checked against the Ackermann inner angle at the cited lock (33.0 degrees), so it never holds a wheel short of its target
+- [ ] decision: the box car is a source root of its own, src/box_car, shared by the tests and sources-tests targets, so the sources' tests read the tyre and the other tests need no cache
+- [ ] learning: a C3 `alias` is public to every importer, so two modules aliasing one type collide in a third that imports both; alias only in the module that owns the use
+- [ ] learning: a wheel's separation under drive and steering is about a millimetre on the soft joint, so a gate of a later scenario sets its bound from its own load and not from the settled car's micrometre
 
 ## Log
 - 2026-12-16 initialized; designed from the Goose W at 267ec4e^, its tests at d4e4fb3 and pomar's W at d5a9434^
@@ -98,3 +108,4 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 - 2026-12-16 PR 1: the audited physics list, the settings and constructor, and the route check, with their negative tests
 - 2026-12-16 sdl3 builds Box3D from the checkout, so a mise shim on PATH finds its versions
 - 2026-12-16 PR 2 (worktree on c3 at ee8563c): the contact binding a wheel's load is read from (`b3Body_GetContactCapacity`, `b3Body_GetContactData`, the manifold mirrors with layout checks), on the audited list in a block of its own
+- 2026-12-16 PR 2: the box car (src/box_car), its wheel seam, theory and harness, and its tests against the golden and the pinned vehicle

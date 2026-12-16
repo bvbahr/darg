@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The box car as a body of Box3D's: one chassis, its collision a tub of one box that reaches over the tyres (the owner's
+// ruling on W's question 2a), and four wheels on their joints. The mass is not the tub's: it is skelly's golden, centre and
+// inertia as given, set after the shape so that nothing recomputes it, which is what gives the car its off-centre mass.
+module darg::box_car::car;
+
+import darg::box_car::maths;
+import darg::box_car::spec;
+import darg::box_car::wheel;
+import darg::physics;
+
+// What a car is made of: the spec, and the friction of its tyres, which the simulation does not read from a file and so is
+// handed as data (D-G56RCNKVLOCELJNC).
+struct Rig
+{
+	spec::Spec spec;
+	float tyre_friction;
+}
+
+struct Car
+{
+	BodyId chassis;
+	wheel::Wheel[spec::WHEELS] wheels;
+}
+
+const int TUB_CORNERS = 8;
+
+// Builds the car in `world` with the vehicle's origin at `origin` and the car level. The corners come in the golden's order:
+// the front pair first.
+fn Car build(WorldId world, Rig* rig, float[<3>] origin)
+{
+	spec::Spec* spec = &rig.spec;
+	BodyDef body_def = physics::default_body_def();
+	body_def.body_type = BodyType.DYNAMIC;
+	body_def.position = maths::plain(origin);
+	BodyId chassis = physics::create_body(world, &body_def);
+
+	// The tub is a hull of its corners: a box is centred on its body, and the tub is not.
+	Vec3[TUB_CORNERS] corners;
+	for (int i = 0; i < TUB_CORNERS; i++)
+	{
+		float[<3>] sign = { i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f };
+		corners[i] = maths::plain(spec.tub_position + sign * spec.tub_half);
+	}
+	HullData* hull = physics::create_hull(&corners, TUB_CORNERS, TUB_CORNERS);
+	assert(hull, "the tub's corners make no hull");
+	defer physics::destroy_hull(hull);
+	ShapeDef shape_def = physics::default_shape_def();
+	shape_def.base_material.friction = spec.chassis_friction;
+	physics::create_hull_shape(chassis, &shape_def, hull);
+	float[<3>] inertia = spec.chassis_inertia;
+	physics::body_set_mass_data(
+		chassis,
+		{
+			spec.chassis_mass,
+			maths::plain(spec.chassis_centre),
+			{ { inertia.x, 0.0f, 0.0f }, { 0.0f, inertia.y, 0.0f }, { 0.0f, 0.0f, inertia.z } },
+		}
+	);
+
+	Car car = { .chassis = chassis };
+	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, rig.tyre_friction);
+	return car;
+}
+
+// The wheels' bodies and the chassis's together weigh what the golden's whole car does: what a test of the build reads.
+fn float Car.mass(&self)
+{
+	float mass = physics::body_get_mass(self.chassis);
+	foreach (&wheel : self.wheels) mass += physics::body_get_mass(wheel.body);
+	return mass;
+}
+
+// Where the whole car's mass centres, in the world.
+fn float[<3>] Car.centre(&self)
+{
+	float[<3>] sum = maths::vector(physics::body_get_world_center(self.chassis)) * physics::body_get_mass(self.chassis);
+	foreach (&wheel : self.wheels) sum += maths::vector(physics::body_get_world_center(wheel.body)) * physics::body_get_mass(wheel.body);
+	return sum / self.mass();
+}

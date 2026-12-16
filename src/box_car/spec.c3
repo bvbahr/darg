@@ -1,0 +1,286 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// What the box car is made of, every figure of it read from a document and none typed here: the mass distribution of
+// skelly's classic 4x4 as its own code gave it (fixtures/classic_4x4_golden.json), the game's tuning, skelly's stand-ins for
+// what its code keeps (content/vehicle_tuning.json), and the few figures of the box car's own (fixtures/box_car.json), each
+// of which cites where it comes from.
+//
+// What a spring must be to stand the car as DESIGN says is derived from those, not set: the joint's reduced mass turns
+// the body frequency into the hertz the solver takes (L-7GPZS5R3EZML2HV3), so a figure that drifts fails a test.
+//
+// The frame is skelly's: +z forward, +x to the left, and the origin of the vehicle 0.007 m below the wheels' bottoms, so
+// the car stands level with `lift` added to every height.
+module darg::box_car::spec;
+
+import darg::sim::content;
+import darg::sim::tuning;
+import darg::sim::vehicle_tuning;
+import std::math;
+
+const sz WHEELS = 4;
+
+const String GOLDEN = "classic_4x4_golden.json";
+const String BOX_CAR = "box_car.json";
+
+const String[] BOX_CAR_KEYS = { "tub", "travel", "steering" };
+const String[] TUB_KEYS = { "source", "half", "position" };
+const String[] TRAVEL_KEYS = { "source", "droop", "bump" };
+const String[] STEERING_KEYS = { "source", "limit_degrees" };
+
+// How far apart two copies of one figure of skelly's may be before they are two figures: a golden holds its numbers as
+// doubles, and the typed vehicle reads them as floats.
+const float FIGURE_TOLERANCE = 0.0001f;
+
+struct Wheel
+{
+	float[<3>] hub; // in the vehicle's frame, where the wheel's centre stands on a level car
+	bool steered;
+}
+
+struct Spec
+{
+	// The chassis: everything of the car but its four wheels, the stowed spare among it.
+	float chassis_mass;
+	float[<3>] chassis_centre;
+	float[<3>] chassis_inertia; // about its centre, on the diagonal
+	float chassis_friction;
+	float[<3>] tub_half; // the collision shape's half extents
+	float[<3>] tub_position;
+
+	// The whole car, which its parts must add up to.
+	float whole_mass;
+	float[<3>] whole_centre;
+
+	// The four wheels, the front pair first, all of one tyre.
+	Wheel[WHEELS] wheels;
+	float tyre_mass;
+	float tyre_radius;
+	float tyre_width;
+
+	// What the springs and the steering are asked for.
+	float gravity; // m/s2, down
+	float body_hertz;
+	float body_damping_ratio;
+	float droop; // m of travel below the static pose
+	float bump; // m above it
+	float steering_lock; // rad: the centre-line wheel's turn at full lock
+	float steering_limit; // rad: the joint's stop on a steered wheel
+	tuning::Steering steering;
+
+	// What the golden gives for a check beside the spec's own working.
+	float articulation; // m: the solid axle's travel
+}
+
+// The skelly commit the golden was produced at, which the vehicle tuning's stand-ins must cite. False, with the reason in
+// `refusal`, where the golden does not name one.
+fn bool produced_at(String golden, tuning::Name* commit, content::Refusal* refusal)
+{
+	refusal.len = 0;
+	content::Reader reader = { .document = GOLDEN, .refusal = refusal };
+	@pool()
+	{
+		content::Node*? root = reader.parse(golden);
+		if (catch root) return false;
+		if (catch reader.require_object(root)) return false;
+		content::Node*? produced = reader.object(root, "", "produced");
+		if (catch produced) return false;
+		String? text = reader.name(produced, "produced.", "skelly_commit");
+		if (catch text) return false;
+		*commit = { .len = text.len };
+		mem::copy(&commit.chars, text.ptr, text.len);
+	};
+	return true;
+}
+
+// Reads the spec from the golden, the box car's own document, the game's tuning and skelly's stand-ins. False, with the
+// reason in `refusal`, where a document is wrong, or where the car it describes would not stand as it is built.
+fn bool read(String golden, String box_car, tuning::Tuning* game, vehicle_tuning::VehicleTuning* cited, Spec* spec, content::Refusal* refusal)
+{
+	refusal.len = 0;
+	@pool()
+	{
+		if (catch parse(golden, box_car, game, cited, spec, refusal)) return false;
+	};
+	return true;
+}
+
+fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, vehicle_tuning::VehicleTuning* cited, Spec* spec, content::Refusal* refusal)
+{
+	*spec = { };
+	content::Reader golden = { .document = GOLDEN, .refusal = refusal };
+	content::Node* root = golden.parse(golden_text)!;
+	golden.require_object(root)!;
+
+	content::Node* chassis = golden.object(root, "", "chassis")!;
+	spec.chassis_mass = golden.positive(chassis, "chassis.", "massKg")!;
+	spec.chassis_centre = golden.vector(chassis, "chassis.", "centreOfMass")!;
+	spec.chassis_inertia = golden.positive_vector(chassis, "chassis.", "inertiaDiagonal")!;
+	content::Node* whole = golden.object(root, "", "whole")!;
+	spec.whole_mass = golden.positive(whole, "whole.", "massKg")!;
+	spec.whole_centre = golden.vector(whole, "whole.", "centreOfMass")!;
+
+	content::Node* driving = golden.object(root, "", "driving")!;
+	content::Node* wheels = golden.array(driving, "driving.", "wheels", WHEELS, WHEELS)!;
+	foreach (i, item : wheels.items)
+	{
+		String scope = string::tformat("driving.wheels[%d].", i);
+		spec.wheels[i] = { .hub = golden.vector(item, scope, "axle")!, .steered = golden.flag(item, scope, "steered")! };
+		float mass = golden.positive(item, scope, "massKg")!;
+		float radius = golden.positive(item, scope, "rollingRadius")!;
+		float width = golden.positive(item, scope, "width")!;
+		if (i == 0)
+		{
+			spec.tyre_mass = mass;
+			spec.tyre_radius = radius;
+			spec.tyre_width = width;
+		}
+		if (mass != spec.tyre_mass || radius != spec.tyre_radius || width != spec.tyre_width) return golden.refuse("%sthe wheels are not one tyre: the box car's four are", scope)~;
+	}
+	content::Node* beams = golden.array(driving, "driving.", "suspensionBeams", 1, 8)!;
+	foreach (i, beam : beams.items)
+	{
+		float travel = golden.positive(beam, string::tformat("driving.suspensionBeams[%d].", i), "articulationMetres")!;
+		if (i == 0) spec.articulation = travel;
+		if (travel != spec.articulation) return golden.refuse("the suspension beams articulate %g and %g m: the box car's springs travel alike", spec.articulation, travel)~;
+	}
+	spec.check_arrangement(&golden)!;
+
+	content::Reader own = { .document = BOX_CAR, .refusal = refusal };
+	content::Node* box = own.parse(box_car_text)!;
+	own.require_object(box)!;
+	own.only_keys(box, "", BOX_CAR_KEYS)!;
+	content::Node* tub = own.object(box, "", "tub")!;
+	own.only_keys(tub, "tub.", TUB_KEYS)!;
+	spec.tub_half = own.positive_vector(tub, "tub.", "half")!;
+	spec.tub_position = own.vector(tub, "tub.", "position")!;
+	content::Node* travel = own.object(box, "", "travel")!;
+	own.only_keys(travel, "travel.", TRAVEL_KEYS)!;
+	spec.droop = own.positive(travel, "travel.", "droop")!;
+	spec.bump = own.positive(travel, "travel.", "bump")!;
+	if (math::abs(
+		spec.droop + spec.bump - spec.articulation
+	) > FIGURE_TOLERANCE) return own.refuse("the travel is %g m, the golden's solid axle articulates %g m", spec.droop + spec.bump, spec.articulation)~;
+	content::Node* steering = own.object(box, "", "steering")!;
+	own.only_keys(steering, "steering.", STEERING_KEYS)!;
+	spec.steering_limit = own.between(steering, "steering.", "limit_degrees", 1.0f, 89.0f)! * (float)(math::PI / 180.0);
+
+	if (game.vehicle.tyre_sides != 0) return own.refuse("the tyres are spheres, and the tuning gives them %d sides", game.vehicle.tyre_sides)~;
+	if (!(game.gravity.y < 0.0f && game.gravity.x == 0.0f && game.gravity.z == 0.0f)) return own.refuse(
+		"the box car stands in a gravity straight down, not (%g, %g, %g)",
+		game.gravity.x,
+		game.gravity.y,
+		game.gravity.z
+	)~;
+	spec.gravity = -game.gravity.y;
+	spec.chassis_friction = game.vehicle.chassis_friction;
+	spec.steering = game.vehicle.steering;
+	spec.body_hertz = cited.spring_hz;
+	spec.body_damping_ratio = cited.damping_ratio;
+	spec.steering_lock = cited.steering_lock;
+	if (spec.steering_limit < spec.inner_lock()) return own.refuse("the steering stop of %g rad holds the inner wheel short of its %g rad at the cited lock", spec.steering_limit, spec.inner_lock())~;
+	spec.check_masses(&own)!;
+}
+
+// The car is two wheels abreast on each of two axles, the front pair steered: what the lever rule, the Ackermann angle and
+// the spring derivations read it as.
+fn void? Spec.check_arrangement(&self, content::Reader* reader)
+{
+	bool[WHEELS] steered = { true, true, false, false };
+	foreach (i, wheel : self.wheels)
+	{
+		if (wheel.steered != steered[i]) return reader.refuse("wheel %d is %s: the box car's front pair steers and its rear pair does not", i, wheel.steered ? "steered" : "not steered")~;
+		if (wheel.hub.x != -self.wheels[i ^ 1].hub.x || wheel.hub.z != self.wheels[i ^ 1].hub.z) return reader.refuse("wheel %d does not stand abreast of wheel %d", i, i ^ 1)~;
+	}
+	if (!(self.wheels[0].hub.z > self.wheels[2].hub.z)) return reader.refuse("the steered pair is not ahead of the other")~;
+	if (self.wheels[0].hub.x == self.wheels[1].hub.x) return reader.refuse("the wheels have no track")~;
+}
+
+// The parts add up to the whole, whose centre the lighter and heavier parts balance.
+fn void? Spec.check_masses(&self, content::Reader* reader)
+{
+	float mass = self.chassis_mass + (float)WHEELS * self.tyre_mass;
+	if (math::abs(mass - self.whole_mass) > FIGURE_TOLERANCE * self.whole_mass) return reader.refuse("the chassis and four wheels weigh %g kg, the whole car %g kg", mass, self.whole_mass)~;
+	float[<3>] centre = self.chassis_centre * self.chassis_mass;
+	foreach (wheel : self.wheels) centre += wheel.hub * self.tyre_mass;
+	centre /= mass;
+	if ((centre - self.whole_centre).length() > FIGURE_TOLERANCE) return reader.refuse(
+		"the parts balance at (%g, %g, %g), the whole car at (%g, %g, %g)",
+		centre.x,
+		centre.y,
+		centre.z,
+		self.whole_centre.x,
+		self.whole_centre.y,
+		self.whole_centre.z
+	)~;
+}
+
+// How far the vehicle's frame must rise for the car to stand on level ground at y = 0: until its lowest wheel touches.
+fn float Spec.lift(&self)
+{
+	float lowest = math::FLOAT_MAX;
+	foreach (wheel : self.wheels) lowest = math::min(lowest, wheel.hub.y - self.tyre_radius);
+	return -lowest;
+}
+
+// Each wheel's share of the chassis's weight on level ground by the lever rule: even, then tilted along x and along z until
+// the shares balance on the chassis's centre (skelly's `staticLoadShares`, with the chassis's centre).
+fn float[WHEELS] Spec.corner_shares(&self)
+{
+	float[<3>] mean;
+	foreach (wheel : self.wheels) mean += wheel.hub / (float)WHEELS;
+	float[<3>] spread;
+	foreach (wheel : self.wheels) spread += (wheel.hub - mean) * (wheel.hub - mean);
+	float lever_x = (self.chassis_centre.x - mean.x) / spread.x;
+	float lever_z = (self.chassis_centre.z - mean.z) / spread.z;
+	float[WHEELS] shares;
+	foreach (i, wheel : self.wheels) shares[i] = 1.0f / (float)WHEELS + lever_x * (wheel.hub.x - mean.x) + lever_z * (wheel.hub.z - mean.z);
+	return shares;
+}
+
+// The part of the chassis a corner's spring carries.
+fn float Spec.sprung_mass(&self, sz corner) => self.chassis_mass * self.corner_shares()[corner];
+
+// How far the spring is compressed at rest, the same at every corner: the body frequency's own, g / w^2.
+fn float Spec.rest(&self)
+{
+	float omega = 2.0f * (float)math::PI * self.body_hertz;
+	return self.gravity / (omega * omega);
+}
+
+// Where a corner's joint sits on the chassis, in the vehicle's frame: its spring's free length below the wheel.
+fn float[<3>] Spec.anchor(&self, sz corner)
+{
+	float[<3>] hub = self.wheels[corner].hub;
+	return { hub.x, hub.y - self.rest(), hub.z };
+}
+
+// The mass the solver's spring meets at a corner: the chassis, the wheel and the anchor's lever about the chassis's centre,
+// each along the one axis the wheel slides on, which is up.
+fn float Spec.reduced_mass(&self, sz corner)
+{
+	float[<3>] lever = self.anchor(corner) - self.chassis_centre;
+	float turning = lever.z * lever.z / self.chassis_inertia.x + lever.x * lever.x / self.chassis_inertia.z;
+	return 1.0f / (1.0f / self.chassis_mass + 1.0f / self.tyre_mass + turning);
+}
+
+// What a corner's spring must be to carry `sprung_mass` at `body_hertz`, in the solver's terms: a stiffness of
+// sprung * w^2 is a frequency of that over the reduced mass, and a damping ratio of the body's over the same.
+fn float Spec.joint_hertz(&self, sz corner) => self.body_hertz * math::sqrt(self.sprung_mass(corner) / self.reduced_mass(corner));
+
+fn float Spec.joint_damping_ratio(&self, sz corner) => self.body_damping_ratio * math::sqrt(self.sprung_mass(corner) / self.reduced_mass(corner));
+
+// The inner wheel's angle when the centre-line wheel is at the cited lock, which the steering's stop must not hold short:
+// the turn's radius from the centre-line angle, and each wheel on its own radius.
+fn float Spec.inner_lock(&self)
+{
+	float wheelbase = self.wheels[0].hub.z - self.wheels[2].hub.z;
+	float half_track = math::abs(self.wheels[0].hub.x);
+	float radius = wheelbase / math::tan(self.steering_lock);
+	return math::atan(wheelbase / (radius - half_track));
+}
+
+// A wheel's inertia about its axle and about a diameter, a uniform disc's.
+fn float Spec.axle_inertia(&self) => 0.5f * self.tyre_mass * self.tyre_radius * self.tyre_radius;
+
+fn float Spec.diameter_inertia(&self) => 0.25f * self.tyre_mass * self.tyre_radius * self.tyre_radius;
