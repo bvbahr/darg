@@ -124,6 +124,18 @@ fn add_ridge(s: Scenario, z: f32, length: f32, height: f32, half_width: f32) -> 
     return body;
 }
 
+// Lifts the whole car straight up by `height` and holds it still there, as a drop starts.
+fn lift(s: Scenario, height: f32) {
+    var bodies: physics::Body[>..] = [s.car.chassis];
+    for w in s.car.wheels { bodies.push(w.body); }
+    for body in bodies {
+        let at = physics::transform(body);
+        physics::set_transform(body, at.p + float3 { 0.0, height, 0.0 }, at.q);
+        physics::set_linear_velocity(body, float3_0);
+        physics::set_angular_velocity(body, float3_0);
+    }
+}
+
 fn step(s: Scenario&, controls: car::Controls) {
     car::apply(s.car, controls);
     physics::step(s.world, s.config.step, s.config.sub_steps);

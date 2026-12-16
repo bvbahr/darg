@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W9 next: the step-stability matrix (dt x sub-steps, determinism, 1 versus 4 workers), then W10 to W12 in DESIGN's order.
+W10 next: wheel shape and rolling resistance (sphere, 32-gon, 16-gon coast; the rolling_resistance knob), then W11 and W12 in DESIGN's order.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -70,6 +70,11 @@ W8 (landing), box car, drops of 0.1, 0.5, 2.0 m x constraint 30, 60, 120 Hz x su
 - 0.1 and 0.5 m: tub clearance 0.23 to 0.30 m, the stop never reached (travel 0.12 to 0.18 m under its limit), peak joint separation 0.3 mm. 2.0 m: tub clearance 0.10 to 0.13 m, travel 2 cm under the stop (0.0026 m over it at 8 sub-steps).
 - Constraint hertz 30, 60 and 120 give identical results to the digit; only sub-steps matter. The design's no-sink bound of 5 cm fails at 2 m with 8 or 16 sub-steps (7.9 and 7.6 cm, against 0.8 cm at 4 and 2.5 cm at 2): more sub-steps are worse for a fast landing, and contact_hertz from 30 to 240 changes nothing.
 
+W9 (stability), box car, steps 1/15 to 1/240 x sub-steps 1, 4, 8, the 12 s drive then a 0.3 m drop:
+- All 15 cells are finite, under 11.6 m/s and 1.3 rad/s, travel within the limits +-0.1 m, upright at the end (pitch and roll under 1.1 degrees; under 0.1 degrees from 1/30 with 4 sub-steps).
+- Ride height at the first settle is within 0.0035 m of the fine reference in every cell but two: 1 sub-step at 1/15 (0.30 m) and at 1/30 (0.074 m) miss the 0.05 m bound and are findings; 1 sub-step is fine from 1/60. Speed at 5 s within 2.2% of the reference for 1/60 and finer.
+- At 1/1000 s with 1 sub-step the car at rest moves 0.0004 m/s after 2 s, no creep. The same drive twice, and with 1 and with 4 workers, ends at identical bits.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -100,6 +105,7 @@ W8 (landing), box car, drops of 0.1, 0.5, 2.0 m x constraint 30, 60, 120 Hz x su
 - [ ] learning: a shape's friction can be changed while a car is on it (set_friction): the next step's contacts use the new value, so the proving ground may switch materials at run time.
 - [ ] learning: at 61% of its friction limit the box car corners 23% short of the kinematic bicycle (W7), against 4% short at 36% (W5): the joint-wheel car understeers progressively before the limit, which is a grip curve the design did not ask for and S5a may keep.
 - [ ] learning: a joint's constraint hertz has no effect on the box car's landings between 30 and 120 Hz; sub-steps do, and 8 sub-steps sink the tyres 7.9 cm into the ground at 6.3 m/s where 4 sink 0.8 cm. Keep 4 sub-steps at 60 Hz; do not tune towards more.
+- [ ] learning: Box3D with 4 workers gives bit-identical results to 1 worker on the box car (W9), so replays may use workers; one sub-step is stable but 0.07 to 0.3 m off in ride height at 30 and 15 Hz, so the sim steps at 60 Hz or finer with 4 sub-steps.
 
 ## Log
 - 2026-12-16 initialized
@@ -114,3 +120,4 @@ W8 (landing), box car, drops of 0.1, 0.5, 2.0 m x constraint 30, 60, 120 Hz x su
 - 2026-12-16 W6 passes with its bounds revised where the design's predictions did not hold; findings recorded
 - 2026-12-16 W7 passes: a patch takes the car wide by its limit with no spin; the material switch takes hold; the approach corner is a finding
 - 2026-12-16 W8 passes at the default sub-steps; the 8 and 16 sub-step landings from 2 m sink the tyre past 5 cm, recorded as a finding
+- 2026-12-16 W9 passes; 1 sub-step at 15 and 30 Hz is a finding; worker determinism holds

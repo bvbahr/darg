@@ -22,6 +22,7 @@ import tests.grip_tests;
 import tests.rest_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
+import tests.stability_tests;
 import tests.steering_tests;
 import tests.wheel_axis_tests;
 import tests.wheel_motor_tests;
@@ -42,5 +43,6 @@ fn main() {
     bump_tests::run();
     grip_tests::run();
     landing_tests::run();
+    stability_tests::run();
     harness::finish();
 }
