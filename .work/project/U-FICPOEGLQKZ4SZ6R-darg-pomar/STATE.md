@@ -42,3 +42,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 Kickoff sheet answered and applied: D-DZYKDUKDU4SMWJHG (supersedes the Goose kickoff record), D-ZGDPJIVDXUXGOJBF, D-75UCGDI4NJ6HMGKU, D-L2CXEDKE2I65SMW6.
+- 2026-12-16 Carry-over: the inherited Goose units retired on this branch (project U-H2GKZYCQLINLK324, milestone U-CYOKJ7DQOPD7RTFN, slices U-5JUORIEVP4L6RN6Z, U-76UT6GGOXOEKRJB3, U-I4HYVZ3DFSQPMYEO, U-QF2JELBWUYJK2ZYU, task U-3G55MK4JJQXQBAJU); they continue on main, and dp dig <id> shows them here.
