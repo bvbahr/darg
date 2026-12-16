@@ -22,6 +22,8 @@ let TURNED_PATH = "src/tests/fixtures/paving/turned.json";
 // A 3 by 3 grid of tiles without its centre and its north-east tile (+z is north, -x east): the north
 // and the east tile touch only at a corner on the region's edge.
 let RING_PATH = "src/tests/fixtures/paving/ring.json";
+// A target run out and back along an L: a quarter turn at its corner and a half turn at either end.
+let TURNS_PATH = "src/tests/fixtures/turns/course.json";
 // The box car: a diagnostic car for the wheel-joint scenarios, deleted once the 4x4's spec replaces it.
 let BOXCAR_PATH = "src/tests/fixtures/boxcar.json";
 

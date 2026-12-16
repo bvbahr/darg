@@ -1,0 +1,24 @@
+{
+  "materials": [
+    { "id": "dirt", "friction": 0.65, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.45, 0.33, 0.22] }
+  ],
+  "elements": [
+    { "id": "slab", "material": "dirt",
+      "shape": { "kind": "box", "half_extents": [20.0, 0.5, 20.0] },
+      "position": [0.0, -0.5, 0.0] }
+  ],
+  "markers": [],
+  "starts": [
+    { "id": "start", "note": "on the slab, clear of the target", "position": [10.0, 0.0, -10.0], "yaw_deg": 0.0, "speed": 0.0 }
+  ],
+  "targets": [
+    { "id": "turner", "material": "dirt",
+      "shape": { "kind": "box", "half_extents": [0.5, 0.5, 1.0] },
+      "mode": "pingpong",
+      "waypoints": [
+        { "position": [0.0, 0.52, 0.0], "speed": 5.0 },
+        { "position": [0.0, 0.52, 10.0], "speed": 5.0 },
+        { "position": [-10.0, 0.52, 10.0], "speed": 5.0 }
+      ] }
+  ]
+}

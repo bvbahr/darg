@@ -56,6 +56,11 @@ owner's look at the screenshots, then finalize.
   Slabs touching only at a corner on a region's edge get a vertex each there, so no edge carries four walls:
   `src/tests/fixtures/paving/ring.json` (a 3 by 3 grid without its centre and north-east tile) paves closed
   (mutations: no split fails its closure; splitting every vertex fails six seam rolls).
+- Target turns: a target stands at a waypoint and turns at an eighth of a turn per step, half Box3D's cap, so its
+  kinematic body keeps the pose it is drawn at. `src/tests/target_tests.goose` times the turns by hand and holds
+  every step to an eighth; `src/tests/sim_tests.goose` runs `src/tests/fixtures/turns/` (an L out and back) and
+  finds the body within 0.0029 rad and 1 mm of its drawn pose through the quarter and half turns (mutation: a half
+  turn per step misses by 2.36 rad).
 - Seams, a 0.375 m ball at 14 m/s, worst change of clearance after settling; bound 3 mm. Lanes fixture: run-up to dry
   lane 95.3 mm before, 0.18 mm after; run-up to ice lane 95.3 / 0.18; across the four lanes 283 / 0.18; approach to
   kicker toe 0.37 / 0.37. Shipped course: run-up to dry lane 76.3 / 0.18; run-up to ice lane 76.1 / 0.18; across its
@@ -126,3 +131,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Review finding 1: a course is refused at load past the binding's 255 mesh materials
 - 2026-12-16 Review finding 2: a slab's top is its upper face in the world, however the box is turned
 - 2026-12-16 Review finding 3: slabs touching only at a corner keep their vertices apart there
+- 2026-12-16 Review finding 4: targets turn in place within Box3D's rotation cap, body and drawing agree

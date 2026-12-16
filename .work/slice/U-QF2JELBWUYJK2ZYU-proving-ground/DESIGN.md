@@ -98,8 +98,9 @@ convention only.
 **target** `{ id, material, shape, mode, waypoints }`: a scripted kinematic body. `mode` is `once` (stops at the
 last waypoint), `loop` (last waypoint back to the first) or `pingpong`. `waypoints` is 2 to 64 of `{ position, speed }`:
 the target travels from each waypoint to the next at that waypoint's `speed` (m/s, > 0, at most 60). Its heading
-follows the segment it is on (a turn at a waypoint is instant, which is the cheapest honest scripting and is
-scenery with infinite mass; see open questions). The initial pose is the first waypoint.
+follows the segment it is on. At a waypoint it stands and turns at an eighth of a turn per step: Box3D caps a
+body's rotation at a quarter of pi per step, so an instant turn left the body behind the pose it was drawn at
+(astra's review of PR 8). The initial pose is the first waypoint.
 
 **id**: `^[a-z][a-z0-9_]{0,39}$`. Unique across elements, markers and targets together (they are all bodies or draw
 items named in errors and overlays); materials and starts each have their own namespace.
@@ -412,7 +413,7 @@ Segment i has length L_i and speed v_i, so duration T_i = L_i / v_i; cumulative 
 of ticks (`t = tick / step_hz`). `once`: clamp t to the total T and stay. `loop`: t mod T with the last segment going
 from the last waypoint to the first. `pingpong`: period 2T, forward then back along the same segments at the same
 speeds. Position is the linear interpolation inside the segment; heading is the segment's direction, reversed on the
-way back. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
+way back. Between two segments the target turns in place, and the turns count in the period. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
 
 ## 4. Tests (headless: no window, no GPU; physics only)
 All new tests join `src/tests.goose` as `course_tests`, `course_world_tests`, `camera_tests` and `target_tests`, using

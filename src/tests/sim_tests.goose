@@ -7,6 +7,7 @@ namespace sim_tests;
 
 import command;
 import course;
+import course_load;
 import math;
 import tests.harness;
 import physics;
@@ -24,6 +25,10 @@ let CROSS_AXIS_SHARE: f32 = 0.01;
 let TARGET_STEPS = 600;
 // The kinematic body is moved by a velocity that reaches the pose in one step; f32 leaves it this near.
 let TARGET_TOLERANCE: f32 = 0.001;
+// Box3D turns a kinematic body by the sine of half its target turn and integrates that to first
+// order, so a step of an eighth of a turn falls about 0.003 rad short (theta^3 / 24 and the sub-steps'
+// own); the next step aims at the path again, so it never adds up. Turning past Box3D's cap, a half turn a step misses by 2.4 rad.
+let TURN_TOLERANCE: f32 = 0.004;
 
 fn run() {
     let t = fixtures::read_tuning();
@@ -38,6 +43,7 @@ fn run() {
     same_commands_give_the_same_world(t, c);
     poses_follow_steps(t, c);
     target_follows_its_path(t, c);
+    target_turns_with_its_path(t);
     targets_and_cubes_replay_exactly(t, c);
 }
 
@@ -121,6 +127,36 @@ fn target_follows_its_path(t: tuning::Tuning, c: const course::Course&) {
                    length(physics::position(sim::target_body(s, 0)) - expected.p) <= TARGET_TOLERANCE);
     harness::check("the drawn target pose at the latest step is its path's pose",
                    length(sim::target_pose(s, 0, 1.0).p - expected.p) <= TARGET_TOLERANCE);
+}
+
+// At every step of a run out and back along an L, through its quarter turn and its half turns, the
+// target's body has the pose the target is drawn at.
+fn target_turns_with_its_path(t: tuning::Tuning) {
+    var c = course::Course { .. };
+    let err = course_load::read(fixtures::TURNS_PATH, c);
+    harness::check(str("the turns fixture loads: ", err), err.len == 0);
+    var s = sim::create(t, c);
+    defer sim::destroy(s);
+    let steps = (target::period(c.targets[0].path, t.step_hz) * t.step_hz) as i64 + 1;
+    var apart:  f32 = 0.0;
+    var turned: f32 = 0.0;
+    for _ in steps {
+        sim::step(s, command::IDLE);
+        let body = physics::transform(sim::target_body(s, 0));
+        let drawn = sim::target_pose(s, 0, 1.0);
+        apart = max(apart, length(body.p - drawn.p));
+        turned = max(turned, angle_between(body.q, drawn.q));
+    }
+    harness::measure("the target body's largest turn from its drawn pose in radians", turned);
+    harness::check(str("through its turns the target body is within ", TARGET_TOLERANCE, " m of its drawn pose"),
+                   apart <= TARGET_TOLERANCE);
+    harness::check(str("and within ", TURN_TOLERANCE, " radians of its drawn heading"), turned <= TURN_TOLERANCE);
+}
+
+// The angle of the rotation from `a` to `b`.
+fn angle_between(a: physics::Quat, b: physics::Quat) -> f32 {
+    let cosine = abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+    return 2.0 * acos(min(cosine, 1.0));
 }
 
 // Two worlds stepped alike agree exactly, a box knocked about by the target included.
