@@ -130,12 +130,12 @@ pub #alloc fn set_velocity(car: *Car, velocity: vecmath::Vec3) {
 }
 
 // What the last step did to each wheel.
-pub fn read(car: *Car, sub_step: f32) -> [WHEELS]wheel::WheelState {
+pub fn read(car: *Car, period: f32, sub_steps: int) -> [WHEELS]wheel::WheelState {
     return [
-        wheel::read(&car.wheels[int(suspension::Place.FrontLeft)], sub_step),
-        wheel::read(&car.wheels[int(suspension::Place.FrontRight)], sub_step),
-        wheel::read(&car.wheels[int(suspension::Place.RearLeft)], sub_step),
-        wheel::read(&car.wheels[int(suspension::Place.RearRight)], sub_step),
+        wheel::read(&car.wheels[int(suspension::Place.FrontLeft)], period, sub_steps),
+        wheel::read(&car.wheels[int(suspension::Place.FrontRight)], period, sub_steps),
+        wheel::read(&car.wheels[int(suspension::Place.RearLeft)], period, sub_steps),
+        wheel::read(&car.wheels[int(suspension::Place.RearRight)], period, sub_steps),
     ]
 }
 

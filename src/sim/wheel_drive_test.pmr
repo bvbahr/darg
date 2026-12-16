@@ -1,0 +1,29 @@
+// W2 on the box car (W, DESIGN.md "W2 Straight acceleration, top speed, traction"; W4's friction rule shows in the traction
+// run): the scenarios of `drive_fixture` under the bounds worked from the box car's spec.
+import "sim/box_car_fixture"
+import "sim/drive_fixture"
+import "sim/scenario_fixture"
+
+#alloc fn test_full_throttle_accelerates_by_the_motors_torque_over_the_effective_mass() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc drive_fixture::accelerates(#alloc box_car_fixture::spec(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_wheels_spin_follows_the_road_at_a_quarter_of_the_step() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc drive_fixture::spin_follows_the_road(#alloc box_car_fixture::spec(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_without_fast_rotation_the_spin_clamp_caps_the_speed() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc drive_fixture::clamps_without_fast_rotation(#alloc box_car_fixture::spec(&mut allocator))
+}
+
+#alloc fn test_a_torque_past_grips_limit_gives_the_car_grips_limit_and_no_more() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc drive_fixture::is_limited_by_grip(#alloc box_car_fixture::spec(&mut allocator), scenario_fixture::Mode.Judge)
+}

@@ -141,7 +141,7 @@ let SPIN_LOST_LESS: f32  = 0.05
 
 // A wheel joint with identity frames slides along x and spins about z, and holds the rest.
 #alloc fn test_identity_frames_slide_along_x_and_spin_about_z() {
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     let reach = #alloc reach_of(vecmath::Quat.identity())
     say("W0 identity frames", reach)
     scenario_fixture::check(&mut report, "W0: the wheel slides along the frame's x, the suspension axis", reach.slide.x > SLIDES_AT_LEAST and reach.slide.y < HELD_WITHIN and reach.slide.z < HELD_WITHIN)
@@ -152,7 +152,7 @@ let SPIN_LOST_LESS: f32  = 0.05
 // Both frames turned by 120 degrees about (1, 1, 1), which takes x to y, y to z and z to x: the suspension is the chassis'
 // up, the spin axis its x, and the steering is about up.
 #alloc fn test_the_cars_frames_slide_along_up_and_spin_about_x() {
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     let reach = #alloc reach_of(vecmath::Quat(0.5, 0.5, 0.5, 0.5))
     say("W0 car frames", reach)
     scenario_fixture::check(&mut report, "W0: in the car's frames the wheel slides along up (y)", reach.slide.y > SLIDES_AT_LEAST and reach.slide.x < HELD_WITHIN and reach.slide.z < HELD_WITHIN)
@@ -162,7 +162,7 @@ let SPIN_LOST_LESS: f32  = 0.05
 
 // A positive steering target turns the wheel about up, so that where it rolls leans towards +x: a left turn.
 #alloc fn test_a_positive_steering_target_turns_the_wheel_towards_plus_x() {
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     let probe = #alloc Probe.build(vecmath::Quat(0.5, 0.5, 0.5, 0.5), true)
     for _ in 0..(2 * probe_steps()) {
         #alloc step(probe)
@@ -193,7 +193,7 @@ let SETTLE_SECONDS: f32 = 1.0
 // negative angle: both front wheels turn towards -x, the inner one (the right) more than the outer, by the angles the lock gives.
 #alloc fn test_a_positive_steer_command_turns_the_front_wheels_towards_minus_x() {
     let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     let run         = #alloc box_car_held(&mut arena, command::Command(throttle = 0.0, brake = 0.0, steer = 1.0, handbrake = 0.0))
     let wanted      = car::steering_angles(&run.scenario.car.spec, 1.0)
     let end         = scenario_fixture::last(run.trace)
@@ -218,7 +218,7 @@ let STEER_WITHIN: f32 = 0.05
 // follows.
 #alloc fn test_a_throttle_rolls_the_car_towards_plus_z_and_spins_every_wheel_positive() {
     let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     let run = #alloc box_car_held(&mut arena, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0))
     let end = scenario_fixture::last(run.trace)
     scenario_fixture::record("W0 speed after the throttle", scenario_fixture::speed(end))
@@ -267,7 +267,7 @@ let GRAVITY: f32 = 9.81   // the corner's sag, which no ground shows here
 // the wheels it builds deliver the torque they are told.
 #alloc fn test_a_steered_wheels_spin_motor_delivers_its_torque_once() {
     let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
-    let mut report = scenario_fixture::Report.begin()
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     scenario_fixture::near(&mut report, "W0 torque delivered by a steered wheel's motor", #alloc torque_delivered(&mut arena, steering = true), 1.0, TORQUE_WITHIN)
     scenario_fixture::finish(&report)
 }

@@ -92,4 +92,5 @@ emitted atan2f
 emitted ceil
 emitted floor
 emitted log
+emitted logf
 emitted atan2

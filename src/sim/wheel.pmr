@@ -155,9 +155,8 @@ pub #alloc fn roll_with(wheel: *Wheel, velocity: vecmath::Vec3) {
     #alloc #unsafe box3d::body_set_angular_velocity(wheel.body, vecmath::Vec3(velocity.z / wheel.radius, 0.0, 0.0))
 }
 
-// What the step just taken did to the wheel. `sub_step` is the length of one of its sub-steps in seconds: a contact's
-// impulse is the last sub-step's, and the force it stands for is the impulse over that.
-pub fn read(wheel: *Wheel, sub_step: f32) -> WheelState {
+// What the step just taken did to the wheel, a step of `period` seconds in `sub_steps` sub-steps.
+pub fn read(wheel: *Wheel, period: f32, sub_steps: int) -> WheelState {
     let chassis = #unsafe box3d::body_get_transform(wheel.chassis)
     let body    = #unsafe box3d::body_get_transform(wheel.body)
 
@@ -184,16 +183,23 @@ pub fn read(wheel: *Wheel, sub_step: f32) -> WheelState {
         ground             = [CONTACT_SHAPES]box3d::ShapeId(fill = NO_SHAPE),
         grounds            = 0,
     )
-    gather_contacts(wheel, sub_step, &mut state)
+    gather_contacts(wheel, period, sub_steps, &mut state)
     return state
 }
 
 let CONTACT_CAPACITY = 8
 
+// Box3D's solver adds a contact's accumulated normal impulse to its total twice in each sub-step, once in the solve and once
+// in the relax.
+let SOLVES_PER_SUB_STEP = 2
+
 // Adds up the wheel's contacts: the load on its manifold points that bore on something, the friction they gave, and how
-// far into the ground the deepest went.
-fn gather_contacts(wheel: *Wheel, sub_step: f32, state: *mut WheelState) {
-    let null = box3d::ContactData(
+// far into the ground the deepest went. The load is the mean over the step, from the total impulse of its sub-steps: a
+// point's own impulse is the last sub-step's, which is nothing in the relax of a wheel that rolls, whatever it carried.
+// The friction is the last sub-step's, the only one Box3D keeps.
+fn gather_contacts(wheel: *Wheel, period: f32, sub_steps: int, state: *mut WheelState) {
+    let sub_step = period / f32(sub_steps)
+    let null     = box3d::ContactData(
         contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
         shape_id_a     = NO_SHAPE,
         shape_id_b     = NO_SHAPE,
@@ -214,8 +220,8 @@ fn gather_contacts(wheel: *Wheel, sub_step: f32, state: *mut WheelState) {
             set state.friction = state.friction + (manifold.friction_impulse * (pushed / sub_step))
             for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
                 let point = manifold.points[slot]
-                if point.separation < 0.0 or point.normal_impulse > 0.0 {
-                    set state.load        = state.load + (point.normal_impulse / sub_step)
+                if point.separation < 0.0 or point.total_normal_impulse > 0.0 {
+                    set state.load = state.load + (point.total_normal_impulse / (f32(SOLVES_PER_SUB_STEP) * period))
                     set state.penetration = max(state.penetration, -point.separation)
                     set bears             = true
                 }

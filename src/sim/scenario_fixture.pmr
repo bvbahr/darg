@@ -35,6 +35,12 @@ pub fn Config.standard() -> Config {
     return Config(step_hz = STEP_HZ, sub_steps = 0, sleep = false, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product)
 }
 
+// The standard config stepped `step_hz` times a second.
+pub fn Config.stepped_at(step_hz: int) -> Config {
+    let standard = Config.standard()
+    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, sleep = standard.sleep, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing)
+}
+
 pub struct Scenario {
     pub config:  Config,
     pub world:   physics_world::PhysicsWorld,
@@ -57,15 +63,27 @@ pub fn settings_of(allocator: *mut mem::Allocator, config: Config) -> world_sett
     return settings
 }
 
-// A world of `config` with a ground and nothing else: a slab whose top is the plane y = 0, 800 m ahead and 400 m to
-// either side of the origin.
-pub #alloc fn create_world(allocator: *mut mem::Allocator, config: Config) -> physics_world::PhysicsWorld {
+// A world of `config` with nothing in it, for a scenario that lays its own ground.
+pub #alloc fn create_bare_world(allocator: *mut mem::Allocator, config: Config) -> physics_world::PhysicsWorld {
     let world = #alloc physics_world::PhysicsWorld.create(settings_of(mut allocator, config), config.step_hz)
     if config.mixing == Mixing.Default {
         #unsafe box3d::world_set_friction_callback(world.id, none)
     }
-    let _ = #alloc add_slab(&world, vecmath::Vec3(0.0, -1.0, 300.0), vecmath::Vec3(400.0, 1.0, 800.0), config.ground_friction)
     return world
+}
+
+// A world of `config` with a ground and nothing else: a slab whose top is the plane y = 0, 800 m ahead and 400 m to
+// either side of the origin.
+pub #alloc fn create_world(allocator: *mut mem::Allocator, config: Config) -> physics_world::PhysicsWorld {
+    let world = #alloc create_bare_world(mut allocator, config)
+    let _ = #alloc add_ground(&world, -500.0, 1100.0, config.ground_friction)
+    return world
+}
+
+// A strip of ground across the whole track from `from_z` to `to_z` ahead, level with the plane y = 0.
+pub #alloc fn add_ground(world: *physics_world::PhysicsWorld, from_z: f32, to_z: f32, friction: f32) -> box3d::ShapeId {
+    let half = 0.5 * (to_z - from_z)
+    return #alloc add_slab(world, vecmath::Vec3(0.0, -1.0, from_z + half), vecmath::Vec3(400.0, 1.0, half), friction)
 }
 
 // A static box of `friction` in the world, which is flat: the shape it makes.
@@ -104,11 +122,6 @@ pub fn time(scenario: *Scenario) -> f32 {
     return f32(scenario.tick) * physics_world::period(&scenario.world)
 }
 
-// The length of one solver sub-step, which a contact's impulse is per.
-pub fn sub_step(scenario: *Scenario) -> f32 {
-    return physics_world::period(&scenario.world) / f32(scenario.world.settings.sub_steps)
-}
-
 // Sets the car going at `speed` along +z, every wheel rolling with it.
 pub #alloc fn roll(scenario: *Scenario, speed: f32) {
     #alloc car::set_velocity(&scenario.car, vecmath::Vec3(0.0, 0.0, speed))
@@ -116,23 +129,25 @@ pub #alloc fn roll(scenario: *Scenario, speed: f32) {
 
 // One step's record: the chassis and each wheel.
 pub struct Sample {
-    pub time:     f32,
-    pub at:       vecmath::Vec3,
-    pub turn:     vecmath::Quat,
-    pub velocity: vecmath::Vec3,
-    pub spin:     vecmath::Vec3,   // the chassis' angular velocity
-    pub wheels:   [car::WHEELS]wheel::WheelState,
+    pub time:               f32,
+    pub at:                 vecmath::Vec3,
+    pub turn:               vecmath::Quat,
+    pub velocity:           vecmath::Vec3,
+    pub spin:               vecmath::Vec3,   // the chassis' angular velocity
+    pub wheels:             [car::WHEELS]wheel::WheelState,
+    pub chassis_on_a_wheel: bool,            // whether the chassis touches a wheel, which its joints turn off
 }
 
 pub fn sample(scenario: *Scenario) -> Sample {
     let at = #unsafe box3d::body_get_transform(scenario.car.chassis)
     return Sample(
-        time     = time(scenario),
-        at       = at.p,
-        turn     = at.q,
-        velocity = #unsafe box3d::body_get_linear_velocity(scenario.car.chassis),
-        spin     = #unsafe box3d::body_get_angular_velocity(scenario.car.chassis),
-        wheels   = car::read(&scenario.car, sub_step(scenario)),
+        time               = time(scenario),
+        at                 = at.p,
+        turn               = at.q,
+        velocity           = #unsafe box3d::body_get_linear_velocity(scenario.car.chassis),
+        spin               = #unsafe box3d::body_get_angular_velocity(scenario.car.chassis),
+        wheels = car::read(&scenario.car, physics_world::period(&scenario.world), scenario.world.settings.sub_steps),
+        chassis_on_a_wheel = car::chassis_touches_a_wheel(&scenario.car),
     )
 }
 
@@ -225,6 +240,19 @@ pub fn at_time(trace: Array[Sample], seconds: f32) -> Sample {
     return trace[trace.len() - 1]
 }
 
+// The mean pitch, nose up, over the samples from `from_seconds` to `to_seconds`.
+pub fn mean_pitch(trace: Array[Sample], from_seconds: f32, to_seconds: f32) -> f32 {
+    let mut total: f32 = 0.0
+    let mut count      = 0
+    for sample in trace {
+        if (sample.time >= from_seconds - 1.0e-4) and (sample.time <= to_seconds + 1.0e-4) {
+            set total = total + pitch(sample)
+            set count = count + 1
+        }
+    }
+    return total / f32(count)
+}
+
 pub fn last(trace: Array[Sample]) -> Sample {
     return trace[trace.len() - 1]
 }
@@ -236,14 +264,27 @@ pub fn is_finite(sample: Sample) -> bool {
 
 // ---- the report ------------------------------------------------------------------------------------------------------------
 
+// Whether a scenario's bounds decide it, or only show: a car whose figures are recorded for comparison is run under the
+// same bounds, which are then no more than what its figures are set beside.
+pub enum Mode {
+    Judge,
+    Record,
+}
+
 // A scenario's findings so far: every line printed as it is made, and the failures counted for `finish`, so that one failed
 // bound does not hide the figures of the rest.
 pub struct Report {
+    pub mode:     Mode,
     pub failures: int,
 }
 
-pub fn Report.begin() -> Report {
-    return Report(failures = 0)
+pub fn Report.begin(mode: Mode) -> Report {
+    return Report(mode = mode, failures = 0)
+}
+
+// A fact recorded and not judged.
+pub fn note(label: Str, fact: bool) {
+    println("${label} = ${fact}")
 }
 
 // A figure recorded and not judged.
@@ -251,13 +292,25 @@ pub fn record(label: Str, value: f32) {
     println("${label} = ${value}")
 }
 
+// What a bound said of a figure.
+fn verdict(report: *Report, ok: bool) -> Str {
+    if report.mode == Mode.Record {
+        return "recorded"
+    }
+    return if ok then "pass" else "FAIL"
+}
+
+fn count(report: *mut Report, ok: bool) {
+    if report.mode == Mode.Judge and not ok {
+        set report.failures = report.failures + 1
+    }
+}
+
 // `value` from `low` to `high`.
 pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
     let ok = value >= low and value <= high and math32::is_finite(value)
-    println("${label} = ${value}   [${low}, ${high}] ${if ok then "pass" else "FAIL"}")
-    if not ok {
-        set report.failures = report.failures + 1
-    }
+    println("${label} = ${value}   [${low}, ${high}] ${verdict(report, ok)}")
+    count(mut report, ok)
 }
 
 // `value` within a share `tolerance` of `expected`.
@@ -267,10 +320,8 @@ pub fn near(report: *mut Report, label: Str, value: f32, expected: f32, toleranc
 }
 
 pub fn check(report: *mut Report, label: Str, ok: bool) {
-    println("${label} ${if ok then "pass" else "FAIL"}")
-    if not ok {
-        set report.failures = report.failures + 1
-    }
+    println("${label} ${verdict(report, ok)}")
+    count(mut report, ok)
 }
 
 // Ends the scenario: it fails if any bound did.

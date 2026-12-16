@@ -1,0 +1,89 @@
+// What the scenarios predict, worked from a car's spec and the world's gravity, so that a prediction moves with the content
+// and is never a number typed into a test (W, DESIGN.md "Scenarios", the notation). The whole car is the chassis and the four
+// wheels; its centre is their mean, the wheels' at the tyre's radius.
+import "std/math32"
+import "content/car_spec"
+import "sim/suspension"
+
+pub fn total_mass(spec: *car_spec::CarSpec) -> f32 {
+    return car_spec::total_mass(spec)
+}
+
+// How high the whole car's centre of mass is above the ground: M h = chassis mass times the chassis' centre height plus
+// the wheels' mass at the radius.
+pub fn centre_height(spec: *car_spec::CarSpec) -> f32 {
+    return ((spec.chassis.mass_kg * spec.chassis.centre.y) + (4.0 * spec.tyre.mass_kg * spec.tyre.radius)) / total_mass(spec)
+}
+
+// How far the whole car's centre is ahead of the rear axle.
+pub fn centre_ahead_of_rear(spec: *car_spec::CarSpec) -> f32 {
+    let chassis_ahead = spec.chassis.centre.z - spec.axles.rear.z
+    let wheels_ahead  = 2.0 * spec.tyre.mass_kg * car_spec::wheelbase(spec)
+    return ((spec.chassis.mass_kg * chassis_ahead) + wheels_ahead) / total_mass(spec)
+}
+
+// The share of the whole car's weight on the front axle.
+pub fn front_share(spec: *car_spec::CarSpec) -> f32 {
+    return centre_ahead_of_rear(spec) / car_spec::wheelbase(spec)
+}
+
+// The mass a push along the road feels: the car's, and the four wheels' spin as inertia.
+pub fn effective_mass(spec: *car_spec::CarSpec) -> f32 {
+    return total_mass(spec) + (4.0 * spec.tyre.spin_inertia / (spec.tyre.radius * spec.tyre.radius))
+}
+
+// The load, in newtons, that moves from the front axle to the rear for each m/s^2 of acceleration: the chassis' mass at its
+// centre's height over the wheelbase. Only the chassis' load goes through the springs, so the wheels' own do not count.
+pub fn load_transfer_per_acceleration(spec: *car_spec::CarSpec) -> f32 {
+    return spec.chassis.mass_kg * spec.chassis.centre.y / car_spec::wheelbase(spec)
+}
+
+// The acceleration a torque of `torque` at each of the four wheels gives, grip permitting.
+pub fn drive_acceleration(spec: *car_spec::CarSpec, torque: f32) -> f32 {
+    return 4.0 * torque / (spec.tyre.radius * effective_mass(spec))
+}
+
+// The most a tyre can push the car along: the whole car's weight at the tyre's friction on the road's.
+pub fn grip_acceleration(spec: *car_spec::CarSpec, gravity: f32, surface: f32) -> f32 {
+    return car_spec::tyre_friction(spec) * surface * gravity
+}
+
+// The steady pitch, nose up in radians, of a car accelerating at `acceleration`: the drive's reaction moves load
+// `M h a / L` from the front axle to the rear, and each axle's springs give by their share.
+pub fn squat(spec: *car_spec::CarSpec, acceleration: f32, gravity: f32) -> f32 {
+    let transfer   = load_transfer_per_acceleration(spec) * acceleration
+    let front      = suspension::Corner.derive(spec, suspension::Place.FrontLeft, gravity)
+    let rear       = suspension::Corner.derive(spec, suspension::Place.RearLeft, gravity)
+    let omega      = 2.0 * math32::PI * spec.ride.body_hertz
+    let front_rate = 2.0 * front.sprung_kg * omega * omega
+    let rear_rate  = 2.0 * rear.sprung_kg * omega * omega
+    return ((transfer / front_rate) + (transfer / rear_rate)) / car_spec::wheelbase(spec)
+}
+
+// The deceleration `total` of brake torque, over all four wheels, gives a rolling car, grip permitting.
+pub fn brake_deceleration(spec: *car_spec::CarSpec, total: f32) -> f32 {
+    return total / (spec.tyre.radius * effective_mass(spec))
+}
+
+// The deceleration of a car whose rear wheels alone slide, with load moving off them as it slows: the rear axle's static
+// load, less the transfer, at the tyre's friction, over the car's mass; the chassis' centre stands for the car's.
+pub fn rear_lock_deceleration(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    let mu         = car_spec::tyre_friction(spec)
+    let rear_share = 1.0 - ((spec.chassis.centre.z - spec.axles.rear.z) / car_spec::wheelbase(spec))
+    return mu * rear_share * gravity / (1.0 + (mu * spec.chassis.centre.y / car_spec::wheelbase(spec)))
+}
+
+// How far the pedal's rear torque is under what each rear tyre can hold while the car brakes at its pedal's deceleration, as a
+// share of that torque: the rear's static load less the load that moved forward, at the tyre's friction and radius. Near
+// zero, the rear wheel is about to lock, and slips by a share of the road's speed however fine the step.
+pub fn rear_brake_margin(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    let total   = 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)
+    let rear_kg = (total_mass(spec) * (1.0 - front_share(spec))) - (load_transfer_per_acceleration(spec) * brake_deceleration(spec, total) / gravity)
+    let holds   = car_spec::tyre_friction(spec) * rear_kg * gravity * 0.5 * spec.tyre.radius
+    return (holds / spec.axles.rear.pedal_brake_nm) - 1.0
+}
+
+// The weight on the front axle of a car decelerating at `deceleration`, in newtons: its static load and the load transferred.
+pub fn front_load_braking(spec: *car_spec::CarSpec, gravity: f32, deceleration: f32) -> f32 {
+    return (total_mass(spec) * gravity * front_share(spec)) + (load_transfer_per_acceleration(spec) * deceleration)
+}

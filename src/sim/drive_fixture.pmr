@@ -1,0 +1,157 @@
+// W2, straight acceleration, top speed and traction (W, DESIGN.md "W2 Straight acceleration, top speed, traction"): that the
+// motors' torque is the car's acceleration, that the wheels' spin follows the road, and that past what grip can give the car
+// gets grip's limit and no more. W4's friction rule shows in the traction run, whose road's friction is mixed with the
+// tyre's by the product rule.
+import "std/math32"
+import "../../physics/box3d"
+import "content/car_spec"
+import "sim/car"
+import "sim/command"
+import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/theory_fixture"
+
+let FULL_THROTTLE = command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0)
+
+let RUN_SECONDS: f32      = 9.0
+let SPIN_SECONDS: f32     = 6.0
+let TRACTION_SECONDS: f32 = 2.0
+
+// The speed climbs as `a t` from the first two seconds, when the wheels have spun up and the suspension has settled; the
+// car's speed is the motors' torque to within 8 %.
+let FROM_SECONDS: f32      = 2.0
+let SPEED_ERROR_SHARE: f32 = 0.08
+// Heading and lateral drift of a car that is driven straight, in degrees and metres.
+let HEADING_BOUND: f32 = 0.5
+let LATERAL_BOUND: f32 = 1.0
+// The pitch is steady from three seconds on, to a quarter of a degree of the springs' squat.
+let SQUAT_FROM: f32  = 3.0
+let SQUAT_BOUND: f32 = 0.25
+// A wheel's spin follows the road to 3 % at a quarter of the step.
+let SPIN_BOUND: f32 = 0.03
+// What grip gives: from 0.9, a friction short of its coefficient, to 1.02, the energy a rounding may make.
+let GRIP_LOW: f32  = 0.9
+let GRIP_HIGH: f32 = 1.02
+// Driven by grip's limit, the front unloads without lifting: under 6 degrees.
+let WHEELIE_BOUND: f32 = 6.0
+let FINE_STEP_HZ       = 240
+
+// Whether a wheel is let turn faster than Box3D's clamp, as the game's are.
+enum Spin {
+    Fast,
+    Clamped,
+}
+
+// Which torque each wheel is driven by.
+enum Torque {
+    Spec,       // the drive's, for acceleration
+    Traction,   // the spec's, above what any tyre's grip passes
+}
+
+pub #alloc fn accelerates(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run = #alloc driven(&mut arena, spec, scenario_fixture::Config.standard(), RUN_SECONDS, Spin.Fast)
+    let a   = theory_fixture::drive_acceleration(&spec, spec.drive.torque_per_wheel)
+    scenario_fixture::record("W2 predicted acceleration", a)
+
+    let mut worst: f32 = 0.0
+    for sample in run.trace {
+        if sample.time >= FROM_SECONDS {
+            set worst = max(worst, abs(scenario_fixture::speed(sample) - (a * sample.time)) / (a * sample.time))
+        }
+    }
+    let end = scenario_fixture::last(run.trace)
+    scenario_fixture::within(&mut report, "W2 largest speed error against a t, as a share of a t", worst, 0.0, SPEED_ERROR_SHARE)
+    scenario_fixture::record("W2 speed at the end", scenario_fixture::speed(end))
+    scenario_fixture::record("W2 the spin clamp's speed, which the car passes", spin_clamp(&spec, run.scenario.config))
+    scenario_fixture::check(&mut report, "W2 the car passes the spin clamp's speed", scenario_fixture::speed(end) > spin_clamp(&spec, run.scenario.config))
+    scenario_fixture::within(&mut report, "W2 heading drift in degrees", abs(scenario_fixture::degrees(scenario_fixture::heading(end))), 0.0, HEADING_BOUND)
+    scenario_fixture::within(&mut report, "W2 lateral drift", abs(end.at.x), 0.0, LATERAL_BOUND)
+
+    let squat = scenario_fixture::degrees(theory_fixture::squat(&spec, a, run.scenario.gravity))
+    let pitch = scenario_fixture::degrees(scenario_fixture::mean_pitch(run.trace, SQUAT_FROM, RUN_SECONDS))
+    scenario_fixture::within(&mut report, "W2 steady pitch in degrees against the springs' squat", pitch, squat - SQUAT_BOUND, squat + SQUAT_BOUND)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// A wheel's spin runs ahead of the road by an amount that follows the size of its turn in a step; at a quarter of the step it
+// follows the road within 3 %, and at the shipped step it is recorded.
+pub #alloc fn spin_follows_the_road(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let slow = #alloc driven(&mut arena, spec, scenario_fixture::Config.standard(), SPIN_SECONDS, Spin.Fast)
+    let fine = #alloc driven(&mut arena, spec, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), SPIN_SECONDS, Spin.Fast)
+    scenario_fixture::record("W2 wheel spin ahead of the road at 60 Hz", spin_lead(&slow))
+    scenario_fixture::within(&mut report, "W2 wheel spin ahead of the road at 240 Hz", spin_lead(&fine), 0.0, SPIN_BOUND)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&slow.scenario)
+    scenario_fixture::destroy(&fine.scenario)
+}
+
+// The control: with the wheels' fast rotation off, Box3D's spin clamp holds each wheel's turn in a step to a quarter of a
+// half turn, which caps the car's speed at `0.25 pi R / dt`. The speed is recorded against that.
+pub #alloc fn clamps_without_fast_rotation(spec: car_spec::CarSpec) {
+    let mut arena = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let run = #alloc driven(&mut arena, spec, scenario_fixture::Config.standard(), RUN_SECONDS, Spin.Clamped)
+    let cap = spin_clamp(&spec, run.scenario.config)
+    scenario_fixture::record("W2 control: the clamp's speed without fast rotation", cap)
+    scenario_fixture::record("W2 control: the car's speed at the end without fast rotation", scenario_fixture::speed(scenario_fixture::last(run.trace)))
+    scenario_fixture::record("W2 control: that speed as a share of the clamp's", scenario_fixture::speed(scenario_fixture::last(run.trace)) / cap)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// A torque above what the front tyre can pass to the road (mu N R is 1215 N m there) shows what grip gives alone.
+pub #alloc fn is_limited_by_grip(spec: car_spec::CarSpec, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run  = #alloc driven_by(&mut arena, spec, TRACTION_SECONDS, scenario_fixture::Config.standard(), Spin.Fast, Torque.Traction)
+    let end  = scenario_fixture::last(run.trace)
+    let grip = theory_fixture::grip_acceleration(&spec, run.scenario.gravity, run.scenario.config.ground_friction)
+    let from = scenario_fixture::at_time(run.trace, 0.5)
+    let a    = (scenario_fixture::speed(end) - scenario_fixture::speed(from)) / (end.time - from.time)
+    scenario_fixture::record("W2 traction: the grip acceleration, mu g", grip)
+    scenario_fixture::record("W2 traction: the acceleration", a)
+    scenario_fixture::within(&mut report, "W2 traction: the acceleration as a share of grip's", a / grip, GRIP_LOW, GRIP_HIGH)
+    scenario_fixture::within(&mut report, "W2 traction: pitch in degrees", abs(scenario_fixture::degrees(scenario_fixture::pitch(end))), 0.0, WHEELIE_BOUND)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// ---- the runs ----------------------------------------------------------------------------------------------------------------------
+
+// What the clamp of Box3D lets a wheel turn at: a quarter of a half turn a step, as a speed along the road.
+fn spin_clamp(spec: *car_spec::CarSpec, config: scenario_fixture::Config) -> f32 {
+    return 0.25 * math32::PI * spec.tyre.radius * f32(config.step_hz)
+}
+
+// The most any wheel's spin differs from the road's, as a share of it, at the end.
+fn spin_lead(run: *scenario_fixture::Run) -> f32 {
+    let end    = scenario_fixture::last(run.trace)
+    let radius = run.scenario.car.spec.tyre.radius
+    let mut worst: f32 = 0.0
+    for place in suspension::PLACES {
+        set worst = max(worst, abs((end.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(end)) - 1.0))
+    }
+    return worst
+}
+
+#alloc fn driven(arena: *mut mem::Arena, spec: car_spec::CarSpec, config: scenario_fixture::Config, seconds: f32, spin: Spin) -> scenario_fixture::Run {
+    return #alloc driven_by(mut arena, spec, seconds, config, spin, Torque.Spec)
+}
+
+// The car at full throttle from rest for `seconds`, its wheels' fast rotation and torque as told.
+#alloc fn driven_by(arena: *mut mem::Arena, spec: car_spec::CarSpec, seconds: f32, config: scenario_fixture::Config, spin: Spin, torque: Torque) -> scenario_fixture::Run {
+    let mut allocator = mut arena.allocator()
+    let each = if torque == Torque.Traction then spec.drive.traction_torque_per_wheel else spec.drive.torque_per_wheel
+    let commands = scenario_fixture::with_torque(car::wheel_commands(&spec, FULL_THROTTLE), each)
+    let mut scenario = #alloc scenario_fixture::Scenario.build(&mut allocator, spec, config, 0.0)
+    if spin == Spin.Clamped {
+        for road_wheel in scenario.car.wheels {
+            #unsafe box3d::body_allow_fast_rotation(road_wheel.body, false)
+        }
+    }
+    let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, commands, seconds)
+    return scenario_fixture::Run(scenario = scenario, trace = trace)
+}

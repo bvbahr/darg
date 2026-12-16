@@ -298,6 +298,7 @@ pub struct BoxHull {
 #link("b3Body_GetWorldInverseRotationalInertia") pub extern fn body_get_world_inverse_inertia(body: BodyId) -> Matrix3
 #link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")                          pub extern fn body_is_awake(body: BodyId) -> bool
+#link("b3Body_AllowFastRotation")                pub extern fn body_allow_fast_rotation(body: BodyId, allowed: bool)
 
 // The contacts of a body that touch, up to `capacity` of them written to `data`, and how many were written. Only the
 // manifolds a touching contact holds are there; a contact whose shapes are apart is not.
