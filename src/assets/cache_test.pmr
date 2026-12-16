@@ -1,6 +1,10 @@
+import "std/bin"
+import "std/gzip"
 import "std/os"
 import "assets/cache"
 import "content/sources"
+import "content/tar"
+import "content/tar_fixture"
 
 let DIGEST = "b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8"
 
@@ -45,25 +49,90 @@ fn fresh(allocator: *mut mem::Allocator, name: Str) -> Str {
     os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
 }
 
-#alloc fn test_a_file_at_the_packs_path_is_a_failure_and_not_a_missing_pack() {
+fn assets_of_pack() -> sources::Assets {
+    return sources::Assets(repository = "r", tag = "t", commit = "c", manifest = file_of("m.json"), pack = file_of("skelly.ground-vehicles.tar.gz"))
+}
+
+// The refusal of reading as the pack the bytes `stored` in a cache of this test's own, or the pack.
+fn pack_stored(allocator: *mut mem::Allocator, name: Str, stored: []u8) -> tar::Archive | cache::Refused {
+    let folder = fresh(mut allocator, name)
+    os::write_file(fmt(mut allocator, "${folder}/downloads/${DIGEST}"), stored) orelse err { panic("${err}") }
+    let assets = assets_of_pack()
+    let result = cache::Cache.at(folder).pack(mut allocator, &assets)
+    os::remove_all(mut allocator, folder) orelse err { panic("${err}") }
+    return result
+}
+
+#alloc fn test_a_pack_that_is_not_fetched_is_not_fetched() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let folder = fresh(&mut allocator, "pack")
-    let cache  = cache::Cache.at(folder)
-    let assets = sources::Assets(repository = "r", tag = "t", commit = "c", manifest = file_of("m.json"), pack = file_of("skelly.ground-vehicles.tar.gz"))
-    if let _ = cache.pack_folder(&mut allocator, &assets) {
+    let folder = fresh(&mut allocator, "nopack")
+    let assets = assets_of_pack()
+    if let _ = cache::Cache.at(folder).pack(&mut allocator, &assets) {
         panic("an absent pack is found")
     } else err {
         assert(err as cache::NotFetched)
-    }
-    os::make_dir_all(fmt(&mut allocator, "${folder}/vehicle-pack/${DIGEST}")) orelse err { panic("${err}") }
-    os::write_file(fmt(&mut allocator, "${folder}/vehicle-pack/${DIGEST}/skelly.ground-vehicles"), "x".as_bytes()) orelse err {
-        panic("${err}")
-    }
-    if let _ = cache.pack_folder(&mut allocator, &assets) {
-        panic("a file is found as the pack")
-    } else err {
-        assert(err as cache::WrongKind)
+        assert(fmt(&mut allocator, "${err}") == "skelly.ground-vehicles.tar.gz is not fetched: run tools/fetch-vehicle")
     }
     os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}
+
+#alloc fn test_the_pack_is_read_from_its_gzip_below_the_name_of_the_archive() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let tarred = tar_fixture::joined(&mut allocator, [
+        tar_fixture::folder_entry(&mut allocator, "skelly.ground-vehicles/"),
+        tar_fixture::file_entry(&mut allocator, "skelly.ground-vehicles/vehicles/x.placements.json", "{}"),
+        tar_fixture::end_blocks(&mut allocator),
+    ])
+    let zipped = gzip::compress(&mut allocator, tarred)    orelse err { panic("${err}") }
+    let pack   = pack_stored(&mut allocator, "gz", zipped) orelse err { panic("${err}") }
+    assert(Str.from_bytes(tar::file(&pack, "vehicles/x.placements.json") orelse err { panic("${err}") }) == "{}")
+}
+
+#alloc fn test_a_pack_that_is_not_gzip_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    if let _ = pack_stored(&mut allocator, "notgz", Array[u8].with_len(&mut allocator, 32)) {
+        panic("zeros are read as a pack")
+    } else err {
+        assert(err as gzip::BadHeader)
+    }
+}
+
+#alloc fn test_a_gzip_that_is_not_a_tar_is_refused_by_the_reader() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let zipped = gzip::compress(&mut allocator, "not a tar".as_bytes()) orelse err { panic("${err}") }
+    if let _ = pack_stored(&mut allocator, "nottar", zipped) {
+        panic("text is read as a pack")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "the entry at byte 0: header reaches past the archive")
+    }
+}
+
+#alloc fn test_a_pack_that_declares_more_than_the_loader_reads_is_refused_before_it_is_inflated() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut stored    = Array[u8].with_len(&mut allocator, 32)
+    bin::put_u32le(&mut stored, 28, u32(cache::UNPACKED_MOST + 1))
+    if let _ = pack_stored(&mut allocator, "big", stored) {
+        panic("a pack declaring too much is read")
+    } else err {
+        assert(err as cache::TooBig)
+        assert(fmt(&mut allocator, "${err}") == "skelly.ground-vehicles.tar.gz inflates to 134217729 bytes, more than the 134217728 the loader reads")
+    }
+}
+
+#alloc fn test_a_pack_that_inflates_to_more_than_it_declares_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let zipped = gzip::compress(&mut allocator, tar_fixture::end_blocks(&mut allocator)) orelse err { panic("${err}") }
+    let mut stored = Array[u8].from(&mut allocator, zipped)
+    bin::put_u32le(&mut stored, stored.len() - 4, 1024)
+    if let _ = pack_stored(&mut allocator, "lies", stored) {
+        panic("a pack that lies about its size is read")
+    } else err {
+        assert(err as gzip::OutputFull)
+    }
 }

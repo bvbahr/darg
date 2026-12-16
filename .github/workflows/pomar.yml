@@ -66,12 +66,10 @@ jobs:
           tools/test-fetch
 
       # The vehicle's sources are fetched by digest and never committed (their licence forbids it); the tests of
-      # them skip where nothing was fetched, and the variable makes that a failure here. The unpack is
-      # temporary, until the tar reader reads the archive itself.
+      # them skip where nothing was fetched, and the variable makes that a failure here. The pack is read from
+      # its verified archive by the tests themselves.
       - name: Fetch the vehicle sources
-        run: |
-          tools/fetch-vehicle
-          tools/unpack-vehicle-pack
+        run: tools/fetch-vehicle
 
       # The simulation's tests link Box3D (src/sim/physics_world), so it is built before they run. Builds Box3D at
       # the pinned revision (a few seconds, so nothing is cached) and proves the binding against it.

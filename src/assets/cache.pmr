@@ -1,21 +1,39 @@
 // The fetched vehicle sources, as bytes: tools/fetch-vehicle puts each pinned file in DARG_BUILD's download cache
-// under its digest, and tools/unpack-vehicle-pack unpacks the pack beside it. Nothing here is read by the
-// simulation or the content loaders, which take the bytes this hands over (D-JO7PNQYUUANSDMVD).
+// under its digest, and the pack is read from that verified archive itself, through gzip and the tar reader, with
+// no unpacked copy beside it that could drift from it. Nothing here is read by the simulation or the content
+// loaders, which take the bytes this hands over (D-JO7PNQYUUANSDMVD).
+import "std/bin"
+import "std/gzip"
 import "std/os"
 import "content/sources"
+import "content/tar"
 
 pub let BUILD_VARIABLE = "DARG_BUILD"
 
-// Prints as `what is not fetched: run tools/fetch-vehicle and tools/unpack-vehicle-pack`.
+// The most the pack may inflate to: the pinned one is 55 MB, and the size a gzip stream declares is read before
+// anything is allocated for it.
+pub let UNPACKED_MOST = 128 * mem::MB
+
+// The bytes of a gzip trailer: the CRC32 and then the size of what was inflated, modulo 2^32.
+let TRAILER_BYTES = 8
+
+// Prints as `what is not fetched: run tools/fetch-vehicle`.
 pub error NotFetched { what: Str }
 
 // Something is at the path of a fetched file, and not what that is: a failure of the checkout, not a file to fetch.
 pub error WrongKind { path: Str, want: Str }
 
-pub error Refused = NotFetched | WrongKind | os::IoError
+// The pack declares more than UNPACKED_MOST once inflated.
+pub error TooBig { file: Str, bytes: int }
+
+pub error Refused = NotFetched | WrongKind | TooBig | os::IoError | gzip::IntoError | tar::Refused
 
 pub #impl(core::fmt) fn format(err: NotFetched, w: *mut string::Writer) {
-    write(mut w, "${err.what} is not fetched: run tools/fetch-vehicle and tools/unpack-vehicle-pack")
+    write(mut w, "${err.what} is not fetched: run tools/fetch-vehicle")
+}
+
+pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
+    write(mut w, "${err.file} inflates to ${err.bytes} bytes, more than the ${UNPACKED_MOST} the loader reads")
 }
 
 pub #impl(core::fmt) fn format(err: WrongKind, w: *mut string::Writer) {
@@ -59,19 +77,25 @@ pub fn download(cache: *Cache, allocator: *mut mem::Allocator, file: sources::Fi
     return os::read_file(mut allocator, download_path(cache, mut allocator, file)) orelse return
 }
 
-// The folder the pack unpacked into. A path that is there and is not a folder is a failure.
-pub fn pack_folder(cache: *Cache, allocator: *mut mem::Allocator, assets: *sources::Assets) -> Str | Refused {
-    let folder = fmt(mut allocator, "${cache.folder}/vehicle-pack/${assets.pack.sha256}/${assets.pack.source.trim_suffix(".tar.gz")}")
-    if not os::exists(folder) {
-        return NotFetched(what = assets.pack.source)
+// The pack, read from its fetched archive: inflated into allocator and indexed there, its files views of the
+// inflated bytes. The pack's folder is the archive's name without its `.tar.gz`.
+// cost: the pack inflated, as much as it declares up to UNPACKED_MOST, and its compressed bytes beside it, in allocator
+pub fn pack(cache: *Cache, allocator: *mut mem::Allocator, assets: *sources::Assets) -> tar::Archive | Refused {
+    let zipped = cache.download(mut allocator, assets.pack) orelse return
+    let size   = declared_size(zipped)
+    if size > UNPACKED_MOST {
+        return TooBig(file = assets.pack.source, bytes = size)
     }
-    if not os::is_dir(folder) {
-        return WrongKind(path = folder, want = "a folder")
-    }
-    return folder
+    let mut bytes = Array[u8].with_len(mut allocator, size)
+    gzip::decompress_into(zipped, &mut bytes) orelse return
+    return tar::Archive.index(mut allocator, bytes, assets.pack.source.trim_suffix(".tar.gz")) orelse return
 }
 
-// The bytes of a file of the unpacked pack, by its path in the pack.
-pub fn pack_file(folder: Str, allocator: *mut mem::Allocator, path: Str) -> Array[u8] | os::IoError {
-    return os::read_file(mut allocator, fmt(mut allocator, "${folder}/${path}"))
+// The size a gzip stream says it inflates to, in its trailer; a stream too short to have one says none, and
+// inflating it is refused as the truncated stream it is.
+fn declared_size(zipped: []u8) -> int {
+    if zipped.len() < TRAILER_BYTES {
+        return 0
+    }
+    return int(bin::u32le(zipped, zipped.len() - 4))
 }

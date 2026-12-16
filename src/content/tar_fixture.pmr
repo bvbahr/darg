@@ -1,0 +1,79 @@
+// Small tar archives in the shape skelly-assets' packer writes, for the tests of the reader and of what reads a
+// pack through it. Entries are laid end to end, and the archive ends in its zero blocks. It does not import the
+// reader, whose own tests use it, so a block is written out here.
+let BLOCK_BYTES = 512
+
+// A header of `name`, `flag` and `size` as the packer writes it: mode 644, owner 0:0 and time 0, GNU magic, the
+// checksum sealed in.
+pub fn header_of(allocator: *mut mem::Allocator, name: Str, flag: u8, size: int) -> Array[u8] {
+    let mut block = Array[u8].with_len(mut allocator, BLOCK_BYTES)
+    for at in 0..name.len() {
+        set block[at] = name.byte_at(at)
+    }
+    put_octal(&mut block, 100,  8, 420)   // 0644
+    put_octal(&mut block, 108,  8, 0)
+    put_octal(&mut block, 116,  8, 0)
+    put_octal(&mut block, 124, 12, size)
+    put_octal(&mut block, 136, 12, 0)
+    set block[156] = flag
+    for at, byte in "ustar  ".as_bytes() {
+        set block[257 + at] = byte
+    }
+    seal(&mut block, 0)
+    return block
+}
+
+// `value` in octal, in the `width` bytes at `at`, the last of them a NUL.
+fn put_octal(block: *mut Array[u8], at: int, width: int, value: int) {
+    let mut rest = value
+    for digit in 0..(width - 1) {
+        set block[at + width - 2 - digit] = c'0' + u8(rest % 8)
+        set rest = rest / 8
+    }
+}
+
+// The checksum of the header at `at` in `bytes`, written the way tar does: six octal digits, a NUL and a space.
+pub fn seal(bytes: *mut Array[u8], at: int) {
+    for field in 148..156 {
+        set bytes[at + field] = c' '
+    }
+    let mut sum = 0
+    for index in at..(at + BLOCK_BYTES) {
+        set sum += int(bytes[index])
+    }
+    put_octal(mut bytes, at + 148, 7, sum)
+    set bytes[at + 154] = 0
+    set bytes[at + 155] = c' '
+}
+
+// A header and the bytes of `data`, padded to whole blocks.
+pub fn entry(allocator: *mut mem::Allocator, name: Str, flag: u8, data: Str) -> Array[u8] {
+    let mut bytes = header_of(mut allocator, name, flag, data.len())
+    let padded = (data.len() + BLOCK_BYTES - 1) / BLOCK_BYTES * BLOCK_BYTES
+    mut bytes.resize(mut allocator, BLOCK_BYTES + padded)
+    for at in 0..data.len() {
+        set bytes[BLOCK_BYTES + at] = data.byte_at(at)
+    }
+    return bytes
+}
+
+pub fn file_entry(allocator: *mut mem::Allocator, name: Str, data: Str) -> Array[u8] {
+    return entry(mut allocator, name, c'0', data)
+}
+
+pub fn folder_entry(allocator: *mut mem::Allocator, name: Str) -> Array[u8] {
+    return entry(mut allocator, name, c'5', "")
+}
+
+// The two zero blocks that end an archive, then the padding of a blocking factor.
+pub fn end_blocks(allocator: *mut mem::Allocator) -> Array[u8] {
+    return Array[u8].with_len(mut allocator, 4 * BLOCK_BYTES)
+}
+
+pub fn joined(allocator: *mut mem::Allocator, parts: []Array[u8]) -> Array[u8] {
+    let mut bytes = Array[u8].with_cap(mut allocator, 0)
+    for part in parts {
+        mut bytes.extend(mut allocator, part)
+    }
+    return bytes
+}
