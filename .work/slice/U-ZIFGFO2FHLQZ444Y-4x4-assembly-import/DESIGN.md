@@ -152,13 +152,19 @@ read-back alone passes with no shape attached. The test therefore proves the sha
   through the assembly's placing code.
 - **Mass from the shapes, independently**: a second body takes the same 742 hulls with the update on and each
   shape's density set to its part's mass over the part's total box volume, which is skelly's rule (mass by box
-  volume, cuboid plus parallel axis) done by Box3D's own arithmetic. Its mass must match the golden's chassis mass.
-  Its centre is the boxes' volume centroid, not skelly's (skelly averages the parts' exported centres, which a
-  part's boxes need not balance on), so its inertia is moved from its own centre to the golden's centre by the
-  parallel-axis term before its diagonal is compared with the golden's. Both within the golden's tolerances, the
-  f32 share of them to be confirmed against the rounding observed. A box left out, misplaced or of the wrong size
-  moves these figures.
-- **Read-back and order**: the first body reads back exactly the mass data set; a control then adds one shape with
+  volume, cuboid plus parallel axis) done by Box3D's own arithmetic. Box3D's centre for it is the mass-weighted
+  centroid of the hulls, not skelly's centre (skelly averages the parts' exported centres, which a part's boxes need
+  not balance on), so the three figures are held to different references:
+  - its mass to the golden's chassis mass;
+  - its centre to the box-mass centroid the test computes itself (each box's centre from the sidecar and the site,
+    weighted by its share of its part's mass), not to the golden's centre;
+  - its inertia, moved by the parallel-axis term from its own centre to the golden's centre, to the golden's
+    diagonal.
+
+  All within the golden's tolerances, the f32 share of them to be confirmed against the rounding observed. A box
+  left out, misplaced or of the wrong size moves these figures.
+- **Read-back and order**: the first body, whose mass data was set last, reads back exactly the golden's chassis
+  mass, centre and inertia (the golden's centre is held here, where it was set); a control then adds one shape with
   the update on and shows the figures replaced.
 - **Externs this adds to B's src/physics/calls.c3**, in PR 5: `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`,
   `b3Body_GetShapes`, `b3Shape_GetHull`, `b3Shape_SetDensity`; reading a hull's points needs a layout test of the
@@ -205,11 +211,15 @@ and requires `GL_SRGB`, logging it beside GL_VERSION.
   - Mesa llvmpipe under Xvfb, on this host and in CI: the start check's line and the panes. This gates PR 1, which
     merges on whichever path these grant; if Mesa under Xvfb refuses the sRGB grant, PR 1 takes the half-float
     path.
-  - The owner's own GPU and display: **the owner's to give**, from a run of the game whose start line names the
-    encoding, returned on the dert sheet that carries PR 6's showroom shots. It does not gate PR 1; it gates the
-    slice's close and the decision record. If the owner's GPU refuses the grant, the game refuses to start there with
-    the reason, and before the slice closes the renderer moves to the half-float path, a change inside src/gl that
-    CI then exercises; the record states the refusal as its reason.
+  - The owner's own GPU and display: **the owner's to give**, from `render-check` run natively there, without
+    `LIBGL_ALWAYS_SOFTWARE` or Xvfb: its start line naming GL_VERSION and the encoding, and its pane result (the
+    panes' bytes and pass or fail against (188, 0, 137) within 2). The encoding line alone shows the framebuffer's
+    format, not the pixels or the blending, so the pane result is what meets the criterion. Asked on a later dert
+    sheet beside PR 6's showroom shots, not on c3-s2-showroom. It does not gate PR 1; it gates the slice's close and
+    the decision record. If the owner's GPU refuses the grant, render-check and the game refuse to start there with
+    the reason; before the slice closes the renderer moves to the half-float path, a change inside src/gl that CI then
+    exercises, and the owner reruns render-check natively on that final path, whose passing result is the evidence;
+    the record states the refusal as its reason.
 - **Capture**: `save_bmp` reads the back buffer with `GL_FRAMEBUFFER_SRGB` off, since whether a read converts is a
   driver's reading of the spec; the panes' bytes are what prove it.
 - S1's shader-side encode (`toSrgb` in src/app/render.c3) and its disabled sRGB go, as blending after the shader
@@ -222,16 +232,33 @@ gives a newer context than asked (L-TT4KOVHUOS4ALAVL). Each capture is a BMP tur
 uploaded (D-P4AFTHHRZTOZCRY4). Frame times under llvmpipe are noted only as floors.
 
 **The showroom's subject check**, with its bounds fixed beforehand, never taken from the frame it judges:
-- **Camera**: content/showroom.json's start (distance 7 m, yaw 35, pitch 15, fov 45), at 1280x720; that file is the
-  Goose line's unchanged, so the Goose figure below was taken at the same view.
+- **Camera**: content/showroom.json's start (distance 7 m, yaw 35, pitch 15, fov 45), the Goose line's file
+  unchanged, so the view's framing is the Goose reference's.
 - **Rule**: the showroom frame and the same view drawn without its subject (ground and sky alone) are compared
-  pixel by pixel; a pixel counts as changed when any channel differs by more than 2. The changed share is judged.
-- **Floor**: 0.06, a fixed number, half the 0.12 the Goose line measured for the vehicle at this view with another
-  renderer (src/render_check.goose at d4e4fb3, `VEHICLE_SHARE`). Half leaves room for this renderer's differences
-  while a vehicle missing most of its parts falls below it (Goose saw 0.004 with the fittings dropped).
-- **Ceiling**: the share of the frame inside the projection of the subject's bounding box, computed on the CPU
-  through `view::orbit`'s matrices from the assembly's box extents. A changed share above it means something other
-  than the subject changed (the ground or sky drawn differently), and is refused too.
+  pixel by pixel at 1280x720; a pixel counts as changed when any channel differs by more than 2. The changed share
+  is judged.
+- **Floor**: 0.06, a fixed number, the Goose line's own `VEHICLE_SHARE` (src/render_check.goose at d4e4fb3), set
+  there at half the 0.12 it measured for the vehicle. The conditions differ, and are stated rather than taken as
+  one measurement:
+
+  | | Goose reference | C3 check |
+  |---|---|---|
+  | view | content/showroom.json's start | the same |
+  | frame | 640x360 | 1280x720 |
+  | a pixel changed when | any RGB channel differs | a channel differs by more than 2 |
+  | measured coverage | 0.12 | taken in PR 6 and reported beside the floor |
+  | floor | 0.06 | 0.06 |
+
+  A share is a fraction of the frame, so the size changes it only at the subject's edges; the tolerance of 2 drops
+  pixels the subject only shades faintly. Half of Goose's measurement leaves room for both and for this renderer's
+  differences, while a vehicle missing most of its parts falls below it (Goose saw 0.004 with the fittings
+  dropped).
+- **Ceiling**: the share of the frame inside the projection of the selected subject's bounds, computed on the CPU
+  through `view::orbit`'s matrices from each (model, placement) pair of the subject list: each model's mesh bounds
+  from its GLB, transformed by its placement (mirror included), and their union projected. It follows whichever
+  list the owner rules, reads no skelly content for the showcase, and owes nothing to the captured pixels. A changed
+  share above it means something other than the subject changed (the ground or sky drawn differently), and is
+  refused too.
 - **Shown refusing**: render-check runs the same comparison with the subject removed (changed share 0) and with only
   the four road wheels drawn, and requires both refused; with either accepted the check proves nothing.
 - If the owner takes the showcase, the floor stays: Goose's figure is of the simulated parts, and the showcase
@@ -271,8 +298,8 @@ In this order, each with its tests, its STATE.md update and the C3 CI green:
 5. **Mass through B**: after B merges and W's first PR; the five externs, `darg::sim::chassis`, the shape count,
    the hull corners, the mass from the shapes, the read-back and the control.
 6. **Showroom**: after 1 to 3 and the owner's answer; the target with its build and SDL3 symbol check, the orbit,
-   the subject, the smoke's showroom run and its subject check, shots on dert for the owner with the encoding line
-   from the owner's GPU asked for beside them.
+   the subject, the smoke's showroom run and its subject check, shots on dert for the owner, with the native
+   render-check result from the owner's GPU (start line and panes) asked for on the same sheet.
 The owner's GPU evidence and, if it moves the path, the change inside src/gl come before the close; the slice's
 decision record on the encode and its five-dimension learning close it.
 
@@ -290,7 +317,8 @@ decision record on the encode and its five-dimension learning close it.
 ## Risks & open questions
 - **The owner's showroom question** is open; only PR 6 waits on it.
 - **Mesa's sRGB visual under Xvfb** is unconfirmed until PR 1 runs the query, and the owner's GPU until the owner
-  runs it; either refusal moves the renderer to the half-float path, under the same criterion.
+  runs render-check natively; either refusal moves the renderer to the half-float path, under the same criterion,
+  and the owner's rerun on that path is then the evidence.
 - **The JSON reader at 4.6 MB** (manifest.json): `content` keeps every node in the temporary allocator; the
   manifest is the largest document it will have read, and its cost is measured in PR 3. Nesting is 9 deep at most
   in vehicles.json, inside `content::MAX_DEPTH` (16).
