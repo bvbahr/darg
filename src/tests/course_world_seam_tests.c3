@@ -22,6 +22,7 @@ import darg::sim::tuning;
 import darg::sim::world;
 import darg::tests::fixtures;
 import darg::tests::sim_scene;
+import std::collections::list;
 import std::math;
 
 const float RADIUS = 0.375f;
@@ -171,8 +172,14 @@ fn void rolls_hold_their_clearance(String name, fixtures::CourseTexts texts, Str
 	tuning::Tuning tuning = sim_scene::game_tuning_at(start);
 	sim::Sim sim = sim_scene::make(&tuning, &loaded);
 	defer sim.destroy();
+	crosses(name, &sim, path);
+}
+
+// A sphere rolled along the path crosses each of its seams, clear of the ground, and keeps its clearance.
+fn void crosses(String name, sim::Sim* sim, Path* path)
+{
 	check_seams(name, path);
-	Rolled rolled = roll(&sim, path);
+	Rolled rolled = roll(sim, path);
 	assert(rolled.airborne == 0, "%s: the sphere was off the ground for %d samples of its measured stretch", name, rolled.airborne);
 	for (usz k = 0; k < path.seam_count; k++)
 	{
@@ -199,16 +206,121 @@ fn float edge_of(course::Course* course, String id, int axis, bool high)
 	foreach (&element : course.elements)
 	{
 		if (element.id.str() != id) continue;
-		assert(math::abs(element.transform.rotation.v[3] - 1.0f) < 0.00001f, "\"%s\" is turned", id);
-		float found = high ? -math::FLOAT_MAX : math::FLOAT_MAX;
-		foreach (p : course.points_of(element.shape))
-		{
-			float value = axis == 0 ? p.x + element.transform.position.x : p.z + element.transform.position.z;
-			found = high ? math::max(found, value) : math::min(found, value);
-		}
-		return found;
+		assert(is_unturned(element), "\"%s\" is turned", id);
+		return edge_in(course, element, axis, high);
 	}
 	unreachable("the course has no element %s", id);
+}
+
+fn bool is_unturned(course::Element* element) => math::abs(element.transform.rotation.v[3] - 1.0f) < 0.00001f;
+
+fn float edge_in(course::Course* course, course::Element* element, int axis, bool high)
+{
+	float found = high ? -math::FLOAT_MAX : math::FLOAT_MAX;
+	foreach (p : course.points_of(element.shape))
+	{
+		float value = axis == 0 ? p.x + element.transform.position.x : p.z + element.transform.position.z;
+		found = high ? math::max(found, value) : math::min(found, value);
+	}
+	return found;
+}
+
+fn float top_in(course::Course* course, course::Element* element)
+{
+	float top = -math::FLOAT_MAX;
+	foreach (p : course.points_of(element.shape)) top = math::max(top, p.y + element.transform.position.y);
+	return top;
+}
+
+// Two slabs butt where the far edge of one along an axis is the near edge of the other, their tops are level, and they
+// share a stretch of the seam wide enough for the sphere. `across` is the middle of that stretch.
+struct Butt
+{
+	sz first;
+	sz second;
+	int axis;
+	float seam;
+	float across;
+}
+
+const float BUTT_TOP_TOLERANCE = 0.001f;
+const float BUTT_EDGE_TOLERANCE = 0.0001f;
+// A seam's shared stretch is at least this wide: a sphere's diameter, and room beside it.
+const float MIN_SHARED = 1.0f;
+
+// Every butt seam the course's records contain, along x and along z, between its unturned box slabs.
+fn Butt[] butts_of(course::Course* course)
+{
+	List{Butt} found;
+	found.init(tmem);
+	foreach (i, &a : course.elements)
+	{
+		foreach (j, &b : course.elements)
+		{
+			if (i == j || a.shape.kind != BOX || b.shape.kind != BOX || !is_unturned(a) || !is_unturned(b)) continue;
+			if (math::abs(top_in(course, a) - top_in(course, b)) > BUTT_TOP_TOLERANCE) continue;
+			for (int axis = 0; axis < 3; axis += 2)
+			{
+				float seam = edge_in(course, a, axis, true);
+				if (math::abs(seam - edge_in(course, b, axis, false)) > BUTT_EDGE_TOLERANCE) continue;
+				int other = 2 - axis;
+				float low = math::max(edge_in(course, a, other, false), edge_in(course, b, other, false));
+				float high = math::min(edge_in(course, a, other, true), edge_in(course, b, other, true));
+				if (high - low < MIN_SHARED) continue;
+				found.push({ .first = i, .second = j, .axis = axis, .seam = seam, .across = 0.5f * (low + high) });
+			}
+		}
+	}
+	return found.to_array(tmem);
+}
+
+// The pairs a course must have among its butts, by the ids of the slabs: the seams its criterion names.
+struct Named
+{
+	String first;
+	String second;
+}
+
+// Rolls a sphere across every butt of the course along the seam's normal, from the middle of its shared stretch, a
+// run before it and a run after it as far as the slabs go, and returns how many it crossed. Each roll lists the pair it
+// crosses, and the pairs the records name must all be among them.
+fn void crosses_every_butt(String name, fixtures::CourseTexts texts, String start, Named[] required, usz expected)
+{
+	course::Course loaded_course = loaded(texts);
+	defer loaded_course.free();
+	tuning::Tuning tuning = sim_scene::game_tuning_at(start);
+	sim::Sim sim = sim_scene::make(&tuning, &loaded_course);
+	defer sim.destroy();
+	@pool()
+	{
+		Butt[] butts = butts_of(&loaded_course);
+		assert(butts.len == expected, "%s: the records have %d butt seams, %d are expected", name, butts.len, expected);
+		List{String} covered;
+		covered.init(tmem);
+		foreach (butt : butts)
+		{
+			course::Element* first = loaded_course.elements.get_ref(butt.first);
+			course::Element* second = loaded_course.elements.get_ref(butt.second);
+			float before = math::min(20.0f, edge_in(&loaded_course, first, butt.axis, true) - edge_in(&loaded_course, first, butt.axis, false) - 0.1f);
+			float after = math::min(10.0f, edge_in(&loaded_course, second, butt.axis, true) - edge_in(&loaded_course, second, butt.axis, false) - 0.1f);
+			String label = string::tformat("%s > %s", first.id.str(), second.id.str());
+			assert(before >= SETTLING + WINDOW && after >= WINDOW, "%s: %s has no room to roll across (%g before, %g after)", name, label, before, after);
+			Path path = { .dx = butt.axis == 0 ? 1.0f : 0.0f, .dz = butt.axis == 2 ? 1.0f : 0.0f, .length = before + after, .seam_count = 1 };
+			path.x = butt.axis == 0 ? butt.seam - before : butt.across;
+			path.z = butt.axis == 2 ? butt.seam - before : butt.across;
+			path.seams[0] = before;
+			crosses(label, &sim, &path);
+			covered.push(label);
+		}
+		assert(covered.len() == butts.len, "%s: %d of %d butts were crossed", name, covered.len(), butts.len);
+		foreach (pair : required)
+		{
+			String label = string::tformat("%s > %s", pair.first, pair.second);
+			bool found = false;
+			foreach (done : covered) found = found || done == label;
+			assert(found, "%s: the seam %s is in the criterion, and was not crossed", name, label);
+		}
+	};
 }
 
 // Where two elements meet: the far edge of `first` is the near edge of `second`, which is asserted, and returned.
@@ -362,10 +474,44 @@ fn float edge_of_top(course::Course* course, String id)
 {
 	foreach (&element : course.elements)
 	{
-		if (element.id.str() != id) continue;
-		float top = -math::FLOAT_MAX;
-		foreach (p : course.points_of(element.shape)) top = math::max(top, p.y + element.transform.position.y);
-		return top;
+		if (element.id.str() == id) return top_in(course, element);
 	}
 	unreachable("the course has no element %s", id);
+}
+
+// The lanes fixture: the run-up's butt against each of the four lanes, and the three side seams between the lanes.
+fn void a_sphere_crosses_every_butt_of_the_lanes() @test
+{
+	Named[7] required = {
+		{ "run_up", "lane_dry" },
+		{ "run_up", "lane_wet" },
+		{ "run_up", "lane_loose" },
+		{ "run_up", "lane_ice" },
+		{ "lane_ice", "lane_loose" },
+		{ "lane_loose", "lane_wet" },
+		{ "lane_wet", "lane_dry" },
+	};
+	crosses_every_butt("lanes", fixtures::lanes_course_texts(), "run_up", &required, 7);
+}
+
+// The shipped course: the run-up's butt against the lanes, the lanes' side seams and the gravel trap across all four of
+// them, and the roll's three regions, and the rest its records hold.
+fn void a_sphere_crosses_every_butt_of_the_shipped_course() @test
+{
+	Named[] required = {
+		{ "runup", "lane_dry" },
+		{ "runup", "lane_wet" },
+		{ "runup", "lane_loose" },
+		{ "runup", "lane_ice" },
+		{ "lane_dry", "lane_wet" },
+		{ "lane_wet", "lane_loose" },
+		{ "lane_loose", "lane_ice" },
+		{ "lane_dry", "gravel_trap" },
+		{ "lane_wet", "gravel_trap" },
+		{ "lane_loose", "gravel_trap" },
+		{ "lane_ice", "gravel_trap" },
+		{ "roll_lead_in", "roll_ice_lane" },
+		{ "roll_ice_lane", "roll_run_out" },
+	};
+	crosses_every_butt("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup", required, 27);
 }
