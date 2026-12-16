@@ -62,3 +62,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: #25 merged; both owner sheets answered and applied (W, S2, S3 released; apt drift kept, B-VQVRVYTJOXUAXHLM dropped; earcut: exclude the samples, B-MA2OYSXOJPUQK2A3 released); tasks started: W0-W4, tar reader and golden, seam mesh
 - 2026-12-16 drive: #26 (S2 tar reader and golden) merged; the REUSE samples task scrapped on the owner's call (earcut stays ISC, D-X5ANOMHTIOTAULNZ); #27 (W0-W4) back with the coder after astra's review
 - 2026-12-16 drive: S3 seam mesh (#28) in astra review; capsule against sphere (U-GDPP25ZJPA3MHB23) started; S2 finalize running
+- 2026-12-16 drive: S2 finalize (#29) back with its agent after astra's review; the showcase criterion asked of the owner (drive-calls/pomar-s2-showcase); S4 (U-CZPIW4VEQATBJEAG) opened, its design waits for a slot
