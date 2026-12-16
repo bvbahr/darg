@@ -11,13 +11,13 @@ import darg::sim::frame;
 
 struct CameraTuning
 {
-	float distance;     // metres behind the subject, along the ground
+	float distance; // metres behind the subject, along the ground
 	float min_distance; // metres along the ground the camera keeps from the subject, however it moves
 	float max_distance; // metres along the ground it zooms out to
-	float height;       // metres above the subject, at the resting distance
-	float fov_degrees;  // vertical field of view
-	float smoothing;    // seconds for the camera to close most of the way to its place (a time constant)
-	float near;         // nearest and farthest drawn distances, metres
+	float height; // metres above the subject, at the resting distance
+	float fov_degrees; // vertical field of view
+	float smoothing; // seconds for the camera to close most of the way to its place (a time constant)
+	float near; // nearest and farthest drawn distances, metres
 	float far;
 	// How the viewer's devices turn it round the subject and zoom it.
 	float degrees_per_pixel;
@@ -44,10 +44,10 @@ struct FreeCameraTuning
 
 struct Light
 {
-	frame::Vec3 toward;  // the direction light comes from, at unit length
-	float ambient;       // the share of a surface's colour seen where no direct light falls
+	frame::Vec3 toward; // the direction light comes from, at unit length
+	float ambient; // the share of a surface's colour seen where no direct light falls
 	frame::Vec3 sky;
-	float sky_tint;      // how far the ambient light leans from white to the sky's colour, 0 to 1
+	float sky_tint; // how far the ambient light leans from white to the sky's colour, 0 to 1
 }
 
 // Lines drawn on a surface along the world's x and z axes, `line_width` wide on the surface.

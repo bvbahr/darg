@@ -98,11 +98,13 @@ fn float lerp(float a, float b, float t) => a + (b - a) * t;
 fn Matrix4f perspective(float fovy, float aspect, float near, float far)
 {
 	float f = 1.0f / math::tan(fovy * 0.5f);
-	return { .m = {
-		[0] = f / aspect,
-		[5] = f,
-		[10] = (far + near) / (near - far),
-		[11] = -1.0f,
-		[14] = 2.0f * far * near / (near - far),
-	} };
+	return {
+		.m = {
+			[0] = f / aspect,
+			[5] = f,
+			[10] = (far + near) / (near - far),
+			[11] = -1.0f,
+			[14] = 2.0f * far * near / (near - far),
+		}
+	};
 }

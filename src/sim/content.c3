@@ -216,7 +216,7 @@ fn String? Parser.string(&self)
 		if (c == '"')
 		{
 			self.at++;
-			return self.source[start : self.at - 1 - start];
+			return self.source[start:self.at - 1 - start];
 		}
 		if (c < ' ') return self.fail("a control character in a string")~;
 		self.at++;
@@ -256,7 +256,7 @@ fn void? Parser.number_into(&self, Node* node)
 		if (self.at < self.source.len && (self.source[self.at] == '+' || self.source[self.at] == '-')) self.at++;
 		if (!self.digits()) return self.fail("a number has no exponent digits")~;
 	}
-	node.text = self.source[start : self.at - start];
+	node.text = self.source[start:self.at - start];
 	double? value = node.text.to_double();
 	node.representable = !@catch(value);
 	if (node.representable) node.number = value!!;

@@ -41,13 +41,13 @@ struct Hold
 
 struct Vehicle
 {
-	Name blueprint;       // a blueprint of skelly's registry
-	Name start;           // a start of the course
+	Name blueprint; // a blueprint of skelly's registry
+	Name start; // a start of the course
 	float chassis_friction;
-	int tyre_sides;       // 0 for a sphere, else the sides of a cylinder hull
+	int tyre_sides; // 0 for a sphere, else the sides of a cylinder hull
 	Steering steering;
 	Hold hold;
-	float reverse_below;  // m/s: below this forward speed the brake pedal drives backwards
+	float reverse_below; // m/s: below this forward speed the brake pedal drives backwards
 }
 
 // How the devices become commands (src/input/bindings.c3). A keyboard key is all or nothing, so its steer rises and
@@ -56,8 +56,8 @@ struct Input
 {
 	float stick_deadzone;
 	float trigger_deadzone;
-	float steer_seconds;   // a held key turns from centre to full lock in this time
-	float centre_seconds;  // a released key returns from full lock to centre in this time
+	float steer_seconds; // a held key turns from centre to full lock in this time
+	float centre_seconds; // a released key returns from full lock to centre in this time
 	float half_lock_speed; // m/s at which a held key reaches half the lock
 }
 
@@ -65,11 +65,11 @@ struct Input
 // plane y = 0. The one `half_extent` is both what it collides with and what the renderer draws.
 struct StandIn
 {
-	float half_extent;   // m
-	float spawn_height;  // m, of its centre at the start
-	float push;          // m/s^2 at full throttle or full steer
-	float brake;         // m/s^2 at full brake, on the ground
-	float rolling_drag;  // 1/s, how fast it slows on the ground with no pedal
+	float half_extent; // m
+	float spawn_height; // m, of its centre at the start
+	float push; // m/s^2 at full throttle or full steer
+	float brake; // m/s^2 at full brake, on the ground
+	float rolling_drag; // 1/s, how fast it slows on the ground with no pedal
 }
 
 struct Tuning

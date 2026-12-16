@@ -75,17 +75,15 @@ fn void keyboard_and_gamepad_merge_into_one_command() @test
 	assert(both.throttle == 1.0f && both.brake == 1.0f && both.steer == -1.0f, "keys and gamepad pushing the same way stay in range");
 	assert(once({ .back = true }).throttle == 0.0f, "the brake is its own pedal, not a negative throttle");
 
-	command::Command idle = once({});
-	assert(idle.throttle == command::IDLE.throttle && idle.brake == command::IDLE.brake && idle.steer == command::IDLE.steer,
-		"no input is the idle command");
+	command::Command idle = once({ });
+	assert(idle.throttle == command::IDLE.throttle && idle.brake == command::IDLE.brake && idle.steer == command::IDLE.steer, "no input is the idle command");
 }
 
 fn void a_held_key_turns_at_the_steering_rate() @test
 {
 	bindings::Readings right = { .right = true };
 	bindings::KeySteer held = { .value = 0.0f };
-	assert(math::abs(steer_after(right, &held, 0.0f, 1) - FRAME / INPUT.steer_seconds) < TOLERANCE,
-		"one frame of a steer key turns one frame's share of the lock");
+	assert(math::abs(steer_after(right, &held, 0.0f, 1) - FRAME / INPUT.steer_seconds) < TOLERANCE, "one frame of a steer key turns one frame's share of the lock");
 	assert(math::abs(steer_after(right, &held, 0.0f, 14) - 0.5f) < TOLERANCE, "a quarter second of it turns half the lock");
 	assert(steer_after(right, &held, 0.0f, 60) == 1.0f, "held long, standing still, it reaches the whole lock");
 }
@@ -93,10 +91,9 @@ fn void a_held_key_turns_at_the_steering_rate() @test
 fn void a_released_key_returns_to_centre_faster() @test
 {
 	bindings::KeySteer held = { .value = 1.0f };
-	assert(math::abs(steer_after({}, &held, 0.0f, 15)) < TOLERANCE, "let go, it is back at centre in the centring time");
+	assert(math::abs(steer_after({ }, &held, 0.0f, 15)) < TOLERANCE, "let go, it is back at centre in the centring time");
 	bindings::KeySteer across = { .value = 1.0f };
-	assert(math::abs(steer_after({ .left = true }, &across, 0.0f, 1) - (1.0f - FRAME / INPUT.centre_seconds)) < TOLERANCE,
-		"turning the other way it leaves the lock at the centring rate");
+	assert(math::abs(steer_after({ .left = true }, &across, 0.0f, 1) - (1.0f - FRAME / INPUT.centre_seconds)) < TOLERANCE, "turning the other way it leaves the lock at the centring rate");
 }
 
 // The frame that crosses centre is split there: 0.1 of the lock at the centring rate takes 0.025 s, and the other
@@ -104,10 +101,8 @@ fn void a_released_key_returns_to_centre_faster() @test
 fn void a_frame_across_centre_is_split_at_centre() @test
 {
 	tuning::Input input = INPUT;
-	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.1f) - -0.15f) < TOLERANCE,
-		"a long frame turned the other way leaves centre at the steering rate for what is left of it");
-	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.01f) - 0.06f) < TOLERANCE,
-		"a frame too short to reach centre only returns towards it, at the centring rate");
+	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.1f) - -0.15f) < TOLERANCE, "a long frame turned the other way leaves centre at the steering rate for what is left of it");
+	assert(math::abs(bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.01f) - 0.06f) < TOLERANCE, "a frame too short to reach centre only returns towards it, at the centring rate");
 	float whole = bindings::key_steer(0.1f, -1.0f, &input, 0.0f, 0.1f);
 	float in_pieces = 0.1f;
 	for (int i = 0; i < 100; i++) in_pieces = bindings::key_steer(in_pieces, -1.0f, &input, 0.0f, 0.001f);
@@ -117,11 +112,9 @@ fn void a_frame_across_centre_is_split_at_centre() @test
 fn void speed_reduces_the_lock_a_held_key_reaches() @test
 {
 	bindings::KeySteer held = { .value = 0.0f };
-	assert(math::abs(steer_after({ .right = true }, &held, INPUT.half_lock_speed, 120) - 0.5f) < TOLERANCE,
-		"at the half-lock speed a held key reaches half the lock");
+	assert(math::abs(steer_after({ .right = true }, &held, INPUT.half_lock_speed, 120) - 0.5f) < TOLERANCE, "at the half-lock speed a held key reaches half the lock");
 	bindings::KeySteer reverse = { .value = 0.0f };
-	assert(math::abs(steer_after({ .right = true }, &reverse, -INPUT.half_lock_speed, 120) - 0.5f) < TOLERANCE,
-		"the lock follows the speed, not the direction");
+	assert(math::abs(steer_after({ .right = true }, &reverse, -INPUT.half_lock_speed, 120) - 0.5f) < TOLERANCE, "the lock follows the speed, not the direction");
 	bindings::KeySteer fast = { .value = 0.0f };
 	assert(steer_after({ .right = true }, &fast, 4.0f * INPUT.half_lock_speed, 240) < 0.25f, "far faster, less than a quarter of it");
 }

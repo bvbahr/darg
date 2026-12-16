@@ -65,7 +65,7 @@ fn void a_value_out_of_range_is_refused() @test
 	refuses("the stand-in does not push", "\"push\": 10.0", "\"push\": 0.0", "stand_in.push");
 	refuses("the stand-in does not brake", "\"brake\": 16.0", "\"brake\": 0.0", "stand_in.brake");
 	refuses("the stand-in drags backwards", "\"rolling_drag\": 0.6", "\"rolling_drag\": -0.6", "stand_in.rolling_drag");
-	refuses("gravity has two numbers","[0.0, -9.81, 0.0]", "[0.0, -9.81]", "gravity must have 3 numbers");
+	refuses("gravity has two numbers", "[0.0, -9.81, 0.0]", "[0.0, -9.81]", "gravity must have 3 numbers");
 }
 
 fn void a_key_the_file_lacks_or_does_not_know_is_refused() @test
@@ -79,7 +79,7 @@ fn void a_key_the_file_lacks_or_does_not_know_is_refused() @test
 	refuses("the stand-in section is misnamed", "  },\n  \"stand_in\": {", "  },\n  \"stand_out\": {", "stand_out is not a known key");
 	refuses("a stand-in key is missing", "    \"push\": 10.0,\n", "", "stand_in.push is missing");
 	refuses("a stand-in key is unknown", "\"push\": 10.0", "\"push\": 10.0, \"mass\": 1.0", "stand_in.mass is not a known key");
-	refuses("a hold key is unknown","\"hertz\": 60.0", "\"hertz\": 60.0, \"spring\": 1.0", "vehicle.hold.spring is not a known key");
+	refuses("a hold key is unknown", "\"hertz\": 60.0", "\"hertz\": 60.0, \"spring\": 1.0", "vehicle.hold.spring is not a known key");
 }
 
 fn void a_key_given_twice_is_refused() @test

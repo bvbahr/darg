@@ -61,7 +61,7 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the stand-in section is misnamed", "\"stand_in\": {", "\"stand_out\": {", "stand_out is not a known key");
 	refuses("a stand-in colour is missing", "    \"color\": [0.8, 0.3, 0.2]\n", "", "stand_in.color is missing");
 	refuses("a number is beyond double", "\"ambient\": 0.3", "\"ambient\": 1e1000", "light.ambient is out of range, got 1e1000");
-	refuses("the light has no direction","\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [0.0, 0.0, 0.0]", "light.toward must not be zero");
+	refuses("the light has no direction", "\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [0.0, 0.0, 0.0]", "light.toward must not be zero");
 	refuses("the sky's colour is beyond 1", "\"sky\": [0.55, 0.68, 0.82]", "\"sky\": [0.55, 1.68, 0.82]", "light.sky");
 	refuses("the grid's lines cover its spacing", "\"line_width\": 0.05", "\"line_width\": 1.0", "grid.line_width must be under grid.spacing");
 	refuses("the grid key is unknown", "\"spacing\": 1.0", "\"spacing\": 1.0, \"fade\": 1.0", "grid.fade is not a known key");

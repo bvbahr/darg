@@ -14,4 +14,4 @@ struct Command
 	float steer;
 }
 
-const Command IDLE = {};
+const Command IDLE = { };

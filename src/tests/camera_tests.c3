@@ -22,7 +22,7 @@ fn Quat turn(float angle) => quaternion::from_axis_angle{float}(frame::UP, angle
 // Whether `point` lands in the middle of the camera's screen: false too if the view is not a number.
 fn bool centred(camera::Camera* camera, frame::Vec3 point)
 {
-	float[<4>] clip = camera.view_projection(ASPECT) * (float[<4>]){ point.x, point.y, point.z, 1.0f };
+	float[<4>] clip = camera.view_projection(ASPECT) * (float[<4>]) { point.x, point.y, point.z, 1.0f };
 	return math::abs(clip.x / clip.w) < TOLERANCE && math::abs(clip.y / clip.w) < TOLERANCE;
 }
 
@@ -39,7 +39,7 @@ fn void the_camera_rests_behind_the_heading_and_above() @test
 	// Facing +x, which is LEFT of +z in frame.c3 (RIGHT is -x): a quarter turn about +y.
 	pose::Transform facing_x = at({ 3.0f, 1.0f, 5.0f }, turn(math::PI / 2.0f));
 	camera::Camera camera = camera::create(&look.camera, facing_x);
-	frame::Vec3 expected = facing_x.position + (frame::Vec3){ -look.camera.distance, look.camera.height, 0.0f };
+	frame::Vec3 expected = facing_x.position + (frame::Vec3) { -look.camera.distance, look.camera.height, 0.0f };
 	assert((camera.eye - expected).length() < TOLERANCE, "the camera rests behind the subject's heading and above it");
 	assert(centred(&camera, facing_x.position), "the subject is in the middle of the screen");
 }
@@ -54,8 +54,7 @@ fn void the_camera_eases_alike_at_any_frame_rate() @test
 	frame::Vec3 rest = camera::create(&look.camera, moved).eye;
 	float gap = (rest - one.eye).length();
 	one.follow(moved, look.camera.smoothing);
-	assert(math::abs((rest - one.eye).length() - gap * (float)math::exp(-1.0)) < 0.001f,
-		"over one smoothing time the camera closes all but 1/e of the gap");
+	assert(math::abs((rest - one.eye).length() - gap * (float)math::exp(-1.0)) < 0.001f, "over one smoothing time the camera closes all but 1/e of the gap");
 	two.follow(moved, look.camera.smoothing / 2.0f);
 	two.follow(moved, look.camera.smoothing / 2.0f);
 	assert((one.eye - two.eye).length() < 0.001f, "two half frames move the camera as far as one whole frame");
@@ -66,7 +65,7 @@ fn void a_subject_pointing_straight_down_leaves_the_heading() @test
 	look::Look look = fixtures::read_look();
 	camera::Camera camera = camera::create(&look.camera, pose::IDENTITY);
 	// A quarter turn about +x points forward (+z) straight down.
-	pose::Transform on_its_nose = at({ 0.0f, 0.0f, 0.0f }, quaternion::from_axis_angle{float}((frame::Vec3){ 1.0f, 0.0f, 0.0f }, math::PI / 2.0f));
+	pose::Transform on_its_nose = at({ 0.0f, 0.0f, 0.0f }, quaternion::from_axis_angle{float}((frame::Vec3) { 1.0f, 0.0f, 0.0f }, math::PI / 2.0f));
 	camera.follow(on_its_nose, look.camera.smoothing);
 	assert((camera.heading - frame::FORWARD).length() < TOLERANCE);
 }

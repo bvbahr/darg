@@ -65,7 +65,7 @@ fn void the_step_takes_its_rate_from_the_tuning_alone() @test
 	tuning::Tuning game = fixtures::read_game_tuning();
 	tuning::Tuning other = fixtures::read_tuning();
 	assert(other.step_hz != game.step_hz, "the fixture's rate differs from the game's, or this test proves nothing");
-	foreach (tuning : (tuning::Tuning[]){ game, other })
+	foreach (tuning : (tuning::Tuning[]) { game, other })
 	{
 		sim::Sim sim = fresh(&tuning);
 		run(&sim, command::IDLE, tuning.step_hz);

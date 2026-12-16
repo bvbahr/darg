@@ -25,7 +25,7 @@ fn Sim create(Tuning* tuning)
 {
 	pose::Transform spawn = pose::IDENTITY;
 	spawn.position = { 0.0f, tuning.stand_in.spawn_height, 0.0f };
-	return { .tuning = *tuning, .velocity = {}, .body = pose::at_rest(spawn), .tick = 0 };
+	return { .tuning = *tuning, .velocity = { }, .body = pose::at_rest(spawn), .tick = 0 };
 }
 
 // The length of one fixed step: the rate comes from the tuning and nowhere else.
@@ -54,7 +54,7 @@ fn void Sim.step(&self, command::Command command)
 		if (speed > 0.0f)
 		{
 			float shed = math::min(speed, body.brake * brake * dt);
-			self.velocity -= (frame::Vec3){ self.velocity.x, 0.0f, self.velocity.z } * (shed / speed);
+			self.velocity -= (frame::Vec3) { self.velocity.x, 0.0f, self.velocity.z } * (shed / speed);
 		}
 	}
 	position += self.velocity * dt;
