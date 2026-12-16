@@ -176,7 +176,7 @@ fn void a_triangle_below_the_area_threshold_is_dropped_and_reported() @test
 	assert(tiny.reported == 1 && tiny.reported_after == -1, "the tiny triangle was reported as %d, %d", tiny.reported, tiny.reported_after);
 	physics::destroy_mesh(tiny.mesh);
 
-	// Twice the legs, four times the area, over the threshold: kept.
+	// Four times the legs, sixteen times the area, over the threshold: kept.
 	Extra small = mesh_with_extra_triangle({ 5.0f, 0.0f, 5.0f }, { 5.0f, 0.0f, 5.002f }, { 5.002f, 0.0f, 5.002f }, { 3, 4, 5 });
 	assert(small.mesh != null && small.mesh.triangle_count == 2 && small.mesh.degenerate_count == 0, "a triangle of area 2e-6 was dropped");
 	assert(small.reported == -1, "a kept triangle was reported as %d", small.reported);
@@ -201,7 +201,7 @@ fn void a_triangle_that_repeats_an_index_is_dropped_without_a_report() @test
 	physics::destroy_mesh(repeated.mesh);
 }
 
-// What a ray callback is given of a mesh hit, every argument kept.
+// What a ray callback is given of a mesh hit: the shape and the integer arguments.
 struct MeshHit
 {
 	int count;

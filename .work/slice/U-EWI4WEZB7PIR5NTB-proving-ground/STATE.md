@@ -52,7 +52,7 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
 -->
 - [ ] decision: the proving ground's four owner rulings (c3-s3-questions), with the why each option gave
 - [ ] learning: Box3D at the pin gives a mesh shape the friction of its first material for shape_get_friction whatever base material the definition carries (it reads material zero), reports triangle index 0 and not -1 for a hull's ray hit, drops a mesh triangle whose area is below 0.01 of the linear slop squared (a tiny one with an area too), and reports as degenerate only a dropped one of three distinct indices (src/tests/physics_mesh_tests.c3, physics_query_tests.c3)
-- [ ] learning: Box3D clones a hull into the world when a shape is made of it, de-duplicated by content, so the caller may free its own hull at once; B's comment in src/tests/physics_world_tests.c3 that the caller holds the hull is stale
+- [ ] learning: Box3D clones a hull into the world when a shape is made of it, de-duplicated by content, so the caller may free its own hull at once
 - [ ] learning: a C3 test target's source glob takes `dir/*` (files of that directory only) and `dir/**`, not `dir/*.c3`, which is how the teardown process's directory stays out of the ordinary tests (project.json)
 - [ ] decision: the test-only allocator pair (src/physics/test_only.c3) sits in the physics module for now; W's ruling on the binding's surface places it, and the target teardown-test exists from PR 3 with one test that PR 4 extends
 
@@ -66,3 +66,4 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
 - 2026-12-16 owner ruled the four divergences on sheet c3-s3-questions, each the recommended option: a wholly dry reference circle is added (R 20 about (125, 0), start s5a_skidpad_dry_r20); targets get a collides key, a non-contact target moving exactly as a collidable one, tgt_orbit non-contact; the 1 m analytic grid stays; the free camera's home is pomar's (0, 400, -250) at pitch -60 with a framing test. Criteria 3, 6 and 10 rewritten; criterion 11 stands as it is
 - 2026-12-16 PR 3: the Box3D calls for the course bound with their layout tests and headless uses, on the temporary test-only world path (physics_step::game_world, which W's first PR replaces with world::create); the teardown-test target and task added for the allocator pair
 - 2026-12-16 PR 3 reviewed by astra, seven findings fixed: the hull accessor's precondition, material zero behind a mesh's friction, the mesh area threshold and what is reported, the ray callback's integer arguments held with material ids above 32 bits, the sleeping body's target, stale comments, criterion 3's ticks
+- 2026-12-16 PR 3 reviewed ready by astra (second round), PR #46
