@@ -15,6 +15,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { assembledVehicle } from '@skelly/engine/internal/core/vehicleBlueprint.ts';
+import { suspensionOf } from '@skelly/engine/internal/core/vehicleSuspension.ts';
 import { staticLoadShares } from '@skelly/engine/internal/core/vehicleWeight.ts';
 import { assembledBuild, rollingRadius } from '@skelly/engine/vehicles';
 import { it } from 'vitest';
@@ -75,6 +76,11 @@ it('writes the classic 4x4 golden', () => {
       model.wheels.map(({ axle }) => axle),
       whole.centreOfMass,
     ),
+    // The beams its suspension parts make of the road wheels, by index into `wheels`.
+    suspensionBeams: suspensionOf(
+      whole.fittings,
+      model.wheels.map(({ fittingId, axle }) => ({ fittingId, axle })),
+    ).beams,
   };
   writeFileSync(
     process.env.DARG_GOLDEN!,

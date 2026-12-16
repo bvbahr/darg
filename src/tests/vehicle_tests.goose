@@ -310,6 +310,23 @@ fn the_classic_4x4_drives_as_in_skelly() {
         hung = hung && wheel.hanger >= 0 && a.fittings[v.hangers[wheel.hanger].fitting].id == axle;
     }
     harness::check("vehicle: each road wheel hangs from its own axle's suspension", hung);
+
+    let beams = vehicle::beams(v);
+    var b = 0;
+    var beams_same = true;
+    json::each(content_member(golden, "suspensionBeams")) { expected =>
+        let id, _ = json::as_string(json::member(expected, "fittingId"));
+        let ends .= content_member(expected, "ends");
+        let offsets .= content_member(expected, "offsets");
+        beams_same = beams_same && b < beams.len && a.fittings[v.hangers[beams[b].hanger].fitting].id == id
+                     && beams[b].ends[0] == number_at(ends, 0) as i64 && beams[b].ends[1] == number_at(ends, 1) as i64
+                     && beams[b].along == integer(expected, "along") && length(beams[b].pivot - vector(expected, "pivot")) < EXACT
+                     && abs(beams[b].offsets.x - number_at(offsets, 0)) < EXACT && abs(beams[b].offsets.y - number_at(offsets, 1)) < EXACT
+                     && beams[b].articulation == number(expected, "articulationMetres")
+                     && abs(beams[b].twist_share - number(expected, "twistShare")) < SHARE_TOLERANCE;
+        b++;
+    };
+    harness::check("vehicle: each axle's beam is skelly's", beams_same && b == beams.len);
 }
 
 fn same_grip(g: vehicle::Grip, expected: json::Node?) -> bool {

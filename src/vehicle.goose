@@ -87,6 +87,21 @@ enum Suspension { Solid { articulation: f32, spring_track: f32 }, Bogie { articu
 // A part's suspension; the wheels resting on it hang from it.
 struct Hanger { fitting: i64, suspension: Suspension }
 
+// Two wheels a hanger's beam joins, as skelly's suspensionOf (vehicleSuspension.ts) lays it: a solid axle's
+// far (+x) and near wheel, or one side of a bogie's front and back wheel. The beam turns about `pivot`;
+// each end sits `offsets` from it along `along` (0, x across, for an axle; 2, z along, for a bogie), the
+// first end's positive. `twist_share` is the share of the roll stiffness its springs give against springs
+// at the wheels: their spacing over the track, squared, for an axle; none for a bogie, which turns freely.
+struct Beam {
+    hanger:       i64,
+    ends:         i64[2],
+    along:        i64,
+    pivot:        float3,
+    offsets:      float2,
+    articulation: f32,
+    twist_share:  f32,
+}
+
 // A part's anti-roll bar across the wheels it carries: N/m and N s/m.
 struct Bar { fitting: i64, stiffness: f32, damping: f32 }
 
@@ -164,6 +179,63 @@ fn static_load_shares(v: Vehicle&, centre: float3, least: f32) -> f32[] {
     }
     for i in shares.len { shares[i] /= total; }
     return shares;
+}
+
+// The beams the hangers make of the road wheels, by skelly's suspensionOf. A hanger that carries the wrong
+// wheels makes none, and its wheels hang on their own springs, as skelly leaves them; the parts riding a
+// beam are not read, as darg's chassis is one rigid body.
+fn beams(v: Vehicle&) -> Beam[] {
+    var out: Beam[>..] = [];
+    for h, i in v.hangers {
+        var carried: i64[>..] = [];
+        for w, k in v.wheels { if w.hanger == i { carried.push(k); } }
+        match h.suspension {
+            Solid solid => {
+                guard carried.len == 2 else { continue; }
+                let first_far = v.wheels[carried[0]].axle.x > v.wheels[carried[1]].axle.x;
+                let far = if first_far { carried[0] } else { carried[1] };
+                let near = if first_far { carried[1] } else { carried[0] };
+                let left = v.wheels[far].axle;
+                let right = v.wheels[near].axle;
+                let track = left.x - right.x;
+                guard left.x > 0.0 && right.x < 0.0 && solid.spring_track <= track else { continue; }
+                let spacing = solid.spring_track / track;
+                let beam = beam_of(v, i, [far, near], 0, (left + right) / 2.0, solid.articulation, spacing * spacing);
+                if beam.offsets.x > 0.0 && beam.offsets.y < 0.0 { out.push(beam); }
+            },
+            Bogie bogie => {
+                var centred = false;
+                for k in carried { centred = centred || v.wheels[k].axle.x == bogie.pivot.x; }
+                guard !centred else { continue; }
+                for side in [1.0, -1.0] {
+                    var front = NONE;
+                    var back = NONE;
+                    var count = 0;
+                    for k in carried {
+                        guard (v.wheels[k].axle.x - bogie.pivot.x) * side > 0.0 else { continue; }
+                        count++;
+                        if front == NONE || v.wheels[k].axle.z > v.wheels[front].axle.z { front = k; }
+                        if back == NONE || v.wheels[k].axle.z < v.wheels[back].axle.z { back = k; }
+                    }
+                    guard count == 2 else { continue; }
+                    let beam = beam_of(v, i, [front, back], 2, bogie.pivot, bogie.articulation, 0.0);
+                    if beam.offsets.x > 0.0 && beam.offsets.y < 0.0 { out.push(beam); }
+                }
+            },
+        }
+    }
+    return out;
+}
+
+fn beam_of(v: Vehicle&, hanger: i64, ends: i64[2], along: i64, pivot: float3, articulation: f32, twist_share: f32) -> Beam {
+    let offsets = float2 { on_axis(v.wheels[ends[0]].axle - pivot, along), on_axis(v.wheels[ends[1]].axle - pivot, along) };
+    return Beam { hanger: hanger, ends: ends, along: along, pivot: pivot, offsets: offsets, articulation: articulation,
+                  twist_share: twist_share };
+}
+
+// The component of `p` on axis 0 (x), 1 (y) or 2 (z).
+fn on_axis(p: float3, axis: i64) -> f32 {
+    return if axis == 0 { p.x } else if axis == 1 { p.y } else { p.z };
 }
 
 // --- each part's links and ratings ---------------------------------------------------------------
