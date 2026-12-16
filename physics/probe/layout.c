@@ -6,9 +6,10 @@
 // mirrors in src/physics/types.c3 against figures the compiler computed and nobody typed. It is not an adapter: the
 // game's binary links none of it.
 //
-// A type is listed with its fields in declaration order; the C3 test pairs fields by position. The size, alignment
-// and every field's offset and size are the compiler's own. A field missing from a list that changes the size of its
-// struct fails the test through the size; the list is therefore to be read against types.h on a Box3D bump.
+// A type is listed with its fields in declaration order; the C3 test pairs fields by position and holds each pair's
+// names to each other. The size, alignment and every field's offset and size are the compiler's own, and each name is
+// one the compiler found in the struct. A field missing from a list that changes the size of its struct fails the test
+// through the size; the list is therefore to be read against types.h on a Box3D bump.
 #include "box3d/box3d.h"
 
 #include <stddef.h>
@@ -119,15 +120,17 @@ _Static_assert( sizeof( b3BodyType ) == 4, "the binding mirrors b3BodyType as a 
 
 #define OFFSET( type, field ) offsetof( type, field ),
 #define SIZE( type, field ) sizeof( ( (type*)0 )->field ),
+#define NAME( type, field ) #field,
 
 #define DECLARE( type )                                                                                                \
 	static const size_t offsets_##type[] = { FIELDS_##type( OFFSET ) };                                                \
-	static const size_t sizes_##type[] = { FIELDS_##type( SIZE ) };
+	static const size_t sizes_##type[] = { FIELDS_##type( SIZE ) };                                                    \
+	static const char* const names_##type[] = { FIELDS_##type( NAME ) };
 TYPES( DECLARE )
 
 #define ROW( type )                                                                                                    \
 	{ #type, sizeof( type ), _Alignof( type ), (int)( sizeof offsets_##type / sizeof offsets_##type[0] ), offsets_##type, \
-	  sizes_##type },
+	  sizes_##type, names_##type },
 
 static const struct
 {
@@ -137,6 +140,7 @@ static const struct
 	int fieldCount;
 	const size_t* offsets;
 	const size_t* sizes;
+	const char* const* names;
 } rows[] = { TYPES( ROW ) };
 
 #define ROW_COUNT ( (int)( sizeof rows / sizeof rows[0] ) )
@@ -175,4 +179,10 @@ size_t darg_layout_field_offset( int type, int field )
 size_t darg_layout_field_size( int type, int field )
 {
 	return rows[type].sizes[field];
+}
+
+// The field's name in the C struct, as the X-macro lists it: the compiler has checked that the struct has the field.
+const char* darg_layout_field_name( int type, int field )
+{
+	return rows[type].names[field];
 }

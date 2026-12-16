@@ -86,7 +86,9 @@ macro bool same_fields(a, b)
 	return true;
 }
 
-// A definition Box3D returns by value (the largest, the world's, is 100 bytes) equals what C reads from the same call.
+// A definition Box3D returns by value, which C returns through a hidden pointer as it is larger than registers carry,
+// equals what C reads from the same call. Both copies are read through one mirror, so this shows the return crosses
+// whole; that the mirror's fields are Box3D's, in name and place, is for the layout tests.
 macro check_default($Type, String name, default_value, copy_default)
 {
 	$Type from_c3 = default_value;

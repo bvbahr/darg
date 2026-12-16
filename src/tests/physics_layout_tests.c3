@@ -16,6 +16,7 @@ extern fn usz darg_layout_type_alignment(CInt type);
 extern fn CInt darg_layout_field_count(CInt type);
 extern fn usz darg_layout_field_offset(CInt type, CInt field);
 extern fn usz darg_layout_field_size(CInt type, CInt field);
+extern fn ZString darg_layout_field_name(CInt type, CInt field);
 
 // How many mirrors check_layout has been asked for, so a struct the probe lists and no test checks is seen.
 int checked_types;
@@ -29,21 +30,90 @@ fn CInt find(String c_name)
 	return -1;
 }
 
-// The mirror's size, alignment and, field by field in declaration order, offset and size equal the C struct's.
-macro check_layout($Type, String c_name)
+// The C3 name of a C field: camel case becomes snake case, as the binding names every field. One field is named
+// otherwise on purpose, `type` of a body definition, which C3 spells `body_type` since `type` is a keyword there.
+fn String c3_field_name(String c_type, String c_field)
+{
+	if (c_type == "b3BodyDef" && c_field == "type") return "body_type";
+	DString name = dstring::temp();
+	foreach (letter : c_field)
+	{
+		if (letter >= 'A' && letter <= 'Z')
+		{
+			name.append_char('_');
+			name.append_char(letter - 'A' + 'a');
+		}
+		else
+		{
+			name.append_char(letter);
+		}
+	}
+	return name.str_view();
+}
+
+fn String wanted_name(CInt type, String c_name, CInt field) => c3_field_name(c_name, darg_layout_field_name(type, field).str_view());
+
+// What differs between the mirror and the C struct, or an empty string when nothing does: the size, the alignment,
+// the number of fields and, field by field in declaration order, the name, offset and size.
+macro String layout_problem($Type, String c_name)
 {
 	CInt type = find(c_name);
-	assert(type >= 0, "the layout probe lists no %s", c_name);
-	checked_types++;
-	assert($Type::size == darg_layout_type_size(type), "%s: C3 size %d, C size %d", c_name, $Type::size, darg_layout_type_size(type));
-	assert($Type::alignment == darg_layout_type_alignment(type), "%s: C3 alignment %d, C alignment %d", c_name, $Type::alignment, darg_layout_type_alignment(type));
-	assert($Type::members.len == darg_layout_field_count(type), "%s: C3 has %d fields, C has %d", c_name, $Type::members.len, darg_layout_field_count(type));
+	if (type < 0) return string::tformat("the layout probe lists no %s", c_name);
+	if ($Type::size != darg_layout_type_size(type)) return string::tformat("%s: C3 size %d, C size %d", c_name, $Type::size, darg_layout_type_size(type));
+	if ($Type::alignment != darg_layout_type_alignment(type)) return string::tformat("%s: C3 alignment %d, C alignment %d", c_name, $Type::alignment, darg_layout_type_alignment(type));
+	if ($Type::members.len != darg_layout_field_count(type)) return string::tformat("%s: C3 has %d fields, C has %d", c_name, $Type::members.len, darg_layout_field_count(type));
 	CInt field = 0;
 	$foreach $member : $Type::members:
-		assert($member.offset == darg_layout_field_offset(type, field), "%s field %d: C3 offset %d, C offset %d", c_name, field, $member.offset, darg_layout_field_offset(type, field));
-		assert($member.size == darg_layout_field_size(type, field), "%s field %d: C3 size %d, C size %d", c_name, field, $member.size, darg_layout_field_size(type, field));
+		if ($member.name != wanted_name(type, c_name, field)) return string::tformat("%s field %d: C3 calls it %s, C calls it %s", c_name, field, $member.name, wanted_name(type, c_name, field));
+		if ($member.offset != darg_layout_field_offset(
+			type,
+			field
+		)) return string::tformat("%s.%s: C3 offset %d, C offset %d", c_name, $member.name, $member.offset, darg_layout_field_offset(type, field));
+		if ($member.size != darg_layout_field_size(type, field)) return string::tformat("%s.%s: C3 size %d, C size %d", c_name, $member.name, $member.size, darg_layout_field_size(type, field));
 		field++;
 	$endforeach
+	return "";
+}
+
+macro check_layout($Type, String c_name)
+{
+	checked_types++;
+	String problem = layout_problem($Type, c_name);
+	assert(problem.len == 0, "%s", problem);
+}
+
+// Two fields of one type in the other's places are the same size, alignment and offsets as the C struct, and only their
+// names tell them from it.
+struct SwappedCapsule
+{
+	Vec3 center2;
+	Vec3 center1;
+	float radius;
+}
+
+struct WrongNameCapsule
+{
+	Vec3 center1;
+	Vec3 centre2;
+	float radius;
+}
+
+fn void a_mirror_with_two_like_fields_swapped_is_refused() @test
+{
+	assert(layout_problem(Capsule, "b3Capsule").len == 0, "the real mirror of the capsule is refused");
+	String swapped = layout_problem(SwappedCapsule, "b3Capsule");
+	assert(swapped.len > 0 && swapped.contains("center1"), "a capsule with its centres swapped passes: %s", swapped);
+	String misnamed = layout_problem(WrongNameCapsule, "b3Capsule");
+	assert(misnamed.len > 0 && misnamed.contains("center2"), "a capsule with a field misnamed passes: %s", misnamed);
+}
+
+fn void c_names_become_the_names_the_binding_uses() @test
+{
+	assert(c3_field_name("b3WorldDef", "restitutionThreshold") == "restitution_threshold", "camel case");
+	assert(c3_field_name("b3JointDef", "bodyIdA") == "body_id_a", "a letter at the end");
+	assert(c3_field_name("b3Capsule", "center1") == "center1", "a digit");
+	assert(c3_field_name("b3BodyDef", "type") == "body_type", "the body type");
+	assert(c3_field_name("b3Filter", "type") == "type", "only the body definition's type is renamed");
 }
 
 fn void every_mirror_has_the_layout_of_its_c_struct() @test
