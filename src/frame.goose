@@ -9,5 +9,6 @@ namespace frame;
 
 let UP = float3 { 0.0, 1.0, 0.0 };
 let FORWARD = float3 { 0.0, 0.0, 1.0 };
-// Right-handed with +y up and +z forward, so a body's right is -x.
+// Right-handed with +y up and +z forward, so a body's right is -x and its left +x.
 let RIGHT = float3 { -1.0, 0.0, 0.0 };
+let LEFT = float3 { 1.0, 0.0, 0.0 };

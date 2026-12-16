@@ -15,4 +15,4 @@ The owner asked how big a browser build would be. An astra review (shelf: agent-
 - A rendered, controllable vehicle runs in a browser
 
 ## Notes
-TODO
+- goosew route (U-3G55MK4JJQXQBAJU): a browser build through goosew's stdlib-web gfx and JS physics compiles darg's windowed entry once the gamepad is stubbed, but the JS physics is not Box3D (18 of 502 functions, no joints). Deciding factor: must a browser sim be Box3D? If so, see the Box3D-to-Wasm spike in the backlog.

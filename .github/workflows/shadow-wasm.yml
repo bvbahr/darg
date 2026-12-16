@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+# A shadow run: darg's headless tests through goosew (goose-to-wasm), a third-party Goose compiler for
+# WebAssembly. It reports what a browser build would hit (B-6FX6H4Z5KAKNEGJ6) and gates nothing: the
+# job's own failure is the report, and `continue-on-error` keeps it from failing the pull request.
+name: goosew shadow run
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  shadow-wasm:
+    name: goosew shadow run (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Point the build directory at the runner's temp
+        run: echo "DARG_BUILD=$RUNNER_TEMP/darg" >> "$GITHUB_ENV"
+
+      # No submodules: goosew does not use the pinned Goose compiler.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Only the archive is cached, keyed by the pin file so a new tag or digest is a miss. It is
+      # verified before it is saved, and again by the task on every use, so a cache entry is never
+      # trusted. Saving is its own step so the expected failures below cannot skip it.
+      - id: archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/darg/goosew-downloads
+          key: goosew-${{ hashFiles('toolchain/goosew') }}
+
+      - name: Fetch and verify the pinned goosew archive
+        run: bash mise-tasks/goosew-fetch
+
+      - if: steps.archive.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/darg/goosew-downloads
+          key: goosew-${{ hashFiles('toolchain/goosew') }}
+
+      # Node 26 is goosew's documented runner; mise provides it without another action to pin, at the
+      # exact version tried, and checks the download against Node's published SHASUMS256. The
+      # tools mise.toml pins (cmake, reuse) are not installed: this job needs none of them.
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.12.2
+          install: false
+
+      # The task's table goes to the job summary.
+      - name: Shadow run
+        env:
+          MISE_NODE_VERIFY: "true"
+        run: mise exec node@26.12.1 -- bash mise-tasks/shadow-wasm

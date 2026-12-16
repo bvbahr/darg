@@ -47,3 +47,5 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: S2 owner sheet out; W and S3 opened with design-only research running beside S1 (3 slots).
 - 2026-12-16 drive: S1 code in, draft PR #1 with CI running; Opus render step started (slots: S1 render, W design, S3 design).
 - 2026-12-16 drive: W and S3 designs merged; S3 owner sheet out; S2 rework from skelly and a goosew shadow-run spike (owner's ask, task U-3G55MK4JJQXQBAJU) started beside the S1 render step.
+- 2026-12-16 drive: goosew shadow job merged (PR #3); S2 back for review fixes; S3 fixing butt seams; W in second fix round
+- 2026-12-16 drive: W merged (PR #2), harvested and closed; box car removal moved to S4; S3 seams fixed, merging main before review; S2 fixing review
