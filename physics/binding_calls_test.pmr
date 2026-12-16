@@ -45,7 +45,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
 #alloc fn test_an_offset_box_hull_carries_its_offset() {
     let world  = #alloc new_world(vecmath::ZERO3)
     let offset = vecmath::Vec3(2.0, -0.5, 1.0)
-    let hull   = #unsafe make_offset_box_hull(0.5, 0.25, 0.75, offset)
+    let hull   = (BoxHull.of_offset_box(0.5, 0.25, 0.75, offset)) orelse panic("the box hull was refused")
     assert(hull.base.center == offset, "the hull's centre is ${hull.base.center.x}, ${hull.base.center.y}, ${hull.base.center.z}")
     assert(near(hull.base.volume, 8.0 * 0.5 * 0.25 * 0.75, 0.0001), "the hull's volume is ${hull.base.volume}")
 
@@ -101,18 +101,67 @@ fn same_frame(a: Transform, b: Transform) -> bool {
         assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
     }
     // Sizes that are finite and still overflow Box3D's f32 inertia, and the edge of the supported range.
-    for size in [f32(1.0e8), f32(1.0e19), CYLINDER_MAX_SIZE * 1.01] {
+    for size in [f32(1.0e8), f32(1.0e19), MAX_SHAPE_SIZE * 1.01] {
         assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
         assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
         assert((#alloc create_cylinder(1.0, 1.0, size, 8)) == none, "a cylinder offset by ${size} was made")
         assert((#alloc create_cylinder(1.0, 1.0, -size, 8)) == none, "a cylinder offset by -${size} was made")
     }
-    let largest = (#alloc create_cylinder(CYLINDER_MAX_SIZE, CYLINDER_MAX_SIZE, -CYLINDER_MAX_SIZE, CYLINDER_MAX_SIDES)) orelse panic("the largest supported cylinder was refused")
+    let largest = (#alloc create_cylinder(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, CYLINDER_MAX_SIDES)) orelse panic("the largest supported cylinder was refused")
     assert(math32::is_finite(largest.volume) and math32::is_finite(largest.central_inertia.cx.x) and (largest.central_inertia.cx.x > 0.0), "the largest cylinder's mass properties are ${largest.volume} and ${largest.central_inertia.cx.x}")
     #unsafe destroy_hull(largest)
     for offset in [math32::NAN, math32::INF, math32::NEG_INF] {
         assert((#alloc create_cylinder(1.0, 1.0, offset, 8)) == none, "a cylinder offset by ${offset} was made")
     }
+}
+
+// ---- shape size -----------------------------------------------------------------------------------------------------------
+
+// Sizes outside the range: not positive, past the bound by a little and by a great deal, NaN and infinity.
+fn unsupported_sizes() -> [7]f32 {
+    return [f32(0.0), f32(-1.0), MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF, math32::NEG_INF]
+}
+
+#alloc fn test_box_hulls_take_the_supported_sizes_and_no_others() {
+    let widest = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the widest supported box was refused")
+    assert(math32::is_finite(widest.base.volume) and math32::is_finite(widest.base.central_inertia.cx.x), "the widest box's mass properties are ${widest.base.volume}")
+    let tiny = (BoxHull.of_box(0.001, 0.001, 0.001)) orelse panic("a small positive box was refused")
+    assert(tiny.base.volume > 0.0, "the small box has no volume")
+    let corner = vecmath::Vec3(MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)
+    let _ = (BoxHull.of_offset_box(1.0, 1.0, 1.0, corner)) orelse panic("a box at the edge of the range was refused")
+    for size in unsupported_sizes() {
+        assert((BoxHull.of_box(size, 1.0, 1.0)) == none, "a box of half width x ${size} was made")
+        assert((BoxHull.of_box(1.0, size, 1.0)) == none, "a box of half width y ${size} was made")
+        assert((BoxHull.of_box(1.0, 1.0, size)) == none, "a box of half width z ${size} was made")
+    }
+    // An offset may be negative, and any one of its coordinates may be out of range.
+    for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF, math32::NEG_INF] {
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(far, 0.0, 0.0))) == none, "a box offset x ${far} was made")
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.0, far, 0.0))) == none, "a box offset y ${far} was made")
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.0, 0.0, far))) == none, "a box offset z ${far} was made")
+    }
+    for size in unsupported_sizes() {
+        assert((BoxHull.of_offset_box(size, 1.0, 1.0, vecmath::ZERO3)) == none, "an offset box of half width ${size} was made")
+    }
+}
+
+#alloc fn test_spheres_take_the_supported_sizes_and_no_others() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let largest   = Sphere(center = vecmath::Vec3(MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, MAX_SHAPE_SIZE), radius = MAX_SHAPE_SIZE)
+    assert((#alloc create_sphere_shape(body, &shape_def, &largest)) != none, "the largest supported sphere was refused")
+    let mass = #unsafe body_get_mass_data(body)
+    assert(math32::is_finite(mass.mass) and math32::is_finite(mass.inertia.cx.x) and math32::is_finite(mass.inertia.cy.y) and math32::is_finite(mass.inertia.cz.z), "the largest sphere's mass is ${mass.mass}")
+    for size in unsupported_sizes() {
+        let too_big = Sphere(center = vecmath::ZERO3, radius = size)
+        assert((#alloc create_sphere_shape(body, &shape_def, &too_big)) == none, "a sphere of radius ${size} was made")
+    }
+    for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF] {
+        let off = Sphere(center = vecmath::Vec3(0.0, far, 0.0), radius = 1.0)
+        assert((#alloc create_sphere_shape(body, &shape_def, &off)) == none, "a sphere centred ${far} up was made")
+    }
+    #unsafe destroy_world(world)
 }
 
 // ---- shape density --------------------------------------------------------------------------------------------------
@@ -133,7 +182,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
 
 #alloc fn test_the_densest_largest_shape_has_finite_mass_and_a_denser_one_is_refused() {
     let world  = #alloc new_world(vecmath::ZERO3)
-    let body   = (#alloc body_of_cylinder(world, CYLINDER_MAX_SIZE, MAX_DENSITY)) orelse panic("the densest largest cylinder was refused")
+    let body   = (#alloc body_of_cylinder(world, MAX_SHAPE_SIZE, MAX_DENSITY)) orelse panic("the densest largest cylinder was refused")
     let mass   = #unsafe body_get_mass_data(body)
     let tensor = [mass.inertia.cx.x, mass.inertia.cy.y, mass.inertia.cz.z, mass.inertia.cx.y, mass.inertia.cx.z, mass.inertia.cy.z]
     assert(math32::is_finite(mass.mass) and (mass.mass > 0.0), "the mass is ${mass.mass}")
@@ -143,7 +192,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     println("largest cylinder at ${MAX_DENSITY} kg/m3: mass ${mass.mass}, inertia ${mass.inertia.cx.x}")
 
     for density in [MAX_DENSITY * 1.01, math32::INF, math32::NAN, f32(-1.0), f32(1.0e30)] {
-        assert((#alloc body_of_cylinder(world, CYLINDER_MAX_SIZE, density)) == none, "a density of ${density} was taken")
+        assert((#alloc body_of_cylinder(world, MAX_SHAPE_SIZE, density)) == none, "a density of ${density} was taken")
     }
 
     // The sphere call guards the same way.
@@ -162,7 +211,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
 #alloc fn test_body_velocities_set_and_get_and_carry_on() {
     let world     = #alloc new_world(vecmath::ZERO3)
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
-    let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let hull      = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
     let shape_def = #unsafe default_shape_def()
     let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
 
@@ -191,7 +240,7 @@ fn same_frame(a: Transform, b: Transform) -> bool {
 #alloc fn test_a_spin_alone_wakes_a_sleeping_body() {
     let world     = #alloc new_world(vecmath::ZERO3)
     let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
-    let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let hull      = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
     let shape_def = #unsafe default_shape_def()
     let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
     #alloc #unsafe body_set_awake(body, false)
@@ -241,10 +290,10 @@ fn material_def(friction: f32, material: u64) -> ShapeDef {
     let ground_def  = material_def(GROUND_FRICTION, GROUND_MATERIAL)
     let slider_def  = material_def(SLIDER_FRICTION, SLIDER_MATERIAL)
     let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
-    let ground_hull = #unsafe make_box_hull(50.0, 1.0, 50.0)
+    let ground_hull = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
     let _ = #alloc create_hull_shape(ground, &ground_def, &ground_hull.base)
     let slider      = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
-    let slider_hull = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let slider_hull = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
     let _ = #alloc create_hull_shape(slider, &slider_def, &slider_hull.base)
     #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
     #alloc run(world, 60)
@@ -397,7 +446,7 @@ struct Hinge {
     let base      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
     let bar       = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
     let shape_def = #unsafe default_shape_def()
-    let hull      = #unsafe make_box_hull(0.5, 0.1, 0.1)
+    let hull      = (BoxHull.of_box(0.5, 0.1, 0.1)) orelse panic("the box hull was refused")
     let _ = #alloc create_hull_shape(bar, &shape_def, &hull.base)
     let mut def = #unsafe default_revolute_joint_def()
     set def.base.body_id_a = base

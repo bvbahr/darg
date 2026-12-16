@@ -38,7 +38,7 @@ struct Slider {
     let mut ground_def = #unsafe box3d::default_body_def()
     set ground_def.position = vecmath::Vec3(0.0, -1.0, 0.0)
     let ground              = #alloc #unsafe box3d::create_body(world.id, &ground_def)
-    let ground_hull         = #unsafe box3d::make_box_hull(50.0, 1.0, 50.0)
+    let ground_hull         = (box3d::BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
     let ground_shape        = shape_def(ground_friction)
     let _ = #alloc box3d::create_hull_shape(ground, &ground_shape, &ground_hull.base)
 
@@ -46,7 +46,7 @@ struct Slider {
     set box_def.body_type = box3d::BODY_DYNAMIC
     set box_def.position  = vecmath::Vec3(0.0, 0.5, 0.0)
     let body              = #alloc #unsafe box3d::create_body(world.id, &box_def)
-    let box_hull          = #unsafe box3d::make_box_hull(0.5, 0.5, 0.5)
+    let box_hull          = (box3d::BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
     let box_shape         = shape_def(box_friction)
     let _ = #alloc box3d::create_hull_shape(body, &box_shape, &box_hull.base)
     return Slider(world = world, box = body)

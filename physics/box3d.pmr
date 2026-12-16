@@ -259,9 +259,9 @@ pub struct BoxHull {
 #link("b3Body_IsAwake")            pub extern fn body_is_awake(body: BodyId) -> bool
 
 // Shapes
-#link("b3DefaultShapeDef")   pub extern fn default_shape_def   () -> ShapeDef
-#link("b3MakeBoxHull")       pub extern fn make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
-#link("b3MakeOffsetBoxHull") pub extern fn make_offset_box_hull(hx: f32, hy: f32, hz: f32, offset: vecmath::Vec3) -> BoxHull
+#link("b3DefaultShapeDef")   pub extern fn default_shape_def() -> ShapeDef
+#link("b3MakeBoxHull")       extern fn raw_make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
+#link("b3MakeOffsetBoxHull") extern fn raw_make_offset_box_hull(hx: f32, hy: f32, hz: f32, offset: vecmath::Vec3) -> BoxHull
 // The raw call, which `create_cylinder` guards: Box3D's own checks on its arguments are asserts, gone from a release
 // build, and a hull too complex for its limits is logged to the console.
 #link("b3CreateCylinder") #alloc extern fn raw_create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData
@@ -270,11 +270,26 @@ pub struct BoxHull {
 pub let CYLINDER_MIN_SIDES: i32 = 3
 pub let CYLINDER_MAX_SIDES: i32 = 32
 
-// The largest height, radius and |y offset| `create_cylinder` takes, in metres. A wheel is under a metre, a car's whole
-// body a few; a kilometre is a margin of three orders over either. The bound is Box3D's f32 inertia, which goes with
-// the fifth power of a size: at 1000 m a hull's inertia per unit density is about 1e15, and the density it is scaled by
-// would have to pass 1e23 to overflow f32's 3.4e38, where a size of 1e8 overflows it on its own.
-pub let CYLINDER_MAX_SIZE: f32 = 1000.0
+// The largest extent a shape the binding makes may have, in metres: a cylinder's height, radius and offset, a sphere's
+// radius and centre, a box's half widths and offset. A wheel is under a metre, a car's whole body a few; a kilometre is
+// a margin of three orders over either. The bound is Box3D's f32 inertia, which goes with the fifth power of a size:
+// the largest shape allowed, a box of this half width offset by this much, is about 8e9 m^3 with an inertia per unit
+// density about 3e16, and the density it is scaled by would have to pass 1e22 to overflow f32's 3.4e38, where a size
+// of 1e8 overflows it on its own.
+pub let MAX_SHAPE_SIZE: f32 = 1000.0
+
+// A size, which is positive, and a coordinate: each within the bound, and neither NaN nor infinite, which are in no range.
+fn is_supported_size(size: f32) -> bool {
+    return (size > 0.0) and (size <= MAX_SHAPE_SIZE)
+}
+
+fn is_supported_coordinate(value: f32) -> bool {
+    return (value >= -MAX_SHAPE_SIZE) and (value <= MAX_SHAPE_SIZE)
+}
+
+fn is_supported_point(point: vecmath::Vec3) -> bool {
+    return is_supported_coordinate(point.x) and is_supported_coordinate(point.y) and is_supported_coordinate(point.z)
+}
 
 fn is_finite3(v: vecmath::Vec3) -> bool {
     return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
@@ -288,13 +303,12 @@ fn hull_is_finite(hull: *HullData) -> bool {
 
 // A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
 // `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape). None for a height
-// or radius outside (0, CYLINDER_MAX_SIZE], an offset beyond CYLINDER_MAX_SIZE either way (NaN and infinity are
-// outside every range), or sides outside 3 to 32: Box3D would assert in a debug build and carry on with a broken hull
+// or radius outside (0, MAX_SHAPE_SIZE], an offset beyond MAX_SHAPE_SIZE either way, or sides outside 3 to 32: Box3D would assert in a debug build and carry on with a broken hull
 // in a release build, whose hull validity check always passes. The hull it returns has its mass properties checked
 // finite, and is freed here when they are not.
 #alloc pub fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData {
-    let sized  = (height > 0.0) and (height <= CYLINDER_MAX_SIZE) and (radius > 0.0) and (radius <= CYLINDER_MAX_SIZE)
-    let placed = (y_offset >= -CYLINDER_MAX_SIZE) and (y_offset <= CYLINDER_MAX_SIZE)
+    let sized  = is_supported_size(height) and is_supported_size(radius)
+    let placed = is_supported_coordinate(y_offset)
     let sided  = (sides >= CYLINDER_MIN_SIDES) and (sides <= CYLINDER_MAX_SIDES)
     if not (sized and placed and sided) {
         return none
@@ -307,22 +321,49 @@ fn hull_is_finite(hull: *HullData) -> bool {
     return hull
 }
 
+fn is_supported_box(hx: f32, hy: f32, hz: f32) -> bool {
+    return is_supported_size(hx) and is_supported_size(hy) and is_supported_size(hz)
+}
+
+// A box of half widths in (0, MAX_SHAPE_SIZE] about a centre within it, or none. A box hull is a value Box3D builds
+// in place with no failure of its own, so a bound it does not hold is the only refusal there is.
+pub fn BoxHull.of_box(half_x: f32, half_y: f32, half_z: f32) -> ?BoxHull {
+    if not is_supported_box(half_x, half_y, half_z) {
+        return none
+    }
+    let hull = #unsafe raw_make_box_hull(half_x, half_y, half_z)
+    if not hull_is_finite(&hull.base) {
+        return none
+    }
+    return hull
+}
+
+pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecmath::Vec3) -> ?BoxHull {
+    if not (is_supported_box(half_x, half_y, half_z) and is_supported_point(offset)) {
+        return none
+    }
+    let hull = #unsafe raw_make_offset_box_hull(half_x, half_y, half_z, offset)
+    if not hull_is_finite(&hull.base) {
+        return none
+    }
+    return hull
+}
+
 #link("b3CreateHullShape")   #alloc extern fn raw_create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
 #link("b3CreateSphereShape") #alloc extern fn raw_create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
 
 // The densest material a shape may be made of, in kg/m^3: osmium, the densest element, is about 22 600, so this is four
-// times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a cylinder of CYLINDER_MAX_SIZE
-// both ways, is about 3e9 m^3 and its inertia per unit density about 2e15, so at this density they are 3e14 and 2e20,
-// where f32 overflows at 3.4e38 and a density past 1e23 would take it there. It bounds the density only: a sphere or a
-// box hull made through `make_box_hull` has no size bound of its own.
+// times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a box of MAX_SHAPE_SIZE half
+// widths offset by as much, is about 8e9 m^3 with an inertia per unit density about 3e16, so at this density they are
+// 8e14 and 3e21, where f32 overflows at 3.4e38 and a density past 1e22 would take it there.
 pub let MAX_DENSITY: f32 = 1.0e5
 
 fn density_is_supported(density: f32) -> bool {
     return (density >= 0.0) and (density <= MAX_DENSITY)
 }
 
-// The shape calls take a definition whose density is in 0 to MAX_DENSITY (NaN and infinity are in no range) and are
-// none otherwise, before Box3D sees it: its checks are asserts, gone from a release build.
+// The shape calls take a definition whose density is in 0 to MAX_DENSITY, and a sphere of a radius and centre within
+// MAX_SHAPE_SIZE, and are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build.
 #alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
     if not density_is_supported(def.density) {
         return none
@@ -331,7 +372,8 @@ fn density_is_supported(density: f32) -> bool {
 }
 
 #alloc pub fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ?ShapeId {
-    if not density_is_supported(def.density) {
+    let sized = is_supported_size(sphere.radius) and is_supported_point(sphere.center)
+    if not (sized and density_is_supported(def.density)) {
         return none
     }
     return #alloc #unsafe raw_create_sphere_shape(body, def, sphere)

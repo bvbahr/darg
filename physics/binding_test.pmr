@@ -370,8 +370,8 @@ fn test_box_hull_matches_c() {
     assert_size("BoxHull", #sizeof(BoxHull), #unsafe probe_box_hull_size())
     let mut c = [MAX_LEAVES]f64(fill = 0.0)
     let c_count  = #unsafe probe_box_hull_default(&mut c[0])
-    let pristine = #unsafe make_box_hull(0.5, 1.0, 1.5)
-    let mut value = #unsafe make_box_hull(0.5, 1.0, 1.5)
+    let pristine = (BoxHull.of_box(0.5, 1.0, 1.5))  orelse panic("the box hull was refused")
+    let mut value = (BoxHull.of_box(0.5, 1.0, 1.5)) orelse panic("the box hull was refused")
     let slots  = box_hull_slots(&mut value)
     let before = check_defaults("BoxHull", slots, c_count, c)
     check_each_leaf("BoxHull", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(BoxHull), before, read_box_hull)
@@ -466,7 +466,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     set ground_def.body_type = BODY_STATIC
     set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
     let ground               = #alloc #unsafe create_body(world, &ground_def)
-    let ground_hull          = #unsafe make_box_hull(50.0, 1.0, 50.0)
+    let ground_hull          = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
     let _ = #alloc create_hull_shape(ground, &shape_def, &ground_hull.base)
 
     // A mass is set after the shapes: adding a shape afterwards would recompute it.
@@ -474,7 +474,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     set chassis_def.body_type = BODY_DYNAMIC
     set chassis_def.position  = vecmath::Vec3(0.0, WHEEL_RADIUS, 0.0)
     let chassis               = #alloc #unsafe create_body(world, &chassis_def)
-    let chassis_hull          = #unsafe make_box_hull(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)
+    let chassis_hull          = (BoxHull.of_box(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)) orelse panic("the box hull was refused")
     let _ = #alloc create_hull_shape(chassis, &shape_def, &chassis_hull.base)
     #unsafe body_set_mass_data(chassis, mass_of_box(CHASSIS_MASS, CHASSIS_HALF))
 
