@@ -86,6 +86,8 @@ emitted tanf
 emitted pow
 emitted round
 emitted acosf
+emitted asinf
+emitted atanf
 emitted atan2f
 emitted ceil
 emitted floor

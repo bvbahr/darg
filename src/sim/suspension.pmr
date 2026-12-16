@@ -1,0 +1,76 @@
+// What a car's spring is, derived for one wheel of an axle from the ride the spec states (DESIGN.md "Suspension"): the
+// chassis' weight over the axle by where its centre lies, a spring of the stated body frequency and damping ratio on
+// that sprung mass, and the wheel joint's own figures that give it.
+//
+// Box3D's spring is a soft constraint on the joint's reduced mass, the mass the spring pushes against: the chassis and
+// the wheel in series, and the chassis' turning too, as the joint's anchor lies off the chassis' centre. The body
+// feels a spring of stiffness `m_s w^2` and damping `2 zeta m_s w` whatever the reduced mass is, so the joint is told
+// the hertz and damping ratio that make the constraint equal that.
+import "std/math32"
+import "std/vecmath"
+import "content/car_spec"
+
+// The wheels' places, which are their places in a car's arrays: `int(place)`.
+pub enum Place { FrontLeft, FrontRight, RearLeft, RearRight }
+
+pub let PLACES = [Place.FrontLeft, Place.FrontRight, Place.RearLeft, Place.RearRight]
+
+pub fn is_front(place: Place) -> bool {
+    return place == Place.FrontLeft or place == Place.FrontRight
+}
+
+pub fn is_left(place: Place) -> bool {
+    return place == Place.FrontLeft or place == Place.RearLeft
+}
+
+pub struct Corner {
+    pub sprung_kg:           f32,             // the chassis' mass the wheel's spring carries
+    pub sag:                 f32,             // how far the spring is compressed at rest: g / w^2
+    pub anchor:              vecmath::Vec3,   // where the spring is free, the hub at its rest height less the sag, in the chassis' frame
+    pub reduced_mass:        f32,
+    pub joint_hertz:         f32,
+    pub joint_damping_ratio: f32,
+    pub lower:               f32,             // the travel's stops, along the suspension from the anchor
+    pub upper:               f32,
+}
+
+// The share of the chassis' weight an axle carries: the moment about the other axle.
+pub fn axle_share(spec: *car_spec::CarSpec, front: bool) -> f32 {
+    let centre = spec.chassis.centre.z
+    return if front {
+        (centre - spec.axles.rear.z) / car_spec::wheelbase(spec)
+    } else {
+        (spec.axles.front.z - centre) / car_spec::wheelbase(spec)
+    }
+}
+
+// The corner of the wheel at `place`, under gravity of `gravity` metres per second squared downward.
+pub fn Corner.derive(spec: *car_spec::CarSpec, place: Place, gravity: f32) -> Corner {
+    let front     = is_front(place)
+    let axle      = if front          then &spec.axles.front else &spec.axles.rear
+    let side: f32 = if is_left(place) then 1.0               else -1.0
+    let sprung    = spec.chassis.mass_kg * axle_share(spec, front) * 0.5
+    let omega     = 2.0 * math32::PI * spec.ride.body_hertz
+    let sag       = gravity / (omega * omega)
+    let anchor    = vecmath::Vec3(side * spec.axles.half_track, spec.tyre.radius - sag, axle.z)
+    let reduced   = reduced_mass(spec, anchor - spec.chassis.centre)
+    let ratio     = sprung / reduced
+    return Corner(
+        sprung_kg           = sprung,
+        sag                 = sag,
+        anchor              = anchor,
+        reduced_mass        = reduced,
+        joint_hertz         = spec.ride.body_hertz * sqrt(ratio),
+        joint_damping_ratio = spec.ride.damping_ratio * sqrt(ratio),
+        lower               = sag - spec.ride.droop,
+        upper               = sag + spec.ride.bump,
+    )
+}
+
+// The mass the spring pushes against along the suspension, which is the chassis' y: the chassis and the wheel in series,
+// and the chassis' turning about its x and z by the anchor's lever arms from its centre.
+fn reduced_mass(spec: *car_spec::CarSpec, arm: vecmath::Vec3) -> f32 {
+    let pitch = (arm.z * arm.z) / spec.chassis.inertia.x
+    let roll  = (arm.x * arm.x) / spec.chassis.inertia.z
+    return 1.0 / ((1.0 / spec.chassis.mass_kg) + (1.0 / spec.tyre.mass_kg) + pitch + roll)
+}

@@ -1,0 +1,88 @@
+// The box car's spec and what the suspension derives from it, against the figures of DESIGN.md's table, which were worked by
+// hand: a spec that reads wrong, or a derivation that drifts, shows here before any scenario judges a car by it. The Goose
+// box car's spec is read the same way.
+import "std/math32"
+import "content/car_spec"
+import "sim/box_car_fixture"
+import "sim/car"
+import "sim/goose_car_fixture"
+import "sim/suspension"
+
+let GRAVITY: f32 = 9.81
+
+fn is_near(value: f32, expected: f32, tolerance: f32) -> bool {
+    return abs(value - expected) <= tolerance
+}
+
+#alloc fn test_the_box_car_weighs_1687_kilograms_on_a_wheelbase_of_2_54_metres() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spec = #alloc box_car_fixture::spec(&mut allocator)
+    assert(is_near(car_spec::total_mass(&spec), 1687.0, 0.05), "the car weighs ${car_spec::total_mass(&spec)} kg")
+    assert(is_near(car_spec::wheelbase(&spec), 2.54, 0.0001), "the wheelbase is ${car_spec::wheelbase(&spec)} m")
+    assert(is_near(car_spec::tyre_friction(&spec), 0.775, 0.0001), "the tyre grips at ${car_spec::tyre_friction(&spec)}")
+}
+
+// DESIGN's suspension table: the sprung mass over a front and a rear wheel, the static sag and the reduced mass, joint hertz
+// and damping the joint is told.
+#alloc fn test_the_suspension_derives_the_designs_figures_for_each_axle() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spec  = #alloc box_car_fixture::spec(&mut allocator)
+    let front = suspension::Corner.derive(&spec, suspension::Place.FrontLeft, GRAVITY)
+    let rear  = suspension::Corner.derive(&spec, suspension::Place.RearRight, GRAVITY)
+    assert(is_near(front.sprung_kg, 399.5, 0.1), "the front sprung mass is ${front.sprung_kg} kg")
+    assert(is_near(rear.sprung_kg, 390.8, 0.1), "the rear sprung mass is ${rear.sprung_kg} kg")
+    assert(is_near(front.sag, 0.0621, 0.0001), "the sag is ${front.sag} m")
+    assert(is_near(front.reduced_mass, 25.17, 0.01), "the front reduced mass is ${front.reduced_mass} kg")
+    assert(is_near(rear.reduced_mass, 25.16, 0.01), "the rear reduced mass is ${rear.reduced_mass} kg")
+    assert(is_near(front.joint_hertz, 7.97, 0.01), "the front joint hertz is ${front.joint_hertz}")
+    assert(is_near(rear.joint_hertz, 7.88, 0.01), "the rear joint hertz is ${rear.joint_hertz}")
+    assert(is_near(front.joint_damping_ratio, 2.79, 0.01), "the front joint damping is ${front.joint_damping_ratio}")
+    assert(is_near(rear.joint_damping_ratio, 2.76, 0.01), "the rear joint damping is ${rear.joint_damping_ratio}")
+    assert(front.anchor.x > 0.0 and rear.anchor.x == -front.anchor.x, "the left wheels are at +x and the right at -x")
+}
+
+// DESIGN's steering table: full lock turns the bicycle's wheel by 0.5 rad, a turn about the rear axle of 4.65 m, the inner
+// wheel by 33.0 degrees and the outer by 25.2.
+#alloc fn test_full_lock_gives_the_designs_ackermann_angles() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spec  = #alloc box_car_fixture::spec(&mut allocator)
+    let right = car::steering_angles(&spec, 1.0)
+    let left  = car::steering_angles(&spec, -1.0)
+    assert(is_near(-right.right * 180.0 / math32::PI, 33.0, 0.1), "the inner wheel turns ${-right.right * 180.0 / math32::PI} degrees")
+    assert(is_near(-right.left * 180.0 / math32::PI, 25.2, 0.1), "the outer wheel turns ${-right.left * 180.0 / math32::PI} degrees")
+    assert(left.left == -right.right and left.right == -right.left, "a left turn is the right's mirrored")
+}
+
+// The Goose box car at 35 degrees of inner lock turns its inner wheel by exactly that.
+#alloc fn test_the_goose_box_car_weighs_1785_kilograms_and_locks_35_degrees_on_the_inner_wheel() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spec = #alloc goose_car_fixture::spec(&mut allocator)
+    assert(is_near(car_spec::total_mass(&spec), 1785.0, 0.05), "the car weighs ${car_spec::total_mass(&spec)} kg")
+    assert(is_near(car_spec::tyre_friction(&spec), 0.78, 0.0001), "the tyre grips at ${car_spec::tyre_friction(&spec)}")
+    let angles = car::steering_angles(&spec, 1.0)
+    assert(is_near(-angles.right * 180.0 / math32::PI, 35.0, 0.01), "the inner wheel turns ${-angles.right * 180.0 / math32::PI} degrees")
+}
+
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    assert(box_car_fixture::TEXT.count_matches(from) == 1, "the mutation applies once")
+    let mut allocator = mut arena.allocator()
+    if let _ = car_spec::CarSpec.parse(&mut allocator, box_car_fixture::TEXT.replace(&mut allocator, from, to)) {
+        panic("the spoiled spec loads")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+// A spec is read whole or refused, each group citing where its figures come from, the axles ahead of one another and the
+// centre of mass between them.
+#alloc fn test_a_spec_that_breaks_a_rule_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"cites\": \"skelly's raycast model (RAYCAST_TUNING) 2 Hz and 0.7; travel is the 4x4's articulation of 0.4 m as 0.2 m each way from static\"", "\"cites\": \"\"") == "car: ride.cites must say where the figures come from")
+    assert(refusal(&mut arena, "\"droop\": 0.2,", "\"droop\": 0.2, \"mass\": 1,") == "car: ride.mass is not a key this document has")
+    assert(refusal(&mut arena, "\"lock_at\": \"centreline\"", "\"lock_at\": \"outer\"") == "car: steering.lock_at must be centreline or inner_wheel")
+    assert(refusal(&mut arena, "\"centre\": [0.0, 0.659, 0.084]", "\"centre\": [0.0, 0.659, 2.0]") == "car: chassis must have its centre of mass between the axles")
+}

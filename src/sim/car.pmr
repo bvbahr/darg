@@ -1,0 +1,163 @@
+// A car of a spec as bodies in a world: one chassis and four wheels on the wheel seam, and the vehicle layer that turns a
+// player's command into what each wheel is told (DESIGN.md "Drive and brake", "Steering"). Everything the car's figures
+// are is the spec's; nothing here names one.
+//
+// The layer is where the player's right-is-positive steer becomes a joint's angle, which is positive to the left.
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/car_spec"
+import "sim/command"
+import "sim/physics_world"
+import "sim/rigid_body"
+import "sim/suspension"
+import "sim/wheel"
+
+pub let WHEELS = 4
+
+pub struct Car {
+    pub spec:    car_spec::CarSpec,
+    pub chassis: box3d::BodyId,
+    pub wheels:  [WHEELS]wheel::Wheel,
+}
+
+// What the car's spec cannot be made into.
+pub error Refused = rigid_body::Refused
+
+// A car with its chassis' origin at `at`, unturned, on ground whose top is at the origin's height less `hang`: the wheels
+// are at their static height under it, and `hang` below that when the car is let down from above.
+pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, allocator: *mut mem::Allocator, spec: car_spec::CarSpec, at: vecmath::Vec3, hang: f32) -> Car | Refused {
+    let rigid = car_spec::chassis_rigid(&spec, mut allocator)
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.position = at
+    let chassis           = (#alloc rigid_body::create(world.id, body_def, physics_world::shape_def(spec.chassis.friction), &rigid)) orelse return
+    return Car(
+        spec    = spec,
+        chassis = chassis,
+        wheels  = [
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontLeft),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontRight),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearLeft),
+            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearRight),
+        ],
+    )
+}
+
+// The wheel at `place`, on the spring its corner derives; the front wheels steer.
+#alloc fn wheel_at(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, at: vecmath::Vec3, hang: f32, place: suspension::Place) -> wheel::Wheel {
+    let corner = suspension::Corner.derive(spec, place, -world.settings.gravity.y)
+    return #alloc wheel::Wheel.build(world, spec, chassis, at, corner, hang, steered = suspension::is_front(place))
+}
+
+// The two front wheels' joint angles for a steer command, positive to the left.
+pub struct Steered {
+    pub left:  f32,
+    pub right: f32,
+}
+
+// The tangent of the bicycle's wheel at full lock: the spec's lock is the angle of that wheel, or of the inside wheel.
+pub fn full_lock_tangent(spec: *car_spec::CarSpec) -> f32 {
+    let lock = spec.steering.lock_radians
+    return if spec.steering.lock_at == {
+        car_spec::LockAt.Centreline => tan(lock)
+        car_spec::LockAt.InnerWheel => {
+            let wheelbase = car_spec::wheelbase(spec)
+            let radius    = (wheelbase / tan(lock)) + spec.axles.half_track
+            wheelbase / radius
+        }
+    }
+}
+
+// Ackermann steering about a point on the rear axle's line: the command, positive to the right, scales the equivalent
+// bicycle's tangent, so half a command is about half the turn at any speed. The inside wheel turns more than the outside one.
+pub fn steering_angles(spec: *car_spec::CarSpec, steer: f32) -> Steered {
+    let wheelbase = car_spec::wheelbase(spec)
+    let half      = spec.axles.half_track
+    let turn      = abs(clamp(steer, -1.0, 1.0)) * full_lock_tangent(spec)
+    let inner     = atan(wheelbase * turn / (wheelbase - (half * turn)))
+    let outer     = atan(wheelbase * turn / (wheelbase + (half * turn)))
+    return if steer >= 0.0 {
+        Steered(left = -outer, right = -inner)
+    } else {
+        Steered(left = inner, right = outer)
+    }
+}
+
+// What a wheel of `axle` is told: a brake holds it at a stop with the brake's torque, else the throttle drives it towards
+// a speed it cannot reach with the throttle's share of the torque; with neither it turns free.
+fn wheel_command(spec: *car_spec::CarSpec, axle: *car_spec::Axle, command: command::Command, steer_angle: f32) -> wheel::WheelCommand {
+    let braking = (command.brake * axle.pedal_brake_nm) + (command.handbrake * axle.handbrake_nm)
+    if braking > 0.0 {
+        return wheel::WheelCommand(spin_speed = 0.0, spin_torque = braking, steer_angle = steer_angle)
+    }
+    return wheel::WheelCommand(spin_speed = spin_target(spec), spin_torque = command.throttle * spec.drive.torque_per_wheel, steer_angle = steer_angle)
+}
+
+// The speed a driving wheel is told to reach: that of the spec's target road speed, which no wheel reaches, so the torque is the limit.
+pub fn spin_target(spec: *car_spec::CarSpec) -> f32 {
+    return spec.drive.target_speed / spec.tyre.radius
+}
+
+// What each wheel is told for a command.
+pub fn wheel_commands(spec: *car_spec::CarSpec, command: command::Command) -> [WHEELS]wheel::WheelCommand {
+    let command = command::clamped(command)
+    let steered = steering_angles(spec, command.steer)
+    return [
+        wheel_command(spec, &spec.axles.front, command, steered.left),
+        wheel_command(spec, &spec.axles.front, command, steered.right),
+        wheel_command(spec, &spec.axles.rear,  command, 0.0),
+        wheel_command(spec, &spec.axles.rear,  command, 0.0),
+    ]
+}
+
+// Gives each wheel what it is told.
+pub #alloc fn apply_wheels(car: *mut Car, commands: [WHEELS]wheel::WheelCommand) {
+    for i in 0..WHEELS {
+        #alloc wheel::apply(&mut car.wheels[i], commands[i])
+    }
+}
+
+// Gives the car a player's command.
+pub #alloc fn apply(car: *mut Car, command: command::Command) {
+    #alloc apply_wheels(mut car, wheel_commands(&car.spec, command))
+}
+
+// Sets the whole car going at `velocity`, every wheel rolling along with it.
+pub #alloc fn set_velocity(car: *Car, velocity: vecmath::Vec3) {
+    #alloc #unsafe box3d::body_set_linear_velocity(car.chassis, velocity)
+    for road_wheel in car.wheels {
+        #alloc wheel::roll_with(&road_wheel, velocity)
+    }
+}
+
+// What the last step did to each wheel.
+pub fn read(car: *Car, sub_step: f32) -> [WHEELS]wheel::WheelState {
+    return [
+        wheel::read(&car.wheels[int(suspension::Place.FrontLeft)], sub_step),
+        wheel::read(&car.wheels[int(suspension::Place.FrontRight)], sub_step),
+        wheel::read(&car.wheels[int(suspension::Place.RearLeft)], sub_step),
+        wheel::read(&car.wheels[int(suspension::Place.RearRight)], sub_step),
+    ]
+}
+
+// Whether the chassis touches a wheel: the joints turn that contact off, so this is the check that they do.
+pub fn chassis_touches_a_wheel(car: *Car) -> bool {
+    let null = box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = wheel::NO_SHAPE,
+        shape_id_b     = wheel::NO_SHAPE,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+    let mut contacts = [CHASSIS_CONTACTS]box3d::ContactData(fill = null)
+    let found = int(#unsafe box3d::body_get_contact_data(car.chassis, &mut contacts[0], i32(CHASSIS_CONTACTS)))
+    for i in 0..found {
+        for road_wheel in car.wheels {
+            if wheel::same_shape(contacts[i].shape_id_a, road_wheel.shape) or wheel::same_shape(contacts[i].shape_id_b, road_wheel.shape) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+let CHASSIS_CONTACTS = 16
