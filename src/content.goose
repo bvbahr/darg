@@ -36,6 +36,75 @@ fn load<T, Parse>(name: const u8[:], text: u8[:]) -> T, u8[] {
     return parsed, "";
 }
 
+// The document `base` with the partial document `over` laid over it: each value `over` gives replaces
+// the one at the same place in `base`, an object's members one by one and anything else whole, and the
+// rest of `base` stays. `over` may only name what `base` has, so a misspelt key is refused rather than
+// left to do nothing; what it gives is checked when the result is parsed as `base` would be. The error
+// names `name` and is empty on success.
+fn overridden(name: const u8[:], base: u8[:], over: u8[:]) -> u8[], u8[] {
+    var base_doc:     json::Node[>..] = [];
+    var base_decoded: u8[>..]         = [];
+    let base_root, base_err = json::parse(base, base_doc, base_decoded);
+    guard base_root else { return "", str(name, ": ", base_err); }
+    var over_doc:     json::Node[>..] = [];
+    var over_decoded: u8[>..]         = [];
+    let over_root, over_err = json::parse(over, over_doc, over_decoded);
+    guard over_root else { return "", str(name, " override: ", over_err); }
+    guard is_object(base_root) && is_object(over_root) else { return "", str(name, " override: must be an object"); }
+    var out:     u8[>..] = [];
+    var scope:   u8[>..] = [];
+    var refusal: u8[>..] = [];
+    guard laid(out, base_root, over_root, scope, refusal) else { return "", str(name, " override: ", refusal); }
+    return out, "";
+}
+
+// The object `base` with the object `over` laid over it, written to `out`; false, saying why in `refusal`,
+// where `over` names what `base` has not. `scope` is the dotted path to `base`, grown and given back as
+// the objects are walked.
+recursive fn laid(out: u8[>..]&, base: json::Node&, over: json::Node&, scope: u8[>..]&, refusal: u8[>..]&) -> bool {
+    var c = over.first;
+    while c {
+        guard json::member(base, c.key) else {
+            refusal.append(str(scope, c.key, " is not a known key"));
+            return false;
+        }
+        c .= c.next;
+    }
+    out.push('{');
+    var kept = base.first;
+    var first = true;
+    while kept {
+        if !first { out.push(','); }
+        first = false;
+        json::format_key(out, kept.key);
+        let replaced = json::member(over, kept.key);
+        if !replaced {
+            json::format_node(out, kept);
+        } else if !is_object(kept) {
+            json::format_node(out, replaced);
+        } else if is_object(replaced) {
+            let outer = scope.len;
+            scope.append(kept.key);
+            scope.push('.');
+            guard laid(out, kept, replaced, scope, refusal) else { return false; }
+            scope.resize(outer);
+        } else {
+            refusal.append(str(scope, kept.key, " must be an object"));
+            return false;
+        }
+        kept .= kept.next;
+    }
+    out.push('}');
+    return true;
+}
+
+fn is_object(node: json::Node&) -> bool {
+    match node.val {
+        Obj o => true,
+        _ => false,
+    }
+}
+
 // --- the checks every value goes through ---------------------------------------------------------
 // `scope` is the dotted path of the object holding `key`, so a message names the key in full.
 

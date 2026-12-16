@@ -59,6 +59,36 @@ fn run() {
 
     let _, missing_err = tuning::read("src/tests/fixtures/no_such_tuning.json");
     harness::check("a missing file is refused", missing_err.len > 0);
+
+    overrides(valid);
+}
+
+// A partial override changes what it names and nothing else, and is refused naming what it gets wrong.
+fn overrides(valid: u8[:]) {
+    let base, _ = tuning::load(valid);
+    let t, err = tuning::load_overridden(valid, "{\"step_hz\": 240, \"vehicle\": {\"steering\": {\"hertz\": 4.0}}, \"gravity\": [0, -5, 0]}");
+    harness::check(str("tuning override: a partial override loads: ", err), err.len == 0);
+    harness::check("tuning override: what it names changes", t.step_hz == 240 && t.vehicle.steering.hertz == 4.0 && t.gravity.y == -5.0);
+    harness::check("tuning override: the rest of its objects stays",
+                   t.vehicle.steering.max_torque == base.vehicle.steering.max_torque && t.vehicle.start == base.vehicle.start
+                   && t.input.steer_seconds == base.input.steer_seconds);
+    let _, empty_err = tuning::load_overridden(valid, "{}");
+    harness::check("tuning override: an empty override loads", empty_err.len == 0);
+
+    refuses_override(valid, "an unknown key", "{\"vehicle\": {\"steering\": {\"hertzz\": 4.0}}}", "vehicle.steering.hertzz is not a known key");
+    refuses_override(valid, "an unknown top-level key", "{\"step\": 240}", "step is not a known key");
+    refuses_override(valid, "an object replaced by a number", "{\"vehicle\": 3}", "vehicle must be an object");
+    refuses_override(valid, "a bad value", "{\"vehicle\": {\"hold\": {\"hertz\": -1}}}", "vehicle.hold.hertz must be greater than 0");
+    refuses_override(valid, "a wrong type", "{\"input\": {\"steer_seconds\": \"fast\"}}", "input.steer_seconds must be a number");
+    refuses_override(valid, "not an object", "[1]", "tuning override: must be an object");
+    refuses_override(valid, "not JSON", "{", "tuning override: json:");
+    let _, missing_err = tuning::read_overridden(fixtures::TUNING_PATH, "src/tests/fixtures/no_such_override.json");
+    harness::check("tuning override: a missing override is refused naming it", missing_err == "tuning: cannot read src/tests/fixtures/no_such_override.json");
+}
+
+fn refuses_override(valid: u8[:], name: const u8[:], over: const u8[:], mentions: const u8[:]) {
+    let _, err = tuning::load_overridden(valid, over);
+    harness::check(str("tuning override: ", name, " is refused naming ", mentions, " (", err, ")"), find(err, mentions) >= 0);
 }
 
 fn refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {

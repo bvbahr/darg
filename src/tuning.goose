@@ -11,6 +11,7 @@ namespace tuning;
 import content;
 import exception;
 import json;
+import os;
 import wheel;
 
 type Name = u8[..64];
@@ -54,9 +55,28 @@ fn read(path: const u8[:]) -> Tuning, u8[] {
     return content::read<Tuning>("tuning", path, parse);
 }
 
+// Reads the file at `path` with the partial tuning at `override_path` laid over it (content::overridden),
+// and validates the result. No override is read where `override_path` is empty. The error is empty on
+// success.
+fn read_overridden(path: const u8[:], override_path: const u8[:]) -> Tuning, u8[] {
+    guard override_path.len > 0 else { return read(path); }
+    var base: u8[>..] = [];
+    guard read_file(path, base) else { return default<Tuning>(), str("tuning: cannot read ", path); }
+    var over: u8[>..] = [];
+    guard read_file(override_path, over) else { return default<Tuning>(), str("tuning: cannot read ", override_path); }
+    return load_overridden(base, over);
+}
+
 // Validates `text` as a tuning document. The error is empty on success.
 fn load(text: u8[:]) -> Tuning, u8[] {
     return content::load<Tuning>("tuning", text, parse);
+}
+
+// Validates `base` with the partial tuning `over` laid over it. The error is empty on success.
+fn load_overridden(base: u8[:], over: u8[:]) -> Tuning, u8[] {
+    let merged, err = content::overridden("tuning", base, over);
+    guard err.len == 0 else { return default<Tuning>(), err; }
+    return load(merged);
 }
 
 fn parse(root: json::Node&) -> Tuning {
