@@ -13,6 +13,8 @@ import tests.harness;
 import tests.input_tests;
 import tests.look_tests;
 import tests.pose_tests;
+import tests.carspec_tests;
+import tests.rest_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
 import tests.wheel_axis_tests;
@@ -24,5 +26,7 @@ fn main() {
     pose_tests::run();
     input_tests::run();
     wheel_axis_tests::run();
+    carspec_tests::run();
+    rest_tests::run();
     harness::finish();
 }

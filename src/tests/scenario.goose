@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// A scenario is a car on a ground in a world, driven by controls held from one time to the next and read
+// back as one sample per step. The tests above it state what must hold; this makes the world, steps it and
+// records it, and does no judging.
+
+namespace scenario;
+
+import car;
+import carspec;
+import frame;
+import math;
+import physics;
+import vec;
+import wheel;
+
+// How the world is made and stepped. Gravity is a magnitude, pulling down. The ground may be tilted about x
+// by `tilt` radians, rising ahead for a positive angle, with the car spawned in its frame.
+struct Config {
+    step:            f32  = 1.0 / 60.0,
+    sub_steps:       i64  = 4,
+    gravity:         f32  = 9.81,
+    ground_friction: f32  = 1.0,
+    friction_mixing: i32  = physics::MIX_MULTIPLY,
+    sleep:           bool = false,
+    continuous:      bool = true,
+    contact_hertz:   f32  = 30.0,
+    workers:         i32  = 1,
+    tilt:            f32  = 0.0,
+}
+
+struct Scenario {
+    config: Config,
+    world:  physics::World,
+    ground: physics::Body,
+    car:    car::Car,
+    tick:   i64,
+}
+
+// The ground's frame: the world's, turned about x so that a tilt rises ahead.
+fn ground_frame(config: Config) -> physics::Quat {
+    return physics::quat_axis_angle(frame::LEFT, -config.tilt);
+}
+
+// A car spawned at `position` in the ground's frame, on a ground whose top is y = 0 there, wheels
+// hanging `hang` below rest.
+fn create(spec: carspec::Spec, config: Config, position: float3, hang: f32) -> Scenario {
+    let world = physics::create_world(physics::WorldDef {
+        gravity:           float3 { 0.0, -config.gravity, 0.0 },
+        enable_sleep:      config.sleep,
+        enable_continuous: config.continuous,
+        contact_hertz:     config.contact_hertz,
+        friction_mixing:   config.friction_mixing,
+        workers:           config.workers,
+        ..
+    });
+    let at = ground_frame(config);
+    let ground = physics::create_body(world, physics::BodyDef {
+        position: physics::rotate(at, float3 { 0.0, -1.0, 300.0 }),
+        rotation: at,
+        ..
+    });
+    physics::create_box_shape(ground, physics::ShapeDef {
+        material: physics::SurfaceMaterial { friction: config.ground_friction, .. },
+        ..
+    }, float3 { 400.0, 1.0, 800.0 });
+    let car = car::create(world, spec, car::Spawn { position: physics::rotate(at, position), rotation: at, hang: hang });
+    return Scenario { config: config, world: world, ground: ground, car: car, tick: 0 };
+}
+
+fn destroy(s: Scenario&) {
+    physics::destroy(s.world);
+}
+
+// The car at the origin at its loaded rest, wheels just touching.
+fn at_rest(spec: carspec::Spec, config: Config) -> Scenario {
+    return create(spec, config, float3_0, 0.0);
+}
+
+// Whole steps over their length, so time never drifts.
+fn time(s: Scenario) -> f32 {
+    return s.tick * s.config.step;
+}
+
+// The length of a solver sub-step, which contact impulses are per.
+fn sub_step(s: Scenario) -> f32 {
+    return s.config.step / s.config.sub_steps;
+}
+
+// A static box in the world, flat on the ground unless turned.
+fn add_slab(s: Scenario, center: float3, half_extents: float3, friction: f32, rotation: physics::Quat) -> physics::Body {
+    let body = physics::create_body(s.world, physics::BodyDef { position: center, rotation: rotation, .. });
+    physics::create_box_shape(body, physics::ShapeDef {
+        material: physics::SurfaceMaterial { friction: friction, .. },
+        ..
+    }, half_extents);
+    return body;
+}
+
+fn step(s: Scenario&, controls: car::Controls) {
+    car::apply(s.car, controls);
+    physics::step(s.world, s.config.step, s.config.sub_steps);
+    s.tick++;
+}
+
+// One step's record: time, the chassis, and each wheel.
+struct Sample {
+    time:     f32,
+    at:       physics::Transform,
+    velocity: float3,
+    spin:     float3, // the chassis's angular velocity
+    wheels:   wheel::State[4],
+}
+
+fn sample(s: Scenario) -> Sample {
+    return Sample {
+        time:     time(s),
+        at:       physics::transform(s.car.chassis),
+        velocity: physics::linear_velocity(s.car.chassis),
+        spin:     physics::angular_velocity(s.car.chassis),
+        wheels:   car::read(s.car, sub_step(s)),
+    };
+}
+
+// Controls from `at` seconds until the next key.
+struct Key { at: f32, controls: car::Controls }
+
+fn controls_at(keys: Key[:], seconds: f32) -> car::Controls {
+    var held = car::COASTING;
+    for k in keys {
+        if k.at <= seconds { held = k.controls; }
+    }
+    return held;
+}
+
+// Steps for `seconds` under the keys and records every step, the starting state first.
+fn run(s: Scenario&, keys: Key[:], seconds: f32) -> Sample[>..] {
+    var trace: Sample[>..] = [];
+    trace.push(sample(s));
+    let steps = (seconds / s.config.step + 0.5) as i64;
+    for _ in steps {
+        step(s, controls_at(keys, time(s)));
+        trace.push(sample(s));
+    }
+    return trace;
+}
+
+// The same, with the controls held throughout.
+fn run_held(s: Scenario&, controls: car::Controls, seconds: f32) -> Sample[>..] {
+    return run(s, [Key { at: 0.0, controls: controls }], seconds);
+}
