@@ -11,4 +11,4 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ## Notes
-- pomar line: pomar cross-builds with zig cc (linux-arm64, macos-x64/arm64, windows-x64) and vendor/gl and vendor/sdl3 carry per-OS #library names; out of milestone 1 (D-DZYKDUKDU4SMWJHG: Linux only). The open part is Box3D and SDL3 per OS, and a CI job per OS.
+- pomar line: out of milestone 1 (D-DZYKDUKDU4SMWJHG: Linux only). pomar cross-builds with zig cc (linux-arm64, macos-x64/arm64, windows-x64), but that is no evidence the libraries exist for a target. vendor/sdl3 declares one `#library("SDL3")` for every OS; vendor/gl declares GL and dl on Linux, GLESv3 on Android and the OpenGL framework on macOS, and nothing for Windows. The open part is SDL3, GL and Box3D per OS, and a CI job per OS.
