@@ -22,7 +22,8 @@ fail() {
     exit 1
 }
 
-# The source must be the revision this checkout pins, whatever is already in the folder.
+# The source must be the revision this checkout pins, as pinned: whatever is already in the folder, the proof is
+# against what CI builds.
 ensure_pinned_source() {
     pinned=$(git -C "$repo" ls-files --stage physics/box3d | cut -d' ' -f2)
     [ -n "$pinned" ] || { echo "box3d.sh: physics/box3d is not a submodule of this checkout" >&2; exit 1; }
@@ -30,6 +31,10 @@ ensure_pinned_source() {
     have=$(git -C "$here/box3d" rev-parse HEAD)
     if [ "$have" != "$pinned" ]; then
         echo "box3d.sh: physics/box3d is at $have but this checkout pins $pinned; run: git submodule update --init physics/box3d" >&2
+        exit 1
+    fi
+    if [ -n "$(git -C "$here/box3d" status --porcelain --untracked-files=no)" ]; then
+        echo "box3d.sh: physics/box3d has modified files, and the proof is only of the pinned sources; run: git -C physics/box3d checkout -- ." >&2
         exit 1
     fi
 }
