@@ -16,10 +16,11 @@ let STEP_HZ              = 240
 let SUB_STEPS            = 8
 
 // A gear reaches the redline of 5200 revs a minute when the wheels spin at 5200 x 2 pi / 60 / (ratio x 3.5) radians a second:
-// 53.65 in the first gear (2.9), 81.89 in the second (1.9), 111.12 in the third (1.4). The gearbox changes up on the step
-// that first reads a spin beyond it, so the spin it read is a step's gain past the figure; the measured run gains 0.0005,
-// 0.004 and 0.01 rad/s, and the tolerance is five times the largest.
-let SHIFT_SPINS: [3]f32 = [53.65, 81.89, 111.12]
+// 53.65 in the first gear (2.9), 81.89 in the second (1.9), 111.13 in the third (1.4), each rounded to 0.01 (up to 0.005
+// off the exact 53.6494, 81.8861 and 111.1311). The gearbox changes up on the step that first reads a spin beyond the exact
+// figure, so the spin it read is a step's gain past it: the measured run reads 53.6495, 81.8861 and 111.1312, under 0.001
+// over. The tolerance of 0.05 is ten times the rounding and fifty times the gain.
+let SHIFT_SPINS: [3]f32 = [53.65, 81.89, 111.13]
 let SHIFT_SLACK: f32    = 0.05
 // The gear the measured run is in after 14 s, at 44.9 m/s.
 let MIN_FINAL_GEAR = 3
