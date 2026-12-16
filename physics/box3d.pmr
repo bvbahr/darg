@@ -383,11 +383,29 @@ fn density_is_supported(density: f32) -> bool {
     return (density >= 0.0) and (density <= MAX_DENSITY)
 }
 
+// Whether Box3D's mass of this hull at this density stays finite in f32, worked out as b3ComputeHullMass does: the mass
+// is density times volume, and the inertia about the body's origin is density times the central inertia plus the
+// volume times the squared distance of the centroid. A hull's own numbers can each be finite and still overflow once
+// scaled, so the scaled ones are what is checked, which holds whatever the hull's fields were changed to; a bound on
+// the volume and inertia of a hull inside MAX_SHAPE_SIZE would also hold for a hull made well, but leaves a changed
+// one to be caught by a second set of constants.
+fn hull_mass_is_finite(hull: *HullData, density: f32) -> bool {
+    let inertia = hull.central_inertia
+    let mass    = density * hull.volume
+    let c       = hull.center
+    let lever   = mass * ((c.x * c.x) + (c.y * c.y) + (c.z * c.z))
+    let entries = [inertia.cx.x, inertia.cx.y, inertia.cx.z, inertia.cy.x, inertia.cy.y, inertia.cy.z, inertia.cz.x, inertia.cz.y, inertia.cz.z]
+    for entry in entries {
+        if not math32::is_finite(density * entry) { return false }
+    }
+    return math32::is_finite(mass) and math32::is_finite(lever)
+}
+
 // The shape calls take a definition whose density is in 0 to MAX_DENSITY, a hull that `hull_is_supported` passes as it
 // is now, not as it was made (its fields are public), and a sphere of a radius and centre within
 // MAX_SHAPE_SIZE, and are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build.
 #alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
-    if not (density_is_supported(def.density) and hull_is_supported(hull)) {
+    if not (density_is_supported(def.density) and hull_is_supported(hull) and hull_mass_is_finite(hull, def.density)) {
         return none
     }
     return #alloc #unsafe raw_create_hull_shape(body, def, hull)

@@ -170,8 +170,9 @@ fn unsupported_sizes() -> [7]f32 {
 // ---- tampered hulls -------------------------------------------------------------------------------------------------------
 
 let TAMPERINGS = [
-    "infinite volume", "NaN area",     "infinite inner radius", "NaN centroid",                 "infinite inertia",         "a 1e8 box around the points",
-    "a vertex at 1e8", "a NaN vertex", "no vertices",           "points starting past the end", "more vertices than bytes",
+    "infinite volume",         "NaN area",                       "infinite inner radius",     "NaN centroid",                 "infinite inertia",         "a 1e8 box around the points",
+    "a vertex at 1e8",         "a NaN vertex",                   "no vertices",               "points starting past the end", "more vertices than bytes",
+    "a finite volume of 1e35", "a finite inertia entry of 1e35", "a finite centroid at 1e30",
 ]
 
 // A box hull made well and then changed in the way `case` of TAMPERINGS says.
@@ -189,6 +190,9 @@ fn tampered_box(case: int) -> BoxHull {
         8    => set hull.base.vertex_count = 0
         9    => set hull.base.point_offset = hull.base.byte_count
         10   => set hull.base.vertex_count = 100000
+        11   => set hull.base.volume = 1.0e35
+        12   => set hull.base.central_inertia.cy.z = 1.0e35
+        13   => set hull.base.center.x = 1.0e30
         else => panic("no tampering ${case}")
     }
     return hull
@@ -196,10 +200,12 @@ fn tampered_box(case: int) -> BoxHull {
 
 // A hull is a plain value, so one that was made well can be changed after: the shape call judges it as it is.
 #alloc fn test_a_hull_changed_after_it_was_made_is_refused() {
-    let world     = #alloc new_world(vecmath::ZERO3)
-    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
-    let shape_def = #unsafe default_shape_def()
-    let whole     = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    // At the greatest density, where a number that is finite alone overflows once scaled by it.
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    let whole             = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
     assert((#alloc create_hull_shape(body, &shape_def, &whole.base)) != none, "an untouched hull was refused")
     for case, what in TAMPERINGS {
         let hull = tampered_box(case)

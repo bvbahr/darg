@@ -52,6 +52,7 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 - shape calls are checked wrappers (density 0..MAX_DENSITY = 1e5 kg/m3, justified in the doc comment) over private raw externs; the cylinder post-check covers the centroid and every inertia entry; regression test at max size and max density and just over; src/sim/physics_world_test.pmr call sites lose #unsafe
 - MAX_SHAPE_SIZE bounds cylinder, sphere and box hull sizes and offsets (BoxHull.of_box, BoxHull.of_offset_box are checked wrappers over private raw calls); boundary tests; physics 25 passed, src 465 passed
 - create_hull_shape validates the hull as it stands (measures, centroid, inertia, box, every vertex, offsets inside byte count); tampered-hull test over 11 tamperings; physics 26 passed
+- create_hull_shape checks density times volume, the squared-centroid lever and each inertia entry finite, as b3ComputeHullMass scales them; tamperings of 1e35 volume, 1e35 inertia and 1e30 centroid refused at max density (verified failing without the check)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
