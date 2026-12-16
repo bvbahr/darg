@@ -25,8 +25,8 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 "Assumed from S1" predates that and is read against it.
 
 ## Next
-Screenshots of the course under xvfb, judged for scale, shading, depth fighting and colour. The butt-seam bump
-(Harvest) waits on the lead: it argues for building paved regions as one mesh, a change DESIGN did not foresee.
+The lead's call on the butt-seam bump (Harvest): it argues for building paved regions as one mesh, a change DESIGN
+did not foresee. The owner's look at the screenshots, then finalize.
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
@@ -47,6 +47,11 @@ Screenshots of the course under xvfb, judged for scale, shading, depth fighting 
   hold, g100 slides). A cube slid at 8 m/s stops within 0.5 % of v^2/(2 mu g) on dry, wet, loose, ice and dirt.
   `src/tests/target_tests.goose` times paths against hand values; `src/tests/sim_tests.goose` holds the kinematic
   body to its path after 600 steps and replays targets and a struck box exactly.
+- Screenshots under xvfb (lavapipe), `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/shots/`: the straight's start
+  (`01`), the jump complex (`02`, `03`), the rough lanes (`04`), the rollover rig (`05`) and the pace target 0.6 s
+  apart on the straight (`06-target-f500`, `06-target-f900`). Scale reads right against the 1 m grid and the 13 m
+  posts; faces shade by slope; no depth fighting between markers and paving; the far grid and grazing side faces
+  alias into moiré (backlog above).
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -62,7 +67,7 @@ Screenshots of the course under xvfb, judged for scale, shading, depth fighting 
 - [ ] learning: `goose check` treats every non-generic function as a root, so a content check that nothing calls yet (a throw outside any handler) fails the check; add a check with its first caller
 - [ ] learning: Goose string `match` patterns are not supported (integer constants only); name-to-enum lookups are if-chains
 - [ ] decision: the free camera is `free_camera` (S1's `camera` is the follow camera) and its tuning lives in `content/look.json` beside the follow camera's, with S1's `_degrees` key names; DESIGN said `content/tuning.json` and `_deg`, written before S1 split look from tuning
-- [ ] backlog: S1's 1 m grid shimmers into moiré on far surfaces (visible across the whole course from the overview camera); fade it with distance or mip it
+- [ ] backlog: S1's 1 m grid shimmers into moiré on far surfaces and on side faces seen edge-on (walls, kickers, the causeway); fade it with distance or mip it
 - [ ] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format
 - [ ] learning: Box3D throws a rolling wheel off a butt seam between two bodies: a 0.375 m sphere at 14 m/s rests a slop (5.7 mm) deep, meets the next body's top edge as a step, and is thrown 9.5 cm onto a lane, 28 cm across four lanes and 8 to 14 cm over two bare boxes; a 24-sided cylinder hull likewise. Two boxes, a baked compound of two hulls, two meshes and one mesh whose seam vertices are not shared all bump; only one mesh whose triangles share the seam's vertices rolls flat (0.15 mm). A profile's toe meeting a slab does not bump (0.4 mm). Measured by `src/tests/course_world_tests.goose` and `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose`
 - [ ] backlog: build each paved region as one triangle mesh with shared seam vertices and per-triangle materials, so a wheel crosses grip changes and tile seams without a bump; DESIGN's fallback (a compound of hulls) does not help. Affects the build stage, the drawing and W's wheel bodies; the seam test then holds butt seams to 3 mm
@@ -78,3 +83,4 @@ Screenshots of the course under xvfb, judged for scale, shading, depth fighting 
 - 2026-12-16 The course replaces S1's ground box: built into the world, drawn, its content shipped (written once by a throwaway script, hand-owned now)
 - 2026-12-16 Rebased on main after S1 merged; the free camera opens darg over the course, Tab switches to driving the box
 - 2026-12-16 The physics tests of DESIGN section 4; two buried rubble rocks raised; butt seams bump a wheel, measured and escalated
+- 2026-12-16 Screenshots of the start, jumps, rough lanes, rollover rig and a moving target, judged
