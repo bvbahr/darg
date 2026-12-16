@@ -285,7 +285,7 @@ fn is_within_budget(cost: *Cost) -> bool {
     #alloc bump_fixture::pins_its_miss_of_the_stop_at_speed(free, scenario_fixture::Mode.Judge, control, CONTROL_RIDGE_MISS_MOST, step_rate_fixture::RIDGE_LEAN_MOST)
 }
 
-// The pin holds only the miss it was found at, an overshoot of the 30 mm give by at most 35 mm: a car whose travel falls
+// The pin holds only the miss it was found at, travel more than 30 mm and at most 35 mm past the stroke's end: a car whose travel falls
 // 36 mm short of the stroke's end (no attainment at all, as at 240/8), one that goes exactly to the give (it meets W's bound),
 // and one that overshoots by 36 mm all fail it; 31.7 mm passes.
 fn test_the_pin_of_the_ridge_miss_holds_only_an_overshoot_of_the_give_up_to_its_cap() {

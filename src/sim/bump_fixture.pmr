@@ -332,7 +332,7 @@ fn judge_the_give(report: *mut scenario_fixture::Report, ride: HighRide) {
 // that overshoots by more than `miss_most`. W's bound itself is not loosened.
 fn judge_the_pinned_miss(report: *mut scenario_fixture::Report, past_the_stop: f32, miss_most: f32) {
     scenario_fixture::known_to_miss(mut report, "W6.2 W's bound on the stroke's end, from 5 mm short to the stop's give, the most any wheel's travel went past it, in metres", past_the_stop, -STOP_REACHED, STOP_OVERSHOOT)
-    scenario_fixture::within(mut report, "W6.2 the pinned miss is an overshoot of the give, by at most the figure found plus its margin, in metres", past_the_stop, STOP_OVERSHOOT, miss_most)
+    scenario_fixture::within(mut report, "W6.2 the pinned miss is more than the give and at most the figure found plus its margin past the stroke's end, in metres", past_the_stop, STOP_OVERSHOOT, miss_most)
 }
 
 // What the pin finds of a ridge whose travel went `past_the_stop` past the stroke's end, for a test of the pin itself.
