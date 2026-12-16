@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W8 next: landing from a drop (0.1, 0.5, 2.0 m; constraint hertz and sub-steps), then W9 to W12 in DESIGN's order.
+W9 next: the step-stability matrix (dt x sub-steps, determinism, 1 versus 4 workers), then W10 to W12 in DESIGN's order.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -65,6 +65,11 @@ W7 (grip change mid-corner), box car, 6.5 m/s and half a command:
 - On the 0.4 patch (limit 3.06 m/s2) the lateral acceleration is 1.04 of the limit, the peak yaw rate 1.12 of the steady one, roll 2.1 degrees, peak angular velocity 0.70 rad/s: no spin, no energy from nowhere. Side-slip 1 s after the car leaves it is 1.6 degrees (bound 5).
 - Switching the ground shape's friction to 0.4 at 1 s while the car rolls takes hold at once: 3.37 m/s2 after against 3.06 for the limit and 3.68 before; Box3D reads the shape's friction each step, not the one a contact was made with. The proving ground may change materials at run time.
 
+W8 (landing), box car, drops of 0.1, 0.5, 2.0 m x constraint 30, 60, 120 Hz x sub-steps 2, 4, 8:
+- Every run is finite, never rises past 0.21 of the fall's speed (no energy added), settles within 1.2 mm of static height and 0.003 m/s in 4 s, pitch and roll under 0.01 degrees, joint separation under 0.1 mm at the end.
+- 0.1 and 0.5 m: tub clearance 0.23 to 0.30 m, the stop never reached (travel 0.12 to 0.18 m under its limit), peak joint separation 0.3 mm. 2.0 m: tub clearance 0.10 to 0.13 m, travel 2 cm under the stop (0.0026 m over it at 8 sub-steps).
+- Constraint hertz 30, 60 and 120 give identical results to the digit; only sub-steps matter. The design's no-sink bound of 5 cm fails at 2 m with 8 or 16 sub-steps (7.9 and 7.6 cm, against 0.8 cm at 4 and 2.5 cm at 2): more sub-steps are worse for a fast landing, and contact_hertz from 30 to 240 changes nothing.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -94,6 +99,7 @@ W7 (grip change mid-corner), box car, 6.5 m/s and half a command:
 - [ ] learning: a wheel joint is pulled 0.16 to 0.20 m off its line when a wheel is struck at 15 m/s by a 0.2 m ridge, whatever the constraint hertz; the soft hold is capped by the sub-step rate, so only sub-steps or speed limits protect it (W8, W9).
 - [ ] learning: a shape's friction can be changed while a car is on it (set_friction): the next step's contacts use the new value, so the proving ground may switch materials at run time.
 - [ ] learning: at 61% of its friction limit the box car corners 23% short of the kinematic bicycle (W7), against 4% short at 36% (W5): the joint-wheel car understeers progressively before the limit, which is a grip curve the design did not ask for and S5a may keep.
+- [ ] learning: a joint's constraint hertz has no effect on the box car's landings between 30 and 120 Hz; sub-steps do, and 8 sub-steps sink the tyres 7.9 cm into the ground at 6.3 m/s where 4 sink 0.8 cm. Keep 4 sub-steps at 60 Hz; do not tune towards more.
 
 ## Log
 - 2026-12-16 initialized
@@ -107,3 +113,4 @@ W7 (grip change mid-corner), box car, 6.5 m/s and half a command:
 - 2026-12-16 W5 passes with two departures from DESIGN: the limit turn's window moves to [1, 2] s and its speed-loss bound is recorded as a finding
 - 2026-12-16 W6 passes with its bounds revised where the design's predictions did not hold; findings recorded
 - 2026-12-16 W7 passes: a patch takes the car wide by its limit with no spin; the material switch takes hold; the approach corner is a finding
+- 2026-12-16 W8 passes at the default sub-steps; the 8 and 16 sub-step landings from 2 m sink the tyre past 5 cm, recorded as a finding
