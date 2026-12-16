@@ -17,8 +17,18 @@ import std::math;
 
 // Areas summed over a few hundred f32 triangles of up to 100 m: a millionth of the area.
 const float AREA_SHARE = 0.000001f;
+// Volumes summed in double from coordinates of f32: ten times that.
+const double VOLUME_SHARE = 0.00001;
 // A face this close to level is a top or a bottom.
 const float LEVEL = 0.9999f;
+
+// The shipped course's regions as its slabs make them (the walls, the run-up with the lanes, the pad, and the roll's three),
+// and the elements in them: a change to the course that changes these changes this on purpose.
+const sz SHIPPED_REGIONS = 4;
+const String SHIPPED_MEMBERS = "wall_south wall_north wall_west wall_east runup lane_dry lane_wet lane_loose lane_ice gravel_trap pad_west pad_wet_stripe pad_middle pad_south pad_ice_patch pad_north pad_east roll_lead_in roll_ice_lane roll_run_out ";
+
+// The file of the ramps fixture's elements.
+const String RAMPS_FILE = "ramps_slabs.json";
 
 // The lane kicker as the lanes fixture writes it: a profile of the lanes' thickness, standing against the dry lane's end.
 const String LANE_KICKER_POINTS = "[[-6.0, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]]";
@@ -46,22 +56,33 @@ fn void paved(fixtures::CourseTexts texts, course::Course* loaded, paving::Pavin
 	assert(paving::pave(loaded, paving, &refusal), "paving: %s", refusal.message());
 }
 
-// `texts` read, which must load, and paved, which must be refused, with a message that mentions `mentions`.
-fn void refuses(String name, fixtures::CourseTexts texts, String mentions)
+// `texts` read, which must load, and paved into a paving that holds another course's regions, which must be refused as the
+// record `id` of the file `file`, for the reason `cause` (as the start of what the message says), and leave the paving
+// empty.
+fn void refuses(String name, fixtures::CourseTexts texts, String file, String id, String cause)
 {
+	course::Course earlier;
+	defer earlier.free();
 	course::Course loaded;
 	defer loaded.free();
 	paving::Paving paving;
 	defer paving.free();
+	paved(fixtures::lanes_course_texts(), &earlier, &paving);
+	assert(paving.regions.len() > 0, "%s: the course paved before has no region", name);
 	fixtures::read_course(texts, &loaded);
 	content::Refusal refusal;
 	assert(!paving::pave(&loaded, &paving, &refusal), "%s: the course paved", name);
-	assert(refusal.message().contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, refusal.message(), mentions);
-	assert(paving.regions.len() == 0 && paving.vertices.len() == 0, "%s: a refused course is left with a paving", name);
+	String message = refusal.message();
+	String where = string::tformat("course: %s: ", file);
+	String what = string::tformat("\"%s\": %s", id, cause);
+	assert(message.starts_with(where) && message.contains(what), "%s: refused with '%s', not as '%s...%s'", name, message, where, what);
+	assert(paving.regions.len() == 0 && paving.members.len() == 0 && paving.region_of.len() == 0 && paving.vertices.len() == 0 && paving.triangles.len() == 0
+		&& paving.materials.len() == 0, "%s: a refused course leaves a paving behind", name);
 }
 
-// `texts` paved, with every region closed.
-fn void joins_closed(String name, fixtures::CourseTexts texts)
+// `texts` paved, with every region closed and in one piece, and exactly the elements `expected` (each followed by a space)
+// in a region.
+fn void joins_closed(String name, fixtures::CourseTexts texts, String expected)
 {
 	course::Course loaded;
 	defer loaded.free();
@@ -70,6 +91,52 @@ fn void joins_closed(String name, fixtures::CourseTexts texts)
 	paved(texts, &loaded, &paving);
 	String open = open_edge(&loaded, &paving);
 	assert(open.len == 0, "%s: the mesh is open at %s", name, open);
+	assert(members(&loaded, &paving) == expected, "%s: paved %s, not %s", name, members(&loaded, &paving), expected);
+	foreach (region : paving.regions) assert(pieces(&paving, region) == 1, "%s: a region is %d pieces", name, pieces(&paving, region));
+}
+
+// How many pieces the region's triangles make, joined where they share a vertex.
+fn sz pieces(paving::Paving* paving, paving::Region region)
+{
+	sz[] group = mem::talloc_array(sz, (sz)region.vertex_count);
+	foreach (i, &g : group) *g = (sz)i;
+	foreach (t : paving.triangles_of(region))
+	{
+		for (sz k = 1; k < 3; k++)
+		{
+			sz a = root_of(group, (sz)paving_mesh::corner(t, 0));
+			sz b = root_of(group, (sz)paving_mesh::corner(t, k));
+			group[math::max(a, b)] = math::min(a, b);
+		}
+	}
+	sz count = 0;
+	foreach (i, g : group)
+	{
+		if (root_of(group, (sz)i) == (sz)i) count++;
+	}
+	return count;
+}
+
+fn sz root_of(sz[] group, sz i)
+{
+	sz r = i;
+	while (group[r] != r) r = group[r];
+	return r;
+}
+
+// The volume the region's triangles enclose, positive where they face out, summed in double.
+fn double enclosed_volume(paving::Paving* paving, paving::Region region)
+{
+	frame::Vec3[] corners = paving.vertices_of(region);
+	double total = 0.0;
+	foreach (t : paving.triangles_of(region))
+	{
+		double[<3>] a = (double[<3>])corners[t.x];
+		double[<3>] b = (double[<3>])corners[t.y];
+		double[<3>] c = (double[<3>])corners[t.z];
+		total += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+	}
+	return total;
 }
 
 // The ids of the elements in any region, each followed by a space.
@@ -146,8 +213,8 @@ fn float[<2>] level_faces_of_solid(frame::Vec3[] corners)
 	return areas;
 }
 
-// Every region is closed, wound one way and has no vertex on another triangle's edge, and its tops and its bottoms each
-// add up to its slabs'.
+// Every region is closed, in one piece and wound to face out, and its tops and its bottoms each add up to its slabs', and
+// its volume to its slabs' (a joined profile adds to it).
 fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Paving* paving)
 {
 	String open = open_edge(loaded, paving);
@@ -156,19 +223,23 @@ fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Pa
 	{
 		String first = loaded.elements.get_ref((sz)paving.members_of(region)[0]).id.str();
 		frame::Vec3[] corners = paving.vertices_of(region);
+		assert(pieces(paving, region) == 1, "%s: the region of %s is %d pieces, whose seams share no vertices", name, first, pieces(paving, region));
+		double volume = 0.0;
+		bool profiled = false;
 		// Each slab's top as its volume over its height in the world, whichever way it is turned.
-		float written = 0.0f;
+		double written = 0.0;
 		// A joined profile adds its own level faces, and not to the slabs' sums.
-		float extra_tops = 0.0f;
-		float extra_bottoms = 0.0f;
+		double extra_tops = 0.0;
+		double extra_bottoms = 0.0;
 		foreach (member : paving.members_of(region))
 		{
 			course::Element* e = loaded.elements.get_ref((sz)member);
 			if (e.shape.kind == PROFILE)
 			{
 				float[<2>] levels = level_faces_of_solid(paving_geometry::solid(loaded, e));
-				extra_tops += levels.x;
-				extra_bottoms += levels.y;
+				extra_tops += (double)levels.x;
+				extra_bottoms += (double)levels.y;
+				profiled = true;
 				continue;
 			}
 			frame::Vec3 h;
@@ -181,21 +252,29 @@ fn void regions_are_closed_slabs(String name, course::Course* loaded, paving::Pa
 				high = math::max(high, y);
 				low = math::min(low, y);
 			}
-			written += 8.0f * h.x * h.y * h.z / (high - low);
+			written += (double)(8.0f * h.x * h.y * h.z / (high - low));
+			volume += 8.0 * (double)h.x * (double)h.y * (double)h.z;
 		}
-		float tops = 0.0f;
-		float bottoms = 0.0f;
+		double tops = 0.0;
+		double bottoms = 0.0;
 		foreach (t : paving.triangles_of(region))
 		{
 			frame::Vec3 n = (corners[t.y] - corners[t.x]).cross(corners[t.z] - corners[t.x]);
-			if (n.y >= LEVEL * n.length()) tops += n.length() / 2.0f;
-			if (-n.y >= LEVEL * n.length()) bottoms += n.length() / 2.0f;
+			if (n.y >= LEVEL * n.length()) tops += (double)(n.length() / 2.0f);
+			if (-n.y >= LEVEL * n.length()) bottoms += (double)(n.length() / 2.0f);
 		}
 		assert(math::abs(
 			tops - written - extra_tops
 		) <= AREA_SHARE * written && math::abs(
 			bottoms - written - extra_bottoms
 		) <= AREA_SHARE * written, "%s: the region of %s has tops %g m2 and bottoms %g m2, not %g m2", name, first, tops, bottoms, written);
+		// Wound to face out, the triangles enclose the slabs' volume, and a joined profile's on top of it.
+		double enclosed = enclosed_volume(paving, region);
+		assert(profiled
+			? enclosed > volume
+			: math::abs(
+				enclosed - volume
+			) <= VOLUME_SHARE * volume, "%s: the region of %s encloses %g m3 where its slabs have %g m3: it is wound inside out or open to the outside", name, first, enclosed, volume);
 	}
 }
 
@@ -285,17 +364,17 @@ fn void the_shipped_course_paves() @test
 		paving::Paving paving;
 		defer paving.free();
 		paved(fixtures::shipped_course_texts(), &loaded, &paving);
-		assert(paving.regions.len() > 0, "the shipped course has no paved region");
+		assert(paving.regions.len() == SHIPPED_REGIONS && members(&loaded, &paving) == SHIPPED_MEMBERS, "the shipped course's regions: %d, of %s", paving.regions.len(), members(&loaded, &paving));
 		regions_are_closed_slabs("the shipped course", &loaded, &paving);
 	};
 }
 
 // --- how a profile is joined or refused -------------------------------------------------------------------------------
 
-// The lanes fixture with the lane kicker's shape and position replaced by `to`, refused with a message naming `mentions`.
-fn void refuses_kicker(String name, String to, String mentions)
+// The lanes fixture with the lane kicker's shape and position replaced by `to`, refused as the record `id` for `cause`.
+fn void refuses_kicker(String name, String to, String id, String cause)
 {
-	refuses(name, fixtures::lanes_course_texts().mutated("lanes.json", kicker("2.0", LANE_KICKER_POINTS, "8.0"), to), mentions);
+	refuses(name, fixtures::lanes_course_texts().mutated("lanes.json", kicker("2.0", LANE_KICKER_POINTS, "8.0"), to), "lanes.json", id, cause);
 }
 
 // The lane kicker, as written, is joined into the lane's region; written another way it is refused, rather than left a
@@ -307,15 +386,39 @@ fn void a_profile_flush_against_a_region_is_joined_and_any_other_contact_refused
 		refuses_kicker(
 			"a profile's face is not as thick as the region",
 			kicker("2.0", "[[-6.0, -0.38], [0.0, -0.38], [0.0, 1.02], [-6.0, 0.02]]", "8.0"),
-			"reaches -0.38 m, but the slab's bottom is at -0.48"
+			"lane_kicker",
+			"its face at the top of \"lane_dry\" reaches -0.38 m, but the slab's bottom is at -0.48"
 		);
-		refuses_kicker("a profile's toe has no vertical face", kicker("2.0", "[[-5.5, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]]", "8.0"), "has no vertical face under it");
-		refuses_kicker("a pointed profile's toe, its lowest vertex, is on the region's edge", kicker("2.0", "[[-6.0, 0.02], [0.0, 0.02], [0.0, 1.02]]", "8.0"), "has no vertical face under it");
-		refuses_kicker("a profile's face hangs over the region's edge", kicker("2.0", LANE_KICKER_POINTS, "9.5"), "only 1.5 m of it stands against the region's edge");
+		refuses_kicker(
+			"a profile's toe has no vertical face",
+			kicker("2.0", "[[-5.5, -0.48], [0.0, -0.48], [0.0, 1.02], [-6.0, 0.02]]", "8.0"),
+			"lane_kicker",
+			"its edge at the top of \"lane_dry\" has no vertical face under it"
+		);
+		refuses_kicker(
+			"a pointed profile's toe, its lowest vertex, is on the region's edge",
+			kicker("2.0", "[[-6.0, 0.02], [0.0, 0.02], [0.0, 1.02]]", "8.0"),
+			"lane_kicker",
+			"its edge at the top of \"lane_dry\" has no vertical face under it"
+		);
+		refuses_kicker(
+			"a profile's face hangs over the region's edge",
+			kicker("2.0", LANE_KICKER_POINTS, "9.5"),
+			"lane_kicker",
+			"its face at the top of a paved region is 2 m along, but only 1.5 m of it stands against the region's edge"
+		);
 		// From the lane's end to the approach slab of the other kicker, which is no region's.
-		refuses_kicker("a profile's toe spans a region and a slab of none", kicker("7.0", LANE_KICKER_POINTS, "11.5"), "meets a paved region and a slab of none");
+		refuses_kicker("a profile's toe spans a region and a slab of none", kicker("7.0", LANE_KICKER_POINTS, "11.5"), "lane_kicker", "its edge meets a paved region and a slab of none");
 		String twin = string::tformat("%s },\n    { \"id\": \"twin\", \"material\": \"dry\",\n      %s", kicker("2.0", LANE_KICKER_POINTS, "7.0"), kicker("2.0", LANE_KICKER_POINTS, "9.0"));
-		refuses_kicker("two profiles side by side along one lane edge", twin, "touches profile \"lane_kicker\"");
+		refuses_kicker("two profiles side by side along one lane edge", twin, "twin", "touches profile \"lane_kicker\"");
+		// Raised 0.01 m, the kicker's face still touches the lane's end but no vertex of it is at the lane's height: it finds
+		// no toe, and is refused for what it touches.
+		refuses_kicker(
+			"a profile raised off the lane's height, its face against the lane's end",
+			string::tformat("\"shape\": { \"kind\": \"profile\", \"width\": 2.0, \"points\": %s },\n      \"position\": [8.0, 0.01, 46.0]", LANE_KICKER_POINTS),
+			"lane_kicker",
+			"touches slab \"lane_dry\" of a paved region without standing flush against its edge"
+		);
 	};
 }
 
@@ -362,7 +465,8 @@ fn void a_profile_that_meets_two_regions_is_refused() @test
 	{
 		// The rise cut down to a plain bar of 3 m, and two slabs after it.
 		String bridge = "\"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.0], [0.0, 0.0]] },\n      \"position\": [1.9, 0.0, 10.0] },\n    { \"id\": \"far_a\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.5] },\n      \"position\": [2.0, -0.25, 15.5] },\n    { \"id\": \"far_b\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.5] },\n      \"position\": [6.0, -0.25, 15.5]";
-		refuses("a profile with contacts at both ends in two regions", fixtures::ramps_course_texts().mutated("ramps_slabs.json", RISE_AS_WRITTEN, bridge), "meets two paved regions");
+		refuses("a profile with contacts at both ends in two regions", fixtures::ramps_course_texts()
+			.mutated("ramps_slabs.json", RISE_AS_WRITTEN, bridge), "ramps_slabs.json", "corner_rise", "meets two paved regions");
 	};
 }
 
@@ -374,11 +478,15 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 		refuses(
 			"a rise as wide as its slab, touching the next slab along a line",
 			ramps_with(ramps_scene(west_slab(), east_slab(), "", "4.0", RISE_POINTS, "[2.0, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
 			"touches slab \"east\" of its paved region beside its toe"
 		);
 		refuses(
 			"a rise beside a slab that runs along it",
 			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 8.0]", "[6.0, -0.25, 8.0]"), "", "4.0", RISE_POINTS, "[2.0, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
 			"touches slab \"east\" of its paved region beside its toe"
 		);
 		// Slabs after the rise's far end: the one at the end meets the rise along a vertical edge, where a wall of the slab
@@ -388,6 +496,8 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 		refuses(
 			"a rise whose far end meets a slab's vertical edge",
 			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n%s,\n", strip, cap), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
 			"touches slab \"cap\" of its paved region beside its toe"
 		);
 		String beyond = box_element("beyond", "[1.0, 0.25, 1.0]", "[3.0, -0.25, 13.0]");
@@ -395,19 +505,58 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 		refuses(
 			"a joined profile through a slab of its region it shares no face with",
 			ramps_with(ramps_scene(west_slab(), east_long, string::tformat("%s,\n", beyond), "2.0", "[[0.0, -0.5], [6.0, -0.3], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
 			"overlaps slab \"beyond\" of its paved region"
 		);
-		// East 0.08 mm out of the west slab's line, so that their corners at the toe are 0.113 mm apart and do not weld: the
-		// walls under the toe are two chains, and no face can be closed against them.
+		// East 0.08 mm out of the west slab's line, so that their corners at the seam are 0.113 mm apart and do not weld: they
+		// would stand as two closed solids side by side, with or without a toe over them.
+		String shifted_east = box_element("east", "[2.0, 0.25, 5.00004]", "[6.00008, -0.25, 5.00004]");
 		refuses(
 			"a toe over two slabs whose corners at it do not weld",
-			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 5.00004]", "[6.00008, -0.25, 5.00004]"), "", "8.0", RISE_POINTS, "[4.0, 0.0, 10.0]")),
-			"its toe's slabs do not meet end to end"
+			ramps_with(ramps_scene(west_slab(), shifted_east, "", "8.0", RISE_POINTS, "[4.0, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"west",
+			"meets \"east\" edge to edge, but its corners there are further than"
+		);
+		refuses(
+			"two slabs whose corners at their seam do not weld, with no profile over them",
+			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 5.0]", "[6.00008, -0.25, 5.00008]"), "", "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"west",
+			"meets \"east\" edge to edge, but its corners there are further than"
+		);
+		refuses(
+			"two slabs that overlap at the height of their tops",
+			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 5.0]", "[5.0, -0.25, 5.0]"), "", "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"west",
+			"overlaps element \"east\" at the height of its top"
+		);
+		refuses(
+			"two slabs that meet edge to edge with unequal bottoms",
+			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.3, 5.0]", "[6.0, -0.3, 5.0]"), "", "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"west",
+			"meets element \"east\" edge to edge at its top, but its bottom is at"
+		);
+		// The rise's far wall at z = 16 stands against two slabs of one region, with no vertex of the rise at their height
+		// there: it finds no toe, and is refused for what it touches.
+		String far_a = box_element("far_a", "[2.0, 0.25, 2.0]", "[2.0, -0.25, 18.0]");
+		String far_b = box_element("far_b", "[2.0, 0.25, 2.0]", "[6.0, -0.25, 18.0]");
+		refuses(
+			"a joined profile's wall against another region",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n%s,\n", far_a, far_b), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"far_a\" of a paved region without standing flush against its edge"
 		);
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",
 			ramps_with(ramps_scene(west_a_hair_long, east_slab(), "", "4.0", RISE_POINTS, "[6.0, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
 			"touches slab \"west\" of its paved region beside its toe"
 		);
 	};
@@ -421,17 +570,30 @@ fn void a_toe_over_slabs_a_hair_off_is_joined_closed() @test
 		// The toe's slabs meet it a hair off: west runs 0.09 mm past it, with a bottom 0.09 mm up.
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		String wide_rise = "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]";
-		joins_closed("a toe over a slab that is 0.09 mm off the next one's end and bottom", ramps_with(ramps_scene(west_a_hair_long, east_slab(), "", "4.5", wide_rise, "[5.75, 0.0, 10.0]")));
+		joins_closed(
+			"a toe over a slab that is 0.09 mm off the next one's end and bottom",
+			ramps_with(ramps_scene(west_a_hair_long, east_slab(), "", "4.5", wide_rise, "[5.75, 0.0, 10.0]")),
+			"west east corner_rise descent "
+		);
 		// A toe over three slabs, each a hair off its neighbours, and one ending on a slab's corner.
 		String third = box_element("far", "[2.0, 0.249975, 5.000025]", "[10.0, -0.249975, 5.000025]");
-		joins_closed("a toe over three slabs each a hair off the next", ramps_with(ramps_scene(west_a_hair_long, east_slab(), string::tformat("%s,\n", third), "12.0", wide_rise, "[6.0, 0.0, 10.0]")));
+		joins_closed(
+			"a toe over three slabs each a hair off the next",
+			ramps_with(ramps_scene(west_a_hair_long, east_slab(), string::tformat("%s,\n", third), "12.0", wide_rise, "[6.0, 0.0, 10.0]")),
+			"west east far corner_rise descent "
+		);
 		// The middle slab of three a hair long and high: its bottom vertex at the toe is 0.127 mm off the straight edge
 		// between the toe's ends, which a search by distance would miss.
 		String middle = box_element("east", "[2.0, 0.249955, 5.000045]", "[6.0, -0.249955, 5.000045]");
 		String far = box_element("far", "[2.0, 0.25, 5.0]", "[10.0, -0.25, 5.0]");
-		joins_closed("a toe over three slabs, the middle one a hair long and high", ramps_with(ramps_scene(west_slab(), middle, string::tformat("%s,\n", far), "12.0", wide_rise, "[6.0, 0.0, 10.0]")));
+		joins_closed(
+			"a toe over three slabs, the middle one a hair long and high",
+			ramps_with(ramps_scene(west_slab(), middle, string::tformat("%s,\n", far), "12.0", wide_rise, "[6.0, 0.0, 10.0]")),
+			"west east far corner_rise descent "
+		);
 		// The rise moved 0.08 mm out and its bottom 0.08 mm up still joins, and the mesh still closes over it.
-		joins_closed("a rise moved 0.08 mm out and its bottom 0.08 mm up", fixtures::ramps_course_texts().mutated("ramps_slabs.json", RISE_AS_WRITTEN, RISE_OFF_BY_A_HAIR));
+		joins_closed("a rise moved 0.08 mm out and its bottom 0.08 mm up", fixtures::ramps_course_texts()
+			.mutated("ramps_slabs.json", RISE_AS_WRITTEN, RISE_OFF_BY_A_HAIR), "west east corner_rise descent ");
 	};
 }
 
@@ -478,5 +640,43 @@ fn void a_paving_is_replaced_by_the_next_and_emptied_by_a_refusal() @test
 		paved(fixtures::ring_course_texts(), &ring, &paving);
 		assert(paving.regions.len() == 1 && paving.members.len() == 7 && lane_members != 7, "a paving kept what an earlier course left: %d regions", paving.regions.len());
 		assert(paving.region_of.len() == ring.elements.len(), "a paving's region_of is not one entry per element");
+		// A refused course empties it (`refuses` pave into one that holds the lanes').
+		refuses(
+			"a course refused into a paving that holds the ring's",
+			ramps_with(ramps_scene(west_slab(), box_element("east", "[2.0, 0.25, 5.0]", "[5.0, -0.25, 5.0]"), "", "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"west",
+			"overlaps element \"east\""
+		);
+	};
+}
+
+// --- a course of many profiles ----------------------------------------------------------------------------------------
+
+// A strip of `count` tiles, each with a profile standing against its end: every one a joint, and every pair of them
+// compared by the checks.
+fn String strip_of_tiles(
+	String count
+) => string::tformat(
+	"{\n  \"materials\": [ { \"id\": \"dry\", \"friction\": 0.9, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.4, 0.4, 0.4] } ],\n  \"elements\": [\n    { \"id\": \"tile\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 0.25, 1.0] },\n      \"position\": [1.0, -0.25, 1.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } },\n    { \"id\": \"bump\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"profile\", \"width\": 1.8, \"points\": [[0.0, -0.5], [3.0, -0.5], [3.0, 0.5], [0.0, 0.0]] },\n      \"position\": [1.0, 0.0, 2.0], \"repeat\": { \"count\": %s, \"step\": [2.0, 0.0, 0.0] } }\n  ],\n  \"markers\": [],\n  \"starts\": [ { \"id\": \"first\", \"note\": \"on the first tile\", \"position\": [1.0, 0.0, 1.0], \"yaw_deg\": 0.0, \"speed\": 0.0 } ],\n  \"targets\": []\n}\n",
+	count,
+	count
+);
+
+// The most a course may repeat a record, with a profile on each: the checks compare them pair by pair in scratch of one
+// comparison's size, whatever their number.
+fn void a_course_of_many_profiles_is_paved() @test
+{
+	@pool()
+	{
+		course::Course loaded;
+		defer loaded.free();
+		paving::Paving paving;
+		defer paving.free();
+		paved(fixtures::ramps_course_texts().rewritten(RAMPS_FILE, strip_of_tiles("150")), &loaded, &paving);
+		assert(paving.regions.len() == 1 && paving.regions[0].member_count == 300, "the strip's regions: %d", paving.regions.len());
+		// Not the areas, which f32 positions out to 300 m do not give to a millionth.
+		assert(open_edge(&loaded, &paving).len == 0, "the strip of tiles is open");
+		assert(pieces(&paving, paving.regions[0]) == 1 && enclosed_volume(&paving, paving.regions[0]) > 0.0, "the strip of tiles is in pieces or wound inside out");
 	};
 }

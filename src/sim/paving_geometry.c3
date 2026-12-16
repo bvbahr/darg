@@ -98,34 +98,48 @@ fn float[<2>] extent(frame::Vec3[] points, frame::Vec3 axis)
 // of edge directions separates them.
 fn bool separated(frame::Vec3[] a, frame::Vec3[] b, float margin)
 {
-	sz na = (sz)a.len / 2;
-	sz nb = (sz)b.len / 2;
-	List{frame::Vec3} directions_a;
-	List{frame::Vec3} directions_b;
-	List{frame::Vec3} axes;
-	directions_a.tinit();
-	directions_b.tinit();
-	axes.tinit();
-	directions_a.push(a[na] - a[0]);
-	directions_b.push(b[nb] - b[0]);
-	for (sz k = 0; k < na; k++) directions_a.push(a[(k + 1) % na] - a[k]);
-	for (sz k = 0; k < nb; k++) directions_b.push(b[(k + 1) % nb] - b[k]);
-	foreach (d : directions_a)
+	// Each axis is tested as it is made, and only the two short lists of directions are kept, in a pool of this
+	// comparison's own, so a course of many pairs holds no more scratch than one.
+	@pool()
 	{
-		foreach (f : directions_b) axes.push(d.cross(f));
-		foreach (f : directions_a) axes.push(d.cross(f));
-	}
-	foreach (d : directions_b)
-	{
-		foreach (f : directions_b) axes.push(d.cross(f));
-	}
-	foreach (axis : axes)
-	{
-		if (!(axis.length() > SAME_POINT * SAME_POINT)) continue;
-		frame::Vec3 unit = axis / axis.length();
-		float[<2>] ra = extent(a, unit);
-		float[<2>] rb = extent(b, unit);
-		if (ra.x > rb.y + margin || rb.x > ra.y + margin) return true;
-	}
+		sz na = (sz)a.len / 2;
+		sz nb = (sz)b.len / 2;
+		List{frame::Vec3} directions_a;
+		List{frame::Vec3} directions_b;
+		directions_a.tinit();
+		directions_b.tinit();
+		directions_a.push(a[na] - a[0]);
+		directions_b.push(b[nb] - b[0]);
+		for (sz k = 0; k < na; k++) directions_a.push(a[(k + 1) % na] - a[k]);
+		for (sz k = 0; k < nb; k++) directions_b.push(b[(k + 1) % nb] - b[k]);
+		foreach (d : directions_a)
+		{
+			foreach (f : directions_b)
+			{
+				if (apart_along(a, b, d.cross(f), margin)) return true;
+			}
+			foreach (f : directions_a)
+			{
+				if (apart_along(a, b, d.cross(f), margin)) return true;
+			}
+		}
+		foreach (d : directions_b)
+		{
+			foreach (f : directions_b)
+			{
+				if (apart_along(a, b, d.cross(f), margin)) return true;
+			}
+		}
+	};
 	return false;
+}
+
+// The two solids' ranges along `axis` (any length, none if it is nearly zero) are apart by more than `margin`.
+fn bool apart_along(frame::Vec3[] a, frame::Vec3[] b, frame::Vec3 axis, float margin)
+{
+	if (!(axis.length() > SAME_POINT * SAME_POINT)) return false;
+	frame::Vec3 unit = axis / axis.length();
+	float[<2>] ra = extent(a, unit);
+	float[<2>] rb = extent(b, unit);
+	return ra.x > rb.y + margin || rb.x > ra.y + margin;
 }

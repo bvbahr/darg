@@ -126,6 +126,7 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 	}
 	Outlines outlines = outline_slabs(mesh, members, corners.array_view());
 	keep_pinches_apart(mesh, &outlines);
+	keep_seams_whole(slabs, members, &outlines, mesh)!;
 	List{Wall} walls;
 	walls.tinit();
 	foreach (m, &s : members)
@@ -241,6 +242,48 @@ fn bool is_seam(Outlines* outlines, sz m, int a, int b)
 		{
 			if (v == b && ring[(k + 1) % ring.len] == a) return true;
 		}
+	}
+	return false;
+}
+
+// Every edge of a slab's outline that runs along the top edge of another slab of the region is a seam: the other slab's
+// outline runs back along it between the same vertices. Slabs whose edges meet within SAME_POINT but whose corners there
+// are further apart than that would otherwise stand as two closed shells that touch and share nothing, each keeping the
+// wall that faces the other, and the closure check would accept both. Refused by name, never closed by tolerance.
+fn void? keep_seams_whole(Slabs* slabs, Slab[] members, Outlines* outlines, Mesh* mesh)
+{
+	foreach (m, &slab : members)
+	{
+		int[] ring = outlines.ring((sz)m);
+		foreach (k, a : ring)
+		{
+			int b = ring[(k + 1) % ring.len];
+			frame::Vec3 middle = (mesh.vertices[a] + mesh.vertices[b]) / 2.0f;
+			foreach (n, &other : members)
+			{
+				if ((sz)n == (sz)m || !runs_along_top_edge(other, middle)) continue;
+				if (is_seam(outlines, (sz)m, a, b)) continue;
+				return slabs.refuse_element(
+					slab.element,
+					"meets \"%s\" edge to edge, but its corners there are further than %g m from that one's, so no seam joins them: they would stand as two closed solids side by side",
+					slabs.id_of(other.element),
+					paving_geometry::SAME_POINT
+				)~;
+			}
+		}
+	}
+}
+
+// The point `p` is on one of the slab's top edges, strictly between its ends.
+fn bool runs_along_top_edge(Slab* slab, frame::Vec3 p)
+{
+	for (sz k = 0; k < 4; k++)
+	{
+		frame::Vec3 from = slab.corners[k];
+		frame::Vec3 edge = slab.corners[(k + 1) % 4] - from;
+		frame::Vec3 direction = edge / edge.length();
+		float along = (p - from).dot(direction);
+		if (paving_geometry::off_line(from, direction, p) <= paving_geometry::SAME_POINT && along > 0.0f && along < edge.length()) return true;
 	}
 	return false;
 }
