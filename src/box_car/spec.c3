@@ -23,10 +23,9 @@ const sz WHEELS = 4;
 const String GOLDEN = "classic_4x4_golden.json";
 const String BOX_CAR = "box_car.json";
 
-const String[] BOX_CAR_KEYS = { "tub", "travel", "steering" };
+const String[] BOX_CAR_KEYS = { "tub", "travel" };
 const String[] TUB_KEYS = { "source", "half", "position" };
 const String[] TRAVEL_KEYS = { "source", "droop", "bump" };
-const String[] STEERING_KEYS = { "source", "limit_degrees" };
 
 // How far apart two copies of one figure of skelly's may be before they are two figures: a golden holds its numbers as
 // doubles, and the typed vehicle reads them as floats.
@@ -65,8 +64,10 @@ struct Spec
 	float droop; // m of travel below the static pose
 	float bump; // m above it
 	float steering_lock; // rad: the centre-line wheel's turn at full lock
-	float steering_limit; // rad: the joint's stop on a steered wheel
+	float steering_limit; // rad: the joint's stop on a steered wheel, the inner wheel's Ackermann angle at the lock
 	tuning::Steering steering;
+	tuning::Hold hold; // how rigidly each joint holds what it holds
+	float rolling_resistance; // of the tyre, which Box3D leaves at none
 
 	// What the golden gives for a check beside the spec's own working.
 	float articulation; // m: the solid axle's travel
@@ -161,9 +162,6 @@ fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, ve
 	if (math::abs(
 		spec.droop + spec.bump - spec.articulation
 	) > FIGURE_TOLERANCE) return own.refuse("the travel is %g m, the golden's solid axle articulates %g m", spec.droop + spec.bump, spec.articulation)~;
-	content::Node* steering = own.object(box, "", "steering")!;
-	own.only_keys(steering, "steering.", STEERING_KEYS)!;
-	spec.steering_limit = own.between(steering, "steering.", "limit_degrees", 1.0f, 89.0f)! * (float)(math::PI / 180.0);
 
 	if (game.vehicle.tyre_sides != 0) return own.refuse("the tyres are spheres, and the tuning gives them %d sides", game.vehicle.tyre_sides)~;
 	if (!(game.gravity.y < 0.0f && game.gravity.x == 0.0f && game.gravity.z == 0.0f)) return own.refuse(
@@ -175,10 +173,15 @@ fn void? parse(String golden_text, String box_car_text, tuning::Tuning* game, ve
 	spec.gravity = -game.gravity.y;
 	spec.chassis_friction = game.vehicle.chassis_friction;
 	spec.steering = game.vehicle.steering;
+	spec.hold = game.vehicle.hold;
 	spec.body_hertz = cited.spring_hz;
 	spec.body_damping_ratio = cited.damping_ratio;
+	spec.rolling_resistance = cited.rolling_resistance;
 	spec.steering_lock = cited.steering_lock;
-	if (spec.steering_limit < spec.inner_lock()) return own.refuse("the steering stop of %g rad holds the inner wheel short of its %g rad at the cited lock", spec.steering_limit, spec.inner_lock())~;
+	// A lock whose turning circle is inside the track turns the car about a point between its wheels, which has no Ackermann
+	// angle for the inner wheel: the stop is not derived from it.
+	if (!(math::tan(spec.steering_lock) * spec.half_track() < spec.wheelbase())) return own.refuse("a lock of %g rad turns the car about a point inside its track", spec.steering_lock)~;
+	spec.steering_limit = spec.inner_lock();
 	spec.check_masses(&own)!;
 }
 
@@ -274,11 +277,15 @@ fn float Spec.joint_damping_ratio(&self, sz corner) => self.body_damping_ratio *
 // the turn's radius from the centre-line angle, and each wheel on its own radius.
 fn float Spec.inner_lock(&self)
 {
-	float wheelbase = self.wheels[0].hub.z - self.wheels[2].hub.z;
-	float half_track = math::abs(self.wheels[0].hub.x);
-	float radius = wheelbase / math::tan(self.steering_lock);
-	return math::atan(wheelbase / (radius - half_track));
+	float turn = math::tan(self.steering_lock);
+	return math::atan(self.wheelbase() * turn / (self.wheelbase() - self.half_track() * turn));
 }
+
+// How far the steered axle stands ahead of the other.
+fn float Spec.wheelbase(&self) => self.wheels[0].hub.z - self.wheels[2].hub.z;
+
+// Half the steered axle's track.
+fn float Spec.half_track(&self) => math::abs(self.wheels[0].hub.x);
 
 // A wheel's inertia about its axle and about a diameter, a uniform disc's.
 fn float Spec.axle_inertia(&self) => 0.5f * self.tyre_mass * self.tyre_radius * self.tyre_radius;

@@ -20,7 +20,12 @@ import std::collections::list;
 // holds the gates of. The game's own are `the_games`.
 const int SCENARIO_HZ = 60;
 const int SCENARIO_SUB_STEPS = 4;
-const float GROUND_HALF = 100.0f; // m, the ground's extent either way on x and z
+
+// The ground is Goose's (scenario.goose, `create`): a box 800 m across and 1600 m long, its top at y = 0, starting 500 m behind
+// the car, so the car has 1100 m ahead of it. The longest run a scenario makes, W2.1's 9 s under 490 N m a wheel, covers about
+// 116 m, which leaves the ground far from its edge at every rate.
+const float[<3>] GROUND_HALF = { 400.0f, 1.0f, 800.0f };
+const float GROUND_CENTRE_Z = 300.0f;
 
 struct Config
 {
@@ -29,10 +34,11 @@ struct Config
 }
 
 // The scenarios' own step, on the game's gravity and the dry asphalt of the course, a single worker and no sleep: a scenario
-// that wants to see the car sleep says so.
+// that wants to see the car sleep says so. Every rate has the same defaults beside it.
 fn Config defaults()
 {
-	Config config = the_games();
+	tuning::Tuning game = documents::game_tuning();
+	Config config = { .world = world::settings(&game), .ground_friction = documents::ground_friction() };
 	config.world.step_hz = SCENARIO_HZ;
 	config.world.sub_steps = SCENARIO_SUB_STEPS;
 	config.world.workers = 1;
@@ -40,11 +46,14 @@ fn Config defaults()
 	return config;
 }
 
-// The game's step, rate and sub-steps as shipped, on the same ground.
+// The game's rate and sub-steps as shipped, and nothing else of the scenarios' defaults changed.
 fn Config the_games()
 {
 	tuning::Tuning game = documents::game_tuning();
-	return { .world = world::settings(&game), .ground_friction = documents::ground_friction() };
+	Config config = defaults();
+	config.world.step_hz = game.step_hz;
+	config.world.sub_steps = game.sub_steps;
+	return config;
 }
 
 // What one step leaves, for a gate to read: where the chassis is and how it moves, each wheel through the seam, and each wheel's
@@ -80,11 +89,11 @@ fn Scenario create(car::Rig* rig, Config config)
 
 	BodyDef ground_def = physics::default_body_def();
 	ground_def.body_type = BodyType.STATIC;
-	ground_def.position = { 0.0f, -1.0f, 0.0f };
+	ground_def.position = { 0.0f, -1.0f, GROUND_CENTRE_Z };
 	scenario.ground = physics::create_body(scenario.world, &ground_def);
 	ShapeDef ground_shape = physics::default_shape_def();
 	ground_shape.base_material.friction = config.ground_friction;
-	BoxHull hull = physics::make_box_hull(GROUND_HALF, 1.0f, GROUND_HALF);
+	BoxHull hull = physics::make_box_hull(GROUND_HALF.x, GROUND_HALF.y, GROUND_HALF.z);
 	physics::create_hull_shape(scenario.ground, &ground_shape, &hull.base);
 
 	float[<3>] origin = { 0.0f, rig.spec.lift(), 0.0f };

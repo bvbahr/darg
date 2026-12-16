@@ -15,6 +15,7 @@ import darg::box_car::spec;
 import darg::box_car::theory;
 import darg::box_car::tyre;
 import darg::box_car::wheel;
+import darg::physics;
 import darg::sim::assembly;
 import darg::sim::content;
 import darg::sim::vehicle;
@@ -76,6 +77,28 @@ fn void the_tyre_is_the_mean_of_its_peaks_as_skelly_reads_them() @test
 		float least = math::min(grip.lateral.friction, grip.longitudinal.friction);
 		float most = math::max(grip.lateral.friction, grip.longitudinal.friction);
 		assert(friction > least && friction < most, "the tyre's %g is not between its peaks %g and %g", friction, least, most);
+	};
+}
+
+// The friction the built tyres hold, read back from their shapes, is the mean of the pinned 4x4's own lateral and longitudinal
+// peaks, worked here from the vehicle's wheels and not by the reader under test.
+fn void the_built_tyres_grip_with_the_pinned_mean() @test
+{
+	@pool()
+	{
+		Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		car::Rig rig = { .spec = documents::the_spec(), .tyre_friction = pinned.tyre_friction };
+		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		defer scenario.destroy();
+		foreach (i, &wheel : scenario.car.wheels)
+		{
+			vehicle::Tyre grip = pinned.driving.wheels[i].tyre;
+			float mean = 0.5f * (grip.lateral.friction + grip.longitudinal.friction);
+			float built = physics::shape_get_surface_material(wheel.shape).friction;
+			assert(math::abs(built - mean) < TOLERANCE, "wheel %d's built tyre grips with %g, the pinned mean of its peaks %g", i, built, mean);
+		}
 	};
 }
 

@@ -41,6 +41,7 @@ struct Wheel
 {
 	BodyId chassis;
 	BodyId body;
+	ShapeId shape; // the tyre
 	JointId joint;
 	bool steered;
 	Command held;
@@ -62,8 +63,9 @@ fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float
 
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = tyre_friction;
+	shape_def.base_material.rolling_resistance = spec.rolling_resistance;
 	Sphere sphere = { { 0.0f, 0.0f, 0.0f }, spec.tyre_radius };
-	physics::create_sphere_shape(body, &shape_def, &sphere);
+	ShapeId shape = physics::create_sphere_shape(body, &shape_def, &sphere);
 	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is a disc's.
 	float axle = spec.axle_inertia();
 	float diameter = spec.diameter_inertia();
@@ -84,6 +86,8 @@ fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float
 	def.base.local_frame_a = { maths::plain(spec.anchor(corner)), AXES };
 	def.base.local_frame_b = { { 0.0f, 0.0f, 0.0f }, AXES };
 	def.base.collide_connected = false;
+	def.base.constraint_hertz = spec.hold.hertz;
+	def.base.constraint_damping_ratio = spec.hold.damping_ratio;
 	def.enable_suspension_spring = true;
 	def.suspension_hertz = spec.joint_hertz(corner);
 	def.suspension_damping_ratio = spec.joint_damping_ratio(corner);
@@ -99,7 +103,7 @@ fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float
 	def.enable_steering_limit = true;
 	def.lower_steering_limit = -reach;
 	def.upper_steering_limit = reach;
-	return { .chassis = chassis, .body = body, .joint = physics::create_wheel_joint(world, &def), .steered = spec.wheels[corner].steered };
+	return { .chassis = chassis, .body = body, .shape = shape, .joint = physics::create_wheel_joint(world, &def), .steered = spec.wheels[corner].steered };
 }
 
 // Sets the motor's speed and torque and, on a steered wheel, the steering's target. The motor setters do not wake an island

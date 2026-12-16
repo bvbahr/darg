@@ -168,3 +168,10 @@ extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactC
 // Fills up to `capacity` of `contact_data` with the body's touching contacts and returns how many it filled; the manifolds each
 // holds are Box3D's own (see ContactData).
 extern fn CInt body_get_contact_data(BodyId body, ContactData* contact_data, CInt capacity) @cname("b3Body_GetContactData");
+
+// ---- reading back what was built ----
+
+// The surface a shape was made with: what a test of a build reads its friction and rolling resistance back from.
+extern fn SurfaceMaterial shape_get_surface_material(ShapeId shape) @cname("b3Shape_GetSurfaceMaterial");
+// How rigidly a joint holds what it holds, as its hertz and damping ratio, written through the two pointers.
+extern fn void joint_get_constraint_tuning(JointId joint, float* hertz, float* damping_ratio) @cname("b3Joint_GetConstraintTuning");

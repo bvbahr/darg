@@ -8,9 +8,5 @@
     "source": "the 4x4's solid axle articulates 0.4 m (the golden's suspension beams), shared evenly above and below the static pose; the sum is checked against the golden when the car is read",
     "droop": 0.2,
     "bump": 0.2
-  },
-  "steering": {
-    "source": "a stop wider than the inner wheel's Ackermann angle at the cited lock, which the car is checked against when it is read, so the stop never holds a wheel short of its target",
-    "limit_degrees": 40.0
   }
 }

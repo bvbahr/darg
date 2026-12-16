@@ -157,11 +157,56 @@ fn void a_springs_hertz_is_derived_from_the_body_frequency() @test
 	assert(near(spec.rest(), spec.gravity / (omega_body * omega_body), 0.000001f), "the rest sag is %g m", spec.rest());
 }
 
-fn void the_steering_stop_clears_the_inner_wheels_lock() @test
+// Worked by hand for the rear left wheel from the golden's own figures (the chassis 1580.6 kg turning with 2878.905 about x and
+// 581.9576 about z, centred at x -0.0245458 and z 0.0835235; a 26.6 kg wheel at x 0.743, z -1.2): the solver's spring meets
+// the chassis, the wheel and the anchor's lever about the chassis's centre, along up.
+fn void a_springs_reduced_mass_and_hertz_are_worked_by_hand() @test
 {
 	spec::Spec spec = the_spec();
-	assert(spec.inner_lock() > spec.steering_lock, "the inner wheel turns %g rad, the lock is %g", spec.inner_lock(), spec.steering_lock);
-	assert(spec.steering_limit >= spec.inner_lock(), "the stop of %g rad holds the inner wheel at %g", spec.steering_limit, spec.inner_lock());
+	float lever_x = 0.743f - -0.0245458f;
+	float lever_z = -1.2f - 0.0835235f;
+	float turning = lever_z * lever_z / 2878.905f + lever_x * lever_x / 581.9576f;
+	float reduced = 1.0f / (1.0f / 1580.6f + 1.0f / 26.6f + turning);
+	assert(near(spec.reduced_mass(REAR_LEFT), reduced, 0.001f), "the rear left's reduced mass is %g kg, worked by hand %g", spec.reduced_mass(REAR_LEFT), reduced);
+	// The corner carries the lever rule's 0.2391 of the chassis; its spring is that much stiffer than the reduced mass at 2 Hz.
+	float sprung = 0.2391f * 1580.6f;
+	float hertz = 2.0f * math::sqrt(sprung / reduced);
+	assert(near(spec.joint_hertz(REAR_LEFT), hertz, 0.002f * hertz), "the rear left's joint hertz is %g, worked by hand %g", spec.joint_hertz(REAR_LEFT), hertz);
+	float damping = 0.7f * math::sqrt(sprung / reduced);
+	assert(near(spec.joint_damping_ratio(REAR_LEFT), damping, 0.002f * damping), "the rear left's damping ratio is %g, worked by hand %g", spec.joint_damping_ratio(REAR_LEFT), damping);
+}
+
+// The body frequency and damping are skelly's (RAYCAST_TUNING.suspensionHz and .dampingRatio at the pinned commit), as the
+// shipped stand-ins cite them, and the car rests on a spring of that frequency: its sag is g / w^2.
+fn void the_cited_frequency_and_damping_set_the_sag() @test
+{
+	spec::Spec spec = the_spec();
+	vehicle_tuning::VehicleTuning cited = documents::cited_tuning();
+	assert(spec.body_hertz == cited.spring_hz
+		&& spec.body_damping_ratio == cited.damping_ratio, "the car's body is at %g Hz, %g, not the cited %g and %g", spec.body_hertz, spec.body_damping_ratio, cited.spring_hz, cited.damping_ratio);
+	assert(cited.spring_hz == 2.0f && cited.damping_ratio == 0.7f, "the cited body is %g Hz, %g", cited.spring_hz, cited.damping_ratio);
+	float omega = 2.0f * (float)math::PI * 2.0f;
+	float sag = -documents::game_tuning().gravity.y / (omega * omega);
+	assert(near(spec.rest(), sag, 0.000001f), "the sag is %g m, g / w^2 %g", spec.rest(), sag);
+	car::Rig rig = shipped_rig();
+	harness::Scenario scenario = harness::create(&rig, harness::defaults());
+	defer scenario.destroy();
+	foreach (i, &wheel : scenario.car.wheels) assert(near(
+		wheel.read(scenario.sub_step()).travel,
+		sag,
+		0.000001f
+	), "wheel %d starts %g m up its spring, not the sag %g", i, wheel.read(scenario.sub_step()).travel, sag);
+}
+
+// The stop is the inner wheel's Ackermann angle at the cited lock (steering_lock 0.5 rad, the centre-line wheel's), worked by
+// hand for the 2.54 m wheelbase and 0.743 m half track, so the stop never holds the inner wheel short of its target.
+fn void the_steering_stop_is_the_inner_wheels_ackermann_angle() @test
+{
+	spec::Spec spec = the_spec();
+	float turn = math::tan(0.5f);
+	float inner = math::atan(2.54f * turn / (2.54f - 0.743f * turn));
+	assert(near(spec.steering_limit, inner, 0.0001f), "the stop is %g rad, the inner wheel's angle %g", spec.steering_limit, inner);
+	assert(spec.steering_limit > spec.steering_lock, "the stop of %g rad is not past the lock of %g", spec.steering_limit, spec.steering_lock);
 }
 
 // ---- the documents' refusals ----
@@ -174,10 +219,23 @@ fn void the_travel_must_be_the_goldens() @test
 	assert(reason.contains("articulates"), "a travel of 0.5 m was not refused for it: %s", reason);
 }
 
-fn void the_steering_stop_must_clear_the_lock() @test
+// A lock whose turning circle lies inside the track has no inner wheel angle: tan(1.4) is 5.8 and the track's half 0.743 reaches
+// past the 2.54 m wheelbase, which a negative angle would have passed.
+fn void a_lock_inside_the_track_is_refused() @test
 {
-	String reason = refused_with(replaced_once(documents::box_car_text(), "\"limit_degrees\": 40.0", "\"limit_degrees\": 20.0"));
-	assert(reason.contains("short of"), "a stop short of the lock was not refused for it: %s", reason);
+	content::Refusal refusal;
+	tuning::Tuning game = documents::game_tuning();
+	vehicle_tuning::VehicleTuning cited = documents::cited_tuning();
+	cited.steering_lock = 1.4f;
+	spec::Spec spec;
+	assert(!spec::read(documents::golden_text(), documents::box_car_text(), &game, &cited, &spec, &refusal), "a lock of 1.4 rad was accepted");
+	assert(refusal.message().contains("inside its track"), "the refusal does not say so: %s", refusal.message());
+}
+
+fn void a_stop_in_the_document_is_refused() @test
+{
+	String text = replaced_once(documents::box_car_text(), "\"travel\": {", "\"steering\": { \"limit_degrees\": 40.0 }, \"travel\": {");
+	assert(refused_with(text).contains("steering is not a known key"), "a stop of the document's own was not refused: %s", refused_with(text));
 }
 
 fn void an_unknown_key_of_the_box_car_is_refused() @test
@@ -252,14 +310,25 @@ fn void the_chassis_is_the_tub_and_the_tyres_are_spheres() @test
 	defer scenario.destroy();
 	spec::Spec* spec = &rig.spec;
 	float lift = spec.lift();
-	float top = lift + spec.tub_position.y + spec.tub_half.y;
-	assert(near(height_at(&scenario, 0.0f, spec.tub_position.z), top), "the tub's top is %g m up, not %g", height_at(&scenario, 0.0f, spec.tub_position.z), top);
-	// The tub's ends: a ray along the chassis's length at the tub's mid height meets it at its end.
-	float middle = lift + spec.tub_position.y;
+	// The ruled tub (D-5JO7DWGY6YPT64RZ, W owner question 2a), as the owner's figures and not the fixture's: half extents
+	// (0.60, 0.30, 2.2) at (0, 0.62, -0.2). A half width of 0.30 m, which the owner rejected, would not meet these.
+	const float HALF_X = 0.6f;
+	const float HALF_Y = 0.3f;
+	const float HALF_Z = 2.2f;
+	const float AT_Y = 0.62f;
+	const float AT_Z = -0.2f;
+	float top = lift + AT_Y + HALF_Y;
+	assert(near(height_at(&scenario, 0.0f, AT_Z), top), "the tub's top is %g m up, not %g", height_at(&scenario, 0.0f, AT_Z), top);
+	// The tub's ends and sides: a ray at the tub's mid height meets each face.
+	float middle = lift + AT_Y;
 	RayResult rear = physics::world_cast_ray_closest(scenario.world, { 0.0f, middle, -5.0f }, { 0.0f, 0.0f, 10.0f }, physics::default_query_filter());
-	assert(rear.hit && near(rear.point.z, spec.tub_position.z - spec.tub_half.z), "the tub's rear is at %g m", rear.point.z);
+	assert(rear.hit && near(rear.point.z, AT_Z - HALF_Z), "the tub's rear is at %g m", rear.point.z);
 	RayResult front = physics::world_cast_ray_closest(scenario.world, { 0.0f, middle, 5.0f }, { 0.0f, 0.0f, -10.0f }, physics::default_query_filter());
-	assert(front.hit && near(front.point.z, spec.tub_position.z + spec.tub_half.z), "the tub's front is at %g m", front.point.z);
+	assert(front.hit && near(front.point.z, AT_Z + HALF_Z), "the tub's front is at %g m", front.point.z);
+	RayResult left = physics::world_cast_ray_closest(scenario.world, { 5.0f, middle, AT_Z }, { -10.0f, 0.0f, 0.0f }, physics::default_query_filter());
+	assert(left.hit && near(left.point.x, HALF_X), "the tub's left side is at %g m", left.point.x);
+	RayResult right = physics::world_cast_ray_closest(scenario.world, { -5.0f, middle, AT_Z }, { 10.0f, 0.0f, 0.0f }, physics::default_query_filter());
+	assert(right.hit && near(right.point.x, -HALF_X), "the tub's right side is at %g m", right.point.x);
 	// A tyre is a sphere of the tyre's radius at its hub: it stands a diameter high there and is lower beside its centre.
 	foreach (wheel : spec.wheels)
 	{
@@ -308,6 +377,69 @@ fn void a_joint_has_the_frames_the_springs_and_the_stops_the_spec_derives() @tes
 		assert(physics::wheel_joint_get_steering_hertz(
 			joint
 		) == spec.steering.hertz && physics::wheel_joint_get_max_steering_torque(joint) == spec.steering.max_torque, "wheel %d's steering is not the tuning's", i);
+	}
+}
+
+// The hold is the tuning's, not Box3D's 60 Hz: a car of a 30 Hz hold has joints of 30 Hz.
+// ---- the harness ----
+
+// Goose's game-rate scenario changes the rate and the sub-steps and nothing else: sleep stays off, so a car that has come to
+// rest is still read at every step.
+fn void the_games_rate_keeps_the_scenario_defaults() @test
+{
+	harness::Config scenarios = harness::defaults();
+	harness::Config games = harness::the_games();
+	tuning::Tuning game = documents::game_tuning();
+	assert(games.world.step_hz == game.step_hz && games.world.sub_steps == game.sub_steps, "the game's rate is %d Hz of %d sub-steps", games.world.step_hz, games.world.sub_steps);
+	assert(!scenarios.world.enable_sleep && !games.world.enable_sleep, "a scenario's car may sleep");
+	assert(games.world.workers == scenarios.world.workers && games.ground_friction == scenarios.ground_friction, "the game's rate changed more than the rate");
+
+	car::Rig rig = shipped_rig();
+	harness::Scenario scenario = harness::create(&rig, games);
+	defer scenario.destroy();
+	scenario.run(scenario.steps_for(3.0f));
+	assert(physics::body_is_awake(scenario.car.chassis), "a car at rest at the game's rate fell asleep");
+}
+
+// The longest run, W2.1's 9 s at 490 N m a wheel, covers about 116 m: the ground is under the car that far and well past it.
+fn void the_ground_reaches_past_the_longest_run() @test
+{
+	car::Rig rig = shipped_rig();
+	harness::Scenario scenario = harness::create(&rig, harness::defaults());
+	defer scenario.destroy();
+	float[*] ahead = { 116.0f, 500.0f, 1090.0f, -490.0f };
+	foreach (z : ahead) assert(near(height_at(&scenario, 0.0f, z), 0.0f), "there is no ground %g m along the car's line", z);
+	float[*] across = { -390.0f, 390.0f };
+	foreach (x : across) assert(near(height_at(&scenario, x, 0.0f), 0.0f), "there is no ground %g m across", x);
+}
+
+fn void a_joint_holds_as_the_tuning_says() @test
+{
+	car::Rig rig = shipped_rig();
+	rig.spec.hold = { .hertz = 30.0f, .damping_ratio = 1.5f };
+	harness::Scenario scenario = harness::create(&rig, harness::defaults());
+	defer scenario.destroy();
+	foreach (i, &wheel : scenario.car.wheels)
+	{
+		float hertz;
+		float damping_ratio;
+		physics::joint_get_constraint_tuning(wheel.joint, &hertz, &damping_ratio);
+		assert(hertz == 30.0f && damping_ratio == 1.5f, "wheel %d's joint holds at %g Hz, %g, not 30 Hz, 1.5", i, hertz, damping_ratio);
+	}
+}
+
+// The tyre is made with the cited rolling resistance (0.015, skelly's), which Box3D leaves at none, and the friction it was given.
+fn void a_tyre_has_the_cited_rolling_resistance_and_the_friction_it_was_given() @test
+{
+	car::Rig rig = shipped_rig();
+	harness::Scenario scenario = harness::create(&rig, harness::defaults());
+	defer scenario.destroy();
+	assert(documents::cited_tuning().rolling_resistance == 0.015f, "the cited rolling resistance is %g", documents::cited_tuning().rolling_resistance);
+	foreach (i, &wheel : scenario.car.wheels)
+	{
+		SurfaceMaterial surface = physics::shape_get_surface_material(wheel.shape);
+		assert(surface.rolling_resistance == 0.015f, "wheel %d's tyre rolls against %g, not 0.015", i, surface.rolling_resistance);
+		assert(surface.friction == SEAM_FRICTION, "wheel %d's tyre grips at %g, not the %g it was given", i, surface.friction, SEAM_FRICTION);
 	}
 }
 
