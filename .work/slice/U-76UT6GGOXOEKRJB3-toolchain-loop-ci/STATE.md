@@ -31,6 +31,8 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Toolchain pin: the compiler is the `toolchain/goose` submodule at b5b45a59e3d06d27eb496a5c4cc8bcf710f7aac6 (upstream master at the time); `mise run toolchain` builds it into `/scratch/agent2/darg/goose-<commit>` and refuses a checkout that is not the recorded commit. Packages are pinned by full commit in the root files' import lines: physics 805ad8698593e2f7fb05d7b3f62d8cf75b6e435f, gfx 73c712244c647d399330fbb774eab91db96da8af (what the compiler's blessed `v5` tag peels to, from `git ls-remote https://github.com/aardappel/goose_gfx`). The compiler is built with no builtin packages, so nothing but these lines decides which packages are used.
+- Headless tests: `mise run test` runs `src/tests.goose`, which imports physics only (no gfx, no device), and prints `all checks passed` with exit 0 (47 checks: bad tuning refused at load by key, a command moves the box, 2 * step_hz steps elapse exactly 2.0 s, the same commands give a bit-identical pose, bindings and stepper). The run needs no DISPLAY.
+- Windowed entry: `xvfb-run -a mise run run -- --frames 120` builds `src/darg.goose` with `goose build` and opens a real X window on software Vulkan for 120 frames, exit 0; `GOOSE_GFX_HEADLESS=1 goose run src/darg.goose -- --frames 30` also exits 0. Not seen on a physical display or with a physical gamepad, which this host lacks.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -45,3 +47,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 toolchain pinned and built; first `goose run` of a package fetches it into GOOSE_HOME under /scratch
+- 2026-12-16 simulation core, input boundary, windowed and headless entry points in

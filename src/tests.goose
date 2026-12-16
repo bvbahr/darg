@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The headless entry point: steps the simulation with scripted commands and nothing else. It imports
+// no gfx and polls no input, so it runs where there is no display and no GPU. `mise run test` runs it.
+//
+// The pins here and in darg.goose are one set; `mise run pins` checks that they agree. The test entry
+// takes physics alone: gfx is the part that needs a window.
+
+import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
+
+import tests.harness;
+import tests.input_tests;
+import tests.sim_tests;
+import tests.tuning_tests;
+
+fn main() {
+    tuning_tests::run();
+    sim_tests::run();
+    input_tests::run();
+    harness::finish();
+}
