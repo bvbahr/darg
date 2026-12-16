@@ -15,19 +15,25 @@ success_criteria:
 # task/seam-mesh
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+Butted boxes throw a wheel at 20 of the course's seams; one conforming mesh per paved region removes the internal
+edges, so the seam criterion of DESIGN section 4 can pass without relaxing it.
 
 ## Scope
-In: TODO
-Out: TODO
+In: the build of the paved regions as meshes, the binding's reads of a built mesh, the census, start checks, queries
+and probes on the mesh, the seam test on all 23 seams (the lane seams baselined on a seamless slab), the decision
+superseding D-DD5YX23AM4W3IDTS.
+Out: the drawing (stays drawn from the content's points), content changes, hull or ground-layer meshing beyond what
+the seams join.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
+The spike (sim/mesh_slabs, sim/probes_test) showed a welded mesh carries the ball within 0.04 mm where two boxes
+throw it 261 mm, and that an uncut T-junction throws it as boxes do. Box3D mesh triangles are one-sided, reordered by
+the tree, and collide with static bodies only. The world arena is sized ahead by course_build::world_bytes.
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+- the paving module (regions joined by seams, a fan per slab cut at every region corner on its edges, outline walls)
+- the region meshes in course_build and course_world; the census, start checks and probes on them
+- the seam test on all 23 seams; the decision; the before/after frames
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -43,3 +49,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 the binding mirrors b3MeshData whole and reads a built mesh's vertices, triangles and material indices (physics/box3d.sh test: 83 passed)

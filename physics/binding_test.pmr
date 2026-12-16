@@ -48,6 +48,9 @@ use box3d
 #link("probe_size_tree_stats")            extern fn probe_size_tree_stats           ()                          -> usize
 #link("probe_size_mesh_def")              extern fn probe_size_mesh_def             ()                          -> usize
 #link("probe_mesh_def_offsets")           extern fn probe_mesh_def_offsets          (out: *mut usize)           -> i32
+#link("probe_size_mesh_data")             extern fn probe_size_mesh_data            ()                          -> usize
+#link("probe_mesh_data_offsets")          extern fn probe_mesh_data_offsets         (out: *mut usize)           -> i32
+#link("probe_size_mesh_triangle")         extern fn probe_size_mesh_triangle        ()                          -> usize
 #link("probe_size_capsule")               extern fn probe_size_capsule              ()                          -> usize
 #link("probe_capsule_offsets")            extern fn probe_capsule_offsets           (out: *mut usize)           -> i32
 #link("probe_size_contact_id")            extern fn probe_size_contact_id           ()                          -> usize
@@ -807,6 +810,84 @@ fn test_mesh_def_matches_c() {
         clock_wise_winding = false,
     )
     assert((#alloc #unsafe create_mesh(&def, none, 0)) == none)
+}
+
+// The head of a built mesh sits where C has each field: the offsets its arrays are read through come from it.
+fn test_mesh_data_matches_c() {
+    let mut c = no_offsets()
+    let count = #unsafe probe_mesh_data_offsets(&mut c[0])
+    let zero  = Aabb(lower_bound = vecmath::ZERO3, upper_bound = vecmath::ZERO3)
+    let data  = MeshData(
+        version          = 0,
+        hash             = 0,
+        byte_count       = 0,
+        bounds           = zero,
+        surface_area     = 0.0,
+        tree_height      = 0,
+        degenerate_count = 0,
+        node_offset      = 0,
+        node_count       = 0,
+        vertex_offset    = 0,
+        vertex_count     = 0,
+        triangle_offset  = 0,
+        triangle_count   = 0,
+        material_offset  = 0,
+        material_count   = 0,
+        flags_offset     = 0,
+        padding          = 0,
+    )
+    let base = #cast(usize, &data)
+    assert_fields_match_c("MeshData", #sizeof(MeshData), #unsafe probe_size_mesh_data(), count, c, base, [
+        #cast(usize, &data.version), #cast(usize, &data.hash), #cast(usize, &data.byte_count), #cast(usize, &data.bounds),
+        #cast(usize, &data.surface_area), #cast(usize, &data.tree_height), #cast(usize, &data.degenerate_count),
+        #cast(usize, &data.node_offset), #cast(usize, &data.node_count), #cast(usize, &data.vertex_offset),
+        #cast(usize, &data.vertex_count), #cast(usize, &data.triangle_offset), #cast(usize, &data.triangle_count),
+        #cast(usize, &data.material_offset), #cast(usize, &data.material_count), #cast(usize, &data.flags_offset),
+        #cast(usize, &data.padding),
+    ])
+    assert_size("MeshTriangle", #sizeof(MeshTriangle), #unsafe probe_size_mesh_triangle())
+}
+
+// A built mesh gives back what it was made of: a square of two triangles of two materials, with its four corners
+// shared, reads as four vertices and two triangles, each with its own material and its own corners, in whatever
+// order the tree put them.
+#alloc fn test_a_built_mesh_reads_back_its_vertices_triangles_and_materials() {
+    let corners          = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 1.0)]
+    let indices: [6]i32  = [0, 1, 2, 2, 1, 3]
+    let materials: [2]u8 = [0, 1]
+    let def              = MeshDef(
+        vertices           = &corners[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = &materials[0],
+        weld_tolerance     = 0.0,
+        vertex_count       = 4,
+        triangle_count     = 2,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = true,
+        clock_wise_winding = false,
+    )
+    let mesh = (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh of the square")
+    assert(mesh.vertex_count == 4)
+    assert(mesh.triangle_count == 2)
+    assert(mesh.degenerate_count == 0)
+    assert(mesh.material_count == 2)
+    for i in 0..4 {
+        assert(corners.contains(#unsafe mesh_vertex(mesh, i)))
+    }
+    let mut seen = [2]bool(fill = false)
+    for built in 0..2 {
+        let triangle = #unsafe mesh_triangle(mesh, built)
+        let material = int(#unsafe mesh_material_index(mesh, built))
+        let given    = [int(indices[3 * material]), int(indices[(3 * material) + 1]), int(indices[(3 * material) + 2])]
+        for index in [triangle.index1, triangle.index2, triangle.index3] {
+            assert(given.contains(int(index)), "triangle ${built} of material ${material} has a corner of the other")
+        }
+        set seen[material] = true
+    }
+    assert(seen[0] and seen[1])
+    #unsafe destroy_mesh(mesh)
 }
 
 // ---- capsules and contacts -----------------------------------------------------------------------------------------

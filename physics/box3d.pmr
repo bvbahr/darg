@@ -979,7 +979,7 @@ pub #unsafe fn hull_point(hull: *HullData, index: int) -> vecmath::Vec3 {
     return *#cast(*vecmath::Vec3, at)
 }
 
-// ---- triangle meshes: static terrain of triangles, each with its own surface (spike, src/sim/mesh_slabs) ----------------
+// ---- triangle meshes: static terrain of triangles, each with its own surface (src/sim/course_build) --------------------
 
 // What a mesh is built from: vertices and, 3 to a triangle, indices into them, wound counter-clockwise seen from the
 // side a body rests on unless `clock_wise_winding`. `material_indices` gives each triangle an index into the
@@ -1002,9 +1002,36 @@ pub struct MeshDef {
     pub clock_wise_winding: bool,
 }
 
-// A built mesh: the head of Box3D's b3MeshData, whose tree, vertices and triangles hang off its end. Only ever held by
-// pointer, and given to `create_mesh_shape`.
-pub struct MeshData { pub version: u64 }
+// A built mesh: Box3D's b3MeshData, whose tree, vertices, triangles and material indices hang off its end, each
+// `*_offset` bytes from the head. Only ever held by pointer, and given to `create_mesh_shape`. Its triangles are in
+// the order the tree sorted them into, not the order they were given in, and those of no area were left out, which
+// `triangle_count` shows; `material_count` is one more than the highest material index.
+pub struct MeshData {
+    pub version:          u64,
+    pub hash:             u64,
+    pub byte_count:       i32,
+    pub bounds:           Aabb,
+    pub surface_area:     f32,
+    pub tree_height:      i32,
+    pub degenerate_count: i32,
+    pub node_offset:      i32,
+    pub node_count:       i32,
+    pub vertex_offset:    i32,
+    pub vertex_count:     i32,
+    pub triangle_offset:  i32,
+    pub triangle_count:   i32,
+    pub material_offset:  i32,
+    pub material_count:   i32,
+    pub flags_offset:     i32,
+    pub padding:          i32,
+}
+
+// A triangle of a built mesh: its three vertices, as indices into the mesh's, wound as the mesh was given them.
+pub struct MeshTriangle {
+    pub index1: i32,
+    pub index2: i32,
+    pub index3: i32,
+}
 
 // A mesh built from `def`, or none when it cannot be (no triangles, or all of them degenerate). `degenerate` and its
 // capacity name where to write the indices of the degenerate triangles skipped, if any.
@@ -1025,6 +1052,27 @@ pub struct MeshData { pub version: u64 }
         return none
     }
     return attached(body, #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale))
+}
+
+// The vertex `index` of a built mesh, from 0 up to its `vertex_count`, in the mesh's frame: Box3D's inline
+// b3GetMeshVertices.
+pub #unsafe fn mesh_vertex(mesh: *MeshData, index: int) -> vecmath::Vec3 {
+    let at = #cast(usize, mesh) + usize(mesh.vertex_offset) + usize(index * #sizeof(vecmath::Vec3))
+    return *#cast(*vecmath::Vec3, at)
+}
+
+// The triangle `index` of a built mesh, from 0 up to its `triangle_count`: b3GetMeshTriangles.
+pub #unsafe fn mesh_triangle(mesh: *MeshData, index: int) -> MeshTriangle {
+    let at = #cast(usize, mesh) + usize(mesh.triangle_offset) + usize(index * #sizeof(MeshTriangle))
+    return *#cast(*MeshTriangle, at)
+}
+
+// The material index of the triangle `index` of a mesh built with material indices, the surface of the shape's
+// materials it has: b3GetMeshMaterialIndices.
+pub #unsafe fn mesh_material_index(mesh: *MeshData, index: int) -> u8 {
+    assert(mesh.material_offset != 0, "the mesh was built with no material indices")
+    let at = #cast(usize, mesh) + usize(mesh.material_offset) + usize(index)
+    return *#cast(*u8, at)
 }
 
 // ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------

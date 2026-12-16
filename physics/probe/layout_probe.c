@@ -150,6 +150,29 @@ int probe_mesh_def_offsets( size_t* out )
 	return count;
 }
 
+// A built mesh is read through its head's offsets, so its layout is its size and where each field starts.
+size_t probe_size_mesh_data( void ) { return sizeof( b3MeshData ); }
+
+int probe_mesh_data_offsets( size_t* out )
+{
+	size_t offsets[] = {
+		offsetof( b3MeshData, version ),        offsetof( b3MeshData, hash ),           offsetof( b3MeshData, byteCount ),
+		offsetof( b3MeshData, bounds ),         offsetof( b3MeshData, surfaceArea ),    offsetof( b3MeshData, treeHeight ),
+		offsetof( b3MeshData, degenerateCount ), offsetof( b3MeshData, nodeOffset ),    offsetof( b3MeshData, nodeCount ),
+		offsetof( b3MeshData, vertexOffset ),   offsetof( b3MeshData, vertexCount ),    offsetof( b3MeshData, triangleOffset ),
+		offsetof( b3MeshData, triangleCount ),  offsetof( b3MeshData, materialOffset ), offsetof( b3MeshData, materialCount ),
+		offsetof( b3MeshData, flagsOffset ),    offsetof( b3MeshData, padding ),
+	};
+	int count = (int)( sizeof( offsets ) / sizeof( offsets[0] ) );
+	for ( int i = 0; i < count; ++i )
+	{
+		out[i] = offsets[i];
+	}
+	return count;
+}
+
+size_t probe_size_mesh_triangle( void ) { return sizeof( b3MeshTriangle ); }
+
 // ---- capsules and contacts ----
 
 _Static_assert( B3_MAX_MANIFOLD_POINTS == 4, "pomar mirrors b3Manifold with four points" );
