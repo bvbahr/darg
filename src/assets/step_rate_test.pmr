@@ -309,7 +309,7 @@ fn test_the_pin_of_the_ridge_miss_holds_its_cap_inclusively() {
 }
 
 // The launch's travel is judged up to 2.5 mm inclusive, and a standing start's up to 2 mm inclusive: the bound itself passes
-// and a tenth of a millimetre over it fails, the one judge the rig's tests and the gate share.
+// and a hundredth of a millimetre over it fails, the one judge the rig's tests and the gate share.
 fn test_the_travel_of_a_launch_and_of_a_standing_start_is_judged_up_to_its_bound_inclusively() {
     // the readings are the owner's figures written out; the bounds are the production constants, so changing one fails here
     let launch   = step_rate_fixture::LAUNCH_TRAVEL_MOST
