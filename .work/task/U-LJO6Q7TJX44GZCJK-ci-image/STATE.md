@@ -44,6 +44,7 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- pomar.yml pulls public.ecr.aws/docker/library/debian at the same digest (8aa5a7bf…); the C3 line's c3.yml has pulled it since efd3f67, with green runs at 21:47 and 21:53 while Docker Hub's anonymous limit held
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,3 +57,4 @@ TODO
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 pomar.yml moved to ECR Public's mirror, as the C3 line did (efd3f67 on c3)
