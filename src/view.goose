@@ -27,12 +27,17 @@ struct View {
     renderer: render::Renderer,
     follow:   camera::Camera,
     free:     free_camera::Camera,
-    // The stand-in box, then each of the course's targets, then the static meshes.
+    // The stand-in box, then each of the course's targets, then each of its props, then the static meshes.
     items: render::Item[>..],
 }
 
 // Where the targets' items start: the box is the first.
 let FIRST_TARGET = 1;
+
+// Where prop `i`'s item is: after the box and the targets.
+fn prop_item(s: sim::Sim&, i: i64) -> i64 {
+    return FIRST_TARGET + s.course.targets.len + i;
+}
 
 fn create(l: look::Look, s: sim::Sim&) -> View {
     var v = View {
@@ -45,11 +50,10 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
     let c = s.course;
     v.items.push(still(render::box_mesh(s.tuning.box.half_extents), l.box_color, false));
     for i in c.targets.len {
-        var vertices: mesh::Vertex[>..] = [];
-        let hull = physics::hull(physics::shapes(sim::target_body(s, i))[0]);
-        mesh::append_hull(vertices, hull, physics::transform_identity);
-        physics::destroy(hull);
-        v.items.push(still(render::upload(vertices), c.materials[c.targets[i].material].color, false));
+        v.items.push(moving(sim::target_body(s, i), c.materials[c.targets[i].material].color));
+    }
+    for i in c.props.len {
+        v.items.push(moving(sim::prop_body(s, i), c.materials[c.props[i].material].color));
     }
     var p = paving::Paving { .. };
     let paved = paving::pave(c, p);
@@ -85,6 +89,15 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
     return v;
 }
 
+// The item of a moving body's hull, in the body's own frame, which `draw` places each frame.
+fn moving(body: physics::Body, color: float3) -> render::Item {
+    var vertices: mesh::Vertex[>..] = [];
+    let hull = physics::hull(physics::shapes(body)[0]);
+    mesh::append_hull(vertices, hull, physics::transform_identity);
+    physics::destroy(hull);
+    return still(render::upload(vertices), color, false);
+}
+
 // An opaque item where its mesh's own frame puts it, in a colour picked as it shows on screen; the
 // moving ones are placed again each frame.
 fn still(m: render::Mesh, color: float3, gridded: bool) -> render::Item {
@@ -109,6 +122,9 @@ fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd:
     for i in s.course.targets.len {
         targets.push(sim::target_pose(s, i, alpha));
         v.items[FIRST_TARGET + i].model = render::model_matrix(targets[i]);
+    }
+    for i in s.course.props.len {
+        v.items[prop_item(s, i)].model = render::model_matrix(sim::prop_pose(s, i, alpha));
     }
     camera::follow(v.follow, box, seconds);
     if inspecting {

@@ -27,5 +27,9 @@ Met in S2:
 - a recursive call is refused while a growable local is in scope, so a recursive walk becomes an explicit stack;
 - a growable array may not shrink while a struct holding views of other arrays is live, and references may not be stored in a recursive cycle, so a reader builds each item aside and appends it whole.
 
+Met in the course props:
+- a struct holds one growable field and it must be the last, so a second per-item list is a fixed-capacity `T[..N]` (as `Sim.prop_poses`), and a `root struct` is no way round it, as it cannot be returned by value;
+- `json::member` returns an optional node, not a bool, so two of them compared with `!=` are two addresses: turn each into a bool first (`course_load::present`).
+
 ## Why it matters
 Each cost a debugging round; content loading in later slices hits most of them.
