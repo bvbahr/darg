@@ -49,22 +49,6 @@ fn shipped(allocator: *mut mem::Allocator) -> course::Course {
     assert(painted_in(painted.targets[1], vecmath::Vec3(0.5, 0.5, 0.5)))
 }
 
-// One edge of a drawn triangle, by the positions of its ends.
-struct DrawnEdge {
-    start: vecmath::Vec3,
-    end:   vecmath::Vec3,
-}
-
-// Whether `a` sorts before `b`, by its start's x, y and z, then its end's.
-fn edge_before(first: DrawnEdge, second: DrawnEdge) -> bool {
-    let left  = [first.start.x, first.start.y, first.start.z, first.end.x, first.end.y, first.end.z]
-    let right = [second.start.x, second.start.y, second.start.z, second.end.x, second.end.y, second.end.z]
-    for axis in 0..6 {
-        if left[axis] != right[axis] then return left[axis] < right[axis]
-    }
-    return false
-}
-
 // The vertices of the hulls Box3D built for the elements of `material`, each hull placed where its body stands, in
 // the course's order.
 fn built_hulls(allocator: *mut mem::Allocator, world: *course_world::CourseWorld, material: Str) -> Array[Array[vecmath::Vec3]] {
@@ -82,29 +66,24 @@ fn vertex_at(hull: []vecmath::Vec3, point: vecmath::Vec3) -> ?int {
     return hull.index_of_where({ vertex => vecmath::distance(vertex, point) <= PLACED_WITHIN })
 }
 
-// The edges of the triangles of `vertices`, each as wound and, when `reversed`, the other way round, sorted.
-fn drawn_edges(allocator: *mut mem::Allocator, vertices: []f32, reversed: bool) -> Array[DrawnEdge] {
-    let corners = vertices.len() / render::VERTEX_FLOATS
-    let mut edges = Array[DrawnEdge].with_cap(mut allocator, corners)
-    for first in 0..(corners / 3) {
+// Whether `triangles` close a surface wound one way: each edge of each is an edge of exactly one triangle as
+// wound and of exactly one the other way round.
+fn closed_once_each_way(triangles: [][3]int) -> bool {
+    for triangle in triangles {
         for side in 0..3 {
-            let start = corner(vertices, (3 * first) + side)
-            let end   = corner(vertices, (3 * first) + ((side + 1) % 3))
-            mut edges.push(mut allocator, if reversed {
-                DrawnEdge(start = end, end = start)
-            } else {
-                DrawnEdge(start = start, end = end)
-            })
+            let start = triangle[side]
+            let end   = triangle[(side + 1) % 3]
+            if triangles.count_where({ other => winds(other, start, end) }) != 1 then return false
+            if triangles.count_where({ other => winds(other, end, start) }) != 1 then return false
         }
     }
-    mut edges.sort_by({ one, other => edge_before(one, other) })
-    return edges
+    return true
 }
 
 // The meshes as uploaded are the shapes that collide: each material's mesh is, element after element, the surface
 // of the hull Box3D built for that element where its body stands, a triangle for each of the hull's 2V - 4, each
-// on the hull's surface and facing out of it, every corner one of the hull's vertices and every vertex drawn; and the
-// material's surface is closed and consistently wound, every edge drawn as often one way as the other.
+// on the hull's surface and facing out of it, every corner one of the hull's vertices and every vertex drawn, and
+// the hull's surface closed and wound one way, each edge drawn exactly once as wound and once the other way.
 #alloc fn test_each_material_is_drawn_closed_as_the_hulls_the_world_built() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -120,15 +99,19 @@ fn drawn_edges(allocator: *mut mem::Allocator, vertices: []f32, reversed: bool) 
         for hull in &hulls {
             let triangles = (2 * hull.len()) - 4
             assert((first + triangles) * 3 * render::VERTEX_FLOATS <= vertices.len(), "${material.id} draws fewer triangles than its hulls have")
-            let mut drawn = Array[bool].with_len(&mut allocator, hull.len())
+            let mut drawn   = Array[bool].with_len(&mut allocator, hull.len())
+            let mut corners = Array[[3]int].with_cap(&mut allocator, triangles)
             for triangle in first..(first + triangles) {
-                let start  = corner(vertices, 3 * triangle)
-                let middle = corner(vertices, (3 * triangle) + 1)
-                let end    = corner(vertices, (3 * triangle) + 2)
-                for point in [start, middle, end] {
-                    let at        = vertex_at(hull, point) orelse panic("${material.id} draws a corner that is no vertex of the built hull")
-                    set drawn[at] = true
+                let start          = corner(vertices, 3 * triangle)
+                let middle         = corner(vertices, (3 * triangle) + 1)
+                let end            = corner(vertices, (3 * triangle) + 2)
+                let at: Array[int] = [start, middle, end].iter().map_into_array(&mut allocator, { point =>
+                    vertex_at(hull, point) orelse panic("${material.id} draws a corner that is no vertex of the built hull")
+                })
+                for index in at {
+                    set drawn[index] = true
                 }
+                mut corners.push(&mut allocator, [at[0], at[1], at[2]])
                 let outward = vecmath::normalize(vecmath::cross(middle - start, end - start))
                 for vertex in hull {
                     assert(vecmath::dot(vertex - start, outward) <= PLACED_WITHIN, "${material.id} draws a triangle off the built hull's surface or facing into it")
@@ -137,14 +120,10 @@ fn drawn_edges(allocator: *mut mem::Allocator, vertices: []f32, reversed: bool) 
             assert(drawn.count_where({ seen =>
                 seen
             }) == drawn.len(), "${material.id} leaves a vertex of a built hull undrawn")
+            assert(closed_once_each_way(corners), "${material.id} draws a built hull open or wound both ways")
             set first += triangles
         }
         assert(vertices.len() == first * 3 * render::VERTEX_FLOATS, "${material.id} draws more triangles than its hulls have")
-        let wound    = drawn_edges(&mut allocator, vertices, reversed = false)
-        let reversed = drawn_edges(&mut allocator, vertices, reversed = true)
-        assert(wound.equal_where(reversed, { one, other =>
-            one.start == other.start and one.end == other.end
-        }), "${material.id}'s surface is open or wound both ways")
         set mesh += 1
     }
     course_world::destroy(world)

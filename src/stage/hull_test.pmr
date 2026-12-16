@@ -139,6 +139,36 @@ fn faces_lit(allocator: *mut mem::Allocator, triangles: []HullTriangle) -> int {
     assert(arena.usage().peak <= hull_bytes(points.len()))
 }
 
+// A sliver along an edge too thin for f32: the last point lies 1e-8 m off the base's diagonal, which subtracting
+// either end of the diagonal rounds away in f32, so a sliver's normal worked there is a zero vector. Every
+// triangle is still lit with a finite outward unit normal, the base as one face facing down.
+#alloc fn test_a_sliver_too_thin_for_f32_is_lit_with_finite_outward_normals() {
+    let points = [
+        vecmath::Vec3(-1.0,        -1.0, 0.0),
+        vecmath::Vec3( 1.0,         1.0, 0.0),
+        vecmath::Vec3( 0.0,         0.0, 1.0),
+        vecmath::Vec3( 0.0,         1.0, 0.0),
+        vecmath::Vec3( 0.0, -0.00000001, 0.0),
+    ]
+    let mut arena     = #alloc mem::Arena.create(hull_bytes(points.len()), name = "triangles")
+    let mut allocator = mut arena.allocator()
+    let triangles = hull_triangles(&mut allocator, points)
+    assert(triangles.len() == 6 and closed(triangles))
+    for triangle in triangles {
+        let normal = triangle.normal
+        assert(normal == normal, "the normal is a number")
+        assert(abs(vecmath::length(normal) - 1.0) < 0.0001, "the normal is a unit")
+        let on = points[triangle.corners[0]]
+        for point in points {
+            assert(vecmath::dot(point - on, normal) <= PLANE_SLACK, "the normal faces out")
+        }
+        if triangle.corners.contains(3) and not triangle.corners.contains(2) {
+            assert(normal == vecmath::Vec3(0.0, 0.0, -1.0), "the base faces down")
+        }
+    }
+    assert(arena.usage().peak <= hull_bytes(points.len()))
+}
+
 // The triangles of a large hull fit in what hull_bytes asks for, in an arena that fails at its cap.
 #alloc fn test_the_triangles_of_a_large_hull_fit_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
