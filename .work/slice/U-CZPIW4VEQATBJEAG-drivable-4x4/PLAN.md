@@ -2,8 +2,8 @@
 
 ## Steps
 - [x] The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet (answered 2026-12-16); S3's lead agrees the one surface source (agreed 2026-12-16); the design takes both before execute.
-- [ ] Wave 0, needing nothing unmerged, in parallel: input, override-merge, render-text; chase-camera's pure part beside them.
-- [ ] Wave 1, now that W's PR #27 and S2's PR #29 have merged: rig, started beside wave 0 as the critical path; drivetrain written beside rig and merged after it.
+- [x] Wave 0, needing nothing unmerged, in parallel: input, override-merge, render-text; chase-camera's pure part beside them.
+- [x] Wave 1, now that W's PR #27 and S2's PR #29 have merged: rig, started beside wave 0 as the critical path; drivetrain written beside rig and merged after it.
 - [ ] Wave 2, once S3's PR #28 merges: step-rate (needs rig and S3's fixtures), and showroom-from-assembly beside it (the C3 line's showroom answer, D-3LCEHTOYL2BQGPQV's S4 drawing done early); then game-drive; then tuning-integration and w-on-4x4 (once W's W5 to W12 land) in parallel.
 - [ ] Wave 3: overlay; then drive-and-feel.
 - [ ] Each task's PR into pomar merges after an astra review and green CI, with its learning on the five dimensions.
