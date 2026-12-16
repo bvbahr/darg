@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CYOKJ7DQOPD7RTFN
 owner:
   - claude
@@ -26,7 +26,7 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 "Assumed from S1" predates that and is read against it.
 
 ## Next
-Approved by astra (re-review); merge after green CI, then finalize
+Harvested and in finalize: close the slice, then the lead merges PR 8 after green CI
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
@@ -99,21 +99,23 @@ Approved by astra (re-review); merge after green CI, then finalize
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: friction mixing is multiply and the tyre's friction 1.0, so a surface's friction is the grip coefficient it names (Box3D's default geometric mean takes the square root of the product, so every contrast between surfaces shrinks to its square root); shared with S1's world creation and W
-- [ ] decision: the proving ground is a multi-part JSON course whose drawn geometry is built from the collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar
-- [ ] decision: a scripted target is simulation state, a pure function of the step count, and the free camera is view state with its own command boundary
-- [ ] learning: Goose's `return ... from` labelled return cannot be shared across modules; shared content checks use `exception::throw`
-- [ ] learning: `goose check` treats every non-generic function as a root, so a content check that nothing calls yet (a throw outside any handler) fails the check; add a check with its first caller
-- [ ] learning: Goose string `match` patterns are not supported (integer constants only); name-to-enum lookups are if-chains
-- [ ] decision: the free camera is `free_camera` (S1's `camera` is the follow camera) and its tuning lives in `content/look.json` beside the follow camera's, with S1's `_degrees` key names; DESIGN said `content/tuning.json` and `_deg`, written before S1 split look from tuning
-- [ ] backlog: S1's 1 m grid shimmers into moiré on far surfaces and on side faces seen edge-on (walls, kickers, the causeway); fade it with distance or mip it
-- [ ] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format
-- [ ] learning: Box3D throws a rolling wheel off a butt seam between two bodies: a 0.375 m sphere at 14 m/s rests a slop (5.7 mm) deep, meets the next body's top edge as a step, and is thrown 9.5 cm onto a lane, 28 cm across four lanes and 8 to 14 cm over two bare boxes; a 24-sided cylinder hull likewise. Two boxes, a baked compound of two hulls, two meshes and one mesh whose seam vertices are not shared all bump; only one mesh whose triangles share the seam's vertices rolls flat (0.15 mm). A profile's toe meeting a slab does not bump (0.4 mm). Measured by `src/tests/course_world_tests.goose` and `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose`
-- [ ] decision: each paved region (the level boxes that meet edge to edge at one height) is built as one static triangle mesh whose seams share their vertices, with per-triangle materials, derived at build time from the course's boxes, which stay the authored source. Box3D makes a contact per body pair and smooths an edge only between triangles of one mesh that share it, so a butt seam between two bodies throws a wheel 8 to 38 cm; a compound of hulls (DESIGN's fallback, 143 / 96 mm), separate meshes (141 / 79 mm) and one mesh with unshared seam vertices (141 / 77 mm) all bump, one mesh with shared vertices does not (0.15 mm). Boxes at one height that overlap, or meet with different bottoms, are refused, as neither is one closed slab
-- [ ] learning: Box3D rests a contact on a mesh one linear slop (5 mm, `B3_MESH_REST_OFFSET`) shallower than on a hull, so a wheel crossing from a paved region onto a hull at the same height drops 5.3 mm (measured on the lanes fixture's kicker toe at a lane's end)
-- [ ] learning: goose_physics' `closest_point(body, …)` skips mesh shapes (returns 3.4e38) and `closest_point(shape, …)` crashes on a mesh shape; the seam test measures clearance by growing a ball with `overlap_shape` instead. Worth reporting upstream
-- [ ] backlog: a ramp whose toe meets a paved region's edge drops a wheel 5 mm onto it (mesh to hull); the shipped jumps have approach slabs of their own (hull to hull, 0.3 mm), but a course could put a kicker at a lane's end. Join such a ramp into the region's mesh, or refuse it at load
-- [ ] learning: a cube dropped on a hill's crest needs samples off the crest's edges; the drop test samples each element's top at its centre and a 4 by 4 grid at the eighths, not DESIGN's centre and quarter points, which fall on the crests of the 100 % hill
+- [x] decision: friction mixing is multiply and the tyre's friction 1.0, so a surface's friction is the grip coefficient it names (Box3D's default geometric mean takes the square root of the product, so every contrast between surfaces shrinks to its square root); shared with S1's world creation and W → covered by W's D-D6H3QNYNRVQ63EBN (multiply, with the tyre at 0.78 and surfaces as ratios against it)
+- [x] decision: the proving ground is a multi-part JSON course whose drawn geometry is built from the collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar → D-LP6OOQFXMUU32H5P
+- [x] decision: a scripted target is simulation state, a pure function of the step count, and the free camera is view state with its own command boundary → D-7AZD5LKLIELXLCGC
+- [x] learning: Goose's `return ... from` labelled return cannot be shared across modules; shared content checks use `exception::throw` → added to L-52LCID3GD45M2PME
+- [x] learning: `goose check` treats every non-generic function as a root, so a content check that nothing calls yet (a throw outside any handler) fails the check; add a check with its first caller → already in L-52LCID3GD45M2PME
+- [x] learning: Goose string `match` patterns are not supported (integer constants only); name-to-enum lookups are if-chains → added to L-52LCID3GD45M2PME
+- [x] decision: the free camera is `free_camera` (S1's `camera` is the follow camera) and its tuning lives in `content/look.json` beside the follow camera's, with S1's `_degrees` key names; DESIGN said `content/tuning.json` and `_deg`, written before S1 split look from tuning → D-7AZD5LKLIELXLCGC
+- [x] backlog: S1's 1 m grid shimmers into moiré on far surfaces and on side faces seen edge-on (walls, kickers, the causeway); fade it with distance or mip it → B-T6UQJIUDAYQWMYOY
+- [x] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format → B-EQGV36I4QUHZ25ED
+- [x] learning: a target turned past Box3D's rotation cap (pi/4 a step) is left behind its drawn pose; within it a pi/8 step falls about 0.003 rad short and does not add up → L-7LIDQMWPVVIQYZOF
+- [x] learning: a goose_physics mesh shape takes at most 255 materials, and the misuse is sticky, aborting at a later `physics::check` → L-6JJLEMEGT4QHZDLX
+- [x] learning: Box3D throws a rolling wheel off a butt seam between two bodies: a 0.375 m sphere at 14 m/s rests a slop (5.7 mm) deep, meets the next body's top edge as a step, and is thrown 9.5 cm onto a lane, 28 cm across four lanes and 8 to 14 cm over two bare boxes; a 24-sided cylinder hull likewise. Two boxes, a baked compound of two hulls, two meshes and one mesh whose seam vertices are not shared all bump; only one mesh whose triangles share the seam's vertices rolls flat (0.15 mm). A profile's toe meeting a slab does not bump (0.4 mm). Measured by `src/tests/course_world_tests.goose` and `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose` → L-CRXBWJ2RTU4MWJEA
+- [x] decision: each paved region (the level boxes that meet edge to edge at one height) is built as one static triangle mesh whose seams share their vertices, with per-triangle materials, derived at build time from the course's boxes, which stay the authored source. Box3D makes a contact per body pair and smooths an edge only between triangles of one mesh that share it, so a butt seam between two bodies throws a wheel 8 to 38 cm; a compound of hulls (DESIGN's fallback, 143 / 96 mm), separate meshes (141 / 79 mm) and one mesh with unshared seam vertices (141 / 77 mm) all bump, one mesh with shared vertices does not (0.15 mm). Boxes at one height that overlap, or meet with different bottoms, are refused, as neither is one closed slab → D-PZVM2FTP3H7WUILL (structural)
+- [x] learning: Box3D rests a contact on a mesh one linear slop (5 mm, `B3_MESH_REST_OFFSET`) shallower than on a hull, so a wheel crossing from a paved region onto a hull at the same height drops 5.3 mm (measured on the lanes fixture's kicker toe at a lane's end) → L-CRXBWJ2RTU4MWJEA
+- [x] learning: goose_physics' `closest_point(body, …)` skips mesh shapes (returns 3.4e38) and `closest_point(shape, …)` crashes on a mesh shape; the seam test measures clearance by growing a ball with `overlap_shape` instead. Worth reporting upstream → L-6JJLEMEGT4QHZDLX, and a note on B-XDHRCXRIXJMAFT3W
+- [x] backlog: a ramp whose toe meets a paved region's edge drops a wheel 5 mm onto it (mesh to hull); the shipped jumps have approach slabs of their own (hull to hull, 0.3 mm), but a course could put a kicker at a lane's end. Join such a ramp into the region's mesh, or refuse it at load → B-5ZRT5ARQQCBEBPYC
+- [x] learning: a cube dropped on a hill's crest needs samples off the crest's edges; the drop test samples each element's top at its centre and a 4 by 4 grid at the eighths, not DESIGN's centre and quarter points, which fall on the crests of the 100 % hill → L-DY6Z4GAN47CUAWG3
 
 ## Log
 - 2026-12-16 initialized
@@ -136,3 +138,5 @@ Approved by astra (re-review); merge after green CI, then finalize
 - 2026-12-16 Review finding 6: leaving inspection frees the captured cursor
 - 2026-12-16 Review finding 7: the drawn paving is probed triangle for triangle against the paving's count
 - 2026-12-16 astra's re-review approves; its nits: the drop test samples a box's world upper face (paving's rule) and runs on the turned fixture, and the target's turn rate and timings are stated as pi/8 per step
+- 2026-12-16 harvested into D-PZVM2FTP3H7WUILL (structural), D-LP6OOQFXMUU32H5P, D-7AZD5LKLIELXLCGC, L-CRXBWJ2RTU4MWJEA, L-7LIDQMWPVVIQYZOF, L-6JJLEMEGT4QHZDLX, L-DY6Z4GAN47CUAWG3, two lines in L-52LCID3GD45M2PME, B-T6UQJIUDAYQWMYOY, B-EQGV36I4QUHZ25ED, B-5ZRT5ARQQCBEBPYC and notes on B-XDHRCXRIXJMAFT3W and B-I3ILTVEBYIJMT373; the friction decision is W's D-D6H3QNYNRVQ63EBN
+- 2026-12-16 phase execute → finalize

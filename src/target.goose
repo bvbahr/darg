@@ -87,7 +87,7 @@ fn heading_rotation(yaw: f64) -> physics::Quat {
 // A move's heading as a yaw, positive to the left of frame::FORWARD.
 fn yaw(move: Move) -> f64 {
     let direction = move.to - move.from;
-    return atan2(dot(direction, -frame::RIGHT), dot(direction, frame::FORWARD)) as f64;
+    return atan2(dot(direction, -frame::RIGHT), dot(direction, frame::FORWARD));
 }
 
 // The moves of one run: each segment once for once and loop, out and back for pingpong.
