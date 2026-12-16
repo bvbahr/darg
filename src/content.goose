@@ -10,6 +10,7 @@ namespace content;
 
 import exception;
 import json;
+import math;
 import os;
 import std;
 
@@ -44,11 +45,18 @@ fn member(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> json::No
     return found;
 }
 
+// Each key of `object` is one of `allowed`, given once: a lookup finds only the first of two, so the
+// other would be ignored however wrong it was.
 fn only_keys(object: json::Node&, scope: const u8[:], allowed: const u8[:][]) {
     json::each(object) { child =>
         var known = false;
         for name in allowed { known = known || name == child.key; }
         if !known { exception::throw(str(scope, child.key, " is not a known key")); }
+        var given = 0;
+        json::each(object) { other =>
+            if other.key == child.key { given++; }
+        };
+        if given > 1 { exception::throw(str(scope, child.key, " is given ", given, " times")); }
     };
 }
 
@@ -69,7 +77,15 @@ fn integer(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> i64 {
 fn number(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> f32 {
     let value, ok = json::as_f64(member(parent, scope, key));
     guard ok else { exception::throw(str(scope, key, " must be a number")); }
-    return value as f32;
+    return narrowed(value, scope, key);
+}
+
+// A JSON number as the f32 everything downstream works in. One beyond f32's range would become an
+// infinity, which passes a check such as "greater than 0" and then poisons the physics or the camera.
+fn narrowed(value: f64, scope: const u8[:], key: const u8[:]) -> f32 {
+    let narrow = value as f32;
+    guard is_finite(narrow) else { exception::throw(str(scope, key, " is out of range, got ", value)); }
+    return narrow;
 }
 
 fn positive(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> f32 {
@@ -119,7 +135,7 @@ fn vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
             json::each(node) { child =>
                 let value, ok = json::as_f64(child);
                 guard ok else { exception::throw(str(scope, key, " must hold numbers")); }
-                if count < 3 { parts[count] = value as f32; }
+                if count < 3 { parts[count] = narrowed(value, scope, key); }
                 count++;
             };
         },

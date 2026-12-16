@@ -42,6 +42,11 @@ fn run() {
             "\"toward\": [0.0, 0.0, 0.0]", "light.toward");
     refuses(valid, "a colour channel is past 1", "\"color\": [0.9, 0.48, 0.16]",
             "\"color\": [1.5, 0.48, 0.16]", "box.color");
+    refuses(valid, "a camera key is given twice", "\"distance\": 6.0", "\"distance\": 6.0, \"distance\": 0.0",
+            "camera.distance is given 2 times");
+    refuses(valid, "the far plane is beyond f32", "\"far\": 300.0", "\"far\": 1e39", "camera.far is out of range");
+    refuses(valid, "a colour channel is beyond f32", "\"color\": [0.9, 0.48, 0.16]",
+            "\"color\": [0.9, 1e39, 0.16]", "box.color is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "look:");
 
     camera_rests_behind_and_above(l.camera);

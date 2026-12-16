@@ -34,6 +34,13 @@ fn run() {
             "\"stick_deadzone\": 1.0", "input.stick_deadzone");
     refuses(valid, "a key is unknown", "\"stick_deadzone\": 0.15",
             "\"stick_deadzone\": 0.15, \"dead_zone\": 0.2", "dead_zone");
+    refuses(valid, "a top-level key is given twice", "\"step_hz\": 60,", "\"step_hz\": 60, \"step_hz\": 30,",
+            "step_hz is given 2 times");
+    refuses(valid, "a nested key is given twice, the second bad", "\"density\": 200.0",
+            "\"density\": 200.0, \"density\": -1.0", "box.density is given 2 times");
+    refuses(valid, "a number is beyond f32", "\"density\": 200.0", "\"density\": 1e100", "box.density is out of range");
+    refuses(valid, "a vector's number is beyond f32", "\"spawn\": [0.0, 0.6, 0.0]", "\"spawn\": [0.0, -1e100, 0.0]",
+            "box.spawn is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "tuning:");
 
     let _, missing_err = tuning::read("src/tests/fixtures/no_such_tuning.json");
