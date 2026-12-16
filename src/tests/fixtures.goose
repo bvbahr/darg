@@ -14,6 +14,11 @@ import tuning;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
+let TRIANGLE_PATH = "src/tests/fixtures/triangle.gltf.json";
+let GOLDEN_PATH = "src/tests/fixtures/classic_4x4_golden.json";
+let CART_PATH = "src/tests/fixtures/cart.json";
+let VEHICLE_TUNING_PATH = "src/tests/fixtures/vehicle_tuning.json";
+let SHOWROOM_PATH = "src/tests/fixtures/showroom.json";
 let COURSE_DIRECTORY = "src/tests/fixtures/course/";
 let COURSE_ROOT = "course.json";
 let LANES_PATH = "src/tests/fixtures/lanes/course.json";

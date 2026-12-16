@@ -1,0 +1,58 @@
+{
+  "steering_lock": {
+    "value": 0.5,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/contactModel.ts",
+      "symbol": "MAX_STEER_RADIANS"
+    }
+  },
+  "spring_hz": {
+    "value": 2.0,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/raycastModel.ts",
+      "symbol": "RAYCAST_TUNING.suspensionHz"
+    }
+  },
+  "damping_ratio": {
+    "value": 0.7,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/raycastModel.ts",
+      "symbol": "RAYCAST_TUNING.dampingRatio"
+    }
+  },
+  "parked_length": {
+    "value": 0.15,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/raycastModel.ts",
+      "symbol": "RAYCAST_TUNING.parkedLengthMetres"
+    }
+  },
+  "drag_coefficient": {
+    "value": 0.45,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/driveline.ts",
+      "symbol": "RESISTANCE.dragCoefficient"
+    }
+  },
+  "air_density": {
+    "value": 1.2,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/driveline.ts",
+      "symbol": "RESISTANCE.airDensity"
+    }
+  },
+  "rolling_resistance": {
+    "value": 0.015,
+    "skelly": {
+      "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+      "file": "packages/deadvox/src/debug/driveSpike/driveline.ts",
+      "symbol": "RESISTANCE.rollingResistance"
+    }
+  }
+}

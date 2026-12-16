@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Build the windowed entry point into DARG_OUT"
+#MISE description="Build the windowed entry points, the game and the showroom, and the renderer's GPU checks into DARG_OUT"
 #MISE depends=["toolchain"]
 set -euo pipefail
 shopt -s inherit_errexit
 
 goose build -o "$DARG_OUT/darg" src/darg.goose
+goose build -o "$DARG_OUT/showroom" src/showroom.goose
+goose build -o "$DARG_OUT/render-check" src/render_check.goose

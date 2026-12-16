@@ -22,5 +22,10 @@ Goose behaviours met while writing S1 and S3 that its docs do not make obvious:
 - a labelled `return … from` cannot cross modules, so checks shared between modules throw instead;
 - `match` takes integer constants only, not strings, so name-to-enum lookups are if-chains.
 
+Met in S2:
+- a `return` inside a block passed to a function (`each`, `each_split`) returns from the enclosing function;
+- a recursive call is refused while a growable local is in scope, so a recursive walk becomes an explicit stack;
+- a growable array may not shrink while a struct holding views of other arrays is live, and references may not be stored in a recursive cycle, so a reader builds each item aside and appends it whole.
+
 ## Why it matters
 Each cost a debugging round; content loading in later slices hits most of them.

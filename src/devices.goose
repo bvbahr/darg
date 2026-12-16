@@ -25,6 +25,15 @@ fn poll() -> bindings::Readings {
     };
 }
 
+// What the mouse did this frame to look a thing over: how far it was dragged with the left button held,
+// in pixels, and how many steps the wheel turned, away from the viewer positive.
+struct Pointer { drag: float2, wheel: f32 }
+
+fn pointer() -> Pointer {
+    return Pointer { drag: if gfx::mouse_down(gfx::MOUSE_LEFT) { gfx::mouse_delta() } else { float2_0 },
+                     wheel: gfx::mouse_wheel() };
+}
+
 // The free camera's devices. Holding the right mouse button turns the view, with the cursor captured
 // so the motion is not stopped by the window's edge.
 fn poll_free_camera() -> free_camera_bindings::Readings {

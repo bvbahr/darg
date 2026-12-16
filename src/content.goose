@@ -126,75 +126,10 @@ fn between(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, 
     return value;
 }
 
-// A number from `low` to `high`, both included.
-fn within(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, high: f32) -> f32 {
-    let value = number(parent, scope, key);
-    guard value >= low && value <= high else {
-        exception::throw(str(scope, key, " must be from ", low, " to ", high, ", got ", value));
-    }
-    return value;
-}
-
-// A whole number from `low` to `high`, both included.
-fn integer_within(parent: json::Node&, scope: const u8[:], key: const u8[:], low: i64, high: i64) -> i64 {
-    let value = integer(parent, scope, key);
-    guard value >= low && value <= high else {
-        exception::throw(str(scope, key, " must be from ", low, " to ", high, ", got ", value));
-    }
-    return value;
-}
-
-// A string of `min_bytes` to `max_bytes`, as a view of the document's text.
-fn text(parent: json::Node&, scope: const u8[:], key: const u8[:], min_bytes: i64, max_bytes: i64) -> const u8[:] {
-    let value, ok = json::as_string(member(parent, scope, key));
-    guard ok else { exception::throw(str(scope, key, " must be a string")); }
-    guard value.len >= min_bytes && value.len <= max_bytes else {
-        exception::throw(str(scope, key, " must be ", min_bytes, " to ", max_bytes, " bytes long, got ", value.len));
-    }
-    return value;
-}
-
-// An array of `min_count` to `max_count` elements, for the caller to walk with `json::each`.
-fn array(parent: json::Node&, scope: const u8[:], key: const u8[:], min_count: i64, max_count: i64) -> json::Node& {
-    let node .= member(parent, scope, key);
-    match node.val {
-        Arr a => {
-            guard a.count >= min_count && a.count <= max_count else {
-                exception::throw(str(scope, key, " must have ", min_count, " to ", max_count, " elements, got ",
-                                     a.count));
-            }
-        },
-        _ => exception::throw(str(scope, key, " must be an array")),
-    }
-    return node;
-}
-
-// The element `node` of an array as an object; `name` is its full path.
-fn object_at(node: json::Node&, name: const u8[:]) -> json::Node& {
-    match node.val {
-        Obj o => node,
-        _ => exception::throw(str(name, " must be an object")),
-    }
-}
-
 fn vector(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> float3 {
     var parts: f32[3] = [0.0; 3];
     numbers(member(parent, scope, key), scope, key, parts);
     return float3 { parts[0], parts[1], parts[2] };
-}
-
-// The element `node` of an array as a 3-vector; `name` is its full path.
-fn vector_at(node: json::Node&, name: const u8[:]) -> float3 {
-    var parts: f32[3] = [0.0; 3];
-    numbers(node, name, "", parts);
-    return float3 { parts[0], parts[1], parts[2] };
-}
-
-// The element `node` of an array as a 2-vector; `name` is its full path.
-fn pair_at(node: json::Node&, name: const u8[:]) -> float2 {
-    var parts: f32[2] = [0.0; 2];
-    numbers(node, name, "", parts);
-    return float2 { parts[0], parts[1] };
 }
 
 // Fills `parts` from an array of exactly as many numbers, named `scope` then `key` in a refusal.

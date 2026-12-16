@@ -38,7 +38,10 @@ cp -r src content "$stage/work/"
             sed -i '0,/^import /s//import vec;\nimport /' "$f"
         fi
     done
-    # The entry point without the tests that need physics: tuning, stepper and bindings.
+    # The entry point without the tests that need physics: tuning, stepper and bindings. It also leaves
+    # out the suites that read the pinned vehicle sources (assembly_tests and vehicle_tests, through
+    # sources.goose), as the staged file system has neither toolchain/vehicle-sources.json nor DARG_CACHE.
+    # The full tests.goose holds them, and its build already fails on the physics package.
     cat > tests_without_physics.goose <<'EOF'
 import tests.harness;
 import tests.input_tests;

@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+#MISE description="Fetch the pinned vehicle sources into DARG_CACHE, each verified by its sha256"
+"""Fetches what toolchain/vehicle-sources.json pins: skelly's vehicle content and its release pin at one
+skelly commit, and the skelly-assets release's manifest and packs. Each file is verified against its
+pinned sha256 and kept under DARG_CACHE/by-sha256/<digest>/, a pack extracted there; nothing is written
+into the checkout, as the assets' licence is not the repo's (D-JO7PNQYUUANSDMVD). Every run verifies
+the cache again, extracted packs included, because the game reads it as it stands and cannot hash.
+
+Fetches run side by side (worktrees share DARG_CACHE, and every check and test task depends on this
+one), and the game and the tests read the cache while they do. So each digest is verified and replaced
+under its own lock, and an entry is a link to a complete version folder: a replacement builds a new
+version and swaps the link in one rename, so a reader finds the old entry or the new one, never none
+and never half of one. A replaced version is kept, as a reader may be part way through it; `--prune`
+(`mise run vehicle-sources-prune`) removes the versions no entry links to, and must not run while a
+game or a test reads the cache.
+
+It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
+is built on one release, so a skelly commit whose release pin names another release than darg's is
+refused before anything else is fetched (D-VI6GHHVTED4CSCEW).
+
+For the task's own test: DARG_VEHICLE_SOURCES names another pin file, DARG_VEHICLE_SOURCES_HOLD a number
+of seconds to wait between building an entry and publishing it, so two fetches overlap, and
+DARG_VEHICLE_SOURCES_FAULT=published makes the fetch fail right after it publishes an entry."""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+PINS = os.environ.get("DARG_VEHICLE_SOURCES", "toolchain/vehicle-sources.json")
+HOLD_SECONDS = float(os.environ.get("DARG_VEHICLE_SOURCES_HOLD", "0"))
+FAULT = os.environ.get("DARG_VEHICLE_SOURCES_FAULT", "")
+CACHE = os.path.join(os.environ["DARG_CACHE"], "by-sha256")
+# Under CACHE: the folders the entries link to, and one lock file per digest.
+VERSIONS = "versions"
+LOCKS = "locks"
+# A download that stalls this long has failed.
+TIMEOUT_SECONDS = 60
+PACK_SUFFIX = ".tar.gz"
+
+
+class Refusal(Exception):
+    pass
+
+
+def main(argv: list[str]) -> int:
+    os.makedirs(os.path.join(CACHE, VERSIONS), exist_ok=True)
+    os.makedirs(os.path.join(CACHE, LOCKS), exist_ok=True)
+    if argv == ["--prune"]:
+        return prune()
+    if argv:
+        print("usage: vehicle-sources [--prune]", file=sys.stderr)
+        return 2
+    with open(PINS, encoding="utf-8") as f:
+        pins = json.load(f)
+    assets, skelly = pins["skelly_assets"], pins["skelly"]
+    try:
+        release = fetch_file(raw_url(skelly, skelly["release"]["path"]), skelly["release"]["sha256"])
+        with open(release, encoding="utf-8") as f:
+            check_agreement(json.load(f), assets, skelly["commit"])
+        fetch_file(raw_url(skelly, skelly["vehicles"]["path"]), skelly["vehicles"]["sha256"])
+        fetch_file(release_url(assets, "manifest.json"), assets["manifest"])
+        for pack, digest in assets["packs"].items():
+            fetch_pack(release_url(assets, pack + PACK_SUFFIX), digest, pack)
+    except Refusal as refusal:
+        print(f"vehicle-sources: {refusal}", file=sys.stderr)
+        return 1
+    print(f"vehicle sources: skelly {skelly['commit']} on skelly-assets {assets['tag']}, in {CACHE}")
+    return 0
+
+
+def raw_url(skelly: dict, path: str) -> str:
+    return f"https://raw.githubusercontent.com/{skelly['repository']}/{skelly['commit']}/{path}"
+
+
+def release_url(assets: dict, name: str) -> str:
+    return f"https://github.com/{assets['repository']}/releases/download/{assets['tag']}/{name}"
+
+
+def check_agreement(release: dict, assets: dict, commit: str) -> None:
+    """skelly's release pin names darg's release, and the same digest for every file darg takes from it."""
+    where = f"skelly {commit} tools/skelly-assets/release.json"
+    for key in ("repository", "tag", "commit"):
+        if release.get(key) != assets[key]:
+            raise Refusal(f"{where} has {key} {release.get(key)!r}, but darg pins skelly-assets {key} {assets[key]!r}")
+    digests = release.get("sha256", {})
+    wanted = {"manifest.json": assets["manifest"]}
+    wanted.update({pack + PACK_SUFFIX: digest for pack, digest in assets["packs"].items()})
+    for name, digest in wanted.items():
+        if digests.get(name) != digest:
+            raise Refusal(f"{where} has sha256 {digests.get(name)!r} for {name}, but darg pins {digest}")
+
+
+def fetch_file(url: str, digest: str) -> str:
+    """The file at `url`, verified, as DARG_CACHE/by-sha256/<digest>/<its name>. A cached copy is hashed
+    again before it is trusted, and fetched anew if it no longer matches its pin."""
+    name = url.rsplit("/", 1)[1]
+    entry = os.path.join(CACHE, digest)
+    path = os.path.join(entry, name)
+    with locked(digest):
+        if os.path.isdir(entry):
+            if sha256_of(path) == digest:
+                return path
+            damaged(f"{path} does not hash to {digest}")
+        with building(digest) as version:
+            download(url, digest, os.path.join(version, name))
+        publish(version, entry, digest)
+    return path
+
+
+def fetch_pack(url: str, digest: str, pack: str) -> None:
+    """The pack archive at `url`, verified, kept and extracted as DARG_CACHE/by-sha256/<digest>/<pack>/.
+    A cached entry is trusted only while its archive hashes to the pin and its tree holds exactly what
+    the archive does; otherwise the tree is extracted anew, from the kept archive if that still holds."""
+    entry = os.path.join(CACHE, digest)
+    name = os.path.basename(url)
+    kept = os.path.join(entry, name)
+    with locked(digest):
+        archive_holds = False
+        if os.path.isdir(entry):
+            archive_holds = sha256_of(kept) == digest
+            fault = divergence(kept, entry) if archive_holds else f"{kept} does not hash to {digest}"
+            if fault is None:
+                return
+            damaged(fault)
+        with building(digest) as version:
+            archive = os.path.join(version, name)
+            if archive_holds:
+                shutil.copyfile(kept, archive)
+            else:
+                download(url, digest, archive)
+            extract(archive, version, url, pack)
+        publish(version, entry, digest)
+
+
+def extract(archive: str, tree: str, url: str, pack: str) -> None:
+    """Extracts a verified pack archive into `tree`, refusing anything outside the pack or anything that
+    is neither a file nor a folder, which `divergence` could not check."""
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar.getmembers():
+            if member.name != pack and not member.name.startswith(pack + "/"):
+                raise Refusal(f"{url} holds {member.name}, outside its pack {pack}/")
+            if not (member.isfile() or member.isdir()):
+                raise Refusal(f"{url} holds {member.name}, which is neither a file nor a folder")
+        # The data filter also refuses absolute paths and climbing out of the tree.
+        tar.extractall(tree, filter="data")
+
+
+def divergence(archive: str, entry: str) -> str | None:
+    """How an extracted tree in `entry` differs from the archive kept beside it, or None if it holds
+    exactly the archive's folders and files, byte for byte."""
+    expected = {os.path.basename(archive)}
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            relative = os.path.normpath(member.name)
+            expected.add(relative)
+            path = os.path.join(entry, relative)
+            if member.isdir():
+                if not os.path.isdir(path) or os.path.islink(path):
+                    return f"{path} is not the archive's folder"
+            elif os.path.islink(path) or not os.path.isfile(path):
+                return f"{path} is not the archive's file"
+            elif os.path.getsize(path) != member.size or sha256_of(path) != stream_sha256(tar.extractfile(member)):
+                return f"{path} differs from the archive's {member.name}"
+    for folder, folders, files in os.walk(entry):
+        for found in folders + files:
+            relative = os.path.relpath(os.path.join(folder, found), entry)
+            if relative not in expected:
+                return f"{os.path.join(entry, relative)} is not in the archive"
+    return None
+
+
+def sha256_of(path: str) -> str | None:
+    """The hex sha256 of the file at `path`, or None if there is no file there."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        return stream_sha256(f)
+
+
+def stream_sha256(stream) -> str:
+    sha = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        sha.update(chunk)
+    return sha.hexdigest()
+
+
+def damaged(fault: str) -> None:
+    print(f"vehicle-sources: the cache entry is damaged, as {fault}; building it again", file=sys.stderr)
+
+
+@contextlib.contextmanager
+def locked(digest: str):
+    """Holds the digest's lock: one fetch at a time verifies, builds and publishes its entry."""
+    with open(os.path.join(CACHE, LOCKS, digest + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def building(digest: str):
+    """A new, empty version folder for the digest, removed again if building it fails. It is published
+    only after this scope has closed, so nothing here can remove a version an entry points to."""
+    version = tempfile.mkdtemp(dir=os.path.join(CACHE, VERSIONS), prefix=digest + ".")
+    try:
+        yield version
+    except BaseException:
+        shutil.rmtree(version, ignore_errors=True)
+        raise
+
+
+def download(url: str, digest: str, path: str) -> None:
+    request = urllib.request.Request(url, headers={"User-Agent": "darg-vehicle-sources"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response, open(path, "wb") as out:
+        shutil.copyfileobj(response, out, 1 << 20)
+    got = sha256_of(path)
+    if got != digest:
+        raise Refusal(f"{url} has sha256 {got}, but darg pins {digest}")
+
+
+def publish(version: str, entry: str, digest: str) -> None:
+    """Points the entry at a verified, complete version in one rename, under the digest's lock. The
+    version it replaces is kept: a reader may have followed the old link and not yet opened what it
+    found, so only `--prune`, run while nothing reads the cache, removes it."""
+    if HOLD_SECONDS:
+        time.sleep(HOLD_SECONDS)
+    link = os.path.join(CACHE, f".{digest}.link")
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(link)
+    os.symlink(os.path.join(VERSIONS, os.path.basename(version)), link)
+    os.replace(link, entry)
+    if FAULT == "published":
+        raise RuntimeError("the fault DARG_VEHICLE_SOURCES_FAULT names, raised after publishing")
+
+
+def prune() -> int:
+    """Removes every version no entry links to: those a repair replaced, and any a run that died left
+    half built. Each digest's lock keeps fetches out while its versions are removed; readers are not
+    kept out, so this must not run while a game or a test reads the cache."""
+    versions = os.path.join(CACHE, VERSIONS)
+    removed = 0
+    for version in sorted(os.listdir(versions)):
+        digest = version.split(".", 1)[0]
+        with locked(digest):
+            entry = os.path.join(CACHE, digest)
+            linked = os.path.islink(entry) and os.readlink(entry) == os.path.join(VERSIONS, version)
+            if linked:
+                continue
+            try:
+                shutil.rmtree(os.path.join(versions, version))
+                removed += 1
+            except FileNotFoundError:
+                pass  # another prune reclaimed it first
+    print(f"vehicle-sources: pruned {removed} version(s) no entry links to, in {CACHE}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,21 @@
+{
+  "vehicle": "classic_4x4",
+  "orbit": {
+    "distance": 7.0,
+    "min_distance": 3.0,
+    "max_distance": 25.0,
+    "yaw_degrees": 35.0,
+    "pitch_degrees": 15.0,
+    "min_pitch_degrees": -75.0,
+    "max_pitch_degrees": 85.0,
+    "degrees_per_pixel": 0.3,
+    "zoom_per_step": 0.1,
+    "fov_degrees": 45.0,
+    "near": 0.05,
+    "far": 300.0
+  },
+  "ground": {
+    "half_extents": [100.0, 0.5, 100.0],
+    "color": [0.36, 0.4, 0.33]
+  }
+}

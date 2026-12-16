@@ -91,7 +91,7 @@ fn load_file<Read, Parse>(directory: const u8[:], name: const u8[:]) -> u8[] {
     guard root else { return str("course: ", name, ": ", err); }
     var refusal: u8[>..] = [];
     fn parse_object() {
-        let node .= content::object_at(root, "the document");
+        let node .= object_at(root, "the document");
         Parse(node);
     }
     exception::try<u8[]>(parse_object) { message => refusal = str("course: ", name, ": ", message); };
@@ -106,7 +106,7 @@ fn parse_root(root: json::Node&, c: course::Course&) {
     guard format == course::FORMAT else {
         exception::throw(str("format must be ", course::FORMAT, ", got ", format));
     }
-    c.name = content::text(root, "", "name", 1, c.name.cap);
+    c.name = bounded_text(root, "", "name", 1, c.name.cap);
 
     let envelope .= content::object(root, "", "envelope");
     content::only_keys(envelope, "envelope.", ["min", "max"]);
@@ -125,7 +125,7 @@ fn parse_root(root: json::Node&, c: course::Course&) {
         pitch:    radians(content::between(camera, "camera.", "pitch_deg", -90.0, 90.0)),
     };
 
-    let parts .= content::array(root, "", "parts", 1, MAX_PARTS);
+    let parts .= bounded_array(root, "", "parts", 1, MAX_PARTS);
     var i = 0;
     json::each(parts) { node =>
         let name, ok = json::as_string(node);
@@ -152,11 +152,11 @@ fn parse_part(root: json::Node&, c: course::Course&, part: i64) {
 
 // Calls `Parse(node, origin)` on each object of the array `key`, with the record's id in its origin.
 fn each_record<Parse>(root: json::Node&, key: const u8[:], part: i64) {
-    let list .= content::array(root, "", key, 0, MAX_BODIES);
+    let list .= bounded_array(root, "", key, 0, MAX_BODIES);
     var i = 0;
     json::each(list) { node =>
         let numbered = str(key, "[", i, "]");
-        let record .= content::object_at(node, numbered);
+        let record .= object_at(node, numbered);
         let id = parse_id(record, str(numbered, "."));
         Parse(record, course::Origin { part: part, path: str(numbered, " \"", id, "\"") });
         i++;
@@ -164,7 +164,7 @@ fn each_record<Parse>(root: json::Node&, key: const u8[:], part: i64) {
 }
 
 fn parse_id(record: json::Node&, scope: const u8[:]) -> const u8[:] {
-    let id = content::text(record, scope, "id", 1, course::MAX_ID);
+    let id = bounded_text(record, scope, "id", 1, course::MAX_ID);
     guard is_name(id, "") else { exception::throw(str(scope, "id \"", id, "\" must match ", ID_RULE)); }
     return id;
 }
@@ -195,7 +195,7 @@ fn parse_material(node: json::Node&, c: course::Course&, origin: course::Origin)
     c.materials.push(course::Material {
         id:                 id,
         origin:             origin,
-        friction:           content::within(node, scope, "friction", 0.0, 2.0),
+        friction:           within(node, scope, "friction", 0.0, 2.0),
         restitution:        content::share(node, scope, "restitution"),
         rolling_resistance: content::share(node, scope, "rolling_resistance"),
         color:              content::color(node, scope, "color"),
@@ -206,7 +206,7 @@ fn parse_element(node: json::Node&, c: course::Course&, origin: course::Origin) 
     let scope = scope_of(origin);
     content::only_keys(node, scope, ["id", "material", "shape", "position", "rotation_deg", "repeat"]);
     let id = parse_id(node, scope);
-    let material = content::text(node, scope, "material", 1, course::MAX_ID);
+    let material = bounded_text(node, scope, "material", 1, course::MAX_ID);
     let shape = parse_shape(node, scope, c, false);
     let base = placement(node, scope);
     let count, step = parse_repeat(node, scope);
@@ -248,10 +248,10 @@ fn parse_start(node: json::Node&, c: course::Course&, origin: course::Origin) {
     c.starts.push(course::Start {
         id:       id,
         origin:   origin,
-        note:     content::text(node, scope, "note", 1, MAX_NOTE),
+        note:     bounded_text(node, scope, "note", 1, MAX_NOTE),
         position: position,
         yaw:      radians(content::number(node, scope, "yaw_deg")),
-        speed:    content::within(node, scope, "speed", 0.0, MAX_SPEED),
+        speed:    within(node, scope, "speed", 0.0, MAX_SPEED),
     });
 }
 
@@ -259,15 +259,15 @@ fn parse_target(node: json::Node&, c: course::Course&, origin: course::Origin) {
     let scope = scope_of(origin);
     content::only_keys(node, scope, ["id", "material", "shape", "mode", "waypoints"]);
     let id = parse_id(node, scope);
-    let material = content::text(node, scope, "material", 1, course::MAX_ID);
+    let material = bounded_text(node, scope, "material", 1, course::MAX_ID);
     let shape = parse_shape(node, scope, c, false);
     let mode = parse_mode(node, scope);
     var path = target::Path { mode: mode, waypoints: [] };
-    let list .= content::array(node, scope, "waypoints", 2, target::MAX_WAYPOINTS);
+    let list .= bounded_array(node, scope, "waypoints", 2, target::MAX_WAYPOINTS);
     var i = 0;
     json::each(list) { child =>
         let numbered = str(scope, "waypoints[", i, "]");
-        let waypoint .= content::object_at(child, numbered);
+        let waypoint .= object_at(child, numbered);
         let inner = str(numbered, ".");
         content::only_keys(waypoint, inner, ["position", "speed"]);
         let speed = content::number(waypoint, inner, "speed");
@@ -301,7 +301,7 @@ fn parse_target(node: json::Node&, c: course::Course&, origin: course::Origin) {
 }
 
 fn parse_mode(node: json::Node&, scope: const u8[:]) -> target::Mode {
-    let name = content::text(node, scope, "mode", 1, course::MAX_ID);
+    let name = bounded_text(node, scope, "mode", 1, course::MAX_ID);
     if name == "once" { return target::Mode.Once; }
     if name == "loop" { return target::Mode.Loop; }
     if name == "pingpong" { return target::Mode.Pingpong; }
@@ -309,7 +309,7 @@ fn parse_mode(node: json::Node&, scope: const u8[:]) -> target::Mode {
 }
 
 fn parse_kind(shape: json::Node&, scope: const u8[:]) -> course::Kind {
-    let name = content::text(shape, scope, "kind", 1, course::MAX_ID);
+    let name = bounded_text(shape, scope, "kind", 1, course::MAX_ID);
     if name == "box" { return course::Kind.Box; }
     if name == "hull" { return course::Kind.Hull; }
     if name == "profile" { return course::Kind.Profile; }
@@ -329,7 +329,7 @@ fn parse_repeat(node: json::Node&, scope: const u8[:]) -> i64, float3 {
     let repeat .= content::object(node, scope, "repeat");
     let inner = str(scope, "repeat.");
     content::only_keys(repeat, inner, ["count", "step"]);
-    let count = content::integer_within(repeat, inner, "count", MIN_REPEAT, MAX_REPEAT);
+    let count = integer_within(repeat, inner, "count", MIN_REPEAT, MAX_REPEAT);
     let step = content::vector(repeat, inner, "step");
     guard step != float3_0 else { exception::throw(str(inner, "step must not be zero")); }
     return count, step;
@@ -365,10 +365,10 @@ fn parse_shape(node: json::Node&, scope: const u8[:], c: course::Course&, marker
         },
         Hull => {
             content::only_keys(shape, inner, ["kind", "points"]);
-            let list .= content::array(shape, inner, "points", MIN_HULL_POINTS, physics::MAX_HULL_VERTICES);
+            let list .= bounded_array(shape, inner, "points", MIN_HULL_POINTS, physics::MAX_HULL_VERTICES);
             var i = 0;
             json::each(list) { point =>
-                c.points.push(content::vector_at(point, str(inner, "points[", i, "]")));
+                c.points.push(vector_at(point, str(inner, "points[", i, "]")));
                 i++;
             };
         },
@@ -378,10 +378,10 @@ fn parse_shape(node: json::Node&, scope: const u8[:], c: course::Course&, marker
             guard width >= MIN_ELEMENT_SIZE else {
                 exception::throw(str(inner, "width must be at least ", MIN_ELEMENT_SIZE, ", got ", width));
             }
-            let list .= content::array(shape, inner, "points", MIN_PROFILE_POINTS, MAX_PROFILE_POINTS);
+            let list .= bounded_array(shape, inner, "points", MIN_PROFILE_POINTS, MAX_PROFILE_POINTS);
             var outline: float2[>..] = [];
             json::each(list) { point =>
-                outline.push(content::pair_at(point, str(inner, "points[", outline.len, "]")));
+                outline.push(pair_at(point, str(inner, "points[", outline.len, "]")));
             };
             check_convex(outline, inner);
             // Seen with +z to the right and +y up, the profile spans x from -width/2 to +width/2.
@@ -501,4 +501,76 @@ fn material_index(c: course::Course&, id: const u8[:], origin: course::Origin) -
         listed.append(defined[i]);
     }
     exception::throw(str(course::place(c, origin), ".material \"", id, "\" is not defined; defined: ", listed));
+}
+
+// --- checks only a course's values need ------------------------------------------------------------
+// They live with their only caller, not in content.goose: Goose checks each non-generic function that
+// can throw against every entry point that imports it, and one whose only caller an entry leaves out
+// fails that entry's check.
+
+// A number from `low` to `high`, both included.
+fn within(parent: json::Node&, scope: const u8[:], key: const u8[:], low: f32, high: f32) -> f32 {
+    let value = content::number(parent, scope, key);
+    guard value >= low && value <= high else {
+        exception::throw(str(scope, key, " must be from ", low, " to ", high, ", got ", value));
+    }
+    return value;
+}
+
+// A whole number from `low` to `high`, both included.
+fn integer_within(parent: json::Node&, scope: const u8[:], key: const u8[:], low: i64, high: i64) -> i64 {
+    let value = content::integer(parent, scope, key);
+    guard value >= low && value <= high else {
+        exception::throw(str(scope, key, " must be from ", low, " to ", high, ", got ", value));
+    }
+    return value;
+}
+
+// A string of `min_bytes` to `max_bytes`, as a view of the document's text.
+fn bounded_text(parent: json::Node&, scope: const u8[:], key: const u8[:], min_bytes: i64, max_bytes: i64)
+        -> const u8[:] {
+    let value, ok = json::as_string(content::member(parent, scope, key));
+    guard ok else { exception::throw(str(scope, key, " must be a string")); }
+    guard value.len >= min_bytes && value.len <= max_bytes else {
+        exception::throw(str(scope, key, " must be ", min_bytes, " to ", max_bytes, " bytes long, got ", value.len));
+    }
+    return value;
+}
+
+// An array of `min_count` to `max_count` elements, for the caller to walk with `json::each`.
+fn bounded_array(parent: json::Node&, scope: const u8[:], key: const u8[:], min_count: i64, max_count: i64)
+        -> json::Node& {
+    let node .= content::member(parent, scope, key);
+    match node.val {
+        Arr a => {
+            guard a.count >= min_count && a.count <= max_count else {
+                exception::throw(str(scope, key, " must have ", min_count, " to ", max_count, " elements, got ",
+                                     a.count));
+            }
+        },
+        _ => exception::throw(str(scope, key, " must be an array")),
+    }
+    return node;
+}
+
+// The element `node` of an array as an object; `name` is its full path.
+fn object_at(node: json::Node&, name: const u8[:]) -> json::Node& {
+    match node.val {
+        Obj o => node,
+        _ => exception::throw(str(name, " must be an object")),
+    }
+}
+
+// The element `node` of an array as a 3-vector; `name` is its full path.
+fn vector_at(node: json::Node&, name: const u8[:]) -> float3 {
+    var parts: f32[3] = [0.0; 3];
+    content::numbers(node, name, "", parts);
+    return float3 { parts[0], parts[1], parts[2] };
+}
+
+// The element `node` of an array as a 2-vector; `name` is its full path.
+fn pair_at(node: json::Node&, name: const u8[:]) -> float2 {
+    var parts: f32[2] = [0.0; 2];
+    content::numbers(node, name, "", parts);
+    return float2 { parts[0], parts[1] };
 }

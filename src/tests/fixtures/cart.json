@@ -1,0 +1,30 @@
+{
+  "items": [
+    { "id": "cart_body", "name": "Body" },
+    { "id": "cart_engine", "vehicle": { "capabilities": ["power"], "engine": { "idleRevs": 800, "redlineRevs": 4000, "torqueCurve": [[800, 100], [2500, 150], [4000, 120]], "brakingNm": 30, "startSimSeconds": 0.5, "fuel": "diesel" } } },
+    { "id": "cart_gearbox", "vehicle": { "capabilities": ["transmission"], "gearbox": { "shift": "manual", "ratios": [3, 2, 1], "reverseRatio": 3.5, "shiftSimSeconds": 0.2, "slipSimSeconds": 1 } } },
+    { "id": "cart_transfer", "vehicle": { "capabilities": ["transmission"], "split": { "front": 0.4, "rear": 0.6 }, "coupled": true, "lowRange": 2 } },
+    { "id": "cart_shaft", "vehicle": { "capabilities": ["structure"] } },
+    { "id": "cart_front_axle", "vehicle": { "capabilities": ["steered"], "finalDrive": 4, "brake": { "torqueNewtonMetres": 1000 }, "suspension": { "kind": "solid", "articulationMetres": 0.3, "springTrackMetres": 0.8 }, "antiRoll": { "stiffnessNewtonsPerMetre": 5000, "dampingNewtonSimSecondsPerMetre": 200 } } },
+    { "id": "cart_rear_axle", "vehicle": { "capabilities": [], "finalDrive": 5, "brake": { "torqueNewtonMetres": 800, "handbrakeNewtonMetres": 1200 }, "suspension": { "kind": "bogie", "articulationMetres": 0.2, "pivot": [0, 0.3, -1] } } },
+    { "id": "cart_wheel", "vehicle": { "capabilities": ["wheel"], "drops": {}, "tyre": { "longitudinal": { "friction": 0.9, "peakSlip": 0.1, "relaxationMetres": 0.3 }, "lateral": { "friction": 0.7, "peakSlip": 0.2, "relaxationMetres": 0.4 } } } }
+  ],
+  "vehicleBlueprints": [
+    {
+      "id": "cart",
+      "fittings": [
+        { "id": "body", "part": "cart_body", "at": [0, 0.6, 0], "supportedBy": [] },
+        { "id": "engine", "part": "cart_engine", "at": [0, 0.5, 1], "supportedBy": ["body"] },
+        { "id": "gearbox", "part": "cart_gearbox", "at": [0, 0.5, 0.5], "supportedBy": ["engine"], "drive": { "from": "engine" } },
+        { "id": "transfer", "part": "cart_transfer", "at": [0, 0.4, 0.2], "supportedBy": ["gearbox"], "drive": { "from": "gearbox" } },
+        { "id": "rear_shaft", "part": "cart_shaft", "at": [0, 0.35, -0.4], "supportedBy": ["transfer"], "drive": { "from": "transfer", "output": "rear" } },
+        { "id": "front_axle", "part": "cart_front_axle", "at": [0, 0.3, 1], "supportedBy": ["body"], "drive": { "from": "transfer", "output": "front" } },
+        { "id": "rear_axle", "part": "cart_rear_axle", "at": [0, 0.3, -1], "supportedBy": ["body"], "drive": { "from": "rear_shaft" } },
+        { "id": "front_left", "part": "cart_wheel", "at": [0.6, 0.3, 1], "supportedBy": ["front_axle"], "spin": true },
+        { "id": "front_right", "part": "cart_wheel", "at": [-0.6, 0.3, 1], "supportedBy": ["front_axle"], "spin": true },
+        { "id": "rear_left", "part": "cart_wheel", "at": [0.6, 0.3, -1], "supportedBy": ["rear_axle"], "spin": true },
+        { "id": "rear_right", "part": "cart_wheel", "at": [-0.6, 0.3, -1], "supportedBy": ["rear_axle"], "spin": true }
+      ]
+    }
+  ]
+}

@@ -43,15 +43,13 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
         items:    [],
     };
     let c = s.course;
-    v.items.push(render::Item { mesh: render::box_mesh(s.tuning.box.half_extents), transform: s.box_pose.current,
-                                color: l.box_color, gridded: false });
+    v.items.push(still(render::box_mesh(s.tuning.box.half_extents), l.box_color, false));
     for i in c.targets.len {
         var vertices: mesh::Vertex[>..] = [];
         let hull = physics::hull(physics::shapes(sim::target_body(s, i))[0]);
         mesh::append_hull(vertices, hull, physics::transform_identity);
         physics::destroy(hull);
-        v.items.push(render::Item { mesh: render::upload(vertices), transform: sim::target_pose(s, i, 1.0),
-                                    color: c.materials[c.targets[i].material].color, gridded: false });
+        v.items.push(still(render::upload(vertices), c.materials[c.targets[i].material].color, false));
     }
     var p = paving::Paving { .. };
     let paved = paving::pave(c, p);
@@ -66,8 +64,7 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
         }
         mesh::append_paving(vertices, p, m);
         if vertices.len > 0 {
-            v.items.push(render::Item { mesh: render::upload(vertices), transform: physics::transform_identity,
-                                        color: c.materials[m].color, gridded: true });
+            v.items.push(still(render::upload(vertices), c.materials[m].color, true));
         }
     }
     for i in c.markers.len {
@@ -83,10 +80,16 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
                 physics::destroy(hull);
             }
         }
-        v.items.push(render::Item { mesh: render::upload(vertices), transform: physics::transform_identity,
-                                    color: color, gridded: false });
+        v.items.push(still(render::upload(vertices), color, false));
     }
     return v;
+}
+
+// An opaque item where its mesh's own frame puts it, in a colour picked as it shows on screen; the
+// moving ones are placed again each frame.
+fn still(m: render::Mesh, color: float3, gridded: bool) -> render::Item {
+    return render::Item { mesh: m, model: render::model_matrix(physics::transform_identity),
+                          color: render::opaque(color), see_through: false, gridded: gridded };
 }
 
 fn release(v: View&) {
@@ -100,20 +103,29 @@ fn release(v: View&) {
 // it in place.
 fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd: free_camera::Command) {
     let box = pose::between(s.box_pose, alpha);
-    v.items[0].transform = box;
+    v.items[0].model = render::model_matrix(box);
     // The targets as drawn this frame, which the free camera rides with.
     var targets: physics::Transform[>..] = [];
     for i in s.course.targets.len {
         targets.push(sim::target_pose(s, i, alpha));
-        v.items[FIRST_TARGET + i].transform = targets[i];
+        v.items[FIRST_TARGET + i].model = render::model_matrix(targets[i]);
     }
     camera::follow(v.follow, box, seconds);
-    let size = gfx::screen_size();
-    let aspect = size.x as f32 / size.y;
     if inspecting {
         free_camera::advance(v.free, cmd, seconds, v.look.free_camera, s.course, targets);
-        render::draw(v.renderer, v.items, free_camera::view_projection(v.free, v.look.free_camera, aspect));
+        render::draw(v.renderer, v.items, free_camera::view_projection(v.free, v.look.free_camera, aspect()),
+                     v.free.position);
     } else {
-        render::draw(v.renderer, v.items, camera::view_projection(v.follow, aspect));
+        render::draw(v.renderer, v.items, follow_view_projection(v), v.follow.eye);
     }
+}
+
+// World to clip space through the follow camera, for the screen as it is.
+fn follow_view_projection(v: View&) -> float4x4 {
+    return camera::view_projection(v.follow, aspect());
+}
+
+fn aspect() -> f32 {
+    let size = gfx::screen_size();
+    return size.x as f32 / size.y;
 }

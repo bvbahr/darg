@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release, rebuilds a damaged cache, runs side by side with itself and its readers, keeps what it published, and prunes"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# skelly's content is only darg's car while it is built on darg's release; this keeps the fetch refusing
+# a pin pair that disagrees. Each case changes one of darg's skelly-assets pins in a copy of the pin file,
+# so skelly's release pin no longer names it, and expects the refusal to name that field.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+copy=$(mktemp -d "$DARG_BUILD/vehicle-sources-test.XXXXXX")
+trap 'rm -rf "$copy"' EXIT
+
+# Writes the pin file with skelly_assets' `field` set to `value`; `packs.<pack>` names a pack's digest.
+pins_with() {
+    python3 -I - "$1" "$2" toolchain/vehicle-sources.json "$copy/pins.json" <<'EOF'
+import json, sys
+field, value, source, target = sys.argv[1:]
+with open(source, encoding="utf-8") as f:
+    pins = json.load(f)
+# A pack id has dots of its own, so only the first dot steps into an object.
+*path, key = field.split(".", 1)
+node = pins["skelly_assets"]
+for name in path:
+    node = node[name]
+if key not in node:
+    sys.exit(f"vehicle-sources-test: the pin file has no skelly_assets.{field}")
+node[key] = value
+with open(target, "w", encoding="utf-8") as f:
+    json.dump(pins, f)
+EOF
+}
+
+refuses() {
+    local field=$1 value=$2 mentions=$3
+    pins_with "$field" "$value"
+    local output
+    if output=$(DARG_VEHICLE_SOURCES=$copy/pins.json "$tasks/vehicle-sources" 2>&1); then
+        echo "vehicle-sources-test: the fetch accepted skelly_assets.$field $value" >&2
+        exit 1
+    fi
+    if [[ $output != *"$mentions"* ]]; then
+        echo "vehicle-sources-test: skelly_assets.$field $value was refused, but not naming '$mentions':" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    echo "the vehicle-sources fetch refuses skelly-assets $field $value, which skelly's release pin does not name"
+}
+
+refuses tag v0.0.0 "but darg pins skelly-assets tag 'v0.0.0'"
+refuses commit 0000000000000000000000000000000000000000 \
+    "but darg pins skelly-assets commit '0000000000000000000000000000000000000000'"
+refuses manifest 0000000000000000000000000000000000000000000000000000000000000000 \
+    "for manifest.json, but darg pins 0000000000000000000000000000000000000000000000000000000000000000"
+refuses packs.skelly.ground-vehicles 0000000000000000000000000000000000000000000000000000000000000000 \
+    "for skelly.ground-vehicles.tar.gz, but darg pins 0000000000000000000000000000000000000000000000000000000000000000"
+
+# The game reads the cache as it stands, so a damaged warm cache must be rebuilt before it is used. Each
+# case damages one file in a copy of the warm cache and expects the fetch to name it and restore it.
+"$tasks/vehicle-sources" >/dev/null
+# The pinned digests: the manifest's, vehicles.json's, release.json's, then one pack's and its id.
+read -r manifest vehicles release pack_digest pack < <(python3 -I - toolchain/vehicle-sources.json <<'EOF'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    pins = json.load(f)
+assets, skelly = pins["skelly_assets"], pins["skelly"]
+pack, digest = next(iter(assets["packs"].items()))
+print(assets["manifest"], skelly["vehicles"]["sha256"], skelly["release"]["sha256"], digest, pack)
+EOF
+)
+pinned="$manifest $vehicles $release $pack_digest"
+warm=$DARG_CACHE/by-sha256
+
+# Restores under $copy/cache a fresh copy of the warm cache's pinned entries and the versions they link
+# to, and nothing else the shared cache holds, so the cases count only what they made.
+copy_cache() {
+    rm -rf "$copy/cache"
+    mkdir -p "$copy/cache/by-sha256/versions"
+    for digest in $pinned; do
+        local version
+        version=$(readlink "$warm/$digest")
+        cp -a "$warm/$version" "$copy/cache/by-sha256/$version"
+        ln -s "$version" "$copy/cache/by-sha256/$digest"
+    done
+}
+
+# `damage` is a command run on the copied file at `relative`, under the cache's by-sha256 folder.
+rebuilds() {
+    local relative=$1 damage=$2
+    copy_cache
+    local path=$copy/cache/by-sha256/$relative
+    $damage "$path"
+    local output
+    if ! output=$(DARG_CACHE=$copy/cache "$tasks/vehicle-sources" 2>&1); then
+        echo "vehicle-sources-test: the fetch failed on a cache whose $relative was damaged:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ $output != *"$path"* ]]; then
+        echo "vehicle-sources-test: the fetch did not name the damaged $path:" >&2
+        echo "$output" >&2
+        exit 1
+    fi
+    if [[ -e $warm/$relative ]]; then
+        if ! cmp -s "$path" "$warm/$relative"; then
+            echo "vehicle-sources-test: the fetch kept the damaged $relative" >&2
+            exit 1
+        fi
+    elif [[ -e $path ]]; then
+        echo "vehicle-sources-test: the fetch kept $relative, which the archive does not hold" >&2
+        exit 1
+    fi
+    echo "the vehicle-sources fetch rebuilds a warm cache whose $relative was damaged by $damage"
+}
+
+appended() { echo "damage" >>"$1"; }
+emptied() { : >"$1"; }
+removed() { rm "$1"; }
+added() { echo "damage" >"$1"; }
+
+glb=$(cd "$warm" && find "$pack_digest/$pack" -name '*.glb' -print -quit)
+
+rebuilds "$vehicles/vehicles.json" appended
+rebuilds "$release/release.json" appended
+rebuilds "$manifest/manifest.json" emptied
+rebuilds "$glb" appended
+rebuilds "$glb" removed
+rebuilds "$(dirname "$glb")/planted.glb" added
+
+# Checks and tests run fetches side by side on one cache. Two fetches that overlap, each waiting
+# between building an entry and publishing it, must both succeed and leave every entry as the warm one.
+side_by_side() {
+    local what=$1
+    local hold=(env DARG_CACHE="$copy/cache" DARG_VEHICLE_SOURCES_HOLD=2 "$tasks/vehicle-sources")
+    "${hold[@]}" >"$copy/first.log" 2>&1 &
+    local first=$!
+    "${hold[@]}" >"$copy/second.log" 2>&1 &
+    local second=$!
+    local failed=0
+    wait "$first" || failed=1
+    wait "$second" || failed=1
+    if ((failed)); then
+        echo "vehicle-sources-test: of two side-by-side fetches of $what, one failed:" >&2
+        cat "$copy/first.log" "$copy/second.log" >&2
+        exit 1
+    fi
+    entries_verified "two side-by-side fetches of $what"
+    echo "the vehicle-sources fetch, run twice side by side on $what, leaves every entry verified"
+}
+
+# Fails unless every pinned entry of the copied cache holds what the warm one does.
+entries_verified() {
+    local after=$1
+    for digest in $pinned; do
+        if ! diff -r "$copy/cache/by-sha256/$digest/" "$warm/$digest/" >/dev/null 2>&1; then
+            echo "vehicle-sources-test: $after left entry $digest unlike the pin's" >&2
+            exit 1
+        fi
+    done
+}
+
+rm -rf "$copy/cache"
+mkdir -p "$copy/cache"
+side_by_side "a cold cache"
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+side_by_side "a cache whose $glb was damaged"
+
+# A reader may follow an entry's link and open what it found a moment later, as the game does for each
+# file of a pack. While a repair swaps the damaged pack entry in, a reader that resolves the link, waits
+# and then reads through what it resolved must never find it gone.
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+DARG_CACHE=$copy/cache DARG_VEHICLE_SOURCES_HOLD=1 "$tasks/vehicle-sources" >"$copy/repair.log" 2>&1 &
+repair=$!
+reads=0
+while kill -0 "$repair" 2>/dev/null; do
+    resolved=$(readlink -f "$copy/cache/by-sha256/$pack_digest")
+    sleep 0.2
+    if ! cat "$resolved/${glb#"$pack_digest"/}" >/dev/null 2>"$copy/read.log"; then
+        echo "vehicle-sources-test: a reader lost the pack entry it had resolved while a repair swapped it:" >&2
+        cat "$copy/read.log" >&2
+        exit 1
+    fi
+    reads=$((reads + 1))
+done
+if ! wait "$repair"; then
+    echo "vehicle-sources-test: the repair the reader overlapped failed:" >&2
+    cat "$copy/repair.log" >&2
+    exit 1
+fi
+entries_verified "a repair overlapping a reader"
+echo "a reader overlapping a repair of the pack entry read through the link $reads times without losing it"
+
+# Pruning removes what the repair replaced and keeps every version an entry links to.
+versions_before=$(find "$copy/cache/by-sha256/versions" -mindepth 1 -maxdepth 1 | wc -l)
+DARG_CACHE=$copy/cache "$tasks/vehicle-sources-prune" >/dev/null
+versions_after=$(find "$copy/cache/by-sha256/versions" -mindepth 1 -maxdepth 1 | wc -l)
+entries_verified "pruning"
+pinned_count=$(wc -w <<<"$pinned")
+if ((versions_before <= pinned_count || versions_after != pinned_count)); then
+    echo "vehicle-sources-test: pruning left $versions_after of $versions_before versions, not the $pinned_count linked" >&2
+    exit 1
+fi
+echo "pruning removes the $((versions_before - versions_after)) version(s) no entry links to and keeps the linked ones"
+
+# A fetch that fails once it has published an entry must leave that entry whole: only a version that was
+# never published is rolled back.
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+if DARG_CACHE=$copy/cache DARG_VEHICLE_SOURCES_FAULT=published "$tasks/vehicle-sources" >"$copy/fault.log" 2>&1; then
+    echo "vehicle-sources-test: the fetch told to fail after publishing succeeded" >&2
+    exit 1
+fi
+entries_verified "a fetch failing right after it published"
+echo "a fetch failing right after it publishes the repaired pack entry leaves that entry verified"
