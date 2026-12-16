@@ -127,8 +127,11 @@ fn unsupported_sizes() -> [7]f32 {
     assert(math32::is_finite(widest.base.volume) and math32::is_finite(widest.base.central_inertia.cx.x), "the widest box's mass properties are ${widest.base.volume}")
     let tiny = (BoxHull.of_box(0.001, 0.001, 0.001)) orelse panic("a small positive box was refused")
     assert(tiny.base.volume > 0.0, "the small box has no volume")
-    let corner = vecmath::Vec3(MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)
+    // The box and its offset together stay inside the bound: a corner just in, and the same corner a width further out.
+    let corner = vecmath::Vec3(MAX_SHAPE_SIZE - 1.0, -(MAX_SHAPE_SIZE - 1.0), MAX_SHAPE_SIZE - 1.0)
     let _ = (BoxHull.of_offset_box(1.0, 1.0, 1.0, corner)) orelse panic("a box at the edge of the range was refused")
+    let beyond = vecmath::Vec3(MAX_SHAPE_SIZE, 0.0, 0.0)
+    assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, beyond)) == none, "a box reaching past the bound was made")
     for size in unsupported_sizes() {
         assert((BoxHull.of_box(size, 1.0, 1.0)) == none, "a box of half width x ${size} was made")
         assert((BoxHull.of_box(1.0, size, 1.0)) == none, "a box of half width y ${size} was made")
@@ -160,6 +163,47 @@ fn unsupported_sizes() -> [7]f32 {
     for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF] {
         let off = Sphere(center = vecmath::Vec3(0.0, far, 0.0), radius = 1.0)
         assert((#alloc create_sphere_shape(body, &shape_def, &off)) == none, "a sphere centred ${far} up was made")
+    }
+    #unsafe destroy_world(world)
+}
+
+// ---- tampered hulls -------------------------------------------------------------------------------------------------------
+
+let TAMPERINGS = [
+    "infinite volume", "NaN area",     "infinite inner radius", "NaN centroid",                 "infinite inertia",         "a 1e8 box around the points",
+    "a vertex at 1e8", "a NaN vertex", "no vertices",           "points starting past the end", "more vertices than bytes",
+]
+
+// A box hull made well and then changed in the way `case` of TAMPERINGS says.
+fn tampered_box(case: int) -> BoxHull {
+    let mut hull = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+    if case == {
+        0    => set hull.base.volume = math32::INF
+        1    => set hull.base.surface_area = math32::NAN
+        2    => set hull.base.inner_radius = math32::INF
+        3    => set hull.base.center.y = math32::NAN
+        4    => set hull.base.central_inertia.cz.x = math32::INF
+        5    => set hull.base.aabb.upper_bound.x = 1.0e8
+        6    => set hull.box_points[5].z = 1.0e8
+        7    => set hull.box_points[0].x = math32::NAN
+        8    => set hull.base.vertex_count = 0
+        9    => set hull.base.point_offset = hull.base.byte_count
+        10   => set hull.base.vertex_count = 100000
+        else => panic("no tampering ${case}")
+    }
+    return hull
+}
+
+// A hull is a plain value, so one that was made well can be changed after: the shape call judges it as it is.
+#alloc fn test_a_hull_changed_after_it_was_made_is_refused() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let whole     = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+    assert((#alloc create_hull_shape(body, &shape_def, &whole.base)) != none, "an untouched hull was refused")
+    for case, what in TAMPERINGS {
+        let hull = tampered_box(case)
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a hull with ${what} was taken")
     }
     #unsafe destroy_world(world)
 }
