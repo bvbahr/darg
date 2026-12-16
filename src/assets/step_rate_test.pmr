@@ -4,6 +4,7 @@ import "std/time"
 import "std/vecmath"
 import "loader/course_files"
 import "loader/shipped_rate_fixture"
+import "loader/tuning_source"
 import "sim/bump_fixture"
 import "sim/car"
 import "sim/command"
@@ -145,7 +146,9 @@ fn cpu_model(allocator: *mut mem::Allocator) -> Str {
 
 // The steps of the workload at `rate`, timed one by one, and that their contacts were the runup's alone.
 #alloc fn Cost.of_workload(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate) -> Cost {
-    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let loaded = course_files::load_course(mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
     let settings = shipped_rate_fixture::settings_at(mut allocator, rate)
     let start    = loaded.starts[loaded.starts.index_of_where({ each =>
         each.id == START

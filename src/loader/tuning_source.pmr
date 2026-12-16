@@ -1,0 +1,154 @@
+// Where the tuning documents are read from: the content folder, with the document `-tuning-override` names laid on
+// the ones it names (S4 DESIGN, "Tuning with typed partial overrides"). A document is read as its own loader reads
+// it from disk: the override is laid on the parsed base by content/override, and the result is handed to the loader
+// as text, so a bad value is refused as the loader refuses it and the loaders stay the one statement of what a value
+// may be (D-VYHUNOROGJHUMLAJ).
+import "std/json"
+import "content/override"
+import "loader/documents"
+
+// The documents a drive is tuned by, as paths under the content folder, which are the override's top-level keys: the
+// ones a drive's behaviour and controls are read from, and the course's surfaces, the one source of surface grip. The
+// scene is not among them, nor is the rest of the course: the window, the vehicle and the ground's shapes are what a
+// drive is built on, not what it is tuned by.
+pub let DOCUMENTS: Array[Str] = [
+    "tuning.json",       "vehicle_tuning.json", "world_settings.json",  "controls.json", "free_camera.json",
+    "chase_camera.json", "orbit_camera.json",   "course/surfaces.json",
+]
+
+// A file that is not JSON, at the byte `at`.
+pub error NotJson { file: Str, at: int, why: Str }
+
+// The override is JSON, but not an object of documents.
+pub error NotObject { file: Str }
+
+// The override names a document that is no tuning document.
+pub error NoSuchDocument { file: Str, document: Str }
+
+// The override gives a document twice.
+pub error DocumentTwice { file: Str, document: Str }
+
+// The override cannot be laid on `document`: `refused` says where, by its full path in the document.
+pub error OverrideRefused { file: Str, document: Str, refused: override::Refused }
+
+// Why the override could not be read.
+pub error OverrideError = documents::ReadError | NotJson | NotObject | NoSuchDocument | DocumentTwice
+
+// Why a document could not be read, the override laid on it.
+pub error SourceError = documents::ReadError | NotJson | OverrideRefused
+
+pub #impl(core::fmt) fn format(err: NotJson, w: *mut string::Writer) {
+    write(mut w, "${err.file} is not JSON: ${err.why}, at byte ${err.at}")
+}
+
+pub #impl(core::fmt) fn format(err: NotObject, w: *mut string::Writer) {
+    write(mut w, "tuning override ${err.file} must be an object whose keys are the tuning documents")
+}
+
+pub #impl(core::fmt) fn format(err: NoSuchDocument, w: *mut string::Writer) {
+    write(mut w, "tuning override ${err.file}: ${err.document} is not a tuning document; they are")
+    for i, document in DOCUMENTS {
+        write(mut w, if i == 0 then " " else ", ")
+        mut w.put_str(document)
+    }
+}
+
+pub #impl(core::fmt) fn format(err: DocumentTwice, w: *mut string::Writer) {
+    write(mut w, "tuning override ${err.file}: ${err.document} is given more than once")
+}
+
+pub #impl(core::fmt) fn format(err: OverrideRefused, w: *mut string::Writer) {
+    write(mut w, "tuning override ${err.file}: ${err.document}: ${err.refused}")
+}
+
+// The partial documents of a `-tuning-override` file, read and held to the documents it may name.
+pub struct Override {
+    pub file: Str,
+    tree:     json::Value,
+}
+
+// The override in `file`. Nothing is laid on any document until a document is read.
+// cost: its text, and its parse, within reader::read_bytes() in allocator
+pub fn Override.read(allocator: *mut mem::Allocator, file: Str) -> Override | OverrideError {
+    let text = documents::read_document(mut allocator, file) orelse return
+    let tree = json::Value.parse(mut allocator, text) orelse err {
+        return NotJson(file = file, at = err.at, why = err.why)
+    }
+    if json::kind(&tree) != json::Kind.Object {
+        return NotObject(file = file)
+    }
+    let mut seen = Array[Str].with_cap(mut allocator, json::len(&tree))
+    json::members(&tree, { document, _ =>
+        if not DOCUMENTS.contains(document) {
+            return NoSuchDocument(file = file, document = document)
+        }
+        if seen.contains(document) {
+            return DocumentTwice(file = file, document = document)
+        }
+        mut seen.push(mut allocator, document)
+    })
+    return Override(file = file, tree = tree)
+}
+
+// The content folder, and the override laid on what it holds, if there is one.
+pub struct Source {
+    pub folder: Str,
+    pub over:   ?Override,
+    pub taken:  ?json::Value,   // the documents as one read of them left them (`Source.snapshot`), which are then read no more
+}
+
+// The content in `folder` as it is on disk.
+pub fn Source.of(folder: Str) -> Source {
+    return Source(folder = folder, over = none, taken = none)
+}
+
+// The content `source` holds, every tuning document read once and kept: what is then read through the result is that one
+// read, whatever the files do after it, so what is checked and what is printed cannot differ. The course's other parts
+// are not kept, and are read where they are.
+// cost: every tuning document's text and parse, and a copy of it, in allocator
+pub fn Source.snapshot(source: *Source, allocator: *mut mem::Allocator) -> Source | SourceError {
+    let all = effective(source, mut allocator) orelse return
+    return Source(folder = source.folder, over = none, taken = some(all))
+}
+
+// The content in `folder` with the override in the file `file` laid on it, if there is one.
+// cost: the override's text and parse, within reader::read_bytes() in allocator
+pub fn Source.open(allocator: *mut mem::Allocator, folder: Str, file: ?Str) -> Source | OverrideError {
+    let path = file orelse return Source.of(folder)
+    let over = Override.read(mut allocator, path) orelse return
+    return Source(folder = folder, over = some(over), taken = none)
+}
+
+// The text of `document`, a path under the content folder: the file, or, where the override has the document,
+// the file's JSON with the override merged in, written as compact JSON.
+// cost: the file's text, and where it is overridden twice its parse and the merged text, in allocator
+pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> Str | SourceError {
+    if let kept = source.taken {
+        if let part = json::get(&kept, document) then return fmt(mut allocator, "${part}")
+    }
+    let path = fmt(mut allocator, "${source.folder}/${document}")
+    let base = documents::read_document(mut allocator, path) orelse return
+    let over = source.over                                   orelse return base
+    let part = json::get(&over.tree, document)               orelse return base
+    let tree = json::Value.parse(mut allocator, base) orelse err {
+        return NotJson(file = path, at = err.at, why = err.why)
+    }
+    let merged = override::merge(mut allocator, &tree, &part) orelse err {
+        return OverrideRefused(file = over.file, document = document, refused = err)
+    }
+    return fmt(mut allocator, "${merged}")
+}
+
+// Every tuning document as the drive reads it, after the override, as one JSON object keyed by the documents' paths:
+// the shape of an override, so what is printed can be read back as one.
+pub fn effective(source: *Source, allocator: *mut mem::Allocator) -> json::Value | SourceError {
+    let mut all = json::Value.new_object(mut allocator)
+    for document in DOCUMENTS {
+        let text = source.read(mut allocator, document) orelse return
+        let tree = json::Value.parse(mut allocator, text) orelse err {
+            return NotJson(file = fmt(mut allocator, "${source.folder}/${document}"), at = err.at, why = err.why)
+        }
+        json::put(&mut all, mut allocator, document, tree)
+    }
+    return all
+}

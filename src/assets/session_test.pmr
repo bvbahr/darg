@@ -1,0 +1,348 @@
+import "std/os"
+import "assets/classic_fixture"
+import "assets/game_fixture"
+import "camera_rig/camera_rig"
+import "content/reader"
+import "drive/pilot"
+import "drive/session"
+import "input/bindings"
+import "input/devices"
+import "loader/content_files"
+import "loader/course_files"
+import "loader/override_fixture"
+import "loader/tuning_source"
+import "sim/car"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/driven_car"
+import "sim/rig"
+
+// The reload of the content under a drive, on the real course and the 4x4 (drive/session): a reset or a restart reads the
+// documents and the override again, and only a drive that read them whole is let go of the one that was driving. Where
+// nothing was fetched the tests say so and pass (assets/classic_fixture).
+
+let RESET   = bindings::Presses(reset = true, restart = false)
+let RESTART = bindings::Presses(reset = false, restart = true)
+
+// What the first lock and friction an override gives are, and what a reload's changes them to.
+let LOCK_FIRST: f32 = 0.3
+let LOCK_AFTER: f32 = 0.45
+let ICE_AFTER: f32  = 0.2
+let FLY_BY_SECONDS  = 1
+
+// An override of the lock, and then of the lock and the ice, as the file `-tuning-override` names holds them.
+let FIRST = "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 0.3}}}"
+let AFTER = "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 0.45}}, \"course/surfaces.json\": {\"materials\": [{\"id\": \"ice\", \"friction\": 0.2}]}}"
+
+fn blueprint_of(inputs: *classic_fixture::RigInputs) -> session::Blueprint {
+    return session::Blueprint(name = classic_fixture::BLUEPRINT, typed = &inputs.typed, assembled = &inputs.assembled, source = inputs.source)
+}
+
+// What of a drive a refusal must leave as it was: the pose and the whole motion of the car's five bodies, the world it
+// is in, the bindings the names resolved to, the tuning the content gave it and the identity of what is driven (the
+// vehicle and the start it is put at, and the fittings the stage draws).
+struct Held {
+    poses:    car::Poses,
+    motion:   [car::BODIES]car::Motion,
+    ticks:    int,
+    bound:    devices::Bound,
+    lock:     f32,
+    step_hz:  int,
+    ice:      f32,
+    started:  int,
+    vehicle:  Str,
+    start:    Str,
+    fittings: [car::WHEELS]Str,
+}
+
+fn held(drive: *session::Drive) -> Held {
+    let course = &drive.now.world.course
+    return Held(
+        poses   = driven_car::poses_at(&drive.pilot.driven, 1.0),
+        motion  = car::motion(&drive.pilot.driven.car),
+        ticks   = drive.now.world.ticks,
+        bound   = drive.now.bound,
+        lock    = drive.now.rig.vehicle.spec.steering.lock_radians,
+        step_hz = drive.now.content.tuning.step_hz,
+        ice     = course.materials[course.materials.index_of_where({ material =>
+            material.id == "ice"
+        }) orelse panic("no ice")].friction,
+        started  = drive.now.started,
+        vehicle  = drive.now.content.scene.drive.vehicle,
+        start    = drive.now.content.scene.drive.start,
+        fittings = drive.now.rig.fittings,
+    )
+}
+
+fn same(a: Held, b: Held) -> bool {
+    for i in 0..car::BODIES {
+        if a.motion[i].linear != b.motion[i].linear or a.motion[i].angular != b.motion[i].angular then return false
+    }
+    for i in 0..car::WHEELS {
+        if a.fittings[i] != b.fittings[i] or a.poses.wheels[i] != b.poses.wheels[i] then return false
+    }
+    return (a.poses.chassis == b.poses.chassis and
+        a.ticks == b.ticks and
+        devices::same_names(a.bound, b.bound) and
+        a.lock == b.lock and
+        a.step_hz == b.step_hz and
+        a.ice == b.ice and
+        a.started == b.started and
+        a.vehicle == b.vehicle and
+        a.start == b.start)
+}
+
+// A frame of no ticks, whose steps are the world's of `step_hz` on a clock of 144 Hz.
+fn idle_frame(step_hz: int) -> session::Frame {
+    return session::Frame(frame_hz = some(144), ticks = 0, steps = session::counting(some(144), step_hz), taking = 0)
+}
+
+// The car driven at full throttle for `seconds`, as a play would hold it.
+#alloc fn driven_on(drive: *mut session::Drive, seconds: int) {
+    let steps = seconds * drive.now.content.tuning.step_hz
+    for _ in 0..steps {
+        #alloc driven_car::step(&mut drive.pilot.driven, &mut drive.now.world, game_fixture::throttle(1.0, 0.0))
+    }
+}
+
+// Frames the placement the presses ask for, taking none of the steps: where the car is put, which is all a press does.
+#alloc fn placed_by(drive: *mut session::Drive, pressed: bindings::Presses) {
+    let tunings = content_files::tunings(drive.now.content)
+    let viewer  = camera_rig::Viewer(
+        shown = camera_rig::Shown.Chase,
+        free  = camera_rig::View.home(drive.now.world.course, tunings.free),
+        chase = camera_rig::Chase.opening(tunings.chase),
+        orbit = camera_rig::Orbit.opening(tunings.orbit),
+    )
+    let none_held = bindings::Readings(forward = false, back = false, left = false, right = false, handbrake = false, stick_x = 0.0, accelerate = 0.0, brake = 0.0)
+    let turn      = pilot::Turn(steps = 0, pressed = pressed, readings = none_held, scripted = none, seconds = 0.0, input = drive.now.content.tuning.input, tunings = tunings)
+    let _ = #alloc pilot::frame(&mut drive.pilot, &mut drive.now.world, viewer, turn)
+}
+
+// A reset or a restart on the moving fly-by start reads the override and the documents again before it places the car: the
+// car has the lock and the world the ice the new documents give, and is then put back as the press says, at rest for a reset
+// and at the start's authored speed for a restart; no third key reads the content.
+#alloc fn test_a_reset_reloads_and_then_recovers_the_car_at_rest() {
+    let reloaded = #alloc reloaded_by(RESET, "reset") orelse return
+    assert(abs(reloaded) < 0.1, "a reset leaves the car at rest, and not at the speed it was going")
+}
+
+#alloc fn test_a_restart_reloads_and_then_launches_the_car_at_the_starts_speed() {
+    let reloaded = #alloc reloaded_by(RESTART, "restart") orelse return
+    assert(abs(reloaded - game_fixture::CRUISE_SPEED) < 0.5, "a restart launches the car at the authored speed")
+}
+
+// The speed of the car after the press `pressed` has reloaded a drive that was moving, whose override file was changed;
+// none where the vehicle sources are not fetched, which the fixture says.
+#alloc fn reloaded_by(pressed: bindings::Presses, name: Str) -> ?f32 {
+    let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return none
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let file    = override_fixture::written(&mut allocator, name, FIRST)
+    let request = session::Request(folder = "content", over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    assert(drive.now.rig.vehicle.spec.steering.lock_radians == LOCK_FIRST)
+    assert(abs(driven_car::speed(&drive.pilot.driven) - game_fixture::CRUISE_SPEED) < 0.5, "the fly-by is launched moving")
+    #alloc driven_on(&mut drive, FLY_BY_SECONDS)
+    assert(driven_car::speed(&drive.pilot.driven) > 5.0)
+    override_fixture::rewritten(file, AFTER)
+    let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(drive.now.content.tuning.step_hz))
+    override_fixture::removed(file)
+    assert(taken.reloaded and taken.refusal == none and taken.pressed.reset == pressed.reset and taken.pressed.restart == pressed.restart)
+    assert(drive.now.rig.vehicle.spec.steering.lock_radians == LOCK_AFTER, "the rig is derived from the new documents")
+    assert(held(&drive).ice == ICE_AFTER, "the world is built from the new surfaces")
+    assert(drive.now.world.ticks == 0, "the world is a new one")
+    #alloc placed_by(&mut drive, taken.pressed)
+    let speed = driven_car::speed(&drive.pilot.driven)
+    course_world::destroy(drive.now.world)
+    return some(speed)
+}
+
+// A press that is neither a reset nor a restart reads nothing.
+#alloc fn test_no_other_press_reloads() {
+    let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let request = session::Request(folder = "content", over = none, start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = held(&drive)
+    let taken  = #alloc session::reloading(&mut drive, bindings::NO_PRESSES, idle_frame(drive.now.content.tuning.step_hz))
+    assert(not taken.reloaded and taken.refusal == none and same(before, held(&drive)))
+    course_world::destroy(drive.now.world)
+}
+
+// What stage a refusal is at, how the content is spoiled to reach it, and what the refusal says.
+struct Stage {
+    named: Str,
+    spoil: Spoil,
+    says:  Str,
+}
+
+enum Spoil {
+    Override { text: Str },
+    File { path: Str, old: Str, new: Str },
+}
+
+// A reload refused at each stage leaves the old world, the car's pose and speed, the bindings and the tuning as they were,
+// takes the press with it, says what was wrong and in which document, and a drive that is then mended reloads.
+#alloc fn test_a_refused_reload_changes_nothing_at_any_stage() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = override_fixture::copied(&mut allocator, "refusals")
+    let file    = override_fixture::written(&mut allocator, "refusals", FIRST)
+    let request = session::Request(folder = folder, over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    #alloc driven_on(&mut drive, FLY_BY_SECONDS)
+    let before = held(&drive)
+    let stages = [
+        Stage(named = "a loader's value", spoil = Spoil.Override(text = "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 9.0}}}"), says = "vehicle_tuning: steering.lock_radians must be from"),
+        Stage(named = "a key the document lacks", spoil = Spoil.Override(text = "{\"vehicle_tuning.json\": {\"steering\": {\"lock\": 0.4}}}"), says = ": vehicle_tuning.json: steering.lock is not a key the base has"),
+        Stage(named = "an id the course lacks", spoil = Spoil.Override(text = "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"mud\", \"friction\": 0.4}]}}"), says = ": course/surfaces.json: materials[\"mud\"] is not an id the base has"),
+        Stage(named = "an unknown binding name", spoil = Spoil.Override(text = "{\"controls.json\": {\"keys\": {\"forward\": [\"Nope\"]}}}"), says = "controls: keys.forward names \"Nope\""),
+        Stage(named = "an unknown start", spoil = Spoil.File(path = "course/road.json", old = "\"id\": \"s5a_cruise_60\"", new = "\"id\": \"s5z_nowhere\""), says = "the start s5a_cruise_60 is not a start of the course"),
+        Stage(named = "another vehicle", spoil = Spoil.File(path = "scene.json", old = "\"vehicle\": \"classic_4x4\"", new = "\"vehicle\": \"box_car\""), says = "scene.json now names the vehicle box_car"),
+        Stage(named = "a world that cannot be built", spoil = Spoil.File(path = "course/road.json", old = "\"position\": [-9, 0.02, -60]", new = "\"position\": [-9, 7.0, -60]"), says = "course: road.json: starts[1] \"s5a_cruise_100\" is at y 7.000 where the ground at (-9.0, -60.0) is 0.020 m"),
+    ]
+    for stage in stages {
+        let spoil = stage.spoil
+        if spoil as Spoil.{
+            Override => override_fixture::rewritten(file, spoil.text)
+            File     => override_fixture::spoiled(&mut allocator, folder, spoil.path, spoil.old, spoil.new)
+        }
+        for pressed in [RESET, RESTART] {
+            let steps = idle_frame(before.step_hz)
+            let taken = #alloc session::reloading(&mut drive, pressed, steps)
+            let said  = taken.refusal orelse panic("${stage.named} was not refused")
+            assert(said.contains(stage.says), said)
+            assert(not taken.reloaded and not taken.pressed.reset and not taken.pressed.restart, stage.named)
+            assert(taken.taking == steps.taking, stage.named)
+            assert(same(before, held(&drive)), stage.named)
+        }
+        override_fixture::rewritten(file, FIRST)
+        if spoil as Spoil.File {
+            override_fixture::mended(&mut allocator, folder, spoil.path)
+        }
+    }
+    let taken = #alloc session::reloading(&mut drive, RESET, idle_frame(before.step_hz))
+    assert(taken.reloaded, "the content, mended, reloads")
+    assert(held(&drive).ticks == 0)
+    course_world::destroy(drive.now.world)
+    override_fixture::removed(file)
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}
+
+// A refusal that quotes a key as long as a document may be, with the file and the explanation about it, fits the text the
+// drive keeps for it and leaves the drive as it was, and the next refusal is kept in its place.
+#alloc fn test_a_refusal_quoting_the_longest_key_a_document_may_hold_is_kept_whole() {
+    let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let key     = "k".repeat(&mut allocator, reader::DOCUMENT_MOST - 1024)
+    let file    = override_fixture::written(&mut allocator, "longest", "{}")
+    let request = session::Request(folder = "content", over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    override_fixture::rewritten(file, fmt(&mut allocator, "{\"vehicle_tuning.json\": {\"steering\": {\"${key}\": 1}}}"))
+    let before = held(&drive)
+    for pressed in [RESET, RESTART] {
+        let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(before.step_hz))
+        let said  = taken.refusal orelse panic("the longest key was not refused")
+        assert(said.contains(key) and said.ends_with("is not a key the base has"), "the refusal is kept whole")
+        assert(not taken.reloaded and same(before, held(&drive)))
+    }
+    override_fixture::removed(file)
+    course_world::destroy(drive.now.world)
+}
+
+// A reload to a world that steps at another rate takes the frame's steps at the new world's rate, and its stepper
+// interpolates from there: 11 ticks of a 144 Hz clock are 18 steps and a third over at 240 Hz and 4 and 7/12 over at 60 Hz,
+// and the 18 are not taken by the world that steps 60 times a second, whose frame they would advance four times as far.
+let ELEVEN = 11
+
+#alloc fn test_a_reload_to_another_step_rate_counts_the_frame_at_the_new_rate() {
+    let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let file    = override_fixture::written(&mut allocator, "rate", "{}")
+    let request = session::Request(folder = "content", over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    assert(drive.now.content.tuning.step_hz == 240)
+    let mut old = session::counting(some(144), 240)
+    let was = mut old.advance_ticks(ELEVEN)
+    assert(was == 18 and abs(old.alpha() - 1.0 / 3.0) < 0.01, "at 240 Hz: 18 steps and a third of a step over")
+    override_fixture::rewritten(file, "{\"tuning.json\": {\"step_hz\": 60}}")
+    let frame = session::Frame(frame_hz = some(144), ticks = ELEVEN, steps = old, taking = was)
+    let taken = #alloc session::reloading(&mut drive, RESET, frame)
+    override_fixture::removed(file)
+    assert_at_the_new_rate(&drive, taken)
+}
+
+fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
+    assert(taken.reloaded and drive.now.content.tuning.step_hz == 60, "the world steps at 60 Hz")
+    assert(taken.taking == 4, "the frame's 11 ticks are 4 steps at the new rate, not the 18 of the old")
+    assert(abs(taken.steps.alpha() - 0.5833) < 0.01, "and 7/12 of a step over, which is not the old stepper's third")
+    let mut expected = session::counting(some(144), 60)
+    let _ = mut expected.advance_ticks(ELEVEN)
+    assert(taken.steps.alpha() == expected.alpha(), "the new world blends from its own stepper")
+    course_world::destroy(drive.now.world)
+}
+
+// -print-tuning prints what the game would run, and so refuses what the game refuses: a lock the loader refuses is not
+// printed, though the merge accepts it.
+#alloc fn test_the_printed_tuning_is_refused_where_the_loaders_refuse_it() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let wild  = override_fixture::written(&mut allocator, "wild", "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 9.0}}}")
+    let fine  = override_fixture::written(&mut allocator, "fine", "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 0.45}}}")
+    let shown = #alloc session::effective_text(&mut allocator, session::Request(folder = "content", over = some(fine), start = none)) orelse err {
+        panic("${err}")
+    }
+    assert(shown.contains("\"lock_radians\": 0.45"), "what loads is printed")
+    let _ = #alloc session::effective_text(&mut allocator, session::Request(folder = "content", over = some(wild), start = none)) orelse err {
+        override_fixture::removed(wild)
+        override_fixture::removed(fine)
+        assert(fmt(&mut allocator, "${err}").starts_with("vehicle_tuning: steering.lock_radians must be from "))
+        return
+    }
+    panic("a lock the loader refuses was printed")
+}
+
+// A course that no longer has the targets the stage drew is not reloaded, since the stage is not drawn again.
+#alloc fn test_a_course_with_other_targets_than_the_stage_drew_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(768 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let request = session::Request(folder = "content", over = none, start = none)
+    let refused = #alloc session::Built.build(&mut allocator, request, blueprint_of(&inputs), some(2)) orelse err {
+        assert(fmt(&mut allocator, "${err}") == "the course now has 3 targets, the stage drew 2: restart to draw it")
+        return
+    }
+    course_world::destroy(refused.generation.world)
+    panic("a course with other targets was built")
+}
+
+// The shipped course and its rig take less than half what a generation keeps for them.
+#alloc fn test_the_shipped_world_is_well_within_what_a_generation_holds() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), 85.0) orelse err {
+        panic("${err}")
+    }
+    assert((2 * (course_build::world_bytes(&course) + rig::DERIVE_BYTES)) <= session::WORLD_MOST)
+}

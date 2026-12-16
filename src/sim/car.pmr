@@ -202,6 +202,28 @@ pub fn forward_speed(car: *Car) -> f32 {
     return vecmath::dot(#unsafe box3d::body_get_linear_velocity(car.chassis), vecmath::rotate(at.q, vecmath::AXIS_Z))
 }
 
+// The chassis and the wheels.
+pub let BODIES = WHEELS + 1
+
+// How a body of the car moves: its linear and angular velocity, as the last step left them.
+pub struct Motion {
+    pub linear:  vecmath::Vec3,
+    pub angular: vecmath::Vec3,
+}
+
+// The motion of the chassis and then of each wheel, in the order of the places.
+pub fn motion(car: *Car) -> [BODIES]Motion {
+    let mut all = [BODIES]Motion(fill = motion_of(car.chassis))
+    for i in 0..WHEELS {
+        set all[i + 1] = motion_of(car.wheels[i].body)
+    }
+    return all
+}
+
+fn motion_of(body: box3d::BodyId) -> Motion {
+    return Motion(linear = #unsafe box3d::body_get_linear_velocity(body), angular = #unsafe box3d::body_get_angular_velocity(body))
+}
+
 // Gives each wheel what it is told.
 pub #alloc fn apply_wheels(car: *mut Car, commands: [WHEELS]wheel::WheelCommand) {
     for i in 0..WHEELS {

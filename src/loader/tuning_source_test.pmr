@@ -1,0 +1,166 @@
+import "std/os"
+import "content/vehicle_tuning"
+import "loader/override_fixture"
+
+// The source of the shipped content with the override `text` laid on it, which the caller removes the file of.
+fn Source.overridden(allocator: *mut mem::Allocator, name: Str, text: Str) -> Source {
+    let file = override_fixture::written(mut allocator, name, text)
+    let over = Override.read(mut allocator, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    return Source(folder = "content", over = some(over), taken = none)
+}
+
+// The text an override that Override.read or a read refuses is refused with, the file removed.
+fn refused_with(allocator: *mut mem::Allocator, name: Str, text: Str, document: Str) -> Str {
+    let file = override_fixture::written(mut allocator, name, text)
+    let said = refusal(mut allocator, file, document)
+    override_fixture::removed(file)
+    return said
+}
+
+// The file's path, a bar and the refusal of reading `document` through the override in `file`.
+fn refusal(allocator: *mut mem::Allocator, file: Str, document: Str) -> Str {
+    let over   = Override.read(mut allocator, file) orelse err { return fmt(mut allocator, "${file}|${err}") }
+    let source = Source(folder = "content", over = some(over), taken = none)
+    let _ = read(&source, mut allocator, document) orelse err { return fmt(mut allocator, "${file}|${err}") }
+    panic("the override was accepted")
+}
+
+// A snapshot is one read of the documents: a file changed after it is read as it was, and a read of the live source
+// sees the change. What -print-tuning checks and what it prints are read through one snapshot, so they cannot differ; the
+// race itself, a file edited between two reads inside one call, cannot be made to happen by a test, which is why the test
+// is on the snapshot.
+#alloc fn test_a_snapshot_reads_the_documents_as_they_were_and_not_as_the_files_become() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = override_fixture::copied(&mut allocator, "snapshot")
+    let live   = Source.of(folder)
+    let kept   = Source.snapshot(&live, &mut allocator)             orelse err { panic("${err}") }
+    let before = read(&kept, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    override_fixture::spoiled(&mut allocator, folder, "vehicle_tuning.json", "\"lock_radians\": 0.5", "\"lock_radians\": 0.9")
+    let after = read(&kept, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    let now   = read(&live, &mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+    assert(after == before and before.contains("0.5"), "the snapshot is the read it took")
+    assert(now.contains("0.9"), "the live source reads the file as it is now")
+}
+
+#alloc fn test_without_an_override_a_document_is_its_file() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let source = Source.of("content")
+    let text   = source.read(&mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    let file   = documents::read_document(&mut allocator, "content/vehicle_tuning.json") orelse err { panic("${err}") }
+    assert(text == file, "an untouched document is the file's own text, so its loader sees what is on disk")
+}
+
+#alloc fn test_an_override_is_laid_on_the_document_it_names_and_on_no_other() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let source = Source.overridden(&mut allocator, "lock", "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 0.45}}}")
+    let tuned  = vehicle_tuning::VehicleTuning.parse(&mut allocator, source.read(&mut allocator, "vehicle_tuning.json") orelse err {
+        panic("${err}")
+    }) orelse err { panic("${err}") }
+    assert(tuned.steering.lock_radians == 0.45)
+    let shipped = vehicle_tuning::VehicleTuning.parse(&mut allocator, documents::read_document(&mut allocator, "content/vehicle_tuning.json") orelse err {
+        panic("${err}")
+    }) orelse err { panic("${err}") }
+    assert(shipped.suspension.frequency_hz == tuned.suspension.frequency_hz, "the members the override does not name are the base's")
+    let other = source.read(&mut allocator, "tuning.json") orelse err { panic("${err}") }
+    let disk  = documents::read_document(&mut allocator, "content/tuning.json") orelse err { panic("${err}") }
+    assert(other == disk, "a document the override does not name is the file's own")
+}
+
+// A value a loader refuses is refused as the loader refuses it, naming the document it was read from.
+#alloc fn test_an_override_a_loader_refuses_is_refused_by_the_loader() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let source = Source.overridden(&mut allocator, "wild-lock", "{\"vehicle_tuning.json\": {\"steering\": {\"lock_radians\": 9.0}}}")
+    let text   = source.read(&mut allocator, "vehicle_tuning.json") orelse err { panic("${err}") }
+    let _ = vehicle_tuning::VehicleTuning.parse(&mut allocator, text) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said.starts_with("vehicle_tuning: steering.lock_radians must be from "), said)
+        return
+    }
+    panic("a lock past the loader's range loaded")
+}
+
+#alloc fn test_an_override_that_is_no_json_is_refused_naming_its_file() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "not-json", "{\"tuning.json\": ", "tuning.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after.starts_with(fmt(&mut allocator, "${file.before} is not JSON")), said)
+}
+
+#alloc fn test_an_override_that_is_no_object_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "array", "[1]", "tuning.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after == fmt(&mut allocator, "tuning override ${file.before} must be an object whose keys are the tuning documents"), said)
+}
+
+#alloc fn test_an_override_of_a_document_that_is_not_tuning_is_refused_naming_it() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "scene", "{\"scene.json\": {}}", "tuning.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after.starts_with(fmt(&mut allocator, "tuning override ${file.before}: scene.json is not a tuning document; they are tuning.json, ")), said)
+}
+
+#alloc fn test_an_override_that_gives_a_document_twice_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "twice", "{\"tuning.json\": {}, \"tuning.json\": {}}", "tuning.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after == fmt(&mut allocator, "tuning override ${file.before}: tuning.json is given more than once"), said)
+}
+
+#alloc fn test_an_override_that_cannot_be_read_is_refused_naming_its_path() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let _ = Override.read(&mut allocator, "nowhere/override.json") orelse err {
+        assert(fmt(&mut allocator, "${err}") == "cannot read nowhere/override.json")
+        return
+    }
+    panic("a missing override was read")
+}
+
+// An override of what the base does not have is refused naming the document and the full path in it, and the
+// refusal comes from the read of that document, not from some later load.
+#alloc fn test_an_override_of_a_key_the_document_lacks_is_refused_naming_document_and_path() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "key", "{\"vehicle_tuning.json\": {\"steering\": {\"lock\": 0.4}}}", "vehicle_tuning.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after == fmt(&mut allocator, "tuning override ${file.before}: vehicle_tuning.json: steering.lock is not a key the base has"), said)
+}
+
+#alloc fn test_an_override_of_a_surface_the_course_lacks_is_refused_naming_document_and_path() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let said = refused_with(&mut allocator, "id", "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"mud\", \"friction\": 0.2}]}}", "course/surfaces.json")
+    let file = said.split_once("|") orelse panic("no file")
+    assert(file.after == fmt(&mut allocator, "tuning override ${file.before}: course/surfaces.json: materials[\"mud\"] is not an id the base has"), said)
+}
+
+#alloc fn test_the_effective_tuning_is_the_documents_after_the_override_in_the_overrides_own_shape() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let source    = Source.overridden(&mut allocator, "effective", "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"ice\", \"friction\": 0.2}]}}")
+    let effective = effective(&source, &mut allocator) orelse err { panic("${err}") }
+    for document in DOCUMENTS {
+        assert(json::get(&effective, document) != none, document)
+    }
+    assert(json::len(&effective) == DOCUMENTS.len())
+    let surfaces  = json::get(&effective, "course/surfaces.json") orelse panic("no surfaces")
+    let materials = json::get(&surfaces, "materials")             orelse panic("no materials")
+    let mut ice = 0.0
+    json::items(&materials, { material =>
+        if json::as_str(&(json::get(&material, "id") orelse panic("no id"))) == some("ice") {
+            set ice = json::as_f64(&(json::get(&material, "friction") orelse panic("no friction"))) orelse panic("no number")
+        }
+    })
+    assert(ice == 0.2)
+}

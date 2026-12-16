@@ -4,7 +4,6 @@ import "assets/classic_fixture"
 import "content/assembly"
 import "content/chase_camera"
 import "content/free_camera"
-import "content/materials"
 import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
@@ -15,28 +14,11 @@ import "sim/course_fixture"
 #alloc fn test_the_shipped_content_loads_and_its_controls_resolve() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let content = Content.load(&mut allocator, "content") orelse err { panic("${err}") }
+    let content = content_files::Content.load(&mut allocator, &tuning_source::Source.of("content")) orelse err {
+        panic("${err}")
+    }
     let _ = devices::Bound.resolve(&mut allocator, content.controls, content.camera) orelse err { panic("${err}") }
     assert(content.vehicle_tuning.resistance.rolling_resistance > 0.0, "the vehicle tuning is the one the rig reads")
-}
-
-// The documents the physics runs on are not the program's yet, so they are loaded here: a key added to a
-// loader and not to its file fails. The figures are content, so only that dry asphalt, the surface the others
-// are factors of, is there; the identity of its factor is tested on synthetic documents.
-#alloc fn test_the_shipped_world_settings_and_materials_load() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let settings = shipped_text(&mut allocator, world_settings::DOCUMENT)
-    let _ = world_settings::WorldSettings.parse(&mut allocator, settings) orelse err { panic("${err}") }
-    let surfaces = shipped_text(&mut allocator, materials::DOCUMENT)
-    let loaded   = materials::Materials.parse(&mut allocator, surfaces) orelse err { panic("${err}") }
-    assert(materials::surface(&loaded, "asphalt_dry") != none)
-}
-
-fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
-    return Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
-        panic("${err}")
-    })
 }
 
 // The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes
@@ -51,56 +33,12 @@ fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
     assert(path.len() == (folder.len() + 30))
 }
 
-// Each shipped document, padded with spaces to the most a document may be, loads in what content_bytes keeps.
-#alloc fn test_documents_at_the_most_load_in_the_bytes_asked_for() {
-    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
-    let mut scratch  = mut fixtures.allocator()
-    let folder = shipped_at(&mut scratch, "at-most", 0)
-    let mut arena     = #alloc mem::Arena.create(content_bytes(folder), name = "content")
-    let mut allocator = mut arena.allocator()
-    let loaded = Content.load(&mut allocator, folder)
-    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
-    let _ = loaded orelse err { panic("${err}") }
-}
-
-// A document one byte past the most is refused by name, in no more than content_bytes keeps.
-#alloc fn test_a_document_past_the_most_is_refused_naming_it() {
-    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
-    let mut scratch  = mut fixtures.allocator()
-    let folder = shipped_at(&mut scratch, "past-most", 1)
-    let mut arena     = #alloc mem::Arena.create(content_bytes(folder), name = "content")
-    let mut allocator = mut arena.allocator()
-    let loaded = Content.load(&mut allocator, folder)
-    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
-    let _ = loaded orelse err {
-        assert(fmt(&mut scratch, "${err}") == fmt(&mut scratch, "${folder}/tuning.json is longer than 65536 bytes, the most a content document may be"))
-        return
-    }
-    panic("a document past the most loaded")
-}
-
-// A folder of its own holding the shipped documents, each padded with spaces to `past` bytes past the most.
-fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
-    let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
-    os::make_dir_all(folder) orelse err { panic("${err}") }
-    for document in DOCUMENTS {
-        let shipped = Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
-            panic("${err}")
-        })
-        let padded = shipped.pad_right(mut allocator, reader::DOCUMENT_MOST + past)
-        os::write_file(fmt(mut allocator, "${folder}/${document}.json"), padded.as_bytes()) orelse err {
-            panic("${err}")
-        }
-    }
-    return folder
-}
-
 // A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
-// tuning, scene, controls, world settings, materials, the free, chase and orbit cameras and the vehicle tuning, refuses it with once
+// tuning, scene, controls, world settings, the free, chase and orbit cameras and the vehicle tuning, refuses it with once
 // it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [9]Str,
+    refusal: [8]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -122,7 +60,6 @@ struct Dense {
             "scene:  appears more than once",
             "controls:  appears more than once",
             "world_settings:  appears more than once",
-            "materials:  appears more than once",
             "free_camera:  appears more than once",
             "chase_camera:  appears more than once",
             "orbit_camera:  appears more than once",
@@ -133,7 +70,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys.back is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -145,7 +81,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -156,7 +91,6 @@ struct Dense {
             "scene: window.width is missing",
             "controls: keys is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -167,19 +101,6 @@ struct Dense {
             "scene: window is missing",
             "controls: keys.forward is missing",
             "world_settings: gravity is missing",
-            "materials: tyre is missing",
-            "free_camera: tuning is missing",
-            "chase_camera: pitch_deg is missing",
-            "orbit_camera: yaw_deg is missing",
-            "vehicle_tuning: steering is missing",
-        ]),
-        // A table of as many surfaces as fit: the one shape that reads every member of an object.
-        Dense(text = members(&mut scratch, "{\"tyre\":{\"lateral\":0.5,\"longitudinal\":0.5},\"surfaces\":{", "}}"), refusal = [
-            "tuning: step_hz is missing",
-            "scene: window is missing",
-            "controls: keys is missing",
-            "world_settings: gravity is missing",
-            "",
             "free_camera: tuning is missing",
             "chase_camera: pitch_deg is missing",
             "orbit_camera: yaw_deg is missing",
@@ -208,12 +129,11 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [9]Str = [
+let TOP_MISSING: [8]Str = [
     "tuning: step_hz is missing",
     "scene: window is missing",
     "controls: keys is missing",
     "world_settings: gravity is missing",
-    "materials: tyre is missing",
     "free_camera: tuning is missing",
     "chase_camera: pitch_deg is missing",
     "orbit_camera: yaw_deg is missing",
@@ -238,15 +158,12 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
             }
         }
         4 => {
-            let _ = materials::Materials.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
-        }
-        5 => {
             let _ = free_camera::FreeCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        6 => {
+        5 => {
             let _ = chase_camera::ChaseCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        7 => {
+        6 => {
             let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
         else => {
@@ -322,10 +239,10 @@ fn test_the_default_view_is_the_chase_camera() {
         course_fixture::start(&mut allocator, "second", 5.0, 0.0, 0.0, 90.0),
     ])
     let drive = scene::Drive(vehicle = "classic_4x4", start = "second")
-    assert(start_of(&course, none, drive) == some(1), "the scene's start is where a run without -start begins")
-    assert(start_of(&course, some("first"), drive) == some(0), "-start overrides the scene's")
-    assert(start_of(&course, some("third"), drive) == none)
-    assert(start_of(&course, none, scene::Drive(vehicle = "classic_4x4", start = "third")) == none)
+    assert(session::start_of(&course, none, drive) == some(1), "the scene's start is where a run without -start begins")
+    assert(session::start_of(&course, some("first"), drive) == some(0), "-start overrides the scene's")
+    assert(session::start_of(&course, some("third"), drive) == none)
+    assert(session::start_of(&course, none, scene::Drive(vehicle = "classic_4x4", start = "third")) == none)
 }
 
 // The command line is read into the options a run starts with: -start names the start the 4x4 is put at, which the
@@ -336,6 +253,11 @@ fn test_the_default_view_is_the_chase_camera() {
     let mut allocator = mut arena.allocator()
     let plain = Options.read(&mut allocator, []) orelse err { panic(err.said) }
     assert(plain.start == none and plain.script == none and (plain.opening as Opening.Chase))
+    assert(plain.tuning_override == none and not plain.print_tuning, "nothing asked overrides nothing and prints nothing")
+    let tuned = Options.read(&mut allocator, ["-tuning-override", "tune.json", "-print-tuning"]) orelse err {
+        panic(err.said)
+    }
+    assert(tuned.tuning_override == some("tune.json") and tuned.print_tuning)
     let asked = Options.read(&mut allocator, ["-start", "s5b_kerbs_slow", "-frames", "3", "-throttle", "1", "-handbrake", "1"]) orelse err {
         panic(err.said)
     }
@@ -344,7 +266,7 @@ fn test_the_default_view_is_the_chase_camera() {
     assert(script.frames == 3 and script.command.throttle == 1.0 and script.command.handbrake == 1.0 and script.command.brake == 0.0)
     let course = course_fixture::course_of(&mut allocator, [], [course_fixture::start(&mut allocator, "first", 0.0, 0.0, 0.0, 0.0)])
     let drive  = scene::Drive(vehicle = "classic_4x4", start = "first")
-    assert(start_of(&course, asked.start, drive) == none, "a start the course does not have is refused")
+    assert(session::start_of(&course, asked.start, drive) == none, "a start the course does not have is refused")
     let _ = Options.read(&mut allocator, ["-handbreak", "1"]) orelse err {
         assert(err.status == 2, err.said)
         return
@@ -419,20 +341,20 @@ let CAR_SHARE_MOST  = 0.15
     let mut pack_arena    = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
     let mut packed        = mut pack_arena.allocator()
     let fetched = classic_fixture::fetched(&mut packed) orelse return
-    let content = Content.load(&mut setup, "content")   orelse err { panic("${err}") }
+    let source  = tuning_source::Source.of("content")
+    let content = content_files::Content.load(&mut setup, &source) orelse err { panic("${err}") }
     let inputs  = classic_fixture::RigInputs.read(&mut files, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut setup) orelse err { panic("${err}") }
     let vehicle = inputs.assembled
     let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
     let course = {
         let mut files = mut course_arena.allocator()
-        let folder = fmt(&mut files, "content/${COURSE_FOLDER}")
-        course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse err {
+        course_files::load_course(&mut files, &source, content.camera.tuning.pitch_limit_deg) orelse err {
             panic("${err}")
         }
     }
-    let started  = start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
-    let settings = world_files::load_world_settings(&mut setup, "content") orelse err { panic("${err}") }
+    let started  = session::start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
+    let settings = content.settings
     let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
     let mut bodies      = mut world_arena.allocator()
     let drove = #alloc Drove.driven(&mut bodies, settings, content.tuning.step_hz, course, made.vehicle, started)

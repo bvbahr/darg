@@ -28,11 +28,12 @@ import "content/scene"
 import "content/tuning"
 import "content/vehicle_tuning"
 import "drive/pilot"
+import "drive/session"
 import "input/bindings"
 import "input/devices"
+import "loader/content_files"
 import "loader/course_files"
-import "loader/documents"
-import "loader/world_files"
+import "loader/tuning_source"
 import "render/render"
 import "sim/body_pose"
 import "sim/car"
@@ -41,12 +42,11 @@ import "sim/course_build"
 import "sim/course_world"
 import "sim/driven_car"
 import "sim/pose"
-import "sim/rig"
 import "sim/stepper"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | world_files::SettingsLoadError | course::Refused | UnknownView | UnknownStart | vehicle_load::Refused | rig::Refused | car::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | session::Refused | UnknownView | vehicle_load::Refused | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // A -view that names a start or a target the course does not have.
 pub error UnknownView {
@@ -55,15 +55,6 @@ pub error UnknownView {
 
 pub #impl(core::fmt) fn format(err: UnknownView, w: *mut string::Writer) {
     write(mut w, "darg: -view ${err.view} names no start or target of the course")
-}
-
-// The start the 4x4 is to be put at, which the course does not have: named by -start, or by the scene when none is.
-pub error UnknownStart {
-    start: Str,
-}
-
-pub #impl(core::fmt) fn format(err: UnknownStart, w: *mut string::Writer) {
-    write(mut w, "darg: the start ${err.start} is not a start of the course")
 }
 
 // The camera a run opens with, as -view names it.
@@ -78,13 +69,15 @@ enum Opening {
 
 // How the program runs, from the command line.
 struct Options {
-    content: Str,       // the folder holding the content documents
-    script:  ?Script,   // none: play from the devices on the real clock until quit
-    capture: ?Str,      // the folder captured frames go to
-    every:   int,       // capture every nth frame
-    opening: Opening,
-    view:    Str,       // the -view that names it, for its refusal
-    start:   ?Str,      // the -start that places the 4x4; none: where the scene puts it
+    content:         Str,       // the folder holding the content documents
+    script:          ?Script,   // none: play from the devices on the real clock until quit
+    capture:         ?Str,      // the folder captured frames go to
+    every:           int,       // capture every nth frame
+    opening:         Opening,
+    view:            Str,       // the -view that names it, for its refusal
+    start:           ?Str,      // the -start that places the 4x4; none: where the scene puts it
+    tuning_override: ?Str,      // the file of the -tuning-override laid on the tuning documents, read again at each reset or restart
+    print_tuning:    bool,      // -print-tuning: print the tuning the documents and the override come to, and stop
 }
 
 // A run of a set number of frames, each 1 / `frame_hz` seconds long whatever the real time, under one command. The frame
@@ -96,20 +89,6 @@ struct Script {
     command:  command::Command,
 }
 
-// The content documents, as read.
-struct Content {
-    tuning:         tuning::Tuning,
-    vehicle_tuning: vehicle_tuning::VehicleTuning,
-    scene:          scene::Scene,
-    controls:       controls::Controls,
-    camera:         free_camera::FreeCamera,
-    chase:          chase_camera::ChaseCamera,
-    orbit:          orbit_camera::OrbitCamera,
-}
-
-// The course's folder in the content folder.
-let COURSE_FOLDER = "course"
-
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
 // content or the window are sized from what bounds it: the content from the longest documents it may read, the
 // course and the vehicle from what the shipped ones were measured to take, the world's bodies and the targets' paths
@@ -119,109 +98,92 @@ let COURSE_FOLDER = "course"
     let mut setup       = mut setup_arena.allocator()
 
     let options = Options.parse(&mut setup)
+    let request = session::Request(folder = options.content, over = options.tuning_override, start = options.start)
+    if options.print_tuning {
+        println(#alloc session::effective_text(&mut setup, request) orelse return)
+        return
+    }
     let mut capture_arena = #alloc mem::Arena.create(capture_bytes(options.capture), name = "capture")
-    let mut content_arena = #alloc mem::Arena.create(content_bytes(options.content), name = "content")
-    let content = {
-        let mut documents = mut content_arena.allocator()
-        Content.load(&mut documents, options.content) orelse return
-    }
-    let bound = devices::Bound.resolve(&mut setup, content.controls, content.camera) orelse return
-    let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
-    let course = {
-        let mut files = mut course_arena.allocator()
-        let folder = fmt(&mut files, "${options.content}/${COURSE_FOLDER}")
-        course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse return
-    }
-    let opened = opened_with(&course, content.tunings(), options.opening) orelse return UnknownView(view = options.view)
-    if let folder = options.capture {
-        os::make_dir_all(folder) orelse return
-    }
-    let started = start_of(&course, options.start, content.scene.drive) orelse return UnknownStart(start = options.start orelse content.scene.drive.start)
+    // The vehicle the scene names is read once and kept for the run: a reload derives the rig from it again.
     let mut vehicle_arena = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
-    let mut rig_arena     = #alloc mem::Arena.create(rig::DERIVE_BYTES, name = "rig")
-    let vehicle = {
+    let mut files         = mut vehicle_arena.allocator()
+    let named = {
+        let source = tuning_source::Source.open(&mut setup, options.content, options.tuning_override) orelse return
+        let mut content_arena = #alloc mem::Arena.create(content_files::bytes(options.content), name = "content")
+        let mut documents     = mut content_arena.allocator()
+        let scene = content_files::Content.load(&mut documents, &source) orelse return
+        fmt(&mut files, "${scene.scene.drive.vehicle}")
+    }
+    let loaded = {
         // the pack, inflated and indexed, only for as long as the vehicle takes to read from it
         let mut pack_arena = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
         let mut packed     = mut pack_arena.allocator()
-        let mut files      = mut vehicle_arena.allocator()
-        let mut rigs       = mut rig_arena.allocator()
         let fetched = vehicle_load::Fetched.open(&mut packed) orelse return
-        let loaded  = vehicle_load::Loaded.load(&mut files, &fetched, content.scene.drive.vehicle) orelse return
-        // the rig keeps nothing of the files it is derived from, so the files may be freed once the stage has them
-        let source = fmt(&mut files, "skelly ${fetched.sources.skelly.commit} vehicles.json")
-        let made   = rig::Rig.derive(&mut rigs, &loaded.typed, &loaded.assembled, &content.vehicle_tuning, content.tuning.steering, source) orelse return
+        let from    = fmt(&mut files, "skelly ${fetched.sources.skelly.commit} vehicles.json")
+        let read    = vehicle_load::Loaded.load(&mut files, &fetched, named) orelse return
         mut pack_arena.free_all()
-        Drivable(assembled = loaded.assembled, rig = made)
+        Read(loaded = read, source = from)
+    }
+    let blueprint = session::Blueprint(name = named, typed = &loaded.loaded.typed, assembled = &loaded.loaded.assembled, source = loaded.source)
+    let mut drive = #alloc session::Drive.open(&mut setup, request, blueprint) orelse return
+    let opened = opened_with(&drive.now.world.course, drive.now.content.tunings(), options.opening) orelse {
+        course_world::destroy(drive.now.world)
+        return UnknownView(view = options.view)
+    }
+    if let folder = options.capture {
+        os::make_dir_all(folder) orelse err {
+            course_world::destroy(drive.now.world)
+            return err
+        }
     }
 
-    let window = content.scene.window
-    let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
+    let window = drive.now.content.scene.window
+    let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse err {
+        course_world::destroy(drive.now.world)
+        return err
+    }
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let settings = world_files::load_world_settings(&mut setup, options.content) orelse err {
-        sdl3::close(own view)
-        return err
-    }
-    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
-    let mut bodies      = mut world_arena.allocator()
-    let mut world       = #alloc course_build::build(&mut bodies, settings, content.tuning.step_hz, course) orelse err {
-        sdl3::close(own view)
-        return err
-    }
-    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &mut world, opened, &vehicle, started, bound, options)
-    course_world::destroy(world)
+    let played = #alloc play(&mut setup, &mut capture_arena, &view, &mut drive, &loaded.loaded.assembled, opened, options)
+    course_world::destroy(drive.now.world)
     sdl3::close(own view)
     return played
 }
 
-// The index among the course's starts of the one the 4x4 is put at: the -start `named`, or the scene's when there is
-// none; none when the course does not have it.
-fn start_of(course: *course::Course, named: ?Str, drive: scene::Drive) -> ?int {
-    let id = if let given = named then given else drive.start
-    return course.starts.index_of_where({ start => start.id == id })
+// The vehicle as it was read, and the text of the source it was read from.
+struct Read {
+    loaded: vehicle_load::Loaded,
+    source: Str,
 }
 
-// The vehicle as the program drives it: the assembly the stage draws, which lives as long as the vehicle's files,
-// and the rig the car is built from, which keeps nothing of them.
-struct Drivable {
-    assembled: assembly::Assembly,
-    rig:       rig::Rig,
-}
-
-// Opens the devices, the renderer and the stage in the window's context, builds the car in the course's world at
-// `started`, runs the loop and closes them again. The vehicle's files, the assembly among them, are freed once the
-// stage has uploaded it; the car is built from the rig, which does not need them.
+// Opens the devices, the renderer and the stage in the window's context, draws the world of `drive` and runs the loop,
+// then closes them again. The stage is drawn once, from the first course and the assembly of the vehicle, which the
+// program keeps; a reload keeps the stage, and so refuses a course with other targets than it drew (drive/session).
 #alloc fn play(
     setup:         *mut mem::Allocator,
     capture_arena: *mut mem::Arena,
-    vehicle_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
-    content:       Content,
-    course_world:  *mut course_world::CourseWorld,   // the course in its world
+    drive:         *mut session::Drive,
+    vehicle:       *assembly::Assembly,
     opened:        camera_rig::Viewer,
-    drivable:      *Drivable,
-    started:       int,                              // the index of the course's start the car is put at
-    bound:         devices::Bound,
     options:       Options,
 ) -> Nothing | StartError {
-    let own inputs   = #alloc devices::Devices.open(mut setup, bound) orelse return
+    let own inputs   = #alloc devices::Devices.open(mut setup, drive.now.bound) orelse return
     let own renderer = #alloc render::Renderer.open(mut setup) orelse err {
         devices::close(own inputs)
         return err
     }
-    let course  = &course_world.course
-    let vehicle = &drivable.assembled
+    let course = &drive.now.world.course
     let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
     let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, vehicle, drivable.rig.fittings, course)
+        #alloc stage::Stage.build(&mut kept, &mut meshes, drive.now.content.scene, vehicle, drive.now.rig.fittings, course)
     }
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle, course))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
-    mut vehicle_arena.free_all()
-    let mut poses = Array[pose::Pose].with_len(mut setup, course_world.targets.len())
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, mut course_world, drivable.rig.vehicle, started, &mut poses, opened, options)
+    let mut poses = Array[pose::Pose].with_len(mut setup, drive.now.world.targets.len())
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, mut drive, &mut poses, opened, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
@@ -240,28 +202,24 @@ struct Drivable {
     renderer:      *mut render::Renderer,
     shown:         *stage::Stage,
     list:          *mut render::DrawList,
-    content:       Content,
-    course_world:  *mut course_world::CourseWorld,   // the course, which draws its targets where its bodies are
-    vehicle:       car::Vehicle,                     // built into the course's world
-    started:       int,
-    mut poses:     []mut pose::Pose,                 // where each target is drawn this frame, in the course's order
+    drive:         *mut session::Drive,   // the world, its course and the car in it, read again by a reset or a restart
+    mut poses:     []mut pose::Pose,      // where each target is drawn this frame, in the course's order
     opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
-    let mut clock = Clock.start(options.script)
-    let mut steps = clock.counting(content.tuning.step_hz)
-    let launched = #alloc driven_car::DrivenCar.launched(mut course_world, vehicle, course_world.course.starts[started]) orelse return
-    let mut pilot   = pilot::Pilot(driven = launched, keys_steer = 0.0)
-    let mut viewer  = opened.placed_behind(driven_car::poses_at(&pilot.driven, 0.0).chassis, content.tunings())
+    let mut clock   = Clock.start(options.script)
+    let mut steps   = clock.counting(drive.now.content.tuning.step_hz)
+    let mut viewer  = opened.placed_behind(driven_car::poses_at(&drive.pilot.driven, 0.0).chassis, drive.now.content.tunings())
     let mut drawn   = 0
     let mut stepped = 0
-    let free     = content.camera.tuning
     let scripted = if let script = options.script then some(script.command) else none
     if options.capture != none {
         println("frame\tticks\talpha\tx\ty\tz\tyaw\tspeed")
     }
     while (#alloc mut inputs.pump()) == devices::Wish.Play {
         mut inputs.hold_pointer(view)
+        let content    = drive.now.content
+        let free       = content.camera.tuning
         let frame_time = mut clock.tick()
         let seconds    = frame_time.seconds
         let looked     = if options.script != none {
@@ -276,22 +234,32 @@ struct Drivable {
         } else {
             bindings::NO_PRESSES
         }
-        let turn = pilot::Turn(
-            steps    = taking,
-            pressed  = pressed,
+        // a reset or a restart reads the content again first, and is taken only when it was read
+        let taken = #alloc session::reloading(mut drive, pressed, session::Frame(frame_hz = clock.frame_hz, ticks = frame_time.ticks, steps = steps, taking = taking))
+        set steps = taken.steps
+        if taken.reloaded {
+            devices::rebind(mut inputs, drive.now.bound)
+        }
+        if let said = taken.refusal {
+            eprintln("darg: the content was not read again: ", said)
+        }
+        let content = drive.now.content
+        let turn    = pilot::Turn(
+            steps    = taken.taking,
+            pressed  = taken.pressed,
             readings = inputs.readings(),
             scripted = scripted,
             seconds  = f32(seconds),
             input    = content.tuning.input,
             tunings  = content.tunings(),
         )
-        set viewer = #alloc pilot::frame(&mut pilot, mut course_world, viewer, turn)
-        set stepped += taking
+        set viewer = #alloc pilot::frame(&mut drive.pilot, &mut drive.now.world, viewer, turn)
+        set stepped += taken.taking
         let alpha  = steps.alpha()
-        let bodies = driven_car::poses_at(&pilot.driven, alpha)
+        let bodies = driven_car::poses_at(&drive.pilot.driven, alpha)
         let at     = body_pose::heading_of(bodies.chassis)
-        course_world::target_poses_at(course_world, alpha, mut poses)
-        set viewer     = viewer.advance(looked, f32(seconds), content.tunings(), course_world.course, poses)
+        course_world::target_poses_at(&drive.now.world, alpha, mut poses)
+        set viewer     = viewer.advance(looked, f32(seconds), content.tunings(), drive.now.world.course, poses)
         let chase_view = if options.script != none {
             camera_rig::STILL
         } else {
@@ -307,7 +275,7 @@ struct Drivable {
                 let image = render::Ppm.read(&mut scratch, frame)             orelse return
                 write_image(capture_path(&mut scratch, folder, drawn), image) orelse return
                 let place = bodies.chassis.position
-                println(drawn, "\t", stepped, "\t", Fixed.from(alpha, 4), "\t", Fixed.from(place.x, 4), "\t", Fixed.from(place.y, 4), "\t", Fixed.from(place.z, 4), "\t", Fixed.from(at.yaw, 4), "\t", Fixed.from(driven_car::speed(&pilot.driven), 4))
+                println(drawn, "\t", stepped, "\t", Fixed.from(alpha, 4), "\t", Fixed.from(place.x, 4), "\t", Fixed.from(place.y, 4), "\t", Fixed.from(place.z, 4), "\t", Fixed.from(at.yaw, 4), "\t", Fixed.from(driven_car::speed(&drive.pilot.driven), 4))
                 mut capture_arena.free_all()
             }
         }
@@ -321,7 +289,7 @@ struct Drivable {
 
 // What the camera `viewer` shows draws `frame` with: the chase camera behind the car's `chassis`, the free camera
 // where it flies, or the orbit camera about the middle of the car `shown` draws there.
-fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: Content, chassis: body_pose::BodyPose, frame: render::Frame) -> render::Camera {
+fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: content_files::Content, chassis: body_pose::BodyPose, frame: render::Frame) -> render::Camera {
     let aspect = f32(frame.width) / f32(max(frame.height, 1))
     return if viewer.shown == {
         camera_rig::Shown.Free  => viewer.free.drawn(content.camera.tuning, aspect)
@@ -349,8 +317,7 @@ struct FrameTime {
 
 // The stepper that counts the ticks this clock gives.
 fn counting(clock: *Clock, step_hz: int) -> stepper::Stepper {
-    if let frame_hz = clock.frame_hz then return stepper::Stepper.on(step_hz, frame_hz)
-    return stepper::Stepper.at(step_hz)
+    return session::counting(clock.frame_hz, step_hz)
 }
 
 // The time since the last tick.
@@ -390,51 +357,6 @@ fn write_parts(file: *mut os::File, image: render::Ppm) -> Nothing | os::FsError
     mut file.write(image.pixels) orelse return
 }
 
-fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {
-    return Content(
-        tuning         = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
-        vehicle_tuning = vehicle_tuning::VehicleTuning.parse(mut allocator, read(mut allocator, folder, vehicle_tuning::DOCUMENT) orelse return) orelse return,
-        scene          = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
-        controls       = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
-        camera         = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
-        chase          = chase_camera::ChaseCamera.parse(mut allocator, read(mut allocator, folder, chase_camera::DOCUMENT) orelse return) orelse return,
-        orbit          = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
-    )
-}
-
-// The tuning of the rig's cameras that keep a state.
-fn tunings(content: Content) -> camera_rig::Tunings {
-    return camera_rig::Tunings(free = content.camera.tuning, chase = content.chase, orbit = content.orbit)
-}
-
-// The text of content document `document` in `folder`.
-fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | documents::ReadError {
-    return documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${document}.json"))
-}
-
-// The furthest an allocator may start an allocation past the end of the one before.
-let ALIGN_MOST = 64
-
-// The documents Content.load reads.
-let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, vehicle_tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT]
-
-// The bytes Content.load takes at most from the content folder `folder`.
-fn content_bytes(folder: Str) -> int {
-    let mut bytes = 0
-    for document in DOCUMENTS {
-        set bytes += document_bytes(folder, document)
-    }
-    return bytes
-}
-
-// The bytes reading and parsing one document takes at most: its path, whose text fmt grows by doubling, so it
-// may take up to four times its length; the text, one byte past the most; the parse.
-fn document_bytes(folder: Str, document: Str) -> int {
-    let path = 4 * (folder.len() + document.len() + 64)
-    let text = reader::DOCUMENT_MOST + 1 + ALIGN_MOST
-    return path + text + reader::read_bytes()
-}
-
 // The -view a run opens with when none is named: the camera that chases the car, which is the one that drives it.
 let DEFAULT_VIEW = "chase"
 
@@ -468,6 +390,8 @@ fn Options.read(allocator: *mut mem::Allocator, args: []Str) -> Options | Declin
     let handbrake = mut flags.add_float(mut allocator, "handbrake", 0.0, "with -frames, the scripted handbrake, 0 to 1")
     let start     = mut flags.add_str(mut allocator, "start", "", "the id of the start of the course the 4x4 is put at (default: the scene's)")
     let capture   = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder, and print each one's step, blend, pose and speed")
+    let override  = mut flags.add_str(mut allocator, "tuning-override", "", "a JSON file of changes to the tuning documents, keyed by document path under the content folder, laid on them at start and at each reset or restart")
+    let printing  = mut flags.add_bool(mut allocator, "print-tuning", default = false, usage = "print the tuning the documents and the override come to, as an override file, and stop")
     let every     = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
     let view      = mut flags.add_str(mut allocator, "view", DEFAULT_VIEW, "the camera to open with: chase, home, start:<id>, follow:<target id>, orbit or orbit:<yaw>,<pitch>")
     mut flags.parse(mut allocator, args) orelse err {
@@ -493,13 +417,15 @@ fn Options.read(allocator: *mut mem::Allocator, args: []Str) -> Options | Declin
         ))
     }
     return Options(
-        content = content.get(&flags),
-        script  = script,
-        capture = if capture.get(&flags) != "" then some(capture.get(&flags)) else none,
-        every   = every.get(&flags),
-        opening = opening,
-        view    = view.get(&flags),
-        start   = if start.get(&flags) != "" then some(start.get(&flags)) else none,
+        content         = content.get(&flags),
+        script          = script,
+        capture         = if capture.get(&flags) != "" then some(capture.get(&flags)) else none,
+        every           = every.get(&flags),
+        opening         = opening,
+        view            = view.get(&flags),
+        start           = if start.get(&flags) != "" then some(start.get(&flags)) else none,
+        tuning_override = if override.get(&flags) != "" then some(override.get(&flags)) else none,
+        print_tuning    = printing.get(&flags),
     )
 }
 

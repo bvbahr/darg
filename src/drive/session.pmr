@@ -1,0 +1,268 @@
+// What the program drives and the content it drives it with, as one thing that can be read again: the content documents
+// (with `-tuning-override` laid on them), the names they bind to the devices, the course in its world, the rig the
+// 4x4 is derived from, and the car in it (S4 DESIGN, "Tuning with typed partial overrides").
+//
+// A reload is a transaction. The documents and the override are read, every loader's value checked, the bindings
+// resolved, the start and the vehicle found and the new world built, all into the generation that is not live, before
+// anything of the live one is let go; a refusal at any stage frees that generation and leaves the live one, its car
+// in it, as it was. A reload places nothing: it puts a new car at the start, where the press that asked for it, a
+// restart or a reset, then launches it or recovers it, as it does for the car that was there (drive/pilot).
+import "std/json"
+import "content/assembly"
+import "content/course"
+import "content/reader"
+import "content/scene"
+import "content/vehicle"
+import "drive/pilot"
+import "input/bindings"
+import "input/devices"
+import "loader/content_files"
+import "loader/course_files"
+import "loader/tuning_source"
+import "sim/car"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/driven_car"
+import "sim/rig"
+import "sim/stepper"
+
+// The vehicle the program was started with, loaded once: its typed form and its assembly, which the rig is derived
+// from again at each reload, and the text of the source they were read from.
+pub struct Blueprint {
+    pub name:      Str,
+    pub typed:     *vehicle::Vehicle,
+    pub assembled: *assembly::Assembly,
+    pub source:    Str,
+}
+
+// What a load reads and where: the content folder, the file of the override, and the -start that places the car.
+pub struct Request {
+    pub folder: Str,
+    pub over:   ?Str,
+    pub start:  ?Str,
+}
+
+// The start the 4x4 is put at, which the course does not have: named by -start, or by the scene when none is.
+pub error UnknownStart {
+    start: Str,
+}
+
+pub #impl(core::fmt) fn format(err: UnknownStart, w: *mut string::Writer) {
+    write(mut w, "the start ${err.start} is not a start of the course")
+}
+
+// The scene now names another vehicle than the one the program loaded, which a reload does not load again.
+pub error VehicleChanged {
+    was: Str,
+    now: Str,
+}
+
+pub #impl(core::fmt) fn format(err: VehicleChanged, w: *mut string::Writer) {
+    write(mut w, "scene.json now names the vehicle ${err.now}, not ${err.was}, which is the one loaded: restart to change it")
+}
+
+// The course now has other targets than the stage drew, which a reload does not draw again.
+pub error StageChanged {
+    was: int,
+    now: int,
+}
+
+pub #impl(core::fmt) fn format(err: StageChanged, w: *mut string::Writer) {
+    write(mut w, "the course now has ${err.now} targets, the stage drew ${err.was}: restart to draw it")
+}
+
+// What the course and the rig need is more than a generation holds.
+pub error TooBig {
+    what:  Str,
+    needs: int,
+    have:  int,
+}
+
+pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
+    write(mut w, "${err.what} need ${err.needs} bytes, more than the ${err.have} the program keeps for a generation's world, a limit of the program (session::WORLD_MOST) and not of the content folder")
+}
+
+// Why a load was refused.
+pub error Refused = content_files::LoadError | tuning_source::OverrideError | course_files::CourseLoadError | devices::UnknownName | UnknownStart | VehicleChanged | StageChanged | TooBig | rig::Refused | course::Refused | car::Refused
+
+// What one read of the content holds: the documents, the names they bind, the world the course is built into and the rig
+// the car is derived from, and which of the course's starts the car is put at. All of it is in the arena of its own.
+pub struct Generation {
+    pub content: content_files::Content,
+    pub bound:   devices::Bound,
+    pub world:   course_world::CourseWorld,
+    pub rig:     rig::Rig,
+    pub started: int,
+}
+
+// The bytes the course's world and the rig take at most in a generation, whatever the content: the shipped course takes
+// a few hundred KB, and its test keeps this at least twice that.
+pub let WORLD_MOST = 16 * mem::MB
+
+// The bytes the names the content binds take at most.
+let BOUND_MOST = mem::MB
+
+// The bytes a generation takes at most from the content folder `folder`: the documents, the override and the course
+// laid on them, the names, and the world.
+pub fn generation_bytes(folder: Str) -> int {
+    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::LOAD_BYTES + BOUND_MOST + WORLD_MOST
+}
+
+// The index among `course`'s starts of the one the 4x4 is put at: the -start `named`, or the scene's when there is
+// none; none when the course does not have it.
+pub fn start_of(course: *course::Course, named: ?Str, drive: scene::Drive) -> ?int {
+    let id = if let given = named then given else drive.start
+    return course.starts.index_of_where({ start => start.id == id })
+}
+
+// The generation `request` asks for, built into `allocator`, and the car in its world at the start. `stage` is how many
+// targets the stage that is drawn has, when there is one. A refusal leaves nothing built: the world is destroyed.
+pub #alloc fn Built.build(allocator: *mut mem::Allocator, request: Request, blueprint: Blueprint, stage: ?int) -> Built | Refused {
+    let source  = tuning_source::Source.open(mut allocator, request.folder, request.over) orelse return
+    let content = content_files::Content.load(mut allocator, &source) orelse return
+    if content.scene.drive.vehicle != blueprint.name {
+        return VehicleChanged(was = blueprint.name, now = content.scene.drive.vehicle)
+    }
+    let bound   = devices::Bound.resolve(mut allocator, content.controls, content.camera) orelse return
+    let course  = course_files::load_course(mut allocator, &source, content.camera.tuning.pitch_limit_deg) orelse return
+    let started = start_of(&course, request.start, content.scene.drive) orelse return UnknownStart(start = request.start orelse content.scene.drive.start)
+    if let drawn = stage {
+        if drawn != course.targets.len() then return StageChanged(was = drawn, now = course.targets.len())
+    }
+    let needs = course_build::world_bytes(&course) + rig::DERIVE_BYTES
+    if needs > WORLD_MOST then return TooBig(what = "the course's world and the rig", needs = needs, have = WORLD_MOST)
+    let made = rig::Rig.derive(mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
+    let mut world = #alloc course_build::build(mut allocator, content.settings, content.tuning.step_hz, course) orelse return
+    let driven = #alloc driven_car::DrivenCar.launched(&mut world, made.vehicle, course.starts[started]) orelse err {
+        course_world::destroy(world)
+        return err
+    }
+    return Built(generation = Generation(content = content, bound = bound, world = world, rig = made, started = started), driven = driven)
+}
+
+// A generation and the car launched in its world.
+pub struct Built {
+    pub generation: Generation,
+    pub driven:     driven_car::DrivenCar,
+}
+
+// The live generation and the car in it, and the arenas the generations take turns in.
+pub struct Drive {
+    pub now:   Generation,
+    pub pilot: pilot::Pilot,
+    request:   Request,
+    blueprint: Blueprint,
+    stage:     int,                 // the targets the stage draws, which every generation must have
+    arenas:    Array[mem::Arena],   // two: the live generation's, and the one the next is built in
+    live:      int,
+    words:     mem::Arena,          // the text of the last refusal
+}
+
+// The bytes the text of a refusal takes at most. A refusal quotes a path made of keys of a document, which is at most
+// reader::DOCUMENT_MOST bytes, up to four times (the override's, the document's and the explanation), each byte written as
+// at most six when escaped, and fmt grows a text by doubling, leaving the smaller ones behind in an arena: 128 documents'
+// worth is that with room to spare. The arena holds address space until it is used.
+let WORDS_MOST = 128 * reader::DOCUMENT_MOST
+
+// The drive the program opens with: a first generation, read and built as a reload does, with the car launched at
+// its start. Refused as a reload is, as it has no live generation to leave.
+// cost: two generations' arenas, which are address space until they are used
+pub #alloc fn Drive.open(setup: *mut mem::Allocator, request: Request, blueprint: Blueprint) -> Drive | Refused {
+    let mut arenas = Array[mem::Arena].with_cap(mut setup, 2)
+    mut arenas.push(mut setup, #alloc mem::Arena.create(generation_bytes(request.folder), name = "generation 0"))
+    mut arenas.push(mut setup, #alloc mem::Arena.create(generation_bytes(request.folder), name = "generation 1"))
+    let mut first = mut arenas[0].allocator()
+    let built = #alloc Built.build(&mut first, request, blueprint, none) orelse return
+    return Drive(
+        now       = built.generation,
+        pilot     = pilot::Pilot(driven = built.driven, keys_steer = 0.0),
+        request   = request,
+        blueprint = blueprint,
+        stage     = built.generation.world.targets.len(),
+        arenas    = arenas,
+        live      = 0,
+        words     = #alloc mem::Arena.create(WORDS_MOST, name = "refusal"),
+    )
+}
+
+// Reads the content again and builds the world and the car from it. When it can, the new generation is the live one and
+// the old is freed: its world is destroyed and its arena emptied, and the result is none. When it cannot, the
+// live generation and its car are as they were, and the refusal says why, naming the document and the full path where
+// there is one; the text is the drive's own until the next reload.
+pub #alloc fn reload(drive: *mut Drive) -> ?Str {
+    let next = 1 - drive.live
+    mut drive.arenas[next].free_all()
+    let mut allocator = mut drive.arenas[next].allocator()
+    let built = #alloc Built.build(&mut allocator, drive.request, drive.blueprint, some(drive.stage)) orelse err {
+        mut drive.words.free_all()
+        let mut words = mut drive.words.allocator()
+        let said = fmt(&mut words, "${err}")
+        mut drive.arenas[next].free_all()
+        return some(said)
+    }
+    course_world::destroy(drive.now.world)
+    mut drive.arenas[drive.live].free_all()
+    set drive.now   = built.generation
+    set drive.pilot = pilot::Pilot(driven = built.driven, keys_steer = 0.0)
+    set drive.live  = next
+    return none
+}
+
+// What the presses of a frame ask of the drive: a reset or a restart reads the content again before it places the car.
+// A reload that is refused takes the press with it, so the car that is there is not put back by a press that read
+// nothing.
+//
+// The steps of the frame are the new world's own: a world that steps at another rate than the one before it counts the
+// frame's `ticks` again from its own stepper, and not at the count the old rate gave, which would advance the new world
+// by as many steps as the old one took in the same time.
+pub struct Taken {
+    pub pressed:  bindings::Presses,
+    pub reloaded: bool,
+    pub refusal:  ?Str,               // why the content was not read again, as reload says it
+    pub steps:    stepper::Stepper,   // what counts the frame's steps from here on
+    pub taking:   int,                // the steps the frame takes
+}
+
+// The frame as the world before the press counted it: `ticks` of a clock that ticks `frame_hz` (the real clock when none),
+// which `steps` counted into `taking` steps.
+pub struct Frame {
+    pub frame_hz: ?int,
+    pub ticks:    int,
+    pub steps:    stepper::Stepper,
+    pub taking:   int,
+}
+
+// The stepper counting a clock of `frame_hz` ticks a second (the real clock's when none) into steps of `step_hz`.
+pub fn counting(frame_hz: ?int, step_hz: int) -> stepper::Stepper {
+    if let hz = frame_hz then return stepper::Stepper.on(step_hz, hz)
+    return stepper::Stepper.at(step_hz)
+}
+
+pub #alloc fn reloading(drive: *mut Drive, pressed: bindings::Presses, frame: Frame) -> Taken {
+    if not (pressed.reset or pressed.restart) {
+        return Taken(pressed = pressed, reloaded = false, refusal = none, steps = frame.steps, taking = frame.taking)
+    }
+    let refusal = #alloc reload(mut drive)
+    if refusal != none {
+        return Taken(pressed = bindings::NO_PRESSES, reloaded = false, refusal = refusal, steps = frame.steps, taking = frame.taking)
+    }
+    let mut fresh = counting(frame.frame_hz, drive.now.content.tuning.step_hz)
+    let taking = mut fresh.advance_ticks(frame.ticks)
+    return Taken(pressed = pressed, reloaded = true, refusal = none, steps = fresh, taking = taking)
+}
+
+// The effective tuning of what `request` asks for, as JSON in the shape of an override: every tuning document after the
+// override, which `-print-tuning` prints. What is printed is what the game would run: the documents, laid on by the
+// override, are loaded through their loaders, the names resolved and the course loaded, and refused as a load is. That
+// work is done in an arena of its own, as a generation's; the text is in `allocator`.
+pub #alloc fn effective_text(allocator: *mut mem::Allocator, request: Request) -> Str | Refused {
+    let mut arena   = #alloc mem::Arena.create(generation_bytes(request.folder), name = "print")
+    let mut scratch = mut arena.allocator()
+    let live    = tuning_source::Source.open(&mut scratch, request.folder, request.over)            orelse return
+    let source  = tuning_source::Source.snapshot(&live, &mut scratch)                               orelse return
+    let content = content_files::Content.load(&mut scratch, &source)                                orelse return
+    let _ = devices::Bound.resolve(&mut scratch, content.controls, content.camera)                  orelse return
+    let _ = course_files::load_course(&mut scratch, &source, content.camera.tuning.pitch_limit_deg) orelse return
+    let all = tuning_source::effective(&source, &mut scratch)                                       orelse return
+    return json::encode_indent(mut allocator, all, 2)
+}
