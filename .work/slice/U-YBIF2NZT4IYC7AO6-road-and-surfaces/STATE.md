@@ -5,6 +5,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - S5a has taken each note in hand
   - Acceleration, braking and cornering at road speed (100 km/h) have gates on the 4x4, each derived from skelly's values or a stated physical bound, at the game's step
@@ -61,7 +62,8 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Design revised for astra's fourth FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–8 can start without the answers; step 9 takes them.
+Held for the owner's five answers (DESIGN, "For the owner", on the s5a-decisions sheet): 1 drift, load-split assist, drift budget or centred mass; 2 braking, darg override, ABS later or skelly parity; 3 character, skelly's curve or a slower car, the shift interruption, and where 1st at 80 km/h was seen; 4 steering, less scrub or unrestricted recovery, aid on keys, both or none; 5 progressive slide, deferred or in S5a's acceptance.
+The design passed astra's reviews through round 5. PLAN steps 1–8 can start without the answers; step 9 takes them.
 
 ## Evidence
 `src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite's test task takes 37–42 s on this host, 85 s on astra's). Game step, ground 0.9:
@@ -220,3 +222,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 design revised for astra's second FIX review: steering law in the command's conventions, the reverse latch, the reference configuration for gates, independent bounds; the baselines now record lock order, rest and the held key through the bindings
 - 2026-12-16 design revised for astra's third FIX review: steps ordered so each gate's configuration exists first; the aid's two input pipelines; G7 and G8 bounds the physics can meet; the reverse latch on reset; owner-option consequences
 - 2026-12-16 design revised for astra's fourth FIX review: G1's provisional form at step 2; neutral first in the aid's targets; G8's countersteer checked frame by frame
+- 2026-12-16 design revised for astra's fifth FIX review: the countersteer oracle uses each pipeline's own target and a piecewise deadline across centre; held for the owner's answers
