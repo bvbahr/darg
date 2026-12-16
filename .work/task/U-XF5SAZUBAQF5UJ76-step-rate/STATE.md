@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -57,15 +57,15 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: ship 240 Hz in 8 sub-steps; 60/4, 120/4 and 240/4 fail the road-drop or drift gate (assets/step_rate_test records the table)
-- [ ] decision: the owner's bounds for the 4x4 (2026-12-16): a moving launch changes no wheel's travel by more than 2.5 mm in ten steps (DESIGN's 2 mm was missed at every candidate; 240/8 gives 2.12 mm), rest penetration at most 1.25 mm at both rates, the shipped rate's tyre sink at most 50 mm at every drop including 2 m, the shipped ridge judged on structure, 30 mm overshoot and 30 degrees of lean without the stop being reached, and the 60/4 ridge's +31.7 mm a tracked exception pinned in (30, 35] mm
-- [ ] decision: W6.2's bound on the stroke's end stays W's and is not loosened (a decision the owner confirmed, 2026-12-16; folded into the bounds decision above)
-- [ ] decision: the stepper counts whole clock ticks in an integer accumulator (no slack, remainders never negative); step_hz under 8 is refused by tuning as its budget would be zero
-- [ ] learning: the step costs about 0.42 ms p95 (mean 0.39 ms) on an i7-11700KF @ 3.60GHz at 120/4 through 240/8, release and debug alike, as Box3D is a prebuilt C library; 240 Hz is about 10 percent of a core, well under the 1 ms budget; a workload is valid only if the car stays on the runup (60/4 does not)
-- [ ] learning: five dimensions - toolchain: pomar --release does not touch Box3D's cost; fixtures a _test module imports must not import the module under test (import cycle); dev friction: tests skip silently when the vehicle is not fetched, source env.sh first; FFI: Box3D's sub-step count and step rate trade against each other only above 240/4 for drift; correctness: five hill-foot seams drop under the 3 mm yardstick at 240/8 (improvements, listed in loader/crossings_test), road sink falls 65.93 to 6.27 mm; performance: step cost about 0.4 ms p95 at the valid rates; separation: rate and sub-steps live in content, the budget in sim/stepper
-- [ ] process: three edit-rule lapses (sed -i twice, one python heredoc) while moving fixtures; Read/Edit/Write only from here
-- [ ] backlog: the cost workload's 60/4 run leaves the runup (1673 stray contacts), an invalid workload; worth a look why a 60/4 tyre sinks into the ground at that speed
-- [ ] decision: the launch fixture is one single-ground Launched.of shared by the rig's test and the gate (both give 2.12 mm; the 2.07 came from two coincident ground slabs and a start at z = -20)- [ ] process: review fixes found the physics gates ran at production rolling resistance, the stop bound relaxed, and S3 probes at a mixed 60/8; each is now parameterised by (Hz, sub-steps) together with the 60/4 control kept
+- [x] decision: ship 240 Hz in 8 sub-steps; 60/4, 120/4 and 240/4 fail the road-drop or drift gate (assets/step_rate_test records the table)
+- [x] decision: the owner's bounds for the 4x4 (2026-12-16): a moving launch changes no wheel's travel by more than 2.5 mm in ten steps (DESIGN's 2 mm was missed at every candidate; 240/8 gives 2.12 mm), rest penetration at most 1.25 mm at both rates, the shipped rate's tyre sink at most 50 mm at every drop including 2 m, the shipped ridge judged on structure, 30 mm overshoot and 30 degrees of lean without the stop being reached, and the 60/4 ridge's +31.7 mm a tracked exception pinned in (30, 35] mm
+- [x] decision: W6.2's bound on the stroke's end stays W's and is not loosened (a decision the owner confirmed, 2026-12-16; folded into the bounds decision above)
+- [x] decision: the stepper counts whole clock ticks in an integer accumulator (no slack, remainders never negative); step_hz under 8 is refused by tuning as its budget would be zero
+- [x] learning: the step costs about 0.42 ms p95 (mean 0.39 ms) on an i7-11700KF @ 3.60GHz at 120/4 through 240/8, release and debug alike, as Box3D is a prebuilt C library; 240 Hz is about 10 percent of a core, well under the 1 ms budget; a workload is valid only if the car stays on the runup (60/4 does not)
+- [x] learning: five dimensions - toolchain: pomar --release does not touch Box3D's cost; fixtures a _test module imports must not import the module under test (import cycle); dev friction: tests skip silently when the vehicle is not fetched, source env.sh first; FFI: Box3D's sub-step count and step rate trade against each other only above 240/4 for drift; correctness: five hill-foot seams drop under the 3 mm yardstick at 240/8 (improvements, listed in loader/crossings_test), road sink falls 65.93 to 6.27 mm; performance: step cost about 0.4 ms p95 at the valid rates; separation: rate and sub-steps live in content, the budget in sim/stepper
+- [x] process: three edit-rule lapses (sed -i twice, one python heredoc) while moving fixtures; Read/Edit/Write only from here
+- [x] backlog: the cost workload's 60/4 run leaves the runup (1673 stray contacts), an invalid workload; worth a look why a 60/4 tyre sinks into the ground at that speed
+- [x] decision: the launch fixture is one single-ground Launched.of shared by the rig's test and the gate (both give 2.12 mm; the 2.07 came from two coincident ground slabs and a start at z = -20)- [ ] process: review fixes found the physics gates ran at production rolling resistance, the stop bound relaxed, and S3 probes at a mixed 60/8; each is now parameterised by (Hz, sub-steps) together with the 60/4 control kept
 
 ## Log
 - 2026-12-16 initialized
@@ -76,3 +76,5 @@ TODO
 - 2026-12-16 review fixes 1, 2, 5, 6, 7, 9 and four mutation tests: zero-resistance gates, W's stop bound restored, shared launch fixture, valid cost workloads, probes at (Hz, sub-steps) with 60/4 controls; 877 tests pass
 - 2026-12-16 review fixes 3, 4, 8: stepper counts integer clock ticks (no slack, remainders never negative), tuning refuses step_hz under 8, exact-clock tests with a 36.5-step stall
 - 2026-12-16 owner answered the five calls (2026-12-16): launch 2.5 mm inclusive, shipped ridge structural, 60/4 ridge exception in (30, 35] mm, rest penetration 1.25 mm, 2 m sink bounded; applied in code, DESIGN and Evidence; full suite 880 passed with DARG_REQUIRE_VEHICLE_SOURCES=1, tools/check clean, tools/smoke 6 passed
+- 2026-12-16 phase execute → finalize
+- 2026-12-16 finalize: harvested D-M3OFNTT5HZPYBTQW D-RROSXRHNS2OXYSRJ D-CFUXNLI7CECWZBD7 D-5PTXP67D6PVU3I5H, L-GBJE3RKRIO62ISPK L-PW4MDMU5EN6737TY, B-QMQZKAEOHHJYSMRR B-OL2FC6ITFH6L7KHE; process friction (three edit-rule lapses) goes in the commit message
