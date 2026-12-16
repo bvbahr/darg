@@ -377,13 +377,13 @@ Timing: about 150 probes for 240 steps plus seam, friction and census is a few s
 - **The giant base slab.** One 460 x 560 m box overlaps every broadphase query; fine for a static body, a content change if a profiler ever points at it.
 
 ## Open questions
-Settled by the owner and lead on the Goose line, and carried: road speed 100 km/h; separate zones off one straight; every feature stays; realistic grip with ice at 0.12. The dry figure itself (0.775 against the retired 0.90) is the friction rule's owner question (PLAN.md).
+Settled by the owner and lead on the Goose line, and carried: road speed 100 km/h; separate zones off one straight; every feature stays; realistic grip with ice at 0.12. The dry figure is the tyre's 0.775, the owner's call (PLAN.md, Tyre friction rule).
 
 Settled in wave A's design review: targets snap at waypoints only when they cannot collide and turn at a bounded rate when they can (the format above); S3 owns the sim's Box3D world (PLAN.md).
 
-Still open, the defaults hold unless the owner says otherwise:
-1. **Drawing.** A world-space 10 m checker in the ground's shader (render only, helps perceive speed), the colours above, and markers in the first drawing: yes by default.
-2. **Camera keys and gamepad layout** are defaults until the owner says otherwise.
+Settled by the owner (drive-calls/pomar-m1-wave-a, 2026-12-16):
+1. **Drawing as designed:** a world-space 10 m checker in the ground's shader (render only, helps perceive speed), the colours above, and markers in the first drawing.
+2. **Camera keys and gamepad layout** as designed, provisional defaults.
 
 ## Carried harvest (to promote at this slice's finalize, each confirmed here first)
 - decision: the proving ground is a multi-part JSON course drawn from its collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar.

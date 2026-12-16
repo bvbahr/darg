@@ -1,6 +1,5 @@
 ---
 phase: execute
-awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -33,7 +32,6 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-W0 and W1 to W12 wait on the owner's calls on drive-calls/pomar-m1-wave-a.ask.json (the parity run and the restated bounds); the wheel contact shape and step rate below are W's to decide with them.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -86,3 +84,4 @@ W0 and W1 to W12 wait on the owner's calls on drive-calls/pomar-m1-wave-a.ask.js
 - 2026-12-16 astra's re-review 7: the weakening env seam removed from the check (a separate fixture driver patches it); the backstop builds unpruned (POMAR_KEEP_ALL), in a fresh folder, with only the listed std, fail-closed on any non-zero exit or missing shard, debug and release, no test run; rt_test_want admitted to the tests' build only (harness line); libm and formatter symbols the unpruned C declares are on the list
 - 2026-12-16 merged origin/pomar again (S3's content/course folder module): the backstop's main imports a folder module by its folder, and the map runtime and atan2 the unpruned C declares are read and listed
 - 2026-12-16 re-review 8 nits: rt_test_want is not emitted by a zero-match test build (checked: the backstop passes without it), so its harness exception is gone; shard check described precisely; doubled Harvest checkboxes fixed
+- 2026-12-16 owner (drive-calls/pomar-m1-wave-a): dry grip 0.775, the parity run on the Goose spec as recorded data, the restated bounds adopted. Child task U-ZEXI7LCBSVDTVAOX (W0 to W4)

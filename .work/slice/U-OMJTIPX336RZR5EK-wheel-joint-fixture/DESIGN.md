@@ -207,9 +207,10 @@ Every learning W records states pomar's figure beside the Goose run's on the sam
 - **W3.2's 4 % margin:** the rear may lock under the pedal; recorded, not asserted.
 - **Cast-based switch evidence**, stated for the record: after the settings table is swept, (a) W2 traction, W3.1 or W3.4 cannot reach their friction bounds at any sub-step count; (b) W8 at 2.0 m or W6 run 2 produces a non-finite state or a tunnelled wheel; (c) W9 explodes at dt 1/60; (d) W5.3 and W7 cannot produce a recoverable slide. A pass on all leaves the joints in place. The owner's feel at S4 can raise the question again, but the switch itself still needs a failed envelope test reproduced in a test and a superseding decision (D-RVOUF5ERZNJVVNK6); a preference alone does not make one.
 
-Owner questions (DESIGN's recommendation in each):
-1. **A parity run on the Goose spec.** One extra run of W1 to W3 on the Goose box car (1785 kg, 35 degree lock, tyre 0.78) gives a like-for-like comparison of pomar against Goose on the same Box3D. Recommended, as recorded data only, deleted with the box car.
-2. **Bounds restated after the Goose run** (W5.3, W6, W7, W8, W9, W10): adopted here as the design's, with the measurements isolated as the wave A review asked (whole-car momentum against normal impulses, windows from contact occupancy, non-overlapping patches); confirm that a bound disproved on the other line is restated, not kept to fail again. They become validated only by this slice's run, not by this design.
+The owner's calls (drive-calls/pomar-m1-wave-a, 2026-12-16):
+1. **A parity run on the Goose spec: yes.** One extra run of W1 to W3 on the Goose box car (1785 kg, 35 degree lock, tyre 0.78) gives a like-for-like comparison of pomar against Goose on the same Box3D, as recorded data only, with no pass bounds, deleted with the box car.
+2. **Bounds restated after the Goose run** (W5.3, W6, W7, W8, W9, W10): **adopted**, with the measurements isolated as the wave A review asked (whole-car momentum against normal impulses, windows from contact occupancy, non-overlapping patches). They become validated only by this slice's run, not by this design.
+3. **Dry grip: 0.775**, the tyre's own rating, with every surface a factor of it (milestone PLAN.md, Tyre friction rule).
 
 ## Carried harvest (to promote at this slice's finalize, each confirmed here first)
 - learning: the axes; the spring on the reduced mass; `allowFastRotation`; `b3GetWheelJointForce` stale; load from manifold impulses over h; linear separation includes travel; the motor setters do not wake.

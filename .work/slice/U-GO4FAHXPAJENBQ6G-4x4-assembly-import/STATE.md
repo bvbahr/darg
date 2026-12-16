@@ -1,6 +1,5 @@
 ---
 phase: execute
-awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -31,8 +30,6 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Waits on the owner's calls on drive-calls/pomar-m1-wave-a.ask.json (golden-fixture, asset-fetch). Render (#15), assembly (#16), orbit view (#23) and the Box3D mass hand-off (#22, criterion 3) are merged.
-The owner's calls: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (the real-4x4 figures are constants in src/assets/pack_test.pmr, taken from DESIGN.md; no derivative of the assets is committed), and whether the temporary unpack stays until B lands.
 
 ## Evidence
 First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release (`tools/pomar test src`, `--release`); `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean:
@@ -171,3 +168,4 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - 2026-12-16 follow-up to re-review 3: one test per check, no-fma enforced by construction, origin/pomar merged
 - 2026-12-16 re-review 4 of PR 22: shape replay over Box3D's list, exact arithmetic in its own module, bitwise symmetry
 - 2026-12-16 re-reviews 5 and 6 of PR 22: mesh and capsule through the replay, negative volume refused, capsule regression, lows fixed, Evidence and Harvest in their sections
+- 2026-12-16 owner (drive-calls/pomar-m1-wave-a): pomar reads the verified archive (gzip, GNU tar subset); the golden is committed with generator, provenance and credits. Child task U-NYMFFGRA4TASKDUG (tar reader and golden)

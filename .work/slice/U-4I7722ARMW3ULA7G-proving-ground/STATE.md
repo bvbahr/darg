@@ -1,6 +1,5 @@
 ---
 phase: execute
-awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -30,7 +29,6 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
-Waits on the owner's call on the seam. World (#19), drawing (#20) and the targets as kinematic bodies (#21) are merged. The seam criterion is not met as built and waits on the owner's sheet drive-calls/pomar-s3-ground (mesh supersede of D-DD5YX23AM4W3IDTS, the narrow-lane baseline, the first look).
 
 ## Evidence
 - Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr; the reader's new record, list and flag functions are covered through them). Review fixes: a target is held to the reach limit facing along each segment at both ends and, when it turns in place, through the turn (route.pmr, refusal tests for both); a part's repeats are counted before any copy is made, refused within the reader's own budget; messages name the record by its id and a target's waypoint by its index; assembly takes exactly the root's parts.
@@ -127,3 +125,4 @@ Waits on the owner's call on the seam. World (#19), drawing (#20) and the target
 - 2026-12-16 re-review 2 of the targets (astra): the speed limit is checked on the displacement between the f32 poses the world is given (their spacing makes a slow path far from the origin step faster than its average), the angular note says one substep is its worst case
 - 2026-12-16 re-review 3 of the targets (astra): the speed check mirrors Box3D's velocity and squared-speed clamp with no margin, the walk of a path goes stage to stage, and a heading's turn is read from successive f32 yaws
 - 2026-12-16 re-review 4 of the targets (astra): a 9 Hz half turn, 10 degrees a step on average and over it in the f32 yaws, is refused (fails on the analytic check), and the turn diagnostic prints six decimals
+- 2026-12-16 owner (drive-calls/pomar-s3-ground): a conforming mesh per paved region, superseding D-DD5YX23AM4W3IDTS; narrow-lane seams baselined on a flat seamless slab of the same material; the course as drawn is good to build on. Child task U-XU6W6FQX4RFZOS2E (seam mesh)

@@ -59,3 +59,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: #21 (S3 targets) merged after an astra merge check; #22 back for Box3D's shape-order replay; #24 (wheel contact) back for rig asserts and evidence wording
 - 2026-12-16 drive: #24 (wheel contact shapes) merged and its task closed; the shape and step-rate calls go to W with the owner; #22 back for the mesh path and negative volumes
 - 2026-12-16 drive: #22 (S2 mass hand-off) merged; S2 now waits on the owner's golden-fixture and asset-fetch calls; #25 (motor-driven wheel contact) in CI after re-review 3
+- 2026-12-16 drive: #25 merged; both owner sheets answered and applied (W, S2, S3 released; apt drift kept, B-VQVRVYTJOXUAXHLM dropped; earcut: exclude the samples, B-MA2OYSXOJPUQK2A3 released); tasks started: W0-W4, tar reader and golden, seam mesh

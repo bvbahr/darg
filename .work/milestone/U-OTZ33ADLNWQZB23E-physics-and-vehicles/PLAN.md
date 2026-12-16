@@ -89,8 +89,8 @@ Read each with `dp dig <id>`: the retired snapshot is the authority, not main, w
 
 **S1 from U-76UT6GGOXOEKRJB3**: carried into S1's DESIGN.md already.
 
-## Tyre friction rule (proposal, shared by S3 and W)
-The one statement of the rule; S3's and W's designs point here and copy none of it. Proposed in wave A's design pass, awaiting the owner's word on the grip it gives (the dry figure below); recorded as a decision once W3.4 and W7 have measured it.
+## Tyre friction rule (shared by S3 and W)
+The one statement of the rule; S3's and W's designs point here and copy none of it. The owner took the dry figure below, the tyre's own 0.775 (drive-calls/pomar-m1-wave-a, 2026-12-16); recorded as a decision once W3.4 and W7 have measured it.
 
 **Rule.** Box3D's world calls one friction callback written in pomar, installed for every world darg creates: the effective coefficient of a contact is the product of the two shapes' frictions. The tyre carries the vehicle's grip, and a surface carries a grip factor relative to dry asphalt, whose factor is 1.0. So the 4x4 on dry asphalt grips at its own tyre's figure, and any other tyre scales across all surfaces in the same ratios.
 
