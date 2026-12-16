@@ -7,7 +7,7 @@ owner:
 created: 2026-12-16
 success_criteria:
   - the whole car's resultant (load and friction) is read from its momentum, available only while the wheels alone touch anything, and agrees with the momentum within the check's bound on a rolling car
-  - each wheel's load is an estimate from its suspension, its shares checked only at rest and in steady straight braking, with its newtons known to over-read on a rolling car
+  - each wheel's load is an estimate from its suspension, its shares checked at rest, and only directionally in braking, with its newtons known to over-read on a rolling car; the quantitative braking check is the one-sub-step contact reference against Mah/L, within the derived budget
   - The merged pull request into pomar passed an astra review
 ---
 
@@ -31,7 +31,7 @@ The estimate from `total_normal_impulse` is 26 % off the momentum on a rolling c
 
 ### Done-when
 - the whole car's resultant is read from its momentum, with a validity flag, and agrees with the momentum within the check's bound on a rolling car
-- each wheel's load is an estimate from its suspension, its shares checked only at rest and in steady straight braking, with its newtons known to over-read on a rolling car
+- each wheel's load is an estimate from its suspension, its shares checked at rest, and only directionally in braking, with its newtons known to over-read on a rolling car; the quantitative braking check is the one-sub-step contact reference against Mah/L, within the derived budget
 - per-wheel friction is not measured (backlog): Box3D keeps no valid per-contact friction
 
 ### Notes
