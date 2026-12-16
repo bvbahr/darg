@@ -35,6 +35,11 @@ pub fn seconds(targets: *Targets, index: int) -> f64 {
     return target_path::seconds(&targets.paths[index])
 }
 
+// The fastest target `index` moves and turns (sim/target_path).
+pub fn reach(targets: *Targets, index: int) -> target_path::Reach {
+    return target_path::reach(&targets.paths[index])
+}
+
 // Where target `index` is at step `tick`; at step 0 it is where it starts.
 pub fn pose_at(targets: *Targets, index: int, tick: int) -> pose::Pose {
     return target_path::pose_at(&targets.paths[index], tick)

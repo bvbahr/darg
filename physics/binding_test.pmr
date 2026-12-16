@@ -830,3 +830,18 @@ fn turned() -> vecmath::Quat {
     assert(vecmath::distance(#unsafe body_get_position(body), target.p) < 0.001)
     #unsafe destroy_world(world)
 }
+
+// A body set to a transform keeps the velocity it had, and carries on from where it was put.
+#alloc fn test_set_transform_keeps_the_velocity_of_a_moving_body() {
+    let world_def = #unsafe default_world_def()
+    let world     = #alloc #unsafe create_world(&world_def)
+    let body      = #alloc kinematic_box(world)
+    let moving    = vecmath::Vec3(2.0, 0.0, 0.0)
+    #alloc #unsafe body_set_linear_velocity(body, moving)
+    let there = vecmath::Vec3(10.0, 0.0, 0.0)
+    #alloc #unsafe body_set_transform(body, there, vecmath::Quat.identity())
+    assert(#unsafe body_get_linear_velocity(body) == moving)
+    #alloc #unsafe world_step(world, STEP, 4)
+    assert(abs((#unsafe body_get_position(body)).x - (10.0 + (2.0 * STEP))) < 0.0001)
+    #unsafe destroy_world(world)
+}

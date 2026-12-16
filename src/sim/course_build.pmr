@@ -2,6 +2,7 @@
 // element becomes a static body and each target a kinematic one, with one hull shape each, made from the same points
 // the drawing is made from, and each start is checked against the ground under it and the space around it. A refusal names the file and the record,
 // as the content's own do, and leaves no world behind.
+import "std/math"
 import "std/vecmath"
 import "content/course"
 import "content/world_settings"
@@ -9,6 +10,7 @@ import "sim/body_pose"
 import "sim/course_world"
 import "sim/physics_world"
 import "sim/start_check"
+import "sim/target_path"
 import "sim/targets"
 import "../../physics/box3d"
 
@@ -20,19 +22,26 @@ let VERTEX_TOLERANCE = 0.0001
 // it may have been thinned.
 let HULL_MOST = 128
 
-// The bytes `build` takes from its allocator for `course`: the bodies of its elements and of its targets, each array
-// past an alignment, and the targets' paths.
+// The bytes `build` takes from its allocator for `course`, whatever the course holds, a refusal included: the bodies
+// of its elements and of its targets, each array past an alignment, the targets' paths, and the text of the one
+// refusal that ends a build (the longest, a start's, is a few hundred bytes with the id of the record it names). A
+// build that succeeds writes no text.
 pub fn world_bytes(course: *course::Course) -> int {
-    return ((course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)) + targets::targets_bytes(course) + (3 * ALIGN_MOST)
+    let bodies = (course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)
+    return bodies + (2 * ALIGN_MOST) + targets::targets_bytes(course) + REFUSAL_BYTES
 }
 
 // The furthest an allocator may start an array past the end of the one before.
 let ALIGN_MOST = 64
 
+// The bytes of the text of one refusal.
+let REFUSAL_BYTES = 1024
+
 // The world for `course`, stepped `step_hz` times a second under `settings`, with every element and target built in
 // and every start checked. The caller destroys it.
 pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
     let paths = targets::Targets.of(mut allocator, &course, step_hz)
+    check_reach(&course, &paths, settings, step_hz, mut allocator) orelse return
     let mut world = course_world::CourseWorld(
         physics = #alloc physics_world::PhysicsWorld.create(settings, step_hz),
         course  = course,
@@ -50,6 +59,26 @@ pub #alloc fn build(allocator: *mut mem::Allocator, settings: world_settings::Wo
         return err
     }
     return world
+}
+
+// Refuses a collidable target the world could not carry along its path. Box3D clamps a body's linear speed to the
+// world's maximum and its turn to 45 degrees a step, silently, so a target held to either would fall behind the path
+// it is drawn on and strike what it meets with the wrong speed; and it integrates a turn with an error that grows
+// with the angle of the step (sim/target_path). A target that does not collide is put at its pose and is not asked.
+fn check_reach(course: *course::Course, paths: *targets::Targets, settings: world_settings::WorldSettings, step_hz: int, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let turn_most = math::deg_to_rad(target_path::TURN_STEP_MOST_DEG)
+    for i, target in course.targets {
+        if not target.collides {
+            continue
+        }
+        let reach = paths.reach(i)
+        if reach.speed > f64(settings.maximum_linear_speed) {
+            return refuse(target.origin, fmt(mut allocator, "moves at ${Fixed.from(reach.speed, 1)} m/s, over the world's maximum_linear_speed of ${Fixed.from(settings.maximum_linear_speed, 1)} m/s, so it could not follow its path"))
+        }
+        if reach.turn > turn_most {
+            return refuse(target.origin, fmt(mut allocator, "turns ${Fixed.from(math::rad_to_deg(reach.turn), 1)} degrees in a step, over the ${Fixed.from(target_path::TURN_STEP_MOST_DEG, 1)} a step may turn, at ${step_hz} steps a second"))
+        }
+    }
 }
 
 #alloc fn populate(world: *mut course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {

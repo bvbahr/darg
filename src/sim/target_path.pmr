@@ -17,6 +17,14 @@ import "sim/pose"
 // the solver's clamp and the range where its small-angle velocity is exact.
 pub let TARGET_TURN_RATE_DEG = 90.0
 
+// The most a collidable target turns in one step, in degrees. Box3D clamps a body's turn to 45 degrees a step, but
+// well before that it integrates the angular velocity it derives from two poses with an error: that velocity is
+// 2 sin(theta / 2) / dt and the rotation it integrates to is 2 atan(sin(theta / 2)), which differs from theta by
+// about theta^3 / 8 radians a step, 0.04 degrees at 10 and a tenth of a degree at 14. A step's error is corrected
+// by the next step's velocity, which is taken from where the body is, so it does not add up; 10 degrees keeps it
+// inside the tenth of a degree a target's heading is held to.
+pub let TURN_STEP_MOST_DEG = 10.0
+
 // One stretch of a path: a move along a segment, or a turn in place at a waypoint, each a whole number of steps
 // long. Angles are radians about +y.
 enum Stage {
@@ -91,6 +99,24 @@ pub fn pose_at(path: *Path, tick: int) -> pose::Pose {
         }
     }
     return sample(path.stages[path.stages.len() - 1], 1.0)
+}
+
+// The fastest a path moves and turns, as a solver sees it: metres a second along a move and radians a step in a turn
+// in place, at the most of any stage. A heading that is held through a move is no turn.
+pub struct Reach {
+    pub speed: f64,
+    pub turn:  f64,
+}
+
+pub fn reach(path: *Path) -> Reach {
+    let mut most = Reach(speed = 0.0, turn = 0.0)
+    for stage in path.stages {
+        if stage as Stage.{
+            Move => set most.speed = max(most.speed, f64(vecmath::distance(stage.start, stage.finish)) * f64(path.step_hz) / f64(stage.steps))
+            Turn => set most.turn = max(most.turn, abs(stage.turn) / f64(stage.steps))
+        }
+    }
+    return most
 }
 
 // The whole steps a stretch of `seconds` takes at `step_hz`: the nearest, and never none.

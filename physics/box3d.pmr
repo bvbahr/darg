@@ -333,8 +333,9 @@ pub struct MeshData { pub version: u64 }
 
 // ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------
 
-// Puts a body at `position` turned by `rotation` at once, with no velocity: it is where it is put when the next step
-// begins, and a body it was touching is not moved by the jump.
+// Puts a body at `position` turned by `rotation` at once. Its velocities are not touched: a body that was moving goes
+// on moving, from where it is put, so a body that is to stay where it is put has none to begin with. A body it was
+// touching is not moved by the jump.
 #link("b3Body_SetTransform") pub #alloc extern fn body_set_transform(body: BodyId, position: vecmath::Vec3, rotation: vecmath::Quat)
 
 // Gives a body the velocity that carries it from where it is to `target` in `time_step` seconds, the linear one from

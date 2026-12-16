@@ -1,6 +1,7 @@
 // The scripted targets as bodies of the course's world: what the world does with a path, and what a body of the world
 // does to what meets it. The paths themselves are tested apart (sim/target_path_test).
 import "std/vecmath"
+import "content/world_settings"
 import "sim/body_pose"
 import "sim/course_build"
 import "sim/course_fixture"
@@ -231,4 +232,86 @@ struct Worst {
     assert(hits.found == 1)
     assert(course_world::element_of(&world, hits.items[0].shape) == some(0))
     course_world::destroy(world)
+}
+
+// ---- what the world can carry a target along, and what building it takes --------------------------------------------
+
+// The text of the refusal of a course whose one target goes to and fro 12 m at `speed`, built at `step_hz` under
+// settings that cap a body's speed at `cap`; none if it builds.
+#alloc fn refusal_of(allocator: *mut mem::Allocator, step_hz: int, cap: Str, collides: bool, speed: f32) -> ?Str {
+    let ground = course_fixture::slab(mut allocator, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
+    let start  = course_fixture::start(mut allocator, "mark", 0.0, 0.0, 0.0, 0.0)
+    let target = course_fixture::target(mut allocator, "runner", "loop", collides = collides, half = HALF_BOX, waypoints = [
+        course_fixture::waypoint(mut allocator, -6.0, HALF_BOX, -6.0, speed),
+        course_fixture::waypoint(mut allocator, 6.0, HALF_BOX, -6.0, speed),
+    ])
+    let course   = course_fixture::course_with_targets(mut allocator, [ground], [start], [target])
+    let settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS.replace(mut allocator, "400.0", cap)) orelse err {
+        panic("${err}")
+    }
+    let world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+        return some(fmt(mut allocator, "${err}"))
+    }
+    course_world::destroy(world)
+    return none
+}
+
+// At 1 Hz a half turn of a collidable target is 90 degrees a step, and Box3D turns a body 45 at most.
+#alloc fn test_a_collidable_target_that_turns_too_far_in_a_step_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_of(&mut allocator, 1, "400.0", collides = true, speed = 8.0) orelse panic("the course was built")
+    assert(refused.contains("runner") or refused.contains("targets[0]"), refused)
+    assert(refused.contains("turns 90.0 degrees in a step"), refused)
+    assert(refused.contains("at 1 steps a second"), refused)
+}
+
+// A collidable target faster than the world's speed cap would be held back by it, so it is refused; capped at 10 m/s
+// the 8 m/s one is carried and the 27.8 m/s one is not.
+#alloc fn test_a_collidable_target_faster_than_the_speed_cap_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 27.8) orelse panic("the course was built")
+    assert(refused.contains("moves at 27.7 m/s"), refused)
+    assert(refused.contains("maximum_linear_speed of 10.0 m/s"), refused)
+    assert((#alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 8.0)) == none)
+}
+
+// A target that does not collide is set at its pose and asked nothing of the solver, so neither limit binds it.
+#alloc fn test_a_non_contact_target_is_not_held_to_the_solvers_limits() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert((#alloc refusal_of(&mut allocator, 1, "10.0", collides = false, speed = 27.8)) == none)
+}
+
+// A course of many starts, all good, builds in the bytes world_bytes asks for, and a bad one is refused in them too:
+// the checks of a start that passes write nothing, and the one that fails writes its text within the budget.
+#alloc fn test_a_course_of_many_starts_builds_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(4 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let ground = course_fixture::slab(&mut scratch, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
+    let mut starts = Array[Str].with_cap(&mut scratch, 201)
+    for i in 0..200 {
+        mut starts.push(&mut scratch, course_fixture::start(&mut scratch, fmt(&mut scratch, "s${i}"), f32(i % 20) - 10.0, 0.0, f32(i / 20) - 5.0, 0.0))
+    }
+    let good = course_fixture::course_of(&mut scratch, [ground], starts)
+    mut starts.push(&mut scratch, course_fixture::start(&mut scratch, "bad", 0.0, 5.0, 0.0, 0.0))
+    let bad      = course_fixture::course_of(&mut scratch, [ground], starts)
+    let settings = course_fixture::settings(&mut scratch)
+    let mut arena     = #alloc mem::Arena.create(course_build::world_bytes(&good), name = "world")
+    let mut allocator = mut arena.allocator()
+    let world = #alloc course_build::build(&mut allocator, settings, course_fixture::STEP_HZ, good) orelse err {
+        panic("${err}")
+    }
+    assert(arena.usage().peak <= course_build::world_bytes(&good))
+    course_world::destroy(world)
+    let mut tight      = #alloc mem::Arena.create(course_build::world_bytes(&bad), name = "refusal")
+    let mut allocator2 = mut tight.allocator()
+    let _ = #alloc course_build::build(&mut allocator2, settings, course_fixture::STEP_HZ, bad) orelse err {
+        let said = fmt(&mut scratch, "${err}")
+        assert(said.contains("bad"), said)
+        assert(tight.usage().peak <= course_build::world_bytes(&bad))
+        return
+    }
+    panic("the bad start was accepted")
 }
