@@ -6,7 +6,8 @@ pub let VALID = """
   "light": { "towards": [0.0, 1.0, 0.0], "ambient": 0.2 },
   "sky": [0.5, 0.6, 0.7],
   "stand_in": { "size": [2.0, 1.0, 4.0], "nose": 0.5, "albedo": [0.9, 0.5, 0.1] },
-  "ground": { "tiles": 4, "tile_size": 2.0, "albedo": [0.3, 0.3, 0.3], "albedo_alt": [0.2, 0.2, 0.2] }
+  "ground": { "tiles": 4, "tile_size": 2.0, "albedo": [0.3, 0.3, 0.3], "albedo_alt": [0.2, 0.2, 0.2] },
+  "showcase": { "vehicle": "classic_4x4", "at": [3.0, 0.0, 5.0], "yaw_degrees": 45.0 }
 }
 """
 
@@ -34,6 +35,24 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(scene.camera.offset.z == -10.0)
     assert(scene.stand_in.size.z == 4.0)
     assert(scene.ground.tiles == 4)
+    assert(scene.showcase.vehicle == "classic_4x4" and scene.showcase.at.z == 5.0 and scene.showcase.yaw_degrees == 45.0)
+}
+
+// The vehicle's id becomes a path in the pack, so one that could leave its folder is refused.
+#alloc fn test_a_showcase_vehicle_that_is_not_an_id_is_refused() {
+    let mut arena    = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut fixtures = #alloc mem::Arena.create(mem::KB, name = "fixtures")
+    let mut texts    = mut fixtures.allocator()
+    for id in ["", "../classic_4x4", "Classic_4x4", "classic 4x4", "a/b"] {
+        let message = refusal(&mut arena, "\"vehicle\": \"classic_4x4\"", fmt(&mut texts, "\"vehicle\": \"${id}\""))
+        assert(message == "scene: showcase.vehicle must be lowercase letters, digits and underscores")
+    }
+}
+
+#alloc fn test_a_showcase_without_a_heading_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, ", \"yaw_degrees\": 45.0", "")
+    assert(message == "scene: showcase.yaw_degrees is missing")
 }
 
 #alloc fn test_a_colour_past_one_is_refused() {

@@ -1,0 +1,71 @@
+// What skelly-assets' placements of a vehicle (`vehicles/<id>.placements.json` in the pack) say of where each
+// part sits: the part's model, its offset in the vehicle's frame, and whether it is mirrored across the vehicle's
+// middle, the way a far-side part is made from its near-side one. What moves a part (`swing`, `rides`) is
+// animation, and what a part carries (`stowed`) is the assembly's: both are set aside by name, so a key that
+// would change where a part sits is still refused.
+import "std/vecmath"
+import "content/reader"
+
+// The most sites one vehicle may have, a bound on what reading its placements takes. classic_4x4 has 77.
+pub let SITES_MOST = 256
+
+// Where one part sits.
+pub struct Site {
+    pub id:       Str,
+    pub part:     Str,             // the model, `assets/models/<part>.glb` with its sidecar `things/<part>.model.json`
+    pub at:       vecmath::Vec3,   // metres, in the vehicle's frame
+    pub mirrored: bool,            // turned through the vehicle's middle: x is negated before the part moves to `at`
+}
+
+pub struct Placements {
+    pub sites: Array[Site],
+}
+
+// Keys of a site that are not where it sits.
+let SET_ASIDE: Array[Str] = ["swing", "rides", "stowed"]
+
+// Reads the text of the placements called `document`.
+pub fn Placements.parse(allocator: *mut mem::Allocator, document: Str, text: Str) -> Placements | reader::LoadError {
+    let mut root  = reader::Reader.open(mut allocator, document, text) orelse return
+    let mut sites = mut root.objects(mut allocator, "sites")           orelse return
+    root.finish()                                                      orelse return
+    if sites.len() == 0 or sites.len() > SITES_MOST {
+        return root.breaks("sites", fmt(mut allocator, "have from 1 to ${SITES_MOST} sites"))
+    }
+    let mut read = Array[Site].with_cap(mut allocator, sites.len())
+    for mut site in &mut sites {
+        let placed = Site(
+            id       = mut site.text("id") orelse return,
+            part     = mut site.text("part") orelse return,
+            at       = mut site.vec3("at", -100.0, 100.0) orelse return,
+            mirrored = if site.has("mirror") then (mut site.flag("mirror") orelse return) else false,
+        )
+        for key in SET_ASIDE {
+            mut site.skip(key)
+        }
+        site.finish() orelse return
+        if read.contains_where({ earlier => earlier.id == placed.id }) {
+            return site.breaks("id", fmt(mut allocator, "be unique, and ${placed.id} is not"))
+        }
+        mut read.push(mut allocator, placed)
+    }
+    return Placements(sites = read)
+}
+
+// The parts the sites place, each once, in the order a site first uses it.
+// cost: an Array of up to the sites' count in allocator
+pub fn parts(placements: *Placements, allocator: *mut mem::Allocator) -> Array[Str] {
+    let mut out = Array[Str].with_cap(mut allocator, placements.sites.len())
+    for site in placements.sites {
+        if not out.contains(site.part) {
+            mut out.push(mut allocator, site.part)
+        }
+    }
+    return out
+}
+
+// The transform from the part's frame to the vehicle's that a site makes: the mirror, if any, then the offset.
+pub fn placing(site: Site) -> vecmath::Mat4 {
+    let mirror = if site.mirrored then vecmath::Vec3(-1.0, 1.0, 1.0) else vecmath::ONE3
+    return vecmath::Mat4.translation(site.at) * vecmath::Mat4.scaling(mirror)
+}

@@ -1,0 +1,68 @@
+import "std/os"
+import "std/vecmath"
+
+// Where nothing was fetched these tests say so and pass, so a checkout builds offline; CI sets
+// DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, as pack_test does.
+fn fetched_pack(allocator: *mut mem::Allocator) -> ?Str {
+    return pack(mut allocator) orelse err {
+        if not (err as cache::NotFetched) or os::getenv(mut allocator, "DARG_REQUIRE_VEHICLE_SOURCES") != none {
+            panic("${err}")
+        }
+        println("skipped: ${err}")
+        return none
+    }
+}
+
+// The 4x4 loads in what LOAD_BYTES keeps, in an arena that fails at its cap: 62 parts at 77 sites, the 14
+// far-side ones mirrored.
+#alloc fn test_the_classic_4x4_loads_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = fetched_pack(&mut scratch) orelse return
+    let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let look = VehicleLook.load(&mut allocator, folder, "classic_4x4") orelse err { panic("${err}") }
+    assert(look.parts.len() == 62)
+    assert(look.sites.len() == 77)
+    let mut mirrored = 0
+    for site in look.sites {
+        if vecmath::determinant(site.transform) < 0.0 {
+            set mirrored += 1
+        }
+    }
+    assert(mirrored == 14)
+    for model in look.parts {
+        assert(model.primitives.len() > 0)
+    }
+}
+
+// Glass is the one translucent material, and everything else is opaque.
+#alloc fn test_the_windscreen_is_blended_glass() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = fetched_pack(&mut scratch) orelse return
+    let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let look = VehicleLook.load(&mut allocator, folder, "classic_4x4") orelse err { panic("${err}") }
+    let mut blended = 0
+    for model in look.parts {
+        for primitive in model.primitives {
+            if primitive.blend {
+                assert(primitive.colour.w < 1.0)
+                set blended += 1
+            }
+        }
+    }
+    assert(blended > 0)
+}
+
+#alloc fn test_a_vehicle_the_pack_does_not_hold_is_refused_naming_its_file() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = fetched_pack(&mut scratch) orelse return
+    if let _ = VehicleLook.load(&mut scratch, folder, "no_such_vehicle") {
+        panic("loads")
+    } else err {
+        assert(fmt(&mut scratch, "${err}").contains("vehicles/no_such_vehicle.placements.json"))
+    }
+}

@@ -1,7 +1,9 @@
-// What S1 shows: the stand-in on a checkered ground, seen by a camera that follows it, all drawn through the
-// render contract. How it all looks comes from the scene document.
+// What the stage shows: the stand-in on a checkered ground, seen by a camera that follows it, and a vehicle of
+// the pack standing still beside it, all drawn through the render contract. How it all looks comes from the
+// scene document, and the vehicle's shapes and colours from the pack.
 import "std/math32"
 import "std/vecmath"
+import "assets/vehicle_look"
 import "content/scene"
 import "render/render"
 import "sim/pose"
@@ -12,6 +14,8 @@ pub own struct Stage {
     stand_in:   own render::Mesh,
     ground:     own render::Mesh,
     ground_alt: own render::Mesh,
+    pieces:     Array[own Piece],
+    shown:      Array[PieceAt],
 }
 
 // The vertices of the meshes `look` asks for, before they go to the GPU.
@@ -24,23 +28,66 @@ struct Vertices {
 // The furthest an allocator may start an array past the end of the one before.
 let ALIGN_MOST = 64
 
-// The bytes Stage.build takes from its allocator for `look`. The ground grows with the square of its tiles,
-// so no fixed arena fits every scene: size one from this.
-pub fn build_bytes(look: scene::Scene) -> int {
+// The draws of the stand-in and the ground.
+let SCENE_DRAWS = 3
+
+// The bytes Stage.build takes from its scratch allocator for `look` and `vehicle`: the vertices before they go
+// to the GPU. The ground grows with the square of its tiles, so no fixed arena fits every scene: size one from
+// this.
+pub fn build_bytes(look: scene::Scene, vehicle: *vehicle_look::VehicleLook) -> int {
+    return scene_bytes(look) + pieces_bytes(vehicle)
+}
+
+// The bytes of the vertices of the stand-in and the ground.
+fn scene_bytes(look: scene::Scene) -> int {
     let floats = WEDGE_FLOATS + (2 * checker_floats(look.ground.tiles))
     return (floats * #sizeof(f32)) + (3 * ALIGN_MOST)
 }
 
-// Uploads the meshes `look` asks for.
+// The bytes of the vertices of the vehicle's pieces, each a position and a normal for each position.
+fn pieces_bytes(vehicle: *vehicle_look::VehicleLook) -> int {
+    let mut bytes = 0
+    for model in vehicle.parts {
+        for primitive in model.primitives {
+            set bytes += (primitive.positions.len() * 2 * #sizeof(f32)) + ALIGN_MOST
+        }
+    }
+    return bytes
+}
+
+// The most draws a frame of the stage adds to its list.
+pub fn draws_most(vehicle: *vehicle_look::VehicleLook) -> int {
+    return SCENE_DRAWS + shown_count(vehicle)
+}
+
+// The bytes Stage.build keeps in its lasting allocator for `vehicle`, and a DrawList of draws_most(vehicle).
+pub fn kept_bytes(vehicle: *vehicle_look::VehicleLook) -> int {
+    let pieces = piece_count(vehicle) * #sizeof(own Piece)
+    let shown  = shown_count(vehicle) * #sizeof(PieceAt)
+    let firsts = (vehicle.parts.len() + 1) * #sizeof(int)
+    return pieces + shown + firsts + (3 * ALIGN_MOST) + render::list_bytes(draws_most(vehicle))
+}
+
+// Uploads the meshes `look` asks for and the pieces of `vehicle`.
 // needs: the window's GL context current
-// cost: build_bytes(look) in allocator, which may be freed once this returns: the GPU keeps its own copy
-pub #alloc fn Stage.build(allocator: *mut mem::Allocator, look: scene::Scene) -> own Stage {
-    let vertices = Vertices.of(mut allocator, look)
+// cost: kept_bytes(vehicle) in kept, which lasts as long as the stage; build_bytes(look, vehicle) in scratch,
+// which may be freed once this returns: the GPU keeps its own copy
+pub #alloc fn Stage.build(kept: *mut mem::Allocator, scratch: *mut mem::Allocator, look: scene::Scene, vehicle: *vehicle_look::VehicleLook) -> own Stage {
+    let vertices = Vertices.of(mut scratch, look)
+    let own pieces = Array[own Piece].with_cap(mut kept, piece_count(vehicle))
+    for model in vehicle.parts {
+        for primitive in model.primitives {
+            let own mesh = #alloc render::Mesh.upload_indexed(render::vertices(mut scratch, primitive.positions, primitive.normals), primitive.indices)
+            mut pieces.push(mut kept, Piece(mesh = own mesh, colour = colour_of(primitive)))
+        }
+    }
     return Stage(
         look       = look,
         stand_in   = #alloc render::Mesh.upload(vertices.stand_in),
         ground     = #alloc render::Mesh.upload(vertices.ground),
         ground_alt = #alloc render::Mesh.upload(vertices.ground_alt),
+        pieces     = own pieces,
+        shown      = pieces_at(mut kept, vehicle, standing(look.showcase)),
     )
 }
 
@@ -53,13 +100,8 @@ fn Vertices.of(allocator: *mut mem::Allocator, look: scene::Scene) -> Vertices {
     )
 }
 
-// The most draws a frame of the stage adds to its list.
-pub fn draws_most(_: *Stage) -> int {
-    return 3
-}
-
 // Draws one frame with the stand-in at `at`, the camera keeping the scene's offset from it, through `list`, which
-// holds stage.draws_most() draws.
+// holds draws_most of the vehicle the stage was built with.
 pub fn draw(stage: *Stage, renderer: *render::Renderer, frame: render::Frame, at: pose::Pose, list: *mut render::DrawList) -> Nothing | render::GlError {
     let look   = stage.look
     let lens   = render::Lens(fov = look.camera.fov_degrees * (math32::PI / 180.0), near = look.camera.near, far = look.camera.far)
@@ -73,6 +115,10 @@ pub fn draw(stage: *Stage, renderer: *render::Renderer, frame: render::Frame, at
     mut list.add(&stage.ground, vecmath::Mat4.identity(), render::Colour.srgb(look.ground.albedo))
     mut list.add(&stage.ground_alt, vecmath::Mat4.identity(), render::Colour.srgb(look.ground.albedo_alt))
     mut list.add(&stage.stand_in, render::placing(at, look.stand_in.size), render::Colour.srgb(look.stand_in.albedo))
+    for shown in stage.shown {
+        let piece = &stage.pieces[shown.piece]
+        mut list.add(&piece.mesh, shown.transform, piece.colour)
+    }
     return renderer.draw(frame, view, mut list)
 }
 
@@ -81,4 +127,7 @@ pub fn close(stage: own Stage) {
     render::close(own stage.stand_in)
     render::close(own stage.ground)
     render::close(own stage.ground_alt)
+    for piece in consume(own stage.pieces) {
+        render::close(own piece.mesh)
+    }
 }

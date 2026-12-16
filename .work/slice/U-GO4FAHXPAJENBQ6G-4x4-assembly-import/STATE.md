@@ -30,7 +30,7 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-This PR (branch pomar-s2-render): the render extension, then the 4x4 drawn at a static pose in the stage from its placements, read through the fetched pack. In parallel, another PR: the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4. The Box3D mass hand-off is a later PR, after B's binding.
+This PR (branch pomar-s2-render): review of the render extension and the 4x4 standing in the stage. Then, for criterion 5: the orbit view (after S3's camera rig lands, so it is one rig, not two) and the CI smoke run that reads back the framebuffer's centre and corner. In parallel, another PR: the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4. The Box3D mass hand-off is a later PR, after B's binding.
 
 Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (no derivative of the CC-BY-NC-SA assets is committed, so the owner says what the golden may hold), and whether the temporary unpack stays until B lands.
 
@@ -42,6 +42,7 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 
 Render PR (branch pomar-s2-render):
 - Criterion 5, contract half: src/render takes a frame as a DrawList of mesh, transform and Colour; Colour is linear RGBA made from sRGB content (exact sRGB decode) or glTF's linear factors, encoded to sRGB in the shader. colour_test: decode, encode round trip, linear pass-through, translucency. transform_test: a mirror turns the winding over and two turn it back, a mirrored triangle runs clockwise on the screen as winding() says, normals stay square through an uneven scale and point out of a mirrored face. draw_list_test: opaque draws keep their order before translucent ones, which go farthest first by their centres (behind the camera last). Indexed meshes (Mesh.upload_indexed) and a front face per draw from the transform's determinant; blending on for the translucent tail with depth writes off.
+- Criterion 5, drawing half: content/scene.json's `showcase` stands classic_4x4 beside the stand-in; src/assets/vehicle_look reads its placements (src/content/placements, refusals tested), sidecars and GLBs from the fetched pack, 62 parts at 77 sites, 14 mirrored, in 4.4 MB of a 16 MB arena (vehicle_look_test, on the real pack); the stage uploads each primitive once and draws it at every site (showcase_test: pieces per site, the showcase pose, glTF alpha only when blended, arena sizes). `tools/smoke` and `tools/capture` pass under Xvfb and Mesa llvmpipe; frames from eight sides and the capture run are on the shelf at /opt/coding/share/darg/pomar-s2-render/: far-side wheels and springs are solid (no inside-out faces), glass shows the cab, nothing clipped. Not yet: the orbit view and the framebuffer read-back in CI.
 
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
@@ -59,6 +60,15 @@ Render PR (branch pomar-s2-render):
 - [ ] decision: the GLB reader takes the body node's name from the sidecar, not a constant
 - [ ] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it (the density tests then cover it)
 - [ ] backlog: replace tools/unpack-vehicle-pack with the tar reader after the owner's call; drop the temporary unpack step in CI
+- [ ] learning: pomar toolchain (render PR): a fixed-capacity Array of plain values plus `try_push` makes a per-frame list with no allocation after start; `sort_by` (heapsort, no allocation) orders it, with the order of adding as the tie-break, since it is not stable
+- [ ] learning: pomar friction (render PR): a test fake of an own GPU handle needs `#unsafe forget`; an own Array is consumed with `for x in consume(own xs)`; float array literals need a typed binding (`let xs: [6]f32 = [...]`) to be a []f32; an `if a == { ... }` match wants the enum named on each case
+- [ ] learning: SDL/GL FFI (render PR): a mirroring transform needs glFrontFace per draw, not a global cull setting; the normal matrix moves from the vertex shader (inverse per vertex) to one 3x3 uniform per draw, worked out on the CPU and tested headless; glDrawElements with an element buffer bound in the vertex array takes a null offset (`none`)
+- [ ] learning: correctness (render PR): winding is tested on what the screen shows (a projected triangle's signed area), not only on the determinant, so the test agrees with GL's rule rather than with the code; glTF's alpha counts only for alphaMode BLEND
+- [ ] learning: performance (render PR): classic_4x4 loads in 4.4 MB and 17,600 allocations in a debug build (placements, 62 sidecars and GLBs), uploads 146 meshes, and draws them as 172 indexed draws a frame on llvmpipe at the capture's 144 Hz fixed clock without trouble; the depth sort is per frame over the whole list
+- [ ] decision: the render contract's colours are linear RGBA (Colour), made from sRGB content by sRGB's exact transfer function and encoded by it in the shader, where S1 used a 2.2 power; S1's scene shifts slightly in tone
+- [ ] decision: the placements path is `vehicles/<id>.placements.json` by the packer's convention, not read from the 4.6 MB manifest; revisit if the pack ever moves them
+- [ ] backlog: draw what a site stows (the spare wheel on its carrier), seated by the carrier sidecar's stowage slot, once the assembly rule reads stowage
+- [ ] backlog: the orbit view of criterion 5 on S3's camera rig, and the CI smoke that reads back the framebuffer's centre (not the clear colour) and corner (the clear colour)
 
 ## Log
 - 2026-12-16 initialized
@@ -76,3 +86,4 @@ Render PR (branch pomar-s2-render):
 - 2026-12-16 review (astra) 2+5: drive links read and resolved to driven axles and wheels (tests on a fixture and on the real 4x4); ascending torque curve, transfer shares and box corners checked
 - 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)
 - 2026-12-16 execute: render contract takes a DrawList of mesh, transform and Colour: per-draw linear RGBA colour, front face from the determinant, normal matrix from the CPU, indexed meshes, translucent draws blended farthest first
+- 2026-12-16 execute: classic_4x4 stands in the stage as content/scene.json's showcase: placements reader, vehicle look loaded from the fetched pack, each primitive uploaded once and drawn at every site; frames on the shelf
