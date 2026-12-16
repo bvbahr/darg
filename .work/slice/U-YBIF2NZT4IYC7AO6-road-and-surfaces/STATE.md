@@ -322,6 +322,8 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the rig refuses an axle whose two wheels carry unequal output or link-shaft gains, because the torque model splits an axle evenly (owner, s5a-step4 sheet, 2026-12-17)
+- [ ] backlog: an unevenly geared (biased) axle, derived in the torque model, when a vehicle needs one
 - [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, the typed automatic margin or, for a manual-typed vehicle, the 5 % bench fallback, hold off throttle), plus an over-rev guard on planar road speed, skelly's open-clutch shift (`shift_interruption = true` shipped default: `drive = 0`, `braking = 0`, `revs = freeRevs(|throttle|)` for `shiftSimSeconds = 0.25 s`), and the bounded anti-hunting recovery rule (empirical calibrations in `content/tuning.json` under `vehicle.anti_hunting`: bounded wheelspin downshift inhibit up to `2.0 s` + `0.5 s` post-upshift engaged hold under throttle). It exposes held gear, shift state and an inhibit for S5b.
 - [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
 - [ ] decision: reverse is a latch in the sim, entered under `reverse_below` of planar speed with the brake held and the throttle off, held while they stay so, cleared by release, throttle or reset
@@ -372,3 +374,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 review-2 fix: the centre coupling carries no more than the receiving axle can absorb (900/1400 stop 54.482 m, both axles locked); `front_saturated`/`rear_saturated` renamed `front_locked`/`rear_locked`
 - 2026-12-16 review-5 fix: the braking reference's domain with engine braking is all-rolling stops (shaft at road speed), rejected by an error return otherwise; the half-speed shaft logic removed
 - 2026-12-17 PLAN step 4 done: wheel seam by torque, the coupling primitive, the car's driveline (typed centre coupling, open and locked axle differentials), G4 and G4b in their three groups, review 7's nits, the three isolated mutations
+- 2026-12-17 owner (s5a-step4 sheet): the rig refuses unevenly geared axles; a biased axle waits for a vehicle that needs one. The coder's python and sed edits stand.
