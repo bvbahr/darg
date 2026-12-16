@@ -15,6 +15,7 @@
 // Calls that allocate are `#alloc`; every call is `#unsafe`. A safe layer over this is the wheel seam's, not this file's.
 import "std/math32"
 import "std/vecmath"
+import "./exact"
 
 #library("physics/lib/libbox3d.a")
 #library("pthread")
@@ -382,6 +383,19 @@ pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecm
 #link("b3Steiner")           extern fn raw_steiner            (mass: f32, origin: vecmath::Vec3) -> Matrix3
 #link("b3Body_GetType")      extern fn raw_body_get_type      (body: BodyId)                     -> i32
 
+// What a body has on it, as Box3D lists it: the shapes newest first (shape.c:233-235, body.c:2535-2552), each with its type
+// and density, and the sphere or hull a shape of those types is made of (`shape_get_hull`). Pure reads.
+#link("b3Body_GetShapeCount") extern fn raw_body_get_shape_count(body: BodyId)   -> i32
+#link("b3Body_GetShapes")     extern fn raw_body_get_shapes     (body: BodyId, shapes: *mut ShapeId, capacity: i32) -> i32
+#link("b3Shape_GetType")      extern fn raw_shape_get_type      (shape: ShapeId) -> i32
+#link("b3Shape_GetDensity")   extern fn raw_shape_get_density   (shape: ShapeId) -> f32
+#link("b3Shape_GetSphere")    extern fn raw_shape_get_sphere    (shape: ShapeId) -> Sphere
+
+// b3ShapeType (types.h): the two kinds of shape that have a mass, and which this binding can put on a body. A capsule has
+// one too (b3ComputeShapeMass) but nothing here makes one; a compound, a height field and a mesh have none.
+let SHAPE_HULL: i32   = 3
+let SHAPE_SPHERE: i32 = 5
+
 // The densest material a shape may be made of, in kg/m^3: osmium, the densest element, is about 22 600, so this is four
 // times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a box of MAX_SHAPE_SIZE half
 // widths, is about 8e9 m^3 with an inertia per unit density about 3e16, so at this density they are
@@ -505,150 +519,135 @@ fn mass_data_is_finite(data: MassData) -> bool {
     return math32::is_finite(data.mass) and is_finite3(data.center) and matrix_is_finite(data.inertia)
 }
 
-// Whether `body` keeps a mass the solver can use once a shape of mass data `added` is on it, decided before the shape is
-// attached so that a refusal leaves the body as it was: Box3D, once it has the shape, moves the body's centre of mass and
-// its linear velocity with it, which cannot be taken back. So what `b3UpdateBodyMassData` (body.c:939-995 at the pin)
-// does with the combined data is replayed here line for line in f32, and every intermediate and result must be finite;
-// a property of the numbers that Box3D then happens to compute from (a finite determinant, say, which does not make the
-// cross products it is built from finite) is not what is asked. The body's own mass data stands for the shapes it has,
-// as one shape whose inertia is about its centre of mass, as every shape's is about its own; the order Box3D sums the
-// shapes in is not reproduced, so a result within rounding of a limit may differ from Box3D's, and the same reading is
-// made of what Box3D did after the attach (`attached`). A body that is not dynamic takes no mass from its shapes
-// (body.c:889-912), as does a shape of no mass (body.c:958-961); the numbers of the shape itself are checked whatever
-// the body is.
-fn body_takes_mass(body: BodyId, added: MassData) -> bool {
+// The most shapes a body may have for the shape calls to work out what `b3UpdateBodyMassData` would make of them, which they
+// do on the stack: a body with more is given no more, with the mass update on. The chassis of the assembled 4x4 has 742.
+pub let MAX_SHAPES_WITH_MASS_UPDATE: int = 4096
+
+// The first `count` shapes of `body`, newest first, as Box3D lists them.
+fn listed_shapes(body: BodyId, count: int) -> [MAX_SHAPES_WITH_MASS_UPDATE]ShapeId {
+    let mut listed = [MAX_SHAPES_WITH_MASS_UPDATE]ShapeId(fill = ShapeId(index1 = 0, world0 = 0, generation = 0))
+    let stored = int(#unsafe raw_body_get_shapes(body, &mut listed[0], i32(count)))
+    assert(stored == count, "Box3D listed other shapes than it counted")
+    return listed
+}
+
+// The mass data of a shape Box3D lists, as `b3ComputeShapeMass` (shape.c:758-773) gives it.
+fn listed_shape_mass(shape: ShapeId, density: f32) -> MassData {
+    let kind = #unsafe raw_shape_get_type(shape)
+    if kind == SHAPE_HULL {
+        return #unsafe raw_compute_hull_mass(#unsafe shape_get_hull(shape), density)
+    }
+    if kind == SHAPE_SPHERE {
+        let sphere = #unsafe raw_shape_get_sphere(shape)
+        return #unsafe raw_compute_sphere_mass(&sphere, density)
+    }
+    return MassData(mass = 0.0, center = vecmath::ZERO3, inertia = Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3))
+}
+
+// Whether `body` keeps a mass the solver can use once a shape of density `density` and mass data `added` is on it, decided
+// before the shape is attached so that a refusal leaves the body as it was: Box3D, once it has the shape, moves the body's
+// centre of mass and its linear velocity with it, which cannot be taken back. What `b3UpdateBodyMassData` (body.c:871-995 at
+// the pin) does is replayed here line for line in f32, over the shapes as Box3D lists them with the new one at the head
+// (shape.c:233-235), read from Box3D and not kept beside it: the mass and the centre of mass accumulated in that order,
+// then each shape's inertia shifted to the centre by b3Steiner and summed in the same order. It is that tensor, and no
+// aggregate of an earlier rounding, that the mass is checked as (`centre_and_inertia_are_usable`), and every intermediate
+// and result must be finite: a property of the numbers that Box3D then happens to compute from (a finite determinant, say,
+// which does not make the cross products it is built from finite) is not what is asked. A body that is not dynamic takes no
+// mass from its shapes (body.c:889-912), as does a shape of density 0 (body.c:958-961); the numbers of the shape itself
+// are checked whatever the body is. The replay reads every shape, so it costs as many calls as the body has shapes: a
+// body built by n shape calls with the mass update on costs n^2/2 of them in all, as Box3D's own updates do.
+fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
     if not mass_data_is_finite(added) {
         return false
     }
-    if (#unsafe raw_body_get_type(body) != BODY_DYNAMIC) or (added.mass == 0.0) {
+    if #unsafe raw_body_get_type(body) != BODY_DYNAMIC {
         return true
     }
-    let have = #unsafe body_get_mass_data(body)
+    let count = int(#unsafe raw_body_get_shape_count(body))
+    if count >= MAX_SHAPES_WITH_MASS_UPDATE {
+        return false
+    }
+    let listed = listed_shapes(body, count)
 
-    // body.c:940-941, 948-952: the mass, the sum of the shapes' centres weighted by it, its reciprocal and the centre. A
-    // mass that is not positive is not one Box3D takes a centre from (body.c:948), and is refused.
-    let mass         = have.mass + added.mass
-    let weighted     = mul_add(mul_add(vecmath::ZERO3, have.mass, have.center), added.mass, added.center)
-    let inverse_mass = 1.0 / mass
-    let centre       = weighted * inverse_mass
-    if not ((mass > 0.0) and math32::is_finite(mass) and math32::is_finite(inverse_mass) and is_finite3(weighted) and is_finite3(centre)) {
+    // body.c:937-952: the mass, the sum of the shapes' centres weighted by it, its reciprocal and the centre.
+    let mut mass: f32 = 0.0
+    let mut weighted  = vecmath::ZERO3
+    if density != 0.0 {
+        set mass     = mass + added.mass
+        set weighted = mul_add(weighted, added.mass, added.center)
+    }
+    for i in 0..count {
+        let density_listed = #unsafe raw_shape_get_density(listed[i])
+        if density_listed != 0.0 {
+            let data = listed_shape_mass(listed[i], density_listed)
+            if not mass_data_is_finite(data) {
+                return false
+            }
+            set mass     = mass + data.mass
+            set weighted = mul_add(weighted, data.mass, data.center)
+        }
+    }
+    let inverse_mass = if mass > 0.0 {
+        1.0 / mass
+    } else {
+        0.0
+    }
+    let centre = weighted * inverse_mass
+    if (mass > 0.0) and not (math32::is_finite(mass) and math32::is_finite(inverse_mass) and is_finite3(weighted) and is_finite3(centre)) {
         return false
     }
 
-    // body.c:964-966: each shape's inertia, shifted to the centre by b3Steiner, summed.
-    let shift_have  = #unsafe raw_steiner(have.mass, centre - have.center)
-    let shift_added = #unsafe raw_steiner(added.mass, centre - added.center)
-    let first       = matrix_sum(have.inertia, shift_have)
-    let second      = matrix_sum(added.inertia, shift_added)
-    let inertia     = matrix_sum(first, second)
-    if not (matrix_is_finite(shift_have) and matrix_is_finite(shift_added) and matrix_is_finite(first) and matrix_is_finite(second) and matrix_is_finite(inertia)) {
+    // body.c:955-966: each shape's inertia, shifted to the centre by b3Steiner, summed in the same order.
+    let mut inertia = Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3)
+    if (density != 0.0) and (added.mass != 0.0) {
+        set inertia = shifted_into(inertia, added, centre)
+    }
+    for i in 0..count {
+        let density_listed = #unsafe raw_shape_get_density(listed[i])
+        if density_listed != 0.0 {
+            let data = listed_shape_mass(listed[i], density_listed)
+            if data.mass != 0.0 {
+                set inertia = shifted_into(inertia, data, centre)
+            }
+        }
+    }
+    if not matrix_is_finite(inertia) {
         return false
     }
 
     return centre_and_inertia_are_usable(body, centre, inertia)
 }
 
-// Exact arithmetic for the sign of an inertia's principal minors. Tolerances do not converge (L-BGCBYZ5BKXKDSMUQ): any
-// allowance admits a tensor that Box3D then installs and that is indefinite, so the signs are decided exactly. The entries
-// are f32, so a product of two is exact in f64 and the sign of a 2x2 minor survives its one rounded subtraction; the
-// determinant is a sum of triple products, each held exactly as the four exact products of its halves (`product_terms`),
-// and the sign of a sum of f64s is read off an exact expansion of it (`sign_of_sum`).
-//
-// The C compiler fuses a product into the sum it feeds (fma) where the target has one and the flags allow it, which is
-// no matter to a product that is exact and ruinous to one that is rounded and then subtracted from (Dekker's error
-// term): so no rounded product appears anywhere below, and the halves are cut from the bits, not by Veltkamp's multiply.
-// `test_the_terms_of_a_product_add_up_exactly` holds that. They are `pub` for that test alone.
-pub struct Pair { pub hi: f64, pub lo: f64 }   // hi + lo, exactly
-
-pub fn Pair.sum_of(a: f64, b: f64) -> Pair {
-    let sum  = a + b
-    let part = sum - a
-    return Pair(hi = sum, lo = (a - (sum - part)) + (b - part))
+// `total` with the inertia of `data` added, shifted to `centre` by b3Steiner (body.c:963-965).
+fn shifted_into(total: Matrix3, data: MassData, centre: vecmath::Vec3) -> Matrix3 {
+    let shift   = #unsafe raw_steiner(data.mass, centre - data.center)
+    let shifted = matrix_sum(data.inertia, shift)
+    return matrix_sum(total, shifted)
 }
 
-// `a` as its leading 26 bits and the rest, which is 26 bits at most too: the low 27 bits rounded away in the pattern, so
-// that a product of any two of the four parts has no more than 52 bits and is exact.
-let SPLIT_HALF: u64 = 0x0000000004000000
-let SPLIT_KEEP: u64 = 0xFFFFFFFFF8000000
-
-pub fn Pair.split_of(a: f64) -> Pair {
-    let hi = #bitcast(f64, (#bitcast(u64, a) + SPLIT_HALF) & SPLIT_KEEP)
-    return Pair(hi = hi, lo = a - hi)
-}
-
-// `scale` a * b as four f64s that add up to it exactly: the products of the halves of a and b, each exact. `scale` is a
-// power of two or its negative, so it changes no bits.
-pub fn product_terms(a: f64, b: f64, scale: f64) -> [4]f64 {
-    let left  = Pair.split_of(a)
-    let right = Pair.split_of(b)
-    return [scale * (left.hi * right.hi), scale * (left.hi * right.lo), scale * (left.lo * right.hi), scale * (left.lo * right.lo)]
-}
-
-// `scale` a * b * c: a * b of two f32 is exact in f64, and its halves and c's are multiplied exactly.
-fn triple_terms(a: f32, b: f32, c: f32, scale: f64) -> [4]f64 {
-    return product_terms(f64(a) * f64(b), f64(c), scale)
-}
-
-// -1, 0 or 1 by the sign of the exact sum of `terms`: Shewchuk's grow-expansion keeps the sum as non-overlapping
-// components in increasing magnitude, and the sign is the largest's.
-pub fn sign_of_sum(terms: []f64) -> int {
-    let mut parts = [24]f64(fill = 0.0)
-    let mut count = 0
-    for term in terms {
-        let mut carry = term
-        let mut kept  = 0
-        for i in 0..count {
-            let added = Pair.sum_of(carry, parts[i])
-            set carry = added.hi
-            if added.lo != 0.0 {
-                set parts[kept] = added.lo
-                set kept += 1
-            }
-        }
-        if carry != 0.0 {
-            set parts[kept] = carry
-            set kept += 1
-        }
-        set count = kept
+// Whether a shape of mass data `added` may be attached to `body` with `def`: its own numbers finite, and with the mass
+// update on, which is the default, what Box3D works out from all the shapes (`body_takes_mass`). With it off Box3D works
+// nothing out, and the body's mass stays what it was.
+fn shape_takes_mass(body: BodyId, def: *ShapeDef, added: MassData) -> bool {
+    if not mass_data_is_finite(added) {
+        return false
     }
-    if count == 0 { return 0 }
-    return if parts[count - 1] > 0.0 {
-        1
-    } else {
-        -1
-    }
+    return (not def.update_body_mass) or body_takes_mass(body, def.density, added)
 }
 
-// The determinant of a symmetric tensor is xx yy zz + 2 xy xz yz - xx yz^2 - yy xz^2 - zz xy^2.
-fn determinant_sign(m: Matrix3) -> int {
-    let triples = [triple_terms(m.cx.x, m.cy.y, m.cz.z, 1.0), triple_terms(m.cy.x, m.cz.x, m.cz.y, 2.0), triple_terms(m.cx.x, m.cz.y, m.cz.y, -1.0), triple_terms(m.cy.y, m.cz.x, m.cz.x, -1.0), triple_terms(m.cz.z, m.cy.x, m.cy.x, -1.0)]
-    let mut terms = [20]f64(fill = 0.0)
-    for i in 0..5 {
-        for j in 0..4 {
-            set terms[4 * i + j] = triples[i][j]
-        }
-    }
-    return sign_of_sum(terms)
-}
-
-// Whether the off-diagonal pairs of a tensor are each one value, as b3InvertT reads all nine entries.
+// Whether the off-diagonal pairs of a tensor are each one value to the bit (a zero that is minus in one and plus in the
+// other is two), as b3InvertT reads all nine entries and its mirrored results are then the same products.
 fn is_symmetric(m: Matrix3) -> bool {
-    return m.cy.x == m.cx.y and m.cz.x == m.cx.z and m.cz.y == m.cy.z
+    let xy = #bitcast(u32, m.cy.x) == #bitcast(u32, m.cx.y)
+    let xz = #bitcast(u32, m.cz.x) == #bitcast(u32, m.cx.z)
+    let yz = #bitcast(u32, m.cz.y) == #bitcast(u32, m.cy.z)
+    return xy and xz and yz
 }
 
-// Whether a symmetric tensor is positive semi-definite, which is every principal minor of it at least zero: the three
-// diagonal terms, the three 2x2 minors and the determinant. Singular tensors (zero, a line's, a point's) have a minor of
-// exactly zero and pass.
+// Whether a symmetric tensor is positive semi-definite, exactly (physics/exact.pmr): the entries are read once each, and a
+// symmetric tensor has the same above the diagonal as below.
 fn is_positive_semi_definite(m: Matrix3) -> bool {
-    let xx       = f64(m.cx.x)
-    let yy       = f64(m.cy.y)
-    let zz       = f64(m.cz.z)
-    let xy       = f64(m.cy.x)
-    let xz       = f64(m.cz.x)
-    let yz       = f64(m.cz.y)
-    let diagonal = xx >= 0.0 and yy >= 0.0 and zz >= 0.0
-    let minors   = (xx * yy - xy * xy >= 0.0) and (xx * zz - xz * xz >= 0.0) and (yy * zz - yz * yz >= 0.0)
-    return diagonal and minors and determinant_sign(m) >= 0
+    return exact::is_positive_semi_definite(m.cx.x, m.cy.y, m.cz.z, m.cy.x, m.cz.x, m.cz.y)
 }
 
 // What both b3UpdateBodyMassData (body.c:972-995) and b3Body_SetMassData (body.c:1863-1889 at the pin) go on to work out
@@ -732,7 +731,7 @@ fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
     if not (density_is_supported(def.density) and hull_is_supported(hull)) {
         return none
     }
-    if not body_takes_mass(body, #unsafe raw_compute_hull_mass(hull, def.density)) {
+    if not shape_takes_mass(body, def, #unsafe raw_compute_hull_mass(hull, def.density)) {
         return none
     }
     return attached(body, #alloc #unsafe raw_create_hull_shape(body, def, hull))
@@ -743,7 +742,7 @@ fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
     if not (sized and density_is_supported(def.density)) {
         return none
     }
-    if not body_takes_mass(body, #unsafe raw_compute_sphere_mass(sphere, def.density)) {
+    if not shape_takes_mass(body, def, #unsafe raw_compute_sphere_mass(sphere, def.density)) {
         return none
     }
     return attached(body, #alloc #unsafe raw_create_sphere_shape(body, def, sphere))

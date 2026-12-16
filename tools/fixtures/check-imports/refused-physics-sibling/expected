@@ -1,0 +1,5 @@
+physics/body.pmr:4: import "./helper": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:5: import "exact": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:6: import "../physics/exact": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body.pmr:7: import "./exact_test": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/exact.pmr:2: import "std/os": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
