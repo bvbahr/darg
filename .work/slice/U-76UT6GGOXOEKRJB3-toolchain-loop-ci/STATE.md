@@ -48,6 +48,7 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - [ ] learning: a repo whose `core.hooksPath` is .githooks never runs the hooks `dp hooks install` writes to .git/hooks; .githooks/commit-msg carries the Work: trailer lint instead.
 - [ ] learning: `goose check` fetches a package but does not build its C, so the checks and the headless tests need no system packages; building the gfx package (windowed `goose run`/`goose build`) needs SDL's dev packages (toolchain/apt-packages.txt), and this host has not got them.
 - [ ] learning: Goose gotchas met: a `json::Node` cannot be copied, bind it with `.=`; struct literal fields must follow declaration order; `pad` is not usable as a variable name; `return X, msg from load` in a helper (`tuning::fail`) gives a validation chain with no error plumbing; `import os;` functions are global, not `os::`.
+- [ ] decision: darg's world frame is glTF's (+z forward, +y up, metres)
 - [ ] backlog: a CI job that builds darg with SDL's packages and runs it under Xvfb on lavapipe for a few frames (S2's lavapipe render smoke test in the plan); CI today only typechecks the windowed entry point.
 
 ## Log
@@ -57,3 +58,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 simulation core, input boundary, windowed and headless entry points in
 - 2026-12-16 checks, hook, CI workflow and docs in
 - 2026-12-16 the compiler builds from its own copy of the pinned source, as a build from a checkout broke when that worktree was removed
+- 2026-12-16 the world frame is glTF's, defined once in src/frame.goose: throttle pushes along +z and steer along -x, where the loop had forward as -z

@@ -55,7 +55,7 @@ fn throttle_pushes_forward(t: tuning::Tuning) {
     defer sim::destroy(s);
     for _ in SECOND_OF_STEPS { sim::step(s, command::Command { throttle: 1.0, steer: 0.0 }); }
     let p = s.box_pose.current.p;
-    harness::check("full throttle moves the box forward, along -z", p.z < t.box.spawn.z - 0.1);
+    harness::check("full throttle moves the box forward, along +z", p.z > t.box.spawn.z + 0.1);
     harness::check("full throttle does not move it sideways",
                    abs(p.x - t.box.spawn.x) < CROSS_AXIS_SHARE * abs(p.z - t.box.spawn.z));
 }
@@ -65,7 +65,7 @@ fn steer_pushes_right(t: tuning::Tuning) {
     defer sim::destroy(s);
     for _ in SECOND_OF_STEPS { sim::step(s, command::Command { throttle: 0.0, steer: 1.0 }); }
     let p = s.box_pose.current.p;
-    harness::check("full steer moves the box right, along +x", p.x > t.box.spawn.x + 0.1);
+    harness::check("full steer moves the box right, along -x", p.x < t.box.spawn.x - 0.1);
 }
 
 // The boundary defends the simulation: a bound lies in the command's range, not in the caller.

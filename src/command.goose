@@ -7,7 +7,8 @@
 
 namespace command;
 
-// Each axis runs from -1 to 1. Forward is -z and right is +x, as the simulation's world has them.
+// Each axis runs from -1 to 1: throttle along the world's forward and steer to its right, as
+// frame.goose defines them.
 struct Command { throttle: f32, steer: f32 }
 
 let IDLE = Command { throttle: 0.0, steer: 0.0 };

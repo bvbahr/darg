@@ -8,6 +8,7 @@
 namespace sim;
 
 import command;
+import frame;
 import math;
 import physics;
 import tuning;
@@ -63,7 +64,7 @@ fn destroy(s: Sim&) {
 fn step(s: Sim&, cmd: command::Command) {
     let throttle = clamp(cmd.throttle, -1.0, 1.0);
     let steer = clamp(cmd.steer, -1.0, 1.0);
-    let force = float3 { steer, 0.0, -throttle } * s.tuning.box.push_force;
+    let force = (frame::FORWARD * throttle + frame::RIGHT * steer) * s.tuning.box.push_force;
     physics::apply_force_to_center(s.box, force, true);
     physics::step(s.world, 1.0 / s.tuning.step_hz, SUB_STEPS);
     s.box_pose.previous = s.box_pose.current;
