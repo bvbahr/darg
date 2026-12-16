@@ -1,0 +1,77 @@
+// The fetched vehicle sources, as bytes: tools/fetch-vehicle puts each pinned file in DARG_BUILD's download cache
+// under its digest, and tools/unpack-vehicle-pack unpacks the pack beside it. Nothing here is read by the
+// simulation or the content loaders, which take the bytes this hands over (D-JO7PNQYUUANSDMVD).
+import "std/os"
+import "content/sources"
+
+pub let BUILD_VARIABLE = "DARG_BUILD"
+
+// Prints as `what is not fetched: run tools/fetch-vehicle and tools/unpack-vehicle-pack`.
+pub error NotFetched { what: Str }
+
+// Something is at the path of a fetched file, and not what that is: a failure of the checkout, not a file to fetch.
+pub error WrongKind { path: Str, want: Str }
+
+pub error Refused = NotFetched | WrongKind | os::IoError
+
+pub #impl(core::fmt) fn format(err: NotFetched, w: *mut string::Writer) {
+    write(mut w, "${err.what} is not fetched: run tools/fetch-vehicle and tools/unpack-vehicle-pack")
+}
+
+pub #impl(core::fmt) fn format(err: WrongKind, w: *mut string::Writer) {
+    write(mut w, "${err.path} is not ${err.want}")
+}
+
+pub struct Cache {
+    folder: Str,
+}
+
+// The cache of the build folder `DARG_BUILD` names.
+pub fn Cache.open(allocator: *mut mem::Allocator) -> Cache | NotFetched {
+    let folder = os::getenv(mut allocator, BUILD_VARIABLE) orelse return NotFetched(what = BUILD_VARIABLE)
+    return Cache.at(folder)
+}
+
+// The cache of the build folder `folder`.
+pub fn Cache.at(folder: Str) -> Cache {
+    return Cache(folder = folder)
+}
+
+fn download_path(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Str {
+    return fmt(mut allocator, "${cache.folder}/downloads/${file.sha256}")
+}
+
+// The pinned file, which tools/fetch-vehicle verified against the digest it is named by, or what is not fetched.
+// A path that is there and is not a file is a failure.
+pub fn require(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Nothing | Refused {
+    let path = download_path(cache, mut allocator, file)
+    if not os::exists(path) {
+        return NotFetched(what = file.source)
+    }
+    if not os::is_file(path) {
+        return WrongKind(path = path, want = "a file")
+    }
+}
+
+// The bytes of a pinned file that tools/fetch-vehicle fetched.
+pub fn download(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Array[u8] | Refused {
+    cache.require(mut allocator, file) orelse return
+    return os::read_file(mut allocator, download_path(cache, mut allocator, file)) orelse return
+}
+
+// The folder the pack unpacked into. A path that is there and is not a folder is a failure.
+pub fn pack_folder(cache: *Cache, allocator: *mut mem::Allocator, assets: *sources::Assets) -> Str | Refused {
+    let folder = fmt(mut allocator, "${cache.folder}/vehicle-pack/${assets.pack.sha256}/${assets.pack.source.trim_suffix(".tar.gz")}")
+    if not os::exists(folder) {
+        return NotFetched(what = assets.pack.source)
+    }
+    if not os::is_dir(folder) {
+        return WrongKind(path = folder, want = "a folder")
+    }
+    return folder
+}
+
+// The bytes of a file of the unpacked pack, by its path in the pack.
+pub fn pack_file(folder: Str, allocator: *mut mem::Allocator, path: Str) -> Array[u8] | os::IoError {
+    return os::read_file(mut allocator, fmt(mut allocator, "${folder}/${path}"))
+}

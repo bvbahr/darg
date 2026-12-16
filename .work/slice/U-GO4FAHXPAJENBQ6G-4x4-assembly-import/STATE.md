@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -30,20 +30,45 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Initialize: the lead takes the owner's answers on where the fetch and read run and on committing the golden fixture; then, once S1 and B have merged, execute: pin and fetch first, then the tar reader on the real archive, the GLB reader, the assembly golden, the Box3D hand-off, the orbit view last.
+Next PR of S2 (after this one merges): the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4, and the render extension that draws it. The Box3D mass hand-off is a later PR, after B's binding.
+
+Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (no derivative of the CC-BY-NC-SA assets is committed, so the owner says what the golden may hold), and whether the temporary unpack stays until B lands.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release (`tools/pomar test src`, `--release`); `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean:
+- Criterion 1: toolchain/vehicle-sources.json pins the four files; tools/fetch-vehicle fetches them through tools/fetch (digest-verified, keyed by digest under DARG_BUILD/downloads; pomar's own bootstrap uses the same fetch now). src/content/sources_test.pmr: a release.json whose repository, tag, commit, manifest digest or pack digest differs is refused with the field named, and a missing pack entry too; src/assets/pack_test.pmr checks the real pinned release.json agrees.
+- Criterion 2, reader half: src/content/glb_test.pmr, one test per refusal on DESIGN's list (container, chunks, buffers, nodes, primitives, accessors, materials, numbers); all 56 models of classic_4x4 parse in pack_test. The tar reader is not in this PR.
+- Criterion 4: Vehicle (src/content/vehicle.pmr) reads engine, gearbox, transfer case, axles, tyre and wheels from the pinned vehicles.json; the wheel radius, 0.375 m, comes from the export's sidecar; pack_test asserts the real values; content/vehicle_tuning.json holds skelly's code-only constants, each group citing file and constant.
 
 ## Harvest
-<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
-     - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
-     - [ ] backlog: …    → record backlog
-     - [ ] process: …    → retrospective (change the process, or drop it)
--->
+- [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
+- [ ] learning: pomar friction: a local allocator is passed as `&mut allocator` and a `*mut` parameter as `mut allocator`; `fn Type.make` is for constructors only, value functions are plain; interpolated Str needs `fmt(allocator, ...)` even in an expected message; the first error batch stops further checks, so fixes arrive in waves
+- [ ] learning: pomar FFI: not reached in this PR (no Box3D); the mass round-trip waits on B
+- [ ] learning: pomar correctness: a mutation test that first asserts the mutation applied once found a wrong expectation twice; the strict whole-document Reader needed `skip`, `has`, `flag`, `floats`, `pairs`, `objects` for documents that are skelly's, where only some keys are ours
+- [ ] learning: pomar performance: parsing the 1.1 MB vehicles.json and the 56 GLBs takes tens of milliseconds in a debug test build, in a 256 MB test arena
+- [ ] learning: glTF/skelly: DESIGN's "every body node is body:compound with a rotation" holds for most of the pack but not all (body:block, spare_tire_carrier:compound; 11 models have no rotation), so the sidecar's `node` names the node; classic_4x4 has 56 distinct models in 71 fittings, not 62
+- [ ] learning: glTF/skelly: skelly's rolling radius is taken on the placed collision, so for an upright wheel it is the depth of the lowest sidecar box below the hub, 0.375 m
+- [ ] learning: glTF/skelly: skelly's driving blocks carry non-driving keys beside the driving ones (drops, obstruction, engineVoice, tyreVoice); they are set aside by name so a new driving key is still refused
+- [ ] learning: glTF/skelly: the drivetrain is wired in the blueprint's `drive` links (engine, gearbox, transfer case, a front and a rear shaft on the transfer case's outputs, an axle per shaft), not in the parts, so a typed vehicle that ignores them is the same vehicle for any wiring
+- [ ] learning: pomar toolchain: a file named by its digest proves nothing about its contents, so a cache is verified on every hit, under the lock; the cached copy a CI cache restores is no more trusted
+- [ ] learning: pomar friction: an id the resolver looks fittings up by must be unique at read, or a renamed fitting resolves to another; and "absent" and "wrong kind" are different outcomes of a path check, only the first may skip a test
+- [ ] learning: glTF: the container wants chunks of four bytes, accessors at their component size both in their view and in the buffer, and a BIN chunk at most three bytes past the buffer; scene, root and the node that holds the mesh are checked, as an ancestor's transform would move the mesh off the sidecar's boxes
+- [ ] decision: the GLB reader takes the body node's name from the sidecar, not a constant
+- [ ] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it (the density tests then cover it)
+- [ ] backlog: replace tools/unpack-vehicle-pack with the tar reader after the owner's call; drop the temporary unpack step in CI
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S2 (U-5JUORIEVP4L6RN6Z) and its run on branch slice/4x4-assembly-import, adapted to pomar: S1's fetch step, the archive read in pomar, the hand-off checked through B's binding
 - 2026-12-16 design review (astra): GNU tar subset tested on the real archive, readers take bytes, mass-flag controls, framebuffer assertion, owner of the render extension; the golden committed minimal with generator and provenance
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 execute: tools/fetch is the one digest-verified download (pomar uses it too); toolchain/vehicle-sources.json pins the four files
+- 2026-12-16 execute: GLB subset reader (bytes in, node named by the sidecar), one test per refusal; std/bin joins the reviewed list
+- 2026-12-16 execute: pin file reader and the release.json agreement check, with the cache of fetched files
+- 2026-12-16 execute: typed vehicle, sidecar reader, vehicle tuning with citations, tests on the real fetched sources (skipping where unfetched, failing in CI)
+- 2026-12-16 execute: CI fetches and unpacks the vehicle sources and requires them in the tests
+- 2026-12-16 review (astra) 1+6: tools/fetch verifies a cache hit under the lock and replaces a mismatch (tools/test-fetch); CI caches downloads keyed by the pins
+- 2026-12-16 review (astra) 7: offline skip only on NotFetched; a bad pin or an I/O failure fails
+- 2026-12-16 review (astra) 3+4: GLB reader checks chunk/accessor alignment, BIN padding, asset.version 2.x, one mesh, one scene root with the body below it and nothing above it moving it
+- 2026-12-16 review (astra) 2+5: drive links read and resolved to driven axles and wheels (tests on a fixture and on the real 4x4); ascending torque curve, transfer shares and box corners checked
+- 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)

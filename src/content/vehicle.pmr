@@ -1,0 +1,522 @@
+// The driving values of a vehicle, read from skelly's vehicles.json at the pin and the export's wheel (the
+// assembly of masses and shapes is S2's later work). Everything taken is typed and range-checked, and what the
+// document holds beside it that is not a driving value (drops, obstruction, the voices) is named and set aside,
+// so a key skelly adds to a driving block is a load error and not a value quietly left out (D-VYHUNOROGJHUMLAJ).
+// The values skelly keeps only as constants in code are not here: they are tuning content, content/vehicle_tuning.json.
+import "std/vecmath"
+import "content/reader"
+import "content/sidecar"
+
+pub let DOCUMENT = "vehicles.json"
+
+// What a tyre holds of grip along one direction.
+pub struct Grip {
+    pub friction:          f32,   // peak coefficient
+    pub peak_slip:         f32,   // slip at the peak
+    pub relaxation_metres: f32,   // how far the tyre rolls while its force follows a change of slip
+}
+
+pub struct Tyre {
+    pub lateral:      Grip,
+    pub longitudinal: Grip,
+}
+
+pub struct Engine {
+    pub braking_newton_metres: f32,
+    pub idle_revs:             f32,                    // revolutions per minute
+    pub redline_revs:          f32,
+    pub start_seconds:         f32,
+    pub torque_curve:          Array[vecmath::Vec2],   // revolutions per minute, newton metres
+    pub fuel:                  Str,
+}
+
+pub struct Gearbox {
+    pub ratios:        Array[f32],   // forward, lowest gear first
+    pub reverse_ratio: f32,
+    pub shift:         Str,
+    pub shift_seconds: f32,
+    pub slip_seconds:  f32,
+}
+
+pub struct TransferCase {
+    pub coupled:     bool,
+    pub low_range:   f32,
+    pub front_share: f32,
+    pub rear_share:  f32,
+}
+
+// The two outputs of the transfer case.
+pub enum Output { Front, Rear }
+
+pub struct Axle {
+    pub fitting:                 Str,
+    pub fed_by:                  ?Output,   // the transfer case's output whose shaft drives it; none for an axle that is not driven
+    pub steered:                 bool,
+    pub final_drive:             f32,
+    pub brake_newton_metres:     f32,
+    pub handbrake_newton_metres: ?f32,      // only on the axle that holds the handbrake
+    pub anti_roll_stiffness:     f32,       // newtons per metre
+    pub anti_roll_damping:       f32,       // newton seconds per metre
+    pub articulation_metres:     f32,
+    pub spring_track_metres:     f32,
+}
+
+pub struct Wheel {
+    pub fitting: Str,
+    pub at:      vecmath::Vec3,   // metres, in the vehicle's frame
+    pub axle:    int,             // index into Vehicle.axles
+    pub radius:  f32,             // metres: the hub's height above the lowest of the wheel's collision boxes
+    pub driven:  bool,            // its axle is driven
+}
+
+pub struct Vehicle {
+    pub engine:        Engine,
+    pub gearbox:       Gearbox,
+    pub transfer_case: TransferCase,
+    pub axles:         Array[Axle],
+    pub wheels:        Array[Wheel],
+    pub tyre:          Tyre,
+    pub models:        Array[Str],   // the models of the blueprint's parts, each once, in the order it first uses them
+}
+
+// What the blueprint says of one fitting, before its part is looked up.
+struct Fitting {
+    id:      Str,
+    part:    Str,
+    at:      vecmath::Vec3,
+    spin:    bool,
+    support: Array[Str],
+    drive:   ?Drive,
+}
+
+// A fitting's `drive` link: the fitting that turns it and, for a shaft, which output of the transfer case.
+struct Drive {
+    from:   Str,
+    output: ?Str,
+}
+
+// Parts that are not driving values and sit in a vehicle block beside them.
+let SET_ASIDE: Array[Str] = ["drops", "obstruction", "engineVoice", "tyreVoice", "opening"]
+
+// The decimal text the exporter writes for shares that add to one may add to a hair more.
+let SHARE_TOTAL_MOST   = 1.0001
+let RATIO_MOST         = 100.0
+let NEWTON_METRES_MOST = 100000.0
+
+// Reads the blueprint called `blueprint` of the text of vehicles.json, and the radius of its wheels from the
+// text of their sidecar (`<part>.model.json` of the pack), or says which key is wrong.
+pub fn Vehicle.parse(allocator: *mut mem::Allocator, text: Str, blueprint: Str, wheel_sidecar: Str) -> Vehicle | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text)  orelse return
+    let fittings = read_blueprint(mut allocator, &mut root, blueprint) orelse return
+    let mut parts = Parts.read(mut allocator, &mut root, fittings)     orelse return
+    parts.train.follow(mut allocator, fittings, &mut parts.axles)      orelse return
+    return Vehicle(
+        engine        = parts.engine,
+        gearbox       = parts.gearbox,
+        transfer_case = parts.transfer_case,
+        axles         = parts.axles,
+        wheels        = read_wheels(mut allocator, fittings, parts.axles, wheel_sidecar) orelse return,
+        tyre          = parts.tyre,
+        models        = parts.models,
+    )
+}
+
+// What the parts of a blueprint's fittings are, before the drive links tie them together.
+struct Parts {
+    engine:        Engine,
+    gearbox:       Gearbox,
+    transfer_case: TransferCase,
+    axles:         Array[Axle],
+    tyre:          Tyre,
+    models:        Array[Str],
+    train:         Drivetrain,
+}
+
+fn Parts.read(allocator: *mut mem::Allocator, root: *mut reader::Reader, fittings: Array[Fitting]) -> Parts | reader::Invalid {
+    let mut items       = mut root.objects(mut allocator, "items") orelse return
+    let mut engines     = Array[Engine].with_cap(mut allocator, 1)
+    let mut gearboxes   = Array[Gearbox].with_cap(mut allocator, 1)
+    let mut transfers   = Array[TransferCase].with_cap(mut allocator, 1)
+    let mut tyres       = Array[Tyre].with_cap(mut allocator, 1)
+    let mut axles       = Array[Axle].with_cap(mut allocator, 4)
+    let mut engine_at   = Array[Str].with_cap(mut allocator, 1)
+    let mut gearbox_at  = Array[Str].with_cap(mut allocator, 1)
+    let mut transfer_at = Array[Str].with_cap(mut allocator, 1)
+    let mut models      = Array[Str].with_cap(mut allocator, fittings.len())
+    let mut read_parts  = Array[Str].with_cap(mut allocator, fittings.len())
+    for fitting in fittings {
+        let index = item_index(mut allocator, &mut items, fitting.part) orelse return
+        let model = mut items[index].text("model") orelse return
+        if not models.contains(model) {
+            mut models.push(mut allocator, model)
+        }
+        if read_parts.contains(fitting.part) or not items[index].has("vehicle") {
+            continue
+        }
+        mut read_parts.push(mut allocator, fitting.part)
+        let mut block = mut items[index].section(mut allocator, "vehicle") orelse return
+        for key in SET_ASIDE {
+            mut block.skip(key)
+        }
+        if block.has("engine") {
+            mut block.skip("capabilities")
+            mut engine_at.push(mut allocator, fitting.id)
+            mut engines.push(mut allocator, Engine.read(mut allocator, &mut block) orelse return)
+        } else if block.has("gearbox") {
+            mut block.skip("capabilities")
+            mut gearbox_at.push(mut allocator, fitting.id)
+            mut gearboxes.push(mut allocator, Gearbox.read(mut allocator, &mut block) orelse return)
+        } else if block.has("split") {
+            mut block.skip("capabilities")
+            mut transfer_at.push(mut allocator, fitting.id)
+            mut transfers.push(mut allocator, TransferCase.read(mut allocator, &mut block) orelse return)
+        } else if block.has("suspension") {
+            mut axles.push(mut allocator, Axle.read(mut allocator, &mut block, fitting.id) orelse return)
+        } else if block.has("tyre") {
+            mut block.skip("capabilities")
+            mut tyres.push(mut allocator, Tyre.read(mut allocator, &mut block) orelse return)
+        } else {
+            mut block.skip("capabilities")
+        }
+        block.finish() orelse return
+    }
+    return Parts(
+        engine        = only(mut allocator, &engines, "engines") orelse return,
+        gearbox       = only(mut allocator, &gearboxes, "gearboxes") orelse return,
+        transfer_case = only(mut allocator, &transfers, "transfer cases") orelse return,
+        axles         = axles,
+        tyre          = only(mut allocator, &tyres, "tyres") orelse return,
+        models        = models,
+        train         = Drivetrain(
+            engine   = only(mut allocator, &engine_at, "engines") orelse return,
+            gearbox  = only(mut allocator, &gearbox_at, "gearboxes") orelse return,
+            transfer = only(mut allocator, &transfer_at, "transfer cases") orelse return,
+        ),
+    )
+}
+
+fn read_blueprint(allocator: *mut mem::Allocator, root: *mut reader::Reader, id: Str) -> Array[Fitting] | reader::Invalid {
+    let mut blueprints = mut root.objects(mut allocator, "vehicleBlueprints") orelse return
+    for mut blueprint in &mut blueprints {
+        let name = mut blueprint.text("id") orelse return
+        if name != id {
+            continue
+        }
+        let mut entries = mut blueprint.objects(mut allocator, "fittings") orelse return
+        let mut out     = Array[Fitting].with_cap(mut allocator, entries.len())
+        for mut entry in &mut entries {
+            let id = mut entry.text("id") orelse return
+            for fitting in out {
+                if fitting.id == id {
+                    return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the fitting ${id} once"))
+                }
+            }
+            let spin          = if entry.has("spin") then mut entry.flag("spin") orelse return else false
+            let drive: ?Drive = if entry.has("drive") {
+                some(Drive.read(mut allocator, mut entry) orelse return)
+            } else {
+                none
+            }
+            mut out.push(mut allocator, Fitting(
+                id      = id,
+                part    = mut entry.text("part") orelse return,
+                at      = mut entry.vec3("at", -100.0, 100.0) orelse return,
+                spin    = spin,
+                support = mut entry.texts(mut allocator, "supportedBy") orelse return,
+                drive   = drive,
+            ))
+        }
+        return out
+    }
+    return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the blueprint ${id}"))
+}
+
+fn Drive.read(allocator: *mut mem::Allocator, entry: *mut reader::Reader) -> Drive | reader::Invalid {
+    let mut link = mut entry.section(mut allocator, "drive") orelse return
+    let from         = mut link.text("from")                 orelse return
+    let output: ?Str = if link.has("output") then some(mut link.text("output") orelse return) else none
+    link.finish() orelse return
+    return Drive(from = from, output = output)
+}
+
+// The fittings the engine's torque passes through, as the part each was read from named them.
+struct Drivetrain {
+    engine:   Str,
+    gearbox:  Str,
+    transfer: Str,
+}
+
+// Follows the drive links from the engine to the axles: the gearbox is turned by the engine, the transfer case
+// by the gearbox, a shaft by one output of the transfer case, and an axle by a shaft, or by nothing when it is
+// not driven. A link that is none of these, or a chain that drives no axle, is refused: the vehicle that drives
+// is the one the blueprint wires. Sets, on each of `axles`, the output of the transfer case that drives it.
+fn follow(train: Drivetrain, allocator: *mut mem::Allocator, fittings: Array[Fitting], axles: *mut Array[Axle]) -> Nothing | reader::Invalid {
+    if drive_of(fittings, train.engine) != none {
+        return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the engine ${train.engine} turned by nothing"))
+    }
+    wired(mut allocator, fittings, train.gearbox, train.engine)   orelse return
+    wired(mut allocator, fittings, train.transfer, train.gearbox) orelse return
+    let front = shaft_on(mut allocator, fittings, train, "front") orelse return
+    let rear  = shaft_on(mut allocator, fittings, train, "rear")  orelse return
+    let mut any = false
+    for mut axle in mut axles {
+        let link = drive_of(fittings, axle.fitting) orelse continue
+        if link.output != none {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the axle ${axle.fitting} turned by a shaft, which has the output, not by an output of its own"))
+        }
+        if front == some(link.from) {
+            set axle.fed_by = some(Output.Front)
+        } else if rear == some(link.from) {
+            set axle.fed_by = some(Output.Rear)
+        } else {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the axle ${axle.fitting} driven by a shaft of the transfer case, not by ${link.from}"))
+        }
+        set any = true
+    }
+    if not any {
+        return lacks(mut allocator, "vehicleBlueprints", "a driven axle")
+    }
+    for fitting in fittings {
+        if fitting.drive != none and not accounts_for(train, fitting, front, rear, axles) {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the drive link of ${fitting.id} on a part that is driven"))
+        }
+    }
+}
+
+// The one shaft on the transfer case's output called `output`, if the blueprint has one. A link from the transfer
+// case that is on neither output, or a second shaft on one, is refused.
+fn shaft_on(allocator: *mut mem::Allocator, fittings: Array[Fitting], train: Drivetrain, output: Str) -> ?Str | reader::Invalid {
+    let mut found: ?Str = none
+    for fitting in fittings {
+        let link = fitting.drive orelse continue
+        if link.from != train.transfer or fitting.id == train.gearbox {
+            continue
+        }
+        let on = link.output orelse ""
+        if on != "front" and on != "rear" {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the shaft ${fitting.id} on the front or the rear output of the transfer case"))
+        }
+        if on == output {
+            if found != none {
+                return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "one shaft on the ${output} output of the transfer case, not a second, ${fitting.id}"))
+            }
+            set found = some(fitting.id)
+        }
+    }
+    return found
+}
+
+// The fitting called `id` turned by the fitting called `from`.
+fn wired(allocator: *mut mem::Allocator, fittings: Array[Fitting], id: Str, from: Str) -> Nothing | reader::Invalid {
+    let link = drive_of(fittings, id) orelse return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "${id} turned by ${from}"))
+    if link.from != from or link.output != none {
+        return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "${id} turned by ${from}, not by ${link.from}"))
+    }
+}
+
+fn drive_of(fittings: Array[Fitting], id: Str) -> ?Drive {
+    for fitting in fittings {
+        if fitting.id == id {
+            return fitting.drive
+        }
+    }
+    return none
+}
+
+// Whether `follow` read the drive link of `fitting`: it is the gearbox's, the transfer case's, a shaft's or a driven axle's.
+fn accounts_for(train: Drivetrain, fitting: Fitting, front: ?Str, rear: ?Str, axles: *Array[Axle]) -> bool {
+    if fitting.id == train.gearbox or fitting.id == train.transfer or front == some(fitting.id) or rear == some(fitting.id) {
+        return true
+    }
+    for axle in axles {
+        if axle.fitting == fitting.id and axle.fed_by != none {
+            return true
+        }
+    }
+    return false
+}
+
+// The refusal of a document that has no `what`, in the list called `key`.
+fn lacks(allocator: *mut mem::Allocator, key: Str, what: Str) -> reader::Invalid {
+    return reader::Invalid(document = DOCUMENT, section = "", key = key, why = reader::Why.Rule(must = fmt(mut allocator, "have ${what}")))
+}
+
+fn item_index(allocator: *mut mem::Allocator, items: *mut Array[reader::Reader], part: Str) -> int | reader::Invalid {
+    for index in 0..items.len() {
+        let id = mut items[index].text("id") orelse return
+        if id == part {
+            return index
+        }
+    }
+    return lacks(mut allocator, "items", fmt(mut allocator, "the part ${part}"))
+}
+
+// The one of its kind a vehicle has.
+fn only[T](allocator: *mut mem::Allocator, found: *Array[T], what: Str) -> T | reader::Invalid {
+    if found.len() != 1 {
+        return lacks(mut allocator, "items", fmt(mut allocator, "one of the ${what}, not ${found.len()}"))
+    }
+    return found[0]
+}
+
+fn Engine.read(allocator: *mut mem::Allocator, block: *mut reader::Reader) -> Engine | reader::Invalid {
+    let mut engine = mut block.section(mut allocator, "engine") orelse return
+    let read = Engine(
+        braking_newton_metres = mut engine.float("brakingNm", 0.0, NEWTON_METRES_MOST) orelse return,
+        idle_revs             = mut engine.float("idleRevs", 1.0, 100000.0) orelse return,
+        redline_revs          = mut engine.float("redlineRevs", 1.0, 100000.0) orelse return,
+        start_seconds         = mut engine.float("startSimSeconds", 0.0, 100.0) orelse return,
+        torque_curve          = mut engine.pairs(mut allocator, "torqueCurve", 0.0, NEWTON_METRES_MOST) orelse return,
+        fuel                  = mut engine.text("fuel") orelse return,
+    )
+    if read.torque_curve.len() < 2 {
+        return engine.breaks("torqueCurve", "have at least two points")
+    }
+    for index in 1..read.torque_curve.len() {
+        if read.torque_curve[index].x <= read.torque_curve[index - 1].x {
+            return engine.breaks("torqueCurve", "rise in revolutions from one point to the next")
+        }
+    }
+    if read.idle_revs >= read.redline_revs {
+        return engine.breaks("redlineRevs", "be above idleRevs")
+    }
+    engine.finish() orelse return
+    return read
+}
+
+fn Gearbox.read(allocator: *mut mem::Allocator, block: *mut reader::Reader) -> Gearbox | reader::Invalid {
+    let mut gearbox = mut block.section(mut allocator, "gearbox") orelse return
+    let read = Gearbox(
+        ratios        = mut gearbox.floats(mut allocator, "ratios", 0.01, RATIO_MOST) orelse return,
+        reverse_ratio = mut gearbox.float("reverseRatio", 0.01, RATIO_MOST) orelse return,
+        shift         = mut gearbox.text("shift") orelse return,
+        shift_seconds = mut gearbox.float("shiftSimSeconds", 0.0, 100.0) orelse return,
+        slip_seconds  = mut gearbox.float("slipSimSeconds", 0.0, 100.0) orelse return,
+    )
+    if read.ratios.len() == 0 {
+        return gearbox.breaks("ratios", "have a gear")
+    }
+    gearbox.finish() orelse return
+    return read
+}
+
+fn TransferCase.read(allocator: *mut mem::Allocator, block: *mut reader::Reader) -> TransferCase | reader::Invalid {
+    mut block.skip("capabilities")
+    let mut split = mut block.section(mut allocator, "split") orelse return
+    let read = TransferCase(
+        coupled     = mut block.flag("coupled") orelse return,
+        low_range   = mut block.float("lowRange", 1.0, RATIO_MOST) orelse return,
+        front_share = mut split.float("front", 0.0, 1.0) orelse return,
+        rear_share  = mut split.float("rear", 0.0, 1.0) orelse return,
+    )
+    if read.front_share + read.rear_share > SHARE_TOTAL_MOST {
+        return split.breaks("rear", "leave the shares of front and rear at 1 or less together")
+    }
+    split.finish() orelse return
+    return read
+}
+
+fn Axle.read(allocator: *mut mem::Allocator, block: *mut reader::Reader, fitting: Str) -> Axle | reader::Invalid {
+    let capabilities = mut block.texts(mut allocator, "capabilities")   orelse return
+    let mut anti_roll  = mut block.section(mut allocator, "antiRoll")   orelse return
+    let mut brake      = mut block.section(mut allocator, "brake")      orelse return
+    let mut suspension = mut block.section(mut allocator, "suspension") orelse return
+    let handbrake: ?f32 = if brake.has("handbrakeNewtonMetres") {
+        some(mut brake.float("handbrakeNewtonMetres", 0.0, NEWTON_METRES_MOST) orelse return)
+    } else {
+        none
+    }
+    let read = Axle(
+        fitting                 = fitting,
+        fed_by                  = none,
+        steered                 = capabilities.contains("steered"),
+        final_drive             = mut block.float("finalDrive", 0.01, RATIO_MOST) orelse return,
+        brake_newton_metres     = mut brake.float("torqueNewtonMetres", 0.0, NEWTON_METRES_MOST) orelse return,
+        handbrake_newton_metres = handbrake,
+        anti_roll_stiffness     = mut anti_roll.float("stiffnessNewtonsPerMetre", 0.0, 10000000.0) orelse return,
+        anti_roll_damping       = mut anti_roll.float("dampingNewtonSimSecondsPerMetre", 0.0, 10000000.0) orelse return,
+        articulation_metres     = mut suspension.float("articulationMetres", 0.0, 10.0) orelse return,
+        spring_track_metres     = mut suspension.float("springTrackMetres", 0.01, 10.0) orelse return,
+    )
+    // Only the solid axle is read; another kind has values this does not.
+    let kind = mut suspension.text("kind") orelse return
+    if kind != "solid" {
+        return suspension.breaks("kind", "be solid")
+    }
+    anti_roll.finish()  orelse return
+    brake.finish()      orelse return
+    suspension.finish() orelse return
+    return read
+}
+
+fn Tyre.read(allocator: *mut mem::Allocator, block: *mut reader::Reader) -> Tyre | reader::Invalid {
+    let mut tyre = mut block.section(mut allocator, "tyre") orelse return
+    let read = Tyre(
+        lateral      = Grip.read(mut allocator, &mut tyre, "lateral") orelse return,
+        longitudinal = Grip.read(mut allocator, &mut tyre, "longitudinal") orelse return,
+    )
+    tyre.finish() orelse return
+    return read
+}
+
+fn Grip.read(allocator: *mut mem::Allocator, tyre: *mut reader::Reader, key: Str) -> Grip | reader::Invalid {
+    let mut grip = mut tyre.section(mut allocator, key) orelse return
+    let read = Grip(
+        friction          = mut grip.float("friction", 0.0, 10.0) orelse return,
+        peak_slip         = mut grip.float("peakSlip", 0.001, 10.0) orelse return,
+        relaxation_metres = mut grip.float("relaxationMetres", 0.0, 100.0) orelse return,
+    )
+    grip.finish() orelse return
+    return read
+}
+
+// The wheels of the blueprint, each on the axle it rests on. A wheel is placed upright and the hub is its part's
+// origin, so skelly's rolling radius, the hub's height above the lowest collision box, is the depth of the
+// sidecar's lowest box below the origin.
+fn read_wheels(allocator: *mut mem::Allocator, fittings: Array[Fitting], axles: Array[Axle], sidecar: Str) -> Array[Wheel] | reader::LoadError {
+    let mut wheels = Array[Wheel].with_cap(mut allocator, 8)
+    let mut part   = ""
+    for fitting in fittings {
+        if not fitting.spin {
+            continue
+        }
+        if part == "" {
+            set part = fitting.part
+        } else if part != fitting.part {
+            return lacks(mut allocator, "vehicleBlueprints", "wheels of one part")
+        }
+        let axle   = axle_under(axles, fitting)              orelse return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the wheel ${fitting.id} on an axle"))
+        let lowest = lowest_of(mut allocator, part, sidecar) orelse return
+        if lowest >= 0.0 {
+            return lacks(mut allocator, "vehicleBlueprints", fmt(mut allocator, "the wheel ${fitting.id} with collision below its hub"))
+        }
+        mut wheels.push(mut allocator, Wheel(fitting = fitting.id, at = fitting.at, axle = axle, radius = -lowest, driven = axles[axle].fed_by != none))
+    }
+    if wheels.len() == 0 {
+        return lacks(mut allocator, "vehicleBlueprints", "wheels")
+    }
+    return wheels
+}
+
+fn axle_under(axles: Array[Axle], wheel: Fitting) -> ?int {
+    for index in 0..axles.len() {
+        if wheel.support.contains(axles[index].fitting) {
+            return some(index)
+        }
+    }
+    return none
+}
+
+// The lowest point of the collision boxes of the sidecar of `part`, in the part's frame.
+fn lowest_of(allocator: *mut mem::Allocator, part: Str, text: Str) -> f32 | reader::LoadError {
+    let name    = fmt(mut allocator, "${part}.model.json")
+    let sidecar = sidecar::Sidecar.parse(mut allocator, name, text) orelse return
+    if sidecar.id != part {
+        return reader::Invalid(document = name, section = "", key = "id", why = reader::Why.Rule(must = fmt(mut allocator, "be ${part}")))
+    }
+    let mut lowest: f32 = 1000.0
+    for box in sidecar.body.boxes {
+        set lowest = min(lowest, box.min.y)
+    }
+    return lowest
+}

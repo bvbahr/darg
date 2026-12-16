@@ -1,0 +1,168 @@
+import "std/os"
+import "assets/cache"
+import "content/glb"
+import "content/reader"
+import "content/sidecar"
+import "content/sources"
+import "content/vehicle"
+
+// Tests of the fetched sources: the pin, the cache and the unpacked pack. Where nothing was fetched they say so
+// and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so
+// what the sources must satisfy is never skipped there.
+let REQUIRE_VARIABLE = "DARG_REQUIRE_VEHICLE_SOURCES"
+
+pub struct Fetched {
+    pub sources: sources::Sources,
+    pub cache:   cache::Cache,
+    pub pack:    Str,
+}
+
+// What the offline checkout may lack: the cache, its files and the unpacked pack, which is NotFetched. A pin that
+// does not read, a path of the wrong kind or a file that does not open is a failure wherever the tests run.
+fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::Refused {
+    let cache = cache::Cache.open(mut allocator)                          orelse return
+    cache::require(&cache, mut allocator, sources.skelly.vehicles)        orelse return
+    cache::require(&cache, mut allocator, sources.skelly.release)         orelse return
+    let pack = cache::pack_folder(&cache, mut allocator, &sources.assets) orelse return
+    return Fetched(sources = sources, cache = cache, pack = pack)
+}
+
+// The fetched sources, or none after saying what is not fetched.
+fn Fetched.find(allocator: *mut mem::Allocator) -> ?Fetched {
+    let pin     = os::read_text(mut allocator, "toolchain/vehicle-sources.json") orelse err { panic("${err}") }
+    let sources = sources::Sources.parse(mut allocator, pin) orelse err { panic("${err}") }
+    return Fetched.present(mut allocator, sources) orelse err {
+        if not (err as cache::NotFetched) or os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
+            panic("${err}")
+        }
+        println("skipped: ${err}")
+        return none
+    }
+}
+
+let BLUEPRINT  = "classic_4x4"
+let WHEEL_PART = "wheel_205r16"
+
+fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.00001
+}
+
+// The text of the fetched vehicles.json.
+fn vehicles_text(allocator: *mut mem::Allocator, fetched: *Fetched) -> Str {
+    let text = cache::download(&fetched.cache, mut allocator, fetched.sources.skelly.vehicles) orelse err {
+        panic("${err}")
+    }
+    return Str.from_bytes(text)
+}
+
+// The classic 4x4 read from `text`, the fetched vehicles.json or a spoiled copy of it.
+fn read_classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, text: Str) -> vehicle::Vehicle | reader::LoadError {
+    let sidecar = cache::pack_file(fetched.pack, mut allocator, fmt(mut allocator, "things/${WHEEL_PART}.model.json")) orelse err {
+        panic("${err}")
+    }
+    return vehicle::Vehicle.parse(mut allocator, text, BLUEPRINT, Str.from_bytes(sidecar))
+}
+
+// The classic 4x4 of the fetched sources.
+fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle::Vehicle {
+    return read_classic_4x4(mut allocator, fetched, vehicles_text(mut allocator, fetched)) orelse err {
+        panic("${err}")
+    }
+}
+
+#alloc fn test_the_fetched_files_are_the_pinned_release() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let release = cache::download(&fetched.cache, &mut allocator, fetched.sources.skelly.release) orelse err {
+        panic("${err}")
+    }
+    sources::check_release(&mut allocator, &fetched.sources, Str.from_bytes(release)) orelse err { panic("${err}") }
+}
+
+#alloc fn test_the_driving_values_are_skellys() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    assert(near(car.engine.idle_revs, 700.0) and near(car.engine.redline_revs, 5200.0))
+    assert(car.engine.torque_curve.len() == 5 and near(car.engine.torque_curve[2].y, 400.0))
+    assert(car.gearbox.ratios.len() == 5 and near(car.gearbox.ratios[0], 2.9) and near(car.gearbox.ratios[4], 0.8))
+    assert(near(car.gearbox.reverse_ratio, 2.6) and near(car.gearbox.shift_seconds, 0.25) and near(car.gearbox.slip_seconds, 1.5))
+    assert(car.transfer_case.coupled and near(car.transfer_case.low_range, 2.7213115))
+    assert(car.axles.len() == 2)
+    assert(car.axles[0].steered and not car.axles[1].steered)
+    assert(near(car.axles[0].brake_newton_metres, 1800.0) and car.axles[0].handbrake_newton_metres == none)
+    assert(near(car.axles[1].brake_newton_metres, 1700.0) and car.axles[1].handbrake_newton_metres == some(f32(3400.0)))
+    assert(near(car.axles[0].final_drive, 3.5) and near(car.axles[0].anti_roll_stiffness, 20000.0))
+    assert(near(car.tyre.lateral.friction, 0.75) and near(car.tyre.longitudinal.friction, 0.8))
+    assert(near(car.tyre.lateral.peak_slip, 0.18) and near(car.tyre.longitudinal.peak_slip, 0.14))
+}
+
+#alloc fn test_the_wheels_roll_at_the_radius_of_the_export() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    assert(car.wheels.len() == 4)
+    for wheel in car.wheels {
+        assert(near(wheel.radius, 0.375))
+    }
+    assert(car.wheels[0].axle == 0 and car.wheels[3].axle == 1)
+}
+
+#alloc fn test_every_model_of_the_classic_4x4_is_in_the_subset() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    assert(car.models.len() == 56)
+    for model in car.models {
+        let file  = fmt(&mut allocator, "assets/models/${model}.glb")
+        let bytes = cache::pack_file(fetched.pack, &mut allocator, file) orelse err { panic("${err}") }
+        let thing = cache::pack_file(fetched.pack, &mut allocator, fmt(&mut allocator, "things/${model}.model.json")) orelse err {
+            panic("${err}")
+        }
+        let sidecar = sidecar::Sidecar.parse(&mut allocator, model, Str.from_bytes(thing)) orelse err {
+            panic("${err}")
+        }
+        let parsed = glb::Model.parse(&mut allocator, file, sidecar.body.node, bytes) orelse err { panic("${err}") }
+        assert(parsed.primitives.len() > 0)
+    }
+}
+
+#alloc fn test_the_engine_drives_all_four_wheels_through_both_shafts() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let car     = classic_4x4(&mut allocator, &fetched)
+    assert(car.axles[0].fed_by == some(vehicle::Output.Front) and car.axles[1].fed_by == some(vehicle::Output.Rear))
+    for wheel in car.wheels {
+        assert(wheel.driven)
+    }
+}
+
+#alloc fn test_the_front_axle_on_the_rear_shaft_is_another_vehicle() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let text    = vehicles_text(&mut allocator, &fetched)
+    let spoiled = text.replace(&mut allocator, "\"from\": \"front_prop_shaft\"", "\"from\": \"prop_shaft\"")
+    assert(spoiled != text)
+    let car = read_classic_4x4(&mut allocator, &fetched, spoiled) orelse err { panic("${err}") }
+    assert(car.axles[0].fed_by == some(vehicle::Output.Rear))
+}
+
+#alloc fn test_a_gearbox_that_the_engine_does_not_turn_is_refused_in_the_fetched_vehicles() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = Fetched.find(&mut allocator) orelse return
+    let text    = vehicles_text(&mut allocator, &fetched)
+    let spoiled = text.replace(&mut allocator, "\"from\": \"engine\"", "\"from\": \"frame\"")
+    assert(spoiled != text)
+    if let _ = read_classic_4x4(&mut allocator, &fetched, spoiled) {
+        panic("loads")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "vehicles.json: vehicleBlueprints must have gearbox turned by engine, not by frame")
+    }
+}
