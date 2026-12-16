@@ -144,10 +144,25 @@ fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[spec::WHEELS]
 	return samples;
 }
 
-// The car held to one command for `steps` steps, answered as the driver module has it.
-fn List{Sample} Scenario.drive(&self, command::Command asked, int steps)
+// The car held to one command for `steps` steps, answered as the driver module has it, the throttle giving each wheel
+// `drive_torque` at full.
+fn List{Sample} Scenario.drive(&self, command::Command asked, int steps, float drive_torque = driver::STEADY_TORQUE)
 {
-	return self.run_held(steps, driver::commands(&self.rig.spec, asked));
+	return self.run_held(steps, driver::commands(&self.rig.spec, asked, drive_torque));
+}
+
+// Sets the car rolling forward at `speed` m/s along the ground, every wheel turning to match so that no slip has to settle first.
+fn void Scenario.roll_at(&self, float speed)
+{
+	physics::Quat at = ground_frame(&self.config);
+	float[<3>] ahead = maths::rotate(at, { 0.0f, 0.0f, 1.0f });
+	float[<3>] axle = maths::rotate(at, { 1.0f, 0.0f, 0.0f });
+	physics::body_set_linear_velocity(self.car.chassis, maths::plain(ahead * speed));
+	foreach (&wheel : self.car.wheels)
+	{
+		physics::body_set_linear_velocity(wheel.body, maths::plain(ahead * speed));
+		physics::body_set_angular_velocity(wheel.body, maths::plain(axle * (speed / self.rig.spec.tyre_radius)));
+	}
 }
 
 // The wheels free, no motor and no steering, for `steps` steps.

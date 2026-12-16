@@ -48,6 +48,9 @@ extern fn float body_get_mass(BodyId body) @cname("b3Body_GetMass");
 extern fn Pos body_get_world_center(BodyId body) @cname("b3Body_GetWorldCenter");
 extern fn MassData body_get_mass_data(BodyId body) @cname("b3Body_GetMassData");
 extern fn void body_set_mass_data(BodyId body, MassData mass_data) @cname("b3Body_SetMassData");
+// Whether a body may turn faster than Box3D's pi/4 radians a step: a wheel may, and W2's negative control takes it away.
+extern fn void body_allow_fast_rotation(BodyId body, bool flag) @cname("b3Body_AllowFastRotation");
+extern fn bool body_is_fast_rotation_allowed(BodyId body) @cname("b3Body_IsFastRotationAllowed");
 extern fn void body_set_awake(BodyId body, bool awake) @cname("b3Body_SetAwake");
 extern fn bool body_is_awake(BodyId body) @cname("b3Body_IsAwake");
 extern fn CInt body_get_shape_count(BodyId body) @cname("b3Body_GetShapeCount");
