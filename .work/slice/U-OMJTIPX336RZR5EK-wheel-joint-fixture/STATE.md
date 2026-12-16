@@ -36,6 +36,7 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - First PR, headless on this host: tools/check, tools/pomar test src (111, debug and --release), physics/box3d.sh test (10), tools/test-check-imports (new fixtures: accepted binding, direct reach with the binding present, transitive reach through the binding's imports/externs/libraries/foreign source, a symlinked binding), tools/test-hooks all pass. The product friction callback, a pomar fn set on b3WorldDef, slows a 0.4 box on 1.0 ground and a 0.5 on 0.5 as the product predicts (0.4 and 0.25 against 0.63 and 0.5 for the mean), within 0.1 m/s over 0.5 s; shipped tyre 0.75/0.80 and surface factors are content, and no test asserts the dry figure
+- astra's six findings verified against pomar's load.c (project-relative paths opened as written; imported modules' _test files loaded in test builds) and Box3D (body.c wakes on nonzero velocity; B3_MAX_WORKERS 32) and fixed in the same PR
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -66,3 +67,4 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - 2026-12-16 import boundary: the sim may import physics/box3d by the relative path, listed in toolchain/sim-physics.txt with its libraries and every Box3D function it declares; fixtures refuse direct and transitive reach
 - 2026-12-16 rebased onto pomar after B merged (c916c67); the first PR's diff is W's alone
 - 2026-12-16 CI builds Box3D before the headless tests, since the sim's tests now link it
+- 2026-12-16 astra's review of the first PR: physics import spelled importer-relative only (symlink fixture), test siblings of the binding refused and the layout proof moved to physics/binding_test.pmr, body_set_linear_velocity marked #alloc, workers capped at B3_MAX_WORKERS 32, dry factor no longer asserted, committed .pyc removed

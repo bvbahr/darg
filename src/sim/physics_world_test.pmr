@@ -55,7 +55,7 @@ struct Slider {
 // The box's speed along x after it is pushed at `speed` and the world runs `steps` steps.
 #alloc fn speed_after(settings: world_settings::WorldSettings, box_friction: f32, ground_friction: f32, speed: f32, steps: int) -> f32 {
     let slider = #alloc Slider.build(settings, box_friction, ground_friction)
-    #unsafe box3d::body_set_linear_velocity(slider.box, vecmath::Vec3(speed, 0.0, 0.0))
+    #alloc #unsafe box3d::body_set_linear_velocity(slider.box, vecmath::Vec3(speed, 0.0, 0.0))
     for _ in 0..steps {
         #alloc step(&slider.world)
     }

@@ -2,7 +2,7 @@
 // structs they pass. Box3D is the revision pinned in physics/box3d, built by physics/box3d.sh into
 // physics/lib/libbox3d.a, single precision, so b3Pos is a b3Vec3 and a b3WorldTransform a b3Transform.
 //
-// Layout is C's, field for field; box3d_test.pmr compares sizes, offsets and default values with C's, so a
+// Layout is C's, field for field; binding_test.pmr compares sizes, offsets and default values with C's, so a
 // Box3D bump that moves a field fails there. Names drop the b3 prefix and follow pomar's: `b3Body_GetPosition` is
 // `body_get_position`, `b3WheelJointDef.suspensionHertz` is `suspension_hertz`.
 //
@@ -229,7 +229,7 @@ pub struct BoxHull {
 #link("b3Body_GetRotation")       pub extern fn body_get_rotation       (body: BodyId) -> vecmath::Quat
 #link("b3Body_GetTransform")      pub extern fn body_get_transform      (body: BodyId) -> Transform
 #link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
-#link("b3Body_SetLinearVelocity") pub extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
+#link("b3Body_SetLinearVelocity") pub #alloc extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
 #link("b3Body_GetMassData")       pub extern fn body_get_mass_data(body: BodyId) -> MassData
 #link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
 #link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)

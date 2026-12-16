@@ -1,3 +1,6 @@
+physics/body_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
+physics/body_linux_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
+physics/body_unix_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
 physics/body.pmr:2: import "std/os": a physics module may import only reviewed std modules
 physics/body.pmr:3: import "std/time": a physics module may import only reviewed std modules
 physics/body.pmr:5: import "vendor/sdl3": a physics module may import only reviewed std modules

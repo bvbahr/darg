@@ -6,4 +6,10 @@ import "../input/bindings"
 import "../render/render"
 import "../../physics/../src/render/render"
 import "physics/body"
+// The same file spelled from the project, or by a longer way round: pomar opens a project-relative path as
+// written, through whatever symbolic link a folder of it is, so only the path from this file is read as the file.
+import "sim/../../physics/body"
+import "./../../physics/body"
+import "../sim/../../physics/body"
+import "link/../../physics/body"
 import "std/os"

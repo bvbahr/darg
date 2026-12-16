@@ -15,10 +15,11 @@ whole is refused there too, since no list could name what it does.
 
 One module outside the two trees is reachable: the Box3D binding in physics/, named with each foreign function
 it declares and each library it links in toolchain/sim-physics.txt. Only files under sim/ may import it, by the
-relative path that reaches it. It is checked as a module of the simulation is, but it may declare the foreign
+relative path that reaches it, spelled as pomar opens it from the importing file and no other way. It is checked as a module of the simulation is, but it may declare the foreign
 functions and link the libraries the list names, so what the simulation reaches through it is closed too: it
 may import only the std modules on the reviewed list, and a Box3D call that reads a clock or a file is a line
-on the list someone had to write.
+on the list someone had to write. It has no test sibling, which pomar would load into every test build that
+reaches it.
 
 Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
 `as` is seen, and one inside a comment or a string is not.
@@ -192,13 +193,23 @@ def foreign_sources(toks):
 
 def module_files(base):
     """The files of the module at base (a path without .pmr): base.pmr and its OS siblings, or every file of
-    the folder base when base/<name>.pmr makes it a folder module. Test files are never part of a module."""
+    the folder base when base/<name>.pmr makes it a folder module. Test files are named by test_siblings."""
     name = os.path.basename(base)
     if os.path.isfile(os.path.join(base, name + ".pmr")):
         return sorted(
             os.path.join(base, f) for f in os.listdir(base) if f.endswith(".pmr") and not f.endswith("_test.pmr")
         )
     candidates = [base + ".pmr"] + [f"{base}_{suffix}.pmr" for suffix in OS_SUFFIXES]
+    return [f for f in candidates if os.path.isfile(f)]
+
+
+def test_siblings(base):
+    """The test files of the module at base, which pomar loads into every test build that imports the module
+    whether or not their tests run: base_test.pmr and its OS siblings, or every _test file of a folder module."""
+    name = os.path.basename(base)
+    if os.path.isfile(os.path.join(base, name + ".pmr")):
+        return sorted(os.path.join(base, f) for f in os.listdir(base) if f.endswith("_test.pmr"))
+    candidates = [f"{base}_test.pmr"] + [f"{base}_{suffix}_test.pmr" for suffix in OS_SUFFIXES]
     return [f for f in candidates if os.path.isfile(f)]
 
 
@@ -306,6 +317,11 @@ def check_physics(entries, list_name, project, allowed):
         files = [os.path.normpath(path) for path in module_files(os.path.join(project, module))]
         if not files:
             refusals.append(f"{where}: {module}: no such module")
+        refusals += [
+            f"{os.path.normpath(path)}: a test file of an imported module: pomar loads it into every test build "
+            "that reaches the module, so tests of the binding belong in a module of their own"
+            for path in test_siblings(os.path.join(project, module))
+        ]
         for path in files:
             if os.path.islink(path):
                 refusals.append(f"{path}: a symbolic link: the physics binding's files must be its own")
@@ -357,7 +373,15 @@ def verdict(imported, importer, project, allowed, physics):
         logical = os.path.normpath(imported)
     if logical in physics:
         here = os.path.relpath(importer, project).split(os.sep, 1)[0]
-        return None if here in PHYSICS_IMPORTERS else f"only {', '.join(PHYSICS_IMPORTERS)}/ may import the physics binding"
+        if here not in PHYSICS_IMPORTERS:
+            return f"only {', '.join(PHYSICS_IMPORTERS)}/ may import the physics binding"
+        # pomar normalizes a relative path in its text and opens the result, but opens a project-relative one as
+        # written, through whatever symbolic link a folder of it is. Only the importer-relative spelling, which
+        # has no such folder to be a link, is the file this check read.
+        spelling = os.path.relpath(os.path.join(project, logical), os.path.dirname(importer))
+        if imported != spelling:
+            return f"the binding is imported as \"{spelling}\", the path from this file, and no other way"
+        return None
     root = logical.split(os.sep, 1)[0]
     if root not in PROTECTED or logical == root:
         return "a simulation module may import only std, sim/, content/ and the listed physics binding"

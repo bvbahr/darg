@@ -36,7 +36,7 @@ Builds, caches and the fetched toolchain go under `/scratch/$USER/darg` when `/s
 ## Layout
 
 - `src/` is the pomar project. `src/sim/` is the fixed-step simulation, `src/content/` loads and validates the content it runs on, `src/input/` turns devices into commands, `src/render/` is the render contract everything is drawn through, `src/stage/` is what S1 draws with it, and `src/main.pmr` is the program and its loop.
-- `physics/` binds Box3D, the physics engine the Goose line also uses, to pomar through `extern`, with no C adapter: `box3d.pmr` is the binding and `box3d_test.pmr` its proof. Box3D itself is the submodule `physics/box3d`, pinned at the revision of the Goose line; `git clone --recurse-submodules`, or `git submodule update --init`, fetches it, and `physics/box3d.sh` builds it. Only `src/sim/` may import it, by the one path `toolchain/sim-physics.txt` lists (`tools/check-imports`).
+- `physics/` binds Box3D, the physics engine the Goose line also uses, to pomar through `extern`, with no C adapter: `box3d.pmr` is the binding and `binding_test.pmr` its proof. Box3D itself is the submodule `physics/box3d`, pinned at the revision of the Goose line; `git clone --recurse-submodules`, or `git submodule update --init`, fetches it, and `physics/box3d.sh` builds it. Only `src/sim/` may import it, by the one path `toolchain/sim-physics.txt` lists (`tools/check-imports`).
 - `content/` holds the tuning, the controls and the scene, loaded and validated at start.
 - `toolchain/` pins the compiler, the licence linter and the system packages.
 - `tools/` holds the scripts the hooks, CI and developers all run; `.githooks/` and `.github/workflows/` call them.

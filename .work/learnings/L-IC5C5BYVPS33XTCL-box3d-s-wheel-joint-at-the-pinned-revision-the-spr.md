@@ -4,8 +4,8 @@ read_if:
   - you build the wheel seam on Box3D wheel joints
   - you set wheel motors or wake bodies in Box3D
 refs:
-  - physics/box3d_test.pmr#predicted_sag
-  - physics/box3d_test.pmr#test_a_sleeping_car_needs_waking_to_drive
+  - physics/binding_test.pmr#predicted_sag
+  - physics/binding_test.pmr#test_a_sleeping_car_needs_waking_to_drive
 ---
 
 # L-IC5C5BYVPS33XTCL Box3D's wheel joint at the pinned revision: the spring is the soft constraint on the reduced mass, the axes are as designed, and a sleeping car ignores motor setters

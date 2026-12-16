@@ -77,10 +77,19 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 #alloc fn test_counts_out_of_range_are_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"sub_steps\": 6", "\"sub_steps\": 0") == "world_settings: sub_steps must be from 1.0 to 32.0")
-    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 0") == "world_settings: workers must be from 1.0 to 64.0")
+    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 0") == "world_settings: workers must be from 1.0 to 32.0")
 }
 
 #alloc fn test_gravity_of_the_wrong_length_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "[0.0, -9.5, 0.5]", "[0.0, -9.5]") == "world_settings: gravity must have 3 numbers")
+}
+
+#alloc fn test_the_most_workers_box3d_runs_load_and_one_more_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let at_most  = VALID.replace(&mut allocator, "\"workers\": 2", "\"workers\": 32")
+    let settings = WorldSettings.parse(&mut allocator, at_most) orelse err { panic("${err}") }
+    assert(settings.workers == MOST_WORKERS)
+    assert(refusal(&mut arena, "\"workers\": 2", "\"workers\": 33") == "world_settings: workers must be from 1.0 to 32.0")
 }
