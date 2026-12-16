@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-H2GKZYCQLINLK324
 owner:
   - BR
@@ -49,6 +49,7 @@ astra reviews; the owner judges the survey below (python3 and the git/curl/tar/s
 - Workflows, hook, README and AGENTS.md call no `bash mise-tasks/...` or `mise exec`. The hook runs `mise run check` from the checkout with `DARG_CHECK_TREE` naming its copy of what is staged; the task, tools and environment come from the checkout, its inputs from the copy, and the copy's own mise.toml is never used. The hook also refuses when mise.toml, mise-tasks/toolchain or mise-tasks/check differ from what is staged.
 - Hook isolation, both ways, through real commit attempts: a badly formatted src/darg.goose staged with the working copy restored to good was refused (`goose format --check` named src/darg.goose, exit 1); the good version staged with the working copy badly formatted committed (this commit), the unstaged edit neither hiding nor causing a failure.
 - `mise run check` and `mise run test` pass.
+- PR #53: CI green on e301484 (checks, headless tests, windowed build, render smoke); shadow-wasm installs only the locked node (its later Shadow run step fails as it did before this task). Independent review (gpt-6.3-astra) approved in round 3.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -63,3 +64,5 @@ astra reviews; the owner judges the survey below (python3 and the git/curl/tar/s
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 tools pinned, lock written, workflows moved onto `mise run`
 - 2026-12-16 Re-review: the shadow-wasm job's tasks auto-installed the unlocked rest of mise.toml; locked mode and no task auto-install now hold for the whole job. actionlint is skipped, not run bare, when no workflow exists.
+- 2026-12-16 Reviewed in three rounds and approved; finalizing.
+- 2026-12-16 phase execute → finalize
