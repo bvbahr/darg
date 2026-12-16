@@ -52,3 +52,8 @@ extern b3WheelJoint_SetMaxSpinTorque
 extern b3WheelJoint_GetMaxSpinTorque
 extern b3WheelJoint_GetSpinSpeed
 extern b3WheelJoint_GetSpinTorque
+extern b3DefaultQueryFilter
+extern b3World_CastRay
+extern b3World_OverlapShape
+extern b3CreateHull
+extern b3DestroyHull

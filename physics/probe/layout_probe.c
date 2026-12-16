@@ -108,3 +108,12 @@ size_t probe_size_transform( void ) { return sizeof( b3Transform ); }
 size_t probe_size_mass_data( void ) { return sizeof( b3MassData ); }
 size_t probe_size_sphere( void ) { return sizeof( b3Sphere ); }
 size_t probe_size_hull_data( void ) { return sizeof( b3HullData ); }
+
+// ---- queries and built hulls ----
+
+#define QUERY_FILTER_LEAVES( X, P ) X( categoryBits ) X( maskBits ) X( id ) P( name )
+
+PROBE( query_filter, b3QueryFilter, QUERY_FILTER_LEAVES, b3DefaultQueryFilter() )
+
+size_t probe_size_shape_proxy( void ) { return sizeof( b3ShapeProxy ); }
+size_t probe_size_tree_stats( void ) { return sizeof( b3TreeStats ); }

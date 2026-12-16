@@ -261,3 +261,32 @@ pub struct BoxHull {
 #link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque(joint: JointId) -> f32
 #link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed     (joint: JointId) -> f32
 #link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque    (joint: JointId) -> f32
+
+// ---- queries and built hulls: what the course's world needs (src/sim/course_world) ----------------------------------
+
+pub struct QueryFilter { pub category_bits: u64, pub mask_bits: u64, pub id: u64, pub name: ?*u8 }
+pub struct ShapeProxy  { pub points: ?*vecmath::Vec3, pub count: i32, pub radius: f32 }
+pub struct TreeStats   { pub node_visits: i32, pub leaf_visits: i32 }
+
+// What a ray cast calls for each shape it meets, in any order: the shape, the point, the surface normal there, the
+// fraction along the ray, the surface's user material id, the triangle and child (meshes and compounds only) and the
+// caller's context. It returns -1 to ignore the shape, 0 to end the cast, a fraction to clip the ray there and 1 to
+// go on past it, which collects every shape the ray crosses.
+pub let CAST_CONTINUE: f32 = 1.0
+
+#link("b3DefaultQueryFilter") pub extern fn default_query_filter() -> QueryFilter
+#link("b3World_CastRay")      pub extern fn world_cast_ray      (world: WorldId, origin: vecmath::Vec3, translation: vecmath::Vec3, filter: QueryFilter, callback: *#unsafe fn(ShapeId, vecmath::Vec3, vecmath::Vec3, f32, u64, i32, i32, *mut u8) -> f32, context: *mut u8) -> TreeStats
+#link("b3World_OverlapShape") pub extern fn world_overlap_shape (world: WorldId, origin: vecmath::Vec3, proxy: *ShapeProxy, filter: QueryFilter, callback: *#unsafe fn(ShapeId, *mut u8) -> bool, context: *mut u8) -> TreeStats
+
+// A convex hull of `points`, built by Box3D, or none when it cannot (the points are in one plane, or the hull
+// would pass `max_vertex_count` or the limits on faces and edges). `destroy_hull` frees it once the shapes made from
+// it exist: Box3D copies a hull into each shape.
+#link("b3CreateHull")  pub #alloc extern fn create_hull(points: *vecmath::Vec3, count: i32, max_vertex_count: i32) -> ?*HullData
+#link("b3DestroyHull") pub extern fn destroy_hull(hull: *HullData)
+
+// The vertex `index` of a hull, from 0 up to its `vertex_count`: Box3D's inline b3GetHullPoints, whose points sit
+// `point_offset` bytes from the hull.
+pub #unsafe fn hull_point(hull: *HullData, index: int) -> vecmath::Vec3 {
+    let at = #cast(usize, hull) + usize(hull.point_offset) + usize(index * #sizeof(vecmath::Vec3))
+    return *#cast(*vecmath::Vec3, at)
+}

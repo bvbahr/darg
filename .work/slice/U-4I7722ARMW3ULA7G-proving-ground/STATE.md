@@ -70,3 +70,4 @@ First PR (this one): the course content and its loader, the target path and the 
 - 2026-12-16 review finding 5 fixed: the rubble's heights are set from the rotated vertices (the generator was a throwaway; content/course/rough.json regenerated with the same random draws), and a loader test pins the world-space tops
 - 2026-12-16 re-review (astra) fixes: the path is whole steps by construction with load-time speed (0.1..60) and round (a day) bounds; the framing test rotates before translating; the generator is committed as tools/course-gen (deterministic offline aid, run again to byte-identical output; the JSON remains the maintained source)
 - 2026-12-16 DESIGN: the half-step error bound states its one-step minimum, and that the turn rate is nominal too
+- 2026-12-16 second PR begun: the binding gains the collecting ray cast, the shape overlap query, built hulls and their vertices (physics/box3d.pmr, layout and behaviour tests in binding_test.pmr)
