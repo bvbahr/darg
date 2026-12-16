@@ -3,9 +3,10 @@
 // its wheels at the spring's free position (translation 0) and its lowest tyre point at the height asked, so it falls the whole
 // way before any spring or stop takes a part, which is the hardest landing the suspension has.
 //
-// The sub-steps are a scenario parameter: 2, 4 and 8 are all judged by every bound but the tyre's sink, which 8 only records,
-// because more sub-steps are worse for a fast landing (the Goose run's tyre sank 7.9 cm at 2.0 m and 8 sub-steps), which is
-// why the world keeps 4.
+// The sub-steps are a scenario parameter: 2, 4 and 8 are all judged by every bound but the tyre's sink, which 8 only records.
+// At W's own step (60 Hz) more sub-steps were worse for a fast landing (the Goose run's tyre sank 7.9 cm at 2.0 m and 8
+// sub-steps), which is why the world kept 4; the shipped world no longer does, it steps 240 Hz in 8, where the 2.0 m sink is
+// 7 mm (S4 step-rate).
 import "std/vecmath"
 import "../../physics/box3d"
 import "sim/car"
@@ -15,7 +16,7 @@ import "sim/suspension"
 
 pub let HEIGHTS: [3]f32 = [0.1, 0.5, 2.0]
 let SUB_STEPS: [3]int   = [2, 4, 8]
-// The control: its tyre sink is recorded, the design's reason for the world's 4 sub-steps.
+// The control: its tyre sink is recorded, the figure that kept the world at 4 sub-steps at 60 Hz.
 let CONTROL_SUB_STEPS        = 8
 let SECONDS: f32             = 4.0
 let CONSTRAINT_HERTZ: [3]f32 = [30.0, 60.0, 120.0]
@@ -31,7 +32,7 @@ let LEVEL_BOUND: f32 = 0.5
 // its wheels back on their lines to 5 mm,
 let OFF_LINE_RESTS_TO: f32 = 0.005
 // and no tyre has sunk more than 5 cm into the ground at 2 or 4 sub-steps.
-let SINK_BOUND: f32 = 0.05
+pub let SINK_BOUND: f32 = 0.05
 // Landing from 0.1 and 0.5 m the tub never comes nearer the ground than 3 cm (it stands 32 cm clear),
 let TUB_CLEARANCE_BOUND: f32 = 0.03
 // the springs' stops are passed by at most 3 cm,
@@ -52,7 +53,7 @@ struct Landing {
     over_the_stop:  f32,   // how far any wheel's travel went past its upper limit; 0 if never
     off_line_peak:  f32,   // the furthest any hub was from its suspension line
     off_line_rests: f32,   // the furthest at the end
-    rest_height:    f32,   // the chassis' height at the end
+    rest_height:    f32,   // the chassis' height at the end, above where the car's frame stands at rest
     rest_speed:     f32,
     pitch:          f32,   // degrees at the end
     roll:           f32,
@@ -96,7 +97,7 @@ struct Landing {
         over_the_stop  = over,
         off_line_peak  = peak_line,
         off_line_rests = rests_at,
-        rest_height    = end.at.y,
+        rest_height    = end.at.y - car::placement_offset(&vehicle),
         rest_speed     = vecmath::length(end.velocity),
         pitch          = scenario_fixture::degrees(scenario_fixture::pitch(end)),
         roll           = scenario_fixture::degrees(scenario_fixture::roll_of(end)),
@@ -104,6 +105,11 @@ struct Landing {
     )
     scenario_fixture::destroy(&scenario)
     return landing
+}
+
+// The line a landing's tyre sink is judged or recorded under.
+pub fn sink_label(allocator: *mut mem::Allocator, label: Str) -> Str {
+    return fmt(mut allocator, "${label}: the deepest a tyre centre went below its rest height")
 }
 
 // The bounds of every landing, and, for a drop the tub is meant to clear, the clearance and the stops. The tyre's sink is
@@ -117,9 +123,9 @@ fn judge(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, 
     scenario_fixture::within(mut report, fmt(mut allocator, "${label}: roll at the end in degrees"), abs(landing.roll), 0.0, LEVEL_BOUND)
     scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the hub furthest off its line at the end"), landing.off_line_rests, 0.0, OFF_LINE_RESTS_TO)
     if sink_is_bounded {
-        scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the deepest a tyre centre went below its rest height"), landing.sink, 0.0, SINK_BOUND)
+        scenario_fixture::within(mut report, sink_label(mut allocator, label), landing.sink, 0.0, SINK_BOUND)
     } else {
-        scenario_fixture::record(fmt(mut allocator, "${label}: the deepest a tyre centre went below its rest height"), landing.sink)
+        scenario_fixture::record(sink_label(mut allocator, label), landing.sink)
     }
     if height < TUB_MAY_TOUCH_FROM {
         scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the tub's nearest to the ground"), landing.clearance, TUB_CLEARANCE_BOUND, 100.0)
@@ -141,7 +147,7 @@ fn show(allocator: *mut mem::Allocator, label: Str, landing: Landing) {
 }
 
 // The car from `height` at 2, 4 and 8 sub-steps, every run judged by the bounds worked from its spec. At 8, the control, the
-// tyre's sink is the one bound that is not judged: it is the figure the design records as the reason the world keeps 4.
+// tyre's sink is the one bound that is not judged: it is the figure the design records as the reason the world kept 4 sub-steps at 60 Hz.
 pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32) {
     let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -158,6 +164,51 @@ pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, he
         judge(&mut allocator, &mut report, name, landing, height, bounded)
     }
     scenario_fixture::finish(&report)
+}
+
+// The car from `height` under `config`, judged by the bounds of every landing and, for a drop the tub is meant to clear, the
+// tub's and the stops', the tyre's sink among them at every height, the 2 m drop's too (the owner's answer, 2026-12-16: the
+// shipped rate holds 50 mm of sink there; it is 6.9 mm).
+pub #alloc fn lands_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32, config: scenario_fixture::Config) {
+    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let landing = #alloc land(&mut arena, vehicle, config, height)
+    judge_the_candidate(&mut allocator, &mut report, config, height, landing)
+    scenario_fixture::finish(&report)
+}
+
+// The one judgement of a landing from `height` under `config`, a candidate step rate's: the real landings and the injected
+// ones of the tests go through it, so what it decides is what both show.
+fn judge_the_candidate(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, config: scenario_fixture::Config, height: f32, landing: Landing) {
+    judge(mut allocator, mut report, candidate_name(mut allocator, config, height), landing, height, sink_is_bounded = true)
+}
+
+// What a candidate's landing is called in its lines.
+pub fn candidate_name(allocator: *mut mem::Allocator, config: scenario_fixture::Config, height: f32) -> Str {
+    return fmt(mut allocator, "drop ${height} m at ${config.step_hz} Hz in ${config.sub_steps} sub-steps")
+}
+
+// A landing from `height` under `config` that passes every bound but the tyre's sink, which is `sink`, judged as `lands_at`
+// judges one: the report is for a test that the sink alone fails it.
+pub fn report_of_a_landing_that_sank(allocator: *mut mem::Allocator, config: scenario_fixture::Config, height: f32, sink: f32) -> scenario_fixture::Report {
+    let landing = Landing(
+        impact_speed   = 3.0,
+        peak_up        = 0.3,
+        sink           = sink,
+        clearance      = 0.1,
+        over_the_stop  = 0.0,
+        off_line_peak  = 0.0,
+        off_line_rests = 0.0,
+        rest_height    = 0.0,
+        rest_speed     = 0.0,
+        pitch          = 0.0,
+        roll           = 0.0,
+        finite         = true,
+    )
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_candidate(mut allocator, &mut report, config, height, landing)
+    return report
 }
 
 // The constraint hertz of the joints, 30, 60 and 120, at 4 sub-steps from 2 m: recorded, the Goose run found it moved nothing.

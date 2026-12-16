@@ -1,9 +1,12 @@
 import "std/vecmath"
+import "loader/shipped_rate_fixture"
 import "sim/car"
 import "sim/command"
 import "sim/frame"
 import "sim/rig"
 import "sim/scenario_fixture"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
 import "sim/suspension"
 import "sim/wheel"
 import "assets/classic_fixture"
@@ -11,38 +14,29 @@ import "assets/classic_fixture"
 // The rig's 4x4 in the physics world: it stands level where skelly's frame puts it (W1.1 on the 4x4), and it is placed at
 // a speed or at rest (S4 DESIGN section 1). Where nothing was fetched the tests say so and pass (assets/classic_fixture).
 
-let GROUND_FRICTION: f32 = 1.0
-let SETTLE_SECONDS: f32  = 5.0
-// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past a
-// millimetre: the contact's softness, which W1.1 allows 5 mm, is far under that on a car that was put down at rest.
+let SETTLE_SECONDS: f32 = 5.0
+// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past 1.25 mm
+// (the owner's limit for the 4x4's rest penetration): the contact's softness, which W1.1 allows 5 mm, is far under that on a
+// car that was put down at rest.
 let HUB_BOUND: f32         = 0.001
 let FRAME_BOUND: f32       = 0.002
-let PENETRATION_BOUND: f32 = 0.001
+let PENETRATION_BOUND: f32 = 0.00125
 // W1.1's travel share, and the lean the Goose line held the same check to (it measured 0.0007 degrees).
 let TRAVEL_SHARE: f32       = 0.2
 let LEAN_BOUND_DEGREES: f32 = 0.02
-// How far a spring may be from where it began in the first ten steps after a placement. DESIGN holds a launch to 2 mm; the
-// 4x4 launched at 16.7 m/s at 240 Hz in 8 reaches 2.07 mm, every wheel alike (the tyres settling into the contact's softness
-// as the car rolls onto it, then back), so the launch is held to 2.5 mm and the figure is the lead's to settle with DESIGN's.
-let TRAVEL_MOVED_STANDING: f32 = 0.002
-let TRAVEL_MOVED_LAUNCHED: f32 = 0.0025
 // A launch at the speed of a cruise, 60 km/h, turned thirty degrees off the course's axis.
-let CRUISE: f32 = 16.7
-let TURN: f32   = 0.5235988
+let CRUISE: f32 = step_rate_fixture::LAUNCH_SPEED
+let TURN: f32   = step_rate_fixture::LAUNCH_YAW
 
-// The step rate S4 starts from, 240 Hz in 8 sub-steps, until its step-rate task confirms it (S4 DESIGN, "Step rate"): at the
-// shipped 60 Hz in 4 a car launched at speed sinks past any bound a launch is held to.
-fn baseline() -> scenario_fixture::Config {
-    return scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(240), 8)
+// The 4x4 standing on level ground at the chassis height its frame is placed at, in a world that has never stepped, at the
+// step rate the game ships at.
+#alloc fn stand(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
+    return #alloc stand_at(mut allocator, vehicle, shipped_rate_fixture::shipped_rate(mut allocator))
 }
 
-// The 4x4 standing on level ground at the chassis height its frame is placed at, in a world that has never stepped.
-#alloc fn stand(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
-    let config = baseline()
-    let world  = #alloc scenario_fixture::create_world(mut allocator, config)
-    let _ = #alloc scenario_fixture::add_ground(&world, -400.0, 400.0, GROUND_FRICTION)
-    let offset = vehicle.spec.tyre.radius - vehicle.mounts[0].hub.y
-    return #alloc scenario_fixture::Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, offset, 0.0), 0.0)
+// The same at `rate`.
+#alloc fn stand_at(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate) -> scenario_fixture::Scenario {
+    return #alloc scenario_fixture::Scenario.build(mut allocator, vehicle, step_rate_fixture::config_at(rate), 0.0)
 }
 
 fn idle(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCommand {
@@ -58,7 +52,12 @@ struct Settled {
 
 // `vehicle` let stand for SETTLE_SECONDS, and the world it stood in taken down.
 #alloc fn Settled.of(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> Settled {
-    let mut scenario = #alloc stand(mut allocator, vehicle)
+    return #alloc Settled.at(mut allocator, vehicle, shipped_rate_fixture::shipped_rate(mut allocator))
+}
+
+// The same at `rate`.
+#alloc fn Settled.at(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate) -> Settled {
+    let mut scenario = #alloc stand_at(mut allocator, vehicle, rate)
     let trace   = #alloc scenario_fixture::run(mut allocator, &mut scenario, idle(&scenario), SETTLE_SECONDS)
     let settled = Settled(end = scenario_fixture::last(trace), offset = car::placement_offset(&scenario.car), gravity = scenario.gravity)
     scenario_fixture::destroy(&scenario)
@@ -84,22 +83,68 @@ fn in_the_frame(sample: scenario_fixture::Sample, hub: vecmath::Vec3) -> vecmath
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let rest    = #alloc Settled.of(&mut allocator, made.vehicle)
-    let end     = rest.end
-    let offset  = rest.offset
-    assert(classic_fixture::within(offset, 0.007, 0.0001), "the placement offset is ${offset}")
-    assert(abs(end.at.y - offset) < FRAME_BOUND, "the frame is at ${end.at.y}, the offset is ${offset}")
+    assert_level_at_its_sites(&made, &rest, "production")
+}
+
+// W1.1's bounds but the tyre's penetration, on a car let stand: the placement offset and static sag are the rig's, the frame is
+// at the offset, each hub at its site with its travel within a share of the sag, and the chassis level.
+fn assert_level_at_its_sites(made: *rig::Rig, rest: *Settled, what: Str) {
+    let end    = rest.end
+    let offset = rest.offset
+    assert(classic_fixture::within(offset, 0.007, 0.0001), "${what}: the placement offset is ${offset}")
+    assert(abs(end.at.y - offset) < FRAME_BOUND, "${what}: the frame is at ${end.at.y}, the offset is ${offset}")
     let sag = suspension::Corner.of(&made.vehicle.spec, made.vehicle.mounts[0], rest.gravity).sag
-    assert(classic_fixture::within(sag, 0.0621, 0.0005), "the static sag is ${sag}")
+    assert(classic_fixture::within(sag, 0.0621, 0.0005), "${what}: the static sag is ${sag}")
     for place in suspension::PLACES {
         let state = end.wheels[int(place)]
         let site  = made.vehicle.mounts[int(place)].hub
         let apart = vecmath::length(in_the_frame(end, state.hub) - site)
-        assert(apart < HUB_BOUND, "${made.fittings[int(place)]}'s hub is ${apart} m from its site")
-        assert(abs(state.travel - sag) < sag * TRAVEL_SHARE, "${made.fittings[int(place)]}'s travel is ${state.travel}, the sag is ${sag}")
-        assert(state.penetration < PENETRATION_BOUND, "${made.fittings[int(place)]}'s tyre is ${state.penetration} m into the ground")
+        assert(apart < HUB_BOUND, "${what}: ${made.fittings[int(place)]}'s hub is ${apart} m from its site")
+        assert(abs(state.travel - sag) < sag * TRAVEL_SHARE, "${what}: ${made.fittings[int(place)]}'s travel is ${state.travel}, the sag is ${sag}")
     }
     let leaning = lean(end)
-    assert(leaning <= LEAN_BOUND_DEGREES, "the chassis leans ${leaning} degrees")
+    assert(leaning <= LEAN_BOUND_DEGREES, "${what}: the chassis leans ${leaning} degrees")
+}
+
+// W1.1 on the one ground of a world, at zero rolling resistance as DESIGN section 1 and section 4 name, at W's step and at the
+// shipped one: the hub, frame, sag and lean bounds hold at both, and so does the tyre's penetration, each wheel's own, up to
+// 1.25 mm (the owner's answer, 2026-12-16; the wheels rest 1.05 to 1.14 mm deep at either rate, why is not found).
+
+#alloc fn test_the_4x4_rests_in_the_ground_by_a_millimetre_at_each_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let free    = step_rate_fixture::without_rolling_resistance(made.vehicle)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    for rate in [step_rate::CONTROL, step_rate::CHOSEN] {
+        let rest = #alloc Settled.at(&mut allocator, free, rate)
+        assert_level_at_its_sites(&made, &rest, fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps, no rolling resistance"))
+        for place in suspension::PLACES {
+            let label = fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps: ${made.fittings[int(place)]}'s tyre into the ground, in metres")
+            let depth = rest.end.wheels[int(place)].penetration
+            judge_the_penetration(&mut report, label, depth)
+        }
+    }
+    scenario_fixture::finish(&report)
+}
+
+// A tyre rests in the ground up to PENETRATION_BOUND, inclusive.
+fn judge_the_penetration(report: *mut scenario_fixture::Report, label: Str, depth: f32) {
+    scenario_fixture::within(mut report, label, depth, 0.0, PENETRATION_BOUND)
+}
+
+fn report_of_a_rest_depth(depth: f32) -> scenario_fixture::Report {
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_penetration(&mut report, "rest depth", depth)
+    return report
+}
+
+fn test_a_tyre_resting_in_the_ground_is_judged_up_to_1_25_mm_inclusively() {
+    // the owner's figures, written out so that a change of the bound's constant fails here
+    assert(report_of_a_rest_depth(0.00125).failures == 0, "1.25 mm holds")
+    assert(report_of_a_rest_depth(0.00126).failures == 1, "1.26 mm fails")
 }
 
 // The control: a share computed for the other side of each axle is a car that leans, so the bound above says something.
@@ -136,35 +181,22 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     }
 }
 
-// The furthest any wheel's travel is from where it began at any of `steps` steps: the excursion, not where it ends, which a
-// spring that dips and comes back would hide.
-#alloc fn travel_moved(scenario: *mut scenario_fixture::Scenario, steps: int) -> f32 {
-    let begun = scenario_fixture::sample(scenario)
-    let mut most: f32 = 0.0
-    for _ in 0..steps {
-        #alloc scenario_fixture::step(mut scenario, idle(scenario))
-        let now = scenario_fixture::sample(scenario)
-        for place in suspension::PLACES {
-            set most = max(most, abs(now.wheels[int(place)].travel - begun.wheels[int(place)].travel))
-        }
-    }
-    return most
-}
-
 #alloc fn test_a_launch_sets_all_five_bodies_rolling_along_the_heading_at_the_authored_speed() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
-    let mut scenario = #alloc stand(&mut allocator, made.vehicle)
-    let placed = #alloc rig::launch(&mut scenario.car, vecmath::Vec3(0.0, 0.0, -20.0), TURN, CRUISE)
+    let config  = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(&mut allocator))
+    let launch  = #alloc step_rate_fixture::Launched.of(&mut allocator, made.vehicle, config)
+    let mut scenario = launch.scenario
+    let placed = launch.placed
     assert_rolling(&scenario, TURN, CRUISE)
     // the poses it returns are where the bodies stand, the chassis the placement offset above the ground
     let standing = scenario_fixture::body_transforms(&scenario)
     assert(placed.chassis.position == standing[0].p and placed.chassis.rotation == standing[0].q)
     assert(placed.wheels[2].position == standing[3].p)
-    assert(abs(placed.chassis.position.y - 0.007) < 0.0001 and abs(placed.chassis.position.z + 20.0) < 0.0001)
+    assert(abs(placed.chassis.position.y - 0.007) < 0.0001 and (abs(placed.chassis.position.x - step_rate_fixture::LAUNCH_AT.x) < 0.0001) and (abs(placed.chassis.position.z - step_rate_fixture::LAUNCH_AT.z) < 0.0001))
     // each spring starts at the static sag its corner derives, so that the bound below is of motion and not of a poor start
     let begun = scenario_fixture::sample(&scenario)
     for place in suspension::PLACES {
@@ -172,9 +204,12 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
         assert(abs(begun.wheels[int(place)].travel - sag) < 0.0001, "${made.fittings[int(place)]}'s travel is ${begun.wheels[int(place)].travel} at launch, the sag is ${sag}")
     }
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
-    let moved = #alloc travel_moved(&mut scenario, 10)
-    assert(moved < TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
+    let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
+    println("launch: the furthest any spring moved in ten steps, in metres = ${moved}")
     scenario_fixture::destroy(&scenario)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    step_rate_fixture::judge_the_travel_moved(&mut report, "a launch's travel moved in ten steps, in metres", moved, step_rate_fixture::LAUNCH_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
 }
 
 #alloc fn test_a_launch_at_no_speed_leaves_the_4x4_standing() {
@@ -186,11 +221,13 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
     let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, 0.0)
     let begun = scenario_fixture::sample(&scenario)
-    let moved = #alloc travel_moved(&mut scenario, 10)
+    let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
     let now   = scenario_fixture::sample(&scenario)
-    assert(moved < TRAVEL_MOVED_STANDING, "a wheel's travel moved ${moved} m in ten steps")
-    assert(vecmath::length(now.at - begun.at) < 0.002, "the chassis moved ${vecmath::length(now.at - begun.at)} m")
     scenario_fixture::destroy(&scenario)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    step_rate_fixture::judge_the_travel_moved(&mut report, "a standing start's travel moved in ten steps, in metres", moved, step_rate_fixture::STANDING_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
+    assert(vecmath::length(now.at - begun.at) < 0.002, "the chassis moved ${vecmath::length(now.at - begun.at)} m")
 }
 
 // A 4x4 launched at a cruise and driven hard for the five seconds DESIGN names, throttle down and a turn in.

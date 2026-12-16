@@ -36,10 +36,14 @@ pub struct Tuning {
 
 pub let DOCUMENT = "tuning"
 
+// The slowest step rate the game can run: a frame catches up 8/60 s at most (sim/stepper), and below 8 Hz one step is
+// longer than that, so no frame would ever step.
+pub let STEP_HZ_LEAST = 8
+
 // Reads the text of a tuning file whole, or says which key is wrong.
 pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reader::LoadError {
     let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
-    let step_hz = mut root.integer("step_hz", 1, 1000)                orelse return
+    let step_hz = mut root.integer("step_hz", STEP_HZ_LEAST, 1000)    orelse return
     let mut stand_in = mut root.section(mut allocator, "stand_in")    orelse return
     let mut input    = mut root.section(mut allocator, "input")       orelse return
     let mut steering = mut root.section(mut allocator, "steering")    orelse return

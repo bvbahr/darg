@@ -1,6 +1,6 @@
 {
   "gravity": [0.0, -9.81, 0.0],
-  "sub_steps": 4,
+  "sub_steps": 8,
   "workers": 1,
   "sleep": true,
   "continuous": true,

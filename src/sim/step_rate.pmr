@@ -1,0 +1,23 @@
+// The physics step rates the 4x4 was measured at, and the one the content ships (S4 DESIGN, "Step rate"). A rate is a
+// step and the solver's sub-steps in it. It stands apart from the fixtures that measure it, which every fixture of the
+// worlds is built from.
+
+pub struct Rate {
+    pub step_hz:   int,
+    pub sub_steps: int,
+}
+
+// The rate W's scenarios and the Goose line's keep to, and the one the choice is measured against.
+pub let CONTROL = Rate(step_hz = 60, sub_steps = 4)
+
+// The rate the 4x4 holds every gate at, the only one of the candidates that does, and the one the content ships: a test
+// holds the content to it (assets/step_rate_test).
+pub let CHOSEN = Rate(step_hz = 240, sub_steps = 8)
+
+// The rates the choice is made among: the coarse one the world began at, and the finer ones that may hold the gates.
+pub let CANDIDATES: [4]Rate = [
+    CONTROL,
+    Rate(step_hz = 120, sub_steps = 4),
+    Rate(step_hz = 240, sub_steps = 4),
+    CHOSEN,
+]

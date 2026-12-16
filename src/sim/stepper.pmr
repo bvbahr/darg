@@ -1,35 +1,64 @@
 // Turns frame time into whole fixed steps. The only place frame durations meet the simulation, and what it
 // hands the simulation is a count of steps, never a duration.
+//
+// Time is counted in whole ticks of the clock, so that the count of steps over any run of frames is exact: no float sum
+// lands a hair either side of a step's boundary. The carried time is kept in units of 1 / (step_hz x tick_hz) seconds, in
+// which a tick is `step_hz` units and a step is `tick_hz`: a frame adds its ticks' units and the whole steps in the
+// carried units are the steps to run, the rest is carried.
 
-// The most steps one frame runs. A frame that took longer (a stall, a debugger) drops the rest of its time
-// instead of spiralling into ever longer frames.
-pub let MAX_STEPS_PER_FRAME = 8
+// The real clock's tick: a nanosecond.
+pub let CLOCK_HZ = 1000000000
+
+// The most time one frame may catch up, as a ratio so that it does not shrink as the step rate grows: 8 steps of a
+// 60 Hz step, which at 240 Hz is exactly 32. A frame that took longer (a stall, a debugger) drops the whole steps it
+// could not run instead of spiralling into ever longer frames.
+let BUDGET_STEPS_AT_REFERENCE = 8
+let BUDGET_REFERENCE_HZ       = 60
+
+// The steps a frame may run at `step_hz`: zero below 8 Hz, where one step is longer than the budget.
+pub fn budget(step_hz: int) -> int {
+    return (BUDGET_STEPS_AT_REFERENCE * step_hz) / BUDGET_REFERENCE_HZ
+}
 
 pub struct Stepper {
-    step_seconds: f64,
-    pending:      f64,
+    step_hz: int,
+    tick_hz: int,
+    budget:  int,
+    pending: int,   // the carried time, in units of 1 / (step_hz x tick_hz) seconds: under one step, which is `tick_hz` of them
 }
 
+// A stepper of `step_hz` steps a second fed by the real clock, whose ticks are nanoseconds.
 pub fn Stepper.at(step_hz: int) -> Stepper {
-    return Stepper(step_seconds = 1.0 / f64(step_hz), pending = 0.0)
+    return Stepper.on(step_hz, CLOCK_HZ)
 }
 
-// Takes a frame's duration and returns how many steps to run for it.
+// A stepper fed by a clock of `tick_hz` ticks a second, for a scripted clock whose frames are whole ticks.
+pub fn Stepper.on(step_hz: int, tick_hz: int) -> Stepper {
+    return Stepper(step_hz = step_hz, tick_hz = tick_hz, budget = budget(step_hz), pending = 0)
+}
+
+// Takes a frame of `ticks` clock ticks and returns how many steps to run for it: the whole steps the carried time and the
+// frame hold, at most the budget's. What a frame over the budget could not run is dropped as whole steps, and the
+// remainder under one step is kept.
+pub fn advance_ticks(stepper: *mut Stepper, ticks: int) -> int {
+    set stepper.pending += max(ticks, 0) * stepper.step_hz
+    let whole = stepper.pending / stepper.tick_hz
+    set stepper.pending -= whole * stepper.tick_hz
+    return min(whole, stepper.budget)
+}
+
+// The same for a frame of `frame_seconds`, which the clock's ticks are the nearest whole number of.
 pub fn advance(stepper: *mut Stepper, frame_seconds: f64) -> int {
-    set stepper.pending += frame_seconds
-    let mut steps = 0
-    while stepper.pending >= stepper.step_seconds and steps < MAX_STEPS_PER_FRAME {
-        set stepper.pending -= stepper.step_seconds
-        set steps += 1
-    }
-    if stepper.pending >= stepper.step_seconds {
-        set stepper.pending = 0.0
-    }
-    return steps
+    return advance_ticks(mut stepper, int((frame_seconds * f64(stepper.tick_hz)) + 0.5))
+}
+
+// The time carried to the next frame, in seconds: from nothing to under one step.
+pub fn remainder(stepper: *Stepper) -> f64 {
+    return f64(stepper.pending) / f64(stepper.step_hz * stepper.tick_hz)
 }
 
 // How far the frame sits from the last step towards the next, from 0 up to 1: the weight for blending a
 // pose's previous and current values.
 pub fn alpha(stepper: *Stepper) -> f32 {
-    return f32(stepper.pending / stepper.step_seconds)
+    return f32(f64(stepper.pending) / f64(stepper.tick_hz))
 }

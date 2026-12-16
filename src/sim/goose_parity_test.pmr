@@ -187,7 +187,7 @@ import "sim/workers_fixture"
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
     #alloc bump_fixture::takes_a_ridge_at_a_walk(vehicle, scenario_fixture::Mode.Record)
-    #alloc bump_fixture::meets_its_stop_at_speed(vehicle, scenario_fixture::Mode.Record)
+    #alloc bump_fixture::meets_its_stop_at_speed(vehicle, scenario_fixture::Mode.Record, scenario_fixture::Config.standard())
     #alloc bump_fixture::crosses_two_diagonal_steps(vehicle, scenario_fixture::Mode.Record)
 }
 
