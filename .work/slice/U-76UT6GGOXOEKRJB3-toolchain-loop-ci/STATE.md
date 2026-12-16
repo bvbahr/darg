@@ -30,6 +30,7 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Toolchain pin: the compiler is the `toolchain/goose` submodule at b5b45a59e3d06d27eb496a5c4cc8bcf710f7aac6 (upstream master at the time); `mise run toolchain` builds it into `/scratch/agent2/darg/goose-<commit>` and refuses a checkout that is not the recorded commit. Packages are pinned by full commit in the root files' import lines: physics 805ad8698593e2f7fb05d7b3f62d8cf75b6e435f, gfx 73c712244c647d399330fbb774eab91db96da8af (what the compiler's blessed `v5` tag peels to, from `git ls-remote https://github.com/aardappel/goose_gfx`). The compiler is built with no builtin packages, so nothing but these lines decides which packages are used.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -38,7 +39,9 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the Goose compiler is pinned as a git submodule (toolchain/goose) and built without builtin packages by a mise task into a commit-keyed directory under /scratch/$USER/darg, and each package is pinned by full commit hash in the root files' `import name from "...@<commit>"` lines (never a tag). A submodule makes the pin git's own, verifiable fact with no second file to drift; leaving GOOSE_BUILTIN_LIBS off keeps the pins in darg's source, where `mise run pins` can compare them, instead of in src/blessed.txt where a tag can move.
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 toolchain pinned and built; first `goose run` of a package fetches it into GOOSE_HOME under /scratch

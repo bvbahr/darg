@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+[tools]
+# The compiler is built with cmake from the pinned submodule (toolchain/goose); no C++ toolchain is pinned
+# here, the host's compiler builds it, as Goose's own CI does.
+cmake = "3.31.6"
+# Licence and copyright lint, run by `mise run check` and in CI.
+"pipx:reuse" = "6.3.0"
+# Installs the pipx tool above.
+uv = "0.13.6"
+
+[env]
+# Every build artefact and cache lives under DARG_BUILD, never in the checkout: /scratch/$USER/darg on a host
+# with a scratch volume, and CI points it at a runner-writable path.
+DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg') }}"
+# What one checkout builds, keyed by its path so checkouts sharing DARG_BUILD never replace each other's binary.
+DARG_OUT = "{{ env.DARG_BUILD }}/out/{{ config_root | hash(len=12) }}"
+# The compiler builds are keyed by the pinned commit, so checkouts at different pins never replace each other.
+GOOSE_REV = "{{ exec(command='git ls-files -s toolchain/goose', cwd=config_root) | split(pat=\" \") | nth(n=1) }}"
+GOOSE_BUILD = "{{ env.DARG_BUILD }}/goose-{{ env.GOOSE_REV }}"
+# The pinned compiler is the only `goose` a task or the hook sees.
+_.path = ["{{ env.GOOSE_BUILD }}"]
+# Fetched packages and their native builds. The packages are keyed by commit and the native builds by
+# compiler, so every checkout shares them safely.
+GOOSE_HOME = "{{ env.DARG_BUILD }}/goose-home"
