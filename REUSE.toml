@@ -4,3 +4,9 @@ version = 1
 path = ["**"]
 SPDX-FileCopyrightText = "Björn Roberg"
 SPDX-License-Identifier = "EUPL-1.2"
+
+# Box3D, the pinned submodule physics/box3d; the licence is the one in its LICENSE.
+[[annotations]]
+path = ["physics/box3d/**"]
+SPDX-FileCopyrightText = "2026 Erin Catto"
+SPDX-License-Identifier = "MIT"

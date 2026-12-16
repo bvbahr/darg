@@ -28,7 +28,7 @@ Out: the wheel seam and scenarios W0 to W12 (W), the course (S3), mass data from
 - The Goose line's W design (U-I4HYVZ3DFSQPMYEO, `dp dig U-I4HYVZ3DFSQPMYEO`) holds what Box3D's solver says about wheel joints; DESIGN.md carries what this proof needs from it.
 
 ## Next
-Initialize: the lead reviews the criteria and DESIGN.md (open there: whether the pinned source arrives as a submodule or a digest-checked fetch; the build itself is Box3D's CMake), then moves the slice to execute and briefs a coder in a worktree.
+Box3D is pinned and builds. Next: the binding module and the proof test (definitions against C, then the car).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -46,3 +46,4 @@ Initialize: the lead reviews the criteria and DESIGN.md (open there: whether the
 - 2026-12-16 criteria and DESIGN.md written from D-75UCGDI4NJ6HMGKU, pomar's FFI spec and the Goose line's W design
 - 2026-12-16 carry-over review: Box3D built by its own CMake for parity (-ffp-contract=off), archive linked by path; proof measures travel, runs with sleep off, round-trips definitions through C
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 Box3D arrives as a git submodule at physics/box3d, pinned to f555ee42 (the commit hash is the digest; a fetch script would add a second integrity mechanism for no gain, and a submodule is the form Goose vendors it in). Built by physics/CMakeLists.txt, which pulls Box3D's CMake in as a subdirectory as goose_physics does (single precision, static, EXCLUDE_FROM_ALL), driven by physics/box3d.sh into /scratch; -ffp-contract=off is in all 50 compile commands. MIT annotated in REUSE.toml with LICENSES/MIT.txt; `reuse lint` needs `--include-submodules` to see it
