@@ -1,3 +1,0 @@
-[submodule "toolchain/goose"]
-	path = toolchain/goose
-	url = https://github.com/aardappel/goose.git

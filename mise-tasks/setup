@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
-#MISE description="Install the pinned tools, fetch the Goose submodule and enable the pre-commit hook"
+#MISE description="Install the pinned tools and enable the pre-commit hook"
 set -euo pipefail
 shopt -s inherit_errexit
 
 mise install
-git submodule update --init
 git config core.hooksPath .githooks
 
-# The windowed entry point builds SDL, which needs these; the headless tests and the checks do not.
+# A windowed build of SDL needs these; headless runs and the checks do not.
 mapfile -t wanted < <(grep -v '^#' toolchain/apt-packages.txt)
 missing=()
 for package in "${wanted[@]}"; do
     dpkg -s "$package" > /dev/null 2>&1 || missing+=("$package")
 done
 if ((${#missing[@]})); then
-    echo "The windowed entry point needs system packages that are missing; setup does not use sudo, so run:"
+    echo "A windowed build needs system packages that are missing; setup does not use sudo, so run:"
     echo "  sudo apt install ${missing[*]}"
 fi

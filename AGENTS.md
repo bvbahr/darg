@@ -17,14 +17,14 @@ Commit often and coherently, each commit describing the final state of the chang
 
 ## Checks
 
-`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. CI runs the same `mise run check`, the tests and the windowed build on every pull request; it cannot run `dp check`, as dev-proc is not on GitHub's runners. Fix what a check reports instead of bypassing it.
+`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. Until the C3 toolchain exists, `mise run check` holds only the licence lint and the vehicle-sources test, and no CI job runs; the C3 job comes with the C3 toolchain slice and cannot run `dp check`, as dev-proc is not on GitHub's runners. Fix what a check reports instead of bypassing it.
 
 ## Where things live
 
 - Build output and caches go under `/scratch/$USER/darg` (`DARG_BUILD`), never in the checkout, `/tmp` or `/home`. Scratch for a task goes under `/scratch/$USER/darg/<task>`.
-- Tasks run through `mise`; `mise x -- <command>` loads the checkout's environment, including the pinned `goose` on `PATH`.
+- Tasks run through `mise`; `mise x -- <command>` loads the checkout's environment.
 - The simulation never reads a device, a window or the frame clock; input reaches it only as `command::Command` (D-F3G7J4PTL2L7V7IN). New code on either side of that line keeps it there.
 
-## Bumping Goose
+## Pins and bumps
 
-A bump of the compiler submodule or a package pin is a change of its own, never folded into feature work, and is made with the suite green (D-23IZ7YJAH4XQ4H5O). Pin a package by its full commit hash, never a tag; `mise run pins` refuses anything else.
+A bump of the C3 compiler or of a vendor binding is a change of its own, never folded into feature work, and is made with the suite green; D-73CFM6YJXEGNM6FO holds how each is pinned.

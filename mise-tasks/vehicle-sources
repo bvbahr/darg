@@ -14,8 +14,8 @@ and never half of one. A replaced version is kept, as a reader may be part way t
 (`mise run vehicle-sources-prune`) removes the versions no entry links to, and must not run while a
 game or a test reads the cache.
 
-It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
-is built on one release, so a skelly commit whose release pin names another release than darg's is
+It is a script of its own, not part of the game, so the game's language needs no hashing, gunzip or
+network. skelly's content is built on one release, so a skelly commit whose release pin names another release than darg's is
 refused before anything else is fetched (D-VI6GHHVTED4CSCEW).
 
 For the task's own test: DARG_VEHICLE_SOURCES names another pin file, DARG_VEHICLE_SOURCES_HOLD a number

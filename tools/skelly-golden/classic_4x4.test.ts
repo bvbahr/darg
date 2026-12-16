@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// Produces src/tests/fixtures/classic_4x4_golden.json: the classic 4x4 assembled by skelly's own code at
-// the pinned commit, so darg's port of the rule is tested against the original rather than against itself.
+// Produces the classic 4x4 golden fixture (on main as src/tests/fixtures/classic_4x4_golden.json): the
+// classic 4x4 assembled by skelly's own code at the pinned commit, so darg's port of the rule is tested
+// against the original rather than against itself.
 // Run it again only when toolchain/vehicle-sources.json moves the skelly pin, then set the fixture's
 // `produced.skelly_commit` to the new commit:
 //

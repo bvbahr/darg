@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Blocks a commit that fails any check. Enabled per clone by `mise run setup`.
-# dp check is local-only: dev-proc is not on GitHub's runners, so CI runs `mise run check` alone.
+# dp check is local-only: dev-proc is not on GitHub's runners, so a CI job can run `mise run check` alone.
 set -euo pipefail
 shopt -s inherit_errexit
 
 # Git exports the repository it is committing to, and the checks run git in other repositories (the
-# compiler submodule, the fetched packages, the sibling repos decisions cite), which these would point
-# back at this one. Both find this repository again from the working directory. GIT_INDEX_FILE names
-# what is being committed, which is not always the index, so it stays for the commands that read that.
+# sibling repos decisions cite), which these would point back at this one. Both find this repository
+# again from the working directory. GIT_INDEX_FILE names what is being committed, which is not always
+# the index, so it stays for the commands that read that.
 unset GIT_DIR GIT_WORK_TREE
 staged_index=${GIT_INDEX_FILE:-}
 unset GIT_INDEX_FILE
@@ -15,24 +15,16 @@ in_commit() {
     if [[ -n $staged_index ]]; then GIT_INDEX_FILE=$staged_index "$@"; else "$@"; fi
 }
 
-# The environment and the compiler come from the checkout, not the copy below (mise trusts only the
-# checkout's configuration), so what sets them up must be what is being committed: an unstaged edit
-# to mise.toml could drop an entry point from the checks, or select another compiler.
-bootstrap=(mise.toml mise-tasks/toolchain)
-if ! in_commit git diff --quiet -- "${bootstrap[@]}"; then
-    echo "pre-commit: ${bootstrap[*]} differ from what is being committed; stage or drop those changes" >&2
-    exit 1
-fi
-committed_rev=$(in_commit git ls-files --stage -- toolchain/goose | cut -d' ' -f2)
-selected_rev=$(mise x -- printenv GOOSE_REV)
-if [[ $selected_rev != "$committed_rev" ]]; then
-    echo "pre-commit: the compiler selected is $selected_rev, but the commit pins ${committed_rev:-none}" >&2
+# The environment comes from the checkout, not the copy below (mise trusts only the checkout's
+# configuration), so what sets it up must be what is being committed: an unstaged edit to mise.toml
+# could change what the checks see.
+if ! in_commit git diff --quiet -- mise.toml; then
+    echo "pre-commit: mise.toml differs from what is being committed; stage or drop those changes" >&2
     exit 1
 fi
 
 # The checks run on a copy of what is being committed, so an unstaged edit can neither hide a broken
 # staged file nor break a good one. The copy is rewritten in place each time, keyed by checkout.
-mise run toolchain
 snapshot=$(mise x -- printenv DARG_OUT)/staged
 rm -rf "$snapshot"
 in_commit git checkout-index --all --prefix="$snapshot/"

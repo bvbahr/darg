@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Typecheck every entry point, check formatting, licences and pins; what a pull request must pass"
-#MISE depends=["toolchain"]
+#MISE description="Lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -8,13 +7,6 @@ shopt -s inherit_errexit
 # so the other checks are this task's siblings, not whatever task the current directory's mise finds.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
-# Each entry point is typechecked on its own, as that is how Goose checks.
-for entry in $DARG_ENTRY_POINTS; do
-    goose check "$entry"
-done
-goose format --check src
 reuse lint --quiet
-"$tasks/pins"
-"$tasks/pins-test"
-"$tasks/boundary"
 "$tasks/vehicle-sources-test"
+# The C3 line's typecheck, format and test checks run here.

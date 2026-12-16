@@ -19,13 +19,13 @@ darg adopts five of its siblings' pillars. Each states why and cues the file tha
 
 A designer's number that sits in code is a number only a programmer can change, and an agent that finds one copies the habit. So tuning lives in validated JSON, loaded at start. A literal is fine only for an impossibility, a unit conversion or a mechanism limit, as a named constant.
 
-Bad content is an error at load, and never a silent fallback: a fallback hides a mistake as a game that merely feels wrong, and agents copy the fallbacks they find. See `src/content.goose`, which names the offending key and refuses the whole file, and `src/tests/tuning_tests.goose`, which holds each refusal.
+Bad content is an error at load, and never a silent fallback: a fallback hides a mistake as a game that merely feels wrong, and agents copy the fallbacks they find. The loader names the offending key and refuses the whole file, and a test holds each refusal.
 
 ## Zero drift
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: the package pins are declared in each entry point because Goose has no shared declaration, and `mise-tasks/pins` fails when the copies differ or when the fetched package is not the pinned commit.
+The same goes for facts: a pin has one declaration, and a check fails when a copy differs from it or when the fetched package is not the pinned commit (D-73CFM6YJXEGNM6FO).
 
 ## A maintainable design over short-term churn
 
@@ -33,8 +33,8 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `mise-tasks/check` typechecks every entry point, checks the formatting, lints the licences and checks the pins; `.githooks/pre-commit` blocks a commit that fails it, and `.github/workflows/ci.yml` blocks a pull request.
+A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by the CI job the C3 line adds.
 
 ## Typed moddability: a mod states only what it changes
 
-A mod that restates content to change part of it freezes the base as of its writing, so a later change to the base is lost without an error. Content is therefore typed and loaded whole, with every key known, so an override can later name only the keys it changes and clash loudly on the rest. See `src/content.goose` and the documents' own modules, such as `src/tuning.goose`. No mod mechanism exists yet; typed partial overrides arrive with the drivable vehicle, on this loader.
+A mod that restates content to change part of it freezes the base as of its writing, so a later change to the base is lost without an error. Content is therefore typed and loaded whole, with every key known, so an override can later name only the keys it changes and clash loudly on the rest. No mod mechanism exists yet; typed partial overrides arrive with the drivable vehicle, on the content loader.

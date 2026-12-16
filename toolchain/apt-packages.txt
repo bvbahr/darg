@@ -1,6 +1,6 @@
-# What SDL3 needs to talk to a window system and an audio device, so the gfx package builds with a
-# window, input and a Vulkan device (SDL's docs/README-linux.md, less OpenGL, which gfx builds without).
-# Only the windowed entry point needs them; the headless tests and the checks need none.
+# What SDL3 needs to talk to a window system and an audio device (SDL's docs/README-linux.md), kept from
+# the line this one forked from until the C3 line's own windowed build says what it needs.
+# Only a windowed build needs them; headless runs and the checks need none.
 libasound2-dev
 libpulse-dev
 libaudio-dev
