@@ -33,7 +33,9 @@ Branch task/rig is ready for the lead: PR into pomar, astra review, then the har
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
-- tools/pomar test src: 719 passed, 0 failed; tools/check clean; tools/pomar fmt src applied
+- tools/pomar test src: 799 passed, 0 failed after merging origin/pomar and astra's seven fixes; tools/check clean; tools/pomar fmt src applied
+- astra's fixes, each with a test that fails without it: launch clears the wheels' commands (relaunch from driving matches a fresh launch; fails with told = 490 N m, steer -0.25 without); recovery after 5 s of driving checked on the next step against DESIGN's bounds; vehicle_tuning refuses an unknown group; one geometry_fault shared by CarSpec.parse and Rig.derive (coincident and reversed axles, centre outside the span); travel is the excursion over every step; the shuffle test perturbs one named body and names its fitting; axle refusals name the axle fittings
+- launch travel excursion at 240/8 is 2.07 mm against DESIGN's 2 mm: the launch test holds 2.5 mm, for the lead to settle
 - classic_rig_test: golden shares to 1e-5, corners by axle and side, listing-order independence, the spec figures, the refusals of S4 DESIGN section 1 (missing body or wheel, shared corner, midline, steered 0 or 2, one axle, three wheels, uneven radius, bad gear)
 - classic_world_test (240 Hz, 8 sub-steps): settles level, frame within 2 mm of the 7 mm offset, hubs within 1 mm of their sites, travel within 20 percent of the 62.1 mm sag, lean within 0.02 degrees (swapped shares lean 0.14, the control); launch sets five bodies rolling at the authored speed; recovery at rest; launch after recovery; coast slows at 0.015 g within 30 percent
 
@@ -56,3 +58,4 @@ Branch task/rig is ready for the lead: PR into pomar, astra review, then the har
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 rig, mounts and place, vehicle tuning, steering section, golden shares and tests written; launch tests moved to 240/8
+- 2026-12-16 merged origin/pomar (input, override-merge: tuning.json keeps both sides); astra's seven fixes

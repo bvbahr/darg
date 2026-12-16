@@ -59,3 +59,8 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"steering\"", "\"steer\"") == "vehicle_tuning: steering is missing")
 }
+
+#alloc fn test_a_group_it_does_not_know_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"steering\":", "\"aero\": {\"cites\": \"x\"}, \"steering\":") == "vehicle_tuning: aero is not a key this document has")
+}

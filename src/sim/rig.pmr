@@ -37,11 +37,14 @@ pub error SharedCorner { first: Str, second: Str }
 // A wheel on the car's midline, which has no side.
 pub error OnMidline { fitting: Str }
 
-// Of the axles with wheels, `steered` are steered, and the front is the one that is.
-pub error NotOneSteered { steered: int }
+// Of the axles with wheels, `axles` named, those named `steered` are steered, and the front is the one that is.
+pub error NotOneSteered { steered: Str, axles: Str }
 
-// The wheels are not on two axles.
-pub error NotTwoAxles { axles: int }
+// The wheels are on `count` axles, those named `axles`, not two.
+pub error NotTwoAxles { count: int, axles: Str }
+
+// The car's geometry is not one a car has: `section` of the spec must `need`, as a parsed spec must (content/car_spec).
+pub error NotACar { section: Str, need: Str }
 
 // An axle that has other than two wheels.
 pub error NotTwoWheels { axle: Str, wheels: int }
@@ -55,7 +58,7 @@ pub error NoGear { gear: int, gears: int }
 // A wheel that the engine's constant torque would not reach as the others'.
 pub error UnevenDrive { fitting: Str }
 
-pub error Refused = NoBody | NoWheel | SharedCorner | OnMidline | NotOneSteered | NotTwoAxles | NotTwoWheels | Uneven | NoGear | UnevenDrive
+pub error Refused = NoBody | NoWheel | SharedCorner | OnMidline | NotOneSteered | NotTwoAxles | NotACar | NotTwoWheels | Uneven | NoGear | UnevenDrive
 
 pub #impl(core::fmt) fn format(err: NoBody, w: *mut string::Writer) {
     write(mut w, "the road wheel ${err.fitting} has no body in the assembly")
@@ -74,11 +77,15 @@ pub #impl(core::fmt) fn format(err: OnMidline, w: *mut string::Writer) {
 }
 
 pub #impl(core::fmt) fn format(err: NotOneSteered, w: *mut string::Writer) {
-    write(mut w, "${err.steered} of the axles with road wheels are steered, and the front is the one that is: it must be exactly one")
+    write(mut w, "the steered axles are ${err.steered} of the axles with road wheels, ${err.axles}, and the front is the one that is steered: it must be exactly one")
 }
 
 pub #impl(core::fmt) fn format(err: NotTwoAxles, w: *mut string::Writer) {
-    write(mut w, "the road wheels are on ${err.axles} axles, not two")
+    write(mut w, "the road wheels are on ${err.count} axles (${err.axles}), not two")
+}
+
+pub #impl(core::fmt) fn format(err: NotACar, w: *mut string::Writer) {
+    write(mut w, "the car's ${err.section} must ${err.need}")
 }
 
 pub #impl(core::fmt) fn format(err: NotTwoWheels, w: *mut string::Writer) {
@@ -170,6 +177,9 @@ pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, asse
             cites                     = fmt(mut allocator, "${source}: the engine's peak torque through the gearbox, the final drive and the transfer case's split; ${tuned.reference_drive.cites}"),
         ),
     )
+    if let fault = car_spec::geometry_fault(&spec) {
+        return NotACar(section = fault.section, need = fault.need)
+    }
     let mounts = [
         mount_of(places[0], shares[0]),
         mount_of(places[1], shares[1]),
@@ -203,7 +213,7 @@ fn seats_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, assembled:
 fn corners_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, seats: Array[Seat]) -> [car::WHEELS]Seat | Refused {
     let axles = axles_with_wheels(mut allocator, seats)
     if axles.len() != AXLES {
-        return NotTwoAxles(axles = axles.len())
+        return NotTwoAxles(count = axles.len(), axles = names_of(mut allocator, typed, axles))
     }
     for axle in axles {
         let count = seats.count_where({ seat => seat.wheel.axle == axle })
@@ -246,9 +256,21 @@ fn steered_axle(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, axles:
         }
     }
     if steered.len() != 1 {
-        return NotOneSteered(steered = steered.len())
+        return NotOneSteered(steered = names_of(mut allocator, typed, steered), axles = names_of(mut allocator, typed, axles))
     }
     return steered[0]
+}
+
+// The fitting ids of the axles at `indices`, comma-separated, or "none" for no axle.
+fn names_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, indices: Array[int]) -> Str {
+    if indices.len() == 0 {
+        return "none"
+    }
+    let mut names = typed.axles[indices[0]].fitting
+    for i in 1..indices.len() {
+        set names = fmt(mut allocator, "${names}, ${typed.axles[indices[i]].fitting}")
+    }
+    return names
 }
 
 fn place_of(front: bool, left: bool) -> suspension::Place {
@@ -385,8 +407,11 @@ fn mount_of(seat: Seat, share: f32) -> suspension::Mount {
 
 // A car launched at `ground`, which is the ground's point under the chassis' origin, turned by `yaw` (0 heads along +z) and
 // going at `speed` along its heading with every wheel rolling along: the way it starts a drive at a start of the course.
-// It returns where the five bodies stand, which the caller draws from before the first step as it does after.
+// Every wheel is told nothing first, as in a recovery, so that a motor torque, a spin target or a steering target of the drive
+// before does not carry into the new one. It returns where the five bodies stand, which the caller draws from before the
+// first step as it does after.
 pub #alloc fn launch(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32, speed: f32) -> car::Poses {
+    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
     return #alloc car::place(car, chassis_at(car, ground, yaw), frame::heading(yaw) * speed)
 }
 

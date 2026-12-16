@@ -80,6 +80,7 @@ pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> Vehicle
         chassis         = Chassis.read(mut allocator, &mut root) orelse return,
         reference_drive = ReferenceDrive.read(mut allocator, &mut root) orelse return,
     )
+    root.finish()       orelse return
     steering.finish()   orelse return
     suspension.finish() orelse return
     resistance.finish() orelse return

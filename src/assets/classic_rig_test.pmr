@@ -29,6 +29,16 @@ fn copy_bodies(allocator: *mut mem::Allocator, bodies: Array[assembly::RoadWheel
     return bodies.iter().map_into_array(mut allocator, { body => body })
 }
 
+// The assembly's road wheels in an order of their own, none where it was.
+fn shuffled(allocator: *mut mem::Allocator, bodies: Array[assembly::RoadWheel]) -> Array[assembly::RoadWheel] {
+    let mut mixed = copy_bodies(mut allocator, bodies)
+    set mixed[0] = bodies[2]
+    set mixed[1] = bodies[0]
+    set mixed[2] = bodies[3]
+    set mixed[3] = bodies[1]
+    return mixed
+}
+
 fn copy_axles(allocator: *mut mem::Allocator, axles: Array[vehicle::Axle]) -> Array[vehicle::Axle] {
     return axles.iter().map_into_array(mut allocator, { axle => axle })
 }
@@ -107,14 +117,10 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let typed   = reversed(&mut allocator, inputs.typed.wheels)
-    let mut bodies = copy_bodies(&mut allocator, inputs.assembled.wheels)
     // the typed vehicle's wheels in the opposite order, the assembly's in a shuffle of its own
-    set bodies[0] = inputs.assembled.wheels[2]
-    set bodies[1] = inputs.assembled.wheels[0]
-    set bodies[2] = inputs.assembled.wheels[3]
-    set bodies[3] = inputs.assembled.wheels[1]
-    let shuffled  = with_bodies(with_wheels(inputs, typed), bodies)
-    let again     = classic_fixture::derive(&shuffled, &mut allocator) orelse err { panic("${err}") }
+    let bodies = shuffled(&mut allocator, inputs.assembled.wheels)
+    let mixed  = with_bodies(with_wheels(inputs, typed), bodies)
+    let again  = classic_fixture::derive(&mixed, &mut allocator) orelse err { panic("${err}") }
     for place in suspension::PLACES {
         assert(again.fittings[int(place)] == made.fittings[int(place)])
         assert(again.vehicle.mounts[int(place)].hub == made.vehicle.mounts[int(place)].hub)
@@ -216,11 +222,16 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     let mut axles = copy_axles(&mut allocator, inputs.typed.axles)
     set axles[0].steered = false
     let neither          = with_axles(inputs, axles)
-    assert(refusal(&mut allocator, &neither) == fmt(&mut allocator, "0 of the axles with road wheels are steered, and the front is the one that is: it must be exactly one"))
+    let first            = inputs.typed.axles[0].fitting
+    let second           = inputs.typed.axles[1].fitting
+    let rule             = "and the front is the one that is steered: it must be exactly one"
+    let zero             = fmt(&mut allocator, "the steered axles are none of the axles with road wheels, ${first}, ${second}, ${rule}")
+    assert(refusal(&mut allocator, &neither) == zero)
     set axles[0].steered = true
     set axles[1].steered = true
     let both             = with_axles(inputs, axles)
-    assert(refusal(&mut allocator, &both) == fmt(&mut allocator, "2 of the axles with road wheels are steered, and the front is the one that is: it must be exactly one"))
+    let two              = fmt(&mut allocator, "the steered axles are ${first}, ${second} of the axles with road wheels, ${first}, ${second}, ${rule}")
+    assert(refusal(&mut allocator, &both) == two)
 }
 
 #alloc fn test_wheels_on_one_axle_or_three_on_one_are_refused() {
@@ -232,7 +243,8 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     set wheels[3].axle = 0
     set wheels[2].axle = 0
     let one            = with_wheels(inputs, wheels)
-    assert(refusal(&mut allocator, &one) == fmt(&mut allocator, "the road wheels are on 1 axles, not two"))
+    let want_one = fmt(&mut allocator, "the road wheels are on 1 axles (${inputs.typed.axles[0].fitting}), not two")
+    assert(refusal(&mut allocator, &one) == want_one)
     set wheels[2].axle = 1
     let three          = with_wheels(inputs, wheels)
     let want           = fmt(&mut allocator, "the axle ${inputs.typed.axles[0].fitting} has 3 road wheels, not two")
@@ -244,15 +256,50 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     let mut allocator = mut arena.allocator()
     let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
-    let mut bodies = copy_bodies(&mut allocator, inputs.assembled.wheels)
-    // the front right wheel is held against the front left's
+    // the bodies shuffled, so that a join by position would put the larger radius on another wheel than the one named
+    let mut bodies = shuffled(&mut allocator, inputs.assembled.wheels)
     let right = bodies.index_of_where({ body =>
         body.fitting == "front_wheel_near"
     }) orelse panic("the front right wheel is not in the assembly")
     set bodies[right].radius = bodies[right].radius + 0.01
-    let spoiled              = with_bodies(inputs, bodies)
+    // and the typed vehicle's wheels listed the other way round
+    let spoiled = with_bodies(with_wheels(inputs, reversed(&mut allocator, inputs.typed.wheels)), bodies)
     let want = "the road wheel front_wheel_near differs from front_wheel_far in its radius, which the car states once"
     assert(refusal(&mut allocator, &spoiled) == fmt(&mut allocator, want))
+}
+
+// ---- the layout of the car -------------------------------------------------------------------------------------------------
+
+// `inputs` with the axles of the wheels at `front` and `rear` put at the given heights along the car.
+fn with_axles_at(allocator: *mut mem::Allocator, inputs: classic_fixture::RigInputs, front: f32, rear: f32) -> classic_fixture::RigInputs {
+    let mut wheels = copy_wheels(mut allocator, inputs.typed.wheels)
+    for mut wheel in &mut wheels {
+        let on_the_front = inputs.typed.axles[wheel.axle].steered
+        set wheel.at     = vecmath::Vec3(wheel.at.x, wheel.at.y, if on_the_front then front else rear)
+    }
+    return with_wheels(inputs, wheels)
+}
+
+#alloc fn test_axles_at_one_place_or_the_wrong_way_round_are_refused_as_a_parsed_spec_would_be() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched  = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs   = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let want     = "the car's axles must have the front axle ahead of the rear"
+    let together = with_axles_at(&mut allocator, inputs, 1.0, 1.0)
+    assert(refusal(&mut allocator, &together) == fmt(&mut allocator, want))
+    let reversed = with_axles_at(&mut allocator, inputs, -1.2, 1.34)
+    assert(refusal(&mut allocator, &reversed) == fmt(&mut allocator, want))
+}
+
+#alloc fn test_a_chassis_centre_outside_the_span_of_the_axles_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut spoiled = inputs
+    set spoiled.assembled.chassis.centre = vecmath::Vec3(inputs.assembled.chassis.centre.x, inputs.assembled.chassis.centre.y, 2.0)
+    assert(refusal(&mut allocator, &spoiled) == fmt(&mut allocator, "the car's chassis must have its centre of mass between the axles"))
 }
 
 #alloc fn test_a_gear_the_gearbox_does_not_have_is_refused() {
