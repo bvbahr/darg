@@ -38,6 +38,12 @@ fn run() {
                    p.regions.len == 1 && members(turned, p) == "upright rolled swapped ");
     regions_are_closed_slabs("the turned fixture", turned, p);
 
+    var ring = course::Course { .. };
+    harness::check("paving: the ring fixture loads", course_load::read(fixtures::RING_PATH, ring).len == 0);
+    harness::check("paving: the ring fixture paves", paving::pave(ring, p).len == 0);
+    harness::check("paving: the ring's seven tiles are one region", p.regions.len == 1 && p.regions[0].member_count == 7);
+    regions_are_closed_slabs("the ring fixture", ring, p);
+
     var shipped = course::Course { .. };
     harness::check("paving: the shipped course loads", course_load::read(SHIPPED_PATH, shipped).len == 0);
     harness::check("paving: the shipped course paves", paving::pave(shipped, p).len == 0);

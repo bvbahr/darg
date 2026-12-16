@@ -53,6 +53,9 @@ owner's look at the screenshots, then finalize.
   A box is level by whichever of its faces is all at its highest point in the world, wound one way seen from above:
   `src/tests/fixtures/paving/turned.json` paves an upright, a rolled-over and an on-its-side slab as one closed
   region (mutations: only the local +y face, or no rewinding, each fail it).
+  Slabs touching only at a corner on a region's edge get a vertex each there, so no edge carries four walls:
+  `src/tests/fixtures/paving/ring.json` (a 3 by 3 grid without its centre and north-east tile) paves closed
+  (mutations: no split fails its closure; splitting every vertex fails six seam rolls).
 - Seams, a 0.375 m ball at 14 m/s, worst change of clearance after settling; bound 3 mm. Lanes fixture: run-up to dry
   lane 95.3 mm before, 0.18 mm after; run-up to ice lane 95.3 / 0.18; across the four lanes 283 / 0.18; approach to
   kicker toe 0.37 / 0.37. Shipped course: run-up to dry lane 76.3 / 0.18; run-up to ice lane 76.1 / 0.18; across its
@@ -122,3 +125,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Merged main (W slice, goosew shadow job); W's scenario worlds take the course's friction mixing from sim::FRICTION_MIXING; 1065 checks pass, 624 of them W's
 - 2026-12-16 Review finding 1: a course is refused at load past the binding's 255 mesh materials
 - 2026-12-16 Review finding 2: a slab's top is its upper face in the world, however the box is turned
+- 2026-12-16 Review finding 3: slabs touching only at a corner keep their vertices apart there

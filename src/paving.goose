@@ -22,6 +22,8 @@ import vec;
 let SAME_POINT: f32 = 0.0001;
 // No region: the element is built alone.
 let NONE: i64 = -1;
+// No vertex made yet.
+let NO_VERTEX: i32 = -1;
 
 // One region's slices of the paving's lists.
 struct Region {
@@ -215,7 +217,8 @@ fn off_line(from: float3, direction: float3, p: float3) -> f32 {
 
 // Triangulates one region: each slab's top as a fan from its centre over its corners and every
 // corner of the others that lies on its edges, so a seam's two sides share their vertices; the same
-// at its bottom; and walls under the edges no other slab shares.
+// at its bottom; and walls under the edges no other slab shares. Slabs that only touch at a corner
+// keep their own vertices there.
 fn add_region(p: Paving&, members: const Slab[:]) {
     var region = Region { first_member: p.members.len, member_count: members.len, first_vertex: p.vertices.len,
                           vertex_count: 0, first_triangle: p.triangles.len, triangle_count: 0 };
@@ -243,6 +246,10 @@ fn add_region(p: Paving&, members: const Slab[:]) {
         }
     }
     starts.push(outline.len);
+    keep_pinches_apart(p, region, outline, starts);
+    // Each outline vertex's own vertex at the bottom, made when first needed.
+    var below: i32[>..] = [];
+    below.resize(region.vertex_count, NO_VERTEX);
     for m in members.len {
         let s = members[m];
         let material = s.material;
@@ -255,8 +262,8 @@ fn add_region(p: Paving&, members: const Slab[:]) {
             let a = ring[k];
             let b = ring[(k + 1) % ring.len];
             triangle(p, region, int3 { top, a, b }, frame::UP, material);
-            let a_low = vertex(p, region, at_height(region_vertices(p, region)[a], s.bottom));
-            let b_low = vertex(p, region, at_height(region_vertices(p, region)[b], s.bottom));
+            let a_low = under(p, region, below, a, s.bottom);
+            let b_low = under(p, region, below, b, s.bottom);
             triangle(p, region, int3 { bottom, a_low, b_low }, -frame::UP, material);
             guard !shared(outline, starts, m, a, b) else { continue; }
             let middle = (region_vertices(p, region)[a] + region_vertices(p, region)[b]) / 2.0;
@@ -266,6 +273,62 @@ fn add_region(p: Paving&, members: const Slab[:]) {
         }
     }
     p.regions.push(region);
+}
+
+// Two slabs that touch only at a corner on the region's edge, as two tiles do diagonally beside a
+// gap, would carry both their walls down that corner: an edge of four triangles, which is no closed
+// solid. Round each outline vertex, the slabs joined by seams through it share it, and every other
+// such group gets a copy of its own at the same point.
+fn keep_pinches_apart(p: Paving&, region: Region&, outline: i32[>..]&, starts: const i64[:]) {
+    for v in region.vertex_count as i32 {
+        var around: i64[>..] = [];
+        for m in starts.len - 1 {
+            var passes = false;
+            for k in starts[m]..starts[m + 1] { passes = passes || outline[k] == v; }
+            if passes { around.push(m); }
+        }
+        var parent: i64[>..] = [];
+        for i in around.len { parent.push(i); }
+        for i in around.len {
+            for j in i + 1..around.len {
+                guard seam_through(outline, starts, around[i], around[j], v) else { continue; }
+                let ri = root(parent, i);
+                let rj = root(parent, j);
+                parent[max(ri, rj)] = min(ri, rj);
+            }
+        }
+        for i in around.len {
+            guard root(parent, i) == i && i > 0 else { continue; }
+            let copy = fresh(p, region, region_vertices(p, region)[v]);
+            for j in around.len {
+                guard root(parent, j) == i else { continue; }
+                for k in starts[around[j]]..starts[around[j] + 1] {
+                    if outline[k] == v { outline[k] = copy; }
+                }
+            }
+        }
+    }
+}
+
+// Slabs `m` and `n` share a seam that ends at vertex `v`.
+fn seam_through(outline: const i32[:], starts: const i64[:], m: i64, n: i64, v: i32) -> bool {
+    let ring = outline[starts[m]..starts[m + 1]];
+    let other = outline[starts[n]..starts[n + 1]];
+    for k in ring.len {
+        let a = ring[k];
+        let b = ring[(k + 1) % ring.len];
+        guard a == v || b == v else { continue; }
+        for l in other.len {
+            if other[l] == b && other[(l + 1) % other.len] == a { return true; }
+        }
+    }
+    return false;
+}
+
+// Outline vertex `v`'s vertex at height `y`, below it, the same for every slab that shares `v`.
+fn under(p: Paving&, region: Region&, below: i32[>..]&, v: i32, y: f32) -> i32 {
+    if below[v] == NO_VERTEX { below[v] = fresh(p, region, at_height(region_vertices(p, region)[v], y)); }
+    return below[v];
 }
 
 // The nearest corner of the region's slabs on the edge `from` to `to` past `t` (in units of the
@@ -310,6 +373,11 @@ fn vertex(p: Paving&, region: Region&, q: float3) -> i32 {
     for i in region.vertex_count {
         if length(p.vertices[region.first_vertex + i] - q) <= SAME_POINT { return i as i32; }
     }
+    return fresh(p, region, q);
+}
+
+// A new vertex of the region at `q`, apart from any already there.
+fn fresh(p: Paving&, region: Region&, q: float3) -> i32 {
     p.vertices.push(q);
     region.vertex_count++;
     return (region.vertex_count - 1) as i32;
