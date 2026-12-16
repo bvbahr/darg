@@ -5,11 +5,11 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - pomar v0.1.0 is pinned in one file (tag, commit b5e8c70 and the sha256 of the linux-x64 release tarball), fetched and verified into a cache outside the repo, and a clean checkout builds darg on this host and on GitHub's Ubuntu runner, with build output under /scratch/$USER/darg locally and runner-writable paths in CI
+  - pomar v0.1.0 is pinned in one file (tag, commit b5e8c70 and the sha256 of the linux-x64 release tarball), fetched and verified into a cache outside the repo, and a clean checkout builds darg on this host and on GitHub's Ubuntu runner, with the runner image, system packages (SDL3 and GL included) and configure flags locked in the repo, and build output under /scratch/$USER/darg locally and runner-writable paths in CI
   - A fixed-step simulation moves a stand-in primitive and takes input only as commands; keyboard and gamepad become commands on the input side, and a check fails the build when a simulation module imports a device, window, render or clock module
   - '`pomar test .` steps the simulation with no window, no GPU and no input, and runs in CI with no display'
-  - A pre-commit hook blocks on `pomar check . --deny-warnings`, `pomar fmt . --check`, reuse lint and dp check; a pomar CI job of its own runs them and `pomar test .` on every pull request into pomar, and this slice's pull request shows it green
-  - After the renderer spike (U-N7KCLZ2K4L2NWWTC) has shown SDL3 and GL working, running darg opens a window that draws the primitive interpolated between steps through the shared transform, render and camera contract, driven from keyboard and gamepad
+  - A pre-commit hook blocks on `pomar check . --deny-warnings`, `pomar fmt . --check`, reuse lint and dp check; a pomar job of its own in GitHub Actions runs them, `pomar test .` and `pomar build .` of the graphical program on every pull request into pomar, with dp's cross-repo refs mapped on the runner, and this slice's pull request shows it green
+  - On SDL3 3.2.10 or later and OpenGL 3.3 core or later, as the renderer spike (U-N7KCLZ2K4L2NWWTC) proved them, running darg opens a window that draws the primitive interpolated between steps through the shared transform, render and camera contract, driven from keyboard and gamepad
   - PILLARS.md states the five adopted pillars, each with its reason and the file that enforces it; README.md says how to build, test and run; AGENTS.md says how agents work here
   - The pull request into pomar is merged after an astra review, and a learning records the slice's evidence on toolchain, development friction, FFI, correctness and performance, separating pomar from its libraries
 ---
@@ -26,7 +26,7 @@ Out: Box3D (slice U-EYDT2WWLGYPPFMZW), the course, the vehicle, tuning reload (S
 ## Context & constraints
 - Adapted from the Goose line's S1 (U-76UT6GGOXOEKRJB3, retired here; `dp dig U-76UT6GGOXOEKRJB3`). DESIGN.md has what carries over and what changes.
 - Binding: D-DZYKDUKDU4SMWJHG (pin, Linux, PRs into pomar, a pomar CI job of its own), D-F3G7J4PTL2L7V7IN (fixed step, command boundary), D-VYHUNOROGJHUMLAJ (the five pillars, checks gate every commit), D-JO7PNQYUUANSDMVD (EUPL-1.2, REUSE).
-- The window step waits on the renderer spike, task U-N7KCLZ2K4L2NWWTC; everything before it does not.
+- The renderer spike, task U-N7KCLZ2K4L2NWWTC, drew with SDL3 3.2.10 and Mesa (branch spike/sdl3-gl); the window step follows its program and findings (DESIGN.md), and its finalize is the spike's own.
 - The repo holds only AGENTS.md, REUSE.toml, LICENSES/ and .gitignore outside `.work/`; there is no code and no CI on this branch yet.
 - pomar source to read: ~/devel/pomarlang at tag v0.1.0 (README.md, doc/guide.md, doc/std.md, AGENTS.md).
 
@@ -47,3 +47,4 @@ Initialize: the lead reviews the criteria and DESIGN.md, then moves the slice to
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S1 (U-76UT6GGOXOEKRJB3) and adapted to pomar
+- 2026-12-16 carry-over review and spike results: CI builds the graphical program, locks runner image, packages and configure flags, and maps dp's cross-repo refs; window step pinned to SDL3 >= 3.2.10 as the spike proved
