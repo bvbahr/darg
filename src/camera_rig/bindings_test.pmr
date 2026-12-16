@@ -2,31 +2,6 @@ import "content/tuning"
 
 let INPUT = tuning::Input(stick_deadzone = 0.2)
 
-fn Readings.idle() -> Readings {
-    return Readings(
-        forward        = false,
-        back           = false,
-        left           = false,
-        right          = false,
-        rise           = false,
-        sink           = false,
-        fast           = false,
-        move_x         = 0.0,
-        move_y         = 0.0,
-        look_x         = 0.0,
-        look_y         = 0.0,
-        rise_trigger   = 0.0,
-        sink_trigger   = 0.0,
-        mouse_dx       = 0.0,
-        mouse_dy       = 0.0,
-        wheel          = 0,
-        home           = false,
-        previous_start = false,
-        next_start     = false,
-        follow         = false,
-    )
-}
-
 #alloc fn test_nothing_held_is_no_command() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(to_command(Readings.idle(), INPUT, tuned(&mut arena), 0.016) == IDLE)
@@ -108,9 +83,10 @@ fn Readings.idle() -> Readings {
     set readings.home       = true
     set readings.follow     = true
     set readings.next_start = true
+    set readings.switch     = true
     let command             = to_command(readings, INPUT, values, 0.016)
     assert(command.speed_steps == -3)
-    assert(command.fast and command.home)
+    assert(command.fast and command.home and command.switch)
     assert(command.follow == 1)
     assert(command.next_start == 1)
     set readings.next_start     = false

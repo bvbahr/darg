@@ -7,20 +7,21 @@ import "std/math"
 // What the player asked of the camera for one frame. Moves run from -1 to 1; looks are the turn asked for, in
 // radians, already scaled to the device; the steps and the jumps are counts, not holds.
 pub struct Command {
-    pub move_right:   f32,   // -1 left to 1 right
-    pub move_up:      f32,   // -1 down to 1 up
-    pub move_forward: f32,   // -1 back to 1 forward
-    pub look_right:   f32,   // radians to turn right
-    pub look_up:      f32,   // radians to turn up
+    pub move_right:   f32,    // -1 left to 1 right
+    pub move_up:      f32,    // -1 down to 1 up
+    pub move_forward: f32,    // -1 back to 1 forward
+    pub look_right:   f32,    // radians to turn right
+    pub look_up:      f32,    // radians to turn up
     pub fast:         bool,
-    pub speed_steps:  int,   // wheel notches, positive to speed up
+    pub speed_steps:  int,    // wheel notches, positive to speed up
     pub home:         bool,
-    pub next_start:   int,   // -1, 0 or 1: which start to go to, from the one before
-    pub follow:       int,   // -1, 0 or 1: which target to follow, from the one before, none between the last and the first
+    pub next_start:   int,    // -1, 0 or 1: which start to go to, from the one before
+    pub follow:       int,    // -1, 0 or 1: which target to follow, from the one before, none between the last and the first
+    pub switch:       bool,   // between this camera and the one that chases what is driven
 }
 
 pub #impl(op::eq) fn equals(a: Command, b: Command) -> bool {
-    return a.move_right == b.move_right and a.move_up == b.move_up and a.move_forward == b.move_forward and a.look_right == b.look_right and a.look_up == b.look_up and a.fast == b.fast and a.speed_steps == b.speed_steps and a.home == b.home and a.next_start == b.next_start and a.follow == b.follow
+    return a.move_right == b.move_right and a.move_up == b.move_up and a.move_forward == b.move_forward and a.look_right == b.look_right and a.look_up == b.look_up and a.fast == b.fast and a.speed_steps == b.speed_steps and a.home == b.home and a.next_start == b.next_start and a.follow == b.follow and a.switch == b.switch
 }
 
 pub let IDLE = Command(
@@ -34,6 +35,7 @@ pub let IDLE = Command(
     home         = false,
     next_start   = 0,
     follow       = 0,
+    switch       = false,
 )
 
 // Whether the command moves or turns the camera by hand, which takes it off a target it follows.

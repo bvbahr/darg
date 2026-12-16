@@ -26,7 +26,8 @@ pub let VALID = """
     "home": ["Home"],
     "previous_start": ["["],
     "next_start": ["]"],
-    "follow": ["T"]
+    "follow": ["T"],
+    "switch": ["Tab"]
   },
   "gamepad": {
     "move_x": "leftx",
@@ -35,7 +36,11 @@ pub let VALID = """
     "look_y": "righty",
     "rise": "righttrigger",
     "sink": "lefttrigger",
-    "fast": "rightshoulder"
+    "fast": "rightshoulder",
+    "switch": "back"
+  },
+  "mouse": {
+    "look": "right"
   }
 }
 """
@@ -66,6 +71,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(camera.keys.rise.len() == 2)
     assert(camera.keys.sink.len() == 0)
     assert(camera.gamepad.fast == "rightshoulder")
+    assert(camera.keys.switch.len() == 1 and camera.gamepad.switch == "back" and camera.mouse.look == "right")
 }
 
 #alloc fn test_a_pitch_limit_that_leaves_no_up_is_refused() {
@@ -92,5 +98,5 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 #alloc fn test_a_missing_and_an_unknown_action_are_refused_by_name() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"home\": [\"Home\"],", "") == "free_camera: keys.home is missing")
-    assert(refusal(&mut arena, "\"follow\": [\"T\"]", "\"follow\": [\"T\"], \"orbit\": []") == "free_camera: keys.orbit is not a key this document has")
+    assert(refusal(&mut arena, "\"switch\": [\"Tab\"]", "\"switch\": [\"Tab\"], \"orbit\": []") == "free_camera: keys.orbit is not a key this document has")
 }

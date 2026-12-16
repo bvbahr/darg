@@ -29,6 +29,34 @@ pub struct Readings {
     pub previous_start: bool,
     pub next_start:     bool,
     pub follow:         bool,
+    pub switch:         bool,
+}
+
+// The readings of devices that hold nothing and turn nothing.
+pub fn Readings.idle() -> Readings {
+    return Readings(
+        forward        = false,
+        back           = false,
+        left           = false,
+        right          = false,
+        rise           = false,
+        sink           = false,
+        fast           = false,
+        move_x         = 0.0,
+        move_y         = 0.0,
+        look_x         = 0.0,
+        look_y         = 0.0,
+        rise_trigger   = 0.0,
+        sink_trigger   = 0.0,
+        mouse_dx       = 0.0,
+        mouse_dy       = 0.0,
+        wheel          = 0,
+        home           = false,
+        previous_start = false,
+        next_start     = false,
+        follow         = false,
+        switch         = false,
+    )
 }
 
 // The command the devices ask for over `seconds`, both devices summed and each axis held to its range.
@@ -47,5 +75,6 @@ pub fn to_command(readings: Readings, input: tuning::Input, camera: free_camera:
         home         = readings.home,
         next_start   = (if readings.next_start then 1 else 0) - (if readings.previous_start then 1 else 0),
         follow       = if readings.follow then 1 else 0,
+        switch       = readings.switch,
     )
 }
