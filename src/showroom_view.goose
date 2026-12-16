@@ -41,9 +41,11 @@ fn create(sr: Showroom&, l: look::Look, st: stage::Stage, a: assembly::Assembly&
     for f in a.fittings {
         let model = a.models[f.model];
         // A mirrored fitting draws the model's reflected twin, which still faces its normals.
-        add(sr, meshes, if f.mirror { model.twin } else { model.mesh }, render::moved(f.at + lift));
+        add(sr, meshes, corners, if f.mirror { model.twin } else { model.mesh }, render::moved(f.at + lift));
     }
-    for kit in a.stowed { add(sr, meshes, a.models[kit.model].mesh, render::placed(kit.rotation, kit.translation + lift)); }
+    for kit in a.stowed {
+        add(sr, meshes, corners, a.models[kit.model].mesh, render::placed(kit.rotation, kit.translation + lift));
+    }
     sr.orbit = orbit::create(st.orbit, middle(a) + lift);
 }
 
@@ -54,19 +56,23 @@ fn release(sr: Showroom&) {
 }
 
 fn draw(sr: Showroom&) {
-    let size = gfx::screen_size();
     let eye = orbit::eye(sr.orbit);
     // From under the ground's plane the ground would hide the vehicle, so it is left out.
     let first = if dot(eye, frame::UP) > 0.0 { 0 } else { 1 };
-    render::draw(sr.renderer, sr.items[first..sr.items.len], orbit::view_projection(sr.orbit, size.x as f32 / size.y),
-                 eye);
+    render::draw(sr.renderer, sr.items[first..sr.items.len], view_projection(sr), eye);
 }
 
-// Each primitive of `model`, placed by `placement`, in its material's colour.
-fn add(sr: Showroom&, meshes: glb::Meshes&, model: glb::Model, placement: float4x4) {
+// World to clip space through the orbit, for the screen as it is.
+fn view_projection(sr: Showroom&) -> float4x4 {
+    let size = gfx::screen_size();
+    return orbit::view_projection(sr.orbit, size.x as f32 / size.y);
+}
+
+// Each primitive of `model`, placed by `placement`, in its material's colour. `corners` are the library's.
+fn add(sr: Showroom&, meshes: glb::Meshes&, corners: const render::Vertex[:], model: glb::Model, placement: float4x4) {
     for i in model.count {
         let p = meshes.primitives[model.first + i];
-        sr.items.push(render::Item { mesh: render::part(sr.library, p.first, p.count), model: placement,
+        sr.items.push(render::Item { mesh: render::part(sr.library, corners, p.first, p.count), model: placement,
                                      color: p.material.color, see_through: p.material.blend, gridded: false });
     }
 }

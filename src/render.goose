@@ -5,9 +5,11 @@
 // mesh is a physics hull, the same geometry a body collides with, or a model's triangles as read from
 // its file. What to draw and from where is the caller's.
 //
-// Light is added up in linear colour, as glTF's base colours are given, and encoded to sRGB for the
-// screen at the end. The look's colours are picked as they show on screen, so they are sRGB and decoded
-// (`linear`) before they are lit.
+// Light is added up and see-through surfaces blended in linear colour, as glTF's base colours are given,
+// into a half-float target; one last pass encodes it to sRGB on the screen. The screen is gfx's RGBA8
+// texture, which no copy can fill from an sRGB texture, so an sRGB target would be decoded and encoded
+// again on the way; the half-float one keeps the blend's precision until the one encode. The look's
+// colours are picked as they show on screen, so they are sRGB and decoded (`linear`) before they are lit.
 
 namespace render;
 
@@ -23,9 +25,9 @@ import vec;
 struct Vertex { pos: float3, normal: float3 }
 
 // Triangles in a vertex buffer, three corners each, wound counterclockwise seen from outside: the
-// corners `first` to `first + count`. A part of a mesh (`part`) shares its buffer, which is released
-// with the whole.
-struct Mesh { vertices: gfx::Buffer, first: i64, count: i64 }
+// corners `first` to `first + count`, whose mean is `centre`. A part of a mesh (`part`) shares its
+// buffer, which is released with the whole.
+struct Mesh { vertices: gfx::Buffer, first: i64, count: i64, centre: float3 }
 
 struct Item {
     mesh:        Mesh,
@@ -35,7 +37,20 @@ struct Item {
     gridded:     bool,    // drawn with the renderer's grid lines on it
 }
 
-struct Renderer { opaque: gfx::Pipeline, see_through: gfx::Pipeline, light: look::Light, grid: look::Grid }
+struct Renderer {
+    opaque:      gfx::Pipeline,
+    see_through: gfx::Pipeline,
+    encode:      gfx::Pipeline,
+    nearest:     gfx::Sampler,
+    scene:       gfx::Texture,  // the frame in linear colour, at the screen's size
+    depth:       gfx::Texture,
+    size:        int2,          // the targets' size; 0 until the first frame makes them
+    light:       look::Light,
+    grid:        look::Grid,
+}
+
+// The scene target's format: linear colour, blended at half-float precision.
+let SCENE_FORMAT = gfx::RGBA16F;
 
 // The vertex shader's block: std140 lays out two mat4s with no padding.
 struct Placement { model: float4x4, view_projection: float4x4 }
@@ -63,8 +78,8 @@ let VERTEX_SHADER = embed_shader("vert", """
     }
     """);
 
-// Lambert light plus an ambient share tinted by the sky, in linear colour, encoded to sRGB. Grid lines
-// are a pixel wide at any distance, fading out where they would crowd closer than a pixel apart.
+// Lambert light plus an ambient share tinted by the sky, in linear colour. Grid lines are a pixel wide at
+// any distance, fading out where they would crowd closer than a pixel apart.
 let FRAGMENT_SHADER = embed_shader("frag", """
     layout(location = 0) in vec3 v_world;
     layout(location = 1) in vec3 v_normal;
@@ -75,9 +90,6 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         vec4 grid;    // linear rgb the line colour, w the spacing in metres
     };
     layout(location = 0) out vec4 result;
-    vec3 encoded(vec3 c) {
-        return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
-    }
     void main() {
         vec3 base = color.rgb;
         if (grid.w > 0.0) {
@@ -91,23 +103,68 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         vec3 n = normalize(v_normal);
         float direct = max(dot(n, light.xyz), 0.0);
         vec3 ambient = light.w * mix(vec3(1.0), sky.rgb, sky.w);
-        result = vec4(encoded(base * (ambient + (1.0 - light.w) * direct)), color.a);
+        result = vec4(base * (ambient + (1.0 - light.w) * direct), color.a);
+    }
+    """);
+
+// One triangle over the whole target, `v_uv` (0, 0) at its top left.
+let FULL_SCREEN_SHADER = embed_shader("vert", """
+    layout(location = 0) out vec2 v_uv;
+    void main() {
+        vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
+        v_uv = p;
+        gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    }
+    """);
+
+// The linear frame, encoded to sRGB texel for texel.
+let ENCODE_SHADER = embed_shader("frag", """
+    layout(location = 0) in vec2 v_uv;
+    layout(set = 2, binding = 0) uniform sampler2D scene;
+    layout(location = 0) out vec4 result;
+    void main() {
+        vec3 c = clamp(texture(scene, v_uv).rgb, 0.0, 1.0);
+        result = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)), 1.0);
     }
     """);
 
 fn create(light: look::Light, grid: look::Grid) -> Renderer {
+    guard gfx::format_supported(SCENE_FORMAT, gfx::COLOR_TARGET | gfx::SAMPLED) else {
+        abort("gfx: this device cannot draw into a half-float target, which the renderer blends in");
+    }
     let opaque = gfx::PipelineDesc { cull: gfx::CULL_BACK, depth_test: true, depth_write: true };
     // A see-through surface hides nothing behind it, so it leaves the depth for what is drawn after it.
     let see_through = gfx::PipelineDesc { cull: gfx::CULL_BACK, depth_test: true, depth_write: false,
                                           blend: gfx::BLEND_ALPHA };
     return Renderer { opaque: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, opaque),
-                      see_through: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, see_through), light: light,
-                      grid: grid };
+                      see_through: gfx::pipeline(VERTEX_SHADER, FRAGMENT_SHADER, see_through),
+                      encode:      gfx::pipeline(FULL_SCREEN_SHADER, ENCODE_SHADER),
+                      nearest:     gfx::sampler(gfx::NEAREST, gfx::CLAMP), scene: gfx::Texture { 0 },
+                      depth: gfx::Texture { 0 }, size: int2 { 0, 0 }, light: light, grid: grid };
 }
 
 fn release(r: Renderer) {
+    release_targets(r);
+    gfx::release(r.nearest);
+    gfx::release(r.encode);
     gfx::release(r.see_through);
     gfx::release(r.opaque);
+}
+
+// Makes the targets at the screen's size, when it is not theirs.
+fn fit(r: Renderer&) {
+    let size = gfx::screen_size();
+    guard size != r.size else { return; }
+    release_targets(r);
+    r.scene = gfx::render_target(size.x, size.y, SCENE_FORMAT);
+    r.depth = gfx::texture2d(size.x, size.y, gfx::DEPTH, gfx::DEPTH_TARGET);
+    r.size = size;
+}
+
+fn release_targets(r: Renderer) {
+    guard r.size.x > 0 else { return; }
+    gfx::release(r.depth);
+    gfx::release(r.scene);
 }
 
 // An sRGB colour, as the look's colours are picked, in linear light.
@@ -128,12 +185,20 @@ fn decoded(c: f32) -> f32 {
 
 // The corners as a mesh of their own.
 fn mesh(vertices: const Vertex[:]) -> Mesh {
-    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), first: 0, count: vertices.len };
+    return Mesh { vertices: gfx::vertex_buffer(bytes_of(vertices)), first: 0, count: vertices.len,
+                  centre: mean(vertices) };
 }
 
-// The corners `first` to `first + count` of `whole`.
-fn part(whole: Mesh, first: i64, count: i64) -> Mesh {
-    return Mesh { vertices: whole.vertices, first: whole.first + first, count: count };
+// The corners `first` to `first + count` of `whole`, whose corners are `vertices`.
+fn part(whole: Mesh, vertices: const Vertex[:], first: i64, count: i64) -> Mesh {
+    return Mesh { vertices: whole.vertices, first: whole.first + first, count: count,
+                  centre: mean(vertices[first..first + count]) };
+}
+
+fn mean(vertices: const Vertex[:]) -> float3 {
+    var sum = float3_0;
+    for v in vertices { sum += v.pos; }
+    return if vertices.len > 0 { sum / vertices.len as f32 } else { float3_0 };
 }
 
 // The hull's faces, flat shaded. A convex hull holds its own centre, so a face whose normal points
@@ -174,10 +239,15 @@ fn release(m: Mesh) {
 }
 
 // Draws `items` to the screen, over the sky, as seen from `eye` through `view_projection`: the opaque
-// ones first, then the see-through ones over them, the farthest first so the nearer blend over it.
+// ones first, then the see-through ones over them, the farthest first so the nearer blend over it. How far
+// one lies is how far its mesh's centre is once placed, not its placement's origin, which a model's
+// primitives all share.
 fn draw(r: Renderer&, items: const Item[:], view_projection: float4x4, eye: float3) {
-    let sky = r.light.sky;
-    gfx::begin_screen(float4 { sky.x, sky.y, sky.z, 1.0 });
+    fit(r);
+    let sky = linear(r.light.sky);
+    guard gfx::begin_pass(r.scene, r.depth, float4 { sky.x, sky.y, sky.z, 1.0 }) else {
+        abort(str("gfx: ", gfx::error()));
+    }
     gfx::bind(r.opaque);
     for item in items {
         if !item.see_through { draw_item(r, item, view_projection); }
@@ -185,12 +255,26 @@ fn draw(r: Renderer&, items: const Item[:], view_projection: float4x4, eye: floa
 
     var behind: Far[>..] = [];
     for i in items.len {
-        if items[i].see_through { behind.push(Far { item: i, distance: length(xyz(items[i].model[3]) - eye) }); }
+        if items[i].see_through { behind.push(Far { item: i, distance: length(placed_centre(items[i]) - eye) }); }
     }
     sort(behind) { a, b => a.distance > b.distance };
     gfx::bind(r.see_through);
     for far in behind { draw_item(r, items[far.item], view_projection); }
     gfx::end_pass();
+
+    guard gfx::begin_pass(gfx::screen(), gfx::Texture { 0 }, float4 { 0.0, 0.0, 0.0, 1.0 }) else {
+        abort(str("gfx: ", gfx::error()));
+    }
+    gfx::bind(r.encode);
+    gfx::bind_texture(gfx::FRAGMENT, 0, r.scene, r.nearest);
+    gfx::draw(3, 1, 0, 0);
+    gfx::end_pass();
+}
+
+// Where an item's mesh's centre lies once the item is placed.
+fn placed_centre(item: Item) -> float3 {
+    let c = item.mesh.centre;
+    return xyz(item.model[0] * c.x + item.model[1] * c.y + item.model[2] * c.z + item.model[3]);
 }
 
 fn draw_item(r: Renderer&, item: Item, view_projection: float4x4) {
