@@ -16,15 +16,11 @@ success_criteria:
 Prove that a vehicle feels right in Goose plus Box3D: skelly-assets' classic 4x4, with its exported physical properties, driven on a hand-built proving ground.
 
 ## Scope
-In: TODO
-Out: TODO
+In: the slices in PLAN.md (owner-approved on the m1-plan sheet).
+Out: milestone 2's backlog items (other ground, measurable criteria, thin obstacles, a character), more vehicles, other platforms.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
-
-
-## Next
-Plan the milestone's slices with the owner. The likely first ones are a pinned Goose toolchain with a window, a fixed-step loop and the first GitHub Actions job on pull requests; importing the classic 4x4 from a pinned skelly-assets release; the proving ground; and a wheel-joint car driven by keyboard and gamepad through the input boundary.
+The kickoff decisions bind: pillars D-VYHUNOROGJHUMLAJ, assets D-QK4BZOW25UVCVYZ7, wheel joints D-RVOUF5ERZNJVVNK6, proving ground D-DD5YX23AM4W3IDTS, fixed step D-F3G7J4PTL2L7V7IN, defaults D-23IZ7YJAH4XQ4H5O, licence D-JO7PNQYUUANSDMVD. No cornerstones before this milestone closes.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
