@@ -5,65 +5,120 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 # A naked `import name;` that is no file of darg's resolves to a package the root declared, and failing
-# that to the compiler's blessed list, whose refs may be tags that can move. So each entry point must declare,
-# pinned to a commit, every blessed package its modules import: a missing declaration would build silently
-# from the tag. Goose has no shared declaration, so the entry points' pins are compared with each other.
+# that to the compiler's blessed list, whose refs may be tags that can move; so does a non-root file's
+# `import name from "...";`, which only requires the package. So each entry point must declare, pinned
+# to a commit, every blessed package its files import. Goose has no shared declaration, so the entry
+# points' pins are compared with each other.
+#
+# The imports are read from the compiler's own tokens (`goose --tokens`), so comments, layout and the
+# identifier grammar are the compiler's; an import of a form this check does not know is refused.
 declare -A blessed
 while read -r name package _; do
     [[ -z $name || $name == \#* ]] || blessed[$name]=$package
 done < "$GOOSE_SOURCE/src/blessed.txt"
+stdlib=$GOOSE_SOURCE/stdlib
 
 declare -A pinned
 status=0
+refuse() {
+    echo "$1" >&2
+    status=1
+}
+
+# Prints each import statement of `file` as one line: its tokens, space separated, up to its `;`. An
+# identifier is its name, a string its quoted text, punctuation itself.
+imports() {
+    local tokens token statement="" inside=false
+    tokens=$(goose --tokens "$1")
+    while IFS= read -r token; do
+        if [[ $token == import ]]; then
+            inside=true statement=""
+        elif $inside && [[ $token == ";" ]]; then
+            echo "${statement# }"
+            inside=false
+        elif $inside; then
+            token=${token#identifier }
+            token=${token#string literal }
+            statement+=" $token"
+        fi
+    done <<< "$tokens"
+}
+
+# Checks one `name from "source"` declaration, recording a git source's pin.
+declaration() {
+    local file=$1 name=$2 source=$3
+    local ref=${source##*@}
+    if [[ $source == .* || $source == /* ]]; then
+        refuse "$file: $name comes from the path $source; this check pins packages by commit and knows no package kept in a path"
+    elif [[ $source != *@* ]]; then
+        refuse "$file: $name comes from $source, which names no commit"
+    elif [[ ! $ref =~ ^[0-9a-f]{40}$ ]]; then
+        refuse "$file: $name is pinned to '$ref', which is not a full commit hash (a tag or branch can move)"
+    elif [[ -n ${pinned[$name]:-} && ${pinned[$name]} != "$source" ]]; then
+        refuse "$file: $name is pinned to $source, elsewhere to ${pinned[$name]}"
+    else
+        pinned[$name]=$source
+    fi
+}
+
+identifier='[A-Za-z_][A-Za-z0-9_]*'
 for entry in $DARG_ENTRY_POINTS; do
     root=$(dirname "$entry")
+    declare -A declared=() needed=() seen=()
 
-    # The packages the entry point's own modules import, found by following its local imports.
-    declare -A seen=() needed=()
+    while read -r statement; do
+        if [[ $statement =~ ^($identifier)\ from\ \"([^\"]*)\"$ ]]; then
+            declared[${BASH_REMATCH[1]}]=1
+            declaration "$entry" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        fi
+    done <<< "$(imports "$entry")"
+
+    # Follow the entry point's own files, noting the packages they reach for.
     pending=("$entry")
     while ((${#pending[@]})); do
         file=${pending[-1]}
         unset 'pending[-1]'
         [[ -z ${seen[$file]:-} ]] || continue
         seen[$file]=1
-        while read -r _ name; do
-            name=${name%;}
-            module=$root/${name//.//}.goose
-            if [[ -f $module ]]; then
-                pending+=("$module")
-            elif [[ -n ${blessed[$name]:-} ]]; then
-                needed[${blessed[$name]}]="$file"
+        while read -r statement; do
+            # A file with no imports gives one empty line.
+            if [[ -z $statement ]]; then
+                continue
+            elif [[ $statement =~ ^($identifier)\ from\ \"([^\"]*)\"$ ]]; then
+                name=${BASH_REMATCH[1]}
+                [[ $file == "$entry" ]] || declaration "$file" "$name" "${BASH_REMATCH[2]}"
+                [[ -z ${blessed[$name]:-} ]] || needed[${blessed[$name]}]=$file
+            elif [[ $statement =~ ^(\. )?($identifier( \. $identifier)*)$ ]]; then
+                path=${BASH_REMATCH[2]// . //}
+                first=${path%%/*}
+                if [[ -n ${BASH_REMATCH[1]} ]]; then
+                    module=$(dirname "$file")/$path.goose
+                else
+                    module=$root/$path.goose
+                fi
+                if [[ -f $module ]]; then
+                    pending+=("$module")
+                elif [[ -n ${BASH_REMATCH[1]} ]]; then
+                    refuse "$file: imports $statement, which is no file ($module)"
+                elif [[ -n ${declared[$first]:-} ]]; then
+                    :
+                elif [[ -n ${blessed[$first]:-} ]]; then
+                    needed[${blessed[$first]}]=$file
+                elif [[ ! -f $stdlib/$path.goose ]]; then
+                    refuse "$file: imports $statement, which is no file of darg's, no package and no standard module"
+                fi
+            else
+                refuse "$file: cannot read the import: import $statement;"
             fi
-        done < <(grep -E '^import [a-z_.]+;' "$file" || true)
+        done <<< "$(imports "$file")"
     done
-
-    declare -A declared=()
-    while IFS= read -r line; do
-        if [[ ! $line =~ ^import\ ([a-z_]+)\ from\ \"([^@\"]+)@([^\"]+)\"\; ]]; then
-            echo "$entry: cannot read the package declaration: $line" >&2
-            status=1
-            continue
-        fi
-        name=${BASH_REMATCH[1]} source=${BASH_REMATCH[2]} ref=${BASH_REMATCH[3]}
-        declared[$name]=1
-        if [[ ! $ref =~ ^[0-9a-f]{40}$ ]]; then
-            echo "$entry: $name is pinned to '$ref', which is not a full commit hash (a tag or branch can move)" >&2
-            status=1
-        elif [[ -n ${pinned[$name]:-} && ${pinned[$name]} != "$source@$ref" ]]; then
-            echo "$entry: $name is pinned to $source@$ref, elsewhere to ${pinned[$name]}" >&2
-            status=1
-        else
-            pinned[$name]="$source@$ref"
-        fi
-    done < <(grep -E '^import [a-z_]+ from ' "$entry" || true)
 
     for package in "${!needed[@]}"; do
         if [[ -z ${declared[$package]:-} ]]; then
-            echo "$entry: ${needed[$package]} imports $package, which $entry does not declare, so it would build from whatever the compiler's blessed list names" >&2
-            status=1
+            refuse "$entry: ${needed[$package]} imports $package, which $entry does not declare, so it would build from whatever the compiler's blessed list names"
         fi
     done
-    unset seen needed declared
+    unset declared needed seen
 done
 
 # The pin is only worth something if the build used it: the fetched checkout is the pinned commit.
@@ -71,11 +126,9 @@ for name in "${!pinned[@]}"; do
     source=${pinned[$name]%@*} ref=${pinned[$name]#*@}
     checkout=$GOOSE_HOME/pkg/$source/${ref:0:12}
     if [[ ! -d $checkout ]]; then
-        echo "$name: no fetched checkout at $checkout; run: mise run check" >&2
-        status=1
+        refuse "$name: no fetched checkout at $checkout; run: mise run check"
     elif [[ $(git -C "$checkout" rev-parse HEAD) != "$ref" ]]; then
-        echo "$name: the checkout at $checkout is not $ref" >&2
-        status=1
+        refuse "$name: the checkout at $checkout is not $ref"
     else
         echo "$name pinned to $ref"
     fi
