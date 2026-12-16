@@ -23,3 +23,4 @@ The showcase proves the import, the drawing and the orbit view, which is what S2
 ## Consequences
 - Until S4 lands, the picture and the mass come from two part lists; S4's criteria carry the obligation.
 - B-BJUSX2YU7N7JEEFB (the spare on its carrier) is then S4's to settle with its drawing.
+- S4's drawing landed early, in task showroom-from-assembly, so the two part lists are one: drawing the assembly did not wait for the body.
