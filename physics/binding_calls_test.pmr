@@ -378,8 +378,13 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
     let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
     set hull.base.volume          = 1.0
     set hull.base.central_inertia = Matrix3(cx = vecmath::Vec3(1.0e20, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0e20, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0e-10))
-    let shape_def                 = #unsafe default_shape_def()
-    let before                    = snapshot_of(body)
+    // At a density of 1, so that the tensor is the hull's own: the default density of 1000 overflows the determinant already.
+    let shape_def = {
+        let mut def = #unsafe default_shape_def()
+        set def.density = 1.0
+        def
+    }
+    let before = snapshot_of(body)
     assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "an inertia that Box3D cannot invert was attached")
     assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
     // The same tensor a little smaller is inverted whole, so it is the cross product that was the reason.
