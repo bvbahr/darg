@@ -1,0 +1,431 @@
+// What every wheel scenario is made of (W, DESIGN.md "Test harness"): a car of a spec in a world of the shipped settings (the course fixture's, which holds them)
+// on a ground, commands held from one time to the next, and one record per step; and the report that prints a line
+// `name = value` for every measured quantity, passed or failed, so a finding is copied straight from a run. It does no
+// judging of its own: the tests state what must hold.
+import "std/math32"
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/car_spec"
+import "content/world_settings"
+import "sim/car"
+import "sim/course_fixture"
+import "sim/physics_world"
+import "sim/suspension"
+import "sim/wheel"
+
+pub let STEP_HZ = 60
+
+// How a scenario's world is made and stepped. Gravity is the shipped settings'; a slope tilts it rather than the ground,
+// so the car rolls towards +z with the ground flat under it, which is the same push at the same load.
+pub struct Config {
+    pub step_hz:         int,
+    pub sub_steps:       int,   // 0 keeps the shipped settings'
+    pub ground_friction: f32,
+    pub slope:           f32,   // radians; the car rolls down it, towards +z
+    pub mixing:          Mixing,
+    pub sleeping:        Sleeping,
+}
+
+// Whether the world lets a resting body sleep.
+pub enum Sleeping {
+    Shipped,   // as the shipped settings say
+    Off,       // never: a diagnostic, to set a figure beside one taken in a world that never slept
+}
+
+// How two shapes in contact mix their frictions.
+pub enum Mixing {
+    Product,   // the game's rule: the tyre's friction times the surface's
+    Default,   // Box3D's own, the geometric mean, as a control
+}
+
+pub fn Config.standard() -> Config {
+    return Config(step_hz = STEP_HZ, sub_steps = 0, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product, sleeping = Sleeping.Shipped)
+}
+
+// The standard config in a world that never sleeps.
+pub fn Config.never_sleeping() -> Config {
+    let standard = Config.standard()
+    return Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = Sleeping.Off)
+}
+
+// The standard config stepped `step_hz` times a second.
+pub fn Config.stepped_at(step_hz: int) -> Config {
+    let standard = Config.standard()
+    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = standard.sleeping)
+}
+
+pub struct Scenario {
+    pub config:  Config,
+    pub world:   physics_world::PhysicsWorld,
+    pub car:     car::Car,
+    pub gravity: f32,   // the magnitude of the settings' gravity, whichever way the slope tilts it
+    pub tick:    int,
+}
+
+// The settings of a scenario's world.
+pub fn settings_of(allocator: *mut mem::Allocator, config: Config) -> world_settings::WorldSettings {
+    let mut settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS) orelse err {
+        panic("the shipped world settings are refused: ${err}")
+    }
+    if config.sub_steps > 0 {
+        set settings.sub_steps = config.sub_steps
+    }
+    if config.sleeping == Sleeping.Off {
+        set settings.sleep = false
+    }
+    let g                = -settings.gravity.y
+    set settings.gravity = vecmath::Vec3(0.0, -g * cos(config.slope), g * sin(config.slope))
+    return settings
+}
+
+// A world of `config` with nothing in it, for a scenario that lays its own ground.
+pub #alloc fn create_bare_world(allocator: *mut mem::Allocator, config: Config) -> physics_world::PhysicsWorld {
+    let world = #alloc physics_world::PhysicsWorld.create(settings_of(mut allocator, config), config.step_hz)
+    if config.mixing == Mixing.Default {
+        #unsafe box3d::world_set_friction_callback(world.id, none)
+    }
+    return world
+}
+
+// A world of `config` with a ground and nothing else: a slab whose top is the plane y = 0, 800 m ahead and 400 m to
+// either side of the origin.
+pub #alloc fn create_world(allocator: *mut mem::Allocator, config: Config) -> physics_world::PhysicsWorld {
+    let world = #alloc create_bare_world(mut allocator, config)
+    let _ = #alloc add_ground(&world, -500.0, 1100.0, config.ground_friction)
+    return world
+}
+
+// A strip of ground across the whole track from `from_z` to `to_z` ahead, level with the plane y = 0.
+pub #alloc fn add_ground(world: *physics_world::PhysicsWorld, from_z: f32, to_z: f32, friction: f32) -> box3d::ShapeId {
+    let half = 0.5 * (to_z - from_z)
+    return #alloc add_slab(world, vecmath::Vec3(0.0, -1.0, from_z + half), vecmath::Vec3(400.0, 1.0, half), friction)
+}
+
+// A static box of `friction` in the world, which is flat: the shape it makes.
+pub #alloc fn add_slab(world: *physics_world::PhysicsWorld, centre: vecmath::Vec3, half_extents: vecmath::Vec3, friction: f32) -> box3d::ShapeId {
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.body_type = box3d::BODY_STATIC
+    set body_def.position  = centre
+    let body               = #alloc #unsafe box3d::create_body(world.id, &body_def)
+    let hull               = (box3d::BoxHull.of_box(half_extents.x, half_extents.y, half_extents.z)) orelse panic("the slab is not a box Box3D takes")
+    let shape              = physics_world::shape_def(friction)
+    return (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the slab was refused")
+}
+
+// A car of `vehicle` standing on the ground of a world of `config` with its chassis' origin at `at`, let down from `hang`
+// above its rest.
+pub #alloc fn Scenario.build(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
+    let world = #alloc create_world(mut allocator, config)
+    return #alloc Scenario.stand_on(world, vehicle, config, hang)
+}
+
+// The same on a world the caller has made, with its own ground.
+pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
+    let at  = vecmath::Vec3(0.0, hang, 0.0)
+    let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
+        panic("the car was refused: ${err}")
+    }
+    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0)
+}
+
+pub fn destroy(scenario: *Scenario) {
+    physics_world::destroy(scenario.world)
+}
+
+// Whole steps over their length, so time never drifts.
+pub fn time(scenario: *Scenario) -> f32 {
+    return f32(scenario.tick) * physics_world::period(&scenario.world)
+}
+
+// Sets the car going at `speed` along +z, every wheel rolling with it.
+pub #alloc fn roll(scenario: *Scenario, speed: f32) {
+    #alloc car::set_velocity(&scenario.car, vecmath::Vec3(0.0, 0.0, speed))
+}
+
+// One step's record: the chassis and each wheel.
+pub struct Sample {
+    pub time:               f32,
+    pub at:                 vecmath::Vec3,
+    pub turn:               vecmath::Quat,
+    pub velocity:           vecmath::Vec3,
+    pub spin:               vecmath::Vec3,   // the chassis' angular velocity
+    pub wheels:             [car::WHEELS]wheel::WheelState,
+    pub chassis_on_a_wheel: bool,            // whether the chassis touches a wheel, which its joints turn off
+}
+
+pub fn sample(scenario: *Scenario) -> Sample {
+    let at = #unsafe box3d::body_get_transform(scenario.car.chassis)
+    return Sample(
+        time               = time(scenario),
+        at                 = at.p,
+        turn               = at.q,
+        velocity           = #unsafe box3d::body_get_linear_velocity(scenario.car.chassis),
+        spin               = #unsafe box3d::body_get_angular_velocity(scenario.car.chassis),
+        wheels = car::read(&scenario.car, physics_world::period(&scenario.world), scenario.world.settings.sub_steps),
+        chassis_on_a_wheel = car::chassis_touches_a_wheel(&scenario.car),
+    )
+}
+
+// One step under `commands`.
+pub #alloc fn step(scenario: *mut Scenario, commands: [car::WHEELS]wheel::WheelCommand) {
+    #alloc car::apply_wheels(&mut scenario.car, commands)
+    #alloc physics_world::step(&scenario.world)
+    set scenario.tick = scenario.tick + 1
+}
+
+// Steps for `seconds` under `commands`, held, and records every step, the starting state first.
+pub #alloc fn run(allocator: *mut mem::Allocator, scenario: *mut Scenario, commands: [car::WHEELS]wheel::WheelCommand, seconds: f32) -> Array[Sample] {
+    let steps = int((seconds * f32(scenario.config.step_hz)) + 0.5)
+    let mut trace = Array[Sample].with_cap(mut allocator, steps + 1)
+    mut trace.push(mut allocator, sample(scenario))
+    for _ in 0..steps {
+        #alloc step(mut scenario, commands)
+        mut trace.push(mut allocator, sample(scenario))
+    }
+    return trace
+}
+
+// How a car begins: let down from `hang` above its rest, rolling at `speed` along +z.
+pub struct Start {
+    pub hang:  f32,
+    pub speed: f32,
+}
+
+pub let FROM_REST = Start(hang = 0.0, speed = 0.0)
+
+// A scenario and the trace of one run of it.
+pub struct Run {
+    pub scenario: Scenario,
+    pub trace:    Array[Sample],
+}
+
+// A car of `vehicle` begun as `start`, driven by `commands` held for `seconds`.
+pub #alloc fn Run.held(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, start: Start, commands: [car::WHEELS]wheel::WheelCommand, seconds: f32) -> Run {
+    let mut scenario = #alloc Scenario.build(mut allocator, vehicle, config, start.hang)
+    #alloc roll(&scenario, start.speed)
+    let trace = #alloc run(mut allocator, &mut scenario, commands, seconds)
+    return Run(scenario = scenario, trace = trace)
+}
+
+// The same commands with every wheel's torque `torque`: a test-only override, above what the spec's own would give.
+pub fn with_torque(commands: [car::WHEELS]wheel::WheelCommand, torque: f32) -> [car::WHEELS]wheel::WheelCommand {
+    let mut out = commands
+    for i in 0..car::WHEELS {
+        set out[i].spin_torque = torque
+    }
+    return out
+}
+
+// ---- what a sample says of how the car moves, in the car's own terms --------------------------------------------------------
+// Angles are radians; a left turn is positive yaw, nose up positive pitch, and a left side raised positive roll.
+
+pub fn forward_of(sample: Sample) -> vecmath::Vec3 {
+    return vecmath::rotate(sample.turn, vecmath::AXIS_Z)
+}
+
+pub fn heading(sample: Sample) -> f32 {
+    let ahead = forward_of(sample)
+    return atan2(ahead.x, ahead.z)
+}
+
+pub fn pitch(sample: Sample) -> f32 {
+    return asin(forward_of(sample).y)
+}
+
+pub fn roll_of(sample: Sample) -> f32 {
+    return asin(vecmath::rotate(sample.turn, vecmath::AXIS_X).y)
+}
+
+// Speed along the car's own forward.
+pub fn speed(sample: Sample) -> f32 {
+    return vecmath::dot(sample.velocity, forward_of(sample))
+}
+
+// The whole car's momentum: the chassis' and the four wheels', each its mass times its centre's velocity.
+pub fn momentum(sample: Sample, spec: *car_spec::CarSpec) -> vecmath::Vec3 {
+    let mut total = sample.velocity * spec.chassis.mass_kg
+    for state in sample.wheels {
+        set total = total + (state.velocity * spec.tyre.mass_kg)
+    }
+    return total
+}
+
+pub fn degrees(radians: f32) -> f32 {
+    return radians * 180.0 / math32::PI
+}
+
+// The first sample at or after `seconds`.
+pub fn at_time(trace: Array[Sample], seconds: f32) -> Sample {
+    for sample in trace {
+        if sample.time >= seconds - 1.0e-4 {
+            return sample
+        }
+    }
+    return trace[trace.len() - 1]
+}
+
+// The mean pitch, nose up, over the samples from `from_seconds` to `to_seconds`.
+pub fn mean_pitch(trace: Array[Sample], from_seconds: f32, to_seconds: f32) -> f32 {
+    let mut total: f32 = 0.0
+    let mut count      = 0
+    for sample in trace {
+        if (sample.time >= from_seconds - 1.0e-4) and (sample.time <= to_seconds + 1.0e-4) {
+            set total = total + pitch(sample)
+            set count = count + 1
+        }
+    }
+    return total / f32(count)
+}
+
+// ---- the wheels' spin against the road's ---------------------------------------------------------------------------------------
+
+// Which wheels a reading looks at.
+pub enum Wheels {
+    All,
+    Front,
+    Rear,
+}
+
+fn includes(wheels: Wheels, place: suspension::Place) -> bool {
+    return if wheels == {
+        Wheels.All   => true
+        Wheels.Front => suspension::is_front(place)
+        Wheels.Rear  => not suspension::is_front(place)
+    }
+}
+
+// A car moves faster than a metre a second while its wheels are read against its speed: the share of a stopped car's speed is
+// nothing to read.
+pub let ROLLING_ABOVE: f32 = 1.0
+
+// What the wheels' spin read against the road's speed, v / R, came to over the samples of a window in which the car rolls.
+// A reading that saw no sample says nothing, so it is held to the count of those it saw.
+pub struct SpinReading {
+    pub samples: int,   // the wheel readings it was made of
+    pub ahead:   f32,   // the most any wheel's spin ran ahead of v / R, as a share of it; nothing if none did
+    pub behind:  f32,   // the most any wheel's spin lagged v / R, as a share of it; nothing if none did
+    pub surface: f32,   // the most any wheel's surface moved, as a share of the road's speed
+}
+
+// The largest departure either way.
+pub fn spin_error(reading: SpinReading) -> f32 {
+    return max(reading.ahead, reading.behind)
+}
+
+// The wheels' spin against the road's over the samples from `from` to `until` seconds in which the car rolls.
+pub fn spin_reading(trace: Array[Sample], radius: f32, wheels: Wheels, from: f32, until: f32) -> SpinReading {
+    let mut samples      = 0
+    let mut ahead: f32   = 0.0
+    let mut behind: f32  = 0.0
+    let mut surface: f32 = 0.0
+    for sample in trace {
+        if (sample.time >= from) and (sample.time <= until) and (speed(sample) > ROLLING_ABOVE) {
+            for place in suspension::PLACES {
+                if includes(wheels, place) {
+                    let share   = sample.wheels[int(place)].spin_speed * radius / speed(sample)
+                    set samples = samples + 1
+                    set ahead   = max(ahead, share - 1.0)
+                    set behind  = max(behind, 1.0 - share)
+                    set surface = max(surface, abs(share))
+                }
+            }
+        }
+    }
+    return SpinReading(samples = samples, ahead = ahead, behind = behind, surface = surface)
+}
+
+pub fn last(trace: Array[Sample]) -> Sample {
+    return trace[trace.len() - 1]
+}
+
+// Whether every number the sample holds that a blown-up world spoils is finite.
+pub fn is_finite(sample: Sample) -> bool {
+    return math32::is_finite(sample.at.x + sample.at.y + sample.at.z + sample.velocity.x + sample.velocity.y + sample.velocity.z)
+}
+
+// ---- the report ------------------------------------------------------------------------------------------------------------
+
+// Whether a scenario's bounds decide it, or only show: a car whose figures are recorded for comparison is run under the
+// same bounds, which are then no more than what its figures are set beside.
+pub enum Mode {
+    Judge,
+    Record,
+}
+
+// A scenario's findings so far: every line printed as it is made, and the failures counted for `finish`, so that one failed
+// bound does not hide the figures of the rest.
+pub struct Report {
+    pub mode:     Mode,
+    pub failures: int,
+}
+
+pub fn Report.begin(mode: Mode) -> Report {
+    return Report(mode = mode, failures = 0)
+}
+
+// A fact recorded and not judged.
+pub fn note(label: Str, fact: bool) {
+    println("${label} = ${fact}")
+}
+
+// A figure recorded and not judged.
+pub fn record(label: Str, value: f32) {
+    println("${label} = ${value}")
+}
+
+// What a bound said of a figure.
+fn verdict(report: *Report, ok: bool) -> Str {
+    if report.mode == Mode.Record {
+        return "recorded"
+    }
+    return if ok then "pass" else "FAIL"
+}
+
+fn count(report: *mut Report, ok: bool) {
+    if report.mode == Mode.Judge and not ok {
+        set report.failures = report.failures + 1
+    }
+}
+
+// `value` from `low` to `high`.
+pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
+    let ok = value >= low and value <= high and math32::is_finite(value)
+    println("${label} = ${value}   [${low}, ${high}] ${verdict(report, ok)}")
+    count(mut report, ok)
+}
+
+// `value` within a share `tolerance` of `expected`.
+pub fn near(report: *mut Report, label: Str, value: f32, expected: f32, tolerance: f32) {
+    let slack = abs(expected) * tolerance
+    within(mut report, label, value, expected - slack, expected + slack)
+}
+
+pub fn check(report: *mut Report, label: Str, ok: bool) {
+    println("${label} ${verdict(report, ok)}")
+    count(mut report, ok)
+}
+
+// A reading over a window that should hold the car moving for the whole of it holds nine tenths of the wheel readings the
+// window's length makes at its step: the rest is for a launch or a stop at its ends.
+pub let COVERAGE_SHARE: f32 = 0.9
+
+// The wheel readings a reading of `wheels` makes over `seconds` of moving car stepped at `step_hz`, nine tenths of them.
+pub fn coverage(step_hz: int, wheels: Wheels, seconds: f32) -> int {
+    let count = if wheels == {
+        Wheels.All   => 4
+        Wheels.Front => 2
+        Wheels.Rear  => 2
+    }
+    return int(COVERAGE_SHARE * seconds * f32(step_hz) * f32(count))
+}
+
+// A spin reading made of at least `at_least` wheel readings: a bound on one that saw nothing would pass on nothing.
+pub fn covers(report: *mut Report, label: Str, reading: SpinReading, at_least: int) {
+    println("${label}: ${reading.samples} wheel readings, at least ${at_least} ${verdict(report, reading.samples >= at_least)}")
+    count(mut report, reading.samples >= at_least)
+}
+
+// Ends the scenario: it fails if any bound did.
+pub fn finish(report: *Report) {
+    assert(report.failures == 0, "${report.failures} bounds failed: the lines above say which and by how much")
+}

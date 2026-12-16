@@ -1,0 +1,111 @@
+// W0 on a car (W, DESIGN.md "W0 Axes, signs and the warm start"): through the seam, which way the car's wheels turn for a
+// steer command and a throttle, and that a wheel's spin motor gives the torque it is told once. The raw joint's own axes, which
+// name no car, are the test's.
+import "std/vecmath"
+import "../../physics/box3d"
+import "sim/car"
+import "sim/command"
+import "sim/physics_world"
+import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/wheel"
+
+// A joint's steering spring settles to its target within this share: a wheel standing on the ground scrubs against it.
+let STEER_WITHIN: f32 = 0.05
+// The seconds that are long enough for the wheels to settle on what they are told.
+let SETTLE_SECONDS: f32 = 1.0
+
+// The car under `command` held for a second.
+#alloc fn held(arena: *mut mem::Arena, vehicle: car::Vehicle, command: command::Command) -> scenario_fixture::Run {
+    let mut allocator = mut arena.allocator()
+    let commands = car::wheel_commands(&vehicle.spec, command)
+    return #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), scenario_fixture::FROM_REST, commands, SETTLE_SECONDS)
+}
+
+// A positive steer command is a turn to the right, as S1's command means, and the vehicle layer alone makes it the joint's
+// negative angle: both front wheels turn towards -x, the inner one (the right) more than the outer, by the angles the lock gives.
+pub #alloc fn steers_towards_minus_x_by_a_positive_command(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run         = #alloc held(&mut arena, vehicle, command::Command(throttle = 0.0, brake = 0.0, steer = 1.0, handbrake = 0.0))
+    let wanted      = car::steering_angles(&run.scenario.car.spec, 1.0)
+    let end         = scenario_fixture::last(run.trace)
+    let left_rolls  = vecmath::rotate(#unsafe box3d::body_get_rotation(run.scenario.car.wheels[int(suspension::Place.FrontLeft)].body), vecmath::AXIS_Z)
+    let right_rolls = vecmath::rotate(#unsafe box3d::body_get_rotation(run.scenario.car.wheels[int(suspension::Place.FrontRight)].body), vecmath::AXIS_Z)
+    scenario_fixture::record("W0 front left steering angle", end.wheels[int(suspension::Place.FrontLeft)].steering_angle)
+    scenario_fixture::record("W0 front right steering angle", end.wheels[int(suspension::Place.FrontRight)].steering_angle)
+    scenario_fixture::record("W0 front left rolling direction x", left_rolls.x)
+    scenario_fixture::record("W0 front right rolling direction x", right_rolls.x)
+    scenario_fixture::near(&mut report, "W0 front left angle against the lock's outer wheel", end.wheels[int(suspension::Place.FrontLeft)].steering_angle, wanted.left, STEER_WITHIN)
+    scenario_fixture::near(&mut report, "W0 front right angle against the lock's inner wheel", end.wheels[int(suspension::Place.FrontRight)].steering_angle, wanted.right, STEER_WITHIN)
+    scenario_fixture::check(&mut report, "W0: a positive steer command turns both front wheels towards -x", left_rolls.x < 0.0 and right_rolls.x < 0.0)
+    scenario_fixture::check(&mut report, "W0: the inner wheel, the right, turns more than the outer", right_rolls.x < left_rolls.x)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// A throttle spins the wheels in the sense that rolls the car forward, towards +z, which the sign of the joint's spin speed
+// follows.
+pub #alloc fn rolls_towards_plus_z_by_a_throttle(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let run = #alloc held(&mut arena, vehicle, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0))
+    let end = scenario_fixture::last(run.trace)
+    scenario_fixture::record("W0 speed after the throttle", scenario_fixture::speed(end))
+    scenario_fixture::check(&mut report, "W0: a throttle moves the car towards +z", scenario_fixture::speed(end) > 0.0 and end.at.z > 0.0)
+    for place in suspension::PLACES {
+        scenario_fixture::check(&mut report, "W0: a throttle spins each wheel positive", end.wheels[int(place)].spin_speed > 0.0)
+    }
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&run.scenario)
+}
+
+// ---- the warm start ---------------------------------------------------------------------------------------------------------
+
+// The steps the spin motor drives the free wheel: the spin it reaches stays well short of the target, so the torque is the
+// limit throughout.
+let DRIVEN_STEPS = 6
+let GRAVITY: f32 = 9.81   // the corner's sag, which no ground shows here
+// DESIGN's bound on the torque a steered wheel's motor gives: a twentieth either way.
+let TORQUE_WITHIN: f32 = 0.05
+
+// The spin a free wheel on a static chassis gains in the driven steps, as a share of what its torque over its inertia gives
+// in that time: 1 when the motor is applied once. Nothing touches the wheel and gravity is zero.
+#alloc fn torque_delivered(arena: *mut mem::Arena, vehicle: car::Vehicle, steering: bool) -> f32 {
+    let mut allocator = mut arena.allocator()
+    let spec   = vehicle.spec
+    let config = scenario_fixture::Config.standard()
+    let mut settings = scenario_fixture::settings_of(&mut allocator, config)
+    set settings.gravity = vecmath::ZERO3
+    let world            = #alloc physics_world::PhysicsWorld.create(settings, config.step_hz)
+    let chassis_def      = #unsafe box3d::default_body_def()
+    let chassis          = #alloc #unsafe box3d::create_body(world.id, &chassis_def)
+    let corner           = suspension::Corner.derive(&spec, suspension::Place.RearLeft, GRAVITY)
+    let mut free = #alloc wheel::Wheel.build(&world, &spec, chassis, vecmath::ZERO3, corner, 0.0, steered = false)
+    #unsafe box3d::wheel_joint_enable_steering(free.joint, steering)
+    let torque = spec.drive.torque_per_wheel
+    #alloc wheel::apply(&mut free, wheel::WheelCommand(spin_speed = car::spin_target(&spec), spin_torque = torque, steer_angle = 0.0))
+    for _ in 0..DRIVEN_STEPS {
+        #alloc physics_world::step(&world)
+    }
+    let seconds = f32(DRIVEN_STEPS) * physics_world::period(&world)
+    let gained  = #unsafe box3d::wheel_joint_get_spin_speed(free.joint)
+    physics_world::destroy(world)
+    return gained * spec.tyre.spin_inertia / (torque * seconds)
+}
+
+// The wheel joint warm-starts the spin motor a second time when its steering is off, so an unsteered wheel at its torque limit
+// gets double (Box3D's source predicts it). The seam turns steering on for every wheel and holds the rear ones straight, so
+// the wheels it builds deliver the torque they are told.
+pub #alloc fn steered_motor_delivers_its_torque_once(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::near(&mut report, "W0 torque delivered by a steered wheel's motor", #alloc torque_delivered(&mut arena, vehicle, steering = true), 1.0, TORQUE_WITHIN)
+    scenario_fixture::finish(&report)
+}
+
+// Recorded, not judged: the doubling Box3D's source predicts for a wheel whose steering is off.
+pub #alloc fn unsteered_motor_delivery_is_recorded(vehicle: car::Vehicle) {
+    let mut arena = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    scenario_fixture::record("W0 torque delivered by an unsteered wheel's motor", #alloc torque_delivered(&mut arena, vehicle, steering = false))
+}

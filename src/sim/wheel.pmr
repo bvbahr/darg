@@ -1,0 +1,250 @@
+// The wheel seam (W, DESIGN.md "The seam"): one road wheel on a Box3D wheel joint, in three calls and nothing else. `build`
+// puts the wheel on its joint under a chassis, `apply` gives it a command, `read` says what the step did to it. The
+// vehicle layer above (sim/car) sees a wheel only through these; the joint's frames, its limits and its warm start stay
+// in here.
+//
+// Frames. Both joint frames are turned by the quarter-turn of the cyclic axes, so that the joint's x, which the
+// suspension slides along and the steering turns about, is the chassis' up (y), and its z, which the spin turns about,
+// is the chassis' x: the axle. The wheel's body is not turned, so its x is the axle too, and its inertia is the disc's:
+// the spin one about x.
+//
+// A positive spin speed rolls the wheel forward, towards the chassis' +z; a positive steering angle turns it left, towards
+// +x, and the vehicle layer alone turns the player's right-is-positive steer into it.
+//
+// Steering is on for every wheel, the unsteered ones held straight with limits of zero, because the joint warm-starts
+// the spin motor twice when it is off (the spin then accelerates at twice its torque over the inertia).
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/car_spec"
+import "sim/physics_world"
+import "sim/suspension"
+
+// What a wheel is told: a spin motor that drives it towards `spin_speed` with at most `spin_torque`, and a steering target.
+// A brake is a motor of speed zero and the brake's torque; a free wheel has no torque.
+pub struct WheelCommand {
+    pub spin_speed:  f32,   // radians per second, positive rolls forward
+    pub spin_torque: f32,   // newton metres, never negative
+    pub steer_angle: f32,   // radians, positive turns left
+}
+
+pub #impl(op::eq) fn equals(a: WheelCommand, b: WheelCommand) -> bool {
+    return a.spin_speed == b.spin_speed and a.spin_torque == b.spin_torque and a.steer_angle == b.steer_angle
+}
+
+pub let FREE = WheelCommand(spin_speed = 0.0, spin_torque = 0.0, steer_angle = 0.0)
+
+pub struct Wheel {
+    pub body:    box3d::BodyId,
+    pub shape:   box3d::ShapeId,
+    pub joint:   box3d::JointId,
+    pub chassis: box3d::BodyId,
+    pub frame_a: box3d::Transform,   // the joint's frame on the chassis
+    pub frame_b: box3d::Transform,   // and on the wheel
+    pub radius:  f32,
+    pub told:    WheelCommand,       // what the motors were last set to
+}
+
+// The most shapes a wheel's contacts are told apart by.
+pub let CONTACT_SHAPES = 4
+
+// What the last step did to a wheel.
+pub struct WheelState {
+    pub hub:                vecmath::Vec3,
+    pub velocity:           vecmath::Vec3,                    // of the wheel's centre
+    pub travel:             f32,                              // how far above the spring's free position along the suspension
+    pub off_line:           f32,                              // how far the hub lies off the suspension line, in metres
+    pub angular_separation: f32,                              // how far the axle is from square to the suspension, in radians
+    pub spin_speed:         f32,                              // the joint's, positive rolls forward
+    pub steering_angle:     f32,
+    pub load_estimate:      f32,                              // newtons along the contact normals, an estimate: see `gather_contacts`
+    pub friction:           vecmath::Vec3,                    // newtons the ground pushes the wheel along its surface, in the world
+    pub penetration:        f32,                              // how far the tyre is into what it stands on, in metres, zero if clear
+    pub grounded:           bool,
+    pub ground:             [CONTACT_SHAPES]box3d::ShapeId,   // what the wheel bears on, the first `grounds` of them
+    pub grounds:            int,
+}
+
+pub let NO_SHAPE = box3d::ShapeId(index1 = 0, world0 = 0, generation = 0)
+
+pub fn same_shape(a: box3d::ShapeId, b: box3d::ShapeId) -> bool {
+    return a.index1 == b.index1 and a.world0 == b.world0 and a.generation == b.generation
+}
+
+// The turn of the cyclic axes, x to y, y to z and z to x, which both of a wheel joint's frames have.
+fn cyclic_axes() -> vecmath::Quat {
+    return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
+}
+
+// A wheel of `spec`'s tyre under `chassis`, which stands unturned at `chassis_at` with the wheel's hub at its rest height
+// under it, `hang` below that when the car is let down from above. `steered` wheels may turn by up to the spec's stop; the rest are held straight.
+pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, chassis_at: vecmath::Vec3, corner: suspension::Corner, hang: f32, steered: bool) -> Wheel {
+    let hub = chassis_at + corner.anchor + vecmath::Vec3(0.0, corner.sag - hang, 0.0)
+
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.body_type           = box3d::BODY_DYNAMIC
+    set body_def.position            = hub
+    set body_def.allow_fast_rotation = true
+    let body                         = #alloc #unsafe box3d::create_body(world.id, &body_def)
+
+    // The shape's density stands for nothing: the mass data, set after it, is the tyre's.
+    let mut shape_def = physics_world::shape_def(car_spec::tyre_friction(spec))
+    set shape_def.update_body_mass                 = false
+    set shape_def.base_material.rolling_resistance = spec.tyre.rolling_resistance
+    let sphere                                     = box3d::Sphere(center = vecmath::ZERO3, radius = spec.tyre.radius)
+    let shape                                      = (#alloc box3d::create_sphere_shape(body, &shape_def, &sphere)) orelse panic("the wheel's sphere was refused")
+    box3d::set_mass_data(body, disc_mass(spec)) orelse err { panic("the wheel's mass was refused: ${err}") }
+
+    let frame_a = box3d::Transform(p = corner.anchor, q = cyclic_axes())
+    let frame_b = box3d::Transform(p = vecmath::ZERO3, q = cyclic_axes())
+    let mut def = #unsafe box3d::default_wheel_joint_def()
+    set def.base.body_id_a         = chassis
+    set def.base.body_id_b         = body
+    set def.base.local_frame_a     = frame_a
+    set def.base.local_frame_b     = frame_b
+    set def.base.collide_connected = false
+    physics_world::soften(world, &mut def.base)
+    set def.enable_suspension_spring = true
+    set def.suspension_hertz         = corner.joint_hertz
+    set def.suspension_damping_ratio = corner.joint_damping_ratio
+    set def.enable_suspension_limit  = true
+    set def.lower_suspension_limit   = corner.lower
+    set def.upper_suspension_limit   = corner.upper
+    set def.enable_spin_motor        = true
+    set def.max_spin_torque          = 0.0
+    set def.spin_speed               = 0.0
+    set def.enable_steering          = true
+    set def.steering_hertz           = spec.steering.hertz
+    set def.steering_damping_ratio   = spec.steering.damping_ratio
+    set def.max_steering_torque      = spec.steering.max_torque
+    set def.enable_steering_limit    = true
+    set def.lower_steering_limit     = if steered then -spec.steering.limit_radians else 0.0
+    set def.upper_steering_limit     = if steered then spec.steering.limit_radians  else 0.0
+    set def.target_steering_angle    = 0.0
+    let joint                        = #alloc #unsafe box3d::create_wheel_joint(world.id, &def)
+    return Wheel(body = body, shape = shape, joint = joint, chassis = chassis, frame_a = frame_a, frame_b = frame_b, radius = spec.tyre.radius, told = FREE)
+}
+
+// The tyre as a body's mass: a disc about the axle, which is the body's x.
+fn disc_mass(spec: *car_spec::CarSpec) -> box3d::MassData {
+    return box3d::MassData(
+        mass    = spec.tyre.mass_kg,
+        center  = vecmath::ZERO3,
+        inertia = box3d::Matrix3(
+            cx = vecmath::Vec3(spec.tyre.spin_inertia, 0.0, 0.0),
+            cy = vecmath::Vec3(0.0, spec.tyre.transverse_inertia, 0.0),
+            cz = vecmath::Vec3(0.0, 0.0, spec.tyre.transverse_inertia),
+        ),
+    )
+}
+
+// Gives the wheel a command. The joint's setters do not wake a sleeping island, so a command that changes anything wakes the
+// wheel's bodies; one that changes nothing is left alone, which keeps a resting car able to sleep under an idle driver.
+pub #alloc fn apply(wheel: *mut Wheel, command: WheelCommand) {
+    if command == wheel.told {
+        return
+    }
+    #unsafe box3d::wheel_joint_set_max_spin_torque(wheel.joint, command.spin_torque)
+    #unsafe box3d::wheel_joint_set_spin_motor_speed(wheel.joint, command.spin_speed)
+    #unsafe box3d::wheel_joint_set_target_steering_angle(wheel.joint, command.steer_angle)
+    #alloc #unsafe box3d::joint_wake_bodies(wheel.joint)
+    set wheel.told = command
+}
+
+// Sets the wheel rolling along `velocity` of the chassis: its centre moves with the chassis, and it spins at the speed along
+// the chassis' z over the radius, which the chassis' x turns it by.
+pub #alloc fn roll_with(wheel: *Wheel, velocity: vecmath::Vec3) {
+    #alloc #unsafe box3d::body_set_linear_velocity(wheel.body, velocity)
+    #alloc #unsafe box3d::body_set_angular_velocity(wheel.body, vecmath::Vec3(velocity.z / wheel.radius, 0.0, 0.0))
+}
+
+// What the step just taken did to the wheel, a step of `period` seconds in `sub_steps` sub-steps.
+pub fn read(wheel: *Wheel, period: f32, sub_steps: int) -> WheelState {
+    let chassis = #unsafe box3d::body_get_transform(wheel.chassis)
+    let body    = #unsafe box3d::body_get_transform(wheel.body)
+
+    // The joint's suspension line: its frame on the chassis, in the world, and where the frame on the wheel is.
+    let line_turn = chassis.q * wheel.frame_a.q
+    let line      = vecmath::rotate(line_turn, vecmath::AXIS_X)
+    let origin    = chassis.p + vecmath::rotate(chassis.q, wheel.frame_a.p)
+    let apart     = body.p - origin
+    let travel    = vecmath::dot(apart, line)
+    let off_line  = vecmath::length(apart - (line * travel))
+    let axle      = vecmath::rotate(body.q * wheel.frame_b.q, vecmath::AXIS_Z)
+
+    let mut state = WheelState(
+        hub                = body.p,
+        velocity           = #unsafe box3d::body_get_linear_velocity(wheel.body),
+        travel             = travel,
+        off_line           = off_line,
+        angular_separation = asin(clamp(vecmath::dot(axle, line), -1.0, 1.0)),
+        spin_speed         = #unsafe box3d::wheel_joint_get_spin_speed(wheel.joint),
+        steering_angle     = #unsafe box3d::wheel_joint_get_steering_angle(wheel.joint),
+        load_estimate      = 0.0,
+        friction           = vecmath::ZERO3,
+        penetration        = 0.0,
+        grounded           = false,
+        ground             = [CONTACT_SHAPES]box3d::ShapeId(fill = NO_SHAPE),
+        grounds            = 0,
+    )
+    gather_contacts(wheel, period, sub_steps, &mut state)
+    return state
+}
+
+let CONTACT_CAPACITY = 8
+
+// Box3D's solver adds a contact's running normal impulse to its total twice in each sub-step, once after the solve and once
+// after the relax.
+let SOLVES_PER_SUB_STEP = 2
+
+// Adds up the wheel's contacts: the load on its manifold points that bore on something, the friction they gave, and how
+// far into the ground the deepest went.
+//
+// The load is an estimate: the mean over the step of the two running impulses that Box3D's total adds up in each sub-step,
+// the one after the solve and the one after the relax, over the sub-step's length. The solver warm starts each sub-step by
+// applying the previous running impulse, then applies the solve's and the relax's changes, so the impulse a sub-step
+// applies, restitution aside, is the final relaxed running impulse. The estimate instead averages the biased iterate after
+// the solve with the relaxed one; the two agree where the contact is steady, which is all W1's rest checks, and on a
+// rolling run the estimate disagrees with the car's momentum (recorded in W1). Why is not established: a candidate is that
+// Box3D turns the contact anchors to find the separation within a step but applies the impulse at the fixed anchors, which
+// on a turning tyre moves the anchor off the ground and changes the speculative bias between the two iterates. A point's
+// own `normal_impulse` is the last sub-step's, which is nothing in the relax of a wheel that rolls, whatever it carried.
+// The friction is the last sub-step's, the only one Box3D keeps.
+fn gather_contacts(wheel: *Wheel, period: f32, sub_steps: int, state: *mut WheelState) {
+    let sub_step = period / f32(sub_steps)
+    let null     = box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = NO_SHAPE,
+        shape_id_b     = NO_SHAPE,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+    let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
+    let found = int(#unsafe box3d::body_get_contact_data(wheel.body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    for i in 0..found {
+        let data       = contacts[i]
+        let wheel_is_a = same_shape(data.shape_id_a, wheel.shape)
+        let other      = if wheel_is_a then data.shape_id_b else data.shape_id_a
+        // Box3D's friction impulse is on the second shape of the contact.
+        let pushed: f32 = if wheel_is_a then -1.0 else 1.0
+        let mut bears = false
+        for index in 0..int(data.manifold_count) {
+            let manifold       = #unsafe box3d::manifold_at(data, index)
+            set state.friction = state.friction + (manifold.friction_impulse * (pushed / sub_step))
+            for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
+                let point = manifold.points[slot]
+                if point.separation < 0.0 or point.total_normal_impulse > 0.0 {
+                    set state.load_estimate = state.load_estimate + (point.total_normal_impulse / (f32(SOLVES_PER_SUB_STEP) * period))
+                    set state.penetration   = max(state.penetration, -point.separation)
+                    set bears               = true
+                }
+            }
+        }
+        if bears {
+            set state.grounded = true
+            if state.grounds < CONTACT_SHAPES {
+                set state.ground[state.grounds] = other
+                set state.grounds               = state.grounds + 1
+            }
+        }
+    }
+}

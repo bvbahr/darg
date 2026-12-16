@@ -1,0 +1,39 @@
+// A car coasting with nothing driving or braking it (W, DESIGN.md "W10 Wheel shape and rolling", the rolling resistance's
+// part): that the tyre's rolling resistance in the spec reaches the wheel's shape and slows the car by what the figure says,
+// a share of its weight, which a car of none does not.
+import "sim/car"
+import "sim/command"
+import "sim/scenario_fixture"
+
+let COAST_SECONDS: f32 = 3.0
+let COAST_SPEED: f32   = 15.0
+// A tyre of rolling resistance `r` slows a coasting car by `r g`, to within 30 %: the field is a share of the weight.
+let RESISTANCE_SHARE: f32 = 0.3
+// The rolling resistance the car is given for the run, a tyre's ordinary 0.015.
+let RESISTANCE: f32 = 0.015
+
+// The mean deceleration of `vehicle` coasting from `COAST_SPEED` for `COAST_SECONDS`, as a share of gravity.
+#alloc fn coasting_deceleration(arena: *mut mem::Arena, vehicle: car::Vehicle) -> f32 {
+    let mut allocator = mut arena.allocator()
+    let commands = car::wheel_commands(&vehicle.spec, command::IDLE)
+    let run      = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), scenario_fixture::Start(hang = 0.0, speed = COAST_SPEED), commands, COAST_SECONDS)
+    let end      = scenario_fixture::last(run.trace)
+    let slowed   = (COAST_SPEED - scenario_fixture::speed(end)) / end.time / run.scenario.gravity
+    scenario_fixture::destroy(&run.scenario)
+    return slowed
+}
+
+pub #alloc fn slows_by_the_rolling_resistance(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let mut free   = vehicle
+    set free.spec.tyre.rolling_resistance = 0.0
+    let mut resisting = vehicle
+    set resisting.spec.tyre.rolling_resistance = RESISTANCE
+    let unresisted = #alloc coasting_deceleration(&mut arena, free)
+    let resisted   = #alloc coasting_deceleration(&mut arena, resisting)
+    scenario_fixture::record("W10 coast: deceleration without rolling resistance, in g", unresisted)
+    scenario_fixture::record("W10 coast: deceleration with rolling resistance, in g", resisted)
+    scenario_fixture::near(&mut report, "W10 coast: the deceleration rolling resistance adds, in g, against r", resisted - unresisted, RESISTANCE, RESISTANCE_SHARE)
+    scenario_fixture::finish(&report)
+}

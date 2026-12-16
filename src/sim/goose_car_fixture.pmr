@@ -1,0 +1,73 @@
+// The spec of the Goose line's box car (branch slice/wheel-joint-fixture at 738cfd9, tests/fixtures/boxcar.json), 1785 kg
+// with a 35 degree inner lock and a tyre of 0.78, kept as data for one thing: W1 to W3 run on it once more, recorded and
+// never judged, so the pomar line's figures stand beside the Goose line's at the same inputs. Removable with the test
+// that names it, and with the box car.
+import "std/vecmath"
+import "content/car_spec"
+import "sim/box_car_fixture"
+import "sim/car"
+
+pub let TEXT = """
+{
+  "chassis": {
+    "mass_kg": 1678.6,
+    "centre": [0.0, 0.65, 0.034],
+    "inertia": [2994.0, 3101.0, 581.0],
+    "friction": 0.5,
+    "cites": "the Goose box car's chassis: S2's aggregate of the 4x4 with the spare as rigid kit (whole car 1785.0 kg), x zeroed"
+  },
+  "tyre": {
+    "mass_kg": 26.6,
+    "spin_inertia": 2.0,
+    "transverse_inertia": 1.0,
+    "radius": 0.375,
+    "width": 0.1875,
+    "lateral": 0.78,
+    "longitudinal": 0.78,
+    "rolling_resistance": 0.0,
+    "cites": "the Goose box car's tyre: one friction of 0.78 and inertia 2.0, 1.0, 1.0"
+  },
+  "axles": {
+    "half_track": 0.743,
+    "front": { "z": 1.34, "pedal_brake_nm": 900.0, "handbrake_nm": 0.0 },
+    "rear": { "z": -1.2, "pedal_brake_nm": 850.0, "handbrake_nm": 1700.0 },
+    "cites": "the Goose box car's axles, the same as the box car's"
+  },
+  "ride": {
+    "body_hertz": 2.0,
+    "damping_ratio": 0.7,
+    "droop": 0.2,
+    "bump": 0.2,
+    "cites": "the Goose box car's ride, the same as the box car's"
+  },
+  "steering": {
+    "hertz": 10.0,
+    "damping_ratio": 1.0,
+    "max_torque": 1500.0,
+    "limit_radians": 0.6981317,
+    "lock_radians": 0.6108652,
+    "lock_at": "inner_wheel",
+    "cites": "the Goose box car's 35 degrees of inner lock, the upstream figure, and its stop of 40 degrees"
+  },
+  "drive": {
+    "torque_per_wheel": 490.0,
+    "traction_torque_per_wheel": 2762.0,
+    "target_speed": 40.0,
+    "cites": "the Goose box car's drive, the same as the box car's"
+  }
+}
+"""
+
+// The Goose box car's tub, wider than the box car's.
+pub let TUB = box_car_fixture::Tub(half = vecmath::Vec3(0.6, 0.3, 2.2), at = vecmath::Vec3(0.0, 0.62, -0.2))
+
+#alloc pub fn spec(allocator: *mut mem::Allocator) -> car_spec::CarSpec {
+    return car_spec::CarSpec.parse(mut allocator, TEXT) orelse err {
+        panic("the Goose box car's spec is refused: ${err}")
+    }
+}
+
+pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
+    let spec = #alloc spec(mut allocator)
+    return car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB))
+}

@@ -298,6 +298,7 @@ pub struct BoxHull {
 #link("b3Body_GetWorldInverseRotationalInertia") pub extern fn body_get_world_inverse_inertia(body: BodyId) -> Matrix3
 #link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")                          pub extern fn body_is_awake(body: BodyId) -> bool
+#link("b3Body_AllowFastRotation")                pub extern fn body_allow_fast_rotation(body: BodyId, allowed: bool)
 
 // The contacts of a body that touch, up to `capacity` of them written to `data`, and how many were written. Only the
 // manifolds a touching contact holds are there; a contact whose shapes are apart is not.
@@ -308,15 +309,40 @@ pub struct BoxHull {
 // touched), zero when no point received a normal impulse. Box3D's own force estimate is half of this over the step's length
 // (physics_world.c): the solve and relax passes each add to the total, and need not add the same.
 pub #unsafe fn total_normal_impulse(data: ContactData) -> f32 {
-    let manifolds = data.manifolds orelse return 0.0
     let mut total: f32 = 0.0
     for i in 0..int(data.manifold_count) {
-        let manifold = *#cast(*Manifold, #cast(usize, manifolds) + usize(i * #sizeof(Manifold)))
+        let manifold = #unsafe manifold_at(data, i)
         for p in 0..min(int(manifold.point_count), manifold.points.len()) {
             set total = total + manifold.points[p].total_normal_impulse
         }
     }
     return total
+}
+
+// The manifold at `index` of a contact's manifolds, a copy, which `data.manifolds` holds `manifold_count` of until the world
+// next steps. Zeroed past them, or when the contact has none.
+pub #unsafe fn manifold_at(data: ContactData, index: int) -> Manifold {
+    let manifolds = data.manifolds orelse return Manifold.empty()
+    if index < 0 or index >= int(data.manifold_count) {
+        return Manifold.empty()
+    }
+    return *#cast(*Manifold, #cast(usize, manifolds) + usize(index * #sizeof(Manifold)))
+}
+
+fn Manifold.empty() -> Manifold {
+    let point = ManifoldPoint(
+        anchor_a             = vecmath::ZERO3,
+        anchor_b             = vecmath::ZERO3,
+        separation           = 0.0,
+        base_separation      = 0.0,
+        normal_impulse       = 0.0,
+        total_normal_impulse = 0.0,
+        normal_velocity      = 0.0,
+        feature_id           = 0,
+        triangle_index       = 0,
+        persisted            = false,
+    )
+    return Manifold(points = [4]ManifoldPoint(fill = point), normal = vecmath::ZERO3, twist_impulse = 0.0, friction_impulse = vecmath::ZERO3, rolling_impulse = vecmath::ZERO3, point_count = 0)
 }
 
 // Shapes

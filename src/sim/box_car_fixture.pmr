@@ -1,0 +1,85 @@
+// The box car of the wheel joint fixture (W, DESIGN.md "The box car"): the 4x4's figures as S2's golden has them, on a
+// chassis that is one tub and four sphere wheels, so that what a scenario measures is the wheel seam and not the 4x4's
+// geometry. One removable file: the scenarios take a vehicle as data, a spec and the chassis' rigid, so deleting this file
+// and the tests that name it leaves them standing.
+import "std/vecmath"
+import "content/car_spec"
+import "content/mass"
+import "content/sidecar"
+import "sim/car"
+
+pub let TEXT = """
+{
+  "chassis": {
+    "mass_kg": 1580.6,
+    "centre": [0.0, 0.659, 0.084],
+    "inertia": [2879.0, 2972.0, 582.0],
+    "friction": 0.5,
+    "cites": "S2's golden of the 4x4 (chassis 1580.6 kg without its four wheels, whole car 1687.0 kg), x zeroed, inertia by S2's box method"
+  },
+  "tyre": {
+    "mass_kg": 26.6,
+    "spin_inertia": 1.870,
+    "transverse_inertia": 1.013,
+    "radius": 0.375,
+    "width": 0.1875,
+    "lateral": 0.75,
+    "longitudinal": 0.80,
+    "rolling_resistance": 0.0,
+    "cites": "S2's derived 205R16 tyre box and wheel mass; spin inertia is a disc of the tyre, m r^2 / 2, transverse m (3 r^2 + w^2) / 12; skelly's wheel_205r16 grip, lateral 0.75 and longitudinal 0.80"
+  },
+  "axles": {
+    "half_track": 0.743,
+    "front": { "z": 1.34, "pedal_brake_nm": 900.0, "handbrake_nm": 0.0 },
+    "rear": { "z": -1.2, "pedal_brake_nm": 850.0, "handbrake_nm": 1700.0 },
+    "cites": "S2's 4x4, wheelbase 2.54 m and track 1.486 m; skelly's classic_4x4 brakes, 1800 N m front and 1700 N m rear per axle shared by two wheels, handbrake 3400 N m on the rear axle"
+  },
+  "ride": {
+    "body_hertz": 2.0,
+    "damping_ratio": 0.7,
+    "droop": 0.2,
+    "bump": 0.2,
+    "cites": "skelly's raycast model (RAYCAST_TUNING) 2 Hz and 0.7; travel is the 4x4's articulation of 0.4 m as 0.2 m each way from static"
+  },
+  "steering": {
+    "hertz": 10.0,
+    "damping_ratio": 1.0,
+    "max_torque": 1500.0,
+    "limit_radians": 0.6981317,
+    "lock_radians": 0.5,
+    "lock_at": "centreline",
+    "cites": "skelly's spike lock of 0.5 rad on the bicycle's wheel (an owner decision); the steering spring and its 1500 N m limit are the box car's own, above the scrub of a flat tyre; the stop is 40 degrees"
+  },
+  "drive": {
+    "torque_per_wheel": 490.0,
+    "traction_torque_per_wheel": 2762.0,
+    "target_speed": 40.0,
+    "cites": "skelly's classic_4x4 engine peak 400 N m over four wheels: 400 x 1.4 x 3.5 / 4 = 490 N m in third gear and high range with final drive 3.5, constant as a joint motor takes it; the traction run is first gear in low range, 400 x 2.9 x 2.7213 x 3.5 / 4 = 2762 N m, beyond what the tyre holds"
+  }
+}
+"""
+
+// The box the chassis collides with: the tub, sized to clear the tyres and put where the 4x4's body is.
+pub struct Tub {
+    pub half: vecmath::Vec3,   // half extents
+    pub at:   vecmath::Vec3,   // its centre, in the chassis' frame
+}
+
+pub let TUB = Tub(half = vecmath::Vec3(0.30, 0.30, 2.2), at = vecmath::Vec3(0.0, 0.62, -0.2))
+
+#alloc pub fn spec(allocator: *mut mem::Allocator) -> car_spec::CarSpec {
+    return car_spec::CarSpec.parse(mut allocator, TEXT) orelse err { panic("the box car's spec is refused: ${err}") }
+}
+
+// The chassis of `spec` as a rigid whose one box is `tub`: the mass data the spec states, the shape the box car gives it.
+pub #alloc fn chassis_of(allocator: *mut mem::Allocator, spec: *car_spec::CarSpec, tub: Tub) -> mass::Rigid {
+    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, 1)
+    mut boxes.push(mut allocator, sidecar::Box(min = tub.at - tub.half, max = tub.at + tub.half))
+    return mass::Rigid(mass_kg = spec.chassis.mass_kg, centre = spec.chassis.centre, inertia = spec.chassis.inertia, boxes = boxes)
+}
+
+// The box car: its spec and its tub.
+pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
+    let spec = #alloc spec(mut allocator)
+    return car::Vehicle(spec = spec, chassis = #alloc chassis_of(mut allocator, &spec, TUB))
+}

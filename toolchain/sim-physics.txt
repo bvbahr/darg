@@ -30,6 +30,7 @@ extern b3Body_GetMassData
 extern b3Body_SetMassData
 extern b3Body_SetAwake
 extern b3Body_IsAwake
+extern b3Body_AllowFastRotation
 extern b3DefaultShapeDef
 extern b3MakeBoxHull
 extern b3CreateHullShape

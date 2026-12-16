@@ -1,0 +1,56 @@
+// W1 to W3 once more on the Goose line's box car (1785 kg, 35 degrees of lock on the inner wheel, tyre friction 0.78), whose
+// figures its run recorded at the same Box3D pin: the scenarios are those of the box car, and their bounds, worked from the
+// Goose car's own spec, are printed beside each figure and decide nothing. A figure that differs from the Goose run's by more
+// than the f32 rounding of the same inputs is a finding about the binding, the enums, the friction callback or the spec.
+import "std/math32"
+import "content/car_spec"
+import "sim/brake_fixture"
+import "sim/car"
+import "sim/drive_fixture"
+import "sim/goose_car_fixture"
+import "sim/rest_fixture"
+import "sim/scenario_fixture"
+
+// The Goose box car weighs 1785 kg on a tyre of 0.78 and at 35 degrees of inner lock turns its inner wheel by exactly that.
+#alloc fn test_the_goose_box_car_weighs_1785_kilograms_and_locks_35_degrees_on_the_inner_wheel() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let spec = #alloc goose_car_fixture::spec(&mut allocator)
+    assert(abs(car_spec::total_mass(&spec) - 1785.0) <= 0.05, "the car weighs ${car_spec::total_mass(&spec)} kg")
+    assert(abs(car_spec::tyre_friction(&spec) - 0.78) <= 0.0001, "the tyre grips at ${car_spec::tyre_friction(&spec)}")
+    let angles = car::steering_angles(&spec, 1.0)
+    assert(abs((-angles.right * 180.0 / math32::PI) - 35.0) <= 0.01, "the inner wheel turns ${-angles.right * 180.0 / math32::PI} degrees")
+}
+
+#alloc fn test_goose_w1_rest_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc rest_fixture::settles_at_rest(vehicle, scenario_fixture::Mode.Record)
+    #alloc rest_fixture::sinks_with_sleep_off(vehicle)
+    #alloc rest_fixture::load_matches_the_momentum(vehicle)
+    #alloc rest_fixture::rings_down(vehicle, scenario_fixture::Mode.Record)
+    #alloc rest_fixture::sleeps_and_wakes(vehicle, scenario_fixture::Mode.Record)
+    #alloc rest_fixture::holds_on_a_slope(vehicle, scenario_fixture::Mode.Record)
+    #alloc rest_fixture::rolls_down_a_slope(vehicle, scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_goose_w2_drive_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc drive_fixture::accelerates(vehicle, scenario_fixture::Mode.Record)
+    #alloc drive_fixture::spin_follows_the_road(vehicle, scenario_fixture::Mode.Record)
+    #alloc drive_fixture::clamps_without_fast_rotation(vehicle)
+    #alloc drive_fixture::is_limited_by_grip(vehicle, scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_goose_w3_braking_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
+    #alloc brake_fixture::locks_and_slides(vehicle, scenario_fixture::Mode.Record)
+    #alloc brake_fixture::brakes_by_the_pedal(vehicle, scenario_fixture::Mode.Record)
+    #alloc brake_fixture::brakes_by_the_handbrake(vehicle, scenario_fixture::Mode.Record)
+    #alloc brake_fixture::brakes_on_a_patch(vehicle, scenario_fixture::Mode.Record)
+}
