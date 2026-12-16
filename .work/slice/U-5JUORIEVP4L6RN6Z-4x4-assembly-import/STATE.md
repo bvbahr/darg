@@ -26,7 +26,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Research first, with no Goose code: inspect a real release and write DESIGN.md. Code waits for S1's toolchain.
+Owner calls pending: spare mass, inertia source, driving-value stand-ins (sheet /opt/coding/share/darg/s2-import/s2-import.ask.json, under astra review before it goes out). Coding also waits on S1's toolchain.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
