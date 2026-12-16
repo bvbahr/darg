@@ -1,0 +1,93 @@
+{
+  "produced": {
+    "skelly_commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+    "skelly_assets_tag": "v0.19.0",
+    "by": "tools/skelly-golden/classic_4x4.test.ts"
+  },
+  "whole": {
+    "massKg": 1686.9999999999986,
+    "centreOfMass": [
+      -0.022997684668257485,
+      0.6407941183752967,
+      0.08267058704666108
+    ],
+    "inertiaDiagonal": [
+      3068.3813849007743,
+      3206.4175436421433,
+      654.6445218448215
+    ],
+    "fittings": 71,
+    "stowed": 1,
+    "boxes": 750
+  },
+  "chassis": {
+    "massKg": 1580.599999999999,
+    "centreOfMass": [
+      -0.024545801616696426,
+      0.659157584271242,
+      0.08352352293288448
+    ],
+    "inertiaDiagonal": [
+      2878.905005859441,
+      2971.5201026761215,
+      581.9576412487172
+    ],
+    "fittings": 67,
+    "stowed": 1,
+    "boxes": 742
+  },
+  "wheels": [
+    {
+      "id": "front_wheel_near",
+      "massKg": 26.6,
+      "centreOfMass": [
+        -0.743,
+        0.368,
+        1.34
+      ],
+      "rollingRadius": 0.375
+    },
+    {
+      "id": "front_wheel_far",
+      "massKg": 26.6,
+      "centreOfMass": [
+        0.743,
+        0.368,
+        1.34
+      ],
+      "rollingRadius": 0.375
+    },
+    {
+      "id": "rear_wheel_near",
+      "massKg": 26.6,
+      "centreOfMass": [
+        -0.743,
+        0.368,
+        -1.2
+      ],
+      "rollingRadius": 0.375
+    },
+    {
+      "id": "rear_wheel_far",
+      "massKg": 26.6,
+      "centreOfMass": [
+        0.743,
+        0.368,
+        -1.2
+      ],
+      "rollingRadius": 0.375
+    }
+  ],
+  "stowed": [
+    {
+      "slot": "wheel",
+      "item": "wheel_205r16",
+      "massKg": 26.6,
+      "centreOfMass": [
+        -0.44875,
+        1.25,
+        -1.7362499999999998
+      ]
+    }
+  ]
+}

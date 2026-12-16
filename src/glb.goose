@@ -57,8 +57,20 @@ let UNIT_TOLERANCE: f32 = 0.001;
 let DEFAULT_MATERIAL = Material { color: float4 { 1.0, 1.0, 1.0, 1.0 }, blend: false };
 
 // Appends the model in `bytes` to `meshes`. Throws a message naming what it refuses, and then appends
-// nothing that a later read could mistake for part of a model.
+// nothing: the model is read aside and appended whole, so `meshes` never shrinks under a caller's views.
 fn read(meshes: Meshes&, bytes: const u8[:]) -> Model {
+    var staged = Meshes { .. };
+    read_into(staged, bytes);
+    let first = meshes.primitives.len;
+    let offset = meshes.corners.len;
+    meshes.corners.append(staged.corners);
+    for p in staged.primitives {
+        meshes.primitives.push(Primitive { first: p.first + offset, count: p.count, material: p.material });
+    }
+    return Model { first: first, count: staged.primitives.len };
+}
+
+fn read_into(meshes: Meshes&, bytes: const u8[:]) {
     let text_at, text_len, bin_at, bin_len = chunks(bytes);
     var text: u8[>..] = [];
     text.append(bytes[text_at..text_at + text_len]);
@@ -72,19 +84,7 @@ fn read(meshes: Meshes&, bytes: const u8[:]) -> Model {
     let asset .= content::object(root, "", "asset");
     let version, version_ok = json::as_string(json::member(asset, "version"));
     guard version_ok && version == "2.0" else { exception::throw("asset.version must be \"2.0\""); }
-    let file = File { root: root, bin: bytes[bin_at..bin_at + bin_len], buffer_len: buffer_length(root, bin_len) };
-
-    let first = meshes.primitives.len;
-    let corners_before = meshes.corners.len;
-    fn read_scene() { scene(meshes, file); }
-    var refusal: u8[>..] = [];
-    exception::try<u8[]>(read_scene) { message => refusal.append(message); };
-    if refusal.len > 0 {
-        meshes.primitives.resize(first);
-        meshes.corners.resize(corners_before);
-        exception::throw(copy(refusal));
-    }
-    return Model { first: first, count: meshes.primitives.len - first };
+    scene(meshes, File { root: root, bin: bytes[bin_at..bin_at + bin_len], buffer_len: buffer_length(root, bin_len) });
 }
 
 // Appends `model` reflected across its x = 0 plane, as a far-side twin is placed: positions and normals

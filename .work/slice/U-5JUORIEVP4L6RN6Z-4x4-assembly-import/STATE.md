@@ -26,12 +26,13 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges. Next: the assembly and its golden, the typed vehicle, the orbit view and the render smoke test in CI.
+Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges. Next: the typed vehicle, the orbit view and the render smoke test in CI.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Criterion 1: `toolchain/vehicle-sources.json` pins skelly-assets v0.19.0 (c371682c, sha256 of manifest.json and the skelly.ground-vehicles pack) and skelly 2fef84e1 (sha256 of vehicles.json and release.json); `mise run vehicle-sources` fetches, verifies and extracts them into `$DARG_CACHE/sha256/<digest>/` (`/scratch/agent2/darg/cache` here, an actions/cache-keyed folder in CI); `mise run vehicle-sources-test` (in `mise run check`) shows a pin pair whose tag, commit, manifest or pack digest disagree with skelly's release.json refused, naming the field.
 - Criterion 2 (reader half): `src/glb.goose` reads the exporter's subset; `glb_tests` (in `mise run test`) reads a hand-made one-triangle GLB with the body node's quarter turn and offset applied, mirrors it into a twin that still faces its normals, and refuses 24 malformed variants (16-bit indices, texture coordinates, lines, textures, MASK, double-sided, a scaled node, a non-unit rotation, extensionsRequired, an external buffer, out-of-range views, accessors and indices, a NaN, an inside-out triangle, a bad magic, version or length, a missing BIN chunk) by name, leaving nothing half-read. A throwaway run over all 1768 GLBs of the pinned pack read every one (4057 primitives, 1.8 M corners, 1.3 s) and found no triangle wound against its normal.
+- Criterion 2 (load half) and 3: `assembly_tests` (in `mise run test`) loads the classic 4x4 from the pinned cache: skelly's blueprint fittings checked against the release's placements (part, at, mirror, stowed), each model's vehicles.json entry against its sidecar (parts, stowage, file) and the manifest (path, massKg), its 62 GLBs through the reader, mirrored fittings drawn from reflected twins, and the spare seated by skelly's `seatedPose`. Against `src/tests/fixtures/classic_4x4_golden.json` (skelly's `assembledBuild` and `assembledVehicle` run at 2fef84e1 by `tools/skelly-golden/classic_4x4.test.ts`): whole 1686.9998 kg, centre (-0.0229977, 0.6407943, 0.0826706), inertia 3068.38 / 3206.42 / 654.64 against skelly's 1687.0, (-0.0229977, 0.6407941, 0.0826706), 3068.38 / 3206.42 / 654.64; chassis 1580.60 kg, 2878.91 / 2971.52 / 581.96 against 1580.6, 2878.91 / 2971.52 / 581.96; four road wheels 26.6 kg at their sites rolling on 0.375 m; the stowed wheel at (-0.44875, 1.25, -1.73625); 71 fittings, 1 stowed, 750 boxes. Tolerances 0.1 kg, 1 mm, 0.5 %; the agreement is to f32 rounding.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,6 +57,9 @@ Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges.
 - [ ] backlog: ask skelly to move the steering lock, spring rate, damping and rest length into part content, and the inertia into its export if it wants darg to read rather than recompute them
 - [ ] learning: in Goose a `return` inside a block passed to a function (`each`, `each_split`) returns from the enclosing function, and a non-generic function that can throw must be reachable only under an `exception::try`, or the whole module fails to check even if it is never called
 - [ ] learning: the worktree's shared git config sets `core.hooksPath` to an absolute path in the main checkout that does not exist, so a commit there runs no hook at all; commit with `git -c core.hooksPath=.githooks commit`
+- [ ] decision: the release's sites that skelly's blueprint does not fit are left out only when they name no skelly item (the six fluids); one that names an item is refused as drift between the two sources
+- [ ] learning: Goose refuses a shrink of a growable array while a struct holding views of other arrays is live (it cannot tell they are other arrays), and references may not be stored inside a recursive cycle; the GLB reader reads each model aside and appends it whole, and JSON equality walks arrays by index
+- [ ] backlog: test the assembly loader's parity refusals (blueprint against placements, vehicles.json against sidecar, an unfitted skelly part) on a mutated copy of the cache; today they are exercised only by the real sources agreeing
 - [ ] backlog: measure about 750 box shapes on one dynamic body (cost, thin-slab tunnelling at road speed) and merge boxes if needed, without changing MassData
 
 ## Log
@@ -67,3 +71,4 @@ Built on S1's head (`slice/toolchain-loop-ci`); rebase onto main when S1 merges.
 - 2026-12-16 lead: recorded D-VI6GHHVTED4CSCEW (skelly-assets release plus skelly content, superseding D-QK4BZOW25UVCVYZ7); criteria now name skelly's assembledVehicle golden and the typed driving values; the 4x4 weighs skelly's dry 1687.0 kg
 - 2026-12-16 vehicle sources pinned and fetched by digest outside the repo; a skelly commit built on another release is refused
 - 2026-12-16 GLB reader for the exporter's subset, with hand-made fixture tests
+- 2026-12-16 classic 4x4 assembled from the pinned sources by skelly's rule, matching skelly's own golden
