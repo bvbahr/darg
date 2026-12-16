@@ -47,7 +47,7 @@ fn void write(content::Node* node, List{char}* out)
 			put(out, node.text);
 			out.push('"');
 		case FLAG:
-			put(out, node.flag ? "true" : "false");
+			put(out, node.text);
 		case NOTHING:
 			put(out, "null");
 		case ARRAY:

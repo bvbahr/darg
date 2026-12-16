@@ -194,7 +194,7 @@ fn void a_fitting_mirrored_unlike_its_site_is_refused() @test
 	@case(; Case* c, Anchors* a)
 	{
 		content::Node* mirror = support::get(a.fitting, "mirror");
-		String flipped = mirror && mirror.flag ? "false" : "true";
+		String flipped = mirror && mirror.text == "true" ? "false" : "true";
 		c.swap_vehicles(a.fitting, support::record_with(a.fitting, "mirror", flipped));
 		c.refuses(string::tformat("fittings[%s].mirror differs", a.fitting_id));
 	};

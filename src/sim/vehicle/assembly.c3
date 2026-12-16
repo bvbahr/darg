@@ -759,10 +759,8 @@ fn String? Builder.placements_text(&self, content::Node* parent, String scope, S
 // An optional boolean: absent is false.
 fn bool? Builder.flag(&self, content::Reader* reader, content::Node* parent, String scope, String key)
 {
-	content::Node* node = reader.optional(parent, key);
-	if (!node) return false;
-	if (node.kind != content::Kind.FLAG) return reader.refuse("%s%s must be true or false", scope, key)~;
-	return node.flag;
+	if (!reader.has(parent, key)) return false;
+	return reader.flag(parent, scope, key);
 }
 
 // Whether two values are equal: numbers by value, objects whatever the order of their members. Two absent values are
@@ -779,7 +777,7 @@ fn bool same(content::Node* a, content::Node* b)
 		case TEXT:
 			return a.text == b.text;
 		case FLAG:
-			return a.flag == b.flag;
+			return a.text == b.text;
 		case NOTHING:
 			return true;
 		case ARRAY:
