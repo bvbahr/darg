@@ -45,6 +45,53 @@ fn float free_roll_distance(spec::Spec* spec, float slope, float seconds)
 	return 0.5f * pull / effective_mass(spec) * seconds * seconds;
 }
 
+// The acceleration a torque of `torque` at each of the four wheels gives on level ground, grip permitting, less the tyres'
+// rolling drag.
+fn float drive_acceleration(spec::Spec* spec, float torque) => ((float)spec::WHEELS * torque / spec.tyre_radius - rolling_drag(spec)) / effective_mass(spec);
+
+// The most a tyre can push the car along: the whole car's weight at the friction `friction` the world mixes.
+fn float grip_acceleration(spec::Spec* spec, float friction) => friction * spec.gravity;
+
+// The road speed at which a wheel's spin reaches Box3D's clamp of a quarter turn a step, which a wheel without
+// `allow_fast_rotation` cannot pass.
+fn float spin_clamp_speed(spec::Spec* spec, float step) => 0.25f * (float)math::PI * spec.tyre_radius / step;
+
+// The combined stiffness of the front springs and of the rear, each corner's the sprung mass it carries at the body frequency.
+fn Axles axle_stiffness(spec::Spec* spec)
+{
+	float omega = 2.0f * (float)math::PI * spec.body_hertz;
+	Axles axles;
+	foreach (i, wheel : spec.wheels)
+	{
+		float stiffness = spec.sprung_mass(i) * omega * omega;
+		if (wheel.steered)
+		{
+			axles.front += stiffness;
+		}
+		else
+		{
+			axles.rear += stiffness;
+		}
+	}
+	return axles;
+}
+
+struct Axles
+{
+	float front;
+	float rear;
+}
+
+// The steady pitch, nose up in radians, of a car accelerating at `accel` (owner's ruling 3b): the drive's reaction moves load
+// `M a h / L` of the whole car from the front axle to the rear, and each axle's springs give by their stiffness.
+fn float squat(spec::Spec* spec, float accel)
+{
+	float wheelbase = spec.wheelbase();
+	float transfer = spec.whole_mass * accel * standing_height(spec) / wheelbase;
+	Axles axles = axle_stiffness(spec);
+	return (transfer / axles.front + transfer / axles.rear) / wheelbase;
+}
+
 // The torque the wheels must hold against, in all, to keep the car still on a slope of `slope` radians.
 fn float slope_torque(spec::Spec* spec, float slope) => spec.whole_mass * spec.gravity * math::sin(slope) * spec.tyre_radius;
 

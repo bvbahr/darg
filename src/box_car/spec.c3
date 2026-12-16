@@ -247,6 +247,16 @@ fn float[WHEELS] Spec.corner_shares(&self)
 	return shares;
 }
 
+// The same car with its chassis's centre of mass moved across to `x` (W2.1's control puts it on the midline): the whole car's
+// centre follows it, and each corner's share is worked again from the new centre by `corner_shares`.
+fn Spec Spec.with_chassis_centre_x(&self, float x)
+{
+	Spec moved = *self;
+	moved.chassis_centre.x = x;
+	moved.whole_centre.x = self.whole_centre.x + (x - self.chassis_centre.x) * self.chassis_mass / self.whole_mass;
+	return moved;
+}
+
 // The part of the chassis a corner's spring carries.
 fn float Spec.sprung_mass(&self, sz corner) => self.chassis_mass * self.corner_shares()[corner];
 

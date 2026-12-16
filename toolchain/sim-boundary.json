@@ -87,6 +87,10 @@
     {
       "why": "reading back what a build set, a shape's surface and a joint's hold, so a test shows the figure reached the body",
       "names": [ "b3Shape_GetSurfaceMaterial", "b3Joint_GetConstraintTuning" ]
+    },
+    {
+      "why": "letting a body turn faster than Box3D's quarter turn a step, and reading it back: W2's negative control shows the clamp a wheel would meet without it",
+      "names": [ "b3Body_AllowFastRotation", "b3Body_IsFastRotationAllowed" ]
     }
   ],
   "physics_refused": [
