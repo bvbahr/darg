@@ -6,12 +6,6 @@ read_if:
   - adding or changing a W scenario or its gate
   - a W gate fails at 60 Hz
 refs:
-  - src/tests/scenario.goose#the_games
-  - src/tests/drive_tests.goose
-  - src/tests/brake_tests.goose
-  - src/tests/bump_tests.goose
-  - src/tests/obstacle_tests.goose
-  - src/tests/grip_tests.goose
 ---
 
 # D-2DG5BJ2GEKOAFV5T Each W gate names the rate it holds at; the gates the coarse step alone fails hold at the game's step

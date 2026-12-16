@@ -6,9 +6,7 @@ read_if:
   - choosing or changing the step rate or the solver's sub-steps
   - a W figure moves with the step
 refs:
-  - src/sim.goose#SUB_STEPS
   - content/tuning.json
-  - src/tests/scenario.goose#the_games
 ---
 
 # D-WLIIH7NBQGAYV46D The game steps at 240 Hz in 8 solver sub-steps

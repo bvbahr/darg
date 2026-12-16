@@ -6,8 +6,6 @@ read_if:
   - changing the free camera or its tuning
   - feeding input to the simulation
 refs:
-  - src/target.goose#pose_at
-  - src/free_camera.goose#advance
   - content/look.json
 ---
 

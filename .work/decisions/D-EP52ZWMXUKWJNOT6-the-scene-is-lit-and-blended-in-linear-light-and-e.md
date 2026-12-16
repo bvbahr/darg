@@ -6,10 +6,7 @@ read_if:
   - you change the renderer, its targets or its colours
   - you draw see-through surfaces
 refs:
-  - src/render.goose#draw
-  - src/render.goose#placed_centre
-  - src/render.goose#linear
-  - src/render_check.goose
+  - content/look.json
 ---
 
 # D-EP52ZWMXUKWJNOT6 The scene is lit and blended in linear light and encoded to sRGB once

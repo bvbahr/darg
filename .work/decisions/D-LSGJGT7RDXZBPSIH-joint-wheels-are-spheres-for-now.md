@@ -4,8 +4,6 @@ date: 2026-12-16
 read_if:
   - choosing the 4x4's wheel collision shape
 refs:
-  - src/wheel.goose#add_tyre
-  - src/tests/wheel_shape_tests.goose
 ---
 
 # D-LSGJGT7RDXZBPSIH Joint wheels are spheres for now

@@ -4,8 +4,7 @@ date: 2026-12-16
 read_if:
   - setting tyre or ground friction
 refs:
-  - src/rig.goose#tyre
-  - src/tests/grip_tests.goose
+  - content/course/surfaces.json
 ---
 
 # D-D6H3QNYNRVQ63EBN Box car tyre friction 0.78 with multiply mixing

@@ -5,8 +5,6 @@ read_if:
   - the 4x4 pulls to one side
   - moving a vehicle's centre of mass
 refs:
-  - src/tests/drive_tests.goose#accelerates
-  - src/tests/theory.goose#lighter_rear
 ---
 
 # D-DU42U7DAXOV6LMZ7 The 4x4 keeps skelly's off-centre centre of mass

@@ -5,8 +5,6 @@ read_if:
   - wheels collide with the body they are joined to
   - building the 4x4's wheels on a multipart body
 refs:
-  - src/wheel.goose#joint_def
-  - src/tests/bump_tests.goose
 ---
 
 # D-L4XFPUD4MV7OZTA5 A wheel and its chassis are kept apart by the joint's filter

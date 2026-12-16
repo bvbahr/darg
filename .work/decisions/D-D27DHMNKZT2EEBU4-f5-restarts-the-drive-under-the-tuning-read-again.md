@@ -4,7 +4,6 @@ date: 2026-12-16
 read_if:
   - changing what a reload does
 refs:
-  - src/darg.goose#drive
 ---
 
 # D-D27DHMNKZT2EEBU4 F5 restarts the drive under the tuning read again

@@ -4,9 +4,7 @@ date: 2026-12-16
 read_if:
   - changing the drivetrain, the gearbox or the pedals
 refs:
-  - src/car.goose#apply
-  - src/car.goose#best_gear
-  - src/sim.goose#controls
+  - content/tuning.json
 ---
 
 # D-FPHPJDPBSYO2GXX2 The 4x4 drives through an automatic gearbox on skelly's engine curve, and its brake pedal reverses below 1 m/s

@@ -6,10 +6,7 @@ read_if:
   - you build the 4x4's bodies, mass or collision
   - you compare a vehicle's mass, centre or inertia with another figure
 refs:
-  - src/assembly.goose#assemble
-  - src/assembly.goose#properties
-  - src/mass.goose
-  - src/tests/assembly_tests.goose
+  - tools/skelly-golden/classic_4x4.test.ts
 ---
 
 # D-S67DLKNZNYBBPKGY The 4x4 is skelly's dry build, weighed by skelly's assembly rule

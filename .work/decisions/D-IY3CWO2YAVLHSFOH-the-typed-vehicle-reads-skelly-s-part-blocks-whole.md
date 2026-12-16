@@ -7,11 +7,7 @@ read_if:
   - you add a stand-in for a skelly code constant
   - the typed vehicle refuses a part
 refs:
-  - src/vehicle.goose#read
-  - src/vehicle.goose#walk
-  - src/vehicle_tuning.goose#cited
   - content/vehicle_tuning.json
-  - src/tests/vehicle_tests.goose
 ---
 
 # D-IY3CWO2YAVLHSFOH The typed vehicle reads skelly's part blocks whole, and stand-ins cite the pinned commit

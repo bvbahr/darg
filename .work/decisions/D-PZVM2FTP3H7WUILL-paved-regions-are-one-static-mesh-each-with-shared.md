@@ -7,10 +7,6 @@ read_if:
   - a wheel bumps or is thrown at a seam
   - changing how the course is built into bodies
 refs:
-  - src/paving.goose#pave
-  - src/course_world.goose#region_body
-  - src/tests/course_world_tests.goose#seams_are_level
-  - src/tests/paving_tests.goose
 ---
 
 # D-PZVM2FTP3H7WUILL Paved regions are one static mesh each with shared seam vertices

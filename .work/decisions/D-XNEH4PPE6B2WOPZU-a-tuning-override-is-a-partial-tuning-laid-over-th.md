@@ -4,7 +4,7 @@ date: 2026-12-16
 read_if:
   - adding a tuning key or an override
 refs:
-  - src/tuning.goose#load_overridden
+  - content/tuning.json
 ---
 
 # D-XNEH4PPE6B2WOPZU A tuning override is a partial tuning laid over the base and checked whole

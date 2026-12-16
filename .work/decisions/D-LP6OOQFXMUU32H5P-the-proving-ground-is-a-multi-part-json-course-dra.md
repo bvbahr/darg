@@ -6,10 +6,6 @@ read_if:
   - drawing course geometry
   - authoring surfaces or heights on the course
 refs:
-  - src/course.goose
-  - src/course_load.goose
-  - src/course_world.goose#build
-  - src/mesh.goose
   - content/course/course.json
 ---
 

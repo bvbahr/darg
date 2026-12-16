@@ -5,8 +5,7 @@ read_if:
   - adding a key or a script feature
   - relying on a scripted run's screenshot
 refs:
-  - src/script.goose#command_at
-  - src/darg.goose#drive
+  - content/scripts/corner.json
 ---
 
 # D-ZAA42NSQAI672DDV A scripted run guarantees the simulation, not the picture

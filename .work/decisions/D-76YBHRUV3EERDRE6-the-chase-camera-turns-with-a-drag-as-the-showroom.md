@@ -4,8 +4,6 @@ date: 2026-12-16
 read_if:
   - changing the chase camera's or the orbit's input
 refs:
-  - src/chase_bindings.goose#to_command
-  - src/orbit.goose#drag
 ---
 
 # D-76YBHRUV3EERDRE6 The chase camera turns with a drag as the showroom's orbit does, and the stick's way as a game's camera

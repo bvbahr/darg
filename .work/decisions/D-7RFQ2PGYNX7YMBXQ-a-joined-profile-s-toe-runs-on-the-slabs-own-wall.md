@@ -6,11 +6,6 @@ read_if:
   - joining a ramp, kicker or other profile to a paved region
   - changing how paving welds or triangulates a region
 refs:
-  - src/paving.goose#join
-  - src/paving.goose#ridge
-  - src/paving.goose#closed
-  - src/course_load.goose#check_apart
-  - src/tests/paving_tests.goose
 ---
 
 # D-7RFQ2PGYNX7YMBXQ A joined profile's toe runs on the slabs' own wall edges, and a region that does not close is refused

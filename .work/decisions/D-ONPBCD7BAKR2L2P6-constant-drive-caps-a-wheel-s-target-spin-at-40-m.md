@@ -4,7 +4,6 @@ date: 2026-12-16
 read_if:
   - a W scenario drives at a constant wheel torque
 refs:
-  - src/tests/scenario.goose#constant_drive
 ---
 
 # D-ONPBCD7BAKR2L2P6 constant_drive caps a wheel's target spin at 40 m/s of road speed

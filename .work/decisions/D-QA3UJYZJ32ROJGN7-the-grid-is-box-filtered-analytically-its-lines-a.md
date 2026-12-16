@@ -5,9 +5,7 @@ read_if:
   - you change the grid, its shader or its look
   - you draw a procedural pattern on surfaces
 refs:
-  - src/render.goose#FRAGMENT_SHADER
-  - src/render_check.goose#flat_grid_matches
-  - src/look.goose#Grid
+  - content/look.json
 ---
 
 # D-QA3UJYZJ32ROJGN7 The grid is box-filtered analytically, its lines a width on the surface

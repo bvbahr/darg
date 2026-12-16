@@ -7,9 +7,7 @@ read_if:
   - adding a reset, a respawn or a replay of the course
   - changing the order of the course's bodies in the simulation
 refs:
-  - src/sim.goose#reset_props
-  - src/course_world.goose#build
-  - src/course_load.goose#parse_prop
+  - content/course/arena.json
 ---
 
 # D-YSJDWFH3TAOY6YOA A course's props are dynamic bodies of the simulation, reset by restoring their authored pose

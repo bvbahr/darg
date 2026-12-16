@@ -6,7 +6,6 @@ read_if:
   - you place, move or orient anything in the world
   - you import a model or write a command, camera or layout
 refs:
-  - src/frame.goose
 ---
 
 # D-3AVGS3PLOADD4OHI darg's world frame is glTF's: +z forward, +y up, metres
