@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W12 next: the tilt table and rollover, then the final report.
+All scenarios W0 to W12 done. Remaining: success criterion 3 (delete the box car spec, rerun against the 4x4) waits for S4.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -84,6 +84,9 @@ W11 (thin obstacles), box car, spheres of radius R:
 - A 0.02 m strip at 25 m/s is crossed with finite states, leaving 82.6% of the speed.
 - A 0.25 m step at 8 m/s with continuous collision: the car is stopped at the step (chassis at z 20.76, height 0.12), the deepest tyre 6.6 mm in. With it off the car climbs it (z 21.7, height 0.25) and a tyre sinks 82 mm into the step on the way, over the 50 mm bound; recorded, not asserted.
 
+W12 (tilt table), box car, ground banked in 5 degree steps with friction 10 (so mixed friction cannot slide the tyres), handbrake on, 3 s each:
+- Static theory atan(half_track / centre height) is 48.8 degrees. The car is stable to 40 degrees (lean 2.8 degrees, drift 0.00004 m) and over by 45: the first angle over is 0.92 of the static figure, inside the design's [0.8, 1.0]. At 30 degrees the springs lean the body 2.3 degrees into the slope, drift 0.00002 m.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -135,3 +138,4 @@ W11 (thin obstacles), box car, spheres of radius R:
 - 2026-12-16 W9 passes; 1 sub-step at 15 and 30 Hz is a finding; worker determinism holds
 - 2026-12-16 W10 passes for the sphere; both hulls recorded as a finding; rolling_resistance means a share of weight
 - 2026-12-16 W11 passes; the wall control shows no tunnelling with continuous off
+- 2026-12-16 W12 passes; W0 to W12 all implemented

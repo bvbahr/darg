@@ -28,6 +28,7 @@ struct Config {
     contact_hertz:   f32  = 30.0,
     workers:         i32  = 1,
     tilt:            f32  = 0.0,
+    bank:            f32  = 0.0, // the ground tipped about the car's long axis, its left side rising
 }
 
 struct Scenario {
@@ -38,9 +39,11 @@ struct Scenario {
     tick:   i64,
 }
 
-// The ground's frame: the world's, turned about x so that a tilt rises ahead.
+// The ground's frame: the world's, turned about x so that a tilt rises ahead, then about z so that a bank
+// raises the left.
 fn ground_frame(config: Config) -> physics::Quat {
-    return physics::quat_axis_angle(frame::LEFT, -config.tilt);
+    let slope = physics::quat_axis_angle(frame::LEFT, -config.tilt);
+    return physics::mul(physics::quat_axis_angle(frame::FORWARD, config.bank), slope);
 }
 
 // A car spawned at `position` in the ground's frame, on a ground whose top is y = 0 there, wheels

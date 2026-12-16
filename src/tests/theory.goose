@@ -78,3 +78,9 @@ fn tan_steer(spec: carspec::Spec, command: f32) -> f32 {
     let wheelbase = spec.front.z - spec.rear.z;
     return command * wheelbase / (wheelbase / tan(spec.steering.inner_lock) + spec.half_track);
 }
+
+// The ground's bank, in radians, at which a rigid car tips over: its weight's line through the centre of
+// mass reaches the outer wheels' contact.
+fn tipping_bank(spec: carspec::Spec) -> f32 {
+    return atan(spec.half_track / spec.chassis.center.y);
+}
