@@ -136,6 +136,28 @@ fn ramps_meet_their_region_only_at_the_toe() {
     refuses_in("a profile with contacts at both ends in two regions", "ramps_slabs.json", RISE_AS_WRITTEN,
                bridge_to_a_region(), "meets two paved regions");
 
+    let east = box_element("east", "[2.0, 0.25, 7.0]", "[6.0, -0.25, 7.0]");
+    refuses_in("a joined profile through a slab of its region it shares no face with", "ramps_slabs.json",
+               ramps_as_written(),
+               ramps_scene(box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"), east,
+                           str(box_element("beyond", "[1.0, 0.25, 1.0]", "[3.0, -0.25, 13.0]"), ",\n"),
+                           "2.0", "[[0.0, -0.5], [6.0, -0.3], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]"),
+               "overlaps slab \"beyond\" of its paved region");
+
+    // The toe's slabs meet it a hair off: west runs 0.09 mm past it, with a bottom 0.09 mm up.
+    let west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
+    let east_as_written = box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, 5.0]");
+    joins_closed("a toe over a slab that is 0.09 mm off the next one's end and bottom",
+                 ramps_scene(west_a_hair_long, east_as_written, "", "4.5",
+                             "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[5.75, 0.0, 10.0]"));
+    // A toe over three slabs, each a hair off its neighbours, and one ending on a slab's corner.
+    let third = box_element("far", "[2.0, 0.249975, 5.000025]", "[10.0, -0.249975, 5.000025]");
+    joins_closed("a toe over three slabs each a hair off the next",
+                 ramps_scene(west_a_hair_long, east_as_written, str(third, ",\n"), "12.0",
+                             "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
+    joins_closed("a toe ending on the corner between two slabs",
+                 ramps_scene(west_a_hair_long, east_as_written, "", "4.0",
+                             "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
     var c = course::Course { .. };
     let err = loaded("ramps_slabs.json", RISE_AS_WRITTEN, RISE_OFF_BY_A_HAIR, c);
     harness::check(str("paving: a rise moved 0.08 mm out and its bottom 0.08 mm up still joins ", err), err.len == 0);
@@ -143,6 +165,41 @@ fn ramps_meet_their_region_only_at_the_toe() {
     harness::check("paving: the rise moved by a hair paves", paving::pave(c, p).len == 0);
     let open = open_edge(c, p);
     harness::check(str("paving: the rise moved by a hair leaves the mesh closed ", open), open.len == 0);
+}
+
+// A box of the ramps fixture, written as the fixture writes one.
+fn box_element(id: const u8[:], half: const u8[:], position: const u8[:]) -> u8[] {
+    return str("    { \"id\": \"", id, "\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": ",
+               half, " },\n      \"position\": ", position, " }");
+}
+
+// The fixture's west and east slabs and its rise, each written out (`west` and `east` as box_element
+// writes them), with `more` slabs between them and the rise, each followed by a comma and a newline.
+fn ramps_scene(west: const u8[:], east: const u8[:], more: const u8[:], width: const u8[:], points: const u8[:],
+               rise_at: const u8[:]) -> u8[] {
+    return str(west, ",\n", east, ",\n", more,
+               "    { \"id\": \"corner_rise\", \"material\": \"wet\",\n      \"shape\": { \"kind\": \"profile\", \"width\": ", width,
+               ", \"points\": ", points, " },\n      \"position\": ", rise_at, " }");
+}
+
+fn ramps_as_written() -> u8[] {
+    return ramps_scene(box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"),
+                       box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, 5.0]"), "",
+                       "4.0", "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[2.0, 0.0, 10.0]");
+}
+
+// Loads the ramps fixture with its west and east slabs and its rise replaced by `to`, and expects the
+// course to pave with each region closed. Its areas are not summed: slabs a hair apart weld at a seam,
+// which moves a slab's corner by up to a weld distance and its area by more than the sums allow.
+fn joins_closed(name: const u8[:], to: const u8[:]) {
+    var c = course::Course { .. };
+    let err = loaded("ramps_slabs.json", ramps_as_written(), to, c);
+    harness::check(str("paving: ", name, ": loads ", err), err.len == 0);
+    var p = paving::Paving { .. };
+    let paved = paving::pave(c, p);
+    harness::check(str("paving: ", name, ": paves ", paved), paved.len == 0);
+    let open = open_edge(c, p);
+    harness::check(str("paving: ", name, ": the mesh is closed ", open), open.len == 0);
 }
 
 // Loads the lanes fixture with the lane kicker's shape and position replaced by `to`, and expects it

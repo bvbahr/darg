@@ -281,14 +281,19 @@ fn apart(c: const course::Course&, joints: const Joint[:]) -> u8[] {
     return "";
 }
 
-// A joined profile meets its region's slabs only at its toe: against a slab beside the toe it would
-// share a face with it, and the mesh would carry both faces on one edge. Meeting along a line or at
-// a point, as a rise does the slab beside the one it stands against, is a seam like any other.
+// A joined profile meets its region's slabs only at its toe: it does not overlap any slab's volume,
+// and against a slab beside the toe it would share a face with it, so the mesh would carry both faces
+// on one edge. Meeting along a line or at a point, as a rise does the slab beside the one it stands
+// against, is a seam like any other.
 fn clear_of_slabs(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], joints: const Joint[:]) -> u8[] {
     for j in joints {
         let profile = solid(c, c.elements[j.element]);
         for s in slabs.len {
             guard root(parent, s) == j.root else { continue; }
+            guard separated(profile, slab_solid(slabs[s]), -SAME_POINT) else {
+                return str("course: ", course::place(c, c.elements[j.element].origin), ": overlaps slab \"",
+                           c.elements[slabs[s].element].id, "\" of its paved region");
+            }
             var toe = false;
             for k in joints {
                 toe = toe || k.element == j.element && abs(slabs[s].top - k.top[0].y) <= SAME_POINT
@@ -620,8 +625,24 @@ fn add_region(p: Paving&, c: const course::Course&, members: const Slab[:], join
             triangle(p, region, int3 { a, b_low, a_low }, out, material);
         }
     }
-    for e in profiles { add_profile(p, c, region, e, joints); }
+    var seated: Joint[>..] = [];
+    for j in joints { seated.push(seat(p, region, below, j)); }
+    for e in profiles { add_profile(p, c, region, e, seated); }
     p.regions.push(region);
+}
+
+// Joint `j` with its toe's corners where the region's vertices are: slabs a hair apart share one
+// vertex at a seam (the weld distance), and the top's and the bottom's under it, which the first
+// slab to need them placed, are the slabs'. The toe's edges are then the region's own, whichever slab
+// the toe's own corners were snapped to.
+fn seat(p: Paving&, region: Region&, below: i32[>..]&, j: Joint) -> Joint {
+    var seated = j;
+    for side in 2 {
+        let v = vertex(p, region, j.top[side]);
+        seated.top[side] = region_vertices(p, region)[v];
+        seated.bottom[side] = region_vertices(p, region)[under(p, region, below, v, j.bottom[side])].y;
+    }
+    return seated;
 }
 
 // The corners of profile `e`'s solid with each joined face's four snapped to the slabs' vertices.
