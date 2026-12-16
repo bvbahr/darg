@@ -1,0 +1,150 @@
+// Mass, centre and inertia of a rigid body made of placed parts, by skelly's rule (`assembledVehicle`,
+// D-VI6GHHVTED4CSCEW): a part spreads its mass over its own collision boxes in proportion to their volume, each
+// box adds the inertia of a cuboid about its own centre and the parallel-axis term to the body's centre of mass,
+// and the body's centre of mass is the mean of the parts' exported centres weighted by mass. Pure arithmetic over
+// values; nothing here reads a file or a world.
+//
+// The result is the diagonal of the inertia about the centre, in the body's axes: x pitch, y yaw, z roll. skelly's
+// off-diagonal terms are dropped, as the retired comparison found them under 1 % of the diagonal.
+import "std/vecmath"
+import "content/sidecar"
+
+// A body of no parts has no centre.
+pub error Massless { parts: int }
+
+pub #impl(core::fmt) fn format(err: Massless, w: *mut string::Writer) {
+    write(mut w, "a body of ${err.parts} massive parts has no centre of mass")
+}
+
+// How a model is turned before it is put at its site.
+pub enum Turn {
+    None,
+    Mirrored,   // reflected across x = 0 (skelly's `mirror`); a drawn mirror also reverses its winding
+    HalfTurn,   // a half turn about up, which seats a wheel in a stowing part's slot facing the other way
+}
+
+// One part of a body: its mass, the centre of that mass and its collision boxes, all in the body's frame.
+pub struct Piece {
+    pub mass_kg: f32,
+    pub centre:  vecmath::Vec3,
+    pub boxes:   Array[sidecar::Box],
+}
+
+// A rigid body's mass data and the boxes it collides with, in the frame of the body's origin.
+pub struct Rigid {
+    pub mass_kg: f32,
+    pub centre:  vecmath::Vec3,   // of mass
+    pub inertia: vecmath::Vec3,   // about the centre of mass
+    pub boxes:   Array[sidecar::Box],
+}
+
+// The part `body` of a model, turned by `turn` and put at `at`.
+pub fn Piece.place(allocator: *mut mem::Allocator, body: sidecar::Body, at: vecmath::Vec3, turn: Turn) -> Piece {
+    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, body.boxes.len())
+    for box in body.boxes {
+        let first  = turned(turn, box.min) + at
+        let second = turned(turn, box.max) + at
+        mut boxes.push(mut allocator, sidecar::Box(
+            min = vecmath::Vec3(min(first.x, second.x), min(first.y, second.y), min(first.z, second.z)),
+            max = vecmath::Vec3(max(first.x, second.x), max(first.y, second.y), max(first.z, second.z)),
+        ))
+    }
+    return Piece(mass_kg = body.mass_kg, centre = turned(turn, body.centre_of_mass) + at, boxes = boxes)
+}
+
+fn turned(turn: Turn, point: vecmath::Vec3) -> vecmath::Vec3 {
+    return if turn as Turn.{
+        None     => point
+        Mirrored => vecmath::Vec3(-point.x, point.y, point.z)
+        HalfTurn => vecmath::Vec3(-point.x, point.y, -point.z)
+    }
+}
+
+// The body the pieces make: every piece's boxes, and the mass data over them.
+pub fn Rigid.of(allocator: *mut mem::Allocator, pieces: Array[Piece]) -> Rigid | Massless {
+    let mass: f64 = {
+        let mut total: f64 = 0.0
+        for piece in pieces {
+            set total += f64(piece.mass_kg)
+        }
+        total
+    }
+    if mass <= 0.0 {
+        return Massless(parts = pieces.len())
+    }
+    let centre: [3]f64 = {
+        let mut moment = [3]f64(fill = 0.0)
+        for piece in pieces {
+            set moment[0] += f64(piece.mass_kg) * f64(piece.centre.x)
+            set moment[1] += f64(piece.mass_kg) * f64(piece.centre.y)
+            set moment[2] += f64(piece.mass_kg) * f64(piece.centre.z)
+        }
+        [moment[0] / mass, moment[1] / mass, moment[2] / mass]
+    }
+    let count = {
+        let mut total = 0
+        for piece in pieces {
+            set total += piece.boxes.len()
+        }
+        total
+    }
+    let mut inertia = [3]f64(fill = 0.0)
+    let mut boxes   = Array[sidecar::Box].with_cap(mut allocator, count)
+    for piece in pieces {
+        spread(&piece, centre, &mut inertia)
+        mut boxes.extend(mut allocator, piece.boxes)
+    }
+    return Rigid(
+        mass_kg = f32(mass),
+        centre  = vecmath::Vec3(f32(centre[0]), f32(centre[1]), f32(centre[2])),
+        inertia = vecmath::Vec3(f32(inertia[0]), f32(inertia[1]), f32(inertia[2])),
+        boxes   = boxes,
+    )
+}
+
+// Adds to `inertia` what the boxes of `piece` carry about `centre`. A piece with no volume is a point mass.
+fn spread(piece: *Piece, centre: [3]f64, inertia: *mut [3]f64) {
+    let mut volume: f64 = 0.0
+    for box in piece.boxes {
+        set volume += volume_of(box)
+    }
+    if volume <= 0.0 {
+        let point: [3]f64 = [f64(piece.centre.x), f64(piece.centre.y), f64(piece.centre.z)]
+        add_cuboid(mut inertia, centre, f64(piece.mass_kg), point, [3]f64(fill = 0.0))
+        return
+    }
+    for box in piece.boxes {
+        let share          = f64(piece.mass_kg) * volume_of(box) / volume
+        let middle: [3]f64 = [
+            f64(box.min.x + box.max.x) / 2.0,
+            f64(box.min.y + box.max.y) / 2.0,
+            f64(box.min.z + box.max.z) / 2.0,
+        ]
+        let size: [3]f64 = [f64(box.max.x - box.min.x), f64(box.max.y - box.min.y), f64(box.max.z - box.min.z)]
+        add_cuboid(mut inertia, centre, share, middle, size)
+    }
+}
+
+fn volume_of(box: sidecar::Box) -> f64 {
+    return f64(box.max.x - box.min.x) * f64(box.max.y - box.min.y) * f64(box.max.z - box.min.z)
+}
+
+// Adds to `inertia`, about `centre`, a cuboid of `size` and `mass` whose middle is `middle`.
+fn add_cuboid(inertia: *mut [3]f64, centre: [3]f64, mass: f64, middle: [3]f64, size: [3]f64) {
+    for axis in 0..3 {
+        let first         = (axis + 1) % 3
+        let second        = (axis + 2) % 3
+        let offset_first  = middle[first] - centre[first]
+        let offset_second = middle[second] - centre[second]
+        set inertia[axis] += mass / 12.0 * (size[first] * size[first] + size[second] * size[second])
+        set inertia[axis] += mass * (offset_first * offset_first + offset_second * offset_second)
+    }
+}
+
+// A road wheel's inertia about its hub: a solid disc of `radius` and `width`, spinning about x, which is what
+// skelly's contact model takes (its mass is not spread over the wheel's boxes).
+pub fn disc_inertia(mass_kg: f32, radius: f32, width: f32) -> vecmath::Vec3 {
+    let spin       = mass_kg * radius * radius / 2.0
+    let transverse = mass_kg * (3.0 * radius * radius + width * width) / 12.0
+    return vecmath::Vec3(spin, transverse, transverse)
+}

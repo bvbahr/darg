@@ -1,0 +1,74 @@
+import "std/bin"
+
+// The model the tests of the GLB reader and of what loads models read.
+// A one-triangle model in the exporter's shape: a root, the body node with the quarter turn about y the exporter
+// writes, and an empty stow node. It stands in the file called FILE for every test of the subset.
+pub let FILE = "part.glb"
+pub let NODE = "body:compound"
+
+pub let VALID_JSON = """
+{
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [
+    {"name": "root", "children": [1]},
+    {"name": "body:compound", "rotation": [0, -0.7071067811865475, 0, 0.7071067811865476], "translation": [0, 0, 0], "mesh": 0, "children": [2]},
+    {"name": "body.stow", "translation": [0, 0, 0]}
+  ],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0, "mode": 4}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.25, 0.5, 0.75, 1]}}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5125, "count": 3, "type": "SCALAR"}
+  ],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 72, "byteLength": 12}
+  ],
+  "buffers": [{"byteLength": 84}]
+}
+"""
+
+// The triangle's buffer: three positions, three normals, three indices. The arguments are what the tests spoil.
+pub fn buffer(allocator: *mut mem::Allocator, x1: f32, normal_z: f32, last_index: u32) -> Array[u8] {
+    let mut bytes = Array[u8].with_len(mut allocator, 84)
+    let positions = [0.0, 0.0, 0.0, x1, 0.0, 0.0, 0.0, 1.0, 0.0]
+    for index in 0..9 {
+        bin::put_f32le(&mut bytes, index * 4, positions[index])
+        bin::put_f32le(&mut bytes, 36 + (index * 4), if (index % 3) == 2 then normal_z else 0.0)
+    }
+    bin::put_u32le(&mut bytes, 72, 0)
+    bin::put_u32le(&mut bytes, 76, 1)
+    bin::put_u32le(&mut bytes, 80, last_index)
+    return bytes
+}
+
+// A container of `json` and `binary`, each chunk padded to four bytes as the format asks.
+pub fn container(allocator: *mut mem::Allocator, json: Str, binary: []u8) -> Array[u8] {
+    let json_length   = (json.len() + 3) & ~3
+    let binary_length = (binary.len() + 3) & ~3
+    let mut bytes = Array[u8].with_len(mut allocator, 12 + 8 + json_length + 8 + binary_length)
+    bin::put_u32le(&mut bytes,  0, 0x46546C67)
+    bin::put_u32le(&mut bytes,  4, 2)
+    bin::put_u32le(&mut bytes,  8, u32(bytes.len()))
+    bin::put_u32le(&mut bytes, 12, u32(json_length))
+    bin::put_u32le(&mut bytes, 16, 0x4E4F534A)
+    for index in 0..json_length {
+        set bytes[20 + index] = if index < json.len() then json.byte_at(index) else c' '
+    }
+    let second = 20 + json_length
+    bin::put_u32le(&mut bytes, second, u32(binary_length))
+    bin::put_u32le(&mut bytes, second + 4, 0x004E4942)
+    for index in 0..binary.len() {
+        set bytes[second + 8 + index] = binary[index]
+    }
+    return bytes
+}
+
+// The valid model, as a file.
+pub fn valid_bytes(allocator: *mut mem::Allocator) -> Array[u8] {
+    return container(mut allocator, VALID_JSON, buffer(mut allocator, 1.0, 1.0, 2))
+}

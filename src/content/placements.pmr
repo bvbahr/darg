@@ -1,0 +1,58 @@
+// The sites of a vehicle in skelly-assets' placements file (`vehicles/<id>.placements.json`): which part sits
+// where, mirrored or not, and what it holds. The release writes `rides` and `swing` for animation, which a static
+// pose has no use for; they are set aside by name, so a key the release adds later is a load error and not a
+// site quietly misread (D-VYHUNOROGJHUMLAJ). The frame is the world's (+z forward, +y up, +x left), so no site
+// is turned or swapped into it.
+import "std/vecmath"
+import "content/reader"
+
+// The slot of a stowing part that a wheel is seated in.
+pub let WHEEL_SLOT = "wheel"
+
+// What a part holds, seated in the slot called WHEEL_SLOT.
+pub struct Stowed {
+    pub wheel: Str,   // the item
+}
+
+pub struct Site {
+    pub id:     Str,
+    pub part:   Str,
+    pub at:     vecmath::Vec3,   // metres
+    pub mirror: bool,            // the part is its model reflected across its own x = 0
+    pub stowed: ?Stowed,
+}
+
+// Reads the text of the placements file called `document`.
+pub fn read_sites(allocator: *mut mem::Allocator, document: Str, text: Str) -> Array[Site] | reader::LoadError {
+    let mut root    = reader::Reader.open(mut allocator, document, text) orelse return
+    let mut entries = mut root.objects(mut allocator, "sites")           orelse return
+    let mut sites   = Array[Site].with_cap(mut allocator, entries.len())
+    for mut entry in &mut entries {
+        let id = mut entry.text("id") orelse return
+        for site in sites {
+            if site.id == id {
+                return entry.breaks("id", fmt(mut allocator, "be unique, not ${id} again"))
+            }
+        }
+        mut entry.skip("rides")
+        mut entry.skip("swing")
+        let site = Site(
+            id     = id,
+            part   = mut entry.text("part") orelse return,
+            at     = mut entry.vec3("at", -100.0, 100.0) orelse return,
+            mirror = if entry.has("mirror") then mut entry.flag("mirror") orelse return else false,
+            stowed = if entry.has("stowed") then some(Stowed.read(mut allocator, mut entry) orelse return) else none,
+        )
+        entry.finish() orelse return
+        mut sites.push(mut allocator, site)
+    }
+    return sites
+}
+
+// The `stowed` object of an entry of a placements file or a blueprint, which holds a wheel and nothing else.
+pub fn Stowed.read(allocator: *mut mem::Allocator, entry: *mut reader::Reader) -> Stowed | reader::Invalid {
+    let mut held = mut entry.section(mut allocator, "stowed") orelse return
+    let read = Stowed(wheel = mut held.text(WHEEL_SLOT) orelse return)
+    held.finish() orelse return
+    return read
+}

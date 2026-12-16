@@ -30,15 +30,21 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Next PR of S2 (after this one merges): the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4, and the render extension that draws it. The Box3D mass hand-off is a later PR, after B's binding.
+Second PR of S2 (branch pomar-s2-assembly): the assembly rule, with headless tests on the real 4x4 and on a synthetic truck. The Box3D mass hand-off needs `b3MakeOffsetBoxHull` in physics/box3d.pmr and the import boundary of W's first PR, so it follows once that merges. The render extension is another coder's.
 
-Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (no derivative of the CC-BY-NC-SA assets is committed, so the owner says what the golden may hold), and whether the temporary unpack stays until B lands.
+Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (the real-4x4 figures are constants in src/assets/pack_test.pmr, taken from DESIGN.md; no derivative of the assets is committed), and whether the temporary unpack stays until B lands.
 
 ## Evidence
 First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release (`tools/pomar test src`, `--release`); `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean:
 - Criterion 1: toolchain/vehicle-sources.json pins the four files; tools/fetch-vehicle fetches them through tools/fetch (digest-verified, keyed by digest under DARG_BUILD/downloads; pomar's own bootstrap uses the same fetch now). src/content/sources_test.pmr: a release.json whose repository, tag, commit, manifest digest or pack digest differs is refused with the field named, and a missing pack entry too; src/assets/pack_test.pmr checks the real pinned release.json agrees.
 - Criterion 2, reader half: src/content/glb_test.pmr, one test per refusal on DESIGN's list (container, chunks, buffers, nodes, primitives, accessors, materials, numbers); all 56 models of classic_4x4 parse in pack_test. The tar reader is not in this PR.
 - Criterion 4: Vehicle (src/content/vehicle.pmr) reads engine, gearbox, transfer case, axles, tyre and wheels from the pinned vehicles.json; the wheel radius, 0.375 m, comes from the export's sidecar; pack_test asserts the real values; content/vehicle_tuning.json holds skelly's code-only constants, each group citing file and constant.
+
+Second PR (branch pomar-s2-assembly), `tools/pomar test src` 369 passed, `tools/check`, `tools/test-check-imports`, `tools/test-hooks` and `physics/box3d.sh test` clean:
+- Criterion 3, assembly half: src/content/assembly.pmr builds the chassis (71 fittings minus the 4 road wheels, plus the stowed spare as kit) and 4 separate road wheels; src/assets/pack_test.pmr matches the real 4x4 to the golden: chassis 1580.6 kg, centre (-0.0245, 0.6592, 0.0835), inertia 2879/2972/582, 742 boxes; chassis plus wheels 1687.0 kg about one centre; wheel 26.6 kg, spin 1.870, transverse 1.013. The same figures were computed independently by a Python reference of skelly's rule. The whole build (72 parts placed as drawn: 1687.0 kg, centre, inertia 3068/3206/655, 750 boxes) is asserted in pomar too. The Box3D round-trip is not in this PR.
+- Criterion 4: hubs, rolling radius (0.375 m) and width of the four road wheels derive from the export, and the radius from the assembled boxes must equal the typed vehicle's; the spare is seated by its slot (half turn about up).
+- Refusals: src/content/assembly_test.pmr, one test per rule and refusal on a synthetic truck (site vs blueprint part/at/mirror/stowed, leftover sites, vehicles.json and manifest against the sidecar, absent pack files, sidecar id/file, GLB failure named by its file, mirrored holder, bad slot and seat frames).
+- Review (astra) of PR 16, all seven fixed: stowage (slots, seats, standards, frames) compared between vehicles.json and the sidecar; wheel radius derived from the boxes and checked against the typed vehicle; seating needs a vertical up, a horizontal unit normal and a slot that takes the seat's standard; the whole build asserted in pomar; duplicate model, manifest model and manifest vehicle entries refused in both orders; a spinning fitting that is stowed refused; the mirror test uses an asymmetric wheel box and asserts the reflected bounds.
 
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
@@ -54,6 +60,17 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - [ ] learning: pomar friction: an id the resolver looks fittings up by must be unique at read, or a renamed fitting resolves to another; and "absent" and "wrong kind" are different outcomes of a path check, only the first may skip a test
 - [ ] learning: glTF: the container wants chunks of four bytes, accessors at their component size both in their view and in the buffer, and a BIN chunk at most three bytes past the buffer; scene, root and the node that holds the mesh are checked, as an ancestor's transform would move the mesh off the sidecar's boxes
 - [ ] decision: the GLB reader takes the body node's name from the sidecar, not a constant
+- [ ] learning: pomar correctness: summing a part's inertia from its boxes in f32 drifted past 0.5 % on 742 boxes; accumulating in f64 and spreading mass by volume matches skelly's rule
+- [ ] learning: pomar friction: a type's constructor-like function must be `fn Type.name`, so test helpers returning an Assembly are named so; a `#block` cannot capture, so a search by a local value cannot use index_of and needs index_of_where
+- [ ] learning: pomar toolchain: names are package-wide, so the test fixtures use a FIXTURE_ prefix; sharing a fixture between two test files needs a module of its own (glb_fixture), as a test file cannot be imported
+- [ ] learning: pomar FFI: not reached in this PR; the mass round-trip waits on W's import boundary and `b3MakeOffsetBoxHull`
+- [ ] learning: pomar performance: assembling the real 4x4 (742 boxes, 72 parts) in a debug test build takes well under a second
+- [ ] learning: glTF/skelly: the whole-build row of skelly's golden spreads each part's mass including the wheels by part, so it cannot be had from chassis and wheel bodies alone; the chassis row and the wheel are what a body is built from
+- [ ] decision: the assembly set is the 71 fittings minus the road wheels plus the stowed spare as chassis kit; the road wheels are separate bodies with solid-disc inertia
+- [ ] decision: a model's GLB path is assets/models/<id>.glb and its sidecar must say so, so the pack's layout is a convention the loader enforces
+- [ ] decision: Vehicle exposes Fitted and Kit (the fittings with their mirror and stowed wheel), the assembly's input from the typed vehicle
+- [ ] learning: pomar correctness: a check that reads one source (the sidecar) for what two sources describe lets a pin that moves only the other go unseen; stowage and the wheel radius were each read once, and the review found both
+- [ ] backlog: unify src/content/placements.pmr with the one S2's render PR (#15) adds, keeping the stricter refusals, when #15 merges
 - [ ] backlog: load content/vehicle_tuning.json in Content.load once S4 consumes it (the density tests then cover it)
 - [ ] backlog: replace tools/unpack-vehicle-pack with the tar reader after the owner's call; drop the temporary unpack step in CI
 
@@ -72,3 +89,6 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - 2026-12-16 review (astra) 3+4: GLB reader checks chunk/accessor alignment, BIN padding, asset.version 2.x, one mesh, one scene root with the body below it and nothing above it moving it
 - 2026-12-16 review (astra) 2+5: drive links read and resolved to driven axles and wheels (tests on a fixture and on the real 4x4); ascending torque curve, transfer shares and box corners checked
 - 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)
+- 2026-12-16 execute: assembly rule (placements, sidecar stowage, parity checks, mass, assembly) with tests on the real 4x4 and on a synthetic truck; glb_fixture shared by the GLB and assembly tests
+- 2026-12-16 review (astra) of PR 16: stowage parity, wheel radius from the boxes, seating convention and standards, whole-build golden in pomar, duplicate entries, stowed spinning fitting, asymmetric mirror test
+- 2026-12-16 re-review (astra) of PR 16: radius compared exactly, a slot id declared twice refused at read, the seat's position checked against the wheel's own frame
