@@ -26,7 +26,7 @@ Out: TODO
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-- Held on the owner's kickoff sheet (shelf c3-kickoff/c3-kickoff.ask.json), after an independent review: parity and evaluation, the inherited units and records, CI branch, platforms, physics engine, renderer, build system. Its answers fill Scope and move the project to execute.
+- Held on the owner's kickoff sheet (shelf c3-kickoff/c3-kickoff.ask.json, reviewed by astra, review-1.md beside it): parity and evaluation, the inherited units and records, the Goose source, CI, platforms, physics engine, Box3D's build, renderer, the C3 and bindings pin, the driving session. Its answers fill Scope and move the project to execute.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -41,3 +41,4 @@ Out: TODO
 
 ## Log
 - 2026-12-16 initialized
+- 2026-12-16 kickoff sheet reviewed (astra, needs changes: Box3D's build, the SDL3 binding's version gap, the inherited workflows, the vendor pin, the host's capacity) and revised; handed to the owner
