@@ -13,13 +13,13 @@ import "assets/classic_fixture"
 // The rig's 4x4 in the physics world: it stands level where skelly's frame puts it (W1.1 on the 4x4), and it is placed at
 // a speed or at rest (S4 DESIGN section 1). Where nothing was fetched the tests say so and pass (assets/classic_fixture).
 
-let GROUND_FRICTION: f32 = 1.0
-let SETTLE_SECONDS: f32  = 5.0
-// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past a
-// millimetre: the contact's softness, which W1.1 allows 5 mm, is far under that on a car that was put down at rest.
+let SETTLE_SECONDS: f32 = 5.0
+// A hub rests within a millimetre of its site, the frame within 2 mm of the placement offset, and no tyre sinks past 2 mm: the
+// contact's softness, which W1.1 allows 5 mm, is far under that on a car that was put down at rest. On the one ground of a
+// world it measures 1.07 mm at a front wheel; the millimetre this was held to before met two grounds laid coincident.
 let HUB_BOUND: f32         = 0.001
 let FRAME_BOUND: f32       = 0.002
-let PENETRATION_BOUND: f32 = 0.001
+let PENETRATION_BOUND: f32 = 0.002
 // W1.1's travel share, and the lean the Goose line held the same check to (it measured 0.0007 degrees).
 let TRAVEL_SHARE: f32       = 0.2
 let LEAN_BOUND_DEGREES: f32 = 0.02
@@ -35,9 +35,7 @@ let TURN: f32   = step_rate_fixture::LAUNCH_YAW
 // step rate the game ships at.
 #alloc fn stand(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
     let config = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(mut allocator))
-    let world  = #alloc scenario_fixture::create_world(mut allocator, config)
-    let _ = #alloc scenario_fixture::add_ground(&world, -400.0, 400.0, GROUND_FRICTION)
-    return #alloc scenario_fixture::Scenario.stand_on(world, vehicle, config, 0.0)
+    return #alloc scenario_fixture::Scenario.build(mut allocator, vehicle, config, 0.0)
 }
 
 fn idle(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCommand {
@@ -137,14 +135,16 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
-    let mut scenario = #alloc stand(&mut allocator, made.vehicle)
-    let placed = #alloc rig::launch(&mut scenario.car, vecmath::Vec3(0.0, 0.0, -20.0), TURN, CRUISE)
+    let config  = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(&mut allocator))
+    let launch  = #alloc step_rate_fixture::Launched.of(&mut allocator, made.vehicle, config)
+    let mut scenario = launch.scenario
+    let placed = launch.placed
     assert_rolling(&scenario, TURN, CRUISE)
     // the poses it returns are where the bodies stand, the chassis the placement offset above the ground
     let standing = scenario_fixture::body_transforms(&scenario)
     assert(placed.chassis.position == standing[0].p and placed.chassis.rotation == standing[0].q)
     assert(placed.wheels[2].position == standing[3].p)
-    assert(abs(placed.chassis.position.y - 0.007) < 0.0001 and abs(placed.chassis.position.z + 20.0) < 0.0001)
+    assert(abs(placed.chassis.position.y - 0.007) < 0.0001 and (abs(placed.chassis.position.x - step_rate_fixture::LAUNCH_AT.x) < 0.0001) and (abs(placed.chassis.position.z - step_rate_fixture::LAUNCH_AT.z) < 0.0001))
     // each spring starts at the static sag its corner derives, so that the bound below is of motion and not of a poor start
     let begun = scenario_fixture::sample(&scenario)
     for place in suspension::PLACES {
@@ -153,6 +153,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     }
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
     let moved = #alloc scenario_fixture::travel_moved(&mut scenario, 10, idle(&scenario))
+    println("launch: the furthest any spring moved in ten steps, in metres = ${moved}")
     assert(moved < TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
     scenario_fixture::destroy(&scenario)
 }

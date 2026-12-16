@@ -72,11 +72,7 @@ let GHOST  = 1
     return body
 }
 
-// The whole steps that make `seconds`, at the rate the fixtures step at.
-fn steps_in(seconds: f32) -> int {
-    return steps_at(seconds, step_rate::CHOSEN)
-}
-
+// The whole steps that make `seconds` at `rate`.
 fn steps_at(seconds: f32, rate: step_rate::Rate) -> int {
     return int((seconds * f32(rate.step_hz)) + 0.5)
 }
@@ -86,10 +82,6 @@ struct Played {
     world:  course_world::CourseWorld,
     pushed: box3d::BodyId,   // the box in the pusher's path, at (0, -6)
     passed: box3d::BodyId,   // the box in the ghost's, at (0, 8)
-}
-
-#alloc fn Played.after(allocator: *mut mem::Allocator, seconds: f32) -> Played {
-    return #alloc Played.at(mut allocator, seconds, step_rate::CHOSEN)
 }
 
 #alloc fn Played.at(allocator: *mut mem::Allocator, seconds: f32, rate: step_rate::Rate) -> Played {
@@ -116,9 +108,9 @@ fn is_at(body: body_pose::BodyPose, wanted: body_pose::BodyPose) -> bool {
     return body.position == wanted.position and heading_error(body.rotation, wanted.rotation) < SET_HEADING_WITHIN
 }
 
-// Whole steps of one trip round a path, and thirty more.
-fn round_steps(world: *course_world::CourseWorld, index: int) -> int {
-    return int(ceil(world.paths.seconds(index) * f64(course_fixture::STEP_HZ))) + 30
+// Whole steps of one trip round a path at `rate`, and thirty more.
+fn round_steps(world: *course_world::CourseWorld, index: int, rate: step_rate::Rate) -> int {
+    return int(ceil(world.paths.seconds(index) * f64(rate.step_hz))) + 30
 }
 
 // Every pose a target's body took in a run of `steps` steps, first to last, against its path's.
@@ -147,11 +139,19 @@ let MOVES_IN_A_STEP: f32 = 0.01
 // from the first to the second: a quarter of the way is a quarter from the step before, and the other way round
 // would be three quarters.
 #alloc fn test_a_moving_target_is_drawn_between_the_step_before_and_the_step() {
+    #alloc draws_between_the_step_before_and_the_step(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_moving_target_is_drawn_between_the_step_before_and_the_step_at_the_control_rate() {
+    #alloc draws_between_the_step_before_and_the_step(step_rate::CONTROL)
+}
+
+#alloc fn draws_between_the_step_before_and_the_step(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let run    = #alloc Played.after(&mut allocator, BLENDED_AT)
+    let run    = #alloc Played.at(&mut allocator, BLENDED_AT, rate)
     let world  = run.world
-    let tick   = steps_in(BLENDED_AT)
+    let tick   = steps_at(BLENDED_AT, rate)
     let before = world.paths.pose_at(GHOST, tick - 1)
     let at     = world.paths.pose_at(GHOST, tick)
     assert(vecmath::distance(before.position, at.position) > MOVES_IN_A_STEP, "the target moves in a step")
@@ -172,11 +172,19 @@ let MOVES_IN_A_STEP: f32 = 0.01
 
 // A turn of the pusher is drawn as the heading its body has: the pose a draw is placed by is the body's.
 #alloc fn test_a_target_is_drawn_at_the_heading_of_its_body() {
+    #alloc draws_at_the_heading_of_its_body(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_target_is_drawn_at_the_heading_of_its_body_at_the_control_rate() {
+    #alloc draws_at_the_heading_of_its_body(step_rate::CONTROL)
+}
+
+#alloc fn draws_at_the_heading_of_its_body(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let mut world     = #alloc world_of(&mut allocator)
+    let mut world     = #alloc world_at(&mut allocator, rate)
     let mut poses     = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
-    for tick in 1..(round_steps(&world, PUSHER) + 1) {
+    for tick in 1..(round_steps(&world, PUSHER, rate) + 1) {
         #alloc course_world::step(&mut world)
         course_world::target_poses_at(&world, 1.0, &mut poses)
         let ahead = vecmath::rotate(world.targets[PUSHER].current.rotation, vecmath::AXIS_Z)
@@ -189,10 +197,18 @@ let MOVES_IN_A_STEP: f32 = 0.01
 // A collidable target is where its path is after every step of a whole round, its turns in place included, and then
 // for thirty steps more of the next round.
 #alloc fn test_a_collidable_target_reaches_its_pose_every_step_of_a_round() {
+    #alloc reaches_its_pose_every_step_of_a_round(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_collidable_target_reaches_its_pose_every_step_of_a_round_at_the_control_rate() {
+    #alloc reaches_its_pose_every_step_of_a_round(step_rate::CONTROL)
+}
+
+#alloc fn reaches_its_pose_every_step_of_a_round(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let mut world     = #alloc world_of(&mut allocator)
-    let steps = round_steps(&world, PUSHER)
+    let mut world     = #alloc world_at(&mut allocator, rate)
+    let steps = round_steps(&world, PUSHER, rate)
     assert(steps > 400, "the round is long enough to hold three turns")
     let worst = #alloc follow(&mut world, PUSHER, steps)
     assert(worst.position < POSITION_WITHIN, "position ${worst.position}")
@@ -202,10 +218,18 @@ let MOVES_IN_A_STEP: f32 = 0.01
 
 // A target that does not collide is exactly where its path is at every step until its end and after.
 #alloc fn test_a_non_contact_target_is_exactly_at_its_pose() {
+    #alloc is_exactly_at_its_pose(step_rate::CHOSEN)
+}
+
+#alloc fn test_a_non_contact_target_is_exactly_at_its_pose_at_the_control_rate() {
+    #alloc is_exactly_at_its_pose(step_rate::CONTROL)
+}
+
+#alloc fn is_exactly_at_its_pose(rate: step_rate::Rate) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let mut world     = #alloc world_of(&mut allocator)
-    for tick in 1..(round_steps(&world, GHOST) + 1) {
+    let mut world     = #alloc world_at(&mut allocator, rate)
+    for tick in 1..(round_steps(&world, GHOST, rate) + 1) {
         #alloc course_world::step(&mut world)
         assert(is_at(world.targets[GHOST].current, body_pose::BodyPose.of(world.paths.pose_at(GHOST, tick))), "step ${tick}")
     }

@@ -311,6 +311,25 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     assert(uneven == known.uneven)
 }
 
+// The shipped comparison fails if any of the five seams the finer step no longer feels is felt again, and passes as the
+// shipped rate finds them: each restored in turn is told as new.
+#alloc fn test_a_seam_the_finer_step_fixed_and_felt_again_fails_the_shipped_comparison() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut felt      = Array[Str].with_cap(&mut allocator, KNOWN_SEAM.len())
+    for name in KNOWN_SEAM {
+        if not FIXED_BY_THE_FINER_STEP.contains(name) {
+            mut felt.push(&mut allocator, name)
+        }
+    }
+    assert(differences("seam", felt, KNOWN_SHIPPED.seam, KNOWN_SHIPPED.fixed) == 0, "the seams the shipped rate finds are the known ones")
+    for restored in FIXED_BY_THE_FINER_STEP {
+        mut felt.push(&mut allocator, restored)
+        assert(differences("seam", felt, KNOWN_SHIPPED.seam, KNOWN_SHIPPED.fixed) == 1, "${restored} felt again is not told")
+        mut felt.pop()
+    }
+}
+
 // How many of the `found` ways are not among the `known` ones, and of the known ones are not found (but the `fixed`, which
 // must not be), each told.
 fn differences(label: Str, found: Array[Str], known: []Str, fixed: []Str) -> int {

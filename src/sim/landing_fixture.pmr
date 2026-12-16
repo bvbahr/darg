@@ -31,7 +31,7 @@ let LEVEL_BOUND: f32 = 0.5
 // its wheels back on their lines to 5 mm,
 let OFF_LINE_RESTS_TO: f32 = 0.005
 // and no tyre has sunk more than 5 cm into the ground at 2 or 4 sub-steps.
-let SINK_BOUND: f32 = 0.05
+pub let SINK_BOUND: f32 = 0.05
 // Landing from 0.1 and 0.5 m the tub never comes nearer the ground than 3 cm (it stands 32 cm clear),
 let TUB_CLEARANCE_BOUND: f32 = 0.03
 // the springs' stops are passed by at most 3 cm,
@@ -161,16 +161,29 @@ pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, he
 }
 
 // The car from `height` under `config`, judged by the bounds of every landing and, for a drop the tub is meant to clear, the
-// tub's and the stops', and the tyre's sink too: a step rate is chosen by these, so it is bounded here whatever the sub-steps.
-// The tyre's sink of a drop the tub may touch is recorded, as W8 has it.
+// tub's and the stops', and by the tyre's sink at every height: a step rate is chosen by these, so the sink is bounded here
+// whatever the drop and the sub-steps.
 pub #alloc fn lands_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32, config: scenario_fixture::Config) {
+    let report = #alloc landing_report(vehicle, mode, height, config)
+    scenario_fixture::finish(&report)
+}
+
+// What `lands_at` finds, as its report, for a test that expects it to fail.
+pub #alloc fn landing_report(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32, config: scenario_fixture::Config) -> scenario_fixture::Report {
     let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let landing = #alloc land(&mut arena, vehicle, config, height)
     let name    = fmt(&mut allocator, "drop ${height} m at ${config.step_hz} Hz in ${config.sub_steps} sub-steps")
-    judge(&mut allocator, &mut report, name, landing, height, height < TUB_MAY_TOUCH_FROM)
-    scenario_fixture::finish(&report)
+    judge(&mut allocator, &mut report, name, landing, height, sink_is_bounded = true)
+    return report
+}
+
+// How far the deepest tyre centre went below its rest height in a landing from `height` under `config`.
+pub #alloc fn tyre_sink(vehicle: car::Vehicle, height: f32, config: scenario_fixture::Config) -> f32 {
+    let mut arena = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let landing = #alloc land(&mut arena, vehicle, config, height)
+    return landing.sink
 }
 
 // The constraint hertz of the joints, 30, 60 and 120, at 4 sub-steps from 2 m: recorded, the Goose run found it moved nothing.
