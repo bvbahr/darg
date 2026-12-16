@@ -1,0 +1,33 @@
+fn level() -> vecmath::Vec3 {
+    return vecmath::Vec3(0.0, 1.0, 0.0)
+}
+
+fn test_a_force_along_the_roads_normal_is_the_load_and_the_rest_the_friction() {
+    let found = resultant_of(vecmath::Vec3(300.0, 16000.0, -200.0), level(), chassis_touched = false)
+    assert(found.available)
+    assert(abs(found.load - 16000.0) < 0.01)
+    assert(abs(found.friction.x - 300.0) < 0.01)
+    assert(abs(found.friction.z + 200.0) < 0.01)
+    assert(abs(found.friction.y) < 0.01)
+}
+
+fn test_a_touch_on_the_chassis_makes_the_resultant_unavailable() {
+    let found = resultant_of(vecmath::Vec3(0.0, 16000.0, 0.0), level(), chassis_touched = true)
+    assert(not found.available)
+    assert(found.load == 0.0)
+}
+
+fn test_no_road_normal_leaves_the_resultant_unavailable_and_so_does_one_that_is_not_a_unit() {
+    let force = vecmath::Vec3(0.0, 16000.0, 0.0)
+    assert(not resultant_of(force, vecmath::ZERO3, chassis_touched = false).available)
+    assert(not resultant_of(force, vecmath::Vec3(0.0, 2.0, 0.0), chassis_touched = false).available)
+}
+
+fn test_a_tilted_road_splits_the_force_along_its_own_normal() {
+    // The road tilts 30 degrees; a car standing on it pushes with its weight's part along the normal and holds with the rest.
+    let up    = vecmath::Vec3(0.0, 0.8660254, -0.5)
+    let found = resultant_of(vecmath::Vec3(0.0, 1000.0, 0.0), up, chassis_touched = false)
+    assert(found.available)
+    assert(abs(found.load - 866.0254) < 0.01)
+    assert(abs(vecmath::length(found.friction) - 500.0) < 0.01)
+}

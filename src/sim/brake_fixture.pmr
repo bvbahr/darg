@@ -101,6 +101,196 @@ let PEDAL_TO: f32    = 2.5
 
 // Whether a wheel locks under the pedal is recorded and not asserted: the rear's pedal torque is within a few per cent of what
 // its tyre holds, so it slips at the limit whatever the step. The front's spin follows the road at 240 Hz.
+// Two readings of the load between the axles under braking, of different standing.
+//
+// The suspensions' estimate (`wheel::suspension_estimate`) over-reads on a rolling car by an amount that grows with speed
+// and is not known per wheel, so its shares between the axles are a directional diagnostic and no measure of the load: the
+// front's share of the estimates rises over the car's static share while it brakes, at the shipped sub-step count, and
+// that is all that is asked of it. A common over-read cancels in a share; unequal wheel biases and one that changes with
+// speed over the window do not, and none can be worked from the spec.
+//
+// The quantitative judgement is made on Box3D's own contact impulse in a world of one sub-step, where it covers the whole
+// step and each wheel's is its load (`scenario_fixture::reference_load`): the front share of it against Mah/L, `(W l_r / L +
+// M a h / L) / W`, with the terms that figure leaves out each stated (`Transfer`) and summed as the allowance. It is a
+// reference of the fixture and does not generalise from one sub-step to the shipped count: nothing of the car reads it.
+//
+// What the Mah/L figure leaves out, each as a share of the car's weight on the front axle's share of the load. The moments
+// about the whole car's centre, which the front-rear split of the load comes from, are the ground's, and they equal the
+// change of the car's angular momentum about that centre, which has three parts (spin, pitch and relative motion), over the
+// wheelbase; and the lever arms the theory takes at the spec's nominal values.
+struct Transfer {
+    spin:     f32,   // the four wheel bodies' absolute angular momentum about x changing, sum I_w |dw| / (T L): their own spin, which the rear's slip changes, and the pitch they ride on
+    pitch:    f32,   // the chassis' pitch rate changing over the window, I |dw| / (T L)
+    relative: f32,   // the bodies' motion about the car's centre changing, |d(sum m (r x (v - v_centre)))| / (T L): the chassis and wheels heaving and rolling over the road
+    vertical: f32,   // the car's vertical momentum changing, so that the load is not the weight, over T W
+    lever:    f32,   // the weight's lever h / L off the nominal one, from each step's centre height and projected wheelbase, weighted by the step's absolute longitudinal impulse (`lever_error`)
+    shift:    f32,   // the centre's place along the instantaneous projected wheelbase off the nominal share, at the most over the window
+    rounding: f32,   // the deceleration's, from f32 momentum 2 eps v / (T g), times h / L
+}
+
+fn total_of(omitted: Transfer) -> f32 {
+    return omitted.spin + omitted.pitch + omitted.relative + omitted.vertical + omitted.lever + omitted.shift + omitted.rounding
+}
+
+// The front axle's share of the suspensions' load estimates over the steps after `begin` up to `ending`, only of those in
+// which every wheel's suspension is off its stops and every estimate is positive: how many steps there are, how many of
+// them count, and the share.
+struct Share {
+    steps: int,
+    used:  int,
+    share: f32,
+}
+
+fn front_share_of_load(trace: Array[scenario_fixture::Sample], begin: scenario_fixture::Sample, ending: scenario_fixture::Sample) -> Share {
+    let mut front: f32 = 0.0
+    let mut all: f32   = 0.0
+    let mut steps      = 0
+    let mut used       = 0
+    for sample in trace {
+        if (sample.time > begin.time + 1.0e-4) and (sample.time <= ending.time + 1.0e-4) {
+            set steps = steps + 1
+            let mut counts = true
+            for state in sample.wheels {
+                set counts = counts and (state.load_valid and (state.load_estimate > 0.0))
+            }
+            if counts {
+                set used = used + 1
+                for place in suspension::PLACES {
+                    let load = sample.wheels[int(place)].load_estimate
+                    set all  = all + load
+                    if suspension::is_front(place) {
+                        set front = front + load
+                    }
+                }
+            }
+        }
+    }
+    return Share(steps = steps, used = used, share = front / all)
+}
+
+// The whole car's centre of mass: the chassis' and the four wheels', each at its mass's place.
+fn centre_of(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> vecmath::Vec3 {
+    let mut sum = (sample.at + vecmath::rotate(sample.turn, spec.chassis.centre)) * spec.chassis.mass_kg
+    for state in sample.wheels {
+        set sum = sum + (state.hub * spec.tyre.mass_kg)
+    }
+    return sum / theory_fixture::total_mass(spec)
+}
+
+// The angular momentum of the bodies' motion about the whole car's centre along the wheels' axle (x), their own spins
+// apart: the sum of m (r x (v - v_centre)).x.
+fn relative_momentum(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> f32 {
+    let centre  = centre_of(spec, sample)
+    let speed   = scenario_fixture::momentum(sample, spec) / theory_fixture::total_mass(spec)
+    let chassis = vecmath::cross(sample.at + vecmath::rotate(sample.turn, spec.chassis.centre) - centre, sample.velocity - speed).x * spec.chassis.mass_kg
+    let mut sum = chassis
+    for state in sample.wheels {
+        set sum = sum + (vecmath::cross(state.hub - centre, state.velocity - speed).x * spec.tyre.mass_kg)
+    }
+    return sum
+}
+
+// How far the four wheel bodies' angular momenta about the world's x differ at the two ends of the window: each body's own
+// angular velocity, which carries the chassis' pitch it rides on, and not the joint's spin relative to the chassis (a locked
+// wheel reads zero there however the car pitches).
+fn spin_change(spec: *car_spec::CarSpec, begin: scenario_fixture::Sample, ending: scenario_fixture::Sample) -> f32 {
+    let mut sum: f32 = 0.0
+    for i in 0..car::WHEELS {
+        set sum = sum + (spec.tyre.spin_inertia * abs(ending.wheels[i].pitch_speed - begin.wheels[i].pitch_speed))
+    }
+    return sum
+}
+
+// The most the weight's lever, h / L, is off the nominal one at an instant: the whole car's centre height over the wheelbase
+// projected on the road (the axles' distance along z), both as they are at that step.
+fn lever_off(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> f32 {
+    let base = axle_z(sample, front = true) - axle_z(sample, front = false)
+    return abs((centre_of(spec, sample).y / base) - (theory_fixture::centre_height(spec) / car_spec::wheelbase(spec)))
+}
+
+// The transfer's lever error as a share of the weight over the window: the sum over its steps of the step's absolute
+// longitudinal impulse (the ground's, which the whole car's momentum carries) times how far h / L is off nominal at that
+// step, over T W. Absolute impulses, because no sign of the deceleration is assumed through the window.
+fn lever_error(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], begin: scenario_fixture::Sample, ending: scenario_fixture::Sample, along: vecmath::Vec3, weight: f32) -> f32 {
+    let mut sum: f32 = 0.0
+    for index in 1..trace.len() {
+        let sample = trace[index]
+        if (sample.time > begin.time + 1.0e-4) and (sample.time <= ending.time + 1.0e-4) {
+            let impulse = abs(vecmath::dot(scenario_fixture::momentum(sample, spec) - scenario_fixture::momentum(trace[index - 1], spec), along))
+            set sum     = sum + (impulse * lever_off(spec, sample))
+        }
+    }
+    return sum / ((ending.time - begin.time) * weight)
+}
+
+// The rear and front axles' places along z, from the hubs.
+fn axle_z(sample: scenario_fixture::Sample, front: bool) -> f32 {
+    let mut sum: f32 = 0.0
+    for place in suspension::PLACES {
+        if suspension::is_front(place) == front {
+            set sum = sum + (0.5 * sample.wheels[int(place)].hub.z)
+        }
+    }
+    return sum
+}
+
+// What the front-axle share of the contact load is, in a world of one sub-step, against the Mah/L figure and what that leaves
+// out, over the steps after `begin` up to `ending`.
+struct Reference {
+    slowing:  f32,   // the whole car's deceleration along the road, from its momentum with the wheels
+    carried:  f32,   // the front share Mah/L gives at it
+    transfer: f32,   // the share of the weight that moves from the rear axle to the front, M a h / L over W
+    share:    f32,   // the reference's front share
+    omitted:  Transfer,
+}
+
+fn reference_of(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], begin: scenario_fixture::Sample, ending: scenario_fixture::Sample, gravity: f32) -> Reference {
+    let mass    = theory_fixture::total_mass(spec)
+    let weight  = mass * gravity
+    let base    = car_spec::wheelbase(spec)
+    let seconds = ending.time - begin.time
+    // The road is level and the car travels along the horizontal of its momentum, not along its pitched chassis.
+    let begun          = scenario_fixture::momentum(begin, spec)
+    let along          = vecmath::normalize(vecmath::Vec3(begun.x, 0.0, begun.z))
+    let slowing        = vecmath::dot(begun - scenario_fixture::momentum(ending, spec), along) / (mass * seconds)
+    let nominal_height = theory_fixture::centre_height(spec)
+    let nominal_share  = theory_fixture::front_share(spec)
+    let mut front: f32 = 0.0
+    let mut all: f32   = 0.0
+    let mut shift: f32 = 0.0
+    for sample in trace {
+        if (sample.time > begin.time + 1.0e-4) and (sample.time <= ending.time + 1.0e-4) {
+            for place in suspension::PLACES {
+                let load = scenario_fixture::reference_load(sample, place)
+                set all  = all + load
+                if suspension::is_front(place) {
+                    set front = front + load
+                }
+            }
+            let centre = centre_of(spec, sample)
+            let rear   = axle_z(sample, front = false)
+            set shift  = max(shift, abs(((centre.z - rear) / (axle_z(sample, front = true) - rear)) - nominal_share))
+        }
+    }
+    let vertical_change = scenario_fixture::momentum(ending, spec).y - scenario_fixture::momentum(begin, spec).y
+    let omitted         = Transfer(
+        spin     = spin_change(spec, begin, ending) / (seconds * base * weight),
+        pitch    = spec.chassis.inertia.x * abs(ending.spin.x - begin.spin.x) / (seconds * base * weight),
+        relative = abs(relative_momentum(spec, ending) - relative_momentum(spec, begin)) / (seconds * base * weight),
+        vertical = abs(vertical_change) / (seconds * weight),
+        lever    = lever_error(spec, trace, begin, ending, along, weight),
+        shift    = shift,
+        rounding = 2.0 * 0.00000012 * vecmath::length(begun) / mass / (seconds * gravity) * nominal_height / base,
+    )
+    return Reference(
+        slowing  = slowing,
+        carried  = theory_fixture::front_load_braking(spec, gravity, slowing) / weight,
+        transfer = theory_fixture::load_transfer_per_acceleration(spec) * slowing / weight,
+        share    = front / all,
+        omitted  = omitted,
+    )
+}
+
 pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
@@ -113,6 +303,27 @@ pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture:
     let ending = scenario_fixture::at_time(run.trace, PEDAL_TO)
     scenario_fixture::record("W3.2 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.2 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, PEDAL_SHARE)
+    let found  = front_share_of_load(run.trace, begin, ending)
+    let static = theory_fixture::front_share(&spec)
+    scenario_fixture::check(&mut report, "W3.2 every step of the window has valid, positive suspension estimates", found.used == found.steps)
+    scenario_fixture::record("W3.2 directional: the front axle's share of the suspension estimates less the car's static share", found.share - static)
+    scenario_fixture::check(&mut report, "W3.2 directional: the front axle's share of the suspension estimates is over the car's static share", found.share > static)
+    let single    = #alloc rolling(&mut arena, vehicle, FULL_PEDAL, scenario_fixture::Config.single_sub_step(FINE_STEP_HZ), ROLL_SPEED, PEDAL_TO)
+    let reference = reference_of(&spec, single.trace, scenario_fixture::at_time(single.trace, PEDAL_FROM), scenario_fixture::at_time(single.trace, PEDAL_TO), single.scenario.gravity)
+    let omitted   = reference.omitted
+    let allowance = total_of(omitted)
+    scenario_fixture::record("W3.2 one sub-step: the whole car's deceleration along the road, from its momentum", reference.slowing)
+    scenario_fixture::record("W3.2 one sub-step: the transfer from the rear axle to the front, as a share of the weight", reference.transfer)
+    scenario_fixture::record("W3.2 one sub-step omitted: wheel spin", omitted.spin)
+    scenario_fixture::record("W3.2 one sub-step omitted: the chassis' pitch rate", omitted.pitch)
+    scenario_fixture::record("W3.2 one sub-step omitted: the bodies' motion about the car's centre", omitted.relative)
+    scenario_fixture::record("W3.2 one sub-step omitted: vertical momentum", omitted.vertical)
+    scenario_fixture::record("W3.2 one sub-step omitted: the weight's lever h / L off nominal", omitted.lever)
+    scenario_fixture::record("W3.2 one sub-step omitted: the centre's place off nominal", omitted.shift)
+    scenario_fixture::record("W3.2 one sub-step: the front axle's share of the contact load less Mah/L", reference.share - reference.carried)
+    scenario_fixture::record("W3.2 one sub-step omitted: rounding", omitted.rounding)
+    scenario_fixture::within(&mut report, "W3.2 one sub-step: the front axle's share of the contact load against Mah/L, within the omitted terms together", reference.share - reference.carried, -allowance, allowance)
+    scenario_fixture::destroy(&single.scenario)
     scenario_fixture::record("W3.2 the rear brake's margin under what its tyre holds, as a share of the torque the road supplies", theory_fixture::rear_brake_margin(&spec, run.scenario.gravity))
     let rear_coarse  = spin_of(run.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
     let rear_fine    = spin_of(fine.trace, &spec, scenario_fixture::Wheels.Rear, PEDAL_FROM, PEDAL_TO)
@@ -150,6 +361,21 @@ pub #alloc fn brakes_by_the_handbrake(vehicle: car::Vehicle, mode: scenario_fixt
     let ending = scenario_fixture::at_time(run.trace, HANDBRAKE_TO)
     scenario_fixture::record("W3.3 predicted deceleration", a)
     scenario_fixture::near(&mut report, "W3.3 deceleration", (scenario_fixture::speed(begin) - scenario_fixture::speed(ending)) / (ending.time - begin.time), a, HANDBRAKE_SHARE)
+    let single    = #alloc rolling(&mut arena, vehicle, HANDBRAKE, scenario_fixture::Config.single_sub_step(FINE_STEP_HZ), ROLL_SPEED, HANDBRAKE_TO)
+    let reference = reference_of(&spec, single.trace, scenario_fixture::at_time(single.trace, HANDBRAKE_FROM), scenario_fixture::at_time(single.trace, HANDBRAKE_TO), single.scenario.gravity)
+    let allowance = total_of(reference.omitted)
+    scenario_fixture::record("W3.3 one sub-step: the whole car's deceleration along the road, from its momentum", reference.slowing)
+    scenario_fixture::record("W3.3 one sub-step: the transfer from the rear axle to the front, as a share of the weight", reference.transfer)
+    scenario_fixture::record("W3.3 one sub-step: the omitted terms together, as a share of the weight", allowance)
+    scenario_fixture::record("W3.3 one sub-step omitted: wheel spin, the locked rear's included", reference.omitted.spin)
+    scenario_fixture::record("W3.3 one sub-step omitted: the weight's lever h / L off nominal", reference.omitted.lever)
+    scenario_fixture::record("W3.3 one sub-step omitted: the centre's place off nominal", reference.omitted.shift)
+    scenario_fixture::record("W3.3 one sub-step: the front axle's share of the contact load less Mah/L", reference.share - reference.carried)
+    let rear_single = spin_of(single.trace, &spec, scenario_fixture::Wheels.Rear, LOCKS_BY, HANDBRAKE_TO)
+    scenario_fixture::covers(&mut report, "W3.3 one sub-step: rear wheel readings at 240 Hz over the whole window", rear_single, scenario_fixture::coverage(FINE_STEP_HZ, scenario_fixture::Wheels.Rear, HANDBRAKE_TO - LOCKS_BY))
+    scenario_fixture::within(&mut report, "W3.3 one sub-step: the rear wheels' surface as a share of the road's speed, at most", rear_single.surface, 0.0, LOCKED_BOUND)
+    scenario_fixture::within(&mut report, "W3.3 one sub-step: the front axle's share of the contact load against Mah/L, within the omitted terms together", reference.share - reference.carried, -allowance, allowance)
+    scenario_fixture::destroy(&single.scenario)
     let rear         = spin_of(run.trace, &spec, scenario_fixture::Wheels.Rear, LOCKS_BY, HANDBRAKE_TO)
     let front_coarse = spin_of(run.trace, &spec, scenario_fixture::Wheels.Front, HANDBRAKE_FROM, HANDBRAKE_TO)
     let front_fine   = spin_of(fine.trace, &spec, scenario_fixture::Wheels.Front, HANDBRAKE_FROM, HANDBRAKE_TO)
