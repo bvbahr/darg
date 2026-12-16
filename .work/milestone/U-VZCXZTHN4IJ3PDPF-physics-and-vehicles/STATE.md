@@ -26,7 +26,7 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
 - The authority for what each slice carries is the retired Goose units at d4e4fb3 (and, for delivered slices, the parent of their closing commit), each listed in PLAN.md's Sources; the pomar line's findings are inputs, not constraints.
 - Parity fixes the acceptance and the gate matrix: no owner default changes a gate's threshold or rate, and a recomputed figure is a prediction, never a threshold (PLAN.md, "What parity fixes").
 - No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
-- The owner's calls on sheet c3-m1-calls (PLAN.md, "Open to the owner"): tyre friction, contact callbacks and the parity default hold wave A's opening (the tyre rule changes S3's surface content and W's predictions; the parity default shapes S2's and S4's designs); the format check holds S1's close, not its start.
+- The owner's calls on sheet c3-m1-calls, answered (PLAN.md, "The owner's calls"): the tyre's own grip with surfaces as factors (D-G56RCNKVLOCELJNC), contact callbacks unused (D-PV3AU6XJN4FGTJT5), each divergence between the lines ruled by the owner when its slice opens (D-5JO7DWGY6YPT64RZ), and a formatter found and enforced before S1 closes.
 
 
 ## Next
@@ -52,3 +52,4 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
 - 2026-12-16 Opened with the slice plan (PLAN.md) and S1 U-BNLD6BFE3AYRK3OT; the owner's calls drafted as sheet c3-m1-calls (tyre rule, contact callbacks, parity default, formatter, feel notes, Goose refs), for review before it goes out; they hold wave A, which is not opened yet, so no open unit is held
 - 2026-12-16 Review (astra) fixed: the gate matrix is fixed outside every owner default, W7 at 0.35 included, and criterion 3 keeps its controls and measurements; B resolves the Box3D pin from goose_physics@805ad86 first; the feel notes are historical inputs and the feel-notes and goose-refs questions are dropped; Sources replace the scratch inventory
 - 2026-12-16 Re-review (astra) fixed: the W rates as D-2DG5BJ2GEKOAFV5T classifies them, structural assertions gated throughout, W0 to W12 in criterion 3; the reset question states R and F5 under each default, F5's restart kept only as the answer leaves it
+- 2026-12-16 owner's calls (sheet c3-m1-calls) recorded: D-G56RCNKVLOCELJNC (tyre 0.775, surfaces as factors; surfaces.json converted), D-PV3AU6XJN4FGTJT5 (callbacks unused; spike B-M4EJRNIISOPIIFER), D-5JO7DWGY6YPT64RZ (each divergence to the owner), formatter found and enforced in S1

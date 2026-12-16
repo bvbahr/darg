@@ -18,7 +18,7 @@ Every other W gate and every structural assertion stays gated as the Goose scena
 
 ## Steps
 - [ ] Wave 0: S1 and B side by side. B's PR merges after S1's, as it joins S1's CI job and hooks.
-- [ ] The owner's calls that shape wave A (tyre friction, contact callbacks, parity default; sheet c3-m1-calls) answered and recorded before S2, S3 and W open.
+- [x] The owner's calls that shape wave A (tyre friction, contact callbacks, parity default; sheet c3-m1-calls) answered and recorded before S2, S3 and W open.
 - [ ] Wave A, after S1 and B: S2, S3 and W in parallel. What draws waits on S1's window step.
 - [ ] S4, the first owner drive.
 - [ ] Wave C: S5a, S5b and S5c, in parallel apart from S5a's differential measurement (below).
@@ -31,7 +31,7 @@ Every other W gate and every structural assertion stays gated as the Goose scena
 **S1, toolchain, loop, checks and CI** (U-BNLD6BFE3AYRK3OT; Goose original U-76UT6GGOXOEKRJB3)
 - Keep: a fixed-step simulation behind the input-command boundary, devices becoming commands and the simulation reading no device, window or clock, with digital steering assistance on the input side (D-F3G7J4PTL2L7V7IN); one source for the game's step, content/tuning.json's step_hz, reached by the tests through one shared entry (D-WLIIH7NBQGAYV46D); glTF's frame, +z forward and +y up (D-3AVGS3PLOADD4OHI); the render loop interpolating between steps through a shared transform, render and camera contract; a CPU-only test entry that opens no window and polls no input; a loader that refuses a whole file naming the key (the pillars); blocking checks on a copy of what is staged; PILLARS.md naming what enforces each pillar; the scenarios of the Goose tests (sim, input, pose, tuning).
 - Recompute: the toolchain is c3c 0.8.7 through mise with its checksum in mise.lock, and the sdl3 and opengl bindings copied from c3lang/vendor bd2c686 (D-73CFM6YJXEGNM6FO); `mise-tasks/check` gains the C3 compile of every target, the boundary, SDL3 and pin checks and a format check, beside the licence lint and the vehicle-sources test it holds; the local hook runs it and then `dp check --staged`, and the CI job runs it with the tests and the windowed build linked against the minimum SDL3 (dp check cannot run on GitHub's runners); the boundary check is rebuilt on C3's modules, pomar's closed allowlist (D-UNQS4ACRPKGABQ33) as an input; the window step builds on the spike's findings.
-- The format check: c3c 0.8.7 has no formatter of its own, which does not show that no usable one exists. S1 starts without one, and closes only with a format check enforced or an exception the owner has approved (sheet c3-m1-calls).
+- The format check: c3c 0.8.7 has no formatter of its own, which does not show that no usable one exists. S1 starts without one, and closes only with a format check enforced (the owner's call, sheet c3-m1-calls: find one, cursorily, and fork it into shape if need be).
 - Folded in: B-QLGHOC5ZWSHJNP4D, the minimum SDL3 and a check that fails a change calling a binding function that SDL lacks.
 - Drop: the Goose submodule, its compiler build and its pin-by-import check; goose_gfx and the lavapipe Vulkan path; the Goose test code itself.
 
@@ -56,27 +56,27 @@ The three run in parallel. What they share has one owner each, so no two slices 
 **S2, 4x4 assembly import** (U-5JUORIEVP4L6RN6Z)
 - Keep: the pins (toolchain/vehicle-sources.json) and the verified, digest-keyed cache (D-HPCNBJNQ2VAZGZYY); the GLB subset and its refusal list; skelly's aggregation rule and the golden (fixtures/classic_4x4_golden.json, from tools/skelly-golden); the wheel radius rule; the typed vehicle reading skelly's part blocks whole, with cited stand-ins (D-IY3CWO2YAVLHSFOH); skelly's dry build (D-S67DLKNZNYBBPKGY); linear light encoded to sRGB once, with see-through parts drawn last (D-YWWE2DED6BWR7HIY); the showroom as its own entry (D-P4AFTHHRZTOZCRY4); the export's traps (L-H2CW5SSIRP6KKUPV).
 - Recompute: what the game reads from the cache, the archive or an unpacked copy, by what C3's standard library offers (D-HPCNBJNQ2VAZGZYY leaves it to the line); Box3D's mass arithmetic through B, mass data set last (L-6JJLEMEGT4QHZDLX, pomar L-TZDGHK2MIBRSVCAG); the render smoke becomes a GL smoke under Mesa's software driver, reading GL_VERSION and capturing through BMP (L-TT4KOVHUOS4ALAVL); the GL framebuffer that does the single encode, recorded as the slice's own decision with evidence that the driver gives what it asks for (D-YWWE2DED6BWR7HIY; pomar D-PLQFWLXNSOCVDPO6 as input). S1's window step draws only a lit primitive and leaves this choice to S2.
-- Ask: whether the showroom draws the release's showcase or exactly the simulated parts, where pomar's owner took the showcase (D-3LCEHTOYL2BQGPQV on pomar) and the Goose line drew the assembly; the parity default settles it.
+- Ask: whether the showroom draws the release's showcase or exactly the simulated parts, where pomar's owner took the showcase (D-3LCEHTOYL2BQGPQV on pomar) and the Goose line drew the assembly; the owner rules it when S2 opens (D-5JO7DWGY6YPT64RZ).
 - Drop: Goose's fetch-outside-the-language workaround as a constraint; Goose API names.
 
 **S3, proving ground** (U-QF2JELBWUYJK2ZYU and its tasks: grid moire, dynamic props, ramp-toe seam)
 - Keep: the course content on this branch (content/course, content/look.json) and its format, refusals and constants; the layout's calls; the free camera and scripted target as their own command boundary; the paving, seam and grid designs (D-LP6OOQFXMUU32H5P, D-PZVM2FTP3H7WUILL, D-7RFQ2PGYNX7YMBXQ, D-QA3UJYZJ32ROJGN7); dynamic props reset to their authored pose (D-YSJDWFH3TAOY6YOA); the language-free fixtures under fixtures/; the scenarios of the Goose tests (course, world, paving, target, camera, look, props) and its render checks.
-- Recompute: surface friction under the owner's tyre rule; the physics calls through B; pomar's paved-region mesh (D-BI2B7SFTJORIACPV on pomar) is an input, not a constraint.
+- Recompute: surface friction under the owner's tyre rule (D-G56RCNKVLOCELJNC; content/course/surfaces.json already holds the factors); the physics calls through B; pomar's paved-region mesh (D-BI2B7SFTJORIACPV on pomar) is an input, not a constraint.
 - Drop: Goose file names, its exception-based refactor, its harvested Goose-only learnings.
 
 **W, wheel-joint fixture** (U-I4HYVZ3DFSQPMYEO)
 - Keep almost all: what Box3D's solver says about wheel joints (axes, the spring on the reduced mass, rest point, spin clamp, motor torque, collideConnected, travel and load from transforms and manifolds); the harness; scenarios W0 to W12 with their reasons; the whole gate matrix as "What parity fixes" states it, at the game's step (D-WLIIH7NBQGAYV46D); the sphere tyre and the wheel seam (D-LSGJGT7RDXZBPSIH, D-L4XFPUD4MV7OZTA5, D-ONPBCD7BAKR2L2P6, D-DU42U7DAXOV6LMZ7); the switch rule to cast-based wheels (D-NX224MMW3L42D7YP).
-- Recompute: the predictions that depend on the tyre's friction (stopping distances, lateral limits, a patch's limit), under the owner's tyre rule, each beside the gate it feeds, the gate's threshold unchanged; each Goose learning on Box3D (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN, L-4PMAVJAW3V3UP36J, L-ZKHGBSKAS25GP6BY) confirmed through B rather than assumed; workers compared at 1 and 4 (pomar L-P3Z7CTGBHXITJHEO).
+- Recompute: the predictions that depend on the tyre's friction (stopping distances, lateral limits, a patch's limit), under the owner's tyre rule (D-G56RCNKVLOCELJNC), with no contact filter or pre-solve callback (D-PV3AU6XJN4FGTJT5), each beside the gate it feeds, the gate's threshold unchanged; each Goose learning on Box3D (L-7GPZS5R3EZML2HV3, L-FPJ7IBNPAAUNB2AN, L-4PMAVJAW3V3UP36J, L-ZKHGBSKAS25GP6BY) confirmed through B rather than assumed; workers compared at 1 and 4 (pomar L-P3Z7CTGBHXITJHEO).
 - On the Goose line S4 moved W's scenarios onto the 4x4 and removed the box car. Here W starts from the box car again, as its only regression guard until S4 moves the scenarios onto the 4x4.
 - Drop: comparisons with Goose's wrapper and its defaults.
 
 ### S4: the drivable 4x4, first owner drive (U-G5LR22KCG5ZHPFIS)
 - Keep: the twelve criteria; one source per figure derived from the assembly; the automatic gearbox (D-FPHPJDPBSYO2GXX2); the chase camera's turn conventions (D-76YBHRUV3EERDRE6); typed partial overrides (D-XNEH4PPE6B2WOPZU); a reload checked whole before the running drive is let go; scripted runs (D-ZAA42NSQAI672DDV); the content already on this branch (content/tuning.json, content/vehicle_tuning.json, content/scripts); the box car's removal once W runs on the 4x4; the gate matrix, W7 at 0.35 included.
 - Recompute: the step rate's measurements and its cost on this line, as evidence for the evaluation (D-WLIIH7NBQGAYV46D holds); SDL3 input (pomar L-RO45IZVQDPFNZUGU on trigger rest values).
-- Ask: where pomar's S4 diverged from the Goose rulings (placement at the start's authored speed, what the reset key does), the parity default answers. The two decisions do not conflict: D-D27DHMNKZT2EEBU4 gives F5 the reload and restart, and the kickoff D-73CFM6YJXEGNM6FO asks for tuning loaded on a vehicle reset. What conflicts with the kickoff's plain reading is Goose's R, which recovers without reloading.
-  - Under the Goose default: R recovers at rest under the tuning in force; F5 reloads and restarts. The kickoff's clause is revised so a recovery need not reload (pomar weighed this as its Q7(b)); D-D27DHMNKZT2EEBU4 holds.
-  - Under the pomar default: R reloads, then recovers at rest; F5 still reloads and restarts. Both decisions hold as written, and R's reload is a departure from Goose named in S4's learning (pomar's owner took this as Q7(a), with its restart on another key).
-  - Whichever holds, S4 keeps F5's restart only as the answer above leaves it.
+- Ask, when S4 opens (D-5JO7DWGY6YPT64RZ): where pomar's S4 diverged from the Goose rulings, placement at the start's authored speed and what the reset key does. The two decisions do not conflict: D-D27DHMNKZT2EEBU4 gives F5 the reload and restart, and the kickoff D-73CFM6YJXEGNM6FO asks for tuning loaded on a vehicle reset. What conflicts with the kickoff's plain reading is Goose's R, which recovers without reloading. The options for the reset key:
+  - Goose's: R recovers at rest under the tuning in force; F5 reloads and restarts. The kickoff's clause is revised so a recovery need not reload (pomar weighed this as its Q7(b)); D-D27DHMNKZT2EEBU4 holds.
+  - pomar's: R reloads, then recovers at rest; F5 still reloads and restarts. Both decisions hold as written (pomar's owner took this as Q7(a), with its restart on another key).
+  - Whichever the owner takes, S4 keeps F5's restart only as that answer leaves it.
 - The owner's feel notes come back on a dert sheet that records the build and tuning identity.
 
 ### Wave C: the envelope, in three slices, after S4
@@ -91,19 +91,19 @@ The three run in parallel. What they share has one owner each, so no two slices 
 - Tune on the full route with both inputs until the owner signs off "weighty and forgiving".
 - Then close: the C3 evaluation, drawn from the slices' learnings and set against the Goose and pomar lines', goes to the owner (project U-ICF7XXGQ3VCBUY5G); cornerstones (B-5CH27PXD6MLYRGBK) and the owner's go/no-go on the C3 line are separate decisions.
 
-## Open to the owner
-Sheet c3-m1-calls on darg's shelf; the lead records each answer as a decision and moves this section into the slices it shapes.
-- **Tyre friction**: this branch inherits D-D6H3QNYNRVQ63EBN (tyre 0.78, multiply, surfaces as authored); pomar's owner took the tyre's own 0.775 with surfaces as factors against dry asphalt. Holds S3 and W.
-- **Box3D contact filters and pre-solve callbacks**: C3 can reach them, Goose cannot; pomar leaves them unused; D-NX224MMW3L42D7YP leaves the policy to the owner. Separate from the friction-mixing mechanism, which B settles. Holds W's design and any binding beyond B's proof.
-- **Parity default** where the Goose and pomar lines ruled differently, outside what parity fixes. Shapes S2's showroom and S4's placement, reset and reload.
-- **Format check**: whether S1 looks for a usable C3 formatter and enforces it, or the owner grants an exception. Holds S1's close, not its start.
+## The owner's calls
+Sheet c3-m1-calls, answered 2026-12-16:
+- **Tyre friction**: the tyre's own 0.775, surfaces as factors of dry asphalt (D-G56RCNKVLOCELJNC, superseding the inherited Goose rule); the Goose line gets the same as a task of its own. Shapes S3 and W.
+- **Box3D contact filters and pre-solve callbacks**: unused in milestone 1 (D-PV3AU6XJN4FGTJT5); a spike across the three lines is B-M4EJRNIISOPIIFER. Shapes W's design.
+- **Divergences between the lines**: no default; the owner rules each when its slice opens (D-5JO7DWGY6YPT64RZ). Shapes S2's showroom and S4's placement, reset and reload.
+- **Format check**: S1 looks for a usable C3 formatter, a cursory check, forking an existing one if that is what it takes, and enforces it.
 
 ## Risks
 - **The Box3D binding's ABI.** By-value structs, unions and callbacks across C3's extern are where a binding goes quietly wrong; B's layout and round-trip tests come before anything is built on it, and a failure goes to the owner with evidence.
 - **A callback from Box3D's solver into C3**, if friction mixing needs one, may run on Box3D's worker threads when workers exceed 1; it must touch no C3 state that is not thread-safe, and W9's worker comparison is where it would show.
 - **SDL3 version gap.** The binding declares 70 functions SDL 3.2.10 lacks, and only the link catches a call to one (L-QH7BMXYATZWWJVGM); S1's check and its link against the minimum SDL3 close it before the window grows.
 - **C3 is before 1.0.** The pin holds the compiler still; a bump is a change of its own (D-73CFM6YJXEGNM6FO). Its standard library may lack what S2's reader needs (gzip, tar, hashing), which moves work into the mise task or C3 code, and is evidence either way.
-- **No formatter in c3c.** A third-party one may not exist or not be stable; then the pillar's format half rests on the owner's exception.
+- **No formatter in c3c.** A third-party one may not exist or not be stable; then S1 forks one into shape, and what that costs is evidence for the evaluation.
 - **The Goose and pomar baselines are both still moving.** The C3 slices read the retired Goose units at d4e4fb3 (and delivered slices before their close), not main's head; a later Goose acceptance change is a question for this line (D-UJCKJY3HR4YHVRY7).
 - **Parallel slices touching the same files.** The shared-piece tables give each piece one owner; a slice that needs another's piece rebases onto it rather than writing its own.
 
