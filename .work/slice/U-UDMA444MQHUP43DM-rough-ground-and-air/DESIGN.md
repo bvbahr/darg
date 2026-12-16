@@ -1,167 +1,236 @@
 # Design
 
 ## Problem
-W proved the 4x4's parts on level ground, with level four-wheel landings. The proving ground (content/course/grades, rough, jumps, rollover) asks for more: hills to 100 %, cross slopes, kerbs to 0.5 m, humps and washboards, ledges and gaps, two kickers, and rails to trip a sliding car. Nobody yet knows where the 4x4 climbs, holds, rolls or breaks there, or whether those limits are physics or the solver. D-RVOUF5ERZNJVVNK6 also keeps the Box3D wheel joint until a test shows it failing, so S5b has to find that failure and pin it.
+W proved the 4x4's parts on level ground, with level four-wheel landings. The proving ground (content/course/grades, rough, jumps, rollover) asks for more: hills to 100 %, cross slopes, kerbs to 0.5 m, humps and washboards, two kickers, and rails to trip a sliding car. Nobody yet knows where the 4x4 climbs, holds, rolls or breaks there, or which of those limits are physics and which the solver's. D-RVOUF5ERZNJVVNK6 keeps the Box3D wheel joint until a test shows it failing, so S5b has to find that failure and pin it. S5b also owns the transfer case's low range, which the 4x4 reads but never uses, because crawling and slopes are S5b's ground.
 
 ## Approach
-Every gate runs on the 4x4 at the game's step (240 Hz × 8, D-WLIIH7NBQGAYV46D) and names it (D-2DG5BJ2GEKOAFV5T); 60 Hz figures are recorded where they explain something, never gated.
+Every gate runs on the 4x4 at the game's step (240 Hz × 8, D-WLIIH7NBQGAYV46D) and names it (D-2DG5BJ2GEKOAFV5T). Other rates and solver settings appear only as controls or evidence.
 
-The gates drive test-owned worlds that copy each course feature's shape (a slab for a kerb, a hull for a hump or kicker, a tilted ground for a hill), not the shipped course: the tests' rule is that a designer's edit to content/ never fails a behaviour test.
+The gates drive test-owned worlds that copy each course feature's shape: a slab for a kerb, a hull for a hump or kicker, a tilted ground for a hill. They do not drive the shipped course, because the tests' rule is that a designer's edit to content/ never fails a behaviour test. Only J1's reconciliation measures the real course, and that is a measurement, not a gate.
 
-Where physics gives a limit, the bound comes from a theory function that reads the rig: tyre friction times ground friction (multiply mixing, D-D6H3QNYNRVQ63EBN), axle loads with load transfer, the static stability factor, the critical sliding velocity of a tripped car, a projectile's flight. So when S5a retunes the tyre or drivetrain, the bound moves with the car rather than going stale. The bounds that depend on power and gearing (how steep it climbs from rest, the lip speed, the overspin a held gear allows) are marked as tuning-dependent. S5b merges after S5a and measures them again before closing.
+**The envelope.** "At speed" means the speeds the course authors: kerbs at 15 and 40 km/h, humps at 60, washboard w2 at 80, J2 at 100, the rollover rig at 60. A gate holds that envelope. Strikes beyond it are recorded, and R9 pins the failure the envelope's edge already reaches.
 
-The car changes in one place, for B-DTCOKS3Q6YYFOX7M. car::apply keeps the gear it has while no driven wheel touches the ground, and otherwise picks it as now. The wheel seam already decides `grounded` from contacts (L-7GPZS5R3EZML2HV3), so the gearbox asks the wheels and owns no contact logic.
+**Bounds.** Every bound is one of three kinds:
+- a prediction from physics, computed by a theory function from the rig, so S5a's retune moves the bound with the car;
+- a W bound reused, and named as reused or extended;
+- a control run, the same scenario without the feature, which absorbs drag, engine braking and rolling losses whatever S5a makes them.
 
-No content changes for the gates. J1's start and note wait on the owner (see For the owner), after S5a.
+No bound is a measured value plus padding. Where a test needs a prediction no theory gives yet, the gate waits rather than guess.
+
+**Proof of exercise.** Each gate also proves that it exercised what it claims: the obstacle was touched and crossed, the car really cornered, lifted or flew. A gate cannot pass on a car that stood still.
+
+**Boundary with S5a.** S5a owns the gearbox mechanism and its state transitions: hysteresis, shift time, holding the gear off throttle, the road-speed guard. S5b owns two things on top of S5a's merged interface: the in-air inhibit with its integration tests, and the low-range selector. Neither is a second gear selector. Their code, and every gate whose prediction needs S5a's drive terms (launch torque, engine braking, drag, brake balance), wait for S5a to merge. PLAN.md splits the steps that way.
 
 ## Gates
-μ is the mixed friction: tyre 0.775 × dirt 0.65 = 0.504. SSF = half track / centre-of-mass height = 0.743 / 0.648 = 1.147. Every row is at 240 Hz × 8 unless it says otherwise. "Theory" means a function of the rig in tests/theory.
+μ is the mixed friction, tyre × ground (multiply mixing, D-D6H3QNYNRVQ63EBN); on dirt it is 0.775 × 0.65 = 0.504. Every row runs at 240 Hz × 8.
 
-### R1 Slopes (grades.json hills and cross slopes, on dirt)
-| Gate | Scenario | Bound | Source | Measured |
-|---|---|---|---|---|
-| R1.1 climbs | from rest, full throttle, grade 0.7 μ | mean up-slope speed over 5–10 s ≥ 2 m/s | measured margin: it stalls at 0.45 = 0.89 μ | 0.4: 4.9 m/s; 0.3: 12.9 m/s |
-| R1.2 refuses | from rest, full throttle, grade 1.1 μ | up-slope travel over 10 s ≤ 0 | physics: tanθ ≤ μ with every wheel driven | 0.55: −15.6 m |
-| R1.3 handbrake holds | rear-only handbrake, nose up and nose down, at 0.9 × theory | travel 2–8 s ≤ 0.05 m | physics: rear-axle friction with load transfer; theory 0.286 up, 0.221 down | up holds 0.25, slides 0.30; down holds 0.20, slides 0.25 |
-| R1.4 handbrake slides | as R1.3 at 1.2 × theory | travel 2–8 s ≥ 0.5 m | physics, as R1.3 | up 0.35: −15 m; down 0.25: 6 m |
-| R1.5 descends | from 8 m/s down a 0.3 grade, pedal | distance to under 1 m/s within 0.8–1.2 × v²/2g(μcosθ − sinθ) | physics (all-wheel braking; theory takes the lesser of brake torque and friction) | 17.0 m against 16.45 |
-| R1.6 no free energy | coasting 3 s down 0.1 and 1.1 μ | speed gained ≤ 3 g sinθ | physics: drag only takes energy away | 2.40 ≤ 2.93; 13.3 ≤ 14.2 |
-| R1.7 cross slope | 5.6 m/s along a 0.3 bank, throttle 0.3, 8 s | heading change ≤ 10°, drift across ≤ 5 m, lean < static tipping angle (48°) | measured margin (3°, 2.5 m, 18°); tipping from theory | 0.5 bank turns 31° downhill |
+**Static stability factor, per side.** The whole car's centre of mass sits 23 mm right of centre (`theory::centre`), so the static stability factor is not one number:
+- tipping to the right, it is (0.743 − 0.023) / 0.648 = **1.111**, the 48.0° of `theory::tipping_bank`;
+- tipping to the left, it is (0.743 + 0.023) / 0.648 = **1.182**.
 
-R1.1 and R1.7 depend on tuning: R1.1 on idle torque, first gear and drive share, R1.7 on the tyre's side response. S5a owns both, so S5b measures them again after S5a merges. R1.2 to R1.6 move with the rig's friction and brakes.
+### R1 Slopes (grades.json hills and cross slopes, on dirt) — after S5a
+The predictions need S5a's launch torque, brake split and engine braking, so these gates are written after S5a merges. The numbers below are today's, against today's theory, to show the predictions hold.
 
-### R2 Kerbs (rough.json kerbs: tops 0.05 to 0.5 m, 12 m wide), straight on, coasting
-| Gate | Scenario | Bound | Source | Measured |
-|---|---|---|---|---|
-| R2.1 road kerbs | 0.05 and 0.10 at 33.3 m/s | finite; keeps ≥ 0.8 of its speed; lean ≤ 10°; top ≤ 0.5 m over standing; tyre into kerb ≤ 0.05 m; joint separation 4 s on ≤ 0.005 | W11.3 depth 0.05 and W8 settle 0.005; the rest measured margins | 0.89 of speed, 4.5°, 0.43 m, 0.005 m |
-| R2.2 half-wheel kerb | 0.19 at 22.2 m/s | finite; climbs over (keeps ≥ 0.5 of its speed); lean ≤ 15°; tyre into kerb ≤ 0.05 | measured margin | 0.72, 11.3°, 0.005 |
-| R2.3 kerb as a wall | 0.30, 0.375, 0.50 at 11.1 and 22.2 m/s | finite; climbs, hangs, stands against it or rebounds, never passes through; rebound ≤ 0.15 of approach; tyre into kerb ≤ 0.1 m; end lean ≤ 30° | W11.3's outcomes, MAX_REBOUND and lean; W11's TUNNELLED 0.1 for depth | depth ≤ 0.065; rebound ≤ 0.036; end lean ≤ 1° |
-| R2.4 peak joint hold | 0.10 and 0.19 at 16.7 m/s | peak hub off its line ≤ 0.03 m | W8's peak separation bound | 0.006, 0.014 |
+| Gate | Scenario | Bound and its source | Today |
+|---|---|---|---|
+| R1.1 climbs | From rest, full throttle, on the course's fixed 0.3 grade, and on the grade where the predicted acceleration falls to 0.25 m/s² | Mean acceleration over 0–2 s ≥ a_min, and up-slope progress at 4 s. a_min is the tractive force with each driven wheel at the lesser of its torque at launch and μ of its load (load transfer by grade), less rolling drag and gravity, over effective mass. It is a lower bound because revs only rise from launch. The fixed grade stops a friction loss from making the hill silently easier. | 0.3: 1.61 m/s² against a_min 1.26; 0.4: 0.72 against 0.29 |
+| R1.2 refuses | As R1.1 at 1.1 × the friction limit (tanθ = μ) | Drive engaged (driven rims at least 1 m/s faster than the road), and signed down-slope travel ≥ 0.5 m in 4 s. Source: Coulomb; nothing driven can climb past tanθ = μ. | 0.55: slides back 21 m in 10 s |
+| R1.3 handbrake holds | Rear-only handbrake, nose up and nose down, at 0.9 × theory | The largest excursion over 1–6 s is ≤ 0.05 m either way. Theory is the lesser of the handbrake's torque and the rear axle's friction under load transfer: 0.286 nose up, 0.221 nose down, both theoretical thresholds. | holds 0.25 up, 0.20 down |
+| R1.4 handbrake slides | As R1.3 at 1.2 × theory | Signed downhill progress ≥ 0.5 m over 1–6 s. | 0.30 up slides 1.8 m, 0.25 down slides 6.0 m |
+| R1.5 stops downhill | From 8 m/s down a 0.3 grade, full pedal | Stops below 1 m/s, and fails if it never does. Distance is 0.95–1.10 × (v₀² − v₁²) / 2a, where a = Σ min(brake torque/r, μ N_i) / effective mass − g sinθ, with grade-normal loads and S5a's brake split. The 0.95 is the chassis-against-centre-of-mass difference as the car pitches; nothing stops shorter than friction allows. The 1.10 is the brake's onset and the dive's transient, which the quasi-static theory leaves out. | 17.0 m against 16.45 (1.03) |
+| R1.6 coasts downhill | Coasting 3 s from 8 m/s down absolute grades 0.3 and 0.55 | Speed gain ≤ g sinθ · t · m / m_eff, since nothing adds energy. Gain ≥ the same less rolling drag, air drag and engine braking at their largest (S5a's theory), since gravity beats them there. | 0.55: 13.3 against an upper 13.7 |
+| R1.7 crosses a side slope | The course's cross-slope face (12 m across, 40 m long), along it from mid-width at 5.6 m/s, throttle 0.3, on banks 0.1, 0.2 and 0.3 | Covers the 40 m within 1.5 × 40/5.6 s. Every wheel stays on the face: drift ≤ 6 m less the car's half width over its tyres. The largest lean stays under the compliant tipping angle. The corridor is the feature itself. | 0.3: 96 m along, 2.5 m drift, lean 18° |
 
-Above about 22 m/s the peak separation passes W8's 0.03, and at 27.8 m/s the 0.19 kerb launches and rolls the car. That is the failure R9 pins, so R2 holds the speeds below it.
+### R2 Kerbs (rough.json kerbs: tops 0.05 to 0.5 m, 12 m wide, 6 m deep), straight on, coasting
+Every run is paired with a **flat control**: the same car coasting as far on flat ground, as W6.1 does. Each run must also show:
+- **Struck:** a wheel's contact with the kerb body was pressed.
+- **Crossed**, for kerbs it can climb: both axles' hubs passed the kerb's near face, then its far face, and the run went on at least 1 s after the rear hub left.
+
+| Gate | Scenario | Bound and its source | Today |
+|---|---|---|---|
+| R2.1 climbable kerbs | 0.05, 0.10, 0.19 at 4.2 and 11.1 m/s (the authored speeds) | Struck and crossed. **No gain:** speed after ≤ 1.01 × the control's. **No more than a rigid axle loses:** speed after ≥ the control's × (cos α)², where cos α = (r − h)/r is the edge's contact angle. That is each axle carrying half the car into the edge plastically, the most a rigid car can lose; tyres and springs lose less. **No launch:** chassis rise over standing ≤ h + bump travel (0.2 m), the most riding over the kerb can lift it. Tyre into the kerb ≤ 0.05 m (W11.3's bound on the same quantity). Hub separation 1 s after ≤ 0.005 (W8's settle). | rise ≤ 0.28 m (0.19 at 11.1, limit 0.39); tyre ≤ 0.012 m; 0.19 at 4.2 m/s does not get its rear axle up, as at W11.3 |
+| R2.2 kerbs as walls | 0.30, 0.375, 0.50 at 4.2 and 11.1 m/s | Struck. W11.3's outcomes: climbs, hangs, stands against it or rebounds, then settles. Neither chassis nor tyre passes the far face. Rebound ≤ 0.15 of approach (MAX_REBOUND). Tyre into the kerb ≤ 0.05. Lean 1 s after ≤ 30°. **No launch:** peak rise ≤ the wall height + bump travel. Separation 1 s after ≤ 0.005. | rebound ≤ 0.05; tyre ≤ 0.031 m |
+
+The kerbs' peak hub separation is measured, not gated:
+- On climbable kerbs at the authored speeds it is ≤ 0.010 m.
+- On walls the joint takes the whole stop, and it reaches 0.044 m (0.375 at 11.1 m/s). That is the 60 Hz hold's compliance under a wall-stop impulse, with no W bound to borrow. It is recorded for the superseding decision.
 
 ### R3 Bumps (rough.json humps and washboards), on dirt
-| Gate | Scenario | Bound | Source | Measured |
-|---|---|---|---|---|
-| R3.1 humps | 0.05, 0.10, 0.15 (4 m base, 1 m top) at 25 m/s, coasting | finite; chassis never touches (clearance > 0); lean ≤ 10°; travel never past the upper limit by > 0.03; peak separation ≤ 0.03; keeps ≥ 0.9 of speed; separation 4 s on ≤ 0.005 | W8 overshoot/separation; the rest measured margins | clearance 0.13, lean 5.3°, travel 0.10 short of the stop, separation 0.024, 0.963 of speed |
-| R3.2 washboard | w1 (0.05 every 1.2 m) at 22.2 m/s, throttle 0.5 | as R3.1 | as R3.1 | separation 0.017, lean 1.5° |
-
-w2 (0.08 every 2.4 m) at 30 m/s drives the hub 0.096 m off its line, which is R9's mode again. It is measured and not gated.
-
-### R4 Landings: dropped posed (B-EA6ZAZUCLD7INNAF)
-Dropped from 2.0 m (W8's structural height) in each pose, and from 6.6 m (as hard as J2's 11 m/s touchdown) level and rolled 30°, coasting.
-| Gate | Poses | Bound | Source | Measured at 2.0 m (6.6 m) |
-|---|---|---|---|---|
-| R4.1 wheels first | nose up 15°, nose down 30°, rolled 15° and 30° (one side first), three wheels (8°/8°), one wheel (−12°/12°) | finite; sink ≤ 0.05; fastest rise ≤ 1.05 × fall; peak over upper ≤ 0.03; peak separation ≤ 0.03; lean ≤ pose + 5°; 4 s on: pitch and roll ≤ 0.5°, height within 0.01, vertical speed ≤ 0.02, separation ≤ 0.005 | W8's bounds (MAX_SINK, ENERGY_SLACK, overshoot, settle) | sink ≤ 0.012 (0.027); separation ≤ 0.014 (0.028); over upper ≤ 0.004 (0.014); end lean ≤ 0.04° |
-| R4.2 on its side, on its roof | 90° and 180° | finite; chassis into the ground ≤ 0.05; stays as it lies (end lean within 5° of where it came to rest); peak separation ≤ 0.03 | W8 sink; physics (no energy to right itself) | separation ≤ 0.019; ends at 94° and 179° |
-
-W8 gated speed 4 s on, but here it does not hold: a nose-down or one-wheel landing turns fall into roll, and a free-rolling car keeps it (0.37 to 1.9 m/s at 4 s). So R4 holds vertical speed, pose and height. W8's clearance bound is left out because at 2.0 m the chassis meets the ground, as W8's own structural drop does.
-
-### R5 Jumps (jumps.json J1 and J2: 5.5 m run-up, rise 1.2 and 2.0 m) onto flat ground, full throttle
-| Gate | Scenario | Bound | Source | Measured |
-|---|---|---|---|---|
-| R5.1 flight | J1 at 23.6 and 29.7 m/s; J2 at 27.8 m/s | airtime within 0.85–1.15 × a projectile's from the measured take-off velocity | physics; air drag (S5a) shortens it by about 2 % | 1.04–1.07 × theory on all six runs |
-| R5.2 landing | as R5.1 | finite; sink ≤ 0.05; never rolls over (lean < 90°); 4 s on: lean ≤ 2°, separation ≤ 0.005 | W8 | J1: sink 0.022, lean ≤ 18.7°; J2 100: sink 0.046, lean 50° |
-
-J2 at full throttle lands its wheels overspun, which sets its sink of 0.046 and an axle 18° off line. R8 changes that, so R5.2's sink bound on J2 gets confirmed after R8, in plan step 6.
-
-### R6 Rollover
-| Gate | Scenario | Bound | Source | Measured |
-|---|---|---|---|---|
-| R6.1 course surfaces slide first | full lock, throttle ramped, on asphalt (0.9) and dirt | inner wheels never both off the ground; never past 90° | physics: μ (0.70, 0.50) < SSF (1.147), so it slides before it tips | peak lateral 0.65 g and 0.53 g, slides at 16° |
-| R6.2 grip ground tips at SSF | as R6.1 on ground friction 10 | inner wheels lift at a lateral acceleration within 0.8–1.0 × g·SSF | physics; the band is W12's tilt band | 1.03 g = 0.90 × SSF |
-| R6.3 tripped on a kerb | sliding sideways on ice (μ 0.093) into a 0.15 m kerb | does not pass the balance angle (64.5°) at 0.9 × CSV; passes it at 1.1 × CSV | physics: critical sliding velocity (angular momentum about the kerb edge, energy to lift the centre over it) = 9.46 m/s | rolls between 9.0 and 9.5 m/s |
-| R6.4 tripped on a rail | as R6.3 into rollover.json's 0.27 m rail | does not tip at 0.7 × CSV; tips at 1.1 × CSV | CSV 13.74 m/s; the 0.7 lower band is a measured margin | tips between 10 and 11 m/s (0.77 × CSV); onto its roof from 15 |
-
-R6.3 and R6.4 depend on how the tyre's side meets the kerb face (tyre_sides, S5a's slip work), so they are measured again after S5a.
-
-### R7 Recovery
-| Gate | Scenario | Bound | Source |
+| Gate | Scenario | Bound and its source | Today |
 |---|---|---|---|
-| R7 reset from overturned | in the sim, the 4x4 on its roof, then a reset command | the reset test's own bounds: at its spawn within tolerance, every body still (≤ 0.1), facing its start; and 1 s on: lean ≤ 0.5° | sim_tests' resets_to_its_start |
+| R3.1 humps | 0.05, 0.10, 0.15 (4 m base, 1 m top) at 16.7 m/s (authored), coasting, with a flat control | Struck and crossed, as R2. No gain against the control. The chassis never touches. Travel never more than 0.03 past the upper limit. Peak separation ≤ 0.03. Separation 1 s after ≤ 0.005. The 0.03 bounds are W8's sub-metre ones, extended here as limits. | separation ≤ 0.001, lean ≤ 4.6° |
+| R3.2 washboard w1 | 0.05 every 1.2 m, 16 ridges, at 16.7 m/s, throttle 0.5, with a flat control at the same throttle | Every ridge struck by both axles, in order. No gain. The rest as R3.1. | (at 22.2: separation 0.017) |
 
-Measured: car::place from the roof leaves it at rest (0.001 m/s), upright and at standing height. The gear needs no reset, since apply picks it every step.
+Washboard w2 (0.08 every 2.4 m) at its authored 22.2 m/s breaks R3's peak separation: 0.047 m. That is R9's failure inside the envelope (below), so it is R9's to pin, and the For the owner section asks about it.
 
-### R8 Gearbox in the air (B-DTCOKS3Q6YYFOX7M)
-| Gate | Scenario | Bound | Source | Measured now |
+### R4 Landings (B-EA6ZAZUCLD7INNAF): dropped in each pose, coasting
+The scenario sets the contact order, and the test asserts it from each wheel's first grounded sample:
+- **Three wheels:** level, dropped 2.0 m onto a platform 0.10 m high under three wheels, the rear right over open ground. Three touch together (0.642 s); the fourth is clear and touches 16 ms later.
+- **One side:** rolled 15° and 30°. Both right wheels touch first, the left ones 75 ms later.
+- **One wheel:** pitched 12° and rolled 12°. The rear right touches alone first.
+- **Pitched:** nose up 15°, nose down 30°.
+
+(The first design's "three-wheel 8°/8°" pose touched one wheel first; it is now the one-wheel case's alternative.)
+
+| Gate | Scenario | Bound and its source | Today (2.0 m) |
+|---|---|---|---|
+| R4.1 wheels first | The poses above from 2.0 m; level and rolled 30° from 6.6 m (as hard as J2's 11 m/s touchdown) | Finite. Contact order as set. Sink ≤ 0.05 (W8's MAX_SINK, which W8 holds at 2.0 m too). Fastest rise ≤ 1.05 × the fall (W8's ENERGY_SLACK). **Extended from W8's sub-metre gates:** peak over the upper limit ≤ 0.03 and peak separation ≤ 0.03. Lean never grows by more than atan(full travel / track) = 15.1°, the most the springs can let the car roll past its pose on flat ground. Settled over the last 1 s: vertical speed ≤ 0.02, separation ≤ 0.005, and on flat ground pitch and roll ≤ 0.5° (on the platform, the rest pose the step sets). | sink ≤ 0.012 (6.6 m: 0.027); separation ≤ 0.014 (6.6 m: 0.028); lean growth ≤ 2.5° |
+| R4.2 on its side, on its roof | 90° and 180° from 2.0 m | Finite. The chassis is supported: its contact with the ground is pressed and it is no more than 0.05 into it. Settled over the last 1 s: angular speed ≤ 0.05 rad/s, vertical speed ≤ 0.02. It rests as it fell: lean within 80–100° for the side, ≥ 170° for the roof. | ends at 94° and 179°, separation ≤ 0.019 |
+
+W8 gates total speed after 4 s. R4 does not, because a nose-down or one-wheel landing turns fall into roll that a free-rolling car keeps (0.5 m/s at 4 s). W8's clearance bound is also left out: at 2.0 m the chassis meets the ground, as in W8's own structural drop.
+
+### R5 Jumps (jumps.json J1 and J2: kickers whose ramps rise 1.2 and 2.0 m over 5.5 m in plan) onto flat ground — after R8
+| Gate | Scenario | Bound and its source | Today |
+|---|---|---|---|
+| R5.1 flight | J1 at 23.6 and 29.7 m/s approach; J2 at 27.8 m/s (authored); full throttle | **Take-off** is the first sample with no wheel grounded past the lip. **Touchdown** is the first sample with one grounded. Take-off is asserted at least 1 s before touchdown. Airtime is within two steps of the ballistic time from the whole car's centre-of-mass position and velocity at take-off to its height at touchdown. During the flight, the centre of mass stays within 0.02 m of the ballistic path, which includes S5a's drag. The two-step allowance is the sampling of take-off and touchdown. | airtime within 0.002 s of prediction on all runs; path within 5 mm |
+| R5.2 landing | as R5.1 | Finite. Sink ≤ 0.05 (W8, and the success criterion). Never past 90°. Settled over the last 1 s: vertical speed ≤ 0.02, pitch and roll ≤ 0.5°, separation ≤ 0.005. | with R8: J2 sink 0.023 (0.046 without), lean ≤ 61° |
+
+R8 decides J2's sink, which is why R5 comes after it. Measured with the gear held (emulated in the probe), J2 at full throttle sinks 0.023 m and its axle tilts 8.9° rather than 17.8°. Without the hold it sinks 0.046 m, under the criterion's 0.05 but not by much.
+
+J2 at 33.3 m/s, outside the envelope, landed past 90° once with the gear held, and upright without it. The landing is chaotic there, and it is recorded, not gated.
+
+### R6 Rollover — the circles after S5a (S5a's steering aid lives in the car); the trips before
+| Gate | Scenario | Bound and its source | Today |
+|---|---|---|---|
+| R6.1 course surfaces slide first | Full lock, throttle ramped 0.03/s, both directions, on asphalt (0.9) and dirt | **Demand:** sustained lateral acceleration over 0.1 s reaches ≥ 0.9 μ g, and sideslip ≥ 10°, so the car is at the grip limit. **Outcome:** the inner wheels are never both off for 0.25 s, and it never passes 90°. Source: μ (0.70, 0.50) is below the compliant stability factor on either side (≥ 1.03), so it must slide before it tips. | 0.65 g and 0.49 g, sideslip 16° |
+| R6.2 grip ground tips at its stability factor | As R6.1 on ground friction 10, both directions | **Lift:** both inner wheels off for 0.25 s or more. The lateral acceleration at lift onset (from world velocity over 0.1 s, per L-ZKHGBSKAS25GP6BY) is within ±5 % of the compliant prediction, and below the rigid per-side factor. The prediction is a = (arm − m_s/m · h_s · sin φ(a)) / H, with roll φ from `theory::roll`. That is the springs letting the sprung centre lean outward, the only compliance the 4x4 has. | left 1.033 g against 1.037 predicted; right 1.097 against 1.103 |
+| R6.3 tripped on a kerb | Sliding sideways on ice (μ 0.093) into a 0.15 m kerb, both sides | **CSV** (the critical sliding velocity of a tripped car) is √[2g(d − (H − h))(I/m + d²)] / (H − h). Here d is the pivot distance from the centre to the kerb's edge on that side, I is the whole car's roll inertia, and the speed is the **impact speed**. The car must strike at ≤ 0.9 × CSV and end upright (lean ≤ 10° at 5 s). It must strike at ≥ 1.1 × CSV and end on its side or roof (≥ 80°), not merely pass the balance angle. The ±10 % covers what the theory leaves out: the springs and the tyre's contact compliance. Measured, that puts the threshold 1–3 % low. | right: CSV 9.19; upright at 8.91 impact, over at 9.16. Left: CSV 9.75; upright at 9.41, over at 9.66 |
+| R6.4 rail (finding) | As R6.3 into rollover.json's 0.27 m rail, right side | Finite. The rail was struck. Upright at 0.6 × CSV and over at 1.1 × CSV, both far from the measured transition. The transition itself is recorded, not gated. | CSV 13.36; tips between 9.92 and 10.43 (0.74–0.78 × CSV), not understood |
+
+At 9.0 m/s on the right-side kerb the car passed its 64.5° balance angle (65.5°) and came back. The car is not rigid, so crossing the angle does not prove a rollover, and R6.3 asserts the outcome.
+
+### R7 Recovery — after S5a
+In the sim, the test overrides the fixture's 60 Hz to 240 Hz. The 4x4 is settled on its roof by physics (lean ≥ 170°, at rest), then a reset command arrives. It passes resets_to_its_start's bounds (at its spawn, every body ≤ 0.1, facing its start), and also:
+- the drawn pose's history is the spawn, so nothing interpolates from the roof;
+- gear 1st, no shift underway, high range;
+- 1 s on, lean ≤ 0.5°.
+
+car::place clears motion today but not the gear. Once S5a makes the gear a state that persists, the reset has to clear it, and the shift and range state too.
+
+### R8 Gearbox in the air (B-DTCOKS3Q6YYFOX7M) — after S5a
+**The inhibit.** While no driven wheel touches, the gearbox starts no shift: not up, not down, not to or from reverse, and no range change. As soon as one driven wheel touches, S5a's rules resume as they are. Its parts:
+- **The predicate.** "Touches" is wheel::read's own contact test, factored out so both use it, and filtered to the driven corners. It means pressed contact with anything but the chassis, so a wheel scraping a wall or a prop counts as touching. That limit is accepted and stated in the code.
+- **A shift already underway at take-off** completes. Its target was chosen on the ground, and stopping it would leave S5a's drive cut open.
+- **Reverse.** The gear holds even against a reverse request, as the backlog's done-when says without exception. A throttle whose sign opposes the held gear gives no drive torque until a driven wheel touches.
+- **Over-rev.** The wheel motor's target is the held gear's redline, so the wheels can spin no faster in the air. No other protection is needed.
+
+| Gate | Scenario | Bound and its source |
+|---|---|---|
+| R8.1 holds | J1 at 29.7 m/s, full throttle. Airborne ≥ 1 s and take-off gear below top, both asserted. | No shift starts at any step whose apply saw no driven wheel touching. apply runs before the physics step, so each step's gear is compared against the predicate as of the previous sample, not its own. |
+| R8.2 there was something to hold | as R8.1 | At touchdown, S5a's gear choice (a pure query on the current state) asks for a different gear than the held one, so without the inhibit it would have shifted. |
+| R8.3 no overspin | as R8.1 | Fastest rim speed on the last airborne sample ≤ the held gear's redline rim speed × 1.001. The motor holds its target: today 72.930 against 72.930, and held 30.707 against 30.71. The 0.1 % is float rounding. |
+| R8.4 resumes | J2 at 27.8 m/s. Take off in 2nd, landing at a road speed where S5a chooses another gear. | A legal shift starts within S5a's shift time plus one hysteresis decision after the first driven wheel touches. |
+
+Measured with the hold emulated: no shift in the air, wheels at 2nd's redline (30.7 m/s) rather than 5th's (72.9), J2's sink 0.023 rather than 0.046. Today the gearbox shifts up to 5th three times in the air, and then down to 2nd after touchdown.
+
+### R9 Finding: a fast kerb strike throws the hub off its joint's line at the game's step
+This pins the wheel-joint failure the milestone asks for (D-RVOUF5ERZNJVVNK6). The quantity is the joint's own constraint error: wheel::read takes both anchors into the world and removes travel along the suspension, so neither travel nor tyre penetration is counted. At 33.3 m/s the hub is 0.110 m off line while the tyre is only 0.005 m into the kerb.
+
+| Strike, coasting | 240 × 8, continuous collision on (the game) | 240 × 8, continuous off | 480 × 8, on | approach shifted by ¼, ½, ¾ of a step (240, on) |
 |---|---|---|---|---|
-| R8.1 holds | R5's J1 at 29.7 m/s, full throttle | no gear change while no driven wheel is grounded | the backlog item's done-when | 3 changes, 2nd up to 5th, and back down to 1st on touchdown |
-| R8.2 no overspin | as R8.1 | fastest wheel's rim speed at touchdown ≤ 1.02 × the take-off gear's redline rim speed | the drive's own redline | 72.9 m/s (5th's redline) on a 20–26 m/s road |
-| R8.3 picks up | as R8.1 | within 0.5 s of all four wheels being down, the gear is best_gear's again | the gearbox's rule (D-FPHPJDPBSYO2GXX2) | n/a |
+| 0.10 kerb at 33.3 m/s | **0.110** off line, rise 0.43 | 0.010, rise 0.22 | 0.006, rise 0.22 | 0.098, 0.063, 0.115 |
+| 0.19 kerb at 27.8 m/s | **0.077**, rise 1.89, ends on its side | 0.020, rise 0.49, upright | 0.014, rise 0.42 | 0.067, 0.058, 0.064; rise 1.77, 1.65, 0.52 |
+| 0.30 kerb at 22.2 m/s (wall) | 0.082, rise 0.77 | 0.045 | 0.036 | 0.063, 0.046, 0.053 |
+| washboard w2 at 22.2 m/s (authored) | **0.047** | 0.003 | — | — |
 
-R8.2's bound is tuning-dependent through the ratios (redline rim speed: 1st 20.1, 2nd 30.7, 3rd 41.7, 4th 58.3, 5th 72.9 m/s), so it reads them from the rig.
+**Speed sweep**, 0.10 kerb at 240 Hz: off line ≤ 0.006 up to 19.5 m/s with continuous collision on or off; 0.040 at 21 m/s with it on and 0.006 with it off. 32 sub-steps leave both strikes as they are. These are associations only, and no cause is claimed. The reviewer's hypothesis fits them: Box3D switches a body to continuous collision by its motion including rotation, which for this sphere happens at about 18.6 m/s at 240 Hz and 37.3 m/s at 480 Hz. Its time-of-impact correction moves the wheel and not the chassis it is jointed to. The 0.30 wall is not a clean control: its error falls with the step but stays 0.03–0.04 m, the wall-stop compliance R2 records.
 
-### R9 Finding: a kerb strike at speed beats the wheel joint at the game's step
-This pins the wheel-joint failure the milestone asks for (D-RVOUF5ERZNJVVNK6). The test asserts that the failure is there, against a control at a finer step. If a superseding decision changes the wheels or the step, the test turns into a gate.
-| Strike | Step | Hub off its line, peak | Time > 0.05 m | Top over standing | Peak roll | Ends |
-|---|---|---|---|---|---|---|
-| 0.10 kerb at 33.3 m/s | 60 × 8 | 0.415 | 183 ms | 2.65 | 75° | upright |
-| | 120 × 8 | 0.180 | 92 ms | 0.44 | 5.7° | upright |
-| | **240 × 8** | **0.110** | 38 ms | 0.43 | 3.3° | upright |
-| | 240 × 32 | 0.111 | 79 ms | 0.43 | 1.9° | upright |
-| | 480 × 8 | 0.006 | 0 | 0.22 | 3.2° | upright |
-| | 960 × 8 | 0.004 | 0 | 0.18 | 2.3° | upright |
-| 0.19 kerb at 27.8 m/s | 120 × 8 | 0.106 | 25 ms | 1.50 | 28° | upright |
-| | **240 × 8** | **0.077** | 13 ms | **1.89** | **86°** | **on its side (104°)** |
-| | 240 × 32 | 0.077 | 25 ms | 1.81 | 89° | on its side (102°) |
-| | 480 × 8 | 0.014 | 0 | 0.42 | 2.8° | upright |
-| | 960 × 8 | 0.009 | 0 | 0.39 | 5.3° | upright |
+**The test** asserts the failure on both climbable strikes (0.10 at 33.3 m/s, 0.19 at 27.8 m/s):
+- **At the game's settings:** finite; the kerb was struck; hub off its line ≥ 0.05 m at each of the four approach phases (smallest today 0.058).
+- **Control, continuous collision off at 240 × 8:** finite; struck; off line ≤ 0.03.
+- **Control at 480 × 8:** finite; struck; off line ≤ 0.03.
 
-At the game's step a sphere wheel moves 0.12 to 0.14 m per step at these speeds, a third of its radius, so it meets the kerb's edge deep. The contact throws it back while the joint ties it to a chassis still going forward. The hub leaves its line by 8 to 11 cm (W8 holds 3 cm). On the half-wheel kerb, the strike throws the car 1.9 m up and over onto its side. A 1/480 s step converges, and sub-steps don't help (240 × 32 matches 240 × 8). So this is a step-size failure at the wheel's joint and contact, not a solver-iteration one. It starts between 22.2 m/s (0.19 kerb: 0.039 off line, upright) and 27.8 m/s. The 0.30 kerb at 22.2 m/s converges (top 0.77 at 240 Hz against 0.85 to 0.89 at 480 and 960), so walls are physics, not this.
+Launch height and end pose are recorded and not asserted, since they swing from 0.52 to 1.89 m with the approach phase.
 
-R9's test makes two runs:
-- **R9.1:** the 0.10 kerb at 33.3 m/s. At 240 × 8 the hub's peak off line is ≥ 0.05 m. At 480 × 8 it is ≤ 0.03 m.
-- **R9.2:** the 0.19 kerb at 27.8 m/s. At 240 × 8 the top over standing is ≥ 1.0 m. At 480 × 8 it is ≤ 0.6 m.
+The test's header records the conditions:
+- coasting, straight on;
+- contact hertz 30;
+- tyre a 0.375 m sphere;
+- the joint's constraint hold at 60 Hz with damping 2 (tuning's hold); the spring's own ≈ 8 Hz is a different thing;
+- kerb face vertical, ground friction 1.0.
 
-Peak roll and the end pose are only recorded, because whether a launched car lands on its side is chaotic. The conditions are recorded in the test's header: coasting, straight on, continuous collision on, contact hertz 30, tyre a 0.375 m sphere, joint hertz about 8, kerb face vertical.
+If a goose_physics bump cures it, the test goes red. That bump (D-23IZ7YJAH4XQ4H5O) checks the formerly failing configuration and turns the test into a positive gate. Nobody widens the assertion.
 
-What a superseding decision would need, recorded and not designed:
-- the speeds and heights where it starts (above);
-- that a 2× step removes it, and what that costs per frame (not measured here);
-- that 60 Hz is four times worse;
-- a second mode, which is the joint's own compliance and not the step. An overspun wheel landing (J2 at full throttle, rim 72.9 m/s against 23 m/s road) tilts its axis 17.8° off the axle at 240 Hz, and still 9.2° at 960 Hz. R8 removes the overspin that provokes it in play.
+**What a superseding decision needs, recorded and not designed:**
+- the onset, between 19.5 and 21 m/s at 240 Hz;
+- that washboard w2 at its authored 80 km/h is past it;
+- the four controls above;
+- a second, separate mode. An overspun wheel landing tilts its axis 17.8° off the axle at 240 Hz and 9.2° at 960 Hz. Holding the gear brings it to 8.9° at 240 Hz, and its cause is not established.
+
+### R10 Low range — after S5a
+**The mechanism** follows skelly's rule (deadvox decision 0015, `Powertrain.changeRange`):
+- One ratio, 2.7213 for this 4x4 (`vehicle::low_range`), gears the whole drive behind the gearbox.
+- A range change is asked for by a `change_range` field on command::Command. Input reaches the sim only as a command (D-F3G7J4PTL2L7V7IN), and a key binding gives it.
+- The car takes the change only while the wheels would turn the engine slower than its idle in low range's first gear. For this build that is 0.99 m/s. The bound comes from the build's own engine and ratios, so it needs no tuning value. Asked faster, the change is refused.
+- S5a's gearbox selects on the overall ratio, gear × range. The range starts high, and a reset returns it to high.
+
+| Gate | Scenario | Bound and its source |
+|---|---|---|
+| R10.1 changes only at a crawl | Ask at 0.9 × and 1.1 × the crawl bound | Taken below, refused above. The bound is computed from idle, first gear, low range and final drive. |
+| R10.2 climbs what high range cannot | From rest on the grade where high range's a_min (R1.1) is negative and low range's is positive, both below the friction limit | High range: no progress in 4 s. Low range: mean acceleration ≥ its a_min. |
+| R10.3 holds a descent | Coasting in low range's first gear down a 0.3 grade | Speed settles within ±10 % of where S5a's engine braking through the low gearing balances gravity less rolling drag. The ±10 % is the revs-to-torque curve's interpolation and the effective-mass transient. Mutation: in high range it runs away. |
 
 ## Car and content changes
-- car::apply: hold the gear while no driven wheel is grounded (R8). The wheel seam gains a cheap `grounded` read for the gearbox to ask. Why: the gearbox hunts in the air and lands the wheels at 5th's redline (B-DTCOKS3Q6YYFOX7M).
-- Test layer only: scenario helpers to add a hull feature (kicker, hump) and to pose the car; theory functions for each physics bound above. R9 is a test that records the failure.
-- Content: none for the gates. J1's start or note per the owner's answer, after S5a.
+- **car / wheel (after S5a):**
+  - the in-air inhibit, against S5a's gearbox;
+  - wheel::read's contact test factored out for it;
+  - the range state, and its change through a new `change_range` command field and a key;
+  - the reset clearing gear, shift and range state.
+- **Test layer:**
+  - scenario helpers: a hull feature (kicker, hump), a pose of the whole car, a body-contact query for "struck";
+  - theory functions for each prediction above;
+  - R9, a test that asserts a failure.
+- **Content:** none for the gates. J1's start and note are decided after S5a, on the real course.
 
 ## Other slices
-- S5a owns tuning: gearing, torque, air drag, tyre slip. S5b's tuning-dependent bounds are R1.1, R1.7, R5.1 (slightly), R6.3, R6.4 and R8.2, plus J1's lip speed. S5b merges after S5a and measures them again before closing.
-- S5a's car.goose work and R8's touch the same function (car::apply). Merging after S5a keeps R8 a small rebase.
-- S5a owns the climb result too. On every slope the gearbox stays in 1st at its redline (20.1 m/s), because 1st's torque at redline (290 × 2.9) beats 2nd's (≈390 × 1.9). This is S5a's "80 km/h in 1st" note, so the climb speeds in R1.1 move when S5a changes the shift.
+- **S5a owns tuning and the gearbox.** S5b's inhibit, low range and reset are written against S5a's merged interface.
+- **Everything S5a changes is re-measured:**
+  - coasting and retained speed: engine braking, drag;
+  - braking: the brake split;
+  - climbing: launch torque, drive shares;
+  - lift and cornering: the steering aid;
+  - the R9 approach: engine braking slows the coast to the kerb.
+- **R9 needs exact approach speeds.** At the step's 0.4 s coast to the kerb, S5a's engine braking takes some 0.2 m/s off. That stays inside the measured onset margin, and step 10 confirms it.
+- **The 1st-gear redline on slopes is S5a's.** On a slope the gearbox stays in 1st at its redline (20.1 m/s), because 1st's torque at redline beats 2nd's. That is S5a's "80 km/h in 1st". R1's climb predictions take S5a's shift rule as given.
 
 ## B-6HQ4DFTH67RYX6NT: hang the wheels on the axle beams
-Not needed by S5b, so it stays in the backlog. No R gate fails or is shaped by independent corners. The landings, bumps and trips pass with them, and R9 has nothing to do with the hanging. Beams would change how load spreads on crossed ground, which is a feel and realism matter for W6.3, not a limit S5b has to prove, and changing them would reset every bound here.
+Not needed by S5b, so it stays in the backlog. No gate here fails or is shaped by independent corners. Beams would change how load spreads on crossed ground (W6.3), which is a realism matter rather than a limit S5b proves, and would reset every bound here.
 
 ## Alternatives considered
-- **Gate on the shipped course:** lost. Content is the designers', and the tests only check that it loads. The test worlds copy each feature's shape instead.
-- **Gate at 60 Hz too:** lost. D-2DG5BJ2GEKOAFV5T gates the game's step. 60 Hz figures are evidence only.
-- **Fix R9 inside S5b, with a 480 Hz step or cast wheels:** lost. Cast wheels need a superseding decision (D-RVOUF5ERZNJVVNK6), and the step is the owner's trade of cost against fidelity. S5b pins the failure and records what that decision needs.
-- **Pick the gear from road speed instead of wheel spin:** lost. It would also stop the hunting, but it changes the gearbox on the ground too, and that is S5a's retune. Holding the gear while airborne is the smallest change that fixes the item.
-- **Physical self-righting** (a torque that rolls the car back, as some arcade games do): lost. skelly has none, nothing in the milestone asks for it, and the reset already recovers the car (see For the owner).
-- **Bounds as fixed numbers measured today:** lost where physics gives the limit. A theory function of the rig survives S5a's retune; a fixed number would fail or pass for the wrong reason.
+- **Gate on the shipped course:** lost. Content is the designers'.
+- **Bounds as today's values plus padding:** lost. They pass or fail for the wrong reason after S5a, and cannot tell physics from the solver.
+- **Fix R9 inside S5b:** lost. Continuous collision on wheels, a finer step and cast wheels are all candidate remedies with unmeasured costs. Continuous collision is what keeps W11's walls from being tunnelled. The choice is a superseding decision's, not this slice's.
+- **The gear from road speed while airborne:** lost. It is a second selector beside S5a's.
+- **Physical self-righting:** lost. Nothing in the milestone asks for it, and the reset recovers the car.
+- **Low range by its own automatic:** lost. skelly selects it by hand near a standstill, because the dogs have no synchromesh. An automatic would need a rule for when crawling is meant.
 
 ## Risks & open questions
-- **S5a moves the tuning-dependent bounds.** Mitigation: merge after S5a and measure them again (plan step 9). R1.1 sits at 0.7 μ against a stall at 0.89 μ, so it has room.
-- **J2's sink may still be near its bound after R8.** At full throttle it is 0.046 against 0.05. If R8 does not bring it down, R5.2 on J2 becomes a recorded finding like W8's "design's 5 cm not met", not a widened bound.
-- **R9 asserts a failure.** A goose_physics bump that fixes the contact or joint at 1/240 s turns R9 red. That is wanted, and the bump's change (D-23IZ7YJAH4XQ4H5O) then turns R9 into a gate.
-- **The rail trip is not understood.** It tips at 0.77 × CSV, where the kerb matches theory within 3 %. Contact restitution or the near wheel climbing the 1 m wide rail are suspects. R6.4's band is a measured margin for that reason.
-- **Suite time.** The probe ran 1300 simulated seconds in 290 s. The gates as planned are about 170 simulated seconds, so about 40 s more on a 39 s suite.
-- **Settle in posed landings.** A free-rolling car keeps the roll it lands into, so R4 holds vertical speed and pose, not total speed.
+- **S5a's merge moves R1, R6's circles, R7, R8, R10 and the coasting controls.** Mitigation: the predictions are functions of the rig, and those gates are written after S5a.
+- **R9 asserts a failure.** A bump that cures it turns the suite red on purpose.
+- **Washboard w2 at 80 km/h is inside the authored envelope and past R9's onset.** R3 cannot gate it until the owner rules on the envelope (question 3).
+- **The rail trips at 0.74–0.78 of the predicted critical sliding velocity, unexplained.** R6.4 records it.
+- **Chaotic outcomes** (launch height, J2 at 33.3 m/s) are never asserted; the robust quantities are.
+- **Suite time.** The budget is set per group, in PLAN.md.
 
 ## For the owner
-1. **Holding the car on a hill.** At a standstill the brake pedal becomes reverse (D-FPHPJDPBSYO2GXX2), so only the rear-only handbrake holds a slope. On dirt that is to 29 % nose up and 22 % nose down; the course's g30 and steeper hills cannot be held.
-   - (a, recommended) Keep it, as skelly does ("only the handbrake holds it on a slope"). R1 gates the handbrake against physics.
-   - (b) The pedal holds at a standstill, and reverse needs the pedal released and pressed again. This holds to 0.9 μ (45 %), but changes D-FPHPJDPBSYO2GXX2 and is S5a's area.
+1. **Holding the car on a hill.** The brake pedal reverses below 1 m/s (D-FPHPJDPBSYO2GXX2), so at a standstill only the rear handbrake holds. Theory puts its limit on dirt at 29 % nose up and 22 % nose down; those are thresholds, not guaranteed holds. Direct all-wheel braking held 45 % in the probe, but the game's pedal mapping does not give that.
+   - (a, recommended) Keep it: the pedal reverses below 1 m/s, and the handbrake is the hill hold.
+   - (b) The pedal holds at a standstill, and reverse needs the pedal released and pressed again. This changes D-FPHPJDPBSYO2GXX2 in S5a's area.
    - (c) A hill-hold that keeps the brakes on until throttle.
-2. **Recovery.** The recovery is the reset. Physical self-righting is out of scope.
-   - (a, recommended) The reset to start only, gated by R7.
-   - (b) Also a "right in place" command that puts the car upright where it lies. It would go to the backlog, not S5b.
-3. **J1's lip speed (B-FT6UP4XCLR5DH2AK).** From s5b_jump_j1_standing the 4x4 reaches 29.7 m/s (107 km/h) at the lip, in 3rd after 8.0 s. The note says about 85. At 85 km/h J1 lands at 23.6 m, on its down ramp (22–27.5 m); at 107 it flies to 37.5 m, past the ramp onto the flat. This depends on S5a's gearing and drag, so S5b measures it again after S5a merges.
-   - (a, recommended) Move the start so J1 from rest lands on the down ramp, and have the note say that rather than a speed.
-   - (b) Keep the start, and restate the note with the measured speed.
-   - (c) Leave both until the drive is final.
-4. **The wheel joint at kerb speeds (R9).** At the game's step, a 0.19 m kerb hit at 100 km/h launches and rolls the car, and a 1/480 s step does not.
-   - (a, recommended) Accept it for now, pinned by R9, and decide the fix (finer step, cast wheels) in a later slice once the step's frame cost is measured.
-   - (b) Make that decision part of S5b.
+2. **J1 from rest: which landing is it for?** At its course note's 85 km/h the run-up was meant for one landing; the 4x4 reaches 107 km/h today, and S5a will change that. Once S5a merges, S5b measures J1 on the real course from the chosen start and sets the start and note to match.
+   - (a, recommended) Landing on the down ramp, past the table.
+   - (b) Clearing the whole table and ramp.
+   - (c) Landing on the table.
+3. **Are fast strikes inside the envelope S5b must prove now?** The course authors kerbs at 15 and 40 km/h, washboard w2 at 80, J2 at 100. At the game's settings:
+   - a 0.19 m kerb at 100 km/h can launch the car 1.9 m and roll it;
+   - a 0.10 m kerb at 120 km/h throws the hub 11 cm off its joint's line;
+   - washboard w2 at its own 80 km/h throws it 4.7 cm, against the 3 cm W8 holds;
+   - below about 20 m/s none of this happens.
+
+   The choices:
+   - (a, recommended) The kerb strikes at 100 km/h and more are outside the required envelope. w2 at 80 is inside, so it stays a known failure pinned by R9, and its fix is decided in a later slice once its options are measured.
+   - (b) The kerb strikes are outside, and w2's failure must be fixed within S5b.
+   - (c) All of them are inside, and the fix belongs to S5b.
+4. **Low range's control.**
+   - (a, recommended) A key toggles the range, taken only at a crawl, as skelly does.
+   - (b) The same, plus a display of the range.
