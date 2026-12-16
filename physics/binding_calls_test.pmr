@@ -1129,3 +1129,22 @@ fn symmetric(xx: f32, yy: f32, zz: f32, xy: f32, xz: f32, yz: f32) -> Matrix3 {
     assert(same_snapshot(snapshot_of(body), before), "a refused hull changed the body")
     #unsafe destroy_world(world)
 }
+
+// The replay reads a capsule on the body as Box3D does (b3ComputeCapsuleMass): a capsule of radius 50 and a box 1.2 km
+// apart have a determinant past f32 together, as two boxes do, and the box is refused. Read as a body without a mass, the
+// capsule would let it through.
+#alloc fn test_a_listed_capsule_counts_in_the_sum_a_later_shape_is_judged_by() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let capsule   = Capsule(center1 = vecmath::Vec3(600.0, 0.0, -50.0), center2 = vecmath::Vec3(600.0, 0.0, 50.0), radius = 50.0)
+    let west      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(-600.0, 0.0, 0.0))) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let alone     = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    assert((#alloc create_hull_shape(alone, &shape_def, &west.base)) != none, "the box alone was refused, so it does not show the sum")
+    assert((#alloc create_capsule_shape(body, &shape_def, &capsule)) != none, "the capsule was refused")
+    let before = snapshot_of(body)
+    assert(before.mass.mass > 0.0, "the capsule left a mass of ${before.mass.mass}")
+    assert((#alloc create_hull_shape(body, &shape_def, &west.base)) == none, "the box was attached beside the capsule")
+    assert(same_snapshot(snapshot_of(body), before), "the refused box changed the body")
+    #unsafe destroy_world(world)
+}
