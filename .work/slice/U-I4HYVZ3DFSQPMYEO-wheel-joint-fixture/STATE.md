@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-Review fixes applied (astra FIX, 12 must-fix and 2 nits): re-review. W0 to W12 stand; criterion 3 (delete the box car after S4 and rerun on the 4x4's spec) is deferred until after S4.
+astra re-review FIX (7 must-fix, 1 nit): /opt/coding/share/darg/agent-herder/darg.w-rereview.01M9YFD0KKYVMPHXAYQDY2FK53.6.md. Fix when a slot frees, then a third review.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
