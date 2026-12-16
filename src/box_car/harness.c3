@@ -74,7 +74,7 @@ struct Sample
 	wheel::State[spec::WHEELS] wheels;
 	Transform[spec::WHEELS] bodies;
 	physics::Vec3[spec::WHEELS] body_velocities;
-	physics::Vec3[spec::WHEELS] body_spins;
+	physics::Vec3[spec::WHEELS] body_angular_velocities;
 }
 
 struct Scenario
@@ -245,7 +245,7 @@ fn Sample Scenario.sample(&self)
 		sample.wheels[i] = wheel.read(self.sub_step());
 		sample.bodies[i] = physics::body_get_transform(wheel.body);
 		sample.body_velocities[i] = physics::body_get_linear_velocity(wheel.body);
-		sample.body_spins[i] = physics::body_get_angular_velocity(wheel.body);
+		sample.body_angular_velocities[i] = physics::body_get_angular_velocity(wheel.body);
 	}
 	return sample;
 }

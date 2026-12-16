@@ -12,6 +12,7 @@ import darg::physics;
 import darg::sim::world;
 import darg::tests::physics_step;
 import std::io;
+import std::math;
 
 const int ROWS = 10;
 const int LAYERS = 4;
@@ -61,7 +62,7 @@ fn void drop_pile(int workers, Transform[BOXES]* ends, float* highest)
 			{
 				BodyDef box_def = physics::default_body_def();
 				box_def.body_type = BodyType.DYNAMIC;
-				box_def.position = { x * 1.05f - 5.0f, 0.6f + layer * 1.05f, z * 1.05f - 5.0f };
+				box_def.position = { x * BOX_SPACING - 5.0f, FIRST_HEIGHT + layer * BOX_SPACING, z * BOX_SPACING - 5.0f };
 				boxes[made] = physics::create_body(world, &box_def);
 				physics::create_hull_shape(boxes[made], &shape_def, &box_hull.base);
 				made++;
@@ -79,6 +80,37 @@ fn void drop_pile(int workers, Transform[BOXES]* ends, float* highest)
 	}
 }
 
+const float BOX_HALF = 0.5f;
+const float BOX_SPACING = 1.05f; // the drop's pitch in a column and a row
+const float FIRST_HEIGHT = 0.6f; // the lowest layer's centres at the start, the ground's top at 0
+// How far a box's rest may sit off the height its support gives it: a few contact slops, never a box's worth.
+const float SUPPORT_SLACK = 0.03f;
+
+// Whether the pile that `name` ran fell and stands: every box is below where it started, the lowest layer rests on the
+// ground's top (so a pile that never stepped, fell through the ground or hung in the air fails), and each box above sits
+// one box's height over the one under it in its column. How much the bits agree is not judged here, but a pile that never
+// moved would agree with itself and say nothing.
+fn void stands(String name, Transform[BOXES]* ends)
+{
+	int below = ROWS * ROWS;
+	int unfallen;
+	int unsupported;
+	for (int i = 0; i < BOXES; i++)
+	{
+		int layer = i / below;
+		float start = FIRST_HEIGHT + (float)layer * BOX_SPACING;
+		float end = (*ends)[i].p.y;
+		// Written so that a height that is not a number fails.
+		if (!(end < start - 0.5f * (BOX_SPACING - 2.0f * BOX_HALF))) unfallen++;
+		// The lowest layer on the ground, each higher box one box's height over the one under it.
+		float rest = layer == 0 ? BOX_HALF : (*ends)[i - below].p.y + 2.0f * BOX_HALF;
+		if (!(math::abs(end - rest) < SUPPORT_SLACK)) unsupported++;
+	}
+	io::printfn("     pile: %s, boxes that did not fall %d, boxes not on their support %d", name, unfallen, unsupported);
+	assert(unfallen == 0, "a box of the pile did not fall");
+	assert(unsupported == 0, "a box of the pile is not resting on the ground or the box under it");
+}
+
 fn void a_pile_runs_the_same_across_workers() @test
 {
 	Transform[BOXES] one;
@@ -90,8 +122,9 @@ fn void a_pile_runs_the_same_across_workers() @test
 	drop_pile(1, &one, &one_top);
 	drop_pile(WORKERS, &many, &many_top);
 	drop_pile(1, &again, &again_top);
-	// A pile that never fell, or fell out of the world, would agree with itself and say nothing.
-	assert(one_top > 0.0f && one_top < LAYERS * 1.05f + 1.0f, "the pile did not settle on its ground");
+	stands("1 worker", &one);
+	stands("4 workers", &many);
+	stands("1 worker again", &again);
 	int bodies_apart;
 	int components;
 	int repeat_apart;

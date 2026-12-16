@@ -21,6 +21,7 @@ import darg::box_car::driver;
 import darg::box_car::harness;
 import darg::box_car::keyed;
 import darg::box_car::maths;
+import darg::box_car::motion;
 import darg::box_car::spec;
 import darg::box_car::theory;
 import darg::physics;
@@ -44,6 +45,9 @@ const float STEER_UNTIL = 7.0f;
 const float BRAKE_UNTIL = 11.0f;
 const float DROP = 0.3f;
 const float LANDING_SECONDS = 3.0f;
+// The whole seconds of the drive as Goose has it, 11 of keys and 3 of fall, apart from the constants above that build it.
+const int KEYED_SECONDS = 11;
+const int WHOLE_SECONDS = 14;
 const float REST_SECONDS = 2.0f;
 const float STEER_HALF_LOCK = -0.5f; // to the left; a command's steer is positive to the right
 const float TRAVEL_MARGIN = 0.1f;
@@ -109,42 +113,21 @@ fn Drive drive(car::Rig* rig, harness::Config config)
 	keyed::lift(&scenario, DROP);
 	keyed::Key[1] coasting = { { 0.0f, { } } };
 	List{harness::Sample} landing = keyed::run(&scenario, &coasting, LANDING_SECONDS);
+	// The two segments are whole, by the whole seconds Goose's drive lasts and not by the constants that built them (a run
+	// cut short or left empty would otherwise agree with itself): each holds its starting sample and one per step, the keys'
+	// last at KEYED_SECONDS' step, the landing's first the lifted pose at that same tick and its last at WHOLE_SECONDS'.
+	int rate = config.world.step_hz;
+	int drive_steps = KEYED_SECONDS * rate;
+	int whole_steps = WHOLE_SECONDS * rate;
+	bool drive_whole = run.trace.len() == (sz)(drive_steps + 1) && run.trace[0].tick == 0 && run.trace[run.trace.len() - 1].tick == drive_steps;
+	bool landing_whole = landing.len() == (sz)(whole_steps - drive_steps + 1) && landing[0].tick == drive_steps && landing[landing.len() - 1].tick == whole_steps;
+	harness::check("W9 the drive's samples run from tick 0 to the end of the keys", drive_whole);
+	harness::check("W9 the landing's samples run from the lift to the end of the fall", landing_whole);
 	foreach (sample : landing) run.trace.push(sample);
+	harness::check("W9 the drive and the landing make every sample, the lifted pose counted again", run.trace.len() == (sz)(whole_steps + 2));
 	harness::check("W9 the drive reached the end of its settle", sample_from(&run.trace, SETTLE, &run.settled));
 	harness::check("W9 the drive reached the end of its throttle", sample_from(&run.trace, THROTTLE_UNTIL, &run.throttled));
 	return run;
-}
-
-fn bool finite3(physics::Vec3 v) => math::is_finite(v.x) && math::is_finite(v.y) && math::is_finite(v.z);
-
-fn bool finite_at(Transform at) => finite3(at.p) && finite3(at.q.v) && math::is_finite(at.q.s);
-
-// Whether every number a sample holds is finite: the chassis's and each wheel's, through the seam and as bodies. A world that
-// has blown up fails this.
-fn bool finite(harness::Sample* sample)
-{
-	bool ok = finite_at(sample.chassis) && finite3(sample.velocity) && finite3(sample.angular_velocity);
-	foreach (i, state : sample.wheels)
-	{
-		ok = ok && finite_at(sample.bodies[i]) && finite3(sample.body_velocities[i]) && finite3(sample.body_spins[i]);
-		ok = ok && math::is_finite(state.travel) && math::is_finite(state.spin_speed) && math::is_finite(state.steering_angle);
-		ok = ok && math::is_finite(state.load) && math::is_finite(state.separation) && math::is_finite(state.angular_separation);
-		ok = ok && math::is_finite(state.step_impulse);
-	}
-	return ok;
-}
-
-// The angle in degrees between the chassis's up and the world's, so an upside-down car reads 180.
-fn float lean_degrees(Transform at)
-{
-	float[<3>] up = maths::rotate(at.q, { 0.0f, 1.0f, 0.0f });
-	return math::acos(math::clamp(up.y, -1.0f, 1.0f)) * 180.0f / (float)math::PI;
-}
-
-fn float speed_along(harness::Sample* sample)
-{
-	float[<3>] ahead = maths::rotate(sample.chassis.q, { 0.0f, 0.0f, 1.0f });
-	return maths::dot(maths::vector(sample.velocity), ahead);
 }
 
 fn void at_least(String name, float value, float bound)
@@ -203,10 +186,10 @@ fn void check_cell(car::Rig* rig, harness::Config config, Drive* reference)
 		float high = low;
 		foreach (&sample : run.trace)
 		{
-			all_finite = all_finite && finite(sample);
+			all_finite = all_finite && motion::finite(sample);
 			fastest = math::max(fastest, maths::vector(sample.velocity).length());
 			fastest_spin = math::max(fastest_spin, maths::vector(sample.angular_velocity).length());
-			lean = math::max(lean, lean_degrees(sample.chassis));
+			lean = math::max(lean, motion::lean_degrees(sample.chassis));
 			foreach (state : sample.wheels)
 			{
 				low = math::min(low, state.travel);
@@ -220,7 +203,7 @@ fn void check_cell(car::Rig* rig, harness::Config config, Drive* reference)
 		at_least(string::tformat("%stravel against its limits, below", name), low, lower - TRAVEL_MARGIN);
 		at_most(string::tformat("%stravel against its limits, above", name), high, upper + upper_margin(rate, sub_steps));
 		harness::within(string::tformat("%slargest lean of the chassis' up, degrees", name), lean, 0.0f, MAX_LEAN);
-		harness::within(string::tformat("%slean of the chassis' up at the end, degrees", name), lean_degrees(last.chassis), 0.0f, MAX_LEAN);
+		harness::within(string::tformat("%slean of the chassis' up at the end, degrees", name), motion::lean_degrees(last.chassis), 0.0f, MAX_LEAN);
 		harness::within(
 			string::tformat("%sride height after the first settle, from the fine reference", name),
 			math::abs(run.settled.chassis.p.y - reference.settled.chassis.p.y),
@@ -230,7 +213,7 @@ fn void check_cell(car::Rig* rig, harness::Config config, Drive* reference)
 		if (rate >= ACCELERATION_FROM_RATE)
 		{
 			float a = theory::drive_acceleration(car_spec, driver::STEADY_TORQUE);
-			harness::within(string::tformat("%sspeed after the throttle, against a t", name), speed_along(&run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), ACCELERATION_LOW, ACCELERATION_HIGH);
+			harness::within(string::tformat("%sspeed after the throttle, against a t", name), motion::speed(&run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), ACCELERATION_LOW, ACCELERATION_HIGH);
 		}
 	};
 }
@@ -365,7 +348,8 @@ fn void the_drive_repeats_to_the_bit() @test
 		harness::Config config = harness::defaults();
 		Drive once = drive(&rig, config);
 		Drive twice = drive(&rig, config);
-		harness::check("W9 the drive has samples to compare", once.trace.len() > 1);
+		// The 660 steps of the keys and the 180 of the fall, each segment with its starting sample.
+		harness::check("W9 the drive at 1/60 s has 842 samples to compare", once.trace.len() == 842);
 		harness::check("W9 the same drive twice agrees in every component of every transform", same_drive(&once, &twice));
 		harness::Config workers = config;
 		workers.world.workers = 4;
