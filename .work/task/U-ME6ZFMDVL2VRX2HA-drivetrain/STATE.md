@@ -39,10 +39,11 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: five dimensions, drivetrain part 1. Toolchain: pomar test takes only the project root (a single test file fails to resolve imports), and a full run is 26 s, so mutation runs go in batches of non-overlapping mutations (a held-ends mutation hid the redline mutation: both change the same gear choice). Development friction: the blueprint's gearbox is manual with a shift time while the design takes an automatic one, so the module's figures are the blueprint's ratios and nothing of its shift timing. FFI: none, the module is pure. Correctness: ties in the gear choice never occur on this curve, the redline alone moves the gear. Performance: none measured. Pomar vs Box3D: no Box3D in it.
+- [ ] learning: five dimensions, drivetrain part 1. Toolchain: pomar test takes only the project root (a single test file fails to resolve imports), and a full run is 26 s, so mutation runs go in batches of non-overlapping mutations (a held-ends mutation hid the redline mutation: both change the same gear choice). Development friction: the blueprint's gearbox is manual with a shift time while the design takes an automatic one, so the module's figures are the blueprint's ratios and nothing of its shift timing. FFI: none, the module is pure. Correctness: the redline decides the changes up through the third gear, but the fourth and fifth cross on torque near 5094 revs in the fourth (at 530 rad/s the fourth gives 301.1 N m and the fifth 299.0, at 540 the fifth gives 297.5 and the fourth 293.5, both within the redline), so a first-eligible-gear rule is wrong there and the tests pin it; the redline's own boundary is inclusive. Performance: none measured. Pomar vs Box3D: no Box3D in it.
 - [ ] decision: the reverse speed (1 m/s, D-FPHPJDPBSYO2GXX2) is the pedals group of content/vehicle_tuning.json, darg's own tuning, not skelly's
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 drivetrain.pmr written pure with drivetrain_test; the pedals tuning group reads from content/vehicle_tuning.json
+- 2026-12-16 review fixes: 4th/5th torque crossover and the inclusive redline pinned in drivetrain_test

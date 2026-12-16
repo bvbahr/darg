@@ -96,6 +96,25 @@ fn test_the_shaft_is_the_legs_mean_spin_through_their_final_drives() {
     assert(best_gear(&drive, 290.0) == Gear.Forward(index = 2))
 }
 
+// The fourth and the fifth give the same torque at the output near 5094 revs a minute in the fourth: at 530 rad/s the
+// fourth gives 301.1 and the fifth 299.0, at 540 rad/s the fourth 293.5 and the fifth 297.5, both within the redline.
+#alloc fn test_the_gearbox_takes_the_gear_of_the_most_torque_and_not_the_first_within_the_redline() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let drive = #alloc Drive.classic(&mut allocator)
+    assert(best_gear(&drive, 530.0) == Gear.Forward(index = 3))
+    assert(best_gear(&drive, 540.0) == Gear.Forward(index = 4))
+}
+
+// Revs that are exactly the redline are within it: with the redline at the idle, a stand holds the engine on it.
+#alloc fn test_revs_at_the_redline_are_within_it() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut drive     = #alloc Drive.classic(&mut allocator)
+    set drive.redline_revs = drive.idle_revs
+    assert(best_gear(&drive, 0.0) == FIRST)
+}
+
 // At 1000 rad/s even the fifth turns the engine 7639, past the redline, and is held.
 #alloc fn test_the_top_gear_is_held_past_the_redline() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
