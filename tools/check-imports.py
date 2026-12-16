@@ -3,8 +3,13 @@
 The simulation is every file under sim/ and content/ of the pomar project, which it loads its values
 through, tests included. `pomar test` proves they run with none of those; this keeps them that way. A
 protected file may import only modules of the two trees, and std modules on the reviewed list; it may not
-declare a foreign function, which would reach past imports altogether. The list is checked too: a module on
-it that imports one off it would let the simulation in by the back door.
+declare a foreign function, which would reach past imports altogether.
+
+The list is checked too, since a module on it is a way in. It must be closed under std's own imports. It
+must hold the prelude, the std modules pomar gives every file without an import, since a protected file has
+those whether the list names them or not. And a foreign function a listed module declares must be on the
+list by the name it links to: the runtime calls behind memory, text and dying were read once, and a pomar
+bump that adds one, say a clock read inside core, fails here until it is read as well.
 
 Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
 `as` is seen, and one inside a comment or a string is not.
@@ -12,9 +17,12 @@ Imports are read from pomar's tokens, not lines, so an import indented, split ov
 
 import argparse
 import os
+import re
 import sys
 
 PROTECTED = ("sim", "content")
+# pomar's loader names its prelude in a table of {"file", "std_file", ...} rows in load_prelude.
+PRELUDE_ROW = re.compile(r'\{"(\w+)",\s*"std_\1",')
 # The OS a module's sibling files are for (module.pmr, module_linux.pmr, ...): a build reads some of them, and
 # a check of every one is never weaker.
 OS_SUFFIXES = ("linux", "unix", "android", "macos", "windows", "wasm")
@@ -135,6 +143,30 @@ def imports(toks):
     return found
 
 
+def foreign_functions(toks):
+    """The foreign functions among toks as (the symbol each links to, or None when unreadable, line): the
+    #link name on the declaration's line, else the function's own name. A #library is never readable, since
+    it brings in a whole library."""
+    found = []
+    for at, (kind, value, line) in enumerate(toks):
+        if kind == "directive" and value == "#library":
+            found.append((None, line))
+        if kind != "word" or value != "extern":
+            continue
+        symbol = None
+        if at + 2 < len(toks) and toks[at + 1][:2] == ("word", "fn") and toks[at + 2][0] == "word":
+            symbol = toks[at + 2][1]
+        before = at - 1
+        while before >= 0 and toks[before][2] == line:
+            if toks[before][:2] == ("directive", "#link"):
+                following = toks[before + 1]
+                symbol = following[1] if following[0] == "string" else None
+                break
+            before -= 1
+        found.append((symbol, line))
+    return found
+
+
 def module_files(base):
     """The files of the module at base (a path without .pmr): base.pmr and its OS siblings, or every file of
     the folder base when base/<name>.pmr makes it a folder module. Test files are never part of a module."""
@@ -153,22 +185,40 @@ def read_tokens(path):
 
 
 def read_allowed(path):
-    allowed = {}
+    """The list's std modules and foreign functions, each with its line: `std/name` or `extern symbol`."""
+    modules, externs = {}, {}
     with open(path, encoding="utf-8") as file:
         for number, line in enumerate(file, 1):
-            entry = line.split("#", 1)[0].strip()
-            if entry:
-                allowed[entry] = number
-    return allowed
+            words = line.split("#", 1)[0].split()
+            if len(words) == 2 and words[0] == "extern":
+                externs[words[1]] = number
+            elif words:
+                modules[" ".join(words)] = number
+    return modules, externs
 
 
-def check_allowed(allowed, list_name, std):
-    """The refusals of the list itself: a module on it that is missing or imports one off it."""
-    refusals = []
-    for module, number in allowed.items():
+def read_prelude(pomar):
+    """The std modules pomar gives every file without an import, as the pinned pomar's loader names them."""
+    with open(os.path.join(pomar, "src", "load.c"), encoding="utf-8") as file:
+        prelude = [f"std/{name}" for name in PRELUDE_ROW.findall(file.read())]
+    if not prelude:
+        sys.exit("tools/check-imports.py: cannot find the prelude in the pinned pomar's src/load.c")
+    return prelude
+
+
+def check_allowed(modules, externs, list_name, std, prelude):
+    """The refusals of the list itself: a module on it that is missing, imports one off it or declares a
+    foreign function off it; a prelude module off it; a foreign function on it that no module declares."""
+    refusals = [
+        f"{list_name}: {module}: every pomar file has it without an import, so the list must hold it"
+        for module in prelude
+        if module not in modules
+    ]
+    declared = set()
+    for module, number in modules.items():
         where = f"{list_name}:{number}"
         if not module.startswith("std/"):
-            refusals.append(f"{where}: {module}: the list holds std modules only")
+            refusals.append(f"{where}: {module}: the list holds std modules and their extern functions only")
             continue
         files = module_files(os.path.join(std, module[len("std/") :]))
         if not files:
@@ -182,10 +232,17 @@ def check_allowed(allowed, list_name, std):
             for imported, _ in imports(toks):
                 if imported is None:
                     refusals.append(f"{where}: {module} has an import this check cannot read")
-                elif imported not in allowed:
+                elif imported not in modules:
                     refusals.append(f"{where}: {module} imports {imported}, which is not on the list")
-            if any(kind in ("word", "directive") and value in FOREIGN for kind, value, _ in toks):
-                refusals.append(f"{where}: {module} declares a foreign function")
+            for symbol, line in foreign_functions(toks):
+                declared.add(symbol)
+                if symbol is None:
+                    refusals.append(f"{where}: {module} declares a foreign function this check cannot name")
+                elif symbol not in externs:
+                    refusals.append(f"{where}: {module} calls the foreign {symbol}, which is not on the list")
+    for symbol, number in externs.items():
+        if symbol not in declared:
+            refusals.append(f"{list_name}:{number}: extern {symbol}: no module on the list declares it")
     return refusals
 
 
@@ -219,13 +276,14 @@ def protected_files(project):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--std", required=True, help="the pinned pomar's std folder")
-    parser.add_argument("--allow", required=True, help="the reviewed std modules, one per line")
+    parser.add_argument("--pomar", required=True, help="the pinned pomar's folder, holding std/ and src/")
+    parser.add_argument("--allow", required=True, help="the reviewed std modules and extern functions")
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
-    allowed = read_allowed(args.allow)
-    refusals = check_allowed(allowed, args.allow, args.std)
+    allowed, externs = read_allowed(args.allow)
+    std = os.path.join(args.pomar, "std")
+    refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
     for path in protected_files(args.project):
         try:
             toks = read_tokens(path)

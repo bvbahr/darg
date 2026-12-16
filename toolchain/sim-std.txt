@@ -1,8 +1,47 @@
-# The std modules of the pinned pomar that src/sim and src/content may import, one per line: each was read and
-# found to reach no device, window, renderer, clock, file or other process (D-F3G7J4PTL2L7V7IN). A module
-# joins only after the same reading, and again at every pomar bump; tools/check-imports refuses any other,
-# and refuses this list when a module on it imports one that is not.
+# What of the pinned pomar src/sim and src/content may reach (D-F3G7J4PTL2L7V7IN): std modules, `std/name`, and
+# the runtime functions they call, `extern symbol`. Each was read and found to read no device, window,
+# renderer, clock, file or other process. Something joins only after the same reading, and all of it is read
+# again at every pomar bump; tools/check-imports refuses anything else. The prelude's compiler-supplied
+# functions (`#builtin fn` in core, str, array, map, string, mem) were read too: they compute, manage
+# memory, or print to standard output and error, and none reads a clock, a device or a file.
+
+# Imported by the simulation.
 std/math      # scalar functions and constants
 std/math32    # the same in f32; imports std/math
 std/vecmath   # vectors, quaternions and matrices
 std/json      # parses and writes JSON text held in memory; reads no file itself
+
+# The prelude, which every file has without an import, and what it imports.
+std/core      # the builtin functions
+std/mem       # allocators and arenas
+std/str       # immutable text
+std/string    # growable text
+std/array     # growable arrays
+std/map       # hash maps
+std/op        # operator interfaces
+std/iterator  # iteration protocol
+std/utf8      # UTF-8 decoding
+std/build     # the build's flags, as constants
+
+# The runtime under the prelude: memory taken from and given back to the OS, text written into a buffer or
+# to standard output and error, and dying with a message. None gives back anything read from outside the
+# process.
+extern rt_memory_range         # reserves an arena's address range
+extern rt_memory_commit        # commits pages of it
+extern rt_memory_zero          # memset
+extern rt_memory_move          # memmove
+extern rt_strlen               # strlen
+extern rt_memory_count_all     # the exit report's arena count
+extern rt_memory_name          # an arena's name for the report
+extern rt_memory_head          # an arena's usage record for the report
+extern rt_memory_resident      # an arena's resident pages for the report
+extern rt_memory_report_mode   # whether the exit report prints
+extern rt_memory_temp_begin    # the report's temp scopes, debug builds only
+extern rt_memory_temp_end
+extern rt_memtrace_event       # --memtrace builds only: appends to the trace file the build asked for
+extern rt_allocation_failed    # dies naming the arena that is full
+extern rt_memory_die           # dies on a memory fault
+extern rt_panic                # dies with a message
+extern rt_w_bytes              # writes text into a buffer or to standard output or error
+extern rt_w_f64
+extern rt_w_hex

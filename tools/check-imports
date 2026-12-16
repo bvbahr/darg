@@ -9,4 +9,4 @@ source "$(dirname "${BASH_SOURCE[0]}")/env"
 
 "$repo/tools/pomar" --version >/dev/null   # fetches the pinned pomar, whose std the list is checked against
 cd "$repo"   # so the refusals name files from the top of the checkout
-exec python3 -I tools/check-imports.py --std "$pomar_home/std" --allow toolchain/sim-std.txt src
+exec python3 -I tools/check-imports.py --pomar "$pomar_home" --allow toolchain/sim-std.txt src
