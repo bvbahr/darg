@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-4I7722ARMW3ULA7G
 owner:
   - agent (Opus coder)
@@ -55,9 +55,9 @@ the tree, and collide with static bodies only. The world arena is sized ahead by
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [x] decision: D-BI2B7SFTJORIACPV, each paved region one Box3D mesh, superseding D-DD5YX23AM4W3IDTS
-- [ ] learning: a wheel-sized sphere settles 5.1 mm lower on a Box3D box (0.3888 m) than on a mesh triangle (0.3939 m) at one top, about Box3D's linear slop; a baseline or a ride height taken on one does not hold on the other
-- [ ] learning: b3CreateMesh drops a triangle its weld collapses without counting it in degenerateCount, so a built mesh is checked by its triangle_count against the triangles given
-- [ ] backlog: where a paved region meets a box or hull at its own height (a ramp's toe on a slab), a wheel may feel the 5 mm settle difference; measure it at the ramp toes and kerbs
+- [x] learning (L-SJEBDN3QFM4VTTGN): a wheel-sized sphere settles 5.1 mm lower on a Box3D box (0.3888 m) than on a mesh triangle (0.3939 m) at one top, about Box3D's linear slop; a baseline or a ride height taken on one does not hold on the other
+- [x] learning (L-F23N7I6A7J23ZLT3): b3CreateMesh drops a triangle its weld collapses without counting it in degenerateCount, so a built mesh is checked by its triangle_count against the triangles given
+- [x] backlog (B-YNJPCIUK34RZ67T7): where a paved region meets a box or hull at its own height (a ramp's toe on a slab), a wheel may feel the 5 mm settle difference; measure it at the ramp toes and kerbs
 
 ## Log
 - 2026-12-16 initialized
@@ -68,3 +68,4 @@ the tree, and collide with static bodies only. The world arena is sized ahead by
 - 2026-12-16 astra re-review 2 fixes: slab edges laid on one line per region (spread over 1 mm refused), every shipped seam asserted joined in the built mesh, the lane-to-trap seams rolled from the trap for a 5 m clear baseline
 - 2026-12-16 astra re-review 3 fixes: only edges that meet are laid on one line, so free ends near another's line stay and are not refused; refusals print spreads to the micrometre
 - 2026-12-16 astra re-review 4 fix: edges joined again on the lines laid until none join, so no two edges end within 1 mm on different lines; rebased onto pomar
+- 2026-12-16 phase execute → finalize
