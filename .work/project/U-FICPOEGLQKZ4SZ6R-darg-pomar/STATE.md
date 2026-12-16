@@ -74,3 +74,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: W5-W7 delivered (#36, 364b15a) after three astra rounds; W slice has no open task; nothing running; holding on the owner's pause
 - 2026-12-16 lead handed over from agent2 to agent1 (owner's word), in agent1's own clone ~/devel/darg-pomar; the host's drive settings read from an untracked AGENTS.local.md; still holding on the owner's pause
 - 2026-12-16 drive: owner resumed; S4 to execute; rig, input and override-merge started (3 slots)
+- 2026-12-16 drive: merged input (#39), render-text (#40); closed them and the wheel-joint-fixture slice; chase-camera finalized, PR #41; rig and drivetrain in review fixes; started orbit-smoke-corner
