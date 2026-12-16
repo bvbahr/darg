@@ -38,10 +38,13 @@ TODO
 
 
 ## Next
-A Sonnet coder binds the calls on branch pomar-box3d-seam; W's first PR (#11) touches physics/binding_test.pmr, so merge origin/pomar once it lands
+PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- physics/box3d.sh test: 20 passed (13 calls tests in physics/binding_calls_test.pmr, the RevoluteJointDef leaf-list in box3d_test.pmr); tools/pomar test src 327 passed; tools/check, test-check-imports, test-hooks pass
+- Bound at the pin: b3MakeOffsetBoxHull, b3CreateCylinder + b3DestroyHull, b3Body_{Get,Set}{Linear,Angular}Velocity, b3Joint_SetLocalFrame{A,B}, wheel joint suspension/spin/steering getters+setters+limits, revolute joint def/create/angle/target/limit/motor calls, b3World_SetFrictionCallback (a pomar fn passes as the C callback)
+- Absent at the pin: no cylinder hull as a value (b3CreateCylinder returns a heap hull, freed with b3DestroyHull); no b3WheelJoint_GetSuspensionTranslation (travel is computed from frames); no Is* getter for revolute spring (spring calls left unbound, nothing asks)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -50,6 +53,10 @@ A Sonnet coder binds the calls on branch pomar-box3d-seam; W's first PR (#11) to
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: a Box3D joint setter (steering target, limits, frames) does not wake a settled, sleeping body: a solver effect needs joint_wake_bodies first; calls to set velocities wake, so those are #alloc
+- [ ] learning: pomar v0.1.0 passes a plain fn as a C callback with no adapter: it widens to ?*#unsafe fn, and a global written from it is #unsafe let mut; a test module that imports box3d needs its own file (binding_*_test.pmr), a box3d_*_test sibling cannot see the binding
+- [ ] learning: Box3D's wheel steering angle is read from matrix twist, so the steering limit is hard (an unlimited motor torque) while the target is a soft spring, 6 Hz is enough to settle 0.3 rad in under 2 s
+- [ ] backlog: bind the revolute spring calls and the remaining wheel getters only when a scenario asks
 
 ## Log
 - 2026-12-16 initialized

@@ -168,6 +168,20 @@ pub struct WheelJointDef {
     pub upper_steering_limit:     f32,
 }
 
+pub struct RevoluteJointDef {
+    pub base:             JointDef,
+    pub target_angle:     f32,
+    pub enable_spring:    bool,
+    pub hertz:            f32,
+    pub damping_ratio:    f32,
+    pub enable_limit:     bool,
+    pub lower_angle:      f32,
+    pub upper_angle:      f32,
+    pub enable_motor:     bool,
+    pub max_motor_torque: f32,
+    pub motor_speed:      f32,
+}
+
 // b3BoxHull: a hull and the arrays its offsets index, in one value. `&hull.base` is what b3CreateHullShape takes,
 // so the hull must stay in a local or a struct while the shape is made (Box3D copies it).
 pub struct HullData {
@@ -219,21 +233,35 @@ pub struct BoxHull {
 #link("b3World_IsValid")   pub extern fn world_is_valid(world: WorldId) -> bool
 #link("b3World_Step")      pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
 
+// Box3D mixes the two shapes' frictions with this when a contact forms; null puts the default mix back. A pomar
+// `fn(f32, u64, f32, u64) -> f32` is the callback as it stands: a plain function widens to this pointer type, and
+// nothing is captured, so what it needs from the world is a global. Box3D calls it from its workers, so with more
+// than one worker it must be safe to run on several threads.
+#link("b3World_SetFrictionCallback") pub extern fn world_set_friction_callback(world: WorldId, callback: ?*#unsafe fn(f32, u64, f32, u64) -> f32)
+
 // Bodies
-#link("b3DefaultBodyDef")         pub extern fn default_body_def() -> BodyDef
-#link("b3CreateBody")             pub #alloc extern fn create_body(world: WorldId, def: *BodyDef) -> BodyId
-#link("b3Body_GetPosition")       pub extern fn body_get_position       (body: BodyId) -> vecmath::Vec3
-#link("b3Body_GetRotation")       pub extern fn body_get_rotation       (body: BodyId) -> vecmath::Quat
-#link("b3Body_GetTransform")      pub extern fn body_get_transform      (body: BodyId) -> Transform
-#link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
-#link("b3Body_GetMassData")       pub extern fn body_get_mass_data      (body: BodyId) -> MassData
-#link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
-#link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
-#link("b3Body_IsAwake")           pub extern fn body_is_awake(body: BodyId) -> bool
+#link("b3DefaultBodyDef")          pub extern fn default_body_def() -> BodyDef
+#link("b3CreateBody")              pub #alloc extern fn create_body(world: WorldId, def: *BodyDef) -> BodyId
+#link("b3Body_GetPosition")        pub extern fn body_get_position        (body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetRotation")        pub extern fn body_get_rotation        (body: BodyId) -> vecmath::Quat
+#link("b3Body_GetTransform")       pub extern fn body_get_transform       (body: BodyId) -> Transform
+#link("b3Body_GetLinearVelocity")  pub extern fn body_get_linear_velocity (body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetAngularVelocity") pub extern fn body_get_angular_velocity(body: BodyId) -> vecmath::Vec3
+#link("b3Body_SetLinearVelocity")  pub #alloc extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
+#link("b3Body_SetAngularVelocity") pub #alloc extern fn body_set_angular_velocity(body: BodyId, velocity: vecmath::Vec3)
+#link("b3Body_GetMassData")        pub extern fn body_get_mass_data(body: BodyId) -> MassData
+#link("b3Body_SetMassData")        pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
+#link("b3Body_SetAwake")           pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
+#link("b3Body_IsAwake")            pub extern fn body_is_awake(body: BodyId) -> bool
 
 // Shapes
-#link("b3DefaultShapeDef")   pub extern fn default_shape_def() -> ShapeDef
-#link("b3MakeBoxHull")       pub extern fn make_box_hull    (hx: f32, hy: f32, hz: f32) -> BoxHull
+#link("b3DefaultShapeDef")   pub extern fn default_shape_def   () -> ShapeDef
+#link("b3MakeBoxHull")       pub extern fn make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
+#link("b3MakeOffsetBoxHull") pub extern fn make_offset_box_hull(hx: f32, hy: f32, hz: f32, offset: vecmath::Vec3) -> BoxHull
+// A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
+// `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape).
+#link("b3CreateCylinder")    pub #alloc extern fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData
+#link("b3DestroyHull")       pub extern fn destroy_hull(hull: *HullData)
 #link("b3CreateHullShape")   pub #alloc extern fn create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
 #link("b3CreateSphereShape") pub #alloc extern fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
 
@@ -242,6 +270,8 @@ pub struct BoxHull {
 #link("b3CreateWheelJoint") pub #alloc extern fn create_wheel_joint(world: WorldId, def: *WheelJointDef) -> JointId
 #link("b3Joint_GetLocalFrameA")                 pub extern fn joint_get_local_frame_a(joint: JointId) -> Transform
 #link("b3Joint_GetLocalFrameB")                 pub extern fn joint_get_local_frame_b(joint: JointId) -> Transform
+#link("b3Joint_SetLocalFrameA")                 pub extern fn joint_set_local_frame_a(joint: JointId, frame: Transform)
+#link("b3Joint_SetLocalFrameB")                 pub extern fn joint_set_local_frame_b(joint: JointId, frame: Transform)
 #link("b3Joint_WakeBodies")                     pub #alloc extern fn joint_wake_bodies(joint: JointId)
 #link("b3WheelJoint_EnableSuspension") pub extern fn wheel_joint_enable_suspension(joint: JointId, enable: bool)
 #link("b3WheelJoint_SetSuspensionHertz") pub extern fn wheel_joint_set_suspension_hertz(joint: JointId, hertz: f32)
@@ -254,6 +284,47 @@ pub struct BoxHull {
 #link("b3WheelJoint_SetSpinMotorSpeed") pub extern fn wheel_joint_set_spin_motor_speed(joint: JointId, speed: f32)
 #link("b3WheelJoint_GetSpinMotorSpeed")         pub extern fn wheel_joint_get_spin_motor_speed(joint: JointId) -> f32
 #link("b3WheelJoint_SetMaxSpinTorque") pub extern fn wheel_joint_set_max_spin_torque(joint: JointId, torque: f32)
-#link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque(joint: JointId) -> f32
-#link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed     (joint: JointId) -> f32
-#link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque    (joint: JointId) -> f32
+#link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque        (joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed             (joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque            (joint: JointId) -> f32
+#link("b3WheelJoint_IsSuspensionEnabled")       pub extern fn wheel_joint_is_suspension_enabled      (joint: JointId) -> bool
+#link("b3WheelJoint_IsSuspensionLimitEnabled")  pub extern fn wheel_joint_is_suspension_limit_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_GetLowerSuspensionLimit")   pub extern fn wheel_joint_get_lower_suspension_limit (joint: JointId) -> f32
+#link("b3WheelJoint_GetUpperSuspensionLimit")   pub extern fn wheel_joint_get_upper_suspension_limit (joint: JointId) -> f32
+#link("b3WheelJoint_IsSpinMotorEnabled")        pub extern fn wheel_joint_is_spin_motor_enabled      (joint: JointId) -> bool
+#link("b3WheelJoint_EnableSteering")            pub extern fn wheel_joint_enable_steering(joint: JointId, enable: bool)
+#link("b3WheelJoint_IsSteeringEnabled")         pub extern fn wheel_joint_is_steering_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_SetSteeringHertz")          pub extern fn wheel_joint_set_steering_hertz(joint: JointId, hertz: f32)
+#link("b3WheelJoint_GetSteeringHertz")          pub extern fn wheel_joint_get_steering_hertz(joint: JointId) -> f32
+#link("b3WheelJoint_SetSteeringDampingRatio")   pub extern fn wheel_joint_set_steering_damping_ratio(joint: JointId, ratio: f32)
+#link("b3WheelJoint_GetSteeringDampingRatio")   pub extern fn wheel_joint_get_steering_damping_ratio(joint: JointId) -> f32
+#link("b3WheelJoint_SetMaxSteeringTorque")      pub extern fn wheel_joint_set_max_steering_torque(joint: JointId, torque: f32)
+#link("b3WheelJoint_GetMaxSteeringTorque")      pub extern fn wheel_joint_get_max_steering_torque(joint: JointId) -> f32
+#link("b3WheelJoint_EnableSteeringLimit") pub extern fn wheel_joint_enable_steering_limit(joint: JointId, enable: bool)
+#link("b3WheelJoint_IsSteeringLimitEnabled") pub extern fn wheel_joint_is_steering_limit_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_SetSteeringLimits")         pub extern fn wheel_joint_set_steering_limits(joint: JointId, lower: f32, upper: f32)
+#link("b3WheelJoint_GetLowerSteeringLimit") pub extern fn wheel_joint_get_lower_steering_limit(joint: JointId) -> f32
+#link("b3WheelJoint_GetUpperSteeringLimit") pub extern fn wheel_joint_get_upper_steering_limit(joint: JointId) -> f32
+#link("b3WheelJoint_SetTargetSteeringAngle")    pub extern fn wheel_joint_set_target_steering_angle(joint: JointId, radians: f32)
+#link("b3WheelJoint_GetTargetSteeringAngle") pub extern fn wheel_joint_get_target_steering_angle(joint: JointId) -> f32
+#link("b3WheelJoint_GetSteeringAngle")          pub extern fn wheel_joint_get_steering_angle    (joint: JointId) -> f32
+#link("b3WheelJoint_GetSteeringTorque")         pub extern fn wheel_joint_get_steering_torque   (joint: JointId) -> f32
+
+// Revolute joints: limits, motor and angle. The spring calls are not bound: nothing asks for them yet.
+#link("b3DefaultRevoluteJointDef")         pub extern fn default_revolute_joint_def() -> RevoluteJointDef
+#link("b3CreateRevoluteJoint")             pub #alloc extern fn create_revolute_joint(world: WorldId, def: *RevoluteJointDef) -> JointId
+#link("b3RevoluteJoint_GetAngle")          pub extern fn revolute_joint_get_angle(joint: JointId) -> f32
+#link("b3RevoluteJoint_SetTargetAngle")    pub extern fn revolute_joint_set_target_angle(joint: JointId, radians: f32)
+#link("b3RevoluteJoint_GetTargetAngle")    pub extern fn revolute_joint_get_target_angle(joint: JointId) -> f32
+#link("b3RevoluteJoint_EnableLimit")       pub extern fn revolute_joint_enable_limit(joint: JointId, enable: bool)
+#link("b3RevoluteJoint_IsLimitEnabled")    pub extern fn revolute_joint_is_limit_enabled(joint: JointId) -> bool
+#link("b3RevoluteJoint_SetLimits") pub extern fn revolute_joint_set_limits(joint: JointId, lower: f32, upper: f32)
+#link("b3RevoluteJoint_GetLowerLimit")     pub extern fn revolute_joint_get_lower_limit(joint: JointId) -> f32
+#link("b3RevoluteJoint_GetUpperLimit")     pub extern fn revolute_joint_get_upper_limit(joint: JointId) -> f32
+#link("b3RevoluteJoint_EnableMotor")       pub extern fn revolute_joint_enable_motor(joint: JointId, enable: bool)
+#link("b3RevoluteJoint_IsMotorEnabled")    pub extern fn revolute_joint_is_motor_enabled(joint: JointId) -> bool
+#link("b3RevoluteJoint_SetMotorSpeed")     pub extern fn revolute_joint_set_motor_speed(joint: JointId, speed: f32)
+#link("b3RevoluteJoint_GetMotorSpeed")     pub extern fn revolute_joint_get_motor_speed (joint: JointId) -> f32
+#link("b3RevoluteJoint_GetMotorTorque")    pub extern fn revolute_joint_get_motor_torque(joint: JointId) -> f32
+#link("b3RevoluteJoint_SetMaxMotorTorque") pub extern fn revolute_joint_set_max_motor_torque(joint: JointId, torque: f32)
+#link("b3RevoluteJoint_GetMaxMotorTorque") pub extern fn revolute_joint_get_max_motor_torque(joint: JointId) -> f32

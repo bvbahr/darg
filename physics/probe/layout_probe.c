@@ -49,6 +49,15 @@
 	X( steeringDampingRatio ) X( targetSteeringAngle ) X( maxSteeringTorque ) X( enableSteeringLimit )                \
 	X( lowerSteeringLimit ) X( upperSteeringLimit )
 
+#define REVOLUTE_JOINT_DEF_LEAVES( X, P )                                                                              \
+	P( base.userData ) X( base.bodyIdA.index1 ) X( base.bodyIdA.world0 ) X( base.bodyIdA.generation )                  \
+	X( base.bodyIdB.index1 ) X( base.bodyIdB.world0 ) X( base.bodyIdB.generation )                                     \
+	FRAME_LEAVES( X, base.localFrameA ) FRAME_LEAVES( X, base.localFrameB ) X( base.forceThreshold )                   \
+	X( base.torqueThreshold ) X( base.constraintHertz ) X( base.constraintDampingRatio ) X( base.drawScale )          \
+	X( base.collideConnected ) X( base.internalValue ) X( targetAngle ) X( enableSpring ) X( hertz )                   \
+	X( dampingRatio ) X( enableLimit ) X( lowerAngle ) X( upperAngle ) X( enableMotor ) X( maxMotorTorque )           \
+	X( motorSpeed )
+
 // The box hull's arrays are probed at their last element, which pins each array's length and offset.
 #define BOX_HULL_LEAVES( X, P )                                                                                        \
 	X( base.version ) X( base.hash ) X( base.aabb.lowerBound.x ) X( base.aabb.lowerBound.y )                           \
@@ -97,6 +106,7 @@ PROBE( world_def, b3WorldDef, WORLD_DEF_LEAVES, b3DefaultWorldDef() )
 PROBE( body_def, b3BodyDef, BODY_DEF_LEAVES, b3DefaultBodyDef() )
 PROBE( shape_def, b3ShapeDef, SHAPE_DEF_LEAVES, b3DefaultShapeDef() )
 PROBE( wheel_joint_def, b3WheelJointDef, WHEEL_JOINT_DEF_LEAVES, b3DefaultWheelJointDef() )
+PROBE( revolute_joint_def, b3RevoluteJointDef, REVOLUTE_JOINT_DEF_LEAVES, b3DefaultRevoluteJointDef() )
 PROBE( box_hull, b3BoxHull, BOX_HULL_LEAVES, b3MakeBoxHull( 0.5f, 1.0f, 1.5f ) )
 
 // The sizes of the types that cross by value or sit inside a definition.

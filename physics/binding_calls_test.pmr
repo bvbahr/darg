@@ -1,0 +1,327 @@
+// The wheel seam's further calls, each exercised through Box3D with no car around it: a hull call is read back from
+// the mass Box3D derives, a setter from its getter and then from what the solver does with it. Headless, one small
+// world per test, no gravity unless the test is about it.
+// A module of its own beside binding_test, for the same reason: box3d is imported, never a test sibling of it.
+import "std/vecmath"
+import "box3d"
+
+use box3d
+
+let SEAM_STEP: f32      = 1.0 / 60.0
+let SEAM_SUB_STEPS: i32 = 4
+let PI: f32             = 3.1415927
+
+#alloc fn new_world(gravity: vecmath::Vec3) -> WorldId {
+    let mut def = #unsafe default_world_def()
+    set def.gravity      = gravity
+    set def.worker_count = 1
+    return #alloc #unsafe create_world(&def)
+}
+
+#alloc fn new_body(world: WorldId, kind: i32, position: vecmath::Vec3) -> BodyId {
+    let mut def = #unsafe default_body_def()
+    set def.body_type = kind
+    set def.position  = position
+    return #alloc #unsafe create_body(world, &def)
+}
+
+#alloc fn run(world: WorldId, steps: int) {
+    for _ in 0..steps {
+        #alloc #unsafe world_step(world, SEAM_STEP, SEAM_SUB_STEPS)
+    }
+}
+
+fn near(a: f32, b: f32, tolerance: f32) -> bool {
+    return abs(a - b) <= tolerance
+}
+
+fn same_frame(a: Transform, b: Transform) -> bool {
+    return a.p == b.p and a.q == b.q
+}
+
+// ---- hulls ----------------------------------------------------------------------------------------------------------
+
+#alloc fn test_an_offset_box_hull_carries_its_offset() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let offset = vecmath::Vec3(2.0, -0.5, 1.0)
+    let hull   = #unsafe make_offset_box_hull(0.5, 0.25, 0.75, offset)
+    assert(hull.base.center == offset, "the hull's centre is ${hull.base.center.x}, ${hull.base.center.y}, ${hull.base.center.z}")
+    assert(near(hull.base.volume, 8.0 * 0.5 * 0.25 * 0.75, 0.0001), "the hull's volume is ${hull.base.volume}")
+
+    // The body's mass is the box's, about the offset, which is what the S2 assembly hands off.
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+    let mass = #unsafe body_get_mass_data(body)
+    assert(mass.mass > 0.0, "the body has no mass")
+    assert(near(mass.center.x, offset.x, 0.001) and near(mass.center.y, offset.y, 0.001) and near(mass.center.z, offset.z, 0.001), "the body's centre of mass is ${mass.center.x}, ${mass.center.y}, ${mass.center.z}, not the offset")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_a_cylinder_hull_stands_on_its_offset_and_frees() {
+    let height: f32 = 2.0
+    let radius: f32 = 0.5
+    let sides: i32  = 16
+    let hull = (#alloc #unsafe create_cylinder(height, radius, 0.25, sides)) orelse panic("Box3D made no cylinder")
+    assert(hull.vertex_count == (2 * sides), "the cylinder has ${hull.vertex_count} vertices")
+    assert(hull.face_count == (sides + 2), "the cylinder has ${hull.face_count} faces")
+    assert(near(hull.aabb.lower_bound.y, 0.25, 0.0001) and near(hull.aabb.upper_bound.y, 0.25 + height, 0.0001), "the cylinder spans y ${hull.aabb.lower_bound.y} to ${hull.aabb.upper_bound.y}")
+    // The prism of a regular polygon: (sides / 2) r^2 sin(2 pi / sides) times the height.
+    let area = (0.5 * f32(sides)) * radius * radius * sin((2.0 * PI) / f32(sides))
+    assert(near(hull.volume, area * height, 0.001), "the cylinder's volume is ${hull.volume}, the prism is ${area * height}")
+
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, hull)
+    // Box3D copied the hull into the shape: freeing ours leaves the body its mass.
+    #unsafe destroy_hull(hull)
+    let mass = #unsafe body_get_mass_data(body)
+    assert(near(mass.center.y, 0.25 + (height / 2.0), 0.001), "the cylinder's centre of mass is at y ${mass.center.y}")
+    assert(near(mass.mass, shape_def.density * area * height, 0.01 * mass.mass), "the cylinder weighs ${mass.mass}")
+    #unsafe destroy_world(world)
+}
+
+// ---- body velocities ------------------------------------------------------------------------------------------------
+
+#alloc fn test_body_velocities_set_and_get_and_carry_on() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull      = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &hull.base)
+
+    #alloc #unsafe body_set_awake(body, false)
+    assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
+    let linear  = vecmath::Vec3(1.0, 2.0, 3.0)
+    let angular = vecmath::Vec3(0.0, 0.5, 0.0)
+    #alloc #unsafe body_set_linear_velocity(body, linear)
+    #alloc #unsafe body_set_angular_velocity(body, angular)
+    assert(#unsafe body_is_awake(body), "a velocity did not wake the body")
+    assert(#unsafe body_get_linear_velocity(body) == linear, "the linear velocity did not read back")
+    assert(#unsafe body_get_angular_velocity(body) == angular, "the angular velocity did not read back")
+
+    // No gravity and no contacts: a second of steps moves it by its velocity and turns it by its spin.
+    #alloc run(world, 60)
+    let position = #unsafe body_get_position(body)
+    assert(near(position.x, 1.0, 0.01) and near(position.y, 2.0, 0.01) and near(position.z, 3.0, 0.01), "the body is at ${position.x}, ${position.y}, ${position.z} after a second")
+    let spin = #unsafe body_get_angular_velocity(body)
+    assert(near(spin.y, 0.5, 0.001), "the spin is ${spin.y} rad/s after a second")
+    let rotation = #unsafe body_get_rotation(body)
+    assert(near(2.0 * asin(rotation.y), 0.5, 0.01), "the body turned ${2.0 * asin(rotation.y)} rad in a second")
+    #unsafe destroy_world(world)
+}
+
+// ---- the friction mixing callback ---------------------------------------------------------------------------------------
+
+#unsafe let mut MIXED_PAIRS: int  = 0
+#unsafe let mut MIXED_FIRST: f32  = -1.0
+#unsafe let mut MIXED_SECOND: f32 = -1.0
+
+// A pomar function as Box3D's callback: ice, whatever the two shapes are made of.
+fn slippery(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+    #unsafe set MIXED_PAIRS  = MIXED_PAIRS + 1
+    #unsafe set MIXED_FIRST  = friction_a
+    #unsafe set MIXED_SECOND = friction_b
+    return 0.0
+}
+
+// A box shoved along the ground, and its speed a second on.
+#alloc fn slide_speed(callback: ?*#unsafe fn(f32, u64, f32, u64) -> f32) -> f32 {
+    let world = #alloc new_world(vecmath::Vec3(0.0, -10.0, 0.0))
+    #unsafe world_set_friction_callback(world, callback)
+    let shape_def   = #unsafe default_shape_def()
+    let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
+    let ground_hull = #unsafe make_box_hull(50.0, 1.0, 50.0)
+    let _ = #alloc #unsafe create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let slider      = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
+    let slider_hull = #unsafe make_box_hull(0.5, 0.5, 0.5)
+    let _ = #alloc #unsafe create_hull_shape(slider, &shape_def, &slider_hull.base)
+    #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
+    #alloc run(world, 60)
+    let velocity = #unsafe body_get_linear_velocity(slider)
+    #unsafe destroy_world(world)
+    return velocity.x
+}
+
+#alloc fn test_the_friction_callback_mixes_the_contact() {
+    let grippy = #alloc slide_speed(none)
+    assert(grippy < 4.0, "with Box3D's own mix the box still slides at ${grippy} m/s")
+    #unsafe set MIXED_PAIRS = 0
+    let slippy = #alloc slide_speed(slippery)
+    println("a box shoved at 5 m/s: ${Fixed.from(f64(grippy), 3)} m/s on Box3D's mix, ${Fixed.from(f64(slippy), 3)} m/s on the callback's")
+    assert(MIXED_PAIRS > 0, "the callback was never called")
+    assert(near(MIXED_FIRST, 0.6, 0.0001) and near(MIXED_SECOND, 0.6, 0.0001), "the callback got frictions ${MIXED_FIRST} and ${MIXED_SECOND}, not the shapes' 0.6")
+    assert(slippy > 4.99, "with the callback's no friction the box slows to ${slippy} m/s")
+}
+
+// ---- joints ---------------------------------------------------------------------------------------------------------------
+
+// Frames that turn x to world up and z to world x, as the wheel seam sets its wheel joints.
+fn turned_frame() -> Transform {
+    return Transform(p = vecmath::ZERO3, q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+}
+
+// A static base and a ball hung on a wheel joint at its origin, with no gravity: whatever it does is the joint's.
+struct Hub {
+    world: WorldId,
+    ball:  BodyId,
+    joint: JointId,
+}
+
+#alloc fn Hub.build() -> Hub {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let base      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let ball      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let sphere    = Sphere(center = vecmath::ZERO3, radius = 0.35)
+    let _ = #alloc #unsafe create_sphere_shape(ball, &shape_def, &sphere)
+    let mut def = #unsafe default_wheel_joint_def()
+    set def.base.body_id_a     = base
+    set def.base.body_id_b     = ball
+    set def.base.local_frame_a = turned_frame()
+    set def.base.local_frame_b = turned_frame()
+    let joint                  = #alloc #unsafe create_wheel_joint(world, &def)
+    return Hub(world = world, ball = ball, joint = joint)
+}
+
+#alloc fn test_wheel_joint_flags_and_limits_read_back() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    #unsafe wheel_joint_enable_suspension(joint, false)
+    assert(not #unsafe wheel_joint_is_suspension_enabled(joint), "suspension did not disable")
+    #unsafe wheel_joint_enable_suspension(joint, true)
+    assert(#unsafe wheel_joint_is_suspension_enabled(joint), "suspension did not enable")
+    assert(not #unsafe wheel_joint_is_suspension_limit_enabled(joint), "the suspension limit starts enabled")
+    #unsafe wheel_joint_enable_suspension_limit(joint, true)
+    assert(#unsafe wheel_joint_is_suspension_limit_enabled(joint), "the suspension limit did not enable")
+    #unsafe wheel_joint_set_suspension_limits(joint, -0.1, 0.2)
+    assert(#unsafe wheel_joint_get_lower_suspension_limit(joint) == -0.1, "the lower suspension limit did not read back")
+    assert(#unsafe wheel_joint_get_upper_suspension_limit(joint) == 0.2, "the upper suspension limit did not read back")
+    assert(not #unsafe wheel_joint_is_spin_motor_enabled(joint), "the spin motor starts enabled")
+    #unsafe wheel_joint_enable_spin_motor(joint, true)
+    assert(#unsafe wheel_joint_is_spin_motor_enabled(joint), "the spin motor did not enable")
+    #unsafe destroy_world(hub.world)
+}
+
+#alloc fn test_steering_follows_its_target_angle_and_limits() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    assert(not #unsafe wheel_joint_is_steering_enabled(joint), "steering starts enabled")
+    #unsafe wheel_joint_enable_steering(joint, true)
+    assert(#unsafe wheel_joint_is_steering_enabled(joint), "steering did not enable")
+    #unsafe wheel_joint_set_steering_hertz(joint, 6.0)
+    #unsafe wheel_joint_set_steering_damping_ratio(joint, 1.0)
+    #unsafe wheel_joint_set_max_steering_torque(joint, 500.0)
+    assert(#unsafe wheel_joint_get_steering_hertz(joint) == 6.0, "the steering hertz did not read back")
+    assert(#unsafe wheel_joint_get_steering_damping_ratio(joint) == 1.0, "the steering damping ratio did not read back")
+    assert(#unsafe wheel_joint_get_max_steering_torque(joint) == 500.0, "the max steering torque did not read back")
+
+    #unsafe wheel_joint_set_target_steering_angle(joint, 0.3)
+    assert(#unsafe wheel_joint_get_target_steering_angle(joint) == 0.3, "the target steering angle did not read back")
+    #alloc run(hub.world, 120)
+    let angle = #unsafe wheel_joint_get_steering_angle(joint)
+    println("steering: target 0.3 rad, angle ${Fixed.from(f64(angle), 4)} rad, torque ${Fixed.from(f64(#unsafe wheel_joint_get_steering_torque(joint)), 3)} N m")
+    assert(near(angle, 0.3, 0.01), "the wheel steers to ${angle} rad, the target is 0.3")
+
+    // A limit inside the target holds the wheel back, on either side of zero. The wheel has settled and fallen asleep,
+    // and a joint setter does not wake it.
+    assert(not #unsafe wheel_joint_is_steering_limit_enabled(joint), "the steering limit starts enabled")
+    #unsafe wheel_joint_enable_steering_limit(joint, true)
+    assert(#unsafe wheel_joint_is_steering_limit_enabled(joint), "the steering limit did not enable")
+    #unsafe wheel_joint_set_steering_limits(joint, -0.1, 0.1)
+    assert(#unsafe wheel_joint_get_lower_steering_limit(joint) == -0.1, "the lower steering limit did not read back")
+    assert(#unsafe wheel_joint_get_upper_steering_limit(joint) == 0.1, "the upper steering limit did not read back")
+    #alloc #unsafe joint_wake_bodies(joint)
+    #alloc run(hub.world, 120)
+    let held = #unsafe wheel_joint_get_steering_angle(joint)
+    assert(near(held, 0.1, 0.01), "the limited wheel steers to ${held} rad, the limit is 0.1")
+    #unsafe wheel_joint_set_target_steering_angle(joint, -0.3)
+    #alloc #unsafe joint_wake_bodies(joint)
+    #alloc run(hub.world, 120)
+    let other = #unsafe wheel_joint_get_steering_angle(joint)
+    assert(near(other, -0.1, 0.01), "the limited wheel steers to ${other} rad, the limit is -0.1")
+    #unsafe destroy_world(hub.world)
+}
+
+#alloc fn test_a_joint_frame_set_reads_back_and_moves_the_ball() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    let moved = Transform(p = vecmath::Vec3(0.0, 0.0, 0.5), q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+    #unsafe joint_set_local_frame_a(joint, moved)
+    assert(same_frame(#unsafe joint_get_local_frame_a(joint), moved), "frame A did not read back")
+    assert(same_frame(#unsafe joint_get_local_frame_b(joint), turned_frame()), "setting frame A moved frame B")
+    let shifted = Transform(p = vecmath::Vec3(0.0, 0.25, 0.0), q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+    #unsafe joint_set_local_frame_b(joint, shifted)
+    assert(same_frame(#unsafe joint_get_local_frame_b(joint), shifted), "frame B did not read back")
+    #unsafe joint_set_local_frame_b(joint, turned_frame())
+
+    // The ball is pulled to where frame A's anchor is, 0.5 along z.
+    #alloc run(hub.world, 120)
+    let position = #unsafe body_get_position(hub.ball)
+    println("the ball settles at ${Fixed.from(f64(position.x), 3)}, ${Fixed.from(f64(position.y), 3)}, ${Fixed.from(f64(position.z), 3)}")
+    assert(near(position.z, 0.5, 0.01), "the ball is ${position.z} along z, its joint anchor is 0.5")
+    #unsafe destroy_world(hub.world)
+}
+
+// A static base and a bar on a revolute joint at its origin about z, with no gravity.
+struct Hinge {
+    world: WorldId,
+    bar:   BodyId,
+    joint: JointId,
+}
+
+#alloc fn Hinge.build() -> Hinge {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let base      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let bar       = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let hull      = #unsafe make_box_hull(0.5, 0.1, 0.1)
+    let _ = #alloc #unsafe create_hull_shape(bar, &shape_def, &hull.base)
+    let mut def = #unsafe default_revolute_joint_def()
+    set def.base.body_id_a = base
+    set def.base.body_id_b = bar
+    let joint              = #alloc #unsafe create_revolute_joint(world, &def)
+    return Hinge(world = world, bar = bar, joint = joint)
+}
+
+#alloc fn test_revolute_motor_drives_the_hinge_to_its_limits() {
+    let hinge = #alloc Hinge.build()
+    let joint = hinge.joint
+    assert(not #unsafe revolute_joint_is_motor_enabled(joint), "the motor starts enabled")
+    #unsafe revolute_joint_set_max_motor_torque(joint, 100.0)
+    #unsafe revolute_joint_set_motor_speed(joint, 2.0)
+    #unsafe revolute_joint_enable_motor(joint, true)
+    assert(#unsafe revolute_joint_is_motor_enabled(joint), "the motor did not enable")
+    assert(#unsafe revolute_joint_get_max_motor_torque(joint) == 100.0, "the max motor torque did not read back")
+    assert(#unsafe revolute_joint_get_motor_speed(joint) == 2.0, "the motor speed did not read back")
+
+    // Half a second at 2 rad/s: a radian, less the motor's start-up.
+    #alloc run(hinge.world, 30)
+    let angle = #unsafe revolute_joint_get_angle(joint)
+    println("revolute: ${Fixed.from(f64(angle), 3)} rad after half a second at 2 rad/s, motor torque ${Fixed.from(f64(#unsafe revolute_joint_get_motor_torque(joint)), 3)} N m")
+    assert(near(angle, 1.0, 0.1), "the hinge turned ${angle} rad in half a second, the motor runs at 2 rad/s")
+
+    assert(not #unsafe revolute_joint_is_limit_enabled(joint), "the limit starts enabled")
+    #unsafe revolute_joint_enable_limit(joint, true)
+    assert(#unsafe revolute_joint_is_limit_enabled(joint), "the limit did not enable")
+    #unsafe revolute_joint_set_limits(joint, -0.5, 0.5)
+    assert(#unsafe revolute_joint_get_lower_limit(joint) == -0.5, "the lower limit did not read back")
+    assert(#unsafe revolute_joint_get_upper_limit(joint) == 0.5, "the upper limit did not read back")
+    #alloc run(hinge.world, 60)
+    let held = #unsafe revolute_joint_get_angle(joint)
+    assert(near(held, 0.5, 0.05), "the motor drove the hinge to ${held} rad, the limit is 0.5")
+
+    // Limits given the wrong way round are put right, and ones past 0.99 pi are clamped to it.
+    #unsafe revolute_joint_set_limits(joint, 4.0, -4.0)
+    assert(near(#unsafe revolute_joint_get_lower_limit(joint), -0.99 * PI, 0.0001), "the lower limit is ${#unsafe revolute_joint_get_lower_limit(joint)}")
+    assert(near(#unsafe revolute_joint_get_upper_limit(joint), 0.99 * PI, 0.0001), "the upper limit is ${#unsafe revolute_joint_get_upper_limit(joint)}")
+    #unsafe destroy_world(hinge.world)
+}
+
+#alloc fn test_revolute_target_angle_reads_back() {
+    let hinge = #alloc Hinge.build()
+    #unsafe revolute_joint_set_target_angle(hinge.joint, 0.75)
+    assert(#unsafe revolute_joint_get_target_angle(hinge.joint) == 0.75, "the target angle did not read back")
+    #unsafe destroy_world(hinge.world)
+}
