@@ -5,14 +5,26 @@
 // test loaded and owns. A test frees the simulation with `destroy` before its course.
 module darg::tests::sim_scene;
 
+import darg::physics;
 import darg::sim::content;
 import darg::sim::course;
+import darg::sim::frame;
 import darg::sim::sim;
+import darg::sim::solid;
 import darg::sim::tuning;
 import darg::tests::fixtures;
 
 // The proving ground as shipped, loaded into `loaded`, which the test frees.
 fn void load_shipped(course::Course* loaded) => fixtures::read_course(fixtures::shipped_course_texts(), loaded);
+
+// The game's tuning with its vehicle on the start `start`, the one thing of the tuning that names the course.
+fn tuning::Tuning game_tuning_at(String start)
+{
+	tuning::Tuning game = fixtures::read_game_tuning();
+	game.vehicle.start = { .len = start.len };
+	game.vehicle.start.chars[:start.len] = start[..];
+	return game;
+}
 
 // A simulation of `course` under `tuning`, which must build; the test destroys it.
 fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
@@ -21,6 +33,26 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 	content::Refusal refusal;
 	assert(sim::create(tuning, course, &made, &refusal), "the simulation: %s", refusal.message());
 	return made;
+}
+
+// A loose cube of friction 1.0 (the reference tyre of the friction rule), CUBE_HALF to a side's half, at `at`, moving at `velocity`.
+const float CUBE_HALF = 0.1f;
+
+fn physics::BodyId drop_cube(physics::WorldId world, frame::Vec3 at, frame::Vec3 velocity)
+{
+	physics::BodyDef body_def = physics::default_body_def();
+	body_def.body_type = physics::BodyType.DYNAMIC;
+	body_def.position = solid::vec_to_box3d(at);
+	body_def.linear_velocity = solid::vec_to_box3d(velocity);
+	physics::BodyId body = physics::create_body(world, &body_def);
+	physics::BoxHull box = physics::make_box_hull(CUBE_HALF, CUBE_HALF, CUBE_HALF);
+	physics::ShapeDef shape_def = physics::default_shape_def();
+	shape_def.density = 500.0f;
+	shape_def.base_material.friction = 1.0f;
+	shape_def.base_material.restitution = 0.0f;
+	shape_def.filter.category_bits = solid::PROP;
+	physics::create_hull_shape(body, &shape_def, &box.base);
+	return body;
 }
 
 // The refusal of `sim::create` for `tuning` and `course`, which it must give; nothing is left built.

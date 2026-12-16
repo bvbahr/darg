@@ -36,7 +36,7 @@
     },
     "teardown-test": {
       "type": "test",
-      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3" ]
+      "sources": [ "src/tests/teardown/**", "src/tests/physics_step.c3", "src/tests/fixtures.c3", "src/tests/sim_scene.c3" ]
     }
   }
 }

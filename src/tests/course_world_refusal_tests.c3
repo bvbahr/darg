@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// What only a world can check, and the simulation refuses by name: a hull Box3D reduces, a paving that cannot be made,
+// and a start with no ground, the wrong height, a slope or an element in its envelope. Each is a mutation of a fixture
+// course that is first shown to have applied, and each refusal is read for its file, its record and its cause together.
+// A refused course leaves no simulation, no mesh and no change in the course, and a refusal leaves the simulation that
+// is already running as it was.
+module darg::tests::course_world_refusal_tests;
+
+import darg::physics;
+import darg::sim::command;
+import darg::sim::content;
+import darg::sim::course;
+import darg::sim::frame;
+import darg::sim::sim;
+import darg::sim::tuning;
+import darg::tests::fixtures;
+import darg::tests::sim_scene;
+import std::math;
+
+const String START_AT = "\"position\": [0.0, 0.0, -10.0]";
+
+// `texts` read, and the simulation of its start `start` refused with a message holding `mentions`; no mesh is made when
+// `meshes` is zero. What the refusal left is checked: the course as it was loaded.
+fn void refuses(String name, fixtures::CourseTexts texts, String start, String mentions)
+{
+	@pool()
+	{
+		course::Course loaded;
+		defer loaded.free();
+		fixtures::read_course(texts, &loaded);
+		sz elements = loaded.elements.len();
+		float first_height = loaded.elements[0].transform.position.y;
+		tuning::Tuning tuning = sim_scene::game_tuning_at(start);
+		String message = sim_scene::refusal_of(&tuning, &loaded);
+		assert(message.contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, message, mentions);
+		assert(loaded.elements.len() == elements && loaded.elements[0].transform.position.y == first_height, "%s: the refusal changed the course", name);
+	};
+}
+
+fn fixtures::CourseTexts with_start(String position)
+{
+	return fixtures::fixture_course_texts().mutated("ground.json", START_AT, position);
+}
+
+fn void a_start_with_no_ground_is_refused() @test
+{
+	refuses("off the slab", with_start("\"position\": [30.0, 0.0, -10.0]"), "start", "course: ground.json: starts[0] \"start\": no ground below (30, -10)");
+}
+
+fn void a_start_off_the_ground_is_refused() @test
+{
+	refuses("floating", with_start("\"position\": [0.0, 0.5, -10.0]"), "start", "course: ground.json: starts[0] \"start\": the ground at (0, -10) is 0 m, not y 0.5");
+	refuses("buried", with_start("\"position\": [0.0, -0.25, -10.0]"), "start", "the ground at (0, -10) is 0 m, not y -0.25");
+	// A millimetre is within the tolerance and a centimetre is not.
+	fixtures::CourseTexts near = with_start("\"position\": [0.0, 0.001, -10.0]");
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(near, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+	refuses("a centimetre", with_start("\"position\": [0.0, 0.01, -10.0]"), "start", "is 0 m, not y 0.01");
+}
+
+// The ramp's surface, found by asking the world, as a start on it.
+fn void a_start_on_a_slope_is_refused() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	bool found = false;
+	float x = 0.0f;
+	float y = 0.0f;
+	float z = 0.0f;
+	float slope = 0.0f;
+	for (float u = 8.0f; u < 18.0f && !found; u += 0.25f)
+	{
+		for (float v = -3.0f; v < 3.0f && !found; v += 0.25f)
+		{
+			RayResult hit = physics::world_cast_ray_closest(sim.world, { u, course::MAX_EXTENT, v }, { 0.0f, -2.0f * course::MAX_EXTENT, 0.0f }, solid_elements());
+			if (hit.hit && hit.normal.y < 0.99f)
+			{
+				found = true;
+				x = u;
+				y = hit.point.y;
+				z = v;
+				slope = math::rad_to_deg(math::acos(hit.normal.y));
+			}
+		}
+	}
+	assert(found, "the fixture's ramp was not found by a ray");
+	assert(slope > 3.0f, "the ramp slopes %g degrees, under the limit", slope);
+	String position = string::tformat("\"position\": [%.6f, %.6f, %.6f]", x, y, z);
+	refuses("on the ramp", with_start(position), "start", "course: ground.json: starts[0] \"start\": the ground there slopes");
+}
+
+fn QueryFilter solid_elements()
+{
+	QueryFilter filter = physics::default_query_filter();
+	filter.mask_bits = 1;
+	return filter;
+}
+
+// An element beside the start that the vehicle's envelope reaches, though the ray down from the start meets only the slab.
+fn void an_element_in_the_envelope_is_refused() @test
+{
+	String beam = "\"elements\": [\n    { \"id\": \"beam\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [0.5, 1.0, 1.0] }, \"position\": [1.5, 1.0, -10.0] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam);
+	refuses("a beam beside the start", texts, "start", "course: ground.json: starts[0] \"start\": the vehicle envelope overlaps element \"beam\"");
+	// Moved a decimetre out of the envelope's reach (it reaches 1.1 m to the side), the same start is accepted.
+	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam.tconcat("").replace(tmem, "1.5, 1.0", "1.7, 1.0"));
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(clear, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+}
+
+// A start the tuning does not name is refused by the tuning's key, before anything is built.
+fn void a_vehicle_start_the_course_lacks_is_refused() @test
+{
+	refuses("a start the course has no record of", fixtures::fixture_course_texts(), "nowhere", "tuning: vehicle.start \"nowhere\" is not a start of the course");
+}
+
+// A point of a hull that falls inside the others is no corner: the world's hull is not the one that was drawn.
+fn void a_hull_point_that_is_not_a_corner_is_refused() @test
+{
+	String lump = "\"elements\": [\n    { \"id\": \"lump\", \"material\": \"dirt\", \"shape\": { \"kind\": \"hull\", \"points\": [[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.3, 0.0]] }, \"position\": [5.0, 0.0, 5.0] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", lump);
+	refuses("an interior point", texts, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them");
+}
+
+// The paving cannot be made: the refusal is the paving's, and no mesh was made, as none is before every region is paved.
+fn void a_course_that_cannot_be_paved_is_refused_before_any_mesh() @test
+{
+	fixtures::CourseTexts texts = fixtures::ramps_course_texts().mutated("ramps_slabs.json", "\"position\": [6.0, -0.25, 5.0]", "\"position\": [5.0, -0.25, 5.0]");
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(texts, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("west");
+	Meshes meshes;
+	sim::Sim refused;
+	content::Refusal refusal;
+	assert(!sim::create(&tuning, &loaded, &refused, &refusal, { .observe = &count_mesh, .context = &meshes }));
+	assert(refusal.message().contains("overlaps element \"east\" at the height of its top"), "refused with '%s'", refusal.message());
+	assert(meshes.made == 0, "%d meshes were made before the paving was refused", meshes.made);
+}
+
+struct Meshes
+{
+	int made;
+}
+
+fn void count_mesh(void* context, WorldId world, MeshData* mesh)
+{
+	Meshes* meshes = context;
+	meshes.made++;
+}
+
+// A running simulation is not touched by a replacement that is refused.
+fn void a_refused_replacement_keeps_the_running_simulation() @test
+{
+	course::Course good;
+	defer good.free();
+	fixtures::read_course(fixtures::fixture_course_texts(), &good);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim running = sim_scene::make(&tuning, &good);
+	defer running.destroy();
+	for (int i = 0; i < 30; i++) running.step({ .throttle = 1.0f });
+	frame::Vec3 before = running.body.current.position;
+
+	course::Course bad;
+	defer bad.free();
+	fixtures::read_course(with_start("\"position\": [30.0, 0.0, -10.0]"), &bad);
+	String message = sim_scene::refusal_of(&tuning, &bad);
+	assert(message.contains("no ground below"));
+
+	assert(physics::world_is_valid(running.world), "the running world was destroyed");
+	assert(running.body.current.position == before, "the running body moved without a step");
+	running.step({ .throttle = 1.0f });
+	assert(running.body.current.position.z > before.z, "the running simulation no longer steps");
+}
