@@ -100,6 +100,16 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(refusal(&mut arena, "\"step_hz\": 50", "\"step_hz\": 50.5") == "tuning: step_hz must be an integer")
 }
 
+// A rate the stepper's budget cannot carry would never step.
+#alloc fn test_a_step_rate_the_stepper_cannot_carry_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"step_hz\": 50", "\"step_hz\": 7") == "tuning: step_hz must be from 8.0 to 1000.0")
+    let mut allocator = mut arena.allocator()
+    let text   = VALID.replace(&mut allocator, "\"step_hz\": 50", "\"step_hz\": 8")
+    let values = Tuning.parse(&mut allocator, text) orelse err { panic("${err}") }
+    assert(values.step_hz == STEP_HZ_LEAST)
+}
+
 #alloc fn test_out_of_range_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let message = refusal(&mut arena, "\"stick_deadzone\": 0.25", "\"stick_deadzone\": 1.0")

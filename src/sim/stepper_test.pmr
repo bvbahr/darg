@@ -1,3 +1,5 @@
+import "content/tuning"
+
 fn test_a_frame_shorter_than_a_step_runs_none_and_keeps_the_time() {
     let mut stepper = Stepper.at(50)
     assert(mut stepper.advance(0.01) == 0)
@@ -23,10 +25,16 @@ fn test_the_budget_is_eight_sixtieths_of_a_second_at_any_rate() {
     assert(budget(240) == 32)
 }
 
+// The slowest rate the tuning accepts is the slowest the budget carries.
+fn test_the_least_step_rate_the_tuning_accepts_has_a_budget_of_a_step() {
+    assert(budget(tuning::STEP_HZ_LEAST) >= 1)
+    assert(budget(tuning::STEP_HZ_LEAST - 1) == 0)
+}
+
 fn test_a_stall_is_capped_and_its_time_dropped() {
     let mut stepper = Stepper.at(60)
     assert(mut stepper.advance(10.0) == 8)
-    assert(abs(stepper.remainder()) < 1.0e-9)
+    assert(stepper.remainder() == 0.0)
 }
 
 fn test_the_same_frames_always_give_the_same_steps() {
@@ -37,15 +45,18 @@ fn test_the_same_frames_always_give_the_same_steps() {
     }
 }
 
-// A frame of 144 Hz under 240 Hz steps is 5/3 of a step, so a count of whole steps over frames not divisible by three
-// is floor(5n / 3). The frames are the clock's 1 / 144 s, summed in f64, which meets every boundary within the slack.
-let FRAME_144 = 1.0 / 144.0
+// ---- an exact scripted clock ------------------------------------------------------------------------------------------------
 
+// A clock of 240 x 144 ticks a second: a 144 Hz frame is 240 ticks, a 240 Hz step 144, so the counts are integers all the way.
+let TICK_HZ_FOR_144 = 240 * 144
+let FRAME_144       = 240
+
+// The steps run after `frames` frames of 144 Hz, one frame at a time.
 fn steps_after(frames: int) -> int {
-    let mut stepper = Stepper.at(240)
+    let mut stepper = Stepper.on(240, TICK_HZ_FOR_144)
     let mut total   = 0
     for _ in 0..frames {
-        set total += mut stepper.advance(FRAME_144)
+        set total += mut stepper.advance_ticks(FRAME_144)
     }
     return total
 }
@@ -58,13 +69,31 @@ fn test_whole_steps_over_144_hz_frames_are_the_floor_of_five_thirds_each() {
     assert(steps_after(1000) == 1666)
 }
 
-fn test_the_remainder_after_144_hz_frames_is_the_fraction_of_a_step_left() {
-    let mut stepper = Stepper.at(240)
-    for _ in 0..1000 {
-        let _ = mut stepper.advance(FRAME_144)
+// The integer oracle: after n frames of 240 ticks the whole steps are floor(240 n / 144), at every n and none lost to a
+// rounding, and the time carried is the ticks left over, from nothing to under one step.
+fn test_the_steps_after_every_count_of_frames_are_the_integer_floor() {
+    let mut stepper = Stepper.on(240, TICK_HZ_FOR_144)
+    let mut total   = 0
+    for n in 1..2001 {
+        set total += mut stepper.advance_ticks(FRAME_144)
+        assert(total == (FRAME_144 * n) / 144, "after ${n} frames")
+        assert(stepper.remainder() >= 0.0 and (stepper.remainder() < 1.0 / 240.0), "after ${n} frames")
     }
-    // 5000 / 3 steps are 1666 and two thirds of a step.
-    assert(abs(stepper.alpha() - 2.0 / 3.0) < 1.0e-6)
+}
+
+// A tenth of a step to the tick: just short of a step runs none, a step's last tick runs it, one tick past keeps the tick.
+fn test_a_frame_just_below_at_and_above_a_step_boundary() {
+    let ticks_hz = 2400
+    let mut below = Stepper.on(240, ticks_hz)
+    assert(mut below.advance_ticks(9) == 0)
+    assert(below.remainder() > 0.0 and (below.remainder() < 1.0 / 240.0))
+    assert(mut below.advance_ticks(1) == 1)
+    assert(below.remainder() == 0.0)
+    let mut above = Stepper.on(240, ticks_hz)
+    assert(mut above.advance_ticks(11) == 1)
+    assert(abs(above.remainder() - (1.0 / 2400.0)) < 1.0e-12)
+    assert(mut above.advance_ticks(9) == 1)
+    assert(above.remainder() == 0.0)
 }
 
 fn test_a_hundred_millisecond_frame_runs_twenty_four_steps_at_240_hz() {
@@ -75,18 +104,21 @@ fn test_a_hundred_millisecond_frame_runs_twenty_four_steps_at_240_hz() {
 fn test_a_stall_runs_the_budget_and_keeps_under_one_step() {
     let mut stepper = Stepper.at(240)
     assert(mut stepper.advance(0.15) == 32)
-    assert(stepper.remainder() >= -1.0e-9)
-    assert(stepper.remainder() < 1.0 / 240.0)
+    assert(stepper.remainder() >= 0.0 and (stepper.remainder() < 1.0 / 240.0))
 }
 
-// What a stall does not run, it does not owe: the frame after it starts from under one step.
-fn test_the_frame_after_a_stall_owes_nothing_of_it() {
-    let mut stepper = Stepper.at(240)
-    let _ = mut stepper.advance(10.0)
-    assert(mut stepper.advance(1.0 / 240.0) <= 2)
+// A stall of thirty-six steps and a half runs the budget's 32, drops the four whole steps it could not, and keeps the half,
+// which the next half step makes one.
+fn test_a_stall_of_a_part_of_a_step_over_keeps_the_part() {
+    let mut stepper = Stepper.on(240, 480)
+    assert(mut stepper.advance_ticks(73) == 32)
+    assert(abs(stepper.alpha() - 0.5) < 1.0e-6)
+    assert(mut stepper.advance_ticks(1) == 1)
+    assert(stepper.remainder() == 0.0)
 }
 
-// The accumulation of a real clock's frames is the sum of them less the steps run, to the f64 sums' rounding.
+// The accumulation of the real clock's frames, each rounded to a nanosecond: the sum of the frames less the steps run
+// is what is carried, to within a nanosecond a frame.
 fn test_the_accumulation_keeps_every_frames_time_within_a_nanosecond() {
     let mut stepper = Stepper.at(240)
     let mut run     = 0
@@ -96,7 +128,7 @@ fn test_the_accumulation_keeps_every_frames_time_within_a_nanosecond() {
         let frame = frames[i % 7]
         set elapsed += frame
         set run     += mut stepper.advance(frame)
-        let owed = elapsed - f64(run) / 240.0
-        assert(abs(owed - stepper.remainder()) < 1.0e-9, "frame ${i}")
+        let owed = elapsed - (f64(run) / 240.0)
+        assert(abs(owed - stepper.remainder()) < 1.0e-9 * f64(i + 1), "frame ${i}")
     }
 }

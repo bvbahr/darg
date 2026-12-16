@@ -70,3 +70,4 @@ TODO
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 step rate shipped at 240/8; stepper budget 8/60 s; 858 tests pass
+- 2026-12-16 review fixes 3, 4, 8: stepper counts integer clock ticks (no slack, remainders never negative), tuning refuses step_hz under 8, exact-clock tests with a 36.5-step stall
