@@ -1,7 +1,6 @@
 ---
 phase: execute
 parent: U-CYOKJ7DQOPD7RTFN
-awaiting: owner
 owner:
   - BR
   - claude
@@ -53,16 +52,7 @@ For S5b. W's landings were all level, four wheels at once. Drop the 4x4 rolled a
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Awaiting the owner's answers to DESIGN.md's "For the owner" questions:
-1. the hill hold;
-2. J1's landing;
-3. w2's acceptance.
-
-The design is approved. Implementation waits for these answers and for S5a's merge. Then:
-- PLAN steps 1 to 5 (helpers, R9, kerbs and bumps, landings, trips) need no S5a code.
-- Steps 6 to 13 follow S5a's merge.
+Fold the owner's answers into DESIGN.md and PLAN.md (hill hold by pedal, J1 on the down ramp, w2 accepted and recorded, fast kerbs recorded only, unpinned); code waits for S5a's merge
 
 ## Evidence
 Measured with throwaway probes at 240 Hz × 8 on the 4x4, since removed. Scratch outputs are in /scratch/agent2/darg/U-UDMA444MQHUP43DM/ (probe1.txt, probe2.txt; probe3.txt to probe5.txt for the review rounds).
@@ -147,3 +137,4 @@ Note: a "right in place" recovery is not needed; the reset is the recovery.
 - 2026-12-16 revised after the second review: R8 on S5a's inhibit contract with matched runs; R10's feasibility measured and its request semantics set; R2's hang and wall contact; w2 pinned in R9; R1's bounds valid for S5a's drive; trip brackets; executable mutations
 - 2026-12-16 revised after the third review: R10.2's low range held to progress, R10.3's interval, R10.4 and the frame-loop edge carry; the air's inhibit kept apart from S5a's; R8.4's demand from the held state; mutations that kill their gates; learnings corrected
 - 2026-12-16 design approved; awaiting the owner's three answers and S5a's merge
+- 2026-12-16 owner (s5-decisions sheet): b-hill-hold pedal-holds (the pedal holds at a standstill; reverse needs it released and pressed again; owner: with manual gearing later, R will select reverse); b-j1 down-ramp; b-w2 accept for S5b, a later slice fixes it; b-fast-kerbs record the fast kerb strikes, do not require them and do not pin them by a test yet
