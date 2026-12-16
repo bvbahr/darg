@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CYOKJ7DQOPD7RTFN
 owner:
   - claude
@@ -34,7 +34,7 @@ Joined, not refused: the join is exact (a vertical face of the region's thicknes
 
 
 ## Next
-Draft PR open for review; the unit closes at finalize after the merge.
+Close the unit and log it on the milestone; PR #9 merges after.
 
 ## Evidence
 - Drop of a wheel at 14 m/s from the lanes fixture's dry lane onto the lane kicker's toe (a 2 m wide kicker on a 4 m lane): 5.49 mm before, 0.55 mm after (bound 3 mm).
@@ -54,13 +54,17 @@ Draft PR open for review; the unit closes at finalize after the merge.
 - Mutations: the chain check always true (the unwelded corners are accepted); the touch margin back to an overlap allowance (the four touch refusals are accepted).
 - Fifth re-review fixes: the loader refuses a profile with any two outline points (every pair) closer than 1 mm, ten times paving's 0.1 mm weld, which would merge them and fold an edge; and `pave` checks every region it builds (`closed`: each triangle edge crossed once each way, which also rules out three triangles on an edge) and refuses the course by name, "paved region of ... does not close", instead of returning a broken mesh.
 - Mutations: the loader's minimum off, so the net alone refuses astra's profile (got: paved region of "west" does not close); then the net off too (the profile is accepted and the mesh is open at vertex 23). `closed` itself is asserted on a region as built, with a triangle twice and with a triangle missing.
+- Sixth re-review approved; its nit: `closed` rejects a triangle with a vertex twice (a self-edge is crossed once each way). Mutation: the guard removed (a one-triangle region (0, 0, 1) is accepted as closed). `mise run test`: 1494 ok, 0 failed.
 
 ## Harvest
-- [ ] learning: a profile joined to a region is a closed solid whose toe face is internal, so the slab's wall under the toe is dropped and the ring's edge vertices are cut at the toe's corners; a fan from the face's centre keeps cut edges free of degenerate triangles; contacts are found from the outline's vertices, since a segment's height order misses a descent's wall and a pointed toe
-- [ ] backlog: a profile bridging a region and a lone slab, or two regions, or two touching profiles, or touching a slab of its region anywhere but its toe (face, line or point), or standing on slabs whose corners at the toe do not weld, is refused at load; joining them into one region or one solid would lift the refusals
-- [ ] backlog: snap course vertices to a fixed grid at load so region welding needs no tolerance
+- [x] decision (D-7RFQ2PGYNX7YMBXQ, noted on D-PZVM2FTP3H7WUILL): a joined profile's toe runs on the slabs' own wall edges, other contact is refused, and every built region is checked closed
+- [x] learning (L-45DFOMYVEHET7H7S, noted on L-CRXBWJ2RTU4MWJEA): tolerance welding failed five review rounds, construction plus a closure check held
+- [x] learning: a profile joined to a region is a closed solid whose toe face is internal, so the slab's wall under the toe is dropped and the ring's edge vertices are cut at the toe's corners; a fan from the face's centre keeps cut edges free of degenerate triangles; contacts are found from the outline's vertices, since a segment's height order misses a descent's wall and a pointed toe
+- [x] backlog (B-RSUB5NUEFPE6MT23): a profile bridging a region and a lone slab, or two regions, or two touching profiles, or touching a slab of its region anywhere but its toe (face, line or point), or standing on slabs whose corners at the toe do not weld, is refused at load; joining them into one region or one solid would lift the refusals
+- [x] backlog (B-PPGYUJYCLSZDUCAZ): snap course vertices to a fixed grid at load so region welding needs no tolerance
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 profiles flush against a region's edge are built into its mesh; refused where they meet it otherwise
+- 2026-12-16 phase execute → finalize
