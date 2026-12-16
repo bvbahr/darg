@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - agent (Sonnet coder)
@@ -37,8 +38,7 @@ TODO: the need or problem, and who has it.
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Waits on the owner's call on drive-calls/pomar-reuse-samples (samples-route): reuse 6.3.0 cannot leave a path inside an included submodule out of lint (REUSE.toml keys are path, precedence, copyright and licence only; the repo's git ignores are not read inside a submodule; lint has no ignore option), so criterion 1 cannot be met as written.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -50,7 +50,9 @@ TODO: the need or problem, and who has it.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: reuse 6.3.0 with --include-submodules covers the whole submodule: REUSE.toml has no exclude key, the superproject's .gitignore is not applied inside a submodule, and lint has no ignore option
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 coder found no exclusion mechanism in reuse 6.3.0 (read in its installed source, confirmed by the lead); no change made; asked the owner
