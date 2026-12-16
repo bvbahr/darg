@@ -2,7 +2,7 @@
 created: 2026-12-16
 ---
 
-# B-4WMYI3X7UASWV2CZ Before publishing: choose darg's licence, and check the skelly-assets CC-BY-NC-SA terms
+# B-5CH27PXD6MLYRGBK At milestone 1's close, the owner decides which structural decisions, if any, become cornerstones
 
 ## Why
 TODO: the need or problem, and who has it.

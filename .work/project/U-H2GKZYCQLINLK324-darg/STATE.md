@@ -41,3 +41,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 Owner: no cornerstones until milestone 1 is complete (B-5CH27PXD6MLYRGBK). Remote is the public GitHub repo; CI checks every pull request.

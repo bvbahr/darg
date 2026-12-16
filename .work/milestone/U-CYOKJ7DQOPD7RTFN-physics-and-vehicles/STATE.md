@@ -24,7 +24,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Plan the milestone's slices with the owner. The likely first ones are a pinned Goose toolchain with a window and a fixed-step loop; importing the classic 4x4 from a pinned skelly-assets release; the proving ground; and a wheel-joint car driven by keyboard and gamepad through the input boundary.
+Plan the milestone's slices with the owner. The likely first ones are a pinned Goose toolchain with a window, a fixed-step loop and the first GitHub Actions job on pull requests; importing the classic 4x4 from a pinned skelly-assets release; the proving ground; and a wheel-joint car driven by keyboard and gamepad through the input boundary.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
