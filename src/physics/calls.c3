@@ -8,7 +8,7 @@
 //
 // Not bound, on purpose: the contact filter and pre-solve callbacks (D-PV3AU6XJN4FGTJT5), which are
 // b3World_SetCustomFilterCallback and b3World_SetPreSolveCallback; Box3D's own task system is used, so no task
-// callbacks either. Contact data joins this file with the slice that first calls it.
+// callbacks either. Contact data is bound for what a wheel presses on the ground with, and nothing further of it.
 //
 // A function declared here is also named, by its C symbol, in the audited list of toolchain/sim-boundary.json: the
 // simulation may import this module, so the list is what keeps a clock, a file or a thread from it, and a declaration
@@ -160,3 +160,11 @@ extern fn void wheel_joint_set_target_steering_angle(JointId joint, float radian
 extern fn float wheel_joint_get_target_steering_angle(JointId joint) @cname("b3WheelJoint_GetTargetSteeringAngle");
 extern fn float wheel_joint_get_steering_angle(JointId joint) @cname("b3WheelJoint_GetSteeringAngle");
 extern fn float wheel_joint_get_steering_torque(JointId joint) @cname("b3WheelJoint_GetSteeringTorque");
+
+// ---- contacts ----
+
+// How many touching contacts the body may have, which sizes the array of get_contact_data.
+extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactCapacity");
+// Fills up to `capacity` of `contact_data` with the body's touching contacts and returns how many it filled; the manifolds each
+// holds are Box3D's own (see ContactData).
+extern fn CInt body_get_contact_data(BodyId body, ContactData* contact_data, CInt capacity) @cname("b3Body_GetContactData");

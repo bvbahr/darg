@@ -402,6 +402,62 @@ alias CastResultFn = fn float(ShapeId shape, Pos point, Vec3 normal, float fract
 // Called by an overlap query for each shape found, with the context it was given; false ends the query.
 alias OverlapResultFn = fn bool(ShapeId shape, void* context);
 
+// ---- contacts ----
+
+// The most points a manifold holds (B3_MAX_MANIFOLD_POINTS, which Box3D reports and the layout test holds this to).
+const int MAX_MANIFOLD_POINTS = 4;
+
+struct ContactId
+{
+	int index1;
+	ushort world0;
+	short padding;
+	uint generation;
+}
+
+// One point of a contact, speculative ones included: Box3D keeps a point that is not yet touching, which is told by a
+// separation above zero and no impulse.
+struct ManifoldPoint
+{
+	// Relative to each body's centre of mass, in the world's axes.
+	Vec3 anchor_a;
+	Vec3 anchor_b;
+	// Negative when the shapes overlap.
+	float separation;
+	float base_separation;
+	// The impulse of the solver's last sub-step along the normal: a force once divided by the sub-step's length.
+	float normal_impulse;
+	// The impulse over the whole step, the relax pass included, so it is no force: it tells that a point pressed at all.
+	float total_normal_impulse;
+	float normal_velocity;
+	uint feature_id;
+	int triangle_index;
+	bool persisted;
+}
+
+// The contact of two shapes, one point set for each piece of a mesh they meet.
+struct Manifold
+{
+	ManifoldPoint[MAX_MANIFOLD_POINTS] points;
+	// Unit, in the world's axes, from shape A to shape B.
+	Vec3 normal;
+	float twist_impulse;
+	Vec3 friction_impulse;
+	Vec3 rolling_impulse;
+	int point_count;
+}
+
+// What a body's touching contacts hold. The manifolds are Box3D's own and stay valid only until the world is next
+// stepped or changed: read them at once, never keep the pointer.
+struct ContactData
+{
+	ContactId contact_id;
+	ShapeId shape_id_a;
+	ShapeId shape_id_b;
+	Manifold* manifolds;
+	int manifold_count;
+}
+
 // ---- memory ----
 
 // Box3D's allocation and free functions: `size` is a byte count and `alignment` a power of two.
