@@ -51,3 +51,43 @@ extern rt_panic                # dies with a message
 extern rt_w_bytes              # writes text into a buffer or to standard output or error
 extern rt_w_f64
 extern rt_w_hex
+
+# What pomar's own code generator emits that no std module declares: calls to the runtime for memory, strings,
+# parsing and the test harness, read in the pinned pomar's rt/rt.c to give the simulation nothing from a
+# device, a clock or a file; text written into a buffer by the formatter. The backstop in tools/check-imports holds the C pomar makes of the simulation to
+# this list, the externs above and the physics list: a foreign function in it that none names is refused.
+emitted rt_alloc_in
+emitted rt_deep_copy_in
+emitted rt_free_in
+emitted rt_grow_in
+emitted rt_lib_init
+emitted rt_out_end
+emitted rt_panic_begin
+emitted rt_map_find
+emitted rt_map_insert_in
+emitted rt_map_new_in
+emitted rt_parse_float
+emitted rt_parse_int
+emitted rt_record_pointer_store
+emitted rt_str_cmp
+emitted rt_str_eq
+emitted rt_str_find
+emitted rt_w_bool
+emitted rt_w_cap
+emitted rt_w_f32
+emitted rt_w_i64
+emitted rt_w_quoted
+emitted rt_w_u64
+# libm's pure functions, which std/math and std/math32 lower to.
+emitted cosf
+emitted sinf
+emitted sqrtf
+emitted tanf
+emitted pow
+emitted round
+emitted acosf
+emitted atan2f
+emitted ceil
+emitted floor
+emitted log
+emitted atan2

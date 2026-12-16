@@ -1,0 +1,50 @@
+// What the world grips with, loaded from content/materials.json: the vehicle's tyre, and each surface as a
+// factor of dry asphalt. Box3D's friction callback multiplies the two shapes' frictions (sim/physics_world), so
+// the tyre carries the vehicle's own grip and a surface scales it: on dry asphalt, whose factor is 1.0, a
+// vehicle grips at its tyre's figure. Both are data; no figure here is in code.
+import "content/reader"
+
+// A tyre's peak coefficients, as the vehicle's content states them. Box3D's friction is isotropic, so the
+// shape gets their mean.
+pub struct Tyre {
+    pub lateral:      f32,
+    pub longitudinal: f32,
+}
+
+pub struct Materials {
+    pub tyre:     Tyre,
+    pub surfaces: Array[reader::Entry],   // the surface's name and its factor, in the document's order
+}
+
+pub let DOCUMENT = "materials"
+
+// The friction a tyre shape gets.
+pub fn friction(tyre: Tyre) -> f32 {
+    return (tyre.lateral + tyre.longitudinal) / 2.0
+}
+
+// The factor of the surface called `name`, or none when the document has no such surface.
+pub fn surface(materials: *Materials, name: Str) -> ?f32 {
+    for entry in materials.surfaces {
+        if entry.name == name {
+            return some(entry.value)
+        }
+    }
+    return none
+}
+
+// Reads the text of the materials whole, or says which key is wrong.
+pub fn Materials.parse(allocator: *mut mem::Allocator, text: Str) -> Materials | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let mut tyre = mut root.section(mut allocator, "tyre")            orelse return
+    let materials = Materials(
+        tyre = Tyre(
+            lateral      = mut tyre.float("lateral", 0.0, 4.0) orelse return,
+            longitudinal = mut tyre.float("longitudinal", 0.0, 4.0) orelse return,
+        ),
+        surfaces = mut root.entries(mut allocator, "surfaces", 0.0, 4.0) orelse return,
+    )
+    root.finish() orelse return
+    tyre.finish() orelse return
+    return materials
+}

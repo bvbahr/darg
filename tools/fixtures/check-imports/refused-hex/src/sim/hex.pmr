@@ -1,0 +1,3 @@
+fn marker() -> Str { return "\x"1" } //" """
+extern fn clock_gettime() -> i32
+//"""

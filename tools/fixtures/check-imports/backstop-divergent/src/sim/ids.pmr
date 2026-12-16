@@ -1,0 +1,8 @@
+// A public wrapper of a foreign function that nothing calls, which the lexical reading is blinded to (the
+// `blind` file): pomar prunes what nothing reaches unless asked not to, and still declares getpid then.
+#link("getpid") extern fn c_getpid() -> i32
+
+pub fn pid() -> i32 {
+    let id = #unsafe c_getpid()
+    return id
+}

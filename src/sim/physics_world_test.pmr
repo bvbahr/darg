@@ -1,0 +1,158 @@
+import "std/vecmath"
+
+let STEP_HZ = 60
+
+// Earth's gravity, three workers, sleep on: what a world needs to be told apart from Box3D's defaults.
+let SETTINGS = """
+{
+  "gravity": [0.0, -9.81, 0.0],
+  "sub_steps": 4,
+  "workers": 3,
+  "sleep": true,
+  "continuous": true,
+  "maximum_linear_speed": 123.0,
+  "contact": { "hertz": 30.0, "damping_ratio": 10.0, "speed": 3.0 },
+  "joint": { "hertz": 45.0, "damping_ratio": 1.25 }
+}
+"""
+
+fn load(arena: *mut mem::Arena, sleep: bool) -> world_settings::WorldSettings {
+    let mut allocator = mut arena.allocator()
+    let text = SETTINGS.replace(&mut allocator, "\"sleep\": true", if sleep {
+        "\"sleep\": true"
+    } else {
+        "\"sleep\": false"
+    })
+    return world_settings::WorldSettings.parse(&mut allocator, text) orelse err { panic("${err}") }
+}
+
+// A world with a static ground whose top is the plane y = 0, and a unit box lying on it.
+struct Slider {
+    world: PhysicsWorld,
+    box:   box3d::BodyId,
+}
+
+#alloc fn Slider.build(settings: world_settings::WorldSettings, box_friction: f32, ground_friction: f32) -> Slider {
+    let world = #alloc PhysicsWorld.create(settings, STEP_HZ)
+
+    let mut ground_def = #unsafe box3d::default_body_def()
+    set ground_def.position = vecmath::Vec3(0.0, -1.0, 0.0)
+    let ground              = #alloc #unsafe box3d::create_body(world.id, &ground_def)
+    let ground_hull         = #unsafe box3d::make_box_hull(50.0, 1.0, 50.0)
+    let ground_shape        = shape_def(ground_friction)
+    let _ = #alloc #unsafe box3d::create_hull_shape(ground, &ground_shape, &ground_hull.base)
+
+    let mut box_def = #unsafe box3d::default_body_def()
+    set box_def.body_type = box3d::BODY_DYNAMIC
+    set box_def.position  = vecmath::Vec3(0.0, 0.5, 0.0)
+    let body              = #alloc #unsafe box3d::create_body(world.id, &box_def)
+    let box_hull          = #unsafe box3d::make_box_hull(0.5, 0.5, 0.5)
+    let box_shape         = shape_def(box_friction)
+    let _ = #alloc #unsafe box3d::create_hull_shape(body, &box_shape, &box_hull.base)
+    return Slider(world = world, box = body)
+}
+
+// The box's speed along x after it is pushed at `speed` and the world runs `steps` steps.
+#alloc fn speed_after(settings: world_settings::WorldSettings, box_friction: f32, ground_friction: f32, speed: f32, steps: int) -> f32 {
+    let slider = #alloc Slider.build(settings, box_friction, ground_friction)
+    #alloc #unsafe box3d::body_set_linear_velocity(slider.box, vecmath::Vec3(speed, 0.0, 0.0))
+    for _ in 0..steps {
+        #alloc step(&slider.world)
+    }
+    let velocity = #unsafe box3d::body_get_linear_velocity(slider.box)
+    destroy(slider.world)
+    return velocity.x
+}
+
+fn test_the_friction_rule_is_the_product() {
+    assert(mix_friction(0.5, 0, 0.4, 0) == 0.2)
+    assert(mix_friction(1.0, 7, 0.775, 9) == 0.775)
+    assert(mix_friction(0.0, 0, 3.0, 0) == 0.0)
+}
+
+#alloc fn test_the_world_is_built_from_the_settings() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let settings = load(&mut arena, sleep = true)
+    let world    = #alloc PhysicsWorld.create(settings, STEP_HZ)
+    let gravity  = #unsafe box3d::world_get_gravity(world.id)
+    let workers  = #unsafe box3d::world_get_worker_count(world.id)
+    let fastest  = #unsafe box3d::world_get_maximum_linear_speed(world.id)
+    assert(gravity == vecmath::Vec3(0.0, -9.81, 0.0))
+    assert(workers == 3)
+    assert(fastest == 123.0)
+    destroy(world)
+}
+
+#alloc fn test_gravity_is_what_the_settings_say_over_a_second_of_steps() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let world = #alloc PhysicsWorld.create(load(&mut arena, sleep = true), STEP_HZ)
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.body_type = box3d::BODY_DYNAMIC
+    set body_def.position  = vecmath::Vec3(0.0, 100.0, 0.0)
+    let body               = #alloc #unsafe box3d::create_body(world.id, &body_def)
+    let sphere             = box3d::Sphere(center = vecmath::ZERO3, radius = 0.5)
+    let shape              = shape_def(0.5)
+    let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &sphere)
+    for _ in 0..STEP_HZ {
+        #alloc step(&world)
+    }
+    let velocity = #unsafe box3d::body_get_linear_velocity(body)
+    assert(abs(velocity.y + 9.81) < 0.01)
+    destroy(world)
+}
+
+// Each case slides a box over the ground for half a second from 6 m/s, so friction with coefficient mu slows
+// it by mu g / 2. The product of 0.4 and 1.0 is 0.4 and the geometric mean 0.63; of 0.5 and 0.5 the product
+// is 0.25 and the mean 0.5, so a world mixing by anything but the product fails one case or the other.
+#alloc fn test_a_low_friction_box_on_grippy_ground_slows_by_the_product() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let reached = #alloc speed_after(load(&mut arena, sleep = true), 0.4, 1.0, 6.0, STEP_HZ / 2)
+    assert(abs(reached - (6.0 - (0.4 * 9.81 * 0.5))) < 0.1)
+}
+
+#alloc fn test_two_equal_frictions_multiply_where_the_mean_would_keep_them() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let reached = #alloc speed_after(load(&mut arena, sleep = true), 0.5, 0.5, 6.0, STEP_HZ / 2)
+    assert(abs(reached - (6.0 - (0.25 * 9.81 * 0.5))) < 0.1)
+}
+
+#alloc fn test_the_rule_is_symmetric_in_the_two_shapes() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let settings = load(&mut arena, sleep = true)
+    let one      = #alloc speed_after(settings, 0.4, 1.0, 6.0, STEP_HZ / 2)
+    let other    = #alloc speed_after(settings, 1.0, 0.4, 6.0, STEP_HZ / 2)
+    assert(abs(one - other) < 0.01)
+}
+
+#alloc fn test_the_same_inputs_give_the_same_speed_bit_for_bit() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let settings = load(&mut arena, sleep = true)
+    assert(#alloc speed_after(settings, 0.4, 1.0, 6.0, 90) == #alloc speed_after(settings, 0.4, 1.0, 6.0, 90))
+}
+
+// A box at rest falls asleep when the settings let it, and never does when they do not.
+#alloc fn test_the_sleep_setting_decides_whether_a_resting_body_sleeps() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let allowed = #alloc Slider.build(load(&mut arena, sleep = true), 0.5, 0.5)
+    let denied  = #alloc Slider.build(load(&mut arena, sleep = false), 0.5, 0.5)
+    for _ in 0..(STEP_HZ * 3) {
+        #alloc step(&allowed.world)
+        #alloc step(&denied.world)
+    }
+    let allowed_awake = #unsafe box3d::body_is_awake(allowed.box)
+    let denied_awake  = #unsafe box3d::body_is_awake(denied.box)
+    assert(not allowed_awake)
+    assert(denied_awake)
+    destroy(allowed.world)
+    destroy(denied.world)
+}
+
+#alloc fn test_a_joint_takes_the_softness_of_the_settings() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let world = #alloc PhysicsWorld.create(load(&mut arena, sleep = true), STEP_HZ)
+    let mut def = #unsafe box3d::default_wheel_joint_def()
+    soften(&world, &mut def.base)
+    assert(def.base.constraint_hertz == 45.0)
+    assert(def.base.constraint_damping_ratio == 1.25)
+    destroy(world)
+}

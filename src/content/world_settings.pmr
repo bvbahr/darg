@@ -1,0 +1,67 @@
+// How a physics world is built, loaded from content/world_settings.json: the values Box3D takes at creation,
+// plus the constraint softness each joint gets. Plain numbers, so the content loads and is tested with no
+// physics library; sim/physics_world turns them into a world. The step rate is the tuning's, beside this.
+import "std/vecmath"
+import "content/reader"
+
+pub struct Contact {
+    pub hertz:         f32,   // stiffness of a contact, as a spring's frequency
+    pub damping_ratio: f32,
+    pub speed:         f32,   // m/s, the most a contact pushes two bodies apart at
+}
+
+pub struct Joint {
+    pub hertz:         f32,   // the same for a joint's constraint
+    pub damping_ratio: f32,
+}
+
+pub struct WorldSettings {
+    pub gravity:              vecmath::Vec3,   // m/s2
+    pub sub_steps:            int,             // solver sub-steps in one step
+    pub workers:              int,             // Box3D's worker threads; 1 runs the step on the calling thread
+    pub sleep:                bool,
+    pub continuous:           bool,            // continuous collision, against fast bodies tunnelling
+    pub maximum_linear_speed: f32,             // m/s
+    pub contact:              Contact,
+    pub joint:                Joint,
+}
+
+pub let DOCUMENT = "world_settings"
+
+// Box3D clamps a world's worker count to B3_MAX_WORKERS, 32, without telling: a count above it would leave the
+// settings saying one thing and the world doing another.
+pub let MOST_WORKERS = 32
+
+// Reads the text of the world settings whole, or says which key is wrong.
+pub fn WorldSettings.parse(allocator: *mut mem::Allocator, text: Str) -> WorldSettings | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text)    orelse return
+    let gravity    = mut root.vec3("gravity", -100.0, 100.0)             orelse return
+    let sub_steps  = mut root.integer("sub_steps", 1, 32)                orelse return
+    let workers    = mut root.integer("workers", 1, MOST_WORKERS)        orelse return
+    let sleep      = mut root.flag("sleep")                              orelse return
+    let continuous = mut root.flag("continuous")                         orelse return
+    let fastest    = mut root.float("maximum_linear_speed", 1.0, 1000.0) orelse return
+    let mut contact = mut root.section(mut allocator, "contact")         orelse return
+    let mut joint   = mut root.section(mut allocator, "joint")           orelse return
+    let settings = WorldSettings(
+        gravity              = gravity,
+        sub_steps            = sub_steps,
+        workers              = workers,
+        sleep                = sleep,
+        continuous           = continuous,
+        maximum_linear_speed = fastest,
+        contact              = Contact(
+            hertz         = mut contact.float("hertz", 1.0, 240.0) orelse return,
+            damping_ratio = mut contact.float("damping_ratio", 0.0, 100.0) orelse return,
+            speed         = mut contact.float("speed", 0.0, 100.0) orelse return,
+        ),
+        joint = Joint(
+            hertz         = mut joint.float("hertz", 1.0, 240.0) orelse return,
+            damping_ratio = mut joint.float("damping_ratio", 0.0, 100.0) orelse return,
+        ),
+    )
+    root.finish()    orelse return
+    contact.finish() orelse return
+    joint.finish()   orelse return
+    return settings
+}
