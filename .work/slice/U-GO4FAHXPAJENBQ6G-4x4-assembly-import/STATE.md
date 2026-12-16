@@ -30,7 +30,7 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Next PR of S2 (after this one merges): the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4, and the render extension that draws it. The Box3D mass hand-off is a later PR, after B's binding.
+This PR (branch pomar-s2-render): the render extension, then the 4x4 drawn at a static pose in the stage from its placements, read through the fetched pack. In parallel, another PR: the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4. The Box3D mass hand-off is a later PR, after B's binding.
 
 Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (no derivative of the CC-BY-NC-SA assets is committed, so the owner says what the golden may hold), and whether the temporary unpack stays until B lands.
 
@@ -39,6 +39,9 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - Criterion 1: toolchain/vehicle-sources.json pins the four files; tools/fetch-vehicle fetches them through tools/fetch (digest-verified, keyed by digest under DARG_BUILD/downloads; pomar's own bootstrap uses the same fetch now). src/content/sources_test.pmr: a release.json whose repository, tag, commit, manifest digest or pack digest differs is refused with the field named, and a missing pack entry too; src/assets/pack_test.pmr checks the real pinned release.json agrees.
 - Criterion 2, reader half: src/content/glb_test.pmr, one test per refusal on DESIGN's list (container, chunks, buffers, nodes, primitives, accessors, materials, numbers); all 56 models of classic_4x4 parse in pack_test. The tar reader is not in this PR.
 - Criterion 4: Vehicle (src/content/vehicle.pmr) reads engine, gearbox, transfer case, axles, tyre and wheels from the pinned vehicles.json; the wheel radius, 0.375 m, comes from the export's sidecar; pack_test asserts the real values; content/vehicle_tuning.json holds skelly's code-only constants, each group citing file and constant.
+
+Render PR (branch pomar-s2-render):
+- Criterion 5, contract half: src/render takes a frame as a DrawList of mesh, transform and Colour; Colour is linear RGBA made from sRGB content (exact sRGB decode) or glTF's linear factors, encoded to sRGB in the shader. colour_test: decode, encode round trip, linear pass-through, translucency. transform_test: a mirror turns the winding over and two turn it back, a mirrored triangle runs clockwise on the screen as winding() says, normals stay square through an uneven scale and point out of a mirrored face. draw_list_test: opaque draws keep their order before translucent ones, which go farthest first by their centres (behind the camera last). Indexed meshes (Mesh.upload_indexed) and a front face per draw from the transform's determinant; blending on for the translucent tail with depth writes off.
 
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder
@@ -72,3 +75,4 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - 2026-12-16 review (astra) 3+4: GLB reader checks chunk/accessor alignment, BIN padding, asset.version 2.x, one mesh, one scene root with the body below it and nothing above it moving it
 - 2026-12-16 review (astra) 2+5: drive links read and resolved to driven axles and wheels (tests on a fixture and on the real 4x4); ascending torque curve, transfer shares and box corners checked
 - 2026-12-16 re-review (astra): axle links refuse an output, fitting ids are unique, the glTF version is 2.<digits>, the offline skip is for absent paths only (wrong-kind paths fail)
+- 2026-12-16 execute: render contract takes a DrawList of mesh, transform and Colour: per-draw linear RGBA colour, front face from the determinant, normal matrix from the CPU, indexed meshes, translucent draws blended farthest first

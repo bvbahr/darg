@@ -1,8 +1,9 @@
-// The render contract: what anything drawn goes through, so the stand-in now and the vehicles and terrain later
-// share one camera, one light and one way of placing a mesh. A frame is begin, any number of draws, then
-// finish; a mesh is drawn at a transform (placing) under a camera (Camera.looking).
+// The render contract: what anything drawn goes through, so the stand-in, the vehicle and the course share one
+// camera, one light and one way of placing a mesh. A frame is a DrawList of meshes, each at a transform
+// (placing, or any other, a mirror included) in a colour, drawn under a View by Renderer.draw.
 //
-// Colours are sRGB from 0 to 1, as a colour picker gives them; the light is worked out in linear light between.
+// Colours are Colour values: linear light with an alpha, made from sRGB or from linear content. The light is
+// worked out in linear light and encoded to sRGB on the way to the framebuffer.
 import "std/vecmath"
 import "vendor/gl"
 
@@ -11,27 +12,33 @@ let VERTEX = """
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 uniform mat4 model;
+uniform mat3 normal_matrix;
 uniform mat4 view_projection;
 out vec3 v_normal;
 void main() {
-    // a transform may scale unevenly, which only the inverse transpose keeps normals square to their faces through
-    v_normal = mat3(transpose(inverse(model))) * a_normal;
+    v_normal = normal_matrix * a_normal;
     gl_Position = view_projection * model * vec4(a_position, 1.0);
 }
 
 """
 
+// ENCODE is sRGB's transfer function, colour.pmr's encode.
 let FRAGMENT = """
 #version 330 core
 in vec3 v_normal;
-uniform vec3 albedo;
+uniform vec4 colour;
 uniform vec3 light_towards;
 uniform float ambient;
 out vec4 result;
+vec3 encode(vec3 linear) {
+    vec3 low = linear * 12.92;
+    vec3 high = (1.055 * pow(linear, vec3(1.0 / 2.4))) - 0.055;
+    return mix(high, low, vec3(lessThanEqual(linear, vec3(0.0031308))));
+}
 void main() {
     float diffuse = max(dot(normalize(v_normal), light_towards), 0.0);
-    vec3 linear = pow(albedo, vec3(2.2)) * (ambient + ((1.0 - ambient) * diffuse));
-    result = vec4(pow(linear, vec3(1.0 / 2.2)), 1.0);
+    vec3 lit = colour.rgb * (ambient + ((1.0 - ambient) * diffuse));
+    result = vec4(encode(lit), colour.a);
 }
 
 """
@@ -40,6 +47,13 @@ void main() {
 pub struct Light {
     pub towards: vecmath::Vec3,   // the direction to the light, any length
     pub ambient: f32,             // the share of light that faces turned away from it still get, 0 to 1
+}
+
+// What a frame is seen under: the sky it is cleared to, the camera and the light.
+pub struct View {
+    pub sky:    Colour,
+    pub camera: Camera,
+    pub light:  Light,
 }
 
 // A frame's size in pixels.
@@ -55,8 +69,9 @@ pub error GlError { code: u32 }
 pub own struct Renderer {
     program:            u32,
     model_at:           i32,
+    normal_matrix_at:   i32,
     view_projection_at: i32,
-    albedo_at:          i32,
+    colour_at:          i32,
     light_at:           i32,
     ambient_at:         i32,
 }
@@ -69,40 +84,71 @@ pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl
     return Renderer(
         program            = program,
         model_at           = gl::uniform(mut allocator, program, "model"),
+        normal_matrix_at   = gl::uniform(mut allocator, program, "normal_matrix"),
         view_projection_at = gl::uniform(mut allocator, program, "view_projection"),
-        albedo_at          = gl::uniform(mut allocator, program, "albedo"),
+        colour_at          = gl::uniform(mut allocator, program, "colour"),
         light_at           = gl::uniform(mut allocator, program, "light_towards"),
         ambient_at         = gl::uniform(mut allocator, program, "ambient"),
     )
 }
 
-// Starts a frame: clears it to the sky, and sets the camera and the light every draw until finish uses.
-pub fn begin(renderer: *Renderer, frame: Frame, sky: vecmath::Vec3, camera: Camera, light: Light) {
-    let towards = vecmath::normalize(light.towards)
+// Draws a frame of `list` under `view`, failing if GL reported an error while it was drawn: clears it to the sky,
+// draws the opaque draws, then blends the translucent ones over them, farthest first. Leaves the list in the
+// order it was drawn.
+// needs: the window's GL context current
+pub fn draw(renderer: *Renderer, frame: Frame, view: View, list: *mut DrawList) -> Nothing | GlError {
+    let towards = vecmath::normalize(view.light.towards)
+    let sky     = view.sky.encoded()
     #unsafe gl::viewport(0, 0, #cast(i32, frame.width), #cast(i32, frame.height))
     #unsafe gl::clear_color(sky.x, sky.y, sky.z, 1.0)
     #unsafe gl::enable(gl::DEPTH_TEST)
     #unsafe gl::enable(gl::CULL_FACE)
+    #unsafe gl::depth_mask(1)
     #unsafe gl::clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT)
     #unsafe gl::use_program(renderer.program)
-    gl::uniform_mat4(renderer.view_projection_at, camera.view_projection.elements)
+    gl::uniform_mat4(renderer.view_projection_at, view.camera.view_projection.elements)
     #unsafe gl::uniform3f(renderer.light_at, towards.x, towards.y, towards.z)
-    #unsafe gl::uniform1f(renderer.ambient_at, light.ambient)
-}
+    #unsafe gl::uniform1f(renderer.ambient_at, view.light.ambient)
 
-// Draws `mesh` at `transform` (from the mesh's space to the world), in one colour.
-pub fn draw(renderer: *Renderer, mesh: *Mesh, transform: vecmath::Mat4, albedo: vecmath::Vec3) {
-    gl::uniform_mat4(renderer.model_at, transform.elements)
-    #unsafe gl::uniform3f(renderer.albedo_at, albedo.x, albedo.y, albedo.z)
-    #unsafe gl::bind_vertex_array(mesh.vao)
-    gl::draw(gl::TRIANGLES, 0, mesh.count)
-}
+    mut list.order(view.camera)
+    let mut blending = false
+    for draw in list.draws {
+        if draw.colour.translucent() and not blending {
+            // seen through, so it writes no depth that would hide another translucent draw behind it
+            #unsafe gl::enable(gl::BLEND)
+            #unsafe gl::blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA)
+            #unsafe gl::depth_mask(0)
+            set blending = true
+        }
+        renderer.put(draw)
+    }
+    #unsafe gl::disable(gl::BLEND)
+    #unsafe gl::depth_mask(1)
+    #unsafe gl::front_face(gl::CCW)
 
-// Ends the frame, failing if GL reported an error while it was drawn.
-pub fn finish(_renderer: *Renderer) -> Nothing | GlError {
     let code = gl::error_code()
     if code != 0 {
         return GlError(code = code)
+    }
+}
+
+// Draws one mesh, its front faces the ones its transform leaves facing out.
+fn put(renderer: *Renderer, draw: Draw) {
+    let normals = normal_matrix(draw.transform)
+    let colour  = draw.colour.linear
+    let front   = winding(draw.transform)
+    gl::uniform_mat4(renderer.model_at, draw.transform.elements)
+    #unsafe gl::uniform_matrix3fv(renderer.normal_matrix_at, 1, 0, &normals[0])
+    #unsafe gl::uniform4f(renderer.colour_at, colour.x, colour.y, colour.z, draw.colour.alpha)
+    #unsafe gl::front_face(if front == {
+        Winding.CounterClockwise => gl::CCW
+        Winding.Clockwise        => gl::CW
+    })
+    #unsafe gl::bind_vertex_array(draw.mesh.vao)
+    if draw.mesh.elements != none {
+        #unsafe gl::draw_elements(gl::TRIANGLES, #cast(i32, draw.mesh.count), gl::UNSIGNED_INT, none)
+    } else {
+        gl::draw(gl::TRIANGLES, 0, draw.mesh.count)
     }
 }
 

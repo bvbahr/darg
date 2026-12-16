@@ -95,7 +95,8 @@ struct Content {
         #alloc stage::Stage.build(&mut meshes, content.scene)
     }
     mut mesh_arena.free_all()   // the GPU holds the meshes now
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &renderer, &shown, content, options)
+    let mut list = render::DrawList.with_cap(mut setup, shown.draws_most())
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &renderer, &shown, &mut list, content, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
@@ -110,6 +111,7 @@ struct Content {
     inputs:        *mut devices::Devices,
     renderer:      *render::Renderer,
     shown:         *stage::Stage,
+    list:          *mut render::DrawList,
     content:       Content,
     options:       Options,
 ) -> Nothing | StartError {
@@ -133,7 +135,7 @@ struct Content {
         let at    = state.pose_at(alpha)
         let size  = sdl3::drawable_size(view)
         let frame = render::Frame(width = size.w, height = size.h)
-        shown.draw(renderer, frame, at) orelse return
+        shown.draw(renderer, frame, at, mut list) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()
