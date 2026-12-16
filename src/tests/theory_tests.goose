@@ -48,6 +48,8 @@ fn run() {
     coupled_stops(r);
     coupling_sweep(r);
     engine_braking_sweep(r);
+    saturated_by_the_pedal(r);
+    checked_and_fallible(r);
     friction_circle(r);
 }
 
@@ -306,7 +308,7 @@ fn coupled_stops(r: rig::Rig) {
 
 // A stop inside the model's domain, which the test expects it to accept.
 fn accepted(r: rig::Rig, s: theory::Stopping, speed: f32) -> theory::Stop {
-    let out, err = theory::stop(r, GRAVITY, s, speed);
+    let out, err = theory::try_stop(r, GRAVITY, s, speed);
     harness::check(str("theory: the stop is accepted", if err.len == 0 { "" } else { ": " }, err), err.len == 0);
     return out;
 }
@@ -338,6 +340,10 @@ fn rejections(r: rig::Rig, dry: f32) {
     two_roots.braking = BRAKING_NM;
     let rolling = accepted(r, two_roots, ROAD_SPEED);
     harness::measure("theory: 2785/715 uncoupled with engine braking, the rolling root's stop, m", rolling.distance);
+    // The same 3,500 N m in all, as the coupled 900/850 at 5,000 N, which rolls throughout: one root, one stop.
+    var all_rolling = skelly_stopping(dry, 5000.0);
+    all_rolling.braking = BRAKING_NM;
+    harness::near("theory: ... is the equivalent all-rolling 3,500 N m stop's", rolling.distance, accepted(r, all_rolling, ROAD_SPEED).distance, 0.0005);
     harness::check("theory: ... is all rolling with its balance held", !rolling.front_locked && !rolling.rear_locked && rolling.residual < RESIDUAL);
     // Ice, 90/85 N m a wheel, a 0.01 N cap.
     let ice = theory::tyre(r).friction * fixtures::material_friction("ice");
@@ -358,7 +364,7 @@ fn rejections(r: rig::Rig, dry: f32) {
 }
 
 fn rejects(r: rig::Rig, name: const u8[:], s: theory::Stopping) {
-    let _, err = theory::stop(r, GRAVITY, s, ROAD_SPEED);
+    let _, err = theory::try_stop(r, GRAVITY, s, ROAD_SPEED);
     harness::check(str("theory: ", name, " is rejected"), err.len > 0);
     harness::check(str("theory: ", name, ": the rejection names the domain"), find(err, "all-rolling stops only") >= 0);
 }
@@ -415,7 +421,7 @@ fn engine_braking_sweep(r: rig::Rig) {
     var returned = 0;
     for i in 61 {
         s.centre_force = 100.0 * i;
-        let stop, err = theory::stop(r, GRAVITY, s, ROAD_SPEED);
+        let stop, err = theory::try_stop(r, GRAVITY, s, ROAD_SPEED);
         if err.len > 0 {
             refused++;
             if first >= 0 { returned++; }
@@ -431,6 +437,74 @@ fn engine_braking_sweep(r: rig::Rig) {
     harness::check("theory: engine-braking sweep: every accepted stop is all rolling with its balance held", unsound == 0);
     harness::check("theory: engine-braking sweep: both outcomes occur", taken > 0 && refused > 0);
     harness::check("theory: engine-braking sweep: once accepted, a stronger coupling stays accepted", returned == 0);
+}
+
+// G6's engine-braking scenarios: reference brakes (1000/600, 2000/1200 an axle), the centre coupling's 5000 N,
+// engine braking in 3rd, uniform wet, loose gravel and ice. The pedal alone saturates both axles at every
+// step (the engine-off balance has both locked), so the tyres give `mu m g` and the engine adds nothing: the
+// engine-on stop is accepted as the engine-off integral. The precondition is measured, not assumed: the
+// engine-off stop locks both axles, the engine-on balance agrees with it step by step, and the two stops are
+// the same course.
+fn saturated_by_the_pedal(r: rig::Rig) {
+    saturated(r, "wet, 100 km/h", "asphalt_wet", ROAD_SPEED);
+    saturated(r, "loose, 100 km/h", "loose_gravel", ROAD_SPEED);
+    saturated(r, "ice, 50 km/h", "ice", 50.0 / 3.6);
+    // Saturated on one axle only, with the engine on: rejected (the rear alone locks, the pedal on the
+    // front does not saturate it), the engine-off stop is accepted.
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    var rearward = skelly_stopping(dry, 0.0);
+    rearward.front_pedal = 1000.0;
+    rearward.rear_pedal = 2400.0;
+    rearward.braking = BRAKING_NM;
+    rejects(r, "a rear-only saturation with engine braking", rearward);
+    rearward.braking = 0.0;
+    harness::check("theory: ... and with the engine off it is accepted, the rear alone locked",
+                   accepted(r, rearward, ROAD_SPEED).rear_locked && !accepted(r, rearward, ROAD_SPEED).front_locked);
+    // A dry 900/850 stop is all rolling with the coupling: no step is taken by the pedal.
+    var rolling = skelly_stopping(dry, 5000.0);
+    rolling.braking = BRAKING_NM;
+    harness::check("theory: an all-rolling engine-braking stop is not taken as the engine-off integral", !accepted(r, rolling, ROAD_SPEED).by_pedal);
+}
+
+fn saturated(r: rig::Rig, name: const u8[:], material: const u8[:], speed: f32) {
+    let mu = theory::tyre(r).friction * fixtures::material_friction(material);
+    var s = theory::Stopping { mu: mu, front_pedal: 2000.0, rear_pedal: 1200.0, braking: BRAKING_NM, gear: 2, air: AIR, centre_force: 5000.0 };
+    let on = accepted(r, s, speed);
+    s.braking = 0.0;
+    let off = accepted(r, s, speed);
+    harness::measure(str("G6 theory: ", name, " with engine braking, taken as the engine-off integral, m"), on.distance);
+    harness::measure(str("G6 theory: ", name, " engine off, m"), off.distance);
+    harness::check(str("G6 theory: ", name, ": the engine-off stop locks both axles"), off.front_locked && off.rear_locked);
+    harness::check(str("G6 theory: ", name, ": the engine-on stop is taken by the pedal alone"), on.by_pedal && !off.by_pedal);
+    harness::near(str("G6 theory: ", name, ": engine on and off agree, m"), on.distance, off.distance, 0.0001);
+    // The engine-on balance with the shaft at road speed gives the same deceleration at both ends of the stop.
+    s.braking = BRAKING_NM;
+    for v in [speed, 0.5 * speed, 0.1 * speed] {
+        let with = theory::settle(r, GRAVITY, s, v);
+        var alone = s;
+        alone.braking = 0.0;
+        let without = theory::settle(r, GRAVITY, alone, v);
+        harness::near(str("G6 theory: ", name, ": the deceleration at ", v, " m/s with and without the engine, m/s2"), with.a, without.a, 0.0001);
+        harness::check(str("G6 theory: ", name, ": both axles locked at ", v, " m/s with the engine on"), with.front_locked && with.rear_locked);
+    }
+    // Both sliding: dv/dx = -(mu g + k v2 / m) / v, so x = m / (2 k) ln(1 + k v0^2 / (m mu g)).
+    let k = 0.5 * AIR.density * AIR.coefficient * AIR.area;
+    let m = rig::total_mass(r);
+    harness::near(str("G6 theory: ", name, " against the both-sliding closed form's, m"), on.distance,
+                  m / (2.0 * k) * log(1.0 + k * speed * speed / (m * mu * GRAVITY)), 0.002);
+}
+
+// `stop` is the checked form and `try_stop` the fallible one: a stop that does not rest within MAX_STEPS is an
+// error in `try_stop`, never a success (here a car coasting at 100 m/s in no air: 700 s at 0.14 m/s2, over the
+// 200 s the steps cover), and one it covers returns the same stop through `stop`.
+fn checked_and_fallible(r: rig::Rig) {
+    let coasting = theory::Stopping { mu: 0.9, front_pedal: 0.0, rear_pedal: 0.0, braking: 0.0, gear: 0, air: theory::NO_AIR, centre_force: 0.0 };
+    let _, err = theory::try_stop(r, GRAVITY, coasting, 100.0);
+    harness::check("theory: a stop that does not rest within MAX_STEPS is an error", err.len > 0);
+    harness::check("theory: ... which says so", find(err, "no rest within") >= 0);
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    let s = skelly_stopping(dry, 5000.0);
+    harness::check("theory: stop returns try_stop's course", theory::stop(r, GRAVITY, s, ROAD_SPEED).distance == accepted(r, s, ROAD_SPEED).distance);
 }
 
 fn friction_circle(r: rig::Rig) {

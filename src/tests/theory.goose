@@ -338,9 +338,11 @@ fn top_speed(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, margin: f32) -> 
 // coupling carries from one axle to the other (0 for none).
 struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: rig::Air, centre_force: f32 }
 
-// A stop's course: the time and the path to rest, whether either axle locked at any step, and the largest
-// residual of the steps' force balance (m/s2: how far the deceleration found is from balancing the forces).
-struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool, residual: f32 }
+// A stop's course: the time and the path to rest, whether either axle locked at any step, whether any step
+// was taken as the engine-off integral because the pedal alone saturated both axles (`by_pedal`, see
+// `try_stop`), and the largest residual of the steps' force balance (m/s2: how far the deceleration found is
+// from balancing the forces).
+struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool, by_pedal: bool, residual: f32 }
 
 // What the tyres give at one deceleration `a`, and the lock state they imply, when engine braking holds the
 // two axles back with `engine_front` and `engine_rear` of torque. Each axle's brake demand is
@@ -419,26 +421,51 @@ fn settle(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Settled {
 }
 
 // A car braked from `speed` with `s`, step by step, by G6's force balance, solved once a step. The air pulls
-// outside the tyres, whether or not the wheels lock.
+// outside the tyres, whether or not the wheels lock. This is the checked entry point for ordinary callers: a
+// stop the reference does not cover, or that does not come to rest, aborts with `try_stop`'s message, so a
+// rejected stop can never be read as a distance of nothing. A caller that expects a rejection (the rejection
+// tests, the sweeps) calls `try_stop`.
+fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+    let out, err = try_stop(r, gravity, s, speed);
+    guard err.len == 0 else { abort(err); }
+    return out;
+}
+
+// The explicitly fallible form of `stop`: the course and an error, empty when the stop is covered and came to
+// rest. A stop that is not covered, or that does not rest within MAX_STEPS steps, is an error, never a
+// success; the course returned is then what had been run to there.
 //
-// Its domain: with engine braking off, any stop. With it on, only a stop on which every axle rolls at every
-// step, the shaft at road speed. Where an axle is over its grip the engine's torque would depend on the
-// shaft's speed, which depends on the lock, which depends on the engine's torque: the transition between
-// engine braking and a locked wheel is hysteretic (the wheel that locks takes the engine's load with it,
-// and then stays locked at a speed it would not have locked at), so a quasi-static reference has no unique
-// answer there, and a balance with the engine's torque made to follow the lock state has no root or two
-// (DESIGN G6). Such a stop is rejected, never integrated: the error names the domain and the step's speed,
-// and the course returned is what had been run to there. The error is empty when the stop is in the domain.
-fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
-    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, residual: 0.0 };
+// Its domain, DESIGN G6's:
+//  - engine braking off: any stop, whatever locks;
+//  - engine braking on, every axle rolling at every step, the shaft at road speed: the stop, with the engine's
+//    torque in the balance (G5's comparison);
+//  - engine braking on, and at a step the pedal alone saturates both axles (the engine-off balance has both
+//    locked): the stop is the engine-off integral for that step. The tyres already give `mu m g` in all, so
+//    the engine's torque adds nothing to the force, and with both axles sliding the shaft is stopped, so
+//    there is no engine-lock transition to settle. The precondition is checked at every step, not assumed.
+// Anything else is rejected, the error naming the domain and the step's speed. Where an axle is over its grip
+// with another still rolling, the engine's torque depends on the shaft's speed, which depends on the lock,
+// which depends on the engine's torque: the transition between engine braking and a locked wheel is
+// hysteretic (the wheel that locks takes the engine's load with it, and then stays locked at a speed it would
+// not have locked at), so a quasi-static reference has no unique answer there, and a balance with the
+// engine's torque made to follow the lock state has no root or two.
+fn try_stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
+    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, by_pedal: false, residual: 0.0 };
     var v = speed;
+    var pedal = s;
+    pedal.braking = 0.0;
     for _ in MAX_STEPS {
         guard v > STOPPED else { return out, ""; }
-        let lock = settle(r, gravity, s, v);
+        var lock = settle(r, gravity, s, v);
         if s.braking > 0.0 && (lock.front_locked || lock.rear_locked) {
-            return out, str("theory::stop: rejected at ", v, " m/s: with engine braking the reference covers all-rolling stops only, ",
-                            "and the ", if lock.front_locked { "front" } else { "rear" },
-                            " axle is over its grip, where the engine-lock transition is hysteretic (DESIGN G6)");
+            let alone = settle(r, gravity, pedal, v);
+            if !(alone.front_locked && alone.rear_locked) {
+                return out, str("theory::stop: rejected at ", v, " m/s: with engine braking the reference covers all-rolling stops only ",
+                                "(or both axles saturated by the pedal alone), and the ", if lock.front_locked { "front" } else { "rear" },
+                                " axle is over its grip with the pedal alone not saturating both, where the engine-lock transition is hysteretic (DESIGN G6)");
+            }
+            lock = alone;
+            out.by_pedal = true;
         }
         out.front_locked = out.front_locked || lock.front_locked;
         out.rear_locked = out.rear_locked || lock.rear_locked;
@@ -447,7 +474,7 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
         v -= lock.a * STEP;
         out.time += STEP;
     }
-    return out, "";
+    return out, str("theory::stop: no rest within ", MAX_STEPS, " steps (", out.time, " s), at ", v, " m/s");
 }
 
 // The share of the driven wheels' torque the front axle takes.

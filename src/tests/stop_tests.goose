@@ -54,8 +54,7 @@ fn stops_straight(r: rig::Rig, name: const u8[:]) {
     let stopping = theory::Stopping { mu: dry, front_pedal: 2.0 * r.corners[rig::FRONT_LEFT].brake.pedal,
                                       rear_pedal: 2.0 * r.corners[rig::REAR_LEFT].brake.pedal, braking: 0.0, gear: 0,
                                       air: r.air, centre_force: 0.0 };
-    let model, refusal = theory::stop(r, GRAVITY, stopping, ROAD_SPEED);
-    harness::check(str("G5: the model accepts the stop, ", name, if refusal.len == 0 { "" } else { ": " }, refusal), refusal.len == 0);
+    let model = theory::stop(r, GRAVITY, stopping, ROAD_SPEED);
     harness::measure(str("G5: the model's path to rest, ", name, ", m"), model.distance);
     harness::check(str("G5: ", name, " comes to rest"), g.rest >= 0.0);
     harness::within(str("G5: the time to rest, ", name, ", s"), g.rest, 0.0, REST_BEFORE);
