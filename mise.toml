@@ -21,5 +21,6 @@ DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg'
 # What one checkout builds, keyed by its path so checkouts sharing DARG_BUILD never replace each other's output.
 DARG_OUT = "{{ env.DARG_BUILD }}/out/{{ config_root | hash(len=12) }}"
 # The vehicle sources toolchain/vehicle-sources.json pins, fetched by `mise run vehicle-sources` and kept by
-# digest, so every checkout and pin shares them and none is ever committed.
-DARG_CACHE = "{{ env.DARG_BUILD }}/cache"
+# digest, so every checkout and pin shares them and none is ever committed. A value already set wins, so a test's own
+# cache survives a mise shim on PATH, which applies this environment again to every tool it runs.
+DARG_CACHE = "{{ env.DARG_CACHE | default(value=env.DARG_BUILD ~ '/cache') }}"

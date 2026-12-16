@@ -39,6 +39,9 @@ if [[ -n $box3d_revision ]]; then
     mkdir -p "$snapshot/physics/box3d"
     git -C physics/box3d archive "$box3d_revision" | tar --extract --directory "$snapshot/physics/box3d"
 fi
-DARG_BOX3D_GITLINK=$box3d_revision mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
+# A mise shim on PATH (any tool installed on the host makes one) reads the configuration of the directory it runs in,
+# the copy's, which mise refuses as untrusted. It is trusted here because it is the checkout's own, unchanged (above).
+DARG_BOX3D_GITLINK=$box3d_revision MISE_TRUSTED_CONFIG_PATHS=$snapshot \
+    mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
 
 in_commit dp check --staged

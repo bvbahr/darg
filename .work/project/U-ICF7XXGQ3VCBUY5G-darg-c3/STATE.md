@@ -63,3 +63,5 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: merged S3 Box3D calls (#46), S2 render contract (#45), hook test (#50); GLB reader (#47) and course (#51) in CI; S2 sources, S3 paving and free camera coding
 - 2026-12-16 drive: course (#51) merged; W PR 1 started on the owner's rulings; S2 PR 3, S3 paving and free camera in review fixes; GLB reader (#47) to rebase with S2 PR 3
 - 2026-12-16 drive: GLB reader (#47), free camera (#52) and S2 sources (#54) merged; S2 PR 4 and PR 6 started; W PR 1 coded and reviewed, fixes queued; paving in second fix round
+- 2026-12-16 hook: the pre-commit check ignores the staged copy's mise.toml, since a mise shim on PATH (python3, after a host install) read it from the copy and refused it as untrusted
+- 2026-12-16 host: a global python shim (20:25) re-applies mise's env, so DARG_CACHE now keeps a value already set and the pre-commit check trusts its staged copy
