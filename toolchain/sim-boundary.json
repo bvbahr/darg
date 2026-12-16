@@ -19,6 +19,8 @@
     { "module": "std::core::env", "why": "the environment" },
     { "module": "darg::app", "why": "the window and the devices" },
     { "module": "darg::view", "why": "the renderer's side" },
+    { "module": "darg::gl", "why": "the window and the GL context shared by the windowed programs" },
+    { "module": "darg::render_check", "why": "a windowed check" },
     { "module": "darg::input", "why": "the input side of the command boundary" },
     { "module": "darg::loop", "why": "the frame loop" }
   ]

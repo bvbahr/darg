@@ -168,8 +168,9 @@ read-back alone passes with no shape attached. The test therefore proves the sha
   within the golden's tolerances (the golden's centre is held here, where it was set); a control then adds one shape with
   the update on and shows the figures replaced.
 - **Externs this adds to B's src/physics/calls.c3**, in PR 5: `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`,
-  `b3Body_GetShapes`, `b3Shape_GetHull`, `b3Shape_SetDensity`; reading a hull's points needs a layout test of the
-  point offset beside B's existing `HullData` layout, as the C header reaches them through an inline function.
+  `b3Body_GetShapes`, `b3Shape_SetDensity`. `b3Shape_GetHull` and the layout test of a hull's point offset (the C header
+  reaches the points through an inline function) are S3's, from S3's PR 3, so S2's PR 5 depends on S3's PR 3 for them
+  and does not add them.
 - The cache-reading parts run in `sources-tests`; a hand-made body of two offset boxes in `tests` covers the count,
   the hull corners, the flag and the order without the cache.
 - It waits on W's first PR (the physics import boundary); the rest of S2 does not.
@@ -256,15 +257,13 @@ uploaded (D-P4AFTHHRZTOZCRY4). Frame times under llvmpipe are noted only as floo
   dropped).
 - **Ceiling**: the share of the frame inside the projection of the selected subject's bounds, computed on the CPU
   through `view::orbit`'s matrices from each (model, placement) pair of the subject list: each model's mesh bounds
-  from its GLB, transformed by its placement (mirror included), and their union projected. It follows whichever
-  list the owner rules, reads no skelly content for the showcase, and owes nothing to the captured pixels. A changed
-  share above it means something other than the subject changed (the ground or sky drawn differently), and is
-  refused too.
+  from its GLB, transformed by its placement (mirror included), and their union projected. It follows the subject
+  list and owes nothing to the captured pixels. A changed share above it means something other than the subject
+  changed (the ground or sky drawn differently), and is refused too.
 - **Shown refusing**: render-check runs the same comparison with the subject removed (changed share 0) and with only
   the four road wheels drawn, and requires both refused; with either accepted the check proves nothing.
-- If the owner takes the showcase, the floor stays: Goose's figure is of the simulated parts, and the showcase
-  differs from it by seven parts of 77 (the spare and the six fluid sites); the changed share it gives is reported
-  beside the floor, and a share below 0.06 goes to the owner with the frame rather than to a new floor.
+- The subject is the simulated parts, as Goose's figure is, so the floor stays; the changed share measured is reported
+  beside it, and a share below 0.06 goes to the owner with the frame rather than to a new floor.
 
 ## The showroom, its own entry
 Kept (D-P4AFTHHRZTOZCRY4): `showroom`, a target with no simulation, reading content/showroom.json (already here;
@@ -273,17 +272,12 @@ with the drag, as D-76YBHRUV3EERDRE6 ties the chase camera to it; wheel zooms; `
 out from below), the vehicle stood on its lowest road wheel at y = 0. Goose's showroom_tests carry: the orbit's
 placement, limits, zoom, and the showroom document's refusals.
 
-**Where the owner's answer lands** (sheet c3-s2-showroom, D-5JO7DWGY6YPT64RZ): one function builds the showroom's
-subject, a list of (model id, placement) pairs, which the mesh upload, the draw list and the smoke's subject check
-take whatever it holds. Either answer fits:
-- the simulated parts: the list is the assembly's whole build, its 71 fittings (the chassis' 67 and the four road
-  wheels) and the stowed spare at its seat, the same parts the mass came from and S4 will draw;
-- the release's showcase: the list is the placements' 77 sites (the six fluids included, no spare), placed from
-  `at` and `mirror` alone; the assembly still runs for the golden, and S4 draws the simulated list itself.
-Nothing upstream of that function changes with the answer: PRs 1 to 5 and the gate to execute go ahead without it,
-and only PR 6 waits on it. Either way the fetch still fetches and verifies both skelly documents (the vehicles and
-the release, mise-tasks/vehicle-sources), and the assembly still reads them for the golden; the showcase only spares the showroom's own
-drawing from reading skelly's content.
+**The showroom's subject** (ruled by the owner on sheet c3-s2-showroom, D-5JO7DWGY6YPT64RZ: the simulated parts): one
+function builds the subject, a list of (model id, placement) pairs, which the mesh upload, the draw list and the smoke's
+subject check take. The list is the assembly's whole build, its 71 fittings (the chassis' 67 and the four road wheels)
+and the stowed spare at its seat, with no fluid sites: the same parts the mass came from and S4 will draw. The fetch
+still verifies both skelly documents (the vehicles and the release, mise-tasks/vehicle-sources). Nothing in PRs 1 to 5
+waited on the ruling; PR 6 now has everything it needs.
 
 ## Pull requests
 In this order, each with its tests, its STATE.md update and the C3 CI green:
@@ -298,7 +292,7 @@ In this order, each with its tests, its STATE.md update and the C3 CI green:
 4. **Typed vehicle and cited tuning**: on 3.
 5. **Mass through B**: after B merges and W's first PR; the five externs, `darg::sim::chassis`, the shape count,
    the hull corners, the mass from the shapes, the read-back and the control.
-6. **Showroom**: after 1 to 3 and the owner's answer; the target with its build and SDL3 symbol check, the orbit,
+6. **Showroom**: after 1 to 3; the target with its build and SDL3 symbol check, the orbit,
    the subject, the smoke's showroom run and its subject check, shots on dert for the owner, with the native
    render-check result from the owner's GPU (start line and panes) asked for on the same sheet.
 The owner's GPU evidence and, if it moves the path, the change inside src/gl come before the close; the slice's
@@ -316,7 +310,6 @@ decision record on the encode and its five-dimension learning close it.
 - A reflected copy of each mirrored model (Goose's twin): lost; the per-draw front face draws both from one upload.
 
 ## Risks & open questions
-- **The owner's showroom question** is open; only PR 6 waits on it.
 - **Mesa's sRGB visual under Xvfb** is unconfirmed until PR 1 runs the query, and the owner's GPU until the owner
   runs render-check natively; either refusal moves the renderer to the half-float path, under the same criterion,
   and the owner's rerun on that path is then the evidence.

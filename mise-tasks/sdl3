@@ -3,12 +3,13 @@
 """The vendored sdl3 binding declares SDL 3.5 and a call to a function that 3.2.10 lacks breaks only the link, on
 a host that has that older library (L-QH7BMXYATZWWJVGM). The line's minimum SDL3 is in toolchain/vendor.json; the
 functions that version exports are recorded in toolchain/sdl3-<version>-symbols.txt, taken from its libSDL3 with
-`nm -D`. This compiles the windowed target to objects, and refuses every SDL_ symbol they leave undefined that the
-record lacks. The record is itself checked against the installed libSDL3 when that is the minimum version.
+`nm -D`. This compiles every windowed target (each executable project.json declares) to objects, and refuses every
+SDL_ symbol they leave undefined that the record lacks, so a call only one program makes is held to the minimum too.
+The record is itself checked against the installed libSDL3 when that is the minimum version.
 
 Usage: sdl3 [--record] [--require SDL_SYMBOL ...] [OBJECT_DIR | OBJECT.o ...]
-(default: compile darg into a fresh DARG_OUT/sdl3-objects, and require the calls the game makes). The objects must
-exist, and each --require symbol must be among their undefined ones.
+(default: compile every windowed target into a fresh DARG_OUT/sdl3-objects, and require the calls the game makes). The
+objects must exist, and each --require symbol must be among their undefined ones.
 """
 import json
 import os
@@ -64,19 +65,30 @@ def undefined(objects) -> dict:
     return needed
 
 
-def build_objects() -> Path:
+def windowed_targets() -> list:
+    """Every program project.json builds as an executable: each opens a window, so each is held to the minimum SDL3."""
+    targets = json.loads((ROOT / "project.json").read_text())["targets"]
+    return [name for name, target in targets.items() if target["type"] == "executable"]
+
+
+def build_objects() -> list:
+    """The objects of every windowed target, each built into a directory of its own (their module objects share names)."""
     out = Path(os.environ["DARG_OUT"]) / "sdl3-objects"
     # Objects left by an earlier build are not this tree's, and would be read as though they were.
     shutil.rmtree(out, ignore_errors=True)
-    for directory in (out, out / "build", out / "bin"):
-        directory.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["c3c", "build", "darg", "--keep-obj", "--obj-out", str(out / "obj"), "--build-dir", str(out / "build"), "--output-dir", str(out / "bin")],
-        check=True,
-        cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-    )
-    return out / "obj"
+    objects = []
+    for target in windowed_targets():
+        directory = out / target
+        for subdirectory in (directory, directory / "build", directory / "bin"):
+            subdirectory.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["c3c", "build", target, "--keep-obj", "--obj-out", str(directory / "obj"), "--build-dir", str(directory / "build"), "--output-dir", str(directory / "bin")],
+            check=True,
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+        )
+        objects += sorted((directory / "obj").glob("*.o"))
+    return objects
 
 
 def record() -> int:
@@ -94,7 +106,7 @@ def check(paths, required) -> int:
     if paths:
         objects = [o for p in map(Path, paths) for o in (sorted(p.glob("*.o")) if p.is_dir() else [p])]
     else:
-        objects = sorted(build_objects().glob("*.o"))
+        objects = build_objects()
         required = required or GAME_CALLS
     # No objects would have no calls to refuse, and pass.
     if not objects or not all(o.is_file() for o in objects):

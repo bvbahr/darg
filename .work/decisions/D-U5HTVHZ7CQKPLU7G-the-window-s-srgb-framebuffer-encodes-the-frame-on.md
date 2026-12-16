@@ -1,0 +1,25 @@
+---
+status: accepted
+importance: structural
+date: 2026-12-16
+read_if:
+  - you change the renderer's framebuffer, its start check or its blending
+  - a driver refuses the sRGB framebuffer
+refs:
+  - src/gl/context.c3#verify_encoding
+  - src/render_check/main.c3#main
+---
+
+# D-U5HTVHZ7CQKPLU7G The window's sRGB framebuffer encodes the frame once, verified at start
+
+## Context
+D-YWWE2DED6BWR7HIY fixes that light and blending are linear and the frame is encoded once, and leaves the GL frame that does it to the renderer slice. pomar chose a half-float target and an encode pass because its binding could not ask whether a window framebuffer was granted sRGB; this line's GL binding can, so the grant is checked rather than assumed.
+
+## Decision
+The window's own framebuffer is requested sRGB-capable and GL_FRAMEBUFFER_SRGB is on: shaders write linear light, GL encodes on write and blends in linear. Every windowed program verifies at start that the back buffer's colour encoding is sRGB, prints it beside GL_VERSION, and refuses to start otherwise. The half-float path stays the alternative for a driver that refuses the grant, as a replacement and never a second path beside this one.
+
+## Why
+One framebuffer and no pass is the least that can encode once: no second target, no resize handling, no full-screen pass whose cost shows under a software driver. The encode lives in the driver, where a mistake would be invisible, so the start check and the render check's panes are what make it a fact: the check reads the encoding, and only the panes show that blending happened in linear, since the encoding alone shows the format and not the pixels.
+
+## Consequences
+Mesa's software driver under Xvfb grants the sRGB framebuffer (the start line and the panes are what mise run smoke reads). The owner's own GPU is not yet heard from: a native run of render-check gates the slice's close, and a refusal there moves the renderer to the half-float path under the same criterion.

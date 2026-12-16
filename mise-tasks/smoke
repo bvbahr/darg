@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed game on a virtual display for a few frames and read the frame back; fails on a blank or black window"
+#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, or a render check that fails"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
 DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the ground's hue with its grid
-below, and the body's hue near the centre, so a blank, black or missing window fails.
+below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check, which
+reads its own frame and must pass. Each program must print its start line, naming GL_VERSION (Mesa gives a newer
+context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are never
+uploaded (D-P4AFTHHRZTOZCRY4).
 """
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,17 +25,47 @@ FRAMES = "240"
 BODY_PIXELS = 500
 
 
+# What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
+START_LINE = re.compile(r"^GL_VERSION (.+); framebuffer encoding (\w+)$", re.MULTILINE)
+
+
+def run(program, *arguments):
+    """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned."""
+    result = subprocess.run(
+        ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", str(OUT / "bin" / program), *arguments],
+        env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    print(result.stdout, end="")
+    print(result.stderr, end="", file=sys.stderr)
+    return result
+
+
+def start_problem(program, result):
+    """Why a program's run is not accepted: it failed, or did not say what GL it got and an sRGB framebuffer."""
+    if result.returncode != 0:
+        return f"{program} exited {result.returncode}"
+    found = START_LINE.search(result.stdout)
+    if not found:
+        return f"{program} printed no start line naming GL_VERSION and the framebuffer's encoding"
+    if found.group(2) != "SRGB":
+        return f"{program}'s framebuffer encoding is {found.group(2)}, not SRGB"
+    return None
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     bmp = SHOTS / "frame.bmp"
     bmp.unlink(missing_ok=True)
-    environment = {**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"}
-    subprocess.run(
-        ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", str(OUT / "bin" / "darg"), "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp)],
-        check=True,
-        env=environment,
-        timeout=120,
-    )
+    game = run("darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
+    check = run("render-check")
+    failures = [problem for problem in (start_problem("darg", game), start_problem("render-check", check)) if problem]
+    if failures:
+        for failure in failures:
+            print(f"smoke: {failure}")
+        return 1
     image = Image.open(bmp).convert("RGB")
     image.save(SHOTS / "frame.png")
     problems = frame_problems(image, json.loads((ROOT / "content" / "look.json").read_text()))
@@ -40,7 +74,7 @@ def main():
         for problem in problems:
             print(f"  {problem}")
         return 1
-    print(f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them")
+    print(f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them, and render-check passed")
     return 0
 
 

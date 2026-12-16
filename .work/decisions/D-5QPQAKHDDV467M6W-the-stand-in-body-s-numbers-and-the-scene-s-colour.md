@@ -10,7 +10,7 @@ refs:
   - src/sim/tuning.c3#parse_stand_in
   - src/view/look.c3#parse
   - src/sim/sim.c3
-  - src/app/render.c3#Renderer.draw
+  - src/app/main.c3#scene_draws
 ---
 
 # D-5QPQAKHDDV467M6W The stand-in body's numbers and the scene's colours are content, with one half-extent for collision and drawing

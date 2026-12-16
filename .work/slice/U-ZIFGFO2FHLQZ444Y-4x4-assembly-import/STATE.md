@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - BR
@@ -29,15 +29,20 @@ Out: the pins and the fetch (already on c3, D-HPCNBJNQ2VAZGZYY); the drivable bo
 - On c3 already: toolchain/vehicle-sources.json and mise-tasks/vehicle-sources (verified, digest-keyed cache), fixtures/classic_4x4_golden.json with tools/skelly-golden, fixtures/triangle.gltf.json, fixtures/cart.json, content/vehicle_tuning.json, content/showroom.json; S1's window, renderer and smoke (src/app, src/view, mise-tasks/smoke); darg's strict JSON reader (src/sim/content.c3).
 - B (src/physics on origin/c3-b-box3d-binding) is reviewed and about to merge; PR 5 also waits on W's first PR for the simulation's import of the binding.
 - S3's drawing waits on PR 1, the render contract; S2 owns that shared piece (PLAN.md, Wave A).
-- The showroom's subject is the owner's (D-5JO7DWGY6YPT64RZ, no default): sheet c3-s2-showroom, unblocking this unit. Only PR 6, the showroom, waits on it; the fetch verifies both skelly documents whichever subject is chosen.
+- The showroom's subject is ruled (D-5JO7DWGY6YPT64RZ, sheet c3-s2-showroom): the simulated parts, the 71 fittings and the stowed spare, no fluid sites. PR 6 waits on nothing of the owner's.
+- S3 owns `b3Shape_GetHull` and the hull-point layout test (S3's PR 3), so S2's PR 5 depends on S3's PR 3 for them.
 - The owner's GPU evidence for the encode is the owner's to give; it gates the slice's close, not PR 1.
 - Assets never enter the repo or a published artefact (D-JO7PNQYUUANSDMVD); render checks publish no frame (D-P4AFTHHRZTOZCRY4).
 
 ## Next
-Initialize: the revised design is reviewed again independently; then the gate to execute, and PR 1 (render contract) and PR 2 (GLB reader) start side by side, PRs 3 to 5 following. Only PR 6 waits on the owner's answer to sheet c3-s2-showroom.
+PR 1 (render contract) is coded on this branch and awaits review and merge; PR 2 (GLB reader) is independent, PRs 3 to 5 follow (PR 5 after B, W's first PR and S3's PR 3), PR 6 after 1 to 3. The owner's native render-check result gates the slice's close.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- PR 1, Mesa 25.0.7 llvmpipe under Xvfb on this host: start line 'GL_VERSION 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1; framebuffer encoding SRGB' (a 3.3 core context was asked); render-check overlap of the two half-opaque panes (187, 0, 136) against (188, 0, 137) within 2, red alone (187, 0, 0), blue alone (0, 0, 187), a plain and a mirrored triangle both (0, 255, 0); mise run smoke passes with the game's sky as authored within 1
+- PR 1, the checks shown refusing: with GL_FRAMEBUFFER_SRGB off the panes read (128, 0, 64) and render-check fails; with the front face never flipped the mirrored triangle reads (0, 0, 0) and fails; with the draw order unsorted the overlap reads (136, 0, 187) and fails
+- PR 1, headless: mise run test 57 passed, 0 failed (new: the sRGB transfer, mirrored normals and winding judged by a projected triangle's signed area, the draw order); mise run check, mise run build, mise run sdl3 and mise run smoke pass
+- Criterion 6 not yet whole: the owner's native render-check result (start line and panes) is owed, and the showroom frames wait for PR 6
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -46,9 +51,13 @@ Initialize: the revised design is reviewed again independently; then the gate to
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the path that encodes sRGB once, with PR 1's evidence under Mesa and the owner's from their GPU (D-YWWE2DED6BWR7HIY asks for it)
+- [x] decision: the path that encodes sRGB once, recorded as D-U5HTVHZ7CQKPLU7G with PR 1's evidence under Mesa (D-YWWE2DED6BWR7HIY asks for it); the owner's GPU result is still to be added to it before the slice closes
 - [ ] decision: the game reads the fetch's extracted tree by pinned digest and does not verify again, though C3's std could hash and gunzip (D-HPCNBJNQ2VAZGZYY leaves it to the line)
-- [ ] decision: the showroom's subject, as the owner rules on sheet c3-s2-showroom
+- [ ] decision: the showroom draws exactly the simulated parts, by the owner's ruling (D-5JO7DWGY6YPT64RZ)
+- [ ] learning: Mesa 25.0.7 llvmpipe under Xvfb grants an sRGB-capable window framebuffer through SDL_GL_FRAMEBUFFER_SRGB_CAPABLE and reports GL_SRGB for the back buffer's colour encoding; a half-opaque blend lands one step under the ideal (187, 136 for 188, 137), inside the check's 2
+- [ ] learning: C3 0.8.7 traps for the render code: foreach over an initializer list needs a typed array, Quat has no ==, List len() is sz not usz, and a usz index into a List needs a cast
+- [ ] backlog: mise run sdl3-test probes explicit objects, so it does not show the default run refusing a symbol only render-check calls; give it a case once a second windowed target has a call of its own (PR 6's showroom)
+- [ ] process: the pre-commit hook's check rebuilds the format tool and every vehicle-sources scenario, so a commit takes minutes
 
 ## Log
 - 2026-12-16 initialized
@@ -56,3 +65,5 @@ Initialize: the revised design is reviewed again independently; then the gate to
 - 2026-12-16 revised after review: the shapes proven by count, hull corners and mass from the hulls; one verified encode whatever path, the owner's GPU gating the close; the smoke's floor from the Goose figure with a refusal shown; build and SDL checks on every windowed program and the cache read in src/sources; repeated keys and narrowing bounds in the GLB reader; the partitions stated; only PR 6 waits on the sheet
 - 2026-12-16 revised after re-review: the independent body's centre held to the box-mass centroid and the golden's centre to the overridden body; the owner's evidence a native render-check result; the smoke ceiling from the subject's placed mesh bounds; the Goose reference's conditions stated
 - 2026-12-16 Design reviewed ready after three astra rounds (darg.s2-design-review, -rereview, -rereview2); the read-back is held to the f32 data supplied
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 owner ruled showroom-subject = simulated-parts (c3-s2-showroom sheet); DESIGN's subject spot resolved to it; PR 5's `b3Shape_GetHull` and hull-point layout test come from S3's PR 3
