@@ -11,6 +11,14 @@
 //
 // prints them again.
 //
+// Below the flat-ground runs are the scenes where a sphere and a capsule along the axle differ (task
+// U-GDPP25ZJPA3MHB23, from B-JETGA72UN3PLAQKL): steered, leaning and over a kerb, each for both shapes, one table row per
+// scene and shape, and
+//
+//     physics/box3d.sh build && tools/pomar test physics --run wheel_contact_ -v | grep -E '^ +\| (steered|leaning|kerb)'
+//
+// prints their rows.
+//
 // The shapes are the ones Box3D at the pin offers for a wheel. A rounded hull is not among them: a hull has no radius
 // (b3HullData has an inner radius only, b3ShapeDef none), and the shape types are capsule, compound, height field, hull,
 // mesh and sphere, so there is nothing to round a cylinder with.
@@ -111,12 +119,15 @@ fn name_of(shape: WheelShape) -> Str {
 }
 
 struct Corner {
-    world:   WorldId,
-    chassis: BodyId,
-    wheel:   BodyId,
-    joint:   JointId,
-    rate:    int,
-    drive:   Drive,
+    world:       WorldId,
+    chassis:     BodyId,
+    wheel:       BodyId,
+    wheel_shape: ShapeId,
+    joint:       JointId,
+    rate:        int,
+    drive:       Drive,
+    lean:        f32,   // the corner's camber about the heading, in radians: the suspension axis and the axle lean with it
+    sideways:    Sideways,
 }
 
 // What the steps of the measured window add up to.
@@ -205,25 +216,27 @@ fn point_mass() -> MassData {
 }
 
 // The wheel's contact shape, about its body's y axis, which is the axle.
-#alloc fn attach(wheel: BodyId, shape: WheelShape) {
-    let def = shape_def(TYRE_FRICTION)
-    if shape == {
+#alloc fn attach(wheel: BodyId, shape: WheelShape) -> ShapeId {
+    let def      = shape_def(TYRE_FRICTION)
+    let attached = if shape == {
         WheelShape.Cylinder => {
             let hull = (#alloc create_cylinder(WHEEL_WIDTH, WHEEL_RADIUS, -0.5 * WHEEL_WIDTH, CYLINDER_MAX_SIDES)) orelse panic("Box3D made no cylinder")
-            let _ = #alloc create_hull_shape(wheel, &def, hull) orelse panic("the cylinder hull was refused")
+            let made = #alloc create_hull_shape(wheel, &def, hull) orelse panic("the cylinder hull was refused")
             #unsafe destroy_hull(hull)
+            made
         }
         WheelShape.Capsule => {
             let capsule = Capsule(center1 = vecmath::Vec3(0.0, -0.5 * WHEEL_WIDTH, 0.0), center2 = vecmath::Vec3(0.0, 0.5 * WHEEL_WIDTH, 0.0), radius = WHEEL_RADIUS)
-            let _ = #alloc create_capsule_shape(wheel, &def, &capsule) orelse panic("the capsule was refused")
+            #alloc create_capsule_shape(wheel, &def, &capsule) orelse panic("the capsule was refused")
         }
         WheelShape.Sphere => {
             let sphere = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
-            let _ = #alloc create_sphere_shape(wheel, &def, &sphere) orelse panic("the sphere was refused")
+            #alloc create_sphere_shape(wheel, &def, &sphere) orelse panic("the sphere was refused")
         }
     }
     // The shapes' own densities stand for nothing: the wheel weighs what the 4x4's does.
     set_mass_data(wheel, disc_inertia()) orelse err { panic("the wheel's mass was refused: ${err}") }
+    return attached
 }
 
 // A turn about z of a quarter circle, which takes the wheel body's y to the world's x.
@@ -236,7 +249,57 @@ fn axes_to_world() -> vecmath::Quat {
     return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
 }
 
-#alloc fn Corner.build(shape: WheelShape, rate: int, drive: Drive) -> Corner {
+// The turn of a corner leaned by `lean` radians: about the heading (world z), so that the axle's +x end is the lower.
+fn lean_turn(lean: f32) -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::AXIS_Z, -lean)
+}
+
+// The suspension axis in the world: chassis up, leaned with the corner.
+fn suspension_axis(lean: f32) -> vecmath::Vec3 {
+    return vecmath::rotate(lean_turn(lean), vecmath::AXIS_Y)
+}
+
+// How high the hub sits when the wheel rests on flat ground leaned by `lean`: the lowest point of the shape under it.
+fn rest_height(shape: WheelShape, lean: f32) -> f32 {
+    return if shape == {
+        WheelShape.Cylinder => (WHEEL_RADIUS * cos(lean)) + (0.5 * WHEEL_WIDTH * sin(lean))
+        WheelShape.Capsule  => WHEEL_RADIUS + (0.5 * WHEEL_WIDTH * sin(lean))
+        WheelShape.Sphere   => WHEEL_RADIUS
+    }
+}
+
+// The ground a box step makes: the flat ground's top at y 0 and, from `face_z` on, a box whose top is `height` above it.
+#alloc fn add_kerb(world: WorldId, height: f32, face_z: f32) {
+    let length = (GROUND_HALF_LENGTH - face_z) * 0.5
+    let mut def = #unsafe default_body_def()
+    set def.body_type = BODY_STATIC
+    set def.position  = vecmath::Vec3(0.0, height - 0.5, face_z + length)
+    let body          = #alloc #unsafe create_body(world, &def)
+    let hull          = (BoxHull.of_box(5.0, 0.5, length)) orelse panic("the kerb's box hull was refused")
+    let shape         = shape_def(GROUND_FRICTION)
+    let _ = #alloc create_hull_shape(body, &shape, &hull.base) orelse panic("the kerb was refused")
+}
+
+// Whether the chassis point is locked against moving sideways, as a car's whole mass holds it, or free to: a scenario that
+// reads the ground's sideways push from the corner's momentum keeps its sideways velocity at zero itself (`hold_straight`).
+enum Sideways { Locked, Free }
+
+// What the ground and the corner are like beyond the flat road and the upright wheel: `lean` leans the whole corner about the
+// heading (the chassis frame of the joint is turned, and with it the suspension axis); `kerb` is the height of a step across
+// the road at `kerb_z`, none when it is 0.
+struct Layout {
+    lean:     f32,
+    kerb:     f32,
+    kerb_z:   f32,
+    sideways: Sideways,
+}
+
+fn Layout.flat() -> Layout {
+    return Layout(lean = 0.0, kerb = 0.0, kerb_z = 0.0, sideways = Sideways.Locked)
+}
+
+#alloc fn Corner.build(shape: WheelShape, rate: int, drive: Drive, layout: Layout) -> Corner {
+    let lean = layout.lean
     let mut world_def = #unsafe default_world_def()
     set world_def.gravity           = vecmath::Vec3(0.0, GRAVITY, 0.0)
     set world_def.enable_sleep      = false
@@ -253,28 +316,35 @@ fn axes_to_world() -> vecmath::Quat {
     let ground_shape         = shape_def(GROUND_FRICTION)
     let _ = #alloc create_hull_shape(ground, &ground_shape, &ground_hull.base) orelse panic("the ground was refused")
 
-    // The anchor is where the spring is free, the sag below where the wheel rests: its hub at the wheel's radius.
-    let anchor_height = WHEEL_RADIUS - static_sag()
+    if layout.kerb > 0.0 {
+        #alloc add_kerb(world, layout.kerb, layout.kerb_z)
+    }
+
+    // The anchor is where the spring is free, the sag below where the wheel rests along the suspension axis, its hub at the
+    // height the shape rests at.
+    let turn   = lean_turn(lean)
+    let hub    = vecmath::Vec3(0.0, rest_height(shape, lean), START_Z)
+    let anchor = hub - (suspension_axis(lean) * static_sag())
     let mut chassis_def = #unsafe default_body_def()
     set chassis_def.body_type    = BODY_DYNAMIC
-    set chassis_def.position     = vecmath::Vec3(0.0, anchor_height + CHASSIS_ABOVE_ANCHOR, START_Z)
-    set chassis_def.motion_locks = MotionLocks(linear_x = true, linear_y = false, linear_z = false, angular_x = true, angular_y = true, angular_z = true)
+    set chassis_def.position     = anchor + vecmath::Vec3(0.0, CHASSIS_ABOVE_ANCHOR, 0.0)
+    set chassis_def.motion_locks = MotionLocks(linear_x = layout.sideways == Sideways.Locked, linear_y = false, linear_z = false, angular_x = true, angular_y = true, angular_z = true)
     let chassis                  = #alloc #unsafe create_body(world, &chassis_def)
     set_mass_data(chassis, point_mass()) orelse err { panic("the chassis' mass was refused: ${err}") }
 
     let mut wheel_def = #unsafe default_body_def()
     set wheel_def.body_type           = BODY_DYNAMIC
-    set wheel_def.position            = vecmath::Vec3(0.0, WHEEL_RADIUS, START_Z)
-    set wheel_def.rotation            = axle_to_x()
+    set wheel_def.position            = hub
+    set wheel_def.rotation            = turn * axle_to_x()
     set wheel_def.allow_fast_rotation = true
     let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
-    #alloc attach(wheel, shape)
+    let wheel_shape                   = #alloc attach(wheel, shape)
 
     let sag = static_sag()
     let mut joint_def = #unsafe default_wheel_joint_def()
     set joint_def.base.body_id_a     = chassis
     set joint_def.base.body_id_b     = wheel
-    set joint_def.base.local_frame_a = Transform(p = vecmath::Vec3(0.0, -CHASSIS_ABOVE_ANCHOR, 0.0), q = axes_to_world())
+    set joint_def.base.local_frame_a = Transform(p = vecmath::Vec3(0.0, -CHASSIS_ABOVE_ANCHOR, 0.0), q = turn * axes_to_world())
     // Frame B in the world is the wheel's turn times its own: the same axes as frame A's.
     set joint_def.base.local_frame_b       = Transform(p = vecmath::ZERO3, q = vecmath::conjugate(axle_to_x()) * axes_to_world())
     set joint_def.enable_suspension_spring = true
@@ -287,7 +357,7 @@ fn axes_to_world() -> vecmath::Quat {
     if drive == Drive.Driven {
         straighten(joint)
     }
-    return Corner(world = world, chassis = chassis, wheel = wheel, joint = joint, rate = rate, drive = drive)
+    return Corner(world = world, chassis = chassis, wheel = wheel, wheel_shape = wheel_shape, joint = joint, rate = rate, drive = drive, lean = lean, sideways = layout.sideways)
 }
 
 // Steering on and held at zero, so the spin motor is warm-started once.
@@ -318,6 +388,21 @@ fn is_finite3(v: vecmath::Vec3) -> bool {
 // What the sub-steps of the last step pushed along the normals of every contact of the wheel: above zero when some
 // manifold point bore on something. A contact that is only near and was not pushed on adds nothing.
 fn wheel_impulse(corner: Corner) -> f32 {
+    let touching = wheel_contacts(corner)
+    let mut total: f32 = 0.0
+    for i in 0..touching.count {
+        set total = total + #unsafe total_normal_impulse(touching.data[i])
+    }
+    return total
+}
+
+// The contacts of the wheel that touch, `count` of the buffer's entries; valid until the world next steps.
+struct WheelContacts {
+    data:  [CONTACT_CAPACITY]ContactData,
+    count: int,
+}
+
+fn wheel_contacts(corner: Corner) -> WheelContacts {
     let mut contacts = [CONTACT_CAPACITY]ContactData(fill = ContactData(
         contact_id     = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
         shape_id_a     = ShapeId(index1 = 0, world0 = 0, generation = 0),
@@ -326,35 +411,45 @@ fn wheel_impulse(corner: Corner) -> f32 {
         manifold_count = 0,
     ))
     let found = #unsafe body_get_contact_data(corner.wheel, &mut contacts[0], i32(CONTACT_CAPACITY))
-    let mut total: f32 = 0.0
-    for i in 0..int(found) {
-        set total = total + #unsafe total_normal_impulse(contacts[i])
-    }
-    return total
+    return WheelContacts(data = contacts, count = int(found))
 }
 
-// How far above its anchor the wheel is. The wheel joint has no getter for it; the chassis is never turned and both frames
-// sit on the suspension axis, so it is the hub's height over the anchor, the chassis point less CHASSIS_ABOVE_ANCHOR.
+// How far along the suspension axis the wheel is from its anchor. The wheel joint has no getter for it; the chassis is never
+// turned and both frames sit on the suspension axis, so it is the hub's offset from the anchor (the chassis point less
+// CHASSIS_ABOVE_ANCHOR) projected on the axis.
 fn travel(corner: Corner) -> f32 {
     let chassis = #unsafe body_get_position(corner.chassis)
     let hub     = #unsafe body_get_position(corner.wheel)
-    return hub.y - (chassis.y - CHASSIS_ABOVE_ANCHOR)
+    return vecmath::dot(hub - (chassis - vecmath::Vec3(0.0, CHASSIS_ABOVE_ANCHOR, 0.0)), suspension_axis(corner.lean))
 }
 
-// Settles the wheel on its spring, then sets the corner going to `speed` along +z: a held corner is launched at it, a
-// driven one has its spin motor set to the speed over the radius at the drive torque, from rest.
-#alloc fn settle_and_launch(corner: Corner, speed: f32) {
+// Settles the wheel on its spring: loaded, and at the sag its spring gives when upright (a leaned corner's sag is not that:
+// the axis is not the vertical, and the guide and the chassis lock carry some of the weight).
+#alloc fn settle(corner: Corner) {
     for _ in 0..int(SETTLE_SECONDS * f32(corner.rate)) {
+        if corner.sideways == Sideways.Free {
+            #alloc hold_sideways(corner)
+        }
         #alloc step(corner)
     }
     assert(wheel_impulse(corner) > 0.0, "the wheel stands on nothing after the settle")
     let sag  = static_sag()
     let drop = travel(corner)
-    assert(abs(drop - sag) <= (0.2 * sag), "the wheel rests ${drop} m above its anchor, the spring's sag is ${sag} m")
+    if corner.lean == 0.0 {
+        assert(abs(drop - sag) <= (0.2 * sag), "the wheel rests ${drop} m above its anchor, the spring's sag is ${sag} m")
+    } else {
+        assert(abs(drop - sag) <= (TRAVEL + TRAVEL_SLACK), "the wheel rests ${drop} m above its anchor, within ${TRAVEL + TRAVEL_SLACK} m of the sag ${sag} m")
+    }
+}
+
+// Settles the wheel on its spring, then sets the corner going to `speed` along +z: a held corner is launched at it, a
+// driven one has its spin motor set to the speed over the radius at the drive torque, from rest.
+#alloc fn settle_and_launch(corner: Corner, speed: f32) {
+    #alloc settle(corner)
     if corner.drive == {
         Drive.Held => {
             #alloc #unsafe body_set_linear_velocity(corner.wheel, vecmath::Vec3(0.0, 0.0, speed))
-            #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::Vec3(speed / WHEEL_RADIUS, 0.0, 0.0))
+            #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::rotate(lean_turn(corner.lean), vecmath::AXIS_X) * (speed / WHEEL_RADIUS))
             #alloc hold_speed(corner, speed)
         }
         Drive.Driven => {
@@ -466,12 +561,469 @@ fn millimetres(metres: f32) -> Fixed {
 #alloc fn measure(shape: WheelShape, drive: Drive) {
     for rate in RATES {
         for speed in SPEEDS {
-            let corner   = #alloc Corner.build(shape, rate, drive)
+            let corner   = #alloc Corner.build(shape, rate, drive, Layout.flat())
             let measured = #alloc roll(corner, speed)
             println("| ${name_of_drive(drive)} | ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_nominal), 3)} | ${Fixed.from(f64(measured.spin_road), 3)} | ${Fixed.from(f64(measured.road_speed), 3)} | ${Fixed.from(f64(measured.speed_in), 3)} | ${Fixed.from(f64(measured.speed_out), 3)} |")
             #unsafe destroy_world(corner.world)
         }
     }
+}
+
+// ---- where a capsule and a sphere differ: steered, leaning, over a kerb (task U-GDPP25ZJPA3MHB23) ------------------------------
+//
+// Flat ground and a wheel rolling straight cannot tell the two apart: the sphere touches at a point and the capsule along a
+// line. They can differ where the wheel's axle is not square to its travel or to the ground, or the ground steps. Each
+// scenario below is rolled once per shape, the shape's size and mass and material those of the rig's (radius 0.375 m, the
+// capsule's axis along the axle and 0.1875 m long between its end centres, which is the tyre's width), at the 4x4's own
+// figures from DESIGN.md of U-OMJTIPX336RZR5EK, each cited at its constant. The corner is the 4x4's front wheel: steering
+// on, its spring at 10 Hz and its torque cap 1500 N m, limits +-40 degrees, held at the scenario's target angle.
+//
+// The rig's chassis point keeps the roll's speed along the road (held) and is locked sideways and against turning, so a
+// steered or leaning wheel meets a sideways force it cannot escape: the figures are the tyre's contact under that load,
+// not a car's path. Every scenario runs at 60 Hz with 4 sub-steps, the world's setting (DESIGN's "Test harness").
+//
+// What the table says of a run, every figure read from the step's contacts of the wheel, none typed:
+//   - the loaded contact points: those manifold points that took a normal impulse in the step, their mean and most over the
+//     window's steps, and the most manifold points touching at all (a point near but unloaded counts there only);
+//   - where they are against the wheel: the loaded points' offsets from the hub, each weighted by its normal impulse,
+//     along the heading (fore), below the hub (down) and along the axle toward the lower shoulder (axial), the mean over
+//     the loaded steps, and the axial span the loaded points took in all;
+//   - the ground's force on the corner in newtons, from the corner's change of momentum over the step less gravity's
+//     impulse (the manifolds' impulses are the last sub-step's and read zero in most steps, and their total over-reads the
+//     weight by a fifth, so they are not used): sideways (along x, the chassis free that way) and vertical, the mean
+//     (sideways: signed) and the most (of the magnitude);
+//   - the wheel's heading change: the steering angle's mean offset from its target and its swing, peak to peak, in the
+//     window, and the steering spring's torque at most (Box3D's, the last sub-step);
+//   - the steps in which no contact of the wheel bore on anything.
+
+let SCENE_COUNT: int = 11
+// How far a figure may lie from the geometry's, in metres: two of Box3D's linear slops (5 mm each), the depth a resting
+// contact keeps.
+let GEOMETRY_TOLERANCE: f32 = 0.01
+let SCENE_RATE: int         = 60
+let SCENE_WINDOW: f32       = 3.0   // seconds measured after the run-up of a steered or leaning scenario
+// The kerb is met KERB_APPROACH seconds after the run-up, and the window is KERB_WINDOW seconds, so that what follows the
+// climb is in it at every speed.
+let KERB_APPROACH: f32 = 0.5
+let KERB_WINDOW: f32   = 2.0
+
+// W5.2's kinematic corner and W5.3's limit corner (DESIGN.md "W5 Steering and cornering"): coast at 5 and at 12 m/s.
+let SPEED_KINEMATIC: f32 = 5.0
+let SPEED_LIMIT: f32     = 12.0
+
+// The 4x4's wheelbase and track from its hubs (DESIGN.md "The box car"): (+-0.743, 1.34) front and (+-0.743, -1.2) rear.
+let WHEELBASE: f32 = 2.54
+let TRACK: f32     = 1.486
+// Skelly's MAX_STEER_RADIANS, the bicycle angle at full lock (DESIGN.md "Steering"); the joint's limits are +-40 degrees.
+let FULL_LOCK: f32      = 0.5
+let STEERING_LIMIT: f32 = 40.0 * (TAU / 360.0)
+
+// The lean angles: the body roll at the cornering limit, DESIGN.md W5.3 (3.4 degrees), and the first angle of W12's tilt
+// table (30 degrees), where the car still holds.
+let ROLL_AT_THE_LIMIT: f32 = 3.4 * (TAU / 360.0)
+let TILT_TABLE_START: f32  = 30.0 * (TAU / 360.0)
+
+// The kerbs, each with the speed DESIGN has it crossed at, all below the radius: W6's 0.10 m ridge at 3 m/s and its 0.20 m
+// ridge at 15 m/s (the stop is reached), and W11's 0.25 m step at 8 m/s.
+let KERB_LOW: f32  = 0.10
+let KERB_HIGH: f32 = 0.20
+let KERB_STEP: f32 = 0.25
+
+enum Kind { Steered, Leaning, Kerb }
+
+fn name_of_kind(kind: Kind) -> Str {
+    return if kind == {
+        Kind.Steered => "steered"
+        Kind.Leaning => "leaning"
+        Kind.Kerb    => "kerb"
+    }
+}
+
+struct Scene {
+    kind:  Kind,
+    speed: f32,   // m/s along the road
+    steer: f32,   // the wheel's target steering angle in radians, in the joint's sign (a right turn is negative)
+    lean:  f32,   // radians
+    kerb:  f32,   // the step's height in metres, 0 for flat ground
+}
+
+// The inner front wheel's angle at a steering command in [0, 1] by DESIGN.md's rule: the bicycle angle
+// tan(delta) = command tan(FULL_LOCK), the turn radius L / tan(delta) at the rear axle's centre, and the inner wheel's angle
+// atan(L / (R - t / 2)): 33.0 degrees at full lock and 16.5 at half.
+fn inner_wheel_angle(command: f32) -> f32 {
+    let bicycle = atan(command * tan(FULL_LOCK))
+    let radius  = WHEELBASE / tan(bicycle)
+    return atan(WHEELBASE / (radius - (0.5 * TRACK)))
+}
+
+// The input a scene is named by in the table: degrees for a steered or a leaning one, millimetres for a kerb.
+fn input_of(scene: Scene) -> Fixed {
+    return if scene.kind == {
+        Kind.Steered => Fixed.from(f64(math32::rad_to_deg(-scene.steer)), 1)
+        Kind.Leaning => Fixed.from(f64(math32::rad_to_deg(scene.lean)), 1)
+        Kind.Kerb    => Fixed.from(f64(scene.kerb * 1000.0), 0)
+    }
+}
+
+// The scenarios: steered at half and at full lock (the inner wheel's angle) at both speeds, leaning at both angles at both
+// speeds, and the three kerbs.
+fn scenes() -> [SCENE_COUNT]Scene {
+    return [
+        Scene.steered(SPEED_KINEMATIC, 0.5),
+        Scene.steered(SPEED_KINEMATIC, 1.0),
+        Scene.steered(SPEED_LIMIT,     0.5),
+        Scene.steered(SPEED_LIMIT,     1.0),
+        Scene.leaning(SPEED_KINEMATIC, ROLL_AT_THE_LIMIT),
+        Scene.leaning(SPEED_KINEMATIC, TILT_TABLE_START),
+        Scene.leaning(SPEED_LIMIT,     ROLL_AT_THE_LIMIT),
+        Scene.leaning(SPEED_LIMIT,     TILT_TABLE_START),
+        Scene.over_kerb( 3.0, KERB_LOW),
+        Scene.over_kerb(15.0, KERB_HIGH),
+        Scene.over_kerb( 8.0, KERB_STEP),
+    ]
+}
+
+// A right turn at the steering command, the inner wheel's angle, which is the joint's negative.
+fn Scene.steered(speed: f32, command: f32) -> Scene {
+    return Scene(kind = Kind.Steered, speed = speed, steer = -inner_wheel_angle(command), lean = 0.0, kerb = 0.0)
+}
+
+fn Scene.leaning(speed: f32, lean: f32) -> Scene {
+    return Scene(kind = Kind.Leaning, speed = speed, steer = 0.0, lean = lean, kerb = 0.0)
+}
+
+fn Scene.over_kerb(speed: f32, height: f32) -> Scene {
+    return Scene(kind = Kind.Kerb, speed = speed, steer = 0.0, lean = 0.0, kerb = height)
+}
+
+// The 4x4's front steering on the corner: limits, spring and torque cap; the target angle starts at zero.
+fn front_steering(joint: JointId) {
+    #unsafe wheel_joint_enable_steering(joint, true)
+    #unsafe wheel_joint_set_steering_hertz(joint, STEERING_HERTZ)
+    #unsafe wheel_joint_set_steering_damping_ratio(joint, STEERING_DAMPING)
+    #unsafe wheel_joint_set_max_steering_torque(joint, MAX_STEERING_TORQUE)
+    #unsafe wheel_joint_enable_steering_limit(joint, true)
+    #unsafe wheel_joint_set_steering_limits(joint, -STEERING_LIMIT, STEERING_LIMIT)
+    #unsafe wheel_joint_set_target_steering_angle(joint, 0.0)
+}
+
+// What the contacts of the wheel did in one step.
+struct Reading {
+    loaded:   int,   // manifold points that took a normal impulse
+    touching: int,   // manifold points of the touching contacts
+    fore:     f32,   // the loaded points' mean offset from the hub along the heading, weighted by normal impulse
+    down:     f32,   // below the hub
+    axial:    f32,   // along the axle, toward the lower shoulder
+    low:      f32,   // the loaded points' least axial offset: INF when none is loaded
+    high:     f32,   // and greatest: NEG_INF
+}
+
+// The manifold `index` of a contact, which Box3D holds in an array of its own.
+#unsafe fn manifold_at(data: ContactData, index: int) -> Manifold {
+    let manifolds = data.manifolds orelse panic("a touching contact holds no manifolds")
+    return *#cast(*Manifold, #cast(usize, manifolds) + usize(index * #sizeof(Manifold)))
+}
+
+// The wheel's contacts as the last step left them. Offsets are against the hub: a manifold point's anchor is its offset
+// from the centre of mass of the body it is on, and the wheel's centre of mass is its hub.
+fn read_contacts(corner: Corner) -> Reading {
+    let touching = wheel_contacts(corner)
+    let axle     = vecmath::rotate(#unsafe body_get_rotation(corner.wheel), vecmath::AXIS_Y)
+    let heading  = vecmath::normalize(vecmath::cross(axle, vecmath::AXIS_Y))
+    let mut loaded      = 0
+    let mut count       = 0
+    let mut weight: f32 = 0.0
+    let mut fore: f32   = 0.0
+    let mut down: f32   = 0.0
+    let mut axial: f32  = 0.0
+    let mut low         = math32::INF
+    let mut high        = math32::NEG_INF
+    for i in 0..touching.count {
+        let data = touching.data[i]
+        let on_a = data.shape_id_a.index1 == corner.wheel_shape.index1
+        for manifold_index in 0..int(data.manifold_count) {
+            let manifold = #unsafe manifold_at(data, manifold_index)
+            for point_index in 0..min(int(manifold.point_count), manifold.points.len()) {
+                let point = manifold.points[point_index]
+                set count = count + 1
+                if point.total_normal_impulse <= 0.0 {
+                    continue
+                }
+                let offset = if on_a {
+                    point.anchor_a
+                } else {
+                    point.anchor_b
+                }
+                let across = vecmath::dot(offset, axle)
+                set loaded = loaded + 1
+                set weight = weight + point.total_normal_impulse
+                set fore   = fore + (point.total_normal_impulse * vecmath::dot(offset, heading))
+                set down   = down - (point.total_normal_impulse * offset.y)
+                set axial  = axial + (point.total_normal_impulse * across)
+                set low    = min(low, across)
+                set high   = max(high, across)
+            }
+        }
+    }
+    let mean = if weight > 0.0 {
+        1.0 / weight
+    } else {
+        0.0
+    }
+    return Reading(loaded = loaded, touching = count, fore = fore * mean, down = down * mean, axial = axial * mean, low = low, high = high)
+}
+
+// The momentum of the corner, the chassis point's and the wheel's.
+fn momentum(corner: Corner) -> vecmath::Vec3 {
+    let chassis = #unsafe body_get_linear_velocity(corner.chassis)
+    let wheel   = #unsafe body_get_linear_velocity(corner.wheel)
+    return (chassis * CHASSIS_MASS) + (wheel * WHEEL_MASS)
+}
+
+// What the ground did to the corner over a step, in newtons, from the corner's momentum before the step and after it: the
+// chassis point and the wheel are the only bodies and the ground the only thing acting on them from outside but gravity,
+// whose impulse is taken off. It does not lean on Box3D's own force estimate (the manifold's impulses): the last sub-step's
+// are zero in most steps and the sum of the solve's and the relax passes' ran 12 to 22 % above the weight at rest here.
+fn ground_force(corner: Corner, before: vecmath::Vec3) -> vecmath::Vec3 {
+    let gravity = vecmath::Vec3(0.0, GRAVITY, 0.0) * (CHASSIS_MASS + WHEEL_MASS)
+    return ((momentum(corner) - before) * f32(corner.rate)) - gravity
+}
+
+// No sideways velocity for the chassis point and the wheel, as the lock would keep: a corner free sideways begins every step so.
+#alloc fn hold_sideways(corner: Corner) {
+    let chassis = #unsafe body_get_linear_velocity(corner.chassis)
+    let wheel   = #unsafe body_get_linear_velocity(corner.wheel)
+    #alloc #unsafe body_set_linear_velocity(corner.chassis, vecmath::Vec3(0.0, chassis.y, chassis.z))
+    #alloc #unsafe body_set_linear_velocity(corner.wheel, vecmath::Vec3(0.0, wheel.y, wheel.z))
+}
+
+// A held corner free sideways: the road speed along z for the chassis point and no sideways velocity.
+#alloc fn hold_straight(corner: Corner, speed: f32) {
+    #alloc hold_speed(corner, speed)
+    #alloc hold_sideways(corner)
+}
+
+// What the steps of a window add up to.
+struct Probe {
+    steps:         int,
+    unloaded:      int,
+    loaded_steps:  int,
+    points_sum:    int,
+    points_peak:   int,
+    touching_peak: int,
+    fore_sum:      f32,
+    down_sum:      f32,
+    axial_sum:     f32,
+    axial_low:     f32,
+    axial_high:    f32,
+    lateral_sum:   f32,
+    lateral_peak:  f32,
+    vertical_sum:  f32,
+    vertical_peak: f32,
+    offset_sum:    f32,
+    swing_low:     f32,
+    swing_high:    f32,
+    torque_peak:   f32,
+    hub_start:     f32,
+    hub_rise_peak: f32,
+    hub_rise_last: f32,
+}
+
+fn Probe.start(hub_height: f32) -> Probe {
+    return Probe(steps = 0, unloaded = 0, loaded_steps = 0, points_sum = 0, points_peak = 0, touching_peak = 0, fore_sum = 0.0, down_sum = 0.0, axial_sum = 0.0, axial_low = math32::INF, axial_high = math32::NEG_INF, lateral_sum = 0.0, lateral_peak = 0.0, vertical_sum = 0.0, vertical_peak = 0.0, offset_sum = 0.0, swing_low = math32::INF, swing_high = math32::NEG_INF, torque_peak = 0.0, hub_start = hub_height, hub_rise_peak = 0.0, hub_rise_last = 0.0)
+}
+
+// Adds the step just taken: its contacts, the ground's force on the corner, the steering angle's offset from its target and
+// the spring's torque, the hub's height.
+fn record(probe: *mut Probe, reading: Reading, force: vecmath::Vec3, steering_offset: f32, torque: f32, hub_height: f32) {
+    assert(is_finite3(force), "the ground's force on the corner is ${force.x} sideways and ${force.y} up")
+    set probe.steps         = probe.steps + 1
+    set probe.touching_peak = max(probe.touching_peak, reading.touching)
+    if reading.loaded == 0 {
+        set probe.unloaded = probe.unloaded + 1
+    } else {
+        set probe.loaded_steps = probe.loaded_steps + 1
+        set probe.points_sum   = probe.points_sum + reading.loaded
+        set probe.points_peak  = max(probe.points_peak, reading.loaded)
+        set probe.fore_sum     = probe.fore_sum + reading.fore
+        set probe.down_sum     = probe.down_sum + reading.down
+        set probe.axial_sum    = probe.axial_sum + reading.axial
+        set probe.axial_low    = min(probe.axial_low, reading.low)
+        set probe.axial_high   = max(probe.axial_high, reading.high)
+    }
+    set probe.lateral_sum   = probe.lateral_sum + force.x
+    set probe.lateral_peak  = max(probe.lateral_peak, abs(force.x))
+    set probe.vertical_sum  = probe.vertical_sum + force.y
+    set probe.vertical_peak = max(probe.vertical_peak, force.y)
+    set probe.offset_sum    = probe.offset_sum + steering_offset
+    set probe.swing_low     = min(probe.swing_low, steering_offset)
+    set probe.swing_high    = max(probe.swing_high, steering_offset)
+    set probe.torque_peak   = max(probe.torque_peak, abs(torque))
+    set probe.hub_rise_peak = max(probe.hub_rise_peak, hub_height - probe.hub_start)
+    set probe.hub_rise_last = hub_height - probe.hub_start
+}
+
+// How long the scene is measured, in seconds.
+fn scene_window(scene: Scene) -> f32 {
+    return if scene.kind == {
+        Kind.Kerb => KERB_WINDOW
+        Kind.Steered, Kind.Leaning => SCENE_WINDOW
+    }
+}
+
+fn kerb_face(scene: Scene) -> f32 {
+    return START_Z + ((RUN_UP_SECONDS + KERB_APPROACH) * scene.speed) + WHEEL_RADIUS
+}
+
+// One run of a scene: the corner settles, is launched at the scene's speed with its steering at the target, rolls the run-up
+// of RUN_UP_SECONDS (a kerb is met KERB_APPROACH after it), and the window after it is measured.
+#alloc fn run_scene(shape: WheelShape, scene: Scene) -> Probe {
+    let layout = Layout(lean = scene.lean, kerb = scene.kerb, kerb_z = kerb_face(scene), sideways = Sideways.Free)
+    let corner = #alloc Corner.build(shape, SCENE_RATE, Drive.Held, layout)
+    front_steering(corner.joint)
+    #alloc settle_and_launch(corner, scene.speed)
+    #alloc #unsafe wheel_joint_set_target_steering_angle(corner.joint, scene.steer)
+    let mut probe = Probe.start(0.0)
+    for index in 0..int((RUN_UP_SECONDS + scene_window(scene)) * f32(SCENE_RATE)) {
+        #alloc hold_straight(corner, scene.speed)
+        let before = momentum(corner)
+        #alloc step(corner)
+        let hub     = #unsafe body_get_position(corner.wheel)
+        let chassis = chassis_position(corner)
+        assert(is_finite3(chassis) and is_finite3(hub), "the scene left finite numbers after ${index} steps")
+        assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${index} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
+        assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${index} steps")
+        if index < int(RUN_UP_SECONDS * f32(SCENE_RATE)) {
+            continue
+        }
+        if probe.steps == 0 {
+            set probe.hub_start = hub.y
+        }
+        let angle  = #unsafe wheel_joint_get_steering_angle(corner.joint)
+        let torque = #unsafe wheel_joint_get_steering_torque(corner.joint)
+        assert(math32::is_finite(angle) and math32::is_finite(torque), "the steering angle ${angle} or torque ${torque} is not finite after ${index} steps")
+        record(&mut probe, read_contacts(corner), ground_force(corner, before), angle - scene.steer, torque, hub.y)
+    }
+    #unsafe destroy_world(corner.world)
+    return probe
+}
+
+fn mean_of(sum: f32, count: int) -> f32 {
+    return sum / f32(max(count, 1))
+}
+
+fn fixed1(value: f32) -> Fixed {
+    return Fixed.from(f64(value), 1)
+}
+
+fn degrees(radians: f32) -> Fixed {
+    return Fixed.from(f64(math32::rad_to_deg(radians)), 2)
+}
+
+// A println holds at most 32 values, its strings' pieces included, so a run's row is built in two halves that a println
+// joins: the contact's (where and how many points) and the load's (the forces and the wheel's heading).
+fn print_header() {
+    println("| scenario | input | wheel | m/s | loaded points mean | loaded points most | touching points most | fore mm | down mm | axial mm | axial span mm | unloaded steps | sideways N mean | sideways N most | vertical N mean | vertical N most | heading offset deg | heading swing deg | steering torque N m | hub rise peak mm | hub rise last mm |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+}
+
+fn print_row(allocator: *mut mem::Allocator, shape: WheelShape, scene: Scene, probe: Probe) {
+    let points  = Fixed.from(f64(mean_of(f32(probe.points_sum), probe.loaded_steps)), 2)
+    let fore    = fixed1(mean_of(probe.fore_sum, probe.loaded_steps) * 1000.0)
+    let down    = fixed1(mean_of(probe.down_sum, probe.loaded_steps) * 1000.0)
+    let axial   = fixed1(mean_of(probe.axial_sum, probe.loaded_steps) * 1000.0)
+    let span    = fixed1((probe.axial_high - probe.axial_low) * 1000.0)
+    let contact = fmt(mut allocator, "| ${name_of_kind(scene.kind)} | ${input_of(scene)} | ${name_of(shape)} | ${Fixed.from(f64(scene.speed), 0)} | ${points} | ${probe.points_peak} | ${probe.touching_peak} | ${fore} | ${down} | ${axial} | ${span} | ${probe.unloaded} of ${probe.steps}")
+    let offset  = degrees(mean_of(probe.offset_sum, probe.steps))
+    let swing   = degrees(probe.swing_high - probe.swing_low)
+    let load    = fmt(mut allocator, " | ${fixed1(mean_of(probe.lateral_sum, probe.steps))} | ${fixed1(probe.lateral_peak)} | ${fixed1(mean_of(probe.vertical_sum, probe.steps))} | ${fixed1(probe.vertical_peak)} | ${offset} | ${swing} | ${fixed1(probe.torque_peak)} | ${fixed1(probe.hub_rise_peak * 1000.0)} | ${fixed1(probe.hub_rise_last * 1000.0)} |")
+    println("${contact}${load}")
+}
+
+// What a run must show whatever the shape does elsewhere, after the tables are out. Each is the geometry's or the friction's
+// requirement, not a limit on what the shapes do: the rest of the table is recorded, not judged.
+fn check_scene(shape: WheelShape, scene: Scene, probe: Probe) {
+    assert(probe.steps == int((scene_window(scene) * f32(SCENE_RATE)) + 0.5), "the window held ${probe.steps} steps")
+    if scene.kind == Kind.Kerb {
+        // After the climb the wheel rests on the kerb: its hub is the kerb's height higher than before.
+        assert(abs(probe.hub_rise_last - scene.kerb) <= GEOMETRY_TOLERANCE, "the hub ended ${probe.hub_rise_last} m above where it began over a kerb of ${scene.kerb} m")
+        return
+    }
+    // On flat ground the mean of the ground's vertical force is the weight it carries, and its sideways force is Coulomb's:
+    // at most the friction of the pair times the normal force.
+    let weight  = (CHASSIS_MASS + WHEEL_MASS) * -GRAVITY
+    let mean_up = mean_of(probe.vertical_sum, probe.steps)
+    assert(abs(mean_up - weight) <= (0.01 * weight), "the ground carried ${mean_up} N on average, the weight is ${weight} N")
+    assert(probe.lateral_peak <= (1.05 * TYRE_FRICTION * GROUND_FRICTION * probe.vertical_peak), "the ground pushed ${probe.lateral_peak} N sideways with ${probe.vertical_peak} N up and a friction of ${TYRE_FRICTION * GROUND_FRICTION}")
+    // A sphere is a point on a plane. A capsule along the axle with its axis level is a line, the length of its axis, at the
+    // ends of it; leaned, the sphere's contact is below the hub, so its offset along the axle is the radius times the sine of
+    // the lean, and a capsule's, once the upper end is out of reach, is the lower end's centre (half the axis along the
+    // axle) and the same.
+    let axial = mean_of(probe.axial_sum, probe.loaded_steps)
+    if shape == WheelShape.Sphere {
+        assert(probe.points_peak == 1, "the sphere had ${probe.points_peak} loaded points at most")
+        assert(abs(axial - (WHEEL_RADIUS * sin(scene.lean))) <= GEOMETRY_TOLERANCE, "the sphere's contact lay ${axial} m along the axle, ${WHEEL_RADIUS * sin(scene.lean)} m below the hub's side")
+    }
+    if shape == WheelShape.Capsule and scene.kind == Kind.Steered {
+        assert(probe.points_peak == 2 and (probe.unloaded == 0), "the capsule had ${probe.points_peak} loaded points at most")
+        assert(abs((probe.axial_high - probe.axial_low) - WHEEL_WIDTH) <= GEOMETRY_TOLERANCE, "the capsule's loaded points spanned ${probe.axial_high - probe.axial_low} m, its axis is ${WHEEL_WIDTH} m")
+    }
+    if shape == WheelShape.Capsule and scene.lean == TILT_TABLE_START {
+        assert(probe.points_peak == 1, "the capsule had ${probe.points_peak} loaded points leaned ${scene.lean} rad")
+        let lower = (0.5 * WHEEL_WIDTH) + (WHEEL_RADIUS * sin(scene.lean))
+        assert(abs(axial - lower) <= GEOMETRY_TOLERANCE, "the capsule's contact lay ${axial} m along the axle, the lower end's is ${lower} m")
+    }
+}
+
+// Runs every scene of the kind with the shape and prints the table.
+#alloc fn measure_scenes(shape: WheelShape, kind: Kind) {
+    let all  = scenes()
+    let runs = {
+        let mut found = [SCENE_COUNT]Probe(fill = Probe.start(0.0))
+        for index, scene in all {
+            if scene.kind == kind {
+                set found[index] = #alloc run_scene(shape, scene)
+            }
+        }
+        found
+    }
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "rows")
+    let mut allocator = mut arena.allocator()
+    print_header()
+    for index, scene in all {
+        if scene.kind == kind {
+            print_row(&mut allocator, shape, scene, runs[index])
+        }
+    }
+    for index, scene in all {
+        if scene.kind == kind {
+            check_scene(shape, scene, runs[index])
+        }
+    }
+}
+
+#alloc fn test_wheel_contact_steered_sphere() {
+    #alloc measure_scenes(WheelShape.Sphere, Kind.Steered)
+}
+
+#alloc fn test_wheel_contact_steered_capsule() {
+    #alloc measure_scenes(WheelShape.Capsule, Kind.Steered)
+}
+
+#alloc fn test_wheel_contact_leaning_sphere() {
+    #alloc measure_scenes(WheelShape.Sphere, Kind.Leaning)
+}
+
+#alloc fn test_wheel_contact_leaning_capsule() {
+    #alloc measure_scenes(WheelShape.Capsule, Kind.Leaning)
+}
+
+#alloc fn test_wheel_contact_kerb_sphere() {
+    #alloc measure_scenes(WheelShape.Sphere, Kind.Kerb)
+}
+
+#alloc fn test_wheel_contact_kerb_capsule() {
+    #alloc measure_scenes(WheelShape.Capsule, Kind.Kerb)
 }
 
 #alloc fn test_wheel_contact_cylinder_hull() {
