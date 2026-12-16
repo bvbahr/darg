@@ -8,7 +8,7 @@ created: 2026-12-16
 success_criteria:
   - 'The owner drives skelly-assets'' classic 4x4 on the proving ground in the C3 build, with keyboard and with gamepad, and signs off its feel as weighty and forgiving on a dert sheet that records the build and tuning identity: it leans, grips and slides progressively and stays forgiving to drive'
   - That drive covers road speeds (accelerating, braking, cornering), rough ground (slopes, bumps, kerbs), jumps, landings, rollovers and recovery, surfaces of different grip, and contact with moving props and other vehicles, with believable physics and inertia
-  - The W scenarios W0 to W12 run headless on the 4x4 in the C3 CI job and pass each gate at the rate D-2DG5BJ2GEKOAFV5T names for it
+  - 'The whole W gate matrix of D-2DG5BJ2GEKOAFV5T runs headless on the 4x4 in the C3 CI job: every gate, W7''s 0.35 patch in both scenarios included, passes at its unchanged threshold and the rate the decision names for it; the gated controls pass as stated; and the measurement-only runs it names are run and their figures reported beside the gates'
 ---
 
 # milestone/physics-and-vehicles
@@ -23,9 +23,10 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
 ## Context & constraints
 - Binding on this line: kickoff D-73CFM6YJXEGNM6FO (C3 0.8.7 through mise and mise.lock, vendored bindings by commit, mise file tasks, Linux only, PRs into c3 with a C3 CI job of their own, JSON tuning); parity D-UJCKJY3HR4YHVRY7 (the Goose milestone's acceptance and its W gate matrix D-2DG5BJ2GEKOAFV5T, the five-dimension three-way evaluation); physics D-X6QECLN7S6XDHDR5 (Box3D at the Goose revision through C3's extern, its own CMake with pomar's configuration, layout and by-value round-trip tests first); renderer D-YD3AIBGP4RRUNQEF (SDL3 and OpenGL); D-QMUDI4KZELTBSTTF (the port reads the Goose code on main, at the commit each unit names).
 - Kept from the Goose line, language-free: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CSCEW, wheel joints D-NX224MMW3L42D7YP (its contact-callback policy open to the owner), proving ground D-DD5YX23AM4W3IDTS, fixed step D-F3G7J4PTL2L7V7IN, the step D-WLIIH7NBQGAYV46D, licence D-JO7PNQYUUANSDMVD.
-- The authority for what each slice carries is the retired Goose units at d4e4fb3 (and, for delivered slices, the parent of their closing commit), read through the carry-over inventory; the pomar line's findings are inputs, not constraints.
+- The authority for what each slice carries is the retired Goose units at d4e4fb3 (and, for delivered slices, the parent of their closing commit), each listed in PLAN.md's Sources; the pomar line's findings are inputs, not constraints.
+- Parity fixes the acceptance and the gate matrix: no owner default changes a gate's threshold or rate, and a recomputed figure is a prediction, never a threshold (PLAN.md, "What parity fixes").
 - No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
-- The owner's calls on sheet c3-m1-calls (PLAN.md, "Open to the owner") hold wave A's opening: the tyre rule changes S3's surface content and W's predictions, and the parity default shapes every slice design.
+- The owner's calls on sheet c3-m1-calls (PLAN.md, "Open to the owner"): tyre friction, contact callbacks and the parity default hold wave A's opening (the tyre rule changes S3's surface content and W's predictions; the parity default shapes S2's and S4's designs); the format check holds S1's close, not its start.
 
 
 ## Next
@@ -42,8 +43,11 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] process: the planner was briefed on a branch that lacked the spike's records, so B-QLGHOC5ZWSHJNP4D could not be folded with --from; brief a planner on a branch that already holds every record it is asked to fold
+- [ ] process: awaiting on a parent holds all its children, so the owner's calls cannot hold planned slices (B's scope, S2, S3, W) without also holding S1; a way to hold a planned child, or opening it held, would fill the gap
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 Opened with the slice plan (PLAN.md) and S1 U-BNLD6BFE3AYRK3OT; the owner's calls drafted as sheet c3-m1-calls (tyre rule, contact callbacks, parity default, formatter, feel notes, Goose refs), for review before it goes out; they hold wave A, which is not opened yet, so no open unit is held
+- 2026-12-16 Review (astra) fixed: the gate matrix is fixed outside every owner default, W7 at 0.35 included, and criterion 3 keeps its controls and measurements; B resolves the Box3D pin from goose_physics@805ad86 first; the feel notes are historical inputs and the feel-notes and goose-refs questions are dropped; Sources replace the scratch inventory
