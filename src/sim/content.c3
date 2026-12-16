@@ -532,6 +532,30 @@ fn float[<3>]? Reader.color(&self, Node* parent, String scope, String key)
 	return c;
 }
 
+// A number as the document gives it, in the double it was parsed to: for a figure that is summed over many terms, where
+// narrowing each term to the float the rest of the game works in would round every one of them first.
+fn double? Reader.wide(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != NUMBER) return self.refuse("%s%s must be a number", scope, key)~;
+	return self.held(node, scope, key)!;
+}
+
+// An array of exactly three numbers, each as `wide` reads one.
+fn double[<3>]? Reader.wide_vector(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != ARRAY) return self.refuse("%s%s must be an array of 3 numbers", scope, key)~;
+	if (node.items.len() != 3) return self.refuse("%s%s must have 3 numbers, got %d", scope, key, node.items.len())~;
+	double[<3>] result;
+	foreach (i, item : node.items)
+	{
+		if (item.kind != NUMBER) return self.refuse("%s%s must hold numbers", scope, key)~;
+		result[i] = self.held(item, scope, key)!;
+	}
+	return result;
+}
+
 // A text of 1 to KEY_CAPACITY characters.
 fn String? Reader.name(&self, Node* parent, String scope, String key)
 {
