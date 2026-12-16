@@ -20,6 +20,13 @@ fn String showroom_text() => (String)$embed("../../fixtures/showroom.json");
 // The hand-made glTF of one body node of one triangle (the GLB tests assemble its container).
 fn String triangle_text() => (String)$embed("../../fixtures/triangle.gltf.json");
 
+// The hand-made cart: skelly's registry in miniature, one blueprint of eleven fittings with a drive, a split and two kinds of
+// suspension, which the typed vehicle's roles and refusals are tested on.
+fn String cart_text() => (String)$embed("../../fixtures/cart.json");
+
+// The tests' own vehicle tuning, citing a commit of its own so that no test depends on the vehicle sources' pin.
+fn String vehicle_tuning_text() => (String)$embed("../../fixtures/vehicle_tuning.json");
+
 fn String shipped_tuning_text() => (String)$embed("../../content/tuning.json");
 
 fn String shipped_look_text() => (String)$embed("../../content/look.json");

@@ -5,7 +5,7 @@
 // vehicle leads to (src/sim/vehicle/assembly.c3), the cache is asked for them here and handed to it whole, and the GLB
 // reader (src/model/glb.c3) turns each model's GLB into a mesh. It is the one place the three meet, and stays out of the
 // simulation: it reads files, and the meshes are the renderer's.
-module darg::sources::vehicle;
+module darg::sources::vehicle_source;
 
 import darg::model::glb;
 import darg::sim::assembly;

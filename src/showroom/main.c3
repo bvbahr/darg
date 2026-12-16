@@ -19,7 +19,7 @@ import darg::sim::frame;
 import darg::sim::pose;
 import darg::sources::cache;
 import darg::sources::pins;
-import darg::sources::vehicle;
+import darg::sources::vehicle_source;
 import darg::view::camera;
 import darg::view::colour;
 import darg::view::coverage;
@@ -65,7 +65,7 @@ struct Showroom
 {
 	stage::Stage stage;
 	look::Look look;
-	vehicle::Loaded loaded;
+	vehicle_source::Loaded loaded;
 	subject::Subject subject;
 	usz[] first_primitive;
 	mesh::Bounds[] model_bounds;
@@ -199,7 +199,7 @@ fn bool read(Options* options, Showroom* showroom)
 			return false;
 		}
 		defer sources.free();
-		if (!vehicle::load(mem, &sources, showroom.stage.vehicle(), &showroom.loaded, &refusal))
+		if (!vehicle_source::load(mem, &sources, showroom.stage.vehicle(), &showroom.loaded, &refusal))
 		{
 			io::eprintfn("%s", refusal.message());
 			return false;

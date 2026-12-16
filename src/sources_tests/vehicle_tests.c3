@@ -10,7 +10,7 @@ import darg::sim::content;
 import darg::sim::mass;
 import darg::sources::cache;
 import darg::sources::pins;
-import darg::sources::vehicle;
+import darg::sources::vehicle_source;
 import darg::sources_tests::support;
 import std::math;
 
@@ -66,13 +66,13 @@ fn void the_classic_4x4_loads_from_the_pinned_sources_and_every_glb_it_draws_rea
 		support::open(&pins, &sources);
 		defer sources.free();
 		content::Refusal refusal;
-		vehicle::Loaded loaded;
-		assert(vehicle::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
+		vehicle_source::Loaded loaded;
+		assert(vehicle_source::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
 		defer loaded.free(mem);
 
 		// The pack files the vehicle leads to are the ones it draws: a sidecar for each model, and no other.
 		assembly::Documents gathered;
-		assert(vehicle::gather(&sources, support::VEHICLE, &gathered, &refusal), "%s", refusal.message());
+		assert(vehicle_source::gather(&sources, support::VEHICLE, &gathered, &refusal), "%s", refusal.message());
 		assert(gathered.sidecars.len == MODELS);
 		foreach (&model : loaded.assembly.models)
 		{
@@ -104,8 +104,8 @@ fn void the_classic_4x4_weighs_turns_and_sits_as_skelly_assembles_it() @test
 		support::open(&pins, &sources);
 		defer sources.free();
 		content::Refusal refusal;
-		vehicle::Loaded loaded;
-		assert(vehicle::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
+		vehicle_source::Loaded loaded;
+		assert(vehicle_source::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
 		defer loaded.free(mem);
 		assembly::Assembly* car = &loaded.assembly;
 		Golden golden = read_golden(&refusal);

@@ -13,7 +13,7 @@ import darg::sim::assembly;
 import darg::sim::content;
 import darg::sources::cache;
 import darg::sources::pins;
-import darg::sources::vehicle;
+import darg::sources::vehicle_source;
 import darg::sources_tests::support;
 
 // The records of the pinned documents that the cases mutate, read from the documents themselves.
@@ -57,7 +57,7 @@ fn void Case.open(&self)
 	support::open(&self.pins, &self.sources);
 	assembly::Documents read;
 	content::Refusal refusal;
-	assert(vehicle::gather(&self.sources, support::VEHICLE, &read, &refusal), "the pinned documents are not gathered: %s", refusal.message());
+	assert(vehicle_source::gather(&self.sources, support::VEHICLE, &read, &refusal), "the pinned documents are not gathered: %s", refusal.message());
 	self.vehicles = support::compact("vehicles.json", read.vehicles);
 	self.manifest = support::compact("manifest.json", read.manifest);
 	self.placements = support::compact("placements", read.placements);
