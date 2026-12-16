@@ -9,6 +9,12 @@
 module darg::tests::teardown::allocation_tests;
 
 import darg::physics;
+import darg::tests::physics_step;
+
+// Box3D's memory hooks are process globals that no thread guards, and the byte count covers every allocation Box3D makes
+// in the process, so they are declared here, for this test alone: the binding the simulation may import does not hold them.
+extern fn void set_allocator(AllocFn alloc, FreeFn free) @cname("b3SetAllocator");
+extern fn CInt get_byte_count() @cname("b3GetByteCount");
 
 extern fn void* darg_aligned_alloc(usz alignment, usz size) @cname("aligned_alloc");
 extern fn void darg_free(void* memory) @cname("free");
@@ -42,13 +48,11 @@ fn MeshData* one_triangle()
 fn void box3d_allocates_through_the_hooks_it_is_given_and_frees_all_it_took() @test
 {
 	// Set before Box3D allocates anything, and never again in this process.
-	physics::set_allocator(&counting_alloc, &counting_free);
-	CInt bytes_before = physics::get_byte_count();
+	set_allocator(&counting_alloc, &counting_free);
+	CInt bytes_before = get_byte_count();
 	int allocations_before = allocations;
 
-	WorldDef world_def = physics::default_world_def();
-	world_def.worker_count = 1;
-	WorldId world = physics::create_world(&world_def);
+	WorldId world = physics_step::game_world();
 	MeshData* mesh = one_triangle();
 	assert(mesh != null, "a triangle makes no mesh");
 	BodyDef body_def = physics::default_body_def();
@@ -57,15 +61,15 @@ fn void box3d_allocates_through_the_hooks_it_is_given_and_frees_all_it_took() @t
 	physics::create_mesh_shape(body, &shape_def, mesh, { 1.0f, 1.0f, 1.0f });
 
 	assert(allocations > allocations_before, "the world and its mesh were made without one allocation through the hooks");
-	assert(physics::get_byte_count() > bytes_before, "the byte count is %d after a world and a mesh, from %d", physics::get_byte_count(), bytes_before);
-	assert(physics::get_byte_count() >= mesh.byte_count, "the byte count is %d, less than the mesh's %d", physics::get_byte_count(), mesh.byte_count);
+	assert(get_byte_count() > bytes_before, "the byte count is %d after a world and a mesh, from %d", get_byte_count(), bytes_before);
+	assert(get_byte_count() >= mesh.byte_count, "the byte count is %d, less than the mesh's %d", get_byte_count(), mesh.byte_count);
 
 	// The world first, then the mesh its shape pointed at.
 	physics::destroy_world(world);
-	CInt bytes_with_mesh = physics::get_byte_count();
+	CInt bytes_with_mesh = get_byte_count();
 	assert(bytes_with_mesh >= mesh.byte_count, "destroying the world freed the mesh it does not own: %d bytes left, the mesh is %d", bytes_with_mesh, mesh.byte_count);
 	physics::destroy_mesh(mesh);
 
-	assert(physics::get_byte_count() == bytes_before, "%d bytes are still held, from %d", physics::get_byte_count(), bytes_before);
+	assert(get_byte_count() == bytes_before, "%d bytes are still held, from %d", get_byte_count(), bytes_before);
 	assert(frees == allocations, "%d allocations and %d frees", allocations, frees);
 }

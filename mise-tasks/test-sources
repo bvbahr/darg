@@ -7,5 +7,7 @@ shopt -s inherit_errexit
 # reads no file and needs no network; this does, which is why it is a target and a task of its own.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/vehicle-sources"
+# The simulation's sources link Box3D, which is built from the pinned submodule.
+"$tasks/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
-c3c test sources-tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"
+c3c test sources-tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"

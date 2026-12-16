@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+#MISE description="Fail a change that makes a Box3D world, or replaces its friction rule, anywhere but the one constructor and the few controls that need otherwise"
+"""Every world darg creates comes from `darg::sim::world::create` (src/sim/world.c3), which installs the validated
+settings and the product friction rule (D-G56RCNKVLOCELJNC). A call site that made its own world, or set the friction
+rule itself, would fall back to Box3D's own mixing without a sign, so each of these is named in the few files that
+need it and refused everywhere else in src:
+
+- creating a world (`create_world`, Box3D's `b3CreateWorld`): the constructor, the binding's declaration and the
+  controls of src/tests/physics_friction_tests.c3 that need a world the constructor would not make (the default-mixing
+  world, the post-creation world, and the worker probe whose rule notes its thread);
+- replacing the rule on a world that exists (`world_set_friction_callback`, `b3World_SetFrictionCallback`): the binding's
+  declaration and the post-creation control. A rule given in a definition needs a world made from it, which the first
+  route already holds to these files.
+
+The names are read with comments blanked and strings kept, since a foreign declaration names Box3D's symbol in a
+string. The check works per file, so how many controls a permitted file holds is held by review of that file.
+
+Usage: world-routes [SRC_DIR]   (default: src)
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SUFFIXES = (".c3", ".c3i", ".c3t")
+
+CONSTRUCTOR = "sim/world.c3"
+BINDING_CALLS = "physics/calls.c3"
+CONTROLS = "tests/physics_friction_tests.c3"
+
+# (what it is, the pattern naming it, the files, relative to src, that may name it)
+ROUTES = (
+    ("creates a world", re.compile(r"\bcreate_world\b|\bb3CreateWorld\b"), {CONSTRUCTOR, BINDING_CALLS, CONTROLS}),
+    ("replaces a world's friction rule", re.compile(r"\bworld_set_friction_callback\b|\bb3World_SetFrictionCallback\b"), {BINDING_CALLS, CONTROLS}),
+)
+WHERE = "darg::sim::world::create, or one of the controls named in mise-tasks/world-routes"
+
+
+def without_comments(source: str) -> str:
+    """The source with its // and /* */ comments (which nest, in C3) and <* *> doc comments blanked, line breaks and
+    strings kept."""
+    kept = []
+    i = 0
+    depth = 0
+    while i < len(source):
+        pair = source[i : i + 2]
+        if depth:
+            if pair == "/*":
+                depth += 1
+                i += 2
+            elif pair == "*/":
+                depth -= 1
+                i += 2
+            else:
+                kept.append("\n" if source[i] == "\n" else " ")
+                i += 1
+        elif pair == "//":
+            while i < len(source) and source[i] != "\n":
+                i += 1
+        elif pair == "/*":
+            depth = 1
+            i += 2
+        elif pair == "<*":
+            end = source.find("*>", i + 2)
+            end = len(source) if end < 0 else end + 2
+            kept.append(re.sub(r"[^\n]", " ", source[i:end]))
+            i = end
+        elif source[i] in "\"'`":
+            quote = source[i]
+            start = i
+            i += 1
+            while i < len(source) and source[i] != quote:
+                i += 2 if source[i] == "\\" and quote != "`" else 1
+            i += 1
+            kept.append(source[start:i])
+        else:
+            kept.append(source[i])
+            i += 1
+    return "".join(kept)
+
+
+def problems(src: Path):
+    for path in sorted(src.rglob("*")):
+        if path.suffix not in SUFFIXES or not path.is_file():
+            continue
+        relative = path.relative_to(src).as_posix()
+        code = without_comments(path.read_text())
+        for what, pattern, allowed in ROUTES:
+            if relative in allowed:
+                continue
+            for match in pattern.finditer(code):
+                line = code.count("\n", 0, match.start()) + 1
+                yield f"{relative}:{line}: {what} ({match.group(0)}); a world comes from {WHERE}"
+
+
+def main(argv):
+    src = Path(argv[0]) if argv else ROOT / "src"
+    if not src.is_dir():
+        print(f"world-routes: {src} is not a directory")
+        return 2
+    found = list(problems(src))
+    for problem in found:
+        print(f"world-routes: {problem}")
+    return 1 if found else 0
+
+
+sys.exit(main(sys.argv[1:]))

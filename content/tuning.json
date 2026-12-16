@@ -1,6 +1,8 @@
 {
   "step_hz": 240,
   "gravity": [0.0, -9.81, 0.0],
+  "sub_steps": 8,
+  "workers": 1,
   "vehicle": {
     "blueprint": "classic_4x4",
     "start": "s5a_standing_runup",

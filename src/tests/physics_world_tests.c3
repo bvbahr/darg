@@ -11,6 +11,7 @@
 module darg::tests::physics_world_tests;
 
 import darg::physics;
+import darg::sim::world;
 import darg::tests::physics_step;
 import std::math;
 
@@ -82,10 +83,12 @@ fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 {
 	Car car;
 	car.gravity_y = physics_step::game_gravity_y();
-	WorldDef world_def = physics_step::game_world_def();
-	world_def.enable_sleep = sleeping;
-	world_def.worker_count = 1;
-	car.world = physics::create_world(&world_def);
+	// One worker, whatever the shipped tuning holds: the car's figures are read against a single thread, so a change of
+	// the content's worker count never moves them.
+	world::Settings settings = physics_step::game_settings();
+	settings.enable_sleep = sleeping;
+	settings.workers = 1;
+	car.world = world::create(&settings);
 
 	ShapeDef shape_def = physics::default_shape_def();
 
