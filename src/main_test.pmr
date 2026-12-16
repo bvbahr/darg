@@ -1,0 +1,189 @@
+import "std/json"
+
+// The content that ships is the content the program starts on, so a key added to a loader and not to its file,
+// or a key name SDL does not know, fails here.
+#alloc fn test_the_shipped_content_loads_and_its_controls_resolve() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let content = Content.load(&mut allocator, "content")            orelse err { panic("${err}") }
+    let _ = devices::Bound.resolve(&mut allocator, content.controls) orelse err { panic("${err}") }
+}
+
+// The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes
+// keeps beside the image. Test and release builds fail at an arena's cap, where a debug build would let it grow.
+#alloc fn test_a_capture_path_fits_beside_the_image() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut long     = mut fixtures.allocator()
+    let folder = "d".pad_left(&mut long, 4096, fill = c'd')
+    let mut arena     = #alloc mem::Arena.create(capture_bytes(some(folder)) - render::ppm_bytes(), name = "capture")
+    let mut allocator = mut arena.allocator()
+    let path = capture_path(&mut allocator, folder, 9223372036854775807)
+    assert(path.len() == (folder.len() + 30))
+}
+
+// Each shipped document, padded with spaces to the most a document may be, loads in what content_bytes keeps.
+#alloc fn test_documents_at_the_most_load_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = shipped_at(&mut scratch, "at-most", 0)
+    let mut arena     = #alloc mem::Arena.create(content_bytes(folder), name = "content")
+    let mut allocator = mut arena.allocator()
+    let loaded = Content.load(&mut allocator, folder)
+    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    let _ = loaded orelse err { panic("${err}") }
+}
+
+// A document one byte past the most is refused by name, in no more than content_bytes keeps.
+#alloc fn test_a_document_past_the_most_is_refused_naming_it() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = shipped_at(&mut scratch, "past-most", 1)
+    let mut arena     = #alloc mem::Arena.create(content_bytes(folder), name = "content")
+    let mut allocator = mut arena.allocator()
+    let loaded = Content.load(&mut allocator, folder)
+    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    let _ = loaded orelse err {
+        assert(fmt(&mut scratch, "${err}") == fmt(&mut scratch, "${folder}/tuning.json is longer than 65536 bytes, the most a content document may be"))
+        return
+    }
+    panic("a document past the most loaded")
+}
+
+// A folder of its own holding the shipped documents, each padded with spaces to `past` bytes past the most.
+fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
+    let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
+    os::make_dir_all(folder) orelse err { panic("${err}") }
+    for document in [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT] {
+        let shipped = Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
+            panic("${err}")
+        })
+        let padded = shipped.pad_right(mut allocator, reader::DOCUMENT_MOST + past)
+        os::write_file(fmt(mut allocator, "${folder}/${document}.json"), padded.as_bytes()) orelse err {
+            panic("${err}")
+        }
+    }
+    return folder
+}
+
+// A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
+// tuning, scene and controls, refuses it with once it has read the whole tree.
+struct Dense {
+    text:    Str,
+    refusal: [3]Str,
+}
+
+// Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
+// values, many members of one object, many strings that need their escapes undone, each at the top of the
+// document and in a loader's first section. Each must parse as JSON and be refused for the reason its shape
+// gives, past the point where the tree is built, so the test measures the tree and not an early refusal; and
+// the densest must take more than half the allowance, so the allowance stays near what was measured.
+#alloc fn test_every_loader_reads_the_densest_documents_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let cases = [
+        Dense(text = dense(&mut scratch, "{\"a\":[", "0,", "0]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[],", "[]]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "{},", "{}]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[0],", "[0]]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "\"\\n\",", "0]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{", "\"\":0,", "\"\":0}"), refusal = [
+            "tuning:  appears more than once",
+            "scene:  appears more than once",
+            "controls:  appears more than once",
+        ]),
+        Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window is missing",
+            "controls: keys.back is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
+        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
+            "tuning: input is missing",
+            "scene: window is missing",
+            "controls: keys is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window.width is missing",
+            "controls: keys is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window is missing",
+            "controls: keys.forward is missing",
+        ]),
+    ]
+    let mut densest = 0
+    for case in cases {
+        assert(case.text.len() == reader::DOCUMENT_MOST)
+        {
+            let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "json")
+            let mut allocator = mut arena.allocator()
+            let tree = json::Value.parse(&mut allocator, case.text) orelse err { panic("${err}") }
+            assert(json::kind(&tree) == json::Kind.Object)
+        }
+        for loader in 0..3 {
+            let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
+            let mut allocator = mut arena.allocator()
+            let refusal = refusal_of(&mut allocator, &mut scratch, loader, case.text)
+            if refusal != case.refusal[loader] then panic("loader ${loader}: ${refusal}")
+            set densest = max(densest, arena.usage().peak)
+        }
+    }
+    // When this fails, the parser takes less than it did: lower READ_PER_BYTE to what the densest now takes.
+    assert(densest > (reader::read_bytes() / 2))
+}
+
+// What each loader refuses a document with when its first key is not there.
+let TOP_MISSING: [3]Str = ["tuning: step_hz is missing", "scene: window is missing", "controls: keys is missing"]
+
+// What loader number `loader` refuses text with, written in `words`; empty when it loads.
+fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader: int, text: Str) -> Str {
+    if loader == 0 {
+        let _ = tuning::Tuning.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+    } else if loader == 1 {
+        let _ = scene::Scene.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+    } else {
+        let _ = controls::Controls.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+    }
+    return ""
+}
+
+// `head`, then `unit` as often as it fits before `tail`, then spaces up to the most a document may be.
+fn dense(allocator: *mut mem::Allocator, head: Str, unit: Str, tail: Str) -> Str {
+    let mut text = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    mut text.push_str(mut allocator, head)
+    while (text.len() + unit.len() + tail.len()) <= reader::DOCUMENT_MOST {
+        mut text.push_str(mut allocator, unit)
+    }
+    return close(mut allocator, &mut text, tail)
+}
+
+// An object of as many distinct members as fit, between `head` and `tail`.
+fn members(allocator: *mut mem::Allocator, head: Str, tail: Str) -> Str {
+    let mut text = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    mut text.push_str(mut allocator, head)
+    let mut number = 0
+    loop {
+        let member = fmt(mut allocator, "\"${number}\":0,")
+        if (text.len() + member.len() + tail.len() + 5) > reader::DOCUMENT_MOST then break
+        mut text.push_str(mut allocator, member)
+        set number += 1
+    }
+    mut text.push_str(mut allocator, "\"z\":0")
+    return close(mut allocator, &mut text, tail)
+}
+
+fn close(allocator: *mut mem::Allocator, text: *mut String, tail: Str) -> Str {
+    while (text.len() + tail.len()) < reader::DOCUMENT_MOST {
+        mut text.push(mut allocator, c' ')
+    }
+    mut text.push_str(mut allocator, tail)
+    return text.as_str()
+}
+
+fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
+    let mut clock = Clock.start(some(Script(frames = 3, frame_seconds = 0.25, command = command::IDLE)))
+    assert(mut clock.tick() == 0.25)
+    assert(mut clock.tick() == 0.25)
+}

@@ -1,0 +1,4 @@
+allow.txt:2: std/core calls the foreign clock_gettime, which is not on the list
+allow.txt:2: std/core calls the foreign time, which is not on the list
+allow.txt:2: std/core brings in foreign code with #c_source, which no list admits
+allow.txt:3: extern harmless: no module on the list declares it

@@ -1,0 +1,12 @@
+// Imports the check must let through, and text that only looks like an import.
+import "std/vecmath"
+import "sim/sub/helper"
+import "content/tuning" as values
+
+// import "std/os"
+let NOTE  = "import \"std/os\""
+let SAID  = "${NOTE} import ${"std/time"}"
+let QUOTE = c'"'
+let RAW   = """
+    import "std/time"
+    """

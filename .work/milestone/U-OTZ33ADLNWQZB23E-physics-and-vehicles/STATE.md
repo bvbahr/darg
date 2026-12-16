@@ -45,3 +45,4 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner started the drive toward milestone 1 completion (/loop /dev-drive parallelism=3); adapted plan taken as approved
 - 2026-12-16 drive: wave A designs reviewed by astra and revised (branch pomar-wave-a-designs); owner calls on sheet <shelf>/drive-calls/pomar-m1-wave-a.ask.json
+- 2026-12-16 S1 (U-AX4RWFYEIX2RPTSY, toolchain-loop-ci) delivered: pinned pomar, fixed-step sim behind commands, checks, hooks and CI, SDL3 and GL window; PR #4 ready after four astra rounds, merge pending

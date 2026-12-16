@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs the pinned pomar with the arguments given, fetching it first when this machine has not got it.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+fetch() {
+    mkdir -p "$DARG_BUILD/toolchain"
+    exec {lock}> "$pomar_home.lock"
+    flock "$lock"
+    [[ -x $pomar_home/bin/pomar ]] && return
+
+    # The copy appears whole or not at all, so a run never starts from a half-unpacked one.
+    local partial
+    partial=$(mktemp -d "$pomar_home.XXXXXX")
+    echo "tools/pomar: fetching pomar $POMAR_TAG" >&2
+    curl --fail --silent --show-error --location --output "$partial/archive.tar.gz" "$POMAR_URL"
+    echo "$POMAR_SHA256  $partial/archive.tar.gz" | sha256sum --check --status \
+        || { echo "tools/pomar: $POMAR_URL does not match the pinned sha256 $POMAR_SHA256" >&2; exit 1; }
+    mkdir "$partial/unpacked"
+    tar --extract --gzip --file "$partial/archive.tar.gz" --directory "$partial/unpacked" --strip-components=1
+    [[ $("$partial/unpacked/bin/pomar" --version) == "pomar ${POMAR_TAG#v}" ]] \
+        || { echo "tools/pomar: the archive is not pomar ${POMAR_TAG#v}" >&2; exit 1; }
+    mv "$partial/unpacked" "$pomar_home"
+    rm -rf "$partial"
+}
+
+[[ -x $pomar_home/bin/pomar ]] || fetch
+exec "$pomar_home/bin/pomar" "$@"

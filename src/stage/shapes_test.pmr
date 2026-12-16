@@ -1,0 +1,94 @@
+import "std/vecmath"
+import "sim/frame"
+import "content/scene"
+import "render/render"
+
+fn corner(vertices: []f32, index: int) -> vecmath::Vec3 {
+    let at = index * render::VERTEX_FLOATS
+    return vecmath::Vec3(vertices[at], vertices[at + 1], vertices[at + 2])
+}
+
+fn normal(vertices: []f32, index: int) -> vecmath::Vec3 {
+    let at = (index * render::VERTEX_FLOATS) + 3
+    return vecmath::Vec3(vertices[at], vertices[at + 1], vertices[at + 2])
+}
+
+// The volume a closed mesh holds, counted positive only for triangles that wind counterclockwise from outside;
+// a triangle wound the wrong way subtracts its part, so a wrong one shows as a volume too small.
+fn signed_volume(vertices: []f32) -> f32 {
+    let mut volume: f32 = 0.0
+    for triangle in 0..(vertices.len() / (3 * render::VERTEX_FLOATS)) {
+        let first = corner(vertices, triangle * 3)
+        let edge  = vecmath::cross(corner(vertices, (triangle * 3) + 1), corner(vertices, (triangle * 3) + 2))
+        set volume += vecmath::dot(first, edge) / 6.0
+    }
+    return volume
+}
+
+#alloc fn test_the_wedge_is_closed_and_wound_outward() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let noses: [3]f32 = [0.05, 0.45, 1.0]
+    for nose in noses {
+        let vertices = wedge(&mut allocator, nose)
+        assert(abs(signed_volume(vertices) - ((1.0 + nose) / 2.0)) < 0.0001)
+    }
+}
+
+#alloc fn test_the_wedge_normals_match_the_winding() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vertices = wedge(&mut allocator, 0.45)
+    for triangle in 0..(vertices.len() / (3 * render::VERTEX_FLOATS)) {
+        let first = corner(vertices, triangle * 3)
+        let wound = vecmath::cross(corner(vertices, (triangle * 3) + 1) - first, corner(vertices, (triangle * 3) + 2) - first)
+        assert(vecmath::dot(wound, normal(vertices, triangle * 3)) > 0.0)
+    }
+}
+
+// The front is lower than the back, which is how the heading shows.
+#alloc fn test_the_wedge_slopes_down_to_the_front() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vertices = wedge(&mut allocator, 0.45)
+    for index in 0..(vertices.len() / render::VERTEX_FLOATS) {
+        let at = corner(vertices, index)
+        if vecmath::dot(at, frame::AXIS_FORWARD) > 0.0 {
+            assert(vecmath::dot(at, frame::AXIS_UP) < -0.04)
+        }
+    }
+}
+
+// The largest ground a scene takes builds in an arena of the bytes build_bytes asks for, an odd count as well,
+// whose even colour has a square more. Test and release builds fail at an arena's cap, where a debug build
+// would let it grow.
+#alloc fn test_the_largest_ground_builds_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let tile_counts: [2]int = [scene::TILES_MOST, scene::TILES_MOST - 1]
+    for tiles in tile_counts {
+        let look = {
+            let mut edited = scene::Scene.valid(&mut fixtures)
+            set edited.ground.tiles = tiles
+            edited
+        }
+        let mut arena     = #alloc mem::Arena.create(build_bytes(look), name = "meshes")
+        let mut allocator = mut arena.allocator()
+        let vertices = Vertices.of(&mut allocator, look)
+        assert((vertices.ground.len() + vertices.ground_alt.len()) == (tiles * tiles * 6 * render::VERTEX_FLOATS))
+        assert(arena.usage().peak <= build_bytes(look))
+    }
+}
+
+#alloc fn test_the_two_checker_colours_split_the_tiles_and_face_up() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let even   = checker(&mut allocator, 3, 2.0, odd = false)
+    let odd    = checker(&mut allocator, 3, 2.0, odd = true)
+    let floats = 6 * render::VERTEX_FLOATS
+    assert(even.len() == (5 * floats))
+    assert(odd.len() == (4 * floats))
+    for index in 0..(even.len() / render::VERTEX_FLOATS) {
+        assert(normal(even, index) == frame::AXIS_UP)
+        assert(abs(corner(even, index).x) <= 3.0)
+    }
+}

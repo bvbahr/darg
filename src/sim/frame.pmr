@@ -1,0 +1,13 @@
+// The world's frame, the same for the simulation, the renderer and every content file: +y is up, +z is forward
+// and +x is to the left of a vehicle heading +z. A yaw of zero heads along +z, and a positive yaw turns the
+// heading towards +x, to the left.
+import "std/vecmath"
+
+pub let AXIS_UP      = vecmath::AXIS_Y
+pub let AXIS_FORWARD = vecmath::AXIS_Z
+pub let AXIS_LEFT    = vecmath::AXIS_X
+
+// The unit heading of a body turned by `yaw` radians about +y.
+pub fn heading(yaw: f32) -> vecmath::Vec3 {
+    return vecmath::Vec3(sin(yaw), 0.0, cos(yaw))
+}

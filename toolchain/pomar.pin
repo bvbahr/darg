@@ -1,0 +1,8 @@
+# The pomar compiler darg builds with, and the only place its pin is written (D-DZYKDUKDU4SMWJHG).
+# tools/pomar fetches the release archive, checks it against POMAR_SHA256 before unpacking it, and
+# runs it. A bump is a change of its own, never folded into feature work.
+POMAR_TAG=v0.1.0
+# What the tag points at; the archive carries no commit to check it against, so this is provenance.
+POMAR_COMMIT=b5e8c70a259827bb003e21376a3d7a2b9f443c7a
+POMAR_URL=https://github.com/bbodi/pomarlang/releases/download/v0.1.0/pomar-0.1.0-linux-x64.tar.gz
+POMAR_SHA256=96cd995aacfdd1e53de5069f284fba05a75d5c14d2ae2598486f530dab203a99

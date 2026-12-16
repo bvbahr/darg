@@ -3,7 +3,7 @@ date: 2026-12-16
 read_if:
   - you measure performance or write the evaluation of pomar
 refs:
-  - spike/sdl3-gl/spike.sh
+  - tools/frames-to-media
 ---
 
 # L-LU2CLSSDKTKH7B4P pomar friction and performance at the renderer spike: no image writer in std, fmt's column realignment, frame time is the driver's

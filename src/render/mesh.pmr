@@ -1,0 +1,35 @@
+import "vendor/gl"
+
+// Floats per vertex: position, then normal, both in the mesh's own space.
+pub let VERTEX_FLOATS = 6
+
+// The mesh part of the contract: triangles held by the GPU. Make one with Mesh.upload, draw it with
+// Renderer.draw, and free it with close before the window closes.
+pub own struct Mesh {
+    vao:   u32,
+    vbo:   u32,
+    count: int,   // vertices
+}
+
+// Uploads triangles of VERTEX_FLOATS floats a vertex, three vertices a triangle, each counterclockwise seen
+// from outside; the other side is never drawn.
+// needs: the window's GL context current
+// panics: the floats do not make whole triangles
+pub #alloc fn Mesh.upload(vertices: []f32) -> own Mesh {
+    assert((vertices.len() % (VERTEX_FLOATS * 3)) == 0, "a mesh is whole triangles")
+    let vao = #alloc gl::gen_vertex_array()
+    let vbo = #alloc gl::gen_buffer()
+    #unsafe gl::bind_vertex_array(vao)
+    #unsafe gl::bind_buffer(gl::ARRAY_BUFFER, vbo)
+    #alloc gl::buffer_f32(gl::ARRAY_BUFFER, vertices, gl::STATIC_DRAW)
+    gl::attrib_f32(0, 3, VERTEX_FLOATS * 4, 0)
+    gl::attrib_f32(1, 3, VERTEX_FLOATS * 4, 12)
+    return Mesh(vao = vao, vbo = vbo, count = vertices.len() / VERTEX_FLOATS)
+}
+
+// Frees the mesh's GPU buffers.
+pub fn close(mesh: own Mesh) {
+    #unsafe gl::delete_vertex_arrays(1, &mesh.vao)
+    #unsafe gl::delete_buffers(1, &mesh.vbo)
+    #unsafe forget(own mesh)
+}

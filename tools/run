@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Builds darg and runs it from the checkout's top, where it finds content/. Arguments go to darg.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+"$repo/tools/build"
+cd "$repo"
+exec "$DARG_BUILD/out/darg" "$@"

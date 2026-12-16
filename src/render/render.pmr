@@ -1,0 +1,113 @@
+// The render contract: what anything drawn goes through, so the stand-in now and the vehicles and terrain later
+// share one camera, one light and one way of placing a mesh. A frame is begin, any number of draws, then
+// finish; a mesh is drawn at a transform (placing) under a camera (Camera.looking).
+//
+// Colours are sRGB from 0 to 1, as a colour picker gives them; the light is worked out in linear light between.
+import "std/vecmath"
+import "vendor/gl"
+
+let VERTEX = """
+#version 330 core
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+uniform mat4 model;
+uniform mat4 view_projection;
+out vec3 v_normal;
+void main() {
+    // a transform may scale unevenly, which only the inverse transpose keeps normals square to their faces through
+    v_normal = mat3(transpose(inverse(model))) * a_normal;
+    gl_Position = view_projection * model * vec4(a_position, 1.0);
+}
+
+"""
+
+let FRAGMENT = """
+#version 330 core
+in vec3 v_normal;
+uniform vec3 albedo;
+uniform vec3 light_towards;
+uniform float ambient;
+out vec4 result;
+void main() {
+    float diffuse = max(dot(normalize(v_normal), light_towards), 0.0);
+    vec3 linear = pow(albedo, vec3(2.2)) * (ambient + ((1.0 - ambient) * diffuse));
+    result = vec4(pow(linear, vec3(1.0 / 2.2)), 1.0);
+}
+
+"""
+
+// The one directional light of a frame.
+pub struct Light {
+    pub towards: vecmath::Vec3,   // the direction to the light, any length
+    pub ambient: f32,             // the share of light that faces turned away from it still get, 0 to 1
+}
+
+// A frame's size in pixels.
+pub struct Frame {
+    pub width:  int,
+    pub height: int,
+}
+
+// What GL reported wrong after a frame, as glGetError gives it.
+pub error GlError { code: u32 }
+
+// The shader that draws every mesh, and where its inputs go.
+pub own struct Renderer {
+    program:            u32,
+    model_at:           i32,
+    view_projection_at: i32,
+    albedo_at:          i32,
+    light_at:           i32,
+    ambient_at:         i32,
+}
+
+// Compiles the shader.
+// needs: the window's GL context current
+// cost: allocates the uniform names, and the compiler's log on failure, in allocator
+pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl::ShaderFailed {
+    let program = #alloc gl::program(mut allocator, VERTEX, FRAGMENT) orelse return
+    return Renderer(
+        program            = program,
+        model_at           = gl::uniform(mut allocator, program, "model"),
+        view_projection_at = gl::uniform(mut allocator, program, "view_projection"),
+        albedo_at          = gl::uniform(mut allocator, program, "albedo"),
+        light_at           = gl::uniform(mut allocator, program, "light_towards"),
+        ambient_at         = gl::uniform(mut allocator, program, "ambient"),
+    )
+}
+
+// Starts a frame: clears it to the sky, and sets the camera and the light every draw until finish uses.
+pub fn begin(renderer: *Renderer, frame: Frame, sky: vecmath::Vec3, camera: Camera, light: Light) {
+    let towards = vecmath::normalize(light.towards)
+    #unsafe gl::viewport(0, 0, #cast(i32, frame.width), #cast(i32, frame.height))
+    #unsafe gl::clear_color(sky.x, sky.y, sky.z, 1.0)
+    #unsafe gl::enable(gl::DEPTH_TEST)
+    #unsafe gl::enable(gl::CULL_FACE)
+    #unsafe gl::clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT)
+    #unsafe gl::use_program(renderer.program)
+    gl::uniform_mat4(renderer.view_projection_at, camera.view_projection.elements)
+    #unsafe gl::uniform3f(renderer.light_at, towards.x, towards.y, towards.z)
+    #unsafe gl::uniform1f(renderer.ambient_at, light.ambient)
+}
+
+// Draws `mesh` at `transform` (from the mesh's space to the world), in one colour.
+pub fn draw(renderer: *Renderer, mesh: *Mesh, transform: vecmath::Mat4, albedo: vecmath::Vec3) {
+    gl::uniform_mat4(renderer.model_at, transform.elements)
+    #unsafe gl::uniform3f(renderer.albedo_at, albedo.x, albedo.y, albedo.z)
+    #unsafe gl::bind_vertex_array(mesh.vao)
+    gl::draw(gl::TRIANGLES, 0, mesh.count)
+}
+
+// Ends the frame, failing if GL reported an error while it was drawn.
+pub fn finish(_renderer: *Renderer) -> Nothing | GlError {
+    let code = gl::error_code()
+    if code != 0 {
+        return GlError(code = code)
+    }
+}
+
+// Frees the shader.
+pub fn close(renderer: own Renderer) {
+    #unsafe gl::delete_program(renderer.program)
+    #unsafe forget(own renderer)
+}

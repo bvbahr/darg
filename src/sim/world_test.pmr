@@ -1,0 +1,95 @@
+import "std/vecmath"
+
+// Steps a world under `cmd` for `steps` steps.
+fn run(world: *mut World, cmd: command::Command, steps: int) {
+    for _ in 0..steps {
+        step(mut world, cmd)
+    }
+}
+
+#alloc fn test_a_new_world_rests_at_the_spawn() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    assert(world.ticks == 0)
+    assert(pose_at(&world, 0.5).position == vecmath::Vec3(1.0, 2.0, 3.0))
+}
+
+#alloc fn test_idle_commands_leave_the_world_where_it_is() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::IDLE, 100)
+    assert(pose_at(&world, 1.0).position == vecmath::Vec3(1.0, 2.0, 3.0))
+    assert(world.ticks == 100)
+}
+
+#alloc fn test_throttle_drives_along_the_heading() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0), 50)
+    let drive = pose_at(&world, 1.0).position
+    assert(drive.z > 3.0)
+    assert(drive.x == 1.0)
+    assert(drive.y == 2.0)
+}
+
+#alloc fn test_steering_right_turns_towards_minus_x() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 1.0), 50)
+    assert(pose_at(&world, 1.0).position.x < 1.0)
+    assert(pose_at(&world, 1.0).yaw < 0.0)
+}
+
+#alloc fn test_steering_left_turns_towards_plus_x() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = -1.0), 50)
+    assert(pose_at(&world, 1.0).position.x > 1.0)
+}
+
+#alloc fn test_speed_stops_at_the_top_speed() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0), 1000)
+    assert(world.speed == 20.0)
+}
+
+#alloc fn test_brake_stops_the_primitive_and_never_reverses_it() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0), 100)
+    run(&mut world, command::Command(throttle = 0.0, brake = 1.0, steer = 0.0), 500)
+    assert(world.speed == 0.0)
+}
+
+#alloc fn test_axes_past_their_range_act_as_their_limit() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuning::Tuning.valid(&mut arena)
+    let mut limit  = World.at_spawn(values)
+    let mut beyond = World.at_spawn(values)
+    run(&mut limit, command::Command(throttle = 1.0, brake = 0.0, steer = 1.0), 30)
+    run(&mut beyond, command::Command(throttle = 9.0, brake = -3.0, steer = 5.0), 30)
+    assert(pose_at(&limit, 1.0) == pose_at(&beyond, 1.0))
+}
+
+#alloc fn test_the_same_commands_always_give_the_same_world() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let values = tuning::Tuning.valid(&mut arena)
+    let mut first  = World.at_spawn(values)
+    let mut second = World.at_spawn(values)
+    for tick in 0..200 {
+        let cmd = command::Command(throttle = f32(tick % 7) / 7.0, brake = f32(tick % 5) / 20.0, steer = f32(tick % 11) / 5.0 - 1.0)
+        step(&mut first, cmd)
+        step(&mut second, cmd)
+    }
+    assert(pose_at(&first, 0.3) == pose_at(&second, 0.3))
+}
+
+#alloc fn test_the_previous_pose_is_one_step_behind() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut world = World.at_spawn(tuning::Tuning.valid(&mut arena))
+    run(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0), 10)
+    let before = pose_at(&world, 1.0)
+    step(&mut world, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0))
+    assert(pose_at(&world, 0.0) == before)
+}

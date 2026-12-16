@@ -1,0 +1,67 @@
+import "vendor/gl"
+
+// The largest frame a capture takes: 8K UHD. A window's drawable size changes while it runs (a resize, a
+// display's scale), so a capture cannot size its memory from the scene; it sizes it for this and refuses more.
+pub let CAPTURE_MOST = Frame(width = 7680, height = 4320)
+
+// The frame was larger than CAPTURE_MOST.
+pub error TooLarge { width: int, height: int }
+
+pub #impl(core::fmt) fn format(err: TooLarge, w: *mut string::Writer) {
+    write(mut w, "cannot capture a frame of ${err.width}x${err.height}: the most is ${CAPTURE_MOST.width}x${CAPTURE_MOST.height}")
+}
+
+// The frame just drawn as a binary PPM (P6) image: write the header, then the pixels, rows top to bottom.
+// PPM because it is the one image format a few lines write; tools/frames-to-media turns the files into PNG
+// and GIF.
+pub struct Ppm {
+    pub header: Str,
+    pub pixels: Array[u8],
+}
+
+// The furthest an allocator may start an allocation past the end of the one before.
+let ALIGN_MOST = 64
+// The bytes a header takes at most: "P6\n", two numbers of up to 20 digits, "\n255\n".
+let HEADER_MOST = 48
+
+// The bytes Ppm.read takes from its allocator at most.
+pub fn ppm_bytes() -> int {
+    return (CAPTURE_MOST.width * CAPTURE_MOST.height * 3) + HEADER_MOST + (2 * ALIGN_MOST)
+}
+
+// Reads the frame just drawn back from GL.
+// needs: the window's GL context current, unless the frame is refused
+// cost: at most ppm_bytes() in allocator; nothing when the frame is refused
+pub fn Ppm.read(allocator: *mut mem::Allocator, frame: Frame) -> Ppm | TooLarge {
+    let mut image = Ppm.blank(mut allocator, frame) orelse return
+    if image.pixels.len() == 0 then return image    // a minimized window draws nothing
+    #unsafe gl::pixel_store(gl::PACK_ALIGNMENT, 1)
+    #unsafe gl::read_pixels_raw(0, 0, #cast(i32, frame.width), #cast(i32, frame.height), gl::RGB, gl::UNSIGNED_BYTE, &mut image.pixels[0])
+    flip_rows(&mut image.pixels, frame.width * 3)   // GL rows run bottom to top
+    return image
+}
+
+// The header of a frame and room for its pixels, or the refusal of a frame past CAPTURE_MOST before anything
+// is allocated.
+fn Ppm.blank(allocator: *mut mem::Allocator, frame: Frame) -> Ppm | TooLarge {
+    if frame.width > CAPTURE_MOST.width or frame.height > CAPTURE_MOST.height {
+        return TooLarge(width = frame.width, height = frame.height)
+    }
+    return Ppm(
+        header = fmt(mut allocator, "P6\n${frame.width} ${frame.height}\n255\n"),
+        pixels = Array[u8].with_len(mut allocator, frame.width * frame.height * 3),
+    )
+}
+
+// Reverses the order of the rows of `row` bytes in pixels, in place.
+fn flip_rows(pixels: *mut Array[u8], row: int) {
+    let rows = pixels.len() / row
+    for top in 0..(rows / 2) {
+        let bottom = rows - 1 - top
+        for x in 0..row {
+            let kept                       = pixels[(top * row) + x]
+            set pixels[(top * row) + x]    = pixels[(bottom * row) + x]
+            set pixels[(bottom * row) + x] = kept
+        }
+    }
+}

@@ -1,0 +1,43 @@
+// The largest frame a capture takes reads into an arena of the bytes ppm_bytes asks for. Test and release builds
+// fail at an arena's cap, where a debug build would let it grow.
+#alloc fn test_the_largest_frame_fits_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(ppm_bytes(), name = "capture")
+    let mut allocator = mut arena.allocator()
+    let image = Ppm.blank(&mut allocator, CAPTURE_MOST) orelse err { panic("${err}") }
+    assert(image.pixels.len() == (CAPTURE_MOST.width * CAPTURE_MOST.height * 3))
+    assert(image.header == "P6\n7680 4320\n255\n")
+}
+
+// A frame past the most is refused before anything is allocated or read from GL, which this test has none of.
+#alloc fn test_a_frame_past_the_most_is_refused_before_allocating() {
+    let mut arena     = #alloc mem::Arena.create(mem::KB, name = "capture")
+    let mut allocator = mut arena.allocator()
+    let mut texts     = #alloc mem::Arena.create(mem::KB, name = "texts")
+    let mut words     = mut texts.allocator()
+    let frames: [2]Frame = [
+        Frame(width = CAPTURE_MOST.width + 1, height = CAPTURE_MOST.height),
+        Frame(width = CAPTURE_MOST.width, height = CAPTURE_MOST.height + 1),
+    ]
+    for frame in frames {
+        if let _ = Ppm.read(&mut allocator, frame) {
+            panic("a frame past the most is captured")
+        } else err {
+            assert(arena.usage().peak == 0)
+            let message = fmt(&mut words, "${err}")
+            assert(message == fmt(&mut words, "cannot capture a frame of ${frame.width}x${frame.height}: the most is 7680x4320"))
+        }
+    }
+}
+
+#alloc fn test_rows_flip_top_to_bottom() {
+    let mut arena     = #alloc mem::Arena.create(mem::KB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut pixels    = Array[u8].with_cap(&mut allocator, 9)
+    let rows: [9]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    mut pixels.extend(&mut allocator, rows)
+    flip_rows(&mut pixels, 3)
+    let flipped: [9]u8 = [7, 8, 9, 4, 5, 6, 1, 2, 3]
+    for i in 0..9 {
+        assert(pixels[i] == flipped[i])
+    }
+}

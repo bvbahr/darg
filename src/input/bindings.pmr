@@ -1,0 +1,38 @@
+// How raw device readings become a command. Keyboard and gamepad differ only here, in what they say; the
+// simulation cannot tell them apart. Pure, so it is tested with no window and no device.
+import "content/tuning"
+import "sim/command"
+
+// What the devices held at one frame, as plain numbers: keys are down or up, a trigger runs from 0 to 1 and a
+// stick axis from -1, left, to 1, right, before any deadzone.
+pub struct Readings {
+    pub forward:    bool,
+    pub back:       bool,
+    pub left:       bool,
+    pub right:      bool,
+    pub stick_x:    f32,
+    pub accelerate: f32,
+    pub brake:      f32,
+}
+
+// The command the devices ask for, both devices summed and held to each axis's range.
+pub fn to_command(readings: Readings, input: tuning::Input) -> command::Command {
+    return command::clamped(command::Command(
+        throttle = key_axis(readings.forward) + readings.accelerate,
+        brake    = key_axis(readings.back) + readings.brake,
+        steer = key_axis(readings.right) - key_axis(readings.left) + deadzone(readings.stick_x, input.stick_deadzone),
+    ))
+}
+
+fn key_axis(down: bool) -> f32 {
+    return if down then 1.0 else 0.0
+}
+
+// Zero inside the deadzone, then rescaled so the axis still reaches 1 at full deflection.
+fn deadzone(value: f32, zone: f32) -> f32 {
+    let size = abs(value)
+    if size <= zone {
+        return 0.0
+    }
+    return (if value < 0.0 then -1.0 else 1.0) * ((size - zone) / (1.0 - zone))
+}

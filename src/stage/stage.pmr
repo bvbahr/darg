@@ -1,0 +1,75 @@
+// What S1 shows: the stand-in on a checkered ground, seen by a camera that follows it, all drawn through the
+// render contract. How it all looks comes from the scene document.
+import "std/math32"
+import "std/vecmath"
+import "content/scene"
+import "render/render"
+import "sim/pose"
+
+// The meshes of the scene, held by the GPU, and how to draw them.
+pub own struct Stage {
+    look:       scene::Scene,
+    stand_in:   own render::Mesh,
+    ground:     own render::Mesh,
+    ground_alt: own render::Mesh,
+}
+
+// The vertices of the meshes `look` asks for, before they go to the GPU.
+struct Vertices {
+    stand_in:   Array[f32],
+    ground:     Array[f32],
+    ground_alt: Array[f32],
+}
+
+// The furthest an allocator may start an array past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Stage.build takes from its allocator for `look`. The ground grows with the square of its tiles,
+// so no fixed arena fits every scene: size one from this.
+pub fn build_bytes(look: scene::Scene) -> int {
+    let floats = WEDGE_FLOATS + (2 * checker_floats(look.ground.tiles))
+    return (floats * #sizeof(f32)) + (3 * ALIGN_MOST)
+}
+
+// Uploads the meshes `look` asks for.
+// needs: the window's GL context current
+// cost: build_bytes(look) in allocator, which may be freed once this returns: the GPU keeps its own copy
+pub #alloc fn Stage.build(allocator: *mut mem::Allocator, look: scene::Scene) -> own Stage {
+    let vertices = Vertices.of(mut allocator, look)
+    return Stage(
+        look       = look,
+        stand_in   = #alloc render::Mesh.upload(vertices.stand_in),
+        ground     = #alloc render::Mesh.upload(vertices.ground),
+        ground_alt = #alloc render::Mesh.upload(vertices.ground_alt),
+    )
+}
+
+fn Vertices.of(allocator: *mut mem::Allocator, look: scene::Scene) -> Vertices {
+    let ground = look.ground
+    return Vertices(
+        stand_in   = wedge(mut allocator, look.stand_in.nose),
+        ground     = checker(mut allocator, ground.tiles, ground.tile_size, odd = false),
+        ground_alt = checker(mut allocator, ground.tiles, ground.tile_size, odd = true),
+    )
+}
+
+// Draws one frame with the stand-in at `at`, the camera keeping the scene's offset from it.
+pub fn draw(stage: *Stage, renderer: *render::Renderer, frame: render::Frame, at: pose::Pose) -> Nothing | render::GlError {
+    let look   = stage.look
+    let lens   = render::Lens(fov = look.camera.fov_degrees * (math32::PI / 180.0), near = look.camera.near, far = look.camera.far)
+    let aspect = f32(frame.width) / f32(max(frame.height, 1))
+    let camera = render::Camera.looking(at.position + look.camera.offset, at.position, lens, aspect)
+    let light  = render::Light(towards = look.light.towards, ambient = look.light.ambient)
+    renderer.begin(frame, look.sky, camera, light)
+    renderer.draw(&stage.ground, vecmath::Mat4.identity(), look.ground.albedo)
+    renderer.draw(&stage.ground_alt, vecmath::Mat4.identity(), look.ground.albedo_alt)
+    renderer.draw(&stage.stand_in, render::placing(at, look.stand_in.size), look.stand_in.albedo)
+    return renderer.finish()
+}
+
+// Frees the meshes.
+pub fn close(stage: own Stage) {
+    render::close(own stage.stand_in)
+    render::close(own stage.ground)
+    render::close(own stage.ground_alt)
+}

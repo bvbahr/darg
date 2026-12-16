@@ -1,0 +1,25 @@
+import "std/vecmath"
+import "sim/frame"
+
+// The camera part of the contract: how the world maps to the screen. Whatever places the camera (a rig, a
+// cutscene, a debug view) hands the renderer only this.
+pub struct Camera {
+    pub view_projection: vecmath::Mat4,
+}
+
+// The shape of the view: vertical field of view in radians, and the depth range it draws, in metres.
+pub struct Lens {
+    pub fov:  f32,
+    pub near: f32,
+    pub far:  f32,
+}
+
+// A camera at `eye` looking at `target`, with the world's up kept up, on a screen `aspect` wide per unit high.
+// panics: target is straight above or below eye, where up gives no direction
+pub fn Camera.looking(eye: vecmath::Vec3, target: vecmath::Vec3, lens: Lens, aspect: f32) -> Camera {
+    let forward = vecmath::normalize(target - eye)
+    assert(abs(vecmath::dot(forward, frame::AXIS_UP)) < 0.999, "the camera looks straight up or down")
+    let view       = vecmath::Mat4.look_at(eye, target, frame::AXIS_UP)
+    let projection = vecmath::Mat4.perspective(lens.fov, aspect, lens.near, lens.far)
+    return Camera(view_projection = projection * view)
+}

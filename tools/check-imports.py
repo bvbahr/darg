@@ -1,0 +1,337 @@
+"""Fails when a simulation module could reach a device, a window, a renderer or a clock (D-F3G7J4PTL2L7V7IN).
+
+The simulation is every file under sim/ and content/ of the pomar project, which it loads its values
+through, tests included. `pomar test` proves they run with none of those; this keeps them that way. A
+protected file may import only modules of the two trees, and std modules on the reviewed list; it may not
+declare a foreign function or bring in foreign code, which would reach past imports altogether, and may not
+be a symbolic link, which pomar would follow out of the trees.
+
+The list is checked too, since a module on it is a way in. It must be closed under std's own imports. It
+must hold the prelude, the std modules pomar gives every file without an import, since a protected file has
+those whether the list names them or not. A foreign function a listed module declares must be on the list
+by the name it links to: the runtime calls behind memory, text and dying were read once, and a pomar bump
+that adds one, say a clock read inside core, fails here until it is read as well. Foreign code brought in
+whole is refused there too, since no list could name what it does.
+
+Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
+`as` is seen, and one inside a comment or a string is not.
+"""
+
+import argparse
+import os
+import re
+import sys
+
+PROTECTED = ("sim", "content")
+# pomar's loader names its prelude in a table of {"file", "std_file", ...} rows in load_prelude.
+PRELUDE_ROW = re.compile(r'\{"(\w+)",\s*"std_\1",')
+# The OS a module's sibling files are for (module.pmr, module_linux.pmr, ...): a build reads some of them, and
+# a check of every one is never weaker.
+OS_SUFFIXES = ("linux", "unix", "android", "macos", "windows", "wasm")
+# The directives that bring foreign code into a program whole, C sources and JavaScript included, with no extern
+# declaration to name what is called: no protected file and no reviewed module may have one.
+FOREIGN_SOURCES = {"#c_source", "#framework", "#js_source", "#library"}
+FOREIGN = {"extern", "#link"} | FOREIGN_SOURCES
+# What may stand between a declaration's #link("symbol") and its extern, in any order: the prefixes pomar's
+# parser reads before any declaration, short of those it refuses on an extern by name: #builtin, #decl, #impl
+# and #export. #unsafe is refused there too, but only once read, so it is passed over here as well.
+DECLARATION_PREFIX = {("word", "pub"), ("directive", "#alloc"), ("directive", "#unsafe"), ("directive", "#packed")}
+
+
+class Unreadable(Exception):
+    """Text this check cannot tokenize; the compiler refuses it too, so the check fails rather than guess."""
+
+
+def tokens(text):
+    """The words, directives and strings of pomar source as (kind, value, line). A string with `${...}` in it
+    has the value None, since it is not a constant; the code inside it is tokenized too."""
+    out = []
+    end = _scan(text, 0, out, closing=False)
+    assert end == len(text)
+    return out
+
+
+def _scan(text, i, out, closing):
+    n = len(text)
+    depth = 0
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            i = _line_end(text, i)
+        elif text.startswith('"""', i):
+            close = text.find('"""', i + 3)
+            if close < 0:
+                raise Unreadable(f"line {_line(text, i)}: unterminated raw string")
+            out.append(("string", text[i + 3 : close], _line(text, i)))
+            i = close + 3
+        elif c == '"':
+            i = _string(text, i, out)
+        elif c == "c" and text.startswith("c'", i) and not _word_byte(text, i - 1):
+            i = _char(text, i)
+        elif c == "_" or c.isalpha():
+            start = i
+            while i < n and _word_byte(text, i):
+                i += 1
+            out.append(("word", text[start:i], _line(text, start)))
+        elif c == "#":
+            start = i
+            i += 1
+            while i < n and _word_byte(text, i):
+                i += 1
+            out.append(("directive", text[start:i], _line(text, start)))
+        elif c == "{":
+            depth += 1
+            i += 1
+        elif c == "}":
+            if closing and depth == 0:
+                return i + 1
+            depth -= 1
+            i += 1
+        else:
+            i += 1
+    if closing:
+        raise Unreadable("unterminated ${...} in a string")
+    return i
+
+
+def _string(text, i, out):
+    start = i
+    i += 1
+    literal = True
+    value = []
+    while True:
+        if i >= len(text) or text[i] == "\n":
+            raise Unreadable(f"line {_line(text, start)}: unterminated string")
+        c = text[i]
+        if c == '"':
+            out.append(("string", "".join(value) if literal else None, _line(text, start)))
+            return i + 1
+        if c == "\\":
+            value.append(text[i : i + 2])
+            literal = False   # an escaped path is not one this check reads as written
+            i += 2
+        elif text.startswith("${", i):
+            literal = False
+            i = _scan(text, i + 2, out, closing=True)
+        else:
+            value.append(c)
+            i += 1
+
+
+def _char(text, i):
+    start = i
+    i += 2
+    while i < len(text) and text[i] not in "'\n":
+        i += 2 if text[i] == "\\" else 1   # an escape: \n, \x08, é
+    if i >= len(text) or text[i] != "'":
+        raise Unreadable(f"line {_line(text, start)}: unterminated byte literal")
+    return i + 1
+
+
+def _word_byte(text, i):
+    return 0 <= i < len(text) and (text[i] == "_" or text[i].isalnum())
+
+
+def _line_end(text, i):
+    end = text.find("\n", i)
+    return len(text) if end < 0 else end
+
+
+def _line(text, i):
+    return text.count("\n", 0, i) + 1
+
+
+def imports(toks):
+    """The imports among toks as (path or None when unreadable, line)."""
+    found = []
+    for at, (kind, value, line) in enumerate(toks):
+        if kind == "word" and value == "import":
+            following = toks[at + 1] if at + 1 < len(toks) else None
+            readable = following is not None and following[0] == "string" and following[1] is not None
+            found.append((following[1] if readable else None, line))
+    return found
+
+
+def foreign_functions(toks):
+    """The foreign functions among toks as (the symbol each links to, or None when unreadable, line): the name
+    in the declaration's #link, however far before its extern and over however many lines, else the function's
+    own name."""
+    found = []
+    for at, (kind, value, line) in enumerate(toks):
+        if (kind, value) != ("word", "extern"):
+            continue
+        symbol = None
+        if at + 2 < len(toks) and toks[at + 1][:2] == ("word", "fn") and toks[at + 2][0] == "word":
+            symbol = toks[at + 2][1]
+        before = at - 1
+        while before >= 0 and toks[before][:2] in DECLARATION_PREFIX:
+            before -= 1
+        if before >= 1 and toks[before][0] == "string" and toks[before - 1][:2] == ("directive", "#link"):
+            symbol = toks[before][1]
+        elif before >= 0 and toks[before][:2] == ("directive", "#link"):
+            symbol = None
+        found.append((symbol, line))
+    return found
+
+
+def foreign_sources(toks):
+    """The directives among toks that bring in foreign code whole, as (directive, line)."""
+    return [(value, line) for kind, value, line in toks if kind == "directive" and value in FOREIGN_SOURCES]
+
+
+def module_files(base):
+    """The files of the module at base (a path without .pmr): base.pmr and its OS siblings, or every file of
+    the folder base when base/<name>.pmr makes it a folder module. Test files are never part of a module."""
+    name = os.path.basename(base)
+    if os.path.isfile(os.path.join(base, name + ".pmr")):
+        return sorted(
+            os.path.join(base, f) for f in os.listdir(base) if f.endswith(".pmr") and not f.endswith("_test.pmr")
+        )
+    candidates = [base + ".pmr"] + [f"{base}_{suffix}.pmr" for suffix in OS_SUFFIXES]
+    return [f for f in candidates if os.path.isfile(f)]
+
+
+def read_tokens(path):
+    with open(path, encoding="utf-8") as file:
+        return tokens(file.read())
+
+
+def read_allowed(path):
+    """The list's std modules and foreign functions, each with its line: `std/name` or `extern symbol`."""
+    modules, externs = {}, {}
+    with open(path, encoding="utf-8") as file:
+        for number, line in enumerate(file, 1):
+            words = line.split("#", 1)[0].split()
+            if len(words) == 2 and words[0] == "extern":
+                externs[words[1]] = number
+            elif words:
+                modules[" ".join(words)] = number
+    return modules, externs
+
+
+def read_prelude(pomar):
+    """The std modules pomar gives every file without an import, as the pinned pomar's loader names them."""
+    with open(os.path.join(pomar, "src", "load.c"), encoding="utf-8") as file:
+        prelude = [f"std/{name}" for name in PRELUDE_ROW.findall(file.read())]
+    if not prelude:
+        sys.exit("tools/check-imports.py: cannot find the prelude in the pinned pomar's src/load.c")
+    return prelude
+
+
+def check_allowed(modules, externs, list_name, std, prelude):
+    """The refusals of the list itself: a module on it that is missing, imports one off it or declares a
+    foreign function off it; a prelude module off it; a foreign function on it that no module declares."""
+    refusals = [
+        f"{list_name}: {module}: every pomar file has it without an import, so the list must hold it"
+        for module in prelude
+        if module not in modules
+    ]
+    declared = set()
+    for module, number in modules.items():
+        where = f"{list_name}:{number}"
+        if not module.startswith("std/"):
+            refusals.append(f"{where}: {module}: the list holds std modules and their extern functions only")
+            continue
+        files = module_files(os.path.join(std, module[len("std/") :]))
+        if not files:
+            refusals.append(f"{where}: {module}: the pinned pomar has no such module")
+        for path in files:
+            try:
+                toks = read_tokens(path)
+            except Unreadable as error:
+                refusals.append(f"{where}: {module}: cannot read {os.path.basename(path)}: {error}")
+                continue
+            for imported, _ in imports(toks):
+                if imported is None:
+                    refusals.append(f"{where}: {module} has an import this check cannot read")
+                elif imported not in modules:
+                    refusals.append(f"{where}: {module} imports {imported}, which is not on the list")
+            for symbol, line in foreign_functions(toks):
+                declared.add(symbol)
+                if symbol is None:
+                    refusals.append(f"{where}: {module} declares a foreign function this check cannot name")
+                elif symbol not in externs:
+                    refusals.append(f"{where}: {module} calls the foreign {symbol}, which is not on the list")
+            for directive, _ in foreign_sources(toks):
+                refusals.append(f"{where}: {module} brings in foreign code with {directive}, which no list admits")
+    for symbol, number in externs.items():
+        if symbol not in declared:
+            refusals.append(f"{list_name}:{number}: extern {symbol}: no module on the list declares it")
+    return refusals
+
+
+def verdict(imported, importer, project, allowed):
+    """Why the protected file importer may not import imported, or None when it may."""
+    if imported is None:
+        return "write it as a plain string, with no escape or ${...}, so this check can read it"
+    if imported.startswith("std/"):
+        return None if imported in allowed else f"{imported} is not a reviewed std module"
+    if imported.startswith("../") or imported.startswith("./"):
+        here = os.path.relpath(os.path.dirname(importer), project)
+        logical = os.path.normpath(os.path.join(here, imported))
+    else:
+        logical = os.path.normpath(imported)
+    root = logical.split(os.sep, 1)[0]
+    if root not in PROTECTED or logical == root:
+        return "a simulation module may import only std, sim/ and content/"
+    if not module_files(os.path.join(project, logical)):
+        return f"{logical} is not a module of the project"
+    return None
+
+
+def protected_files(project):
+    """The .pmr files of the protected trees, and the symbolic links in them. pomar follows a link to a module
+    wherever it points, where a walk of the trees would not, so the simulation's files must be its own: a
+    link is refused, not followed."""
+    files, links = [], []
+    for tree in PROTECTED:
+        top = os.path.join(project, tree)
+        if os.path.islink(top):
+            links.append(top)
+            continue
+        for folder, folders, names in os.walk(top):
+            links += [
+                os.path.join(folder, name) for name in sorted(folders + names) if os.path.islink(os.path.join(folder, name))
+            ]
+            folders[:] = sorted(name for name in folders if not os.path.islink(os.path.join(folder, name)))
+            files += [
+                os.path.join(folder, name)
+                for name in sorted(names)
+                if name.endswith(".pmr") and not os.path.islink(os.path.join(folder, name))
+            ]
+    return files, links
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--pomar", required=True, help="the pinned pomar's folder, holding std/ and src/")
+    parser.add_argument("--allow", required=True, help="the reviewed std modules and extern functions")
+    parser.add_argument("project", help="the pomar project folder (src)")
+    args = parser.parse_args()
+
+    allowed, externs = read_allowed(args.allow)
+    std = os.path.join(args.pomar, "std")
+    refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
+    files, links = protected_files(args.project)
+    refusals += [f"{link}: a symbolic link: the simulation's files must be its own" for link in links]
+    for path in files:
+        try:
+            toks = read_tokens(path)
+        except Unreadable as error:
+            refusals.append(f"{path}: cannot read it: {error}")
+            continue
+        for imported, line in imports(toks):
+            why = verdict(imported, path, args.project, allowed)
+            if why:
+                written = "an unreadable path" if imported is None else f'"{imported}"'
+                refusals.append(f"{path}:{line}: import {written}: {why}")
+        for kind, value, line in toks:
+            if kind in ("word", "directive") and value in FOREIGN:
+                refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
+    for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
+        print(refusal, file=sys.stderr)
+    return 1 if refusals else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

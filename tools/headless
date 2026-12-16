@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Runs a command on a virtual X display with GLX, where Mesa draws in software: how darg opens a window on a
+# machine with no screen, for the CI smoke run and for captures. The screen is larger than any window darg opens,
+# so a frame is never clipped to it.
+set -euo pipefail
+shopt -s inherit_errexit
+
+exec xvfb-run -a -s "-screen 0 1920x1080x24 +extension GLX" "$@"

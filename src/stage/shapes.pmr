@@ -1,0 +1,67 @@
+import "std/vecmath"
+import "sim/frame"
+import "render/render"
+
+// The floats a wedge takes: six faces of two triangles.
+let WEDGE_FLOATS = 36 * render::VERTEX_FLOATS
+
+// The floats one colour of a checker `tiles` squares on a side takes at most; the even colour has the odd
+// square out.
+fn checker_floats(tiles: int) -> int {
+    return (((tiles * tiles) / 2) + 1) * 6 * render::VERTEX_FLOATS
+}
+
+// The stand-in's shape: a box one unit on each side, centred on its origin, whose top slopes down to a front
+// `nose` of its height, so which way it heads shows from any side. Front is +z, as for every mesh.
+// cost: allocates the vertices in allocator
+fn wedge(allocator: *mut mem::Allocator, nose: f32) -> Array[f32] {
+    let front_top = nose - 0.5
+    let left      = frame::AXIS_LEFT * 0.5
+    let up        = frame::AXIS_UP
+    let forward   = frame::AXIS_FORWARD * 0.5
+    let back_low  = (up * -0.5) - forward
+    let back_high = (up * 0.5) - forward
+    let nose_low  = (up * -0.5) + forward
+    let nose_high = (up * front_top) + forward
+    let centre    = up * ((front_top - 0.5) / 4.0)   // inside, which is all an outward test needs
+    let mut out = Array[f32].with_cap(mut allocator, WEDGE_FLOATS)
+    face(&mut out, mut allocator, centre, [back_low + left, back_low - left, back_high - left, back_high + left])
+    face(&mut out, mut allocator, centre, [nose_low + left, nose_low - left, nose_high - left, nose_high + left])
+    face(&mut out, mut allocator, centre, [back_low + left, back_low - left, nose_low - left, nose_low + left])
+    face(&mut out, mut allocator, centre, [back_high + left, back_high - left, nose_high - left, nose_high + left])
+    face(&mut out, mut allocator, centre, [back_low + left, nose_low + left, nose_high + left, back_high + left])
+    face(&mut out, mut allocator, centre, [back_low - left, nose_low - left, nose_high - left, back_high - left])
+    return out
+}
+
+// One colour of a checkered ground, `tiles` by `tiles` squares of `size` centred on the origin at height 0:
+// the squares whose column and row add up to an even number when `odd` is false, the others when it is true.
+// cost: allocates the vertices in allocator
+fn checker(allocator: *mut mem::Allocator, tiles: int, size: f32, odd: bool) -> Array[f32] {
+    let half  = (f32(tiles) * size) / 2.0
+    let below = frame::AXIS_UP * -1.0
+    let mut out = Array[f32].with_cap(mut allocator, checker_floats(tiles))
+    for column in 0..tiles {
+        for row in 0..tiles {
+            if (((column + row) % 2) == 1) != odd then continue
+            let corner = (frame::AXIS_LEFT * ((f32(column) * size) - half)) + (frame::AXIS_FORWARD * ((f32(row) * size) - half))
+            let across = frame::AXIS_LEFT * size
+            let along  = frame::AXIS_FORWARD * size
+            face(&mut out, mut allocator, below, [corner, corner + across, corner + across + along, corner + along])
+        }
+    }
+    return out
+}
+
+// Appends the flat quad `corners`, given in order around its edge, as two triangles counterclockwise seen from
+// the side away from `inside`, each vertex with the quad's normal.
+fn face(out: *mut Array[f32], allocator: *mut mem::Allocator, inside: vecmath::Vec3, corners: [4]vecmath::Vec3) {
+    let normal  = vecmath::normalize(vecmath::cross(corners[1] - corners[0], corners[2] - corners[0]))
+    let outward = vecmath::dot(normal, corners[0] - inside) > 0.0
+    let order   = if outward then [0, 1, 2, 0, 2, 3] else [0, 2, 1, 0, 3, 2]
+    let facing  = if outward then normal             else -normal
+    for index in order {
+        let at = corners[index]
+        mut out.extend(mut allocator, [at.x, at.y, at.z, facing.x, facing.y, facing.z])
+    }
+}

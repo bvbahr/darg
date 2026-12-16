@@ -1,0 +1,32 @@
+fn test_a_frame_shorter_than_a_step_runs_none_and_keeps_the_time() {
+    let mut stepper = Stepper.at(50)
+    assert(mut stepper.advance(0.01) == 0)
+    assert(mut stepper.advance(0.01) == 1)
+}
+
+fn test_a_long_frame_runs_whole_steps_and_keeps_the_rest() {
+    let mut stepper = Stepper.at(50)
+    assert(mut stepper.advance(0.05) == 2)
+    assert(abs(stepper.alpha() - 0.5) < 0.001)
+}
+
+fn test_alpha_runs_from_zero_towards_one() {
+    let mut stepper = Stepper.at(100)
+    assert(stepper.alpha() == 0.0)
+    let _ = mut stepper.advance(0.0075)
+    assert(abs(stepper.alpha() - 0.75) < 0.001)
+}
+
+fn test_a_stall_is_capped_and_its_time_dropped() {
+    let mut stepper = Stepper.at(60)
+    assert(mut stepper.advance(10.0) == MAX_STEPS_PER_FRAME)
+    assert(stepper.alpha() == 0.0)
+}
+
+fn test_the_same_frames_always_give_the_same_steps() {
+    let mut first  = Stepper.at(60)
+    let mut second = Stepper.at(60)
+    for frame in [0.016, 0.017, 0.033, 0.002, 0.05] {
+        assert(mut first.advance(frame) == mut second.advance(frame))
+    }
+}

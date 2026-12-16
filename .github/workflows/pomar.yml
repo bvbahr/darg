@@ -1,0 +1,64 @@
+# The pomar line's own CI (D-DZYKDUKDU4SMWJHG): every pull request into pomar runs the static checks and the
+# tests of them, the headless tests in a debug and a release build, a build of the graphical program and a
+# few frames of it on a virtual display, in a Debian 13 container so that SDL3 is the 3.2.10 the renderer
+# spike proved. dp check is not here (D-WO4W2ON33AWJCDHG); it runs in the local hooks.
+name: pomar
+
+on:
+  pull_request:
+    branches: [pomar]
+
+# A newer push to the same pull request makes the running job's answer stale.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pomar:
+    name: Checks, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt.
+      image: debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    steps:
+      # Everything darg fetches or builds goes under a path the runner can write. The runner context is not
+      # available to job-level env, so the path is exported here for every later step.
+      - name: Point the build directory at the runner's temp
+        run: echo "DARG_BUILD=$RUNNER_TEMP/darg" >> "$GITHUB_ENV"
+
+      # The container has no git, so this downloads the pull request's merge commit as an archive.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the system packages
+        run: tools/install-packages
+
+      - name: Static checks
+        run: tools/check
+
+      # The checks are only as good as what they catch: the import check against fixtures that try every way
+      # round it, the hooks against throwaway clones.
+      - name: Test the import check and the hooks
+        run: |
+          tools/test-check-imports
+          tools/test-hooks
+
+      - name: Headless tests
+        run: tools/pomar test src
+
+      # The program ships as a release build, so the tests run as one too: the boundary tests size arenas for
+      # the largest content a release build must take.
+      - name: Headless tests, release build
+        run: tools/pomar test src --release
+
+      # Links against SDL3, so a call to a function the installed 3.2.10 lacks fails here.
+      - name: Build the graphical program
+        run: tools/build
+
+      # Opens the window on a virtual display, draws a few frames through Mesa's software renderer and exits 0,
+      # so the GL context, the shader, the content and the shutdown are proved on every pull request.
+      - name: Draw a few frames headless
+        run: tools/smoke

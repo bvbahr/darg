@@ -1,0 +1,13 @@
+import "std/math"
+
+fn test_zero_yaw_heads_along_forward() {
+    let heading = heading(0.0)
+    assert(heading.x == 0.0)
+    assert(heading.z == 1.0)
+}
+
+fn test_a_quarter_turn_left_heads_along_plus_x() {
+    let heading = heading(math::PI / 2.0)
+    assert(abs(heading.x - 1.0) < 0.0001)
+    assert(abs(heading.z) < 0.0001)
+}

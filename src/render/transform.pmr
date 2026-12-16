@@ -1,0 +1,10 @@
+import "std/vecmath"
+import "sim/pose"
+
+// The transform part of the contract: the matrix from a mesh's own space to the world. A mesh's own space uses
+// the world's frame (sim/frame), so a mesh modelled heading +z heads along its pose's yaw. This one scales a
+// mesh by `size`, turns it to the pose's yaw and puts it at the pose's position.
+pub fn placing(at: pose::Pose, size: vecmath::Vec3) -> vecmath::Mat4 {
+    let turn = vecmath::Mat4.rotation_y(at.yaw)
+    return vecmath::Mat4.translation(at.position) * turn * vecmath::Mat4.scaling(size)
+}

@@ -1,0 +1,4 @@
+# The reuse release (PyPI) that lints licences in the hooks and in CI. reuse needs something to detect file
+# encodings; the charset-normalizer extra brings it with no system package. toolchain/reuse.lock is this,
+# resolved with every file's hash; after a change here, lock it again with the command at the top of the lock.
+reuse[charset-normalizer]==6.3.0

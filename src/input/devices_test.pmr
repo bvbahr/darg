@@ -1,0 +1,128 @@
+import "content/controls"
+
+// SDL_JOYSTICK_TYPE_GAMEPAD, and the size of SDL_VirtualJoystickDesc on a 64-bit target, which SDL takes as the
+// version of the descriptor.
+let JOYSTICK_TYPE_GAMEPAD: u64 = 1
+let DESCRIPTOR_BYTES: u64      = 136
+
+// A gamepad that SDL makes up, plugged in while it is attached, whose axes the test sets.
+struct VirtualPad {
+    id:       u32,
+    joystick: *u8,
+}
+
+// Plugs in a virtual gamepad with six axes and fifteen buttons, all valid, which SDL maps as a standard pad.
+// needs: SDL's gamepad support started
+#alloc fn VirtualPad.plug(allocator: *mut mem::Allocator) -> VirtualPad {
+    let name = "darg test pad".to_cstr(mut allocator)
+    // SDL_VirtualJoystickDesc as 64-bit words: version and type; vendor, product, axes and buttons; balls, hats,
+    // touchpads and sensors; padding and the button mask; the axis mask; the name; then pointers left null
+    let mut desc = [17]u64(fill = 0)
+    set desc[0] = DESCRIPTOR_BYTES | (JOYSTICK_TYPE_GAMEPAD << 32)
+    set desc[1] = (u64(6) << 32) | (u64(15) << 48)
+    set desc[3] = u64(0x7FFF) << 32
+    set desc[4] = 0x3F
+    set desc[5] = #bitcast(u64, name.ptr())
+    let id      = #unsafe sdl3::attach_virtual_joystick(#bitcast(*u8, &desc[0]))
+    assert(id != 0, "SDL attached no virtual gamepad")
+    return VirtualPad(id = id, joystick = #alloc #unsafe sdl3::open_joystick(id))
+}
+
+fn tilt(pad: VirtualPad, axis: i32, value: i16) {
+    assert(#unsafe sdl3::set_joystick_virtual_axis(pad.joystick, axis, value))
+}
+
+fn unplug(pad: VirtualPad) {
+    #unsafe sdl3::close_joystick(pad.joystick)
+    assert(#unsafe sdl3::detach_virtual_joystick(pad.id))
+}
+
+// A gamepad plugged in is opened and read through the bound axes, and pulling it out drops it, all through the
+// one event pump the window loop runs.
+#alloc fn test_a_gamepad_is_read_while_plugged_in_and_dropped_when_pulled_out() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    let own inputs = #alloc Devices.open(&mut allocator, bound) orelse err { panic(err.reason) }
+    assert(inputs.readings().stick_x == 0.0)
+
+    // moved only once the pad is in use: SDL takes a trigger's first value at full travel for where it rests
+    let pad = #alloc VirtualPad.plug(&mut allocator)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    tilt(pad, sdl3::GAMEPAD_AXIS_LEFTX, -32768)
+    tilt(pad, sdl3::GAMEPAD_AXIS_RIGHT_TRIGGER, 32767)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    let held = inputs.readings()
+    assert(held.stick_x == -1.0)
+    assert(held.accelerate == 1.0)
+    assert(held.brake == 0.0)
+
+    unplug(pad)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(inputs.readings().accelerate == 0.0)
+    close(own inputs)
+}
+
+// With two gamepads plugged in, pulling out the one in use moves to the other.
+#alloc fn test_pulling_out_the_gamepad_in_use_moves_to_another() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    let own inputs = #alloc Devices.open(&mut allocator, bound) orelse err { panic(err.reason) }
+    let first  = #alloc VirtualPad.plug(&mut allocator)
+    let second = #alloc VirtualPad.plug(&mut allocator)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    tilt(first, sdl3::GAMEPAD_AXIS_LEFTX, -32768)
+    tilt(second, sdl3::GAMEPAD_AXIS_LEFTX, 32767)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(inputs.readings().stick_x == -1.0)
+
+    unplug(first)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    assert(inputs.readings().stick_x == 1.0)
+    unplug(second)
+    assert((#alloc mut inputs.pump()) == Wish.Play)
+    close(own inputs)
+}
+
+#alloc fn test_key_and_axis_names_resolve_to_sdl_codes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let bound = Bound.resolve(&mut allocator, controls::Controls.valid(&mut arena)) orelse err { panic("${err}") }
+    assert(bound.keys.forward.len() == 2)
+    assert(bound.keys.forward[0] == sdl3::SCANCODE_W)
+    assert(bound.keys.forward[1] == sdl3::SCANCODE_UP)
+    assert(bound.axes.steer == sdl3::GAMEPAD_AXIS_LEFTX)
+    assert(bound.axes.accelerate == sdl3::GAMEPAD_AXIS_RIGHT_TRIGGER)
+}
+
+#alloc fn test_an_unknown_key_name_names_its_action() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut named     = controls::Controls.valid(&mut arena)
+    mut named.keys.left.push(&mut allocator, "Leftish")
+    if let _ = Bound.resolve(&mut allocator, named) {
+        panic("an unknown key resolved")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${UnknownName(action = "keys.left", name = "Leftish")}"))
+    }
+}
+
+#alloc fn test_an_unknown_axis_name_names_its_action() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut named     = controls::Controls.valid(&mut arena)
+    set named.gamepad.brake = "lefttriggers"
+    if let _ = Bound.resolve(&mut allocator, named) {
+        panic("an unknown axis resolved")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${UnknownName(action = "gamepad.brake", name = "lefttriggers")}"))
+    }
+}
+
+fn test_axes_reach_full_deflection_both_ways() {
+    assert(share(32767) == 1.0)
+    assert(share(-32768) == -1.0)
+    assert(share(0) == 0.0)
+    assert(abs(share(16384) - 0.5) < 0.0001)
+}

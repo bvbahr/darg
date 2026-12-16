@@ -1,0 +1,187 @@
+// The devices as SDL3 sees them: the keyboard through its key state, and one gamepad, opened when it is plugged
+// in and dropped when it is pulled out. They are read here and nowhere else, and handed on as bindings::Readings.
+//
+// SDL has one queue for every event, and this is the one place that drains it: the window's own poll would
+// swallow the gamepad's arrivals and departures.
+import "vendor/sdl3"
+import "content/controls"
+import "input/bindings"
+
+// A name in the controls document that SDL has no key or gamepad axis for.
+pub error UnknownName {
+    action: Str,   // keys.forward, gamepad.steer, ...
+    name:   Str,
+}
+
+// What the person at the devices asked for since the last pump.
+pub enum Wish {
+    Play,
+    Quit,
+}
+
+struct Keys {
+    forward: Array[i32],   // scancodes
+    back:    Array[i32],
+    left:    Array[i32],
+    right:   Array[i32],
+    quit:    Array[i32],
+}
+
+struct Axes {
+    steer:      i32,   // SDL gamepad axes
+    accelerate: i32,
+    brake:      i32,
+}
+
+// The controls document as SDL's codes.
+pub struct Bound {
+    keys: Keys,
+    axes: Axes,
+}
+
+// The bound keys and axes, and the gamepad in use if one is plugged in.
+pub own struct Devices {
+    bound: Bound,
+    pad:   ?*u8,
+}
+
+// Looks up the names in `named` in SDL's tables, which needs no part of SDL started.
+// cost: allocates the codes and the names' C copies in allocator
+pub fn Bound.resolve(allocator: *mut mem::Allocator, named: controls::Controls) -> Bound | UnknownName {
+    return Bound(
+        keys = Keys(
+            forward = scancodes(mut allocator, "keys.forward", named.keys.forward) orelse return,
+            back    = scancodes(mut allocator, "keys.back", named.keys.back) orelse return,
+            left    = scancodes(mut allocator, "keys.left", named.keys.left) orelse return,
+            right   = scancodes(mut allocator, "keys.right", named.keys.right) orelse return,
+            quit    = scancodes(mut allocator, "keys.quit", named.keys.quit) orelse return,
+        ),
+        axes = Axes(
+            steer      = axis(mut allocator, "gamepad.steer", named.gamepad.steer) orelse return,
+            accelerate = axis(mut allocator, "gamepad.accelerate", named.gamepad.accelerate) orelse return,
+            brake      = axis(mut allocator, "gamepad.brake", named.gamepad.brake) orelse return,
+        ),
+    )
+}
+
+// Starts SDL's gamepad support. A gamepad already plugged in is announced by SDL as just plugged in, so the
+// first pump opens it.
+// cost: allocates any error text in allocator
+pub #alloc fn Devices.open(allocator: *mut mem::Allocator, bound: Bound) -> own Devices | sdl3::OpenFailed {
+    if not (#alloc #unsafe sdl3::init_sub_system(sdl3::INIT_GAMEPAD)) {
+        return sdl3::OpenFailed(reason = sdl3::error_str(mut allocator))
+    }
+    return Devices(bound = bound, pad = none)
+}
+
+// Drains SDL's events: opens a gamepad plugged in while none is in use, moves to another when the one in use is
+// pulled out, and says whether the window was closed or a quit key pressed.
+pub #alloc fn pump(devices: *mut Devices) -> Wish {
+    let mut wish  = Wish.Play
+    let mut event = sdl3::Event.new()
+    while sdl3::poll(&mut event) {
+        if sdl3::event_type(&event) == {
+            sdl3::EVENT_QUIT     => set wish = Wish.Quit
+            sdl3::EVENT_KEY_DOWN => {
+                if not sdl3::key_repeat(&event) and devices.bound.keys.quit.contains(sdl3::key_scancode(&event)) {
+                    set wish = Wish.Quit
+                }
+            }
+            sdl3::EVENT_GAMEPAD_ADDED => {
+                if devices.pad == none {
+                    set devices.pad = #alloc #unsafe sdl3::open_gamepad(sdl3::gamepad_device_which(&event))
+                }
+            }
+            sdl3::EVENT_GAMEPAD_REMOVED => #alloc mut devices.drop_pad(sdl3::gamepad_device_which(&event))
+            else => {}
+        }
+    }
+    return wish
+}
+
+// What the keys and the gamepad hold now.
+pub fn readings(devices: *Devices) -> bindings::Readings {
+    let keys = devices.bound.keys
+    let axes = devices.bound.axes
+    let mut readings = bindings::Readings(
+        forward    = any_down(keys.forward),
+        back       = any_down(keys.back),
+        left       = any_down(keys.left),
+        right      = any_down(keys.right),
+        stick_x    = 0.0,
+        accelerate = 0.0,
+        brake      = 0.0,
+    )
+    if let pad = devices.pad {
+        set readings.stick_x    = share(#unsafe sdl3::get_gamepad_axis(pad, axes.steer))
+        set readings.accelerate = share(#unsafe sdl3::get_gamepad_axis(pad, axes.accelerate))
+        set readings.brake      = share(#unsafe sdl3::get_gamepad_axis(pad, axes.brake))
+    }
+    return readings
+}
+
+// Lets the gamepad go and stops SDL's gamepad support. Close the devices before the window, which shuts SDL
+// down once nothing else runs.
+pub fn close(devices: own Devices) {
+    if let pad = devices.pad {
+        #unsafe sdl3::close_gamepad(pad)
+    }
+    #unsafe sdl3::quit_sub_system(sdl3::INIT_GAMEPAD)
+    #unsafe forget(own devices)
+}
+
+// The SDL3 version the program runs against, as major.minor.micro.
+pub fn sdl_version(allocator: *mut mem::Allocator) -> String {
+    let version = #unsafe sdl3::get_version()
+    return fmt(mut allocator, "${version / 1000000}.${(version / 1000) % 1000}.${version % 1000}")
+}
+
+// If the gamepad pulled out is the one in use, closes it and opens another that is still plugged in, if any.
+#alloc fn drop_pad(devices: *mut Devices, gone: u32) {
+    let pad = devices.pad orelse return
+    if (#unsafe sdl3::get_gamepad_id(pad)) != gone then return
+    #unsafe sdl3::close_gamepad(pad)
+    set devices.pad = none
+    let mut count: i32 = 0
+    let plugged = #alloc #unsafe sdl3::get_gamepads(&mut count)
+    if count > 0 {
+        set devices.pad = #alloc #unsafe sdl3::open_gamepad(*(#unsafe mem::at(plugged, 0)))
+    }
+    #unsafe sdl3::free(#bitcast(*u8, plugged))
+}
+
+// A raw SDL axis as a share of full deflection: -1 to 1 for a stick, 0 to 1 for a trigger.
+fn share(raw: i16) -> f32 {
+    return max(-1.0, f32(raw) / 32767.0)
+}
+
+fn any_down(scancodes: Array[i32]) -> bool {
+    for scancode in scancodes {
+        if sdl3::scancode_down(scancode) then return true
+    }
+    return false
+}
+
+// The scancodes SDL gives `names`, the keys of `action`.
+// cost: allocates the codes and the names' C copies in allocator
+fn scancodes(allocator: *mut mem::Allocator, action: Str, names: Array[Str]) -> Array[i32] | UnknownName {
+    let mut codes = Array[i32].with_cap(mut allocator, names.len())
+    for name in names {
+        let code = #unsafe sdl3::get_scancode_from_name(name.to_cstr(mut allocator).ptr())
+        if code == sdl3::SCANCODE_UNKNOWN {
+            return UnknownName(action = action, name = name)
+        }
+        mut codes.push(mut allocator, code)
+    }
+    return codes
+}
+
+// The gamepad axis SDL names `name`, bound to `action`.
+// cost: allocates the name's C copy in allocator
+fn axis(allocator: *mut mem::Allocator, action: Str, name: Str) -> i32 | UnknownName {
+    let code = #unsafe sdl3::get_gamepad_axis_from_string(name.to_cstr(mut allocator).ptr())
+    if code == sdl3::GAMEPAD_AXIS_INVALID {
+        return UnknownName(action = action, name = name)
+    }
+    return code
+}

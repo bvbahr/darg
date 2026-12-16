@@ -1,0 +1,34 @@
+# A list with a fault of every kind: std/math32 imports std/math, which is not on it; std/nothing and
+# vendor/sdl3 are no std modules; the prelude's std/op is missing; std/string's rt_w_hex is not reviewed;
+# rt_clock_now is declared by no module on the list.
+std/math32
+std/nothing
+vendor/sdl3
+std/core
+std/mem
+std/str
+std/string
+std/array
+std/map
+std/iterator
+std/utf8
+std/build
+extern rt_memory_range
+extern rt_memory_commit
+extern rt_memory_zero
+extern rt_memory_move
+extern rt_strlen
+extern rt_memory_count_all
+extern rt_memory_name
+extern rt_memory_head
+extern rt_memory_resident
+extern rt_memory_report_mode
+extern rt_memory_temp_begin
+extern rt_memory_temp_end
+extern rt_memtrace_event
+extern rt_allocation_failed
+extern rt_memory_die
+extern rt_panic
+extern rt_w_bytes
+extern rt_w_f64
+extern rt_clock_now

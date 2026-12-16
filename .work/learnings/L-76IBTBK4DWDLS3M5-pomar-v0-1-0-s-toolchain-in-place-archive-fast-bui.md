@@ -4,7 +4,7 @@ read_if:
   - you script a pomar build, fetch or cache
   - you write the evaluation of pomar
 refs:
-  - spike/sdl3-gl/spike.sh
+  - tools/env
 ---
 
 # L-76IBTBK4DWDLS3M5 pomar v0.1.0's toolchain: in-place archive, fast builds, stray /tmp and ~/.cache writes, unreproducible release builds

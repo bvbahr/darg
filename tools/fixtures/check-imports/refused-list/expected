@@ -1,0 +1,6 @@
+allow.txt: std/op: every pomar file has it without an import, so the list must hold it
+allow.txt:4: std/math32 imports std/math, which is not on the list
+allow.txt:5: std/nothing: the pinned pomar has no such module
+allow.txt:6: vendor/sdl3: the list holds std modules and their extern functions only
+allow.txt:10: std/string calls the foreign rt_w_hex, which is not on the list
+allow.txt:34: extern rt_clock_now: no module on the list declares it

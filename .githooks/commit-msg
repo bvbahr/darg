@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Lints the Work: trailer. Git ignores .git/hooks once core.hooksPath points here, so the hook
+# `dp hooks install` writes would never run; this is its replacement.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib"
+
+in_hook dp check-msg "$1"

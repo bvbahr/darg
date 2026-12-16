@@ -1,0 +1,28 @@
+# The system packages darg builds with on Debian 13, one per line: what CI's container installs and what
+# tools/install-packages installs for a developer. `name=version` locks a package; a bare name is not locked
+# and takes whatever version Debian 13's archive serves on the day `apt-get update` runs, compiler and Mesa
+# included. The container image's digest (.github/workflows/pomar.yml) fixes only the starting filesystem,
+# not the package indexes fetched after it, so bare-named packages can change between runs.
+#
+# SDL3 3.2.10 is what the renderer spike proved (U-N7KCLZ2K4L2NWWTC). A bump of its version is a change of
+# its own, since the archive drops a version when it ships a fix, and CI fails until the line is edited.
+libsdl3-0=3.2.10+ds-1
+libsdl3-dev=3.2.10+ds-1
+# pomar links programs with the system cc, and fetches its own archive and reuse over https.
+gcc
+libc6-dev
+curl
+ca-certificates
+python3
+python3-venv
+# tools/headless opens darg's window on a virtual display, where Mesa draws in software: xvfb-run needs xauth,
+# and Mesa's llvmpipe driver comes in libgl1-mesa-dri, which a bare install leaves out.
+xvfb
+xauth
+libgl1
+libgl1-mesa-dri
+# tools/frames-to-media turns captured frames into PNG and GIF.
+python3-pil
+# tools/test-hooks makes throwaway clones to push from. CI installs it after the checkout, which so stays a
+# plain download.
+git

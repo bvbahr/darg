@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The static checks every commit, push and pull request must pass (D-VYHUNOROGJHUMLAJ): the same four in
+# the hooks and in CI. dp check is not among them: it runs in the hooks only (D-WO4W2ON33AWJCDHG).
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+cd "$repo"
+
+tools/pomar check src --deny-warnings
+tools/pomar fmt src --check
+tools/reuse lint --quiet
+tools/check-imports
