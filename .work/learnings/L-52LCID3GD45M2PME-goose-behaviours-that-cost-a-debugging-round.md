@@ -20,5 +20,10 @@ Goose behaviours met while writing S1 that its docs do not make obvious:
 - a same-name overload set leaks into a function value, so content parsers take distinct names;
 - validators that throw, caught once by the loader, give a validation chain without error plumbing.
 
+Met in S2:
+- a `return` inside a block passed to a function (`each`, `each_split`) returns from the enclosing function;
+- a recursive call is refused while a growable local is in scope, so a recursive walk becomes an explicit stack;
+- a growable array may not shrink while a struct holding views of other arrays is live, and references may not be stored in a recursive cycle, so a reader builds each item aside and appends it whole.
+
 ## Why it matters
 Each cost a debugging round; content loading in later slices hits most of them.
