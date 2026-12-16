@@ -31,5 +31,9 @@ Met in the course props:
 - a struct holds one growable field and it must be the last, so a second per-item list is a fixed-capacity `T[..N]` (as `Sim.prop_poses`), and a `root struct` is no way round it, as it cannot be returned by value;
 - `json::member` returns an optional node, not a bool, so two of them compared with `!=` are two addresses: turn each into a bool first (`course_load::present`).
 
+Met in S4:
+- an entry point's uncalled functions are checked on their own, so a check that throws (exception::throw needs a caller's handler) and that no module of the entry calls fails its typecheck: it lives beside its only caller;
+- a recursive fn may not take or build a non-fixed-size temporary in its cycle: pass buffers in by reference.
+
 ## Why it matters
 Each cost a debugging round; content loading in later slices hits most of them.
