@@ -1,5 +1,6 @@
 ---
 phase: initialize
+awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -32,7 +33,8 @@ Out: any further drivetrain or suspension mechanism (low range, clutch, engine b
 - Pinned pomar v0.1.0; checks through tools/; build output under DARG_BUILD.
 
 ## Next
-The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet, and S3's lead agrees the one surface source. Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; override-merge and render-text start beside it.
+Owner's answers on drive-calls/pomar-s4-design/pomar-s4-design.ask.json (Q3, Q6 to Q10), and S3's lead agreeing the single surface source.
+Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; override-merge and render-text start beside it.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
