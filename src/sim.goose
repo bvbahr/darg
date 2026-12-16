@@ -57,7 +57,7 @@ fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
 }
 
 // A surface's friction scales a tyre's only if the two are multiplied; Box3D's default, their
-// geometric mean, would halve every contrast in the course. Shared with the wheel scenarios' worlds.
+// geometric mean, takes the square root of their product and so of every contrast in the course. Shared with the wheel scenarios' worlds.
 let FRICTION_MIXING = physics::MIX_MULTIPLY;
 
 // The world's rules, for a test that builds a course alone to put its own bodies on it.

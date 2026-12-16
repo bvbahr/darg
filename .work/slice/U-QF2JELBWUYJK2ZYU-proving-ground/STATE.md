@@ -26,8 +26,11 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 "Assumed from S1" predates that and is read against it.
 
 ## Next
-Review of the paved regions with the slice, and the lead's call on a ramp toe at a paved region's edge (Harvest
-backlog). The owner's look at the screenshots, then finalize.
+astra's review of PR 8 (`/opt/coding/share/darg/agent-herder/darg.s3-review.01M9YGT2V4KZT6KJGFRTN2TF6F.5.md`),
+FIX, eight findings: the mesh material limit is 255; a box's upper face from its world corners; welding that makes a
+non-manifold region; target orientation past Box3D's rotation cap; the strike test passing before impact; mouse
+capture after inspection; the paving probe's triangle count; STATE's figures. The ramp toe stays backlog. Then the
+owner's look at the screenshots, then finalize.
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
@@ -50,7 +53,7 @@ backlog). The owner's look at the screenshots, then finalize.
   four lanes 152 / 0.27; lanes into gravel trap 76.5 / 0.18; skid pad east strip over ice, middle and wet stripe
   381 / 0.18; wet stripe to west tile 76.3 / 0.18; south tile over ice to north tile 80.9 / 0.18; rollover lane over
   ice into run-out 95.1 / 0.18; J1 toe 0.27 / 0.27; J2 toe 0.37 / 0.37. "Before" is the same test with the merge
-  disabled once (12 of 14 crossings fail).
+  disabled once (11 of 14 crossings fail; the three toes do not).
 - The seam experiment (`/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose`, same ball, rise after the seam,
   not spinning / spinning): two boxes 143 / 96 mm; a compound of two box hulls 143 / 96 mm; two meshes 141 / 79 mm;
   one mesh with the seam's vertices duplicated (unwelded, or welded at tolerance 0) 141 / 77 mm; one mesh with a
@@ -82,7 +85,7 @@ backlog). The owner's look at the screenshots, then finalize.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: friction mixing is multiply and the tyre's friction 1.0, so a surface's friction is the grip coefficient it names (Box3D's default geometric mean squares every contrast); shared with S1's world creation and W
+- [ ] decision: friction mixing is multiply and the tyre's friction 1.0, so a surface's friction is the grip coefficient it names (Box3D's default geometric mean takes the square root of the product, so every contrast between surfaces shrinks to its square root); shared with S1's world creation and W
 - [ ] decision: the proving ground is a multi-part JSON course whose drawn geometry is built from the collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar
 - [ ] decision: a scripted target is simulation state, a pure function of the step count, and the free camera is view state with its own command boundary
 - [ ] learning: Goose's `return ... from` labelled return cannot be shared across modules; shared content checks use `exception::throw`
