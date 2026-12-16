@@ -3,8 +3,9 @@ import "std/vecmath"
 import "content/scene"
 
 // Where nothing was fetched these tests say so and pass, so a checkout builds offline; CI sets
-// DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, as pack_test does.
-fn fetched_pack(allocator: *mut mem::Allocator) -> ?Str {
+// DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, as pack_test does. Public for the tests of other
+// modules that draw the pack.
+pub fn fetched_pack(allocator: *mut mem::Allocator) -> ?Str {
     return pack(mut allocator) orelse err {
         if not (err as cache::NotFetched) or os::getenv(mut allocator, "DARG_REQUIRE_VEHICLE_SOURCES") != none {
             panic("${err}")

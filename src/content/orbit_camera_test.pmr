@@ -1,0 +1,66 @@
+// A complete orbit camera document, for the tests of every module that runs on it.
+pub let ORBIT_VALID = """
+{
+  "yaw_deg": 250.0,
+  "pitch_deg": -16.0,
+  "distance": 8.5,
+  "pitch_lowest_deg": -80.0,
+  "pitch_highest_deg": -2.0,
+  "distance_min": 3.0,
+  "distance_max": 40.0,
+  "zoom_step": 1.15,
+  "zoom_steps_per_second": 6.0,
+  "fov_deg": 45.0,
+  "near": 0.1,
+  "far": 1200.0
+}
+"""
+
+// The ORBIT_VALID fixture, loaded.
+pub fn OrbitCamera.valid(arena: *mut mem::Arena) -> OrbitCamera {
+    let mut allocator = mut arena.allocator()
+    return OrbitCamera.parse(&mut allocator, ORBIT_VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that ORBIT_VALID with `from` replaced by `to` draws.
+fn orbit_refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = ORBIT_VALID.replace(&mut allocator, from, to)
+    assert(text != ORBIT_VALID, "the edit did not apply")
+    if let _ = OrbitCamera.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_the_valid_orbit_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let orbit = OrbitCamera.valid(&mut arena)
+    assert(orbit.yaw_deg == 250.0 and orbit.pitch_deg == -16.0 and orbit.distance == 8.5)
+    assert(orbit.zoom_step == 1.15 and orbit.far == 1200.0)
+}
+
+#alloc fn test_an_orbit_pitch_that_leaves_no_up_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(orbit_refusal(&mut arena, "\"pitch_lowest_deg\": -80.0", "\"pitch_lowest_deg\": -89.0") == "orbit_camera: pitch_lowest_deg must be from -87.0 to 87.0")
+}
+
+#alloc fn test_backwards_orbit_ranges_are_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(orbit_refusal(&mut arena, "\"pitch_lowest_deg\": -80.0", "\"pitch_lowest_deg\": 0.0") == "orbit_camera: pitch_lowest_deg must be at most pitch_highest_deg")
+    assert(orbit_refusal(&mut arena, "\"distance_min\": 3.0", "\"distance_min\": 50.0") == "orbit_camera: distance_min must be at most distance_max")
+    assert(orbit_refusal(&mut arena, "\"near\": 0.1,\n  \"far\": 1200.0", "\"near\": 5.0,\n  \"far\": 2.0") == "orbit_camera: near must be below far")
+}
+
+#alloc fn test_an_orbit_opening_outside_its_range_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(orbit_refusal(&mut arena, "\"pitch_deg\": -16.0", "\"pitch_deg\": 10.0") == "orbit_camera: pitch_deg must be from pitch_lowest_deg to pitch_highest_deg")
+    assert(orbit_refusal(&mut arena, "\"distance\": 8.5", "\"distance\": 2.0") == "orbit_camera: distance must be from distance_min to distance_max")
+}
+
+#alloc fn test_a_missing_and_an_unknown_orbit_key_are_refused_by_name() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(orbit_refusal(&mut arena, "\"zoom_step\": 1.15,", "") == "orbit_camera: zoom_step is missing")
+    assert(orbit_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 1200.0, \"roll_deg\": 0.0") == "orbit_camera: roll_deg is not a key this document has")
+}

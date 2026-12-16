@@ -3,8 +3,9 @@ import "std/vecmath"
 import "vendor/sdl3"
 
 // The test_gl_ tests draw through GL, so they need a display. Where there is none, as in CI's headless tests,
-// they are skipped; tools/smoke runs them by that prefix on a virtual one, where a skip is a failure.
-#alloc fn has_display(allocator: *mut mem::Allocator) -> bool {
+// they are skipped; tools/smoke runs them by that prefix on a virtual one, where a skip is a failure. Public for
+// the test_gl_ tests of other modules.
+pub #alloc fn has_display(allocator: *mut mem::Allocator) -> bool {
     if os::getenv(mut allocator, "DISPLAY") != none or os::getenv(mut allocator, "WAYLAND_DISPLAY") != none {
         return true
     }

@@ -1,0 +1,14 @@
+{
+  "yaw_deg": 250.0,
+  "pitch_deg": -16.0,
+  "distance": 8.5,
+  "pitch_lowest_deg": -80.0,
+  "pitch_highest_deg": -2.0,
+  "distance_min": 3.0,
+  "distance_max": 40.0,
+  "zoom_step": 1.15,
+  "zoom_steps_per_second": 6.0,
+  "fov_deg": 45.0,
+  "near": 0.1,
+  "far": 1200.0
+}

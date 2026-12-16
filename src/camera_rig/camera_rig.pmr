@@ -1,8 +1,9 @@
 import "std/math"
+import "std/vecmath"
 
-// The free camera's own command boundary. The camera is not the simulation: it is view state advanced once a
+// The camera rig's own command boundary. The cameras are not the simulation: they are view state advanced once a
 // frame, and nothing here is ever a driving command (D-F3G7J4PTL2L7V7IN). Devices become this on the input side
-// (camera_rig/bindings); the camera sees only this, so a test drives it with no window.
+// (camera_rig/bindings); the cameras see only this, so a test drives them with no window.
 
 // What the player asked of the camera for one frame. Moves run from -1 to 1; looks are the turn asked for, in
 // radians, already scaled to the device; the steps and the jumps are counts, not holds.
@@ -17,7 +18,7 @@ pub struct Command {
     pub home:         bool,
     pub next_start:   int,    // -1, 0 or 1: which start to go to, from the one before
     pub follow:       int,    // -1, 0 or 1: which target to follow, from the one before, none between the last and the first
-    pub switch:       bool,   // between this camera and the one that chases what is driven
+    pub switch:       bool,   // to the next camera of the rig, see Viewer.switched
 }
 
 pub #impl(op::eq) fn equals(a: Command, b: Command) -> bool {
@@ -46,4 +47,10 @@ pub fn steers(command: Command) -> bool {
 // `degrees` in radians.
 fn radians(degrees: f32) -> f32 {
     return f32(math::deg_to_rad(f64(degrees)))
+}
+
+// The unit direction of a look turned by `yaw` about +y, as a body's (see sim/frame), and `pitch` above the
+// horizon.
+fn looking_along(yaw: f32, pitch: f32) -> vecmath::Vec3 {
+    return vecmath::Vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 }

@@ -1,6 +1,9 @@
 import "std/json"
+import "std/vecmath"
+import "content/glb"
 import "content/free_camera"
 import "content/materials"
+import "content/orbit_camera"
 import "content/vehicle_tuning"
 import "content/world_settings"
 
@@ -84,7 +87,7 @@ fn shipped_text(allocator: *mut mem::Allocator, document: Str) -> Str {
 fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
     let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
     os::make_dir_all(folder) orelse err { panic("${err}") }
-    for document in [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT] {
+    for document in DOCUMENTS {
         let shipped = Str.from_bytes(os::read_file(mut allocator, fmt(mut allocator, "content/${document}.json")) orelse err {
             panic("${err}")
         })
@@ -97,11 +100,11 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
 }
 
 // A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
-// tuning, scene, controls, world settings, materials and the free camera, refuses it with once it has read the
-// whole tree.
+// tuning, scene, controls, world settings, materials, the free camera and the orbit camera, refuses it with once
+// it has read the whole tree.
 struct Dense {
     text:    Str,
-    refusal: [6]Str,
+    refusal: [7]Str,
 }
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
@@ -125,6 +128,7 @@ struct Dense {
             "world_settings:  appears more than once",
             "materials:  appears more than once",
             "free_camera:  appears more than once",
+            "orbit_camera:  appears more than once",
         ]),
         Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
             "tuning: step_hz is missing",
@@ -133,6 +137,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
         Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
@@ -142,6 +147,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
@@ -150,6 +156,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
             "tuning: step_hz is missing",
@@ -158,6 +165,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "materials: tyre is missing",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
         // A table of as many surfaces as fit: the one shape that reads every member of an object.
         Dense(text = members(&mut scratch, "{\"tyre\":{\"lateral\":0.5,\"longitudinal\":0.5},\"surfaces\":{", "}}"), refusal = [
@@ -167,6 +175,7 @@ struct Dense {
             "world_settings: gravity is missing",
             "",
             "free_camera: tuning is missing",
+            "orbit_camera: yaw_deg is missing",
         ]),
     ]
     let mut densest = 0
@@ -178,7 +187,7 @@ struct Dense {
             let tree = json::Value.parse(&mut allocator, case.text) orelse err { panic("${err}") }
             assert(json::kind(&tree) == json::Kind.Object)
         }
-        for loader in 0..6 {
+        for loader in 0..case.refusal.len() {
             let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
             let mut allocator = mut arena.allocator()
             let refusal = refusal_of(&mut allocator, &mut scratch, loader, case.text)
@@ -191,13 +200,14 @@ struct Dense {
 }
 
 // What each loader refuses a document with when its first key is not there.
-let TOP_MISSING: [6]Str = [
+let TOP_MISSING: [7]Str = [
     "tuning: step_hz is missing",
     "scene: window is missing",
     "controls: keys is missing",
     "world_settings: gravity is missing",
     "materials: tyre is missing",
     "free_camera: tuning is missing",
+    "orbit_camera: yaw_deg is missing",
 ]
 
 // What loader number `loader` refuses text with, written in `words`; empty when it loads.
@@ -220,8 +230,11 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
         4 => {
             let _ = materials::Materials.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
-        else => {
+        5 => {
             let _ = free_camera::FreeCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        else => {
+            let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
     }
     return ""
@@ -260,8 +273,168 @@ fn close(allocator: *mut mem::Allocator, text: *mut String, tail: Str) -> Str {
     return text.as_str()
 }
 
+// -view orbit opens the orbit camera where its tuning puts it, and orbit:<yaw>,<pitch> turns it, in degrees;
+// anything else after orbit: is refused, NaN and angles past a turn included.
+fn test_an_orbit_view_names_the_orbit_camera_and_its_turn() {
+    let opened = Opening.named("orbit") orelse panic("orbit is refused")
+    assert(opened as Opening.Orbit)
+    let turned = Opening.named("orbit:-90,-30.5") orelse panic("orbit:-90,-30.5 is refused")
+    if turned as Opening.OrbitTurned {
+        assert(turned.yaw_deg == -90.0 and turned.pitch_deg == -30.5)
+    } else {
+        panic("orbit:-90,-30.5 is not a turned orbit")
+    }
+    for refused in ["orbit:", "orbit:90", "orbit:90,", "orbit:a,b", "orbit:nan,0", "orbit:400,0", "orbit:0,95", "orbits"] {
+        assert(Opening.named(refused) == none, refused)
+    }
+}
+
 fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
     let mut clock = Clock.start(some(Script(frames = 3, frame_seconds = 0.25, command = command::IDLE)))
     assert(mut clock.tick() == 0.25)
     assert(mut clock.tick() == 0.25)
+}
+
+// How many frames the orbit view is drawn for before it is read back: more than one, so a frame that only the
+// first draw gets right, or that the swap loses, fails.
+let ORBIT_FRAMES = 3
+
+// The orbit view draws the showcased vehicle into the window as the program does: after a few frames, the pixel
+// the vehicle's centre projects to is not the sky the frame is cleared to, and differs from the same frame drawn
+// without the vehicle, where the road shows through; the top-left corner, where the shipped opening shows only
+// sky, is that sky. So a window left blank, cleared to the sky and nothing drawn, fails, and so do a black one and
+// one drawn without the vehicle. It runs on tools/smoke's display, where Mesa draws in software.
+#alloc fn test_gl_the_orbit_view_draws_the_showcased_vehicle() {
+    let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
+    let mut setup       = mut setup_arena.allocator()
+    if not (#alloc render::has_display(&mut setup)) then return
+    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_look::LOAD_BYTES, name = "vehicle")
+    let mut files         = mut vehicle_arena.allocator()
+    let pack    = vehicle_look::fetched_pack(&mut files) orelse return
+    let content = Content.load(&mut setup, "content")    orelse err { panic("${err}") }
+    let vehicle = vehicle_look::VehicleLook.load(&mut files, pack, content.scene.showcase.vehicle) orelse err {
+        panic("${err}")
+    }
+    let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
+    let course = {
+        let mut files = mut course_arena.allocator()
+        let folder = fmt(&mut files, "content/${COURSE_FOLDER}")
+        course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse err {
+            panic("${err}")
+        }
+    }
+    let viewer = opened_with(&course, content.tunings(), Opening.Orbit) orelse panic("the orbit view does not open")
+
+    let window = content.scene.window
+    let own view = #alloc sdl3::GlWindow.open(&mut setup, "orbit_test", window.width, window.height, hidden = true, vsync = false) orelse err {
+        panic("${err}")
+    }
+    // The same scene with nothing showcased, to draw the frame without the vehicle.
+    let nothing = vehicle_look::VehicleLook(
+        parts = Array[glb::Model].with_cap(&mut setup, 0),
+        sites = Array[vehicle_look::PartAt].with_cap(&mut setup, 0),
+    )
+    let own renderer = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
+    let kept_bytes  = stage::kept_bytes(&vehicle, &course) + stage::kept_bytes(&nothing, &course)
+    let build_bytes = stage::build_bytes(&vehicle, &course) + stage::build_bytes(&nothing, &course)
+    let mut stage_arena = #alloc mem::Arena.create(kept_bytes, name = "stages")
+    let mut mesh_arena  = #alloc mem::Arena.create(build_bytes, name = "meshes")
+    let mut kept        = mut stage_arena.allocator()
+    let own shown       = {
+        let mut meshes = mut mesh_arena.allocator()
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &vehicle, &course)
+    }
+    let own bare = {
+        let mut meshes = mut mesh_arena.allocator()
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &nothing, &course)
+    }
+    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(&vehicle, &course))
+    let poses = {
+        let scripted = targets::Targets.of(&mut setup, &course, content.tuning.step_hz)
+        let mut held = Array[pose::Pose].with_len(&mut setup, scripted.count())
+        scripted.poses_at(0, 0.0, &mut held)
+        held
+    }
+    let at     = world::World.at_spawn(content.tuning).pose_at(0.0)
+    let size   = sdl3::drawable_size(&view)
+    let frame  = render::Frame(width = size.w, height = size.h)
+    let camera = camera_of(viewer, &shown, content, at, frame)
+    let drawn  = Drawn(view = &view, frame = frame, camera = camera, at = at, targets = poses)
+    let centre = pixel_of(vecmath::project(camera.view_projection, shown.showcase_centre()), frame)
+
+    // One capture at a time, in room for the largest frame Ppm.read takes: the frame without the vehicle is read
+    // first and only its centre kept, then the frame with it is read into the same room.
+    let mut capture_arena = #alloc mem::Arena.create(render::ppm_bytes(), name = "capture")
+    let road = {
+        let mut capture = mut capture_arena.allocator()
+        colour_at(#alloc drawn.read_back(&mut capture, &bare, &mut renderer, &mut list), frame, centre)
+    }
+    mut capture_arena.free_all()
+    let mut capture = mut capture_arena.allocator()
+    let image = #alloc drawn.read_back(&mut capture, &shown, &mut renderer, &mut list)
+
+    let sky = render::Colour.srgb(content.scene.sky).encoded() * 255.0
+    assert(not shows(image, frame, centre, sky), "the vehicle's centre, at ${centre.x}, ${centre.y}, shows the sky")
+    assert(
+        not shows(image, frame, centre, road),
+        "the vehicle's centre, at ${centre.x}, ${centre.y}, shows what the frame without the vehicle shows",
+    )
+    assert(shows(image, frame, Pixel(x = 0, y = 0), sky), "the top-left corner does not show the sky")
+    stage::close(own bare)
+    stage::close(own shown)
+    render::close(own renderer)
+    sdl3::close(own view)
+}
+
+// One orbit frame of the test, to draw with and without the showcased vehicle.
+struct Drawn {
+    view:    *sdl3::GlWindow,
+    frame:   render::Frame,
+    camera:  render::Camera,
+    at:      pose::Pose,
+    targets: []pose::Pose,
+}
+
+// Draws `stage` under `drawn` for ORBIT_FRAMES frames into the window and reads the last back.
+#alloc fn read_back(
+    drawn:     Drawn,
+    allocator: *mut mem::Allocator,
+    stage:     *stage::Stage,
+    renderer:  *mut render::Renderer,
+    list:      *mut render::DrawList,
+) -> render::Ppm {
+    for frame in 0..ORBIT_FRAMES {
+        if frame > 0 {
+            sdl3::swap(drawn.view)
+        }
+        #alloc stage.draw(mut renderer, drawn.frame, drawn.camera, drawn.at, drawn.targets, mut list) orelse err {
+            panic("${err}")
+        }
+    }
+    return render::Ppm.read(mut allocator, drawn.frame) orelse err { panic("${err}") }
+}
+
+// A pixel of a frame, x from the left and y from the top, as a Ppm holds its rows.
+struct Pixel {
+    x: int,
+    y: int,
+}
+
+// The pixel of `frame` that `seen`, in normalized device coordinates, falls in, held to the frame.
+fn pixel_of(seen: vecmath::Vec3, frame: render::Frame) -> Pixel {
+    let x = int((seen.x + 1.0) * 0.5 * f32(frame.width))
+    let y = int((1.0 - seen.y) * 0.5 * f32(frame.height))
+    return Pixel(x = clamp(x, 0, frame.width - 1), y = clamp(y, 0, frame.height - 1))
+}
+
+// Whether `pixel` of `image`, a read of `frame`, is `colour`, in components from 0 to 255, within 8 bits' rounding.
+fn shows(image: render::Ppm, frame: render::Frame, pixel: Pixel, colour: vecmath::Vec3) -> bool {
+    let read = colour_at(image, frame, pixel)
+    return abs(read.x - colour.x) <= 1.0 and abs(read.y - colour.y) <= 1.0 and abs(read.z - colour.z) <= 1.0
+}
+
+// The colour of `pixel` of `image`, a read of `frame`, in components from 0 to 255.
+fn colour_at(image: render::Ppm, frame: render::Frame, pixel: Pixel) -> vecmath::Vec3 {
+    let at = ((pixel.y * frame.width) + pixel.x) * 3
+    return vecmath::Vec3(f32(image.pixels[at]), f32(image.pixels[at + 1]), f32(image.pixels[at + 2]))
 }
