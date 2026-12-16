@@ -1,0 +1,335 @@
+import "std/math32"
+import "std/os"
+import "std/time"
+import "std/vecmath"
+import "loader/course_files"
+import "loader/shipped_rate_fixture"
+import "sim/bump_fixture"
+import "sim/car"
+import "sim/command"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/drive_fixture"
+import "sim/landing_fixture"
+import "sim/rig"
+import "sim/scenario_fixture"
+import "sim/physics_world"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
+import "sim/wheel"
+import "assets/classic_fixture"
+
+// The 4x4 through the rig at each candidate step rate, against the gates that choose it (S4 DESIGN, "Step rate"): the
+// scenarios of the step_rate_fixture, the launch's travel, and the step's cost, which the simulation cannot read a clock
+// to measure. Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+//
+// Every candidate is run so that its figures are on the record: a candidate that does not hold a gate only prints its
+// figures, and the rate the game ships at is judged by every bound.
+
+let PITCH_LIMIT = 85.0
+
+// The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
+#alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
+    let fetched = classic_fixture::fetched(mut allocator) orelse return none
+    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
+    return some(made.vehicle)
+}
+
+// What a rate comes to against the gates of the scenarios, the launch's travel and the step's cost, judged under `mode`.
+#alloc fn measure(rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
+    let config = step_rate_fixture::config_at(rate)
+    #alloc step_rate_fixture::holds_every_gate(vehicle, mode, config)
+    let moved = #alloc step_rate_fixture::launch_travel_moved(vehicle, config)
+    let mut report = scenario_fixture::Report.begin(mode)
+    step_rate_fixture::judge_the_travel_moved(&mut report, "launch: the furthest any spring moved in ten steps, in metres", moved, step_rate_fixture::LAUNCH_TRAVEL_MOST)
+    scenario_fixture::finish(&report)
+    #alloc judge_cost(&mut allocator, vehicle, rate, mode)
+}
+
+// The rate the game ships at holds every gate, each by its bound.
+#alloc fn test_the_4x4_holds_every_gate_at_the_shipped_rate() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc measure(shipped_rate_fixture::shipped_rate(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+// The shipped rate is the one the measurements chose.
+#alloc fn test_the_content_ships_the_rate_the_gates_chose() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let shipped = shipped_rate_fixture::shipped_rate(&mut allocator)
+    assert(shipped.step_hz == step_rate::CHOSEN.step_hz and shipped.sub_steps == step_rate::CHOSEN.sub_steps, "the content steps ${shipped.step_hz} Hz in ${shipped.sub_steps}")
+}
+
+// The candidates not shipped, kept on the record: where they fail their figures are what the choice rests on.
+
+#alloc fn test_the_4x4_at_60_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[0], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_the_4x4_at_120_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[1], scenario_fixture::Mode.Record)
+}
+
+#alloc fn test_the_4x4_at_240_hz_in_4_sub_steps_is_measured() {
+    #alloc measure(step_rate::CANDIDATES[2], scenario_fixture::Mode.Record)
+}
+
+// ---- the cost of a step ------------------------------------------------------------------------------------------------------
+
+// The workload DESIGN names: the shipped course with its targets moving as authored from the first step, and the 4x4 with
+// all its chassis boxes put at the standing runup's start and launched at 15 m/s, coasting with no command. 1 s warms it and
+// the next 10 s are measured; it covers 156 m and ends near z -39, short of the lane seam at z 0.
+let START             = "s5a_standing_runup"
+let RUNUP             = "runup"
+let LAUNCH_SPEED: f32 = 15.0
+let WARM_SECONDS      = 1
+let MEASURED_SECONDS  = 10
+// The route ends within a metre of the runup's centre line and short of the seam, with the runup's surface the only thing
+// a tyre bears on, so that every rate's run is the same contacts and its cost compares.
+let CENTRE_LINE_WITHIN: f32 = 1.0
+let ENDS_BEFORE: f32        = -20.0
+// Under a millisecond a step, by the 95th percentile of the step's wall time over the measured seconds: at 240 Hz it is
+// a quarter of one core, which leaves a 144 Hz frame's render and input most of its 6.9 ms.
+let COST_BUDGET_NANOS = 1000000
+let PERCENTILE        = 0.95
+
+// What the step cost over the measured seconds, in nanoseconds of wall time, and how the workload went: the steps at which a
+// tyre bore on something but the runup or the chassis touched anything, and where the car ended.
+struct Cost {
+    steps:      int,
+    mean:       int,
+    percentile: int,
+    worst:      int,
+    strays:     int,
+    ended:      vecmath::Vec3,
+}
+
+// The cost of `nanos`, the wall time of each step, which this puts in order.
+fn Cost.of(nanos: *mut Array[int], strays: int, ended: vecmath::Vec3) -> Cost {
+    mut nanos.sort()
+    let mut total = 0
+    for each in nanos {
+        set total += each
+    }
+    let last = int(ceil(f32(nanos.len()) * PERCENTILE)) - 1
+    return Cost(steps = nanos.len(), mean = total / nanos.len(), percentile = nanos[last], worst = nanos[nanos.len() - 1], strays = strays, ended = ended)
+}
+
+// Whether the workload was the one every rate is to be compared on: its contacts the runup's alone, and its route the runup's.
+fn stayed_on_the_runup(cost: *Cost) -> bool {
+    return cost.strays == 0 and abs(cost.ended.x) < CENTRE_LINE_WITHIN and cost.ended.z < ENDS_BEFORE
+}
+
+// The first line of /proc/cpuinfo that names the processor, so that a figure says what host it was taken on.
+fn cpu_model(allocator: *mut mem::Allocator) -> Str {
+    let unknown = "an unknown processor"
+    let own file  = os::File.open("/proc/cpuinfo") orelse return unknown
+    let mut model = unknown
+    let _ = os::read_lines(&mut file, mut allocator, { line =>
+        if model == unknown and line.starts_with("model name") {
+            if let cut = line.split_once(":") {
+                // the line is the file's buffer's, which the next read overwrites
+                set model = fmt(mut allocator, cut.after.trim())
+            }
+        }
+    })
+    let _ = os::close(own file)
+    return model
+}
+
+// The steps of the workload at `rate`, timed one by one, and that their contacts were the runup's alone.
+#alloc fn Cost.of_workload(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate) -> Cost {
+    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let settings = shipped_rate_fixture::settings_at(mut allocator, rate)
+    let start    = loaded.starts[loaded.starts.index_of_where({ each =>
+        each.id == START
+    }) orelse panic("the course has no start ${START}")]
+    let runup = loaded.elements.index_of_where({ each =>
+        each.id == RUNUP
+    }) orelse panic("the course has no element ${RUNUP}")
+    let mut world_arena     = #alloc mem::Arena.create(course_build::world_bytes(&loaded), name = "world")
+    let mut world_allocator = mut world_arena.allocator()
+    let mut world = #alloc course_build::build(&mut world_allocator, settings, rate.step_hz, loaded) orelse err {
+        panic("${err}")
+    }
+    let slab = course_world::paved_at(&world, runup) orelse panic("the runup is not paved")
+    let road = world.paved[slab.region].shape
+    let at   = start.position + vecmath::Vec3(0.0, car::placement_offset(&vehicle), 0.0)
+    let mut driven = (#alloc car::Car.build(&world.physics, vehicle, at, 0.0)) orelse err { panic("${err}") }
+    let _ = #alloc rig::launch(&mut driven, start.position, math32::deg_to_rad(start.yaw_deg), LAUNCH_SPEED)
+    let coasting = car::wheel_commands(&vehicle.spec, command::IDLE)
+    let gravity  = world.physics.settings.gravity
+    let period   = physics_world::period(&world.physics)
+    let steps    = (WARM_SECONDS + MEASURED_SECONDS) * rate.step_hz
+    let mut nanos     = Array[int].with_cap(mut allocator, steps)
+    let mut elsewhere = 0
+    for index in 0..steps {
+        let begun   = car::beginning(&driven)
+        let started = time::Instant.now()
+        #alloc car::apply_wheels(&mut driven, coasting)
+        #alloc course_world::step(&mut world)
+        let taken = time::elapsed(started)
+        if index >= WARM_SECONDS * rate.step_hz {
+            mut nanos.push(mut allocator, time::nanos(taken))
+        }
+        for state in car::read(&driven, begun, gravity, period) {
+            if state.grounds > 0 and (state.grounds > 1 or not wheel::bears_on(state, road)) {
+                set elsewhere += 1
+            }
+        }
+        if car::chassis_is_touched(&driven) {
+            set elsewhere += 1
+        }
+    }
+    let ended = car::poses(&driven).chassis.position
+    course_world::destroy(world)
+    return Cost.of(&mut nanos, elsewhere, ended)
+}
+
+// The cost gate: the 95th percentile of a step under the budget, whatever the mean.
+fn is_within_budget(cost: *Cost) -> bool {
+    return cost.percentile < COST_BUDGET_NANOS
+}
+
+// The step's cost at `rate` under the workload, printed with the host it was taken on. A run that left the runup is not the
+// workload, so it prints no cost, in either mode; under Judge the cost must be of a valid workload and within the budget.
+#alloc fn judge_cost(allocator: *mut mem::Allocator, vehicle: car::Vehicle, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+    let cost  = #alloc Cost.of_workload(mut allocator, vehicle, rate)
+    let valid = stayed_on_the_runup(&cost)
+    if valid {
+        println("cost ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps on ${cpu_model(mut allocator)}: ${cost.steps} steps, mean ${cost.mean} ns, 95th percentile ${cost.percentile} ns, worst ${cost.worst} ns")
+    } else {
+        println("cost ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps: INVALID WORKLOAD, no cost taken: ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
+    }
+    if mode == scenario_fixture::Mode.Judge {
+        assert(valid, "the workload left the runup: ${cost.strays} stray contacts, ended at ${cost.ended.x}, ${cost.ended.z}")
+        assert(is_within_budget(&cost), "the 95th percentile of a step is ${cost.percentile} ns, over the budget of ${COST_BUDGET_NANOS}")
+    }
+}
+
+// The gate reads the 95th percentile and not the mean: a run whose mean is far under the budget but whose slowest twentieth is
+// over it fails.
+#alloc fn test_a_step_cost_over_the_budget_at_the_95th_percentile_fails_with_an_acceptable_mean() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut nanos     = Array[int].with_cap(&mut allocator, 100)
+    for index in 0..100 {
+        mut nanos.push(&mut allocator, if index < 90 then 100000 else 5000000)
+    }
+    let cost = Cost.of(&mut nanos, 0, vecmath::ZERO3)
+    assert(cost.mean < COST_BUDGET_NANOS, "the mean is ${cost.mean} ns")
+    assert(not is_within_budget(&cost), "the 95th percentile is ${cost.percentile} ns")
+}
+
+#alloc fn test_a_workload_that_strays_from_the_runup_is_not_the_workload() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut nanos     = Array[int].with_cap(&mut allocator, 1)
+    mut nanos.push(&mut allocator, 1000)
+    let on = Cost.of(&mut nanos, 0, vecmath::Vec3(0.0, 0.0, -30.0))
+    assert(stayed_on_the_runup(&on))
+    let touching = Cost.of(&mut nanos, 1, vecmath::Vec3(0.0, 0.0, -30.0))
+    assert(not stayed_on_the_runup(&touching), "a stray contact")
+    let wandering = Cost.of(&mut nanos, 0, vecmath::Vec3(2.0, 0.0, -30.0))
+    assert(not stayed_on_the_runup(&wandering), "off the centre line")
+    let short = Cost.of(&mut nanos, 0, vecmath::Vec3(0.0, 0.0, -10.0))
+    assert(not stayed_on_the_runup(&short), "short of the route's end")
+}
+
+// ---- the gates fail what they guard against ----------------------------------------------------------------------------------
+
+// A car with no drive torque goes nowhere and so drifts nowhere: the drift run's precondition, that it was driven, is the one
+// bound it fails.
+#alloc fn test_a_car_without_drive_torque_fails_the_drift_gate_by_going_nowhere() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    let mut dead = step_rate_fixture::without_rolling_resistance(vehicle)
+    set dead.spec.drive.torque_per_wheel = 0.0
+    let report = #alloc drive_fixture::straight_drive_report(dead, scenario_fixture::Mode.Judge, step_rate_fixture::config_at(step_rate::CHOSEN))
+    assert(report.failures == 1, "${report.failures} bounds failed, the precondition alone should")
+    let failed = report.first_failed orelse panic("no bound failed")
+    assert(failed == drive_fixture::DRIVEN_LABEL, "the bound that failed is ${failed}")
+}
+
+// W8's tyre sink is bounded at the shipped rate at every drop, the 2 m one included (the owner's answer, 2026-12-16): a
+// landing that passes every other bound and sinks the tyre just over the bound fails on the sink alone, and one just under it
+// passes, from the shallowest drop and from 2 m.
+#alloc fn test_a_landing_that_sinks_the_tyre_over_the_bound_fails_the_landing_gate_on_the_sink_alone() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let shipped = step_rate_fixture::config_at(step_rate::CHOSEN)
+    for height in landing_fixture::HEIGHTS {
+        let under = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.049)
+        assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds from ${height} m")
+        let at = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.05)
+        assert(at.failures == 0, "a sink at the bound failed ${at.failures} bounds from ${height} m")
+        let over = landing_fixture::report_of_a_landing_that_sank(&mut allocator, shipped, height, 0.05001)
+        assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds from ${height} m")
+        let failed = over.first_failed orelse panic("no bound failed")
+        assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::candidate_name(&mut allocator, shipped, height)), "the bound that failed is ${failed}")
+    }
+}
+
+// W6 run 2 on the 4x4 at W's step (S4 DESIGN, section 4: "W's bounds (60/4)"): the 4x4 does not meet W's bound on the stroke's
+// end, from 5 mm short to the stop's 30 mm give: its wheel's travel goes 31.7 mm past it. W's bound is not loosened and the
+// miss is a tracked exception (the owner's answer, 2026-12-16), pinned as a known failure, held while the travel is more than
+// 30 mm and at most 35 mm past the stroke's end and the lean, the finiteness, the meeting and the hubs' return all hold. It
+// fails if the car comes to meet the bound: a return inside 30 mm calls for a review of the exception.
+#alloc fn test_the_4x4_misses_the_stroke_s_end_bound_over_the_ridge_at_the_control_rate_by_the_pinned_figure() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    let free    = step_rate_fixture::without_rolling_resistance(vehicle)
+    let control = step_rate_fixture::config_at(step_rate::CONTROL)
+    #alloc bump_fixture::pins_its_miss_of_the_stop_at_speed(free, scenario_fixture::Mode.Judge, control, CONTROL_RIDGE_MISS_MOST, step_rate_fixture::RIDGE_LEAN_MOST)
+}
+
+// The pin holds only the miss it was found at, travel more than 30 mm and at most 35 mm past the stroke's end: a car whose travel falls
+// 36 mm short of the stroke's end (no attainment at all, as at 240/8), one that goes exactly to the give (it meets W's bound),
+// and one that overshoots by 36 mm all fail it; 31.7 mm passes.
+fn test_the_pin_of_the_ridge_miss_holds_only_an_overshoot_of_the_give_up_to_its_cap() {
+    assert(bump_fixture::report_of_a_pinned_miss(0.0317, CONTROL_RIDGE_MISS_MOST).failures == 0, "+31.7 mm is the miss")
+    assert(bump_fixture::report_of_a_pinned_miss(-0.036, CONTROL_RIDGE_MISS_MOST).failures > 0, "-36 mm is a car that never reaches the stop")
+    assert(bump_fixture::report_of_a_pinned_miss(0.03, CONTROL_RIDGE_MISS_MOST).failures > 0, "+30 mm meets W's bound")
+    assert(bump_fixture::report_of_a_pinned_miss(0.036, CONTROL_RIDGE_MISS_MOST).failures > 0, "+36 mm is worse than found")
+}
+
+// The cap itself is the last figure the pin holds, and just over it fails.
+fn test_the_pin_of_the_ridge_miss_holds_its_cap_inclusively() {
+    // the figures written out, so that a change of the cap's constant fails here
+    assert(bump_fixture::report_of_a_pinned_miss(0.035, CONTROL_RIDGE_MISS_MOST).failures == 0, "35 mm is the cap and holds")
+    assert(bump_fixture::report_of_a_pinned_miss(0.03501, CONTROL_RIDGE_MISS_MOST).failures > 0, "35.01 mm is over the cap and fails")
+}
+
+// The launch's travel is judged up to 2.5 mm inclusive, and a standing start's up to 2 mm inclusive: the bound itself passes
+// and a hundredth of a millimetre over it fails, the one judge the rig's tests and the gate share.
+fn test_the_travel_of_a_launch_and_of_a_standing_start_is_judged_up_to_its_bound_inclusively() {
+    // the readings are the owner's figures written out; the bounds are the production constants, so changing one fails here
+    let launch   = step_rate_fixture::LAUNCH_TRAVEL_MOST
+    let standing = step_rate_fixture::STANDING_TRAVEL_MOST
+    assert(step_rate_fixture::report_of_a_travel_moved(0.0025, launch).failures == 0, "2.5 mm holds a launch")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.00251, launch).failures == 1, "2.51 mm fails a launch")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.002, standing).failures == 0, "2 mm holds a standing start")
+    assert(step_rate_fixture::report_of_a_travel_moved(0.00201, standing).failures == 1, "2.01 mm fails a standing start")
+}
+
+// The shipped rate's ridge asks structure, at most 30 mm past the stroke's end and at most 30 degrees of lean, and no stop
+// reached: each bound passes at its limit and fails just over it, and a stop 36 mm short passes.
+fn test_the_shipped_ridge_holds_its_overshoot_and_its_lean_up_to_their_bounds_inclusively() {
+    let lean = step_rate_fixture::RIDGE_LEAN_MOST
+    assert(bump_fixture::report_of_a_ridge_held(0.03, 30.0, lean).failures == 0, "30 mm past and 30 degrees hold")
+    assert(bump_fixture::report_of_a_ridge_held(-0.036, 10.86, lean).failures == 0, "36 mm short holds: no attainment is asked")
+    assert(bump_fixture::report_of_a_ridge_held(0.03001, 10.0, lean).failures == 1, "30.01 mm past fails on the overshoot alone")
+    assert(bump_fixture::report_of_a_ridge_held(0.0, 30.01, lean).failures == 1, "30.01 degrees fails on the lean alone")
+}
+
+// How far past the stroke's end the 4x4's travel may go at 60/4 before the pinned miss is worse than found (31.7 mm), with a
+// margin: the cap of the pin, not W's give.
+let CONTROL_RIDGE_MISS_MOST: f32 = 0.035

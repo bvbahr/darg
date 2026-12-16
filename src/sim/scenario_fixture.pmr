@@ -201,6 +201,15 @@ pub #alloc fn add_ground(world: *physics_world::PhysicsWorld, from_z: f32, to_z:
     return #alloc add_slab(world, vecmath::Vec3(0.0, -1.0, from_z + half), vecmath::Vec3(400.0, 1.0, half), friction)
 }
 
+// How far a ridge spans either side of the track's centre.
+pub let RIDGE_HALF_WIDTH: f32 = 3.0
+
+// A slab `height` high across the track, `length` along the road, whose near face is at `near` along it: a ridge the wheels
+// meet square on.
+pub #alloc fn add_ridge(world: *physics_world::PhysicsWorld, near: f32, length: f32, height: f32, friction: f32) -> box3d::ShapeId {
+    return #alloc add_slab(world, vecmath::Vec3(0.0, 0.5 * height, near + (0.5 * length)), vecmath::Vec3(RIDGE_HALF_WIDTH, 0.5 * height, 0.5 * length), friction)
+}
+
 // A static box of `friction` in the world, which is flat: the shape it makes.
 pub #alloc fn add_slab(world: *physics_world::PhysicsWorld, centre: vecmath::Vec3, half_extents: vecmath::Vec3, friction: f32) -> box3d::ShapeId {
     let mut body_def = #unsafe box3d::default_body_def()
@@ -219,9 +228,10 @@ pub #alloc fn Scenario.build(allocator: *mut mem::Allocator, vehicle: car::Vehic
     return #alloc Scenario.stand_on(world, vehicle, config, hang)
 }
 
-// The same on a world the caller has made, with its own ground.
+// The same on a world the caller has made, with its own ground. The chassis' origin stands the vehicle's placement offset
+// above the ground, which is nothing for a car whose frame is on it.
 pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car::Vehicle, config: Config, hang: f32) -> Scenario {
-    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, hang, 0.0), hang)
+    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, car::placement_offset(&vehicle) + hang, 0.0), hang)
 }
 
 // The same with the chassis' origin at `at`, the wheels `hang` below their rest height under it.
@@ -237,7 +247,7 @@ pub #alloc fn Scenario.stand_at(world: physics_world::PhysicsWorld, vehicle: car
 pub #alloc fn Scenario.dropped(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, height: f32) -> Scenario {
     let world = #alloc create_world(mut allocator, config)
     let sag   = suspension::Corner.derive(&vehicle.spec, suspension::Place.FrontLeft, vecmath::length(world.settings.gravity)).sag
-    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, height + sag, 0.0), sag)
+    return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, car::placement_offset(&vehicle) + height + sag, 0.0), sag)
 }
 
 pub fn destroy(scenario: *Scenario) {
@@ -363,6 +373,21 @@ pub #alloc fn run(allocator: *mut mem::Allocator, scenario: *mut Scenario, comma
         mut trace.push(mut allocator, sample(scenario))
     }
     return trace
+}
+
+// The furthest any wheel's travel is from where it began at any of `steps` steps under `commands`: the excursion, not where it
+// ends, which a spring that dips and comes back would hide.
+pub #alloc fn travel_moved(scenario: *mut Scenario, steps: int, commands: [car::WHEELS]wheel::WheelCommand) -> f32 {
+    let begun = sample(scenario)
+    let mut most: f32 = 0.0
+    for _ in 0..steps {
+        #alloc step(mut scenario, commands)
+        let now = sample(scenario)
+        for place in suspension::PLACES {
+            set most = max(most, abs(now.wheels[int(place)].travel - begun.wheels[int(place)].travel))
+        }
+    }
+    return most
 }
 
 // How a car begins: let down from `hang` above its rest, rolling at `speed` along +z.
@@ -643,12 +668,13 @@ pub enum Mode {
 // A scenario's findings so far: every line printed as it is made, and the failures counted for `finish`, so that one failed
 // bound does not hide the figures of the rest.
 pub struct Report {
-    pub mode:     Mode,
-    pub failures: int,
+    pub mode:         Mode,
+    pub failures:     int,
+    pub first_failed: ?Str,   // the label of the first bound that failed, for a test that expects one to
 }
 
 pub fn Report.begin(mode: Mode) -> Report {
-    return Report(mode = mode, failures = 0)
+    return Report(mode = mode, failures = 0, first_failed = none)
 }
 
 // A fact recorded and not judged.
@@ -669,9 +695,12 @@ fn verdict(report: *Report, ok: bool) -> Str {
     return if ok then "pass" else "FAIL"
 }
 
-fn count(report: *mut Report, ok: bool) {
+fn count(report: *mut Report, label: Str, ok: bool) {
     if report.mode == Mode.Judge and not ok {
         set report.failures = report.failures + 1
+        if report.first_failed == none {
+            set report.first_failed = some(label)
+        }
     }
 }
 
@@ -679,7 +708,7 @@ fn count(report: *mut Report, ok: bool) {
 pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
     let ok = value >= low and value <= high and math32::is_finite(value)
     println("${label} = ${value}   [${low}, ${high}] ${verdict(report, ok)}")
-    count(mut report, ok)
+    count(mut report, label, ok)
 }
 
 // A bound the car is known not to meet, DESIGN's own and not loosened, held so that the run fails if the figure stops failing:
@@ -687,7 +716,7 @@ pub fn within(report: *mut Report, label: Str, value: f32, low: f32, high: f32) 
 pub fn known_to_miss(report: *mut Report, label: Str, value: f32, low: f32, high: f32) {
     let misses = math32::is_finite(value) and not (value >= low and value <= high)
     println("${label} = ${value}   [${low}, ${high}] known failure ${pin_verdict(report, misses)}")
-    count(mut report, misses)
+    count(mut report, label, misses)
 }
 
 fn pin_verdict(report: *Report, misses: bool) -> Str {
@@ -705,7 +734,7 @@ pub fn near(report: *mut Report, label: Str, value: f32, expected: f32, toleranc
 
 pub fn check(report: *mut Report, label: Str, ok: bool) {
     println("${label} ${verdict(report, ok)}")
-    count(mut report, ok)
+    count(mut report, label, ok)
 }
 
 // A reading over a window that should hold the car moving for the whole of it holds nine tenths of the wheel readings the
@@ -725,7 +754,7 @@ pub fn coverage(step_hz: int, wheels: Wheels, seconds: f32) -> int {
 // A spin reading made of at least `at_least` wheel readings: a bound on one that saw nothing would pass on nothing.
 pub fn covers(report: *mut Report, label: Str, reading: SpinReading, at_least: int) {
     println("${label}: ${reading.samples} wheel readings, at least ${at_least} ${verdict(report, reading.samples >= at_least)}")
-    count(mut report, reading.samples >= at_least)
+    count(mut report, label, reading.samples >= at_least)
 }
 
 // Ends the scenario: it fails if any bound did.

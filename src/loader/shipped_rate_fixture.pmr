@@ -1,0 +1,26 @@
+// The step rate the shipped content steps at, for the tests that build the shipped course into a world as the game
+// does: content/tuning.json's step and content/world_settings.json's sub-steps. A test that must hold at the control
+// rate as well builds at `settings_at` that rate. It reads the documents itself and not through loader/world_files,
+// whose own tests use it.
+import "content/tuning"
+import "content/world_settings"
+import "loader/documents"
+import "sim/step_rate"
+
+pub fn shipped_rate(allocator: *mut mem::Allocator) -> step_rate::Rate {
+    let text   = documents::read_document(mut allocator, "content/tuning.json") orelse err { panic("${err}") }
+    let tuning = tuning::Tuning.parse(mut allocator, text) orelse err { panic("${err}") }
+    return step_rate::Rate(step_hz = tuning.step_hz, sub_steps = shipped_settings(mut allocator).sub_steps)
+}
+
+// The shipped world settings with `rate`'s sub-steps.
+pub fn settings_at(allocator: *mut mem::Allocator, rate: step_rate::Rate) -> world_settings::WorldSettings {
+    let mut settings = shipped_settings(mut allocator)
+    set settings.sub_steps = rate.sub_steps
+    return settings
+}
+
+fn shipped_settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
+    let text = documents::read_document(mut allocator, "content/world_settings.json") orelse err { panic("${err}") }
+    return world_settings::WorldSettings.parse(mut allocator, text) orelse err { panic("${err}") }
+}

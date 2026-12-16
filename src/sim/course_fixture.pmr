@@ -3,9 +3,14 @@
 // whose elements and starts the test gives, and the settings are the shipped ones.
 import "content/course"
 import "content/world_settings"
+import "sim/step_rate"
 
-pub let STEP_HZ = 60
+// The rate these fixtures' worlds step at: the one the content ships (step_rate::CHOSEN, which a test holds the
+// content to), so that what is built here is built as the game builds it.
+pub let STEP_HZ = step_rate::CHOSEN.step_hz
 
+// The shipped settings at the control rate, 60 Hz in 4 sub-steps (step_rate::CONTROL): the worlds of W's scenarios,
+// which keep to it, are made from these.
 pub let SETTINGS = """
 {
   "gravity": [0.0, -9.81, 0.0],
@@ -112,6 +117,14 @@ pub fn waypoint(allocator: *mut mem::Allocator, x: f32, height: f32, z: f32, spe
     return fmt(mut allocator, "{ \"position\": [${x}, ${height}, ${z}], \"speed\": ${speed} }")
 }
 
+// The shipped settings as the shipped rate steps them.
 pub fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
-    return world_settings::WorldSettings.parse(mut allocator, SETTINGS) orelse err { panic("${err}") }
+    return settings_at(mut allocator, step_rate::CHOSEN)
+}
+
+// The shipped settings as `rate` steps them.
+pub fn settings_at(allocator: *mut mem::Allocator, rate: step_rate::Rate) -> world_settings::WorldSettings {
+    let mut parsed = world_settings::WorldSettings.parse(mut allocator, SETTINGS) orelse err { panic("${err}") }
+    set parsed.sub_steps = rate.sub_steps
+    return parsed
 }
