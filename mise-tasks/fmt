@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Format the pomar sources in place: the simulation, and the Box3D binding"
+set -euo pipefail
+shopt -s inherit_errexit
+
+cd "$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
+pomar fmt src
+pomar fmt physics

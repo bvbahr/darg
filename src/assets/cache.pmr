@@ -1,4 +1,4 @@
-// The fetched vehicle sources, as bytes: tools/fetch-vehicle puts each pinned file in DARG_BUILD's download cache
+// The fetched vehicle sources, as bytes: `mise run fetch-vehicle` puts each pinned file in DARG_BUILD's download cache
 // under its digest, and the pack is read from that verified archive itself, through gzip and the tar reader, with
 // no unpacked copy beside it that could drift from it. Nothing here is read by the simulation or the content
 // loaders, which take the bytes this hands over (D-JO7PNQYUUANSDMVD).
@@ -17,7 +17,7 @@ pub let UNPACKED_MOST = 128 * mem::MB
 // The bytes of a gzip trailer: the CRC32 and then the size of what was inflated, modulo 2^32.
 let TRAILER_BYTES = 8
 
-// Prints as `what is not fetched: run tools/fetch-vehicle`.
+// Prints as `what is not fetched: run mise run fetch-vehicle`.
 pub error NotFetched { what: Str }
 
 // Something is at the path of a fetched file, and not what that is: a failure of the checkout, not a file to fetch.
@@ -29,7 +29,7 @@ pub error TooBig { file: Str, bytes: int }
 pub error Refused = NotFetched | WrongKind | TooBig | os::IoError | gzip::IntoError | tar::Refused
 
 pub #impl(core::fmt) fn format(err: NotFetched, w: *mut string::Writer) {
-    write(mut w, "${err.what} is not fetched: run tools/fetch-vehicle")
+    write(mut w, "${err.what} is not fetched: run mise run fetch-vehicle")
 }
 
 pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
@@ -59,7 +59,7 @@ fn download_path(cache: *Cache, allocator: *mut mem::Allocator, file: sources::F
     return fmt(mut allocator, "${cache.folder}/downloads/${file.sha256}")
 }
 
-// The pinned file, which tools/fetch-vehicle verified against the digest it is named by, or what is not fetched.
+// The pinned file, which `mise run fetch-vehicle` verified against the digest it is named by, or what is not fetched.
 // A path that is there and is not a file is a failure.
 pub fn require(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Nothing | Refused {
     let path = download_path(cache, mut allocator, file)
@@ -71,7 +71,7 @@ pub fn require(cache: *Cache, allocator: *mut mem::Allocator, file: sources::Fil
     }
 }
 
-// The bytes of a pinned file that tools/fetch-vehicle fetched.
+// The bytes of a pinned file that `mise run fetch-vehicle` fetched.
 pub fn download(cache: *Cache, allocator: *mut mem::Allocator, file: sources::File) -> Array[u8] | Refused {
     cache.require(mut allocator, file) orelse return
     return os::read_file(mut allocator, download_path(cache, mut allocator, file)) orelse return

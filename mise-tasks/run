@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Build darg and run it from the checkout's top, where it finds content/; arguments after -- go to darg"
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+
+"$tasks/build"
+cd "$(dirname "$tasks")"
+exec "$DARG_BUILD/out/darg" "$@"

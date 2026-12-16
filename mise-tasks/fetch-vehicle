@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Fetches the four files toolchain/vehicle-sources.json pins, the skelly-assets release's manifest and ground-
-# vehicles pack and skelly's vehicles.json and release.json, into the download cache through tools/fetch
-# (D-VI6GHHVTED4CSCEW). The pin file is the only place they are written; the files are never committed
+#MISE description="Fetch the four files toolchain/vehicle-sources.json pins into the download cache, each verified by its sha256"
+# The skelly-assets release's manifest and ground-vehicles pack and skelly's vehicles.json and release.json, through
+# tools/fetch (D-VI6GHHVTED4CSCEW). The pin file is the only place they are written; the files are never committed
 # (D-JO7PNQYUUANSDMVD).
 set -euo pipefail
 shopt -s inherit_errexit
 
-source "$(dirname "${BASH_SOURCE[0]}")/env"
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
 # One "url sha256" line a file.
 pins=$(python3 -I - "$repo/toolchain/vehicle-sources.json" <<'PY'

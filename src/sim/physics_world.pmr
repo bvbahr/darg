@@ -1,5 +1,5 @@
 // The one place a Box3D world is built: from the world settings the content states, with the friction rule
-// installed as the world's callback. The sim reaches Box3D through physics/box3d alone (tools/check-imports).
+// installed as the world's callback. The sim reaches Box3D through physics/box3d alone (`mise run check-imports`).
 import "../../physics/box3d"
 import "content/world_settings"
 

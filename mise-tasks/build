@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Build darg, the graphical program, into DARG_BUILD/out/darg; arguments after -- go to pomar build"
+# Linking it proves the installed SDL3 has every function darg calls, which `pomar check` and `pomar test` cannot see
+# (D-GLYVNFVVMUSZ3XRD).
+set -euo pipefail
+shopt -s inherit_errexit
+
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+
+mkdir -p "$DARG_BUILD/out"
+pomar build "$repo/src" -o "$DARG_BUILD/out/darg" "$@"

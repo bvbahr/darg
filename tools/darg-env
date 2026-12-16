@@ -1,0 +1,27 @@
+# shellcheck shell=bash
+# Sourced by mise (mise.toml, [env] _.source) every time it loads the checkout's environment, so before any task, hook
+# or `mise x -- pomar` reads DARG_BUILD, XDG_CACHE_HOME or TMPDIR. mise.toml only names them; this refuses a build
+# folder that would put artefacts in the checkout or in a place that moves with the working directory, and makes the
+# folders, since pomar and mktemp do not.
+# mise runs this in a shell of its own, and only an exit stops it: a return is ignored.
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+if [[ $DARG_BUILD != /* ]]; then
+    echo "darg-env: DARG_BUILD=$DARG_BUILD is not an absolute path" >&2
+    exit 1
+fi
+
+# Compared as resolved paths: a `..` or a symlink can lead into the checkout from a path that does not look like it.
+build=$(realpath --canonicalize-missing -- "$DARG_BUILD")
+checkout=$(realpath -- "$root")
+case $build in
+"$checkout" | "$checkout"/*)
+    echo "darg-env: DARG_BUILD=$DARG_BUILD is inside the checkout ($build); build output goes outside it" >&2
+    exit 1
+    ;;
+esac
+
+mkdir -p -- "$DARG_BUILD" "$XDG_CACHE_HOME" "$TMPDIR" || {
+    echo "darg-env: cannot make the folders under DARG_BUILD=$DARG_BUILD" >&2
+    exit 1
+}

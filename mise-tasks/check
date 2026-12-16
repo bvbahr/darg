@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="The static checks every commit, push and pull request must pass: type-check with warnings denied, format, licences (the Box3D submodule too), simulation imports; what the hooks run on a copy of the commit and CI runs"
+# The same checks in the hooks and in CI (D-VYHUNOROGJHUMLAJ). dp check is not among them: it runs in the hooks only
+# (D-WO4W2ON33AWJCDHG).
+set -euo pipefail
+shopt -s inherit_errexit
+
+# Run from wherever the checks' inputs are (the checkout, or the hooks' copy of what is committed), so the other
+# checks are this task's siblings, not whatever task the current directory's mise finds.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+cd "$(dirname "$tasks")"
+
+pomar check src --deny-warnings
+pomar fmt src --check
+pomar check physics --deny-warnings
+pomar fmt physics --check
+# The submodule Box3D is a checkout of its own, which plain `reuse lint` does not read.
+reuse --include-submodules lint --quiet
+"$tasks/check-imports"

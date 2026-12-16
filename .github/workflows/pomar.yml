@@ -35,66 +35,92 @@ jobs:
         run: apt-get update && apt-get install --yes --no-install-recommends git ca-certificates
 
       # physics/box3d is Box3D, a submodule; the scripts run git in it, and the workspace belongs to the runner.
+      # The history is fetched whole: the hooks' test checks a commit from before mise, which a shallow clone lacks.
+      # No step pushes, so the token is not left in the checkout's git config.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Let git read the checkout
         run: git config --global --add safe.directory '*'
 
-      # The download folder, the pomar archive included, is kept between runs under the digests of the pins, so a
+      # The download folder, the vehicle sources included, is kept between runs under the digests of the pins, so a
       # changed pin starts clean; tools/fetch checks each file it finds there against its digest, so a restored
       # cache is not trusted.
       - name: Restore the downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/darg/downloads
-          key: downloads-${{ hashFiles('toolchain/vehicle-sources.json', 'toolchain/pomar.pin') }}
+          key: downloads-${{ hashFiles('toolchain/vehicle-sources.json') }}
 
       - name: Install the system packages
-        run: tools/install-packages
+        run: mise-tasks/install-packages
+
+      # mise is fetched by version and verified against the release's published checksum, as the tools it installs
+      # are through mise.lock.
+      - name: Install mise
+        env:
+          MISE_VERSION: v2026.12.6
+          MISE_SHA256: 073b574ef96a105ce36b0a7cfd714f5f2030b4da6639a5189e08cf95d32377a8
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/mise.tar.gz" \
+            "https://github.com/jdx/mise/releases/download/$MISE_VERSION/mise-$MISE_VERSION-linux-x64.tar.gz"
+          echo "$MISE_SHA256  $RUNNER_TEMP/mise.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/mise.tar.gz" --directory /opt
+          echo /opt/mise/bin >> "$GITHUB_PATH"
+
+      # pomar and the licence linter, at the versions and checksums mise.lock holds: --locked fails an install that
+      # finds no checksum or no pre-resolved URL for a tool, where a plain one would record the download's and rewrite
+      # the lock. The token, for mise's calls to GitHub, is this step's alone.
+      - name: Install the pinned tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise trust && mise install --locked
 
       - name: Static checks
-        run: tools/check
+        run: mise run check
 
       # The checks are only as good as what they catch: the import check against fixtures that try every way
       # round it, the hooks against throwaway clones, the fetch against a corrupted cache entry.
       - name: Test the import check and the hooks
         run: |
-          tools/test-check-imports
-          tools/test-hooks
-          tools/test-fetch
+          mise run test-check-imports
+          mise run test-env
+          mise run test-hooks
+          mise run test-fetch
 
       # The vehicle's sources are fetched by digest and never committed (their licence forbids it); the tests of
       # them skip where nothing was fetched, and the variable makes that a failure here. The pack is read from
       # its verified archive by the tests themselves.
       - name: Fetch the vehicle sources
-        run: tools/fetch-vehicle
+        run: mise run fetch-vehicle
 
       # The simulation's tests link Box3D (src/sim/physics_world), so it is built before they run. Builds Box3D at
       # the pinned revision (a few seconds, so nothing is cached) and proves the binding against it.
       - name: Box3D binding tests
-        run: physics/box3d.sh test
+        run: mise run box3d-test
 
       - name: Headless tests
         env:
           DARG_REQUIRE_VEHICLE_SOURCES: "1"
-        run: tools/pomar test src
+        run: mise run test
 
       # The program ships as a release build, so the tests run as one too: the boundary tests size arenas for
       # the largest content a release build must take.
       - name: Headless tests, release build
         env:
           DARG_REQUIRE_VEHICLE_SOURCES: "1"
-        run: tools/pomar test src --release
+        run: mise run test -- --release
 
       # Links against SDL3, so a call to a function the installed 3.2.10 lacks fails here.
       - name: Build the graphical program
-        run: tools/build
+        run: mise run build
 
       # Opens the window on a virtual display, draws a few frames through Mesa's software renderer and exits 0,
       # so the GL context, the shader, the content and the shutdown are proved on every pull request; then reads
       # frames back, among them the orbit view of the fetched vehicle, which must show it at its centre and the
       # sky in a corner, so a blank or black window fails.
       - name: Draw a few frames headless
-        run: tools/smoke
+        run: mise run smoke

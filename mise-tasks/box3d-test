@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Build Box3D, then run the binding's proof test headless (pomar test physics)"
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+
+"$tasks/box3d"
+cd "$(dirname "$tasks")"
+exec pomar test physics "$@"

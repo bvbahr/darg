@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+#MISE description="Write content/course/*.json, the proving ground's parts, from the numbers they were laid out with"
 """Writes content/course/*.json: the proving ground's parts, from the numbers they were laid out with.
 
 An offline authoring aid, not part of the game and not read by the build: the JSON it writes is the maintained
@@ -7,7 +8,7 @@ parts which were laid out by arithmetic or by chance (the rubble, from the seed 
 when a figure changes, and it writes the same bytes every time it is run: run it and `git diff content/course`
 shows exactly what a change made.
 
-Usage: tools/course-gen [OUTPUT_FOLDER]   (default: content/course in this checkout)
+Usage: mise run course-gen [-- OUTPUT_FOLDER]   (default: content/course in this checkout)
 """
 import json, math, random, os, sys
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "content", "course")
