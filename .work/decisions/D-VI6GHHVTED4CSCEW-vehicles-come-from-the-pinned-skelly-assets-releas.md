@@ -25,6 +25,6 @@ A vehicle comes from two pinned sources that must agree: the skelly-assets relea
 skelly is the one place the game's vehicles drive, so its content and its rules are the authority on how a vehicle behaves; taking them avoids a darg-only model drifting from the game. Pinning both, and refusing a skelly commit built on another release, keeps the two from drifting apart.
 
 ## Consequences
-- The import fetches skelly's content file and its release pin by commit and digest, outside Goose and never into the repo, and checks them against darg's release pin.
+- The import fetches skelly's content file and its release pin by commit and digest, never into the repo, and checks them against darg's release pin.
 - The 4x4 weighs skelly's dry build (fluids are vessel contents in skelly), spare included as carried kit.
 - skelly's content is EUPL-1.2 but carries figures derived from the CC-BY-NC-SA-4.0 assets; published builds carry the release's credits.

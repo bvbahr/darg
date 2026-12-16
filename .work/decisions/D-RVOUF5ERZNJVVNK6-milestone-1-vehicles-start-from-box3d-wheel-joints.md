@@ -10,7 +10,7 @@ refs:
 # D-RVOUF5ERZNJVVNK6 Milestone 1 vehicles start from Box3D wheel joints
 
 ## Context
-Box3D, through Goose's physics package, offers a WheelJoint with suspension, a spin motor and steering, and continuous collision detection on by default. Nothing in Goose or skelly yet shows a wheel-joint car being driven. The alternative is cast-based wheels with darg's own tyre forces (kickoff sheet, question vehicle-model; independent review of the first draft).
+Box3D offers a WheelJoint with suspension, a spin motor and steering, and continuous collision detection on by default. Nothing in darg or skelly yet shows a wheel-joint car being driven. The alternative is cast-based wheels with darg's own tyre forces (kickoff sheet, question vehicle-model; independent review of the first draft).
 
 ## Decision
 Milestone 1 starts from a bounded wheel-joint baseline. It switches to cast-based wheels only if the baseline fails the envelope the owner set.
@@ -20,5 +20,5 @@ It is the least code that reaches a drivable car, so the owner can judge feel ea
 
 ## Consequences
 - The vehicle code keeps the wheel model behind one seam, so a switch to cast-based wheels replaces the wheel model, not the vehicle.
-- Goose leaves out Box3D's custom contact filters and pre-solve callbacks, so per-surface grip must come from materials and friction mixing, or from a cast-based switch.
+- Per-surface grip comes from materials and friction mixing, or from a cast-based switch. Box3D's contact filters and pre-solve callbacks, which the Goose line cannot reach, stay unused on the pomar line for parity (D-75UCGDI4NJ6HMGKU).
 - A switch to cast-based wheels is a new decision that supersedes this one, with the failed test as its evidence.

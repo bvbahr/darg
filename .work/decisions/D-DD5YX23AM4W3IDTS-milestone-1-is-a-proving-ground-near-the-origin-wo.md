@@ -11,7 +11,7 @@ refs:
 # D-DD5YX23AM4W3IDTS Milestone 1 is a proving ground near the origin; world scale waits
 
 ## Context
-Goose physics positions are 32-bit floats, which lose precision far from the origin. skelly moved to an f64 physics build for its world (skelly:packages/deadvox/docs/decisions/0009-rapier-f64-build.md).
+Box3D, built single precision on both lines, keeps positions in 32-bit floats, which lose precision far from the origin. skelly moved to an f64 physics build for its world (skelly:packages/deadvox/docs/decisions/0009-rapier-f64-build.md).
 
 ## Decision
 Milestone 1 drives on a bounded, hand-built proving ground near the origin: flat, ramps, bumps, kerbs and edges. World scale and precision, heightfields, meshes, editable terrain and voxels wait for milestone 2.

@@ -20,7 +20,8 @@ The pomar line forks darg's main, whose kickoff record pins Goose and sets polic
 ## Decision
 - pomar is pinned to release v0.1.0, and bumped on purpose with the suite green.
 - Milestone 1 builds and runs on Linux only; a browser build stays backlog.
-- Pull requests go into the branch pomar, checked by a pomar CI job of its own; a pull request whose checks fail does not merge.
+- The remote is the public GitHub repo, as on the Goose line.
+- Pull requests go into the branch pomar, checked by a pomar job of its own in GitHub Actions; a pull request whose checks fail does not merge.
 - Roles come from agent-herder.local.toml, as on the Goose line.
 - Vehicle tuning values that the export does not own live in validated JSON, loaded at start and on a vehicle reset, with a reload key.
 

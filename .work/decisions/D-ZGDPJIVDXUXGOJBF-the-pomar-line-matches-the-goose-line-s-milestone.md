@@ -6,7 +6,6 @@ read_if:
   - you plan or accept a slice of the pomar line
   - you write a learning or the evaluation of pomar
 refs:
-  - .work/milestone/U-CYOKJ7DQOPD7RTFN-physics-and-vehicles/STATE.md
 ---
 
 # D-ZGDPJIVDXUXGOJBF The pomar line matches the Goose line's milestone 1, and the evaluation compares five dimensions
@@ -15,7 +14,7 @@ refs:
 The pomar line exists to judge pomar against Goose on the same game (owner, pomar kickoff sheet, question parity).
 
 ## Decision
-- The pomar line's milestone 1 has the Goose line's acceptance: the same vehicle, proving ground, inputs and exclusions, and the owner's sign-off on feel.
+- The pomar line's milestone 1 has the acceptance of the Goose line's milestone 1 (U-CYOKJ7DQOPD7RTFN, the Goose line's unit, retired on this branch): the same vehicle, proving ground, inputs and exclusions, and the owner's sign-off on feel.
 - The written evaluation compares toolchain, development friction, FFI, correctness and performance, and separates what the language causes from what a library causes.
 
 ## Why
