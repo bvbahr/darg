@@ -740,6 +740,12 @@ fn slabs_only_at(hz: i64) -> scenario::Config {
     return c;
 }
 
+// The near edge of the pit: the front left hub's z from 4.0 to 4.5 m, and the one step that may be over the ordinary
+// bound (the centre coupling at 60 Hz, 0.0428 J) is bounded by this.
+let NEAR_EDGE_BOUND: f32 = 0.05;
+
+fn in_near_edge(z: f32) -> bool { return z >= 4.0 && z <= 4.5; }
+
 // (ii) A pit under the left wheels: the ground ends at z = 4 m, the right half continues, and the left half
 // resumes at z = 6.5 m, so the left wheels cross a 2.5 m gap (a bottomless pit's width) at 50 km/h, coasting, the
 // differentials locked, and land on its far lip. Both left wheels become airborne inside the pit's extent, for
@@ -753,9 +759,10 @@ fn slabs_only_at(hz: i64) -> scenario::Config {
 //    step, by a left wheel whose hub is from 6.0 to 8.5 m along that lands (it was airborne and is grounded) or
 //    presses over 15 kN; the +0.77 J (240 Hz) and +4.95 J (60 Hz) steps are the zero-order-hold's estimate of the
 //    work of an impact that reverses a wheel's vertical speed inside one step, which is not a coupling that gives
-//    energy. No step of the settling window is in it. Where the front left hub leaves the near edge (from 4.0 to
-//    4.5 m): the one evidenced event, the centre coupling at 60 Hz, at most 0.05 J (gate 0.043 J); every other
-//    coupling and rate keeps the ordinary bound. Everywhere else: at most 0.01 J, as in every other scenario.
+//    energy. No step of the settling window is in it. A step whose two ends are both at the near edge (the front left hub
+//    from 4.0 to 4.5 m): the one evidenced event, the centre coupling at 60 Hz, at most one such step over 0.01 J and
+//    that under 0.05 J (it is 0.043 J, from hub z 4.104 to 4.333 m; the step before it, 3.875 to 4.104 m, is 3e-11 J
+//    and has no allowance); every other coupling and rate keeps the ordinary bound. Everywhere else: at most 0.01 J, as in every other scenario.
 fn crosses_a_pit(r: rig::Rig, hz: i64) {
     var c = scenario::uniform(at_rate(hz), "asphalt_dry");
     c.ground_length = scenario::GROUND_BEHIND + 4.0;
@@ -774,6 +781,7 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
     var worst_ordinary = [-1.0e9; watch::COUPLINGS];
     var worst_edge = [-1.0e9; watch::COUPLINGS];
     var worst_inside = [-1.0e9; watch::COUPLINGS];
+    var edge_over = [0; watch::COUPLINGS];
     let hold = max(0.035, 2.0 * s.config.step);
     let left = [rig::FRONT_LEFT, rig::REAR_LEFT];
     for _ in (2.5 / s.config.step + 0.5) as i64 {
@@ -793,12 +801,14 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
         let inside = time <= impact_until + 1.0e-4;
         if inside { impact_steps++; }
         if inside && settling { settle_impacts++; }
-        let edge_z = sample.wheels[rig::FRONT_LEFT].hub.z;
-        let at_edge = edge_z >= 4.0 && edge_z <= 4.5;
+        let at_edge = in_near_edge(previous.wheels[rig::FRONT_LEFT].hub.z) && in_near_edge(sample.wheels[rig::FRONT_LEFT].hub.z);
         for k in watch::COUPLINGS {
             let e = w.last_step_e[k];
             if inside { worst_inside[k] = max(worst_inside[k], e); }
-            else if at_edge { worst_edge[k] = max(worst_edge[k], e); }
+            else if at_edge {
+                worst_edge[k] = max(worst_edge[k], e);
+                if e > watch::STEP_ENERGY_BOUND { edge_over[k]++; }
+            }
             else { worst_ordinary[k] = max(worst_ordinary[k], e); }
         }
         previous = sample;
@@ -820,8 +830,10 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
         harness::within(str(label, "largest speed difference from 2.0 to 2.5 s, rad/s"), settle.x, 0.0, 0.5);
         harness::within(str(label, "last speed difference, rad/s"), settle.y, 0.0, 0.5);
         harness::within(str(label, "largest ordinary step, J"), worst_ordinary[k], -1.0e9, watch::STEP_ENERGY_BOUND);
-        let edge_bound = if hz == 60 && k == watch::CENTRE { 0.05 } else { watch::STEP_ENERGY_BOUND };
-        harness::within(str(label, "largest step leaving the near edge, J"), worst_edge[k], -1.0e9, edge_bound);
+        let exempt = hz == 60 && k == watch::CENTRE;
+        harness::within(str(label, "largest step between two hub positions at the near edge, J"), worst_edge[k], -1.0e9,
+                        if exempt { NEAR_EDGE_BOUND } else { watch::STEP_ENERGY_BOUND });
+        harness::within(str(label, "steps over the ordinary bound at the near edge"), edge_over[k], 0, if exempt { 1 } else { 0 });
         harness::within(str(label, "largest step inside the impact response, J"), worst_inside[k], -1.0e9, if hz == 240 { 1.0 } else { 6.0 });
     }
     harness::measure(str("G4b e: ", name, ": steps in the impact window"), impact_steps);
