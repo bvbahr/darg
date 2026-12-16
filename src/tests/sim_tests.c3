@@ -146,6 +146,28 @@ fn void out_of_range_commands_are_clamped() @test
 	assert(same_pose(full.body.current, over.body.current), "a throttle of 50 is a throttle of 1");
 }
 
+fn void the_handbrake_is_a_lever_from_released_to_pulled() @test
+{
+	command::Command pulled = { .handbrake = 1.0f };
+	assert(command::IDLE.handbrake == 0.0f, "the idle command leaves the handbrake released");
+	assert((command::Command) { .throttle = 1.0f }.handbrake == 0.0f, "a command that leaves the handbrake out leaves it released");
+	assert(pulled.clamped().handbrake == 1.0f, "a fully pulled lever is kept");
+	assert((command::Command) { .handbrake = 0.4f }.clamped().handbrake == 0.4f, "a lever part way is kept");
+	assert((command::Command) { .handbrake = 7.0f }.clamped().handbrake == 1.0f, "a lever beyond 1 is 1");
+	assert((command::Command) { .handbrake = -2.0f }.clamped().handbrake == 0.0f, "a lever below 0 is 0");
+}
+
+// The stand-in has no handbrake, so pulling it changes nothing of what it does.
+fn void the_stand_in_ignores_the_handbrake() @test
+{
+	tuning::Tuning tuning = fixtures::read_game_tuning();
+	sim::Sim free = fresh(&tuning);
+	sim::Sim held = fresh(&tuning);
+	run(&free, { .throttle = 1.0f, .steer = 0.5f }, tuning.step_hz);
+	run(&held, { .throttle = 1.0f, .steer = 0.5f, .handbrake = 1.0f }, tuning.step_hz);
+	assert(same_pose(free.body.current, held.body.current), "a pulled handbrake moved the stand-in differently");
+}
+
 fn void the_same_commands_give_a_bit_identical_pose() @test
 {
 	tuning::Tuning tuning = fixtures::read_game_tuning();

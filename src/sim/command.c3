@@ -6,12 +6,28 @@
 // with no window (D-F3G7J4PTL2L7V7IN).
 module darg::sim::command;
 
-// The pedals run from 0 to 1 and steer from -1 to 1 towards the vehicle's right, as frame.c3 defines it.
+import std::math;
+
+// The pedals and the handbrake run from 0 to 1 and steer from -1 to 1 towards the vehicle's right, as frame.c3 defines
+// it. The handbrake is a lever and not a pedal: 0 is released, 1 fully pulled, and a command that leaves it out
+// leaves it released.
 struct Command
 {
 	float throttle;
 	float brake;
 	float steer;
+	float handbrake;
 }
 
 const Command IDLE = { };
+
+// The command with each value held to its range: what the simulation obeys of one that asks for more.
+fn Command Command.clamped(&self)
+{
+	return {
+		.throttle = math::clamp(self.throttle, 0.0f, 1.0f),
+		.brake = math::clamp(self.brake, 0.0f, 1.0f),
+		.steer = math::clamp(self.steer, -1.0f, 1.0f),
+		.handbrake = math::clamp(self.handbrake, 0.0f, 1.0f),
+	};
+}

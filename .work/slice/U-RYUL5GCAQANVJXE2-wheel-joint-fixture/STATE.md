@@ -66,6 +66,7 @@ PR 1 (boundary, world settings and constructor, handbrake) is being built on c3,
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Handbrake criterion: `Command.handbrake` (0 released to 1 pulled, idle 0) and `Command.clamped` in src/sim/command.c3, which `Sim.step` now clamps through; src/tests/sim_tests.c3 holds the range, IDLE, the omitted field and the stand-in ignoring it.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -83,3 +84,4 @@ PR 1 (boundary, world settings and constructor, handbrake) is being built on c3,
 - 2026-12-16 design reviewed ready; the sheet c3-w-questions is with the owner
 - 2026-12-16 owner ruled all five, each the recommended option: settings in content/tuning.json, Goose's tub with probes, whole-car squat, spin-down torque off the rear margin, W2.4 to S4; execute begins with PR 1
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 PR 1: the handbrake on S1's command, clamped through one `Command.clamped`
