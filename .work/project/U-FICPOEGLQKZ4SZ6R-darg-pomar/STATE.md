@@ -23,7 +23,7 @@ Out: TODO
 - The branch `pomar` forks darg's main at 17a8933, so it carries the Goose line's units and records; which of them carry over is open (Next).
 
 ## Next
-- Owner: Scope (in/out), and which of the Goose line's units and decisions this branch keeps, rewrites or drops (the Goose pin in D-23IZ7YJAH4XQ4H5O does not hold here).
+- Held on the owner's kickoff sheet (shelf pomar-kickoff/pomar-kickoff.ask.json, reviewed by astra): parity and evaluation dimensions, the inherited units and records, CI branch, platforms, physics engine, renderer. Its answers fill Scope and move the project to execute.
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
 
