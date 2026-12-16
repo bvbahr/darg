@@ -1,7 +1,8 @@
-src/sim/linked: a symbolic link: the simulation's files must be its own
+src/sim/linked: a symbolic link: pomar would open what it points to
+src/content/deep/files.pmr:1: import "std/os": std/os is not a reviewed std module
 src/sim/layout.pmr:2: import "std/time": std/time is not a reviewed std module
 src/sim/layout.pmr:3: import "std/os": std/os is not a reviewed std module
-src/sim/layout.pmr:5: import an unreadable path: write it as a plain string, with no escape or ${...}, so this check can read it
+src/sim/layout.pmr:5: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
 src/sim/native.pmr:2: #c_source: a simulation module may not reach foreign code
 src/sim/native.pmr:3: #framework: a simulation module may not reach foreign code
 src/sim/native.pmr:4: #library: a simulation module may not reach foreign code
@@ -10,11 +11,10 @@ src/sim/native.pmr:6: #link: a simulation module may not reach foreign code
 src/sim/native.pmr:8: extern: a simulation module may not reach foreign code
 src/sim/reach.pmr:2: import "std/tui": std/tui is not a reviewed std module
 src/sim/reach.pmr:3: import "std/vecmath/../os": std/vecmath/../os is not a reviewed std module
-src/sim/reach.pmr:4: import "../render/render": a simulation module may import only std, sim/ and content/
-src/sim/reach.pmr:5: import "sim/../render/render": a simulation module may import only std, sim/ and content/
+src/sim/reach.pmr:4: import "../render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:5: import "sim/../render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:6: import "sim/nowhere": sim/nowhere is not a module of the project
-src/sim/reach.pmr:8: import "camera_rig/view": a simulation module may import only std, sim/ and content/
+src/sim/reach.pmr:8: import "camera_rig/view": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:7: #link: a simulation module may not reach foreign code
 src/sim/reach.pmr:7: extern: a simulation module may not reach foreign code
-src/sim/sub/helper.pmr:2: import "vendor/sdl3": a simulation module may import only std, sim/ and content/
-src/content/deep/files.pmr:1: import "std/os": std/os is not a reviewed std module
+src/sim/sub/helper.pmr:2: import "vendor/sdl3": a simulation module may import only std, sim/, content/ and the listed physics binding

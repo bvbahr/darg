@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -31,10 +31,14 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-Initialize: the lead reviews the criteria and DESIGN.md and takes the owner's answers on the parity run and the restated bounds. Once S1 and B have merged, execute: the import boundary, world settings, friction callback and handbrake as the first pull request, then W0, then W1 to W12 in order.
+First PR is up as a draft into pomar, review 8 clean; once it merges, W0 then W1 to W12 wait on the owner's calls on the sheet: the parity run and the restated bounds.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- First PR, headless on this host: tools/check, tools/pomar test src (111, debug and --release), physics/box3d.sh test (10), tools/test-check-imports (new fixtures: accepted binding, direct reach with the binding present, transitive reach through the binding's imports/externs/libraries/foreign source, a symlinked binding), tools/test-hooks all pass. The product friction callback, a pomar fn set on b3WorldDef, slows a 0.4 box on 1.0 ground and a 0.5 on 0.5 as the product predicts (0.4 and 0.25 against 0.63 and 0.5 for the mean), within 0.1 m/s over 0.5 s; shipped tyre 0.75/0.80 and surface factors are content, and no test asserts the dry figure
+- astra's six findings verified against pomar's load.c (project-relative paths opened as written; imported modules' _test files loaded in test builds) and Box3D (body.c wakes on nonzero velocity; B3_MAX_WORKERS 32) and fixed in the same PR
+- tools/check-imports backstop: the sim's main and test programs built by pomar from the admitted files pass the lists; backstop-divergent shows a getpid pomar declares that the blinded lexical check missed is refused
+- Scope of tools/check-imports (also in its header): a guard against accidental reach and toolchain drift, not against deliberately obfuscated source; lexical check first, pomar-output backstop the authority, native Linux debug and release only. The backstop builds in a fresh folder with a std of the listed modules and an empty vendor, POMAR_KEEP_ALL=1, requires exit 0 and every shard, runs no test; fixtures: an uncalled public wrapper of getpid (backstop-divergent), an unreviewed declarations-only module (backstop-unreviewed), both through tools/fixtures/blind-check-imports.py, a test-only driver the real check never reads
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -43,8 +47,38 @@ Initialize: the lead reviews the criteria and DESIGN.md and takes the owner's an
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the sim reaches Box3D only through physics/box3d, by one relative path listed with its libraries and every Box3D function in toolchain/sim-physics.txt; refines D-UNQS4ACRPKGABQ33
+- [ ] decision: world settings and materials are content documents of their own (content/world_settings.json, content/materials.json), not a tuning section; the friction rule is code, the figures are data
+- [ ] learning: toolchain (pomar): a relative import may leave the project folder (../../physics/box3d works), so a module outside src can be reached; pomar fmt and check of src do not format or check it, so physics/ is its own project too
+- [ ] learning: toolchain (pomar): the friction callback is a plain pomar fn assigned to a ?*#unsafe fn field with no cast; a test file shares its module's names but needs its own imports; #alloc and #unsafe must mark every call that reaches them, tests included
+- [ ] learning: friction (pomar): the checker's rules (no bare bool arguments, constructors named Type.fn, let mut never changed, a block's return leaves the function) cost edits but caught slips before a run; f-string-free enum matches replace if-chains
+- [ ] learning: FFI (pomar): no new layout was needed for four extra calls; ids, vectors and a function pointer field crossed as declared
+- [ ] learning: correctness (pomar): the product callback measured on Box3D at f555ee42 matches the prediction within 0.1 m/s in 0.5 s; bit-for-bit repeatable with three workers on a two-contact scene (not W9's many-contact proof)
+- [ ] learning: performance (pomar): not measured by this PR; the callback is one multiply, and its thread safety on several workers is W9's
+- [ ] learning: Box3D: friction mixing is a world callback set at creation; b3World_Get* exist for gravity, workers and maximum speed but not for contact tuning, so the contact settings are not read back by a test
+- [ ] backlog: the handbrake has no device binding yet (S4); to_command always sends 0
+- [ ] backlog: whether darg runs more than one worker is W9's call; the shipped world settings say 1
+- [ ] learning: a hand-copied lexer drifts from the compiler's (six review rounds each found one: a raw string's first newline, a bare CR, a malformed \x escape, comments inside directives); a check that must agree with the compiler should take the compiler's own account (emitted C and its #line files) as a backstop, not copy more of its lexer
+- [ ] decision: refine D-UNQS4ACRPKGABQ33: tools/check-imports guards against accidental reach and against pomar bumps, not against source deliberately obfuscated to fool it (bare CRs in comments, malformed escapes, triple-quoted newlines); the lexical check is the fast first line that names file and line, the pomar-output backstop (the admitted files built alone by pomar into C, none pruned, held to the lists) is the authority, and code review is the defence against adversarial source
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's W (U-I4HYVZ3DFSQPMYEO), recomputed for skelly's dry 4x4, 9.81 m/s2, a 0.5 rad lock and the milestone's friction rule, with the Goose run's solver findings adopted and its disproved bounds restated
 - 2026-12-16 design review (astra): first PR owns the import boundary and the handbrake; S1's steering sign kept; W6.0 filter fixture; W9 many-contact thread fixture; W3.4, W5.3 and W7 measured in isolation; W12 bisected; figures corrected
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 handbrake on S1's command: clamp, equality, IDLE, tests; steering stays positive-right
+- 2026-12-16 world settings and materials (tyre, surface factors) as content documents with loaders, bool and table reads added to the reader; the world settings are their own document, not a tuning section, so the stand-in's removal leaves them alone
+- 2026-12-16 import boundary: the sim may import physics/box3d by the relative path, listed in toolchain/sim-physics.txt with its libraries and every Box3D function it declares; fixtures refuse direct and transitive reach
+- 2026-12-16 rebased onto pomar after B merged (c916c67); the first PR's diff is W's alone
+- 2026-12-16 CI builds Box3D before the headless tests, since the sim's tests now link it
+- 2026-12-16 astra's review of the first PR: physics import spelled importer-relative only (symlink fixture), test siblings of the binding refused and the layout proof moved to physics/binding_test.pmr, body_set_linear_velocity marked #alloc, workers capped at B3_MAX_WORKERS 32, dry factor no longer asserted, committed .pyc removed
+- 2026-12-16 astra's re-review: the normal-form rule now holds for every project import of the protected trees, not only the binding; fixture src/link/../sim/reach
+- 2026-12-16 astra's re-review 2: symlinks refused anywhere in src/ and in physics/ outside the Box3D submodule, and every importer's project imports held to their normal form (pomar caches by normalized key but opens as written); fixture src/first.pmr loads the decoy before the canonical import
+- 2026-12-16 astra's re-review 3: every project import from any importer must stay inside src/ (the listed physics binding apart, by its canonical spelling from a sim file); library paths carry no . or .. component; fixture src/alias.pmr through a symlink outside the walks
+- 2026-12-16 astra's re-review 4: an import path is read only as a plain one-line literal of [A-Za-z0-9_./-]; triple-quoted, escaped, interpolated and spaced spellings are unreadable and refused (pomar's lexer drops a raw string's opening newline)
+- 2026-12-16 astra's re-review 5: sources are read with newline="" so a bare CR is not a line end (pomar ends // at LF only), fixture src/sim/bare_cr.pmr; a #library platform override is refused (parse.c accepts linux/android/macos/windows/only on #library, #framework and #c_source; the last two are refused outright)
+- 2026-12-16 astra's re-review 6: a // comment before an override's comma and a malformed \x escape closed in the checker's lexer (override read from the stream, \x without two hex digits refused); and a backstop: tools/check-imports gives the admitted files to pomar, builds the sim's main and test programs with --emit-c into DARG_BUILD (the binding's library stood in by stubs), and holds the C to the lists: every #line file admitted, every foreign extern named by a list (sim-std.txt gains 'emitted' lines for what tinygen emits and no std module declares). Fixtures backstop-accepted and backstop-divergent (the lexical reading blinded by CHECK_IMPORTS_WEAKEN).
+- 2026-12-16 merged origin/pomar (S2's first PR); the backstop's first catch was a new emitted runtime function, rt_str_eq (string equality, read in rt.c), now on the list; reader's NotABool and flag came from both sides and are one
+- 2026-12-16 astra's re-review 7: the weakening env seam removed from the check (a separate fixture driver patches it); the backstop builds unpruned (POMAR_KEEP_ALL), in a fresh folder, with only the listed std, fail-closed on any non-zero exit or missing shard, debug and release, no test run; rt_test_want admitted to the tests' build only (harness line); libm and formatter symbols the unpruned C declares are on the list
+- 2026-12-16 merged origin/pomar again (S3's content/course folder module): the backstop's main imports a folder module by its folder, and the map runtime and atan2 the unpruned C declares are read and listed
+- 2026-12-16 re-review 8 nits: rt_test_want is not emitted by a zero-match test build (checked: the backstop passes without it), so its harness exception is gone; shard check described precisely; doubled Harvest checkboxes fixed

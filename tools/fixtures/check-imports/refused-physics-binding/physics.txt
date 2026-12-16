@@ -1,0 +1,7 @@
+# A list that names one function and one library the binding never uses.
+module ../physics/body
+module ../physics/missing
+library physics/lib/libbody.a
+library body_unused
+extern b3Made
+extern b3Unused

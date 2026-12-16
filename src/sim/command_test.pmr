@@ -1,0 +1,33 @@
+fn Command.full() -> Command {
+    return Command(throttle = 0.25, brake = 0.5, steer = -0.75, handbrake = 1.0)
+}
+
+fn test_idle_asks_for_nothing() {
+    assert(IDLE.throttle == 0.0)
+    assert(IDLE.brake == 0.0)
+    assert(IDLE.steer == 0.0)
+    assert(IDLE.handbrake == 0.0)
+}
+
+fn test_a_command_equals_itself_and_differs_in_any_axis() {
+    assert(Command.full() == Command.full())
+    assert(Command.full() != Command(throttle = 0.0, brake = 0.5, steer = -0.75, handbrake = 1.0))
+    assert(Command.full() != Command(throttle = 0.25, brake = 0.0, steer = -0.75, handbrake = 1.0))
+    assert(Command.full() != Command(throttle = 0.25, brake = 0.5, steer = 0.0, handbrake = 1.0))
+    assert(Command.full() != Command(throttle = 0.25, brake = 0.5, steer = -0.75, handbrake = 0.0))
+}
+
+fn test_clamping_leaves_a_command_in_range_alone() {
+    assert(clamped(Command.full()) == Command.full())
+    assert(clamped(IDLE) == IDLE)
+}
+
+fn test_clamping_holds_the_handbrake_to_zero_and_one() {
+    assert(clamped(Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 3.0)).handbrake == 1.0)
+    assert(clamped(Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = -2.0)).handbrake == 0.0)
+}
+
+fn test_clamping_holds_every_other_axis_to_its_range() {
+    let held = clamped(Command(throttle = 9.0, brake = -3.0, steer = -5.0, handbrake = 0.5))
+    assert(held == Command(throttle = 1.0, brake = 0.0, steer = -1.0, handbrake = 0.5))
+}
