@@ -215,17 +215,25 @@ fn void tolerated_keys_and_edge_values_still_read() @test
 		reads_with("\"bufferView\": 0, \"componentType\"", "\"bufferView\": 0, \"byteOffset\": 0, \"componentType\"");
 		reads_with("\"scene\": 0,", "\"scene\": 0, \"extras\": { \"a\": 1 },");
 		reads_with("\"generator\": \"darg test fixture\"", "\"generator\": \"darg test fixture\", \"copyright\": \"none\"");
-		// The buffer may end up to three bytes short of its chunk, which is padding.
-		assert(attempt(container(fixtures::triangle_text(), buffer_padded(3)), BODY).read, "a chunk three bytes past the buffer is padding");
+		// A buffer of 85 bytes in the 88 of its chunk: three bytes of zero padding.
+		assert(attempt(container(with_buffer_length(85), buffer_padded(4, 0)), BODY).read, "three bytes of zero padding are padding");
+		assert(attempt(container(fixtures::triangle_text(), buffer_padded(0, 0)), BODY).read, "a buffer that fills its chunk has no padding");
 	};
 }
 
-fn char[] buffer_padded(usz extra)
+// The fixture's text, its one buffer declared `length` bytes long.
+fn String with_buffer_length(usz length)
+{
+	return fixtures::replaced(fixtures::triangle_text(), "\"byteLength\": 84 }", string::tformat("\"byteLength\": %d }", length));
+}
+
+// The fixture's buffer with `extra` bytes after it, all of them `fill`.
+fn char[] buffer_padded(usz extra, char fill)
 {
 	List{char} out;
 	out.tinit();
 	foreach (b : fixture_buffer()) out.push(b);
-	for (usz k = 0; k < extra; k++) out.push(0);
+	for (usz k = 0; k < extra; k++) out.push(fill);
 	return out.array_view();
 }
 
@@ -259,6 +267,42 @@ fn void anything_outside_the_subset_is_refused_by_name() @test
 	refuses("a float colour of another length", "[0.25, 0.5, 0.75, 0.5]", "[0.25, 0.5, 0.75]", "baseColorFactor must be an array of 4 numbers");
 }
 
+// A second child of the root, with no name and nothing else, as an exporter writes an empty group.
+const String UNNAMED_SIBLING_FROM = "\"children\": [1], \"extras\"";
+const String UNNAMED_SIBLING_TO = "\"children\": [1, 3], \"extras\"";
+const String PORT = "{ \"name\": \"port\", \"translation\": [0, 1, 0] }";
+
+fn void a_node_without_a_name_is_refused_or_passed_over_and_never_dereferenced() @test
+{
+	@pool()
+	{
+		// An unnamed sibling is no body, and is read.
+		String sibling = fixtures::replaced(fixtures::replaced(fixtures::triangle_text(), UNNAMED_SIBLING_FROM, UNNAMED_SIBLING_TO), PORT, string::tformat("%s, { \"translation\": [0, 0, 0] }", PORT));
+		assert(attempt(container(sibling, fixture_buffer()), BODY).read, "an unnamed sibling is passed over");
+		// An unnamed body is not the one the sidecar names.
+		refuses("an unnamed body", "\"name\": \"body\", \"mesh\": 0,", "\"mesh\": 0,", "none is named body");
+	};
+}
+
+fn void no_mesh_but_the_bodys_is_read_or_left() @test
+{
+	@pool()
+	{
+		String sibling = fixtures::replaced(fixtures::replaced(fixtures::triangle_text(), UNNAMED_SIBLING_FROM, UNNAMED_SIBLING_TO), PORT, string::tformat("%s, { \"mesh\": 0 }", PORT));
+		refuses_bytes("a mesh on another child of the root", container(sibling, fixture_buffer()), BODY, "nodes[3].mesh: a mesh on a node that is not the body node");
+		// Not under the root at all: no node is the body but one, wherever it hangs.
+		String loose = fixtures::replaced(fixtures::triangle_text(), PORT, string::tformat("%s, { \"mesh\": 0 }", PORT));
+		refuses_bytes("a mesh on a node nothing lists", container(loose, fixture_buffer()), BODY, "nodes[3].mesh");
+		refuses("a second mesh", "\"meshes\": [{ \"name\": \"body\",", "\"meshes\": [{ \"name\": \"spare\", \"primitives\": [] }, { \"name\": \"body\",", "meshes must hold exactly one mesh");
+	};
+}
+
+fn void a_placement_that_collapses_the_triangle_is_refused() @test
+{
+	// The translation is finite, and carries the corners so far that a float cannot tell them apart.
+	refuses("a placement that rounds the corners together", "[0.5, 0, 0]", "[3e38, 3e38, 3e38]", "has no area");
+}
+
 fn void the_body_must_be_the_roots_alone_and_move_nothing() @test
 {
 	refuses_with(
@@ -268,14 +312,6 @@ fn void the_body_must_be_the_roots_alone_and_move_nothing() @test
 		"{ \"name\": \"port\",",
 		"{ \"name\": \"body\",",
 		"more than one is named body"
-	);
-	refuses_with(
-		"a second mesh node on the root",
-		"\"children\": [1], \"extras\"",
-		"\"children\": [1, 2], \"extras\"",
-		"{ \"name\": \"port\",",
-		"{ \"name\": \"port\", \"mesh\": 0,",
-		"mesh on a node that is not the body node"
 	);
 	refuses("a root that moves", "{ \"name\": \"root\",", "{ \"name\": \"root\", \"translation\": [1, 0, 0],", "nodes[0].translation is not a known key");
 	refuses("a root below another node", "{ \"name\": \"port\",", "{ \"name\": \"port\", \"children\": [0],", "is a child of another node");
@@ -329,23 +365,27 @@ fn void the_buffer_is_checked_against_what_it_holds() @test
 		collinear[6] = 2.0f;
 		collinear[7] = 0.0f;
 		refuses_bytes("a triangle with no area", container(json, buffer(WOUND, collinear, NORMALS)), BODY, "has no area");
-		float[9] huge = { 0, 0, 0, 3e38f, 0, 0, 0, 3e38f, 0 };
+		float[9] huge = { 0, 0, 0, 1e20f, 0, 0, 0, 1e20f, 0 };
 		refuses_bytes("a triangle too large to measure", container(json, buffer(WOUND, huge, NORMALS)), BODY, "has no area");
 	};
 }
 
-// The BIN chunk holds the buffer and at most the three bytes of padding that the container rounds it up by.
+// The BIN chunk holds the buffer and at most the three zero bytes of padding that round it up to four; both chunks'
+// lengths are multiples of four.
 fn void the_bin_chunk_holds_the_buffer_and_its_padding_only() @test
 {
 	@pool()
 	{
 		String json = fixtures::triangle_text();
-		assert(attempt(container(json, buffer_padded(3)), BODY).read, "three bytes past the buffer are padding");
-		refuses_bytes("four bytes past the buffer", container(json, buffer_padded(4)), BODY, "more than padding");
-		char[] short_bin = fixture_buffer()[:83];
-		refuses_bytes("a buffer longer than its chunk", container(json, short_bin), BODY, "beyond the BIN chunk's 83 bytes");
-		String longer = fixtures::replaced(json, "\"byteLength\": 84 }", "\"byteLength\": 88 }");
-		refuses_bytes("a buffer longer than its chunk by a view", container(longer, buffer_padded(0)), BODY, "buffers[0].byteLength is 88");
+		refuses_bytes("four bytes past the buffer", container(json, buffer_padded(4, 0)), BODY, "more than padding");
+		refuses_bytes("padding that is not zero", container(with_buffer_length(85), buffer_padded(4, 1)), BODY, "byte 85, past the buffer, is padding and must be zero");
+		refuses_bytes("a chunk of three bytes past the buffer", container(json, buffer_padded(3, 0)), BODY, "BIN chunk's length 87 is not a multiple of 4");
+		refuses_bytes("a chunk shorter than its buffer", container(json, fixture_buffer()[:80]), BODY, "beyond the BIN chunk's 80 bytes");
+		refuses_bytes("a buffer longer than its chunk by its length", container(with_buffer_length(88), buffer_padded(0, 0)), BODY, "buffers[0].byteLength is 88");
+
+		char[] short_json = container(json, fixture_buffer());
+		short_json[12] = (char)(short_json[12] - 1);
+		refuses_bytes("a JSON chunk not of four bytes' length", short_json, BODY, "JSON chunk's length");
 	};
 }
 
@@ -356,9 +396,21 @@ fn void an_accessor_lies_on_its_components_size() @test
 		"a misaligned accessor",
 		"\"bufferView\": 2, \"componentType\": 5125, \"count\": 3",
 		"\"bufferView\": 2, \"byteOffset\": 2, \"componentType\": 5125, \"count\": 2",
-		"not a multiple of its component's 4 bytes"
+		"accessors[2].byteOffset 2 is not a multiple of its component's 4 bytes"
 	);
-	refuses("a misaligned view", "\"byteOffset\": 72,", "\"byteOffset\": 73,", "bufferViews[2].byteLength 12 runs past");
+	// A view that overruns, not misaligned: its offset puts it past the buffer.
+	refuses("a view put past the buffer's end", "\"byteOffset\": 72,", "\"byteOffset\": 73,", "bufferViews[2].byteLength 12 runs past");
+	// The accessor's offset is aligned on its own as well as with its view's: the view starts at 70 and the accessor 2
+	// bytes into it, so the sum is the aligned 72 and the accessor alone is not.
+	refuses("a sum that is not aligned", "\"byteOffset\": 72, \"byteLength\": 12", "\"byteOffset\": 70, \"byteLength\": 14", "accessors[2].byteOffset puts it at 70");
+	refuses_with(
+		"an accessor offset that its view's offset compensates",
+		"\"byteOffset\": 72, \"byteLength\": 12",
+		"\"byteOffset\": 70, \"byteLength\": 14",
+		"\"bufferView\": 2, \"componentType\": 5125, \"count\": 3",
+		"\"bufferView\": 2, \"byteOffset\": 2, \"componentType\": 5125, \"count\": 3",
+		"accessors[2].byteOffset 2 is not a multiple of its component's 4 bytes"
+	);
 	refuses("a view past the buffer", "\"byteLength\": 12,", "\"byteLength\": 16,", "bufferViews[2].byteLength 16 runs past");
 	refuses("an accessor past its view", "\"count\": 3, \"type\": \"SCALAR\"", "\"count\": 6, \"type\": \"SCALAR\"", "accessors[2].count 6 runs past");
 	refuses("a part triangle", "\"count\": 3, \"type\": \"SCALAR\"", "\"count\": 2, \"type\": \"SCALAR\"", "not whole triangles");

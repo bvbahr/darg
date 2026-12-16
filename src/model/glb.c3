@@ -27,6 +27,8 @@ const usz HEADER_BYTES = 12;
 const usz CHUNK_HEADER_BYTES = 8;
 // The container pads the BIN chunk to four bytes, so the chunk runs at most this far past the buffer it holds.
 const usz MAX_PADDING = 3;
+// Both chunks' lengths are multiples of this, the JSON padded with spaces and the BIN with zeros.
+const usz CHUNK_ALIGNMENT = 4;
 
 // glTF's codes for what the subset holds.
 const ulong MODE_TRIANGLES = 4;
@@ -132,7 +134,8 @@ fn Model? stage(content::Reader* reader, char[] bytes, String body_node)
 	content::Node* version = reader.member(asset, "asset.", "version")!;
 	if (text_of(version) != "2.0") return reader.refuse("asset.version must be \"2.0\"")~;
 	Gltf gltf = { .reader = reader, .root = root };
-	gltf.bin = bytes[chunks.bin_at:gltf.buffer_length(chunks.bin_len)!];
+	char[] chunk = bytes[chunks.bin_at:chunks.bin_len];
+	gltf.bin = chunk[:gltf.buffer_length(chunk)!];
 	return gltf.body_model(body_node);
 }
 
@@ -198,6 +201,7 @@ fn usz? chunk(content::Reader* reader, char[] bytes, usz at, uint kind, String n
 	usz data = at + CHUNK_HEADER_BYTES;
 	usz declared = load_u32(bytes, at);
 	if (declared > bytes.len - data) return reader.refuse("the %s chunk runs past the end of the file", name)~;
+	if (declared % CHUNK_ALIGNMENT != 0) return reader.refuse("the %s chunk's length %d is not a multiple of %d", name, declared, CHUNK_ALIGNMENT)~;
 	*length = declared;
 	return data;
 }
@@ -213,8 +217,9 @@ struct Gltf
 }
 
 // The one buffer, which is the BIN chunk: its length, at most the padding past the chunk's data.
-fn usz? Gltf.buffer_length(&self, usz bin_len)
+fn usz? Gltf.buffer_length(&self, char[] chunk)
 {
+	usz bin_len = chunk.len;
 	content::Node* buffers = self.items(self.root, "", "buffers")!;
 	if (length_of(buffers) != 1) return self.reader.refuse("buffers must hold exactly one buffer, the BIN chunk")~;
 	String scope = "buffers[0].";
@@ -223,6 +228,10 @@ fn usz? Gltf.buffer_length(&self, usz bin_len)
 	usz length = (usz)self.reader.unsigned(buffer, scope, "byteLength", MAX_OFFSET)!;
 	if (length > bin_len) return self.reader.refuse("%sbyteLength is %d, beyond the BIN chunk's %d bytes", scope, length, bin_len)~;
 	if (bin_len - length > MAX_PADDING) return self.reader.refuse("%sbyteLength is %d, but the BIN chunk holds %d bytes: more than padding", scope, length, bin_len)~;
+	for (usz i = length; i < bin_len; i++)
+	{
+		if (chunk[i] != 0) return self.reader.refuse("the BIN chunk's byte %d, past the buffer, is padding and must be zero", i)~;
+	}
 	return length;
 }
 
@@ -261,7 +270,7 @@ fn usz[]? Gltf.references(&self, content::Node* parent, String scope, String key
 }
 
 // A node's text, or "" for a node that is not one.
-fn String text_of(content::Node* node) => node.kind == content::Kind.TEXT ? node.text : "";
+fn String text_of(content::Node* node) => node && node.kind == content::Kind.TEXT ? node.text : "";
 
 // An array's length, or 0 for a node that is not one.
 fn usz length_of(content::Node* node) => node.kind == content::Kind.ARRAY ? (usz)node.items.len() : 0;
@@ -300,6 +309,7 @@ fn Model? Gltf.body_model(&self, String body_name)
 			}
 		}
 	}
+	self.only_the_body_has_a_mesh(nodes, body_index, body_name)!;
 	Placement placement = self.placement(body, body_scope)!;
 	usz mesh = (usz)self.reader.unsigned(body, body_scope, "mesh", MAX_COUNT)!;
 	return self.mesh_model(mesh, placement);
@@ -321,7 +331,7 @@ fn usz[]? Gltf.parent_counts(&self, content::Node* nodes)
 	return parents;
 }
 
-// The root's one child named `body_name`, and no other child has a mesh.
+// The root's one child named `body_name`.
 fn usz? Gltf.find_body(&self, content::Node* nodes, usz[] children, String root_scope, String body_name)
 {
 	usz none = length_of(nodes);
@@ -333,14 +343,20 @@ fn usz? Gltf.find_body(&self, content::Node* nodes, usz[] children, String root_
 		found = child;
 	}
 	if (found == none) return self.reader.refuse("%schildren: none is named %s", root_scope, body_name)~;
-	foreach (child : children)
+	return found;
+}
+
+// No node but the body carries a mesh, wherever it hangs: the sidecar's boxes describe the body's mesh alone, so a
+// second one would be dropped without a word.
+fn void? Gltf.only_the_body_has_a_mesh(&self, content::Node* nodes, usz body_index, String body_name)
+{
+	for (usz i = 0; i < length_of(nodes); i++)
 	{
-		if (child != found && self.reader.optional(nodes.items[(sz)child], "mesh"))
+		if (i != body_index && self.reader.optional(nodes.items[(sz)i], "mesh"))
 		{
-			return self.reader.refuse("nodes[%d].mesh: a mesh on a node that is not the body node %s", child, body_name)~;
+			return self.reader.refuse("nodes[%d].mesh: a mesh on a node that is not the body node %s", i, body_name)~;
 		}
 	}
-	return found;
 }
 
 // The index of the scene's one root node.
@@ -407,6 +423,7 @@ fn Model? Gltf.mesh_model(&self, usz mesh_index, Placement placement)
 {
 	String scope = string::tformat("meshes[%d].", mesh_index);
 	content::Node* meshes = self.items(self.root, "", "meshes")!;
+	if (length_of(meshes) != 1) return self.reader.refuse("meshes must hold exactly one mesh, the body's")~;
 	content::Node* mesh = self.object_at(meshes, "meshes", mesh_index)!;
 	self.reader.only_keys(mesh, scope, { "name", "primitives", "extras" })!;
 	content::Node* primitives = self.items(mesh, scope, "primitives")!;
@@ -449,14 +466,17 @@ fn Primitive? Gltf.primitive(&self, content::Node* node, String scope, Placement
 		triangles[i] = load_u32(self.bin, indices.start + i * COMPONENT_BYTES);
 		if (triangles[i] >= vertices.len) return self.reader.refuse("%sindices: index %d at %d is not below the vertex count %d", scope, triangles[i], i, vertices.len)~;
 	}
+	// The placement is applied before the geometry is judged: finite numbers can still be carried to infinity, or
+	// rounded together, by it, and what is handed over is what was judged.
+	for (usz i = 0; i < vertices.len; i++)
+	{
+		vertices[i].position = turned(placement.rotation, vertices[i].position) + placement.translation;
+		vertices[i].normal = turned(placement.rotation, vertices[i].normal);
+		if (!is_finite3(vertices[i].position) || !is_finite3(vertices[i].normal)) return self.reader.refuse("%sattributes: vertex %d is not a finite position once placed", scope, i)~;
+	}
 	for (usz i = 0; i < triangles.len; i += 3)
 	{
 		self.flat(scope, i, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]])!;
-	}
-	foreach (&vertex : vertices)
-	{
-		vertex.position = turned(placement.rotation, vertex.position) + placement.translation;
-		vertex.normal = turned(placement.rotation, vertex.normal);
 	}
 
 	Material material = DEFAULT_MATERIAL;
@@ -464,6 +484,8 @@ fn Primitive? Gltf.primitive(&self, content::Node* node, String scope, Placement
 	if (chosen) material = self.material((usz)self.reader.unsigned_of(chosen, scope, "material", MAX_COUNT)!)!;
 	return { .vertices = vertices, .indices = triangles, .material = material };
 }
+
+fn bool is_finite3(frame::Vec3 v) => math::is_finite(v[0]) && math::is_finite(v[1]) && math::is_finite(v[2]);
 
 // The triangle whose indices start at `index` is shaded flat as the exporter writes it: each corner carries the
 // triangle's own unit normal, so each corner faces the way the triangle is wound.
@@ -570,6 +592,8 @@ fn Accessor? Gltf.accessor(&self, usz index, ulong component, String type, usz s
 	if (view_length > buffer_length - view_offset) return self.reader.refuse("%sbyteLength %d runs past the end of its buffer", view_scope, view_length)~;
 	if (offset > view_length) return self.reader.refuse("%sbyteOffset %d is outside its buffer view's %d bytes", scope, offset, view_length)~;
 	if (count > (view_length - offset) / size) return self.reader.refuse("%scount %d runs past the end of its buffer view", scope, count)~;
+	// Each offset on its own as well as their sum: a view's offset must not hide an accessor's, or the reverse.
+	if (offset % COMPONENT_BYTES != 0) return self.reader.refuse("%sbyteOffset %d is not a multiple of its component's %d bytes", scope, offset, COMPONENT_BYTES)~;
 	usz start = view_offset + offset;
 	if (start % COMPONENT_BYTES != 0) return self.reader.refuse("%sbyteOffset puts it at %d, which is not a multiple of its component's %d bytes", scope, start, COMPONENT_BYTES)~;
 	return { .index = index, .start = start, .count = count, .size = size };
