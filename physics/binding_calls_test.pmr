@@ -1,0 +1,734 @@
+// The wheel seam's further calls, each exercised through Box3D with no car around it: a hull call is read back from
+// the mass Box3D derives, a setter from its getter and then from what the solver does with it. Headless, one small
+// world per test, no gravity unless the test is about it.
+// A module of its own beside binding_test, for the same reason: box3d is imported, never a test sibling of it.
+import "std/math32"
+import "std/vecmath"
+import "box3d"
+
+use box3d
+
+let SEAM_STEP: f32      = 1.0 / 60.0
+let SEAM_SUB_STEPS: i32 = 4
+let PI: f32             = 3.1415927
+
+#alloc fn new_world(gravity: vecmath::Vec3) -> WorldId {
+    let mut def = #unsafe default_world_def()
+    set def.gravity      = gravity
+    set def.worker_count = 1
+    return #alloc #unsafe create_world(&def)
+}
+
+#alloc fn new_body(world: WorldId, kind: i32, position: vecmath::Vec3) -> BodyId {
+    let mut def = #unsafe default_body_def()
+    set def.body_type = kind
+    set def.position  = position
+    return #alloc #unsafe create_body(world, &def)
+}
+
+#alloc fn run(world: WorldId, steps: int) {
+    for _ in 0..steps {
+        #alloc #unsafe world_step(world, SEAM_STEP, SEAM_SUB_STEPS)
+    }
+}
+
+fn near(a: f32, b: f32, tolerance: f32) -> bool {
+    return abs(a - b) <= tolerance
+}
+
+fn same_frame(a: Transform, b: Transform) -> bool {
+    return a.p == b.p and a.q == b.q
+}
+
+// ---- hulls ----------------------------------------------------------------------------------------------------------
+
+#alloc fn test_an_offset_box_hull_carries_its_offset() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let offset = vecmath::Vec3(2.0, -0.5, 1.0)
+    let hull   = (BoxHull.of_offset_box(0.5, 0.25, 0.75, offset)) orelse panic("the box hull was refused")
+    assert(hull.base.center == offset, "the hull's centre is ${hull.base.center.x}, ${hull.base.center.y}, ${hull.base.center.z}")
+    assert(near(hull.base.volume, 8.0 * 0.5 * 0.25 * 0.75, 0.0001), "the hull's volume is ${hull.base.volume}")
+
+    // The body's mass is the box's, about the offset, which is what the S2 assembly hands off.
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
+    let mass = #unsafe body_get_mass_data(body)
+    assert(mass.mass > 0.0, "the body has no mass")
+    assert(near(mass.center.x, offset.x, 0.001) and near(mass.center.y, offset.y, 0.001) and near(mass.center.z, offset.z, 0.001), "the body's centre of mass is ${mass.center.x}, ${mass.center.y}, ${mass.center.z}, not the offset")
+    #unsafe destroy_world(world)
+}
+
+#alloc fn test_a_cylinder_hull_stands_on_its_offset_and_frees() {
+    let height: f32 = 2.0
+    let radius: f32 = 0.5
+    let sides: i32  = 16
+    let hull        = (#alloc create_cylinder(height, radius, 0.25, sides)) orelse panic("Box3D made no cylinder")
+    assert(hull.vertex_count == (2 * sides), "the cylinder has ${hull.vertex_count} vertices")
+    assert(hull.face_count == (sides + 2), "the cylinder has ${hull.face_count} faces")
+    assert(near(hull.aabb.lower_bound.y, 0.25, 0.0001) and near(hull.aabb.upper_bound.y, 0.25 + height, 0.0001), "the cylinder spans y ${hull.aabb.lower_bound.y} to ${hull.aabb.upper_bound.y}")
+    // The prism of a regular polygon: (sides / 2) r^2 sin(2 pi / sides) times the height.
+    let area = (0.5 * f32(sides)) * radius * radius * sin((2.0 * PI) / f32(sides))
+    assert(near(hull.volume, area * height, 0.001), "the cylinder's volume is ${hull.volume}, the prism is ${area * height}")
+
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc create_hull_shape(body, &shape_def, hull)
+    // Box3D copied the hull into the shape: freeing ours leaves the body its mass.
+    #unsafe destroy_hull(hull)
+    let mass = #unsafe body_get_mass_data(body)
+    assert(near(mass.center.y, 0.25 + (height / 2.0), 0.001), "the cylinder's centre of mass is at y ${mass.center.y}")
+    assert(near(mass.mass, shape_def.density * area * height, 0.01 * mass.mass), "the cylinder weighs ${mass.mass}")
+    #unsafe destroy_world(world)
+}
+
+// The limits of the cylinder the wrapper guards: each edge made, each step outside refused.
+#alloc fn test_the_cylinder_wrapper_refuses_what_box3d_only_asserts() {
+    for sides in [CYLINDER_MIN_SIDES, CYLINDER_MAX_SIDES] {
+        let hull = (#alloc create_cylinder(1.0, 1.0, 0.0, sides)) orelse panic("a cylinder of ${sides} sides was refused")
+        assert(hull.vertex_count == (2 * sides), "the ${sides}-sided cylinder has ${hull.vertex_count} vertices")
+        #unsafe destroy_hull(hull)
+    }
+    let tiny = (#alloc create_cylinder(0.001, 0.001, 0.0, 8)) orelse panic("a small positive cylinder was refused")
+    #unsafe destroy_hull(tiny)
+    for sides in [CYLINDER_MIN_SIDES - 1, CYLINDER_MAX_SIDES + 1, 0, -4] {
+        assert((#alloc create_cylinder(1.0, 1.0, 0.0, sides)) == none, "a cylinder of ${sides} sides was made")
+    }
+    // NaN fails `> 0` and infinity passes it; neither is a size.
+    for size in [f32(0.0), f32(-1.0), math32::NAN, math32::INF, math32::NEG_INF] {
+        assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
+        assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
+    }
+    // Sizes that are finite and still overflow Box3D's f32 inertia, and the edge of the supported range.
+    for size in [f32(1.0e8), f32(1.0e19), MAX_SHAPE_SIZE * 1.01] {
+        assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
+        assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
+        assert((#alloc create_cylinder(1.0, 1.0, size, 8)) == none, "a cylinder offset by ${size} was made")
+        assert((#alloc create_cylinder(1.0, 1.0, -size, 8)) == none, "a cylinder offset by -${size} was made")
+    }
+    let largest = (#alloc create_cylinder(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, CYLINDER_MAX_SIDES)) orelse panic("the largest supported cylinder was refused")
+    assert(math32::is_finite(largest.volume) and math32::is_finite(largest.central_inertia.cx.x) and (largest.central_inertia.cx.x > 0.0), "the largest cylinder's mass properties are ${largest.volume} and ${largest.central_inertia.cx.x}")
+    #unsafe destroy_hull(largest)
+    for offset in [math32::NAN, math32::INF, math32::NEG_INF] {
+        assert((#alloc create_cylinder(1.0, 1.0, offset, 8)) == none, "a cylinder offset by ${offset} was made")
+    }
+}
+
+// ---- shape size -----------------------------------------------------------------------------------------------------------
+
+// Sizes outside the range: not positive, past the bound by a little and by a great deal, NaN and infinity.
+fn unsupported_sizes() -> [7]f32 {
+    return [f32(0.0), f32(-1.0), MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF, math32::NEG_INF]
+}
+
+#alloc fn test_box_hulls_take_the_supported_sizes_and_no_others() {
+    let widest = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the widest supported box was refused")
+    assert(math32::is_finite(widest.base.volume) and math32::is_finite(widest.base.central_inertia.cx.x), "the widest box's mass properties are ${widest.base.volume}")
+    let tiny = (BoxHull.of_box(0.001, 0.001, 0.001)) orelse panic("a small positive box was refused")
+    assert(tiny.base.volume > 0.0, "the small box has no volume")
+    // The box and its offset together stay inside the bound: a corner just in, and the same corner a width further out.
+    let corner = vecmath::Vec3(MAX_SHAPE_SIZE - 1.0, -(MAX_SHAPE_SIZE - 1.0), MAX_SHAPE_SIZE - 1.0)
+    let _ = (BoxHull.of_offset_box(1.0, 1.0, 1.0, corner)) orelse panic("a box at the edge of the range was refused")
+    let beyond = vecmath::Vec3(MAX_SHAPE_SIZE, 0.0, 0.0)
+    assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, beyond)) == none, "a box reaching past the bound was made")
+    for size in unsupported_sizes() {
+        assert((BoxHull.of_box(size, 1.0, 1.0)) == none, "a box of half width x ${size} was made")
+        assert((BoxHull.of_box(1.0, size, 1.0)) == none, "a box of half width y ${size} was made")
+        assert((BoxHull.of_box(1.0, 1.0, size)) == none, "a box of half width z ${size} was made")
+    }
+    // An offset may be negative, and any one of its coordinates may be out of range.
+    for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF, math32::NEG_INF] {
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(far, 0.0, 0.0))) == none, "a box offset x ${far} was made")
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.0, far, 0.0))) == none, "a box offset y ${far} was made")
+        assert((BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.0, 0.0, far))) == none, "a box offset z ${far} was made")
+    }
+    for size in unsupported_sizes() {
+        assert((BoxHull.of_offset_box(size, 1.0, 1.0, vecmath::ZERO3)) == none, "an offset box of half width ${size} was made")
+    }
+}
+
+#alloc fn test_spheres_take_the_supported_sizes_and_no_others() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    // A static body takes the largest sphere the bounds allow; a dynamic one cannot turn with it (see the mass tests).
+    let body      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let largest   = Sphere(center = vecmath::Vec3(MAX_SHAPE_SIZE, -MAX_SHAPE_SIZE, MAX_SHAPE_SIZE), radius = MAX_SHAPE_SIZE)
+    assert((#alloc create_sphere_shape(body, &shape_def, &largest)) != none, "the largest supported sphere was refused")
+    for size in unsupported_sizes() {
+        let too_big = Sphere(center = vecmath::ZERO3, radius = size)
+        assert((#alloc create_sphere_shape(body, &shape_def, &too_big)) == none, "a sphere of radius ${size} was made")
+    }
+    for far in [MAX_SHAPE_SIZE * 1.01, -MAX_SHAPE_SIZE * 1.01, f32(1.0e8), math32::NAN, math32::INF] {
+        let off = Sphere(center = vecmath::Vec3(0.0, far, 0.0), radius = 1.0)
+        assert((#alloc create_sphere_shape(body, &shape_def, &off)) == none, "a sphere centred ${far} up was made")
+    }
+    #unsafe destroy_world(world)
+}
+
+// ---- tampered hulls -------------------------------------------------------------------------------------------------------
+
+let TAMPERINGS = [
+    "infinite volume",         "NaN area",                       "infinite inner radius",     "NaN centroid",                 "infinite inertia",         "a 1e8 box around the points",
+    "a vertex at 1e8",         "a NaN vertex",                   "no vertices",               "points starting past the end", "more vertices than bytes",
+    "a finite volume of 1e35", "a finite inertia entry of 1e35", "a finite centroid at 1e30",
+]
+
+// A box hull made well and then changed in the way `case` of TAMPERINGS says.
+fn tampered_box(case: int) -> BoxHull {
+    let mut hull = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+    if case == {
+        0    => set hull.base.volume = math32::INF
+        1    => set hull.base.surface_area = math32::NAN
+        2    => set hull.base.inner_radius = math32::INF
+        3    => set hull.base.center.y = math32::NAN
+        4    => set hull.base.central_inertia.cz.x = math32::INF
+        5    => set hull.base.aabb.upper_bound.x = 1.0e8
+        6    => set hull.box_points[5].z = 1.0e8
+        7    => set hull.box_points[0].x = math32::NAN
+        8    => set hull.base.vertex_count = 0
+        9    => set hull.base.point_offset = hull.base.byte_count
+        10   => set hull.base.vertex_count = 100000
+        11   => set hull.base.volume = 1.0e35
+        12   => set hull.base.central_inertia.cy.z = 1.0e35
+        13   => set hull.base.center.x = 1.0e30
+        else => panic("no tampering ${case}")
+    }
+    return hull
+}
+
+// A hull is a plain value, so one that was made well can be changed after: the shape call judges it as it is.
+#alloc fn test_a_hull_changed_after_it_was_made_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    // At the greatest density, where a number that is finite alone overflows once scaled by it.
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    let whole             = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+    assert((#alloc create_hull_shape(body, &shape_def, &whole.base)) != none, "an untouched hull was refused")
+    for case, what in TAMPERINGS {
+        let hull = tampered_box(case)
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a hull with ${what} was taken")
+    }
+    #unsafe destroy_world(world)
+}
+
+// ---- shape density --------------------------------------------------------------------------------------------------
+
+// A body of the given kind with the cylinder of the given size and density, or none when the shape call refuses it.
+#alloc fn body_of_cylinder(world: WorldId, kind: i32, size: f32, density: f32) -> ?BodyId {
+    let hull = (#alloc create_cylinder(size, size, -size, CYLINDER_MAX_SIDES)) orelse panic("a supported cylinder was refused")
+    let body = #alloc new_body(world, kind, vecmath::ZERO3)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = density
+    let shape             = #alloc create_hull_shape(body, &shape_def, hull)
+    #unsafe destroy_hull(hull)
+    if shape == none {
+        return none
+    }
+    return body
+}
+
+// On a static body, which takes no mass from its shapes, the density bound is all that is in the way.
+#alloc fn test_the_greatest_density_is_taken_and_a_denser_one_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    assert((#alloc body_of_cylinder(world, BODY_STATIC, MAX_SHAPE_SIZE, MAX_DENSITY)) != none, "the densest largest cylinder was refused")
+
+    for density in [MAX_DENSITY * 1.01, math32::INF, math32::NAN, f32(-1.0), f32(1.0e30)] {
+        assert((#alloc body_of_cylinder(world, BODY_STATIC, MAX_SHAPE_SIZE, density)) == none, "a density of ${density} was taken")
+    }
+
+    // The sphere call guards the same way.
+    let ball   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let sphere = Sphere(center = vecmath::ZERO3, radius = 0.5)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY * 1.01
+    assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) == none, "a sphere of too great a density was made")
+    set shape_def.density = MAX_DENSITY
+    assert((#alloc create_sphere_shape(ball, &shape_def, &sphere)) != none, "a sphere of the greatest density was refused")
+    #unsafe destroy_world(world)
+}
+
+// ---- the mass of the body a shape is attached to --------------------------------------------------------------------
+
+fn same_mass(a: MassData, b: MassData) -> bool {
+    return a.mass == b.mass and a.center == b.center and a.inertia.cx == b.inertia.cx and a.inertia.cy == b.inertia.cy and a.inertia.cz == b.inertia.cz
+}
+
+// Everything a shape moves on a body when it is attached: the centre of mass in the world, the linear velocity of that
+// centre (which Box3D changes with it when the body spins) and the mass data. A refusal has to leave all of it as it was.
+struct Snapshot { centre: vecmath::Vec3, velocity: vecmath::Vec3, mass: MassData }
+
+fn snapshot_of(body: BodyId) -> Snapshot {
+    return Snapshot(centre = #unsafe body_get_world_center(body), velocity = #unsafe body_get_linear_velocity(body), mass = #unsafe body_get_mass_data(body))
+}
+
+fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
+    return a.centre == b.centre and a.velocity == b.velocity and same_mass(a.mass, b.mass)
+}
+
+// A dynamic body, spinning, holding one unit-density ball: a body whose centre of mass moving would move its velocity.
+#alloc fn ball_body(world: WorldId) -> BodyId {
+    let body = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(1.0, 2.0, 3.0))
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.0, 4.0))
+    let sphere    = Sphere(center = vecmath::ZERO3, radius = 0.5)
+    let shape_def = #unsafe default_shape_def()
+    let _ = (#alloc create_sphere_shape(body, &shape_def, &sphere)) orelse panic("the ball was refused")
+    return body
+}
+
+// Each shape alone is within every bound of its own, the largest box at the greatest density included: the inertia about
+// the box's centre is finite, but its determinant, which Box3D takes to invert it, is not, and the inverse comes out NaN.
+#alloc fn test_the_largest_box_at_the_greatest_density_is_refused_on_a_dynamic_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    let hull   = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the largest box hull was refused")
+    for density in [MAX_DENSITY, f32(1.0)] {
+        let mut shape_def = #unsafe default_shape_def()
+        set shape_def.density = density
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a box of ${MAX_SHAPE_SIZE} m at ${density} kg/m3 was attached")
+        assert(same_snapshot(snapshot_of(body), before), "a refused box changed the body")
+    }
+    let inverse = #unsafe body_get_world_inverse_inertia(body)
+    assert(math32::is_finite(inverse.cx.x) and math32::is_finite(inverse.cy.y) and math32::is_finite(inverse.cz.z), "the inverse inertia is not finite")
+    #unsafe destroy_world(world)
+}
+
+// Box3D's mass for the body is the sum over its shapes, each shifted to the common centre: a box of half width 50 has a
+// finite inertia alone, and two of them 1.2 km apart, at the default density, have a determinant past f32. The first
+// moves the body's centre of mass to itself, and the refusal of the second leaves the centre where the first put it.
+#alloc fn test_a_second_shape_that_overflows_the_body_inertia_is_refused_and_leaves_the_body() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(1.0, 2.0, 3.0))
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.0, 4.0))
+    let east      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(600.0, 0.0, 0.0)))  orelse panic("the box hull was refused")
+    let west      = (BoxHull.of_offset_box(50.0, 50.0, 50.0, vecmath::Vec3(-600.0, 0.0, 0.0))) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let alone     = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    assert((#alloc create_hull_shape(alone, &shape_def, &west.base)) != none, "the west box alone was refused, so it does not show the sum")
+    let empty = snapshot_of(body)
+    let _ = (#alloc create_hull_shape(body, &shape_def, &east.base)) orelse panic("the first box was refused")
+    let before = snapshot_of(body)
+    assert(before.mass.mass > 0.0, "the first box left a mass of ${before.mass.mass}")
+    assert(before.centre != empty.centre, "the first box did not move the centre of mass")
+    assert(before.velocity != empty.velocity, "the first box did not move the velocity")
+    assert((#alloc create_hull_shape(body, &shape_def, &west.base)) == none, "the second box was attached")
+    assert(same_snapshot(snapshot_of(body), before), "the refused box changed the body")
+    #unsafe destroy_world(world)
+}
+
+// A density so low that the shape's mass has no reciprocal: the world did not take it before, and the body was left with a
+// NaN centre of mass and velocity. The density bound refuses it and so does the mass check, for a shape small enough.
+#alloc fn test_a_shape_too_light_to_have_a_reciprocal_mass_is_refused_and_leaves_the_body() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    for spinning in [false, true] {
+        let body = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(1.0, 2.0, 3.0))
+        if spinning {
+            #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.0, 4.0))
+        }
+        let before = snapshot_of(body)
+        let mut def = #unsafe default_shape_def()
+        let sphere      = Sphere(center = vecmath::Vec3(0.3, 0.0, 0.0), radius = 0.1)
+        set def.density = 1.0e-37
+        assert((#alloc create_sphere_shape(body, &def, &sphere)) == none, "a density of 1e-37 was taken")
+        set def.density = MIN_DENSITY * 0.5
+        assert((#alloc create_sphere_shape(body, &def, &sphere)) == none, "a density under MIN_DENSITY was taken")
+        // Past the density bound: a sphere of a radius whose mass at the lowest density is under what has a reciprocal.
+        set def.density = MIN_DENSITY
+        let speck       = Sphere(center = vecmath::Vec3(0.3, 0.0, 0.0), radius = 1.0e-13)
+        assert((#alloc create_sphere_shape(body, &def, &speck)) == none, "a speck whose mass has no reciprocal was taken")
+        assert(same_snapshot(snapshot_of(body), before), "a refused shape changed the body")
+        let centre = #unsafe body_get_world_center(body)
+        assert(math32::is_finite(centre.x) and math32::is_finite(centre.y) and math32::is_finite(centre.z), "the centre of mass is not finite")
+        // The lowest density itself, and none at all, are taken.
+        assert((#alloc create_sphere_shape(body, &def, &sphere)) != none, "the lowest density was refused")
+        set def.density = 0.0
+        assert((#alloc create_sphere_shape(body, &def, &sphere)) != none, "a shape of no mass was refused")
+    }
+    #unsafe destroy_world(world)
+}
+
+// Two heavy shapes either side of the centre: each passes the bounds of its own at the greatest density, and what Box3D
+// makes of them together cannot be finite. Whichever is first to take the body past it is refused, and the ball is left.
+#alloc fn test_two_heavy_hulls_either_side_of_the_centre_are_refused_and_leave_the_body() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc ball_body(world)
+    let before = snapshot_of(body)
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    for side in [f32(-5.0), f32(5.0)] {
+        let mut hull = (BoxHull.of_box(1.0, 1.0, 1.0)) orelse panic("the box hull was refused")
+        set hull.base.volume               = 1.0e32
+        set hull.base.central_inertia.cy.y = 1.0e33
+        set hull.base.center.x             = side
+        assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "a heavy hull at ${side} was attached")
+        assert(same_snapshot(snapshot_of(body), before), "a refused hull at ${side} changed the body")
+    }
+    #unsafe destroy_world(world)
+}
+
+// An inertia whose determinant is finite but whose inverse is not: the diagonal (1e20, 1e20, 1e-10) has a determinant of 1e30,
+// but the cross product b3InvertT forms first, of the two large columns, is 1e40, past f32. The body is empty and spinning,
+// and is left exactly so.
+#alloc fn test_an_inertia_with_a_finite_determinant_and_an_overflowing_cross_product_is_refused() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(1.0, 2.0, 3.0))
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.0, 4.0))
+    let mut hull = (BoxHull.of_offset_box(1.0, 1.0, 1.0, vecmath::Vec3(0.5, 0.0, 0.0))) orelse panic("the box hull was refused")
+    set hull.base.volume          = 1.0
+    set hull.base.central_inertia = Matrix3(cx = vecmath::Vec3(1.0e20, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0e20, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0e-10))
+    // At a density of 1, so that the tensor is the hull's own: the default density of 1000 overflows the determinant already.
+    let shape_def = {
+        let mut def = #unsafe default_shape_def()
+        set def.density = 1.0
+        def
+    }
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) == none, "an inertia that Box3D cannot invert was attached")
+    assert(same_snapshot(snapshot_of(body), before), "the refused shape changed the body")
+    // The same tensor a little smaller is inverted whole, so it is the cross product that was the reason.
+    set hull.base.central_inertia = Matrix3(cx = vecmath::Vec3(1.0e15, 0.0, 0.0), cy = vecmath::Vec3(0.0, 1.0e15, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0e-10))
+    assert((#alloc create_hull_shape(body, &shape_def, &hull.base)) != none, "an inertia of (1e15, 1e15, 1e-10) was refused")
+    #unsafe destroy_world(world)
+}
+
+// A static body takes no mass from its shapes, so the largest box at the greatest density is attached to it as it was.
+#alloc fn test_a_static_body_takes_the_largest_box_at_the_greatest_density() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let ground = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let hull   = (BoxHull.of_box(MAX_SHAPE_SIZE, MAX_SHAPE_SIZE, MAX_SHAPE_SIZE)) orelse panic("the largest box hull was refused")
+    let mut shape_def = #unsafe default_shape_def()
+    set shape_def.density = MAX_DENSITY
+    assert((#alloc create_hull_shape(ground, &shape_def, &hull.base)) != none, "a static body refused the largest box")
+    let mass = #unsafe body_get_mass_data(ground)
+    assert(mass.mass == 0.0, "a static body has a mass")
+    #unsafe destroy_world(world)
+}
+
+// A mesh adds no mass, so it is the density and scale bounds that are in the way, and it is taken on a static body.
+#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
+    let world   = #alloc new_world(vecmath::ZERO3)
+    let ground  = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let points  = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0)]
+    let indices = [i32(0), i32(1), i32(2)]
+    let def     = MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 3,
+        triangle_count     = 1,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    let mesh = (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+    let mut shape_def = #unsafe default_shape_def()
+    let one = vecmath::Vec3(1.0, 1.0, 1.0)
+    assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) != none, "a mesh shape was refused")
+    for bad in [f32(0.0), f32(-1.0), MAX_SHAPE_SIZE * 1.01, math32::NAN, math32::INF] {
+        assert((#alloc create_mesh_shape(ground, &shape_def, mesh, vecmath::Vec3(1.0, bad, 1.0))) == none, "a mesh scaled ${bad} was taken")
+    }
+    set shape_def.density = MAX_DENSITY * 1.01
+    assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) == none, "a mesh of too great a density was taken")
+    #unsafe destroy_mesh(mesh)
+    #unsafe destroy_world(world)
+}
+
+// ---- body velocities ------------------------------------------------------------------------------------------------
+
+#alloc fn test_body_velocities_set_and_get_and_carry_on() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull      = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
+
+    #alloc #unsafe body_set_awake(body, false)
+    assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
+    let linear  = vecmath::Vec3(1.0, 2.0, 3.0)
+    let angular = vecmath::Vec3(0.0, 0.5, 0.0)
+    #alloc #unsafe body_set_linear_velocity(body, linear)
+    #alloc #unsafe body_set_angular_velocity(body, angular)
+    assert(#unsafe body_is_awake(body), "a velocity did not wake the body")
+    assert(#unsafe body_get_linear_velocity(body) == linear, "the linear velocity did not read back")
+    assert(#unsafe body_get_angular_velocity(body) == angular, "the angular velocity did not read back")
+
+    // No gravity and no contacts: a second of steps moves it by its velocity and turns it by its spin.
+    #alloc run(world, 60)
+    let position = #unsafe body_get_position(body)
+    assert(near(position.x, 1.0, 0.01) and near(position.y, 2.0, 0.01) and near(position.z, 3.0, 0.01), "the body is at ${position.x}, ${position.y}, ${position.z} after a second")
+    let spin = #unsafe body_get_angular_velocity(body)
+    assert(near(spin.y, 0.5, 0.001), "the spin is ${spin.y} rad/s after a second")
+    let rotation = #unsafe body_get_rotation(body)
+    assert(near(2.0 * asin(rotation.y), 0.5, 0.01), "the body turned ${2.0 * asin(rotation.y)} rad in a second")
+    #unsafe destroy_world(world)
+}
+
+// Each setter wakes on its own: the linear one must not be what woke the body in the test above.
+#alloc fn test_a_spin_alone_wakes_a_sleeping_body() {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let body      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull      = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let shape_def = #unsafe default_shape_def()
+    let _ = #alloc create_hull_shape(body, &shape_def, &hull.base)
+    #alloc #unsafe body_set_awake(body, false)
+    assert(not #unsafe body_is_awake(body), "the body would not fall asleep")
+    #alloc #unsafe body_set_angular_velocity(body, vecmath::Vec3(0.0, 0.5, 0.0))
+    assert(#unsafe body_is_awake(body), "a spin did not wake the body")
+    assert(#unsafe body_get_linear_velocity(body) == vecmath::ZERO3, "a spin gave the body a linear velocity")
+    #unsafe destroy_world(world)
+}
+
+// ---- the friction mixing callback ---------------------------------------------------------------------------------------
+
+// Each shape has a friction and a material id of its own, ids with high bits set so that a 32-bit truncation shows.
+let GROUND_FRICTION: f32 = 0.3
+let GROUND_MATERIAL: u64 = 0xAB00000000000011
+let SLIDER_FRICTION: f32 = 0.8
+let SLIDER_MATERIAL: u64 = 0xCD00000000000022
+
+#unsafe let mut MIXED_PAIRS: int      = 0
+#unsafe let mut MIXED_FRICTION_A: f32 = -1.0
+#unsafe let mut MIXED_MATERIAL_A: u64 = 0
+#unsafe let mut MIXED_FRICTION_B: f32 = -1.0
+#unsafe let mut MIXED_MATERIAL_B: u64 = 0
+
+// A pomar function as Box3D's callback: ice, whatever the two shapes are made of.
+fn slippery(friction_a: f32, material_a: u64, friction_b: f32, material_b: u64) -> f32 {
+    #unsafe set MIXED_PAIRS      = MIXED_PAIRS + 1
+    #unsafe set MIXED_FRICTION_A = friction_a
+    #unsafe set MIXED_MATERIAL_A = material_a
+    #unsafe set MIXED_FRICTION_B = friction_b
+    #unsafe set MIXED_MATERIAL_B = material_b
+    return 0.0
+}
+
+// A shape's material as the callback is to see it.
+fn material_def(friction: f32, material: u64) -> ShapeDef {
+    let mut def = #unsafe default_shape_def()
+    set def.base_material.friction         = friction
+    set def.base_material.user_material_id = material
+    return def
+}
+
+// A box shoved along the ground, and its speed a second on.
+#alloc fn slide_speed(callback: ?*#unsafe fn(f32, u64, f32, u64) -> f32) -> f32 {
+    let world = #alloc new_world(vecmath::Vec3(0.0, -10.0, 0.0))
+    #unsafe world_set_friction_callback(world, callback)
+    let ground_def  = material_def(GROUND_FRICTION, GROUND_MATERIAL)
+    let slider_def  = material_def(SLIDER_FRICTION, SLIDER_MATERIAL)
+    let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
+    let ground_hull = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(ground, &ground_def, &ground_hull.base)
+    let slider      = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.5, 0.0))
+    let slider_hull = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(slider, &slider_def, &slider_hull.base)
+    #alloc #unsafe body_set_linear_velocity(slider, vecmath::Vec3(5.0, 0.0, 0.0))
+    #alloc run(world, 60)
+    let velocity = #unsafe body_get_linear_velocity(slider)
+    #unsafe destroy_world(world)
+    return velocity.x
+}
+
+// Whether the callback got the pair as (ground, slider) or (slider, ground): each friction with its own id.
+fn mixed_pair_is(first_friction: f32, first_material: u64, second_friction: f32, second_material: u64) -> bool {
+    return near(MIXED_FRICTION_A, first_friction, 0.0001) and (MIXED_MATERIAL_A == first_material) and near(MIXED_FRICTION_B, second_friction, 0.0001) and (MIXED_MATERIAL_B == second_material)
+}
+
+#alloc fn test_the_friction_callback_mixes_the_contact() {
+    let grippy = #alloc slide_speed(none)
+    assert(grippy < 4.0, "with Box3D's own mix the box still slides at ${grippy} m/s")
+    #unsafe set MIXED_PAIRS = 0
+    let slippy = #alloc slide_speed(slippery)
+    println("a box shoved at 5 m/s: ${Fixed.from(f64(grippy), 3)} m/s on Box3D's mix, ${Fixed.from(f64(slippy), 3)} m/s on the callback's")
+    assert(MIXED_PAIRS > 0, "the callback was never called")
+    let in_order = mixed_pair_is(GROUND_FRICTION, GROUND_MATERIAL, SLIDER_FRICTION, SLIDER_MATERIAL)
+    let reversed = mixed_pair_is(SLIDER_FRICTION, SLIDER_MATERIAL, GROUND_FRICTION, GROUND_MATERIAL)
+    assert(in_order or reversed, "the callback got ${MIXED_FRICTION_A} with ${MIXED_MATERIAL_A} and ${MIXED_FRICTION_B} with ${MIXED_MATERIAL_B}, not the shapes' own")
+    assert(slippy > 4.99, "with the callback's no friction the box slows to ${slippy} m/s")
+}
+
+// ---- joints ---------------------------------------------------------------------------------------------------------------
+
+// Frames that turn x to world up and z to world x, as the wheel seam sets its wheel joints.
+fn turned_frame() -> Transform {
+    return Transform(p = vecmath::ZERO3, q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+}
+
+// A static base and a ball hung on a wheel joint at its origin, with no gravity: whatever it does is the joint's.
+struct Hub {
+    world: WorldId,
+    ball:  BodyId,
+    joint: JointId,
+}
+
+#alloc fn Hub.build() -> Hub {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let base      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let ball      = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let sphere    = Sphere(center = vecmath::ZERO3, radius = 0.35)
+    let _ = #alloc create_sphere_shape(ball, &shape_def, &sphere)
+    let mut def = #unsafe default_wheel_joint_def()
+    set def.base.body_id_a     = base
+    set def.base.body_id_b     = ball
+    set def.base.local_frame_a = turned_frame()
+    set def.base.local_frame_b = turned_frame()
+    let joint                  = #alloc #unsafe create_wheel_joint(world, &def)
+    return Hub(world = world, ball = ball, joint = joint)
+}
+
+#alloc fn test_wheel_joint_flags_and_limits_read_back() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    #unsafe wheel_joint_enable_suspension(joint, false)
+    assert(not #unsafe wheel_joint_is_suspension_enabled(joint), "suspension did not disable")
+    #unsafe wheel_joint_enable_suspension(joint, true)
+    assert(#unsafe wheel_joint_is_suspension_enabled(joint), "suspension did not enable")
+    assert(not #unsafe wheel_joint_is_suspension_limit_enabled(joint), "the suspension limit starts enabled")
+    #unsafe wheel_joint_enable_suspension_limit(joint, true)
+    assert(#unsafe wheel_joint_is_suspension_limit_enabled(joint), "the suspension limit did not enable")
+    #unsafe wheel_joint_set_suspension_limits(joint, -0.1, 0.2)
+    assert(#unsafe wheel_joint_get_lower_suspension_limit(joint) == -0.1, "the lower suspension limit did not read back")
+    assert(#unsafe wheel_joint_get_upper_suspension_limit(joint) == 0.2, "the upper suspension limit did not read back")
+    assert(not #unsafe wheel_joint_is_spin_motor_enabled(joint), "the spin motor starts enabled")
+    #unsafe wheel_joint_enable_spin_motor(joint, true)
+    assert(#unsafe wheel_joint_is_spin_motor_enabled(joint), "the spin motor did not enable")
+    #unsafe destroy_world(hub.world)
+}
+
+#alloc fn test_steering_follows_its_target_angle_and_limits() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    assert(not #unsafe wheel_joint_is_steering_enabled(joint), "steering starts enabled")
+    #unsafe wheel_joint_enable_steering(joint, true)
+    assert(#unsafe wheel_joint_is_steering_enabled(joint), "steering did not enable")
+    #unsafe wheel_joint_set_steering_hertz(joint, 6.0)
+    #unsafe wheel_joint_set_steering_damping_ratio(joint, 1.0)
+    #unsafe wheel_joint_set_max_steering_torque(joint, 500.0)
+    assert(#unsafe wheel_joint_get_steering_hertz(joint) == 6.0, "the steering hertz did not read back")
+    assert(#unsafe wheel_joint_get_steering_damping_ratio(joint) == 1.0, "the steering damping ratio did not read back")
+    assert(#unsafe wheel_joint_get_max_steering_torque(joint) == 500.0, "the max steering torque did not read back")
+
+    #unsafe wheel_joint_set_target_steering_angle(joint, 0.3)
+    assert(#unsafe wheel_joint_get_target_steering_angle(joint) == 0.3, "the target steering angle did not read back")
+
+    // While the wheel is still turning toward the target the spring pushes, and the push is the motor's, never more.
+    #alloc run(hub.world, 3)
+    let pushing = #unsafe wheel_joint_get_steering_torque(joint)
+    assert((abs(pushing) > 0.0) and (abs(pushing) <= 500.0), "the steering torque is ${pushing} N m three steps in, the motor's limit is 500")
+    #alloc run(hub.world, 120)
+    let angle = #unsafe wheel_joint_get_steering_angle(joint)
+    println("steering: target 0.3 rad, angle ${Fixed.from(f64(angle), 4)} rad, torque ${Fixed.from(f64(#unsafe wheel_joint_get_steering_torque(joint)), 3)} N m")
+    assert(near(angle, 0.3, 0.01), "the wheel steers to ${angle} rad, the target is 0.3")
+
+    // A limit inside the target holds the wheel back, on either side of zero. The wheel has settled and fallen asleep,
+    // and a joint setter does not wake it.
+    assert(not #unsafe wheel_joint_is_steering_limit_enabled(joint), "the steering limit starts enabled")
+    #unsafe wheel_joint_enable_steering_limit(joint, true)
+    assert(#unsafe wheel_joint_is_steering_limit_enabled(joint), "the steering limit did not enable")
+    #unsafe wheel_joint_set_steering_limits(joint, -0.1, 0.1)
+    assert(#unsafe wheel_joint_get_lower_steering_limit(joint) == -0.1, "the lower steering limit did not read back")
+    assert(#unsafe wheel_joint_get_upper_steering_limit(joint) == 0.1, "the upper steering limit did not read back")
+    #alloc #unsafe joint_wake_bodies(joint)
+    #alloc run(hub.world, 120)
+    let held = #unsafe wheel_joint_get_steering_angle(joint)
+    assert(near(held, 0.1, 0.01), "the limited wheel steers to ${held} rad, the limit is 0.1")
+    #unsafe wheel_joint_set_target_steering_angle(joint, -0.3)
+    #alloc #unsafe joint_wake_bodies(joint)
+    #alloc run(hub.world, 120)
+    let other = #unsafe wheel_joint_get_steering_angle(joint)
+    assert(near(other, -0.1, 0.01), "the limited wheel steers to ${other} rad, the limit is -0.1")
+    #unsafe destroy_world(hub.world)
+}
+
+#alloc fn test_a_joint_frame_set_reads_back_and_moves_the_ball() {
+    let hub   = #alloc Hub.build()
+    let joint = hub.joint
+    let moved = Transform(p = vecmath::Vec3(0.0, 0.0, 0.5), q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+    #unsafe joint_set_local_frame_a(joint, moved)
+    assert(same_frame(#unsafe joint_get_local_frame_a(joint), moved), "frame A did not read back")
+    assert(same_frame(#unsafe joint_get_local_frame_b(joint), turned_frame()), "setting frame A moved frame B")
+    let shifted = Transform(p = vecmath::Vec3(0.0, 0.25, 0.0), q = vecmath::Quat(0.5, 0.5, 0.5, 0.5))
+    #unsafe joint_set_local_frame_b(joint, shifted)
+    assert(same_frame(#unsafe joint_get_local_frame_b(joint), shifted), "frame B did not read back")
+    #unsafe joint_set_local_frame_b(joint, turned_frame())
+
+    // The ball is pulled to where frame A's anchor is, 0.5 along z.
+    #alloc run(hub.world, 120)
+    let position = #unsafe body_get_position(hub.ball)
+    println("the ball settles at ${Fixed.from(f64(position.x), 3)}, ${Fixed.from(f64(position.y), 3)}, ${Fixed.from(f64(position.z), 3)}")
+    assert(near(position.z, 0.5, 0.01), "the ball is ${position.z} along z, its joint anchor is 0.5")
+    #unsafe destroy_world(hub.world)
+}
+
+// A static base and a bar on a revolute joint at its origin about z, with no gravity.
+struct Hinge {
+    world: WorldId,
+    bar:   BodyId,
+    joint: JointId,
+}
+
+#alloc fn Hinge.build() -> Hinge {
+    let world     = #alloc new_world(vecmath::ZERO3)
+    let base      = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let bar       = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let shape_def = #unsafe default_shape_def()
+    let hull      = (BoxHull.of_box(0.5, 0.1, 0.1)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(bar, &shape_def, &hull.base)
+    let mut def = #unsafe default_revolute_joint_def()
+    set def.base.body_id_a = base
+    set def.base.body_id_b = bar
+    let joint              = #alloc #unsafe create_revolute_joint(world, &def)
+    return Hinge(world = world, bar = bar, joint = joint)
+}
+
+#alloc fn test_revolute_motor_drives_the_hinge_to_its_limits() {
+    let hinge = #alloc Hinge.build()
+    let joint = hinge.joint
+    assert(not #unsafe revolute_joint_is_motor_enabled(joint), "the motor starts enabled")
+    #unsafe revolute_joint_set_max_motor_torque(joint, 100.0)
+    #unsafe revolute_joint_set_motor_speed(joint, 2.0)
+    #unsafe revolute_joint_enable_motor(joint, true)
+    assert(#unsafe revolute_joint_is_motor_enabled(joint), "the motor did not enable")
+    assert(#unsafe revolute_joint_get_max_motor_torque(joint) == 100.0, "the max motor torque did not read back")
+    assert(#unsafe revolute_joint_get_motor_speed(joint) == 2.0, "the motor speed did not read back")
+
+    // Spinning the bar up takes torque, and the motor's limit holds.
+    #alloc run(hinge.world, 3)
+    let starting = #unsafe revolute_joint_get_motor_torque(joint)
+    assert((abs(starting) > 0.0) and (abs(starting) <= 100.0), "the motor torque is ${starting} N m three steps in, its limit is 100")
+
+    // Half a second at 2 rad/s: a radian, less the motor's start-up.
+    #alloc run(hinge.world, 27)
+    let angle = #unsafe revolute_joint_get_angle(joint)
+    println("revolute: ${Fixed.from(f64(angle), 3)} rad after half a second at 2 rad/s, motor torque ${Fixed.from(f64(#unsafe revolute_joint_get_motor_torque(joint)), 3)} N m")
+    assert(near(angle, 1.0, 0.1), "the hinge turned ${angle} rad in half a second, the motor runs at 2 rad/s")
+
+    assert(not #unsafe revolute_joint_is_limit_enabled(joint), "the limit starts enabled")
+    #unsafe revolute_joint_enable_limit(joint, true)
+    assert(#unsafe revolute_joint_is_limit_enabled(joint), "the limit did not enable")
+    #unsafe revolute_joint_set_limits(joint, -0.5, 0.5)
+    assert(#unsafe revolute_joint_get_lower_limit(joint) == -0.5, "the lower limit did not read back")
+    assert(#unsafe revolute_joint_get_upper_limit(joint) == 0.5, "the upper limit did not read back")
+    #alloc run(hinge.world, 60)
+    let held = #unsafe revolute_joint_get_angle(joint)
+    assert(near(held, 0.5, 0.05), "the motor drove the hinge to ${held} rad, the limit is 0.5")
+
+    // Limits given the wrong way round are put right, and ones past 0.99 pi are clamped to it.
+    #unsafe revolute_joint_set_limits(joint, 4.0, -4.0)
+    assert(near(#unsafe revolute_joint_get_lower_limit(joint), -0.99 * PI, 0.0001), "the lower limit is ${#unsafe revolute_joint_get_lower_limit(joint)}")
+    assert(near(#unsafe revolute_joint_get_upper_limit(joint), 0.99 * PI, 0.0001), "the upper limit is ${#unsafe revolute_joint_get_upper_limit(joint)}")
+    #unsafe destroy_world(hinge.world)
+}
+
+#alloc fn test_revolute_target_angle_reads_back() {
+    let hinge = #alloc Hinge.build()
+    #unsafe revolute_joint_set_target_angle(hinge.joint, 0.75)
+    assert(#unsafe revolute_joint_get_target_angle(hinge.joint) == 0.75, "the target angle did not read back")
+    #unsafe destroy_world(hinge.world)
+}

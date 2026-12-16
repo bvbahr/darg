@@ -81,6 +81,6 @@ pub #alloc fn add(world: *mut course_world::CourseWorld, quads: []Quad, friction
     set shape.materials                  = &grips[0]
     set shape.material_count             = i32(frictions.len())
     set shape.enable_speculative_contact = options.speculative_contact
-    let _ = #alloc #unsafe box3d::create_mesh_shape(id, &shape, mesh, vecmath::Vec3(1.0, 1.0, 1.0))
+    let _ = #alloc box3d::create_mesh_shape(id, &shape, mesh, vecmath::Vec3(1.0, 1.0, 1.0))
     return mesh
 }

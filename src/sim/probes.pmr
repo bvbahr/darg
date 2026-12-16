@@ -43,10 +43,10 @@ pub #alloc fn slide_over(world: *mut course_world::CourseWorld, top: f32, x: f32
     set def.motion_locks.angular_y = true
     set def.motion_locks.angular_z = true
     let body                       = #alloc #unsafe box3d::create_body(world.physics.id, &def)
-    let hull                       = #unsafe box3d::make_box_hull(SLIDER_HALF.x, SLIDER_HALF.y, SLIDER_HALF.z)
+    let hull                       = (box3d::BoxHull.of_box(SLIDER_HALF.x, SLIDER_HALF.y, SLIDER_HALF.z)) orelse panic("the slider box was refused")
     let mut shape = physics_world::shape_def(1.0)
     set shape.density = SLIDER_DENSITY
-    let _ = #alloc #unsafe box3d::create_hull_shape(body, &shape, &hull.base)
+    let _ = #alloc box3d::create_hull_shape(body, &shape, &hull.base)
     let steps = int(SLIDE_SECONDS / physics_world::period(&world.physics))
     for _ in 0..steps {
         #alloc course_world::step(mut world)
@@ -230,7 +230,7 @@ fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
     if wheel == {
         Wheel.Ball => {
             let ball = box3d::Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
-            let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &ball)
+            let _ = #alloc box3d::create_sphere_shape(body, &shape, &ball)
         }
         Wheel.Drum => {
             // its ring is in the plane of up and `way`, its axis across `way`; a vertex is at the bottom to begin with
@@ -244,7 +244,7 @@ fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
                 set points[(2 * i) + 1] = rim + axis
             }
             let hull = (#alloc #unsafe box3d::create_hull(&points[0], i32(2 * DRUM_SIDES), i32(2 * DRUM_SIDES))) orelse panic("Box3D built no hull for the drum")
-            let _ = #alloc #unsafe box3d::create_hull_shape(body, &shape, hull)
+            let _ = #alloc box3d::create_hull_shape(body, &shape, hull)
             #unsafe box3d::destroy_hull(hull)
         }
     }
