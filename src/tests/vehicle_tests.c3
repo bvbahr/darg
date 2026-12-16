@@ -298,6 +298,20 @@ fn void load_shares_are_refused_unless_they_are_sound() @test
 		float nothing = 0.0f;
 		refuses_shares("a centre that is no number", &cart, { 0.0, 0.0, nothing / nothing }, 0.02, "need a finite centre");
 		refuses_shares("a least share of the whole weight", &cart, { 0.0, 0.0, 0.0 }, 1.0, "need a finite centre");
+		// A centre so far off that cancellation erases every weight: the shares have nothing to be a fraction of.
+		float[<3>][2] diagonal = { { -1, 0, -1 }, { 1, 0, 1 } };
+		refuses_shares("a centre that cancels every weight", &diagonal, { 1e20, 0.0, -1e20 }, 0.0, "do not add up to a weight");
+
+		// Six equal shares of 1/6 are floats whose double sum strays from 1 by 3e-8: accepted, as it is the floats that are held.
+		float[<3>][6] six = { { -1, 0, 1 }, { 0, 0, 1 }, { 1, 0, 1 }, { -1, 0, -1 }, { 0, 0, -1 }, { 1, 0, -1 } };
+		vehicle::Vehicle six_wheeled = wheels_at(&six);
+		List{float} sixths;
+		content::Refusal six_refusal;
+		assert(six_wheeled.static_load_shares(tmem, { 0.0, 0.0, 0.0 }, 0.0, &sixths, &six_refusal), "six wheels: %s", six_refusal.message());
+		assert(sixths.len() == 6, "six wheels give %d shares", sixths.len());
+		double sixths_sum;
+		foreach (share : sixths) sixths_sum += (double)share;
+		assert(math::abs(sixths_sum - 1.0) > 1e-9 && math::abs(sixths_sum - 1.0) < 1e-6, "the six floats sum to %.10f", sixths_sum);
 
 		// The same wheels with a centre anywhere finite give shares that are each within 0 to 1 and sum to 1.
 		vehicle::Vehicle car = wheels_at(&cart);

@@ -50,8 +50,9 @@ const float EXTENT_MOST = 100000.0f;
 // How far apart, in metres, a vehicle's wheels must stand along x and along z for the load shares' lever rule: a wheelbase
 // or track under a tenth of a metre is no vehicle's, and a spread that small is mostly rounding in float.
 const double LEAST_SPAN = 0.1;
-// How far the load shares may sum from 1 once normalised: a double's rounding over a handful of wheels, with room to spare.
-const double SHARE_SUM_TOLERANCE = 0.000000001;
+// How far the load shares, as the floats handed back, may sum from 1: each share rounds by up to half a float ulp of 1
+// (3e-8), so a handful of wheels stray by some 1e-7 and a thousandth of that is the room left to spare.
+const double SHARE_SUM_TOLERANCE = 0.000001;
 // How much of a support cycle a refusal spells out: the refusal's message is of a fixed length.
 const usz CYCLE_SHOWN = 160;
 
@@ -320,7 +321,7 @@ fn bool Vehicle.static_load_shares(&self, Allocator allocator, float[<3>] centre
 			(void)refusal.refuse("a wheel's load share must be finite and within 0 to 1, got %g", *weight);
 			return false;
 		}
-		sum += *weight;
+		sum += (double)(float)*weight;
 	}
 	if (!(math::abs(sum - 1.0) < SHARE_SUM_TOLERANCE))
 	{
