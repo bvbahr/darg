@@ -41,6 +41,13 @@ use box3d
 #link("probe_size_mass_data")             extern fn probe_size_mass_data            ()                          -> usize
 #link("probe_size_sphere")                extern fn probe_size_sphere               ()                          -> usize
 #link("probe_size_hull_data")             extern fn probe_size_hull_data            ()                          -> usize
+#link("probe_query_filter_size")          extern fn probe_query_filter_size         ()                          -> usize
+#link("probe_query_filter_default")       extern fn probe_query_filter_default      (out: *mut f64)             -> i32
+#link("probe_query_filter_read")          extern fn probe_query_filter_read         (value: *u8, out: *mut f64) -> i32
+#link("probe_size_shape_proxy")           extern fn probe_size_shape_proxy          ()                          -> usize
+#link("probe_size_tree_stats")            extern fn probe_size_tree_stats           ()                          -> usize
+#link("probe_size_mesh_def")              extern fn probe_size_mesh_def             ()                          -> usize
+#link("probe_mesh_def_offsets")           extern fn probe_mesh_def_offsets          (out: *mut usize)           -> i32
 
 // ---- definitions ----------------------------------------------------------------------------------------------
 
@@ -648,4 +655,128 @@ fn same_bits(a: Transform, b: Transform) -> bool {
     for i, end in first {
         assert(same_bits(end, second[i]), "body ${i} ends differently on the second run")
     }
+}
+
+// ---- queries and built hulls ---------------------------------------------------------------------------------------
+
+fn query_filter_slots(d: *mut QueryFilter) -> [4]Slot {
+    return [slot(Kind.U64, &mut d.category_bits), slot(Kind.U64, &mut d.mask_bits), slot(Kind.U64, &mut d.id), slot(Kind.Pointer, &mut d.name)]
+}
+
+fn read_query_filter(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_query_filter_read(value, mut out)
+}
+
+fn test_query_filter_matches_c() {
+    assert_size("QueryFilter", #sizeof(QueryFilter), #unsafe probe_query_filter_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_query_filter_default(&mut c[0])
+    let pristine = #unsafe default_query_filter()
+    let mut value = #unsafe default_query_filter()
+    let slots  = query_filter_slots(&mut value)
+    let before = check_defaults("QueryFilter", slots, c_count, c)
+    check_each_leaf("QueryFilter", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(QueryFilter), before, read_query_filter)
+}
+
+fn test_query_types_have_c_sizes() {
+    assert_size("ShapeProxy", #sizeof(ShapeProxy), #unsafe probe_size_shape_proxy())
+    assert_size("TreeStats", #sizeof(TreeStats), #unsafe probe_size_tree_stats())
+}
+
+// The points Box3D reports for a hull it built are the ones read at `point_offset`, which is what b3GetHullPoints
+// reads: a box hull lists its own points the same way, so the two must agree corner for corner.
+fn test_hull_points_read_where_box3d_keeps_them() {
+    let hull = (BoxHull.of_box(1.0, 2.0, 3.0)) orelse panic("the box hull was refused")
+    assert(hull.base.vertex_count == 8)
+    for i in 0..8 {
+        assert(#unsafe hull_point(&hull.base, i) == hull.box_points[i])
+    }
+}
+
+// A hull Box3D builds from points keeps each as one of its vertices, so a point that is not one is the author's.
+#alloc fn test_a_built_hull_reports_its_vertices() {
+    let wedge = [
+        vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(2.0, 0.0, 0.0), vecmath::Vec3(0.0, 2.0, 0.0),
+        vecmath::Vec3(0.0, 0.0, 2.0), vecmath::Vec3(0.25, 0.25, 0.25),
+    ]
+    let hull = #alloc #unsafe create_hull(&wedge[0], 5, 128) orelse panic("Box3D built no hull from a wedge")
+    assert(hull.vertex_count == 4)
+    assert(hull.face_count == 4)
+    for i in 0..int(hull.vertex_count) {
+        let vertex = #unsafe hull_point(hull, i)
+        assert(wedge[0] == vertex or wedge[1] == vertex or wedge[2] == vertex or wedge[3] == vertex)
+    }
+    #unsafe destroy_hull(hull)
+}
+
+#alloc fn test_points_in_one_plane_build_no_hull() {
+    let flat = [
+        vecmath::Vec3(0.0, 0.0, 0.0),
+        vecmath::Vec3(2.0, 0.0, 0.0),
+        vecmath::Vec3(0.0, 0.0, 2.0),
+        vecmath::Vec3(2.0, 0.0, 2.0),
+    ]
+    let hull = #alloc #unsafe create_hull(&flat[0], 4, 128)
+    assert(hull == none)
+}
+
+// ---- meshes ----------------------------------------------------------------------------------------------------
+
+// Where C has each field of a mesh definition, in declaration order, and how many fields that is.
+fn c_mesh_def_offsets(count: *mut i32) -> [MAX_LEAVES]usize {
+    let mut offsets = [MAX_LEAVES]usize(fill = 0)
+    set *count = #unsafe probe_mesh_def_offsets(&mut offsets[0])
+    return offsets
+}
+
+// Each field of a mesh definition sits where C has it, in declaration order: a mirror whose bools or pointers drifted
+// would hand Box3D the wrong triangle count or a wild index array.
+fn test_mesh_def_matches_c() {
+    assert_size("MeshDef", #sizeof(MeshDef), #unsafe probe_size_mesh_def())
+    let mut count: i32 = 0
+    let c   = c_mesh_def_offsets(&mut count)
+    let def = MeshDef(
+        vertices           = none,
+        stride             = 0,
+        indices            = none,
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 0,
+        triangle_count     = 0,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    let base = #cast(usize, &def)
+    let mine = [
+        #cast(usize, &def.vertices), #cast(usize, &def.stride), #cast(usize, &def.indices), #cast(usize, &def.material_indices),
+        #cast(usize, &def.weld_tolerance), #cast(usize, &def.vertex_count), #cast(usize, &def.triangle_count),
+        #cast(usize, &def.weld_vertices), #cast(usize, &def.use_median_split), #cast(usize, &def.identify_edges),
+        #cast(usize, &def.clock_wise_winding),
+    ]
+    assert(int(count) == mine.len())
+    for i, address in mine {
+        assert(address - base == c[i], "MeshDef: field ${i} is ${address - base} bytes in, ${c[i]} in C")
+    }
+}
+
+// A triangle of no area is no mesh, and Box3D says so by building none.
+#alloc fn test_a_mesh_of_one_degenerate_triangle_builds_none() {
+    let points          = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(2.0, 0.0, 0.0)]
+    let indices: [3]i32 = [0, 1, 2]
+    let def             = MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 3,
+        triangle_count     = 1,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    assert((#alloc #unsafe create_mesh(&def, none, 0)) == none)
 }

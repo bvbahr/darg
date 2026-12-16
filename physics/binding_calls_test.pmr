@@ -336,6 +336,38 @@ fn same_mass(a: MassData, b: MassData) -> bool {
     #unsafe destroy_world(world)
 }
 
+// A mesh adds no mass, so it is the density and scale bounds that are in the way, and it is taken on a static body.
+#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
+    let world   = #alloc new_world(vecmath::ZERO3)
+    let ground  = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let points  = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0)]
+    let indices = [i32(0), i32(1), i32(2)]
+    let def     = MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 3,
+        triangle_count     = 1,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    let mesh = (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+    let mut shape_def = #unsafe default_shape_def()
+    let one = vecmath::Vec3(1.0, 1.0, 1.0)
+    assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) != none, "a mesh shape was refused")
+    for bad in [f32(0.0), f32(-1.0), MAX_SHAPE_SIZE * 1.01, math32::NAN, math32::INF] {
+        assert((#alloc create_mesh_shape(ground, &shape_def, mesh, vecmath::Vec3(1.0, bad, 1.0))) == none, "a mesh scaled ${bad} was taken")
+    }
+    set shape_def.density = MAX_DENSITY * 1.01
+    assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) == none, "a mesh of too great a density was taken")
+    #unsafe destroy_mesh(mesh)
+    #unsafe destroy_world(world)
+}
+
 // ---- body velocities ------------------------------------------------------------------------------------------------
 
 #alloc fn test_body_velocities_set_and_get_and_carry_on() {

@@ -1,0 +1,89 @@
+// Small courses and world settings for the tests of what is built into a world, kept apart from the shipped
+// course so that editing it never breaks a refusal test. A fixture course is a root and one part of two materials,
+// whose elements and starts the test gives, and the settings are the shipped ones.
+import "content/course"
+import "content/world_settings"
+
+pub let STEP_HZ = 60
+
+pub let SETTINGS = """
+{
+  "gravity": [0.0, -9.81, 0.0],
+  "sub_steps": 4,
+  "workers": 1,
+  "sleep": true,
+  "continuous": true,
+  "maximum_linear_speed": 400.0,
+  "contact": { "hertz": 30.0, "damping_ratio": 10.0, "speed": 3.0 },
+  "joint": { "hertz": 60.0, "damping_ratio": 2.0 }
+}
+"""
+
+pub let ROOT = """
+{
+  "format": 1,
+  "name": "fixture",
+  "envelope": { "min": [-1.1, 0.05, -2.6], "max": [1.1, 2.0, 2.2] },
+  "camera": { "position": [0.0, 400.0, -250.0], "yaw_deg": 0.0, "pitch_deg": -60.0 },
+  "parts": ["slabs.json"]
+}
+"""
+
+// Asphalt grips fully and dirt a little over half, as two surface factors a world's friction rule can tell apart.
+pub let PART = """
+{
+  "materials": [
+    { "id": "asphalt", "friction": 1.0, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.5, 0.5, 0.5] },
+    { "id": "dirt", "friction": 0.5, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.4, 0.3, 0.2] }
+  ],
+  "elements": [ELEMENTS],
+  "markers": [],
+  "starts": [STARTS],
+  "targets": []
+}
+"""
+
+// A slab of `material` whose top is at y 0, `half_x` and `half_z` wide and long about (`x`, `z`), as an element.
+pub fn slab(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, half_x: f32, half_z: f32) -> Str {
+    return slab_at(mut allocator, id, material, x, z, half_x, half_z, 0.0)
+}
+
+// The same slab with its top at `top`.
+pub fn slab_at(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, half_x: f32, half_z: f32, top: f32) -> Str {
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"box\", \"half_extents\": [${half_x}, 0.5, ${half_z}] }, \"position\": [${x}, ${top - 0.5}, ${z}] }")
+}
+
+// A slab whose top is at y 0 and whose edge at z = `z` (it runs `length` along +z) has its top corner cut down by `bevel`
+// both ways, as a hull.
+pub fn bevelled(allocator: *mut mem::Allocator, id: Str, material: Str, z: f32, length: f32, half_x: f32, bevel: f32) -> Str {
+    let far   = z + length
+    let near  = z + bevel
+    let sides = [-half_x, half_x]
+    let mut points = Array[Str].with_cap(mut allocator, 10)
+    for x in sides {
+        mut points.extend_as(mut allocator, [[-1.0, z], [-1.0, far], [0.0, far], [0.0, near], [-bevel, z]], { corner =>
+            fmt(mut allocator, "[${x}, ${corner[0]}, ${corner[1]}]")
+        })
+    }
+    let listed = str::join(points, mut allocator, ", ")
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"hull\", \"points\": [${listed}] }, \"position\": [0.0, 0.0, 0.0] }")
+}
+
+// A start at (`x`, `y`, `z`) heading `yaw_deg`, standing still.
+pub fn start(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, yaw_deg: f32) -> Str {
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"note\": \"for a test\", \"position\": [${x}, ${y}, ${z}], \"yaw_deg\": ${yaw_deg}, \"speed\": 0.0 }")
+}
+
+// The fixture course with `elements` and `starts`, each record written out as JSON; a course needs a start.
+pub fn course_of(allocator: *mut mem::Allocator, elements: []Str, starts: []Str) -> course::Course {
+    let joined_elements = str::join(elements, mut allocator, ", ")
+    let joined_starts   = str::join(starts, mut allocator, ", ")
+    let part = PART.replace(mut allocator, "ELEMENTS", joined_elements).replace(mut allocator, "STARTS", joined_starts)
+    let root            = course::Root.parse(mut allocator, ROOT)               orelse err { panic("${err}") }
+    let one             = course::Part.parse(mut allocator, "slabs.json", part) orelse err { panic("${err}") }
+    return course::Course.assemble(mut allocator, root, [one])                  orelse err { panic("${err}") }
+}
+
+pub fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
+    return world_settings::WorldSettings.parse(mut allocator, SETTINGS) orelse err { panic("${err}") }
+}

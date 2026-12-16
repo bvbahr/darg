@@ -409,18 +409,22 @@ fn matrix_is_finite(m: Matrix3) -> bool {
     return is_finite3(m.cx) and is_finite3(m.cy) and is_finite3(m.cz)
 }
 
+// The determinant of a tensor as Box3D's b3Det takes it, in f32: the first column dotted with the cross of the others.
+fn determinant(m: Matrix3) -> f32 {
+    return vecmath::dot(m.cx, vecmath::cross(m.cy, m.cz))
+}
+
 // Whether the mass Box3D holds for a body is one the solver can use: the mass, the centre of mass, the inertia tensor and
-// the inverse inertia in the world frame that the solver turns the body with all finite, and, for a body with mass, an
-// inverse inertia that turns it. The inverse is read, not recomputed, because Box3D's own is what the solver uses, and
-// `b3InvertT` fails two ways with every entry of the tensor finite: its determinant overflows to infinity and the
-// inverse comes out all zero, a body that never turns, or the cross products it scales overflow too and it comes out NaN.
-// A tensor with a positive determinant has a positive inverse on its diagonal, so a zero there is the first way.
+// the inverse inertia in the world frame that the solver turns the body with all finite, and the determinant of the
+// tensor finite too. The inverse is read as well as the determinant worked out because `b3InvertT` takes that
+// determinant and, when it overflows with every entry of the tensor finite, scales cross products by its reciprocal: the
+// inverse comes out all zero (a body that never turns) or NaN. The determinant, not a positive inverse, is what is
+// required, as a body with its rotation locked has an inverse inertia of zero in the world and is none the worse.
 fn body_mass_is_usable(body: BodyId) -> bool {
     let mass    = #unsafe body_get_mass_data(body)
     let inverse = #unsafe body_get_world_inverse_inertia(body)
     let finite  = math32::is_finite(mass.mass) and is_finite3(mass.center) and matrix_is_finite(mass.inertia) and matrix_is_finite(inverse)
-    let turns   = (inverse.cx.x > 0.0) and (inverse.cy.y > 0.0) and (inverse.cz.z > 0.0)
-    return finite and ((mass.mass == 0.0) or turns)
+    return finite and math32::is_finite(determinant(mass.inertia))
 }
 
 // Makes the guarantee where Box3D finishes: the shape just attached to `body` stays only if the mass Box3D worked out for
@@ -447,7 +451,7 @@ fn body_mass_is_usable(body: BodyId) -> bool {
 // are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build. Those bounds are the first
 // line. The second is on the body: the shape is none, and not on the body, if the mass the body comes to with it is not
 // usable (see `keep_shape_if_mass_is_usable`), so a body that has a shape through these calls has a finite mass, centre,
-// inertia and inverse inertia, and turns if it has any mass. That holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves
+// inertia and inverse inertia, and a finite determinant of the inertia. That holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves
 // it by default: with it off Box3D has not yet worked the mass out, and `body_set_mass_data` is the caller's own.
 #alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
     if not (density_is_supported(def.density) and hull_is_supported(hull) and hull_mass_is_finite(hull, def.density)) {
@@ -529,3 +533,81 @@ fn body_mass_is_usable(body: BodyId) -> bool {
 #link("b3RevoluteJoint_GetMotorTorque")    pub extern fn revolute_joint_get_motor_torque(joint: JointId) -> f32
 #link("b3RevoluteJoint_SetMaxMotorTorque") pub extern fn revolute_joint_set_max_motor_torque(joint: JointId, torque: f32)
 #link("b3RevoluteJoint_GetMaxMotorTorque") pub extern fn revolute_joint_get_max_motor_torque(joint: JointId) -> f32
+
+// ---- queries and built hulls: what the course's world needs (src/sim/course_world) ----------------------------------
+
+pub struct QueryFilter { pub category_bits: u64, pub mask_bits: u64, pub id: u64, pub name: ?*u8 }
+pub struct ShapeProxy  { pub points: ?*vecmath::Vec3, pub count: i32, pub radius: f32 }
+pub struct TreeStats   { pub node_visits: i32, pub leaf_visits: i32 }
+
+// What a ray cast calls for each shape it meets, in any order: the shape, the point, the surface normal there, the
+// fraction along the ray, the surface's user material id, the triangle and child (meshes and compounds only) and the
+// caller's context. It returns -1 to ignore the shape, 0 to end the cast, a fraction to clip the ray there and 1 to
+// go on past it, which collects every shape the ray crosses.
+pub let CAST_CONTINUE: f32 = 1.0
+
+#link("b3DefaultQueryFilter") pub extern fn default_query_filter() -> QueryFilter
+#link("b3World_CastRay")      pub extern fn world_cast_ray      (world: WorldId, origin: vecmath::Vec3, translation: vecmath::Vec3, filter: QueryFilter, callback: *#unsafe fn(ShapeId, vecmath::Vec3, vecmath::Vec3, f32, u64, i32, i32, *mut u8) -> f32, context: *mut u8) -> TreeStats
+#link("b3World_OverlapShape") pub extern fn world_overlap_shape (world: WorldId, origin: vecmath::Vec3, proxy: *ShapeProxy, filter: QueryFilter, callback: *#unsafe fn(ShapeId, *mut u8) -> bool, context: *mut u8) -> TreeStats
+
+// A convex hull of `points`, built by Box3D, or none when it cannot (the points are in one plane, or the hull
+// would pass `max_vertex_count` or the limits on faces and edges). `destroy_hull` frees it once the shapes made from
+// it exist: Box3D copies a hull into each shape.
+#link("b3CreateHull") pub #alloc extern fn create_hull(points: *vecmath::Vec3, count: i32, max_vertex_count: i32) -> ?*HullData
+
+// Where Box3D's own log lines go: its default prints them to standard output, from wherever it is called,
+// so the program installs its own writer once. `callback` gets the C string of one line, with no context.
+#link("b3SetLogFcn") pub extern fn set_log_function(callback: *#unsafe fn(*u8))
+
+// The vertex `index` of a hull, from 0 up to its `vertex_count`: Box3D's inline b3GetHullPoints, whose points sit
+// `point_offset` bytes from the hull.
+pub #unsafe fn hull_point(hull: *HullData, index: int) -> vecmath::Vec3 {
+    let at = #cast(usize, hull) + usize(hull.point_offset) + usize(index * #sizeof(vecmath::Vec3))
+    return *#cast(*vecmath::Vec3, at)
+}
+
+// ---- triangle meshes: static terrain of triangles, each with its own surface (spike, src/sim/mesh_slabs) ----------------
+
+// What a mesh is built from: vertices and, 3 to a triangle, indices into them, wound counter-clockwise seen from the
+// side a body rests on unless `clock_wise_winding`. `material_indices` gives each triangle an index into the
+// `materials` of the ShapeDef a shape of the mesh is made with. `identify_edges` has Box3D find the edges two
+// triangles share and flag the flat ones, which a hull's contact with a triangle's flat edge already claimed by a
+// neighbour's face contact skips. (Sphere contacts take another path in mesh_contact.c: they drop a contact with an
+// edge or vertex that a neighbour's face contact claimed, with no flags.) The arrays are read while the mesh is built
+// and not kept.
+pub struct MeshDef {
+    pub vertices:           ?*vecmath::Vec3,
+    pub stride:             usize,   // between vertices, in bytes: 0 for contiguous
+    pub indices:            ?*i32,
+    pub material_indices:   ?*u8,
+    pub weld_tolerance:     f32,
+    pub vertex_count:       i32,
+    pub triangle_count:     i32,
+    pub weld_vertices:      bool,
+    pub use_median_split:   bool,
+    pub identify_edges:     bool,
+    pub clock_wise_winding: bool,
+}
+
+// A built mesh: the head of Box3D's b3MeshData, whose tree, vertices and triangles hang off its end. Only ever held by
+// pointer, and given to `create_mesh_shape`.
+pub struct MeshData { pub version: u64 }
+
+// A mesh built from `def`, or none when it cannot be (no triangles, or all of them degenerate). `degenerate` and its
+// capacity name where to write the indices of the degenerate triangles skipped, if any.
+#link("b3CreateMesh")      pub #alloc extern fn create_mesh(def: *MeshDef, degenerate: ?*mut i32, degenerate_capacity: i32) -> ?*MeshData
+#link("b3DestroyMesh")     pub extern fn destroy_mesh(mesh: *MeshData)
+#link("b3CreateMeshShape") #alloc extern fn raw_create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId
+
+// A mesh shape on `body`, none when the density or any scale is outside the bounds of the other shapes or when Box3D
+// refuses it. A mesh takes no part in a body's mass (`b3ComputeShapeMass` gives zero for it, whatever the body's type), so
+// it cannot make the mass unusable by itself; the body is still checked, as for the other shapes, so the guarantee of
+// `create_hull_shape` is one for every shape call.
+#alloc pub fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ?ShapeId {
+    let sized = is_supported_size(scale.x) and is_supported_size(scale.y) and is_supported_size(scale.z)
+    if not (sized and density_is_supported(def.density)) {
+        return none
+    }
+    let shape = #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale)
+    return #alloc keep_shape_if_mass_is_usable(body, shape)
+}

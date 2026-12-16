@@ -1,0 +1,119 @@
+// Asking a physics world what is where: the shapes under a point, found by a ray that goes on past every one it
+// meets, and the shapes a box of space overlaps. Box3D calls back once for each shape found, in any order, so the
+// answers are gathered into a fixed table the callback fills, and sorted when the query returns.
+import "std/vecmath"
+import "../../physics/box3d"
+
+// The most shapes one query keeps. A query that finds more says so (`found`), so no one reads a cut-off table as
+// the whole answer.
+pub let FOUND_MOST = 16
+
+// Where a ray goes down from, and how far: above any element of the course, to below any of its floors.
+let SKY   = 50.0
+let DEPTH = 100.0
+
+// One shape a downward ray crossed.
+pub struct Hit {
+    pub shape:    box3d::ShapeId,
+    pub point:    vecmath::Vec3,
+    pub normal:   vecmath::Vec3,
+    pub material: u64,   // the user material id the shape was made with
+}
+
+// The shapes under a point, the highest first.
+pub struct Hits {
+    pub items: [FOUND_MOST]Hit,
+    pub found: int,   // every shape the ray crossed, which is more than `items` holds when it is over FOUND_MOST
+}
+
+// The shapes a query volume overlaps.
+pub struct Overlaps {
+    pub shapes: [FOUND_MOST]box3d::ShapeId,
+    pub found:  int,
+}
+
+// What an unfilled slot holds.
+let NO_SHAPE = box3d::ShapeId(index1 = 0, world0 = 0, generation = 0)
+
+pub fn Hits.empty() -> Hits {
+    let unfilled = Hit(shape = NO_SHAPE, point = vecmath::ZERO3, normal = vecmath::ZERO3, material = 0)
+    return Hits(items = [FOUND_MOST]Hit(fill = unfilled), found = 0)
+}
+
+pub fn Overlaps.empty() -> Overlaps {
+    return Overlaps(shapes = [FOUND_MOST]box3d::ShapeId(fill = NO_SHAPE), found = 0)
+}
+
+// How many shapes are kept of the `found`.
+pub fn kept(hits: *Hits) -> int {
+    return min(hits.found, FOUND_MOST)
+}
+
+pub fn kept(overlaps: *Overlaps) -> int {
+    return min(overlaps.found, FOUND_MOST)
+}
+
+pub fn same_shape(a: box3d::ShapeId, b: box3d::ShapeId) -> bool {
+    return a.index1 == b.index1 and a.world0 == b.world0 and a.generation == b.generation
+}
+
+// Every shape the vertical line through (`x`, `z`) crosses, from the sky down, the highest first.
+pub fn cast_down(world: box3d::WorldId, x: f32, z: f32) -> Hits {
+    let mut hits = Hits.empty()
+    let _ = #unsafe box3d::world_cast_ray(
+        world,
+        vecmath::Vec3(x, SKY, z),
+        vecmath::Vec3(0.0, -DEPTH, 0.0),
+        #unsafe box3d::default_query_filter(),
+        collect_hit,
+        mut #cast(*mut u8, &mut hits),
+    )
+    sort_highest_first(&mut hits)
+    return hits
+}
+
+// Every shape that overlaps the convex hull of `points`, placed at `origin`.
+pub fn overlap_hull(world: box3d::WorldId, origin: vecmath::Vec3, points: []vecmath::Vec3) -> Overlaps {
+    let mut overlaps = Overlaps.empty()
+    let proxy = box3d::ShapeProxy(points = &points[0], count = i32(points.len()), radius = 0.0)
+    let _ = #unsafe box3d::world_overlap_shape(
+        world,
+        origin,
+        &proxy,
+        #unsafe box3d::default_query_filter(),
+        collect_overlap,
+        mut #cast(*mut u8, &mut overlaps),
+    )
+    return overlaps
+}
+
+fn collect_hit(shape: box3d::ShapeId, point: vecmath::Vec3, normal: vecmath::Vec3, fraction: f32, material: u64, triangle: i32, child: i32, context: *mut u8) -> f32 {
+    let mut hits = #cast(*mut Hits, context)
+    if hits.found < FOUND_MOST {
+        set hits.items[hits.found] = Hit(shape = shape, point = point, normal = normal, material = material)
+    }
+    set hits.found += 1
+    return box3d::CAST_CONTINUE
+}
+
+fn collect_overlap(shape: box3d::ShapeId, context: *mut u8) -> bool {
+    let mut overlaps = #cast(*mut Overlaps, context)
+    if overlaps.found < FOUND_MOST {
+        set overlaps.shapes[overlaps.found] = shape
+    }
+    set overlaps.found += 1
+    return true
+}
+
+// Insertion sort: a handful of hits, and no allocation in a query.
+fn sort_highest_first(hits: *mut Hits) {
+    for i in 1..hits.kept() {
+        let mut j = i
+        while j > 0 and hits.items[j].point.y > hits.items[j - 1].point.y {
+            let lower             = hits.items[j - 1]
+            set hits.items[j - 1] = hits.items[j]
+            set hits.items[j]     = lower
+            set j -= 1
+        }
+    }
+}

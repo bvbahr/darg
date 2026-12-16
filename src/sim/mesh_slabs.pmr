@@ -1,0 +1,86 @@
+// Slabs of a course's ground as one static triangle mesh, for the tests that ask whether a mesh carries a wheel over
+// the seam between two slabs better than separate boxes do. Each quad is the top face of a slab at y 0, cut in two
+// triangles that carry the quad's surface, so one body holds every slab and Box3D sees the triangles the slabs share.
+// Test support: the course itself is built from boxes and hulls (sim/course_build).
+import "std/vecmath"
+import "sim/course_world"
+import "sim/physics_world"
+import "../../physics/box3d"
+
+// The most quads and surfaces a mesh built here holds.
+let QUADS_MOST    = 8
+let SURFACES_MOST = 4
+
+// A rectangle of ground between two corners (x, z), of the surface `surface`: an index into the frictions the mesh is
+// made with.
+pub struct Quad {
+    pub min:     [2]f32,
+    pub max:     [2]f32,
+    pub surface: u8,
+}
+
+// What Box3D is asked to do with the triangles: weld the corners the quads share, find the edges the triangles share
+// and flag the flat ones, and make speculative contacts with them (documented to affect hull against triangle only).
+pub struct Options {
+    pub weld_vertices:       bool,
+    pub identify_edges:      bool,
+    pub speculative_contact: bool,
+}
+
+// Welded and with the edges found: what a mesh of terrain is meant to be built with.
+pub let SEAMLESS = Options(weld_vertices = true, identify_edges = true, speculative_contact = false)
+
+// A static body of `quads` in the world, whose surface `i` has `frictions[i]`. The mesh is returned for the caller to
+// destroy once the world is gone: the shape keeps it, it does not copy it.
+pub #alloc fn add(world: *mut course_world::CourseWorld, quads: []Quad, frictions: []f32, options: Options) -> *box3d::MeshData {
+    assert(quads.len() <= QUADS_MOST)
+    assert(frictions.len() <= SURFACES_MOST)
+    let mut points   = [32]vecmath::Vec3(fill = vecmath::ZERO3)
+    let mut indices  = [48]i32(fill = 0)
+    let mut surfaces = [16]u8(fill = 0)
+    for i, quad in quads {
+        let first             = i * 4
+        set points[first]     = vecmath::Vec3(quad.min[0], 0.0, quad.min[1])
+        set points[first + 1] = vecmath::Vec3(quad.min[0], 0.0, quad.max[1])
+        set points[first + 2] = vecmath::Vec3(quad.max[0], 0.0, quad.min[1])
+        set points[first + 3] = vecmath::Vec3(quad.max[0], 0.0, quad.max[1])
+        // both triangles wound counter-clockwise seen from above
+        let corners = [first, first + 1, first + 2, first + 2, first + 1, first + 3]
+        for k, corner in corners {
+            set indices[(i * 6) + k] = i32(corner)
+        }
+        set surfaces[i * 2]       = quad.surface
+        set surfaces[(i * 2) + 1] = quad.surface
+    }
+    let def = box3d::MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = &surfaces[0],
+        weld_tolerance     = 0.001,
+        vertex_count       = i32(quads.len() * 4),
+        triangle_count     = i32(quads.len() * 2),
+        weld_vertices      = options.weld_vertices,
+        use_median_split   = false,
+        identify_edges     = options.identify_edges,
+        clock_wise_winding = false,
+    )
+    let mesh  = (#alloc #unsafe box3d::create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh from the slabs")
+    let grips = {
+        let mut surfaces = [4]box3d::SurfaceMaterial(fill = physics_world::shape_def(1.0).base_material)
+        for i, friction in frictions {
+            set surfaces[i].friction         = friction
+            set surfaces[i].user_material_id = u64(i)
+        }
+        surfaces
+    }
+    let mut body = #unsafe box3d::default_body_def()
+    set body.body_type = box3d::BODY_STATIC
+    let id             = #alloc #unsafe box3d::create_body(world.physics.id, &body)
+    let mut shape = physics_world::shape_def(1.0)
+    set shape.materials                  = &grips[0]
+    set shape.material_count             = i32(frictions.len())
+    set shape.enable_speculative_contact = options.speculative_contact
+    let _ = #alloc box3d::create_mesh_shape(id, &shape, mesh, vecmath::Vec3(1.0, 1.0, 1.0))
+    return mesh
+}
