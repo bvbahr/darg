@@ -1,0 +1,404 @@
+// The 4x4 as W's car, every figure from the one source that states it (D-VRTCDD5O35MVZPRB): the chassis and the road
+// wheels from S2's assembly, the driving values from the typed vehicle, what skelly keeps only in code from the vehicle
+// tuning, and the steering joint from the tuning. Nothing is written twice, so a bump of the skelly pin changes the car
+// and not a copy of it.
+//
+// The assembly's road wheels are joined to the typed vehicle's by fitting id, never by their place in either list, and put
+// on a corner by their axle and side: the one steered axle is the front, and a hub at +x is on the left (sim/frame). The
+// stowed spare is not a road wheel and never reaches the rig.
+//
+// Two lengths are kept apart here. The placement offset is how far skelly's frame stands above level ground: its hubs are at
+// their sites, and a site's height is not the tyre's radius, so the frame's origin is the difference above the ground. The
+// static sag is how far the spring is compressed under its share of the weight (sim/suspension). The anchor of a corner
+// is its site less the sag up the suspension, so that each hub rests at its site.
+import "std/vecmath"
+import "content/assembly"
+import "content/car_spec"
+import "content/materials"
+import "content/tuning"
+import "content/vehicle"
+import "content/vehicle_tuning"
+import "sim/body_pose"
+import "sim/car"
+import "sim/frame"
+import "sim/pose"
+import "sim/suspension"
+import "sim/wheel"
+
+// A road wheel two bodies exist for: the typed vehicle has one of the fitting and the assembly made none.
+pub error NoBody { fitting: Str }
+
+// The assembly made a road wheel body of a fitting the typed vehicle has no wheel for.
+pub error NoWheel { fitting: Str }
+
+// Two wheels on one corner of the car.
+pub error SharedCorner { first: Str, second: Str }
+
+// A wheel on the car's midline, which has no side.
+pub error OnMidline { fitting: Str }
+
+// Of the axles with wheels, `steered` are steered, and the front is the one that is.
+pub error NotOneSteered { steered: int }
+
+// The wheels are not on two axles.
+pub error NotTwoAxles { axles: int }
+
+// An axle that has other than two wheels.
+pub error NotTwoWheels { axle: Str, wheels: int }
+
+// A wheel that differs from the one it must agree with in a figure the car states once.
+pub error Uneven { fitting: Str, with: Str, what: Str }
+
+// The gear the reference drive works in is not one the gearbox has.
+pub error NoGear { gear: int, gears: int }
+
+// A wheel that the engine's constant torque would not reach as the others'.
+pub error UnevenDrive { fitting: Str }
+
+pub error Refused = NoBody | NoWheel | SharedCorner | OnMidline | NotOneSteered | NotTwoAxles | NotTwoWheels | Uneven | NoGear | UnevenDrive
+
+pub #impl(core::fmt) fn format(err: NoBody, w: *mut string::Writer) {
+    write(mut w, "the road wheel ${err.fitting} has no body in the assembly")
+}
+
+pub #impl(core::fmt) fn format(err: NoWheel, w: *mut string::Writer) {
+    write(mut w, "the assembly's road wheel ${err.fitting} is no wheel of the typed vehicle")
+}
+
+pub #impl(core::fmt) fn format(err: SharedCorner, w: *mut string::Writer) {
+    write(mut w, "the road wheels ${err.first} and ${err.second} are on one corner")
+}
+
+pub #impl(core::fmt) fn format(err: OnMidline, w: *mut string::Writer) {
+    write(mut w, "the road wheel ${err.fitting} is on the midline, on neither side")
+}
+
+pub #impl(core::fmt) fn format(err: NotOneSteered, w: *mut string::Writer) {
+    write(mut w, "${err.steered} of the axles with road wheels are steered, and the front is the one that is: it must be exactly one")
+}
+
+pub #impl(core::fmt) fn format(err: NotTwoAxles, w: *mut string::Writer) {
+    write(mut w, "the road wheels are on ${err.axles} axles, not two")
+}
+
+pub #impl(core::fmt) fn format(err: NotTwoWheels, w: *mut string::Writer) {
+    write(mut w, "the axle ${err.axle} has ${err.wheels} road wheels, not two")
+}
+
+pub #impl(core::fmt) fn format(err: Uneven, w: *mut string::Writer) {
+    write(mut w, "the road wheel ${err.fitting} differs from ${err.with} in its ${err.what}, which the car states once")
+}
+
+pub #impl(core::fmt) fn format(err: NoGear, w: *mut string::Writer) {
+    write(mut w, "the gearbox has ${err.gears} gears, not a gear ${err.gear}")
+}
+
+pub #impl(core::fmt) fn format(err: UnevenDrive, w: *mut string::Writer) {
+    write(mut w, "the road wheel ${err.fitting} would be driven with another torque than the front left wheel's, which the constant drive gives every wheel alike")
+}
+
+// What the rig makes: the car W's seam builds, and which fitting of the vehicle is the wheel at each place.
+pub struct Rig {
+    pub vehicle:  car::Vehicle,
+    pub fittings: [car::WHEELS]Str,   // in the order of suspension::PLACES
+}
+
+// A road wheel as the rig reads it: the typed vehicle's wheel and the assembly's body of it.
+struct Seat {
+    wheel: vehicle::Wheel,
+    body:  assembly::RoadWheel,
+}
+
+// A wheel's hub is this close to the midline, in metres, before it is on it: a site is written to a millimetre.
+let MIDLINE: f32 = 0.001
+
+// How far two wheels' figures may differ, in metres or kilograms, and be one: what the exporter's decimal text rounds to.
+let LIKE: f32 = 0.0001
+
+// How far two torques may differ, as a share of the larger, and be one.
+let LIKE_TORQUE: f32 = 0.001
+
+// What skelly's lock means: the angle of the bicycle's wheel on the car's centreline (skelly's `MAX_STEER_RADIANS`).
+let LOCK_AT = car_spec::LockAt.Centreline
+
+// The wheels of an axle.
+let WHEELS_PER_AXLE = 2
+
+// The axles of a car.
+let AXLES = 2
+
+// The car of the typed vehicle `typed` and its `assembly`, driving on `tuned` and steering on `joint`; `source` says what the
+// vehicle was read from (the pin of skelly), for the citation of each group of the spec.
+pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, assembled: *assembly::Assembly, tuned: *vehicle_tuning::VehicleTuning, joint: tuning::Steering, source: Str) -> Rig | Refused {
+    let seats  = seats_of(mut allocator, typed, assembled) orelse return
+    let places = corners_of(mut allocator, typed, seats)   orelse return
+    let hubs   = [places[0].wheel.at, places[1].wheel.at, places[2].wheel.at, places[3].wheel.at]
+    check_alike(places) orelse return
+    let shares   = load_shares(hubs, assembled.chassis.centre, tuned.load_shares.minimum)
+    let torque   = reference_torques(typed, places, tuned.reference_drive.gear, low_range = false)         orelse return
+    let traction = reference_torques(typed, places, tuned.reference_drive.traction_gear, low_range = true) orelse return
+    let spec     = car_spec::CarSpec(
+        chassis = car_spec::Chassis(
+            mass_kg  = assembled.chassis.mass_kg,
+            centre   = assembled.chassis.centre,
+            inertia  = assembled.chassis.inertia,
+            friction = tuned.chassis.friction,
+            cites    = fmt(mut allocator, "${source}: the 71 fittings less the road wheels and the stowed spare as kit, by S2's assembly; ${tuned.chassis.cites}"),
+        ),
+        tyre  = tyre_of(mut allocator, typed, places[0], tuned, source),
+        axles = axles_of(mut allocator, typed, places, source),
+        ride  = car_spec::Ride(
+            body_hertz    = tuned.suspension.frequency_hz,
+            damping_ratio = tuned.suspension.damping_ratio,
+            droop         = typed.axles[places[0].wheel.axle].articulation_metres * 0.5,
+            bump          = typed.axles[places[0].wheel.axle].articulation_metres * 0.5,
+            cites         = fmt(mut allocator, "${tuned.suspension.cites}; ${source}: the axle's articulation as half each way from static"),
+        ),
+        steering = car_spec::Steering(
+            hertz         = joint.hertz,
+            damping_ratio = joint.damping_ratio,
+            max_torque    = joint.max_torque,
+            limit_radians = joint.limit_radians,
+            lock_radians  = tuned.steering.lock_radians,
+            lock_at       = LOCK_AT,
+            cites         = fmt(mut allocator, "${tuned.steering.cites}, the angle of the bicycle's wheel; the joint's spring, torque and stop are darg's own tuning.json"),
+        ),
+        drive = car_spec::Drive(
+            torque_per_wheel          = torque,
+            traction_torque_per_wheel = traction,
+            target_speed              = tuned.reference_drive.target_speed,
+            cites                     = fmt(mut allocator, "${source}: the engine's peak torque through the gearbox, the final drive and the transfer case's split; ${tuned.reference_drive.cites}"),
+        ),
+    )
+    let mounts = [
+        mount_of(places[0], shares[0]),
+        mount_of(places[1], shares[1]),
+        mount_of(places[2], shares[2]),
+        mount_of(places[3], shares[3]),
+    ]
+    return Rig(
+        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere),
+        fittings = [places[0].wheel.fitting, places[1].wheel.fitting, places[2].wheel.fitting, places[3].wheel.fitting],
+    )
+}
+
+// Each typed wheel with the assembly's body of the same fitting, in the typed vehicle's order, and no body left over.
+fn seats_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, assembled: *assembly::Assembly) -> Array[Seat] | Refused {
+    let mut seats = Array[Seat].with_cap(mut allocator, typed.wheels.len())
+    for wheel in typed.wheels {
+        let at = assembled.wheels.index_of_where({ body =>
+            body.fitting == wheel.fitting
+        }) orelse return NoBody(fitting = wheel.fitting)
+        mut seats.push(mut allocator, Seat(wheel = wheel, body = assembled.wheels[at]))
+    }
+    for body in assembled.wheels {
+        if not typed.wheels.contains_where({ wheel => wheel.fitting == body.fitting }) {
+            return NoWheel(fitting = body.fitting)
+        }
+    }
+    return seats
+}
+
+// The seats on their corners, in the order of suspension::PLACES.
+fn corners_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, seats: Array[Seat]) -> [car::WHEELS]Seat | Refused {
+    let axles = axles_with_wheels(mut allocator, seats)
+    if axles.len() != AXLES {
+        return NotTwoAxles(axles = axles.len())
+    }
+    for axle in axles {
+        let count = seats.count_where({ seat => seat.wheel.axle == axle })
+        if count != WHEELS_PER_AXLE {
+            return NotTwoWheels(axle = typed.axles[axle].fitting, wheels = count)
+        }
+    }
+    let front = steered_axle(mut allocator, typed, axles) orelse return
+    let mut found = [car::WHEELS]?Seat(fill = none)
+    for seat in seats {
+        if abs(seat.wheel.at.x) < MIDLINE {
+            return OnMidline(fitting = seat.wheel.fitting)
+        }
+        let place = place_of(seat.wheel.axle == front, seat.wheel.at.x > 0.0)
+        if let taken = found[int(place)] {
+            return SharedCorner(first = taken.wheel.fitting, second = seat.wheel.fitting)
+        }
+        set found[int(place)] = some(seat)
+    }
+    return [found[0] orelse panic("two wheels an axle fill every corner"), found[1] orelse panic("two wheels an axle fill every corner"), found[2] orelse panic("two wheels an axle fill every corner"), found[3] orelse panic("two wheels an axle fill every corner")]
+}
+
+// The indices of the axles that have wheels, each once.
+fn axles_with_wheels(allocator: *mut mem::Allocator, seats: Array[Seat]) -> Array[int] {
+    let mut axles = Array[int].with_cap(mut allocator, seats.len())
+    for seat in seats {
+        if not axles.contains(seat.wheel.axle) {
+            mut axles.push(mut allocator, seat.wheel.axle)
+        }
+    }
+    return axles
+}
+
+// The index of the one steered axle among `axles`.
+fn steered_axle(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, axles: Array[int]) -> int | Refused {
+    let mut steered = Array[int].with_cap(mut allocator, axles.len())
+    for axle in axles {
+        if typed.axles[axle].steered {
+            mut steered.push(mut allocator, axle)
+        }
+    }
+    if steered.len() != 1 {
+        return NotOneSteered(steered = steered.len())
+    }
+    return steered[0]
+}
+
+fn place_of(front: bool, left: bool) -> suspension::Place {
+    return if front {
+        if left then suspension::Place.FrontLeft else suspension::Place.FrontRight
+    } else {
+        if left then suspension::Place.RearLeft else suspension::Place.RearRight
+    }
+}
+
+// That the four wheels are the one wheel on two axles: what the spec states once is the same for each, and the two of an
+// axle are as far ahead and as far apart as each other. The first place's wheel is what the others are held against.
+fn check_alike(places: [car::WHEELS]Seat) -> Nothing | Refused {
+    let first = places[0]
+    for i in 1..car::WHEELS {
+        let seat = places[i]
+        let with = first.wheel.fitting
+        if abs(abs(seat.wheel.at.x) - abs(first.wheel.at.x)) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = with, what = "distance from the midline")
+        }
+        if abs(seat.wheel.at.y - first.wheel.at.y) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = with, what = "hub height")
+        }
+        if abs(seat.body.radius - first.body.radius) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = with, what = "radius")
+        }
+        if abs(seat.body.width - first.body.width) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = with, what = "width")
+        }
+        if abs(seat.body.body.mass_kg - first.body.body.mass_kg) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = with, what = "mass")
+        }
+    }
+    for place in [suspension::Place.FrontRight, suspension::Place.RearRight] {
+        let mate = places[int(place) - 1]
+        let seat = places[int(place)]
+        if abs(seat.wheel.at.z - mate.wheel.at.z) > LIKE {
+            return Uneven(fitting = seat.wheel.fitting, with = mate.wheel.fitting, what = "axle's place along the car")
+        }
+    }
+}
+
+// skelly's lever rule (`staticLoadShares`, vehicleWeight.ts): each wheel's share of the weight is a quarter, tilted along each
+// ground axis until the shares balance on `centre`, so that a spring is as stiff as the load it carries; none is less than
+// `minimum`, and the shares add up to one.
+fn load_shares(hubs: [car::WHEELS]vecmath::Vec3, centre: vecmath::Vec3, minimum: f32) -> [car::WHEELS]f32 {
+    let count = f32(car::WHEELS)
+    let mean  = (hubs[0] + hubs[1] + hubs[2] + hubs[3]) / count
+    let mut spread = vecmath::ZERO3
+    for hub in hubs {
+        set spread = spread + vecmath::mul(hub - mean, hub - mean)
+    }
+    let lever_x = if spread.x > 0.0 then (centre.x - mean.x) / spread.x else 0.0
+    let lever_z = if spread.z > 0.0 then (centre.z - mean.z) / spread.z else 0.0
+    let mut raw      = [car::WHEELS]f32(fill = 0.0)
+    let mut sum: f32 = 0.0
+    for i in 0..car::WHEELS {
+        set raw[i] = max(minimum, (1.0 / count) + (lever_x * (hubs[i].x - mean.x)) + (lever_z * (hubs[i].z - mean.z)))
+        set sum    = sum + raw[i]
+    }
+    return [raw[0] / sum, raw[1] / sum, raw[2] / sum, raw[3] / sum]
+}
+
+// The constant torque the engine's peak gives each wheel in gear `gear` (1 for the lowest), in the transfer case's low range or
+// its high one: through the gear and the axle's final drive, the share its transfer output has and over the wheels of its axle.
+fn reference_torques(typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, gear: int, low_range: bool) -> f32 | Refused {
+    if gear > typed.gearbox.ratios.len() {
+        return NoGear(gear = gear, gears = typed.gearbox.ratios.len())
+    }
+    let mut peak: f32 = 0.0
+    for point in typed.engine.torque_curve {
+        set peak = max(peak, point.y)
+    }
+    let range: f32          = if low_range then typed.transfer_case.low_range else 1.0
+    let at_the_gearbox: f32 = peak * typed.gearbox.ratios[gear - 1] * range
+    let first               = wheel_torque(typed, places[0], at_the_gearbox)
+    for seat in places {
+        let torque = wheel_torque(typed, seat, at_the_gearbox)
+        if abs(torque - first) > (max(torque, first) * LIKE_TORQUE) {
+            return UnevenDrive(fitting = seat.wheel.fitting)
+        }
+    }
+    return first
+}
+
+// What of `engine_torque`, at the gearbox's output, a wheel gets: its axle's final drive and the transfer output's share of it,
+// shared by the wheels of the axle; none for a wheel no output turns.
+fn wheel_torque(typed: *vehicle::Vehicle, seat: Seat, engine_torque: f32) -> f32 {
+    let axle   = typed.axles[seat.wheel.axle]
+    let output = axle.fed_by orelse return 0.0
+    let share  = if output as vehicle::Output.{
+        Front => typed.transfer_case.front_share
+        Rear  => typed.transfer_case.rear_share
+    }
+    return engine_torque * axle.final_drive * share / f32(WHEELS_PER_AXLE)
+}
+
+fn tyre_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, seat: Seat, tuned: *vehicle_tuning::VehicleTuning, source: Str) -> car_spec::Tyre {
+    return car_spec::Tyre(
+        mass_kg            = seat.body.body.mass_kg,
+        spin_inertia       = seat.body.body.inertia.x,
+        transverse_inertia = seat.body.body.inertia.y,
+        radius             = seat.body.radius,
+        width              = seat.body.width,
+        grip = materials::Tyre(lateral = typed.tyre.lateral.friction, longitudinal = typed.tyre.longitudinal.friction),
+        rolling_resistance = tuned.resistance.rolling_resistance,
+        cites              = fmt(mut allocator, "${source}: the road wheel's body from S2's assembly, a solid disc about its hub, and the tyre's grip of vehicles.json; ${tuned.resistance.cites}"),
+    )
+}
+
+fn axles_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, source: Str) -> car_spec::Axles {
+    return car_spec::Axles(
+        half_track = abs(places[0].wheel.at.x),
+        front      = axle_of(typed, places[int(suspension::Place.FrontLeft)]),
+        rear       = axle_of(typed, places[int(suspension::Place.RearLeft)]),
+        cites      = fmt(mut allocator, "${source}: the sites of the road wheels' fittings, and each axle's brake torque shared by its two wheels"),
+    )
+}
+
+fn axle_of(typed: *vehicle::Vehicle, seat: Seat) -> car_spec::Axle {
+    let axle = typed.axles[seat.wheel.axle]
+    return car_spec::Axle(
+        z              = seat.wheel.at.z,
+        pedal_brake_nm = axle.brake_newton_metres / f32(WHEELS_PER_AXLE),
+        handbrake_nm   = (axle.handbrake_newton_metres orelse 0.0) / f32(WHEELS_PER_AXLE),
+    )
+}
+
+fn mount_of(seat: Seat, share: f32) -> suspension::Mount {
+    return suspension::Mount(hub = seat.wheel.at, share = share)
+}
+
+// ---- placing the car ---------------------------------------------------------------------------------------------------------
+
+// A car launched at `ground`, which is the ground's point under the chassis' origin, turned by `yaw` (0 heads along +z) and
+// going at `speed` along its heading with every wheel rolling along: the way it starts a drive at a start of the course.
+// It returns where the five bodies stand, which the caller draws from before the first step as it does after.
+pub #alloc fn launch(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32, speed: f32) -> car::Poses {
+    return #alloc car::place(car, chassis_at(car, ground, yaw), frame::heading(yaw) * speed)
+}
+
+// A car put back at `ground` and `yaw` at rest: every body stood still and every wheel told nothing, so that what held
+// before the recovery, a throttle or a brake or a steer, does not carry on. Whatever else of a drive is held (the gearbox's
+// gear, a keyboard's steering) is held by their owners, who clear it too. The authored speed of a start is not replayed.
+pub #alloc fn recover(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32) -> car::Poses {
+    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    return #alloc car::place(car, chassis_at(car, ground, yaw), vecmath::ZERO3)
+}
+
+// The chassis' pose when the car stands on `ground` turned by `yaw`: its origin the placement offset above the ground.
+fn chassis_at(car: *car::Car, ground: vecmath::Vec3, yaw: f32) -> body_pose::BodyPose {
+    return body_pose::BodyPose.of(pose::Pose(position = ground + (frame::AXIS_UP * car::placement_offset(car)), yaw = yaw))
+}

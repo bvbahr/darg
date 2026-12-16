@@ -1,0 +1,265 @@
+import "std/vecmath"
+import "content/assembly"
+import "content/vehicle"
+import "sim/suspension"
+import "assets/classic_fixture"
+
+// The rig of the classic 4x4, derived from what skelly pins: the figures it takes from each source, and what it refuses
+// the sources for (S4 DESIGN section 1). Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+
+// The golden's share of the road wheel `fitting`, which skelly's own code gave for the chassis' centre.
+fn golden_share(golden: *classic_fixture::Golden, fitting: Str) -> f32 {
+    let at = golden.wheels.index_of_where({ wheel => wheel.id == fitting }) orelse panic("the golden has no such wheel")
+    return f32(golden.wheels[at].chassisLoadShare)
+}
+
+fn copy_wheels(allocator: *mut mem::Allocator, wheels: Array[vehicle::Wheel]) -> Array[vehicle::Wheel] {
+    return wheels.iter().map_into_array(mut allocator, { wheel => wheel })
+}
+
+fn reversed(allocator: *mut mem::Allocator, wheels: Array[vehicle::Wheel]) -> Array[vehicle::Wheel] {
+    let mut backwards = copy_wheels(mut allocator, wheels)
+    for i in 0..wheels.len() {
+        set backwards[i] = wheels[wheels.len() - 1 - i]
+    }
+    return backwards
+}
+
+fn copy_bodies(allocator: *mut mem::Allocator, bodies: Array[assembly::RoadWheel]) -> Array[assembly::RoadWheel] {
+    return bodies.iter().map_into_array(mut allocator, { body => body })
+}
+
+fn copy_axles(allocator: *mut mem::Allocator, axles: Array[vehicle::Axle]) -> Array[vehicle::Axle] {
+    return axles.iter().map_into_array(mut allocator, { axle => axle })
+}
+
+// `inputs` with the typed vehicle's wheels, the assembly's road wheels, the typed vehicle's axles or the reference gear
+// replaced.
+fn with_wheels(inputs: classic_fixture::RigInputs, wheels: Array[vehicle::Wheel]) -> classic_fixture::RigInputs {
+    let mut changed = inputs
+    set changed.typed.wheels = wheels
+    return changed
+}
+
+fn with_bodies(inputs: classic_fixture::RigInputs, bodies: Array[assembly::RoadWheel]) -> classic_fixture::RigInputs {
+    let mut changed = inputs
+    set changed.assembled.wheels = bodies
+    return changed
+}
+
+fn with_axles(inputs: classic_fixture::RigInputs, axles: Array[vehicle::Axle]) -> classic_fixture::RigInputs {
+    let mut changed = inputs
+    set changed.typed.axles = axles
+    return changed
+}
+
+fn with_gear(inputs: classic_fixture::RigInputs, gear: int) -> classic_fixture::RigInputs {
+    let mut changed = inputs
+    set changed.tuned.reference_drive.gear = gear
+    return changed
+}
+
+// What `inputs` are refused for, in words, or "" when a rig derives from them.
+fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) -> Str {
+    let _ = classic_fixture::derive(inputs, mut allocator) orelse err { return fmt(mut allocator, "${err}") }
+    return ""
+}
+
+#alloc fn test_each_corners_share_is_skellys_for_the_chassis_centre() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let golden  = classic_fixture::Golden.read(&mut allocator)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let mut sum: f32 = 0.0
+    for place in suspension::PLACES {
+        let share = made.vehicle.mounts[int(place)].share
+        let want  = golden_share(&golden, made.fittings[int(place)])
+        assert(abs(share - want) < 0.00001, "${made.fittings[int(place)]}: ${share}, skelly's ${want}")
+        set sum = sum + share
+    }
+    assert(abs(sum - 1.0) < 0.00001)
+}
+
+#alloc fn test_the_wheels_are_put_on_corners_by_axle_and_side() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    // the left is +x and the front is the steered axle, whatever the fittings are called
+    assert(made.vehicle.mounts[int(suspension::Place.FrontLeft)].hub.x > 0.7)
+    assert(made.vehicle.mounts[int(suspension::Place.FrontRight)].hub.x < -0.7)
+    assert(made.vehicle.mounts[int(suspension::Place.RearLeft)].hub.x > 0.7)
+    assert(made.vehicle.mounts[int(suspension::Place.RearRight)].hub.x < -0.7)
+    assert(made.vehicle.mounts[int(suspension::Place.FrontLeft)].hub.z > 1.3)
+    assert(made.vehicle.mounts[int(suspension::Place.RearLeft)].hub.z < -1.1)
+    assert(made.fittings[int(suspension::Place.FrontLeft)] == "front_wheel_far")
+    assert(made.fittings[int(suspension::Place.FrontRight)] == "front_wheel_near")
+}
+
+// The assembly and the typed vehicle list the wheels in an order of their own; the fitting id is what joins them.
+#alloc fn test_the_order_the_wheels_are_listed_in_changes_nothing() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let typed   = reversed(&mut allocator, inputs.typed.wheels)
+    let mut bodies = copy_bodies(&mut allocator, inputs.assembled.wheels)
+    // the typed vehicle's wheels in the opposite order, the assembly's in a shuffle of its own
+    set bodies[0] = inputs.assembled.wheels[2]
+    set bodies[1] = inputs.assembled.wheels[0]
+    set bodies[2] = inputs.assembled.wheels[3]
+    set bodies[3] = inputs.assembled.wheels[1]
+    let shuffled  = with_bodies(with_wheels(inputs, typed), bodies)
+    let again     = classic_fixture::derive(&shuffled, &mut allocator) orelse err { panic("${err}") }
+    for place in suspension::PLACES {
+        assert(again.fittings[int(place)] == made.fittings[int(place)])
+        assert(again.vehicle.mounts[int(place)].hub == made.vehicle.mounts[int(place)].hub)
+        assert(again.vehicle.mounts[int(place)].share == made.vehicle.mounts[int(place)].share)
+    }
+}
+
+#alloc fn test_the_spec_is_the_sources_figures_and_the_tuning_each_once() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let spec    = made.vehicle.spec
+    let near    = classic_fixture::near
+    assert(classic_fixture::within(spec.chassis.mass_kg, inputs.assembled.chassis.mass_kg, 0.0001))
+    assert(near(spec.chassis.friction, 0.5))
+    assert(near(spec.tyre.radius, 0.375) and near(spec.tyre.rolling_resistance, 0.015))
+    assert(near(spec.tyre.grip.lateral, 0.75) and near(spec.tyre.grip.longitudinal, 0.8))
+    assert(near(spec.axles.half_track, 0.743) and near(spec.axles.front.z, 1.34) and near(spec.axles.rear.z, -1.2))
+    // each axle's brake torque is shared by its two wheels; only the rear has a handbrake
+    assert(near(spec.axles.front.pedal_brake_nm, 900.0) and near(spec.axles.rear.pedal_brake_nm, 850.0))
+    assert(near(spec.axles.front.handbrake_nm, 0.0) and near(spec.axles.rear.handbrake_nm, 1700.0))
+    assert(near(spec.ride.body_hertz, 2.0) and near(spec.steering.hertz, 10.0) and near(spec.steering.lock_radians, 0.5))
+    // the engine's 400 N m peak through third gear (1.4) and a final drive of 3.5, over four wheels, and in the low range
+    // through first (2.9 x 2.7213)
+    assert(classic_fixture::within(spec.drive.torque_per_wheel, 490.0, 0.5))
+    assert(classic_fixture::within(spec.drive.traction_torque_per_wheel, 2762.0, 1.0))
+    assert(near(spec.drive.target_speed, 40.0))
+}
+
+#alloc fn test_the_tyre_is_the_assemblys_disc_about_its_hub() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let body    = inputs.assembled.wheels[0].body
+    assert(made.vehicle.spec.tyre.mass_kg == body.mass_kg)
+    assert(made.vehicle.spec.tyre.spin_inertia == body.inertia.x and made.vehicle.spec.tyre.transverse_inertia == body.inertia.y)
+}
+
+// ---- what it refuses -------------------------------------------------------------------------------------------------------
+
+#alloc fn test_a_road_wheel_the_assembly_made_no_body_for_is_refused_by_its_fitting() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut bodies = copy_bodies(&mut allocator, inputs.assembled.wheels)
+    let _ = mut bodies.try_resize(3)
+    let spoiled = with_bodies(inputs, bodies)
+    let want    = fmt(&mut allocator, "the road wheel ${inputs.typed.wheels[3].fitting} has no body in the assembly")
+    assert(refusal(&mut allocator, &spoiled) == want)
+}
+
+#alloc fn test_a_body_that_is_no_wheel_of_the_typed_vehicle_is_refused_by_its_fitting() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut wheels = copy_wheels(&mut allocator, inputs.typed.wheels)
+    let _ = mut wheels.try_resize(3)
+    let spoiled = with_wheels(inputs, wheels)
+    let want    = fmt(&mut allocator, "the assembly's road wheel ${inputs.assembled.wheels[3].fitting} is no wheel of the typed vehicle")
+    assert(refusal(&mut allocator, &spoiled) == want)
+}
+
+#alloc fn test_two_wheels_on_one_corner_are_refused_naming_both() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut wheels = copy_wheels(&mut allocator, inputs.typed.wheels)
+    // the second front wheel moved over to the first's side
+    set wheels[1].at = vecmath::Vec3(wheels[0].at.x, wheels[1].at.y, wheels[1].at.z)
+    let spoiled      = with_wheels(inputs, wheels)
+    let want = fmt(&mut allocator, "the road wheels ${wheels[0].fitting} and ${wheels[1].fitting} are on one corner")
+    assert(refusal(&mut allocator, &spoiled) == want)
+}
+
+#alloc fn test_a_wheel_on_the_midline_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut wheels = copy_wheels(&mut allocator, inputs.typed.wheels)
+    set wheels[2].at = vecmath::Vec3(0.0, wheels[2].at.y, wheels[2].at.z)
+    let spoiled      = with_wheels(inputs, wheels)
+    let want         = fmt(&mut allocator, "the road wheel ${wheels[2].fitting} is on the midline, on neither side")
+    assert(refusal(&mut allocator, &spoiled) == want)
+}
+
+#alloc fn test_no_steered_axle_and_two_are_each_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut axles = copy_axles(&mut allocator, inputs.typed.axles)
+    set axles[0].steered = false
+    let neither          = with_axles(inputs, axles)
+    assert(refusal(&mut allocator, &neither) == fmt(&mut allocator, "0 of the axles with road wheels are steered, and the front is the one that is: it must be exactly one"))
+    set axles[0].steered = true
+    set axles[1].steered = true
+    let both             = with_axles(inputs, axles)
+    assert(refusal(&mut allocator, &both) == fmt(&mut allocator, "2 of the axles with road wheels are steered, and the front is the one that is: it must be exactly one"))
+}
+
+#alloc fn test_wheels_on_one_axle_or_three_on_one_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut wheels = copy_wheels(&mut allocator, inputs.typed.wheels)
+    set wheels[3].axle = 0
+    set wheels[2].axle = 0
+    let one            = with_wheels(inputs, wheels)
+    assert(refusal(&mut allocator, &one) == fmt(&mut allocator, "the road wheels are on 1 axles, not two"))
+    set wheels[2].axle = 1
+    let three          = with_wheels(inputs, wheels)
+    let want           = fmt(&mut allocator, "the axle ${inputs.typed.axles[0].fitting} has 3 road wheels, not two")
+    assert(refusal(&mut allocator, &three) == want)
+}
+
+#alloc fn test_a_wheel_unlike_the_others_in_what_the_car_states_once_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let mut bodies = copy_bodies(&mut allocator, inputs.assembled.wheels)
+    // the front right wheel is held against the front left's
+    let right = bodies.index_of_where({ body =>
+        body.fitting == "front_wheel_near"
+    }) orelse panic("the front right wheel is not in the assembly")
+    set bodies[right].radius = bodies[right].radius + 0.01
+    let spoiled              = with_bodies(inputs, bodies)
+    let want = "the road wheel front_wheel_near differs from front_wheel_far in its radius, which the car states once"
+    assert(refusal(&mut allocator, &spoiled) == fmt(&mut allocator, want))
+}
+
+#alloc fn test_a_gear_the_gearbox_does_not_have_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let spoiled = with_gear(inputs, 9)
+    assert(refusal(&mut allocator, &spoiled) == fmt(&mut allocator, "the gearbox has 5 gears, not a gear 9"))
+}

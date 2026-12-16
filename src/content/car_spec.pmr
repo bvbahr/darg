@@ -3,7 +3,8 @@
 // figure, and a test that takes a spec runs unchanged on any car: the wheel joint fixture's box car, and the 4x4 once
 // S4 reads it from the assembled vehicle.
 //
-// The chassis' origin is on the ground between the axles; x is the car's left, y up and z forward, and the car is the
+// The chassis' origin is on the ground between the axles (a car whose tyres hang from the frame, the 4x4, stands its
+// origin a placement offset above it); x is the car's left, y up and z forward, and the car is the
 // same left and right, so every figure is of the left side or the whole.
 import "std/vecmath"
 import "content/materials"

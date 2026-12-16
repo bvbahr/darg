@@ -22,10 +22,33 @@ pub struct Resistance {
     pub cites:              Str,
 }
 
+// The least share of the chassis' weight a wheel's spring is sized to carry, whatever the lever rule says.
+pub struct LoadShares {
+    pub minimum: f32,
+    pub cites:   Str,
+}
+
+pub struct Chassis {
+    pub friction: f32,   // of the chassis' own shapes against the ground
+    pub cites:    Str,
+}
+
+// The constant torque the wheel fixtures drive a car with, and the gears it is worked out in: a gear of the gearbox
+// and, in the traction run, its low range. The driven game takes its torque from the drivetrain instead.
+pub struct ReferenceDrive {
+    pub gear:          int,   // of the gearbox, 1 for the lowest, in the high range
+    pub traction_gear: int,   // of the gearbox, in the low range
+    pub target_speed:  f32,   // the speed the motors are told to reach, which no wheel does, m/s
+    pub cites:         Str,
+}
+
 pub struct VehicleTuning {
-    pub steering:   Steering,
-    pub suspension: Suspension,
-    pub resistance: Resistance,
+    pub steering:        Steering,
+    pub suspension:      Suspension,
+    pub resistance:      Resistance,
+    pub load_shares:     LoadShares,
+    pub chassis:         Chassis,
+    pub reference_drive: ReferenceDrive,
 }
 
 pub let DOCUMENT = "vehicle_tuning"
@@ -53,11 +76,46 @@ pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> Vehicle
             rolling_resistance = mut resistance.float("rolling_resistance", 0.0, 1.0) orelse return,
             cites              = mut resistance.cites() orelse return,
         ),
+        load_shares     = LoadShares.read(mut allocator, &mut root) orelse return,
+        chassis         = Chassis.read(mut allocator, &mut root) orelse return,
+        reference_drive = ReferenceDrive.read(mut allocator, &mut root) orelse return,
     )
     steering.finish()   orelse return
     suspension.finish() orelse return
     resistance.finish() orelse return
     return tuning
+}
+
+fn LoadShares.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> LoadShares | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "load_shares") orelse return
+    let shares = LoadShares(
+        minimum = mut section.float("minimum", 0.0, 0.25) orelse return,
+        cites   = mut section.cites() orelse return,
+    )
+    section.finish() orelse return
+    return shares
+}
+
+fn Chassis.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> Chassis | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "chassis") orelse return
+    let chassis = Chassis(
+        friction = mut section.float("friction", 0.0, 4.0) orelse return,
+        cites    = mut section.cites() orelse return,
+    )
+    section.finish() orelse return
+    return chassis
+}
+
+fn ReferenceDrive.read(allocator: *mut mem::Allocator, root: *mut reader::Reader) -> ReferenceDrive | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "reference_drive") orelse return
+    let reference = ReferenceDrive(
+        gear          = mut section.integer("gear", 1, 20) orelse return,
+        traction_gear = mut section.integer("traction_gear", 1, 20) orelse return,
+        target_speed  = mut section.float("target_speed", 0.1, 1000.0) orelse return,
+        cites         = mut section.cites() orelse return,
+    )
+    section.finish() orelse return
+    return reference
 }
 
 // The citation of a group, which a value without one may not enter.

@@ -15,10 +15,19 @@ pub struct Input {
     pub stick_deadzone: f32,   // share of a stick's travel that reads as zero
 }
 
+// What a steered wheel's joint does about the angle it is told: darg's own, not the vehicle's.
+pub struct Steering {
+    pub hertz:         f32,   // of the joint's steering spring
+    pub damping_ratio: f32,
+    pub max_torque:    f32,   // N m: above the scrub of a flat tyre, so the wheel reaches its angle
+    pub limit_radians: f32,   // a steered wheel's stop, either way, past the lock
+}
+
 pub struct Tuning {
     pub step_hz:  int,
     pub stand_in: StandIn,
     pub input:    Input,
+    pub steering: Steering,
 }
 
 pub let DOCUMENT = "tuning"
@@ -29,6 +38,7 @@ pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reade
     let step_hz = mut root.integer("step_hz", 1, 1000)                orelse return
     let mut stand_in = mut root.section(mut allocator, "stand_in")    orelse return
     let mut input    = mut root.section(mut allocator, "input")       orelse return
+    let mut steering = mut root.section(mut allocator, "steering")    orelse return
     let tuning = Tuning(
         step_hz  = step_hz,
         stand_in = StandIn(
@@ -38,10 +48,17 @@ pub fn Tuning.parse(allocator: *mut mem::Allocator, text: Str) -> Tuning | reade
             top_speed   = mut stand_in.float("top_speed", 0.0, 200.0) orelse return,
             turn_rate   = mut stand_in.float("turn_rate", 0.0, 10.0) orelse return,
         ),
-        input = Input(stick_deadzone = mut input.float("stick_deadzone", 0.0, 0.9) orelse return),
+        input    = Input(stick_deadzone = mut input.float("stick_deadzone", 0.0, 0.9) orelse return),
+        steering = Steering(
+            hertz         = mut steering.float("hertz", 0.1, 100.0) orelse return,
+            damping_ratio = mut steering.float("damping_ratio", 0.0, 10.0) orelse return,
+            max_torque    = mut steering.float("max_torque", 0.0, 100000.0) orelse return,
+            limit_radians = mut steering.float("limit_radians", 0.0, 1.5) orelse return,
+        ),
     )
     root.finish()     orelse return
     stand_in.finish() orelse return
     input.finish()    orelse return
+    steering.finish() orelse return
     return tuning
 }

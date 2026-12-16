@@ -9,5 +9,11 @@
   },
   "input": {
     "stick_deadzone": 0.15
+  },
+  "steering": {
+    "hertz": 10.0,
+    "damping_ratio": 1.0,
+    "max_torque": 1500.0,
+    "limit_radians": 0.6981317
   }
 }
