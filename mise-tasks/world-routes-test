@@ -18,12 +18,14 @@ PERMITTED = {
     "physics/calls.c3": 'module darg::physics;\nextern fn WorldId create_world(WorldDef* def) @cname("b3CreateWorld");\n'
     'extern fn void world_set_friction_callback(WorldId world, FrictionFn callback) @cname("b3World_SetFrictionCallback");\n',
     "tests/physics_friction_tests.c3": "module darg::tests::physics_friction_tests;\nfn void controls() { physics::create_world(&def); physics::world_set_friction_callback(w, &rule); }\n",
+    "sources_tests/brake_tests.c3": "module darg::sources_tests::brake_tests;\nfn void control() { physics::world_set_friction_callback(w, null); }\n",
 }
 
 # (what it does, the file it is in, its source, what the refusal must name)
 CASES = [
     ("a raw world in an ordinary test", "tests/ordinary.c3", "module darg::tests::ordinary;\nfn void f() { WorldId w = physics::create_world(&def); }\n", "create_world"),
-    ("a raw world in the control file of the default-mixing reset (W3.4)", "tests/physics_w3_4_tests.c3", "module darg::tests::w3_4;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
+    ("a raw world in the control file of the default-mixing reset (W3.4)", "sources_tests/brake_tests.c3", "module darg::sources_tests::brake_tests;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
+    ("a replaced friction rule in another test of the sources", "sources_tests/drive_tests.c3", "module darg::sources_tests::drive_tests;\nfn void f() { physics::world_set_friction_callback(w, null); }\n", "world_set_friction_callback"),
     ("a raw world in the simulation beside the constructor", "sim/other.c3", "module darg::sim::other;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
     ("a replaced friction rule in an ordinary test", "tests/ordinary.c3", "module darg::tests::ordinary;\nfn void f() { physics::world_set_friction_callback(w, null); }\n", "world_set_friction_callback"),
     ("Box3D's world creation through a foreign declaration of a test", "tests/ordinary.c3", 'module darg::tests::ordinary;\nextern fn WorldId mine(WorldDef* def) @cname("b3CreateWorld");\n', "b3CreateWorld"),
