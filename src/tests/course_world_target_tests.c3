@@ -54,6 +54,18 @@ fn float angle_between(quaternion::Quat a, quaternion::Quat b)
 
 fn bool same_bits(frame::Vec3 a, frame::Vec3 b) => bitcast(a.x, uint) == bitcast(b.x, uint) && bitcast(a.y, uint) == bitcast(b.y, uint) && bitcast(a.z, uint) == bitcast(b.z, uint);
 
+fn bool same_turn_bits(quaternion::Quat a, quaternion::Quat b)
+{
+	for (int i = 0; i < 4; i++)
+	{
+		if (bitcast(a.v[i], uint) != bitcast(b.v[i], uint)) return false;
+	}
+	return true;
+}
+
+// Position and rotation both, to the bit.
+fn bool same_transform_bits(pose::Transform a, pose::Transform b) => same_bits(a.position, b.position) && same_turn_bits(a.rotation, b.rotation);
+
 // The fixture course with its mover's `collides` key set false, shown to have applied by the test that uses it.
 fn fixtures::CourseTexts without_contact()
 {
@@ -118,21 +130,23 @@ fn void the_recorded_poses_are_the_bodies() @test
 	defer scene.close();
 	sim::Sim* sim = &scene.sim;
 	pose::Pose* recorded = &sim.course.targets[0].pose;
-	assert(angle_between(
-		recorded.previous.rotation,
-		recorded.current.rotation
-	) == 0.0f && same_bits(recorded.previous.position, recorded.current.position), "before a step the previous pose is the current");
-	for (int i = 0; i < 40; i++)
+	assert(same_transform_bits(recorded.previous, recorded.current), "before a step the previous pose is the current");
+	// Through the first corner, which the path reaches at 2 s, and a second past it.
+	pose::Transform first = recorded.current;
+	float most_turned = 0.0f;
+	for (int i = 0; i < 3 * scene.tuning.step_hz; i++)
 	{
 		pose::Transform before = sim.course.targets[0].solid.transform();
 		sim.step(command::IDLE);
 		pose::Transform after = sim.course.targets[0].solid.transform();
-		assert(same_bits(recorded.previous.position, before.position), "step %d: the previous pose is not where the body was", i);
-		assert(same_bits(recorded.current.position, after.position), "step %d: the current pose is not where the body is", i);
+		assert(same_transform_bits(recorded.previous, before), "step %d: the previous pose is not where the body was", i);
+		assert(same_transform_bits(recorded.current, after), "step %d: the current pose is not where the body is", i);
+		most_turned = math::max(most_turned, angle_between(first.rotation, after.rotation));
 	}
+	assert(most_turned > 1.0f, "the body turned only %g rad, so the rotations were not tested through a turn", most_turned);
 	// The stand-in's records are the body's too.
 	pose::Transform body = sim.stand_in_solid.transform();
-	assert(same_bits(sim.body.current.position, body.position));
+	assert(same_transform_bits(sim.body.current, body));
 }
 
 fn void a_cube_in_the_way_is_struck() @test
@@ -196,8 +210,31 @@ fn void two_simulations_stepped_alike_agree_bit_for_bit() @test
 	frame::Vec3 at_a = { physics::body_get_position(cube_a).x, physics::body_get_position(cube_a).y, physics::body_get_position(cube_a).z };
 	frame::Vec3 at_b = { physics::body_get_position(cube_b).x, physics::body_get_position(cube_b).y, physics::body_get_position(cube_b).z };
 	assert(same_bits(at_a, at_b), "two runs of the same course put the struck cube in two places");
-	assert(same_bits(a.sim.course.targets[0].pose.current.position, b.sim.course.targets[0].pose.current.position));
+	assert(same_transform_bits(a.sim.course.targets[0].pose.current, b.sim.course.targets[0].pose.current));
 	assert(at_a.z > -4.0f + 1.0f, "the cube was struck, or the agreement holds nothing");
+}
+
+// A turning target replays to the bit, rotation included, through its first corner and after it.
+fn void two_simulations_of_a_turning_target_agree_bit_for_bit() @test
+{
+	Scene a;
+	a.open(fixtures::turns_course_texts());
+	defer a.close();
+	Scene b;
+	b.open(fixtures::turns_course_texts());
+	defer b.close();
+	float turned = 0.0f;
+	pose::Transform first = a.sim.course.targets[0].pose.current;
+	for (int i = 0; i < 4 * a.tuning.step_hz; i++)
+	{
+		a.sim.step(command::IDLE);
+		b.sim.step(command::IDLE);
+		pose::Pose* pa = &a.sim.course.targets[0].pose;
+		pose::Pose* pb = &b.sim.course.targets[0].pose;
+		assert(same_transform_bits(pa.current, pb.current) && same_transform_bits(pa.previous, pb.previous), "step %d: the two runs' target poses differ", i);
+		turned = math::max(turned, angle_between(first.rotation, pa.current.rotation));
+	}
+	assert(turned > 1.0f, "the target turned %g rad, so the agreement holds nothing of rotation", turned);
 }
 
 fn void a_frame_between_two_steps_is_between_their_poses() @test
@@ -218,11 +255,12 @@ fn void a_frame_between_two_steps_is_between_their_poses() @test
 // The same rotation written as a quaternion and as its negative is one rotation: a frame between turns the short way.
 fn void a_frame_between_turns_the_short_way_across_a_sign_change() @test
 {
-	// Before: 170 degrees about up. After: -170, written with the sign that makes its scalar part negative, which is the
-	// long way round by the quaternion's dot product (about 340 degrees), and the short way by 20.
+	// Before: 170 degrees about up. After: -170, as the heading writes it. The two quaternions have a negative dot product
+	// (cos 170 degrees), so a blend of them by their components goes the long way round, 340 degrees, and the short way is 20.
 	quaternion::Quat before = target::heading_rotation(math::deg_to_rad(170.0));
 	quaternion::Quat after = target::heading_rotation(math::deg_to_rad(-170.0));
-	after = { .v = { -after.v[0], -after.v[1], -after.v[2], -after.v[3] } };
+	float dot = before.v[0] * after.v[0] + before.v[1] * after.v[1] + before.v[2] * after.v[2] + before.v[3] * after.v[3];
+	assert(dot < 0.0f, "the pair has a dot product of %g, which is not the case this holds", dot);
 	pose::Pose pose = {
 		.previous = { .position = { 0.0f, 0.0f, 0.0f }, .rotation = before },
 		.current = { .position = { 0.0f, 0.0f, 0.0f }, .rotation = after },

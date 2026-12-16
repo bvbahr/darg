@@ -196,27 +196,28 @@ fn void every_drawn_hull_corner_is_the_worlds(String name, fixtures::CourseTexts
 		solid::Solid made = scene.sim.course.elements[i];
 		HullData* hull = physics::shape_get_hull(made.shape);
 		assert(hull != null, "%s: element \"%s\" has no hull", name, element.id.str());
-		physics::Vec3[] corners = physics::hull_points(hull);
+		physics::Vec3[] hull_corners = physics::hull_points(hull);
 		frame::Vec3[] points = scene.course.points_of(element.shape);
-		foreach (p : points)
-		{
-			float nearest = math::FLOAT_MAX;
-			foreach (corner : corners) nearest = math::min(nearest, (solid::vec_from_box3d(corner) - p).length());
-			assert(nearest < CORNER_TOLERANCE, "%s: a point of \"%s\" is %g from the nearest corner", name, element.id.str(), nearest);
-		}
-		foreach (corner : corners)
-		{
-			float nearest = math::FLOAT_MAX;
-			foreach (p : points) nearest = math::min(nearest, (solid::vec_from_box3d(corner) - p).length());
-			assert(nearest < CORNER_TOLERANCE, "%s: a corner of \"%s\" is %g from the nearest point", name, element.id.str(), nearest);
-		}
+		// Both sets in the world's frame, in metres: what is drawn (the authored points through the record's transform)
+		// against what collides (the hull's corners through the body's transform in the world). An angle's error shows
+		// as the distance it moves a corner, a degree of 1 m of lever being 17 mm.
 		pose::Transform at = made.transform();
-		assert((at.position - element.transform.position).length() < CORNER_TOLERANCE, "%s: \"%s\" stands elsewhere", name, element.id.str());
-		float agreement = math::abs(
-			at.rotation.v[0] * element.transform.rotation.v[0] + at.rotation.v[1] * element.transform.rotation.v[1] + at.rotation.v[2] * element.transform.rotation.v[2]
-				+ at.rotation.v[3] * element.transform.rotation.v[3]
-		);
-		assert(agreement > 1.0f - CORNER_TOLERANCE, "%s: \"%s\" is turned elsewhere", name, element.id.str());
+		frame::Vec3[] drawn = mem::talloc_array(frame::Vec3, points.len);
+		foreach (k, p : points) drawn[k] = element.transform.rotation.rotate_vec3(p) + element.transform.position;
+		frame::Vec3[] collided = mem::talloc_array(frame::Vec3, hull_corners.len);
+		foreach (k, corner : hull_corners) collided[k] = at.rotation.rotate_vec3(solid::vec_from_box3d(corner)) + at.position;
+		foreach (p : drawn)
+		{
+			float nearest = math::FLOAT_MAX;
+			foreach (corner : collided) nearest = math::min(nearest, (corner - p).length());
+			assert(nearest < CORNER_TOLERANCE, "%s: a point of \"%s\" is %g m from the nearest corner", name, element.id.str(), nearest);
+		}
+		foreach (corner : collided)
+		{
+			float nearest = math::FLOAT_MAX;
+			foreach (p : drawn) nearest = math::min(nearest, (corner - p).length());
+			assert(nearest < CORNER_TOLERANCE, "%s: a corner of \"%s\" is %g m from the nearest point", name, element.id.str(), nearest);
+		}
 		checked++;
 	}
 	assert(checked > 0, "%s: no hull was checked", name);
@@ -238,8 +239,10 @@ fn void drawn_hull_corners_are_the_worlds_on_the_shipped_course() @test
 	every_drawn_hull_corner_is_the_worlds("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
 }
 
-// Every upward-facing triangle of every paved region is a surface of the world: a ray at its middle meets the region's
-// mesh in the triangle's plane, on a triangle of the same material, whose friction is the course's record of it.
+// Every triangle of every paved region, up, down or aside, is a surface of the world: a ray along its inward normal
+// from half a metre out on its outward side meets the region's mesh at the triangle's middle, facing the way it does,
+// on a triangle of the same material whose friction is the course's record of it; or another element stands between.
+const float PROBE_STANDOFF = 0.5f;
 fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts, String start)
 {
 	Scene scene;
@@ -250,7 +253,10 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 	defer paved.free();
 	content::Refusal refusal;
 	assert(paving::pave(&scene.course, &paved, &refusal), "%s", refusal.message());
-	int probed = 0;
+	int faces_up = 0;
+	int faces_down = 0;
+	int faces_aside = 0;
+	int covered = 0;
 	int highest_material = 0;
 	foreach (r, region : paved.regions)
 	{
@@ -264,18 +270,24 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 			frame::Vec3 c = vertices[triangle.z];
 			frame::Vec3 normal = (b - a).cross(c - a);
 			float length = normal.length();
-			if (length == 0.0f || normal.y / length < 0.01f) continue;
+			if (length == 0.0f) continue;
 			normal = normal / length;
 			frame::Vec3 middle = (a + b + c) / 3.0f;
-			RayResult hit = physics::world_cast_ray_closest(scene.sim.world, { middle.x, middle.y + 0.5f, middle.z }, { 0.0f, -1.0f, 0.0f }, solid::seeing(solid::ELEMENT));
+			// From the triangle's outward side, whichever way it faces, along its normal.
+			frame::Vec3 from = middle + normal * PROBE_STANDOFF;
+			frame::Vec3 toward = normal * -(2.0f * PROBE_STANDOFF);
+			RayResult hit = physics::world_cast_ray_closest(scene.sim.world, { from.x, from.y, from.z }, { toward.x, toward.y, toward.z }, solid::seeing(solid::ELEMENT));
 			assert(hit.hit, "%s: a ray at triangle %d of region %d meets nothing", name, t, r);
+			frame::Vec3 at = { hit.point.x, hit.point.y, hit.point.z };
 			if (hit.shape_id.index1 != made.shape.index1)
 			{
-				// Covered by another element, which then is the ground there: it must be level with the triangle or above it.
-				assert(hit.point.y >= middle.y - PLANE_TOLERANCE, "%s: triangle %d of region %d is under a surface that is lower", name, t, r);
+				// Covered by another element, which then must stand between the probe and the triangle.
+				assert((at - from).length() < PROBE_STANDOFF - PLANE_TOLERANCE, "%s: triangle %d of region %d has a surface behind it that is not in front", name, t, r);
+				covered++;
 				continue;
 			}
-			assert(math::abs(hit.point.y - middle.y) < PLANE_TOLERANCE, "%s: the ray meets triangle %d of region %d at %g, not %g", name, t, r, hit.point.y, middle.y);
+			assert(math::abs((at - middle).dot(normal)) < PLANE_TOLERANCE, "%s: the ray meets triangle %d of region %d off its plane", name, t, r);
+			assert((at - middle).length() < PLANE_TOLERANCE, "%s: the ray meets triangle %d of region %d away from its middle", name, t, r);
 			frame::Vec3 hit_normal = { hit.normal.x, hit.normal.y, hit.normal.z };
 			assert(hit_normal.dot(normal) > 0.999f, "%s: triangle %d of region %d faces another way", name, t, r);
 			assert(hit.user_material_id == (ulong)materials[t], "%s: triangle %d of region %d is of material %d, the world says %d", name, t, r, materials[t], hit.user_material_id);
@@ -283,10 +295,22 @@ fn void every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts
 			assert(surface.friction == scene.course.materials[(sz)materials[t]].friction, "%s: triangle %d of region %d has friction %g", name, t, r, surface.friction);
 			assert(surface.user_material_id == (ulong)materials[t]);
 			highest_material = math::max(highest_material, (int)materials[t]);
-			probed++;
+			if (normal.y > 0.5f)
+			{
+				faces_up++;
+			}
+			else if (normal.y < -0.5f)
+			{
+				faces_down++;
+			}
+			else
+			{
+				faces_aside++;
+			}
 		}
 	}
-	assert(probed > 0, "%s: no triangle was probed", name);
+	assert(faces_up > 0 && faces_down > 0
+		&& faces_aside > 0, "%s: %d triangles up, %d down and %d aside were probed uncovered, all three kinds are wanted (%d covered)", name, faces_up, faces_down, faces_aside, covered);
 	assert(highest_material > 0, "%s: only material 0 was seen, so the material index is not held", name);
 }
 
