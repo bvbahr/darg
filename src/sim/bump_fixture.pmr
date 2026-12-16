@@ -47,24 +47,6 @@ fn coasting(vehicle: car::Vehicle) -> [car::WHEELS]wheel::WheelCommand {
 
 // ---- what the wheels bear on -------------------------------------------------------------------------------------------------
 
-fn bears_on(state: wheel::WheelState, shape: box3d::ShapeId) -> bool {
-    for index in 0..state.grounds {
-        if wheel::same_shape(state.ground[index], shape) {
-            return true
-        }
-    }
-    return false
-}
-
-fn any_wheel_on(sample: scenario_fixture::Sample, shape: box3d::ShapeId) -> bool {
-    for place in suspension::PLACES {
-        if bears_on(sample.wheels[int(place)], shape) {
-            return true
-        }
-    }
-    return false
-}
-
 // The samples from the first to the last in which a wheel bears on `shape`: the car's crossing of it. Empty if none does.
 struct Crossing {
     found: bool,
@@ -75,7 +57,7 @@ struct Crossing {
 fn Crossing.of(trace: Array[scenario_fixture::Sample], shape: box3d::ShapeId) -> Crossing {
     let mut crossing = Crossing(found = false, first = 0, last = 0)
     for index in 0..trace.len() {
-        if any_wheel_on(trace[index], shape) {
+        if scenario_fixture::any_wheel_on(trace[index], shape) {
             if not crossing.found {
                 set crossing.found = true
                 set crossing.first = index

@@ -56,3 +56,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 branched from origin/pomar-impulse (PR #32 still open; resultant not yet on pomar), cherry-picked the unit's start; bound b3Shape_SetFriction and GetFriction for W7's variant
 - 2026-12-16 W5.1 to W5.3 as headless tests (turn_fixture, lateral_fixture, theory_fixture additions, known_to_miss in scenario_fixture); W5.3 reach bound pinned as a known failure
 - 2026-12-16 W6 runs 1 to 3 as headless tests (bump_fixture); W6.3's throughout load bound pinned as known failure
+- 2026-12-16 wheel::bears_on and bears_only_on, scenario_fixture::any_wheel_on and every_wheel_only_on shared by the brake, bump and grip fixtures

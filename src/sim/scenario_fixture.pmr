@@ -520,6 +520,26 @@ pub fn last(trace: Array[Sample]) -> Sample {
     return trace[trace.len() - 1]
 }
 
+// Whether some wheel bears on `shape`, whatever else it bears on.
+pub fn any_wheel_on(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        if wheel::bears_on(sample.wheels[int(place)], shape) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether every wheel bears on `shape` and on nothing else.
+pub fn every_wheel_only_on(sample: Sample, shape: box3d::ShapeId) -> bool {
+    for place in suspension::PLACES {
+        if not wheel::bears_only_on(sample.wheels[int(place)], shape) {
+            return false
+        }
+    }
+    return true
+}
+
 fn vector_is_finite(v: vecmath::Vec3) -> bool {
     return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
 }
