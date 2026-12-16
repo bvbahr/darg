@@ -1,0 +1,14 @@
+---
+created: 2026-12-16
+---
+
+# B-ATUWHLHXZDVQNXX2 The owner drives darg on a real display with a real keyboard and gamepad
+
+## Why
+S1's window criterion was shown headless: Xvfb with Mesa, scripted commands, virtual SDL gamepads. Nothing headless presses a real key or plugs in a real pad, so the input path from hardware to command is unproven until someone drives it.
+
+## Done-when
+- The owner has run dist/darg from a release build on a real display and steered the stand-in with the keyboard and with a gamepad, plugged in before and after start
+
+## Notes
+- From slice U-AX4RWFYEIX2RPTSY (S1). Build with tools/build --release; content/controls.json names the keys and axes.
