@@ -580,8 +580,10 @@ fn millimetres(metres: f32) -> Fixed {
 //
 // What the rig constrains. The chassis point is locked against turning and is not locked sideways: before every step the
 // velocities of the chassis point and of the wheel along x are set to zero, and the chassis point's along the road to the
-// roll's speed (held), and the step's momentum change gives the ground's force. So the corner never drifts sideways and
-// never slows, and what each step takes from it is read, not what a free corner would do:
+// roll's speed (held), and the step's momentum change gives the ground's force. Only velocities are reset: within a step
+// the bodies still move, so the corner can drift sideways and change its forward speed inside it, and each step begins
+// with no sideways velocity and the roll's speed. What each step takes from the corner is read, not what a free corner
+// would do:
 //   - a steered or leaning wheel meets the sideways force it needs to hold the line, which is the lateral figure, not a
 //     car's path;
 //   - over a kerb the road speed is given back after the step, so the kerb takes no forward speed from the corner and the
@@ -593,8 +595,10 @@ fn millimetres(metres: f32) -> Fixed {
 //     window's steps, and the most manifold points touching at all (a point near but unloaded counts there only);
 //   - where they are against the wheel: the loaded points' offsets from the hub, each weighted by its normal impulse,
 //     along the heading (fore), below the hub (down) and along the axle toward the lower shoulder (axial), the mean over
-//     the loaded steps, and the axial span the loaded points took in all; read in the wheel's frame at the step's start,
-//     the frame Box3D computed the contacts in;
+//     the loaded steps, and the axial range over the window (the least and the greatest axial offset of any loaded point in
+//     any step, ground's and kerb's pooled, so not a simultaneous contact width) and the step span (the most, over the
+//     steps, that the loaded points of one step were apart along the axle); read in the wheel's frame at the step's start,
+//     the frame the manifolds' anchors were mostly computed in;
 //   - the ground's force on the corner in newtons, from the corner's change of momentum over the step less gravity's
 //     impulse (the manifolds' impulses are the last sub-step's and read zero in most steps, and their total over-reads the
 //     weight by a fifth, so they are not used): sideways (along x, the chassis free that way) and vertical, the mean
@@ -744,7 +748,8 @@ fn wheel_frame(corner: Corner) -> WheelFrame {
 }
 
 // The wheel's contacts as the last step left them, against the frame the wheel had when the step began: Box3D computes the
-// manifolds' world anchors before it solves the step, and a wheel struck by a kerb can turn a good deal within one.
+// manifolds' world anchors before it solves the step (a contact that is kept from the last step recycles its older anchors
+// and updates only their separation, so some are older), and a wheel struck by a kerb can turn a good deal within one.
 // Offsets are against the hub: a manifold point's anchor is its offset from the centre of mass of the body it is on, and the
 // wheel's centre of mass is its hub.
 fn read_contacts(corner: Corner, frame: WheelFrame) -> Reading {
@@ -837,6 +842,7 @@ struct Probe {
     axial_sum:     f32,
     axial_low:     f32,
     axial_high:    f32,
+    step_span:     f32,
     lateral_sum:   f32,
     lateral_peak:  f32,
     vertical_sum:  f32,
@@ -852,7 +858,7 @@ struct Probe {
 }
 
 fn Probe.start(hub_height: f32) -> Probe {
-    return Probe(steps = 0, unloaded = 0, loaded_steps = 0, points_sum = 0, points_peak = 0, touching_peak = 0, fore_sum = 0.0, down_sum = 0.0, axial_sum = 0.0, axial_low = math32::INF, axial_high = math32::NEG_INF, lateral_sum = 0.0, lateral_peak = 0.0, vertical_sum = 0.0, manifold_sum = 0.0, vertical_peak = 0.0, offset_sum = 0.0, swing_low = math32::INF, swing_high = math32::NEG_INF, torque_peak = 0.0, hub_start = hub_height, hub_rise_peak = 0.0, hub_rise_last = 0.0)
+    return Probe(steps = 0, unloaded = 0, loaded_steps = 0, points_sum = 0, points_peak = 0, touching_peak = 0, fore_sum = 0.0, down_sum = 0.0, axial_sum = 0.0, axial_low = math32::INF, axial_high = math32::NEG_INF, step_span = 0.0, lateral_sum = 0.0, lateral_peak = 0.0, vertical_sum = 0.0, manifold_sum = 0.0, vertical_peak = 0.0, offset_sum = 0.0, swing_low = math32::INF, swing_high = math32::NEG_INF, torque_peak = 0.0, hub_start = hub_height, hub_rise_peak = 0.0, hub_rise_last = 0.0)
 }
 
 // Adds the step just taken: its contacts, the ground's force on the corner, the steering angle's offset from its target and
@@ -872,6 +878,7 @@ fn record(probe: *mut Probe, reading: Reading, force: vecmath::Vec3, steering_of
         set probe.axial_sum    = probe.axial_sum + reading.axial
         set probe.axial_low    = min(probe.axial_low, reading.low)
         set probe.axial_high   = max(probe.axial_high, reading.high)
+        set probe.step_span    = max(probe.step_span, reading.high - reading.low)
     }
     set probe.lateral_sum   = probe.lateral_sum + force.x
     set probe.lateral_peak  = max(probe.lateral_peak, abs(force.x))
@@ -947,8 +954,8 @@ fn degrees(radians: f32) -> Fixed {
 // A println holds at most 32 values, its strings' pieces included, so a run's row is built in two halves that a println
 // joins: the contact's (where and how many points) and the load's (the forces and the wheel's heading).
 fn print_header() {
-    println("| scenario | input | wheel | m/s | loaded points mean | loaded points most | touching points most | fore mm | down mm | axial mm | axial span mm | unloaded steps | sideways N mean | sideways N most | vertical N mean | vertical N most | manifold N mean | heading offset deg | heading swing deg | steering torque N m | hub rise peak mm | hub rise last mm |")
-    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    println("| scenario | input | wheel | m/s | loaded points mean | loaded points most | touching points most | fore mm | down mm | axial mm | axial range over window mm | axial step span mm | unloaded steps | sideways N mean | sideways N most | vertical N mean | vertical N most | manifold N mean | heading offset deg | heading swing deg | steering torque N m | hub rise peak mm | hub rise last mm |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 }
 
 fn print_row(allocator: *mut mem::Allocator, shape: WheelShape, scene: Scene, probe: Probe) {
@@ -957,7 +964,8 @@ fn print_row(allocator: *mut mem::Allocator, shape: WheelShape, scene: Scene, pr
     let down    = fixed1(mean_of(probe.down_sum, probe.loaded_steps) * 1000.0)
     let axial   = fixed1(mean_of(probe.axial_sum, probe.loaded_steps) * 1000.0)
     let span    = fixed1((probe.axial_high - probe.axial_low) * 1000.0)
-    let contact = fmt(mut allocator, "| ${name_of_kind(scene.kind)} | ${input_of(scene)} | ${name_of(shape)} | ${Fixed.from(f64(scene.speed), 0)} | ${points} | ${probe.points_peak} | ${probe.touching_peak} | ${fore} | ${down} | ${axial} | ${span} | ${probe.unloaded} of ${probe.steps}")
+    let step    = fixed1(probe.step_span * 1000.0)
+    let contact = fmt(mut allocator, "| ${name_of_kind(scene.kind)} | ${input_of(scene)} | ${name_of(shape)} | ${Fixed.from(f64(scene.speed), 0)} | ${points} | ${probe.points_peak} | ${probe.touching_peak} | ${fore} | ${down} | ${axial} | ${span} | ${step} | ${probe.unloaded} of ${probe.steps}")
     let offset  = degrees(mean_of(probe.offset_sum, probe.steps))
     let swing   = degrees(probe.swing_high - probe.swing_low)
     // Box3D's own estimate of the contact force (physics_world.c: half the step's impulse over its length), the figure the
