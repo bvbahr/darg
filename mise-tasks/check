@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Typecheck every target, check the format, the boundary (scanned and compiled), SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
+#MISE description="Typecheck every target, check the format, the boundary (scanned and compiled), SDL3, pins and the physics callbacks left unbound, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -16,7 +16,10 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/sim-symbols-test"
 "$tasks/pins"
 "$tasks/pins-test"
+"$tasks/unbound"
+"$tasks/unbound-test"
 "$tasks/sdl3"
 "$tasks/sdl3-test"
-reuse lint --quiet
+# Box3D is a submodule, which plain `reuse lint` does not read (L-7JWBUJDEGFTN7F4J on the pomar line).
+reuse --include-submodules lint --quiet
 "$tasks/vehicle-sources-test"

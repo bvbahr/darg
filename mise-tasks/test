@@ -3,6 +3,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-# The tests link no SDL or GL and read no file at run time, so they run anywhere the compiler does.
+# The tests read no file at run time and link no SDL or GL, but they link Box3D, built from the pinned submodule.
+"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
-c3c test tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"
+c3c test tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib"

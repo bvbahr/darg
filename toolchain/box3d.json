@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/erincatto/box3d",
+  "commit": "f555ee42084e0b43cbffa863f40bff8117c08896",
+  "source": {
+    "package": "https://github.com/aardappel/goose_physics",
+    "commit": "805ad8698593e2f7fb05d7b3f62d8cf75b6e435f",
+    "path": "third_party/box3d"
+  }
+}

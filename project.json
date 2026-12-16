@@ -15,7 +15,10 @@
     },
     "tests": {
       "type": "test",
-      "sources": [ "src/tests/**" ]
+      "sources": [ "src/tests/**", "src/physics/**" ],
+      "c-sources": [ "physics/probe/**" ],
+      "c-include-dirs": [ "physics/box3d/include" ],
+      "linked-libraries": [ "box3d", "m" ]
     }
   }
 }

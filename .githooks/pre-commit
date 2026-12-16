@@ -28,6 +28,17 @@ fi
 snapshot=$(mise x -- printenv DARG_OUT)/staged
 rm -rf "$snapshot"
 in_commit git checkout-index --all --prefix="$snapshot/"
-mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
+
+# The copy holds no submodule, which the licence lint, the pin check and the build read. It is given the checkout's
+# Box3D at the revision this commit's gitlink names, whatever the checkout has out (L-CGUCS3W43FKCOZMN on the pomar
+# line); the pin check reads the revision from DARG_BOX3D_GITLINK, as the copy has no repository to ask.
+box3d_revision=$(in_commit git ls-files --stage physics/box3d | awk '$1 == "160000" { print $2 }')
+if [[ -n $box3d_revision ]]; then
+    git -C physics/box3d cat-file -e "$box3d_revision^{commit}" 2> /dev/null \
+        || { echo "pre-commit: physics/box3d has no commit $box3d_revision; run: git submodule update --init physics/box3d" >&2; exit 1; }
+    mkdir -p "$snapshot/physics/box3d"
+    git -C physics/box3d archive "$box3d_revision" | tar --extract --directory "$snapshot/physics/box3d"
+fi
+DARG_BOX3D_GITLINK=$box3d_revision mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
 
 in_commit dp check --staged

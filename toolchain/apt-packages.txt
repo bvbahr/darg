@@ -15,6 +15,10 @@ pkgconf
 gcc
 libc6-dev
 binutils
+# Box3D's own CMake builds it (`mise run box3d`); its CMakeLists declares C++ as well as C, though the library is C.
+cmake
+g++
+make
 # mise fetches the pinned tools over https; the checks are Python scripts, and reuse is installed with uv and
 # detects the encoding of files through the file command's library.
 curl

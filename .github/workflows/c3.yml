@@ -38,7 +38,10 @@ jobs:
       - name: Install git for the checkout
         run: apt-get update && apt-get install --yes --no-install-recommends git ca-certificates
 
+      # Box3D is a submodule, which the licence check, the pin check and the physics build all read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
 
       - name: Let git read the checkout
         run: git config --global --add safe.directory '*'
@@ -65,6 +68,7 @@ jobs:
       - name: Checks
         run: mise run check
 
+      # Builds Box3D from the submodule (single precision, static, contraction off) and links the tests against it.
       - name: Headless tests
         run: env -u DISPLAY mise run test
 

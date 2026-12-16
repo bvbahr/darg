@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The Box3D functions darg calls, declared as C3 externs against the library built by `mise run box3d` from the
+// pinned submodule. They are Box3D's own symbols, called with no C of ours between (D-X6QECLN7S6XDHDR5): each
+// definition, id and vector crosses by value as C's calling convention has it. A name is Box3D's with the `b3` prefix
+// dropped and the rest in snake case.
+//
+// Not bound, on purpose: the contact filter and pre-solve callbacks (D-PV3AU6XJN4FGTJT5), which are
+// b3World_SetCustomFilterCallback and b3World_SetPreSolveCallback; Box3D's own task system is used, so no task
+// callbacks either. Meshes, ray casts and contact data join this file with the slice that first calls them.
+module darg::physics;
+
+// ---- world ----
+
+extern fn WorldDef default_world_def() @cname("b3DefaultWorldDef");
+extern fn WorldId create_world(WorldDef* def) @cname("b3CreateWorld");
+extern fn void destroy_world(WorldId world) @cname("b3DestroyWorld");
+extern fn bool world_is_valid(WorldId world) @cname("b3World_IsValid");
+extern fn void world_step(WorldId world, float time_step, CInt sub_step_count) @cname("b3World_Step");
+extern fn Vec3 world_get_gravity(WorldId world) @cname("b3World_GetGravity");
+extern fn CInt world_get_worker_count(WorldId world) @cname("b3World_GetWorkerCount");
+extern fn CInt world_get_awake_body_count(WorldId world) @cname("b3World_GetAwakeBodyCount");
+// A null callback gives back Box3D's own mixing, the square root of the product.
+extern fn void world_set_friction_callback(WorldId world, FrictionFn callback) @cname("b3World_SetFrictionCallback");
+
+// ---- body ----
+
+extern fn BodyDef default_body_def() @cname("b3DefaultBodyDef");
+extern fn BodyId create_body(WorldId world, BodyDef* def) @cname("b3CreateBody");
+extern fn void destroy_body(BodyId body) @cname("b3DestroyBody");
+extern fn bool body_is_valid(BodyId body) @cname("b3Body_IsValid");
+extern fn Pos body_get_position(BodyId body) @cname("b3Body_GetPosition");
+extern fn Quat body_get_rotation(BodyId body) @cname("b3Body_GetRotation");
+extern fn WorldTransform body_get_transform(BodyId body) @cname("b3Body_GetTransform");
+extern fn void body_set_transform(BodyId body, Pos position, Quat rotation) @cname("b3Body_SetTransform");
+extern fn Vec3 body_get_linear_velocity(BodyId body) @cname("b3Body_GetLinearVelocity");
+extern fn Vec3 body_get_angular_velocity(BodyId body) @cname("b3Body_GetAngularVelocity");
+extern fn void body_set_linear_velocity(BodyId body, Vec3 velocity) @cname("b3Body_SetLinearVelocity");
+extern fn void body_set_angular_velocity(BodyId body, Vec3 velocity) @cname("b3Body_SetAngularVelocity");
+extern fn void body_apply_force_to_center(BodyId body, Vec3 force, bool wake) @cname("b3Body_ApplyForceToCenter");
+extern fn void body_apply_torque(BodyId body, Vec3 torque, bool wake) @cname("b3Body_ApplyTorque");
+extern fn float body_get_mass(BodyId body) @cname("b3Body_GetMass");
+extern fn Pos body_get_world_center(BodyId body) @cname("b3Body_GetWorldCenter");
+extern fn MassData body_get_mass_data(BodyId body) @cname("b3Body_GetMassData");
+extern fn void body_set_mass_data(BodyId body, MassData mass_data) @cname("b3Body_SetMassData");
+extern fn void body_set_awake(BodyId body, bool awake) @cname("b3Body_SetAwake");
+extern fn bool body_is_awake(BodyId body) @cname("b3Body_IsAwake");
+
+// ---- shapes ----
+
+extern fn ShapeDef default_shape_def() @cname("b3DefaultShapeDef");
+// The box's hull is built in the returned value: it is not heap-allocated, and b3DestroyHull is never called on it.
+extern fn BoxHull make_box_hull(float hx, float hy, float hz) @cname("b3MakeBoxHull");
+extern fn ShapeId create_sphere_shape(BodyId body, ShapeDef* def, Sphere* sphere) @cname("b3CreateSphereShape");
+extern fn ShapeId create_capsule_shape(BodyId body, ShapeDef* def, Capsule* capsule) @cname("b3CreateCapsuleShape");
+extern fn ShapeId create_hull_shape(BodyId body, ShapeDef* def, HullData* hull) @cname("b3CreateHullShape");
+extern fn void destroy_shape(ShapeId shape, bool update_body_mass) @cname("b3DestroyShape");
+extern fn MassData compute_sphere_mass(Sphere* sphere, float density) @cname("b3ComputeSphereMass");
+extern fn MassData compute_capsule_mass(Capsule* capsule, float density) @cname("b3ComputeCapsuleMass");
+extern fn MassData compute_hull_mass(HullData* hull, float density) @cname("b3ComputeHullMass");
+extern fn void shape_set_friction(ShapeId shape, float friction) @cname("b3Shape_SetFriction");
+extern fn float shape_get_friction(ShapeId shape) @cname("b3Shape_GetFriction");
+// The hull the call allocates is the caller's to free with destroy_hull; null when the points make no hull.
+extern fn HullData* create_cylinder(float height, float radius, float y_offset, CInt sides) @cname("b3CreateCylinder");
+extern fn void destroy_hull(HullData* hull) @cname("b3DestroyHull");
+
+// ---- wheel joint ----
+
+extern fn WheelJointDef default_wheel_joint_def() @cname("b3DefaultWheelJointDef");
+extern fn JointId create_wheel_joint(WorldId world, WheelJointDef* def) @cname("b3CreateWheelJoint");
+extern fn void destroy_joint(JointId joint, bool wake_attached) @cname("b3DestroyJoint");
+extern fn bool joint_is_valid(JointId joint) @cname("b3Joint_IsValid");
+extern fn Transform joint_get_local_frame_a(JointId joint) @cname("b3Joint_GetLocalFrameA");
+extern fn Transform joint_get_local_frame_b(JointId joint) @cname("b3Joint_GetLocalFrameB");
+
+extern fn void wheel_joint_enable_suspension(JointId joint, bool enable) @cname("b3WheelJoint_EnableSuspension");
+extern fn bool wheel_joint_is_suspension_enabled(JointId joint) @cname("b3WheelJoint_IsSuspensionEnabled");
+extern fn void wheel_joint_set_suspension_hertz(JointId joint, float hertz) @cname("b3WheelJoint_SetSuspensionHertz");
+extern fn float wheel_joint_get_suspension_hertz(JointId joint) @cname("b3WheelJoint_GetSuspensionHertz");
+extern fn void wheel_joint_set_suspension_damping_ratio(JointId joint, float ratio) @cname("b3WheelJoint_SetSuspensionDampingRatio");
+extern fn float wheel_joint_get_suspension_damping_ratio(JointId joint) @cname("b3WheelJoint_GetSuspensionDampingRatio");
+extern fn void wheel_joint_enable_suspension_limit(JointId joint, bool enable) @cname("b3WheelJoint_EnableSuspensionLimit");
+extern fn bool wheel_joint_is_suspension_limit_enabled(JointId joint) @cname("b3WheelJoint_IsSuspensionLimitEnabled");
+extern fn void wheel_joint_set_suspension_limits(JointId joint, float lower, float upper) @cname("b3WheelJoint_SetSuspensionLimits");
+extern fn float wheel_joint_get_lower_suspension_limit(JointId joint) @cname("b3WheelJoint_GetLowerSuspensionLimit");
+extern fn float wheel_joint_get_upper_suspension_limit(JointId joint) @cname("b3WheelJoint_GetUpperSuspensionLimit");
+
+extern fn void wheel_joint_enable_spin_motor(JointId joint, bool enable) @cname("b3WheelJoint_EnableSpinMotor");
+extern fn bool wheel_joint_is_spin_motor_enabled(JointId joint) @cname("b3WheelJoint_IsSpinMotorEnabled");
+extern fn void wheel_joint_set_spin_motor_speed(JointId joint, float speed) @cname("b3WheelJoint_SetSpinMotorSpeed");
+extern fn float wheel_joint_get_spin_motor_speed(JointId joint) @cname("b3WheelJoint_GetSpinMotorSpeed");
+extern fn void wheel_joint_set_max_spin_torque(JointId joint, float torque) @cname("b3WheelJoint_SetMaxSpinTorque");
+extern fn float wheel_joint_get_max_spin_torque(JointId joint) @cname("b3WheelJoint_GetMaxSpinTorque");
+extern fn float wheel_joint_get_spin_speed(JointId joint) @cname("b3WheelJoint_GetSpinSpeed");
+extern fn float wheel_joint_get_spin_torque(JointId joint) @cname("b3WheelJoint_GetSpinTorque");
+
+extern fn void wheel_joint_enable_steering(JointId joint, bool enable) @cname("b3WheelJoint_EnableSteering");
+extern fn bool wheel_joint_is_steering_enabled(JointId joint) @cname("b3WheelJoint_IsSteeringEnabled");
+extern fn void wheel_joint_set_steering_hertz(JointId joint, float hertz) @cname("b3WheelJoint_SetSteeringHertz");
+extern fn float wheel_joint_get_steering_hertz(JointId joint) @cname("b3WheelJoint_GetSteeringHertz");
+extern fn void wheel_joint_set_steering_damping_ratio(JointId joint, float ratio) @cname("b3WheelJoint_SetSteeringDampingRatio");
+extern fn float wheel_joint_get_steering_damping_ratio(JointId joint) @cname("b3WheelJoint_GetSteeringDampingRatio");
+extern fn void wheel_joint_set_max_steering_torque(JointId joint, float torque) @cname("b3WheelJoint_SetMaxSteeringTorque");
+extern fn float wheel_joint_get_max_steering_torque(JointId joint) @cname("b3WheelJoint_GetMaxSteeringTorque");
+extern fn void wheel_joint_enable_steering_limit(JointId joint, bool enable) @cname("b3WheelJoint_EnableSteeringLimit");
+extern fn bool wheel_joint_is_steering_limit_enabled(JointId joint) @cname("b3WheelJoint_IsSteeringLimitEnabled");
+extern fn void wheel_joint_set_steering_limits(JointId joint, float lower, float upper) @cname("b3WheelJoint_SetSteeringLimits");
+extern fn float wheel_joint_get_lower_steering_limit(JointId joint) @cname("b3WheelJoint_GetLowerSteeringLimit");
+extern fn float wheel_joint_get_upper_steering_limit(JointId joint) @cname("b3WheelJoint_GetUpperSteeringLimit");
+extern fn void wheel_joint_set_target_steering_angle(JointId joint, float radians) @cname("b3WheelJoint_SetTargetSteeringAngle");
+extern fn float wheel_joint_get_target_steering_angle(JointId joint) @cname("b3WheelJoint_GetTargetSteeringAngle");
+extern fn float wheel_joint_get_steering_angle(JointId joint) @cname("b3WheelJoint_GetSteeringAngle");
+extern fn float wheel_joint_get_steering_torque(JointId joint) @cname("b3WheelJoint_GetSteeringTorque");

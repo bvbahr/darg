@@ -25,7 +25,7 @@ Bad content is an error at load, and never a silent fallback: a fallback hides a
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit and tree digests in `toolchain/vendor.json` (D-73CFM6YJXEGNM6FO), the minimum SDL3 by the symbol list recorded beside it, and the vehicle sources by digest in `toolchain/vehicle-sources.json`; `mise-tasks/pins` and `mise-tasks/sdl3` fail on a copy that differs from its pin, since a pin that nothing compares is only a hope.
+The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit and tree digests in `toolchain/vendor.json` (D-73CFM6YJXEGNM6FO), Box3D by the gitlink of the submodule `physics/box3d` against the revision `toolchain/box3d.json` records with where it was read from, the minimum SDL3 by the symbol list recorded beside it, and the vehicle sources by digest in `toolchain/vehicle-sources.json`; `mise-tasks/pins` and `mise-tasks/sdl3` fail on a copy that differs from its pin, since a pin that nothing compares is only a hope.
 
 ## A maintainable design over short-term churn
 
@@ -41,7 +41,8 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | The simulation reaches no device, window, renderer, clock or file | Two checks against our own code reaching these by accident (not against code written to evade them): `mise-tasks/boundary` refuses the routes it names (an allowlist of what `src/sim` may import, module aliases, `$$` builtins, `@syscall`, `$eval`, `$expand`, `@export`, `@init`, `@finalizer`, extern, the `rand` macros) and names the source line, shown by `mise-tasks/boundary-test`; `mise-tasks/sim-symbols` compiles `src/sim` alone and keeps only what its functions reach, whose undefined C functions are an audited list and which keeps no forbidden module of the standard library, shown by `mise-tasks/sim-symbols-test`. Both read the forbidden modules from `toolchain/sim-boundary.json` |
 | The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
 | Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
-| Licences | `reuse lint` |
+| Box3D's contact filter and pre-solve callback stay unbound (D-PV3AU6XJN4FGTJT5) | `mise-tasks/unbound`, shown by `mise-tasks/unbound-test` |
+| Licences | `reuse --include-submodules lint` |
 | The vehicle sources | `mise-tasks/vehicle-sources-test` |
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |
 | Format | `mise-tasks/format --check`, lmichaudel/c3fmt pinned in `toolchain/c3fmt.json` and configured by `.c3fmt`; `mise run format` formats |
