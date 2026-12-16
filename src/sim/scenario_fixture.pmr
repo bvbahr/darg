@@ -264,6 +264,26 @@ pub fn body_transforms(scenario: *Scenario) -> [CAR_BODIES]box3d::Transform {
     ]
 }
 
+// Each of the car's five bodies' angular velocity, as the world has it: the chassis' and then the four wheels'.
+pub fn body_angular_velocities(scenario: *Scenario) -> [CAR_BODIES]vecmath::Vec3 {
+    let car = &scenario.car
+    return [
+        #unsafe box3d::body_get_angular_velocity(car.chassis),
+        #unsafe box3d::body_get_angular_velocity(car.wheels[0].body),
+        #unsafe box3d::body_get_angular_velocity(car.wheels[1].body),
+        #unsafe box3d::body_get_angular_velocity(car.wheels[2].body),
+        #unsafe box3d::body_get_angular_velocity(car.wheels[3].body),
+    ]
+}
+
+// Puts the four wheels' angular velocities back to `spins` (as `body_angular_velocities` read them, the chassis' left out) and
+// touches nothing else: a control for a placement that must have cleared them.
+pub #alloc fn restore_wheel_spins(scenario: *Scenario, spins: [CAR_BODIES]vecmath::Vec3) {
+    for i in 0..car::WHEELS {
+        #alloc #unsafe box3d::body_set_angular_velocity(scenario.car.wheels[i].body, spins[i + 1])
+    }
+}
+
 // Sets the car going at `speed` along +z, every wheel rolling with it.
 pub #alloc fn roll(scenario: *Scenario, speed: f32) {
     #alloc car::set_velocity(&scenario.car, vecmath::Vec3(0.0, 0.0, speed))

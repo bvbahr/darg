@@ -165,6 +165,12 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     assert(placed.chassis.position == standing[0].p and placed.chassis.rotation == standing[0].q)
     assert(placed.wheels[2].position == standing[3].p)
     assert(abs(placed.chassis.position.y - 0.007) < 0.0001 and abs(placed.chassis.position.z + 20.0) < 0.0001)
+    // each spring starts at the static sag its corner derives, so that the bound below is of motion and not of a poor start
+    let begun = scenario_fixture::sample(&scenario)
+    for place in suspension::PLACES {
+        let sag = suspension::Corner.of(&made.vehicle.spec, made.vehicle.mounts[int(place)], scenario.gravity).sag
+        assert(abs(begun.wheels[int(place)].travel - sag) < 0.0001, "${made.fittings[int(place)]}'s travel is ${begun.wheels[int(place)].travel} at launch, the sag is ${sag}")
+    }
     // and in the ten steps on, no spring has been further from where it began than a car at that speed takes it
     let moved = #alloc travel_moved(&mut scenario, 10)
     assert(moved < TRAVEL_MOVED_LAUNCHED, "a wheel's travel moved ${moved} m in ten steps")
@@ -187,22 +193,67 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     scenario_fixture::destroy(&scenario)
 }
 
+// A 4x4 launched at a cruise and driven hard for the five seconds DESIGN names, throttle down and a turn in.
+#alloc fn driven_away(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
+    let mut scenario = #alloc stand(mut allocator, vehicle)
+    let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, CRUISE)
+    let _ = #alloc scenario_fixture::run(mut allocator, &mut scenario, driven(&scenario), 5.0)
+    return scenario
+}
+
+let RECOVERED_AT = vecmath::Vec3(1.0, 0.007, 2.0)
+
+// How far the five bodies are, a step after a placement, from where it put them and from standing still.
+struct Rest {
+    chassis_apart:   f32,   // m, the chassis from its placed pose
+    hub_apart:       f32,   // m, the furthest hub from its placed pose
+    heading_off:     f32,   // degrees from the placed heading
+    fastest:         f32,   // m/s, the quickest of the five bodies
+    fastest_turning: f32,   // rad/s, the quickest turning of the five bodies about any axis
+}
+
+// The next step, then where the bodies are against `placed`, the velocity and angular velocity of each in full.
+#alloc fn Rest.after_a_step(scenario: *mut scenario_fixture::Scenario, placed: car::Poses, yaw: f32) -> Rest {
+    #alloc scenario_fixture::step(mut scenario, idle(scenario))
+    let next  = scenario_fixture::sample(scenario)
+    let spins = scenario_fixture::body_angular_velocities(scenario)
+    let mut hub_apart: f32 = 0.0
+    let mut fastest        = vecmath::length(next.velocity)
+    for place in suspension::PLACES {
+        let state     = next.wheels[int(place)]
+        set hub_apart = max(hub_apart, vecmath::length(state.hub - placed.wheels[int(place)].position))
+        set fastest   = max(fastest, vecmath::length(state.velocity))
+    }
+    let mut turning: f32 = 0.0
+    for spin in spins {
+        set turning = max(turning, vecmath::length(spin))
+    }
+    return Rest(
+        chassis_apart   = vecmath::length(next.at - placed.chassis.position),
+        hub_apart       = hub_apart,
+        heading_off     = abs(scenario_fixture::degrees(scenario_fixture::heading(next) - yaw)),
+        fastest         = fastest,
+        fastest_turning = turning,
+    )
+}
+
+// DESIGN's recovery: within 2 mm of the pose placed at, no body moving at 0.1 m/s or turning at 0.1 rad/s.
+fn is_at_rest(rest: Rest) -> bool {
+    return rest.chassis_apart < 0.002 and rest.hub_apart < 0.002 and rest.heading_off < 0.1 and rest.fastest < 0.1 and rest.fastest_turning < 0.1
+}
+
 #alloc fn test_a_recovery_puts_the_4x4_back_at_rest_and_clears_what_it_was_doing() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
-    let mut scenario = #alloc stand(&mut allocator, made.vehicle)
-    let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, CRUISE)
-    // driven on, throttle down and a turn in, for the five seconds DESIGN names
-    let _ = #alloc scenario_fixture::run(&mut allocator, &mut scenario, driven(&scenario), 5.0)
+    let mut scenario = #alloc driven_away(&mut allocator, made.vehicle)
     let gone = scenario_fixture::sample(&scenario)
     assert(vecmath::length(gone.at - vecmath::Vec3(0.0, 0.007, 0.0)) > 10.0)
 
     let placed = #alloc rig::recover(&mut scenario.car, vecmath::Vec3(1.0, 0.0, 2.0), TURN)
-    let start  = vecmath::Vec3(1.0, 0.007, 2.0)
-    assert(vecmath::length(placed.chassis.position - start) < 0.0001)
+    assert(vecmath::length(placed.chassis.position - RECOVERED_AT) < 0.0001)
     let standing = scenario_fixture::body_transforms(&scenario)
     assert(placed.chassis.position == standing[0].p and placed.wheels[3].rotation == standing[4].q)
     assert_rolling(&scenario, TURN, 0.0)
@@ -210,26 +261,26 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
     for road_wheel in scenario.car.wheels {
         assert(road_wheel.told == wheel::FREE)
     }
-    #alloc assert_at_rest_after_one_step(&mut scenario, placed, made.fittings)
+    let rest = #alloc Rest.after_a_step(&mut scenario, placed, TURN)
+    assert(is_at_rest(rest), "a step after recovery the chassis is ${rest.chassis_apart} m and a hub ${rest.hub_apart} m from where they were put, the quickest body moves at ${rest.fastest} m/s and turns at ${rest.fastest_turning} rad/s")
+    scenario_fixture::destroy(&scenario)
 }
 
-// The next step: all five bodies within 2 mm of the pose they were placed at, none moving or turning faster than 0.1. Ends the
-// world.
-#alloc fn assert_at_rest_after_one_step(scenario: *mut scenario_fixture::Scenario, placed: car::Poses, fittings: [car::WHEELS]Str) {
-    #alloc scenario_fixture::step(mut scenario, idle(scenario))
-    let next = scenario_fixture::sample(scenario)
-    assert(vecmath::length(next.at - placed.chassis.position) < 0.002, "the chassis is ${vecmath::length(next.at - placed.chassis.position)} m from its placed pose")
-    assert(vecmath::length(next.velocity) < 0.1 and vecmath::length(next.spin) < 0.1)
-    assert(abs(scenario_fixture::degrees(scenario_fixture::heading(next) - TURN)) < 0.1)
-    for place in suspension::PLACES {
-        let state = next.wheels[int(place)]
-        let apart = vecmath::length(state.hub - placed.wheels[int(place)].position)
-        assert(apart < 0.002, "${fittings[int(place)]}'s hub is ${apart} m from its placed pose")
-        assert(vecmath::length(state.velocity) < 0.1, "${fittings[int(place)]} moves at ${vecmath::length(state.velocity)} m/s")
-        // the joint's spin is relative to the chassis, and the wheel's own about the world's x is read besides
-        assert(abs(state.spin_speed) < 0.1 and abs(state.pitch_speed) < 0.1, "${fittings[int(place)]} spins at ${state.spin_speed}, ${state.pitch_speed} rad/s")
-    }
-    scenario_fixture::destroy(scenario)
+// The control: the wheels' spin put back after a recovery that cleared it fails the same predicate, so that the predicate
+// reads the spin and a recovery that left it would not pass.
+#alloc fn test_a_recovery_that_left_the_wheels_spinning_would_not_be_at_rest() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let mut scenario = #alloc driven_away(&mut allocator, made.vehicle)
+    let spins  = scenario_fixture::body_angular_velocities(&scenario)
+    let placed = #alloc rig::recover(&mut scenario.car, vecmath::Vec3(1.0, 0.0, 2.0), TURN)
+    #alloc scenario_fixture::restore_wheel_spins(&scenario, spins)
+    let rest = #alloc Rest.after_a_step(&mut scenario, placed, TURN)
+    assert(not is_at_rest(rest), "wheels left spinning still read as at rest: they turn at ${rest.fastest_turning} rad/s")
+    scenario_fixture::destroy(&scenario)
 }
 
 // What a driver at full throttle with a turn in tells the wheels.
