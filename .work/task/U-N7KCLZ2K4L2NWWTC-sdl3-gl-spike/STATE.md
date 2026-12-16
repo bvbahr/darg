@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-FICPOEGLQKZ4SZ6R
 owner:
   - claude
@@ -25,7 +25,7 @@ Out: the renderer itself, input beyond Escape and close, a browser build, any ed
 - No display: Xvfb with Mesa llvmpipe. Builds, captures and temporary files under /scratch/agent2/darg/sdl3-gl-spike.
 
 ## Next
-Owner runs the release binary on a real display (requirements under Evidence). Then finalize: harvest the findings into learnings and the renderer decision's follow-up.
+Delivered. The learnings above are harvested as L-76IBTBK4DWDLS3M5 (toolchain), L-L4QOBY5Y7ZUK4JIV (line-leading operator), L-C3CAWMSP5DYYDVDO (bindings) and L-LU2CLSSDKTKH7B4P (friction and performance); the SDL3 question became D-GLYVNFVVMUSZ3XRD. spike/sdl3-gl/ stays until S1's window step replaces it.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -61,24 +61,24 @@ Release binary for the owner's display (binary.txt): `ELF 64-bit LSB pie executa
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
+     - [x] learning: …   → record learning
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: toolchain (pomar): the v0.1.0 archive (40 MB unpacked) runs in place with no install; `pomar doctor` finds std, vendor and rt beside the binary and passes. The archive is checksummed, but nothing checks it against a signature.
-- [ ] learning: toolchain (pomar): build speed. A debug build of the spike (14k lines with std and vendor) takes 60 ms warm. The first build compiles vendor/gl's loader.c through cc (~260 ms) and caches it. A release build (cc -O2, LTO) takes 1.3 to 2.4 s. Debug binary 988 KB, release 151 KB, neither stripped.
-- [ ] learning: toolchain (pomar): `pomar doctor` and `pomar run` build in /tmp (pomar-doctor-*, pomar-run-*) whatever TMPDIR says; `pomar build -o` does not. The C object cache follows XDG_CACHE_HOME (default ~/.cache/pomar), which spike.sh points at scratch.
-- [ ] learning: toolchain (pomar): two release builds of the same source differ byte for byte (pomar-probes.log). Release artefacts cannot be checked by rebuilding them.
-- [ ] learning: toolchain (pomar): error messages name the fix. "write ${Fixed.from(x, 2)} instead of ${x:.2}", "did you mean as_bytes", and the rule that a function returning a module type is declared on it (`Options.parse`). One miss: `flags.get(frames)` gave "get needs an Array" instead of pointing to `frames.get(&flags)`.
-- [ ] learning: correctness (pomar): a line that starts with a binary operator begins a new statement. `let b = a` followed by a line `- 1` compiles with no warning under `--deny-warnings` and drops the `- 1` (prints 3). A line starting `* x` is read as a dereference, and is caught only because the type is not a pointer. Long expressions must break after the operator. This is the one silent-miscompile class found.
-- [ ] learning: correctness (pomar): what the checker enforced in the spike: the own GlWindow must be closed on every path, `#alloc` and `#unsafe` mark every GL and SDL call that allocates or is raw, and `?T` replaced the 0 and "" sentinels for the -frames and -capture options.
-- [ ] learning: FFI (pomar vs SDL3): vendor/sdl3.pmr is generated from SDL 3.4.2 headers. 29 of its 708 bound functions are missing from Debian's 3.2.10 (e.g. SDL_GetSystemPageSize, SDL_LoadPNG, SDL_SavePNG, SDL_SetWindowProgressState, GPU render state). Only referenced externs are linked, so the spike and pomar's own gl and sdl3 examples link and run on 3.2.10. Calling one of the 29 passes `pomar check` and fails at link with ld's "undefined reference", which names the .pmr line. pomar records no minimum SDL version per binding.
-- [ ] learning: FFI (pomar): everything the spike needed crossed cleanly through vendor/: sdl3::GlWindow (24-bit depth, double buffer, core context, vsync flag), poll and pressed, gl::program, uniform, gen_*, buffer_f32, attrib_f32, uniform_mat4 (std/vecmath Mat4 is column-major as GL wants), read_rgb, error_code. No local extern was needed. Raw calls (viewport, clear, enable, use_program, uniform3f) stay `#unsafe` at the call site; the safe layer is thin.
-- [ ] learning: FFI (GL/Mesa): vendor/gl's loader.c dlopens libGL at run time, so libGL is not in the binary's NEEDED; a missing driver shows up at window open, not at load. llvmpipe hands out 4.5 core for the 4.6 request.
-- [ ] learning: friction (pomar): std has no image writer (PNG lives in examples/lib/png.pmr, outside std and vendor), so frames go out as PPM and Python/PIL makes the PNGs and the GIF. ImageMagick and ffmpeg are absent on gpc21.
-- [ ] learning: friction (pomar): `pomar fmt` realigns `=` columns of neighbouring lets on every edit, and `fmt --check` in spike.sh catches it.
-- [ ] learning: performance (Mesa/Xvfb, not pomar): clear to glFinish for two 36-vertex boxes at 800x600 on llvmpipe takes 0.25 to 0.55 ms a frame. Xvfb has no vblank, so vsync does not throttle (about 2,600 frames a second in the default mode). pomar's own share is not measurable at this size.
-- [ ] learning: SDL3 (not pomar): SDL turns SIGINT into its quit event, so the default loop ends cleanly under `timeout -s INT`. Escape works through the same poll path, but no key could be injected under Xvfb (no xdotool), so it is untested.
+- [x] learning: toolchain (pomar): the v0.1.0 archive (40 MB unpacked) runs in place with no install; `pomar doctor` finds std, vendor and rt beside the binary and passes. The archive is checksummed, but nothing checks it against a signature.
+- [x] learning: toolchain (pomar): build speed. A debug build of the spike (14k lines with std and vendor) takes 60 ms warm. The first build compiles vendor/gl's loader.c through cc (~260 ms) and caches it. A release build (cc -O2, LTO) takes 1.3 to 2.4 s. Debug binary 988 KB, release 151 KB, neither stripped.
+- [x] learning: toolchain (pomar): `pomar doctor` and `pomar run` build in /tmp (pomar-doctor-*, pomar-run-*) whatever TMPDIR says; `pomar build -o` does not. The C object cache follows XDG_CACHE_HOME (default ~/.cache/pomar), which spike.sh points at scratch.
+- [x] learning: toolchain (pomar): two release builds of the same source differ byte for byte (pomar-probes.log). Release artefacts cannot be checked by rebuilding them.
+- [x] learning: toolchain (pomar): error messages name the fix. "write ${Fixed.from(x, 2)} instead of ${x:.2}", "did you mean as_bytes", and the rule that a function returning a module type is declared on it (`Options.parse`). One miss: `flags.get(frames)` gave "get needs an Array" instead of pointing to `frames.get(&flags)`.
+- [x] learning: correctness (pomar): a line that starts with a binary operator begins a new statement. `let b = a` followed by a line `- 1` compiles with no warning under `--deny-warnings` and drops the `- 1` (prints 3). A line starting `* x` is read as a dereference, and is caught only because the type is not a pointer. Long expressions must break after the operator. This is the one silent-miscompile class found.
+- [x] learning: correctness (pomar): what the checker enforced in the spike: the own GlWindow must be closed on every path, `#alloc` and `#unsafe` mark every GL and SDL call that allocates or is raw, and `?T` replaced the 0 and "" sentinels for the -frames and -capture options.
+- [x] learning: FFI (pomar vs SDL3): vendor/sdl3.pmr is generated from SDL 3.4.2 headers. 29 of its 708 bound functions are missing from Debian's 3.2.10 (e.g. SDL_GetSystemPageSize, SDL_LoadPNG, SDL_SavePNG, SDL_SetWindowProgressState, GPU render state). Only referenced externs are linked, so the spike and pomar's own gl and sdl3 examples link and run on 3.2.10. Calling one of the 29 passes `pomar check` and fails at link with ld's "undefined reference", which names the .pmr line. pomar records no minimum SDL version per binding.
+- [x] learning: FFI (pomar): everything the spike needed crossed cleanly through vendor/: sdl3::GlWindow (24-bit depth, double buffer, core context, vsync flag), poll and pressed, gl::program, uniform, gen_*, buffer_f32, attrib_f32, uniform_mat4 (std/vecmath Mat4 is column-major as GL wants), read_rgb, error_code. No local extern was needed. Raw calls (viewport, clear, enable, use_program, uniform3f) stay `#unsafe` at the call site; the safe layer is thin.
+- [x] learning: FFI (GL/Mesa): vendor/gl's loader.c dlopens libGL at run time, so libGL is not in the binary's NEEDED; a missing driver shows up at window open, not at load. llvmpipe hands out 4.5 core for the 4.6 request.
+- [x] learning: friction (pomar): std has no image writer (PNG lives in examples/lib/png.pmr, outside std and vendor), so frames go out as PPM and Python/PIL makes the PNGs and the GIF. ImageMagick and ffmpeg are absent on gpc21.
+- [x] learning: friction (pomar): `pomar fmt` realigns `=` columns of neighbouring lets on every edit, and `fmt --check` in spike.sh catches it.
+- [x] learning: performance (Mesa/Xvfb, not pomar): clear to glFinish for two 36-vertex boxes at 800x600 on llvmpipe takes 0.25 to 0.55 ms a frame. Xvfb has no vblank, so vsync does not throttle (about 2,600 frames a second in the default mode). pomar's own share is not measurable at this size.
+- [x] learning: SDL3 (not pomar): SDL turns SIGINT into its quit event, so the default loop ends cleanly under `timeout -s INT`. Escape works through the same poll path, but no key could be injected under Xvfb (no xdotool), so it is untested.
 - [x] backlog: Before a pomar bump, regenerate or check vendor/sdl3 against the SDL3 version the line targets, or pin libsdl3 >= 3.4 for the renderer. Decide which before the renderer calls anything past 3.2. → owner decided: D-GLYVNFVVMUSZ3XRD
 
 ## Log
@@ -87,3 +87,4 @@ Release binary for the owner's display (binary.txt): `ELF 64-bit LSB pie executa
 - 2026-12-16 toolchain v0.1.0 unpacked and checked; SDL3 switched from a source build to the owner's libsdl3-dev 3.2.10 before any build began
 - 2026-12-16 spike/sdl3-gl draws the lit, depth-tested box under Xvfb; release binary built for the owner's display
 - 2026-12-16 evidence captured from the final release binary; findings listed in Harvest; spike.sh keeps pomar's cache on scratch
+- 2026-12-16 phase execute → finalize
