@@ -78,3 +78,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: owner chose ECR Public for CI's image, PR 63 in CI; W PR 3 ready on re-review (c3-w-pr3 ffbf99c), waits on #62; S3 PR 4 (world) complete and in astra review; W PR 4 (W2) rebasing onto W PR 3
 - 2026-12-16 drive: #63 merged (CI on ECR Public, sheet applied); PRs 60–62 reopened for fresh CI; S3 PR 4 fixing nine review findings; W PR 4 pushed as c3-w-pr4, fixing three review findings
 - 2026-12-16 drive: #60 (paving) merged, worktree and branch removed; W PR 4 review fixes pushed (b975ba7), in re-review; Box3D's spin clamp named an eighth of a turn in L-7GPZS5R3EZML2HV3 and W DESIGN
+- 2026-12-16 drive: #61 (S2 PR 5) and #62 (W PR 2) merged after CI passed on ECR Public, 286 tests on the merged c3; W PR 3 opened as #65; W PR 4 fixing two wording points from re-review 1; S2 finalizing (owner's look and native render-check answered)
