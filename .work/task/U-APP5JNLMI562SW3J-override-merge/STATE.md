@@ -16,28 +16,25 @@ success_criteria:
 The pure merge of a partial document over a base (S4 PLAN, override-merge).
 
 ## Scope
-In: TODO
-Out: TODO
+In: `src/content/override.pmr`, the merge of one parsed partial document over one parsed base, and its refusals.
+Out: reading files, the `-tuning-override` option, naming the document in a message, reload (tuning-integration).
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+std/json's Value keeps every member of a repeated key (`Obj { keys, vals }`, as `reader.pmr` notes), so a key given twice is seen by walking `json::members`; `json::get` reads the last. The merge refuses duplicates in the override only: the base's own are its loader's to refuse. Keys and ids are checked before the values under them merge, in the order of the override. The loaders stay the only statement of what a value may be, so the merge checks no value, only kinds.
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Review, then the PR into pomar.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Criteria 1 and 2: `tools/pomar test src --run override` runs 35 tests in `src/content/override_test.pmr`, each rule and refusal at the top, in a section and inside an array element; the whole suite `tools/pomar test src` 734 passed, 0 failed; `tools/check` clean.
 
 ## Harvest
-<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
-     - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
-     - [ ] backlog: …    → record backlog
-     - [ ] process: …    → retrospective (change the process, or drop it)
--->
+- [ ] decision: an array merges by id only where the base array is non-empty and every entry is an object with a string `id`; otherwise it replaces whole. An override entry of a by-id array without an id is refused (NotKeyed), so a forgotten id never silently replaces the array. refs: src/content/override.pmr
+- [ ] learning: std/json keeps duplicate keys, so "a key given twice" is detectable on a parsed Value, in the override as in reader.pmr; the merge and the reader each walk `json::members` for it. dimension: correctness
+- [ ] backlog: reader.pmr's duplicate-key walk and override.pmr's are two copies of one check; fold them once a third caller exists
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 merge and tests written; suite and check green

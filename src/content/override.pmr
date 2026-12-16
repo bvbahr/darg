@@ -1,0 +1,143 @@
+// A partial document laid over a base document, both already parsed: the one rule for every content document
+// a mod or a tuning run changes, so a mod states only what it changes (PILLARS.md, typed moddability). The result
+// is read by the document's own loader as if it came from disk, so the loaders stay the only statement of what
+// a value may be (D-VYHUNOROGJHUMLAJ). Pure: it reads no file, and names the document in no message; the caller
+// prefixes it.
+//
+// An object merges member by member. An array whose elements are all objects with a string `id` merges by id,
+// the base's order kept. Anything else replaces whole. What the override may not do is refused, naming the full
+// path of the offence, and nothing is half applied.
+import "std/json"
+
+pub enum Why {
+    UnknownKey,   // a key the base object does not have
+    UnknownId,    // an id the base array does not have
+    KeyTwice,     // a key given twice in one object of the override
+    IdTwice,      // an id given twice in one array of the override
+    NotKeyed,     // an element of an array merged by id that is no object with a string id
+    TypeChange { base: json::Kind, given: json::Kind },
+}
+
+// Prints as `path why`; the path is empty at the top of the document, as in `lock_radians`, `steering.lock_radians`
+// or `materials["ice"].friction`.
+pub error Refused { path: Str, why: Why }
+
+pub #impl(core::fmt) fn format(err: Refused, w: *mut string::Writer) {
+    mut w.put_str(if err.path == "" then "the document" else err.path)
+    let why = err.why
+    if why as Why.{
+        UnknownKey => mut w.put_str(" is not a key the base has")
+        UnknownId  => mut w.put_str(" is not an id the base has")
+        KeyTwice   => mut w.put_str(" is given more than once")
+        IdTwice    => mut w.put_str(" is given more than once")
+        NotKeyed   => mut w.put_str(" must be an object with an id, as the base's entries are")
+        TypeChange => write(mut w, " is of type ${why.given} where the base has type ${why.base}")
+    }
+}
+
+// `base` with `over` laid on it.
+pub fn merge(allocator: *mut mem::Allocator, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    return merged(mut allocator, "", base, over) orelse return
+}
+
+fn merged(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    let kind = json::kind(base)
+    if json::kind(over) != kind {
+        return Refused(path = path, why = Why.TypeChange(base = kind, given = json::kind(over)))
+    }
+    if kind == json::Kind.Object {
+        return merge_object(mut allocator, path, base, over) orelse return
+    }
+    if kind == json::Kind.Array and is_keyed(base) {
+        return merge_array(mut allocator, path, base, over) orelse return
+    }
+    return *over
+}
+
+fn merge_object(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    let mut seen = Array[Str].with_cap(mut allocator, json::len(over))
+    json::members(over, { key, _ =>
+        if seen.contains(key) {
+            return Refused(path = in_object(mut allocator, path, key), why = Why.KeyTwice)
+        }
+        mut seen.try_push(key)
+        if json::get(base, key) == none {
+            return Refused(path = in_object(mut allocator, path, key), why = Why.UnknownKey)
+        }
+    })
+    let mut out = json::Value.new_object(mut allocator)
+    json::members(base, { key, value =>
+        let kept = if let part = json::get(over, key) {
+            merged(mut allocator, in_object(mut allocator, path, key), &value, &part) orelse return
+        } else {
+            value
+        }
+        json::put(&mut out, mut allocator, key, kept)
+    })
+    return out
+}
+
+fn merge_array(allocator: *mut mem::Allocator, path: Str, base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    let mut seen = Array[Str].with_cap(mut allocator, json::len(over))
+    for i in 0..json::len(over) {
+        let item = json::at(over, i) orelse panic("an index below the length has an element")
+        let id   = id_of(&item) orelse return Refused(path = fmt(mut allocator, "${path}[${i}]"), why = Why.NotKeyed)
+        let name = in_array(mut allocator, path, id)
+        if seen.contains(id) {
+            return Refused(path = name, why = Why.IdTwice)
+        }
+        mut seen.try_push(id)
+        if with_id(base, id) == none {
+            return Refused(path = name, why = Why.UnknownId)
+        }
+    }
+    let mut out = json::Value.new_array(mut allocator)
+    json::items(base, { item =>
+        let id   = id_of(&item) orelse panic("is_keyed held every entry to have an id")
+        let kept = if let part = with_id(over, id) {
+            merged(mut allocator, in_array(mut allocator, path, id), &item, &part) orelse return
+        } else {
+            item
+        }
+        json::append(&mut out, mut allocator, kept)
+    })
+    return out
+}
+
+// Whether `array` is a non-empty array of objects that each have a string `id`, which is what merges by id.
+fn is_keyed(array: *json::Value) -> bool {
+    if json::len(array) == 0 {
+        return false
+    }
+    for i in 0..json::len(array) {
+        let item = json::at(array, i) orelse return false
+        if id_of(&item) == none {
+            return false
+        }
+    }
+    return true
+}
+
+fn id_of(item: *json::Value) -> ?Str {
+    let id = json::get(item, "id") orelse return none
+    return json::as_str(&id)
+}
+
+// The element of `array` that has `id`.
+fn with_id(array: *json::Value, id: Str) -> ?json::Value {
+    for i in 0..json::len(array) {
+        let item = json::at(array, i) orelse return none
+        if id_of(&item) == some(id) {
+            return item
+        }
+    }
+    return none
+}
+
+fn in_object(allocator: *mut mem::Allocator, path: Str, key: Str) -> Str {
+    return if path == "" then key else fmt(mut allocator, "${path}.${key}")
+}
+
+fn in_array(allocator: *mut mem::Allocator, path: Str, id: Str) -> Str {
+    return fmt(mut allocator, "${path}[\"${id}\"]")
+}

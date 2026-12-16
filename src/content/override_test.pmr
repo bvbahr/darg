@@ -1,0 +1,251 @@
+import "std/json"
+import "content/override"
+
+// A base with a scalar and a section at the top, a section in a section, and two arrays of objects with ids, one
+// nested in a section; the arrays of numbers and of objects without ids replace whole.
+let BASE = """
+{
+  "step": 50,
+  "steering": { "lock": 0.5, "speed": { "slow": 1.0, "fast": 2.0 } },
+  "gears": [1.0, 2.0, 3.0],
+  "rows": [ { "name": "a" }, { "name": "b" } ],
+  "materials": [
+    { "id": "tar", "friction": 1.0, "wet": { "scale": 0.8 } },
+    { "id": "ice", "friction": 0.1, "wet": { "scale": 0.5 } }
+  ],
+  "course": { "surfaces": [ { "id": "tar", "grip": 1.0 }, { "id": "ice", "grip": 0.1 } ] }
+}
+"""
+
+// What `over` laid on BASE comes to as compact JSON, or the refusal as printed.
+fn merged(arena: *mut mem::Arena, over: Str) -> String {
+    return merged_on(mut arena, BASE, over)
+}
+
+fn merged_on(arena: *mut mem::Arena, base: Str, over: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let under = json::Value.parse(&mut allocator, base) orelse err { panic("the base is not JSON: ", err) }
+    let above = json::Value.parse(&mut allocator, over) orelse err { panic("the override is not JSON: ", err) }
+    if let result = override::merge(&mut allocator, &under, &above) {
+        return fmt(&mut allocator, "${result}")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+// The same refusal for BASE with the override.
+fn refused(arena: *mut mem::Arena, over: Str, message: Str) {
+    let got = merged(mut arena, over)
+    if got != message {
+        panic("refused as ", got, " and not as ", message)
+    }
+}
+
+#alloc fn test_an_empty_override_leaves_the_base_as_it_is() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let base = json::Value.parse(&mut allocator, BASE) orelse err { panic("the base is not JSON: ", err) }
+    assert(merged(&mut arena, "{}") == fmt(&mut allocator, "${base}"))
+}
+
+// The rules
+
+#alloc fn test_a_scalar_at_the_top_replaces() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"step\": 100 }")
+    assert(got.starts_with("{\"step\":100,\"steering\":"))
+}
+
+#alloc fn test_members_merge_one_by_one_in_a_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"steering\": { \"lock\": 0.25 } }")
+    assert(got.contains("\"steering\":{\"lock\":0.25,\"speed\":{\"slow\":1.0,\"fast\":2.0}}"))
+}
+
+#alloc fn test_members_merge_one_by_one_in_a_section_of_a_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"steering\": { \"speed\": { \"fast\": 3.0 } } }")
+    assert(got.contains("\"steering\":{\"lock\":0.5,\"speed\":{\"slow\":1.0,\"fast\":3.0}}"))
+}
+
+#alloc fn test_an_array_of_objects_with_ids_merges_by_id_and_keeps_the_base_order() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"materials\": [ { \"id\": \"ice\", \"friction\": 0.2 } ] }")
+    assert(got.contains("\"materials\":[{\"id\":\"tar\",\"friction\":1.0,\"wet\":{\"scale\":0.8}},{\"id\":\"ice\",\"friction\":0.2,\"wet\":{\"scale\":0.5}}]"))
+}
+
+#alloc fn test_a_member_inside_an_element_merges_by_member() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"materials\": [ { \"id\": \"tar\", \"wet\": { \"scale\": 0.6 } } ] }")
+    assert(got.contains("{\"id\":\"tar\",\"friction\":1.0,\"wet\":{\"scale\":0.6}}"))
+}
+
+#alloc fn test_an_array_by_id_merges_inside_a_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"course\": { \"surfaces\": [ { \"id\": \"tar\", \"grip\": 0.9 } ] } }")
+    assert(got.contains("\"surfaces\":[{\"id\":\"tar\",\"grip\":0.9},{\"id\":\"ice\",\"grip\":0.1}]"))
+}
+
+#alloc fn test_an_array_of_numbers_replaces_whole() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"gears\": [4.0] }")
+    assert(got.contains("\"gears\":[4.0],"))
+}
+
+#alloc fn test_an_array_of_objects_without_ids_replaces_whole() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged(&mut arena, "{ \"rows\": [ { \"name\": \"c\" } ] }")
+    assert(got.contains("\"rows\":[{\"name\":\"c\"}],"))
+}
+
+#alloc fn test_an_array_of_numbers_inside_an_element_replaces_whole() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let base = "{ \"cars\": [ { \"id\": \"a\", \"gears\": [1, 2, 3] } ] }"
+    let got  = merged_on(&mut arena, base, "{ \"cars\": [ { \"id\": \"a\", \"gears\": [9] } ] }")
+    assert(got == "{\"cars\":[{\"id\":\"a\",\"gears\":[9]}]}")
+}
+
+#alloc fn test_an_array_replaces_whole_where_the_base_array_is_empty() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged_on(&mut arena, "{ \"rows\": [] }", "{ \"rows\": [ { \"id\": \"a\" } ] }")
+    assert(got == "{\"rows\":[{\"id\":\"a\"}]}")
+}
+
+#alloc fn test_an_empty_array_by_id_changes_nothing() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged_on(&mut arena, "{ \"rows\": [ { \"id\": \"a\", \"n\": 1 } ] }", "{ \"rows\": [] }")
+    assert(got == "{\"rows\":[{\"id\":\"a\",\"n\":1}]}")
+}
+
+#alloc fn test_the_document_itself_may_be_an_array_by_id() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let got = merged_on(&mut arena, "[ { \"id\": \"a\", \"n\": 1 } ]", "[ { \"id\": \"a\", \"n\": 2 } ]")
+    assert(got == "[{\"id\":\"a\",\"n\":2}]")
+}
+
+// Unknown keys and ids
+
+#alloc fn test_an_unknown_key_at_the_top_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"gravity\": 9.8 }", "gravity is not a key the base has")
+}
+
+#alloc fn test_an_unknown_key_in_a_section_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"steering\": { \"speed\": { \"medium\": 1.5 } } }", "steering.speed.medium is not a key the base has")
+}
+
+#alloc fn test_an_unknown_key_in_an_element_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"ice\", \"wet\": { \"depth\": 1.0 } } ] }", "materials[\"ice\"].wet.depth is not a key the base has")
+}
+
+#alloc fn test_an_unknown_id_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"mud\", \"friction\": 0.4 } ] }", "materials[\"mud\"] is not an id the base has")
+}
+
+#alloc fn test_an_unknown_id_in_a_section_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"course\": { \"surfaces\": [ { \"id\": \"mud\" } ] } }", "course.surfaces[\"mud\"] is not an id the base has")
+}
+
+#alloc fn test_an_unknown_id_in_an_array_inside_an_element_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let base = "{ \"cars\": [ { \"id\": \"a\", \"axles\": [ { \"id\": \"front\" } ] } ] }"
+    let got  = merged_on(&mut arena, base, "{ \"cars\": [ { \"id\": \"a\", \"axles\": [ { \"id\": \"rear\" } ] } ] }")
+    assert(got == "cars[\"a\"].axles[\"rear\"] is not an id the base has")
+}
+
+#alloc fn test_an_entry_without_an_id_is_refused_by_its_place() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"ice\" }, { \"friction\": 0.3 } ] }", "materials[1] must be an object with an id, as the base's entries are")
+}
+
+#alloc fn test_an_entry_that_is_no_object_is_refused_by_its_place() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ 0.3 ] }", "materials[0] must be an object with an id, as the base's entries are")
+}
+
+// Keys and ids given twice
+
+#alloc fn test_a_key_given_twice_at_the_top_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"step\": 60, \"step\": 70 }", "step is given more than once")
+}
+
+#alloc fn test_a_key_given_twice_in_a_section_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"steering\": { \"lock\": 0.1, \"lock\": 0.2 } }", "steering.lock is given more than once")
+}
+
+#alloc fn test_a_key_given_twice_in_an_element_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"ice\", \"friction\": 0.2, \"friction\": 0.3 } ] }", "materials[\"ice\"].friction is given more than once")
+}
+
+#alloc fn test_an_id_given_twice_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"ice\" }, { \"id\": \"ice\" } ] }", "materials[\"ice\"] is given more than once")
+}
+
+#alloc fn test_an_id_given_twice_in_a_section_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"course\": { \"surfaces\": [ { \"id\": \"tar\" }, { \"id\": \"tar\" } ] } }", "course.surfaces[\"tar\"] is given more than once")
+}
+
+#alloc fn test_an_id_given_twice_inside_an_element_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let base = "{ \"cars\": [ { \"id\": \"a\", \"axles\": [ { \"id\": \"front\" } ] } ] }"
+    let over = "{ \"cars\": [ { \"id\": \"a\", \"axles\": [ { \"id\": \"front\" }, { \"id\": \"front\" } ] } ] }"
+    assert(merged_on(&mut arena, base, over) == "cars[\"a\"].axles[\"front\"] is given more than once")
+}
+
+// Type changes
+
+#alloc fn test_a_document_of_another_type_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "[1]", "the document is of type array where the base has type object")
+}
+
+#alloc fn test_a_number_where_the_base_has_a_section_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"steering\": 0.4 }", "steering is of type number where the base has type object")
+}
+
+#alloc fn test_a_section_where_the_base_has_a_number_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"step\": { \"hz\": 60 } }", "step is of type object where the base has type number")
+}
+
+#alloc fn test_a_string_where_the_base_has_a_number_is_refused_in_a_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"steering\": { \"speed\": { \"fast\": \"quick\" } } }", "steering.speed.fast is of type string where the base has type number")
+}
+
+#alloc fn test_a_type_change_in_an_element_is_refused_by_its_path() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"materials\": [ { \"id\": \"tar\", \"friction\": \"high\" } ] }", "materials[\"tar\"].friction is of type string where the base has type number")
+}
+
+#alloc fn test_an_array_where_the_base_has_a_number_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"step\": [50] }", "step is of type array where the base has type number")
+}
+
+#alloc fn test_a_number_where_the_base_has_an_array_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"gears\": 2.0 }", "gears is of type number where the base has type array")
+}
+
+#alloc fn test_null_where_the_base_has_a_value_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"step\": null }", "step is of type null where the base has type number")
+}
+
+// Which offence is named
+
+#alloc fn test_an_object_refuses_its_keys_before_it_merges_their_values() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    refused(&mut arena, "{ \"steering\": { \"lock\": 0.1 }, \"gravity\": 1, \"step\": \"x\" }", "gravity is not a key the base has")
+}
