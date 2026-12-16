@@ -32,8 +32,10 @@ OS_SUFFIXES = ("linux", "unix", "android", "macos", "windows", "wasm")
 # declaration to name what is called: no protected file and no reviewed module may have one.
 FOREIGN_SOURCES = {"#c_source", "#framework", "#js_source", "#library"}
 FOREIGN = {"extern", "#link"} | FOREIGN_SOURCES
-# What may stand between a declaration's #link("symbol") and its extern, in any order.
-DECLARATION_PREFIX = {("word", "pub"), ("directive", "#alloc"), ("directive", "#unsafe")}
+# What may stand between a declaration's #link("symbol") and its extern, in any order: the prefixes pomar's
+# parser reads before any declaration, short of those it refuses on an extern by name: #builtin, #decl, #impl
+# and #export. #unsafe is refused there too, but only once read, so it is passed over here as well.
+DECLARATION_PREFIX = {("word", "pub"), ("directive", "#alloc"), ("directive", "#unsafe"), ("directive", "#packed")}
 
 
 class Unreadable(Exception):
