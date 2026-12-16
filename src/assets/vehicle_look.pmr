@@ -45,14 +45,14 @@ pub fn pack(allocator: *mut mem::Allocator) -> Str | Refused {
 pub fn VehicleLook.load(allocator: *mut mem::Allocator, folder: Str, vehicle: Str) -> VehicleLook | Refused {
     let document = fmt(mut allocator, "vehicles/${vehicle}.placements.json")
     let text     = cache::pack_file(folder, mut allocator, document) orelse return
-    let placed   = placements::Placements.parse(mut allocator, document, Str.from_bytes(text)) orelse return
-    let names    = placed.parts(mut allocator)
+    let placed   = placements::read_sites(mut allocator, document, Str.from_bytes(text)) orelse return
+    let names    = placements::parts(placed, mut allocator)
     let mut parts = Array[glb::Model].with_cap(mut allocator, names.len())
     for name in names {
         mut parts.push(mut allocator, part(mut allocator, folder, name) orelse return)
     }
-    let mut sites = Array[PartAt].with_cap(mut allocator, placed.sites.len())
-    for site in placed.sites {
+    let mut sites = Array[PartAt].with_cap(mut allocator, placed.len())
+    for site in placed {
         let index = names.index_of(site.part) orelse panic("parts() lists every site's part")
         mut sites.push(mut allocator, PartAt(part = index, transform = placements::placing(site)))
     }

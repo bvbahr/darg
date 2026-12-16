@@ -14,8 +14,8 @@ let VALID = """
 }
 """
 
-fn Placements.valid(allocator: *mut mem::Allocator) -> Placements {
-    return Placements.parse(mut allocator, "fixture.placements.json", VALID) orelse err {
+fn valid(allocator: *mut mem::Allocator) -> Array[Site] {
+    return read_sites(mut allocator, "fixture.placements.json", VALID) orelse err {
         panic("the valid fixture does not load: ", err)
     }
 }
@@ -24,7 +24,7 @@ fn Placements.valid(allocator: *mut mem::Allocator) -> Placements {
 fn refusal(allocator: *mut mem::Allocator, from: Str, to: Str) -> String {
     let text = VALID.replace(mut allocator, from, to)
     assert(text != VALID, "the edit applies")
-    if let _ = Placements.parse(mut allocator, "fixture.placements.json", text) {
+    if let _ = read_sites(mut allocator, "fixture.placements.json", text) {
         panic("the edited document loads: ", to)
     } else err {
         return fmt(mut allocator, "${err}")
@@ -38,18 +38,21 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
 #alloc fn test_every_site_is_read_in_order() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let placements = Placements.valid(&mut allocator)
-    assert(placements.sites.len() == 6)
-    assert(placements.sites[1].id == "wheel_near" and placements.sites[1].part == "wheel")
-    assert(near(placements.sites[1].at, vecmath::Vec3(-0.743, 0.368, 1.34)))
-    assert(not placements.sites[1].mirrored and placements.sites[2].mirrored)
+    let sites = valid(&mut allocator)
+    assert(sites.len() == 6)
+    assert(sites[1].id == "wheel_near" and sites[1].part == "wheel")
+    assert(near(sites[1].at, vecmath::Vec3(-0.743, 0.368, 1.34)))
+    assert(not sites[1].mirror and sites[2].mirror)
+    assert(sites[1].stowed == none)
+    let stowed = sites[5].stowed orelse panic("the carrier holds a wheel")
+    assert(stowed.wheel == "wheel")
 }
 
 #alloc fn test_each_part_is_listed_once_in_the_order_first_used() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let placements = Placements.valid(&mut allocator)
-    let parts      = placements.parts(&mut allocator)
+    let sites = valid(&mut allocator)
+    let parts = parts(sites, &mut allocator)
     assert(parts.len() == 5)
     assert(parts[0] == "body_shell" and parts[1] == "wheel" and parts[2] == "bonnet" and parts[4] == "carrier")
 }
@@ -59,9 +62,9 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
 #alloc fn test_a_mirrored_site_turns_the_part_through_the_middle_then_moves_it() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let placements = Placements.valid(&mut allocator)
-    let near_wheel = placing(placements.sites[1])
-    let far_wheel  = placing(placements.sites[2])
+    let sites      = valid(&mut allocator)
+    let near_wheel = placing(sites[1])
+    let far_wheel  = placing(sites[2])
     let outer_face = vecmath::Vec3(-0.09, 0.0, 0.0)   // the near wheel's outer face, toward -x
     assert(near(vecmath::transform_point(near_wheel, outer_face), vecmath::Vec3(-0.833, 0.368, 1.34)))
     assert(near(vecmath::transform_point(far_wheel, outer_face), vecmath::Vec3(0.833, 0.368, 1.34)))
@@ -102,6 +105,22 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     }
 }
 
+// A stowed item names its model's files too.
+#alloc fn test_a_stowed_wheel_that_is_not_a_pack_id_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let message = refusal(&mut allocator, "{ \"wheel\": \"wheel\" }", "{ \"wheel\": \"../wheel\" }")
+    assert(message == "fixture.placements.json: sites[5].stowed.wheel must be lowercase letters, digits and underscores", message)
+}
+
+// A part holds a wheel and nothing else.
+#alloc fn test_a_stowed_item_other_than_a_wheel_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let message = refusal(&mut allocator, "{ \"wheel\": \"wheel\" }", "{ \"wheel\": \"wheel\", \"jack\": \"jack\" }")
+    assert(message == "fixture.placements.json: sites[5].stowed.jack is not a key this document has", message)
+}
+
 #alloc fn test_an_offset_past_a_hundred_metres_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -113,14 +132,14 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let message = refusal(&mut allocator, "\"id\": \"bonnet\"", "\"id\": \"shell\"")
-    assert(message == "fixture.placements.json: sites[3].id must be unique, and shell is not")
+    assert(message == "fixture.placements.json: sites[3].id must be unique, not shell again")
 }
 
 #alloc fn test_placements_without_sites_are_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let text = "{ \"sites\": [] }"
-    if let _ = Placements.parse(&mut allocator, "empty.placements.json", text) {
+    if let _ = read_sites(&mut allocator, "empty.placements.json", text) {
         panic("loads")
     } else err {
         assert(fmt(&mut allocator, "${err}") == "empty.placements.json: sites must have from 1 to 256 sites")

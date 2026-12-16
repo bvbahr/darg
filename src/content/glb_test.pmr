@@ -1,87 +1,16 @@
 import "std/bin"
+import "content/glb_fixture"
 
-// A one-triangle model in the exporter's shape: a root, the body node with the quarter turn about y the exporter
-// writes, and an empty stow node. It stands in the file called FILE for every test of the subset.
-pub let FILE = "part.glb"
-pub let NODE = "body:compound"
-
-pub let VALID_JSON = """
-{
-  "asset": {"version": "2.0"},
-  "scene": 0,
-  "scenes": [{"nodes": [0]}],
-  "nodes": [
-    {"name": "root", "children": [1]},
-    {"name": "body:compound", "rotation": [0, -0.7071067811865475, 0, 0.7071067811865476], "translation": [0, 0, 0], "mesh": 0, "children": [2]},
-    {"name": "body.stow", "translation": [0, 0, 0]}
-  ],
-  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0, "mode": 4}]}],
-  "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.25, 0.5, 0.75, 1]}}],
-  "accessors": [
-    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
-    {"bufferView": 2, "componentType": 5125, "count": 3, "type": "SCALAR"}
-  ],
-  "bufferViews": [
-    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
-    {"buffer": 0, "byteOffset": 36, "byteLength": 36},
-    {"buffer": 0, "byteOffset": 72, "byteLength": 12}
-  ],
-  "buffers": [{"byteLength": 84}]
-}
-"""
-
-// The triangle's buffer: three positions, three normals, three indices. The arguments are what the tests spoil.
-fn buffer(allocator: *mut mem::Allocator, x1: f32, normal_z: f32, last_index: u32) -> Array[u8] {
-    let mut bytes = Array[u8].with_len(mut allocator, 84)
-    let positions = [0.0, 0.0, 0.0, x1, 0.0, 0.0, 0.0, 1.0, 0.0]
-    for index in 0..9 {
-        bin::put_f32le(&mut bytes, index * 4, positions[index])
-        bin::put_f32le(&mut bytes, 36 + (index * 4), if (index % 3) == 2 then normal_z else 0.0)
-    }
-    bin::put_u32le(&mut bytes, 72, 0)
-    bin::put_u32le(&mut bytes, 76, 1)
-    bin::put_u32le(&mut bytes, 80, last_index)
-    return bytes
-}
-
-// A container of `json` and `binary`, each chunk padded to four bytes as the format asks.
-pub fn container(allocator: *mut mem::Allocator, json: Str, binary: []u8) -> Array[u8] {
-    let json_length   = (json.len() + 3) & ~3
-    let binary_length = (binary.len() + 3) & ~3
-    let mut bytes = Array[u8].with_len(mut allocator, 12 + 8 + json_length + 8 + binary_length)
-    bin::put_u32le(&mut bytes,  0, 0x46546C67)
-    bin::put_u32le(&mut bytes,  4, 2)
-    bin::put_u32le(&mut bytes,  8, u32(bytes.len()))
-    bin::put_u32le(&mut bytes, 12, u32(json_length))
-    bin::put_u32le(&mut bytes, 16, 0x4E4F534A)
-    for index in 0..json_length {
-        set bytes[20 + index] = if index < json.len() then json.byte_at(index) else c' '
-    }
-    let second = 20 + json_length
-    bin::put_u32le(&mut bytes, second, u32(binary_length))
-    bin::put_u32le(&mut bytes, second + 4, 0x004E4942)
-    for index in 0..binary.len() {
-        set bytes[second + 8 + index] = binary[index]
-    }
-    return bytes
-}
-
-// The valid model, as a file.
-pub fn valid_bytes(allocator: *mut mem::Allocator) -> Array[u8] {
-    return container(mut allocator, VALID_JSON, buffer(mut allocator, 1.0, 1.0, 2))
-}
-
-// VALID_JSON with the one place that reads `from` read as `to`; a mutation that did not apply would pass for a
+// The valid model's JSON with the one place that reads `from` read as `to`; a mutation that did not apply would pass for a
 // refusal of nothing, so it is checked.
 fn edited(allocator: *mut mem::Allocator, from: Str, to: Str) -> Str {
-    assert(VALID_JSON.count_matches(from) == 1, "the mutation applies once")
-    return VALID_JSON.replace(mut allocator, from, to)
+    assert(glb_fixture::VALID_JSON.count_matches(from) == 1, "the mutation applies once")
+    return glb_fixture::VALID_JSON.replace(mut allocator, from, to)
 }
 
 // The refusal of the valid model with `json` in place of its JSON, or `bytes` in place of the file.
 fn refusal(allocator: *mut mem::Allocator, bytes: []u8) -> String {
-    if let _ = Model.parse(mut allocator, FILE, NODE, bytes) {
+    if let _ = Model.parse(mut allocator, glb_fixture::FILE, glb_fixture::NODE, bytes) {
         panic("the spoiled model loads")
     } else err {
         return fmt(mut allocator, "${err}")
@@ -91,18 +20,18 @@ fn refusal(allocator: *mut mem::Allocator, bytes: []u8) -> String {
 fn refusal_of_json(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     let mut allocator = mut arena.allocator()
     let json = edited(&mut allocator, from, to)
-    return refusal(&mut allocator, container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2)))
+    return refusal(&mut allocator, glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2)))
 }
 
 fn refusal_of_buffer(arena: *mut mem::Arena, x1: f32, normal_z: f32, last_index: u32) -> String {
     let mut allocator = mut arena.allocator()
-    return refusal(&mut allocator, container(&mut allocator, VALID_JSON, buffer(&mut allocator, x1, normal_z, last_index)))
+    return refusal(&mut allocator, glb_fixture::container(&mut allocator, glb_fixture::VALID_JSON, glb_fixture::buffer(&mut allocator, x1, normal_z, last_index)))
 }
 
 // The valid file with the four bytes at `at` read as `value`.
 fn refusal_of_word(arena: *mut mem::Arena, at: int, value: u32) -> String {
     let mut allocator = mut arena.allocator()
-    let mut bytes     = valid_bytes(&mut allocator)
+    let mut bytes     = glb_fixture::valid_bytes(&mut allocator)
     bin::put_u32le(&mut bytes, at, value)
     return refusal(&mut allocator, bytes)
 }
@@ -114,7 +43,9 @@ fn near(a: f32, b: f32) -> bool {
 #alloc fn test_the_valid_model_reads_turned_by_its_body_node() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let model = Model.parse(&mut allocator, FILE, NODE, valid_bytes(&mut allocator)) orelse err { panic("${err}") }
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, glb_fixture::valid_bytes(&mut allocator)) orelse err {
+        panic("${err}")
+    }
     assert(model.primitives.len() == 1)
     let primitive = model.primitives[0]
     // a quarter turn about y takes +x to -z... and +z to -x: the second vertex (1, 0, 0) lands at (0, 0, 1)
@@ -130,8 +61,8 @@ fn near(a: f32, b: f32) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let json  = edited(&mut allocator, "\"name\": \"body:compound\"", "\"name\": \"body:block\"")
-    let bytes = container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))
-    let model = Model.parse(&mut allocator, FILE, "body:block", bytes) orelse err { panic("${err}") }
+    let bytes = glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, "body:block", bytes) orelse err { panic("${err}") }
     assert(model.primitives.len() == 1)
     assert(refusal(&mut allocator, bytes) == "part.glb: nodes[1].mesh is not in the subset the exporter writes")
 }
@@ -140,8 +71,8 @@ fn near(a: f32, b: f32) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let json  = edited(&mut allocator, "\"materials\": [{", "\"materials\": [{\"alphaMode\": \"BLEND\", ")
-    let bytes = container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))
-    let model = Model.parse(&mut allocator, FILE, NODE, bytes) orelse err { panic("${err}") }
+    let bytes = glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, bytes) orelse err { panic("${err}") }
     assert(model.primitives[0].blend)
 }
 
@@ -149,8 +80,8 @@ fn near(a: f32, b: f32) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let json  = edited(&mut allocator, "\"materials\": [{", "\"materials\": [{\"alphaMode\": \"OPAQUE\", ")
-    let bytes = container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))
-    let model = Model.parse(&mut allocator, FILE, NODE, bytes) orelse err { panic("${err}") }
+    let bytes = glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, bytes) orelse err { panic("${err}") }
     assert(not model.primitives[0].blend)
 }
 
@@ -160,8 +91,8 @@ fn near(a: f32, b: f32) -> bool {
     // the indices moved four bytes into their view, which is four bytes longer
     let json   = edited(&mut allocator, "{\"bufferView\": 2, \"componentType\": 5125,", "{\"bufferView\": 2, \"byteOffset\": 4, \"componentType\": 5125,")
     let longer = json.replace(&mut allocator, "\"byteOffset\": 72, \"byteLength\": 12", "\"byteOffset\": 68, \"byteLength\": 16")
-    let bytes  = container(&mut allocator, longer, buffer(&mut allocator, 1.0, 1.0, 2))
-    let model  = Model.parse(&mut allocator, FILE, NODE, bytes) orelse err { panic("${err}") }
+    let bytes  = glb_fixture::container(&mut allocator, longer, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
+    let model  = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, bytes) orelse err { panic("${err}") }
     assert(model.primitives[0].indices[0] == 0)
 }
 
@@ -170,7 +101,7 @@ fn near(a: f32, b: f32) -> bool {
 #alloc fn test_a_file_shorter_than_its_header_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bytes = valid_bytes(&mut allocator)
+    let bytes = glb_fixture::valid_bytes(&mut allocator)
     assert(refusal(&mut allocator, bytes.slice(0, 8)) == "part.glb: the header reaches past what holds it")
 }
 
@@ -187,7 +118,7 @@ fn near(a: f32, b: f32) -> bool {
 #alloc fn test_a_length_that_is_not_the_files_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bytes   = valid_bytes(&mut allocator)
+    let bytes   = glb_fixture::valid_bytes(&mut allocator)
     let message = refusal_of_word(&mut arena, 8, u32(bytes.len() - 4))
     assert(message == fmt(&mut allocator, "part.glb: the length must be the file's, ${bytes.len()}"))
 }
@@ -199,13 +130,13 @@ fn near(a: f32, b: f32) -> bool {
 
 #alloc fn test_a_json_chunk_that_is_not_a_multiple_of_four_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let json_length = (VALID_JSON.len() + 3) & ~3
+    let json_length = (glb_fixture::VALID_JSON.len() + 3) & ~3
     assert(refusal_of_word(&mut arena, 12, u32(json_length - 1)) == "part.glb: chunks[0] must be a multiple of 4 bytes long")
 }
 
 #alloc fn test_a_bin_chunk_that_is_not_a_multiple_of_four_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let at = 20 + ((VALID_JSON.len() + 3) & ~3)
+    let at = 20 + ((glb_fixture::VALID_JSON.len() + 3) & ~3)
     assert(refusal_of_word(&mut arena, at, 83) == "part.glb: chunks[1] must be a multiple of 4 bytes long")
 }
 
@@ -216,27 +147,27 @@ fn near(a: f32, b: f32) -> bool {
 
 #alloc fn test_a_second_chunk_that_is_not_bin_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let at = 20 + ((VALID_JSON.len() + 3) & ~3) + 4
+    let at = 20 + ((glb_fixture::VALID_JSON.len() + 3) & ~3) + 4
     assert(refusal_of_word(&mut arena, at, 0x4E4F534A) == "part.glb: chunks[1] must be the BIN chunk")
 }
 
 // A file whose header says it is `length` long and which is cut there.
 fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     let mut allocator = mut arena.allocator()
-    let mut bytes     = valid_bytes(&mut allocator)
+    let mut bytes     = glb_fixture::valid_bytes(&mut allocator)
     bin::put_u32le(&mut bytes, 8, u32(length))
     return refusal(&mut allocator, bytes.slice(0, length))
 }
 
 #alloc fn test_a_file_with_no_bin_chunk_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    assert(refusal_cut_at(&mut arena, 20 + ((VALID_JSON.len() + 3) & ~3)) == "part.glb: the BIN chunk is missing")
+    assert(refusal_cut_at(&mut arena, 20 + ((glb_fixture::VALID_JSON.len() + 3) & ~3)) == "part.glb: the BIN chunk is missing")
 }
 
 #alloc fn test_a_third_chunk_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let valid = valid_bytes(&mut allocator)
+    let valid = glb_fixture::valid_bytes(&mut allocator)
     let mut bytes = Array[u8].with_len(&mut allocator, valid.len() + 8)
     for index in 0..valid.len() {
         set bytes[index] = valid[index]
@@ -250,14 +181,14 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
 #alloc fn test_json_chunk_that_is_not_json_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bytes = container(&mut allocator, "{ \"asset\": ", buffer(&mut allocator, 1.0, 1.0, 2))
+    let bytes = glb_fixture::container(&mut allocator, "{ \"asset\": ", glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
     assert(refusal(&mut allocator, bytes) == "part.glb: the JSON chunk must be JSON")
 }
 
 #alloc fn test_json_that_is_not_an_object_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let bytes = container(&mut allocator, "[1]", buffer(&mut allocator, 1.0, 1.0, 2))
+    let bytes = glb_fixture::container(&mut allocator, "[1]", glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))
     assert(refusal(&mut allocator, bytes) == "part.glb: the JSON chunk must be an object")
 }
 
@@ -329,7 +260,7 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     let nameless = edited(&mut allocator, "\"name\": \"body:compound\", ", "")
     let meshless = nameless.replace(&mut allocator, " \"mesh\": 0,", "")
     assert(meshless != nameless)
-    let message = refusal(&mut allocator, container(&mut allocator, meshless, buffer(&mut allocator, 1.0, 1.0, 2)))
+    let message = refusal(&mut allocator, glb_fixture::container(&mut allocator, meshless, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2)))
     assert(message == "part.glb: nodes must be an array with a node named body:compound")
 }
 
@@ -531,7 +462,7 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let json  = edited(&mut allocator, "\"version\": \"2.0\"", "\"version\": \"2.1\"")
-    let model = Model.parse(&mut allocator, FILE, NODE, container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
         panic("${err}")
     }
     assert(model.primitives.len() == 1)
@@ -571,7 +502,7 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let json  = edited(&mut allocator, "{\"name\": \"root\",", "{\"translation\": [0, 0, 0], \"rotation\": [0, 0, 0, 1], \"name\": \"root\",")
-    let model = Model.parse(&mut allocator, FILE, NODE, container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
+    let model = Model.parse(&mut allocator, glb_fixture::FILE, glb_fixture::NODE, glb_fixture::container(&mut allocator, json, glb_fixture::buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
         panic("${err}")
     }
     assert(model.primitives.len() == 1)
