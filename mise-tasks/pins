@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-#MISE description="Check the C3 line's pins: the compiler's version and checksum, and the vendored bindings against their recorded commit and digests"
+#MISE description="Check the C3 line's pins: the compiler's version and checksum, the vendored bindings against their recorded commit and digests, and the Box3D submodule against its recorded revision"
 """The compiler is pinned in mise.toml and its checksum held in mise.lock; the sdl3 and opengl bindings are copies
 of c3lang/vendor at one commit, recorded with a digest of each tree in toolchain/vendor.json, so an edit of a copy
-is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). A pin
-names a full commit hash and never a tag.
+is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). Box3D is
+the submodule physics/box3d, whose gitlink must be the revision toolchain/box3d.json records and whose checked-out
+sources must be that revision, unmodified. A pin names a full commit hash and never a tag.
 
 Usage: pins [--record | --manifest FILE]   (FILE is a manifest to check in place of toolchain/vendor.json, for the tests)
 """
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -17,6 +19,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "toolchain" / "vendor.json"
+BOX3D = ROOT / "toolchain" / "box3d.json"
+SUBMODULE = "physics/box3d"
 COMPILER = "github:c3lang/c3c"
 REQUIRED_LIBRARIES = {"sdl3.c3l", "opengl.c3l"}
 
@@ -69,10 +73,44 @@ def vendor_problems(record: bool, manifest: Path):
         manifest.write_text(json.dumps(pin, indent=2) + "\n")
 
 
+def git(*args: str, cwd: Path = ROOT) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
+
+
+def gitlink() -> str | None:
+    """The revision the commit being checked pins Box3D at: the index's gitlink in a checkout, and in the pre-commit
+    hook's copy of what is staged, which has no repository, the one the hook names in DARG_BOX3D_GITLINK."""
+    if (ROOT / ".git").exists():
+        mode, commit, *_ = [*git("ls-files", "--stage", SUBMODULE).split(), "", ""]
+        return commit if mode == "160000" else None
+    return os.environ.get("DARG_BOX3D_GITLINK")
+
+
+def box3d_problems():
+    """Box3D is pinned by the submodule's gitlink, and toolchain/box3d.json records which revision that must be and
+    where it was read from; the sources the build and the tests use are those at that revision, as pinned."""
+    pin = json.loads(BOX3D.read_text())
+    wanted = pin["commit"]
+    if not re.fullmatch(r"[0-9a-f]{40}", wanted):
+        yield f"toolchain/box3d.json names commit {wanted}, not a full commit hash"
+    linked = gitlink()
+    if linked != wanted:
+        yield f"{SUBMODULE} is pinned at {linked}, not the recorded {wanted}"
+    sources = ROOT / SUBMODULE
+    if not (sources / "CMakeLists.txt").is_file():
+        yield f"{SUBMODULE} holds no sources; run `git submodule update --init {SUBMODULE}`"
+    elif (ROOT / ".git").exists():
+        have = git("rev-parse", "HEAD", cwd=sources)
+        if have != wanted:
+            yield f"{SUBMODULE} is at {have}, not {wanted}; run `git submodule update --init {SUBMODULE}`"
+        if git("status", "--porcelain", "--untracked-files=no", cwd=sources):
+            yield f"{SUBMODULE} has modified files; the build and the tests are of the pinned sources only"
+
+
 def main(argv):
     record = argv == ["--record"]
     manifest = Path(argv[1]) if argv[:1] == ["--manifest"] and len(argv) == 2 else VENDOR
-    problems = list(compiler_problems()) + list(vendor_problems(record, manifest))
+    problems = list(compiler_problems()) + list(vendor_problems(record, manifest)) + list(box3d_problems())
     for problem in problems:
         print(f"pins: {problem}")
     return 1 if problems else 0

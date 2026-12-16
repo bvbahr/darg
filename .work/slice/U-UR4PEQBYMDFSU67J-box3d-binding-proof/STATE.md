@@ -22,19 +22,19 @@ success_criteria:
 Prove C3 can drive Box3D through its extern before W, S3 and S4 rest on it: the milestone's main FFI risk, and the owner's question if it fails (milestone PLAN.md, 'B, Box3D binding proof').
 
 ## Scope
-In: TODO
-Out: TODO
+In: Box3D as a pinned submodule and its build; the C3 externs and mirrors of what the milestone's world, body, shape, wheel-joint and step calls use; the layout and by-value tests; a headless step test; the friction-mixing mechanism and its callback in C3; the cost learning.
+Out: the physics import boundary, the world settings and the friction rule installed in worlds (W's first PR); meshes, ray casts and contact data (the slice that first calls them adds them); contact filters and pre-solve callbacks (D-PV3AU6XJN4FGTJT5).
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+Builds on S1's toolchain branch (c3c 0.8.7 through mise, the test entry, `mise-tasks/check`, hooks and CI). The binding lives in `src/physics` (module `darg::physics`), outside the simulation until W extends S1's boundary check. Pomar's U-EYDT2WWLGYPPFMZW is the precedent and L-CGUCS3W43FKCOZMN its submodule lesson. Build output under DARG_OUT.
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Commit the pin, submodule and build; then the binding with its layout and by-value tests; then the headless step test and friction mixing; then the learnings.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Criterion 1 (pin): main's src/darg.goose, render_check.goose, showroom.goose and tests.goose import github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f. Cloned https://github.com/aardappel/goose_physics.git and ran git ls-tree 805ad8698593e2f7fb05d7b3f62d8cf75b6e435f third_party/box3d: 160000 commit f555ee42084e0b43cbffa863f40bff8117c08896, with .gitmodules url https://github.com/erincatto/box3d. It equals the revision the milestone plan names, so no owner call is needed. Recorded in toolchain/box3d.json; mise-tasks/pins compares the submodule's gitlink and checked-out HEAD against it.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:

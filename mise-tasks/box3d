@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#MISE description="Build Box3D at the pinned submodule revision into DARG_OUT/lib/libbox3d.a: its own CMake, single precision, static, floating-point contraction off"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# From the checkout this task sits in, whose submodule is the one the pin check compares.
+root=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+source_dir=$root/physics/box3d
+# CMake caches the absolute source directory, so a build directory is never shared between checkouts: DARG_OUT is
+# keyed by the checkout.
+build_dir=$DARG_OUT/box3d
+mkdir -p "$build_dir" "$DARG_OUT/lib"
+
+# Prints the end of a log and stops.
+fail() {
+    echo "box3d: $1; the end of $2:" >&2
+    tail -n 40 "$2" >&2
+    exit 1
+}
+
+# Sources that are not the pinned revision, as pinned, would build silently into a proof about something else, so the
+# pin check runs first: it fetches nothing and refuses a populated submodule at another revision or with edits.
+if [[ ! -f $source_dir/CMakeLists.txt ]]; then
+    git -C "$root" submodule update --init physics/box3d
+fi
+"$root/mise-tasks/pins"
+
+log=$build_dir/configure.log
+# The samples, the unit tests, the benchmarks and the documentation are Box3D's top-level extras and are left out; the
+# library itself is built as a static archive in single precision. -ffp-contract=off is set by Box3D's own
+# CMakeLists, and the check below reads it back from the commands CMake ran.
+cmake -S "$source_dir" -B "$build_dir" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBOX3D_DOUBLE_PRECISION=OFF \
+    -DBOX3D_SAMPLES=OFF \
+    -DBOX3D_UNIT_TESTS=OFF \
+    -DBOX3D_BENCHMARKS=OFF \
+    -DBOX3D_DOCS=OFF \
+    -DFETCHCONTENT_BASE_DIR="$build_dir/fetchcontent" \
+    > "$log" 2>&1 || fail "cmake could not configure" "$log"
+
+log=$build_dir/build.log
+cmake --build "$build_dir" --target box3d --parallel > "$log" 2>&1 || fail "cmake could not build Box3D" "$log"
+
+archive=$build_dir/src/libbox3d.a
+[[ -f $archive ]] || fail "the build left no $archive" "$log"
+commands=$build_dir/compile_commands.json
+grep --quiet --fixed-strings -- '-ffp-contract=off' "$commands" || fail "Box3D was not compiled with -ffp-contract=off" "$log"
+if grep --quiet --fixed-strings -- 'BOX3D_DOUBLE_PRECISION' "$commands"; then fail "Box3D was compiled in double precision" "$log"; fi
+cp "$archive" "$DARG_OUT/lib/libbox3d.a"
+echo "box3d: $DARG_OUT/lib/libbox3d.a"
