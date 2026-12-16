@@ -21,4 +21,4 @@ The orbit turns about the centre of the vehicle's drawn bounds, not its mass cen
 The view frames what is drawn. A check through main's own functions cannot drift from what main shows.
 
 ## Consequences
-- The smoke's corner holds sky only for the shipped opening: retuning the document or adding scenery behind the showcase can fail it, and it names the corner when it does.
+- The smoke needs some sky in view, wherever the view leaves it: the scene's sky colour is what shows the frame was cleared as the scene says, so a retuning that shows none fails it.

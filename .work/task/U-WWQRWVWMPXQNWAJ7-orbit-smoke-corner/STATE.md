@@ -40,6 +40,7 @@ TODO
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- test_gl_the_orbit_view_draws_the_showcased_vehicle: tools/check clean, tools/pomar test src 800 passed 0 failed, tools/smoke 6 passed 0 failed (orbit test ok). Mutation 1: sky expectation shifted by 9 in red: FAIL 'the frame shows no sky'. Mutation 2: orbit_camera.json pitch_deg -80 (view wholly on ground): FAIL with the same message. Both reverted.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -48,7 +49,9 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: toolchain/correctness - a check that names a pixel couples to the tuning; asking whether any pixel is the scene's sky colour keeps the tested claim (the sky colour is visible) without the position. It does not prove a complete or upright readback; src/render/screen_gl_test.pmr checks orientation. Process: git checkout of a file to undo a mutation also undoes the uncommitted real edit; commit first, mutate after.
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 review fixes: comments narrowed, message widened, D-S4BGFJIQWUYDF4B5 consequence edited in place
