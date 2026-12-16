@@ -8,6 +8,7 @@
 namespace driveline_tests;
 
 import assembly;
+import coupling;
 import glb;
 import mass;
 import math;
@@ -21,6 +22,9 @@ fn run() {
     let r = fixtures::the_4x4();
     reads_the_typed_coupling(r);
     carries_the_differential_through_the_rig();
+    the_coupling_is_rate_safe();
+    the_free_pair_is_passive_and_stable();
+    the_coupling_passes_nothing_it_cannot();
 }
 
 // The 4x4's one coupling, skelly's transfer case with no centre differential (golden `couplings: [[[0], [1]]]`):
@@ -61,4 +65,85 @@ fn carries_the_differential_through_the_rig() {
     harness::check(str("G4: the rig is read from the locked tuning: ", refusal), refusal.len == 0);
     harness::check("G4: the rig read from it has the locked differential", locked.driveline.differential == tuning::Differential.Locked);
     harness::check("G4: its coupling is the typed one", locked.links.len == 1);
+}
+
+// The rates the coupling is checked at: the game's 240 Hz, 60 Hz, and rates below that the tuning accepts.
+let RATES: f32[6] = [240.0, 120.0, 60.0, 30.0, 10.0, 1.0];
+
+// ω_n is the 15 Hz target at the game's step and 0.40 / dt below it, with ω_n·dt under both of Jury's limits
+// at every rate (0.8284 for the pair's stability, 0.5 for the damper not to overshoot).
+fn the_coupling_is_rate_safe() {
+    harness::near("G4b: ω_n at 240 Hz is 2π·15, rad/s", coupling::natural_frequency(1.0 / 240.0), 2.0 * PI as f32 * 15.0, 0.0001);
+    harness::near("G4b: ω_n at 60 Hz is 0.40 / dt, rad/s", coupling::natural_frequency(1.0 / 60.0), 24.0, 0.0001);
+    harness::near("G4b: ω_n·dt at 240 Hz", coupling::natural_frequency(1.0 / 240.0) / 240.0, 0.3927, 0.001);
+    for hz in RATES {
+        let product = coupling::natural_frequency(1.0 / hz) / hz;
+        harness::check(str("G4b: ω_n·dt at ", hz, " Hz is under Jury's 0.8284 and the damper's 0.5: ", product), product <= 0.4001);
+    }
+    harness::check("G4b: no step has no frequency", coupling::natural_frequency(0.0) == 0.0);
+}
+
+// The pair's reduced inertia, kg m²: shafts of 0.3 and 0.5 (the 4x4's prop shafts are 0.25 and 0.25).
+let I_A: f32 = 0.3;
+let I_B: f32 = 0.5;
+
+// Two free shafts coupled, no torque on them but the coupling's, stepped as the car steps them (the torque
+// begun, held over the step, the shafts' speeds at its end, the twist finished): every step's work done on the
+// pair plus the change of the twist's energy is at most zero, so the pair's energy never grows; the torque on
+// the two is equal and opposite; the angular momentum is conserved; and the speed difference falls to nothing,
+// crossing zero once at most and by no more than the critically damped spring's e^-2 (0.135) of where it began.
+fn the_free_pair_is_passive_and_stable() {
+    let i_red = coupling::reduced(I_A, I_B);
+    for hz in RATES {
+        let dt = 1.0 / hz;
+        var c = coupling::IDLE;
+        var wa: f32 = 0.0;
+        var wb: f32 = 12.0;
+        let momentum = I_A * wa + I_B * wb;
+        var worst_step:             f32 = -1000.0;
+        var worst_total:            f32 = -1000.0;
+        var worst_momentum:         f32 = 0.0;
+        var largest_after_crossing: f32 = 0.0;
+        var crossed = false;
+        var energy = 0.5 * I_A * wa * wa + 0.5 * I_B * wb * wb;
+        let start = energy;
+        let first = wb - wa;
+        for _ in max((hz * 4.0) as i64, 40) {
+            let before = energy + coupling::energy(c, i_red, dt);
+            let tau = coupling::begin(c, wa, wb, i_red, 1.0e9, dt, false);
+            wa += tau / I_A * dt;
+            wb -= tau / I_B * dt;
+            coupling::finish(c, wa, wb, i_red, 1.0e9, dt);
+            energy = 0.5 * I_A * wa * wa + 0.5 * I_B * wb * wb;
+            let after = energy + coupling::energy(c, i_red, dt);
+            worst_step = max(worst_step, after - before);
+            worst_total = max(worst_total, after - (start + 0.0));
+            worst_momentum = max(worst_momentum, abs(I_A * wa + I_B * wb - momentum));
+            if (wb - wa) * first < 0.0 { crossed = true; }
+            if crossed { largest_after_crossing = max(largest_after_crossing, abs(wb - wa)); }
+        }
+        harness::within(str("G4b: free pair, the most energy a step adds to the shafts and the twist at ", hz, " Hz, J"), worst_step, -1000.0, 0.001);
+        harness::within(str("G4b: free pair, the energy above the start at ", hz, " Hz, J"), worst_total, -1000.0, 0.001);
+        harness::within(str("G4b: free pair, the angular momentum drift at ", hz, " Hz, N m s"), worst_momentum, 0.0, 0.0005);
+        harness::within(str("G4b: free pair, the speed difference past its zero crossing at ", hz, " Hz, as a share of the start's"),
+                        largest_after_crossing / abs(first), 0.0, 0.14);
+        harness::within(str("G4b: free pair, the speed difference at the end at ", hz, " Hz, rad/s"), abs(wb - wa), 0.0, 0.01);
+    }
+}
+
+// Nothing passes where nothing can: a bypass, a pair with no inertia and a step of no time give no torque and
+// no NaN; a coupling that passes nothing leaves its twist where it was; a torque past the limit is held to it.
+fn the_coupling_passes_nothing_it_cannot() {
+    var c = coupling::IDLE;
+    harness::check("G4b: a bypassed coupling passes no torque", coupling::begin(c, 0.0, 10.0, 0.1, 4000.0, 1.0 / 240.0, true) == 0.0 && !c.active);
+    harness::check("G4b: a pair with no inertia passes no torque", coupling::begin(c, 0.0, 10.0, 0.0, 4000.0, 1.0 / 240.0, false) == 0.0);
+    harness::check("G4b: a step of no time passes no torque", coupling::begin(c, 0.0, 10.0, 0.1, 4000.0, 0.0, false) == 0.0);
+    coupling::finish(c, 0.0, 10.0, 0.1, 4000.0, 1.0 / 240.0);
+    harness::check("G4b: finishing a step that passed nothing leaves the twist at nothing", c.twist == 0.0 && c.work == 0.0);
+    harness::check("G4b: no inertia reduces to none", coupling::reduced(0.0, 0.5) == 0.0 && coupling::reduced(0.5, 0.0) == 0.0);
+    let tau = coupling::begin(c, 0.0, 500.0, 0.1, 300.0, 1.0 / 240.0, false);
+    harness::near("G4b: a torque past the limit is held to it, N m", tau, 300.0, 0.0001);
+    let down = coupling::begin(c, 500.0, 0.0, 0.1, 300.0, 1.0 / 240.0, false);
+    harness::near("G4b: and the other way", down, -300.0, 0.0001);
+    harness::check("G4b: a coupling that passed torque is active", c.active);
 }
