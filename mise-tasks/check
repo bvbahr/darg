@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged"
+#MISE description="Typecheck every target, check the format, the boundary (scanned and compiled), SDL3 and pins, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -7,6 +7,16 @@ shopt -s inherit_errexit
 # so the other checks are this task's siblings, not whatever task the current directory's mise finds.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
+"$tasks/compile"
+"$tasks/format" --check
+"$tasks/format-test"
+"$tasks/boundary"
+"$tasks/boundary-test"
+"$tasks/sim-symbols"
+"$tasks/sim-symbols-test"
+"$tasks/pins"
+"$tasks/pins-test"
+"$tasks/sdl3"
+"$tasks/sdl3-test"
 reuse lint --quiet
 "$tasks/vehicle-sources-test"
-# The C3 line's typecheck, format and test checks run here.

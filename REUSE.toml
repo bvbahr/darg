@@ -4,3 +4,9 @@ version = 1
 path = ["**"]
 SPDX-FileCopyrightText = "Björn Roberg"
 SPDX-License-Identifier = "EUPL-1.2"
+
+# The bindings copied from c3lang/vendor (vendor/README.md), under that repository's licence.
+[[annotations]]
+path = ["vendor/**"]
+SPDX-FileCopyrightText = "2022 C3 Language"
+SPDX-License-Identifier = "MIT"

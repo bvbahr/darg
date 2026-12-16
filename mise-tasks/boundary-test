@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+#MISE description="Check that the boundary check refuses each way round it and each forbidden root, and passes a clean simulation"
+"""A simulation of one probe module that reaches each forbidden root, by an import and by a qualified name, and each
+other way round the check (a builtin, a parent module's submodule, a suffix, a misplaced or misnamed module), must be
+refused naming it; a clean module, and words in comments or strings, must pass. Sources are written under DARG_OUT,
+never the checkout."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+BOUNDARY = Path(__file__).resolve().parent / "boundary"
+WORK = Path(os.environ["DARG_OUT"]) / "boundary-test"
+
+CLEAN = """module darg::sim::probe;
+import std::math;
+// import sdl3; sdl3::getTicksNS() in a comment is prose
+const String WORDS = "std::io::file::open and sdl3::init in a string";
+<* Doubles x; it's pure, and std::time::now is not used.
+   @require x > 0 *>
+fn float double_it(float x) => math::sqrt(x * 2.0f);
+"""
+
+
+def probe(body: str, imports: str = "") -> str:
+    return f"module darg::sim::probe;\n{imports}\n{body}\n"
+
+
+# (what it reaches, {file under the simulation: source}, {file elsewhere: source}, what the refusal must name)
+CASES = [
+    ("the window", {"probe.c3": probe("fn void f() { sdl3::pumpEvents(); }", "import sdl3;")}, {}, "sdl3"),
+    ("a device", {"probe.c3": probe("fn bool f() { return sdl3::getKeyboardState(null) != null; }")}, {}, "sdl3"),
+    ("the renderer", {"probe.c3": probe("fn void f() { gl::clear(0); }", "import opengl::gl;")}, {}, "opengl"),
+    ("the filesystem", {"probe.c3": probe("fn void f() { file::load_temp(\"x\")!!; }", "import std::io::file;")}, {}, "std::io"),
+    ("the console", {"probe.c3": probe("fn void f() { io::printn(\"x\"); }", "import std::io;")}, {}, "std::io"),
+    ("the clock", {"probe.c3": probe("fn void f() { time::now(); }", "import std::time;")}, {}, "std::time"),
+    ("the operating system", {"probe.c3": probe("fn void f() { os::getenv(\"X\"); }", "import std::os;")}, {}, "std::os"),
+    ("the network", {"probe.c3": probe("fn void f() { net::resolve(); }", "import std::net;")}, {}, "std::net"),
+    ("threads", {"probe.c3": probe("fn void f() { thread::yield(); }", "import std::threads;")}, {}, "std::threads"),
+    ("the C library", {"probe.c3": probe("fn void f() { libc::exit(1); }", "import libc;")}, {}, "libc"),
+    ("the environment", {"probe.c3": probe("fn void f() { env::get_var(\"X\"); }")}, {}, "std::core::env"),
+    ("the window's side of the line", {"probe.c3": probe("fn void f() {}", "import darg::app::devices;")}, {}, "darg::app"),
+    ("the renderer's side of the line", {"probe.c3": probe("fn void f() {}", "import darg::view::camera;")}, {}, "darg::view"),
+    ("the input side of the line", {"probe.c3": probe("fn void f() {}", "import darg::input::bindings;")}, {}, "darg::input"),
+    ("the frame loop", {"probe.c3": probe("fn void f() {}", "import darg::loop::stepper;")}, {}, "darg::loop"),
+    ("the clock through a builtin", {"probe.c3": probe("fn long f() { return $$sysclock(); }")}, {}, "builtin"),
+    ("the clock through an imported parent's submodule", {"probe.c3": probe("fn void f() { uuid::generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("the clock through a submodule named in full", {"probe.c3": probe("fn void f() { math::uuid::generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("the clock through a path whose tokens are apart", {"probe.c3": probe("fn void f() { uuid :: generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("the clock through a path broken over lines", {"probe.c3": probe("fn void f() { math\n\t::\n\tuuid\n\t::generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("a module imported with its tokens apart", {"probe.c3": probe("fn void f() {}", "import std :: time;")}, {}, "std::time"),
+    ("a name evaluated from a string", {"probe.c3": probe('fn void f() { $eval("uuid::generate_v7")(); }', "import std::math;")}, {}, "$eval"),
+    ("a type named by a string", {"probe.c3": probe('alias T = $evaltype("Foo");')}, {}, "$eval"),
+    ("a system call through the standard library's @syscall", {"probe.c3": probe("fn long f() => (long)@syscall(228, 0, 0);")}, {}, "@syscall"),
+    ("a renamed export beside clean code", {"probe.c3": CLEAN + 'fn void g() @export("elsewhere") {}\n'}, {}, "@export"),
+    ("code generated from a string beside clean code", {"probe.c3": CLEAN + 'fn void g() { $expand("g2();"); }\n'}, {}, "$expand"),
+    ("an initializer beside clean code", {"probe.c3": CLEAN + "fn void g() @init {}\n"}, {}, "@init"),
+    ("a finalizer beside clean code", {"probe.c3": CLEAN + "fn void g() @finalizer {}\n"}, {}, "@finalizer"),
+    ("the threads module under its right name", {"probe.c3": probe("fn void f() {}", "import std::thread;")}, {}, "threads"),
+    ("a seed from the clock through an unqualified @builtin", {"probe.c3": probe("fn int f() => rand(10);", "import std::math;")}, {}, "rand"),
+    ("the C library imported on the module's own line", {"probe.c3": "module darg::sim::probe; import libc;\nfn void f() {}\n"}, {}, "libc"),
+    ("a module alias of the C library", {"probe.c3": probe("alias mem = module libc;\nfn long f() => (long)mem::clock();", "import std::math;")}, {}, "module alias"),
+    ("the clock behind a doc comment's apostrophe", {"probe.c3": probe("<* Here's a timestamp. *>\nfn void f() { uuid::generate_v7(); }", "import std::math;")}, {}, "std::math::uuid"),
+    ("the clock in a doc comment's contract", {"probe.c3": probe("<* Here's one.\n   @require uuid::generate_v7() != 0 *>\nfn void f() {}", "import std::math;")}, {}, "std::math::uuid"),
+    ("a module declared on a line after another declaration, outside src/sim", {"probe.c3": CLEAN}, {"intruder.c3": "module darg::view::x; module darg :: sim :: intruder;\n"}, "outside src/sim"),
+    ("a seed from the clock", {"probe.c3": probe("fn void f() { random::seeder(); }", "import std::math;")}, {}, "std::math::random"),
+    ("a foreign function", {"probe.c3": probe("extern fn long clock() @cname(\"clock\");")}, {}, "foreign"),
+    ("a file at compile time", {"probe.c3": probe("const char[*] X = $embed(\"/etc/passwd\");")}, {}, "$embed"),
+    ("a module off the audited list", {"probe.c3": probe("fn void f() {}", "import std::sort;")}, {}, "std::sort"),
+    ("the clock in an interface file", {"probe.c3": CLEAN, "extra.c3i": "module darg::sim::extra;\nfn long f() { return $$sysclock(); }\n"}, {}, "builtin"),
+    ("the clock in a test file", {"probe.c3": CLEAN, "extra.c3t": "module darg::sim::extra;\nimport std::time;\nfn void f() { time::now(); }\n"}, {}, "std::time"),
+    ("a simulation module declared outside src/sim", {"probe.c3": CLEAN}, {"intruder.c3": "module darg::sim::intruder;\nimport std::time;\nfn void f() { time::now(); }\n"}, "outside src/sim"),
+    ("an audited module redeclared elsewhere", {"probe.c3": CLEAN}, {"math.c3": "module std::math;\nfn void sqrt() {}\n"}, "outside darg::"),
+    ("a module that is not the file's name", {"probe.c3": "module darg::sim::other;\nfn void f() {}\n"}, {}, "darg::sim::probe"),
+    ("a file with no module", {"probe.c3": "fn void f() {}\n"}, {}, "declares no module"),
+]
+
+
+def run(sim: dict, elsewhere: dict):
+    if WORK.exists():
+        shutil.rmtree(WORK)
+    for name, files in (("sim", sim), ("elsewhere", elsewhere)):
+        (WORK / name).mkdir(parents=True, exist_ok=True)
+        for file, source in files.items():
+            (WORK / name / file).write_text(source)
+    return subprocess.run([sys.executable, str(BOUNDARY), str(WORK / "sim"), str(WORK / "elsewhere")], capture_output=True, text=True)
+
+
+def conflicting_policy():
+    """A copy of the check beside a forbidden list that also forbids an audited module (std::math), run on a clean simulation."""
+    root = WORK / "conflict"
+    (root / "mise-tasks").mkdir(parents=True)
+    (root / "toolchain").mkdir()
+    (root / "sim").mkdir()
+    shutil.copy(BOUNDARY, root / "mise-tasks" / "boundary")
+    (root / "toolchain" / "sim-boundary.json").write_text('{"forbidden": [{"module": "std::math", "why": "a module also audited"}]}')
+    (root / "sim" / "probe.c3").write_text(CLEAN)
+    return subprocess.run([sys.executable, str(root / "mise-tasks" / "boundary"), str(root / "sim")], capture_output=True, text=True)
+
+
+def main():
+    failures = []
+    clean = run({"probe.c3": CLEAN}, {})
+    if clean.returncode != 0:
+        failures.append(f"a clean module was refused: {clean.stdout.strip()}")
+    conflict = conflicting_policy()
+    if conflict.returncode != 2 or "policy conflict: std::math" not in conflict.stderr:
+        failures.append(f"a module both audited and forbidden did not stop the check: {conflict.stdout.strip() or conflict.stderr.strip()}")
+    else:
+        print("boundary refuses to run when a module is both audited and forbidden")
+    for what, sim, elsewhere, names in CASES:
+        result = run(sim, elsewhere)
+        if result.returncode != 1 or names not in result.stdout:
+            failures.append(f"a change reaching {what} was not refused naming {names}: {result.stdout.strip() or result.stderr.strip()}")
+        else:
+            print(f"boundary refuses {what}")
+    shutil.rmtree(WORK, ignore_errors=True)
+    for failure in failures:
+        print(f"boundary-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

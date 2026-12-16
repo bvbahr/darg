@@ -31,11 +31,20 @@
     "toward": [-0.5, 1.0, -0.8],
     "ambient": 0.3,
     "sky": [0.55, 0.68, 0.82],
-    "sky_tint": 0.5
+    "sky_tint": 0.5,
+    "specular_power": 48.0,
+    "specular_strength": 0.3
   },
   "grid": {
     "color": [0.25, 0.25, 0.25],
     "spacing": 1.0,
     "line_width": 0.02
+  },
+  "ground": {
+    "color": [0.35, 0.55, 0.35],
+    "size": 400.0
+  },
+  "stand_in": {
+    "color": [0.85, 0.35, 0.2]
   }
 }

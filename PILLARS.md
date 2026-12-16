@@ -25,7 +25,7 @@ Bad content is an error at load, and never a silent fallback: a fallback hides a
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is to be pinned by the checksum in `mise.lock`, the vendored bindings by the commit recorded with them (D-73CFM6YJXEGNM6FO), and the vehicle sources by digest in `toolchain/vehicle-sources.json`; a check that fails on a copy differing from its pin is required wherever a pin is copied.
+The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit and tree digests in `toolchain/vendor.json` (D-73CFM6YJXEGNM6FO), the minimum SDL3 by the symbol list recorded beside it, and the vehicle sources by digest in `toolchain/vehicle-sources.json`; `mise-tasks/pins` and `mise-tasks/sdl3` fail on a copy that differs from its pin, since a pin that nothing compares is only a hope.
 
 ## A maintainable design over short-term churn
 
@@ -33,9 +33,20 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by a CI job. The C3 toolchain must bring the rest: a typecheck of every entry point, a format check, and the pin checks above, each in `mise-tasks/check` and in the CI job.
+A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by `.github/workflows/c3.yml`, which runs the same task. Each check has a task that shows it refusing, since a check never seen to fail may check nothing.
 
-Today `mise-tasks/check` lints the licences and tests the vehicle-sources fetch, and no CI job exists yet; the CI job comes with the C3 toolchain slice.
+| What is held | What enforces it |
+|---|---|
+| Every target compiles | `mise-tasks/compile`, `c3c -C build` over each target in `project.json` |
+| The simulation reaches no device, window, renderer, clock or file | Two checks against our own code reaching these by accident (not against code written to evade them): `mise-tasks/boundary` refuses the routes it names (an allowlist of what `src/sim` may import, module aliases, `$$` builtins, `@syscall`, `$eval`, `$expand`, `@export`, `@init`, `@finalizer`, extern, the `rand` macros) and names the source line, shown by `mise-tasks/boundary-test`; `mise-tasks/sim-symbols` compiles `src/sim` alone and keeps only what its functions reach, whose undefined C functions are an audited list and which keeps no forbidden module of the standard library, shown by `mise-tasks/sim-symbols-test`. Both read the forbidden modules from `toolchain/sim-boundary.json` |
+| The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
+| Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
+| Licences | `reuse lint` |
+| The vehicle sources | `mise-tasks/vehicle-sources-test` |
+| Bad content is an error at load | the loaders' refusal tests in `src/tests` |
+| Format | `mise-tasks/format --check`, lmichaudel/c3fmt pinned in `toolchain/c3fmt.json` and configured by `.c3fmt`; `mise run format` formats |
+
+Where the Goose line had a check that C3 cannot match, it is named here, with the substitute. C3 has no rule that keeps one module from importing another, so the boundary is two checks and not the compiler's refusal: a scan of the source refuses the named routes, and the simulation compiled alone shows the ordinary functions it reaches, which a scan of C3's source cannot be complete about (`@builtin` macros need no import, a module alias renames a path, a doc comment can hide what follows it). The compiled one is a standalone -O0 library, not the game's -O1 executable, so neither sees a macro that only callers outside `src/sim` expand: that expansion exists only in the caller's compilation. C3 has no formatter of its own, so the format check depends on a third-party one, built from its pinned commit with cmake and a C compiler; it is young (v0.3.3), wraps what it cannot fit badly, and `// c3fmt off` marks the few places that must stay as written. `dp check` runs in the local hook only.
 
 ## Typed moddability: a mod states only what it changes
 

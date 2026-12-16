@@ -1,28 +1,35 @@
-# SDL3's own Linux build dependencies (its docs/README-linux.md), a provisional list: the SDL3 and OpenGL
-# spike settles what the C3 line's windowed build really needs (D-YD3AIBGP4RRUNQEF).
-# Only a windowed build can need them; headless runs and the checks need none.
-libasound2-dev
-libpulse-dev
-libaudio-dev
-libfribidi-dev
-libjack-dev
-libsndio-dev
-libx11-dev
-libxext-dev
-libxrandr-dev
-libxcursor-dev
-libxfixes-dev
-libxi-dev
-libxss-dev
-libxtst-dev
-libxkbcommon-dev
-libdrm-dev
-libgbm-dev
-libdbus-1-dev
-libibus-1.0-dev
-libudev-dev
-libthai-dev
-libpipewire-0.3-dev
-libwayland-dev
-libdecor-0-dev
-liburing-dev
+# The system packages darg builds and runs with on Debian 13, one per line: what CI's container installs
+# (.github/workflows/c3.yml) and what `mise run install-packages` installs for a developer. `name=version` locks a
+# package; a bare name takes whatever Debian 13's archive serves on the day `apt-get update` runs, compiler and
+# Mesa included, so a CI failure with no change in the repo is read against that first (D-7BBKXTFJTUQJVHSQ).
+#
+# libSDL3 is locked to 3.2.10, the line's minimum SDL3 (toolchain/vendor.json): the window and the SDL3 check link
+# and compare against it. A Debian fix release drops that version from the archive and fails CI until this line
+# names the new one, which is a change of its own.
+libsdl3-0=3.2.10+ds-1
+libsdl3-dev=3.2.10+ds-1
+# The sdl3 binding links libGL as well (L-W4Z77A4SPZGU4QU3); the SDL3 check finds libSDL3 through pkg-config.
+libgl-dev
+pkgconf
+# c3c links with the system cc, and the SDL3 check reads the objects with nm (binutils).
+gcc
+libc6-dev
+binutils
+# mise fetches the pinned tools over https; the checks are Python scripts, and reuse is installed with uv and
+# detects the encoding of files through the file command's library.
+curl
+ca-certificates
+git
+python3
+file
+# A window on a virtual display, drawn in software: xvfb-run needs xauth, and Mesa's llvmpipe driver is in
+# libgl1-mesa-dri, which a bare install leaves out.
+xvfb
+xauth
+libgl1
+libgl1-mesa-dri
+# The formatter (mise-tasks/format) links tree-sitter, which it builds with cmake and make.
+cmake
+make
+# Turns a captured BMP into a PNG (SDL 3.2 writes only BMP).
+python3-pil

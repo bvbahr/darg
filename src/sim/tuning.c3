@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The designer-facing numbers of the simulation (content/tuning.json), read whole by one loader that knows every
+// key the file holds, as the pillars ask. The vehicle section is typed by shape and range although nothing uses it
+// before the vehicle arrives; what skelly says of the vehicle is read from skelly, and these are darg's own: how
+// its joints hold, how its input feels, and where it starts.
+module darg::sim::tuning;
+
+import darg::sim::content;
+import darg::sim::frame;
+
+// The longest name a section holds, in characters.
+const usz NAME_CAPACITY = content::KEY_CAPACITY;
+// The fastest fixed step the simulation accepts: past it a frame could not hold a single step.
+const int MAX_STEP_HZ = 1000;
+// The most sides a tyre's cylinder hull has.
+const int MAX_TYRE_SIDES = 32;
+
+struct Name
+{
+	char[NAME_CAPACITY] chars;
+	usz len;
+}
+
+fn String Name.str(&self) => (String)self.chars[:self.len];
+
+// The steering joint's spring: how quickly and how hard it turns a wheel to the angle asked.
+struct Steering
+{
+	float hertz;
+	float damping_ratio;
+	float max_torque;
+}
+
+struct Hold
+{
+	float hertz;
+	float damping_ratio;
+}
+
+struct Vehicle
+{
+	Name blueprint; // a blueprint of skelly's registry
+	Name start; // a start of the course
+	float chassis_friction;
+	int tyre_sides; // 0 for a sphere, else the sides of a cylinder hull
+	Steering steering;
+	Hold hold;
+	float reverse_below; // m/s: below this forward speed the brake pedal drives backwards
+}
+
+// How the devices become commands (src/input/bindings.c3). A keyboard key is all or nothing, so its steer rises and
+// returns at a rate, and less of the lock is reached the faster the car goes.
+struct Input
+{
+	float stick_deadzone;
+	float trigger_deadzone;
+	float steer_seconds; // a held key turns from centre to full lock in this time
+	float centre_seconds; // a released key returns from full lock to centre in this time
+	float half_lock_speed; // m/s at which a held key reaches half the lock
+}
+
+// The body the simulation moves until the physics world and the vehicle replace it: a cube resting on the ground
+// plane y = 0. The one `half_extent` is both what it collides with and what the renderer draws.
+struct StandIn
+{
+	float half_extent; // m
+	float spawn_height; // m, of its centre at the start
+	float push; // m/s^2 at full throttle or full steer
+	float brake; // m/s^2 at full brake, on the ground
+	float rolling_drag; // 1/s, how fast it slows on the ground with no pedal
+}
+
+struct Tuning
+{
+	int step_hz;
+	frame::Vec3 gravity;
+	Vehicle vehicle;
+	Input input;
+	StandIn stand_in;
+}
+
+const String[] KEYS = { "step_hz", "gravity", "vehicle", "input", "stand_in" };
+const String[] STAND_IN_KEYS = { "half_extent", "spawn_height", "push", "brake", "rolling_drag" };
+const String[] VEHICLE_KEYS = { "blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below" };
+const String[] STEERING_KEYS = { "hertz", "damping_ratio", "max_torque" };
+const String[] HOLD_KEYS = { "hertz", "damping_ratio" };
+const String[] INPUT_KEYS = { "stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed" };
+
+const String DOCUMENT = "tuning";
+
+// Validates `text` as the tuning document into `tuning`. False, with the reason in `refusal`, if any key is unknown,
+// missing, given twice or out of range; `tuning` is then not to be used.
+fn bool load(String text, Tuning* tuning, content::Refusal* refusal)
+{
+	content::Reader reader = { .document = DOCUMENT, .refusal = refusal };
+	refusal.len = 0;
+	@pool()
+	{
+		if (catch parse(&reader, text, tuning)) return false;
+	};
+	return true;
+}
+
+fn void? parse(content::Reader* reader, String text, Tuning* tuning)
+{
+	content::Node* root = reader.parse(text)!;
+	reader.require_object(root)!;
+	reader.only_keys(root, "", KEYS)!;
+	long step_hz = reader.integer(root, "", "step_hz")!;
+	if (step_hz < 1 || step_hz > MAX_STEP_HZ) return reader.refuse("step_hz must be from 1 to %d, got %d", MAX_STEP_HZ, step_hz)~;
+	tuning.step_hz = (int)step_hz;
+	tuning.gravity = reader.vector(root, "", "gravity")!;
+	parse_vehicle(reader, reader.object(root, "", "vehicle")!, &tuning.vehicle)!;
+	parse_input(reader, reader.object(root, "", "input")!, &tuning.input)!;
+	parse_stand_in(reader, reader.object(root, "", "stand_in")!, &tuning.stand_in)!;
+}
+
+fn void? parse_stand_in(content::Reader* reader, content::Node* node, StandIn* stand_in)
+{
+	String scope = "stand_in.";
+	reader.only_keys(node, scope, STAND_IN_KEYS)!;
+	stand_in.half_extent = reader.positive(node, scope, "half_extent")!;
+	stand_in.spawn_height = reader.positive(node, scope, "spawn_height")!;
+	// Spawning inside the ground would be pushed out on the first step.
+	if (stand_in.spawn_height < stand_in.half_extent) return reader.refuse("stand_in.spawn_height must be at least stand_in.half_extent")~;
+	stand_in.push = reader.positive(node, scope, "push")!;
+	stand_in.brake = reader.positive(node, scope, "brake")!;
+	stand_in.rolling_drag = reader.non_negative(node, scope, "rolling_drag")!;
+}
+
+fn void? parse_vehicle(content::Reader* reader, content::Node* node, Vehicle* vehicle)
+{
+	String scope = "vehicle.";
+	reader.only_keys(node, scope, VEHICLE_KEYS)!;
+	long sides = reader.integer(node, scope, "tyre_sides")!;
+	if (sides != 0 && (sides < 3 || sides > MAX_TYRE_SIDES))
+	{
+		return reader.refuse("%styre_sides must be 0 for a sphere or from 3 to %d, got %d", scope, MAX_TYRE_SIDES, sides)~;
+	}
+	vehicle.tyre_sides = (int)sides;
+	vehicle.blueprint = name(reader, node, scope, "blueprint")!;
+	vehicle.start = name(reader, node, scope, "start")!;
+	vehicle.chassis_friction = reader.non_negative(node, scope, "chassis_friction")!;
+
+	content::Node* steering = reader.object(node, scope, "steering")!;
+	String steering_scope = "vehicle.steering.";
+	reader.only_keys(steering, steering_scope, STEERING_KEYS)!;
+	vehicle.steering.hertz = reader.positive(steering, steering_scope, "hertz")!;
+	vehicle.steering.damping_ratio = reader.positive(steering, steering_scope, "damping_ratio")!;
+	vehicle.steering.max_torque = reader.positive(steering, steering_scope, "max_torque")!;
+
+	content::Node* hold = reader.object(node, scope, "hold")!;
+	String hold_scope = "vehicle.hold.";
+	reader.only_keys(hold, hold_scope, HOLD_KEYS)!;
+	vehicle.hold.hertz = reader.positive(hold, hold_scope, "hertz")!;
+	vehicle.hold.damping_ratio = reader.positive(hold, hold_scope, "damping_ratio")!;
+
+	vehicle.reverse_below = reader.positive(node, scope, "reverse_below")!;
+}
+
+fn void? parse_input(content::Reader* reader, content::Node* node, Input* input)
+{
+	String scope = "input.";
+	reader.only_keys(node, scope, INPUT_KEYS)!;
+	input.stick_deadzone = reader.fraction(node, scope, "stick_deadzone")!;
+	input.trigger_deadzone = reader.fraction(node, scope, "trigger_deadzone")!;
+	input.steer_seconds = reader.positive(node, scope, "steer_seconds")!;
+	input.centre_seconds = reader.positive(node, scope, "centre_seconds")!;
+	input.half_lock_speed = reader.positive(node, scope, "half_lock_speed")!;
+	// A released key returns faster than a held one turns; the steering assistance splits a frame at centre on that.
+	if (input.centre_seconds >= input.steer_seconds) return reader.refuse("input.centre_seconds must be under input.steer_seconds")~;
+}
+
+fn Name? name(content::Reader* reader, content::Node* parent, String scope, String key)
+{
+	String text = reader.name(parent, scope, key)!;
+	Name kept = { .len = text.len };
+	kept.chars[:text.len] = text[..];
+	return kept;
+}

@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+#MISE description="Format the C3 sources with c3fmt, or with --check fail on the files that are not formatted"
+"""c3c has no formatter of its own. The one the line uses is lmichaudel/c3fmt (MIT, written in C3), at the commit
+toolchain/c3fmt.json pins, built here with the line's c3c against the tree-sitter library at the commit the same file
+pins, and configured by the checkout's `.c3fmt`. Each commit is verified after it is fetched and before anything is
+built from it. The build needs cmake, make and a C compiler, takes about a minute, and is kept in DARG_CACHE under a
+key of every pin and the compiler's version.
+
+The build happens in a directory of its own and is renamed into place when it is complete, so two checkouts building
+at once cannot take each other's work, and a directory under the key is a whole build.
+
+c3fmt only walks a directory for `.c3` files, so this lists every `.c3`, `.c3i` and `.c3t` file under src/ and gives
+it the files by path.
+
+Usage: format [--check] [FILE ...]   (default: every C3 file under src/)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = Path(os.environ["DARG_BUILD"])
+CACHE = Path(os.environ["DARG_CACHE"]) / "c3fmt"
+SUFFIXES = (".c3", ".c3i", ".c3t")
+TREE_SITTER = "https://github.com/tree-sitter/tree-sitter"
+
+
+def run(command, **options):
+    return subprocess.run(command, check=True, **options)
+
+
+def fetch(repository: str, commit: str, into: Path):
+    """The repository at exactly `commit`, or a refusal."""
+    into.mkdir(parents=True)
+    run(["git", "init", "--quiet", str(into)])
+    run(["git", "-C", str(into), "fetch", "--quiet", "--depth", "1", repository, commit])
+    run(["git", "-C", str(into), "checkout", "--quiet", "FETCH_HEAD"])
+    head = subprocess.run(["git", "-C", str(into), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    if head != commit:
+        sys.exit(f"format: fetched {head} of {repository}, not the pinned {commit}")
+
+
+def build(wanted: dict, into: Path, environment: dict):
+    """c3fmt and the static tree-sitter it links, built under `into`."""
+    source = into / "c3fmt"
+    fetch(wanted["repository"], wanted["commit"], source)
+    tree_sitter = into / "tree-sitter"
+    fetch(TREE_SITTER, wanted["tree_sitter_commit"], tree_sitter)
+    install = source / "build" / "ts-lib"
+    # The flags are those of c3fmt's own scripts/build_tree_sitter_static.sh for Linux, whose clone is of a tag.
+    flags = "-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0"
+    quiet = {"stdout": subprocess.DEVNULL, "env": environment}
+    run(["cmake", "-S", str(tree_sitter), "-B", str(into / "ts-build"), "-DBUILD_SHARED_LIBS=OFF", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={install}", "-DCMAKE_INSTALL_LIBDIR=lib", f"-DCMAKE_C_FLAGS={flags}"], **quiet)
+    run(["cmake", "--build", str(into / "ts-build"), "--parallel"], **quiet)
+    run(["cmake", "--install", str(into / "ts-build")], **quiet)
+    run(["c3c", "build", "c3fmt"], cwd=source, **quiet)
+    if not (source / "build" / "c3fmt").is_file():
+        sys.exit("format: the build left no c3fmt")
+
+
+def binary() -> Path:
+    """The pinned c3fmt: the published build under this key, or one built in a directory of its own and renamed there."""
+    wanted = json.loads((ROOT / "toolchain" / "c3fmt.json").read_text())
+    compiler = subprocess.run(["c3c", "--version"], capture_output=True, text=True, check=True).stdout.split()[3]
+    key = f"{wanted['commit'][:12]}-ts{wanted['tree_sitter_commit'][:12]}-c3c{compiler}"
+    published = CACHE / key
+    if published.is_dir():
+        return published / "c3fmt" / "build" / "c3fmt"
+    CACHE.mkdir(parents=True, exist_ok=True)
+    temporary = BUILD / "tmp"
+    temporary.mkdir(parents=True, exist_ok=True)
+    # Made new by the operating system, so no other build, in this namespace of process ids or another, shares it.
+    own = Path(tempfile.mkdtemp(prefix=f".building-{key}-", dir=CACHE))
+    try:
+        build(wanted, own, {**os.environ, "TMPDIR": str(temporary)})
+        try:
+            own.rename(published)
+        except OSError:
+            # Another build published the key first; theirs is as whole as this one.
+            if not published.is_dir():
+                raise
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
+    return published / "c3fmt" / "build" / "c3fmt"
+
+
+def sources() -> list:
+    return sorted(str(p) for p in (ROOT / "src").rglob("*") if p.is_file() and p.suffix in SUFFIXES)
+
+
+def main(argv) -> int:
+    check = argv[:1] == ["--check"]
+    files = argv[1:] if check else argv
+    if any(a.startswith("-") for a in files):
+        print("usage: format [--check] [FILE ...]", file=sys.stderr)
+        return 2
+    files = files or sources()
+    if not files:
+        print("format: no C3 file to format", file=sys.stderr)
+        return 2
+    mode = "--check" if check else "--in-place"
+    result = subprocess.run([str(binary()), f"--config={ROOT / '.c3fmt'}", mode, *files], capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode != 0 and check:
+        print("format: the files above are not formatted; run `mise run format`", file=sys.stderr)
+    return result.returncode
+
+
+sys.exit(main(sys.argv[1:]))

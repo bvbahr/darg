@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+#MISE description="Typecheck every target project.json declares, without linking: no display, no SDL3 library needed"
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+# From the checkout this task sits in (the pre-commit hook's copy of what is staged, or the checkout itself), so a
+# target added to project.json is checked here without anyone listing it twice.
+root = Path(__file__).resolve().parent.parent
+out = Path(os.environ["DARG_OUT"])
+for directory in ("c3", "bin"):
+    (out / directory).mkdir(parents=True, exist_ok=True)
+
+failed = False
+for target in json.loads((root / "project.json").read_text())["targets"]:
+    print(f"compile: {target}")
+    failed |= subprocess.run(["c3c", "-C", "build", target, "--build-dir", str(out / "c3"), "--output-dir", str(out / "bin")], cwd=root).returncode != 0
+sys.exit(1 if failed else 0)

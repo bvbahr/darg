@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+#MISE description="Check that the compiled-simulation check refuses each way to the clock that a scan of the source can miss, and passes a clean simulation"
+"""Each probe is a simulation of one module that reaches the clock or a seed from it by a way the source scanner
+(`boundary`) does not read, or is made not to read; the compiled check must refuse it naming what it reached. A clean
+module must pass. Sources are written under DARG_OUT, never the checkout."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SYMBOLS = Path(__file__).resolve().parent / "sim-symbols"
+WORK = Path(os.environ["DARG_OUT"]) / "sim-symbols-test"
+SENTINEL = "sentinel.txt"
+FAILURES = []
+
+CLEAN = """module darg::sim::probe;
+import std::math;
+fn float double_it(float x) => math::sqrt(x * 2.0f);
+"""
+
+# (what it reaches, the source of module darg::sim::probe, what the refusal must name)
+CASES = [
+    ("the clock through a module imported", "module darg::sim::probe;\nimport std::time;\nfn long f() => (long)time::now().to_seconds();\n", "clock_gettime"),
+    ("the clock through a submodule seen from its parent", "module darg::sim::probe;\nimport std::math;\nfn void f() { uuid::generate_v7(); }\n", "std.math.uuid.generate_v7"),
+    ("a seed from the clock through an unqualified @builtin of std::math", "module darg::sim::probe;\nimport std::math;\nfn int f() => rand(10);\n", "std.math.random.rand"),
+    ("the clock through a module alias of libc on the module's line", "module darg::sim::probe; import libc;\nalias mem = module libc;\nfn long f() => (long)mem::clock();\n", "calls clock,"),
+    ("the clock hidden behind a doc comment's apostrophe", "module darg::sim::probe;\nimport std::time;\n<* Here's a timestamp. *>\nfn long f() => (long)time::now().to_seconds();\n", "clock_gettime"),
+    ("the clock through a compiler builtin", "module darg::sim::probe;\nfn long f() => (long)$$sysclock();\n", "does not compile alone"),
+    ("a C function nobody audited", "module darg::sim::probe;\nextern fn int getpid();\nfn int f() => getpid();\n", "calls getpid"),
+]
+
+
+def check(source: str, name: str):
+    sim = WORK / name / "sim"
+    sim.mkdir(parents=True)
+    (sim / "probe.c3").write_text(source)
+    # The directory the check is given may hold other things, which it must leave be.
+    parent = WORK / name / "work"
+    parent.mkdir()
+    (parent / SENTINEL).write_text("not the check's to remove\n")
+    result = subprocess.run([sys.executable, str(SYMBOLS), str(sim), str(parent)], capture_output=True, text=True)
+    if not (parent / SENTINEL).is_file():
+        result.stderr += f"\nthe check removed {SENTINEL} from the directory it was given"
+        result.returncode = result.returncode or 1
+        FAILURES.append(f"{name} removed a file it did not make")
+    if [p for p in parent.iterdir() if p.name != SENTINEL]:
+        FAILURES.append(f"{name} left its own work behind in {parent}")
+    return result
+
+
+def main():
+    shutil.rmtree(WORK, ignore_errors=True)
+    failures = FAILURES
+    clean = check(CLEAN, "clean")
+    if clean.returncode != 0:
+        failures.append(f"a clean module was refused: {clean.stdout.strip()}{clean.stderr.strip()}")
+    else:
+        print("sim-symbols passes a clean module")
+    for index, (what, source, names) in enumerate(CASES):
+        result = check(source, f"case{index}")
+        output = result.stdout + result.stderr
+        if result.returncode == 0:
+            failures.append(f"{what} was accepted")
+        elif names not in output:
+            failures.append(f"{what} was refused without naming {names}: {output.strip()}")
+        else:
+            print(f"sim-symbols refuses {what}")
+    for failure in failures:
+        print(f"sim-symbols-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

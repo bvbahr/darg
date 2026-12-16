@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Install the system packages in toolchain/apt-packages.txt on Debian 13; CI's container uses it too"
+set -euo pipefail
+shopt -s inherit_errexit
+
+root=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+mapfile -t packages < <(grep --invert-match --regexp '^#' --regexp '^$' "$root/toolchain/apt-packages.txt")
+
+if ((EUID != 0)); then
+    echo "run: sudo apt-get install --yes --no-install-recommends ${packages[*]}" >&2
+    exit 1
+fi
+apt-get update
+apt-get install --yes --no-install-recommends "${packages[@]}"

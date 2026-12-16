@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+#MISE description="Check the C3 line's pins: the compiler's version and checksum, and the vendored bindings against their recorded commit and digests"
+"""The compiler is pinned in mise.toml and its checksum held in mise.lock; the sdl3 and opengl bindings are copies
+of c3lang/vendor at one commit, recorded with a digest of each tree in toolchain/vendor.json, so an edit of a copy
+is seen (a deliberate binding fix is recorded as a learning and the digest renewed with `pins --record`). A pin
+names a full commit hash and never a tag.
+
+Usage: pins [--record | --manifest FILE]   (FILE is a manifest to check in place of toolchain/vendor.json, for the tests)
+"""
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VENDOR = ROOT / "toolchain" / "vendor.json"
+COMPILER = "github:c3lang/c3c"
+REQUIRED_LIBRARIES = {"sdl3.c3l", "opengl.c3l"}
+
+
+def tree_digest(directory: Path) -> str:
+    """One digest of every file under the directory: each relative path and the sha256 of its bytes, in path order."""
+    lines = [f"{p.relative_to(directory).as_posix()} {hashlib.sha256(p.read_bytes()).hexdigest()}" for p in sorted(directory.rglob("*")) if p.is_file()]
+    return "sha256:" + hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def compiler_problems():
+    wanted = tomllib.loads((ROOT / "mise.toml").read_text())["tools"].get(COMPILER)
+    if not wanted:
+        yield f"mise.toml pins no {COMPILER}"
+        return
+    locked = tomllib.loads((ROOT / "mise.lock").read_text())["tools"].get(COMPILER, [])
+    entry = next((e for e in locked if e["version"] == wanted), None)
+    if entry is None:
+        yield f"mise.lock holds no {COMPILER} {wanted}; run `mise lock`"
+        return
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", entry.get("platforms.linux-x64", {}).get("checksum", "")):
+        yield f"mise.lock holds no sha256 checksum of {COMPILER} {wanted} for linux-x64"
+    reported = subprocess.run(["c3c", "--version"], capture_output=True, text=True).stdout
+    if not re.search(rf"\b{re.escape(wanted)}\b", reported):
+        yield f"c3c reports `{reported.strip() or 'nothing'}`, not {wanted}"
+
+
+def vendor_problems(record: bool, manifest: Path):
+    pin = json.loads(manifest.read_text())
+    if not re.fullmatch(r"[0-9a-f]{40}", pin.get("commit", "")):
+        yield f"{manifest.name} names commit {pin.get('commit')}, not a full commit hash"
+    # The manifest is what is verified, so an entry deleted from it, or a library added to vendor/ that it never
+    # lists, would be verified no more; the libraries are required by name and by what vendor/ holds.
+    libraries = pin.get("libraries", {})
+    present = {p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()}
+    for name in sorted(REQUIRED_LIBRARIES - libraries.keys()):
+        yield f"{manifest.name} records no digest of {name}, which the line requires"
+    for name in sorted(present - libraries.keys() - REQUIRED_LIBRARIES):
+        yield f"vendor/{name} is in the tree and not in {manifest.name}"
+    for name, recorded in libraries.items():
+        if not (ROOT / "vendor" / name).is_dir():
+            yield f"{manifest.name} records {name}, which vendor/ does not hold"
+            continue
+        actual = tree_digest(ROOT / "vendor" / name)
+        if record:
+            libraries[name] = actual
+        elif actual != recorded:
+            yield f"vendor/{name} is {actual}, not the recorded {recorded}"
+    if record:
+        manifest.write_text(json.dumps(pin, indent=2) + "\n")
+
+
+def main(argv):
+    record = argv == ["--record"]
+    manifest = Path(argv[1]) if argv[:1] == ["--manifest"] and len(argv) == 2 else VENDOR
+    problems = list(compiler_problems()) + list(vendor_problems(record, manifest))
+    for problem in problems:
+        print(f"pins: {problem}")
+    return 1 if problems else 0
+
+
+sys.exit(main(sys.argv[1:]))

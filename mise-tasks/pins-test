@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+#MISE description="Check that the pin check refuses a manifest that lost a binding's entry, holds a wrong digest or names a short commit, and passes the real one"
+"""The pin check verifies what the manifest lists, so a manifest that lists less would verify less and pass. Each
+case below is a manifest derived from toolchain/vendor.json, written under DARG_OUT, and the check must refuse it
+naming the fault; the real manifest must pass."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PINS = ROOT / "mise-tasks" / "pins"
+WORK = Path(os.environ["DARG_OUT"]) / "pins-test"
+
+
+def without(library):
+    def edit(pin):
+        del pin["libraries"][library]
+
+    return edit
+
+
+def wrong_digest(pin):
+    pin["libraries"]["sdl3.c3l"] = "sha256:" + "0" * 64
+
+
+def short_commit(pin):
+    pin["commit"] = pin["commit"][:7]
+
+
+def no_libraries(pin):
+    pin["libraries"] = {}
+
+
+# name: (edit of the real manifest, what the refusal must say)
+CASES = {
+    "the sdl3 entry is deleted": (without("sdl3.c3l"), "records no digest of sdl3.c3l"),
+    "the opengl entry is deleted": (without("opengl.c3l"), "records no digest of opengl.c3l"),
+    "every entry is deleted": (no_libraries, "records no digest of opengl.c3l"),
+    "a digest is wrong": (wrong_digest, "vendor/sdl3.c3l is"),
+    "the commit is a short hash": (short_commit, "not a full commit hash"),
+}
+
+
+def run(manifest):
+    return subprocess.run([sys.executable, str(PINS), "--manifest", str(manifest)], capture_output=True, text=True)
+
+
+def main():
+    WORK.mkdir(parents=True, exist_ok=True)
+    real = json.loads((ROOT / "toolchain" / "vendor.json").read_text())
+    failures = []
+    result = run(ROOT / "toolchain" / "vendor.json")
+    if result.returncode != 0:
+        failures.append(f"the real manifest was refused: {result.stdout.strip()}")
+    else:
+        print("pins check passes the real manifest")
+    for number, (name, (edit, says)) in enumerate(CASES.items()):
+        pin = json.loads(json.dumps(real))
+        edit(pin)
+        manifest = WORK / f"case-{number}.json"
+        manifest.write_text(json.dumps(pin))
+        result = run(manifest)
+        if result.returncode != 1 or says not in result.stdout:
+            failures.append(f"{name}: gave {result.returncode}, not a refusal saying `{says}`: {result.stdout.strip()}{result.stderr.strip()}")
+        else:
+            print(f"pins check refuses a manifest where {name}")
+    for failure in failures:
+        print(f"pins-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

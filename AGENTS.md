@@ -17,7 +17,9 @@ Commit often and coherently, each commit describing the final state of the chang
 
 ## Checks
 
-`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. Until the C3 toolchain exists, `mise run check` holds only the licence lint and the vehicle-sources test, and no CI job runs; the C3 job comes with the C3 toolchain slice and cannot run `dp check`, as dev-proc is not on GitHub's runners. Fix what a check reports instead of bypassing it.
+`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. CI (`.github/workflows/c3.yml`) runs the same `mise run check`, the headless tests and the windowed build on every pull request into `c3`; it cannot run `dp check`, as dev-proc is not on GitHub's runners. [PILLARS.md](PILLARS.md) lists what each check enforces. Fix what a check reports instead of bypassing it.
+
+Run a C3 command through the tasks (`mise run test`, `mise run build`) or with `--build-dir` and `--output-dir` under `DARG_OUT`: `c3c` without them writes `out/` into the checkout.
 
 ## Where things live
 
@@ -27,4 +29,4 @@ Commit often and coherently, each commit describing the final state of the chang
 
 ## Pins and bumps
 
-A bump of the C3 compiler or of a vendor binding is a change of its own, never folded into feature work, and is made with the suite green; D-73CFM6YJXEGNM6FO holds how each is pinned.
+A bump of the C3 compiler or of a vendor binding is a change of its own, never folded into feature work, and is made with the suite green; D-73CFM6YJXEGNM6FO holds how each is pinned. A fix to a vendored binding is allowed (D-YD3AIBGP4RRUNQEF), recorded as a learning, and renews the digest with `mise-tasks/pins --record`.

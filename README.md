@@ -11,15 +11,29 @@ Linux only, for now. The rules the work is held to are in [PILLARS.md](PILLARS.m
 
 ## What works today
 
-Almost nothing: there is no C3 code yet. The JSON content and the vehicle-sources fetch are what exist; the C3 toolchain, the simulation and the window come as the work in `.work/` opens them.
+A window with a GL context shows a lit stand-in cube on a gridded ground behind a follow camera, moved by a fixed-step simulation that takes only commands (W/S/A/D or the arrows, or a gamepad's triggers and left stick). The simulation's body is a stand-in until the physics engine arrives.
+
+## Set up, build, run, test
+
+Debian 13 or alike, with [mise](https://mise.jdx.dev).
+
+- `mise trust` once in a fresh checkout, then `mise run setup` installs the pinned tools (the C3 compiler among them) and enables the pre-commit hook. `mise run install-packages` installs the system packages the window and the checks need (libSDL3 3.2.10, libGL, Mesa, Xvfb; `toolchain/apt-packages.txt`); it refuses to run as anyone but root and prints the `sudo` command to run instead.
+- `mise run build` builds the game, `mise run run` builds and runs it (`-- --frames N --screenshot FILE.bmp --demo` for a capture), and `mise run smoke` draws frames on a virtual display and judges the frame.
+- `mise run format` formats `src/` with the pinned c3fmt, which the first run builds (about a minute, needs cmake); `mise run check` runs it in check mode.
+- `mise run test` runs the headless tests: no window, no input, no GPU.
+- `mise run check` is what the hook and CI run: typecheck, the format, the boundary, SDL3 and pin checks with their negative tests, the licence lint and the vehicle-sources test.
+
+Everything built goes under `DARG_BUILD` (`/scratch/$USER/darg` by default), never the checkout.
 
 `mise run vehicle-sources` fetches the vehicles, which are not in the repository, from the skelly-assets release and the skelly commit that `toolchain/vehicle-sources.json` pins, each file verified by its digest, into `/scratch/$USER/darg` (or `DARG_BUILD` when set); nothing is written into the checkout. About 11 MB. The assets are CC-BY-NC-SA-4.0, not darg's licence, so a build that bundles them carries the credits in the release's manifest.
 
 ## Layout
 
 - `content/` holds the simulation's tuning, the look (camera, light, colours), the course and the driving scripts, as language-free JSON to be loaded and validated at start.
-- `toolchain/` pins the vehicle sources by digest (`vehicle-sources.json`) and lists SDL3's Linux build dependencies, a provisional list until the SDL3 and OpenGL spike settles what a windowed build needs (`apt-packages.txt`).
+- `src/` holds the C3: `sim` (the simulation and the content loaders; it reaches no device, window or clock), `loop` (the fixed-step stepper), `input` (devices to commands, with the steering assistance), `view` (camera, look, model transform), `app` (the window, the devices, the renderer) and `tests`.
+- `vendor/` holds the SDL3 and OpenGL bindings copied from c3lang/vendor, pinned in `toolchain/vendor.json`.
+- `toolchain/` pins the vendored bindings (`vendor.json`), the minimum SDL3's symbols (`sdl3-3.2.10-symbols.txt`), the vehicle sources by digest (`vehicle-sources.json`) and lists the system packages (`apt-packages.txt`).
 - `fixtures/` holds language-free reference data from the Goose line's tests: loader inputs and refusals, paving inputs with their expected slabs and tiles, and the golden classic 4x4 that skelly's own code produced.
-- `mise-tasks/` holds the tasks: setup, the checks the pre-commit hook runs, and the vehicle-sources fetch, prune and test.
+- `mise-tasks/` holds the tasks: setup, build, run, test, smoke, the checks the pre-commit hook runs, and the vehicle-sources fetch, prune and test.
 - `tools/` holds `skelly-golden`, which produces the golden fixture of skelly's classic 4x4 that a port is tested against.
 - `.work/` holds the project's plans, decisions and learnings (dev-proc).
