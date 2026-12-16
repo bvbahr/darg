@@ -1,0 +1,484 @@
+// The places on a course where one shape of the ground ends and another begins at the same height, so a wheel rolls
+// from one onto the other: a ramp's toe on the ground or on a box, a ramp's top on a platform. A paved region's slabs
+// are one mesh (sim/paving), so what is left to find are hulls and boxes. Each shape is a body of its own in Box3D, and
+// a wheel that settles lower on one than on the next meets the edge between them as a step (L-SJEBDN3QFM4VTTGN).
+//
+// A crossing is measured against a seamless twin: the same wheel, rolled at the same speed from the same place over a
+// single mesh with the surface's own heights, so the ramp's slope and the wheel's own flight over a crest are in both,
+// and only what the shapes do is left. The wheel's height is taken from the shape it rolls from, 7 to 5 m before the
+// crossing, and the stray is its furthest distance from the twin within 1 m either side, as the seam test has it
+// (probes::roll).
+import "std/vecmath"
+import "content/course"
+import "content/world_settings"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/paving"
+import "sim/physics_world"
+import "sim/probes"
+import "sim/queries"
+import "../../physics/box3d"
+
+// ---- finding them --------------------------------------------------------------------------------------------------
+
+// A line a wheel rolls across along one ground axis, at which the surface passes from `first` to `second` with no
+// step in its height.
+pub struct Crossing {
+    pub axis:   int,
+    pub at:     f32,   // where along the axis
+    pub across: f32,   // where on the other
+    pub first:  int,   // the element whose vertex is there
+    pub second: int,   // the element it meets
+}
+
+// Every crossing of `course` that is not in a paved region: a vertex on the top of a shape, at the height of the top
+// of another shape it touches, which is either a box not turned, whose top is flat, or a vertex of its own. A shape
+// that lies along an axis (a profile, turned by a quarter turn or not) gives the line, so two boxes give none: the
+// only ones at one height that touch are walls, whose tops are not driven.
+// cost: the points of every element, twice, and the crossings, in allocator
+pub fn crossings(course: course::Course, allocator: *mut mem::Allocator) -> Array[Crossing] {
+    let regions = paving::regions_of(&course, mut allocator)
+    let count   = course.elements.len()
+    let placed: Array[Array[vecmath::Vec3]] = course.elements.iter().map_into_array(mut allocator, { element =>
+        probes::placed_points(element, mut allocator)
+    })
+    let mut found = Array[Crossing].with_cap(mut allocator, 128)
+    for first in 0..count {
+        if paved(regions, first) {
+            continue
+        }
+        for second in 0..count {
+            if (second == first) or paved(regions, second) {
+                continue
+            }
+            let lying = lies(course, first, second)     orelse continue
+            let axis  = axis_of(course.elements[lying]) orelse continue
+            for point in placed[first] {
+                if not topmost(placed[first], point) or not touches(course.elements[second], placed[second], point, first < second) {
+                    continue
+                }
+                let crossing = Crossing(axis = axis, at = along(point, axis), across = middle(placed[lying], 1 - axis), first = first, second = second)
+                if not found.contains_where({ other => same_line(other, crossing) }) {
+                    mut found.push(mut allocator, crossing)
+                }
+            }
+        }
+    }
+    return found
+}
+
+fn paved(regions: []paving::Region, element: int) -> bool {
+    return regions.contains_where({ region => region.elements.contains(element) })
+}
+
+// The one of `a` and `b` that lies along an axis, `a` if both do.
+fn lies(course: course::Course, a: int, b: int) -> ?int {
+    if axis_of(course.elements[a]) != none {
+        return some(a)
+    }
+    if axis_of(course.elements[b]) != none {
+        return some(b)
+    }
+    return none
+}
+
+// The axis a hull lies along: a profile's own axis is z, and a quarter turn about up puts it on x. A box has no
+// profile, and a hull turned any other way has none to roll along.
+fn axis_of(element: course::Element) -> ?int {
+    let form = element.shape
+    let hull = if form as course::Shape.{
+        Box  => false
+        Hull => true
+    }
+    let turn = element.rotation_deg
+    if not hull or (turn.x != 0.0) or (turn.z != 0.0) {
+        return none
+    }
+    if (turn.y == 0.0) or (turn.y == 180.0) {
+        return some(paving::AXIS_Z)
+    }
+    if (turn.y == 90.0) or (turn.y == 270.0) {
+        return some(paving::AXIS_X)
+    }
+    return none
+}
+
+fn along(point: vecmath::Vec3, axis: int) -> f32 {
+    return if axis == paving::AXIS_X then point.x else point.z
+}
+
+// The middle of the points' extent along `axis`.
+fn middle(points: []vecmath::Vec3, axis: int) -> f32 {
+    return (least_along(points, axis) + greatest_along(points, axis)) / 2.0
+}
+
+// Whether `point` is a vertex of a shape's top: no point of the shape is above it.
+fn topmost(points: []vecmath::Vec3, point: vecmath::Vec3) -> bool {
+    return not points.contains_where({ other =>
+        (abs(other.x - point.x) <= paving::LEVEL) and (abs(other.z - point.z) <= paving::LEVEL) and (other.y > (point.y + paving::LEVEL))
+    })
+}
+
+// Whether `point` is on the top of `other`: at the height of a box's flat top, over it, or at a top vertex of its
+// points when `shared` (each pair is asked once, from the first of them).
+fn touches(other: course::Element, points: []vecmath::Vec3, point: vecmath::Vec3, shared: bool) -> bool {
+    if let plan = paving::Plan.of(other) {
+        let over = (point.x >= (plan.min[0] - paving::LEVEL)) and (point.x <= (plan.max[0] + paving::LEVEL)) and (point.z >= (plan.min[1] - paving::LEVEL)) and (point.z <= (plan.max[1] + paving::LEVEL))
+        if over and (abs(point.y - plan.top) <= paving::LEVEL) {
+            return true
+        }
+    }
+    return shared and points.contains_where({ vertex =>
+        topmost(points, vertex) and (vecmath::distance(vertex, point) <= paving::LEVEL)
+    })
+}
+
+fn same_line(a: Crossing, b: Crossing) -> bool {
+    return (a.axis == b.axis) and (abs(a.at - b.at) <= paving::LEVEL) and (abs(a.across - b.across) <= paving::LEVEL)
+}
+
+// ---- measuring them ------------------------------------------------------------------------------------------------
+
+// What a measurement is made with: the course, the world's settings and the rate it is stepped at.
+pub struct Bench {
+    pub course:   course::Course,
+    pub settings: world_settings::WorldSettings,
+    pub step_hz:  int,
+}
+
+// How many of the positions of the steps about a crossing are tried, each a step of the world over this many further
+// from it than the one before (probes::roll's `phase`).
+pub let PHASES = 8
+
+// The line a wheel is rolled along over a crossing, one way, and the surface under it.
+pub struct Line {
+    pub crossing:  Crossing,
+    pub direction: f32,
+    lead:          f32,              // how far before the crossing the wheel is put down, at the furthest
+    ground:        course::Course,   // the elements that reach the line
+    height:        Profile,
+}
+
+// The surface's height along the line, at the distances past the crossing that it bends at, and at both ends.
+struct Profile {
+    distance: Array[f32],
+    top:      Array[f32],
+}
+
+// The wheel's height at one step of a run.
+struct Pace {
+    distance: f32,   // past the crossing
+    height:   f32,
+}
+
+// How far the run takes the wheel before the crossing, so that its settled height is read where it is 5 m or more
+// from the crossing, whichever of the phases it is put down at.
+fn lead_of(bench: *Bench) -> f32 {
+    return probes::APPROACH + (probes::WHEEL_SPEED / f32(bench.step_hz))
+}
+
+// How far past either end of the wheel's way the surface is laid.
+let MARGIN: f32 = 0.3
+
+// How far across the line the twin's mesh reaches each side, in metres.
+let HALF_WIDTH: f32 = 1.5
+
+// How far the surface between two of its bends may be from a straight line, in metres.
+let STRAIGHT: f32 = 0.001
+
+// The line over `crossing`, rolled the way of `direction` (1.0 along its axis, -1.0 against it), or none where the
+// wheel has no 5 m of straight ground to settle on before it, or the surface is no line between its bends.
+pub #alloc fn line_over(bench: *Bench, crossing: Crossing, direction: f32, allocator: *mut mem::Allocator) -> ?Line {
+    let lead   = lead_of(bench)
+    let ground = reaching(bench.course, crossing, direction, lead, mut allocator)
+    let world  = #alloc built(bench, ground, mut allocator)
+    let height = #alloc profile_of(&world, crossing, direction, lead, mut allocator)
+    course_world::destroy(world)
+    let profile = height orelse return none
+    return some(Line(crossing = crossing, direction = direction, lead = lead, ground = ground, height = profile))
+}
+
+// `course` with only the elements that reach the line over `crossing` from the lead before it to the margin past it.
+fn reaching(course: course::Course, crossing: Crossing, direction: f32, lead: f32, allocator: *mut mem::Allocator) -> course::Course {
+    let ends = [crossing.at - (direction * (lead + MARGIN)), crossing.at + (direction * (probes::PASSED + MARGIN))]
+    let side = 1 - crossing.axis
+    let mut kept = Array[course::Element].with_cap(mut allocator, 16)
+    for element in course.elements {
+        let points = probes::placed_points(element, mut allocator)
+        let on = (least_along(points, side) <= crossing.across) and (greatest_along(points, side) >= crossing.across)
+        let reach  = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
+        if on and reach {
+            mut kept.push(mut allocator, element)
+        }
+    }
+    let mut ground = course
+    set ground.elements = kept
+    set ground.markers  = []
+    set ground.starts   = []
+    set ground.targets  = []
+    return ground
+}
+
+fn least_along(points: []vecmath::Vec3, axis: int) -> f32 {
+    let mut found = along(points[0], axis)
+    for point in points {
+        set found = min(found, along(point, axis))
+    }
+    return found
+}
+
+fn greatest_along(points: []vecmath::Vec3, axis: int) -> f32 {
+    let mut found = along(points[0], axis)
+    for point in points {
+        set found = max(found, along(point, axis))
+    }
+    return found
+}
+
+#alloc fn built(bench: *Bench, ground: course::Course, allocator: *mut mem::Allocator) -> course_world::CourseWorld {
+    return #alloc course_build::build(mut allocator, bench.settings, bench.step_hz, ground) orelse err {
+        panic("${err}")
+    }
+}
+
+// The surface along the line of `crossing` in `world`, from the lead and the margin before it to the margin past
+// where the wheel is seen, or none if the ground gives out, the lead is not one straight line, or the surface is not a
+// line between two bends.
+#alloc fn profile_of(world: *course_world::CourseWorld, crossing: Crossing, direction: f32, lead: f32, allocator: *mut mem::Allocator) -> ?Profile {
+    let marks = bends(world.course, crossing, direction, lead, mut allocator)
+    let top   = {
+        let mut heights = Array[f32].with_cap(mut allocator, marks.len())
+        for mark in marks {
+            mut heights.push(mut allocator, surface(world, crossing, direction, mark) orelse return none)
+        }
+        heights
+    }
+    let profile = Profile(distance = marks, top = top)
+    for i in 1..marks.len() {
+        let middle = (marks[i - 1] + marks[i]) / 2.0
+        let found  = surface(world, crossing, direction, middle) orelse return none
+        if abs(found - height_of(profile, middle)) > STRAIGHT {
+            return none
+        }
+    }
+    let first = height_of(profile, -lead)
+    let last  = height_of(profile, 0.0)
+    for i, mark in marks {
+        let line = first + ((last - first) * ((mark + lead) / lead))
+        if (mark >= -lead) and (mark <= 0.0) and (abs(top[i] - line) > STRAIGHT) {
+            return none
+        }
+    }
+    return some(profile)
+}
+
+// The distances past the crossing, in order, where a point of a shape of `course` is, between the lead and the margin
+// past the end of the wheel's way, and the two ends of that and the crossing itself, none of them within STRAIGHT of
+// another.
+fn bends(course: course::Course, crossing: Crossing, direction: f32, lead: f32, allocator: *mut mem::Allocator) -> Array[f32] {
+    let from = -(lead + MARGIN)
+    let to   = probes::PASSED + MARGIN
+    let mut marks: Array[f32] = [from, to, -lead, 0.0].iter().into_array(mut allocator)
+    for element in course.elements {
+        for point in probes::placed_points(element, mut allocator) {
+            let mark = (along(point, crossing.axis) - crossing.at) * direction
+            if (mark > from) and (mark < to) {
+                mut marks.push(mut allocator, mark)
+            }
+        }
+    }
+    return sorted(marks, mut allocator)
+}
+
+// `marks` in order, with those within STRAIGHT of the one before left out.
+fn sorted(marks: Array[f32], allocator: *mut mem::Allocator) -> Array[f32] {
+    let mut ordered = Array[f32].with_cap(mut allocator, marks.len())
+    for mark in marks {
+        let mut at = ordered.len()
+        while (at > 0) and (ordered[at - 1] > mark) {
+            set at -= 1
+        }
+        mut ordered.insert_at(mut allocator, at, mark)
+    }
+    let mut apart = Array[f32].with_cap(mut allocator, ordered.len())
+    for mark in ordered {
+        if (apart.len() == 0) or ((mark - apart[apart.len() - 1]) > STRAIGHT) {
+            mut apart.push(mut allocator, mark)
+        }
+    }
+    return apart
+}
+
+// The height of the highest shape of `world` that `distance` past the crossing, on its line, is over, if any is.
+fn surface(world: *course_world::CourseWorld, crossing: Crossing, direction: f32, distance: f32) -> ?f32 {
+    let at   = probes::on_axes(crossing.axis, crossing.at + (direction * distance), 0.0, crossing.across)
+    let hits = queries::cast_down(world.physics.id, at.x, at.z)
+    if queries::kept(&hits) == 0 {
+        return none
+    }
+    return some(hits.items[0].point.y)
+}
+
+// The height at `distance`, between the bends, and the end's beyond them.
+fn height_of(profile: Profile, distance: f32) -> f32 {
+    if distance <= profile.distance[0] {
+        return profile.top[0]
+    }
+    for i in 1..profile.distance.len() {
+        if distance <= profile.distance[i] {
+            let fraction = (distance - profile.distance[i - 1]) / (profile.distance[i] - profile.distance[i - 1])
+            return profile.top[i - 1] + ((profile.top[i] - profile.top[i - 1]) * fraction)
+        }
+    }
+    return profile.top[profile.top.len() - 1]
+}
+
+// ---- rolling a wheel over one --------------------------------------------------------------------------------------
+
+// The furthest the wheel's height is from the seamless twin's, within probes::FELT of the crossing, after the two are
+// matched where it settles on the shape it rolls from. The wheel is put down `phase` further back than the lead's
+// start, which a step of the world's rate puts a different crossing on.
+pub #alloc fn strayed(bench: *Bench, line: Line, phase: f32, allocator: *mut mem::Allocator) -> f32 {
+    let mut world = #alloc built(bench, line.ground, mut allocator)
+    let rolled = #alloc run(&mut world, line, phase, mut allocator)
+    course_world::destroy(world)
+    let mut twin = #alloc built(bench, empty(line.ground), mut allocator)
+    let mesh     = #alloc lay(&twin, line, bench.course.elements[line.crossing.first].material, mut allocator)
+    let seamless = #alloc run(&mut twin, line, phase, mut allocator)
+    course_world::destroy(twin)
+    #unsafe box3d::destroy_mesh(mesh)
+    return apart(rolled, seamless)
+}
+
+// `course` with nothing in it.
+fn empty(course: course::Course) -> course::Course {
+    let mut bare = course
+    set bare.elements = []
+    return bare
+}
+
+// Rolls a wheel along `line` in `world`, and what its height is at each step from before the settled stretch until it
+// is seen past the crossing.
+#alloc fn run(world: *mut course_world::CourseWorld, line: Line, phase: f32, allocator: *mut mem::Allocator) -> Array[Pace] {
+    let crossing = line.crossing
+    let way      = probes::on_axes(crossing.axis, line.direction, 0.0, 0.0)
+    let start    = -(probes::APPROACH + phase)
+    let rise     = (height_of(line.height, 0.0) - height_of(line.height, -line.lead)) / line.lead
+    let tilt     = sqrt(1.0 + (rise * rise))
+    let upward   = vecmath::Vec3(0.0, 1.0, 0.0)
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type        = box3d::BODY_DYNAMIC
+    set def.position         = probes::on_axes(crossing.axis, crossing.at + (line.direction * start), height_of(line.height, start) + (probes::WHEEL_RADIUS * tilt) + probes::DROP, crossing.across)
+    set def.linear_velocity  = ((way + (upward * rise)) / tilt) * probes::WHEEL_SPEED
+    set def.angular_velocity = vecmath::cross(upward, way) * (probes::WHEEL_SPEED / probes::WHEEL_RADIUS)
+    let body                 = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    #alloc probes::attach(body, probes::Wheel.Ball, way)
+    let mut paces = Array[Pace].with_cap(mut allocator, 512)
+    let steps = int(probes::ROLL_SECONDS / physics_world::period(&world.physics))
+    for _ in 0..steps {
+        #alloc course_world::step(mut world)
+        let position = #unsafe box3d::body_get_position(body)
+        let distance = (along(position, crossing.axis) - crossing.at) * line.direction
+        if distance >= -probes::BASELINE_FROM {
+            mut paces.push(mut allocator, Pace(distance = distance, height = position.y))
+        }
+        if distance > probes::PASSED {
+            return paces
+        }
+    }
+    panic("the wheel was not seen past the crossing")
+}
+
+// The seamless twin's surface: one static mesh of the line's bends, as wide as HALF_WIDTH each side, made of
+// `material`. The caller destroys the mesh after the world.
+#alloc fn lay(world: *course_world::CourseWorld, line: Line, material: Str, allocator: *mut mem::Allocator) -> *box3d::MeshData {
+    let crossing = line.crossing
+    let marks    = line.height.distance
+    let points   = {
+        let mut ends = Array[vecmath::Vec3].with_cap(mut allocator, 2 * marks.len())
+        for i, mark in marks {
+            let beyond = crossing.at + (line.direction * mark)
+            mut ends.push(mut allocator, probes::on_axes(crossing.axis, beyond, line.height.top[i], crossing.across - HALF_WIDTH))
+            mut ends.push(mut allocator, probes::on_axes(crossing.axis, beyond, line.height.top[i], crossing.across + HALF_WIDTH))
+        }
+        ends
+    }
+    // a quad of two triangles to each stretch between bends, wound to face up
+    let facing_up    = vecmath::cross(points[2] - points[0], points[1] - points[0]).y > 0.0
+    let order: []int = if facing_up then [0, 2, 1, 1, 2, 3] else [0, 1, 2, 1, 3, 2]
+    let mut indices = Array[i32].with_cap(mut allocator, 6 * marks.len())
+    for i in 0..(marks.len() - 1) {
+        mut indices.extend_as(mut allocator, order, { corner => i32((2 * i) + corner) })
+    }
+    let surfaces = Array[u8].with_len(mut allocator, indices.len() / 3)
+    let def      = box3d::MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = &surfaces[0],
+        weld_tolerance     = paving::LEVEL,
+        vertex_count       = i32(points.len()),
+        triangle_count     = i32(surfaces.len()),
+        weld_vertices      = true,
+        use_median_split   = false,
+        identify_edges     = true,
+        clock_wise_winding = false,
+    )
+    let mesh  = (#alloc #unsafe box3d::create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh of the surface")
+    let index = world.course.materials.index_of_where({ known =>
+        known.id == material
+    }) orelse panic("the course has no material ${material}")
+    let made = {
+        let known = world.course.materials[index]
+        let mut def = physics_world::shape_def(known.friction)
+        set def.base_material.restitution        = known.restitution
+        set def.base_material.rolling_resistance = known.rolling_resistance
+        set def.base_material.user_material_id   = u64(index)
+        def
+    }
+    let mut body_def = #unsafe box3d::default_body_def()
+    set body_def.body_type = box3d::BODY_STATIC
+    let body               = #alloc #unsafe box3d::create_body(world.physics.id, &body_def)
+    let mut shape_def = #unsafe box3d::default_shape_def()
+    set shape_def.materials            = &made.base_material
+    set shape_def.material_count       = 1
+    set shape_def.filter.category_bits = physics_world::CATEGORY_ELEMENT
+    let _ = (#alloc box3d::create_mesh_shape(body, &shape_def, mesh, vecmath::ONE3)) orelse panic("Box3D would not attach the surface")
+    return mesh
+}
+
+// How far the wheel's heights `rolled` are from the twin's `seamless` within probes::FELT of the crossing, once the two
+// are matched over the stretch it settled on, probes::BASELINE_FROM to probes::BASELINE_TO before it.
+fn apart(rolled: []Pace, seamless: []Pace) -> f32 {
+    let mut sum: f32 = 0.0
+    let mut counted  = 0
+    for pace in rolled {
+        if (pace.distance >= -probes::BASELINE_FROM) and (pace.distance <= -probes::BASELINE_TO) {
+            set sum     += pace.height - height_at(seamless, pace.distance)
+            set counted += 1
+        }
+    }
+    assert(counted > 0)
+    let offset = sum / f32(counted)
+    let mut strayed: f32 = 0.0
+    for pace in rolled {
+        if abs(pace.distance) <= probes::FELT {
+            set strayed = max(strayed, abs(pace.height - height_at(seamless, pace.distance) - offset))
+        }
+    }
+    return strayed
+}
+
+// The twin's height at `distance`, between its two steps either side of it.
+fn height_at(paces: []Pace, distance: f32) -> f32 {
+    if distance <= paces[0].distance {
+        return paces[0].height
+    }
+    for i in 1..paces.len() {
+        if distance <= paces[i].distance {
+            let fraction = (distance - paces[i - 1].distance) / (paces[i].distance - paces[i - 1].distance)
+            return paces[i - 1].height + ((paces[i].height - paces[i - 1].height) * fraction)
+        }
+    }
+    return paces[paces.len() - 1].height
+}

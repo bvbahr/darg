@@ -1,0 +1,123 @@
+import "content/world_settings"
+import "loader/course_files"
+import "loader/world_files"
+import "sim/crossings"
+import "sim/probes"
+
+let PITCH_LIMIT = 85.0
+let STEP_HZ     = 60
+
+// The most a crossing may show in a wheel's height, in metres (DESIGN section 4): the seam criterion.
+let FELT_WITHIN = 0.003
+
+// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height. The jumps' four
+// toes and the table's end, the humps' and the ridges' two each, the causeway's and the ledges' ramps, the hills' two
+// ends each and the side slopes' toes.
+let CROSSING_COUNT = 95
+
+// How many of them a wheel can be rolled over, one way or the other, from 5 m or more of straight ground. A ramp too
+// short to settle on, or ridges so close that none has the stretch, is not measured in the direction that would
+// roll off it.
+let MEASURED_COUNT = 49
+
+// The crossings a wheel feels over FELT_WITHIN at some phase of the steps, each the shapes it rolls from and onto, where
+// the crossing is along its axis, and the way it is rolled: a known failure of the criterion, to be taken off the list
+// when it is fixed.
+let KNOWN_FELT: []Str = [
+    "j1_approach>j1_kicker@-5.5+",
+    "j1_table>j1_downramp@22.0+",
+    "j1_downramp>j1_landing@27.5-",
+    "j2_approach>j2_kicker@-5.5+",
+    "hump_h05>base@-178.0-",
+    "hump_h05>base@-182.0+",
+    "hump_h10>base@-158.0-",
+    "hump_h10>base@-162.0+",
+    "hump_h15>base@-138.0-",
+    "hump_h15>base@-142.0+",
+    "w1_ridge_01>base@-120.25+",
+    "w1_ridge_16>base@-101.75-",
+    "w2_ridge_01>base@-90.4+",
+    "w2_ridge_12>base@-63.199997-",
+    "cause_up>base@-190.0+",
+    "cause_down>base@-134.35-",
+    "ledge_05_ramp>base@-195.0+",
+    "ledge_05_ramp>ledge_05_top@-192.5-",
+    "ledge_10_ramp>ledge_10_top@-167.5-",
+    "ledge_20_ramp>base@-147.5-",
+    "ledge_20_ramp>ledge_20_top@-137.5+",
+    "ledge_20_ramp>ledge_20_top@-137.5-",
+    "ledge_40_ramp>base@-117.5-",
+    "ledge_40_ramp>ledge_40_top@-97.5+",
+    "ledge_40_ramp>ledge_40_top@-97.5-",
+    "hill_g05>base@46.0+",
+    "hill_g05>base@46.0-",
+    "hill_g05>base@0.0+",
+    "hill_g05>base@0.0-",
+    "hill_g10>base@46.0+",
+    "hill_g10>base@46.0-",
+    "hill_g10>base@0.0+",
+    "hill_g10>base@0.0-",
+    "hill_g20>base@26.0+",
+    "hill_g20>base@26.0-",
+    "hill_g20>base@0.0+",
+    "hill_g20>base@0.0-",
+    "hill_g30>base@20.0-",
+    "hill_g30>base@0.0+",
+    "hill_g45>base@16.0-",
+    "hill_g45>base@0.0+",
+    "hill_g60>base@16.0-",
+    "hill_g60>base@0.0+",
+    "hill_g100>base@12.0-",
+    "hill_g100>base@0.0+",
+    "cross_g10>base@-40.0-",
+    "cross_g20>base@-64.0-",
+    "cross_g30>base@-88.0+",
+    "cross_g30>base@-88.0-",
+]
+
+fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
+    return world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
+}
+
+fn the_way(direction: f32) -> Str {
+    return if direction > 0.0 then "+" else "-"
+}
+
+// Every crossing of the shipped course is rolled over each way it can be, at every phase of the steps, as the seam
+// test rolls a seam (probes::roll), against the same wheel over the surface as one mesh, and the worst stray within
+// 1 m of it is kept. Each way over 3 mm is a known failure, so one that is no longer felt, or a new one, fails.
+#alloc fn test_a_wheel_rolls_over_every_shipped_crossing_as_it_is_known_to() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let bench  = crossings::Bench(course = course, settings = settings(&mut allocator), step_hz = STEP_HZ)
+    let found  = crossings::crossings(course, &mut allocator)
+    assert(found.len() == CROSSING_COUNT)
+    let ways: []f32 = [1.0, -1.0]
+    let mut felt     = Array[Str].with_cap(&mut allocator, found.len())
+    let mut measured = 0
+    for crossing in found {
+        for way in ways {
+            let name = fmt(&mut allocator, "${course.elements[crossing.first].id}>${course.elements[crossing.second].id}@${crossing.at}${the_way(way)}")
+            let line = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse continue
+            let mut worst: f32 = 0.0
+            for k in 0..crossings::PHASES {
+                let phase = f32(k) * (probes::WHEEL_SPEED / f32(STEP_HZ)) / f32(crossings::PHASES)
+                set worst = max(worst, #alloc crossings::strayed(&bench, line, phase, &mut allocator))
+            }
+            println("crossing ${name}: strayed ${worst * 1000.0} mm")
+            set measured += 1
+            if worst > FELT_WITHIN {
+                mut felt.push(&mut allocator, name)
+            }
+        }
+    }
+    println("${measured} of ${found.len() * 2} ways measured, ${felt.len()} felt")
+    for name in felt {
+        assert(KNOWN_FELT.contains(name), "a new crossing is felt: ${name}")
+    }
+    for name in KNOWN_FELT {
+        assert(felt.contains(name), "a known failure is no longer felt: ${name}")
+    }
+    assert(measured == MEASURED_COUNT)
+}
