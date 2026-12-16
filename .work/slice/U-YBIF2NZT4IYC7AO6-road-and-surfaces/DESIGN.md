@@ -1,6 +1,6 @@
 # Design
 
-Revised after astra's second review (FIX, `/opt/coding/share/darg/agent-herder/darg.s5a-design2.01M9ZBG1X8850A2C8Y5E3RBEEH.8.md`). Skelly means commit 2fef84e1. Paths cite where a claim is checked. Everything runs at the game's step (240 Hz × 8 sub-steps, `scenario::the_games()`) with planar speed.
+Revised after astra's fourth review (FIX, `/opt/coding/share/darg/agent-herder/darg.s5a-design4.01M9ZDHP2SEDJHJ0VFKNCJ0ZD6.6.md`), which followed the third (`darg.s5a-design3.01M9ZCR5640TRWR6C05SV8F8B0.7.md`, same folder). Skelly means commit 2fef84e1. Paths cite where a claim is checked. Everything runs at the game's step (240 Hz × 8 sub-steps, `scenario::the_games()`) with planar speed.
 
 The numbers have three sources, and each is marked where it matters:
 - **test**: asserted by `src/tests/baseline_tests.goose`, rerun at this revision;
@@ -53,7 +53,7 @@ The rule (D-IY3CWO2YAVLHSFOH, PILLARS.md) decides where each value lives:
 
 F5 rebuilds the drive from the tuning (`src/darg.goose:111–181`), so every new tuning key takes effect on reload.
 
-**Mechanisms and defaults are separate.** Every darg mechanism below (drive split, brake override, steering aid, shift interruption) is built and gated in both of its settings. The owner's answers only pick which setting ships. The gates use one **reference configuration** whatever the owner picks:
+**Mechanisms and defaults are separate.** Every darg mechanism below (drive split, brake override, steering aid, shift interruption) is built and gated in both of its settings. The owner's answers only pick which setting ships, with one exception: question 1 (c), centring the mass, is a content change and a superseding decision (PLAN step 9). The gates use one **reference configuration** whatever the owner picks:
 - brake scale 1.111/0.706 (1000/600 N·m);
 - load-split drive;
 - shift interruption off; G2 (b) and G3 run it on as well;
@@ -151,18 +151,18 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
      - W(r) = −tan(δ_target) / tan(δ_lock), back in command space.
 
      W gives a steering *target*: the wheels reach it through the smoothing, the rig and the joint, so their actual slip can sit above w (3.4–3.8° measured against a 3° window, probe).
-   - **Aid conditions.** The aid is *live* while the request r ≠ 0, u > `input.aid_speed` (3 m/s) and a front wheel is grounded, or no front wheel is grounded but one was since the last reset (then β_f is the last course published while grounded). r is the request of the pipeline below, so with both devices assisted a stick alone brings the aid in.
+   - **Aid conditions.** live = (r ≠ 0) and (u > `input.aid_speed`) and (a front wheel is grounded, or none is but one was since the last reset). u is the signed forward speed and `aid_speed` is 3 m/s, so reverse never makes the aid live; the airborne clause only chooses which β_f the window uses (the last published while grounded) and cannot make the aid live on its own. r is the request of the pipeline below, so with both devices assisted a stick alone brings the aid in.
    - **In the air** the window stays on that last grounded β_f. The wheels steer nothing in the air, and on landing they meet the road near the course they left it on; the first grounded step publishes the new course, and the steer follows it at the turn rate.
    - **Pipeline (a): keys assisted, stick raw** (question 4's recommendation). Two parts, added once:
-     - the key's held value k moves, at today's turn and centre rates (`bindings::key_steer`), to W(a) while the aid is live with r = a, and otherwise to a·`lock_share` (today's target, full lock standing still);
+     - the key's held value k moves, at today's turn and centre rates (`bindings::key_steer`), to a target taken in this order, with r = a: if a = 0, 0; else if the aid is live, W(a); else a·`lock_share` (today's target, full lock standing still);
      - the stick's part s is its deadzoned reading, unsmoothed and never windowed;
      - steer = clamp(k + s, −1, 1). The stick may take the sum outside the window: it is the driver's own input.
      - Neutral and release: a = 0 targets 0 at the centring rate; the stick at rest adds 0. A stick alone gets no aid in this pipeline, by choice.
    - **Pipeline (b): keys and stick assisted.** One held value h, one window:
      - the raw request r = clamp(a + s, −1, 1) sums the key axis and the deadzoned stick before any smoothing or window;
-     - h moves at the turn and centre rates to W(r) while the aid is live, and otherwise to clamp(a·`lock_share` + s, −1, 1);
+     - h moves at the turn and centre rates to a target taken in this order: if r = 0, 0; else if the aid is live, W(r); else clamp(a·`lock_share` + s, −1, 1);
      - steer = h. W is applied once, to the unassisted sum, so nothing is windowed twice and the smoothing always acts on the windowed target.
-     - Neutral and release: r = 0 (no key, the stick at rest, or the two cancelling) targets 0 at the centring rate.
+     - Neutral and release come first: r = 0 (no key, the stick at rest, or the two cancelling, as the right key against the stick fully left) targets 0 at the centring rate, at any speed.
      - The cost: in (b) the stick is smoothed at the key's rates everywhere, so it lags by up to `steer_seconds` from centre to lock.
    - **Countersteer.** The window is centred on the axle's course, so steering the wheels along the path, which catches a slide, is within reach while that course is within the mechanical lock. A course beyond the lock leaves the wheels at lock. Opposite lock beyond the course plus w is cut, and while the course stays more than w to one side, the wheels cannot cross to the other. That trade is question 4.
    - **Frame cadence.** The bindings run per frame and read the feedback the last step left; the sim steps at 240 Hz. So the aid's smoothing and its feedback's age depend on the frame rate. G8 drives the bindings at representative frame rates against the fixed step.
@@ -206,6 +206,7 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
 
 **G1 Coast**
 - **Scenario.** Uniform dry. The car rolls at 100 km/h with its wheels matched, in a seeded gear with the inhibit set so the gear cannot change (`car.gear` starts at 0, `car.goose:64`). It settles 0.5 s.
+- **Provisional form (PLAN step 2).** Before the gearbox state and engine braking exist, the rolling-alone and drag runs go without a seeded gear or the inhibit: today's car picks its gear every step (`car.goose:169`), and at throttle 0 with no engine braking the gear transmits nothing. Step 5 reruns G1 in full.
 - **Measures:**
   - deceleration averaged over 0.5–1.0 s against F(v)/m_eff, where F is rolling + drag + engine braking and m_eff = 1749 kg;
   - speed lost over 5 s against the same model integrated.
@@ -289,9 +290,9 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
 - **Mutation.** Ground friction ignored; drag left out of the locked case.
 
 **G7 Cornering**
-- **Steady scenario.** Uniform dry, wet, loose and ice at 36, 72 and 100 km/h, speed held. The steer is ramped until the plateau (G10's detection), then held 2 s.
+- **Steady scenario.** Uniform dry, wet, loose and ice at 36, 72 and 100 km/h, speed held. A first run ramps the steer as G10 does and finds the plateau's steer angle by G10's detection; a second run from the same start replays that ramp up to the plateau angle and holds it 2 s.
 - **Friction circle.** Holding speed takes a longitudinal force F_x = drag + rolling resistance, shared over the four driven wheels. It leaves each tyre √(1 − (F_x / μ·m·g)²) of its grip for the lateral force. At 100 km/h F_x is about 1063 N (815 N drag, 248 N rolling; predicted): on dry, against μ·m·g = 11 540 N, that is 0.092, leaving 0.996; on ice, against 1540 N, 0.69, leaving 0.72.
-- **Bound.** The plateau's 2 s mean |lateral acceleration| is at least that share less 0.10, all in units of μ·g, and at most 1.0 μ·g. The 0.10 μ·g allowance is for the tyre forces pointing off the car's lateral (the steered fronts, the rear's side-slip): the measured shortfall from the circle is 0.02–0.08 μ·g (probe, 0.92–0.98 of μ·g). Floors, predicted: about 0.90 μ·g on dry at 72 and 100 km/h, 0.62 μ·g on ice at 100 km/h.
+- **Bound.** The plateau's 2 s mean |lateral acceleration| is at least that share less 0.10, all in units of μ·g, and at most 1.0 μ·g. The 0.10 μ·g allowance is an empirical calibration, not derived: it covers the measured shortfall from the circle, 0.02–0.08 μ·g (probe, 0.92–0.98 of μ·g), which comes mostly from the tyre forces pointing off the car's lateral (the steered fronts, the rear's side-slip), rounded up for headroom. Floors, predicted: about 0.90 μ·g on dry at 72 and 100 km/h, 0.62 μ·g on ice at 100 km/h.
 - **Transition scenario.** The R30 crossing of the wet stripe and the R45 crossing of the ice patch (`handling.json:79–82`):
   - **approach** on dry at 0.8 of the dry limit for the radius, 5.47 m/s²: 46 km/h on R30, 56 km/h on R45 (predicted), speed held;
   - **steering** held at the value that settled the car on the circle in a dry run of the same approach, found by that run's ramp and then fixed;
@@ -307,21 +308,24 @@ The parity setting of each mechanism keeps its own regression test. PLAN orders 
 **G8 Steering aid**
 All G8 runs go through the shipped bindings, `sim::controls` and the sim, with the aid and with today's key, each turning left and then right. Accelerations are compared as magnitudes, |lateral acceleration|, each direction against the unaided run in the same direction.
 
-- **Uniform-road cases.** Uniform dry, wet and ice at 36, 72 and 100 km/h; a held key for 4 s, then release.
+- **Uniform-road cases.** Uniform dry, wet and ice at 36, 72 and 100 km/h; a held key for 4 s, then release. Speed is held at the named speed throughout, hold and release, by the held-speed controller, aided and unaided alike.
   - Windows, from key-down at t = 0 to release at t_r = 4 s:
     - front slip: max over [0.5 s, t_r] of |(slip_FL + slip_FR) / 2|, each the projected slip angle, sampled every step;
     - steady lateral acceleration: the mean of |a_lat| over [t_r − 1 s, t_r];
     - lateral acceleration at 1 s: the mean of |a_lat| over [0.9 s, 1.1 s];
     - settling: the time from t_r until |yaw rate| stays under 0.02 rad/s for 0.5 s.
   - Bounds, invariant: steady and 1 s lateral acceleration each ≥ 0.95 × unaided; settling ≤ unaided.
-  - Bound, calibrated to the Coulomb tyre: front slip ≤ 5°. It is absolute, not tied to the window: today's key reaches 14.7° (test), the aid's law 3.4–3.8° (probe), and the sweeps' plateau slips are at most 2.2° (probe).
-- **Grip-drop case.** A held key on dry at 72 km/h, the ground dropped to ice at 2.5 s, release at 4 s. The 5° bound does not apply: the axle's course swings faster than the steer can follow, and the probe saw 36° of side-slip with the aid.
-  - Bound: the largest |side-slip| over [2.5 s, 5.5 s] ≤ 0.6 × unaided (probe: 36° against 85°, 0.42); every sample finite.
-- **Countersteer case.** As the grip-drop case, with the opposite key pressed at 3 s instead of release. The window may keep the wheels on the original side while the course is more than w that way, so the gate asserts the law, not a sign change: from 3 s, the steer command comes within 0.05 of the permitted target W(r), recomputed each frame, within the time the turn rate needs for the distance at 3 s plus one frame, and stays within 0.05 of it while the key is held; the centreline wheel angle follows the command to within 1° after 0.1 s.
-- **Pipelines.** Each case runs in pipeline (a) and in (b). Plus input cases at 72 km/h on dry:
-  - the stick alone at full right: raw under (a); windowed and smoothed under (b), within 5° of front slip;
-  - the right key against the stick at full left: under (a) the sum of the assisted key and the raw stick; under (b) r = 0, so the steer centres at the centring rate.
-- **Frame rates.** The dry 72 km/h uniform case runs with frames at 30, 60 and 144 Hz against the 240 Hz step. These paths are unmeasured: the probe fed angles to the car directly. Each must meet the uniform-road bounds; the proposed further bound, steady lateral acceleration within 3 % of the 240 Hz frame case, is a prediction. Step 8 measures the frame-rate paths first and records them; if one misses, it returns to the design rather than loosening the bound in the code.
+  - Bound, calibrated to the Coulomb tyre: front slip ≤ 5°, the **slip limit** (it also bounds the stick-alone case below, and is re-derived with it for a new tyre). It is absolute, not tied to the window: today's key reaches 14.7° (test), the aid's law 3.4–3.8° (probe), and the sweeps' plateau slips are at most 2.2° (probe).
+- **Grip-drop case.** A held key on dry starting at 72 km/h, speed held until the ground drops to ice at 2.5 s and the throttle off from then (holding speed in a slide on ice would only add drive to it); release at 4 s. The slip limit does not apply: the axle's course swings faster than the steer can follow, and the probe saw 36° of side-slip with the aid.
+  - Bound: the largest |side-slip| over [2.5 s, 5.5 s] ≤ 0.6 × unaided (probe: 36° against 85°, 0.42); every sample finite. The probe fed angles directly, so the bound is confirmed through the bindings in both directions and both pipelines before it is claimed.
+- **Countersteer case.** As the grip-drop case, speed handled the same way, with the opposite key pressed at 3 s and held 1.5 s, then released. The window may keep the wheels on the original side while the course is more than w that way, and its target moves every frame with the slide, so the gate asserts the law frame by frame, not a sign change or a deadline:
+  - every frame over [3 s, 4.5 s], the command's update equals one smoothing step towards that frame's permitted target W(r): new = old + clamp(W(r) − old, −reach, reach), reach = rate × frame seconds, the rate the centring one when the target is nearer centre than the command or across it, else the turning one; within 1e-4;
+  - convergence is tested with the target held fixed: in a law test with β_f and u held constant, the command reaches W(r) within |W(r) − old| / rate plus one frame, and stays there;
+  - the centreline wheel angle is within 1° of the angle the command gives, over every span in which the command has stayed within 0.01 of one value for at least 0.1 s; spans where it moves are excluded.
+- **Pipelines.** Each case runs in pipeline (a) and in (b). Plus input cases at 72 km/h on dry, speed held:
+  - the stick alone at full right: raw under (a); under (b) windowed and smoothed, its front slip within the slip limit;
+  - the right key against the stick at full left: under (a) the sum of the assisted key and the raw stick; under (b) r = 0, so the target is 0 and the steer centres at the centring rate, reaching 0.
+- **Frame rates.** The dry 72 km/h uniform case, speed held, runs with frames at 30, 60 and 144 Hz against the 240 Hz step. These paths are unmeasured: the probe fed angles to the car directly. Each must meet the uniform-road bounds; the proposed further bound, steady lateral acceleration within 3 % of the 240 Hz frame case, is a prediction. Step 8 measures the frame-rate paths first and records them; if one misses, it returns to the design rather than loosening the bound in the code.
 - **The parity setting** (aid off): today's key path, with the half-lock share, keeps the held-key baseline's test.
 - **Bound from.** The aid's purpose, the unaided car and the sweeps.
 - **Mutation.** Window 0, which barely steers and fails the lateral-acceleration bounds; window at full lock, which fails the 5° bound; β_f taken with its sign flipped, which fails both; the aid live only for a ≠ 0, which fails the stick-alone case under (b).
@@ -348,8 +352,8 @@ All G8 runs go through the shipped bindings, `sim::controls` and the sim, with t
 - **Bound from.** The measurement itself; it gates no feel.
 
 **Invariants and calibrations.** A different tyre (question 5) must pass the invariants as they stand; the calibrations were tuned to the Coulomb tyre and are re-derived from its measured curve before they gate it.
-- **Invariants:** G1–G4b; G5 and G6 rest, direction, lane and no-lock; G7's ceiling and the transitions' entry, exit and finiteness; G8's invariant bounds, its grip-drop bound and its countersteer and input cases; G9; G10's detection and its no-fall bound.
-- **Calibrations:** the aid's 3° window and G8's 5° slip bound (the new tyre peaks near 10°); G7's friction-circle floor; G5 and G6's ±7 % distance model, which assumes Coulomb saturation.
+- **Invariants:** G1–G4b; G5 and G6 rest, direction, lane and no-lock; G7's ceiling and the transitions' entry, exit and finiteness; G8's invariant bounds, its grip-drop bound, its countersteer case and its input cases except their slip limit; G9; G10's detection and its no-fall bound.
+- **Calibrations:** the aid's 3° window and G8's 5° slip limit, for the held keys and the stick alone (the new tyre peaks near 10°); G7's friction-circle floor and its empirical 0.10 μ·g allowance; G5 and G6's ±7 % distance model, which assumes Coulomb saturation.
 
 ## Alternatives considered
 - **Centre the centre of mass in content.** +0.013°, but D-DU42U7DAXOV6LMZ7 keeps the real off-centre centre on purpose; this would reverse that decision.

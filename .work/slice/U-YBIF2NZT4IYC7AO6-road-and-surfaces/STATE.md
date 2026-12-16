@@ -61,7 +61,7 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Design revised for astra's third FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–8 can start without the answers; step 9 takes them.
+Design revised for astra's fourth FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–8 can start without the answers; step 9 takes them.
 
 ## Evidence
 `src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite's test task takes 37–42 s on this host, 85 s on astra's). Game step, ground 0.9:
@@ -200,7 +200,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, the typed automatic margin or, for a manual-typed vehicle, the 5 % bench fallback, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
 - [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
 - [ ] decision: reverse is a latch in the sim, entered under `reverse_below` of planar speed with the brake held and the throttle off, held while they stay so, cleared by release, throttle or reset
-- [ ] decision: the drive-split assist, the brake override, the steering aid and the shift interruption are darg tuning-switched mechanisms, each with a parity setting and gated in both; the owner's answers pick only the shipped defaults (owner questions 1–4)
+- [ ] decision: the drive-split assist, the brake override, the steering aid and the shift interruption are darg tuning-switched mechanisms, each with a parity setting and gated in both; the owner's answers pick only the shipped defaults (owner questions 1–4), except that question 1 (c) is a content change and a superseding decision
 - [ ] decision: the steering aid stays on the input side (D-F3G7J4PTL2L7V7IN) and keeps the key's steer within a window of the front axle's course, applied once to the summed command, in the tangent-scaled command space
 - [ ] decision: the tyre stays Coulomb unless the slip-curve spike passes its invariant gates with re-derived calibrations (owner question 5)
 - [ ] learning: equal drive torques do not give equal ground forces; the 4x4's full-throttle drift builds during wheelspin, and W2.1's constant drive does not show it
@@ -217,5 +217,6 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 design: measured coast, gearing, understeer sweeps, drift, braking and a slip-curve spike; wrote DESIGN.md and PLAN.md
 - 2026-12-16 design revised for astra's FIX review: re-measured stops, drift and the steering aid; kept the baselines as tests; set the gearbox interface for S5b
-- 2026-12-16 design revised for astra's third FIX review: steps ordered so each gate's configuration exists first; the aid's two input pipelines; G7 and G8 bounds the physics can meet; the reverse latch on reset; owner-option consequences
 - 2026-12-16 design revised for astra's second FIX review: steering law in the command's conventions, the reverse latch, the reference configuration for gates, independent bounds; the baselines now record lock order, rest and the held key through the bindings
+- 2026-12-16 design revised for astra's third FIX review: steps ordered so each gate's configuration exists first; the aid's two input pipelines; G7 and G8 bounds the physics can meet; the reverse latch on reset; owner-option consequences
+- 2026-12-16 design revised for astra's fourth FIX review: G1's provisional form at step 2; neutral first in the aid's targets; G8's countersteer checked frame by frame
