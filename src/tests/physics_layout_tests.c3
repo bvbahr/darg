@@ -151,6 +151,13 @@ fn void every_mirror_has_the_layout_of_its_c_struct() @test
 	check_layout(JointDef, "b3JointDef");
 	check_layout(WheelJointDef, "b3WheelJointDef");
 
+	check_layout(MeshDef, "b3MeshDef");
+	check_layout(MeshData, "b3MeshData");
+	check_layout(QueryFilter, "b3QueryFilter");
+	check_layout(RayResult, "b3RayResult");
+	check_layout(ShapeProxy, "b3ShapeProxy");
+	check_layout(TreeStats, "b3TreeStats");
+
 	// A struct the probe lists that no check above names would leave this short.
 	assert(checked_types == darg_layout_type_count(), "the probe lists %d structs, the test checks %d", darg_layout_type_count(), checked_types);
 }

@@ -106,12 +106,38 @@
 	X( b3WheelJointDef, maxSteeringTorque ) X( b3WheelJointDef, enableSteeringLimit )                                  \
 	X( b3WheelJointDef, lowerSteeringLimit ) X( b3WheelJointDef, upperSteeringLimit )
 
+#define FIELDS_b3MeshDef( X )                                                                                          \
+	X( b3MeshDef, vertices ) X( b3MeshDef, stride ) X( b3MeshDef, indices ) X( b3MeshDef, materialIndices )           \
+	X( b3MeshDef, weldTolerance ) X( b3MeshDef, vertexCount ) X( b3MeshDef, triangleCount )                            \
+	X( b3MeshDef, weldVertices ) X( b3MeshDef, useMedianSplit ) X( b3MeshDef, identifyEdges )                          \
+	X( b3MeshDef, clockWiseWinding )
+
+#define FIELDS_b3MeshData( X )                                                                                         \
+	X( b3MeshData, version ) X( b3MeshData, hash ) X( b3MeshData, byteCount ) X( b3MeshData, bounds )                  \
+	X( b3MeshData, surfaceArea ) X( b3MeshData, treeHeight ) X( b3MeshData, degenerateCount )                          \
+	X( b3MeshData, nodeOffset ) X( b3MeshData, nodeCount ) X( b3MeshData, vertexOffset ) X( b3MeshData, vertexCount ) \
+	X( b3MeshData, triangleOffset ) X( b3MeshData, triangleCount ) X( b3MeshData, materialOffset )                     \
+	X( b3MeshData, materialCount ) X( b3MeshData, flagsOffset ) X( b3MeshData, padding )
+
+#define FIELDS_b3QueryFilter( X )                                                                                      \
+	X( b3QueryFilter, categoryBits ) X( b3QueryFilter, maskBits ) X( b3QueryFilter, id ) X( b3QueryFilter, name )
+
+#define FIELDS_b3RayResult( X )                                                                                        \
+	X( b3RayResult, shapeId ) X( b3RayResult, point ) X( b3RayResult, normal ) X( b3RayResult, userMaterialId )        \
+	X( b3RayResult, fraction ) X( b3RayResult, triangleIndex ) X( b3RayResult, childIndex )                            \
+	X( b3RayResult, nodeVisits ) X( b3RayResult, leafVisits ) X( b3RayResult, hit )
+
+#define FIELDS_b3ShapeProxy( X ) X( b3ShapeProxy, points ) X( b3ShapeProxy, count ) X( b3ShapeProxy, radius )
+
+#define FIELDS_b3TreeStats( X ) X( b3TreeStats, nodeVisits ) X( b3TreeStats, leafVisits )
+
 // Every struct the binding mirrors.
 #define TYPES( T )                                                                                                     \
 	T( b3Vec3 ) T( b3Quat ) T( b3Transform ) T( b3Matrix3 ) T( b3AABB ) T( b3Plane ) T( b3WorldId ) T( b3BodyId )      \
 	T( b3ShapeId ) T( b3JointId ) T( b3Capacity ) T( b3WorldDef ) T( b3MotionLocks ) T( b3BodyDef ) T( b3MassData )    \
 	T( b3Filter ) T( b3SurfaceMaterial ) T( b3ShapeDef ) T( b3Sphere ) T( b3Capsule ) T( b3HullData )                  \
-	T( b3HullVertex ) T( b3HullHalfEdge ) T( b3HullFace ) T( b3BoxHull ) T( b3JointDef ) T( b3WheelJointDef )
+	T( b3HullVertex ) T( b3HullHalfEdge ) T( b3HullFace ) T( b3BoxHull ) T( b3JointDef ) T( b3WheelJointDef )     \
+	T( b3MeshDef ) T( b3MeshData ) T( b3QueryFilter ) T( b3RayResult ) T( b3ShapeProxy ) T( b3TreeStats )
 
 // The mirrors state the single-precision types and a four-byte enum; a Box3D built or configured otherwise fails here.
 _Static_assert( sizeof( b3Pos ) == sizeof( b3Vec3 ), "the binding mirrors b3Pos as b3Vec3: single precision" );

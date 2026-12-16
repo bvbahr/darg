@@ -8,7 +8,7 @@
 //
 // Not bound, on purpose: the contact filter and pre-solve callbacks (D-PV3AU6XJN4FGTJT5), which are
 // b3World_SetCustomFilterCallback and b3World_SetPreSolveCallback; Box3D's own task system is used, so no task
-// callbacks either. Meshes, ray casts and contact data join this file with the slice that first calls them.
+// callbacks either. Contact data joins this file with the slice that first calls it.
 module darg::physics;
 
 // ---- world ----
@@ -46,6 +46,15 @@ extern fn MassData body_get_mass_data(BodyId body) @cname("b3Body_GetMassData");
 extern fn void body_set_mass_data(BodyId body, MassData mass_data) @cname("b3Body_SetMassData");
 extern fn void body_set_awake(BodyId body, bool awake) @cname("b3Body_SetAwake");
 extern fn bool body_is_awake(BodyId body) @cname("b3Body_IsAwake");
+extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
+// Box3D copies the name, so the caller's string may go; an unnamed body's name is the empty string.
+extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
+extern fn ZString body_get_name(BodyId body) @cname("b3Body_GetName");
+// Sets the velocity that brings the body to `target` after `time_step`: for a kinematic body, which is moved by its
+// velocity. The result is close and not exact, and no target is applied when the velocity is below the sleep threshold.
+extern fn void body_set_target_transform(BodyId body, WorldTransform target, float time_step, bool wake) @cname("b3Body_SetTargetTransform");
+// With sleep disabled a body stays awake, whatever its world's setting; enabling it follows the world's.
+extern fn void body_enable_sleep(BodyId body, bool enable) @cname("b3Body_EnableSleep");
 
 // ---- shapes ----
 
@@ -64,6 +73,37 @@ extern fn float shape_get_friction(ShapeId shape) @cname("b3Shape_GetFriction");
 // The hull the call allocates is the caller's to free with destroy_hull; null when the points make no hull.
 extern fn HullData* create_cylinder(float height, float radius, float y_offset, CInt sides) @cname("b3CreateCylinder");
 extern fn void destroy_hull(HullData* hull) @cname("b3DestroyHull");
+// The convex hull of the points, of at most `max_vertex_count` vertices; the caller's to free with destroy_hull, and
+// null when the points make no hull. Box3D copies the hull into the shape made of it, so the caller may free it then.
+extern fn HullData* create_hull(Vec3* points, CInt point_count, CInt max_vertex_count) @cname("b3CreateHull");
+// The hull a shape keeps, owned by the world and valid as long as the shape is; null for a shape that is no hull.
+extern fn HullData* shape_get_hull(ShapeId shape) @cname("b3Shape_GetHull");
+extern fn BodyId shape_get_body(ShapeId shape) @cname("b3Shape_GetBody");
+
+// ---- meshes ----
+
+// The collision mesh of the definition's triangles, one piece the caller frees with destroy_mesh after every world
+// holding a shape made of it is destroyed, since the shape keeps a pointer to it and not a copy. Triangles that
+// have no area are left out, and their indices written to `degenerate_triangle_indices` up to `degenerate_capacity`;
+// the array may be null with a capacity of zero. Null when the definition makes no mesh.
+extern fn MeshData* create_mesh(MeshDef* def, CInt* degenerate_triangle_indices, CInt degenerate_capacity) @cname("b3CreateMesh");
+extern fn void destroy_mesh(MeshData* mesh) @cname("b3DestroyMesh");
+// `def.materials` lists the surface materials the mesh's triangles index. Scale is per axis, one for none.
+extern fn ShapeId create_mesh_shape(BodyId body, ShapeDef* def, MeshData* mesh, Vec3 scale) @cname("b3CreateMeshShape");
+// The surface material the mesh's triangles carry at `index`; the shape's base material is another thing, which
+// shape_get_friction reads.
+extern fn SurfaceMaterial shape_get_mesh_surface_material(ShapeId shape, CInt index) @cname("b3Shape_GetMeshSurfaceMaterial");
+
+// ---- queries ----
+
+extern fn QueryFilter default_query_filter() @cname("b3DefaultQueryFilter");
+// Calls `callback` for each shape the ray meets, in no order; its answer clips or ends the cast (CastResultFn).
+// Back sides of meshes are not hit.
+extern fn TreeStats world_cast_ray(WorldId world, Pos origin, Vec3 translation, QueryFilter filter, CastResultFn callback, void* context) @cname("b3World_CastRay");
+// The nearest hit of the ray, or a result whose `hit` is false.
+extern fn RayResult world_cast_ray_closest(WorldId world, Pos origin, Vec3 translation, QueryFilter filter) @cname("b3World_CastRayClosest");
+// Calls `callback` for each shape the proxy, placed at `origin`, overlaps (OverlapResultFn).
+extern fn TreeStats world_overlap_shape(WorldId world, Pos origin, ShapeProxy* proxy, QueryFilter filter, OverlapResultFn callback, void* context) @cname("b3World_OverlapShape");
 
 // ---- wheel joint ----
 

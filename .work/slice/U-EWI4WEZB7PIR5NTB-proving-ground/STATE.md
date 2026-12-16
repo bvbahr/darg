@@ -41,7 +41,7 @@ Out: the physics import boundary, the world settings and the friction rule (W's 
 PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6 and 7 no longer wait on rulings. PR 2 follows PR 1; PR 4 waits on W's first PR and on PRs 1 to 3.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- PR 3, the Box3D calls (criteria 2, 3, 6 and 8 build on them; none is met by this PR alone): every extern DESIGN's binding table gives S3 is bound in src/physics (calls.c3, types.c3, hull.c3, test_only.c3), each struct has its layout test (src/tests/physics_layout_tests.c3) and each call a headless use (src/tests/physics_hull_tests.c3, physics_mesh_tests.c3, physics_query_tests.c3, physics_body_tests.c3, teardown/allocation_tests.c3). `mise run test`: 87 tests and the teardown process's 1 pass; `mise run check` passes with the unbound check untouched.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -51,6 +51,10 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] decision: the proving ground's four owner rulings (c3-s3-questions), with the why each option gave
+- [ ] learning: Box3D at the pin gives a mesh shape the friction of its first material for shape_get_friction whatever base material the definition carries, reports triangle index 0 and not -1 for a hull's ray hit, and counts as degenerate only a triangle of no area, not one of repeated indices (src/tests/physics_mesh_tests.c3, physics_query_tests.c3)
+- [ ] learning: Box3D clones a hull into the world when a shape is made of it, de-duplicated by content, so the caller may free its own hull at once; B's comment in src/tests/physics_world_tests.c3 that the caller holds the hull is stale
+- [ ] learning: a C3 test target's source glob takes `dir/*` (files of that directory only) and `dir/**`, not `dir/*.c3`, which is how the teardown process's directory stays out of the ordinary tests (project.json)
+- [ ] decision: the test-only allocator pair (src/physics/test_only.c3) sits in the physics module for now; W's ruling on the binding's surface places it, and the target teardown-test exists from PR 3 with one test that PR 4 extends
 
 ## Log
 - 2026-12-16 initialized
@@ -60,3 +64,4 @@ PR 3 (the Box3D calls for the course) is in progress on its own branch; PRs 1, 6
 - 2026-12-16 design reviewed ready by astra (third round); owner sheet c3-s3-questions sent
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner ruled the four divergences on sheet c3-s3-questions, each the recommended option: a wholly dry reference circle is added (R 20 about (125, 0), start s5a_skidpad_dry_r20); targets get a collides key, a non-contact target moving exactly as a collidable one, tgt_orbit non-contact; the 1 m analytic grid stays; the free camera's home is pomar's (0, 400, -250) at pitch -60 with a framing test. Criteria 3, 6 and 10 rewritten; criterion 11 stands as it is
+- 2026-12-16 PR 3: the Box3D calls for the course bound with their layout tests and headless uses, on the temporary test-only world path (physics_step::game_world, which W's first PR replaces with world::create); the teardown-test target and task added for the allocator pair

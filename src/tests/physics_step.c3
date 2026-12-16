@@ -26,6 +26,19 @@ fn WorldDef game_world_def()
 	return world_def;
 }
 
+// A world as the game makes one, on one worker so a test's order is its own: the game's world definition with the friction
+// rule installed (D-G56RCNKVLOCELJNC). Temporary and test-only: W's first PR makes worlds in one place, `world::create`
+// (src/sim/world.c3), and migrates every test that calls this to it and to the shared game-step entry; until then S3's
+// tests (src/tests/physics_query_tests.c3 and the files beside it) make theirs here.
+fn WorldId game_world(bool sleeping = true)
+{
+	WorldDef world_def = game_world_def();
+	world_def.friction_callback = &physics::product_friction;
+	world_def.enable_sleep = sleeping;
+	world_def.worker_count = 1;
+	return physics::create_world(&world_def);
+}
+
 // Steps the world for the time given, in the game's steps.
 fn void run_for(WorldId world, float seconds)
 {
