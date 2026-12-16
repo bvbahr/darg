@@ -19,11 +19,12 @@ import tests.harness;
 import vec;
 
 let VEHICLE = "classic_4x4";
-// The golden's tolerances: f32 sums of 750 boxes against skelly's f64 stay far inside them, and a
-// change of rule, a box or a part moves a figure well past them.
-let MASS_TOLERANCE:   f32 = 0.1;    // kg
-let CENTRE_TOLERANCE: f32 = 0.001;  // m
-let INERTIA_SHARE:    f32 = 0.005;  // of each diagonal entry
+// The golden's tolerances, a few times the rounding of f32 sums of 750 boxes against skelly's f64 (at most
+// 0.00025 kg, 0.0000002 m and 0.0000017 of an inertia entry): a change to the build that moves a figure by
+// less than they allow passes unseen.
+let MASS_TOLERANCE:   f32 = 0.001;    // kg
+let CENTRE_TOLERANCE: f32 = 0.000001; // m
+let INERTIA_SHARE:    f32 = 0.00001;  // of each diagonal entry
 let EXACT:            f32 = 0.00001;
 
 fn run() {
