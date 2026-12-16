@@ -1,0 +1,6 @@
+{
+  "frame_hz": 60,
+  "segments": [
+    { "seconds": 30.0, "throttle": 1.0, "brake": 0.0, "handbrake": 0.0, "steer": 0.0 }
+  ]
+}

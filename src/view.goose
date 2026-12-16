@@ -103,9 +103,10 @@ fn release(v: View&) {
 
 // Draws one frame `alpha` of the way from the simulation's last step to its current one, over the
 // frame's `seconds`: through the free camera moved by `cmd` when `inspecting`, else through the
-// follow camera. The follow camera keeps easing behind the vehicle either way, so switching back
-// finds it in place.
-fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd: free_camera::Command) {
+// follow camera turned and zoomed by `chase`. The follow camera keeps easing behind the vehicle either
+// way, so switching back finds it in place.
+fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd: free_camera::Command,
+        chase: camera::Command) {
     let chassis = pose::between(s.chassis_pose, alpha);
     var wheels = [chassis; rig::CORNERS];
     for i in rig::CORNERS { wheels[i] = pose::between(s.wheel_poses[i], alpha); }
@@ -116,6 +117,7 @@ fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd:
         targets.push(sim::target_pose(s, i, alpha));
         v.items[v.first_target + i].model = render::model_matrix(targets[i]);
     }
+    camera::steer(v.follow, chase);
     camera::follow(v.follow, chassis, seconds);
     if inspecting {
         free_camera::advance(v.free, cmd, seconds, v.look.free_camera, s.course, targets);

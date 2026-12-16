@@ -7,6 +7,7 @@
 namespace devices;
 
 import bindings;
+import chase_bindings;
 import free_camera_bindings;
 import gfx;
 
@@ -50,6 +51,21 @@ struct Pointer { drag: float2, wheel: f32 }
 fn pointer() -> Pointer {
     return Pointer { drag: if gfx::mouse_down(gfx::MOUSE_LEFT) { gfx::mouse_delta() } else { float2_0 },
                      wheel: gfx::mouse_wheel() };
+}
+
+// The chase camera's devices while driving: the mouse dragged with its left button and its wheel, and the
+// driving pad's right stick; C or the right stick's click puts it back behind.
+fn poll_chase() -> chase_bindings::Readings {
+    let slot = driving_pad();
+    let connected = slot != NO_PAD;
+    let pointer = pointer();
+    return chase_bindings::Readings {
+        drag:  pointer.drag,
+        wheel: pointer.wheel,
+        stick: if connected { float2 { gfx::gamepad_axis(slot, gfx::AXIS_RIGHT_X), gfx::gamepad_axis(slot, gfx::AXIS_RIGHT_Y) } }
+                  else { float2_0 },
+        recentre: gfx::key_pressed("C") || (connected && gfx::gamepad_pressed(slot, gfx::GAMEPAD_RIGHT_STICK)),
+    };
 }
 
 // The free camera's devices. Holding the right mouse button turns the view, with the cursor captured

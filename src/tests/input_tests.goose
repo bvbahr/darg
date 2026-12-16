@@ -7,8 +7,12 @@
 namespace input_tests;
 
 import bindings;
+import chase_bindings;
 import command;
+import look;
 import math;
+import script;
+import tests.fixtures;
 import tests.harness;
 import stepper;
 import tuning;
@@ -23,6 +27,53 @@ fn run() {
     steps_follow_the_frame_clock();
     a_stall_is_capped();
     bindings_merge_devices();
+    chase_bindings_turn_and_zoom();
+    scripts_give_their_commands();
+}
+
+let SCRIPT = "{\"frame_hz\": 60, \"segments\": [{\"seconds\": 1.0, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.5, \"throttle\": 0.0, \"brake\": 0.5, \"handbrake\": 1.0, \"steer\": -1.0}]}";
+let SHIPPED_SCRIPTS = ["content/scripts/corner", "content/scripts/jump"];
+
+// A script holds each segment's command for its time, then gives none; the shipped ones and their
+// tuning overrides load.
+fn scripts_give_their_commands() {
+    let s, err = script::load(SCRIPT);
+    harness::check(str("script: a script loads: ", err), err.len == 0);
+    harness::check("script: the first segment holds for its time", script::command_at(s, 0.99).throttle == 1.0);
+    let second = script::command_at(s, 1.2);
+    harness::check("script: the second follows it", second.throttle == 0.0 && second.brake == 0.5 && second.handbrake == 1.0 && second.steer == -1.0);
+    let after = script::command_at(s, 1.5);
+    harness::check("script: once run out it gives none", after.throttle == 0.0 && after.brake == 0.0 && after.steer == 0.0);
+    harness::refuses(SCRIPT, "script: a steer beyond full lock", "\"steer\": -1.0", "\"steer\": -1.5", "segments[1].steer", script::load);
+    harness::refuses(SCRIPT, "script: a segment of no time", "\"seconds\": 0.5", "\"seconds\": 0.0", "segments[1].seconds", script::load);
+    harness::refuses(SCRIPT, "script: a segment's unknown key", "\"seconds\": 1.0,", "\"seconds\": 1.0, \"reset\": true,", "segments[0].reset", script::load);
+    harness::refuses(SCRIPT, "script: no frame rate", "\"frame_hz\": 60", "\"frame_hz\": 0", "frame_hz", script::load);
+    for path in SHIPPED_SCRIPTS {
+        let _, script_err = script::read(str(path, ".json"));
+        let _, tuning_err = tuning::read_overridden("content/tuning.json", str(path, ".tuning.json"));
+        harness::check(str("script: ", path, " and its tuning load: ", script_err, tuning_err), script_err.len == 0 && tuning_err.len == 0);
+    }
+}
+
+// The chase camera's bindings: a drag turns the vehicle on the screen as the showroom's does, the stick
+// turns the camera its way, the wheel and the stick zoom, and a resting stick asks nothing.
+fn chase_bindings_turn_and_zoom() {
+    let l, _ = look::read(fixtures::LOOK_PATH);
+    let t = l.camera;
+    let seconds: f32 = 0.5;
+    let resting = chase_bindings::Readings { drag: float2_0, wheel: 0.0, stick: float2 { 0.1, -0.1 }, recentre: false };
+    let idle = chase_bindings::to_command(resting, t, 0.15, seconds);
+    harness::check("chase: a stick within its deadzone asks nothing", idle.turn_degrees == 0.0 && idle.zoom_steps == 0.0);
+    let dragged = chase_bindings::Readings { drag: float2 { 10.0, 0.0 }, wheel: 2.0, stick: float2_0, recentre: false };
+    let by_mouse = chase_bindings::to_command(dragged, t, 0.15, seconds);
+    harness::check("chase: a drag to the right takes the camera round to the vehicle's left",
+                   abs(by_mouse.turn_degrees + 10.0 * t.degrees_per_pixel) < TOLERANCE && by_mouse.zoom_steps == 2.0);
+    let pushed = chase_bindings::Readings { drag: float2_0, wheel: 0.0, stick: float2 { 1.0, -1.0 }, recentre: true };
+    let by_stick = chase_bindings::to_command(pushed, t, 0.15, seconds);
+    harness::check("chase: the stick right takes the camera round to the vehicle's right at its rate",
+                   abs(by_stick.turn_degrees - t.stick_degrees_per_second * seconds) < TOLERANCE);
+    harness::check("chase: the stick up zooms in at its rate", abs(by_stick.zoom_steps - t.stick_steps_per_second * seconds) < TOLERANCE);
+    harness::check("chase: the recentre press passes through", by_stick.recentre);
 }
 
 fn steps_follow_the_frame_clock() {

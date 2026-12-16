@@ -12,6 +12,7 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import assembly;
+import camera;
 import course;
 import course_load;
 import exception;
@@ -83,7 +84,7 @@ fn game_draws_its_4x4() -> i64 {
     defer view::release(scene);
 
     gfx::frame();
-    view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE);
+    view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE, camera::IDLE);
     let drawn = gfx::read_pixels(gfx::screen());
     // The same frame without the vehicle, whose parts are the view's first items.
     gfx::frame();
