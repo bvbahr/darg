@@ -1,5 +1,6 @@
 import "std/os"
 import "std/vecmath"
+import "content/scene"
 
 // Where nothing was fetched these tests say so and pass, so a checkout builds offline; CI sets
 // DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, as pack_test does.
@@ -13,15 +14,18 @@ fn fetched_pack(allocator: *mut mem::Allocator) -> ?Str {
     }
 }
 
-// The 4x4 loads in what LOAD_BYTES keeps, in an arena that fails at its cap: 62 parts at 77 sites, the 14
-// far-side ones mirrored.
-#alloc fn test_the_classic_4x4_loads_in_the_bytes_asked_for() {
+// The vehicle the shipped scene shows loads in what LOAD_BYTES keeps, the pack found first in the same arena, as
+// main does, which fails at its cap: the 4x4, 62 parts at 77 sites, the 14 far-side ones mirrored.
+#alloc fn test_the_showcased_vehicle_loads_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let folder = fetched_pack(&mut scratch) orelse return
+    let text  = os::read_text(&mut scratch, "content/scene.json") orelse err { panic("${err}") }
+    let shown = scene::Scene.parse(&mut scratch, text)            orelse err { panic("${err}") }
+    assert(shown.showcase.vehicle == "classic_4x4", "the counts below are the 4x4's")
     let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "vehicle")
     let mut allocator = mut arena.allocator()
-    let look = VehicleLook.load(&mut allocator, folder, "classic_4x4") orelse err { panic("${err}") }
+    let folder = fetched_pack(&mut allocator) orelse return
+    let look   = VehicleLook.load(&mut allocator, folder, shown.showcase.vehicle) orelse err { panic("${err}") }
     assert(look.parts.len() == 62)
     assert(look.sites.len() == 77)
     let mut mirrored = 0
@@ -36,24 +40,15 @@ fn fetched_pack(allocator: *mut mem::Allocator) -> ?Str {
     }
 }
 
-// Glass is the one translucent material, and everything else is opaque.
+// The windscreen's pane is the pack's glass (#9eb3b8 at 35%), drawn blended.
 #alloc fn test_the_windscreen_is_blended_glass() {
-    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
-    let mut scratch  = mut fixtures.allocator()
-    let folder = fetched_pack(&mut scratch) orelse return
     let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "vehicle")
     let mut allocator = mut arena.allocator()
-    let look = VehicleLook.load(&mut allocator, folder, "classic_4x4") orelse err { panic("${err}") }
-    let mut blended = 0
-    for model in look.parts {
-        for primitive in model.primitives {
-            if primitive.blend {
-                assert(primitive.colour.w < 1.0)
-                set blended += 1
-            }
-        }
-    }
-    assert(blended > 0)
+    let folder     = fetched_pack(&mut allocator) orelse return
+    let windscreen = part(&mut allocator, folder, "classic_4x4_windscreen") orelse err { panic("${err}") }
+    let pane       = windscreen.primitives[0]
+    assert(pane.blend)
+    assert(vecmath::length(pane.colour - vecmath::Vec4(0.342392, 0.447988, 0.477000, 0.35)) < 0.00001)
 }
 
 #alloc fn test_a_vehicle_the_pack_does_not_hold_is_refused_naming_its_file() {

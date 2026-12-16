@@ -179,6 +179,18 @@ pub fn text(r: *mut Reader, key: Str) -> Str | Invalid {
     return json::as_str(&value)   orelse r.invalid(key, Why.NotAString)
 }
 
+// The model or vehicle id of the pack under `key`. An id names files in the pack, so it is held to the grammar
+// every id of the pack keeps, lowercase letters, digits and underscores, which cannot step out of its folders.
+pub fn pack_id(r: *mut Reader, key: Str) -> Str | Invalid {
+    let id = mut r.text(key) orelse return
+    if id == "" or id.as_bytes().contains_where({ byte => not PACK_ID_CHARACTERS.as_bytes().contains(byte) }) {
+        return r.breaks(key, "be lowercase letters, digits and underscores")
+    }
+    return id
+}
+
+let PACK_ID_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+
 // The array of strings under `key`, which may be empty.
 pub fn texts(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Array[Str] | Invalid {
     let value = mut r.member(key) orelse return

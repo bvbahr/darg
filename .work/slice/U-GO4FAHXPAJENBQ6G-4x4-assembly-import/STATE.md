@@ -90,3 +90,4 @@ Render PR (branch pomar-s2-render):
 - 2026-12-16 execute: render contract takes a DrawList of mesh, transform and Colour: per-draw linear RGBA colour, front face from the determinant, normal matrix from the CPU, indexed meshes, translucent draws blended farthest first
 - 2026-12-16 execute: classic_4x4 stands in the stage as content/scene.json's showcase: placements reader, vehicle look loaded from the fetched pack, each primitive uploaded once and drawn at every site; frames on the shelf
 - 2026-12-16 review (astra) 1: frames blend in linear light (a half-float LinearFrame encoded once to the window); tools/smoke reads back half white over black
+- 2026-12-16 review (astra) 2-4: part and vehicle ids held to the pack's id grammar (Reader.pack_id) before any path is made; LOAD_BYTES stated as measured for the shipped showcase, whose test finds the pack in the same arena as main; the windscreen test checks the windscreen's own pane

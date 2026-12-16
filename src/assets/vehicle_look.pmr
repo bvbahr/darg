@@ -26,8 +26,9 @@ pub struct VehicleLook {
     pub sites: Array[PartAt],
 }
 
-// The most bytes loading one vehicle's look may take: classic_4x4 takes 4.4 MB, and a larger vehicle of the pack
-// fits too. The test that loads it in this proves it fits.
+// The bytes finding the pack and loading the showcased vehicle's look take, measured, not bounded: a vehicle's
+// models may be any size. The shipped showcase, classic_4x4, takes 4.4 MB, and its test loads it in these; a
+// showcase of another vehicle needs that test to name it.
 pub let LOAD_BYTES = 16 * mem::MB
 
 // The folder of the pinned pack, unpacked in the cache of DARG_BUILD.

@@ -36,7 +36,7 @@ pub fn Placements.parse(allocator: *mut mem::Allocator, document: Str, text: Str
     for mut site in &mut sites {
         let placed = Site(
             id       = mut site.text("id") orelse return,
-            part     = mut site.text("part") orelse return,
+            part     = mut site.pack_id("part") orelse return,
             at       = mut site.vec3("at", -100.0, 100.0) orelse return,
             mirrored = if site.has("mirror") then (mut site.flag("mirror") orelse return) else false,
         )

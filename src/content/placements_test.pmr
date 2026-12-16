@@ -90,6 +90,18 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(message == "fixture.placements.json: sites[0].part is missing")
 }
 
+// A part names its model's files in the pack, so a part that could reach out of the pack's folders is refused
+// before any path is made of it.
+#alloc fn test_a_part_that_is_not_a_pack_id_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let parts: [6]Str = ["", "../body_shell", "body/shell", "Body_shell", "body shell", "body_shell.glb"]
+    for part in parts {
+        let message = refusal(&mut allocator, "\"part\": \"body_shell\"", fmt(&mut allocator, "\"part\": \"${part}\""))
+        assert(message == "fixture.placements.json: sites[0].part must be lowercase letters, digits and underscores", message)
+    }
+}
+
 #alloc fn test_an_offset_past_a_hundred_metres_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()

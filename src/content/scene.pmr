@@ -149,27 +149,13 @@ fn Ground.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Gro
     return ground
 }
 
-// The vehicle's id names files in the pack, so it may not step out of the pack's folders.
-let ID_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
-
 fn Showcase.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Showcase | reader::Invalid {
     let mut section = mut root.section(mut allocator, "showcase") orelse return
     let showcase = Showcase(
-        vehicle     = mut section.text("vehicle") orelse return,
+        vehicle     = mut section.pack_id("vehicle") orelse return,
         at          = mut section.vec3("at", -1000.0, 1000.0) orelse return,
         yaw_degrees = mut section.float("yaw_degrees", -360.0, 360.0) orelse return,
     )
-    if not is_id(showcase.vehicle) {
-        return section.breaks("vehicle", "be lowercase letters, digits and underscores")
-    }
     section.finish() orelse return
     return showcase
-}
-
-fn is_id(text: Str) -> bool {
-    if text == "" then return false
-    for byte in text.as_bytes() {
-        if not ID_CHARACTERS.as_bytes().contains(byte) then return false
-    }
-    return true
 }
