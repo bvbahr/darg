@@ -13,6 +13,11 @@
       "sources": [ "src/app/**", "src/gl/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
+    "showroom": {
+      "type": "executable",
+      "sources": [ "src/showroom/**", "src/gl/**", "src/sources/**" ],
+      "dependencies": [ "sdl3", "opengl" ]
+    },
     "render-check": {
       "type": "executable",
       "sources": [ "src/render_check/**", "src/gl/**" ],
