@@ -52,6 +52,7 @@ Release notes: https://github.com/bbodi/pomarlang/releases/tag/v0.1.1. No syntax
 - At 0.1.1 through mise: check ok; test 912 passed 0 failed; box3d-test 92 passed 0 failed; smoke ok (6 GL tests passed, after fetch-vehicle into the run's DARG_BUILD); test-hooks, test-env, test-check-imports, fmt all exit 0. No darg code changed.
 - TMPDIR: tools/darg-env mkdir -p's DARG_BUILD, XDG_CACHE_HOME and TMPDIR before pomar runs; with DARG_BUILD under a read-only folder mise itself fails (darg-env: cannot make the folders, exit 1). With TMPDIR set by hand to a missing or unwritable folder, 0.1.1 pomar test errors at once (TMPDIR ... is not a writable directory, exit 1); pomar build never touches TMPDIR. So the criterion holds with no change.
 - pomar 0.1.1 AGENTS.md is byte-identical to 0.1.0's; CHANGELOG.md [0.1.1] announces no syntax or command change. Bearing on darg: TMPDIR (covered above), POMAR_NO_PREBUILT=1 (the archive now ships bin/libbearssl.a and gl_loader.o, which mise's github backend unpacks whole; a source build is the fallback), codegen thread failure now stops before link (no stale binary), Tinygen only behind --release/--cc/--emit-c, which darg does not use.
+- CI green on 563640c (pomar merged in, 919 tests at 0.1.1 with game-drive); merged as f52e130 (#67)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
