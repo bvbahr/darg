@@ -71,7 +71,7 @@ PLAN steps 1 to 3 are done (helpers and theory; air drag; the brake override); s
 |---|---|
 | full-pedal stop from 100 km/h: 1st first shown at | 87.9 km/h, the slowest wheel's tread then at 0.48 of road speed (no lock yet) |
 | handbrake from 100 km/h: 1st first shown at | 98.8 km/h |
-| full-pedal stop, 900/850: rest, path, off line, heading at rest | 4.83 s, 67.6 m, 8.1 m, 165° |
+| full-pedal stop, 900/850 uncoupled: rest, path, off line, heading at rest | 4.83 s, 67.6 m, 8.1 m, 165° |
 | the same: first lock per wheel, with the heading then | RL 0.85 s at 2.4°; FL 1.98 s at 37°; RR 2.73 s at 79°; FR 2.88 s at 88° |
 | the same, centre of mass on the midline: rest reached; heading at rest | 155° |
 | 9 s from rest at full throttle: heading, x | −0.969°, −2.23 m |
@@ -108,6 +108,9 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - Drag moves other tests that predate it, each run in still air where its prediction leaves the air out (`scenario::without_air`): W8's drop cells (2.0 m at 4 sub-steps sank 7.5 mm with no air and 85 mm with drag, a jump at a threshold between 0.5 and 0.6 of the drag, not gradual; the car's landing at the game's step, `survives_the_finest_step`, stays with the air and passes), W10.1 and W10.3 (a wheel's own rolling resistance), and W11.1's wall (the closest approach of the tyres to the wall's face moves by 0.1 m, −0.026 to −0.126 m, from the 0.3 m/s the air takes off the 25 m/s run-up). W3.1's "speed 2 s after the stop" lower bound became −0.02, as the stop's rest speed is −3e-6 m/s with drag and its sign is noise.
 - Mutations, each by hand, gates run, then reverted (`coast_tests`): drag removed (`apply_force_to_center` deleted) fails four of G1's checks: drag's deceleration (the difference is 0, against 0.450 predicted, bound 0.416–0.508), drag's 5 s loss (0 against 2.05), the top speed (256 km/h against 187.6, bound ±5 %) and its gear; drag against the planar velocity only (vertical part zeroed) fails the in-air direction check (y/z drifts from 0.25).
 
+### Code review of steps 1–3 (FIX), fixed
+- **Coupled braking and the wheels' inertia** (`theory::stop`): an axle is locked, and its wheels' inertia removed from the mass, only by the demand the centre coupling cannot move, `want − grip − given + received > 0`; at its grip with the rest carried, it rolls. Skelly's 900/850 on dry, no engine braking, a 5000 N cap: 67.60 m by the all-rolling closed form, 67.599 m by the model (bound ±0.2 %, 67.46–67.74); the old test of lock gave 66.40 m. `theory_tests::stops_by_closed_form` holds it, with neither axle locked, and the same brakes uncoupled locking the rear (70.29 m). Mutation by hand (the old lock test restored): the figure is 66.395 m and three checks fail (the closed form, the 67.60 m, no lock). Restored.
+
 ### Step 3 (brake override), measured
 - `vehicle.brake_scale { front, rear }` in `content/tuning.json` (shipped 1.0 and 1.0, skelly's 900/850) and the tests' fixture: validated positive at load, refused with the key named for zero, negative, a non-number, a missing key or object, a non-object and an unknown key (`tuning_tests`); a partial override sets the rear alone (`{"vehicle": {"brake_scale": {"rear": 0.7}}}`), and a zero or unknown key in an override is refused. `rig::derive` applies it through `rig::scale_brakes`, to the pedal torque of each axle's wheels; the handbrake keeps the vehicle's torque.
 - A car rebuilt as the F5 reload rebuilds it (`rig::read` on a tuning scaled 1.5 and 0.5) commands 1350 N·m at each front wheel and 425 at each rear (typed 900 and 850), handbrake torque unchanged (W3.5).
@@ -120,8 +123,8 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 
   | Setting | Rest at | Path | Off line | Turn | First lock | 1st shown at |
   |---|---|---|---|---|---|---|
-  | 900/850 (skelly) | 4.83 s | 67.7 m | 8.1 m | 165° | 0.85 s, rear-left; all four by 2.9 s | 87.9 km/h |
-  | 900/850 (skelly), drag and engine braking | 4.64 s | 63.6 m | | 165° | | |
+  | 900/850 (skelly), uncoupled | 4.83 s | 67.7 m | 8.1 m | 165° | 0.85 s, rear-left; all four by 2.9 s | 87.9 km/h |
+  | 900/850 (skelly), uncoupled, drag and engine braking | 4.64 s | 63.6 m | | 165° | | |
   | handbrake | 5.99 s | 88.8 m | 10.4 m | 180° | | 98.8 km/h, 0.11 s in |
   | 900/595 | 5.88 s | 81.6 m | 0.10 m | 0.16° | no lock | |
   | 900/595, drag and engine braking | | 75.0 m | | 0.17° | | |

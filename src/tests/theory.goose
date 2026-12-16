@@ -338,13 +338,15 @@ fn top_speed(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, margin: f32) -> 
 // coupling carries from one axle to the other (0 for none).
 struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: rig::Air, centre_force: f32 }
 
-// A stop's course: the time and the path to rest, and whether either axle's tyres reached their grip.
+// A stop's course: the time and the path to rest, and whether either axle locked: wanted more than its grip
+// after the centre coupling moved what it could. (An axle at its grip with the rest carried still rolls.)
 struct Stop { time: f32, distance: f32, front_saturated: bool, rear_saturated: bool }
 
 // A car braked from `speed` with `s`, step by step, by G6's force balance. Each axle wants
 // `D = (pedal + its engine braking) / r + its rolling resistance` and its tyres can give `L = mu N`, the load
 // `N` moving by `m a h / L` with the deceleration `a` the balance solves for. An axle that wants more than
-// it can give passes the excess to the other by the centre coupling, up to its cap. The air pulls outside the
+// it can give passes the excess to the other by the centre coupling, up to its cap, and is locked only by what
+// the coupling cannot move: at its grip with the rest carried, it still rolls. The air pulls outside the
 // tyres, whether or not the wheels lock, and a locked axle's wheels add no inertia to the mass.
 fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
     let m = rig::total_mass(r);
@@ -370,10 +372,13 @@ fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
             let limit_rear = s.mu * rear_load;
             let excess_front = max(0.0, want_front - limit_front);
             let excess_rear = max(0.0, want_rear - limit_rear);
-            let force_front = min(want_front + min(excess_rear, s.centre_force), limit_front);
-            let force_rear = min(want_rear + min(excess_front, s.centre_force), limit_rear);
-            front_locked = want_front + min(excess_rear, s.centre_force) > limit_front;
-            rear_locked = want_rear + min(excess_front, s.centre_force) > limit_rear;
+            let give_front = min(excess_front, s.centre_force);
+            let give_rear = min(excess_rear, s.centre_force);
+            let force_front = min(want_front + give_rear, limit_front);
+            let force_rear = min(want_rear + give_front, limit_rear);
+            // An axle at its grip is locked only by the demand left once the coupling has moved what it can.
+            front_locked = want_front - limit_front - give_front + give_rear > 0.0;
+            rear_locked = want_rear - limit_rear - give_rear + give_front > 0.0;
             let mass = m + (if front_locked { 0.0 } else { 2.0 * wheel }) + (if rear_locked { 0.0 } else { 2.0 * wheel });
             a = (force_front + force_rear + drag_force(s.air, v)) / mass;
         }

@@ -213,6 +213,23 @@ fn stops_by_closed_form(r: rig::Rig) {
     coupled.centre_force = 5000.0;
     let carried = theory::stop(r, GRAVITY, coupled, ROAD_SPEED);
     harness::check("theory: the centre coupling's transfer stops it shorter", carried.distance < uncoupled.distance);
+    // Skelly's 900/850 on dry with no engine braking: the rear wants more than its grip in the dive and the
+    // coupling, capped at 5000 N, carries all of the excess to the front, so every wheel still rolls and the
+    // stop is the all-rolling closed form's, 67.60 m, with the wheels' inertia in the mass. Uncoupled it is not.
+    var skelly = reference;
+    skelly.front_pedal = 1800.0;
+    skelly.rear_pedal = 1700.0;
+    skelly.centre_force = 5000.0;
+    let a_skelly = 3500.0 / radius + theory::rolling_drag(r, GRAVITY);
+    let rolling = theory::effective_mass(r) / (2.0 * k) * log(1.0 + k * ROAD_SPEED * ROAD_SPEED / a_skelly);
+    let transferred = theory::stop(r, GRAVITY, skelly, ROAD_SPEED);
+    harness::near("theory: the coupled 900/850 stop, all rolling, m", transferred.distance, rolling, 0.002);
+    harness::near("theory: the coupled 900/850 stop against the 67.60 m worked by hand, m", transferred.distance, 67.60, 0.002);
+    harness::check("theory: the coupled 900/850 stop locks neither axle", !transferred.front_saturated && !transferred.rear_saturated);
+    skelly.centre_force = 0.0;
+    let alone = theory::stop(r, GRAVITY, skelly, ROAD_SPEED);
+    harness::check("theory: uncoupled, the 900/850 rear locks", alone.rear_saturated);
+    harness::measure("theory: the uncoupled 900/850 stop, m", alone.distance);
 }
 
 fn friction_circle(r: rig::Rig) {
