@@ -6,10 +6,12 @@ shopt -s inherit_errexit
 # The archive is third-party code, so it is only ever handed on once its bytes match the pinned digest. It
 # is downloaded into a file of its own and published with an atomic rename, so concurrent runs never
 # see a partial file or one another's, and an archive already there is checked again, never trusted.
+# Its folder is named for the digest, so only bytes of that digest are ever published at its path: a
+# checkout pinning another digest for the same tag writes elsewhere and cannot swap it under a reader.
 
 # shellcheck source=/dev/null
 source toolchain/goosew
-downloads=$DARG_BUILD/goosew-downloads
+downloads=$DARG_BUILD/goosew-downloads/$GOOSEW_SHA256
 tarball=$downloads/goose-to-wasm-$GOOSEW_TAG-linux-x64.tar.gz
 mkdir -p "$downloads"
 

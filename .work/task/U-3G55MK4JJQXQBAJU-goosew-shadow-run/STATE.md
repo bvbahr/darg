@@ -24,7 +24,7 @@ Shadow only: nothing here gates a pull request. goosew is third-party (Apache-2.
 
 
 ## Next
-Re-review the seven fixes on PR #3 and watch the first GitHub run (the workflow has only run locally).
+Third astra review, then mark PR #3 ready and merge; then finalize (harvest the spike's lines).
 
 ## Evidence
 Job added against main at `2af785a`. `mise run shadow-wasm` from an empty build dir: the digest check passed, and all six steps are red on main as it now is. The no-physics build, green in the spike, now fails on `src/content.goose` (S1's `exception::throw` in `share`, `between`, `direction`, `color`): `error: call requires an enclosing nonlocal return target`, 8 times. `check tests.goose` and the physics build fail on `apply_force_to_center` as before; `check darg.goose` fails on `src/render.goose:160` (`r.cz`, goosew's `mat` has no such member). A tampered cached archive is refused and removed. `float3` needs no source change: the staged copy adds `import vec;`, so darg's sources are untouched.
@@ -74,3 +74,4 @@ DESIGN.md has the job, the pin file and the task; the task was run end to end fr
 - 2026-12-16 shadow run done: goosew v2026.6-4 pinned (sha256 aa139a0d5998); tuning, stepper and bindings tests run under Node; physics and gfx do not build unmodified; CI job designed in DESIGN.md
 - 2026-12-16 shadow job added (workflow, pin, task); first local run all red on main (content.goose exceptions)
 - 2026-12-16 review fixes: Node pinned to 26.12.1, all four json files staged (derived from the tests' string literals), per-run temp dir, atomic verified fetch (mise-tasks/goosew-fetch), skipped runs, split cache restore/save, quoted globstar, fence newline
+- 2026-12-16 re-review (astra, FIX): the archive's folder is named for its digest, so another pin of the same tag cannot swap it under a reader; DESIGN.md matches the job
