@@ -1,0 +1,60 @@
+// The course in a Box3D world: one static body for each element, in the course's order, and the world's own
+// lifetime and the pose of every body, each step and the one before it, so a frame between two steps can blend
+// them. Building the world from the content is sim/course_build.
+import "content/course"
+import "sim/body_pose"
+import "sim/physics_world"
+import "sim/queries"
+import "../../physics/box3d"
+
+// A body of the world: what Box3D calls it and where it has been.
+pub struct Body {
+    pub id:       box3d::BodyId,
+    pub shape:    box3d::ShapeId,
+    pub previous: body_pose::BodyPose,   // one step ago
+    pub current:  body_pose::BodyPose,
+}
+
+// The world the course is built into. `bodies[i]` is the body of `course.elements[i]`.
+pub struct CourseWorld {
+    pub physics: physics_world::PhysicsWorld,
+    pub course:  course::Course,
+    pub bodies:  Array[Body],
+}
+
+// A body at rest at the pose Box3D says it was made with.
+pub fn Body.at_rest(id: box3d::BodyId, shape: box3d::ShapeId) -> Body {
+    let pose = pose_of(id)
+    return Body(id = id, shape = shape, previous = pose, current = pose)
+}
+
+// Advances the world by one fixed step and takes the new poses.
+pub #alloc fn step(world: *mut CourseWorld) {
+    #alloc physics_world::step(&world.physics)
+    for mut body in &mut world.bodies {
+        set body.previous = body.current
+        set body.current  = pose_of(body.id)
+    }
+}
+
+// The pose of the body of element `index` when the frame sits `alpha` of the way from the previous step to the
+// current one.
+pub fn pose_at(world: *CourseWorld, index: int, alpha: f32) -> body_pose::BodyPose {
+    let body = world.bodies[index]
+    return body_pose::blend(body.previous, body.current, alpha)
+}
+
+// The element a shape of this world belongs to, if it is one of the course's.
+pub fn element_of(world: *CourseWorld, shape: box3d::ShapeId) -> ?int {
+    return world.bodies.index_of_where({ body => queries::same_shape(body.shape, shape) })
+}
+
+// Ends the world and everything in it.
+pub fn destroy(world: CourseWorld) {
+    physics_world::destroy(world.physics)
+}
+
+fn pose_of(id: box3d::BodyId) -> body_pose::BodyPose {
+    let placed = #unsafe box3d::body_get_transform(id)
+    return body_pose::BodyPose(position = placed.p, rotation = placed.q)
+}

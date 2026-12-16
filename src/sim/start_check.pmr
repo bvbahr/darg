@@ -1,0 +1,74 @@
+// Whether each start of the course is somewhere a vehicle can be put: on level ground, at the height the content
+// says, with room around it. The ground is what a ray down through the start meets, and the room is the vehicle's
+// envelope, turned to the start's heading and asked of the world whether it overlaps anything.
+import "std/math"
+import "std/vecmath"
+import "content/course"
+import "sim/course_world"
+import "sim/queries"
+
+// How far the ground may be from the height a start states, in metres: Box3D's linear slop is 5 mm, and a
+// vehicle put down 2 mm off settles on it without a jolt.
+let GROUND_TOLERANCE = 0.002
+
+// The steepest ground a start may be on, in degrees: the standing start of a test is no hill start.
+let SLOPE_MOST = 3.0
+
+// The corners of a box, as the envelope's two opposite corners give them.
+let CORNERS = 8
+
+// Checks every start of the course, or says which one is wrong and why.
+pub fn check_all(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    for start in world.course.starts {
+        check(world, start, mut allocator) orelse return
+    }
+}
+
+fn check(world: *course_world::CourseWorld, start: course::Start, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    check_ground(world, start, mut allocator) orelse return
+    check_room(world, start, mut allocator)   orelse return
+}
+
+fn check_ground(world: *course_world::CourseWorld, start: course::Start, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let place = start.position
+    let hits  = queries::cast_down(world.physics.id, place.x, place.z)
+    let where = fmt(mut allocator, "(${Fixed.from(place.x, 1)}, ${Fixed.from(place.z, 1)})")
+    if hits.found == 0 {
+        return refuse(start, fmt(mut allocator, "has no ground under it at ${where}"))
+    }
+    if hits.found > queries::FOUND_MOST {
+        return refuse(start, fmt(mut allocator, "has more than ${queries::FOUND_MOST} shapes under it at ${where}"))
+    }
+    let ground = hits.items[0]
+    if abs(ground.point.y - place.y) > GROUND_TOLERANCE {
+        return refuse(start, fmt(mut allocator, "is at y ${Fixed.from(place.y, 3)} where the ground at ${where} is ${Fixed.from(ground.point.y, 3)} m"))
+    }
+    let slope = math::rad_to_deg(f64(acos(min(ground.normal.y, 1.0))))
+    if slope > SLOPE_MOST {
+        return refuse(start, fmt(mut allocator, "has ground that slopes ${Fixed.from(slope, 1)} degrees at ${where}, over the ${SLOPE_MOST} a start may be on"))
+    }
+}
+
+// Refuses a start whose envelope, at the start's place and heading, overlaps an element.
+fn check_room(world: *course_world::CourseWorld, start: course::Start, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let envelope = world.course.envelope
+    let turn     = course::rotation_of(vecmath::Vec3(0.0, start.yaw_deg, 0.0))
+    let mut corners = [CORNERS]vecmath::Vec3(fill = vecmath::ZERO3)
+    for i in 0..CORNERS {
+        let corner = vecmath::Vec3(
+            if i % 2 == 0 then envelope.min.x else envelope.max.x,
+            if (i / 2) % 2 == 0 then envelope.min.y else envelope.max.y,
+            if i / 4 == 0 then envelope.min.z else envelope.max.z,
+        )
+        set corners[i] = vecmath::rotate(turn, corner)
+    }
+    let overlaps = queries::overlap_hull(world.physics.id, start.position, corners)
+    if overlaps.found > 0 {
+        let element = course_world::element_of(world, overlaps.shapes[0]) orelse panic("the envelope overlaps a shape that is no element")
+        return refuse(start, fmt(mut allocator, "has its vehicle envelope overlapping element \"${world.course.elements[element].id}\""))
+    }
+}
+
+fn refuse(start: course::Start, what: Str) -> course::Refused {
+    return course::Refused(file = start.origin.file, at = start.origin.at, what = what)
+}

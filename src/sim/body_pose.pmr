@@ -1,0 +1,21 @@
+// Where a body of the physics world is and how it is turned: what a drawn body is placed by, and what is blended
+// between two steps. sim/pose keeps the stand-in's single yaw; a body of the course turns every way.
+import "std/vecmath"
+
+pub struct BodyPose {
+    pub position: vecmath::Vec3,
+    pub rotation: vecmath::Quat,
+}
+
+pub #impl(op::eq) fn equals(a: BodyPose, b: BodyPose) -> bool {
+    return a.position == b.position and a.rotation == b.rotation
+}
+
+// The pose `alpha` of the way from `previous` to `current`, alpha from 0 to 1: the position in a line, the
+// rotation along the shorter arc.
+pub fn blend(previous: BodyPose, current: BodyPose, alpha: f32) -> BodyPose {
+    return BodyPose(
+        position = vecmath::lerp(previous.position, current.position, alpha),
+        rotation = vecmath::slerp(previous.rotation, current.rotation, alpha),
+    )
+}

@@ -1,0 +1,29 @@
+import "std/vecmath"
+
+fn quarter_turn() -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 1.5707964)
+}
+
+fn test_blend_runs_from_previous_to_current() {
+    let previous = BodyPose(position = vecmath::Vec3(0.0, 0.0, 0.0), rotation = vecmath::Quat.identity())
+    let current  = BodyPose(position = vecmath::Vec3(2.0, 0.0, 4.0), rotation = quarter_turn())
+    assert(blend(previous, current, 0.0) == previous)
+    let end = blend(previous, current, 1.0)
+    assert(end.position == current.position)
+    assert(abs(vecmath::dot(end.rotation, current.rotation)) > 0.99999)
+    let half = blend(previous, current, 0.5)
+    assert(half.position == vecmath::Vec3(1.0, 0.0, 2.0))
+    let ahead = vecmath::rotate(half.rotation, vecmath::AXIS_Z)
+    assert(abs(ahead.x - 0.70710677) < 0.0001)
+    assert(abs(ahead.z - 0.70710677) < 0.0001)
+}
+
+fn test_blend_takes_the_shorter_arc() {
+    let turned   = quarter_turn()
+    let opposite = vecmath::Quat(-turned.x, -turned.y, -turned.z, -turned.w)
+    let there    = BodyPose(position = vecmath::ZERO3, rotation = turned)
+    let same     = BodyPose(position = vecmath::ZERO3, rotation = opposite)
+    let blended  = blend(there, same, 0.5)
+    let ahead    = vecmath::rotate(blended.rotation, vecmath::AXIS_Z)
+    assert(abs(ahead.x - 1.0) < 0.0001)
+}
