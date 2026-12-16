@@ -97,9 +97,9 @@ W12 (tilt table), box car, ground banked in 5 degree steps with friction 10 (so 
 - [ ] learning: Box3D wheel joint axes: suspension along frame A's x, spin about frame B's z, steering about A's x, a positive steering angle turning the wheel about frame A's x (confirmed by W0 on a running world; Goose's WheelJointDef comment, which says a's z and b's x, is wrong)
 - [ ] learning: suspension hertz acts on the joint's reduced mass (about the wheel mass), so body frequency needs the m_eff conversion (confirmed by W1: with the conversion the car stands on the spring theory's sag to 6e-6 and rings at 1.87 Hz, damping 0.69, for 2 Hz and 0.7 asked)
 - [ ] learning: wheel bodies need allow_fast_rotation, else spin clamps at 0.25 pi / dt (17.7 m/s for the 0.375 m wheel at 60 Hz; confirmed by W2.2: without the flag the car tops out at 16.9 m/s against the 17.67 predicted, with it the car passes 26 m/s)
-- [ ] learning: constraint_force on a wheel joint looks stale in b3GetWheelJointForce; take wheel load from contact manifolds
+- [ ] learning: constraint_force on a wheel joint looks stale in b3GetWheelJointForce; take wheel load from contact manifolds (the seam does, and W1.1 sums to the car's weight exactly)
 - [ ] decision: tyre friction 0.78 with MIX_MULTIPLY (W3.4: 3.13 m/s2 on a 0.4 patch against 3.06 predicted, where the default rule gives 4.84; W7: the car on a 0.4 patch holds 1.04 of its limit without spinning)
-- [ ] decision: wheel and chassis separated by collide_connected = false, no group filter
+- [ ] decision: wheel and chassis separated by collide_connected = false, no group filter (confirmed W0 to W12: no wheel-to-tub contact in any run, including 2 m drops and the 0.25 m step)
 - [ ] backlog: slip-angle sweep for a progressive grip curve (S5a)
 - [ ] backlog: tilted or three-wheel landings and rollover (S5b)
 - [ ] backlog: report the b3GetWheelJointForce bug upstream
