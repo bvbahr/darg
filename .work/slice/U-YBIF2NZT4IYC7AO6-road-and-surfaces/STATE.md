@@ -32,7 +32,7 @@ Make the 4x4 right on paved ground at road speed: acceleration, braking and corn
 - **Out:**
   - S5b, built on the gearbox interface after S5a merges: the in-air shift inhibit (B-DTCOKS3Q6YYFOX7M) and the low-range selector. Slopes and standstill on slopes are also S5b's.
   - Moving contact and drag on a moving deck: S5c.
-  - The slip-curve tyre, if the owner defers it (question 5 (a)): a backlog task, and the third success criterion is reworded as PLAN step 8 gives. If the owner keeps it (question 5 (b)), it moves to In as a child task and the slice stays open until it passes.
+  - The slip-curve tyre, if the owner defers it (question 5 (a)): a backlog task, and the third success criterion is reworded as PLAN step 9 gives. If the owner keeps it (question 5 (b)), it moves to In as a child task and the slice stays open until it passes.
 
 ## Context & constraints
 - Box3D's tyre force is its isotropic Coulomb contact friction. Goose exposes no friction callback, so any slip curve comes from game code, through `physics::set_friction` per step.
@@ -61,10 +61,10 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Design revised for astra's second FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–7 can start without the answers; step 8 takes them.
+Design revised for astra's third FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–8 can start without the answers; step 9 takes them.
 
 ## Evidence
-`src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite passes in about 41 s on this host). Game step, ground 0.9:
+`src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite's test task takes 37–42 s on this host, 85 s on astra's). Game step, ground 0.9:
 
 | Reproduction | Measured |
 |---|---|
@@ -72,10 +72,10 @@ Design revised for astra's second FIX review. Next: the lead re-reviews it, then
 | handbrake from 100 km/h: 1st first shown at | 98.8 km/h |
 | full-pedal stop, 900/850: rest, path, off line, heading at rest | 4.83 s, 67.6 m, 8.1 m, 165° |
 | the same: first lock per wheel, with the heading then | RL 0.85 s at 2.4°; FL 1.98 s at 37°; RR 2.73 s at 79°; FR 2.88 s at 88° |
-| the same, centre of mass on the midline: heading at rest | 155° |
+| the same, centre of mass on the midline: rest reached; heading at rest | 155° |
 | 9 s from rest at full throttle: heading, x | −0.969°, −2.23 m |
 | 9 s from rest, W2.1 `constant_drive`: heading | −0.224° |
-| 9 s from rest at throttle 0.3: heading | +0.039° |
+| 9 s from rest at throttle 0.3: heading | −0.039° |
 | coast at 100 km/h | 0.143 m/s² |
 | half lock fed directly, 72 km/h: front slip, radius | 14.7°, 60.3 m |
 | right key held through the shipped bindings and `sim::controls`, 72 km/h: front slip, radius | 14.7°, 61.0 m, turning right |
@@ -197,7 +197,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, 5 % margin, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
+- [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, the typed automatic margin or, for a manual-typed vehicle, the 5 % bench fallback, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
 - [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
 - [ ] decision: reverse is a latch in the sim, entered under `reverse_below` of planar speed with the brake held and the throttle off, held while they stay so, cleared by release, throttle or reset
 - [ ] decision: the drive-split assist, the brake override, the steering aid and the shift interruption are darg tuning-switched mechanisms, each with a parity setting and gated in both; the owner's answers pick only the shipped defaults (owner questions 1–4)
@@ -217,4 +217,5 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 design: measured coast, gearing, understeer sweeps, drift, braking and a slip-curve spike; wrote DESIGN.md and PLAN.md
 - 2026-12-16 design revised for astra's FIX review: re-measured stops, drift and the steering aid; kept the baselines as tests; set the gearbox interface for S5b
+- 2026-12-16 design revised for astra's third FIX review: steps ordered so each gate's configuration exists first; the aid's two input pipelines; G7 and G8 bounds the physics can meet; the reverse latch on reset; owner-option consequences
 - 2026-12-16 design revised for astra's second FIX review: steering law in the command's conventions, the reverse latch, the reference configuration for gates, independent bounds; the baselines now record lock order, rest and the held key through the bindings

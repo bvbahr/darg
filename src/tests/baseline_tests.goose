@@ -117,6 +117,7 @@ fn spins_in_a_full_stop(r: rig::Rig) {
     var centre = r.chassis.center;
     centre.x = 0.0;
     let centred = full_stop(fixtures::the_4x4_with_centre(centre));
+    harness::check("S5a baseline: the same stop with the centre of mass on the midline comes to rest", centred.rest > 0.0);
     harness::within("S5a baseline: its heading at rest with the centre of mass on the midline, degrees", centred.heading, 90.0, 180.0);
 }
 
@@ -174,7 +175,7 @@ fn drifts_under_full_throttle(r: rig::Rig) {
     let constant = drive_end(scenario::constant_drive(r, 490.0), FULL_THROTTLE);
     harness::within("S5a baseline: heading after 9 s of W2.1's constant drive, degrees", motion::degrees(motion::heading(constant.at)), -0.3, -0.15);
     let part = drive_end(r, car::Controls { throttle: 0.3, brake: 0.0, handbrake: 0.0, steer: 0.0 });
-    harness::within("S5a baseline: heading after 9 s at throttle 0.3, degrees", abs(motion::degrees(motion::heading(part.at))), 0.0, 0.1);
+    harness::within("S5a baseline: heading after 9 s at throttle 0.3, left positive, degrees", motion::degrees(motion::heading(part.at)), -0.1, 0.1);
 }
 
 fn drive_end(r: rig::Rig, c: car::Controls) -> scenario::Sample {
@@ -198,6 +199,8 @@ fn coasts_on_rolling_resistance_alone(r: rig::Rig) {
 let CORNER_SPEED:   f32 = 20.0; // 72 km/h
 let CORNER_SECONDS: f32 = 3.0;
 let SPEED_GAIN:     f32 = 0.6; // throttle per m/s short of the corner speed
+// The corners hold their signed forward speed (motion::speed), which a steady corner's small side-slip
+// leaves within a fraction of a percent of the planar speed; the gates' held-speed helper uses planar speed.
 
 // Half the lock at 72 km/h, given straight to the car, asks for a 9.3 m turn; the car turns as wide as its
 // grip allows, the front tyres scrubbing far past the slip at which their force stops rising.
