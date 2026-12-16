@@ -11,7 +11,7 @@ lockfile = true
 [tools]
 # The pomar compiler, bumped on purpose with the suite green (D-DZYKDUKDU4SMWJHG). mise's github backend picks the
 # linux x64 asset itself.
-"github:bbodi/pomarlang" = "0.1.0"
+"github:bbodi/pomarlang" = "0.1.1"
 # Licence and copyright lint, run by `mise run check`. reuse needs a module to detect file encodings, and none comes
 # with it: the charset-normalizer extra brings one, locked in .mise/locks, so no system package (`file`, libmagic) does.
 "pipx:reuse" = { version = "6.3.0", extras = "charset-normalizer" }
