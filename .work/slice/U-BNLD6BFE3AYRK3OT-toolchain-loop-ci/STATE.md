@@ -40,10 +40,12 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
 - Origin: B-QLGHOC5ZWSHJNP4D, from the spike's harvest, folded into this slice (its Done-when is the minimum-SDL3 criterion): "The C3 line states the minimum SDL3 it supports, and a check (the binding's @cname names against `nm -D` of that libSDL3, or a pinned SDL3 in CI) fails a change that calls a function it lacks." Why: the vendor SDL3 binding declares 70 functions SDL 3.2.10 lacks, and calling one breaks only the link.
 
 ## Next
-- Brief a coder (role from agent-herder.local.toml) in a worktree: the toolchain pin, the vendored bindings and the build task first; then the tuning loader, the simulation, the command boundary with its steering assistance, and the headless tests; then the checks, the hook and CI; the window last. The format check follows the owner's answer on sheet c3-m1-calls.
+- The checks (boundary, SDL3, pins, compile of every target) in `mise-tasks/check`, the hook, CI, the docs and the learning. The format check follows the owner's answer on sheet c3-m1-calls.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Headless tests: `mise run test` with DISPLAY unset, 38 passed (tuning and look loaders and their refusals, the stand-in simulation, pose, stepper, bindings with steering assistance, camera, model transform).
+- Window: `darg --demo --frames N --screenshot F.bmp` under `xvfb-run` with `LIBGL_ALWAYS_SOFTWARE=1` draws the lit cube on the gridded ground behind the follow camera; captures in /scratch/agent1/darg/U-BNLD6BFE3AYRK3OT/shots.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -52,9 +54,13 @@ Out: Box3D and its binding (slice B, beside this one); what the vehicle section'
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the stand-in body (a cube with its own integration) takes its push, brake, drag and size from named code constants, since the tuning.json key list is fixed by the criterion; S2 replaces it with Box3D and the vehicle section
+- [ ] learning: C3 0.8.7 returns a fault from an optional-returning function with `return F~;`, and wants explicit casts between int, sz and usz; `--build-dir` and `--output-dir` must be given or `c3c` writes `out/` into the checkout
+- [ ] learning: Xvfb here has no way to press a key, so `--demo` stands in for a held key in captures
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 B-QLGHOC5ZWSHJNP4D folded in (criterion 5) and dropped
 - 2026-12-16 Review (astra) fixed: the format check or the owner's exception is due before close; the hook and CI both run mise-tasks/check, only the hook adds dp check; CI links the windowed target against SDL3 3.2.10; the tuning loader reads content/tuning.json whole and is the step's one source; steering assistance stays on the input side
+- 2026-12-16 coder: toolchain pin, vendored bindings, loaders, stand-in simulation, input, camera, headless tests and the windowed app built

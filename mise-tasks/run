@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Build and run the game; arguments after -- go to it (--frames N, --screenshot FILE.bmp)"
+set -euo pipefail
+shopt -s inherit_errexit
+
+mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
+c3c build darg --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"
+exec "$DARG_OUT/bin/darg" "$@"

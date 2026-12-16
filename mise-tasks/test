@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Run the headless tests: no window, no input, no GPU, no display"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# The tests link no SDL or GL and read no file at run time, so they run anywhere the compiler does.
+mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
+c3c test tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin"

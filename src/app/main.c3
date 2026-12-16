@@ -1,0 +1,208 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The windowed game: an SDL3 window with a GL context, a fixed-step simulation moved by commands, and a render loop
+// that draws the pose interpolated between steps behind a follow camera. The devices are read here and become
+// commands before the simulation sees them; the simulation reads no device, window or clock.
+module darg::app::main;
+
+import darg::app::devices;
+import darg::app::files;
+import darg::app::render;
+import darg::input::bindings;
+import darg::loop::stepper;
+import darg::sim::command;
+import darg::sim::content;
+import darg::sim::pose;
+import darg::sim::sim;
+import darg::sim::tuning;
+import darg::view::camera;
+import darg::view::look;
+import opengl;
+import sdl3;
+import std::io;
+
+const int WINDOW_WIDTH = 1280;
+const int WINDOW_HEIGHT = 720;
+const double NANOSECONDS = 1.0e9;
+const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp] [--demo]";
+
+struct Options
+{
+	String content;
+	// 0 runs until the window is closed.
+	uint frames;
+	String screenshot;
+	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
+	// way to press one here).
+	bool demo;
+}
+
+// What the demo holds down at `frame`: throttle, and the right key from a third of the way through the run.
+fn bindings::Readings demo_readings(uint frame, uint frames) => { .forward = true, .right = frame * 3 >= frames };
+
+fn int main(String[] args)
+{
+	Options options = { .content = "content" };
+	for (usz i = 1; i < args.len; i++)
+	{
+		bool more = i + 1 < args.len;
+		if (args[i] == "--content" && more)
+		{
+			options.content = args[++i];
+		}
+		else if (args[i] == "--frames" && more)
+		{
+			uint? frames = args[++i].to_uint();
+			if (catch frames)
+			{
+				io::eprintfn(USAGE);
+				return 2;
+			}
+			options.frames = frames;
+		}
+		else if (args[i] == "--demo")
+		{
+			options.demo = true;
+		}
+		else if (args[i] == "--screenshot" && more)
+		{
+			options.screenshot = args[++i];
+		}
+		else
+		{
+			io::eprintfn(USAGE);
+			return 2;
+		}
+	}
+	tuning::Tuning tuning;
+	look::Look look;
+	if (!load_content(options.content, &tuning, &look)) return 1;
+	return play(&options, &tuning, &look);
+}
+
+// Reads the tuning and the look from `directory`; false, after saying why, if either is unreadable or refused.
+fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
+{
+	content::Refusal refusal;
+	@pool()
+	{
+		String tuning_path = string::tformat("%s/tuning.json", directory);
+		String? tuning_text = files::read(tuning_path);
+		if (catch tuning_text)
+		{
+			io::eprintfn("tuning: cannot read %s", tuning_path);
+			return false;
+		}
+		if (!tuning::load(tuning_text, tuning, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			return false;
+		}
+		String look_path = string::tformat("%s/look.json", directory);
+		String? look_text = files::read(look_path);
+		if (catch look_text)
+		{
+			io::eprintfn("look: cannot read %s", look_path);
+			return false;
+		}
+		if (!look::load(look_text, look, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			return false;
+		}
+	};
+	return true;
+}
+
+fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
+{
+	if (!sdl3::init({ .video = true, .gamepad = true }))
+	{
+		io::eprintfn("SDL_Init failed: %s", (ZString)sdl3::getError());
+		return 1;
+	}
+	defer sdl3::quit();
+
+	sdlgl::setAttribute(SdlGLAttr.CONTEXT_MAJOR_VERSION, 3);
+	sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, 3);
+	sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE);
+	sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, 24);
+	sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
+	SdlWindow* window = sdl3::createWindow("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .opengl = true, .resizable = true });
+	if (!window)
+	{
+		io::eprintfn("createWindow failed: %s", (ZString)sdl3::getError());
+		return 1;
+	}
+	defer sdl3::destroyWindow(window);
+	SdlGLContext context = sdlgl::createContext(window);
+	if (!context)
+	{
+		io::eprintfn("createContext failed: %s", (ZString)sdl3::getError());
+		return 1;
+	}
+	defer sdlgl::destroyContext(context);
+	sdlgl::setSwapInterval(1);
+
+	render::Renderer renderer;
+	if (catch err = renderer.init())
+	{
+		io::eprintfn("the renderer could not start: %s", err);
+		return 1;
+	}
+
+	devices::Devices devices;
+	devices.rescan();
+	defer devices.close();
+
+	sim::Sim sim = sim::create(tuning);
+	stepper::Stepper stepper = stepper::create(tuning.step_hz);
+	bindings::KeySteer key_steer;
+	camera::Camera camera = camera::create(&look.camera, sim.body.current);
+
+	bool running = true;
+	uint frame = 0;
+	int width = WINDOW_WIDTH;
+	int height = WINDOW_HEIGHT;
+	ulong last = sdl3::getTicksNS();
+	while (running)
+	{
+		SdlEvent event;
+		while (sdl3::pollEvent(&event))
+		{
+			switch (event.type)
+			{
+				case SdlEventType.QUIT: running = false;
+				case SdlEventType.GAMEPAD_ADDED:
+				case SdlEventType.GAMEPAD_REMOVED: devices.rescan();
+				case SdlEventType.KEY_DOWN: if (event.key.key == SdlKeycode.KEY_ESCAPE) running = false;
+				default:
+			}
+		}
+		sdl3::getWindowSizeInPixels(window, &width, &height);
+
+		ulong now = sdl3::getTicksNS();
+		double frame_seconds = (double)(now - last) / NANOSECONDS;
+		last = now;
+
+		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
+		command::Command command = bindings::to_command(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
+		int steps = stepper.advance(frame_seconds);
+		for (int i = 0; i < steps; i++) sim.step(command);
+
+		pose::Transform shown = sim.body.between(stepper.alpha());
+		camera.follow(shown, (float)frame_seconds);
+		renderer.draw(&camera, look, shown, width, height);
+		frame++;
+		bool last_frame = options.frames > 0 && frame >= options.frames;
+		if (last_frame && options.screenshot.len > 0 && !renderer.save_bmp(options.screenshot, width, height))
+		{
+			io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
+			return 1;
+		}
+		sdlgl::swapWindow(window);
+		if (last_frame) running = false;
+	}
+	return 0;
+}

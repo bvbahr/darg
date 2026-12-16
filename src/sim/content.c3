@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// Designer-facing JSON documents (content/), and the checks every value in them goes through. A document is
+// refused whole, naming the offending key: there is no default to fall back on, so a mistake is an error at load
+// and never a quietly different game. Each document's own module says which keys it has (tuning.c3, look.c3).
+//
+// The standard library's JSON reader keeps the last of two equal keys and says nothing, so this one keeps every
+// member in order and `only_keys` refuses a key given twice. It takes text, never a path: reading the file is the
+// app's, so this module stays on the simulation's side of the boundary.
+module darg::sim::content;
+
+import std::collections::list;
+import std::math;
+
+faultdef REFUSED;
+
+const usz MESSAGE_CAPACITY = 512;
+// A key read from a document is cut to this before it enters a message, so a long one cannot overflow it.
+const usz KEY_CAPACITY = 64;
+// Nesting deeper than any document here needs; a deeper one is refused instead of overflowing the stack.
+const usz MAX_DEPTH = 16;
+// The most that an integer may hold and still be a double's exact whole number.
+const double MAX_EXACT_INTEGER = 9007199254740992.0;
+
+// What a refusal says, in a buffer of its own so that no allocator outlives it.
+struct Refusal
+{
+	char[MESSAGE_CAPACITY] buffer;
+	usz len;
+}
+
+fn String Refusal.message(&self) => (String)self.buffer[:self.len];
+
+fn bool Refusal.refused(&self) => self.len > 0;
+
+// Records why the document is refused, and returns the fault that unwinds the reading.
+fn fault Refusal.refuse(&self, String format, args...)
+{
+	self.len = string::bformat(&self.buffer, format, ...args).len;
+	return REFUSED;
+}
+
+enum Kind
+{
+	NUMBER,
+	TEXT,
+	ARRAY,
+	OBJECT,
+	FLAG,
+	NOTHING,
+}
+
+struct Member
+{
+	String key;
+	Node* value;
+}
+
+// A parsed value. It lives in the temporary allocator, so a document is read inside the caller's `@pool`.
+struct Node
+{
+	Kind kind;
+	double number;
+	String text;
+	List{Node*} items;
+	List{Member} members;
+}
+
+// A document being read: its name for the messages, and where a refusal goes.
+struct Reader
+{
+	String document;
+	Refusal* refusal;
+}
+
+fn fault Reader.refuse(&self, String format, args...)
+{
+	char[MESSAGE_CAPACITY] message;
+	String text = string::bformat(&message, format, ...args);
+	return self.refusal.refuse("%s: %s", self.document, text);
+}
+
+// Parses `text` as JSON. Strings take no escapes and a number is a double, which is all content holds.
+fn Node*? Reader.parse(&self, String text)
+{
+	Parser parser = { .reader = self, .source = text, .at = 0, .depth = 0 };
+	Node* root = parser.value()!;
+	parser.skip_space();
+	if (parser.at < text.len) return parser.fail("unexpected text after the document")~;
+	return root;
+}
+
+struct Parser
+{
+	Reader* reader;
+	String source;
+	usz at;
+	usz depth;
+}
+
+fn fault Parser.fail(&self, String what) => self.reader.refuse("json: %s at offset %d", what, self.at);
+
+fn void Parser.skip_space(&self)
+{
+	while (self.at < self.source.len)
+	{
+		switch (self.source[self.at])
+		{
+			case ' ':
+			case '\t':
+			case '\n':
+			case '\r':
+				self.at++;
+			default:
+				return;
+		}
+	}
+}
+
+fn bool Parser.take(&self, char c)
+{
+	self.skip_space();
+	if (self.at < self.source.len && self.source[self.at] == c)
+	{
+		self.at++;
+		return true;
+	}
+	return false;
+}
+
+fn bool Parser.take_word(&self, String word)
+{
+	if (!self.source[self.at..].starts_with(word)) return false;
+	self.at += word.len;
+	return true;
+}
+
+fn Node*? Parser.value(&self)
+{
+	self.skip_space();
+	if (self.at >= self.source.len) return self.fail("the document ends early")~;
+	if (self.depth >= MAX_DEPTH) return self.fail("nesting is too deep")~;
+	Node* node = mem::tnew(Node);
+	switch (self.source[self.at])
+	{
+		case '{':
+			node.kind = OBJECT;
+			node.members.tinit();
+			self.at++;
+			self.depth++;
+			self.object_into(node)!;
+			self.depth--;
+		case '[':
+			node.kind = ARRAY;
+			node.items.tinit();
+			self.at++;
+			self.depth++;
+			self.array_into(node)!;
+			self.depth--;
+		case '"':
+			node.kind = TEXT;
+			node.text = self.string()!;
+		case 't':
+			node.kind = FLAG;
+			if (!self.take_word("true")) return self.fail("unexpected character")~;
+		case 'f':
+			node.kind = FLAG;
+			if (!self.take_word("false")) return self.fail("unexpected character")~;
+		case 'n':
+			node.kind = NOTHING;
+			if (!self.take_word("null")) return self.fail("unexpected character")~;
+		default:
+			node.kind = NUMBER;
+			node.number = self.number()!;
+	}
+	return node;
+}
+
+fn void? Parser.object_into(&self, Node* node)
+{
+	if (self.take('}')) return;
+	while (true)
+	{
+		self.skip_space();
+		if (self.at >= self.source.len || self.source[self.at] != '"') return self.fail("a key was expected")~;
+		String key = self.string()!;
+		if (!self.take(':')) return self.fail("':' was expected")~;
+		node.members.push({ key, self.value()! });
+		if (self.take('}')) return;
+		if (!self.take(',')) return self.fail("',' or '}' was expected")~;
+	}
+}
+
+fn void? Parser.array_into(&self, Node* node)
+{
+	if (self.take(']')) return;
+	while (true)
+	{
+		node.items.push(self.value()!);
+		if (self.take(']')) return;
+		if (!self.take(',')) return self.fail("',' or ']' was expected")~;
+	}
+}
+
+// The characters between the quotes, which may hold no escape.
+fn String? Parser.string(&self)
+{
+	self.at++;
+	usz start = self.at;
+	while (self.at < self.source.len)
+	{
+		char c = self.source[self.at];
+		if (c == '\\') return self.fail("escape sequences are not supported")~;
+		if (c == '"')
+		{
+			self.at++;
+			return self.source[start : self.at - 1 - start];
+		}
+		if (c < ' ') return self.fail("a control character in a string")~;
+		self.at++;
+	}
+	return self.fail("a string is not closed")~;
+}
+
+fn bool Parser.digits(&self)
+{
+	usz start = self.at;
+	while (self.at < self.source.len && self.source[self.at].is_digit()) self.at++;
+	return self.at > start;
+}
+
+// A number as JSON writes it: no leading plus, no leading zeros, digits on both sides of a point.
+fn double? Parser.number(&self)
+{
+	usz start = self.at;
+	if (self.at < self.source.len && self.source[self.at] == '-') self.at++;
+	if (self.at < self.source.len && self.source[self.at] == '0')
+	{
+		self.at++;
+	}
+	else if (!self.digits())
+	{
+		return self.fail("unexpected character")~;
+	}
+	if (self.at < self.source.len && self.source[self.at] == '.')
+	{
+		self.at++;
+		if (!self.digits()) return self.fail("a number has no digits after its point")~;
+	}
+	if (self.at < self.source.len && (self.source[self.at] == 'e' || self.source[self.at] == 'E'))
+	{
+		self.at++;
+		if (self.at < self.source.len && (self.source[self.at] == '+' || self.source[self.at] == '-')) self.at++;
+		if (!self.digits()) return self.fail("a number has no exponent digits")~;
+	}
+	double? value = self.source[start : self.at - start].to_double();
+	if (catch value) return self.fail("a number is not valid")~;
+	return value;
+}
+
+// --- the checks every value goes through ------------------------------------------------------------------------
+// `scope` is the dotted path of the object holding `key`, so a message names the key in full.
+
+macro String shorten(String key) => key.len > KEY_CAPACITY ? key[:KEY_CAPACITY] : key;
+
+fn Node*? Reader.member(&self, Node* parent, String scope, String key)
+{
+	foreach (member : parent.members)
+	{
+		if (member.key == key) return member.value;
+	}
+	return self.refuse("%s%s is missing", scope, key)~;
+}
+
+// Each key of `object` is one of `allowed`, given once: a lookup finds only the first of two, so the other would be
+// ignored however wrong it was.
+fn void? Reader.only_keys(&self, Node* object, String scope, String[] allowed)
+{
+	foreach (i, member : object.members)
+	{
+		bool known = false;
+		foreach (name : allowed) known = known || name == member.key;
+		if (!known) return self.refuse("%s%s is not a known key", scope, shorten(member.key))~;
+		usz given = 0;
+		foreach (other : object.members) given += other.key == member.key ? 1 : 0;
+		if (given > 1) return self.refuse("%s%s is given %d times", scope, shorten(member.key), given)~;
+	}
+}
+
+fn Node*? Reader.object(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != OBJECT) return self.refuse("%s%s must be an object", scope, key)~;
+	return node;
+}
+
+// The document's root, which must be an object.
+fn void? Reader.require_object(&self, Node* root)
+{
+	if (root.kind != OBJECT) return self.refuse("the document must be an object")~;
+}
+
+fn long? Reader.integer(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != NUMBER || node.number != math::floor(node.number) || math::abs(node.number) > MAX_EXACT_INTEGER)
+	{
+		return self.refuse("%s%s must be an integer", scope, key)~;
+	}
+	return (long)node.number;
+}
+
+// A number as the float everything downstream works in. One beyond float's range would become an infinity, which
+// passes a check such as "greater than 0" and then poisons the physics or the camera.
+fn float? Reader.narrowed(&self, double value, String scope, String key)
+{
+	float narrow = (float)value;
+	if (!math::is_finite(narrow)) return self.refuse("%s%s is out of range, got %g", scope, key, value)~;
+	return narrow;
+}
+
+fn float? Reader.number(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != NUMBER) return self.refuse("%s%s must be a number", scope, key)~;
+	return self.narrowed(node.number, scope, key);
+}
+
+fn float? Reader.positive(&self, Node* parent, String scope, String key)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value > 0.0f)) return self.refuse("%s%s must be greater than 0, got %g", scope, key, value)~;
+	return value;
+}
+
+fn float? Reader.non_negative(&self, Node* parent, String scope, String key)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value >= 0.0f)) return self.refuse("%s%s must not be negative, got %g", scope, key, value)~;
+	return value;
+}
+
+// From 0 up to but not including 1.
+fn float? Reader.fraction(&self, Node* parent, String scope, String key)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value >= 0.0f && value < 1.0f))
+	{
+		return self.refuse("%s%s must be from 0 up to but not including 1, got %g", scope, key, value)~;
+	}
+	return value;
+}
+
+// A share of something: from 0 to 1, both included.
+fn float? Reader.share(&self, Node* parent, String scope, String key)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value >= 0.0f && value <= 1.0f)) return self.refuse("%s%s must be from 0 to 1, got %g", scope, key, value)~;
+	return value;
+}
+
+// A number strictly between `low` and `high`.
+fn float? Reader.between(&self, Node* parent, String scope, String key, float low, float high)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value > low && value < high))
+	{
+		return self.refuse("%s%s must be between %g and %g, got %g", scope, key, low, high, value)~;
+	}
+	return value;
+}
+
+// An array of exactly three numbers.
+fn float[<3>]? Reader.vector(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != ARRAY) return self.refuse("%s%s must be an array of 3 numbers", scope, key)~;
+	if (node.items.len() != 3) return self.refuse("%s%s must have 3 numbers, got %d", scope, key, node.items.len())~;
+	float[<3>] result;
+	foreach (i, item : node.items)
+	{
+		if (item.kind != NUMBER) return self.refuse("%s%s must hold numbers", scope, key)~;
+		result[i] = self.narrowed(item.number, scope, key)!;
+	}
+	return result;
+}
+
+// A direction: any vector but zero, returned at unit length.
+fn float[<3>]? Reader.direction(&self, Node* parent, String scope, String key)
+{
+	float[<3>] v = self.vector(parent, scope, key)!;
+	float length = v.length();
+	if (!(length > 0.0f)) return self.refuse("%s%s must not be zero", scope, key)~;
+	return v / length;
+}
+
+// An RGB colour, each channel from 0 to 1.
+fn float[<3>]? Reader.color(&self, Node* parent, String scope, String key)
+{
+	float[<3>] c = self.vector(parent, scope, key)!;
+	if (!(c.min() >= 0.0f && c.max() <= 1.0f)) return self.refuse("%s%s must have every channel from 0 to 1", scope, key)~;
+	return c;
+}
+
+// A text of 1 to KEY_CAPACITY characters.
+fn String? Reader.name(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != TEXT || node.text.len == 0 || node.text.len > KEY_CAPACITY)
+	{
+		return self.refuse("%s%s must be a text of 1 to %d characters", scope, key, KEY_CAPACITY)~;
+	}
+	return node.text;
+}

@@ -1,0 +1,21 @@
+{
+  "langrev": "1",
+  "authors": [ "Björn Roberg" ],
+  "version": "0.0.1",
+  "warnings": [ "no-unused" ],
+  "dependency-search-paths": [ "vendor" ],
+  "sources": [ "src/sim/**", "src/loop/**", "src/input/**", "src/view/**" ],
+  "cpu": "generic",
+  "opt": "O1",
+  "targets": {
+    "darg": {
+      "type": "executable",
+      "sources": [ "src/app/**" ],
+      "dependencies": [ "sdl3", "opengl" ]
+    },
+    "tests": {
+      "type": "test",
+      "sources": [ "src/tests/**" ]
+    }
+  }
+}
