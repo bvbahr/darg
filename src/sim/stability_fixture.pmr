@@ -1,0 +1,249 @@
+// W9, stability across the step (W, DESIGN.md "W9 Stability across step and sub-step"): the same twelve-second drive run
+// across step lengths and sub-step counts. The car is stable when every state stays finite and bounded and it ends upright,
+// and the answers that matter do not move with the step: the ride height, the acceleration, and, run to run, the bits.
+//
+// The script: idle for two seconds (the settle), full throttle for three, a half steer coasting for two, full brake for two,
+// then the car is lifted 0.3 m and let fall for three seconds.
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/car_spec"
+import "sim/car"
+import "sim/command"
+import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/theory_fixture"
+
+pub let STEP_HZS: [5]int  = [15, 30, 60, 120, 240]
+pub let SUB_STEPS: [3]int = [1, 4, 8]
+// The step the reference is taken at, and the finest step of all, which the matrix has one sub-step at.
+pub let REFERENCE_HZ  = 240
+pub let REFERENCE_SUB = 4
+pub let FINE_HZ       = 1000
+
+let SETTLE: f32          = 2.0
+let THROTTLE_UNTIL: f32  = 5.0
+let STEER_UNTIL: f32     = 7.0
+let BRAKE_UNTIL: f32     = 9.0
+let DROP: f32            = 0.3
+let LANDING_SECONDS: f32 = 3.0
+let HALF_STEER: f32      = 0.5
+
+// What `stable` means, from the design: no speed past 60 m/s (the car's top is about a third of that), no turn faster than
+// 30 rad/s, and a wheel never further than a tenth of a metre past either stop, which stays a margin the springs' own stops
+// would keep it inside, and the chassis ending no more than 30 degrees from upright in pitch and in roll.
+let MAX_SPEED: f32     = 60.0
+let MAX_SPIN: f32      = 30.0
+let TRAVEL_MARGIN: f32 = 0.1
+let MAX_TILT: f32      = 30.0
+// The ride height after the settle is the fine reference's to within 2 cm at 1/60 s and finer (it is a few millimetres there),
+// and within 5 cm at 1/30 and 1/15 s with 4 or 8 sub-steps. A single sub-step at those is recorded: the Goose run rode 0.07 to
+// 0.3 m off.
+let RIDE_FINE_BOUND: f32   = 0.02
+let RIDE_COARSE_BOUND: f32 = 0.05
+// At 1/60 s and finer, the speed after the throttle is `a t` to within a tenth, which the wheels' own spin-up and the springs'
+// squat take from it.
+let THROTTLE_SHARE: f32 = 0.1
+// At 1/1000 s the car at rest does not creep: under 5 mm/s after the settle.
+let CREEP_BOUND: f32 = 0.005
+
+// What a drive saw, as the bounds read it.
+struct Readout {
+    finite:         bool,
+    speed:          f32,   // the chassis' fastest
+    spin:           f32,   // and its fastest turn
+    below:          f32,   // how far any wheel's travel went below its lower stop; negative when it never reached it
+    above:          f32,   // and above its upper stop
+    lean:           f32,   // degrees, the chassis' largest from upright: recorded, not judged
+    pitch_at_end:   f32,   // degrees
+    roll_at_end:    f32,
+    settled_height: f32,   // the chassis' height after the settle
+    settled_speed:  f32,
+    throttle_speed: f32,   // along the car's forward after the throttle
+}
+
+// What a drive left: its samples, the starting state first and every step after it, and each body's transform at the end.
+struct Drive {
+    trace:  Array[scenario_fixture::Sample],
+    bodies: [scenario_fixture::CAR_BODIES]box3d::Transform,
+}
+
+#alloc fn drive(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config) -> Drive {
+    let mut allocator = mut arena.allocator()
+    let spec = vehicle.spec
+    let mut scenario = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
+    let mut trace    = #alloc scenario_fixture::run(&mut allocator, &mut scenario, car::wheel_commands(&spec, command::IDLE), SETTLE)
+    #alloc continue_with(&mut allocator, &mut scenario, &mut trace, command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0), THROTTLE_UNTIL - SETTLE)
+    #alloc continue_with(&mut allocator, &mut scenario, &mut trace, command::Command(throttle = 0.0, brake = 0.0, steer = HALF_STEER, handbrake = 0.0), STEER_UNTIL - THROTTLE_UNTIL)
+    #alloc continue_with(&mut allocator, &mut scenario, &mut trace, command::Command(throttle = 0.0, brake = 1.0, steer = 0.0, handbrake = 0.0), BRAKE_UNTIL - STEER_UNTIL)
+    #alloc car::lift(&scenario.car, DROP)
+    #alloc continue_with(&mut allocator, &mut scenario, &mut trace, command::IDLE, LANDING_SECONDS)
+    let bodies = scenario_fixture::body_transforms(&scenario)
+    scenario_fixture::destroy(&scenario)
+    return Drive(trace = trace, bodies = bodies)
+}
+
+// Adds `seconds` under `command` to the trace, whose last sample is where the new run starts.
+#alloc fn continue_with(allocator: *mut mem::Allocator, scenario: *mut scenario_fixture::Scenario, trace: *mut Array[scenario_fixture::Sample], command: command::Command, seconds: f32) {
+    let more = #alloc scenario_fixture::run(mut allocator, mut scenario, car::wheel_commands(&scenario.car.spec, command), seconds)
+    for i in 1..more.len() {
+        mut trace.push(mut allocator, more[i])
+    }
+}
+
+fn read_out(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32) -> Readout {
+    let up = vecmath::AXIS_Y
+    let mut out = Readout(finite = scenario_fixture::all_finite(trace), speed = 0.0, spin = 0.0, below = -100.0, above = -100.0, lean = 0.0, pitch_at_end = 0.0, roll_at_end = 0.0, settled_height = 0.0, settled_speed = 0.0, throttle_speed = 0.0)
+    for sample in trace {
+        set out.speed = max(out.speed, vecmath::length(sample.velocity))
+        set out.spin  = max(out.spin, vecmath::length(sample.spin))
+        set out.lean  = max(out.lean, scenario_fixture::degrees(scenario_fixture::lean_from(sample, up)))
+        for place in suspension::PLACES {
+            let corner    = suspension::Corner.derive(spec, place, gravity)
+            let travel    = sample.wheels[int(place)].travel
+            set out.below = max(out.below, corner.lower - travel)
+            set out.above = max(out.above, travel - corner.upper)
+        }
+    }
+    let settled            = scenario_fixture::at_time(trace, SETTLE)
+    set out.pitch_at_end   = scenario_fixture::degrees(scenario_fixture::pitch(scenario_fixture::last(trace)))
+    set out.roll_at_end    = scenario_fixture::degrees(scenario_fixture::roll_of(scenario_fixture::last(trace)))
+    set out.settled_height = settled.at.y
+    set out.settled_speed  = vecmath::length(settled.velocity)
+    set out.throttle_speed = scenario_fixture::speed(scenario_fixture::at_time(trace, THROTTLE_UNTIL))
+    return out
+}
+
+#alloc fn readout_at(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config) -> Readout {
+    let mut allocator = mut arena.allocator()
+    let gravity = vecmath::length(scenario_fixture::settings_of(&mut allocator, config).gravity)
+    let driven  = #alloc drive(mut arena, vehicle, config)
+    let out     = read_out(driven.trace, &vehicle.spec, gravity)
+    mut arena.free_all()
+    return out
+}
+
+fn cell_config(step_hz: int, sub_steps: int) -> scenario_fixture::Config {
+    return scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(step_hz), sub_steps)
+}
+
+// The one cell the design's travel bound is known to fail: the landing's impulse taken in one go in a 67 ms step throws a wheel
+// further past its upper stop than 0.1 m (the Goose run's cell did too). The bound stays what the design says; the test
+// expects this cell to fail it, so that it fails when the cell starts passing, and fails when any other cell fails.
+fn fails_the_upper_bound(step_hz: int, sub_steps: int) -> bool {
+    return step_hz == 15 and sub_steps == 1
+}
+
+// Whether a cell's ride height is judged against the reference, or only recorded.
+fn ride_bound(step_hz: int, sub_steps: int) -> f32 {
+    if step_hz >= 60 {
+        return RIDE_FINE_BOUND
+    }
+    return if sub_steps > 1 then RIDE_COARSE_BOUND else -1.0
+}
+
+fn judge_cell(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, spec: *car_spec::CarSpec, step_hz: int, sub_steps: int, out: Readout, reference_height: f32) {
+    let name = fmt(mut allocator, "W9 step 1/${step_hz}, ${sub_steps} sub-steps")
+    scenario_fixture::check(mut report, fmt(mut allocator, "${name}: every state stays finite"), out.finite)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${name}: fastest chassis speed"), out.speed, 0.0, MAX_SPEED)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${name}: fastest chassis rotation"), out.spin, 0.0, MAX_SPIN)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${name}: travel past the lower stop"), out.below, -100.0, TRAVEL_MARGIN)
+    if fails_the_upper_bound(step_hz, sub_steps) {
+        scenario_fixture::record(fmt(mut allocator, "${name}: travel past the upper stop, the bound being ${TRAVEL_MARGIN}"), out.above)
+        scenario_fixture::check(mut report, fmt(mut allocator, "${name}: known failure, still past the upper stop by more than ${TRAVEL_MARGIN}"), out.above > TRAVEL_MARGIN)
+    } else {
+        scenario_fixture::within(mut report, fmt(mut allocator, "${name}: travel past the upper stop"), out.above, -100.0, TRAVEL_MARGIN)
+    }
+    scenario_fixture::record(fmt(mut allocator, "${name}: largest lean of the chassis from upright in degrees"), out.lean)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${name}: pitch at the end in degrees"), abs(out.pitch_at_end), 0.0, MAX_TILT)
+    scenario_fixture::within(mut report, fmt(mut allocator, "${name}: roll at the end in degrees"), abs(out.roll_at_end), 0.0, MAX_TILT)
+    let off   = abs(out.settled_height - reference_height)
+    let bound = ride_bound(step_hz, sub_steps)
+    if bound > 0.0 {
+        scenario_fixture::within(mut report, fmt(mut allocator, "${name}: ride height after the settle, from the fine reference"), off, 0.0, bound)
+    } else {
+        scenario_fixture::record(fmt(mut allocator, "${name}: ride height after the settle, from the fine reference"), off)
+    }
+    if step_hz >= 60 {
+        let a = theory_fixture::drive_acceleration(spec, spec.drive.torque_per_wheel)
+        scenario_fixture::within(mut report, fmt(mut allocator, "${name}: speed after the throttle as a share of a t"), out.throttle_speed / (a * (THROTTLE_UNTIL - SETTLE)), 1.0 - THROTTLE_SHARE, 1.0 + THROTTLE_SHARE)
+    } else {
+        scenario_fixture::record(fmt(mut allocator, "${name}: speed after the throttle as a share of a t"), out.throttle_speed / (theory_fixture::drive_acceleration(spec, spec.drive.torque_per_wheel) * (THROTTLE_UNTIL - SETTLE)))
+    }
+}
+
+// The cells at one step length, every sub-step count, against the reference: the fine step at 4 sub-steps.
+pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step_hz: int) {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let reference = #alloc readout_at(&mut arena, vehicle, cell_config(REFERENCE_HZ, REFERENCE_SUB))
+    scenario_fixture::record("W9 the reference's ride height after the settle", reference.settled_height)
+    for sub_steps in SUB_STEPS {
+        let out = #alloc readout_at(&mut arena, vehicle, cell_config(step_hz, sub_steps))
+        judge_cell(&mut allocator, &mut report, &vehicle.spec, step_hz, sub_steps, out, reference.settled_height)
+    }
+    scenario_fixture::finish(&report)
+}
+
+// The finest step, 1/1000 s at one sub-step, is a cell like the rest, and the car at rest after the settle does not creep.
+pub #alloc fn fine_step_cell(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut report    = scenario_fixture::Report.begin(mode)
+    let reference = #alloc readout_at(&mut arena, vehicle, cell_config(REFERENCE_HZ, REFERENCE_SUB))
+    let out       = #alloc readout_at(&mut arena, vehicle, cell_config(FINE_HZ, 1))
+    judge_cell(&mut allocator, &mut report, &vehicle.spec, FINE_HZ, 1, out, reference.settled_height)
+    scenario_fixture::within(&mut report, "W9 speed at rest after 2 s at a step of 1 ms", out.settled_speed, 0.0, CREEP_BOUND)
+    scenario_fixture::finish(&report)
+}
+
+// Whether two floats are the same bit for bit: `==` takes +0 and -0 for one number and a NaN for none.
+fn same_bits(a: f32, b: f32) -> bool {
+    return #bitcast(u32, a) == #bitcast(u32, b)
+}
+
+fn same_vector(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z)
+}
+
+fn same_turn(a: vecmath::Quat, b: vecmath::Quat) -> bool {
+    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z) and same_bits(a.w, b.w)
+}
+
+// Whether two drives agree at every step, in every component of the chassis' transform and each wheel's hub, and at the end
+// in every component of every body's transform, the wheels' turns included.
+fn same_drive(a: Drive, b: Drive) -> bool {
+    if a.trace.len() != b.trace.len() {
+        return false
+    }
+    for i in 0..a.trace.len() {
+        if not (same_vector(a.trace[i].at, b.trace[i].at) and same_turn(a.trace[i].turn, b.trace[i].turn)) {
+            return false
+        }
+        for place in suspension::PLACES {
+            if not same_vector(a.trace[i].wheels[int(place)].hub, b.trace[i].wheels[int(place)].hub) {
+                return false
+            }
+        }
+    }
+    for body in 0..scenario_fixture::CAR_BODIES {
+        if not (same_vector(a.bodies[body].p, b.bodies[body].p) and same_turn(a.bodies[body].q, b.bodies[body].q)) {
+            return false
+        }
+    }
+    return true
+}
+
+// The same drive twice, and with 4 workers, agrees to the bit.
+pub #alloc fn repeats_to_the_bit(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let config = scenario_fixture::Config.standard()
+    let once   = #alloc drive(&mut arena, vehicle, config)
+    let twice  = #alloc drive(&mut arena, vehicle, config)
+    scenario_fixture::check(&mut report, "W9 the comparison sees +0 and -0 as different", not same_bits(0.0, -0.0) and 0.0 == -0.0 and same_bits(1.5, 1.5))
+    scenario_fixture::check(&mut report, "W9 the same drive twice agrees in every component of every transform", same_drive(once, twice))
+    let threaded = #alloc drive(&mut arena, vehicle, scenario_fixture::with_workers(config, 4))
+    scenario_fixture::check(&mut report, "W9 finding: this drive agrees between 1 worker and 4", same_drive(once, threaded))
+    scenario_fixture::finish(&report)
+}

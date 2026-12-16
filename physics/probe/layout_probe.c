@@ -196,6 +196,20 @@ size_t probe_size_manifold_point( void ) { return sizeof( b3ManifoldPoint ); }
 		return count;                                                                                                  \
 	}
 
+_Static_assert( B3_CONTACT_MANIFOLD_COUNT_BUCKETS == 8, "pomar mirrors b3Counters with eight manifold buckets" );
+
+size_t probe_size_counters( void ) { return sizeof( b3Counters ); }
+
+OFFSET_LIST_PROBE( counters, offsetof( b3Counters, bodyCount ), offsetof( b3Counters, shapeCount ),
+				   offsetof( b3Counters, contactCount ), offsetof( b3Counters, jointCount ),
+				   offsetof( b3Counters, islandCount ), offsetof( b3Counters, stackUsed ),
+				   offsetof( b3Counters, arenaCapacity ), offsetof( b3Counters, staticTreeHeight ),
+				   offsetof( b3Counters, treeHeight ), offsetof( b3Counters, satCallCount ),
+				   offsetof( b3Counters, satCacheHitCount ), offsetof( b3Counters, byteCount ),
+				   offsetof( b3Counters, taskCount ), offsetof( b3Counters, colorCounts ),
+				   offsetof( b3Counters, manifoldCounts ), offsetof( b3Counters, awakeContactCount ),
+				   offsetof( b3Counters, recycledContactCount ), offsetof( b3Counters, distanceIterations ),
+				   offsetof( b3Counters, pushBackIterations ), offsetof( b3Counters, rootIterations ) )
 OFFSET_LIST_PROBE( capsule, offsetof( b3Capsule, center1 ), offsetof( b3Capsule, center2 ), offsetof( b3Capsule, radius ) )
 OFFSET_LIST_PROBE( contact_id, offsetof( b3ContactId, index1 ), offsetof( b3ContactId, world0 ),
 				   offsetof( b3ContactId, padding ), offsetof( b3ContactId, generation ) )

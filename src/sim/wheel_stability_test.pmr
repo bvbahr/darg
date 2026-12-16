@@ -1,0 +1,60 @@
+// W9 on the box car (W, DESIGN.md "W9 Stability across step and sub-step"): the scenarios of `stability_fixture`. One test a
+// step length, each against the same fine reference, so that every one stays inside a test's time.
+import "std/vecmath"
+import "sim/box_car_fixture"
+import "sim/scenario_fixture"
+import "sim/stability_fixture"
+
+#alloc fn test_the_box_car_drive_is_stable_at_a_step_of_one_fifteenth() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::cells_at(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, stability_fixture::STEP_HZS[0])
+}
+
+#alloc fn test_the_box_car_drive_is_stable_at_a_step_of_one_thirtieth() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::cells_at(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, stability_fixture::STEP_HZS[1])
+}
+
+#alloc fn test_the_box_car_drive_is_stable_at_a_step_of_one_sixtieth() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::cells_at(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, stability_fixture::STEP_HZS[2])
+}
+
+#alloc fn test_the_box_car_drive_is_stable_at_a_step_of_one_hundred_and_twentieth() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::cells_at(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, stability_fixture::STEP_HZS[3])
+}
+
+#alloc fn test_the_box_car_drive_is_stable_at_a_step_of_one_two_hundred_and_fortieth() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::cells_at(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, stability_fixture::STEP_HZS[4])
+}
+
+#alloc fn test_the_box_car_at_a_step_of_one_millisecond_is_stable_and_does_not_creep() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::fine_step_cell(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_box_car_drive_repeats_to_the_bit() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc stability_fixture::repeats_to_the_bit(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+}
+
+// W9 judges a car by its pitch and roll at the end: a car turned over must read as far from upright, not as level.
+fn test_a_car_turned_over_reads_as_far_from_upright_in_pitch_and_roll() {
+    let on_its_roof_by_roll  = vecmath::Quat.from_axis_angle(vecmath::AXIS_Z, 3.1415927)
+    let on_its_roof_by_pitch = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, 3.1415927)
+    assert(abs(scenario_fixture::roll_about(on_its_roof_by_roll)) > 3.0, "rolled over, the roll reads ${scenario_fixture::roll_about(on_its_roof_by_roll)}")
+    assert(abs(scenario_fixture::pitch_of(on_its_roof_by_pitch)) > 3.0, "looped over, the pitch reads ${scenario_fixture::pitch_of(on_its_roof_by_pitch)}")
+    let level = vecmath::Quat.identity()
+    assert(abs(scenario_fixture::roll_about(level)) < 0.001 and abs(scenario_fixture::pitch_of(level)) < 0.001, "level reads level")
+    let nose_up = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, -0.3)
+    assert(abs(scenario_fixture::pitch_of(nose_up) - 0.3) < 0.001 or abs(scenario_fixture::pitch_of(nose_up) + 0.3) < 0.001, "a small pitch reads as itself")
+}

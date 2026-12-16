@@ -372,8 +372,7 @@ let FREE_ROLL_SECONDS: f32 = 3.0
 let FREE_ROLL_SHARE: f32   = 0.2
 
 fn on_a_slope() -> scenario_fixture::Config {
-    let standard = scenario_fixture::Config.standard()
-    return scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = SLOPE, mixing = standard.mixing, sleeping = standard.sleeping)
+    return scenario_fixture::on_slope(scenario_fixture::Config.standard(), SLOPE)
 }
 
 // The handbrake's rear torque holds the car on 15 degrees: the grip of its two wheels is far more than the slope's pull.

@@ -1,0 +1,204 @@
+// W9, worker threads (W, DESIGN.md "W9 Stability across step and sub-step"): that Box3D's collide pass, which calls the friction
+// mixing callback from its workers, gives the same world with four workers as with one, bit for bit, when it has enough contacts
+// to split between them.
+//
+// The crowd: 400 boxes of mixed frictions piled on the ground, and four box cars driving across, two of them into the pile.
+// Box3D splits the collide pass into blocks of at least 20 contacts, so a crowd of a thousand touching contacts hands each of
+// four workers some. The world's own `task_count`, the tasks every parallel stage of a step spawns, is read at every step, and
+// each step with enough touching contacts to split must have more tasks with four workers than with one.
+//
+// What this fixture does not show, and the test of the rule's twin in physics/worker_callback_test.pmr does: which threads ran
+// the callback and that each call returned the product of its frictions. The language's std has no thread id, the simulation
+// takes no thread module and no C, and a check on the callback's arguments needs one that sees them: so for the simulation's
+// own `mix_friction` the proof is partial (its generated C calls nothing, the unit's STATE.md quotes it), and the bits agreeing
+// between worker counts is evidence that nothing raced, not that every contact's friction was the product.
+import "std/vecmath"
+import "../../physics/box3d"
+import "sim/car"
+import "sim/command"
+import "sim/physics_world"
+import "sim/scenario_fixture"
+
+let PILE_WIDTH  = 10
+let PILE_DEPTH  = 10
+let PILE_HEIGHT = 4
+let HALF: f32   = 0.2
+// The pile's lanes sit in the middle of the track, 10 m ahead of the cars' start.
+let PILE_FROM_X: f32 = -1.8
+let PILE_FROM_Z: f32 = 8.0
+let LAYER_GAP: f32   = 0.002
+let LAYER_SHIFT: f32 = 0.05
+// A box's friction runs through the surfaces' range, 0.2 to 1.0, with its index.
+let FRICTION_FROM: f32 = 0.2
+let FRICTION_STEP: f32 = 0.1
+let FRICTION_KINDS     = 9
+let LANES: [4]f32      = [-4.5, -1.5, 1.5, 4.5]
+let SECONDS: f32       = 3.0
+let CONTACTS_AT: f32   = 1.0
+// A step is split between four workers when its contacts make four blocks of the 20 the collide pass takes at least.
+let SPLITTABLE: int = 80
+// The most contacts a body is asked for.
+let CONTACTS_OF_A_BODY = 32
+
+pub let WORKERS = 4
+// The touching contacts a second in, as DESIGN asks.
+pub let CONTACTS_NEEDED = 800
+
+// What one step did: how many contacts were touching, at least, and how many tasks the step spawned.
+pub struct StepRecord {
+    pub touching: int,
+    pub tasks:    int,
+}
+
+// What a crowd did, as the bounds read it.
+pub struct Outcome {
+    pub touching_after_a_second: int,                       // at least, by `touching_at_least`
+    pub steps:                   Array[StepRecord],         // each step's
+    pub transforms:              Array[box3d::Transform],   // every body's, at the end
+}
+
+// A world of `config` with the pile and the four cars, driven for `SECONDS` at full throttle, and what came of it.
+pub #alloc fn drive_crowd(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config) -> Outcome {
+    let mut allocator = mut arena.allocator()
+    let world = #alloc scenario_fixture::create_world(&mut allocator, config)
+    let boxes = #alloc pile(&world, &mut allocator)
+    let mut cars = [
+        #alloc car_in(&world, vehicle, LANES[0]),
+        #alloc car_in(&world, vehicle, LANES[1]),
+        #alloc car_in(&world, vehicle, LANES[2]),
+        #alloc car_in(&world, vehicle, LANES[3]),
+    ]
+    let bodies = {
+        let mut all = boxes
+        for driven in cars {
+            mut all.push(&mut allocator, driven.chassis)
+            mut all.extend_as(&mut allocator, driven.wheels, { road_wheel => road_wheel.body })
+        }
+        all
+    }
+
+    let throttle = command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0)
+    let steps    = int((SECONDS * f32(config.step_hz)) + 0.5)
+    let records  = {
+        let mut seen = Array[StepRecord].with_cap(&mut allocator, steps)
+        for _ in 0..steps {
+            for i in 0..4 {
+                #alloc car::apply(&mut cars[i], throttle)
+            }
+            #alloc physics_world::step(&world)
+            let counters = #unsafe box3d::world_get_counters(world.id)
+            mut seen.push(&mut allocator, StepRecord(touching = touching_at_least(bodies), tasks = int(counters.task_count)))
+        }
+        seen
+    }
+    let mut transforms = Array[box3d::Transform].with_cap(&mut allocator, bodies.len())
+    for body in bodies {
+        mut transforms.push(&mut allocator, #unsafe box3d::body_get_transform(body))
+    }
+    physics_world::destroy(world)
+    let after_a_second = int((CONTACTS_AT * f32(config.step_hz)) + 0.5) - 1
+    return Outcome(touching_after_a_second = records[after_a_second].touching, steps = records, transforms = transforms)
+}
+
+fn no_contact() -> box3d::ContactData {
+    let none_id = box3d::ShapeId(index1 = 0, world0 = 0, generation = 0)
+    return box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = none_id,
+        shape_id_b     = none_id,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+}
+
+// A lower bound on the touching contacts of the bodies: Box3D reports a body only the contacts that touch, and a pair of
+// bodies is reported by both, so half the reports are at most as many as the contacts. A contact with the ground, reported
+// once, is under-counted by it.
+fn touching_at_least(bodies: Array[box3d::BodyId]) -> int {
+    let mut data    = [CONTACTS_OF_A_BODY]box3d::ContactData(fill = no_contact())
+    let mut reports = 0
+    for body in bodies {
+        set reports = reports + int(#unsafe box3d::body_get_contact_data(body, &mut data[0], i32(CONTACTS_OF_A_BODY)))
+    }
+    return reports / 2
+}
+
+// A car at the start of lane `x`.
+#alloc fn car_in(world: *physics_world::PhysicsWorld, vehicle: car::Vehicle, x: f32) -> car::Car {
+    return (#alloc car::Car.build(world, vehicle, vecmath::Vec3(x, 0.0, 0.0), 0.0)) orelse err {
+        panic("the car was refused: ${err}")
+    }
+}
+
+// The pile: boxes in rows, each layer shifted a little off the one under it, with the frictions running through the range.
+#alloc fn pile(world: *physics_world::PhysicsWorld, allocator: *mut mem::Allocator) -> Array[box3d::BodyId] {
+    let hull = (box3d::BoxHull.of_box(HALF, HALF, HALF)) orelse panic("the box is not a box Box3D takes")
+    let mut bodies = Array[box3d::BodyId].with_cap(mut allocator, (PILE_WIDTH * PILE_DEPTH * PILE_HEIGHT) + (4 * (1 + car::WHEELS)))
+    let mut index  = 0
+    for layer in 0..PILE_HEIGHT {
+        for row in 0..PILE_DEPTH {
+            for column in 0..PILE_WIDTH {
+                let at = vecmath::Vec3(
+                    PILE_FROM_X + (2.0 * HALF * f32(column)) + (LAYER_SHIFT * f32(layer % 2)),
+                    HALF + ((2.0 * HALF + LAYER_GAP) * f32(layer)),
+                    PILE_FROM_Z + (2.0 * HALF * f32(row)),
+                )
+                let mut body_def = #unsafe box3d::default_body_def()
+                set body_def.body_type = box3d::BODY_DYNAMIC
+                set body_def.position  = at
+                let body               = #alloc #unsafe box3d::create_body(world.id, &body_def)
+                let shape = physics_world::shape_def(FRICTION_FROM + (FRICTION_STEP * f32(index % FRICTION_KINDS)))
+                let _ = (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("a pile box was refused")
+                mut bodies.push(mut allocator, body)
+                set index = index + 1
+            }
+        }
+    }
+    return bodies
+}
+
+fn same_bits(a: f32, b: f32) -> bool {
+    return #bitcast(u32, a) == #bitcast(u32, b)
+}
+
+// Whether two crowds ended with every body at the same transform, bit for bit.
+pub fn same_crowd(a: Outcome, b: Outcome) -> bool {
+    if a.transforms.len() != b.transforms.len() {
+        return false
+    }
+    for i in 0..a.transforms.len() {
+        let x    = a.transforms[i]
+        let y    = b.transforms[i]
+        let same = same_bits(x.p.x, y.p.x) and same_bits(x.p.y, y.p.y) and same_bits(x.p.z, y.p.z) and same_bits(x.q.x, y.q.x) and same_bits(x.q.y, y.q.y) and same_bits(x.q.z, y.q.z) and same_bits(x.q.w, y.q.w)
+        if not same {
+            return false
+        }
+    }
+    return true
+}
+
+// The crowd with one worker and with four: contacts enough to split, more tasks with four, and the same bits.
+pub #alloc fn agree_between_workers(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let config  = scenario_fixture::never_sleeping(scenario_fixture::Config.standard())
+    let single  = #alloc drive_crowd(&mut arena, vehicle, scenario_fixture::with_workers(config, 1))
+    let several = #alloc drive_crowd(&mut arena, vehicle, scenario_fixture::with_workers(config, WORKERS))
+    scenario_fixture::within(&mut report, "W9 workers: touching contacts after a second with one worker, at least", f32(single.touching_after_a_second), f32(CONTACTS_NEEDED), 1.0e9)
+    scenario_fixture::within(&mut report, "W9 workers: touching contacts after a second with four, at least", f32(several.touching_after_a_second), f32(CONTACTS_NEEDED), 1.0e9)
+    let mut splittable = 0
+    let mut split      = 0
+    for step in 0..several.steps.len() {
+        if several.steps[step].touching >= SPLITTABLE {
+            set splittable = splittable + 1
+            if several.steps[step].tasks > single.steps[step].tasks {
+                set split = split + 1
+            }
+        }
+    }
+    scenario_fixture::record("W9 workers: steps with contacts enough to split between four workers", f32(splittable))
+    scenario_fixture::record("W9 workers: of them, steps with more tasks with four workers than with one", f32(split))
+    scenario_fixture::check(&mut report, "W9 workers: there were such steps, and every one of them had more tasks with four workers than with one", splittable > 0 and split == splittable)
+    scenario_fixture::check(&mut report, "W9 workers: the same crowd with four workers and one agrees in every body's transform, bit for bit", same_crowd(single, several))
+    scenario_fixture::finish(&report)
+}

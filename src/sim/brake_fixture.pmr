@@ -464,12 +464,11 @@ struct Crossing {
 // The pedal from `PATCH_SPEED` over a patch, under the rule `mixing` joins the tyre's friction and the patch's by.
 #alloc fn crossing(arena: *mut mem::Arena, vehicle: car::Vehicle, mixing: scenario_fixture::Mixing) -> Crossing {
     let mut allocator = mut arena.allocator()
-    let spec     = vehicle.spec
-    let standard = scenario_fixture::Config.standard()
-    let config   = scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = mixing, sleeping = standard.sleeping)
-    let world    = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
-    let start    = spec.axles.front.z + PATCH_LEAD
-    let slabs    = Slabs(
+    let spec   = vehicle.spec
+    let config = scenario_fixture::mixed_by(scenario_fixture::Config.standard(), mixing)
+    let world  = #alloc scenario_fixture::create_bare_world(&mut allocator, config)
+    let start  = spec.axles.front.z + PATCH_LEAD
+    let slabs  = Slabs(
         before = #alloc scenario_fixture::add_ground(&world, -500.0, start, config.ground_friction),
         patch  = #alloc scenario_fixture::add_ground(&world, start, start + PATCH_LENGTH, PATCH_FRICTION),
         after  = #alloc scenario_fixture::add_ground(&world, start + PATCH_LENGTH, 1100.0, config.ground_friction),

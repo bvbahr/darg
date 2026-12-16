@@ -146,14 +146,30 @@ fn cyclic_axes() -> vecmath::Quat {
     return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
 }
 
+// What the wheel meets the ground with. The road wheel is a sphere of the tyre's radius (D-LLHROFU57NHCBAB3); a prism of
+// `sides` facets is the comparison W10 sets it against, because a facet is a step in the road that a sphere never meets.
+pub enum Contact {
+    Sphere,
+    Prism { sides: int },
+}
+
+// The turn of a prism wheel's body, which takes its y, the prism's axis, to the world's x, the axle.
+fn prism_turn() -> vecmath::Quat {
+    return vecmath::Quat.from_axis_angle(vecmath::AXIS_Z, -0.5 * math32::PI)
+}
+
 // A wheel of `spec`'s tyre under `chassis`, which stands unturned at `chassis_at` with the wheel's hub at its rest height
 // under it, `hang` below that when the car is let down from above. `steered` wheels may turn by up to the spec's stop; the rest are held straight.
-pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, chassis_at: vecmath::Vec3, corner: suspension::Corner, hang: f32, steered: bool) -> Wheel {
+pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, chassis_at: vecmath::Vec3, corner: suspension::Corner, hang: f32, steered: bool, contact: Contact) -> Wheel {
     let hub = chassis_at + corner.anchor + vecmath::Vec3(0.0, corner.sag - hang, 0.0)
 
+    // A sphere has no axis; a prism's body is turned so that its own axis is the axle, and the joint's frame on the wheel takes
+    // that turn back, so the joint sees the same frames either way.
+    let body_turn = if contact as Contact.Prism then prism_turn() else vecmath::Quat.identity()
     let mut body_def = #unsafe box3d::default_body_def()
     set body_def.body_type           = box3d::BODY_DYNAMIC
     set body_def.position            = hub
+    set body_def.rotation            = body_turn
     set body_def.allow_fast_rotation = true
     let body                         = #alloc #unsafe box3d::create_body(world.id, &body_def)
 
@@ -161,12 +177,11 @@ pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::
     let mut shape_def = physics_world::shape_def(car_spec::tyre_friction(spec))
     set shape_def.update_body_mass                 = false
     set shape_def.base_material.rolling_resistance = spec.tyre.rolling_resistance
-    let sphere                                     = box3d::Sphere(center = vecmath::ZERO3, radius = spec.tyre.radius)
-    let shape                                      = (#alloc box3d::create_sphere_shape(body, &shape_def, &sphere)) orelse panic("the wheel's sphere was refused")
-    box3d::set_mass_data(body, disc_mass(spec)) orelse err { panic("the wheel's mass was refused: ${err}") }
+    let shape                                      = #alloc attach_contact(body, &shape_def, spec, contact)
+    box3d::set_mass_data(body, disc_mass(spec, contact)) orelse err { panic("the wheel's mass was refused: ${err}") }
 
     let frame_a = box3d::Transform(p = corner.anchor, q = cyclic_axes())
-    let frame_b = box3d::Transform(p = vecmath::ZERO3, q = cyclic_axes())
+    let frame_b = box3d::Transform(p = vecmath::ZERO3, q = vecmath::conjugate(body_turn) * cyclic_axes())
     let mut def = #unsafe box3d::default_wheel_joint_def()
     set def.base.body_id_a         = chassis
     set def.base.body_id_b         = body
@@ -195,15 +210,34 @@ pub #alloc fn Wheel.build(world: *physics_world::PhysicsWorld, spec: *car_spec::
     return Wheel(body = body, shape = shape, joint = joint, chassis = chassis, frame_a = frame_a, frame_b = frame_b, radius = spec.tyre.radius, told = FREE, spring = Spring.of(corner, spec.tyre.mass_kg))
 }
 
-// The tyre as a body's mass: a disc about the axle, which is the body's x.
-fn disc_mass(spec: *car_spec::CarSpec) -> box3d::MassData {
+// The contact shape on the wheel's body, centred on it.
+#alloc fn attach_contact(body: box3d::BodyId, shape_def: *box3d::ShapeDef, spec: *car_spec::CarSpec, contact: Contact) -> box3d::ShapeId {
+    if contact as Contact.Prism {
+        let hull = (#alloc box3d::create_cylinder(spec.tyre.width, spec.tyre.radius, -0.5 * spec.tyre.width, i32(contact.sides))) orelse panic("Box3D made no prism of ${contact.sides} sides")
+        let made = (#alloc box3d::create_hull_shape(body, shape_def, hull)) orelse panic("the wheel's prism was refused")
+        #unsafe box3d::destroy_hull(hull)
+        return made
+    }
+    let sphere = box3d::Sphere(center = vecmath::ZERO3, radius = spec.tyre.radius)
+    return (#alloc box3d::create_sphere_shape(body, shape_def, &sphere)) orelse panic("the wheel's sphere was refused")
+}
+
+// The tyre as a body's mass: a disc about the axle, which is the body's x for a sphere and its y for a prism.
+fn disc_mass(spec: *car_spec::CarSpec, contact: Contact) -> box3d::MassData {
+    let spin       = spec.tyre.spin_inertia
+    let transverse = spec.tyre.transverse_inertia
+    let about      = if contact as Contact.Prism {
+        vecmath::Vec3(transverse, spin, transverse)
+    } else {
+        vecmath::Vec3(spin, transverse, transverse)
+    }
     return box3d::MassData(
         mass    = spec.tyre.mass_kg,
         center  = vecmath::ZERO3,
         inertia = box3d::Matrix3(
-            cx = vecmath::Vec3(spec.tyre.spin_inertia, 0.0, 0.0),
-            cy = vecmath::Vec3(0.0, spec.tyre.transverse_inertia, 0.0),
-            cz = vecmath::Vec3(0.0, 0.0, spec.tyre.transverse_inertia),
+            cx = vecmath::Vec3(about.x, 0.0, 0.0),
+            cy = vecmath::Vec3(0.0, about.y, 0.0),
+            cz = vecmath::Vec3(0.0, 0.0, about.z),
         ),
     )
 }

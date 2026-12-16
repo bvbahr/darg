@@ -15,6 +15,12 @@ pub fn centre_height(spec: *car_spec::CarSpec) -> f32 {
     return ((spec.chassis.mass_kg * spec.chassis.centre.y) + (4.0 * spec.tyre.mass_kg * spec.tyre.radius)) / total_mass(spec)
 }
 
+// The bank at which a car on tyres that cannot slide tips over: its weight's line leaves the outer tyres' contacts when the
+// tangent of the bank is the half track over the centre's height, with no tyre model and no spring in it.
+pub fn tipping_bank(spec: *car_spec::CarSpec) -> f32 {
+    return atan(spec.axles.half_track / centre_height(spec))
+}
+
 // How far the whole car's centre is ahead of the rear axle.
 pub fn centre_ahead_of_rear(spec: *car_spec::CarSpec) -> f32 {
     let chassis_ahead = spec.chassis.centre.z - spec.axles.rear.z
