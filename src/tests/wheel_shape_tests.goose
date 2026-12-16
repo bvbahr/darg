@@ -33,8 +33,9 @@ fn run() {
     drags_by_rolling_resistance(r);
 }
 
+// The tyre's shape and rolling resistance on a car with no air: what is measured is the wheel's own drag.
 fn shaped(r: rig::Rig, sides: i64, resistance: f32) -> rig::Rig {
-    var out = r;
+    var out = scenario::without_air(r);
     for i in rig::CORNERS {
         out.corners[i].tyre.sides = sides;
         out.corners[i].tyre.rolling_resistance = resistance;

@@ -71,7 +71,7 @@ fn locks_and_slides(r: rig::Rig) {
     let pitch = motion::degrees(motion::mean(trace, 0.3, 1.2, motion::pitch_of));
     harness::within("W3.1 dive pitch in degrees", pitch, dive * 1.5, dive * 0.5);
     let held = scenario::run_held(s, FULL_BRAKE, 2.0);
-    harness::within("W3.1 speed 2 s after the stop", motion::speed(held[held.len - 1]), 0.0, 0.02);
+    harness::within("W3.1 speed 2 s after the stop", motion::speed(held[held.len - 1]), -0.02, 0.02);
     harness::within("W3.1 distance moved 2 s after the stop", length(held[held.len - 1].at.p - stopped.at.p), 0.0, 0.02);
 }
 

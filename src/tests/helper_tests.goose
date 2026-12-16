@@ -140,8 +140,20 @@ fn reads_slip_and_course(r: rig::Rig) {
     let right_course = motion::degrees(motion::front_course(rt[rt.len - 1]));
     harness::within("helpers: the front axle's course in a left turn, degrees", left_course, 0.3, 10.0);
     harness::within("helpers: the front axle's course in a right turn, degrees", right_course, -10.0, -0.3);
-    let slip = 0.5 * (motion::wheel_slip(lt[lt.len - 1], rig::FRONT_LEFT) + motion::wheel_slip(lt[lt.len - 1], rig::FRONT_RIGHT));
-    harness::within("helpers: the front tyres' slip in a left turn, degrees", abs(motion::degrees(slip)), 0.05, 5.0);
+    // At full lock the front tyres are steered far past what their grip turns the car by: they scrub, the
+    // velocity pointing to the side the wheels turn from, opposite ways for the two locks.
+    var lock_left = scenario::rolling(r, scenario::the_games(), 10.0);
+    defer scenario::destroy(lock_left);
+    let ll = scenario::run_held(lock_left, car::Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 1.0 }, 1.0);
+    var lock_right = scenario::rolling(r, scenario::the_games(), 10.0);
+    defer scenario::destroy(lock_right);
+    let lr = scenario::run_held(lock_right, car::Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: -1.0 }, 1.0);
+    let left_slip = motion::degrees(0.5 * (motion::wheel_slip(ll[ll.len - 1], rig::FRONT_LEFT) + motion::wheel_slip(ll[ll.len - 1], rig::FRONT_RIGHT)));
+    let right_slip = motion::degrees(0.5 * (motion::wheel_slip(lr[lr.len - 1], rig::FRONT_LEFT) + motion::wheel_slip(lr[lr.len - 1], rig::FRONT_RIGHT)));
+    harness::measure("helpers: the front tyres' slip at full left lock, degrees", left_slip);
+    harness::measure("helpers: the front tyres' slip at full right lock, degrees", right_slip);
+    harness::check("helpers: the two locks scrub the front tyres to opposite sides", left_slip * right_slip < 0.0);
+    harness::within("helpers: the front tyres' slip at full lock, size in degrees", abs(left_slip), 5.0, 60.0);
 }
 
 fn through_the_bindings(r: rig::Rig) {

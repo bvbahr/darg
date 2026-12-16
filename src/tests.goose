@@ -13,6 +13,7 @@ import tests.assembly_tests;
 import tests.baseline_tests;
 import tests.brake_tests;
 import tests.bump_tests;
+import tests.coast_tests;
 import tests.course_tests;
 import tests.course_world_tests;
 import tests.drive_tests;
@@ -73,6 +74,7 @@ fn main() {
     tilt_tests::run();
     helper_tests::run();
     theory_tests::run();
+    coast_tests::run();
     baseline_tests::run();
     harness::finish();
 }

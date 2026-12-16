@@ -161,11 +161,8 @@ fn tipping_bank(r: rig::Rig) -> f32 {
 // car to. Each is a prediction and none reads the car: where one steps through time it steps in `STEP`
 // seconds, far finer than the game's, so what it adds is the model's and not the integrator's.
 
-// The air a car moves through: the density, the car's drag coefficient and its frontal area.
-struct Air { density: f32, coefficient: f32, area: f32 }
-
 // No air at all, for a prediction that leaves the drag out.
-let NO_AIR = Air { density: 0.0, coefficient: 0.0, area: 0.0 };
+let NO_AIR = rig::Air { density: 0.0, coefficient: 0.0, area: 0.0 };
 
 // The time step of the integrals below.
 let STEP: f32 = 0.002;
@@ -189,7 +186,7 @@ fn frontal_area(boxes: const mass::Box[:]) -> f32 {
 
 // The air's pull against a car moving at `speed`: half the density, the coefficient, the area and the speed
 // squared.
-fn drag_force(air: Air, speed: f32) -> f32 {
+fn drag_force(air: rig::Air, speed: f32) -> f32 {
     return 0.5 * air.density * air.coefficient * air.area * speed * speed;
 }
 
@@ -253,12 +250,12 @@ fn engine_braking_torque(r: rig::Rig, braking: f32, gear: i64, throttle: f32, sp
 
 // The deceleration of a car rolling free at `speed`, grip not asked: rolling resistance, the air's drag and
 // engine braking at `braking_torque` of the wheels', over the mass a push along the road feels.
-fn coast_deceleration(r: rig::Rig, gravity: f32, air: Air, speed: f32, braking_torque: f32) -> f32 {
+fn coast_deceleration(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, braking_torque: f32) -> f32 {
     return (rolling_drag(r, gravity) + drag_force(air, speed) + braking_torque / tyre(r).radius) / effective_mass(r);
 }
 
 // The speed a coast from `speed` has lost after `seconds`.
-fn coast_speed_lost(r: rig::Rig, gravity: f32, air: Air, speed: f32, seconds: f32) -> f32 {
+fn coast_speed_lost(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, seconds: f32) -> f32 {
     var v = speed;
     for _ in (seconds / STEP + 0.5) as i64 { v -= coast_deceleration(r, gravity, air, v, 0.0) * STEP; }
     return speed - v;
@@ -299,7 +296,7 @@ let INSTANT = Shifting { interruption: 0.0, hold: 0.0 };
 // box picks its gear for the road speed, the wheels give the lesser of the engine's pull and the grip
 // `mu m g`, and drag and rolling resistance take their share, over the mass the wheels' spin adds to. Ends at
 // `target` speed, or where the acceleration has fallen under SETTLED: the top speed, drag-limited.
-fn launch(r: rig::Rig, gravity: f32, air: Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> Launch {
+fn launch(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> Launch {
     var out = Launch { time: 0.0, speed: 0.0, gear: 0, shifts: 0 };
     var left: f32 = 0.0;
     var held: f32 = 0.0;
@@ -327,19 +324,19 @@ fn launch(r: rig::Rig, gravity: f32, air: Air, mu: f32, shifting: Shifting, marg
 }
 
 // The time from rest to `target` speed, by `launch`.
-fn acceleration_time(r: rig::Rig, gravity: f32, air: Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> f32 {
+fn acceleration_time(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, shifting: Shifting, margin: f32, target: f32) -> f32 {
     return launch(r, gravity, air, mu, shifting, margin, target).time;
 }
 
 // The top speed of the drag-limited car and the gear it holds there: `launch` with no target.
-fn top_speed(r: rig::Rig, gravity: f32, air: Air, mu: f32, margin: f32) -> Launch {
+fn top_speed(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, margin: f32) -> Launch {
     return launch(r, gravity, air, mu, INSTANT, margin, INF);
 }
 
 // What a stop is given: the grip `mu`, the pedal's torque at each axle (both its wheels together), the
 // engine braking in a held `gear` (none if its `braking` is 0), the air, and the most tyre force the centre
 // coupling carries from one axle to the other (0 for none).
-struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: Air, centre_force: f32 }
+struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: rig::Air, centre_force: f32 }
 
 // A stop's course: the time and the path to rest, and whether either axle's tyres reached their grip.
 struct Stop { time: f32, distance: f32, front_saturated: bool, rear_saturated: bool }
@@ -403,7 +400,7 @@ fn front_driven_share(r: rig::Rig) -> f32 {
 // The share of a tyre's grip left for cornering when it also holds the car's speed against `force` of drag
 // and rolling resistance, over four tyres, by the friction circle: the root of one less the square of the
 // force's share of the grip `mu m g`.
-fn circle_share(r: rig::Rig, gravity: f32, air: Air, mu: f32, speed: f32) -> f32 {
+fn circle_share(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, speed: f32) -> f32 {
     let force = drag_force(air, speed) + rolling_drag(r, gravity);
     let share = force / (mu * rig::total_mass(r) * gravity);
     return sqrt(max(0.0, 1.0 - share * share));
@@ -414,6 +411,6 @@ fn circle_share(r: rig::Rig, gravity: f32, air: Air, mu: f32, speed: f32) -> f32
 let CIRCLE_ALLOWANCE: f32 = 0.10;
 
 // The least a steady corner at `speed` should reach, in units of mu g, by the circle.
-fn cornering_floor(r: rig::Rig, gravity: f32, air: Air, mu: f32, speed: f32) -> f32 {
+fn cornering_floor(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, speed: f32) -> f32 {
     return circle_share(r, gravity, air, mu, speed) - CIRCLE_ALLOWANCE;
 }

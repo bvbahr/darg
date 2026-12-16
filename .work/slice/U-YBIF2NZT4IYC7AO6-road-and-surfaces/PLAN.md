@@ -17,7 +17,7 @@ The mechanisms land in the order their gates need them: drag, the brake override
 
     Each is checked against hand-worked values.
   - **Baselines.** `src/tests/baseline_tests.goose` already holds the reproductions. This step moves its lock, rest and slip measures onto the shared helpers; its corners keep their own signed-speed controller as reproductions. Each later step turns its reproduction into its gate, or keeps it as the parity regression.
-- [ ] **2. Air drag.**
+- [x] **2. Air drag.**
   - The rig derives frontal area from the typed vehicle's fitting boxes. The car applies drag at the centre of mass against the full velocity, with `vehicle_tuning`'s Cd and ρ.
   - Proof: G1's rolling-alone and drag contributions in G1's provisional form, without a seeded gear or the inhibit, which step 5 brings (engine braking waits for it too; step 5 reruns G1 in full); top speed equals `theory`'s derived gear and speed within ±5 % (predicted 4th, about 186 km/h); the coast baseline flips into G1's rolling-alone run.
   - Mutation: drag removed.

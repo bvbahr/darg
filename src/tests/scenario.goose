@@ -34,8 +34,13 @@ struct Config {
     contact_hertz:   f32  = 30.0,
     workers:         i32  = 1,
     tilt:            f32  = 0.0,
+    ground_length:   f32  = 1600.0, // along z, from GROUND_BEHIND metres behind the origin
     bank:            f32  = 0.0, // the ground tipped about the car's long axis, its left side rising
 }
+
+// The ground's half width across x, which is centred on the origin, and how far behind the origin its length starts.
+let GROUND_HALF_WIDTH: f32 = 400.0;
+let GROUND_BEHIND:     f32 = 500.0;
 
 // The step and sub-steps the game ships with; the W scenarios' own default is the design's 60 Hz.
 fn the_games() -> Config {
@@ -71,14 +76,14 @@ fn create(r: rig::Rig, config: Config, position: float3, hang: f32) -> Scenario 
     });
     let at = ground_frame(config);
     let ground = physics::create_body(world, physics::BodyDef {
-        position: physics::rotate(at, float3 { 0.0, -1.0, 300.0 }),
+        position: physics::rotate(at, float3 { 0.0, -1.0, 0.5 * config.ground_length - GROUND_BEHIND }),
         rotation: at,
         ..
     });
     physics::create_box_shape(ground, physics::ShapeDef {
         material: physics::SurfaceMaterial { friction: config.ground_friction, .. },
         ..
-    }, float3 { 400.0, 1.0, 800.0 });
+    }, float3 { GROUND_HALF_WIDTH, 1.0, 0.5 * config.ground_length });
     let standing = position + frame::UP * r.standing_height;
     let car = car::create(world, r, fixtures::chassis_boxes(),
                           car::Spawn { position: physics::rotate(at, standing), rotation: at, hang: hang });
@@ -255,6 +260,20 @@ fn run_held(s: Scenario&, controls: car::Controls, seconds: f32) -> Sample[>..] 
 fn uniform(config: Config, material: const u8[:]) -> Config {
     var out = config;
     out.ground_friction = fixtures::material_friction(material);
+    return out;
+}
+
+// Whether `p` is at least `margin` metres inside the ground's edges, on a level ground.
+fn on_ground(config: Config, p: float3, margin: f32) -> bool {
+    return abs(p.x) < GROUND_HALF_WIDTH - margin && p.z > margin - GROUND_BEHIND
+        && p.z < config.ground_length - GROUND_BEHIND - margin;
+}
+
+// The rig without the air's drag, for a test of a mechanism whose prediction leaves it out: a wheel's rolling
+// resistance, a landing's sink, a wall's reach. A gate on the car's road behaviour keeps the air.
+fn without_air(r: rig::Rig) -> rig::Rig {
+    var out = r;
+    out.air = theory::NO_AIR;
     return out;
 }
 

@@ -29,7 +29,7 @@ let BRAKING_NM: f32 = 70.0;
 let SHIFT_SECONDS:     f32 = 0.25;
 let POST_UPSHIFT_HOLD: f32 = 0.5;
 // skelly's air, from the vehicle tuning's stand-ins (content/vehicle_tuning.json) and the fitting boxes' area.
-let AIR = theory::Air { density: 1.2, coefficient: 0.45, area: 3.91 };
+let AIR = rig::Air { density: 1.2, coefficient: 0.45, area: 3.91 };
 
 fn run() {
     let r = fixtures::the_4x4();

@@ -163,8 +163,18 @@ fn wheel_command(car: Car, i: i64, c: Controls, steer_angle: f32, shaft: f32) ->
     };
 }
 
-// Sets every wheel's command from the controls: the gear first, from where the wheels turn now.
+// The air's pull on the car as skelly applies it (`raycastModel.ts:636–639`): half the density, the drag
+// coefficient and the frontal area, against the whole velocity and its size, so it holds in the air too.
+fn drag(car: Car) -> float3 {
+    let air = car.rig.air;
+    let v = physics::linear_velocity(car.chassis);
+    return v * (-0.5 * air.density * air.coefficient * air.area * length(v));
+}
+
+// Sets every wheel's command from the controls, the gear first, from where the wheels turn now, and puts
+// the air's drag on the chassis's centre of mass.
 fn apply(car: Car&, c: Controls) {
+    physics::apply_force_to_center(car.chassis, drag(car), false);
     let shaft = shaft_speed(car);
     car.gear = if c.throttle < 0.0 { REVERSE } else { best_gear(car.rig.drive, shaft) };
     let left, right = rig::steering_angles(car.rig, c.steer);

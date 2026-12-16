@@ -70,6 +70,9 @@ struct Drive {
     reverse: f32,
 }
 
+// What the air does to a car (car::drag): its density, the car's drag coefficient and its frontal area.
+struct Air { density: f32, coefficient: f32, area: f32 }
+
 struct Rig {
     chassis:         Chassis,
     corners:         Corner[CORNERS],
@@ -77,6 +80,7 @@ struct Rig {
     steering:        Steering,
     hold:            wheel::Hold,
     drive:           Drive,
+    air:             Air,
     standing_height: f32,  // how far the vehicle frame's origin stands above level ground at rest
 }
 
@@ -120,6 +124,7 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
                              max_torque: t.steering.max_torque, limit: 0.0, centre_lock: vt.steering_lock },
         hold:            t.hold,
         drive:           drive(v),
+        air:             Air { density: vt.air_density, coefficient: vt.drag_coefficient, area: frontal_area(a) },
         standing_height: vehicle::standing_height(v),
     };
     place_corners(r, v, a, vt, t, body.centre);
@@ -198,6 +203,24 @@ fn tyre(a: assembly::Assembly&, fitting: assembly::Fitting, w: vehicle::Wheel, v
         rolling_resistance: vt.rolling_resistance,
         sides:              t.tyre_sides,
     };
+}
+
+// The span of the collision boxes of every fitting, wheels included, across the car and up it: the frontal
+// area skelly takes its drag from (`driveline.ts:37–41`, over `carModel.ts:243`'s `boxes`).
+fn frontal_area(a: assembly::Assembly&) -> f32 {
+    var low = float2 { INF, INF };
+    var high = float2 { -INF, -INF };
+    for f in a.fittings {
+        for i in f.body.boxes.count {
+            let b = a.boxes[f.body.boxes.first + i];
+            low = float2 { min(low.x, b.min.x), min(low.y, b.min.y) };
+            high = float2 { max(high.x, b.max.x), max(high.y, b.max.y) };
+        }
+    }
+    guard high.x > low.x && high.y > low.y else {
+        exception::throw(str(a.vehicle, ": has no collision boxes to give it a frontal area"));
+    }
+    return (high.x - low.x) * (high.y - low.y);
 }
 
 fn drive(v: vehicle::Vehicle&) -> Drive {

@@ -33,7 +33,6 @@ fn run() {
     drops_to_first_as_the_brakes_slow_the_wheels(r);
     spins_in_a_full_stop(r);
     drifts_under_full_throttle(r);
-    coasts_on_rolling_resistance_alone(r);
     scrubs_the_front_at_half_lock(r);
     scrubs_the_front_on_a_held_key(r);
 }
@@ -151,17 +150,6 @@ fn drive_end(r: rig::Rig, c: car::Controls) -> scenario::Sample {
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, c, 9.0);
     return trace[trace.len - 1];
-}
-
-// Coasting from 100 km/h loses only rolling resistance: no air drag, no engine braking.
-fn coasts_on_rolling_resistance_alone(r: rig::Rig) {
-    var s = scenario::rolling(r, dry(), ROAD_SPEED);
-    defer scenario::destroy(s);
-    let trace = scenario::run_held(s, car::COASTING, 1.5);
-    let from = motion::at_time(trace, 0.5);
-    let to = motion::at_time(trace, 1.5);
-    let deceleration = (motion::ground_speed(from) - motion::ground_speed(to)) / (to.time - from.time);
-    harness::within("S5a baseline: coasting deceleration at 100 km/h, m/s2", deceleration, 0.12, 0.17);
 }
 
 let CORNER_SPEED:   f32 = 20.0; // 72 km/h

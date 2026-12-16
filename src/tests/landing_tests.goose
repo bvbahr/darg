@@ -73,7 +73,11 @@ fn survives_the_finest_step(r: rig::Rig) {
 
 fn drop(r: rig::Rig, height: f32, hold_hertz: f32, sub_steps: i64) {
     let name = str("W8 drop ", height, " m, constraint ", hold_hertz, " Hz, ", sub_steps, " sub-steps: ");
-    var soft = r;
+    // The coarse cells' landing is a matter of the joint and the step alone: 2.0 m at 4 sub-steps sinks 7.5 mm
+    // with no air and 85 mm with the car's drag, a difference that comes at a threshold of the drag's size (0.5 to
+    // 0.6 of it) and not gradually, so the cells keep to the mechanism and the car's landing at the game's step
+    // is held in `survives_the_finest_step`, with the air.
+    var soft = scenario::without_air(r);
     soft.hold.hertz = hold_hertz;
     let config = scenario::Config { sub_steps: sub_steps };
     let free = free_hang(soft, config.gravity);
