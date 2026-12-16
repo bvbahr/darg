@@ -1,5 +1,5 @@
 ---
-phase: initialize
+phase: execute
 owner:
   - BR
   - claude
@@ -15,15 +15,15 @@ success_criteria:
 darg's vehicle-physics playground built a second time, in pomar instead of Goose, beside the Goose line, so the two languages can be judged on the same game. pomar is the owner's pick; source at ~/devel/pomarlang (v0.1.0).
 
 ## Scope
-In: TODO
-Out: TODO
+In: milestone 1 with the Goose line's acceptance (D-ZGDPJIVDXUXGOJBF), on Linux; Box3D through pomar's extern (D-75UCGDI4NJ6HMGKU); SDL3 and OpenGL after a spike (D-L2CXEDKE2I65SMW6); the evaluation on the five dimensions.
+Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the Goose line's milestone 1.
 
 ## Context & constraints
 - pomar is pinned to release v0.1.0 (tag v0.1.0, b5e8c70), the owner's choice: its linux-x64 release tarball is the toolchain, and ~/devel/pomarlang (checked out at that tag) is the source to read.
-- The branch `pomar` forks darg's main at 17a8933, so it carries the Goose line's units and records; which of them carry over is open (Next).
+- The branch `pomar` forks darg's main at 17a8933. Owner (pomar kickoff sheet, carry-over): the inherited Goose units retire here, their transferable designs, tests and acceptance carried into pomar units; the language-free decisions hold; the backlog is adapted item by item.
 
 ## Next
-- Held on the owner's kickoff sheet (shelf pomar-kickoff/pomar-kickoff.ask.json, reviewed by astra): parity and evaluation dimensions, the inherited units and records, CI branch, platforms, physics engine, renderer. Its answers fill Scope and move the project to execute.
+- Carry-over: open the pomar milestone 1 with the Goose milestone's acceptance and a slice plan adapted from its PLAN.md and the inherited designs; retire the inherited units; adapt the backlog.
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
 
@@ -40,3 +40,5 @@ Out: TODO
 
 ## Log
 - 2026-12-16 initialized
+- 2026-12-16 phase initialize → execute
+- 2026-12-16 Kickoff sheet answered and applied: D-DZYKDUKDU4SMWJHG (supersedes the Goose kickoff record), D-ZGDPJIVDXUXGOJBF, D-75UCGDI4NJ6HMGKU, D-L2CXEDKE2I65SMW6.
