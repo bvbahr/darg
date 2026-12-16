@@ -1,13 +1,12 @@
 ---
 phase: execute
-awaiting: owner
 parent: U-CYOKJ7DQOPD7RTFN
 owner:
   - BR
   - claude
 created: 2026-12-16
 success_criteria:
-  - The 4x4 hits and pushes each prop class (cones, crates, blocks) with gated momentum exchange, finiteness and no tunnelling, at the game's step
+  - The 4x4 hits and pushes each prop class (cones, crates, blocks) with gated momentum exchange, finiteness and no deep or body-through crossing, at the game's physics step (240 Hz × 8; 60 Hz physics is outside the guarantee)
   - A second 4x4 runs on scripted input through the same command boundary as the player's, and both are reset together
   - Car-to-car impacts (head-on, side, rear, glancing) are gated for finiteness, momentum, penetration and recovery
   - The player can drive among the props and the second car in the windowed build
@@ -26,7 +25,7 @@ Out: changes to car dynamics (S5a); rollover recovery (S5b); a rival with a blue
 The props exist (D-YSJDWFH3TAOY6YOA). The simulation takes only commands (D-F3G7J4PTL2L7V7IN). Scripts count whole frames (D-ZAA42NSQAI672DDV). S5a is changing car internals, tuning and sim's controls in parallel, so car.goose stays untouched here and the code steps start after S5a has merged; S5b's range and gearbox state share the `Vehicle` seam. Box3D collides once per step and sweeps no bullet against another bullet, and the chassis has boxes 4 mm thin.
 
 ## Next
-Awaiting owner: what counts as a prop tunnel (deep/body-through only, or every pass-through) and whether 60 Hz physics is in the guarantee; sheet /opt/coding/share/darg/s5/s5c-tunnel.ask.json. Round-11 review (FIX) also wants a sensitivity sweep around the 75 mm bound, the bullet-off P2b count corrected to 7/18, the full sweep kept, a stable small-angle qd_angle, the Outer 1e-12 guard documented, the bisection described as such, per-substep witness assertions, and tiny-angle and exact-threshold fixtures: /opt/coding/share/darg/agent-herder/darg.s5c-design11.01MA03WH2HWHAJ7XQXSZRT345T.9.md
+Design fix round 11 (Neon), then review round 12. The owner settled the scope; the design states it and the Harvest learning follows it. Round-11 review (FIX) also wants a sensitivity sweep around the 75 mm bound, the bullet-off P2b count corrected to 7/18, the full sweep kept, a stable small-angle qd_angle, the Outer 1e-12 guard documented, the bisection described as such, per-substep witness assertions, and tiny-angle and exact-threshold fixtures: /opt/coding/share/darg/agent-herder/darg.s5c-design11.01MA03WH2HWHAJ7XQXSZRT345T.9.md
 
 ## Evidence
 - Design measurements at the game's step (240 Hz × 8 sub-steps) in the shipped configuration (filters, both chassis as bullets, the 40-vertex hull × 1.03, wheels meeting only the world, `sim::create`'s world), from throwaway scratch probes in `/scratch/agent2/darg/U-MECBQ66COWG2SLAR/`:
@@ -72,3 +71,4 @@ Awaiting owner: what counts as a prop tunnel (deep/body-through only, or every p
 - 2026-12-16 design revised after the ninth review: reworked P2a by separating pure convex `B_core` SAT clearance (exhaustive zero-dedup `f64`, exact universal `±ε_step` vertex-displacement bound, no direction-dependent margin) from box-axis midpoint-span episode qualification (no active-normal tracking or 16-normal cap), added monotonic Inner/Outer three-valued classification (`NoTunnel`/`Tunnel`/`Ambiguous`), stated P2a explicitly as a gate on the chassis-frame relative-pose surrogate with measured discrepancy against real Box3D two-body motion (`≤ 0.019 mm` crates/blocks, `≤ 1.389 mm` tumbling cones), removed the post-step 5 m prefilter in favour of a conservative whole-chassis slab prefilter, moved P2a to its own DESIGN subsection, and updated PLAN property-test requirements; 84/84 named fixtures pass (including astra's four round-9 counterexamples), translating (2,010 trajs / 24,120 evals: 0 disagreements, 0 ambiguous) and rotating (1,009 trajs / 12,108 evals: 0 definite subdiv disagreements, 0 reversal disagreements, 36 ambiguous evals across 3 trajs) property tests pass, and 0 tunnels / 0 ambiguous across all 18 shipped prop runs (`run34`, 42.82 s)
 - 2026-12-16 design revised after the tenth review: dropped episode qualification in P2a in favour of a stateless continuous penetration-depth gate (`max_t D(t) ≤ 75 mm`, strict `>` violation, exact exhaustive `f64` convex SAT MTD against each physical chassis box `B` over rotation-bounded substeps with independent Inner/Outer bands and frozen peak-depth witnesses), derived and documented the empirical 75 mm ceiling against shipped runs (17/18 ≤ 5.96 mm, `crate 30.0 centre` 61.01 mm / `run34` 65.67 mm) and bullet-off tunnels (`cone 30.0 centre` 81.72 mm, `cone 30.0 wheel` 108.14 mm) plus its explicit thin/edge scope boundary, updated the surrogate comparator to Box3D's `b3GetSweepTransform` (`b3Lerp` + `b3NLerp` at `s ∈ {0.25, 0.50, 0.75}`, ≤ 0.016 mm near-chassis crates/blocks, ≤ 1.389 mm cones), added astra's 12 round-10 fixtures (96/96 pass) and a 500-trajectory mixed rot+trans property test, and verified in `run35` (0 failed boxes, 0 ambiguous on all 18 shipped runs; 24,120 translating, 12,108 rotating and 1,000 mixed evals with 0 disagreements, 0 ambiguous, 0 witness failures; 75.90 s under host load ~33)
 - 2026-12-16 Design review round 11: FIX. The depth gate is sound and simple but proves deep penetration, not no-tunnelling; scope question put to the owner.
+- 2026-12-16 owner (s5c-tunnel sheet): the prop gate rejects deep and body-through crossings only (shallow edge and tip traversals may pass; "without having seen it, it sounds OK as recommended"); the guarantee covers 240 Hz × 8 physics, with 60 Hz physics stated as outside it. Success criterion narrowed to match.
