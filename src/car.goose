@@ -65,8 +65,7 @@ fn create(world: physics::World, spec: carspec::Spec, spawn: Spawn) -> Car {
     return Car { spec: spec, corners: corners, chassis: chassis, wheels: wheels };
 }
 
-// The tub, and a probe above each wheel that a tyre reaches at full bump, so a wheel that collided with
-// its chassis would show at once.
+// The body's shape, the tub.
 fn add_shapes(chassis: physics::Body, spec: carspec::Spec) {
     let c = spec.chassis;
     let def = physics::ShapeDef {
@@ -75,12 +74,6 @@ fn add_shapes(chassis: physics::Body, spec: carspec::Spec) {
         ..
     };
     physics::create_box_shape(chassis, def, c.tub, at(c.tub_position));
-    let sides: f32[2] = [1.0, -1.0];
-    for z in [spec.front.z, spec.rear.z] {
-        for side in sides {
-            physics::create_box_shape(chassis, def, c.fender, at(float3 { side * c.fender_x, c.fender_height, z }));
-        }
-    }
 }
 
 fn at(p: float3) -> physics::Transform {

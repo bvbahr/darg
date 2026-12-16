@@ -25,6 +25,8 @@ let STEP_SPEED:   f32 = 8.0;
 let STEP_HEIGHT:  f32 = 0.25;
 let STEP_DEPTH:   f32 = 20.0;
 let SECONDS:      f32 = 4.0;
+// A car arrested at a step stands within this of its face.
+let STAND_OFF: f32 = 0.5;
 // A slow climb takes longer than a crossing.
 let STEP_SECONDS: f32 = 10.0;
 
@@ -65,14 +67,19 @@ fn drive(s: scenario::Scenario&, obstacle: physics::Body, seconds: f32) -> Run {
     return run;
 }
 
-// The furthest forward any wheel centre or the chassis origin gets, and the most any wheel reaches forward
-// with its tyre.
-fn furthest(trace: scenario::Sample[:], radius: f32) -> f32 {
+// The furthest forward any part of the car reaches: a tyre's front, or the front of the tub, which is
+// turned by the car's pitch.
+fn furthest(spec: carspec::Spec, sample: scenario::Sample) -> f32 {
+    let c = spec.chassis;
     var out: f32 = -100.0;
-    for sample in trace {
-        out = max(out, sample.at.p.z);
-        for w in sample.wheels { out = max(out, w.hub.z + radius * 0.0); }
-    }
+    for w in sample.wheels { out = max(out, w.hub.z + spec.tyre.radius); }
+    let corner = physics::transform_point(sample.at, float3 { 0.0, c.tub_position.y, c.tub_position.z + c.tub.z });
+    return max(out, corner.z);
+}
+
+fn furthest_over(spec: carspec::Spec, trace: scenario::Sample[:]) -> f32 {
+    var out: f32 = -100.0;
+    for sample in trace { out = max(out, furthest(spec, sample)); }
     return out;
 }
 
@@ -83,19 +90,25 @@ fn hits_a_wall(spec: carspec::Spec, continuous: bool) {
     let wall = scenario::add_slab(s, float3 { 0.0, 1.5, WALL_AT }, float3 { 5.0, 1.5, WALL_HALF }, 1.0, physics::quat_identity);
     let run = drive(s, wall, SECONDS);
     let trace = run.trace;
-    let past = furthest(trace, spec.tyre.radius) - (WALL_AT + WALL_HALF);
+    let past = furthest_over(spec, trace) - (WALL_AT + WALL_HALF);
     let last = trace[trace.len - 1];
+    // Whatever the front of the car, tyre or tub, reaches is measured against the wall's faces.
+    let rests_against = furthest(spec, last) - (WALL_AT - WALL_HALF);
     harness::check(str(name, "every state stays finite"), motion::all_finite(trace));
     harness::check(str(name, "the car reaches the wall and presses on it"), run.pressed);
     harness::measure(str(name, "furthest body past the wall's far face"), past);
     harness::measure(str(name, "forward speed after"), last.velocity.z);
+    harness::measure(str(name, "front of the car past the wall's near face at the end"), rests_against);
     if continuous {
+        // Stopped by the wall: the car's front reaches it and goes no further, and rests against it, slow
+        // over the ground.
         harness::within(str(name, "furthest body past the wall's far face"), past, -100.0, 0.0);
-        harness::within(str(name, "forward speed after"), last.velocity.z, -100.0, 5.0);
+        harness::within(str(name, "front of the car past the wall's near face at the end"), rests_against, -1.0, 0.3);
+        harness::within(str(name, "ground speed at the end"), motion::ground_speed(last), 0.0, 5.0);
     } else {
-        // The control: the same without continuous collision stops as well, since a sub-step of 0.10 m is a
-        // quarter of a tyre's radius (finding), so the far face is not passed here either.
-        harness::within(str(name, "finding: furthest body past the wall's far face"), past, -100.0, 0.0);
+        // The control: without continuous collision the tyres sink through the wall and are pushed back out
+        // (finding): a front reaches past the far face, and the car ends well off the wall.
+        harness::within(str(name, "finding: furthest body past the wall's far face"), past, 0.05, 0.5);
     }
 }
 
@@ -126,15 +139,28 @@ fn meets_a_step(spec: carspec::Spec, continuous: bool) {
         for w in sample.wheels { inside = max(inside, motion::sphere_depth_in_box(centre, half, w.hub, spec.tyre.radius)); }
     }
     let last = run.trace[run.trace.len - 1];
-    // Climbed: every wheel is on the step's top. Arrested: the car stands against it.
-    var climbed = true;
-    for w in last.wheels { climbed = climbed && w.hub.y > STEP_HEIGHT + 0.9 * spec.tyre.radius; }
-    let arrested = abs(last.velocity.z) < 0.5;
+    // The ways it can end, each from where the wheels are: climbed (every wheel's centre over the step's top, past
+    // its face); hung (the front axle up on it, the rear wheels still short of it, standing); arrested (no
+    // wheel up, the car's front standing within a tyre of the face). A car that bounced away or turned
+    // sideways is none of them.
+    let top = STEP_HEIGHT + 0.9 * spec.tyre.radius;
+    var up = 0;
+    var short = 0;
+    for w in last.wheels {
+        if w.hub.y > top && w.hub.z > WALL_AT { up++; }
+        if w.hub.z < WALL_AT { short++; }
+    }
+    let front = furthest(spec, last) - WALL_AT;
+    let standing = motion::ground_speed(last) < 0.5;
+    let climbed = up == 4;
+    let hung = up == 2 && short == 2 && last.wheels[car::FRONT_LEFT].hub.y > top && last.wheels[car::FRONT_RIGHT].hub.y > top && standing;
+    let arrested = up == 0 && front > -STAND_OFF && front < 0.1 && standing;
     harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
     harness::check(str(name, "the car reaches the step and presses on it"), run.pressed);
-    harness::check(str(name, "the car climbs it or stands against it"), climbed || arrested);
-    harness::measure(str(name, "climbed"), if climbed { 1.0 } else { 0.0 });
-    harness::measure(str(name, "forward speed at the end"), last.velocity.z);
+    harness::check(str(name, "the car climbs it, hangs on it or stands against it"), climbed || hung || arrested);
+    harness::measure(str(name, "climbed, hung, arrested"), (if climbed { 100.0 } else { 0.0 }) + (if hung { 10.0 } else { 0.0 }) + (if arrested { 1.0 } else { 0.0 }));
+    harness::measure(str(name, "ground speed at the end"), motion::ground_speed(last));
+    harness::measure(str(name, "front of the car past the step's face at the end"), front);
     harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 30.0);
     if continuous {
         harness::within(str(name, "deepest a tyre sinks into the step"), inside, -100.0, 0.05);

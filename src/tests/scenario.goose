@@ -12,6 +12,7 @@ import carspec;
 import frame;
 import math;
 import physics;
+import tests.probes;
 import vec;
 import wheel;
 
@@ -69,6 +70,7 @@ fn create(spec: carspec::Spec, config: Config, position: float3, hang: f32) -> S
         ..
     }, float3 { 400.0, 1.0, 800.0 });
     let car = car::create(world, spec, car::Spawn { position: physics::rotate(at, position), rotation: at, hang: hang });
+    probes::attach(car.chassis, spec, probes::read());
     return Scenario { config: config, world: world, ground: ground, car: car, tick: 0 };
 }
 

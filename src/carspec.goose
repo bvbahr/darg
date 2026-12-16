@@ -14,15 +14,12 @@ import json;
 import wheel;
 
 struct Chassis {
-    mass:          f32,
-    center:        float3, // of mass, in the chassis frame; its origin is on the ground between the axles
-    inertia:       float3, // about the centre: pitch (x), yaw (y), roll (z)
-    friction:      f32,
-    tub:           float3, // half extents of the body shape
-    tub_position:  float3,
-    fender:        float3, // half extents of the probe above each wheel
-    fender_x:      f32,
-    fender_height: f32,
+    mass:         f32,
+    center:       float3,  // of mass, in the chassis frame; its origin is on the ground between the axles
+    inertia:      float3,  // about the centre: pitch (x), yaw (y), roll (z)
+    friction:     f32,
+    tub:          float3, // half extents of the body shape
+    tub_position: float3,
 }
 
 // An axle: where it is along the car, and what its wheels brake with, each.
@@ -122,21 +119,17 @@ fn degrees(parent: json::Node&, scope: const u8[:], key: const u8[:], limit: f32
 }
 
 fn parse_chassis(c: json::Node&, scope: const u8[:]) -> Chassis {
-    content::only_keys(c, scope, ["source", "mass", "center", "inertia", "friction", "tub", "tub_position",
-                                  "fender", "fender_x", "fender_height"]);
+    content::only_keys(c, scope, ["source", "mass", "center", "inertia", "friction", "tub", "tub_position"]);
     note(c, scope, "source");
     let center = content::vector(c, scope, "center");
     guard center.x == 0.0 else { exception::throw(str(scope, "center.x must be 0: the car is the same left and right")); }
     return Chassis {
-        mass:          content::positive(c, scope, "mass"),
-        center:        center,
-        inertia:       content::positive_vector(c, scope, "inertia"),
-        friction:      content::non_negative(c, scope, "friction"),
-        tub:           content::positive_vector(c, scope, "tub"),
-        tub_position:  content::vector(c, scope, "tub_position"),
-        fender:        content::positive_vector(c, scope, "fender"),
-        fender_x:      content::positive(c, scope, "fender_x"),
-        fender_height: content::positive(c, scope, "fender_height"),
+        mass:         content::positive(c, scope, "mass"),
+        center:       center,
+        inertia:      content::positive_vector(c, scope, "inertia"),
+        friction:     content::non_negative(c, scope, "friction"),
+        tub:          content::positive_vector(c, scope, "tub"),
+        tub_position: content::vector(c, scope, "tub_position"),
     };
 }
 

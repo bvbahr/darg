@@ -1,15 +1,12 @@
 {
   "chassis": {
-    "source": "S2's aggregate of the 4x4's chassis with the spare as rigid kit (whole car 1785.0 kg), x zeroed; inertia from S2's box method; tub and fender probes are the box car's own, sized to clear the tyres by 5 cm and to be reached at 10 cm of bump (DESIGN.md, the box car)",
+    "source": "S2's aggregate of the 4x4's chassis with the spare as rigid kit (whole car 1785.0 kg), x zeroed; inertia from S2's box method; the tub is the box car's own (DESIGN.md, the box car)",
     "mass": 1678.6,
     "center": [0.0, 0.65, 0.034],
     "inertia": [2994.0, 3101.0, 581.0],
     "friction": 0.5,
     "tub": [0.6, 0.3, 2.2],
-    "tub_position": [0.0, 0.62, -0.2],
-    "fender": [0.12, 0.04, 0.45],
-    "fender_x": 0.74,
-    "fender_height": 0.84
+    "tub_position": [0.0, 0.62, -0.2]
   },
   "tyre": {
     "source": "S2's derived 205R16 tyre box (radius 0.375, width 0.1875) and its wheel mass 26.6 kg; friction is the mean of skelly's wheel_205r16 lateral 0.75 and longitudinal 0.80, as Box3D's has one figure",

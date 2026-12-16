@@ -14,6 +14,7 @@ import physics;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
+import tests.probes;
 import suspension;
 import tests.scenario;
 import vec;
@@ -37,11 +38,19 @@ let CROSS_SECONDS: f32 = 7.0;
 // A free-rolling car at a walk stops at a 0.15 m slab; a light throttle keeps it going (finding).
 let CROSS_THROTTLE: f32 = 0.12;
 let REST_SECONDS:   f32 = 1.0;
+// How far past its stop a wheel's travel may go, and how far a tyre may sink into the ground (the design's).
+let STOP_OVERSHOOT: f32 = 0.03;
+let MAX_SINK:       f32 = 0.05;
 // Past this much of a slab's height a wheel counts as up on it.
 let UP_ON:       f32 = 0.9;
 let MIN_BOTH_UP: f32 = 0.2;
 // The load is read after the climb's blow has passed.
 let CLIMB_SETTLE: f32 = 0.1;
+// A wheel off the slabs counts as down when its hub has risen under this share of the slab's height: with
+// two corners lifted the rigid chassis carries the other two hubs up by about half of it.
+let DOWN_ON:         f32 = 0.7;
+let SLAB_HALF_WIDTH: f32 = 0.3;
+let SLAB_HALF_DEPTH: f32 = 0.5;
 
 fn run() {
     let spec = fixtures::read_boxcar();
@@ -91,7 +100,7 @@ fn ridge_run(spec: carspec::Spec, config: scenario::Config, height: f32, speed: 
 // something to do in this run.
 struct Whole { finite: bool, lean: f32, touched: bool, in_tub: f32, in_fender: f32, separation: f32 }
 
-fn whole(spec: carspec::Spec, trace: scenario::Sample[:]) -> Whole {
+fn whole(spec: carspec::Spec, fenders: probes::Fenders, trace: scenario::Sample[:]) -> Whole {
     let c = spec.chassis;
     var w = Whole { finite: true, lean: 0.0, touched: false, in_tub: -100.0, in_fender: -100.0, separation: 0.0 };
     for sample in trace {
@@ -105,15 +114,15 @@ fn whole(spec: carspec::Spec, trace: scenario::Sample[:]) -> Whole {
             w.in_tub = max(w.in_tub, motion::sphere_depth_in_box(c.tub_position, c.tub, local, spec.tyre.radius));
             let axle = if i == car::FRONT_LEFT || i == car::FRONT_RIGHT { spec.front.z } else { spec.rear.z };
             let side: f32 = if local.x > 0.0 { 1.0 } else { -1.0 };
-            let fender = float3 { side * c.fender_x, c.fender_height, axle };
-            w.in_fender = max(w.in_fender, motion::sphere_depth_in_box(fender, c.fender, local, spec.tyre.radius));
+            let fender = float3 { side * fenders.x, fenders.height, axle };
+            w.in_fender = max(w.in_fender, motion::sphere_depth_in_box(fender, fenders.half, local, spec.tyre.radius));
         }
     }
     return w;
 }
 
 fn check_whole(spec: carspec::Spec, trace: scenario::Sample[:], name: const u8[:], separation: f32) -> Whole {
-    let w = whole(spec, trace);
+    let w = whole(spec, probes::read(), trace);
     harness::check(str("W6 every state stays finite, ", name), w.finite);
     harness::within(str("W6 largest lean of the chassis' up in degrees, ", name), w.lean, 0.0, 30.0);
     harness::check(str("W6 no wheel touches the chassis, ", name), !w.touched);
@@ -124,8 +133,9 @@ fn check_whole(spec: carspec::Spec, trace: scenario::Sample[:], name: const u8[:
 fn crosses_a_small_ridge(spec: carspec::Spec, rest: scenario::Sample) {
     let trace = ridge_run(spec, scenario::Config {}, SMALL_RIDGE, SLOW, 7.0);
     let hub_peak = peak_hub_rise(trace, rest);
+    let travel = peak_travel(trace);
     var peak: f32[4] = [0.0, 0.0, 0.0, 0.0];
-    for i in car::WHEELS { peak[i] = peak_travel(trace)[i] - rest.wheels[i].travel; }
+    for i in car::WHEELS { peak[i] = travel[i] - rest.wheels[i].travel; }
     let last = trace[trace.len - 1];
     harness::check("W6.1 the car crossed the ridge", last.at.p.z + spec.rear.z > RIDGE_AT + RIDGE_LENGTH);
     // The design had the chassis follow at most 30% of a ridge's rise, and the travel therefore at least
@@ -176,21 +186,33 @@ fn recovers(spec: carspec::Spec, trace: scenario::Sample[:], rest: scenario::Sam
     harness::within("W6.1 times the height crossed static after the ridge", crossings as f32, 0.0, 3.0);
 }
 
+// How far the worst wheel's travel went past its own axle's upper limit.
+fn over_upper(tuned: suspension::Corners, peak: f32[4]) -> f32 {
+    var over: f32 = -100.0;
+    for i in car::WHEELS {
+        let front = i == car::FRONT_LEFT || i == car::FRONT_RIGHT;
+        let upper = if front { tuned.front.spring.upper } else { tuned.rear.spring.upper };
+        over = max(over, peak[i] - upper);
+    }
+    return over;
+}
+
 // The stop is a soft limit that must hold: no wheel's travel goes more than 3 cm past its upper limit. At
 // 6 m/s the 0.2 m ridge does not reach it, the car being thrown up by the ridge instead (finding); at 15 m/s
 // it does.
 fn hits_the_bump_stop(spec: carspec::Spec, rest: scenario::Sample) {
-    let upper = suspension::derive(spec, scenario::Config {}.gravity).front.spring.upper;
+    let tuned = suspension::derive(spec, scenario::Config {}.gravity);
     let slow = ridge_run(spec, scenario::Config {}, BIG_RIDGE, FAST, 4.0);
     harness::check("W6.2 the car crossed the ridge at 6 m/s", motion::at_time(slow, 4.0).at.p.z + spec.rear.z > RIDGE_AT + RIDGE_LENGTH);
-    harness::within("W6.2 finding: peak travel at 6 m/s, from the upper limit", peak_travel(slow)[car::FRONT_LEFT] - upper, -100.0, 0.03);
+    harness::within("W6.2 finding: largest peak travel at 6 m/s over any wheel's own upper limit", over_upper(tuned, peak_travel(slow)), -100.0, STOP_OVERSHOOT);
     harness::within("W6.2 hub's rise at 6 m/s: the car is thrown up by", peak_hub_rise(slow, rest)[car::FRONT_LEFT], BIG_RIDGE, 0.5);
     let w = check_whole(spec, slow, "6 m/s over the big ridge", 0.03);
     harness::within("W6.2 deepest a tyre's sphere is inside the tub, 6 m/s", w.in_tub, 0.0, 100.0);
     harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 6 m/s", w.in_fender, 0.0, 100.0);
     let fast = ridge_run(spec, scenario::Config {}, BIG_RIDGE, STOP_SPEED, 3.0);
     harness::check("W6.2 the car crossed the ridge at 15 m/s", motion::at_time(fast, 3.0).at.p.z + spec.rear.z > RIDGE_AT + RIDGE_LENGTH);
-    harness::within("W6.2 peak travel at 15 m/s, from the upper limit", peak_travel(fast)[car::FRONT_LEFT] - upper, -0.005, 0.03);
+    // The ridge hits the front wheels; the stop is reached there and held on every wheel.
+    harness::within("W6.2 largest peak travel at 15 m/s over any wheel's own upper limit", over_upper(tuned, peak_travel(fast)), -0.005, STOP_OVERSHOOT);
     // At this speed the joint is pulled apart far past the 3 cm the design allowed; W8 and W9 look at the settings.
     let f = check_whole(spec, fast, "15 m/s over the big ridge", 0.3);
     harness::within("W6.2 deepest a tyre's sphere is inside a fender probe, 15 m/s", f.in_fender, 0.0, 100.0);
@@ -200,7 +222,7 @@ fn hits_the_bump_stop(spec: carspec::Spec, rest: scenario::Sample) {
     let g = check_whole(spec, fine, "15 m/s at 1/240 s and 8 sub-steps", 0.03);
     var lowest: f32 = 100.0;
     for sample in fine { for w in sample.wheels { lowest = min(lowest, w.hub.y); } }
-    harness::within("W6.2 structural: lowest tyre centre above the ground at 1/240 s and 8 sub-steps", lowest, 0.0, 100.0);
+    harness::within("W6.2 structural: a tyre sinks into the ground at 1/240 s and 8 sub-steps by", spec.tyre.radius - lowest, -100.0, MAX_SINK);
     harness::measure("W6.2 structural: deepest the sphere is inside a fender probe", g.in_fender);
 }
 
@@ -220,41 +242,60 @@ fn crosses_crossed_ground(spec: carspec::Spec, rest: scenario::Sample) {
     harness::within("W6.3 finding: lightest wheel's load as a share of its static, lift of 0.15 m", rough, 0.0, gentle);
 }
 
+// Whether a wheel's centre is over a slab centred at (`x`, `z`): the footprint the car is on, not only the height.
+fn over_slab(hub: float3, x: f32, z: f32) -> bool {
+    return abs(hub.x - x) <= SLAB_HALF_WIDTH && abs(hub.z - z) <= SLAB_HALF_DEPTH;
+}
+
 fn cross(spec: carspec::Spec, rest: scenario::Sample, height: f32, name: const u8[:]) -> f32 {
     var s = scenario::rolling(spec, scenario::Config {}, CROSS_SPEED);
     defer scenario::destroy(s);
-    let half_depth: f32 = 0.5;
     let wheelbase = spec.front.z - spec.rear.z;
     // A slab is a box sunk to the ground's level, its top `height` above it.
     let sunk = 0.5 * height;
-    let size = float3 { 0.3, sunk + 0.5, half_depth };
-    let _ = scenario::add_slab(s, float3 { spec.half_track, sunk - 0.5, CROSS_AT }, size, s.config.ground_friction, physics::quat_identity);
-    let _ = scenario::add_slab(s, float3 { -spec.half_track, sunk - 0.5, CROSS_AT - wheelbase }, size, s.config.ground_friction, physics::quat_identity);
+    let size = float3 { SLAB_HALF_WIDTH, sunk + 0.5, SLAB_HALF_DEPTH };
+    let left_z = CROSS_AT;
+    let right_z = CROSS_AT - wheelbase;
+    let _ = scenario::add_slab(s, float3 { spec.half_track, sunk - 0.5, left_z }, size, s.config.ground_friction, physics::quat_identity);
+    let _ = scenario::add_slab(s, float3 { -spec.half_track, sunk - 0.5, right_z }, size, s.config.ground_friction, physics::quat_identity);
     let trace = scenario::run_held(s, car::Controls { throttle: CROSS_THROTTLE, brake: 0.0, handbrake: 0.0, steer: 0.0 }, CROSS_SECONDS);
-    // The diagonal moment: the seconds in which the front left and the rear right are both up on their slabs
-    // (the hubs a share of the height above their rest) and the other two are not.
+    // The diagonal crossing: the samples in which the front left is on its slab and up, the rear right on its
+    // slab and up, and the front right and rear left on neither slab and down. The longest unbroken run of
+    // them is the crossing, so a bounce that breaks it ends it.
     var from: f32 = 0.0;
     var to:   f32 = 0.0;
-    var seen = false;
-    for sample in trace {
-        let up = sample.wheels[car::FRONT_LEFT].hub.y - rest.wheels[car::FRONT_LEFT].hub.y > UP_ON * height
-              && sample.wheels[car::REAR_RIGHT].hub.y - rest.wheels[car::REAR_RIGHT].hub.y > UP_ON * height;
-        if up {
-            if !seen { from = sample.time; seen = true; }
-            to = sample.time;
+    var first = 0;
+    var last = 0;
+    var start = -1;
+    for i in trace.len {
+        let w = trace[i].wheels;
+        var up: f32[4] = [0.0, 0.0, 0.0, 0.0];
+        for k in car::WHEELS { up[k] = w[k].hub.y - rest.wheels[k].hub.y; }
+        let diagonal = over_slab(w[car::FRONT_LEFT].hub, spec.half_track, left_z) && up[car::FRONT_LEFT] > UP_ON * height
+                    && over_slab(w[car::REAR_RIGHT].hub, -spec.half_track, right_z) && up[car::REAR_RIGHT] > UP_ON * height
+                    && !over_slab(w[car::FRONT_RIGHT].hub, -spec.half_track, right_z) && up[car::FRONT_RIGHT] < DOWN_ON * height
+                    && !over_slab(w[car::REAR_LEFT].hub, spec.half_track, left_z) && up[car::REAR_LEFT] < DOWN_ON * height;
+        if diagonal {
+            if start < 0 { start = i; }
+            if trace[i].time - trace[start].time > to - from { from = trace[start].time; to = trace[i].time; first = start; last = i; }
+        } else {
+            start = -1;
         }
     }
-    harness::check(str("W6.3 the front left and the rear right climb their slabs, ", name), seen);
-    harness::within(str("W6.3 seconds both are up, ", name), to - from, MIN_BOTH_UP, CROSS_SECONDS);
+    harness::within(str("W6.3 seconds of an unbroken diagonal crossing, ", name), to - from, MIN_BOTH_UP, CROSS_SECONDS);
     var lightest: f32 = 1.0;
-    for start in trace.len - SMOOTH {
-        if trace[start].time < from + CLIMB_SETTLE || trace[start + SMOOTH - 1].time > to { continue; }
+    var windows = 0;
+    for offset in last - first {
+        let begin = first + offset;
+        if begin + SMOOTH > last || trace[begin].time < from + CLIMB_SETTLE { continue; }
+        windows++;
         for i in car::WHEELS {
             var load: f32 = 0.0;
-            for k in SMOOTH { load += trace[start + k].wheels[i].normal_force; }
+            for k in SMOOTH { load += trace[begin + k].wheels[i].normal_force; }
             lightest = min(lightest, load / SMOOTH / rest.wheels[i].normal_force);
         }
     }
+    harness::check(str("W6.3 the load is read inside the crossing, ", name), windows > 0);
     let w = check_whole(spec, trace, str("crossed ground ", name), 0.05);
     harness::within(str("W6.3 largest tilt in degrees, ", name), w.lean, 0.0, 6.0);
     return lightest;

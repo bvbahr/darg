@@ -131,22 +131,30 @@ fn lean_degrees(at: physics::Transform) -> f32 {
     return acos(clamp(physics::rotate(at.q, frame::UP).y, -1.0, 1.0)) * 180.0 / PI;
 }
 
-// The total horizontal acceleration over the samples from `from` to `to`, from the change of the
-// chassis' world velocity: what the ground's friction produced, however the car points. The part
-// across the mean travel direction is the centripetal one.
-fn horizontal_acceleration(trace: scenario::Sample[:], from: f32, to: f32) -> float3 {
-    let a = at_time(trace, from);
-    let b = at_time(trace, to);
-    return float3 { b.velocity.x - a.velocity.x, 0.0, b.velocity.z - a.velocity.z } / (b.time - a.time);
-}
+// The horizontal acceleration of the chassis over a window, from the change of its world velocity at each
+// step, split at each step by that step's own axes and then averaged: `along` the travel direction, `across` it to
+// the left (the centripetal part of a left turn), and `chassis_lateral` along the chassis' own left.
+// Splitting the window's net change by one direction would bias a turn; braking shows only in `along`.
+struct Acceleration { along: f32, across: f32, chassis_lateral: f32, steps: i64 }
 
-fn centripetal_acceleration(trace: scenario::Sample[:], from: f32, to: f32) -> f32 {
-    let a = at_time(trace, from);
-    let b = at_time(trace, to);
-    let mean = float3 { a.velocity.x + b.velocity.x, 0.0, a.velocity.z + b.velocity.z };
-    let along = mean / length(mean);
-    let accel = horizontal_acceleration(trace, from, to);
-    return length(accel - along * dot(accel, along));
+fn mean_acceleration(trace: scenario::Sample[:], from: f32, to: f32) -> Acceleration {
+    var sum = Acceleration { along: 0.0, across: 0.0, chassis_lateral: 0.0, steps: 0 };
+    for i in trace.len - 1 {
+        let a = trace[i];
+        let b = trace[i + 1];
+        if a.time < from - 1.0e-4 || b.time > to + 1.0e-4 { continue; }
+        let accel = float3 { b.velocity.x - a.velocity.x, 0.0, b.velocity.z - a.velocity.z } / (b.time - a.time);
+        let mean = float3 { a.velocity.x + b.velocity.x, 0.0, a.velocity.z + b.velocity.z };
+        let along = mean / length(mean);
+        let left = float3 { along.z, 0.0, -along.x };
+        let mid = (physics::rotate(a.at.q, frame::LEFT) + physics::rotate(b.at.q, frame::LEFT)) * 0.5;
+        sum.along += dot(accel, along);
+        sum.across += dot(accel, left);
+        sum.chassis_lateral += dot(accel, mid);
+        sum.steps++;
+    }
+    let n = sum.steps as f32;
+    return Acceleration { along: sum.along / n, across: sum.across / n, chassis_lateral: sum.chassis_lateral / n, steps: sum.steps };
 }
 
 // The curvature the car travels on over the samples: the heading's turn over the distance covered over

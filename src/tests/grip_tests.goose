@@ -32,6 +32,8 @@ let SECONDS:        f32 = 5.0;
 // The tyres take this long to find a new slip after the grip changes.
 let SETTLING:     f32 = 0.3;
 let MIN_ON_PATCH: f32 = 0.5;
+let BEFORE_FROM:  f32 = 0.4;
+let BEFORE_TO:    f32 = 0.65;
 
 fn run() {
     let spec = fixtures::read_boxcar();
@@ -64,21 +66,33 @@ fn cornering(spec: carspec::Spec, patch: bool, switch: bool) -> scenario::Sample
     return trace;
 }
 
-fn over_patch(hub: float3) -> bool {
-    return hub.x >= PATCH_X_START && hub.x <= PATCH_X_END && hub.z >= PATCH_Z && hub.z <= PATCH_Z + PATCH_LENGTH;
+// The acceleration across the travel, to its left, averaged over the steps of the window.
+fn across(trace: scenario::Sample[:], from: f32, to: f32) -> f32 {
+    return motion::mean_acceleration(trace, from, to).across;
+}
+
+// Whether a wheel's centre is over the patch, widened by `reach` all round: the tyre's radius for a wheel
+// that touches it, nothing for one that is wholly on it.
+fn over_patch(hub: float3, reach: f32) -> bool {
+    return hub.x >= PATCH_X_START - reach && hub.x <= PATCH_X_END + reach
+        && hub.z >= PATCH_Z - reach && hub.z <= PATCH_Z + PATCH_LENGTH + reach;
 }
 
 // The seconds, first and last, at which the wheels' centres were over the patch: every wheel at once
 // (`all`), and any wheel at all (`any`). Zero length when it never happened.
 struct Presence { all_from: f32, all_to: f32, any_from: f32, any_to: f32, seen: bool }
 
-fn presence(trace: scenario::Sample[:]) -> Presence {
+fn presence(trace: scenario::Sample[:], radius: f32) -> Presence {
     var p = Presence { all_from: 0.0, all_to: 0.0, any_from: 0.0, any_to: 0.0, seen: false };
     var all_seen = false;
     for sample in trace {
         var on = 0;
-        for w in sample.wheels { if over_patch(w.hub) { on++; } }
-        if on > 0 {
+        var touching = 0;
+        for w in sample.wheels {
+            if over_patch(w.hub, 0.0) { on++; }
+            if over_patch(w.hub, radius) { touching++; }
+        }
+        if touching > 0 {
             if !p.seen { p.any_from = sample.time; p.seen = true; }
             p.any_to = sample.time;
         }
@@ -97,20 +111,25 @@ fn holds_on_a_patch(spec: carspec::Spec) {
     let limit = spec.tyre.friction * PATCH_FRICTION * g;
     let curvature = theory::curvature(spec, theory::tan_steer(spec, COMMAND));
     // Before the patch: the lateral acceleration the bicycle's curvature asks at the speed the car then has.
-    let before = motion::centripetal_acceleration(trace, 0.6, 0.9);
-    let speed = motion::ground_speed(motion::at_time(trace, 0.75));
+    let there = presence(trace, spec.tyre.radius);
+    harness::check("W7.1 the pre-patch window ends before any wheel is on the patch", there.seen && there.any_from > BEFORE_TO);
+    let before = across(trace, BEFORE_FROM, BEFORE_TO);
+    let speed = motion::ground_speed(motion::at_time(trace, 0.5 * (BEFORE_FROM + BEFORE_TO)));
     harness::measure("W7.1 predicted lateral acceleration at the speed then", curvature * speed * speed);
     harness::within("W7.1 lateral acceleration before the patch, as a share of the bicycle's", before / (curvature * speed * speed), 0.6, 1.1);
-    let there = presence(trace);
+    harness::measure("W7.1 any wheel first on the patch", there.any_from);
     harness::measure("W7.1 all four wheels first on the patch", there.all_from);
     harness::measure("W7.1 all four wheels last on the patch", there.all_to);
     harness::measure("W7.1 any wheel last on the patch", there.any_to);
     harness::check("W7.1 the wheels meet the patch and leave it", there.seen && there.any_to < SECONDS - 1.0);
     harness::within("W7.1 seconds with all four wheels on the patch", there.all_to - there.all_from, MIN_ON_PATCH, SECONDS);
     let from = there.all_from + SETTLING;
-    let on = motion::centripetal_acceleration(trace, from, there.all_to);
+    let on = across(trace, from, there.all_to);
+    let control = across(clear, from, there.all_to);
+    harness::measure("W7.1 control: lateral acceleration on plain ground, same window", control);
     harness::within("W7.1 lateral acceleration on the patch as a share of its limit", on / limit, 0.8, 1.2);
-    harness::measure("W7.1 control: lateral acceleration on plain ground, same window", motion::centripetal_acceleration(clear, from, there.all_to));
+    // The plain ground would give the car more than the patch's limit; the patch must take that away.
+    harness::within("W7.1 lateral acceleration on the patch as a share of the plain ground's", on / control, 0.5, 0.88);
     harness::measure("W7.1 side-slip on the patch in degrees", motion::degrees(motion::sideslip_of(motion::at_time(trace, there.all_to))));
     var yaw:  f32 = 0.0;
     var roll: f32 = 0.0;
@@ -124,7 +143,7 @@ fn holds_on_a_patch(spec: carspec::Spec) {
         lean = max(lean, motion::lean_degrees(sample.at));
         finite = finite && motion::finite(sample);
     }
-    let steady = abs(motion::yaw_rate(motion::at_time(trace, 0.9)));
+    let steady = abs(motion::yaw_rate(motion::at_time(trace, BEFORE_TO)));
     harness::check("W7.1: every state stays finite", finite);
     harness::within("W7.1 peak yaw rate as a share of the steady rate", yaw / steady, 0.0, 1.5);
     harness::within("W7.1 largest roll in degrees", roll, 0.0, 12.0);
@@ -143,16 +162,19 @@ fn switches_the_ground(spec: carspec::Spec) {
     let limit = spec.tyre.friction * PATCH_FRICTION * g;
     let step = scenario::Config {}.step;
     let at = (SWITCH_AT / step + 0.5) as i64;
-    harness::check("W7.2 the two runs are the same up to the switch", same_until(held, switched, at));
-    let first = motion::centripetal_acceleration(switched, SWITCH_AT, SWITCH_AT + 0.1);
-    let first_held = motion::centripetal_acceleration(held, SWITCH_AT, SWITCH_AT + 0.1);
+    // Sample `at` is the state the switch is applied to, so the two agree through it and part at the next.
+    harness::check("W7.2 the two runs are the same up to and including the switch's sample", same_until(held, switched, at + 1));
+    let first = across(switched, SWITCH_AT, SWITCH_AT + 0.1);
+    let first_held = across(held, SWITCH_AT, SWITCH_AT + 0.1);
     harness::measure("W7.2 lateral acceleration in the 0.1 s after the switch", first);
     harness::measure("W7.2 control: the same with no switch", first_held);
     harness::measure("W7.2 the new friction's limit", limit);
     harness::check("W7.2 the next step already differs from the control", motion::at_time(switched, SWITCH_AT + step).velocity != motion::at_time(held, SWITCH_AT + step).velocity);
-    harness::check("W7.2 the control stays over the new limit", motion::centripetal_acceleration(held, SWITCH_AT + SETTLING, SWITCH_AT + 1.5) > 1.1 * limit);
-    harness::within("W7.2 lateral acceleration once settled, as a share of the new limit",
-                    motion::centripetal_acceleration(switched, SWITCH_AT + SETTLING, SWITCH_AT + 1.5) / limit, 0.8, 1.2);
+    harness::within("W7.2 lateral acceleration in the 0.1 s after the switch, as a share of the control's", first / first_held, 0.4, 0.85);
+    harness::check("W7.2 the control stays over the new limit", across(held, SWITCH_AT + SETTLING, SWITCH_AT + 1.5) > 1.1 * limit);
+    let settled = across(switched, SWITCH_AT + SETTLING, SWITCH_AT + 1.5);
+    harness::within("W7.2 lateral acceleration once settled, as a share of the new limit", settled / limit, 0.8, 1.2);
+    harness::within("W7.2 lateral acceleration once settled, as a share of the control's", settled / across(held, SWITCH_AT + SETTLING, SWITCH_AT + 1.5), 0.5, 0.88);
 }
 
 fn same_until(a: scenario::Sample[:], b: scenario::Sample[:], count: i64) -> bool {

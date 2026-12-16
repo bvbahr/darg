@@ -24,6 +24,8 @@ let HEIGHTS: f32[3] = [0.1, 0.5, 2.0];
 // A landing adds no energy: the car never rises faster than it fell, within this share.
 let DEFAULT_SUB_STEPS = 4;
 let ENERGY_SLACK: f32 = 1.05;
+// The design's bound on how far a tyre sinks into the ground.
+let MAX_SINK: f32 = 0.05;
 
 let HOLD_HERTZ: f32[3] = [30.0, 60.0, 120.0];
 let SUB_STEPS:  i64[3] = [2, 4, 8];
@@ -58,9 +60,9 @@ fn survives_the_finest_step(spec: carspec::Spec) {
         for w in sample.wheels { lowest = min(lowest, w.hub.y); }
     }
     harness::check("W8 structural: 2.0 m at 1/240 s and 8 sub-steps stays finite", finite);
-    harness::within("W8 structural: 2.0 m at 1/240 s and 8 sub-steps, lowest tyre centre above the ground", lowest, 0.0, 100.0);
+    // The design's own 5 cm: the exception for the coarse 1/60 s cells does not apply at the finest step.
+    harness::within("W8 structural: 2.0 m at 1/240 s and 8 sub-steps, tyre sinks into the ground by", spec.tyre.radius - lowest, -100.0, MAX_SINK);
     harness::within("W8 structural: 2.0 m at 1/240 s and 8 sub-steps, largest lean in degrees", lean, 0.0, 30.0);
-    harness::measure("W8 structural: 2.0 m at 1/240 s and 8 sub-steps, tyre sinks into the ground by", spec.tyre.radius - lowest);
     harness::within("W8 structural: 2.0 m at 1/240 s and 8 sub-steps, height 4 s on", abs(trace[trace.len - 1].at.p.y), 0.0, 0.01);
 }
 
@@ -102,7 +104,7 @@ fn drop(spec: carspec::Spec, height: f32, hold_hertz: f32, sub_steps: i64) {
     if height > 1.0 && sub_steps > DEFAULT_SUB_STEPS {
         harness::within(str(name, "finding, design's 5 cm not met: tyre sinks into the ground by"), sink, 0.0, 0.1);
     } else {
-        harness::within(str(name, "tyre sinks into the ground by"), sink, 0.0, 0.05);
+        harness::within(str(name, "tyre sinks into the ground by"), sink, 0.0, MAX_SINK);
     }
     harness::within(str(name, "fastest rise as a share of the fall's speed"), rising / fall, 0.0, ENERGY_SLACK);
     harness::within(str(name, "height 4 s on"), abs(last.at.p.y), 0.0, 0.01);

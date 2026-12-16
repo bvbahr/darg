@@ -85,19 +85,17 @@ fn slides_at_the_limit(spec: carspec::Spec) {
     let trace = scenario::run_held(s, steer(CORNER_COMMAND), 4.5);
     let grip = spec.tyre.friction * g;
     harness::within("W5.3 largest rear wheel steering angle in the slide, degrees", motion::rear_steering_error(trace), 0.0, 0.5);
-    // The ground's whole horizontal force is what friction limits; the part across the chassis leans it.
-    let accel = motion::horizontal_acceleration(trace, 1.0, 2.0);
-    let total = length(accel);
-    let lateral = abs(dot(accel, physics::rotate(motion::at_time(trace, 1.5).at.q, frame::LEFT)));
-    harness::measure("W5.3 centripetal part of it, share of mu g", motion::centripetal_acceleration(trace, 1.0, 2.0) / (spec.tyre.friction * s.config.gravity));
+    // What friction limits is the force across the way the car travels; braking along it must not pass for it.
+    let accel = motion::mean_acceleration(trace, 1.0, 2.0);
+    harness::measure("W5.3 acceleration along the travel, share of mu g", accel.along / grip);
     harness::measure("W5.3 side-slip over the window, in degrees", motion::degrees(motion::mean(trace, 1.0, 2.0, motion::sideslip_of)));
     harness::measure("W5.3 side-slip at the end, in degrees", motion::degrees(motion::sideslip_of(trace[trace.len - 1])));
-    harness::within("W5.3 horizontal acceleration as a share of mu g", total / grip, 0.8, 1.1);
+    harness::within("W5.3 acceleration across the travel, share of mu g", accel.across / grip, 0.6, 1.1);
+    harness::check("W5.3 the car is slowing by less than it turns", abs(accel.along) < accel.across);
     let roll = motion::degrees(motion::mean(trace, 1.0, 2.0, motion::roll_of));
-    let predicted = motion::degrees(theory::roll(spec, lateral));
-    // Measured at 1.42 of the quasi-static roll: the window is a slide whose side-slip is still changing.
-    harness::within("W5.3 roll in degrees, leaning outward", roll, predicted * 0.6, predicted * 1.6);
+    let predicted = motion::degrees(theory::roll(spec, accel.chassis_lateral));
     harness::measure("W5.3 roll, share of the quasi-static prediction", roll / predicted);
+    harness::within("W5.3 roll in degrees, leaning outward", roll, predicted * 0.6, predicted * 1.6);
     var worst: f32 = 0.0;
     for sample in trace { worst = max(worst, abs(motion::degrees(motion::roll(sample.at)))); }
     harness::within("W5.3 largest roll in degrees", worst, 0.0, 20.0);
