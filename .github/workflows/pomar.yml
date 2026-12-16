@@ -95,6 +95,8 @@ jobs:
         run: tools/build
 
       # Opens the window on a virtual display, draws a few frames through Mesa's software renderer and exits 0,
-      # so the GL context, the shader, the content and the shutdown are proved on every pull request.
+      # so the GL context, the shader, the content and the shutdown are proved on every pull request; then reads
+      # frames back, among them the orbit view of the fetched vehicle, which must show it at its centre and the
+      # sky in a corner, so a blank or black window fails.
       - name: Draw a few frames headless
         run: tools/smoke
