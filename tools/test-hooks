@@ -32,7 +32,8 @@ commit() { git -C "$clone" commit --quiet --no-verify "$@"; }
 shared_config() { git -C "$clone" config --file "$clone/.git/config" --list; }
 
 git init --quiet --initial-branch=main "$clone"
-tar --directory "$repo" --exclude=.git --create . | tar --directory "$clone" --extract
+# Owned by whoever runs this, or git, run as root in CI, refuses a clone another user owns.
+tar --directory "$repo" --exclude=.git --create . | tar --directory "$clone" --extract --no-same-owner
 git -C "$clone" add --all
 commit --message base
 git -C "$clone" worktree add --quiet -b second "$work/second"
