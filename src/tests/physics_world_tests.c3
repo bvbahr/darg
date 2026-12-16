@@ -11,16 +11,21 @@
 module darg::tests::physics_world_tests;
 
 import darg::physics;
+import darg::sim::tuning;
+import darg::tests::fixtures;
 import std::math;
 
 // std::math has a Vec3 and a Quat of its own; these are the binding's.
 alias Vec3 = physics::Vec3;
 alias Quat = physics::Quat;
 
-const float GRAVITY = -9.81f;
-const float TIME_STEP = 1.0f / 60.0f;
+// The world steps as the game does: the rate and the gravity are the shipped tuning's (D-WLIIH7NBQGAYV46D), read through
+// fixtures::read_game_tuning, and a time is turned into steps by that rate, never counted at an assumed one. The
+// number of solver sub-steps is Box3D's own recommendation; the tuning has no key for it, and W settles it.
 const CInt SUB_STEPS = 4;
-const int SETTLE_STEPS = 180;
+const float SETTLE_SECONDS = 3.0f;
+const float DRIVE_SECONDS = 2.0f;
+const float SLEEP_CHECK_SECONDS = 1.0f;
 
 const float CHASSIS_MASS = 1000.0f;
 const Vec3 CHASSIS_HALF = { 0.9f, 0.2f, 1.8f };
@@ -38,6 +43,8 @@ const Quat AXES_TO_WORLD = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 
 struct Car
 {
+	int step_hz;
+	float gravity_y;
 	WorldId world;
 	BodyId ground;
 	BodyId chassis;
@@ -77,9 +84,12 @@ fn MassData mass_of_sphere(float mass, float radius)
 // Box3D reads the hulls for as long as the world stands, so the caller holds them.
 fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 {
+	tuning::Tuning game = fixtures::read_game_tuning();
 	Car car;
+	car.step_hz = game.step_hz;
+	car.gravity_y = game.gravity.y;
 	WorldDef world_def = physics::default_world_def();
-	world_def.gravity = { 0.0f, GRAVITY, 0.0f };
+	world_def.gravity = { game.gravity.x, game.gravity.y, game.gravity.z };
 	world_def.enable_sleep = sleeping;
 	world_def.worker_count = 1;
 	car.world = physics::create_world(&world_def);
@@ -131,9 +141,11 @@ fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 	return car;
 }
 
-fn void step(Car* car, int steps)
+// Steps the world for the time given, in the game's steps.
+fn void run_for(Car* car, float seconds)
 {
-	for (int i = 0; i < steps; i++) physics::world_step(car.world, TIME_STEP, SUB_STEPS);
+	int steps = (int)(seconds * car.step_hz + 0.5f);
+	for (int i = 0; i < steps; i++) physics::world_step(car.world, 1.0f / car.step_hz, SUB_STEPS);
 }
 
 fn void set_motors(Car* car)
@@ -195,7 +207,7 @@ fn float predicted_sag(Car* car, int i)
 	float turning = lever.x * lever.x / chassis.inertia.cx.x + lever.y * lever.y / chassis.inertia.cy.y + lever.z * lever.z / chassis.inertia.cz.z;
 	float reduced_mass = 1.0f / (1.0f / chassis.mass + 1.0f / wheel.mass + turning);
 	float omega = 2.0f * math::PI * SUSPENSION_HERTZ;
-	return chassis.mass / 4.0f * -GRAVITY / (reduced_mass * omega * omega);
+	return chassis.mass / 4.0f * -car.gravity_y / (reduced_mass * omega * omega);
 }
 
 fn void destroy(Car* car)
@@ -212,7 +224,7 @@ fn void the_car_settles_on_its_springs() @test
 	assert(physics::body_is_valid(car.chassis), "a created body is not valid");
 	foreach (joint : car.joints) assert(physics::joint_is_valid(joint), "a created joint is not valid");
 
-	step(&car, SETTLE_STEPS);
+	run_for(&car, SETTLE_SECONDS);
 	assert(speed_of(&car) < 0.01f, "the chassis still moves after 3 s");
 	for (int i = 0; i < 4; i++)
 	{
@@ -227,10 +239,10 @@ fn void the_spin_motors_drive_the_car_forward() @test
 {
 	BoxHull ground_hull, chassis_hull;
 	Car car = build(&ground_hull, &chassis_hull, false);
-	step(&car, SETTLE_STEPS);
+	run_for(&car, SETTLE_SECONDS);
 	Pos start = physics::body_get_position(car.chassis);
 	set_motors(&car);
-	step(&car, 120);
+	run_for(&car, DRIVE_SECONDS);
 	for (int i = 0; i < 4; i++)
 	{
 		float spin = physics::wheel_joint_get_spin_speed(car.joints[i]);
@@ -247,17 +259,17 @@ fn void a_sleeping_car_needs_waking_to_drive() @test
 {
 	BoxHull ground_hull, chassis_hull;
 	Car car = build(&ground_hull, &chassis_hull, true);
-	step(&car, SETTLE_STEPS);
+	run_for(&car, SETTLE_SECONDS);
 	assert(!physics::body_is_awake(car.chassis), "the settled car is still awake");
 	assert(physics::world_get_awake_body_count(car.world) == 0, "bodies are awake in a world of sleepers");
 	Pos start = physics::body_get_position(car.chassis);
 	set_motors(&car);
-	step(&car, 60);
+	run_for(&car, SLEEP_CHECK_SECONDS);
 	assert(!physics::body_is_awake(car.chassis), "setting the motors woke the car");
 	assert(math::abs(physics::body_get_position(car.chassis).z - start.z) < 0.001f, "the sleeping car moved");
 	physics::body_set_awake(car.chassis, true);
 	assert(physics::body_is_awake(car.chassis), "the car is asleep after it was woken");
-	step(&car, 120);
+	run_for(&car, DRIVE_SECONDS);
 	assert(physics::body_get_position(car.chassis).z - start.z > 0.5f, "the woken car did not move along +z");
 	destroy(&car);
 }
@@ -307,7 +319,7 @@ fn void what_is_set_is_read_back() @test
 	assert(got_spin.x == 0.5f && got_spin.y == -0.5f && got_spin.z == 0.25f, "angular velocity");
 
 	Vec3 gravity = physics::world_get_gravity(car.world);
-	assert(gravity.x == 0.0f && gravity.y == GRAVITY && gravity.z == 0.0f, "gravity");
+	assert(gravity.x == 0.0f && gravity.y == car.gravity_y && gravity.z == 0.0f, "gravity");
 	assert(physics::world_get_worker_count(car.world) == 1, "worker count");
 	assert(physics::body_get_mass(car.chassis) == CHASSIS_MASS, "the mass set after the shape");
 
@@ -323,9 +335,9 @@ fn float[35] run_and_collect()
 {
 	BoxHull ground_hull, chassis_hull;
 	Car car = build(&ground_hull, &chassis_hull, false);
-	step(&car, SETTLE_STEPS);
+	run_for(&car, SETTLE_SECONDS);
 	set_motors(&car);
-	step(&car, 120);
+	run_for(&car, DRIVE_SECONDS);
 	float[35] ends;
 	BodyId[5] bodies = { car.chassis, car.wheels[0], car.wheels[1], car.wheels[2], car.wheels[3] };
 	foreach (i, body : bodies)
