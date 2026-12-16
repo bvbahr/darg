@@ -174,6 +174,29 @@ fn void the_hulls_leave_the_mass_alone_and_the_figures_hold_through_steps() @tes
 	};
 }
 
+fn void a_turning_chassis_stays_awake_because_its_figures_were_set_after_its_shapes() @test
+{
+	@pool()
+	{
+		assembly::Assembly car = made_build();
+
+		// Setting the mass takes the body's extents from the shapes it holds then, and a shape added with the update off does
+		// not refresh them. With the figures last the extents are the boxes' (a reach of 3, 2 and 13/3 about the centre), so
+		// a body turning at 1 rad/s is moving at its far corner and stays awake; with the figures first the reach is zero
+		// and the same turn is too slow to keep it awake. No gravity, so only the turn moves it.
+		world::Settings settings = physics_step::game_settings();
+		settings.gravity = { 0.0f, 0.0f, 0.0f };
+		settings.enable_sleep = true;
+		WorldId world = world::create(&settings);
+		BodyId body = dynamic_body(world);
+		chassis::attach(body, &car)!!;
+		physics::body_set_angular_velocity(body, { 0.0f, 0.0f, 1.0f });
+		physics_step::run_for(world, 1.0f);
+		assert(physics::body_is_awake(body), "the turning chassis fell asleep: its extents were taken before its shapes were there");
+		physics::destroy_world(world);
+	};
+}
+
 fn void a_shape_added_with_the_update_on_replaces_what_was_set() @test
 {
 	@pool()

@@ -18,7 +18,8 @@ faultdef SHAPE_REFUSED;
 // update off, and then the chassis' mass, centre and inertia as `mass_data` gives them. `shape_def` is what every shape is
 // made from, its mass update forced off; null for Box3D's defaults. The body is a dynamic one the caller made, and the
 // shapes are the caller's to destroy with it. Gives how many shapes it attached, or SHAPE_REFUSED, with no mass set, when
-// Box3D makes none for a box (as when the world is locked).
+// Box3D makes none for a box: when the world is locked (inside one of its callbacks) or holds its most shapes, 4194304,
+// with no freed id to reuse.
 fn usz? attach(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
 {
 	usz count = add_boxes(body, car, shape_def)!;
@@ -26,8 +27,9 @@ fn usz? attach(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
 	return count;
 }
 
-// `attach`'s first half: the hulls alone, which leave the body's mass data as it was. Box3D marks the mass dirty and
-// wants it set (`set_mass`) before the world steps.
+// `attach`'s first half: the hulls alone, which leave the body's mass data as it was. The mass is set after them
+// (`set_mass`) because setting it takes the body's extents, which sleep and continuous collision use, from the shapes the
+// body holds then, and a shape added with the update off does not refresh them.
 fn usz? add_boxes(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = null)
 {
 	ShapeDef def = shape_def ? *shape_def : physics::default_shape_def();
