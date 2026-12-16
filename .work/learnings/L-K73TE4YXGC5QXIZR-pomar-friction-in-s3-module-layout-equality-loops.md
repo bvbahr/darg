@@ -9,7 +9,7 @@ refs:
   - src/sim/course_world.pmr#step
 ---
 
-# L-K73TE4YXGC5QXIZR pomar friction in S3: module layout, equality, loops and keywords cost a round of edits each, and one is a runtime overflow the checker accepts
+# L-K73TE4YXGC5QXIZR pomar friction in S3: module layout, equality, loops and keywords, and one runtime overflow the checker accepts
 
 ## Observation
 - A folder is one module only through a root file named like the folder (camera_rig/camera_rig.pmr, content/course/course.pmr). Files of one module share names across files but not imports.
@@ -20,4 +20,4 @@ refs:
 - A continuation line may not start with a binary operator, so a long condition breaks after it (L-L4QOBY5Y7ZUK4JIV).
 
 ## Why it matters
-Evidence for the evaluation's friction dimension, pomar's side only. Each was a compile error naming the fix and cost one round of edits, except the enum equality: it compiles and fails only when run, so it is the one to carry as a correctness finding.
+Evidence for the evaluation's friction dimension, pomar's side only: the restrictions met while writing S3. Their cost was not measured. The enum equality is different in kind: the checker accepts it and it fails only when run, so it also counts as a correctness finding.

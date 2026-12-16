@@ -20,6 +20,6 @@ A target's authored speed is nominal. Each segment and dwell takes round(duratio
 Whole steps make the timeline integer by construction, so the pose is a closed form of the step count with no tolerance and replays are bit-identical.
 
 ## Consequences
-- The measured speed differs from the authored one by up to half a step's distance in a segment, and a one-step minimum bounds how fast a short leg can be.
+- A segment's duration differs from the authored one by up to half a step, except where the one-step minimum applies: a leg shorter than one step still takes one step, so it is covered more slowly than authored (DESIGN's example was a 0.1 m leg at 60 m/s, 0.9 steps off). The turn rate is nominal the same way, so a small turn is turned faster than the rate.
 - Speed and period are bounded at load.
 - Box3D's own clamps are checked against the poses the world is given, not the authored speed (L-GAL4KD6JLOPY274P).

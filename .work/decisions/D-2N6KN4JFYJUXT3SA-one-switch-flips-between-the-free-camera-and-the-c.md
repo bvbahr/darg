@@ -15,7 +15,7 @@ refs:
 The free camera flies on the same keys a driver uses, and the course is judged from both views.
 
 ## Decision
-One switch (Tab, a gamepad's back button) flips between the free camera and the chase camera. Only the chase camera drives; the free camera keeps its pose while it is hidden.
+The policy: one switch (Tab, a gamepad's back button) changes the view, and only the chase camera drives; the free camera keeps its pose while it is hidden. At S3 the switch flipped between the two views, the free camera and the chase camera, which is where the title's two-view toggle is from and is historical: after S2's orbit view merged it cycles three views, under the same policy.
 
 ## Why
 With one switch the free camera and driving share W A S D with no mode of their own, so neither needs a second set of bindings or a held modifier, and the free camera is where it was left when it is shown again.
@@ -23,4 +23,4 @@ With one switch the free camera and driving share W A S D with no mode of their 
 ## Consequences
 - A frame resolves the switch before it routes any input (L-NBNBN33Z6XFN2BRJ).
 - Only the gamepad in use switches.
-- A third view joins the same cycle, as the orbit view did.
+- A further view joins the same cycle and never drives (the orbit view did).
