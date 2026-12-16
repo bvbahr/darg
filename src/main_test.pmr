@@ -1,3 +1,5 @@
+import "std/json"
+
 // The content that ships is the content the program starts on, so a key added to a loader and not to its file,
 // or a key name SDL does not know, fails here.
 #alloc fn test_the_shipped_content_loads_and_its_controls_resolve() {
@@ -63,37 +65,77 @@ fn shipped_at(allocator: *mut mem::Allocator, name: Str, past: int) -> Str {
     return folder
 }
 
-// Every loader parses the densest documents at the most a document may be in reader::read_bytes(), whatever
-// it makes of them: what fills an allocator fastest is many small values, many members of one object, many
-// strings that need their escapes undone, each at the top of the document and in a loader's first section.
-// std/json answers a full allocator with an error where it can, so that error fails the test as a full arena
-// does.
-#alloc fn test_every_loader_parses_the_densest_documents_in_the_bytes_asked_for() {
+// A document of the most a document may be, packed with what fills an allocator fastest, and what each loader,
+// tuning, scene and controls, refuses it with once it has read the whole tree.
+struct Dense {
+    text:    Str,
+    refusal: [3]Str,
+}
+
+// Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
+// values, many members of one object, many strings that need their escapes undone, each at the top of the
+// document and in a loader's first section. Each must parse as JSON and be refused for the reason its shape
+// gives, past the point where the tree is built, so the test measures the tree and not an early refusal; and
+// the densest must take more than half the allowance, so the allowance stays near what was measured.
+#alloc fn test_every_loader_reads_the_densest_documents_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let shapes = [
-        dense(&mut scratch, "{\"a\":[",                 "0,",       "0]}"),
-        dense(&mut scratch, "{\"a\":[",                 "[],",      "[]]}"),
-        dense(&mut scratch, "{\"a\":[",                 "{},",      "{}]}"),
-        dense(&mut scratch, "{\"a\":[",                 "[0],",     "[0]]}"),
-        dense(&mut scratch, "{\"a\":[",                 "\"\\n\",", "0]}"),
-        dense(&mut scratch, "{",                        "\"\":0,",  "\"\":0}"),
-        dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",",    "\"\"]}}"),
-        members(&mut scratch, "{", "}"),
-        members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"),
-        members(&mut scratch, "{\"window\":{", "}}"),
-        members(&mut scratch, "{\"keys\":{", "}}"),
+    let cases = [
+        Dense(text = dense(&mut scratch, "{\"a\":[", "0,", "0]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[],", "[]]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "{},", "{}]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[0],", "[0]]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "\"\\n\",", "0]}"), refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{", "\"\":0,", "\"\":0}"), refusal = [
+            "tuning:  appears more than once",
+            "scene:  appears more than once",
+            "controls:  appears more than once",
+        ]),
+        Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window is missing",
+            "controls: keys.back is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
+        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"stand_in\":{", "}}"), refusal = [
+            "tuning: input is missing",
+            "scene: window is missing",
+            "controls: keys is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window.width is missing",
+            "controls: keys is missing",
+        ]),
+        Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
+            "tuning: step_hz is missing",
+            "scene: window is missing",
+            "controls: keys.forward is missing",
+        ]),
     ]
-    for text in shapes {
-        assert(text.len() == reader::DOCUMENT_MOST)
+    let mut densest = 0
+    for case in cases {
+        assert(case.text.len() == reader::DOCUMENT_MOST)
+        {
+            let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "json")
+            let mut allocator = mut arena.allocator()
+            let tree = json::Value.parse(&mut allocator, case.text) orelse err { panic("${err}") }
+            assert(json::kind(&tree) == json::Kind.Object)
+        }
         for loader in 0..3 {
             let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "parse")
             let mut allocator = mut arena.allocator()
-            let refusal = refusal_of(&mut allocator, &mut scratch, loader, text)
-            if refusal.contains("does not fit") then panic("loader ${loader}: ${refusal}")
+            let refusal = refusal_of(&mut allocator, &mut scratch, loader, case.text)
+            if refusal != case.refusal[loader] then panic("loader ${loader}: ${refusal}")
+            set densest = max(densest, arena.usage().peak)
         }
     }
+    // When this fails, the parser takes less than it did: lower READ_PER_BYTE to what the densest now takes.
+    assert(densest > (reader::read_bytes() / 2))
 }
+
+// What each loader refuses a document with when its first key is not there.
+let TOP_MISSING: [3]Str = ["tuning: step_hz is missing", "scene: window is missing", "controls: keys is missing"]
 
 // What loader number `loader` refuses text with, written in `words`; empty when it loads.
 fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader: int, text: Str) -> Str {
