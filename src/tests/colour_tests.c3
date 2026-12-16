@@ -34,8 +34,8 @@ fn void the_two_halves_of_the_curve_meet_and_invert_each_other() @test
 	}
 }
 
-fn void a_colour_authored_on_screen_is_opaque_linear_light() @test
+fn void an_opaque_colour_keeps_its_linear_light() @test
 {
-	colour::Colour decoded = colour::from_screen({ 0.5f, 1.0f, 0.0f });
-	assert(math::abs(decoded.r - 0.21404f) < TOLERANCE && math::abs(decoded.g - 1.0f) < TOLERANCE && decoded.b == 0.0f && decoded.a == 1.0f);
+	colour::Colour opaque = colour::opaque({ 0.5f, 1.0f, 0.0f });
+	assert(opaque.r == 0.5f && opaque.g == 1.0f && opaque.b == 0.0f && opaque.a == 1.0f);
 }

@@ -205,11 +205,11 @@ fn usz Renderer.upload(&self, mesh::Mesh* mesh)
 }
 
 // Draws `draws` as `camera` sees them, lit by `look`'s light, into a surface `width` by `height` pixels. The clear colour
-// is the look's sky, decoded to linear light like every colour, so the frame's encode returns it as authored.
+// is the look's sky, which is linear light like every colour, so the frame's encode returns it as authored.
 fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Draw[] draws, int width, int height)
 {
 	gl::viewport(0, 0, width, height);
-	frame::Vec3 sky = colour::vec3_to_linear(look.light.sky);
+	frame::Vec3 sky = look.light.sky;
 	gl::depthMask(gl::GL_TRUE);
 	gl::clearColor(sky.x, sky.y, sky.z, 1.0f);
 	gl::clear(gl::GL_COLOR_BUFFER_BIT | gl::GL_DEPTH_BUFFER_BIT);
@@ -224,7 +224,7 @@ fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Dr
 	gl::uniform3f(self.u_sky, sky.x, sky.y, sky.z);
 	gl::uniform2f(self.u_ambient, look.light.ambient, look.light.sky_tint);
 	gl::uniform2f(self.u_specular, look.light.specular_power, look.light.specular_strength);
-	frame::Vec3 grid = colour::vec3_to_linear(look.grid.color);
+	frame::Vec3 grid = look.grid.color;
 	gl::uniform3f(self.u_grid_color, grid.x, grid.y, grid.z);
 	gl::uniform2f(self.u_grid, look.grid.spacing, look.grid.line_width);
 

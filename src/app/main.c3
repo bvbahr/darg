@@ -233,8 +233,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 }
 
 // The gridded ground slab and the stand-in body, `body_half_extent` from its centre to each face (the extent the
-// simulation collides with), both placements of the renderer's unit cube. The look's colours are authored on screen and
-// decoded to the linear light the renderer draws in.
+// simulation collides with), both placements of the renderer's unit cube. The look's colours are linear light already.
 fn scene::Draw[2] scene_draws(renderer::Renderer* renderer, look::Look* look, pose::Transform body, float body_half_extent)
 {
 	pose::Transform ground = pose::IDENTITY;
@@ -244,13 +243,13 @@ fn scene::Draw[2] scene_draws(renderer::Renderer* renderer, look::Look* look, po
 		{
 			.mesh = renderer.cube,
 			.placement = transform::plain(ground, { look.ground.size, GROUND_THICKNESS, look.ground.size }),
-			.colour = colour::from_screen(look.ground.color),
+			.colour = colour::opaque(look.ground.color),
 			.gridded = true,
 		},
 		{
 			.mesh = renderer.cube,
 			.placement = transform::plain(body, { side, side, side }),
-			.colour = colour::from_screen(look.stand_in.color),
+			.colour = colour::opaque(look.stand_in.color),
 		},
 	};
 }

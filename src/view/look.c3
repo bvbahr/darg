@@ -3,11 +3,13 @@
 
 // How the world is shown (content/look.json): the camera, the light and the colours, read whole by one loader as
 // tuning.c3 reads the tuning. None of it reaches the simulation. The free camera's section is typed by shape and range
-// although nothing draws with it yet.
+// although nothing draws with it yet. The document's colours are picked on screen (sRGB) and are decoded to linear light
+// once, here, so everything after the load holds and draws linear values (D-YWWE2DED6BWR7HIY).
 module darg::view::look;
 
 import darg::sim::content;
 import darg::sim::frame;
+import darg::view::colour;
 
 struct CameraTuning
 {
@@ -60,8 +62,7 @@ struct Grid
 	float line_width;
 }
 
-// The ground plane y = 0, a square `size` metres on a side centred on the origin. Colours in this document are authored
-// on screen (sRGB); the renderer decodes them to linear light (D-YWWE2DED6BWR7HIY).
+// The ground plane y = 0, a square `size` metres on a side centred on the origin.
 struct Ground
 {
 	frame::Vec3 color;
@@ -124,14 +125,14 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	reader.only_keys(light, "light.", LIGHT_KEYS)!;
 	look.light.toward = reader.direction(light, "light.", "toward")!;
 	look.light.ambient = reader.fraction(light, "light.", "ambient")!;
-	look.light.sky = reader.color(light, "light.", "sky")!;
+	look.light.sky = colour::vec3_to_linear(reader.color(light, "light.", "sky")!);
 	look.light.sky_tint = reader.share(light, "light.", "sky_tint")!;
 	look.light.specular_power = reader.positive(light, "light.", "specular_power")!;
 	look.light.specular_strength = reader.share(light, "light.", "specular_strength")!;
 
 	content::Node* grid = reader.object(root, "", "grid")!;
 	reader.only_keys(grid, "grid.", GRID_KEYS)!;
-	look.grid.color = reader.color(grid, "grid.", "color")!;
+	look.grid.color = colour::vec3_to_linear(reader.color(grid, "grid.", "color")!);
 	look.grid.spacing = reader.positive(grid, "grid.", "spacing")!;
 	look.grid.line_width = reader.positive(grid, "grid.", "line_width")!;
 	// Lines as wide as the spacing would cover every surface whole.
@@ -139,12 +140,12 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 
 	content::Node* ground = reader.object(root, "", "ground")!;
 	reader.only_keys(ground, "ground.", GROUND_KEYS)!;
-	look.ground.color = reader.color(ground, "ground.", "color")!;
+	look.ground.color = colour::vec3_to_linear(reader.color(ground, "ground.", "color")!);
 	look.ground.size = reader.positive(ground, "ground.", "size")!;
 
 	content::Node* stand_in = reader.object(root, "", "stand_in")!;
 	reader.only_keys(stand_in, "stand_in.", STAND_IN_KEYS)!;
-	look.stand_in.color = reader.color(stand_in, "stand_in.", "color")!;
+	look.stand_in.color = colour::vec3_to_linear(reader.color(stand_in, "stand_in.", "color")!);
 }
 
 fn void? parse_camera(content::Reader* reader, content::Node* node, CameraTuning* camera)

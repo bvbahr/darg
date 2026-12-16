@@ -27,7 +27,9 @@ import std::math;
 
 const int WINDOW_WIDTH = 640;
 const int WINDOW_HEIGHT = 360;
-// How far a channel may be from what the contract gives, in 8-bit steps: the driver's rounding of one encode.
+// How far a channel may be from what the contract gives, in 8-bit steps. The driver's transfer function is not exact to
+// the step, and the overlap's pixel is stored 8-bit between the two blends: the first pane is encoded, quantised, and
+// decoded again before the second blends over it, so that pixel can sit a step further off than a single pane does.
 const int TOLERANCE = 2;
 const float EYE_DISTANCE = 8.0f;
 
@@ -44,6 +46,7 @@ const Probe[*] PROBES = {
 	{ "the overlap of the two panes", { 0.0f, 0.0f, 0.0f }, { 188, 0, 137 } },
 	{ "the red pane alone", { 1.0f, 0.0f, 0.0f }, { 188, 0, 0 } },
 	{ "the blue pane alone", { -1.0f, 0.0f, 0.0f }, { 0, 0, 188 } },
+	{ "the opaque linear midtone", { 3.5f, 0.0f, 0.0f }, { 188, 0, 0 } },
 	{ "the plain triangle", { -1.2f, -2.2f, 0.0f }, { 0, 255, 0 } },
 	{ "the mirrored triangle", { 1.2f, -2.2f, 0.0f }, { 0, 255, 0 } },
 };
@@ -91,7 +94,11 @@ fn int main(String[] args)
 	mirrored_corner.position = { 1.5f, -2.5f, 0.0f };
 	frame::Vec3 pane = { 2.0f, 2.0f, 1.0f };
 	// The near pane is listed first: the order drawn is the renderer's to find.
-	scene::Draw[4] draws = {
+	pose::Transform midtone_at = none;
+	midtone_at.position = { 3.5f, 0.0f, 0.0f };
+	scene::Draw[5] draws = { // An opaque linear half: every other colour here is 0 or 1 in each channel, which the sRGB transfer leaves where it
+	// is, so only this one shows whether the frame is encoded once, at all, or twice.
+		{ .mesh = quad_id, .placement = transform::plain(midtone_at, { 1.5f, 1.5f, 1.0f }), .colour = { 0.5f, 0.0f, 0.0f, 1.0f } },
 		{ .mesh = quad_id, .placement = transform::plain(near, pane), .colour = { 1.0f, 0.0f, 0.0f, 0.5f }, .blend = true },
 		{ .mesh = quad_id, .placement = transform::plain(far, pane), .colour = { 0.0f, 0.0f, 1.0f, 0.5f }, .blend = true },
 		{ .mesh = triangle_id, .placement = transform::plain(plain_corner, { 1.0f, 1.0f, 1.0f }), .colour = { 0.0f, 1.0f, 0.0f, 1.0f } },

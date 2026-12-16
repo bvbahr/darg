@@ -39,9 +39,5 @@ fn float to_srgb(float channel)
 // Linear light for a colour authored on screen.
 fn frame::Vec3 vec3_to_linear(frame::Vec3 screen) => { to_linear(screen.x), to_linear(screen.y), to_linear(screen.z) };
 
-// A colour authored on screen, opaque, as linear light.
-fn Colour from_screen(frame::Vec3 screen)
-{
-	frame::Vec3 linear = vec3_to_linear(screen);
-	return { linear.x, linear.y, linear.z, 1.0f };
-}
+// An opaque colour of the given linear light.
+fn Colour opaque(frame::Vec3 linear) => { linear.x, linear.y, linear.z, 1.0f };

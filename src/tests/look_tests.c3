@@ -7,6 +7,7 @@ module darg::tests::look_tests;
 
 import darg::sim::content;
 import darg::tests::fixtures;
+import darg::view::colour;
 import darg::view::look;
 import std::math;
 
@@ -34,6 +35,18 @@ fn void the_fixture_is_read() @test
 	look::Look loaded = fixtures::read_look();
 	assert(loaded.camera.distance > loaded.camera.min_distance);
 	assert(math::abs(loaded.light.toward.length() - 1.0f) < 0.0001f, "the light's direction is a unit vector");
+}
+
+// The look's colours are picked on screen and held as linear light from the load on: the fixture's ground is
+// (0.3, 0.5, 0.3) on screen, and half on screen is 0.21404 of linear light.
+fn void the_colours_are_decoded_to_linear_light_once_at_load() @test
+{
+	look::Look loaded = fixtures::read_look();
+	assert(math::abs(loaded.ground.color.y - 0.21404f) < 0.0001f, "the ground's green is %g", loaded.ground.color.y);
+	assert(math::abs(loaded.ground.color.x - colour::to_linear(0.3f)) < 0.0001f);
+	assert(math::abs(loaded.light.sky.z - colour::to_linear(0.82f)) < 0.0001f, "the sky's blue is %g", loaded.light.sky.z);
+	assert(math::abs(loaded.grid.color.x - colour::to_linear(0.22f)) < 0.0001f, "the grid's red is %g", loaded.grid.color.x);
+	assert(math::abs(loaded.stand_in.color.y - colour::to_linear(0.3f)) < 0.0001f, "the stand-in's green is %g", loaded.stand_in.color.y);
 }
 
 // A long direction would overflow its own length to infinity and normalise to zero.

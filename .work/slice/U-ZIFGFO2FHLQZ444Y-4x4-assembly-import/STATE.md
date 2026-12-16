@@ -43,6 +43,7 @@ PR 1 (render contract) is coded on this branch and awaits review and merge; PR 2
 - PR 1, the checks shown refusing: with GL_FRAMEBUFFER_SRGB off the panes read (128, 0, 64) and render-check fails; with the front face never flipped the mirrored triangle reads (0, 0, 0) and fails; with the draw order unsorted the overlap reads (136, 0, 187) and fails
 - PR 1, headless: mise run test 57 passed, 0 failed (new: the sRGB transfer, mirrored normals and winding judged by a projected triangle's signed area, the draw order); mise run check, mise run build, mise run sdl3 and mise run smoke pass
 - Criterion 6 not yet whole: the owner's native render-check result (start line and panes) is owed, and the showroom frames wait for PR 6
+- PR 1 after review: the encoding is queried on GL_BACK_LEFT and smoke still reads SRGB; render-check gains an opaque linear midtone (0.5 expected at 188, read 187) and with a shader-side encode restored (the old toSrgb before the framebuffer's) it reads (223, 0, 0) and fails; the look's colours are decoded once at load (a loaded midtone is tested); the mirrored-centre test lists the plain draw first and expects [1, 0]; mise run test 78 passed (B's tests included)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -67,3 +68,4 @@ PR 1 (render contract) is coded on this branch and awaits review and merge; PR 2
 - 2026-12-16 Design reviewed ready after three astra rounds (darg.s2-design-review, -rereview, -rereview2); the read-back is held to the f32 data supplied
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner ruled showroom-subject = simulated-parts (c3-s2-showroom sheet); DESIGN's subject spot resolved to it; PR 5's `b3Shape_GetHull` and hull-point layout test come from S3's PR 3
+- 2026-12-16 PR 1 review (astra, five findings) fixed: GL_BACK_LEFT, midtone probe, colours decoded at load, mirrored-centre test, tolerance comment; rebased onto c3 at 4e51480 (B merged)

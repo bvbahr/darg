@@ -77,9 +77,10 @@ fn void the_centre_goes_through_a_mirrored_placement() @test
 		// A mesh whose middle is 4 m to its +x sits 4 m the other side of its origin once mirrored.
 		mesh::Bounds off_to_the_side = { { 3.5f, -0.5f, -0.5f }, { 4.5f, 0.5f, 0.5f } };
 		frame::Vec3 eye = { 4.0f, 0.0f, 0.0f };
-		scene::Draw[] draws = { draw(0, { 0, 0, 0 }, true, true), draw(0, { 0, 0, 0 }, true, false) };
+		scene::Draw[] draws = { draw(0, { 0, 0, 0 }, true, false), draw(0, { 0, 0, 0 }, true, true) };
 		usz[] order = scene::order(draws, { off_to_the_side }, eye);
-		// The plain one is at x = 4, on the eye; the mirrored one at x = -4, far.
-		assert(order[0] == 0 && order[1] == 1, "the order was %d, %d", order[0], order[1]);
+		// The plain one (listed first) is at x = 4, on the eye; the mirrored one at x = -4, far, so it is drawn first. Were
+		// the reflection ignored, both would be as near and the stable order would keep [0, 1].
+		assert(order[0] == 1 && order[1] == 0, "the order was %d, %d", order[0], order[1]);
 	};
 }

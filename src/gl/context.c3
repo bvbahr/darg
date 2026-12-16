@@ -87,7 +87,7 @@ fn void? verify_encoding()
 {
 	String version = ((ZString)gl::getString(gl::GL_VERSION)).str_view();
 	int encoding;
-	gl::getFramebufferAttachmentParameteriv(gl::GL_FRAMEBUFFER, gl::GL_BACK, gl::GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, &encoding);
+	gl::getFramebufferAttachmentParameteriv(gl::GL_FRAMEBUFFER, gl::GL_BACK_LEFT, gl::GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING, &encoding);
 	if (gl::getError() != gl::GL_NO_ERROR)
 	{
 		io::eprintfn("the framebuffer's encoding cannot be read (GL_VERSION %s)", version);
