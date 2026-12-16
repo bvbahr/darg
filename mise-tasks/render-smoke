@@ -20,10 +20,10 @@ import zlib
 FRAMES = "3"
 # The windows' size in darg.goose and showroom.goose.
 WIDTH, HEIGHT = 1280, 720
-# The fewest colours each frame may have. A flat fill has one; the sky over the gridded ground about a
-# hundred, with the game's box among them; the showroom's vehicle adds its materials, each lit at many
-# angles, which takes it past two hundred and fifty.
-MIN_COLOURS = {"darg": 64, "showroom": 192}
+# The fewest colours each frame may have. A flat fill has one; the sky over the gridded ground some eighty,
+# as the filtered grid eases to one colour a material far off; the game's course and box add their
+# materials, and the showroom's vehicle its own, each lit at many angles, which takes either past 180.
+MIN_COLOURS = {"darg": 64, "showroom": 128}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 RGBA, BIT_DEPTH, BYTES_PER_PIXEL = 6, 8, 4
 
