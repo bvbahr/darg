@@ -113,22 +113,23 @@ fn rolling(r: rig::Rig, config: Config, speed: f32) -> Scenario {
 let CONSTANT_DRIVE_TOP_SPEED: f32 = 40.0;
 
 // The torque at each wheel the constant-drive runs drive with: skelly's peak 400 N m through third gear
-// 1.4 and final drive 3.5 over four wheels, a middling pull the spin clamp's speed is reached under.
+// 1.4 and final drive 3.5 over four wheels, a middling pull the redline's speed is reached under.
 let STEADY_TORQUE: f32 = 490.0;
 
 // The rig with its engine and gears replaced by one that gives every wheel `torque` at full throttle
 // whatever its speed, towards a spin it never reaches: the drive the wheel scenarios predict a car's
-// response to, as a torque the engine's curve and gear changes would only blur.
+// response to, as a torque the engine's curve and gear changes would only blur. The four wheels each take
+// a quarter of the gearbox's output through a final drive of 1.
 fn constant_drive(r: rig::Rig, torque: f32) -> rig::Rig {
     var out = r;
     out.drive.redline = CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * car::RPM_PER_RADIAN_PER_SECOND;
     out.drive.curve.clear();
-    out.drive.curve.push(float2 { r.drive.idle, torque });
+    out.drive.curve.push(float2 { r.drive.idle, torque * rig::CORNERS });
     out.drive.ratios.clear();
     out.drive.ratios.push(1.0);
     out.drive.reverse = 1.0;
     for i in rig::CORNERS {
-        out.corners[i].drive_share = 1.0;
+        out.corners[i].drive_share = 1.0 / rig::CORNERS as f32;
         out.corners[i].final_drive = 1.0;
     }
     return out;
@@ -186,8 +187,9 @@ fn lift(s: Scenario, height: f32) {
 }
 
 fn step(s: Scenario&, controls: car::Controls) {
-    car::apply(s.car, controls);
+    car::apply(s.car, controls, s.config.step);
     physics::step(s.world, s.config.step, s.config.sub_steps);
+    car::finish(s.car, s.config.step);
     s.tick++;
 }
 
@@ -274,6 +276,22 @@ fn on_ground(config: Config, p: float3, margin: f32) -> bool {
 fn without_air(r: rig::Rig) -> rig::Rig {
     var out = r;
     out.air = theory::NO_AIR;
+    return out;
+}
+
+// The rig with its centre coupling taken out: the front and rear shafts turn independently, as the independent
+// wheel motors the driveline had before the transfer case did. The reproductions of what the coupling cured
+// (the 900/850 spin, the gearbox dropping to 1st as the rear wheels lag) run on it, as PLAN's mutation does.
+fn uncoupled(r: rig::Rig) -> rig::Rig {
+    var out = r;
+    out.driveline.centre_bypass = true;
+    return out;
+}
+
+// The rig with the differential `mode` on both its axles.
+fn with_differential(r: rig::Rig, mode: tuning::Differential) -> rig::Rig {
+    var out = r;
+    out.driveline.differential = mode;
     return out;
 }
 

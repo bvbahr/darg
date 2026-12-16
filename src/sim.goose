@@ -102,8 +102,9 @@ fn step(s: Sim&, cmd: command::Command) {
         reset_props(s);
         settle_poses(s);
     }
-    car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below));
+    car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below), seconds);
     physics::step(s.world, seconds, SUB_STEPS);
+    car::finish(s.car, seconds);
     pose::advance(s.chassis_pose, physics::transform(s.car.chassis));
     for w, i in s.car.wheels { pose::advance(s.wheel_poses[i], physics::transform(w.body)); }
     for i in s.prop_poses.len { pose::advance(s.prop_poses[i], physics::transform(prop_body(s, i))); }

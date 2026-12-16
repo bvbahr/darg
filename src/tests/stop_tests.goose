@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// G5, the dry stop, in the provisional form PLAN step 3 gives it: the 4x4 on uniform dry asphalt at 100 km/h under
-// the full pedal, the reference brakes (1000 and 600 N m a wheel, the brake scale that skelly's 900 and 850
-// become), drag on and, until the gearbox exists, engine braking left out of the run and of `theory`'s integral.
-// The shafts are independent motors until PLAN step 4 couples them, so the centre coupling is not in the
-// integral either (`centre_force` 0), and skelly's own 900/850, which spins the car uncoupled, is the parity
-// regression (baseline_tests) and G5's mutation, not its subject. Step 5 reruns G5 with engine braking.
+// G5, the dry stop, in the provisional form PLAN steps 3 and 4 give it: the 4x4 on uniform dry asphalt at 100 km/h
+// under the full pedal, the reference brakes (1000 and 600 N m a wheel, the brake scale that skelly's 900 and 850
+// become) and skelly's own 900/850, drag on and, until the gearbox exists, engine braking left out of the run and
+// of `theory`'s integral. The front and rear shafts are coupled by the transfer case, which is in the integral
+// (`centre_force`, the most force the coupling moves between the axles). The 900/850 balance, which locks a rear
+// wheel and spins the car with the shafts independent (baseline_tests), stops straight with them coupled; that
+// is the parity regression, and the coupling bypassed under it is G5's mutation. Step 5 reruns G5 with engine
+// braking.
 
 namespace stop_tests;
 
@@ -41,6 +43,29 @@ fn run() {
     harness::near("G5: the reference rig's front pedal torque, N m", r.corners[rig::FRONT_LEFT].brake.pedal, REFERENCE_FRONT, 0.0001);
     harness::near("G5: the reference rig's rear pedal torque, N m", r.corners[rig::REAR_RIGHT].brake.pedal, REFERENCE_REAR, 0.0001);
     stops_straight(r, "the reference brakes");
+    let parity = fixtures::the_4x4();
+    harness::near("G5: skelly's front pedal torque, N m", parity.corners[rig::FRONT_LEFT].brake.pedal, 900.0, 0.0001);
+    harness::near("G5: skelly's rear pedal torque, N m", parity.corners[rig::REAR_RIGHT].brake.pedal, 850.0, 0.0001);
+    stops_straight(parity, "skelly's 900/850 with the centre coupling");
+    brakes_without_locking_at_60_hz(parity, "skelly's 900/850");
+    brakes_without_locking_at_60_hz(r, "the reference brakes");
+}
+
+// At 60 Hz × 4 a stop is stable and rolls every wheel to rest, but the directional bounds are not applied: Box3D's
+// low-substep contact drift turns the car about 22° from 100 km/h whatever the driveline does (DESIGN G5).
+fn brakes_without_locking_at_60_hz(r: rig::Rig, name: const u8[:]) {
+    var s = scenario::rolling(r, scenario::uniform(scenario::Config {}, "asphalt_dry"), ROAD_SPEED);
+    defer scenario::destroy(s);
+    let whole = scenario::run_held(s, FULL_PEDAL, REST_BEFORE + motion::REST_HELD);
+    let rest = motion::rest_time(whole);
+    harness::check(str("G5: ", name, " at 60 Hz comes to rest, finite"), rest >= 0.0 && motion::all_finite(whole));
+    let trace = if rest >= 0.0 { motion::until(whole, rest) } else { whole[..] };
+    let locks = motion::lock_samples(r, trace);
+    var locked = 0;
+    for i in rig::CORNERS { locked += locks.locked[i]; }
+    harness::measure(str("G5: ", name, " at 60 Hz: time to rest, s"), rest);
+    harness::measure(str("G5: ", name, " at 60 Hz: the heading excursion, degrees"), motion::degrees(motion::heading_excursion(trace)));
+    harness::check(str("G5: no wheel locks, ", name, ", 60 Hz"), locked == 0);
 }
 
 // What a stop is judged on: the course the car took from the start to rest.
@@ -50,10 +75,10 @@ struct Gate { rest: f32, path: f32, heading: f32, lateral: f32, locked: bool, sh
 fn stops_straight(r: rig::Rig, name: const u8[:]) {
     let g = measured(r);
     let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
-    // Provisional: no engine braking, no centre coupling in the model.
+    // Provisional: no engine braking; the centre coupling at its physical limit.
     let stopping = theory::Stopping { mu: dry, front_pedal: 2.0 * r.corners[rig::FRONT_LEFT].brake.pedal,
                                       rear_pedal: 2.0 * r.corners[rig::REAR_LEFT].brake.pedal, braking: 0.0, gear: 0,
-                                      air: r.air, centre_force: 0.0 };
+                                      air: r.air, centre_force: theory::centre_force_cap(r) };
     let model = theory::stop(r, GRAVITY, stopping, ROAD_SPEED);
     harness::measure(str("G5: the model's path to rest, ", name, ", m"), model.distance);
     harness::check(str("G5: ", name, " comes to rest"), g.rest >= 0.0);

@@ -3,7 +3,9 @@
 
 // S5a's baselines: today's 4x4 failing as the owner's first drive found it, reproduced at the game's step
 // on dry asphalt, so the slice's design rests on tests and not on a removed probe. Each S5a step that fixes
-// one turns its reproduction into the gate that replaces it (the unit's PLAN.md).
+// one turns its reproduction into the gate that replaces it (the unit's PLAN.md). The coupled driveline
+// (step 4) cured the 900/850 spin and the drift: their reproductions run on the rig with its centre coupling
+// bypassed, the independent shafts the owner drove, and the coupled car's figures are G4's and G5's.
 
 namespace baseline_tests;
 
@@ -30,9 +32,10 @@ let STOP_TIMEOUT: f32 = 8.0;
 
 fn run() {
     let r = fixtures::the_4x4();
-    drops_to_first_as_the_brakes_slow_the_wheels(r);
-    spins_in_a_full_stop(r);
-    drifts_under_full_throttle(r);
+    let independent = scenario::uncoupled(r);
+    drops_to_first_as_the_brakes_slow_the_wheels(independent);
+    spins_in_a_full_stop(independent);
+    drifts_under_full_throttle(independent);
     scrubs_the_front_at_half_lock(r);
     scrubs_the_front_on_a_held_key(r);
 }
@@ -102,7 +105,7 @@ fn spins_in_a_full_stop(r: rig::Rig) {
     harness::within("S5a baseline: the heading when the first front wheel locks, degrees", off.lock_headings[front], 10.0, 180.0);
     var centre = r.chassis.center;
     centre.x = 0.0;
-    let centred = full_stop(fixtures::the_4x4_with_centre(centre));
+    let centred = full_stop(scenario::uncoupled(fixtures::the_4x4_with_centre(centre)));
     harness::check("S5a baseline: the same stop with the centre of mass on the midline comes to rest", centred.rest >= 0.0);
     harness::within("S5a baseline: its heading at rest with the centre of mass on the midline, degrees", centred.heading, 90.0, 180.0);
 }
@@ -138,7 +141,8 @@ fn full_stop(r: rig::Rig) -> Stop {
 }
 
 // The production drivetrain at full throttle drifts right while its tyres spin; W2.1's constant drive,
-// with no gears and no wheelspin, drifts far less; at part throttle the drift is gone.
+// with no gears and no wheelspin, drifts far less; at part throttle the drift is gone. Run on the independent
+// shafts: the coupled driveline's drift is G4's (driveline_tests).
 fn drifts_under_full_throttle(r: rig::Rig) {
     let full = drive_end(r, FULL_THROTTLE);
     harness::within("S5a baseline: heading after 9 s at full throttle, left positive, degrees", motion::degrees(motion::heading(full.at)), -1.2, -0.75);

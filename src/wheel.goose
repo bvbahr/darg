@@ -53,11 +53,12 @@ struct Hold { hertz: f32, damping_ratio: f32 }
 
 struct Def { tyre: Tyre, spring: Spring, steered: bool, steering: Steering, hold: Hold }
 
-// What the vehicle asks of a wheel: a spin target and the torque it may use to reach it (a speed of 0 with
-// a torque is a brake, a torque of 0 a free wheel), and the angle to steer to.
-struct Command { spin_speed: f32, spin_torque: f32, steer_angle: f32 }
+// What the vehicle asks of a wheel: the driveline's torque about its spin axis, signed and positive forward,
+// the torque of its brake, which holds the wheel from turning at either sign, and the angle to steer to. A
+// wheel with neither torque turns free.
+struct Command { drive_torque: f32, brake_torque: f32, steer_angle: f32 }
 
-let FREE = Command { spin_speed: 0.0, spin_torque: 0.0, steer_angle: 0.0 };
+let FREE = Command { drive_torque: 0.0, brake_torque: 0.0, steer_angle: 0.0 };
 
 struct Wheel {
     body:    physics::Body,
@@ -155,16 +156,33 @@ fn joint_def(chassis: physics::Body, wheel: physics::Body, def: Def) -> physics:
 }
 
 fn same(a: Command, b: Command) -> bool {
-    return a.spin_speed == b.spin_speed && a.spin_torque == b.spin_torque && a.steer_angle == b.steer_angle;
+    return a.drive_torque == b.drive_torque && a.brake_torque == b.brake_torque && a.steer_angle == b.steer_angle;
 }
 
-// Sets the wheel's motor and steering target. A changed command wakes the wheel's island: a sleeping
-// car must answer the throttle, and Box3D's joint setters do not wake it (W1).
+// The wheel's spin axis in the world: the z of the joint's frame on the wheel, along which a positive spin
+// rolls the wheel forward.
+fn spin_axis(w: Wheel) -> float3 {
+    let at = physics::transform(w.body);
+    let frame_b = physics::local_frame_b(w.joint.joint);
+    return physics::rotate(physics::mul(at.q, frame_b.q), float3 { 0.0, 0.0, 1.0 });
+}
+
+// Sets the wheel's brake and steering target and puts the drive torque on it. The brake is the joint's spin
+// motor held at a speed of 0 with the brake's torque as its limit. The drive torque is an equal and opposite
+// pair on the wheel and the chassis it turns against, a continuous torque, which Box3D integrates across
+// every sub-step of the step (the joint's own readout holds the last sub-step's alone), so the angular
+// impulse the driveline delivers over a step is its torque times the step. A changed command wakes the
+// wheel's island: a sleeping car must answer the throttle, and Box3D's joint setters do not wake it (W1).
 fn apply(w: Wheel&, cmd: Command) {
-    physics::set_spin_motor_speed(w.joint, cmd.spin_speed);
-    physics::set_max_spin_torque(w.joint, cmd.spin_torque);
+    physics::set_spin_motor_speed(w.joint, 0.0);
+    physics::set_max_spin_torque(w.joint, max(cmd.brake_torque, 0.0));
     if w.steered { physics::set_target_steering_angle(w.joint, cmd.steer_angle); }
     if !same(w.applied, cmd) { physics::wake_bodies(w.joint.joint); }
+    if cmd.drive_torque != 0.0 {
+        let torque = spin_axis(w) * cmd.drive_torque;
+        physics::apply_torque(w.body, torque, true);
+        physics::apply_torque(w.chassis, -torque, true);
+    }
     w.applied = cmd;
 }
 

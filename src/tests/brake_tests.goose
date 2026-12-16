@@ -53,10 +53,15 @@ let REFERENCE_REAR:  f32 = 600.0;
 fn run() {
     let r = fixtures::the_4x4();
     locks_and_slides(r);
-    brakes_by_the_pedal(r, "skelly's brakes");
     // W3.2 is re-derived for the scale: the prediction takes the rig's pedal torques, and whether the lighter
-    // rear locks follows from them against its grip.
-    brakes_by_the_pedal(fixtures::the_4x4_with_brakes(REFERENCE_FRONT, REFERENCE_REAR), "the reference brakes");
+    // rear locks follows from them against its grip. Skelly's 850 against that grip locks the rear left wheel
+    // with the front and rear shafts independent; with the transfer case's coupling the rear shaft passes the
+    // excess to the front, and no wheel locks.
+    brakes_by_the_pedal(r, "skelly's brakes", true);
+    brakes_by_the_pedal(scenario::uncoupled(r), "skelly's brakes, centre coupling bypassed", false);
+    let reference = fixtures::the_4x4_with_brakes(REFERENCE_FRONT, REFERENCE_REAR);
+    brakes_by_the_pedal(reference, "the reference brakes", true);
+    brakes_by_the_pedal(scenario::uncoupled(reference), "the reference brakes, centre coupling bypassed", false);
     the_scale_reaches_the_wheels(r);
     refuses_a_scale_of_infinite_torque();
     brakes_by_the_handbrake(r);
@@ -106,7 +111,7 @@ fn the_scale_reaches_the_wheels(r: rig::Rig) {
     defer scenario::destroy(s);
     for i in rig::CORNERS {
         let by = if i < rig::REAR_LEFT { 1.5 } else { 0.5 };
-        let torque = car::wheel_command(s.car, i, FULL_BRAKE, 0.0, 0.0).spin_torque;
+        let torque = car::plan(s.car, FULL_BRAKE, s.config.step)[i].brake_torque;
         harness::near(str("W3.5 the ", rig::CORNER_NAMES[i], " wheel's pedal torque is its typed value scaled, N m"),
                       torque, by * r.corners[i].brake.pedal, 0.0001);
         harness::check(str("W3.5 the ", rig::CORNER_NAMES[i], " wheel's handbrake torque is not scaled"),
@@ -137,7 +142,7 @@ fn refuses_a_huge_scale(valid: u8[:], axle: const u8[:], over: const u8[:]) {
     harness::check(str("W3.5 the refused ", axle, " rig has no corners"), rebuilt.corners[0].tyre.radius == 0.0);
 }
 
-fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:]) {
+fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:], coupled: bool) {
     var s = scenario::rolling(r, scenario::Config {}, ROLL_SPEED);
     defer scenario::destroy(s);
     let a = theory::brake_deceleration(r, theory::pedal_torque(r), s.config.gravity);
@@ -153,8 +158,9 @@ fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:]) {
     let grip = theory::rear_grip_torque(r, a, s.config.gravity);
     harness::measure(str("W3.2 the lighter rear wheel's grip torque in the dive, ", label), grip);
     harness::measure(str("W3.2 the pedal's torque at the lighter rear wheel, ", label), r.corners[lighter].brake.pedal);
-    // Whether the lighter rear locks follows from its pedal torque against that grip, whatever the scale.
-    let locking = r.corners[lighter].brake.pedal > grip;
+    // Whether the lighter rear locks follows from its pedal torque against that grip, whatever the scale, unless
+    // the centre coupling takes the excess to the front.
+    let locking = !coupled && r.corners[lighter].brake.pedal > grip;
     var fine = scenario::rolling(r, scenario::the_games(), ROLL_SPEED);
     defer scenario::destroy(fine);
     let fine_trace = scenario::run_held(fine, FULL_BRAKE, 2.5);
@@ -244,18 +250,39 @@ fn spin_ratios(trace: scenario::Sample[:], r: rig::Rig, i: i64) -> float2 {
     return range;
 }
 
+// The handbrake brakes the rear wheels alone. With the front and rear shafts independent the rear locks and the
+// car slows as the locked rear's grip says; with the transfer case's coupling the rear shaft takes the front
+// shaft's wheels down with it, so every wheel slows (none locks in the 1.5 s) and the car slows more than the
+// rear's grip alone gives, by no more than all four tyres' (W3.3).
 fn brakes_by_the_handbrake(r: rig::Rig) {
-    var s = scenario::rolling(r, scenario::Config {}, ROLL_SPEED);
-    defer scenario::destroy(s);
-    let a = theory::rear_lock_deceleration(r, s.config.gravity);
-    let trace = scenario::run_held(s, HANDBRAKE, 1.5);
-    let from = motion::at_time(trace, 0.3);
-    let to = motion::at_time(trace, 1.5);
-    harness::measure("W3.3 predicted deceleration", a);
-    harness::near("W3.3 deceleration", (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.12);
-    var swing: f32 = 0.0;
-    for sample in trace { swing = max(swing, abs(motion::degrees(motion::heading(sample.at)))); }
-    harness::within("W3.3 largest heading change in degrees", swing, 0.0, 15.0);
+    let rear_alone = theory::rear_lock_deceleration(r, scenario::Config {}.gravity);
+    let all_four = theory::grip_acceleration(r, scenario::Config {}.gravity);
+    for coupled in [false, true] {
+        let rig_under_test = if coupled { r } else { scenario::uncoupled(r) };
+        let label = if coupled { "coupled" } else { "uncoupled" };
+        var s = scenario::rolling(rig_under_test, scenario::Config {}, ROLL_SPEED);
+        defer scenario::destroy(s);
+        let trace = scenario::run_held(s, HANDBRAKE, 1.5);
+        let from = motion::at_time(trace, 0.3);
+        let to = motion::at_time(trace, 1.5);
+        let a = (motion::speed(from) - motion::speed(to)) / (to.time - from.time);
+        harness::measure(str("W3.3 predicted deceleration, rear locked alone, ", label), rear_alone);
+        if coupled {
+            harness::within("W3.3 deceleration with the centre coupling, as a share of the rear locked alone's", a / rear_alone, 1.3, all_four / rear_alone);
+            var front_least: f32 = 100.0;
+            for sample in trace {
+                if braking(sample) {
+                    front_least = min(front_least, min(spin_ratio(sample, r, rig::FRONT_LEFT), spin_ratio(sample, r, rig::FRONT_RIGHT)));
+                }
+            }
+            harness::within("W3.3 the coupling slows the front wheels: their least spin as a share of v / R", front_least, 0.5, 0.95);
+        } else {
+            harness::near("W3.3 deceleration, uncoupled", a, rear_alone, 0.12);
+        }
+        var swing: f32 = 0.0;
+        for sample in trace { swing = max(swing, abs(motion::degrees(motion::heading(sample.at)))); }
+        harness::within(str("W3.3 largest heading change in degrees, ", label), swing, 0.0, 15.0);
+    }
 }
 
 // The mean deceleration over the part of `trace` where the chassis's z is from `from_z` to `to_z`.

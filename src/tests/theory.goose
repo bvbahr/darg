@@ -477,6 +477,16 @@ fn try_stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop, u8[] {
     return out, str("theory::stop: no rest within ", MAX_STEPS, " steps (", out.time, " s), at ", v, " m/s");
 }
 
+// The most force, in N at the tyres, the rig's centre coupling can move from one axle to the other: its torque
+// limit on a shaft, through the shaft's gains to its wheels, over the tyre's radius. 0 for a rig with none.
+fn centre_force_cap(r: rig::Rig) -> f32 {
+    guard r.links.len > 0 else { return 0.0; }
+    let link = r.links[0];
+    var gains: f32 = 0.0;
+    for g in link.a.gains { gains += g; }
+    return r.driveline.centre_max_torque * gains / r.corners[link.a.corners[0]].tyre.radius;
+}
+
 // The share of the driven wheels' torque the front axle takes.
 fn front_driven_share(r: rig::Rig) -> f32 {
     var front: f32 = 0.0;

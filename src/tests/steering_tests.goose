@@ -48,11 +48,12 @@ fn turns_at_a_standstill(r: rig::Rig) {
 
 // A step that gives the front wheels the left one's angle, as parallel steering does.
 fn step_parallel(s: scenario::Scenario&, controls: car::Controls) {
-    car::apply(s.car, controls);
+    var commands = car::plan(s.car, controls, s.config.step);
     let left, _ = rig::steering_angles(s.car.rig, controls.steer);
-    let shaft = car::shaft_speed(s.car);
-    wheel::apply(s.car.wheels[rig::FRONT_RIGHT], car::wheel_command(s.car, rig::FRONT_RIGHT, controls, left, shaft));
+    commands[rig::FRONT_RIGHT].steer_angle = left;
+    for i in rig::CORNERS { wheel::apply(s.car.wheels[i], commands[i]); }
     physics::step(s.world, s.config.step, s.config.sub_steps);
+    car::finish(s.car, s.config.step);
     s.tick++;
 }
 
