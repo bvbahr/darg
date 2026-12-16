@@ -228,10 +228,12 @@ fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 	}
 }
 
-// The profile `e` as it will stand in the mesh, `solid` with its toes' corners snapped to the region's vertices, rests on
-// every slab of no region it touches or touches none: the physics sees this solid, and not the one the course wrote,
-// which may be a tolerance off it. Called once the toes are seated, so that no snap makes a contact never looked at.
-fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid)
+// The profile `e` as the mesh emits it rests on every slab of no region it touches or touches none: `triangles` (three
+// points to each) are what the physics will see, and not the solid the course wrote, which may be a tolerance off it, nor
+// a hull of chosen corners, which leaves out the vertices a fan reaches; `solid` is the profile's snapped corners, which
+// `supports` looks at. Called with the triangles the profile's faces emitted, so that no snap or fan makes a contact
+// never looked at.
+fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid, frame::Vec3[] triangles)
 {
 	for (sz s = 0; s < (sz)slabs.slabs.len; s++)
 	{
@@ -239,9 +241,13 @@ fn void? keep_clear_of_hulls(Slabs* slabs, sz e, frame::Vec3[] solid)
 		@pool()
 		{
 			Slab* slab = &slabs.slabs[s];
-			frame::Vec3[] prism = slab.solid();
-			if (!comes_near(solid, prism) || paving_geometry::separated(solid, prism, paving_geometry::SAME_POINT) || supports(slab, solid)) continue;
-			return slabs.refuse_element(e, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
+			frame::Vec3[] box = slab.solid();
+			if (!comes_near(triangles, box) || supports(slab, solid)) continue;
+			for (sz k = 0; k + 2 < (sz)triangles.len; k += 3)
+			{
+				if (paving_geometry::triangle_apart_from_box(triangles[k], triangles[k + 1], triangles[k + 2], box, paving_geometry::SAME_POINT)) continue;
+				return slabs.refuse_element(e, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
+			}
 		};
 	}
 }

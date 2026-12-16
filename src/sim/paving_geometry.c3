@@ -93,6 +93,27 @@ fn float[<2>] extent(frame::Vec3[] points, frame::Vec3 axis)
 	return range;
 }
 
+// The triangle `a`, `b`, `c` and the box `box` (its top's four corners in order round it, then its bottom's, each under
+// the top's) are apart by more than `margin`: the triangle's normal, a face normal of the box, or an edge of the triangle
+// against an edge of the box separates them.
+fn bool triangle_apart_from_box(frame::Vec3 a, frame::Vec3 b, frame::Vec3 c, frame::Vec3[] box, float margin)
+{
+	frame::Vec3[3] corners = { a, b, c };
+	frame::Vec3[] triangle = corners[0:3];
+	frame::Vec3[3] triangle_edges = { b - a, c - b, a - c };
+	frame::Vec3[3] box_edges = { box[1] - box[0], box[2] - box[1], box[4] - box[0] };
+	if (apart_along(triangle, box, triangle_edges[0].cross(triangle_edges[1]), margin)) return true;
+	foreach (u : box_edges)
+	{
+		if (apart_along(triangle, box, u, margin)) return true;
+		foreach (t : triangle_edges)
+		{
+			if (apart_along(triangle, box, t.cross(u), margin)) return true;
+		}
+	}
+	return false;
+}
+
 // The two solids, each a prism of its outline across its width (its outline's points at one side, then the same at the
 // other), are apart by more than `margin` (a negative margin lets them overlap by that much): some face normal or pair
 // of edge directions separates them.

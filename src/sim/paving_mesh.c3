@@ -183,12 +183,34 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 	}
 	foreach (e : profiles)
 	{
+		sz first = mesh.triangles.len();
+		add_profile(slabs.course, mesh, e, seated.array_view(), &ridges);
 		@pool()
 		{
-			paving_join::keep_clear_of_hulls(slabs, e, snapped_solid(slabs.course, e, seated.array_view()))!;
+			frame::Vec3[] solid = snapped_solid(slabs.course, e, seated.array_view());
+			paving_join::keep_clear_of_hulls(slabs, e, solid, emitted_triangles(mesh, first, solid, seated.array_view(), e))!;
 		};
-		add_profile(slabs.course, mesh, e, seated.array_view(), &ridges);
 	}
+}
+
+// The points, three to a triangle, of the triangles of the mesh from `first` on, which are profile `e`'s faces as
+// emitted, and of the two triangles of each joined face of `e`, which the region's walls carry in their place.
+fn frame::Vec3[] emitted_triangles(Mesh* mesh, sz first, frame::Vec3[] solid, Joint[] joints, sz e)
+{
+	List{frame::Vec3} points;
+	points.tinit();
+	for (sz t = first; t < mesh.triangles.len(); t++)
+	{
+		for (sz k = 0; k < 3; k++) points.push(mesh.vertices[mesh.triangles[t][k]]);
+	}
+	sz n = (sz)solid.len / 2;
+	foreach (j : joints)
+	{
+		if (j.element != e) continue;
+		frame::Vec3[] face = paving_geometry::face_outline(solid, n, j.face);
+		points.push_all({ face[0], face[1], face[2], face[0], face[2], face[3] });
+	}
+	return points.array_view();
 }
 
 // Each slab's outline: its corners in order, and between two the corners of the others that lie on that edge, so a

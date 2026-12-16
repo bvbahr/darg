@@ -635,6 +635,31 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 			"corner_rise",
 			"touches slab \"tucked\", which is no region's, as well as a paved region"
 		);
+		// Five slabs whose bottoms differ by a hair put vertices along the toe between its ends, and the bottom face's fan
+		// from its hub to the one of them at the far end runs into a slab of none that the toe's four corners clear by 0.12 mm.
+		String steps = string::tformat(
+			"%s,\n%s,\n%s,\n%s,\n",
+			box_element("step_3", "[1.0, 0.25, 5.0]", "[3.0, -0.25, 5.0]"),
+			box_element("step_5", "[1.0, 0.25004, 5.0]", "[5.0, -0.25004, 5.0]"),
+			box_element("step_7", "[1.0, 0.25, 5.0]", "[7.0, -0.25, 5.0]"),
+			box_element("under_the_fan", "[0.3, 0.25, 0.3]", "[6.0, -0.75004, 10.4]")
+		);
+		refuses(
+			"a toe's fan running into a slab of none",
+			ramps_with(
+				ramps_scene(
+					box_element("west", "[1.0, 0.24996, 5.0]", "[1.0, -0.24996, 5.0]"),
+					box_element("east", "[1.0, 0.24996, 5.0]", "[9.0, -0.24996, 5.0]"),
+					steps,
+					"10.0",
+					"[[0.0, -0.5], [6.0, -0.49992], [6.0, 1.0], [0.0, 0.0]]",
+					"[5.0, 0.0, 10.0]"
+				)
+			),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"under_the_fan\", which is no region's, as well as a paved region"
+		);
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",
