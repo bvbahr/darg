@@ -40,7 +40,7 @@ Out:
 - comparisons with Goose's wrapper and its defaults.
 
 ## Context & constraints
-- B (U-UR4PEQBYMDFSU67J) supplies the binding, `physics::product_friction` and the tests' step entry. W starts when B is merged into c3.
+- B (U-UR4PEQBYMDFSU67J) supplies the binding, `physics::product_friction` and the tests' step entry. B is merged into c3 (#43), so PR 1 starts from c3.
 - The C3 line has no box car. W builds one again: until S4 moves the scenarios onto the 4x4, it is their only regression guard.
 - The owner rules each divergence between the Goose and pomar lines and gives no default (D-5JO7DWGY6YPT64RZ). DESIGN.md lists them as questions, and none is decided.
 - The game steps at 240 Hz in 8 sub-steps (D-WLIIH7NBQGAYV46D). Tests reach that step through one shared entry, and the gates' rates are D-2DG5BJ2GEKOAFV5T's.
@@ -62,7 +62,7 @@ The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, an
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Next
-Held on the owner: the questions in DESIGN.md's "Owner questions" are on the dert sheet gpc21:/opt/coding/share/darg/c3-w/c3-w-questions.ask.json. settings-location gates PR 1, box-car-geometry gates PR 2's shared fixture, and the rest gate only the scenario they touch. Once settings-location is ruled and B merges, PR 1 is planned and built; the tyre reader is agreed with S2 before PR 2.
+Held on the owner: the questions in DESIGN.md's "Owner questions" are on the dert sheet gpc21:/opt/coding/share/darg/c3-w/c3-w-questions.ask.json. settings-location gates PR 1, box-car-geometry gates PR 2's shared fixture, and the rest gate only the scenario they touch. Once settings-location is ruled, PR 1 is planned and built on c3, where B has merged; the tyre reader is agreed with S2 before PR 2.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->

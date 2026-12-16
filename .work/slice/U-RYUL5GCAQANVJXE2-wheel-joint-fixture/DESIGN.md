@@ -27,7 +27,7 @@ They go first, in a PR of their own, so the others are not held behind the scena
     - src/sim may not import a test module, as S1's allowlist already holds.
   - `mise-tasks/sim-symbols` (compiled): compiles src/sim with src/physics. The undefined C symbols it accepts are libm, the allocator and exactly the listed Box3D functions; any other foreign name fails, a test helper's among them.
 - **Refused by name, whatever the list says.** A list that names one of these is itself refused by both checks, so a listing cannot admit them:
-  - the contact filter and pre-solve callback (D-PV3AU6XJN4FGTJT5);
+  - the contact filter and pre-solve callback (D-PV3AU6XJN4FGTJT5), which B's `mise-tasks/unbound` already refuses anywhere in the physics sources and which stays;
   - the clock, threading and timing calls in base.h: `b3GetTicks`, `b3GetMilliseconds`, `b3GetMillisecondsAndReset`, `b3Yield`, `b3Sleep`;
   - the file and debug calls: `b3DynamicTree_Save`, `b3DynamicTree_Load`, `b3DumpHeightData`, `b3LoadHeightField`, the recording calls (`b3CreateRecording` to `b3LoadRecordingFromFile`), `b3World_GetProfile`, `b3World_GetCounters` and the `b3World_Dump*` calls.
 - **Why it is one fail-closed list and not a choice for the owner.** The PLAN asks that the simulation reach nothing that touches a device, a renderer or the filesystem. Goose's shape, the package imported whole and held only by the forbidden roots, fails open: a newly declared clock or file call would pass unseen. So it cannot meet that requirement and is not offered. Pomar's shape, one list of the binding's declarations, is the one this design takes. A narrower list of what src/sim alone may call would be an engineering refinement with no access policy of its own for the owner to rule, so it is left out until a call needs it.
@@ -271,7 +271,6 @@ Settled elsewhere, so not asked:
    - b. W, with a drivetrain stand-in on the box car. Cost: W builds a drivetrain S4 replaces, and the gate is then judged on a car that is not the 4x4.
 
 ## Risks & open questions
-- B is not merged yet. PR 1 starts from it.
 - **The boundary** now admits a C library that reads the clock and can start threads internally. The refused list holds only while it covers every call that exposes them; a Box3D bump re-reads it.
 - **The manifold load reading** may not hold at the game's 8 sub-steps, as it did at 60 Hz in 4, and a rolling wheel's last sub-step can read zero. W1 and W6.3 show it, with pomar's one-sub-step reference beside as evidence. A W6.3 gate failing for that reason goes to the owner with its run, not to a new measure.
 - **The 2 mm patches** may be touched by a wheel off them, inside Box3D's slop. The occupancy count beside each window shows it, and a contaminated window failing its gate goes to the owner with its run.
