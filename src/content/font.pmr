@@ -16,14 +16,14 @@ pub let INK: u8 = 255
 let NO_INK: u8  = 0
 
 // The size of every glyph, in pixels.
-pub struct Cell {
+pub struct Size {
     pub width:  int,
     pub height: int,
 }
 
 pub struct Font {
     pub name: Str,
-    pub cell: Cell,
+    pub cell: Size,
     // The code point of each glyph after the fallback, in the order of the document: glyph i + 1 is for
     // codes[i], and glyph 0 is the fallback.
     pub codes: Array[int],
@@ -36,7 +36,7 @@ pub struct Font {
 pub fn Font.parse(allocator: *mut mem::Allocator, text: Str) -> Font | reader::LoadError {
     let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
     let name = mut root.text("name")                                  orelse return
-    let cell = Cell.read(&mut root, mut allocator)                    orelse return
+    let cell = read_cell(&mut root, mut allocator)                    orelse return
     let font = Font.read(&mut root, mut allocator, name, cell)        orelse return
     root.finish()                                                     orelse return
     return font
@@ -52,9 +52,52 @@ pub fn glyph_of(font: *Font, code: u32) -> int {
     return (font.codes.index_of(int(code)) orelse return 0) + 1
 }
 
-fn Cell.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Cell | reader::Invalid {
+// A place on the sheet, in pixels from its top left corner.
+pub struct Point {
+    pub x: int,
+    pub y: int,
+}
+
+// The sheet is what the GPU holds of a font: every glyph's cell laid out SHEET_COLUMNS to a row in the order of
+// the glyphs, then a last cell that is all ink, which a filled rectangle is drawn from.
+let SHEET_COLUMNS = 16
+
+// The size of the font's sheet.
+pub fn sheet_size(font: *Font) -> Size {
+    let rows = (font.glyph_count() + SHEET_COLUMNS) / SHEET_COLUMNS   // the ink cell makes one more than the glyphs
+    return Size(width = SHEET_COLUMNS * font.cell.width, height = rows * font.cell.height)
+}
+
+// Where cell `cell` of the sheet is, where cell glyph_count is the cell of ink.
+pub fn cell_origin(font: *Font, cell: int) -> Point {
+    return Point(x = (cell % SHEET_COLUMNS) * font.cell.width, y = (cell / SHEET_COLUMNS) * font.cell.height)
+}
+
+// The sheet's pixels, a row of them after another from the top: INK where a glyph has ink, or the ink cell is, and 0
+// elsewhere.
+// cost: the sheet's width times its height in allocator
+pub fn sheet(font: *Font, allocator: *mut mem::Allocator) -> Array[u8] {
+    let size = font.sheet_size()
+    let mut pixels = Array[u8].with_len(mut allocator, size.width * size.height)
+    for cell in 0..(font.glyph_count() + 1) {
+        let at = font.cell_origin(cell)
+        for y in 0..font.cell.height {
+            for x in 0..font.cell.width {
+                let covered = if cell == font.glyph_count() {
+                    INK
+                } else {
+                    font.coverage[(((cell * font.cell.height) + y) * font.cell.width) + x]
+                }
+                set pixels[((at.y + y) * size.width) + at.x + x] = covered
+            }
+        }
+    }
+    return pixels
+}
+
+fn read_cell(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Size | reader::Invalid {
     let mut section = mut root.section(mut allocator, "cell") orelse return
-    let cell = Cell(
+    let cell = Size(
         width  = mut section.integer("width", 1, CELL_MOST) orelse return,
         height = mut section.integer("height", 1, CELL_MOST) orelse return,
     )
@@ -62,7 +105,7 @@ fn Cell.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Cell 
     return cell
 }
 
-fn Font.read(root: *mut reader::Reader, allocator: *mut mem::Allocator, name: Str, cell: Cell) -> Font | reader::Invalid {
+fn Font.read(root: *mut reader::Reader, allocator: *mut mem::Allocator, name: Str, cell: Size) -> Font | reader::Invalid {
     let mut entries = mut root.records(mut allocator, "glyphs", 1, GLYPHS_MOST) orelse return
     // grown as glyphs are read: each byte of it comes from one of the document's own, where a size reserved from the
     // cell and the count would be a small document's claim on memory
@@ -82,7 +125,7 @@ fn Font.read(root: *mut reader::Reader, allocator: *mut mem::Allocator, name: St
 }
 
 // Appends the glyph under `key`, a row of text for each row of the cell, to `coverage`.
-fn read_rows(r: *mut reader::Reader, allocator: *mut mem::Allocator, key: Str, cell: Cell, coverage: *mut Array[u8]) -> Nothing | reader::Invalid {
+fn read_rows(r: *mut reader::Reader, allocator: *mut mem::Allocator, key: Str, cell: Size, coverage: *mut Array[u8]) -> Nothing | reader::Invalid {
     let rows = mut r.texts(mut allocator, key) orelse return
     let rule = fmt(mut allocator, "be ${cell.height} rows of ${cell.width} characters, each # for ink or . for none")
     if rows.len() != cell.height then return r.breaks(key, rule)

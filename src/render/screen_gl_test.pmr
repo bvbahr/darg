@@ -1,0 +1,113 @@
+import "std/vecmath"
+import "vendor/sdl3"
+import "content/font"
+import "loader/font_files"
+
+// A frame of FRAME pixels drawn with nothing but a screen layer over black, read back from the window.
+let FRAME = Frame(width = 96, height = 48)
+
+// Draws `fill`'s quads over black and reads the frame back.
+#alloc fn Ppm.of_screen(allocator: *mut mem::Allocator, fill: #block(screen: *mut Screen)) -> Ppm {
+    let own window = #alloc sdl3::GlWindow.open(mut allocator, "screen_test", FRAME.width, FRAME.height, hidden = true, vsync = false) orelse err {
+        panic("${err}")
+    }
+    let own renderer = #alloc Renderer.open(mut allocator)     orelse err { panic("${err}") }
+    let font = font_files::load_font(mut allocator, "content") orelse err { panic("${err}") }
+    let own atlas  = #alloc GlyphAtlas.upload(mut allocator, font)
+    let mut screen = Screen.with_cap(mut allocator, &atlas, 64)
+    fill(&mut screen)
+    let view = View(
+        sky     = Colour.linear(vecmath::Vec4(0.0, 0.0, 0.0, 1.0)),
+        camera  = Camera(view_projection = vecmath::Mat4.identity(), far = 10.0),
+        light   = Light(towards = vecmath::AXIS_Z, ambient = 1.0),
+        checker = Checker(cell = 1.0, shade = 0.0),
+    )
+    let mut list = DrawList.with_cap(mut allocator, 1)
+    #alloc mut renderer.draw(FRAME, view, &mut list, screen = &mut screen) orelse err { panic("${err}") }
+    let image = Ppm.read(mut allocator, FRAME) orelse err { panic("${err}") }
+    close(own atlas)
+    close(own renderer)
+    sdl3::close(own window)
+    return image
+}
+
+// The red component of the pixel at `x`, `y`.
+fn red_at(image: Ppm, x: int, y: int) -> int {
+    return int(image.pixels[((y * FRAME.width) + x) * 3])
+}
+
+// Whether the font has ink where the glyph of `text` at the pixel `x`, `y` is, for `text` drawn from `left`, `top` at
+// `scale`; false outside it.
+fn inked(font: *font::Font, text: Str, left: int, top: int, scale: int, x: int, y: int) -> bool {
+    let column = (x - left) / (font.cell.width * scale)
+    if x < left or y < top or column >= text.len() or (((y - top) / (font.cell.height * scale)) > 0) then return false
+    let glyph  = font.glyph_of(u32(text.as_bytes()[column]))
+    let across = ((x - left) % (font.cell.width * scale)) / scale
+    let down   = (y - top) / scale
+    return font.coverage[(((glyph * font.cell.height) + down) * font.cell.width) + across] == font::INK
+}
+
+// A line of text, white over black, lands on exactly the pixels the font inks, at the scale and the place it was
+// given and nowhere else: placed from the top left, magnified by whole pixels, one glyph after the other.
+#alloc fn test_gl_a_line_of_text_is_drawn_on_the_pixels_the_font_inks_and_no_others() {
+    let mut fixtures  = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc has_display(&mut allocator)) then return
+    let image = #alloc Ppm.of_screen(&mut allocator, { mut screen =>
+        mut screen.text("Hi!", x = 5, y = 3, scale = 1, colour = Colour.white())
+        mut screen.text("Hi!", x = 40, y = 20, scale = 2, colour = Colour.white())
+    })
+    let font = font_files::load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    let mut inked_pixels = 0
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let want = inked(&font, "Hi!", 5, 3, 1, x, y) or inked(&font, "Hi!", 40, 20, 2, x, y)
+            assert(red_at(image, x, y) == (if want then 255 else 0), "pixel ${x},${y} is ${red_at(image, x, y)}")
+            if want {
+                set inked_pixels += 1
+            }
+        }
+    }
+    assert(inked_pixels > 40, "the text has ink")
+}
+
+// A line cut by a clip is cut to the pixel, and what the clip excludes stays black.
+#alloc fn test_gl_text_is_cut_to_its_clip() {
+    let mut fixtures  = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc has_display(&mut allocator)) then return
+    let clip  = Rect(x = 12, y = 6, width = 20, height = 8)
+    let image = #alloc Ppm.of_screen(&mut allocator, { mut screen =>
+        mut screen.text("Hi!", x = 5, y = 3, scale = 1, colour = Colour.white(), clip = clip)
+    })
+    let font = font_files::load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let inside = (x >= clip.x) and (x < (clip.x + clip.width)) and (y >= clip.y) and (y < (clip.y + clip.height))
+            let want   = inside and inked(&font, "Hi!", 5, 3, 1, x, y)
+            assert(red_at(image, x, y) == (if want then 255 else 0), "pixel ${x},${y} is ${red_at(image, x, y)}")
+        }
+    }
+}
+
+// A half-transparent white rectangle over black is half the light of white, which sRGB encodes as 188 of 255, as
+// the scene's translucent draws blend: in linear light, not in the encoded values.
+#alloc fn test_gl_a_translucent_rectangle_blends_in_linear_light_and_stays_in_its_bounds() {
+    let mut fixtures  = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc has_display(&mut allocator)) then return
+    let image = #alloc Ppm.of_screen(&mut allocator, { mut screen =>
+        mut screen.rect(Rect(x = 10, y = 4, width = 30, height = 20), Colour.linear(vecmath::Vec4(1.0, 1.0, 1.0, 0.5)))
+    })
+    let half = Colour.linear(vecmath::Vec4(0.5, 0.5, 0.5, 1.0)).encoded().x * 255.0
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let inside = x >= 10 and x < 40 and y >= 4 and y < 24
+            if inside {
+                assert(abs(f32(red_at(image, x, y)) - half) <= 1.0, "pixel ${x},${y} is ${red_at(image, x, y)}, not ${half}")
+            } else {
+                assert(red_at(image, x, y) == 0, "pixel ${x},${y} is ${red_at(image, x, y)}")
+            }
+        }
+    }
+}

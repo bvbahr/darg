@@ -1,0 +1,37 @@
+import "content/font"
+import "vendor/gl"
+
+// The most the sheet of a font may measure on a side: what every GL 3.3 driver draws from.
+let SHEET_MOST = 1024
+
+// The font's sheet as a texture the screen layer draws glyphs and rectangles from, one byte of coverage a pixel.
+// Make one with GlyphAtlas.upload, make a Screen over it, and free it with close before the window closes.
+pub own struct GlyphAtlas {
+    texture: u32,
+    font:    font::Font,   // what the texture holds, for where each cell of it lies
+}
+
+// Uploads `font`'s sheet. The font's arrays must outlive the atlas.
+// needs: the window's GL context current
+// panics: the sheet is more than SHEET_MOST pixels on a side
+// cost: the sheet's bytes in allocator
+pub #alloc fn GlyphAtlas.upload(allocator: *mut mem::Allocator, font: font::Font) -> own GlyphAtlas {
+    let sheet = font.sheet_size()
+    assert(sheet.width <= SHEET_MOST and sheet.height <= SHEET_MOST, "a font's sheet is no more than ${SHEET_MOST} pixels on a side, not ${sheet.width} by ${sheet.height}")
+    let pixels  = font.sheet(mut allocator)
+    let texture = #alloc gl::gen_texture()
+    #unsafe gl::bind_texture(gl::TEXTURE_2D, texture)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S,     gl::CLAMP_TO_EDGE)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T,     gl::CLAMP_TO_EDGE)
+    #unsafe gl::pixel_store(gl::UNPACK_ALIGNMENT, 1)   // rows of one byte a pixel are not a multiple of four
+    #alloc #unsafe gl::tex_image_2d(gl::TEXTURE_2D, 0, gl::RED8, #cast(i32, sheet.width), #cast(i32, sheet.height), 0, gl::RED, gl::UNSIGNED_BYTE, pixels.as_bytes())
+    return GlyphAtlas(texture = texture, font = font)
+}
+
+// Frees the atlas's texture.
+pub fn close(atlas: own GlyphAtlas) {
+    #unsafe gl::delete_textures(1, &atlas.texture)
+    #unsafe forget(own atlas)
+}

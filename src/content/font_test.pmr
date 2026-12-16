@@ -95,3 +95,33 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
         }
     }
 }
+
+#alloc fn test_the_sheet_lays_the_glyphs_in_order_and_ends_with_a_cell_of_ink() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let font = Font.valid(&mut arena)
+    let size = font.sheet_size()
+    assert(size.width == 48 and size.height == 2)
+    assert(font.cell_origin(0).x == 0 and font.cell_origin(3).x == 9 and font.cell_origin(3).y == 0)
+    let pixels         = font.sheet(&mut allocator)
+    let top: [12]u8    = [INK, INK, INK, INK, 0, INK, INK, INK, 0, INK, INK, INK]
+    let bottom: [12]u8 = [INK, INK, INK, 0, INK, 0, 0, 0, INK, INK, INK, INK]
+    assert(pixels.len() == (48 * 2))
+    for x, byte in top {
+        assert(pixels[x] == byte, "top ${x}")
+        assert(pixels[48 + x] == bottom[x], "bottom ${x}")
+    }
+    for x in 12..48 {
+        assert(pixels[x] == 0 and pixels[48 + x] == 0, "past the cells ${x}")
+    }
+}
+
+#alloc fn test_a_sheet_wraps_to_a_new_row_after_a_row_of_cells() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut font      = Font.valid(&mut arena)
+    mut font.codes.extend(&mut allocator, [67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80])   // 17 glyphs, 18 cells
+    assert(font.sheet_size().height == 4)
+    assert(font.cell_origin(16).x == 0 and font.cell_origin(16).y == 2)
+    assert(font.cell_origin(17).x == 3 and font.cell_origin(17).y == 2)
+}
