@@ -25,6 +25,14 @@ pub struct Leg {
     pub share:       f32,   // of the engine's torque, which the legs' shares add up to
 }
 
+// What a car's drive is made of: the engine and gearbox, a leg for each wheel in the car's order, and the speed under which
+// the brake pedal drives backwards.
+pub struct Train {
+    pub drive:         Drive,
+    pub legs:          Array[Leg],
+    pub reverse_below: f32,   // metres per second
+}
+
 // The gear the gearbox is in.
 pub enum Gear {
     Reverse,

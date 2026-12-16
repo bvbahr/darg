@@ -31,6 +31,7 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - drivetrain_test: 19 tests against hand-worked classic_4x4 numbers (engine 700-5200 rpm, ratios 2.9/1.9/1.4/1/0.8, reverse 2.6, final drive 3.5, share 0.25), every test failed by a named mutation of drivetrain.pmr (run one by one in batches, see the task report); tools/pomar test src 717 passed, 0 failed; tools/check clean
+- Part 2: src/assets/classic_drive_test.pmr drives the rig's 4x4 through car::drive in the world. Held throttle from rest: first change up at wheel spin 53.65 +-1.5 rad/s, speed above 20 m/s in 14 s, gear never goes back. Mutation (gear fixed to first) fails it: 'stayed in gear 0'. Brake with throttle held: 19.96 m/s falls over 2 s; mutation (brake not passed on) rises to 26.8 m/s and fails it.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -41,9 +42,11 @@ Part 1 is done and reported. Part 2 (the wiring into car.pmr) waits for rig's me
 -->
 - [ ] learning: five dimensions, drivetrain part 1. Toolchain: pomar test takes only the project root (a single test file fails to resolve imports), and a full run is 26 s, so mutation runs go in batches of non-overlapping mutations (a held-ends mutation hid the redline mutation: both change the same gear choice). Development friction: the blueprint's gearbox is manual with a shift time while the design takes an automatic one, so the module's figures are the blueprint's ratios and nothing of its shift timing. FFI: none, the module is pure. Correctness: the redline decides the changes up through the third gear, but the fourth and fifth cross on torque near 5094 revs in the fourth (at 530 rad/s the fourth gives 301.1 N m and the fifth 299.0, at 540 the fifth gives 297.5 and the fourth 293.5, both within the redline), so a first-eligible-gear rule is wrong there and the tests pin it; the redline's own boundary is inclusive. Performance: none measured. Pomar vs Box3D: no Box3D in it.
 - [ ] decision: the reverse speed (1 m/s, D-FPHPJDPBSYO2GXX2) is the pedals group of content/vehicle_tuning.json, darg's own tuning, not skelly's
+- [ ] Wiring: Train (drive, legs, reverse_below) is derived once in rig::train_of from the typed vehicle and tuning, so the car holds no figure; car::drive is the game path and wheel_commands keeps the fixture's constant torque, both through one commands_of so the brake wins in one place. The car keeps its Gear for the overlay. The 4x4's gearbox is manual in the blueprint, used here as an automatic by DESIGN.
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 drivetrain.pmr written pure with drivetrain_test; the pedals tuning group reads from content/vehicle_tuning.json
 - 2026-12-16 review fixes: 4th/5th torque crossover and the inclusive redline pinned in drivetrain_test
+- 2026-12-16 Part 2: wired the drivetrain into car.pmr (car::drive) and rig.pmr (train_of), world tests added.

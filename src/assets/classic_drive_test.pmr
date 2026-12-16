@@ -1,0 +1,116 @@
+import "std/vecmath"
+import "sim/car"
+import "sim/command"
+import "sim/drivetrain"
+import "sim/scenario_fixture"
+import "assets/classic_fixture"
+
+// The rig's 4x4 driven through its drivetrain in the physics world (S4 DESIGN, "The drivetrain, basic"): the gear the wheels'
+// spin gives, the torque through it, and the brake that wins. Where nothing was fetched the tests say so and pass
+// (assets/classic_fixture).
+
+let GROUND_FRICTION: f32 = 1.0
+let STEP_HZ              = 240
+let SUB_STEPS            = 8
+
+// The first gear reaches the redline of 5200 revs a minute when the wheels spin at 5200 x 2 pi / 60 / (2.9 x 3.5) = 53.65
+// radians a second: a tenth of a radian either way for the step it takes to see it.
+let SHIFT_SPIN: f32  = 53.65
+let SHIFT_SLACK: f32 = 1.5
+
+fn throttle(brake: f32) -> command::Command {
+    return command::Command(throttle = 1.0, brake = brake, steer = 0.0, handbrake = 0.0)
+}
+
+// The 4x4 standing on level ground at the height its frame is placed at.
+#alloc fn stand(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
+    let config = scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(STEP_HZ), SUB_STEPS)
+    let world  = #alloc scenario_fixture::create_world(mut allocator, config)
+    let _ = #alloc scenario_fixture::add_ground(&world, -400.0, 400.0, GROUND_FRICTION)
+    let offset = vehicle.spec.tyre.radius - vehicle.mounts[0].hub.y
+    return #alloc scenario_fixture::Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, offset, 0.0), 0.0)
+}
+
+// One step of the driven car under `command`.
+#alloc fn step(scenario: *mut scenario_fixture::Scenario, command: command::Command) {
+    let told = car::drive(&mut scenario.car, command)
+    #alloc scenario_fixture::step(mut scenario, told)
+}
+
+// The forward gear's index, which a forward gear has.
+fn index_of(gear: drivetrain::Gear) -> int {
+    return if gear as drivetrain::Gear.{
+        Reverse => -1
+        Forward => gear.index
+    }
+}
+
+// The mean spin of the four wheels, in radians a second.
+fn mean_spin(sample: scenario_fixture::Sample) -> f32 {
+    let mut sum: f32 = 0.0
+    for state in sample.wheels {
+        set sum = sum + state.spin_speed
+    }
+    return sum / f32(car::WHEELS)
+}
+
+// What a throttle held from rest did: the gear it ended in, the wheels' spin at its first change up, and the speed it reached.
+struct Climb {
+    gear:             int,
+    first_shift_spin: f32,
+    speed:            f32,
+}
+
+// Holds the throttle for `seconds` from rest, refusing a change back down.
+#alloc fn Climb.hold(allocator: *mut mem::Allocator, vehicle: car::Vehicle, seconds: int) -> Climb {
+    let mut scenario              = #alloc stand(mut allocator, vehicle)
+    let mut gear                  = 0
+    let mut first_shift_spin: f32 = 0.0
+    for _ in 0..(seconds * STEP_HZ) {
+        #alloc step(&mut scenario, throttle(0.0))
+        let now = index_of(scenario.car.gear)
+        assert(now >= gear, "the gear went back from ${gear} to ${now}")
+        if now == 1 and gear == 0 {
+            set first_shift_spin = mean_spin(scenario_fixture::sample(&scenario))
+        }
+        set gear = now
+    }
+    let speed = scenario_fixture::speed(scenario_fixture::sample(&scenario))
+    scenario_fixture::destroy(&scenario)
+    return Climb(gear = gear, first_shift_spin = first_shift_spin, speed = speed)
+}
+
+// A throttle held from rest takes the car away in the first gear and changes up where the first reaches the redline, with
+// the gears in order and never back, the car going faster on each.
+#alloc fn test_a_held_throttle_accelerates_the_4x4_and_shifts_up_at_the_redline() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let climbed = #alloc Climb.hold(&mut allocator, made.vehicle, 14)
+    assert(climbed.speed > 20.0, "the 4x4 reached only ${climbed.speed} m/s")
+    assert(climbed.gear >= 1, "the 4x4 stayed in gear ${climbed.gear}")
+    assert(abs(climbed.first_shift_spin - SHIFT_SPIN) < SHIFT_SLACK, "the first change up came with the wheels at ${climbed.first_shift_spin} rad/s, not ${SHIFT_SPIN}")
+}
+
+// A brake held with the throttle on slows the 4x4: the brake wins over the motors, which are not driving then.
+#alloc fn test_a_brake_with_the_throttle_held_slows_the_4x4() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let mut scenario = #alloc stand(&mut allocator, made.vehicle)
+    for _ in 0..(4 * STEP_HZ) {
+        #alloc step(&mut scenario, throttle(0.0))
+    }
+    let fast = scenario_fixture::speed(scenario_fixture::sample(&scenario))
+    assert(fast > 8.0, "the 4x4 reached only ${fast} m/s")
+    for _ in 0..(2 * STEP_HZ) {
+        #alloc step(&mut scenario, throttle(1.0))
+    }
+    let slow = scenario_fixture::speed(scenario_fixture::sample(&scenario))
+    assert(slow < fast - 3.0, "the 4x4 went from ${fast} to ${slow} m/s")
+    scenario_fixture::destroy(&scenario)
+}

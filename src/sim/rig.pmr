@@ -20,6 +20,7 @@ import "content/vehicle"
 import "content/vehicle_tuning"
 import "sim/body_pose"
 import "sim/car"
+import "sim/drivetrain"
 import "sim/frame"
 import "sim/pose"
 import "sim/suspension"
@@ -187,7 +188,7 @@ pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, asse
         mount_of(places[3], shares[3]),
     ]
     return Rig(
-        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere),
+        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere, train = some(train_of(mut allocator, typed, places, tuned))),
         fittings = [places[0].wheel.fitting, places[1].wheel.fitting, places[2].wheel.fitting, places[3].wheel.fitting],
     )
 }
@@ -359,13 +360,37 @@ fn reference_torques(typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, gear: 
 // What of `engine_torque`, at the gearbox's output, a wheel gets: its axle's final drive and the transfer output's share of it,
 // shared by the wheels of the axle; none for a wheel no output turns.
 fn wheel_torque(typed: *vehicle::Vehicle, seat: Seat, engine_torque: f32) -> f32 {
+    let leg = leg_of(typed, seat)
+    return engine_torque * leg.final_drive * leg.share
+}
+
+// What a wheel takes of the engine: its axle's final drive and the transfer output's share of the torque, shared by the wheels
+// of the axle; no share for a wheel no output turns.
+fn leg_of(typed: *vehicle::Vehicle, seat: Seat) -> drivetrain::Leg {
     let axle   = typed.axles[seat.wheel.axle]
-    let output = axle.fed_by orelse return 0.0
+    let output = axle.fed_by orelse return drivetrain::Leg(final_drive = axle.final_drive, share = 0.0)
     let share  = if output as vehicle::Output.{
         Front => typed.transfer_case.front_share
         Rear  => typed.transfer_case.rear_share
     }
-    return engine_torque * axle.final_drive * share / f32(WHEELS_PER_AXLE)
+    return drivetrain::Leg(final_drive = axle.final_drive, share = share / f32(WHEELS_PER_AXLE))
+}
+
+// The game's drive: the engine and the gearbox as the typed vehicle has them, in the high range, a leg for each wheel in the
+// order of the places, and the speed under which the brake pedal reverses, which the tuning has.
+fn train_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, tuned: *vehicle_tuning::VehicleTuning) -> drivetrain::Train {
+    let legs: Array[drivetrain::Leg] = places.iter().map_into_array(mut allocator, { seat => leg_of(typed, seat) })
+    return drivetrain::Train(
+        drive = drivetrain::Drive(
+            curve         = typed.engine.torque_curve,
+            idle_revs     = typed.engine.idle_revs,
+            redline_revs  = typed.engine.redline_revs,
+            ratios        = typed.gearbox.ratios,
+            reverse_ratio = typed.gearbox.reverse_ratio,
+        ),
+        legs          = legs,
+        reverse_below = tuned.pedals.reverse_below,
+    )
 }
 
 fn tyre_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, seat: Seat, tuned: *vehicle_tuning::VehicleTuning, source: Str) -> car_spec::Tyre {
