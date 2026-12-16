@@ -38,6 +38,13 @@ pub struct Ground {
     pub albedo_alt: vecmath::Vec3,
 }
 
+// A vehicle of the pack, standing still where the scene puts it, to be looked at.
+pub struct Showcase {
+    pub vehicle:     Str,             // its id in the pack: lowercase letters, digits and underscores
+    pub at:          vecmath::Vec3,   // where its origin, on the ground between its wheels, stands
+    pub yaw_degrees: f32,             // its heading, turned from +z as sim/frame turns a yaw
+}
+
 pub struct Scene {
     pub window:   Window,
     pub camera:   Camera,
@@ -45,6 +52,7 @@ pub struct Scene {
     pub sky:      vecmath::Vec3,
     pub stand_in: StandIn,
     pub ground:   Ground,
+    pub showcase: Showcase,
 }
 
 pub let DOCUMENT = "scene"
@@ -59,6 +67,7 @@ pub fn Scene.parse(allocator: *mut mem::Allocator, text: Str) -> Scene | reader:
         sky      = mut root.vec3("sky", 0.0, 1.0) orelse return,
         stand_in = StandIn.read(&mut root, mut allocator) orelse return,
         ground   = Ground.read(&mut root, mut allocator) orelse return,
+        showcase = Showcase.read(&mut root, mut allocator) orelse return,
     )
     root.finish() orelse return
     return scene
@@ -138,4 +147,15 @@ fn Ground.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Gro
     )
     section.finish() orelse return
     return ground
+}
+
+fn Showcase.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Showcase | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "showcase") orelse return
+    let showcase = Showcase(
+        vehicle     = mut section.pack_id("vehicle") orelse return,
+        at          = mut section.vec3("at", -1000.0, 1000.0) orelse return,
+        yaw_degrees = mut section.float("yaw_degrees", -360.0, 360.0) orelse return,
+    )
+    section.finish() orelse return
+    return showcase
 }

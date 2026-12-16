@@ -8,3 +8,29 @@ pub fn placing(at: pose::Pose, size: vecmath::Vec3) -> vecmath::Mat4 {
     let turn = vecmath::Mat4.rotation_y(at.yaw)
     return vecmath::Mat4.translation(at.position) * turn * vecmath::Mat4.scaling(size)
 }
+
+// The way round a triangle's corners run, seen from the side it faces.
+pub enum Winding { CounterClockwise, Clockwise }
+
+// The winding a mesh's outward faces have once `transform` has placed them. A mesh is wound counterclockwise seen
+// from outside; a transform that mirrors it (one with a negative determinant) turns that clockwise, so the faces
+// GL takes for the front are the other ones unless it is told.
+pub fn winding(transform: vecmath::Mat4) -> Winding {
+    return if vecmath::determinant(transform) < 0.0 then Winding.Clockwise else Winding.CounterClockwise
+}
+
+// The matrix, column by column, that takes a mesh's normals to the world's under `transform`: the inverse transpose
+// of its turn and scale. It keeps a normal square to its face through an uneven scale, and turns it outward again
+// through a mirror, where the transform itself would leave it pointing in.
+// panics: transform flattens space (its determinant is zero), where a face has no normal
+pub fn normal_matrix(transform: vecmath::Mat4) -> [9]f32 {
+    let inverse = vecmath::inverse(transform) orelse panic("a transform that flattens space has no normals")
+    let normals = vecmath::transpose(inverse)
+    let mut columns = [9]f32(fill = 0.0)
+    for column in 0..3 {
+        for row in 0..3 {
+            set columns[(column * 3) + row] = normals.elements[(column * 4) + row]
+        }
+    }
+    return columns
+}

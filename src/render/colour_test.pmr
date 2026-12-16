@@ -1,0 +1,41 @@
+import "std/vecmath"
+
+fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.0001
+}
+
+// Black and white are the same in both encodings, and sRGB's middle grey is a fifth of the light of white.
+fn test_srgb_decodes_to_linear_light() {
+    let colour = Colour.srgb(vecmath::Vec3(0.0, 0.5, 1.0))
+    assert(near(colour.linear.x, 0.0))
+    assert(near(colour.linear.y, 0.21404))
+    assert(near(colour.linear.z, 1.0))
+    assert(colour.alpha == 1.0)
+}
+
+// Near black sRGB is a straight line, so a dark colour is not lost in the curve.
+fn test_the_darkest_srgb_is_on_the_straight_segment() {
+    assert(near(decode(0.04), 0.04 / 12.92))
+    assert(near(encode(0.003), 0.003 * 12.92))
+}
+
+fn test_encoding_undoes_decoding() {
+    for step in 0..=20 {
+        let component = f32(step) / 20.0
+        let colour    = Colour.srgb(vecmath::Vec3.splat(component))
+        assert(near(encoded(colour).x, component))
+    }
+}
+
+// glTF's factors are linear already, and keep their alpha.
+fn test_linear_colours_are_taken_as_they_are() {
+    let colour = Colour.linear(vecmath::Vec4(0.25, 0.5, 0.75, 0.35))
+    assert(colour.linear == vecmath::Vec3(0.25, 0.5, 0.75))
+    assert(colour.alpha == 0.35)
+}
+
+fn test_only_a_colour_below_full_alpha_is_translucent() {
+    assert(not Colour.srgb(vecmath::ONE3).translucent())
+    assert(not Colour.linear(vecmath::ONE4).translucent())
+    assert(Colour.linear(vecmath::Vec4(1.0, 1.0, 1.0, 0.99)).translucent())
+}

@@ -1,0 +1,59 @@
+import "vendor/gl"
+
+// Where a frame is drawn before it reaches the window: colour in linear light, as half floats, and a depth buffer.
+// Blending needs what is already drawn in linear light, which a window's sRGB bytes are not, so a frame is drawn
+// here and encoded to sRGB once on the way to the window. Every GL 3.3 driver must draw into these formats, so
+// this one path holds on any machine, where a window granted an sRGB framebuffer would hold only on some.
+own struct LinearFrame {
+    framebuffer: u32,
+    colour:      u32,     // the texture the frame is drawn into, and that the encoding pass reads
+    depth:       u32,
+    size:        Frame,   // the size its storage has; none is made until the first frame
+}
+
+// A frame target with no storage yet; bind gives it some.
+// needs: the window's GL context current
+#alloc fn LinearFrame.open() -> own LinearFrame {
+    let framebuffer = {
+        let mut name: u32 = 0
+        #alloc #unsafe gl::gen_framebuffers(1, &mut name)
+        name
+    }
+    let depth = {
+        let mut name: u32 = 0
+        #alloc #unsafe gl::gen_renderbuffers(1, &mut name)
+        name
+    }
+    let colour = #alloc gl::gen_texture()
+    #unsafe gl::bind_texture(gl::TEXTURE_2D, colour)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST)
+    #unsafe gl::tex_parameter(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST)
+    return LinearFrame(framebuffer = framebuffer, colour = colour, depth = depth, size = Frame(width = 0, height = 0))
+}
+
+// Makes the target the framebuffer drawn into, first giving it storage of `frame`'s size when it has another, as
+// when the window was resized.
+// panics: the driver cannot draw into the formats GL 3.3 requires it to
+#alloc fn bind(target: *mut LinearFrame, frame: Frame) {
+    #unsafe gl::bind_framebuffer(gl::FRAMEBUFFER, target.framebuffer)
+    if target.size.width == frame.width and target.size.height == frame.height then return
+    let width  = #cast(i32, frame.width)
+    let height = #cast(i32, frame.height)
+    #unsafe gl::bind_texture(gl::TEXTURE_2D, target.colour)
+    #alloc #unsafe gl::tex_image_2d(gl::TEXTURE_2D, 0, gl::RGBA16F, width, height, 0, gl::RGBA, gl::HALF_FLOAT, none)
+    #unsafe gl::framebuffer_texture_2d(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, target.colour, 0)
+    #unsafe gl::bind_renderbuffer(gl::RENDERBUFFER, target.depth)
+    #alloc #unsafe gl::renderbuffer_storage(gl::RENDERBUFFER, gl::DEPTH_COMPONENT24, width, height)
+    #unsafe gl::framebuffer_renderbuffer(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, gl::RENDERBUFFER, target.depth)
+    let status = #unsafe gl::check_framebuffer_status(gl::FRAMEBUFFER)
+    assert(status == gl::FRAMEBUFFER_COMPLETE, "GL 3.3 draws into half float colour and 24-bit depth, but this driver says ${status}")
+    set target.size = frame
+}
+
+// Frees the target's framebuffer, texture and depth buffer.
+fn close(target: own LinearFrame) {
+    #unsafe gl::delete_framebuffers(1, &target.framebuffer)
+    #unsafe gl::delete_textures(1, &target.colour)
+    #unsafe gl::delete_renderbuffers(1, &target.depth)
+    #unsafe forget(own target)
+}
