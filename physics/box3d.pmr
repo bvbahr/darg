@@ -836,7 +836,8 @@ fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
 let LINEAR_SLOP: f32 = 0.005
 
 // A capsule whose centres and radius are within the bounds of a sphere's, or none. Box3D makes a sphere of one whose
-// centres are within a slop of each other (b3CreateCapsuleShape), so that is what its mass is replayed from.
+// centres are within a slop of each other (b3CreateCapsuleShape), at b3Lerp's midpoint, 0.5 a + 0.5 b as it rounds, so
+// that is what its mass is replayed from.
 #alloc pub fn create_capsule_shape(body: BodyId, def: *ShapeDef, capsule: *Capsule) -> ?ShapeId {
     let sized = is_supported_size(capsule.radius) and is_supported_point(capsule.center1) and is_supported_point(capsule.center2)
     if not (sized and density_is_supported(def.density)) {
@@ -844,7 +845,7 @@ let LINEAR_SLOP: f32 = 0.005
     }
     let between = capsule.center2 - capsule.center1
     if dot3(between, between) <= (LINEAR_SLOP * LINEAR_SLOP) {
-        let round = Sphere(center = (capsule.center1 + capsule.center2) * 0.5, radius = capsule.radius)
+        let round = Sphere(center = (capsule.center1 * 0.5) + (capsule.center2 * 0.5), radius = capsule.radius)
         return #alloc create_sphere_shape(body, def, &round)
     }
     if not shape_takes_mass(body, def, #unsafe raw_compute_capsule_mass(capsule, def.density)) {
@@ -997,11 +998,7 @@ pub struct MeshData { pub version: u64 }
     if not shape_takes_mass(body, def, MassData.massless()) {
         return none
     }
-    let shape = #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale)
-    if shape.index1 == 0 {
-        return none
-    }
-    return shape
+    return attached(body, #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale))
 }
 
 // ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------
