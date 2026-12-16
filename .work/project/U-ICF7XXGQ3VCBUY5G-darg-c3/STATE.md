@@ -97,3 +97,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: S3 PR 4 support now needs a pressing contact, the face inventory is pinned; in astra re-review 3; W PR 9 (W9 stability) started
 - 2026-12-17 drive: merged W PR 5 (#69, W3 brakes on the fitted-box wheel); S3 PR 4 re-review 3 ready (one STATE line, then merge c3); W PR 6 merging c3 and rerunning W5 on the fitted inertia; briefly four workers while two short follow-ups run
 - 2026-12-17 drive: W PR 8 (W8 landing) coded, all 27 landings pass at Goose's thresholds, pushed as c3-w-pr8, in astra review
+- 2026-12-17 drive: W PR 6 on the fitted-box wheel reads W5.2 curvature 1.0503 against Goose's 1.0506 (gap 0.03 points, was 2.1); PR #70 open, astra re-review 3; W PR 8 review: stacking on W PR 7 to reuse its helpers, upper-stop gate to the spec's travel with both bounds
