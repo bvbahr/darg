@@ -51,3 +51,4 @@ First PR in progress: handbrake done; next the world settings, the friction call
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 handbrake on S1's command: clamp, equality, IDLE, tests; steering stays positive-right
 - 2026-12-16 world settings and materials (tyre, surface factors) as content documents with loaders, bool and table reads added to the reader; the world settings are their own document, not a tuning section, so the stand-in's removal leaves them alone
+- 2026-12-16 import boundary: the sim may import physics/box3d by the relative path, listed in toolchain/sim-physics.txt with its libraries and every Box3D function it declares; fixtures refuse direct and transitive reach

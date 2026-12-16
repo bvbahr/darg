@@ -1,0 +1,8 @@
+src/sim/reach.pmr:3: import "../../physics/other": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:4: import "../../physics/body_test": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:5: import "../input/bindings": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:6: import "../render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:7: import "../../physics/../src/render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:8: import "physics/body": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:9: import "std/os": std/os is not a reviewed std module
+src/content/leak.pmr:2: import "../../physics/body": only sim/ may import the physics binding

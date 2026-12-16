@@ -1,0 +1,9 @@
+// The binding is the one way out of the trees; everything else is still refused beside it.
+import "../../physics/body"
+import "../../physics/other"
+import "../../physics/body_test"
+import "../input/bindings"
+import "../render/render"
+import "../../physics/../src/render/render"
+import "physics/body"
+import "std/os"

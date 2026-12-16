@@ -1,0 +1,15 @@
+physics/body.pmr:2: import "std/os": a physics module may import only reviewed std modules
+physics/body.pmr:3: import "std/time": a physics module may import only reviewed std modules
+physics/body.pmr:5: import "vendor/sdl3": a physics module may import only reviewed std modules
+physics/body.pmr:6: import "../src/input/devices": a physics module may import only reviewed std modules
+physics/body.pmr:7: import "../src/render/render": a physics module may import only reviewed std modules
+physics/body.pmr:8: import "../src/sim/body": a physics module may import only reviewed std modules
+physics/body.pmr:9: import "./helper": a physics module may import only reviewed std modules
+physics/body.pmr:16: extern clock_gettime: not on physics.txt
+physics/body.pmr:17: extern b3GetTicks: not on physics.txt
+physics/body.pmr:18: extern b3Made2: not on physics.txt
+physics/body.pmr:12: #library SDL3: not on physics.txt
+physics/body.pmr:13: #c_source: a physics module may not bring in foreign code
+physics.txt:3: ../physics/missing: no such module
+physics.txt:7: extern b3Unused: no module on the list declares it
+physics.txt:5: library body_unused: no module on the list links it

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when a simulation module could see a device, a window, a renderer or a clock (D-F3G7J4PTL2L7V7IN):
 # tools/check-imports.py on this checkout's src/, against the pinned pomar's std and the reviewed list in
-# toolchain/sim-std.txt. Run from anywhere.
+# toolchain/sim-std.txt, and the physics binding it may reach, listed in toolchain/sim-physics.txt. Run from
+# anywhere.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -9,4 +10,4 @@ source "$(dirname "${BASH_SOURCE[0]}")/env"
 
 "$repo/tools/pomar" --version >/dev/null   # fetches the pinned pomar, whose std the list is checked against
 cd "$repo"   # so the refusals name files from the top of the checkout
-exec python3 -I tools/check-imports.py --pomar "$pomar_home" --allow toolchain/sim-std.txt src
+exec python3 -I tools/check-imports.py --pomar "$pomar_home" --allow toolchain/sim-std.txt --physics toolchain/sim-physics.txt src

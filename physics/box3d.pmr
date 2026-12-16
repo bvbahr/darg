@@ -213,11 +213,14 @@ pub struct BoxHull {
 }
 
 // World
-#link("b3DefaultWorldDef") pub extern fn default_world_def() -> WorldDef
-#link("b3CreateWorld")     pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
-#link("b3DestroyWorld")    pub extern fn destroy_world(world: WorldId)
-#link("b3World_IsValid")   pub extern fn world_is_valid(world: WorldId) -> bool
-#link("b3World_Step")      pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
+#link("b3DefaultWorldDef")             pub extern fn default_world_def() -> WorldDef
+#link("b3CreateWorld")                 pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
+#link("b3DestroyWorld")                pub extern fn destroy_world(world: WorldId)
+#link("b3World_IsValid")               pub extern fn world_is_valid(world: WorldId) -> bool
+#link("b3World_Step") pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
+#link("b3World_GetGravity")            pub extern fn world_get_gravity             (world: WorldId) -> vecmath::Vec3
+#link("b3World_GetWorkerCount")        pub extern fn world_get_worker_count        (world: WorldId) -> i32
+#link("b3World_GetMaximumLinearSpeed") pub extern fn world_get_maximum_linear_speed(world: WorldId) -> f32
 
 // Bodies
 #link("b3DefaultBodyDef")         pub extern fn default_body_def() -> BodyDef
@@ -226,7 +229,8 @@ pub struct BoxHull {
 #link("b3Body_GetRotation")       pub extern fn body_get_rotation       (body: BodyId) -> vecmath::Quat
 #link("b3Body_GetTransform")      pub extern fn body_get_transform      (body: BodyId) -> Transform
 #link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
-#link("b3Body_GetMassData")       pub extern fn body_get_mass_data      (body: BodyId) -> MassData
+#link("b3Body_SetLinearVelocity") pub extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
+#link("b3Body_GetMassData")       pub extern fn body_get_mass_data(body: BodyId) -> MassData
 #link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
 #link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")           pub extern fn body_is_awake(body: BodyId) -> bool

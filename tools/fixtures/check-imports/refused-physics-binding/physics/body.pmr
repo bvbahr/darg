@@ -1,0 +1,18 @@
+// A binding that reaches what the simulation may not, directly and through what it imports.
+import "std/os"
+import "std/time"
+import "std/vecmath"
+import "vendor/sdl3"
+import "../src/input/devices"
+import "../src/render/render"
+import "../src/sim/body"
+import "./helper"
+
+#library("physics/lib/libbody.a")
+#library("SDL3")
+#c_source("clock.c")
+
+#link("b3Made") pub extern fn made() -> i32
+#link("clock_gettime") pub extern fn now() -> i64
+#link("b3GetTicks") pub extern fn ticks() -> u64
+pub extern fn b3Made2() -> i32

@@ -1,0 +1,2 @@
+// A simulation module that imports the binding is as far from a clock as the binding is.
+import "../../physics/body"

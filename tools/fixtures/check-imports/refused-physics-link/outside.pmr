@@ -1,0 +1,3 @@
+import "std/os"
+#link("b3Made") pub extern fn made() -> i32
+#library("physics/lib/libbody.a")

@@ -13,6 +13,13 @@ by the name it links to: the runtime calls behind memory, text and dying were re
 that adds one, say a clock read inside core, fails here until it is read as well. Foreign code brought in
 whole is refused there too, since no list could name what it does.
 
+One module outside the two trees is reachable: the Box3D binding in physics/, named with each foreign function
+it declares and each library it links in toolchain/sim-physics.txt. Only files under sim/ may import it, by the
+relative path that reaches it. It is checked as a module of the simulation is, but it may declare the foreign
+functions and link the libraries the list names, so what the simulation reaches through it is closed too: it
+may import only the std modules on the reviewed list, and a Box3D call that reads a clock or a file is a line
+on the list someone had to write.
+
 Imports are read from pomar's tokens, not lines, so an import indented, split over lines or renamed with
 `as` is seen, and one inside a comment or a string is not.
 """
@@ -23,6 +30,10 @@ import re
 import sys
 
 PROTECTED = ("sim", "content")
+# The tree whose modules may import the physics binding.
+PHYSICS_IMPORTERS = ("sim",)
+# Where the binding's modules are, from the project folder: beside it, not in it.
+PHYSICS_ROOT = "../physics"
 # pomar's loader names its prelude in a table of {"file", "std_file", ...} rows in load_prelude.
 PRELUDE_ROW = re.compile(r'\{"(\w+)",\s*"std_\1",')
 # The OS a module's sibling files are for (module.pmr, module_linux.pmr, ...): a build reads some of them, and
@@ -209,6 +220,30 @@ def read_allowed(path):
     return modules, externs
 
 
+def read_physics(path):
+    """The binding the list admits, each entry with its line: `module ../physics/name`, `library name` (what a
+    #library links) and `extern symbol`."""
+    entries = {"module": {}, "library": {}, "extern": {}}
+    refusals = []
+    with open(path, encoding="utf-8") as file:
+        for number, line in enumerate(file, 1):
+            words = line.split("#", 1)[0].split()
+            if not words:
+                continue
+            if len(words) != 2 or words[0] not in entries:
+                refusals.append(f"{path}:{number}: a line is `module`, `library` or `extern` and one name")
+            elif words[0] == "module" and not _in_physics(words[1]):
+                refusals.append(f"{path}:{number}: {words[1]}: a module of the list is one file of {PHYSICS_ROOT}/")
+            else:
+                entries[words[0]][words[1]] = number
+    return entries, refusals
+
+
+def _in_physics(logical):
+    """Whether logical, as a path from the project, names a module straight under the physics folder."""
+    return os.path.normpath(logical) == logical and logical.startswith(PHYSICS_ROOT + "/") and logical.count("/") == 2
+
+
 def read_prelude(pomar):
     """The std modules pomar gives every file without an import, as the pinned pomar's loader names them."""
     with open(os.path.join(pomar, "src", "load.c"), encoding="utf-8") as file:
@@ -260,7 +295,56 @@ def check_allowed(modules, externs, list_name, std, prelude):
     return refusals
 
 
-def verdict(imported, importer, project, allowed):
+def check_physics(entries, list_name, project, allowed):
+    """The refusals of the physics modules the list admits: one that is missing, a symbolic link, importing
+    anything but a reviewed std module, declaring a foreign function or linking a library off the list, or
+    bringing in foreign code whole; a function or library on the list that no module of it uses."""
+    refusals = []
+    declared, linked = set(), set()
+    for module, number in entries["module"].items():
+        where = f"{list_name}:{number}"
+        files = [os.path.normpath(path) for path in module_files(os.path.join(project, module))]
+        if not files:
+            refusals.append(f"{where}: {module}: no such module")
+        for path in files:
+            if os.path.islink(path):
+                refusals.append(f"{path}: a symbolic link: the physics binding's files must be its own")
+                continue
+            try:
+                toks = read_tokens(path)
+            except Unreadable as error:
+                refusals.append(f"{path}: cannot read it: {error}")
+                continue
+            for imported, line in imports(toks):
+                if imported is None:
+                    refusals.append(f"{path}:{line}: import an unreadable path: write it as a plain string")
+                elif imported not in allowed:
+                    refusals.append(f"{path}:{line}: import \"{imported}\": a physics module may import only reviewed std modules")
+            for symbol, line in foreign_functions(toks):
+                declared.add(symbol)
+                if symbol is None:
+                    refusals.append(f"{path}:{line}: extern: a foreign function this check cannot name")
+                elif symbol not in entries["extern"]:
+                    refusals.append(f"{path}:{line}: extern {symbol}: not on {list_name}")
+            for at, (kind, value, line) in enumerate(toks):
+                if (kind, value) == ("directive", "#library"):
+                    following = toks[at + 1] if at + 1 < len(toks) else None
+                    name = following[1] if following is not None and following[0] == "string" else None
+                    linked.add(name)
+                    if name not in entries["library"]:
+                        refusals.append(f"{path}:{line}: #library {name or '(unreadable)'}: not on {list_name}")
+                elif kind == "directive" and value in FOREIGN_SOURCES:
+                    refusals.append(f"{path}:{line}: {value}: a physics module may not bring in foreign code")
+    for symbol, number in entries["extern"].items():
+        if symbol not in declared:
+            refusals.append(f"{list_name}:{number}: extern {symbol}: no module on the list declares it")
+    for name, number in entries["library"].items():
+        if name not in linked:
+            refusals.append(f"{list_name}:{number}: library {name}: no module on the list links it")
+    return refusals
+
+
+def verdict(imported, importer, project, allowed, physics):
     """Why the protected file importer may not import imported, or None when it may."""
     if imported is None:
         return "write it as a plain string, with no escape or ${...}, so this check can read it"
@@ -271,9 +355,12 @@ def verdict(imported, importer, project, allowed):
         logical = os.path.normpath(os.path.join(here, imported))
     else:
         logical = os.path.normpath(imported)
+    if logical in physics:
+        here = os.path.relpath(importer, project).split(os.sep, 1)[0]
+        return None if here in PHYSICS_IMPORTERS else f"only {', '.join(PHYSICS_IMPORTERS)}/ may import the physics binding"
     root = logical.split(os.sep, 1)[0]
     if root not in PROTECTED or logical == root:
-        return "a simulation module may import only std, sim/ and content/"
+        return "a simulation module may import only std, sim/, content/ and the listed physics binding"
     if not module_files(os.path.join(project, logical)):
         return f"{logical} is not a module of the project"
     return None
@@ -306,12 +393,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--pomar", required=True, help="the pinned pomar's folder, holding std/ and src/")
     parser.add_argument("--allow", required=True, help="the reviewed std modules and extern functions")
+    parser.add_argument("--physics", help="the physics binding the simulation may reach; none when it may reach none")
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
     allowed, externs = read_allowed(args.allow)
     std = os.path.join(args.pomar, "std")
     refusals = check_allowed(allowed, externs, args.allow, std, read_prelude(args.pomar))
+    physics = {}
+    if args.physics:
+        physics, why = read_physics(args.physics)
+        refusals += why
+        refusals += check_physics(physics, args.physics, args.project, allowed)
+        physics = physics["module"]
     files, links = protected_files(args.project)
     refusals += [f"{link}: a symbolic link: the simulation's files must be its own" for link in links]
     for path in files:
@@ -321,7 +415,7 @@ def main():
             refusals.append(f"{path}: cannot read it: {error}")
             continue
         for imported, line in imports(toks):
-            why = verdict(imported, path, args.project, allowed)
+            why = verdict(imported, path, args.project, allowed, physics)
             if why:
                 written = "an unreadable path" if imported is None else f'"{imported}"'
                 refusals.append(f"{path}:{line}: import {written}: {why}")

@@ -1,0 +1,3 @@
+// The simulation reaching the binding by the relative path, from the top of sim/ and from a folder of it.
+import "../../physics/body"
+import "sim/sub/reach"
