@@ -13,6 +13,7 @@
 // - the `B3_INLINE` math helpers (`b3MakeRot`, vector and quaternion functions) are not symbols: std/vecmath has them
 //
 // Calls that allocate are `#alloc`; every call is `#unsafe`. A safe layer over this is the wheel seam's, not this file's.
+import "std/math32"
 import "std/vecmath"
 
 #library("physics/lib/libbox3d.a")
@@ -271,10 +272,12 @@ pub let CYLINDER_MAX_SIDES: i32 = 32
 
 // A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
 // `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape). None for a height
-// or radius that is not positive, or sides outside 3 to 32, where Box3D would assert in a debug build and carry on
-// with a broken hull in a release build.
+// or radius that is not positive and finite, an offset that is not finite, or sides outside 3 to 32, where Box3D would
+// assert in a debug build and carry on with a broken hull in a release build.
 #alloc pub fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData {
-    if not (height > 0.0 and radius > 0.0 and sides >= CYLINDER_MIN_SIDES and sides <= CYLINDER_MAX_SIDES) {
+    let sized = (height > 0.0) and (radius > 0.0) and math32::is_finite(height) and math32::is_finite(radius)
+    let sided = (sides >= CYLINDER_MIN_SIDES) and (sides <= CYLINDER_MAX_SIDES)
+    if not (sized and sided and math32::is_finite(y_offset)) {
         return none
     }
     return #alloc #unsafe raw_create_cylinder(height, radius, y_offset, sides)

@@ -2,6 +2,7 @@
 // the mass Box3D derives, a setter from its getter and then from what the solver does with it. Headless, one small
 // world per test, no gravity unless the test is about it.
 // A module of its own beside binding_test, for the same reason: box3d is imported, never a test sibling of it.
+import "std/math32"
 import "std/vecmath"
 import "box3d"
 
@@ -94,9 +95,13 @@ fn same_frame(a: Transform, b: Transform) -> bool {
     for sides in [CYLINDER_MIN_SIDES - 1, CYLINDER_MAX_SIDES + 1, 0, -4] {
         assert((#alloc create_cylinder(1.0, 1.0, 0.0, sides)) == none, "a cylinder of ${sides} sides was made")
     }
-    for size in [f32(0.0), f32(-1.0)] {
+    // NaN fails `> 0` and infinity passes it; neither is a size.
+    for size in [f32(0.0), f32(-1.0), math32::NAN, math32::INF, math32::NEG_INF] {
         assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
         assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
+    }
+    for offset in [math32::NAN, math32::INF, math32::NEG_INF] {
+        assert((#alloc create_cylinder(1.0, 1.0, offset, 8)) == none, "a cylinder offset by ${offset} was made")
     }
 }
 
