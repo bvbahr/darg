@@ -3,57 +3,71 @@
 
 // The simulation: a Box3D world stepped at a fixed rate by commands alone. It never reads a device,
 // a window or the frame clock; time here is a count of steps, so the same commands always produce the
-// same world, on a screen or in a test. The course's scripted targets are part of it: each is moved
-// to its path's pose for the step count (target.goose), so they need no command at all.
+// same world, on a screen or in a test. It holds the course and the 4x4 driven on it. The course's
+// scripted targets are part of it: each is moved to its path's pose for the step count (target.goose),
+// so they need no command at all.
 
 namespace sim;
 
+import car;
 import command;
 import course;
 import course_world;
 import frame;
+import mass;
 import math;
 import physics;
 import pose;
+import rig;
 import target;
 import tuning;
+import vec;
 
 // Box3D's recommended solver sub-steps per step.
 let SUB_STEPS = 4;
 
 struct Sim {
-    tuning:   tuning::Tuning,
-    course:   const course::Course&,
-    world:    physics::World,
-    box:      physics::Body,
-    box_pose: pose::Pose,
-    tick:     i64,
+    tuning: tuning::Tuning,
+    course: const course::Course&,
+    world:  physics::World,
+    car:    car::Car,
+    start:  course::Start,
+    // The chassis's and each wheel's pose across the latest step, for drawing between steps.
+    chassis_pose: pose::Pose,
+    wheel_poses:  pose::Pose[rig::CORNERS],
+    tick:         i64,
     // The course's bodies: each element's, then one per target, in the course's order. The elements of
     // a paved region share its body (course_world::build).
     bodies: physics::Body[>..],
 }
 
-// A world holding the course `c`, which must outlive it, and the stand-in box.
-fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
+// A world holding the course `c`, which must outlive it, and a car of rig `r` with the chassis's boxes
+// `boxes`, at rest at the course's start `start`.
+fn create(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, boxes: const mass::Box[:], start: i64) -> Sim {
     let world = physics::create_world(world_def(t));
-    var bodies: physics::Body[>..] = [];
-    let err = course_world::build(world, c, bodies);
+    let at = c.starts[start];
+    let spawn = car::Spawn { position: spawn_position(at, r), rotation: course::rotation(at), hang: 0.0 };
+    var s = Sim {
+        tuning:       t,
+        course:       c,
+        world:        world,
+        car:          car::create(world, r, boxes, spawn),
+        start:        at,
+        chassis_pose: default<pose::Pose>(),
+        wheel_poses:  [default<pose::Pose>(); rig::CORNERS],
+        tick:         0,
+        bodies:       [],
+    };
+    let err = course_world::build(world, c, s.bodies);
     // course_load builds the same course into a world of its own before it hands it over.
     guard err.len == 0 else { abort(str("a checked course failed to build: ", err)); }
+    settle_poses(s);
+    return s;
+}
 
-    let box = physics::create_body(world, physics::BodyDef {
-        body_type: physics::DYNAMIC,
-        position:  t.box.spawn,
-        ..
-    });
-    physics::create_box_shape(box, physics::ShapeDef {
-        density:  t.box.density,
-        material: physics::SurfaceMaterial { friction: t.box.friction, .. },
-        ..
-    }, t.box.half_extents);
-
-    return Sim { tuning: t, course: c, world: world, box: box, box_pose: pose::at_rest(physics::transform(box)),
-                 tick: 0, bodies: bodies };
+// Where the vehicle frame's origin stands at rest at `start`, whose position is on the ground.
+fn spawn_position(start: course::Start, r: rig::Rig) -> float3 {
+    return start.position + frame::UP * r.standing_height;
 }
 
 // A surface's friction scales a tyre's only if the two are multiplied; Box3D's default, their
@@ -69,20 +83,44 @@ fn destroy(s: Sim&) {
     physics::destroy(s.world);
 }
 
-// Advances the world by one fixed step under `cmd`.
+// Advances the world by one fixed step under `cmd`. A reset puts the car back at its start before the
+// step, still and with no motion to draw between its old place and the new.
 fn step(s: Sim&, cmd: command::Command) {
     let seconds = 1.0 / s.tuning.step_hz;
     for i in s.course.targets.len {
         let pose = target::pose_at(s.course.targets[i].path, s.tick + 1, s.tuning.step_hz);
         physics::set_target_transform(target_body(s, i), pose, seconds, true);
     }
-    let throttle = clamp(cmd.throttle, -1.0, 1.0);
-    let steer = clamp(cmd.steer, -1.0, 1.0);
-    let force = (frame::FORWARD * throttle + frame::RIGHT * steer) * s.tuning.box.push_force;
-    physics::apply_force_to_center(s.box, force, true);
+    if cmd.reset {
+        car::place(s.car, spawn_position(s.start, s.car.rig), course::rotation(s.start));
+        settle_poses(s);
+    }
+    car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below));
     physics::step(s.world, seconds, SUB_STEPS);
-    pose::advance(s.box_pose, physics::transform(s.box));
+    pose::advance(s.chassis_pose, physics::transform(s.car.chassis));
+    for w, i in s.car.wheels { pose::advance(s.wheel_poses[i], physics::transform(w.body)); }
     s.tick++;
+}
+
+// What the car's driver does for `cmd` at forward speed `speed`: the commands, each held to its range,
+// with the brake driving backwards once the car is slower than `reverse_below` and the throttle is off,
+// as a game's single brake pedal does.
+fn controls(cmd: command::Command, speed: f32, reverse_below: f32) -> car::Controls {
+    let throttle = clamp(cmd.throttle, 0.0, 1.0);
+    let brake = clamp(cmd.brake, 0.0, 1.0);
+    let reversing = brake > 0.0 && throttle == 0.0 && speed < reverse_below;
+    return car::Controls {
+        throttle:  if reversing { -brake } else { throttle },
+        brake:     if reversing { 0.0 } else { brake },
+        handbrake: clamp(cmd.handbrake, 0.0, 1.0),
+        steer:     -clamp(cmd.steer, -1.0, 1.0), // the car's steer is towards its left
+    };
+}
+
+// Forgets the motion between steps: the chassis and the wheels are drawn where they are now.
+fn settle_poses(s: Sim&) {
+    s.chassis_pose = pose::at_rest(physics::transform(s.car.chassis));
+    for w, i in s.car.wheels { s.wheel_poses[i] = pose::at_rest(physics::transform(w.body)); }
 }
 
 // Simulated seconds so far: whole steps over the rate, so it never drifts.

@@ -292,7 +292,7 @@ fn the_classic_4x4_drives_as_in_skelly() {
     };
     harness::check("vehicle: the drive's couplings are skelly's", couplings_same && o == v.outputs.len);
 
-    let t, tuning_err = vehicle_tuning::read(SHIPPED_TUNING_PATH, s.skelly_commit);
+    let t, tuning_err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
     harness::check(str("vehicle: the shipped tuning loads for the shares: ", tuning_err), tuning_err.len == 0);
     let shares = vehicle::static_load_shares(v, vector(json::member(golden_root, "whole"), "centreOfMass"), t.min_load_share);
     var k = 0;
@@ -352,8 +352,6 @@ fn vector(n: json::Node?, key: const u8[:]) -> float3 {
 
 // --- the tuning ----------------------------------------------------------------------------------
 
-let SHIPPED_TUNING_PATH = "content/vehicle_tuning.json";
-
 // The commit the fixture's citations name.
 let FIXTURE_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -362,7 +360,7 @@ fn the_tuning_cites_skelly() {
     fn locate() { sources::locate(s); }
     var refusal: u8[>..] = [];
     exception::try<u8[]>(locate) { message => refusal.append(message); };
-    let _, shipped_err = vehicle_tuning::read(SHIPPED_TUNING_PATH, s.skelly_commit);
+    let _, shipped_err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
     harness::check("vehicle tuning: the shipped tuning loads, citing the pinned skelly commit",
                    refusal.len == 0 && shipped_err.len == 0);
 

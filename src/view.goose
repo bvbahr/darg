@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// What the player sees of the simulation: the course and its bodies, drawn through the follow camera
-// behind the box or through the free camera. It reads the simulation and never changes it. Moving
+// What the player sees of the simulation: the course and its bodies and the 4x4, drawn through the
+// follow camera behind the 4x4 or through the free camera. It reads the simulation and never changes it. Moving
 // bodies are drawn at their pose between the last two steps (pose.goose), so motion is smooth at any
 // frame rate. The course's static elements are drawn from their bodies' hulls and its paved regions
 // from the triangles their meshes collide with, merged into one mesh a material, and its markers into
@@ -10,40 +10,43 @@
 
 namespace view;
 
+import assembly;
 import camera;
 import course;
 import free_camera;
 import gfx;
+import glb;
 import look;
 import mesh;
 import paving;
 import physics;
 import pose;
 import render;
+import rig;
 import sim;
+import vehicle_draw;
 
-struct View {
-    look:     look::Look,
-    renderer: render::Renderer,
-    follow:   camera::Camera,
-    free:     free_camera::Camera,
-    // The stand-in box, then each of the course's targets, then the static meshes.
-    items: render::Item[>..],
+root struct View {
+    look:     look::Look          = default<look::Look>(),
+    renderer: render::Renderer    = default<render::Renderer>(),
+    follow:   camera::Camera      = default<camera::Camera>(),
+    free:     free_camera::Camera = default<free_camera::Camera>(),
+    library:  render::Mesh        = default<render::Mesh>(),          // the vehicle's; its parts' meshes are parts of it
+    // The vehicle's parts, then each of the course's targets, then the static meshes.
+    items:        render::Item[>..]       = [],
+    parts:        vehicle_draw::Part[>..] = [],
+    first_target: i64                     = 0,
 }
 
-// Where the targets' items start: the box is the first.
-let FIRST_TARGET = 1;
-
-fn create(l: look::Look, s: sim::Sim&) -> View {
-    var v = View {
-        look:     l,
-        renderer: render::create(l.light, l.grid),
-        follow:   camera::create(l.camera, s.box_pose.current),
-        free:     free_camera::create(l.free_camera, s.course),
-        items:    [],
-    };
+// Sets `v` up to show `s`, whose vehicle is assembled in `a` from `meshes`.
+fn create(v: View&, l: look::Look, s: sim::Sim&, a: assembly::Assembly&, meshes: glb::Meshes&) {
+    v.look = l;
+    v.renderer = render::create(l.light, l.grid);
+    v.follow = camera::create(l.camera, s.chassis_pose.current);
+    v.free = free_camera::create(l.free_camera, s.course);
     let c = s.course;
-    v.items.push(still(render::box_mesh(s.tuning.box.half_extents), l.box_color, false));
+    v.library = vehicle_draw::add(v.items, v.parts, meshes, a, s.car.rig);
+    v.first_target = v.items.len;
     for i in c.targets.len {
         var vertices: mesh::Vertex[>..] = [];
         let hull = physics::hull(physics::shapes(sim::target_body(s, i))[0]);
@@ -82,7 +85,6 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
         }
         v.items.push(still(render::upload(vertices), color, false));
     }
-    return v;
 }
 
 // An opaque item where its mesh's own frame puts it, in a colour picked as it shows on screen; the
@@ -92,25 +94,29 @@ fn still(m: render::Mesh, color: float3, gridded: bool) -> render::Item {
                           color: render::opaque(color), see_through: false, gridded: gridded };
 }
 
+// The vehicle's parts share the library's buffer, released once with it.
 fn release(v: View&) {
-    for item in v.items { render::release(item.mesh); }
+    for item in v.items[v.first_target..v.items.len] { render::release(item.mesh); }
+    render::release(v.library);
     render::release(v.renderer);
 }
 
 // Draws one frame `alpha` of the way from the simulation's last step to its current one, over the
 // frame's `seconds`: through the free camera moved by `cmd` when `inspecting`, else through the
-// follow camera. The follow camera keeps easing behind the box either way, so switching back finds
-// it in place.
+// follow camera. The follow camera keeps easing behind the vehicle either way, so switching back
+// finds it in place.
 fn draw(v: View&, s: sim::Sim&, alpha: f32, seconds: f32, inspecting: bool, cmd: free_camera::Command) {
-    let box = pose::between(s.box_pose, alpha);
-    v.items[0].model = render::model_matrix(box);
+    let chassis = pose::between(s.chassis_pose, alpha);
+    var wheels = [chassis; rig::CORNERS];
+    for i in rig::CORNERS { wheels[i] = pose::between(s.wheel_poses[i], alpha); }
+    vehicle_draw::place(v.items, v.parts, chassis, wheels);
     // The targets as drawn this frame, which the free camera rides with.
     var targets: physics::Transform[>..] = [];
     for i in s.course.targets.len {
         targets.push(sim::target_pose(s, i, alpha));
-        v.items[FIRST_TARGET + i].model = render::model_matrix(targets[i]);
+        v.items[v.first_target + i].model = render::model_matrix(targets[i]);
     }
-    camera::follow(v.follow, box, seconds);
+    camera::follow(v.follow, chassis, seconds);
     if inspecting {
         free_camera::advance(v.free, cmd, seconds, v.look.free_camera, s.course, targets);
         render::draw(v.renderer, v.items, free_camera::view_projection(v.free, v.look.free_camera, aspect()),

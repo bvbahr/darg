@@ -8,9 +8,9 @@ namespace steering_tests;
 
 import car;
 import frame;
-import carspec;
 import math;
 import physics;
+import rig;
 import tests.fixtures;
 import tests.harness;
 import tests.motion;
@@ -24,39 +24,40 @@ let CORNER_COMMAND: f32 = 0.5;
 let LIMIT_SPEED:    f32 = 12.0;
 
 fn run() {
-    let spec = fixtures::read_boxcar();
-    turns_at_a_standstill(spec);
-    turns_the_kinematic_corner(spec);
-    slides_at_the_limit(spec);
+    let r = fixtures::the_4x4();
+    turns_at_a_standstill(r);
+    turns_the_kinematic_corner(r);
+    slides_at_the_limit(r);
 }
 
 fn steer(amount: f32) -> car::Controls {
     return car::Controls { steer: amount, throttle: 0.0, brake: 0.0, handbrake: 0.0 };
 }
 
-fn turns_at_a_standstill(spec: carspec::Spec) {
-    var s = scenario::at_rest(spec, scenario::Config {});
+fn turns_at_a_standstill(r: rig::Rig) {
+    var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, steer(1.0), 1.0);
-    let target, _ = car::steering_angles(spec, 1.0);
+    let target, _ = rig::steering_angles(r, 1.0);
     harness::measure("W5.1 inner steering target in degrees", motion::degrees(target));
     let there = motion::at_time(trace, 0.5);
     harness::within("W5.1 inner steering angle after 0.5 s, error in degrees",
-                    abs(motion::degrees(there.wheels[car::FRONT_LEFT].steering_angle - target)), 0.0, 1.0);
+                    abs(motion::degrees(there.wheels[rig::FRONT_LEFT].steering_angle - target)), 0.0, 1.0);
     harness::within("W5.1 chassis displacement", length(trace[trace.len - 1].at.p - trace[0].at.p), 0.0, 0.02);
 }
 
 // A step that gives the front wheels the left one's angle, as parallel steering does.
 fn step_parallel(s: scenario::Scenario&, controls: car::Controls) {
     car::apply(s.car, controls);
-    let left, _ = car::steering_angles(s.car.spec, controls.steer);
-    wheel::apply(s.car.wheels[car::FRONT_RIGHT], car::wheel_command(s.car.spec, s.car.spec.front, controls, left));
+    let left, _ = rig::steering_angles(s.car.rig, controls.steer);
+    let shaft = car::shaft_speed(s.car);
+    wheel::apply(s.car.wheels[rig::FRONT_RIGHT], car::wheel_command(s.car, rig::FRONT_RIGHT, controls, left, shaft));
     physics::step(s.world, s.config.step, s.config.sub_steps);
     s.tick++;
 }
 
-fn corner_curvature(spec: carspec::Spec, parallel: bool) -> f32 {
-    var s = scenario::rolling(spec, scenario::Config {}, CORNER_SPEED);
+fn corner_curvature(r: rig::Rig, parallel: bool) -> f32 {
+    var s = scenario::rolling(r, scenario::Config {}, CORNER_SPEED);
     defer scenario::destroy(s);
     var trace: scenario::Sample[>..] = [];
     for _ in 300 {
@@ -71,19 +72,19 @@ fn corner_curvature(spec: carspec::Spec, parallel: bool) -> f32 {
     return motion::path_curvature(trace, 1.5, 4.0);
 }
 
-fn turns_the_kinematic_corner(spec: carspec::Spec) {
-    let predicted = theory::curvature(spec, theory::tan_steer(spec, CORNER_COMMAND));
+fn turns_the_kinematic_corner(r: rig::Rig) {
+    let predicted = theory::curvature(r, theory::tan_steer(r, CORNER_COMMAND));
     harness::measure("W5.2 predicted curvature", predicted);
-    harness::near("W5.2 curvature of the Ackermann corner", corner_curvature(spec, false), predicted, 0.08);
-    harness::measure("W5.2 control: curvature with parallel steering", corner_curvature(spec, true));
+    harness::near("W5.2 curvature of the Ackermann corner", corner_curvature(r, false), predicted, 0.08);
+    harness::measure("W5.2 control: curvature with parallel steering", corner_curvature(r, true));
 }
 
-fn slides_at_the_limit(spec: carspec::Spec) {
-    var s = scenario::rolling(spec, scenario::Config {}, LIMIT_SPEED);
+fn slides_at_the_limit(r: rig::Rig) {
+    var s = scenario::rolling(r, scenario::Config {}, LIMIT_SPEED);
     defer scenario::destroy(s);
     let g = s.config.gravity;
     let trace = scenario::run_held(s, steer(CORNER_COMMAND), 4.5);
-    let grip = spec.tyre.friction * g;
+    let grip = theory::tyre(r).friction * g;
     harness::within("W5.3 largest rear wheel steering angle in the slide, degrees", motion::rear_steering_error(trace), 0.0, 0.5);
     // What friction limits is the force across the way the car travels; braking along it must not pass for it.
     let accel = motion::mean_acceleration(trace, 1.0, 2.0);
@@ -93,14 +94,14 @@ fn slides_at_the_limit(spec: carspec::Spec) {
     harness::within("W5.3 acceleration across the travel, share of mu g", accel.across / grip, 0.6, 1.1);
     harness::check("W5.3 the car is slowing by less than it turns", abs(accel.along) < accel.across);
     let roll = motion::degrees(motion::mean(trace, 1.0, 2.0, motion::roll_of));
-    let predicted = motion::degrees(theory::roll(spec, accel.chassis_lateral));
+    let predicted = motion::degrees(theory::roll(r, accel.chassis_lateral, g));
     harness::measure("W5.3 roll, share of the quasi-static prediction", roll / predicted);
     harness::within("W5.3 roll in degrees, leaning outward", roll, predicted * 0.6, predicted * 1.6);
     var worst: f32 = 0.0;
     for sample in trace { worst = max(worst, abs(motion::degrees(motion::roll(sample.at)))); }
     harness::within("W5.3 largest roll in degrees", worst, 0.0, 20.0);
-    // The design had the car keep its speed within 4 m/s. At 12 m/s and half a command it slides to 28 degrees
-    // off its heading, and every tyre's friction then has a part against the way it moves: the speed is
-    // gone to 3 m/s by 3 s. The turn's window is therefore the second after the car has settled into it.
+    // The design had the car keep its speed within 4 m/s. At 12 m/s and half a command it slides well off
+    // its heading, and every tyre's friction then has a part against the way it moves, so the speed goes.
+    // The turn's window is therefore the second after the car has settled into it.
     harness::within("W5.3 finding: speed lost in 4.5 s of the limit turn", motion::ground_speed(trace[0]) - motion::ground_speed(trace[trace.len - 1]), 4.0, 11.0);
 }

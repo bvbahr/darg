@@ -2,22 +2,52 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The designer-facing numbers of the simulation (content/tuning.json), checked as content.goose
-// checks every document.
+// checks every document. What skelly says of the vehicle is read from skelly (vehicle.goose,
+// vehicle_tuning.goose); these are darg's own: how its joints hold, how its input feels, and where it
+// starts.
 
 namespace tuning;
 
 import content;
 import exception;
 import json;
+import wheel;
 
-struct Box { half_extents: float3, density: f32, friction: f32, spawn: float3, push_force: f32 }
+type Name = u8[..64];
 
-struct Input { stick_deadzone: f32 }
+// The steering joint's spring: how quickly and how hard it turns a wheel to the angle asked.
+struct Steering { hertz: f32, damping_ratio: f32, max_torque: f32 }
 
-struct Tuning { step_hz: i64, gravity: float3, box: Box, input: Input }
+struct Vehicle {
+    blueprint:        Name,  // a blueprint of skelly's registry
+    start:            Name,  // a start of the course
+    chassis_friction: f32,
+    tyre_sides:       i64,   // 0 for a sphere, else the sides of a cylinder hull (wheel::Tyre)
+    steering:         Steering,
+    hold:             wheel::Hold,
+    reverse_below:    f32,   // m/s: below this forward speed the brake pedal drives backwards
+}
+
+// How the devices become commands (bindings.goose). A keyboard key is all or nothing, so its steer
+// rises and returns at a rate, and less of the lock is reached the faster the car goes.
+struct Input {
+    stick_deadzone:   f32,
+    trigger_deadzone: f32,
+    steer_seconds:    f32,    // a held key turns from centre to full lock in this time
+    centre_seconds:   f32,    // a released key returns from full lock to centre in this time
+    half_lock_speed:  f32,    // m/s at which a held key reaches half the lock
+}
+
+struct Tuning { step_hz: i64, gravity: float3, vehicle: Vehicle, input: Input }
 
 // The fastest fixed step the simulation accepts: past it a frame could not hold a single step.
 let MAX_STEP_HZ = 1000;
+
+let KEYS = ["step_hz", "gravity", "vehicle", "input"];
+let VEHICLE_KEYS = ["blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below"];
+let STEERING_KEYS = ["hertz", "damping_ratio", "max_torque"];
+let HOLD_KEYS = ["hertz", "damping_ratio"];
+let INPUT_KEYS = ["stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed"];
 
 // Reads and validates the file at `path`. The error is empty on success.
 fn read(path: const u8[:]) -> Tuning, u8[] {
@@ -30,25 +60,65 @@ fn load(text: u8[:]) -> Tuning, u8[] {
 }
 
 fn parse(root: json::Node&) -> Tuning {
-    content::only_keys(root, "", ["step_hz", "gravity", "box", "input"]);
+    content::only_keys(root, "", KEYS);
     let step_hz = content::integer(root, "", "step_hz");
     if step_hz < 1 || step_hz > MAX_STEP_HZ {
         exception::throw(str("step_hz must be from 1 to ", MAX_STEP_HZ, ", got ", step_hz));
     }
-    let box .= content::object(root, "", "box");
-    content::only_keys(box, "box.", ["half_extents", "density", "friction", "spawn", "push_force"]);
-    let input .= content::object(root, "", "input");
-    content::only_keys(input, "input.", ["stick_deadzone"]);
     return Tuning {
         step_hz: step_hz,
         gravity: content::vector(root, "", "gravity"),
-        box: Box {
-            half_extents: content::positive_vector(box, "box.", "half_extents"),
-            density:      content::positive(box, "box.", "density"),
-            friction:     content::non_negative(box, "box.", "friction"),
-            spawn:        content::vector(box, "box.", "spawn"),
-            push_force:   content::non_negative(box, "box.", "push_force"),
-        },
-        input: Input { stick_deadzone: content::fraction(input, "input.", "stick_deadzone") },
+        vehicle: parse_vehicle(content::object(root, "", "vehicle"), "vehicle."),
+        input:   parse_input(content::object(root, "", "input"), "input."),
     };
+}
+
+fn parse_vehicle(v: json::Node&, scope: const u8[:]) -> Vehicle {
+    content::only_keys(v, scope, VEHICLE_KEYS);
+    let sides = content::integer(v, scope, "tyre_sides");
+    guard sides == 0 || (sides >= 3 && sides <= wheel::MAX_SIDES) else {
+        exception::throw(str(scope, "tyre_sides must be 0 for a sphere or from 3 to ", wheel::MAX_SIDES, ", got ", sides));
+    }
+    let steering .= content::object(v, scope, "steering");
+    let steering_scope = str(scope, "steering.");
+    content::only_keys(steering, steering_scope, STEERING_KEYS);
+    let hold .= content::object(v, scope, "hold");
+    let hold_scope = str(scope, "hold.");
+    content::only_keys(hold, hold_scope, HOLD_KEYS);
+    return Vehicle {
+        blueprint:        name(v, scope, "blueprint"),
+        start:            name(v, scope, "start"),
+        chassis_friction: content::non_negative(v, scope, "chassis_friction"),
+        tyre_sides:       sides,
+        steering: Steering {
+            hertz:         content::positive(steering, steering_scope, "hertz"),
+            damping_ratio: content::positive(steering, steering_scope, "damping_ratio"),
+            max_torque:    content::positive(steering, steering_scope, "max_torque"),
+        },
+        hold: wheel::Hold {
+            hertz:         content::positive(hold, hold_scope, "hertz"),
+            damping_ratio: content::positive(hold, hold_scope, "damping_ratio"),
+        },
+        reverse_below: content::positive(v, scope, "reverse_below"),
+    };
+}
+
+fn parse_input(i: json::Node&, scope: const u8[:]) -> Input {
+    content::only_keys(i, scope, INPUT_KEYS);
+    return Input {
+        stick_deadzone:   content::fraction(i, scope, "stick_deadzone"),
+        trigger_deadzone: content::fraction(i, scope, "trigger_deadzone"),
+        steer_seconds:    content::positive(i, scope, "steer_seconds"),
+        centre_seconds:   content::positive(i, scope, "centre_seconds"),
+        half_lock_speed:  content::positive(i, scope, "half_lock_speed"),
+    };
+}
+
+// A text of 1 to 64 characters.
+fn name(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> Name {
+    let text, ok = json::as_string(content::member(parent, scope, key));
+    guard ok && text.len > 0 && text.len <= 64 else { exception::throw(str(scope, key, " must be a text of 1 to 64 characters")); }
+    var kept: Name = "";
+    kept.append(text);
+    return kept;
 }

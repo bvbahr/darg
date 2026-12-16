@@ -6,11 +6,11 @@
 
 namespace motion;
 
-import car;
-import carspec;
 import frame;
+import mass;
 import math;
 import physics;
+import rig;
 import tests.scenario;
 import vec;
 
@@ -98,10 +98,35 @@ fn all_finite(trace: scenario::Sample[:]) -> bool {
     return true;
 }
 
-// The lowest the tub gets above the ground, its ends dipping as the car pitches.
-fn tub_clearance(spec: carspec::Spec, sample: scenario::Sample) -> f32 {
-    let c = spec.chassis;
-    return sample.at.p.y + c.tub_position.y - c.tub.y - c.tub.z * abs(sin(pitch(sample.at)));
+// Corner `n` (0 to 7) of box `b` of the chassis, in the world.
+fn box_corner(b: mass::Box, n: i64, at: physics::Transform) -> float3 {
+    let local = float3 { if n & 1 != 0 { b.max.x } else { b.min.x },
+                         if n & 2 != 0 { b.max.y } else { b.min.y },
+                         if n & 4 != 0 { b.max.z } else { b.min.z } };
+    return physics::transform_point(at, local);
+}
+
+// The lowest the chassis's boxes get above level ground at y = 0, as the car pitches and rolls.
+fn chassis_clearance(boxes: const mass::Box[:], sample: scenario::Sample) -> f32 {
+    var out: f32 = INF;
+    for b in boxes { for n in 8 { out = min(out, box_corner(b, n, sample.at).y); } }
+    return out;
+}
+
+// The furthest forward, along the world's z, the chassis's boxes reach.
+fn chassis_front(boxes: const mass::Box[:], sample: scenario::Sample) -> f32 {
+    var out: f32 = -INF;
+    for b in boxes { for n in 8 { out = max(out, box_corner(b, n, sample.at).z); } }
+    return out;
+}
+
+// The deepest a wheel's sphere of `radius` at `hub` (world) is inside any of the chassis's boxes:
+// positive when it overlaps one, which only the joint's filter keeps from being a contact.
+fn depth_in_chassis(boxes: const mass::Box[:], sample: scenario::Sample, hub: float3, radius: f32) -> f32 {
+    let local = physics::inv_transform_point(sample.at, hub);
+    var out: f32 = -INF;
+    for b in boxes { out = max(out, sphere_depth_in_box((b.min + b.max) * 0.5, (b.max - b.min) * 0.5, local, radius)); }
+    return out;
 }
 
 fn finite3(v: float3) -> bool {
@@ -188,8 +213,8 @@ fn sphere_depth_in_box(box_centre: float3, half: float3, point: float3, radius: 
 fn rear_steering_error(trace: scenario::Sample[:]) -> f32 {
     var worst: f32 = 0.0;
     for sample in trace {
-        worst = max(worst, abs(sample.wheels[car::REAR_LEFT].steering_angle));
-        worst = max(worst, abs(sample.wheels[car::REAR_RIGHT].steering_angle));
+        worst = max(worst, abs(sample.wheels[rig::REAR_LEFT].steering_angle));
+        worst = max(worst, abs(sample.wheels[rig::REAR_RIGHT].steering_angle));
     }
     return worst * 180.0 / PI;
 }

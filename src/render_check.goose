@@ -18,10 +18,12 @@ import exception;
 import free_camera;
 import glb;
 import look;
+import mass;
 import mat;
 import mesh;
 import orbit;
 import render;
+import rig;
 import showroom_view;
 import sim;
 import sources;
@@ -39,8 +41,8 @@ let COURSE = "content/course/course.json";
 let STAGE = "content/showroom.json";
 
 // The least share of the screen each view's subject must change from the background alone: half of what
-// it covers from where its camera starts, the game's box 0.014 and the showroom's vehicle 0.12.
-let BOX_SHARE = 0.007;
+// it covers from where its camera starts, the game's 4x4 0.074 and the showroom's vehicle 0.12.
+let CAR_SHARE = 0.037;
 let VEHICLE_SHARE = 0.06;
 
 // Two panes of half opacity over black, the red nearer: blended in linear light, the farther first, the
@@ -54,11 +56,11 @@ let FIELD_OF_VIEW: f32 = 45.0;
 fn main() {
     guard gfx::open_headless(WIDTH, HEIGHT) else { abort(str("gfx: ", gfx::error())); }
     defer gfx::close();
-    let failures = game_draws_its_box() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light();
+    let failures = game_draws_its_4x4() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light();
     guard failures == 0 else { abort(str("render-check: ", failures, " failed")); }
 }
 
-fn game_draws_its_box() -> i64 {
+fn game_draws_its_4x4() -> i64 {
     let t, tuning_err = tuning::read(TUNING);
     guard tuning_err.len == 0 else { abort(tuning_err); }
     let l, look_err = look::read(LOOK);
@@ -66,20 +68,29 @@ fn game_draws_its_box() -> i64 {
     var c = course::Course { .. };
     let course_err = course_load::read(COURSE, c);
     guard course_err.len == 0 else { abort(course_err); }
-    var world = sim::create(t, c);
+    let start = course::start_named(c, t.vehicle.start);
+    guard start != course::NO_START else { abort(str("tuning: vehicle.start names no start of ", COURSE)); }
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let r, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    guard refusal.len == 0 else { abort(refusal); }
+    var world = sim::create(t, c, r, boxes, start);
     defer sim::destroy(world);
-    var scene = view::create(l, world);
+    var scene = view::View { .. };
+    view::create(scene, l, world, a, meshes);
     defer view::release(scene);
 
     gfx::frame();
     view::draw(scene, world, 1.0, 0.0, false, free_camera::IDLE);
     let drawn = gfx::read_pixels(gfx::screen());
-    // The same frame without the box, which is the view's first item.
+    // The same frame without the vehicle, whose parts are the view's first items.
     gfx::frame();
-    render::draw(scene.renderer, scene.items[1..scene.items.len], view::follow_view_projection(scene),
+    render::draw(scene.renderer, scene.items[scene.first_target..scene.items.len], view::follow_view_projection(scene),
                  scene.follow.eye);
     let background = gfx::read_pixels(gfx::screen());
-    return over_background("the game draws its box", drawn, background, BOX_SHARE);
+    return over_background("the game draws its 4x4", drawn, background, CAR_SHARE);
 }
 
 fn showroom_draws_its_vehicle() -> i64 {

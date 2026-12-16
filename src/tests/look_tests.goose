@@ -38,17 +38,17 @@ fn run() {
             "camera.far");
     refuses(valid, "a camera key is unknown", "\"distance\": 6.0", "\"distance\": 6.0, \"zoom\": 2.0",
             "camera.zoom");
-    refuses(valid, "the box is a bare colour", "\"box\": {\n    \"color\": [0.9, 0.48, 0.16]\n  }",
-            "\"box\": [0.9, 0.48, 0.16]", "box must be an object");
+    refuses(valid, "the grid is a bare colour", "\"grid\": {\n    \"color\": [0.22, 0.25, 0.2],\n    \"spacing\": 1.0\n  }",
+            "\"grid\": [0.22, 0.25, 0.2]", "grid must be an object");
     refuses(valid, "the light comes from nowhere", "\"toward\": [-0.5, 1.0, -0.8]",
             "\"toward\": [0.0, 0.0, 0.0]", "light.toward");
-    refuses(valid, "a colour channel is past 1", "\"color\": [0.9, 0.48, 0.16]",
-            "\"color\": [1.5, 0.48, 0.16]", "box.color");
+    refuses(valid, "a colour channel is past 1", "\"color\": [0.22, 0.25, 0.2]",
+            "\"color\": [1.5, 0.25, 0.2]", "grid.color");
     refuses(valid, "a camera key is given twice", "\"distance\": 6.0", "\"distance\": 6.0, \"distance\": 0.0",
             "camera.distance is given 2 times");
     refuses(valid, "the far plane is beyond f32", "\"far\": 300.0", "\"far\": 1e39", "camera.far is out of range");
-    refuses(valid, "a colour channel is beyond f32", "\"color\": [0.9, 0.48, 0.16]",
-            "\"color\": [0.9, 1e39, 0.16]", "box.color is out of range");
+    refuses(valid, "a colour channel is beyond f32", "\"color\": [0.22, 0.25, 0.2]",
+            "\"color\": [0.22, 1e39, 0.2]", "grid.color is out of range");
     refuses(valid, "the document is not JSON", "{", "[", "look:");
     refuses(valid, "the free camera's speed step does not change it", "\"speed_step\": 2.0", "\"speed_step\": 1.0",
             "free_camera.speed_step must be above 1");

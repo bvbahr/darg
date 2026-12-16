@@ -6,11 +6,16 @@
 
 namespace fixtures;
 
-import carspec;
+import assembly;
 import course;
 import course_load;
+import exception;
+import glb;
+import mass;
 import os;
+import rig;
 import tuning;
+import vehicle;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
@@ -29,8 +34,6 @@ let TURNED_PATH = "src/tests/fixtures/paving/turned.json";
 let RING_PATH = "src/tests/fixtures/paving/ring.json";
 // A target run out and back along an L: a quarter turn at its corner and a half turn at either end.
 let TURNS_PATH = "src/tests/fixtures/turns/course.json";
-// The box car: a diagnostic car for the wheel-joint scenarios, deleted once the 4x4's spec replaces it.
-let BOXCAR_PATH = "src/tests/fixtures/boxcar.json";
 
 // The fixture course: a slab with a ramp on it, a marker, a start and a target.
 fn read_course(c: course::Course&) -> u8[] {
@@ -60,8 +63,27 @@ fn read_tuning() -> tuning::Tuning {
     return t;
 }
 
-fn read_boxcar() -> carspec::Spec {
-    let spec, err = carspec::read(BOXCAR_PATH);
-    guard err.len == 0 else { abort(err); }
-    return spec;
+// The 4x4 the wheel scenarios drive: skelly's, from the pinned sources and the stand-ins for its code
+// constants, with the tests' own tuning of darg's joints. It is read once; its chassis's boxes stay here.
+var four_by_four_vehicle = vehicle::Vehicle { .. };
+var four_by_four_assembly = assembly::Assembly { .. };
+var four_by_four_meshes = glb::Meshes { .. };
+var four_by_four_boxes: mass::Box[>..] = [];
+var four_by_four:       rig::Rig;
+var four_by_four_read = false;
+
+fn the_4x4() -> rig::Rig {
+    guard !four_by_four_read else { return four_by_four; }
+    let r, refusal = rig::read(four_by_four_vehicle, four_by_four_assembly, four_by_four_meshes, four_by_four_boxes,
+                               read_tuning().vehicle);
+    guard refusal.len == 0 else { abort(refusal); }
+    four_by_four = r;
+    four_by_four_read = true;
+    return four_by_four;
+}
+
+// The 4x4's chassis boxes, in its frame.
+fn chassis_boxes() -> const mass::Box[:] {
+    let _ = the_4x4();
+    return four_by_four_boxes;
 }

@@ -10,8 +10,9 @@
 
 namespace suspension;
 
-import carspec;
+import frame;
 import math;
+import rig;
 import vec;
 import wheel;
 
@@ -19,10 +20,9 @@ import wheel;
 struct Corner {
     spring:       wheel::Spring,
     sprung_mass:  f32, // the chassis mass the corner carries
+    stiffness:    f32, // N/m
     reduced_mass: f32, // of the joint along its axis, at the rest pose
 }
-
-struct Corners { front: Corner, rear: Corner }
 
 // The reduced mass of a wheel joint along up, between a chassis and a wheel: `1 / (invMassA + invMassB +
 // (rA x n) . invIA (rA x n) + (rB x n) . invIB (rB x n))`, as the solver's `b3PrepareWheelJoint` forms it,
@@ -33,36 +33,29 @@ fn reduced_mass(chassis_mass: f32, inertia: float3, wheel_mass: f32, anchor: flo
     return 1.0 / inverse;
 }
 
-fn corner(spec: carspec::Spec, axle: carspec::Axle, share: f32, gravity: f32) -> Corner {
-    let c = spec.chassis;
-    let omega = 2.0 * (PI as f32) * spec.ride.body_hertz;
-    let sprung = c.mass * share / 2.0;
+// Corner `i` of the rig under `gravity`. Every corner sags alike, as each spring's stiffness follows its
+// share of the chassis's weight, so the chassis stands at its loaded rest level.
+fn corner(r: rig::Rig, i: i64, gravity: f32) -> Corner {
+    let c = r.corners[i];
+    let omega = 2.0 * (PI as f32) * r.ride.hertz;
+    let sprung = r.chassis.mass * c.share;
     let stiffness = sprung * omega * omega;
-    // Under its share of the chassis, the spring is pressed by `rest`; the hub sits where the wheel
-    // touches the ground, so the spring-free hub is that far below.
+    // Under its share of the chassis, the spring is pressed by `rest`; the hub sits at its site there, so
+    // the spring-free hub is that far below.
     let rest = gravity / (omega * omega);
-    let anchor = float3 { spec.half_track, spec.tyre.radius - rest, axle.z };
-    let reduced = reduced_mass(c.mass, c.inertia, spec.tyre.mass, anchor - c.center);
+    let anchor = c.site - frame::UP * rest;
+    let reduced = reduced_mass(r.chassis.mass, r.chassis.inertia, c.tyre.mass, anchor - r.chassis.center);
     return Corner {
         spring: wheel::Spring {
             anchor:        anchor,
             rest_travel:   rest,
             hertz:         sqrt(stiffness / reduced) / (2.0 * (PI as f32)),
-            damping_ratio: spec.ride.damping_ratio * sqrt(sprung / reduced),
-            lower:         rest - spec.ride.droop,
-            upper:         rest + spec.ride.bump,
+            damping_ratio: r.ride.damping_ratio * sqrt(sprung / reduced),
+            lower:         rest - c.droop,
+            upper:         rest + c.bump,
         },
         sprung_mass:  sprung,
+        stiffness:    stiffness,
         reduced_mass: reduced,
-    };
-}
-
-// The corners of the left side; the right side is its mirror in x.
-fn derive(spec: carspec::Spec, gravity: f32) -> Corners {
-    let wheelbase = spec.front.z - spec.rear.z;
-    let front_share = (spec.chassis.center.z - spec.rear.z) / wheelbase;
-    return Corners {
-        front: corner(spec, spec.front, front_share, gravity),
-        rear:  corner(spec, spec.rear, 1.0 - front_share, gravity),
     };
 }

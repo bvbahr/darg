@@ -156,7 +156,7 @@ fn static_load_shares(v: Vehicle&, centre: float3, least: f32) -> f32[] {
     let lever_x = if spread.x > 0.0 { (centre.x - mean.x) / spread.x } else { 0.0 };
     let lever_z = if spread.z > 0.0 { (centre.z - mean.z) / spread.z } else { 0.0 };
     var shares: f32[>..] = [];
-    var total: f32 = 0.0;
+    var total:  f32      = 0.0;
     for w in v.wheels {
         let share = max(least, 1.0 / n + lever_x * (w.axle.x - mean.x) + lever_z * (w.axle.z - mean.z));
         shares.push(share);

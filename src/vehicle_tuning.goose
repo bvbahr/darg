@@ -24,6 +24,8 @@ struct VehicleTuning {
     min_load_share:     f32, // the least share of the weight the lever rule leaves a wheel
 }
 
+let PATH = "content/vehicle_tuning.json";
+
 let KEYS = ["steering_lock", "spring_hz", "damping_ratio", "parked_length", "drag_coefficient", "air_density",
             "rolling_resistance", "min_load_share"];
 

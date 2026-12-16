@@ -1,14 +1,20 @@
 {
   "step_hz": 60,
   "gravity": [0.0, -9.81, 0.0],
-  "box": {
-    "half_extents": [0.5, 0.5, 0.5],
-    "density": 200.0,
-    "friction": 0.6,
-    "spawn": [0.0, 0.6, 0.0],
-    "push_force": 4000.0
+  "vehicle": {
+    "blueprint": "classic_4x4",
+    "start": "start",
+    "chassis_friction": 0.5,
+    "tyre_sides": 0,
+    "steering": { "hertz": 10.0, "damping_ratio": 1.0, "max_torque": 1500.0 },
+    "hold": { "hertz": 60.0, "damping_ratio": 2.0 },
+    "reverse_below": 1.0
   },
   "input": {
-    "stick_deadzone": 0.15
+    "stick_deadzone": 0.15,
+    "trigger_deadzone": 0.05,
+    "steer_seconds": 0.5,
+    "centre_seconds": 0.25,
+    "half_lock_speed": 20.0
   }
 }
