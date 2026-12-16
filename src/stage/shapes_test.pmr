@@ -71,11 +71,11 @@ fn signed_volume(vertices: []f32) -> f32 {
             set edited.ground.tiles = tiles
             edited
         }
-        let mut arena     = #alloc mem::Arena.create(build_bytes(look), name = "meshes")
+        let mut arena     = #alloc mem::Arena.create(scene_bytes(look), name = "meshes")
         let mut allocator = mut arena.allocator()
         let vertices = Vertices.of(&mut allocator, look)
         assert((vertices.ground.len() + vertices.ground_alt.len()) == (tiles * tiles * 6 * render::VERTEX_FLOATS))
-        assert(arena.usage().peak <= build_bytes(look))
+        assert(arena.usage().peak <= scene_bytes(look))
     }
 }
 

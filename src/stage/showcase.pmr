@@ -1,0 +1,78 @@
+// The showcased vehicle on the stage: each primitive of each of its parts uploaded once, as a piece, and drawn at
+// every site that places the part, standing where the scene puts the vehicle.
+import "std/math32"
+import "std/vecmath"
+import "assets/vehicle_look"
+import "content/glb"
+import "content/scene"
+import "render/render"
+import "sim/pose"
+
+// One primitive of a part on the GPU, in its colour.
+own struct Piece {
+    mesh:   own render::Mesh,
+    colour: render::Colour,
+}
+
+// A piece where a site puts it.
+struct PieceAt {
+    piece:     int,             // index into Stage.pieces
+    transform: vecmath::Mat4,   // from the part's frame to the world
+}
+
+// The colour a primitive is drawn in. glTF's alpha counts only in its blended mode: an opaque material hides what
+// is behind it whatever its alpha says.
+fn colour_of(primitive: glb::Primitive) -> render::Colour {
+    let alpha = if primitive.blend then primitive.colour.w else 1.0
+    return render::Colour.linear(vecmath::Vec4.from_xyz(vecmath::xyz(primitive.colour), alpha))
+}
+
+// The transform from the vehicle's frame to the world that the showcase stands it at.
+fn standing(showcase: scene::Showcase) -> vecmath::Mat4 {
+    let at = pose::Pose(position = showcase.at, yaw = showcase.yaw_degrees * (math32::PI / 180.0))
+    return render::placing(at, vecmath::ONE3)
+}
+
+// The first piece of each part, in the order the pieces are uploaded: part by part, primitive by primitive. One
+// more than the parts, the last the count of all.
+fn firsts(allocator: *mut mem::Allocator, vehicle: *vehicle_look::VehicleLook) -> Array[int] {
+    let mut out  = Array[int].with_cap(mut allocator, vehicle.parts.len() + 1)
+    let mut next = 0
+    for model in vehicle.parts {
+        mut out.push(mut allocator, next)
+        set next += model.primitives.len()
+    }
+    mut out.push(mut allocator, next)
+    return out
+}
+
+// Every piece where a site puts it, with the vehicle standing at `standing`.
+fn pieces_at(allocator: *mut mem::Allocator, vehicle: *vehicle_look::VehicleLook, standing: vecmath::Mat4) -> Array[PieceAt] {
+    let first = firsts(mut allocator, vehicle)
+    let mut out = Array[PieceAt].with_cap(mut allocator, shown_count(vehicle))
+    for site in vehicle.sites {
+        let transform = standing * site.transform
+        for piece in first[site.part]..first[site.part + 1] {
+            mut out.push(mut allocator, PieceAt(piece = piece, transform = transform))
+        }
+    }
+    return out
+}
+
+// How many pieces the sites show.
+fn shown_count(vehicle: *vehicle_look::VehicleLook) -> int {
+    let mut count = 0
+    for site in vehicle.sites {
+        set count += vehicle.parts[site.part].primitives.len()
+    }
+    return count
+}
+
+// How many pieces the parts upload.
+fn piece_count(vehicle: *vehicle_look::VehicleLook) -> int {
+    let mut count = 0
+    for model in vehicle.parts {
+        set count += model.primitives.len()
+    }
+    return count
+}

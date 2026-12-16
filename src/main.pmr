@@ -10,6 +10,7 @@ import "std/os"
 import "std/time"
 import "vendor/gl"
 import "vendor/sdl3"
+import "assets/vehicle_look"
 import "content/controls"
 import "content/reader"
 import "content/scene"
@@ -24,7 +25,7 @@ import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // How the program runs, from the command line.
 struct Options {
@@ -50,7 +51,8 @@ struct Content {
 
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
 // content or the window are sized from what bounds it: the content from the longest documents it may read,
-// the meshes from the scene (play), a capture from the largest frame it takes.
+// the vehicle from what the shipped showcase was measured to take (nothing bounds a vehicle), the meshes and the stage from the scene and the vehicle (play), a
+// capture from the largest frame it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
@@ -66,21 +68,30 @@ struct Content {
     if let folder = options.capture {
         os::make_dir_all(folder) orelse return
     }
+    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_look::LOAD_BYTES, name = "vehicle")
+    let vehicle = {
+        let mut files = mut vehicle_arena.allocator()
+        let pack = vehicle_look::pack(&mut files) orelse return
+        vehicle_look::VehicleLook.load(&mut files, pack, content.scene.showcase.vehicle) orelse return
+    }
 
     let window = content.scene.window
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let played = #alloc play(&mut setup, &mut capture_arena, &view, content, bound, options)
+    let played = #alloc play(&mut setup, &mut capture_arena, &mut vehicle_arena, &view, content, &vehicle, bound, options)
     sdl3::close(own view)
     return played
 }
 
 // Opens the devices, the renderer and the stage in the window's context, runs the loop and closes them again.
+// The vehicle's files are freed once the stage has uploaded it.
 #alloc fn play(
     setup:         *mut mem::Allocator,
     capture_arena: *mut mem::Arena,
+    vehicle_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
     content:       Content,
+    vehicle:       *vehicle_look::VehicleLook,
     bound:         devices::Bound,
     options:       Options,
 ) -> Nothing | StartError {
@@ -89,13 +100,17 @@ struct Content {
         devices::close(own inputs)
         return err
     }
-    let mut mesh_arena = #alloc mem::Arena.create(stage::build_bytes(content.scene), name = "meshes")
-    let own shown      = {
+    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle), name = "stage")
+    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(content.scene, vehicle), name = "meshes")
+    let mut kept        = mut stage_arena.allocator()
+    let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
-        #alloc stage::Stage.build(&mut meshes, content.scene)
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, vehicle)
     }
+    let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &renderer, &shown, content, options)
+    mut vehicle_arena.free_all()
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, content, options)
     stage::close(own shown)
     render::close(own renderer)
     devices::close(own inputs)
@@ -108,8 +123,9 @@ struct Content {
     capture_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
     inputs:        *mut devices::Devices,
-    renderer:      *render::Renderer,
+    renderer:      *mut render::Renderer,
     shown:         *stage::Stage,
+    list:          *mut render::DrawList,
     content:       Content,
     options:       Options,
 ) -> Nothing | StartError {
@@ -133,7 +149,7 @@ struct Content {
         let at    = state.pose_at(alpha)
         let size  = sdl3::drawable_size(view)
         let frame = render::Frame(width = size.w, height = size.h)
-        shown.draw(renderer, frame, at) orelse return
+        #alloc shown.draw(mut renderer, frame, at, mut list) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()

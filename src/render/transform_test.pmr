@@ -20,6 +20,69 @@ fn test_the_mesh_forward_turns_with_the_simulated_heading() {
     }
 }
 
+// A mirror in x, the way a vehicle's far-side part is made from its near-side one.
+let MIRROR_X = vecmath::Vec3(-1.0, 1.0, 1.0)
+
+// `normal` taken through the columns of a normal matrix.
+fn turned(columns: [9]f32, normal: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(
+        (columns[0] * normal.x) + (columns[3] * normal.y) + (columns[6] * normal.z),
+        (columns[1] * normal.x) + (columns[4] * normal.y) + (columns[7] * normal.z),
+        (columns[2] * normal.x) + (columns[5] * normal.y) + (columns[8] * normal.z),
+    )
+}
+
+fn test_turning_and_moving_keep_the_winding() {
+    let at = pose::Pose(position = vecmath::Vec3(1.0, 2.0, 3.0), yaw = 2.5)
+    assert(winding(placing(at, vecmath::Vec3(1.0, 2.0, 3.0))) == Winding.CounterClockwise)
+}
+
+// One mirror turns the winding over; a second turns it back, as a half turn would.
+fn test_a_mirror_turns_the_winding_over() {
+    let mirror = vecmath::Mat4.scaling(MIRROR_X)
+    assert(winding(mirror) == Winding.Clockwise)
+    assert(winding(vecmath::Mat4.translation(vecmath::Vec3(5.0, 0.0, 0.0)) * mirror) == Winding.Clockwise)
+    assert(winding(mirror * vecmath::Mat4.scaling(vecmath::Vec3(1.0, 1.0, -1.0))) == Winding.CounterClockwise)
+}
+
+// What winding() says is what the screen shows: a triangle wound counterclockwise seen from outside, mirrored and
+// seen from the side it then faces, runs clockwise on the screen.
+fn test_a_mirrored_triangle_runs_clockwise_on_the_screen() {
+    let corners = [vecmath::Vec3(0.5, 0.0, 0.0), vecmath::Vec3(0.5, 1.0, 0.0), vecmath::Vec3(0.5, 0.0, 1.0)]   // faces +x
+    let lens    = Lens(fov = 1.0, near = 0.1, far = 100.0)
+    for mirrored in [false, true] {
+        let transform = if mirrored then vecmath::Mat4.scaling(MIRROR_X) else vecmath::Mat4.identity()
+        let facing    = vecmath::normalize(turned(normal_matrix(transform), vecmath::AXIS_X))
+        let camera    = Camera.looking(facing * 10.0, vecmath::ZERO3, lens, 1.0)
+        let screen    = [
+            vecmath::project(camera.view_projection, vecmath::transform_point(transform, corners[0])),
+            vecmath::project(camera.view_projection, vecmath::transform_point(transform, corners[1])),
+            vecmath::project(camera.view_projection, vecmath::transform_point(transform, corners[2])),
+        ]
+        let area = ((screen[1].x - screen[0].x) * (screen[2].y - screen[0].y)) - ((screen[2].x - screen[0].x) * (screen[1].y - screen[0].y))
+        let runs = if area > 0.0 then Winding.CounterClockwise else Winding.Clockwise
+        assert(runs == winding(transform))
+    }
+}
+
+// A face on the +x side of a mesh faces -x once mirrored: its normal turns outward with it.
+fn test_a_mirrored_normal_points_out_of_the_mirrored_face() {
+    let normal = turned(normal_matrix(vecmath::Mat4.scaling(MIRROR_X)), vecmath::AXIS_X)
+    assert(near(normal, vecmath::Vec3(-1.0, 0.0, 0.0)))
+    let along = turned(normal_matrix(vecmath::Mat4.scaling(MIRROR_X)), vecmath::AXIS_Z)
+    assert(near(along, vecmath::AXIS_Z))
+}
+
+// Stretched, a slope tilts: its normal must stay square to the stretched face, which the transform itself would
+// not keep.
+fn test_normals_stay_square_to_faces_through_an_uneven_scale() {
+    let transform = vecmath::Mat4.rotation_y(0.6) * vecmath::Mat4.scaling(vecmath::Vec3(1.0, 3.0, 0.5))
+    let along     = vecmath::transform_direction(transform, vecmath::Vec3(1.0, -1.0, 0.0))   // in the face
+    let normal    = turned(normal_matrix(transform), vecmath::normalize(vecmath::Vec3(1.0, 1.0, 0.0)))
+    assert(abs(vecmath::dot(along, normal)) < 0.0001)
+    assert(abs(vecmath::dot(vecmath::transform_direction(transform, vecmath::AXIS_Z), normal)) < 0.0001)
+}
+
 fn test_size_scales_the_mesh_before_it_turns() {
     let at     = pose::Pose(position = vecmath::ZERO3, yaw = math32::PI / 2.0)
     let length = vecmath::transform_direction(placing(at, vecmath::Vec3(1.0, 1.0, 4.0)), frame::AXIS_FORWARD)

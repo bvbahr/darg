@@ -1,0 +1,133 @@
+import "std/vecmath"
+import "content/sidecar"
+
+fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.0001
+}
+
+fn unit_box(allocator: *mut mem::Allocator, middle: vecmath::Vec3) -> Array[sidecar::Box] {
+    let mut boxes = Array[sidecar::Box].with_cap(mut allocator, 1)
+    mut boxes.push(mut allocator, sidecar::Box(min = middle - vecmath::Vec3(0.5, 0.5, 0.5), max = middle + vecmath::Vec3(0.5, 0.5, 0.5)))
+    return boxes
+}
+
+fn body_of(mass_kg: f32, centre: vecmath::Vec3, boxes: Array[sidecar::Box]) -> sidecar::Body {
+    return sidecar::Body(node = "body:compound", mass_kg = mass_kg, centre_of_mass = centre, boxes = boxes)
+}
+
+#alloc fn test_a_cube_has_the_inertia_of_a_cuboid_about_its_centre() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let body  = body_of(12.0, vecmath::ZERO3, unit_box(&mut allocator, vecmath::ZERO3))
+    let piece = mass::Piece.place(&mut allocator, body, vecmath::ZERO3, mass::Turn.None)
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 1)
+    mut pieces.push(&mut allocator, piece)
+    let rigid = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    // m / 12 * (1 + 1) = 2 about every axis
+    assert(near(rigid.mass_kg, 12.0) and near(rigid.inertia.x, 2.0) and near(rigid.inertia.y, 2.0) and near(rigid.inertia.z, 2.0))
+    assert(near(rigid.centre.x, 0.0) and rigid.boxes.len() == 1)
+}
+
+#alloc fn test_two_cubes_add_the_parallel_axis_term_about_the_mean_of_their_centres() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let left  = body_of(12.0, vecmath::ZERO3, unit_box(&mut allocator, vecmath::ZERO3))
+    let right = body_of(12.0, vecmath::ZERO3, unit_box(&mut allocator, vecmath::ZERO3))
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 2)
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, left, vecmath::Vec3(-1.0, 0.0, 0.0), mass::Turn.None))
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, right, vecmath::Vec3(1.0, 0.0, 0.0), mass::Turn.None))
+    let rigid = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    // about x: 2 + 2; about y and z: 2 + 2 + 12 * 1 each
+    assert(near(rigid.mass_kg, 24.0) and near(rigid.centre.x, 0.0))
+    assert(near(rigid.inertia.x, 4.0) and near(rigid.inertia.y, 28.0) and near(rigid.inertia.z, 28.0))
+    assert(rigid.boxes.len() == 2)
+}
+
+#alloc fn test_the_centre_is_the_mean_of_the_exported_centres_and_not_of_the_boxes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    // the part's exported centre is at x = 1 though its only box is at the origin
+    let heavy = body_of(30.0, vecmath::Vec3(1.0, 0.0, 0.0), unit_box(&mut allocator, vecmath::ZERO3))
+    let light = body_of(10.0, vecmath::Vec3(-1.0, 0.0, 0.0), unit_box(&mut allocator, vecmath::ZERO3))
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 2)
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, heavy, vecmath::ZERO3, mass::Turn.None))
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, light, vecmath::ZERO3, mass::Turn.None))
+    let rigid = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    assert(near(rigid.centre.x, 0.5))
+}
+
+#alloc fn test_a_part_spreads_its_mass_over_its_boxes_by_volume() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    // a cube and a box of eight times the volume: the larger carries 8/9 of 9 kg
+    let mut boxes = Array[sidecar::Box].with_cap(&mut allocator, 2)
+    mut boxes.push(&mut allocator, sidecar::Box(min = vecmath::Vec3(-0.5, -0.5, -0.5), max = vecmath::Vec3(0.5, 0.5, 0.5)))
+    mut boxes.push(&mut allocator, sidecar::Box(min = vecmath::Vec3(2.0, -1.0, -1.0), max = vecmath::Vec3(4.0, 1.0, 1.0)))
+    let body = body_of(9.0, vecmath::ZERO3, boxes)
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 1)
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, body, vecmath::ZERO3, mass::Turn.None))
+    let rigid = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    // about x: 1 kg cube 2 / 12 * 1 + 1 * 0 ; 8 kg box 8 / 12 * (4 + 4) + 8 * 9 (its middle is 3 along x: not an x offset, so 0)
+    // the x axis passes through both middles' y and z (all zero), so only the cuboid terms count
+    assert(near(rigid.inertia.x, (1.0 / 12.0 * 2.0) + (8.0 / 12.0 * 8.0)))
+    // about y: cube 1 / 12 * 2 ; box 8 / 12 * (4 + 4) + 8 * 9 (z offset 0, x offset 3)
+    assert(near(rigid.inertia.y, (1.0 / 12.0 * 2.0) + (8.0 / 12.0 * 8.0) + (8.0 * 9.0)))
+}
+
+#alloc fn test_a_part_with_no_volume_is_a_point_mass() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut boxes     = Array[sidecar::Box].with_cap(&mut allocator, 1)
+    mut boxes.push(&mut allocator, sidecar::Box(min = vecmath::Vec3(1.0, 0.0, 0.0), max = vecmath::Vec3(1.0, 1.0, 1.0)))
+    let body = body_of(5.0, vecmath::Vec3(2.0, 0.0, 0.0), boxes)
+    let mut pieces = Array[mass::Piece].with_cap(&mut allocator, 2)
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, body, vecmath::ZERO3, mass::Turn.None))
+    let other = body_of(5.0, vecmath::Vec3(-2.0, 0.0, 0.0), unit_box(&mut allocator, vecmath::Vec3(-2.0, 0.0, 0.0)))
+    mut pieces.push(&mut allocator, mass::Piece.place(&mut allocator, other, vecmath::ZERO3, mass::Turn.None))
+    let rigid = mass::Rigid.of(&mut allocator, pieces) orelse err { panic("${err}") }
+    assert(near(rigid.centre.x, 0.0))
+    // the point mass at x = 2 adds 5 * 4 about y; the cube at -2 adds 5 / 12 * 2 + 5 * 4
+    assert(near(rigid.inertia.y, 5.0 * 4.0 + (5.0 / 12.0 * 2.0) + (5.0 * 4.0)))
+}
+
+#alloc fn test_a_body_with_no_mass_has_no_centre() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let pieces = Array[mass::Piece].with_cap(&mut allocator, 0)
+    if let _ = mass::Rigid.of(&mut allocator, pieces) {
+        panic("a body of nothing has mass")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "a body of 0 massive parts has no centre of mass")
+    }
+}
+
+#alloc fn test_a_mirrored_part_is_reflected_across_x_and_keeps_its_boxes_ordered() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut boxes     = Array[sidecar::Box].with_cap(&mut allocator, 1)
+    mut boxes.push(&mut allocator, sidecar::Box(min = vecmath::Vec3(0.5, 0.0, 0.0), max = vecmath::Vec3(1.5, 1.0, 2.0)))
+    let body  = body_of(4.0, vecmath::Vec3(1.0, 0.5, 1.0), boxes)
+    let piece = mass::Piece.place(&mut allocator, body, vecmath::Vec3(10.0, 0.0, 0.0), mass::Turn.Mirrored)
+    // the site's x less the model's x, as skelly's `place`
+    assert(near(piece.centre.x, 9.0) and near(piece.centre.y, 0.5) and near(piece.centre.z, 1.0))
+    assert(near(piece.boxes[0].min.x, 8.5) and near(piece.boxes[0].max.x, 9.5))
+    assert(near(piece.boxes[0].min.z, 0.0) and near(piece.boxes[0].max.z, 2.0))
+}
+
+#alloc fn test_a_half_turn_about_up_reflects_x_and_z() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut boxes     = Array[sidecar::Box].with_cap(&mut allocator, 1)
+    mut boxes.push(&mut allocator, sidecar::Box(min = vecmath::Vec3(0.5, 0.0, 1.0), max = vecmath::Vec3(1.5, 1.0, 3.0)))
+    let body  = body_of(4.0, vecmath::Vec3(1.0, 0.5, 2.0), boxes)
+    let piece = mass::Piece.place(&mut allocator, body, vecmath::Vec3(0.0, 0.0, 0.0), mass::Turn.HalfTurn)
+    assert(near(piece.centre.x, -1.0) and near(piece.centre.y, 0.5) and near(piece.centre.z, -2.0))
+    assert(near(piece.boxes[0].min.x, -1.5) and near(piece.boxes[0].max.x, -0.5))
+    assert(near(piece.boxes[0].min.z, -3.0) and near(piece.boxes[0].max.z, -1.0))
+}
+
+#alloc fn test_a_wheel_is_a_solid_disc_about_its_axle() {
+    let spin = mass::disc_inertia(26.6, 0.375, 0.1875)
+    // m r^2 / 2 about the axle, m (3 r^2 + w^2) / 12 across it
+    assert(near(spin.x, 1.8703) and near(spin.y, 1.01309) and near(spin.z, 1.01309))
+}

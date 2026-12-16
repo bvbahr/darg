@@ -1,0 +1,60 @@
+import "std/vecmath"
+
+// The frame part of the contract: what one frame draws, each mesh at a transform in a colour. The renderer draws
+// the opaque ones first, in the order they were added, then the translucent ones from the farthest to the
+// nearest, each blended over what is behind it; a translucent draw hides nothing behind it from the depth test,
+// so its order is what makes it look right.
+pub struct DrawList {
+    draws: Array[Draw],
+}
+
+struct Draw {
+    mesh:      *Mesh,
+    transform: vecmath::Mat4,
+    colour:    Colour,
+    added:     int,   // its place in the order of adding
+    depth:     f32,   // how far ahead of the camera its centre lies, set when the list is ordered
+}
+
+// The bytes DrawList.with_cap takes for `most` draws.
+pub fn list_bytes(most: int) -> int {
+    return (most * #sizeof(Draw)) + ALIGN_MOST
+}
+
+// An empty list with room for `most` draws.
+// cost: list_bytes(most) in allocator
+pub fn DrawList.with_cap(allocator: *mut mem::Allocator, most: int) -> DrawList {
+    return DrawList(draws = Array[Draw].with_cap(mut allocator, most))
+}
+
+// Empties the list for the next frame, keeping its room.
+pub fn clear(list: *mut DrawList) {
+    mut list.draws.clear()
+}
+
+// Adds the draw of `mesh` at `transform` (from the mesh's space to the world) in `colour`. The mesh must outlive
+// the list's use.
+// panics: the list has no room left
+pub fn add(list: *mut DrawList, mesh: *Mesh, transform: vecmath::Mat4, colour: Colour) {
+    let draw = Draw(mesh = mesh, transform = transform, colour = colour, added = list.draws.len(), depth = 0.0)
+    assert(mut list.draws.try_push(draw), "a draw list takes no more than it was made with room for")
+}
+
+// Puts the draws in the order they are drawn under `camera`: the opaque ones as added, then the translucent ones
+// from the farthest to the nearest.
+fn order(list: *mut DrawList, camera: Camera) {
+    for mut draw in &mut list.draws {
+        // a perspective projection's w is the distance ahead of the camera, and keeps its order behind it too
+        let centre     = vecmath::transform_point(draw.transform, draw.mesh.centre)
+        set draw.depth = vecmath::transform(camera.view_projection, vecmath::Vec4.from_xyz(centre, 1.0)).w
+    }
+    mut list.draws.sort_by({ a, b => before(a, b) })
+}
+
+// Whether `a` is drawn before `b`.
+fn before(a: Draw, b: Draw) -> bool {
+    let a_translucent = a.colour.translucent()
+    if a_translucent != b.colour.translucent() then return b.colour.translucent()
+    if a_translucent and (a.depth != b.depth) then return a.depth > b.depth
+    return a.added < b.added
+}
