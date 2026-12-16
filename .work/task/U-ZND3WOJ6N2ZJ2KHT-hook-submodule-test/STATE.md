@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - BR
@@ -43,9 +43,9 @@ Finalize: harvest, close.
 - `mise-tasks/pins`, `pins-test` and `hook-test` pass with GIT_DIR and GIT_INDEX_FILE exported, as `git rebase --exec` does.
 
 ## Harvest
-- [ ] learning: `git rebase --exec` exports GIT_DIR, which made `pins` read the surrounding repository for the submodule and `pins-test` commit its stand-in sources onto the real branch; that is the rebase failure's cause. The pins checks now drop the variables that name a repository (L-LFM3TBTZALMDLX5Z holds the hook's side).
-- [ ] learning: the unfixed pins-test run with GIT_DIR exported ran `git init` and commits against the shared repository, the likely cause of the 19:20 core.bare=true; after the fix the same run with GIT_DIR and GIT_INDEX_FILE exported leaves core.bare false.
-- [ ] process: running a git-heavy test with GIT_DIR exported against the real checkout commits into it; try such a run in a throwaway clone.
+- [x] learning (into L-LFM3TBTZALMDLX5Z): `git rebase --exec` exports GIT_DIR, which made `pins` read the surrounding repository for the submodule and `pins-test` commit its stand-in sources onto the real branch; that is the rebase failure's cause. The pins checks now drop the variables that name a repository (L-LFM3TBTZALMDLX5Z holds the hook's side).
+- [x] learning (into L-LFM3TBTZALMDLX5Z): the unfixed pins-test run with GIT_DIR exported ran `git init` and commits against the shared repository, the likely cause of the 19:20 core.bare=true; after the fix the same run with GIT_DIR and GIT_INDEX_FILE exported leaves core.bare false.
+- [x] process (into L-LFM3TBTZALMDLX5Z): running a git-heavy test with GIT_DIR exported against the real checkout commits into it; try such a run in a throwaway clone.
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
      - [ ] learning: …   → record learning
@@ -56,3 +56,4 @@ Finalize: harvest, close.
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 phase execute → finalize
