@@ -1,0 +1,119 @@
+// How the world looks: the window, the camera, the light, and the colours and sizes of what is drawn, loaded from
+// content/scene.json. Colours are sRGB from 0 to 1, as a colour picker gives them; lengths are metres in the frame
+// of sim/frame.
+import "std/vecmath"
+import "content/reader"
+
+pub struct Window {
+    pub width:  int,   // pixels, at open; the window may then be resized
+    pub height: int,
+}
+
+// A camera that keeps a fixed offset from the stand-in and looks at it.
+pub struct Camera {
+    pub offset:      vecmath::Vec3,   // from the stand-in to the eye, in the world's axes
+    pub fov_degrees: f32,             // vertical field of view
+    pub near:        f32,
+    pub far:         f32,
+}
+
+// One directional light and the share of light that reaches faces turned away from it.
+pub struct Light {
+    pub towards: vecmath::Vec3,   // the direction to the light, any length
+    pub ambient: f32,
+}
+
+pub struct StandIn {
+    pub size:   vecmath::Vec3,   // width (x), height (y) and length (z) of its box
+    pub nose:   f32,             // the height of its front as a share of its height, so its heading shows
+    pub albedo: vecmath::Vec3,
+}
+
+// A checkered ground of square tiles, centred on the origin at height 0.
+pub struct Ground {
+    pub tiles:      int,   // along each side
+    pub tile_size:  f32,
+    pub albedo:     vecmath::Vec3,
+    pub albedo_alt: vecmath::Vec3,
+}
+
+pub struct Scene {
+    pub window:   Window,
+    pub camera:   Camera,
+    pub light:    Light,
+    pub sky:      vecmath::Vec3,
+    pub stand_in: StandIn,
+    pub ground:   Ground,
+}
+
+pub let DOCUMENT = "scene"
+
+// Reads the text of a scene file whole, or says which key is wrong.
+pub fn Scene.parse(allocator: *mut mem::Allocator, text: Str) -> Scene | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let scene = Scene(
+        window   = Window.read(&mut root, mut allocator) orelse return,
+        camera   = Camera.read(&mut root, mut allocator) orelse return,
+        light    = Light.read(&mut root, mut allocator) orelse return,
+        sky      = mut root.vec3("sky", 0.0, 1.0) orelse return,
+        stand_in = StandIn.read(&mut root, mut allocator) orelse return,
+        ground   = Ground.read(&mut root, mut allocator) orelse return,
+    )
+    root.finish() orelse return
+    return scene
+}
+
+fn Window.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Window | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "window") orelse return
+    let window = Window(
+        width  = mut section.integer("width", 64, 16384) orelse return,
+        height = mut section.integer("height", 64, 16384) orelse return,
+    )
+    section.finish() orelse return
+    return window
+}
+
+fn Camera.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Camera | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "camera") orelse return
+    let camera = Camera(
+        offset      = mut section.vec3("offset", -1000.0, 1000.0) orelse return,
+        fov_degrees = mut section.float("fov_degrees", 10.0, 120.0) orelse return,
+        near        = mut section.float("near", 0.01, 10.0) orelse return,
+        far         = mut section.float("far", 10.0, 100000.0) orelse return,
+    )
+    section.finish() orelse return
+    return camera
+}
+
+fn Light.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Light | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "light") orelse return
+    let light = Light(
+        towards = mut section.vec3("towards", -1.0, 1.0) orelse return,
+        ambient = mut section.float("ambient", 0.0, 1.0) orelse return,
+    )
+    section.finish() orelse return
+    return light
+}
+
+fn StandIn.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> StandIn | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "stand_in") orelse return
+    let stand_in = StandIn(
+        size   = mut section.vec3("size", 0.01, 100.0) orelse return,
+        nose   = mut section.float("nose", 0.05, 1.0) orelse return,
+        albedo = mut section.vec3("albedo", 0.0, 1.0) orelse return,
+    )
+    section.finish() orelse return
+    return stand_in
+}
+
+fn Ground.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Ground | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "ground") orelse return
+    let ground = Ground(
+        tiles      = mut section.integer("tiles", 1, 1000) orelse return,
+        tile_size  = mut section.float("tile_size", 0.1, 1000.0) orelse return,
+        albedo     = mut section.vec3("albedo", 0.0, 1.0) orelse return,
+        albedo_alt = mut section.vec3("albedo_alt", 0.0, 1.0) orelse return,
+    )
+    section.finish() orelse return
+    return ground
+}

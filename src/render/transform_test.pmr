@@ -1,0 +1,27 @@
+import "std/math32"
+import "std/vecmath"
+import "sim/frame"
+
+fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return vecmath::length(a - b) < 0.0001
+}
+
+fn test_the_mesh_origin_lands_on_the_pose() {
+    let at = pose::Pose(position = vecmath::Vec3(1.0, 2.0, 3.0), yaw = 0.7)
+    assert(near(vecmath::transform_point(placing(at, vecmath::ONE3), vecmath::ZERO3), at.position))
+}
+
+// The drawn heading and the simulated heading are one, so the box points where the simulation drives it.
+fn test_the_mesh_forward_turns_with_the_simulated_heading() {
+    for yaw in [0.0, 0.4, math32::PI / 2.0, -2.0] {
+        let at      = pose::Pose(position = vecmath::ZERO3, yaw = yaw)
+        let forward = vecmath::transform_direction(placing(at, vecmath::ONE3), frame::AXIS_FORWARD)
+        assert(near(forward, frame::heading(yaw)))
+    }
+}
+
+fn test_size_scales_the_mesh_before_it_turns() {
+    let at     = pose::Pose(position = vecmath::ZERO3, yaw = math32::PI / 2.0)
+    let length = vecmath::transform_direction(placing(at, vecmath::Vec3(1.0, 1.0, 4.0)), frame::AXIS_FORWARD)
+    assert(near(length, frame::heading(at.yaw) * 4.0))
+}

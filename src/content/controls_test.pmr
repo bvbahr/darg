@@ -1,0 +1,64 @@
+// A complete controls document with every key, for the tests of every module that runs on controls.
+pub let VALID = """
+{
+  "keys": {
+    "forward": ["W", "Up"],
+    "back": ["S"],
+    "left": ["A"],
+    "right": ["D"],
+    "quit": []
+  },
+  "gamepad": {
+    "steer": "leftx",
+    "accelerate": "righttrigger",
+    "brake": "lefttrigger"
+  }
+}
+"""
+
+// The VALID fixture, loaded.
+pub fn Controls.valid(arena: *mut mem::Arena) -> Controls {
+    let mut allocator = mut arena.allocator()
+    return Controls.parse(&mut allocator, VALID) orelse err { panic("the valid fixture does not load: ", err) }
+}
+
+// The refusal that VALID with `from` replaced by `to` draws.
+fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
+    let mut allocator = mut arena.allocator()
+    let text = VALID.replace(&mut allocator, from, to)
+    if let _ = Controls.parse(&mut allocator, text) {
+        panic("the edited document loads: ", to)
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_valid_document_loads() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let controls = Controls.valid(&mut arena)
+    assert(controls.keys.forward.len() == 2)
+    assert(controls.keys.forward[1] == "Up")
+    assert(controls.keys.quit.len() == 0)
+    assert(controls.gamepad.accelerate == "righttrigger")
+}
+
+#alloc fn test_a_key_list_that_is_not_strings_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "[\"S\"]", "[\"S\", 4]")
+    assert(message == "controls: keys.back must be an array of strings")
+}
+
+#alloc fn test_a_single_key_name_is_refused_for_a_list() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "[\"A\"]", "\"A\"") == "controls: keys.left must be an array of strings")
+}
+
+#alloc fn test_an_axis_that_is_not_a_string_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"leftx\"", "0") == "controls: gamepad.steer must be a string")
+}
+
+#alloc fn test_a_missing_action_names_the_action() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"right\": [\"D\"],", "") == "controls: keys.right is missing")
+}

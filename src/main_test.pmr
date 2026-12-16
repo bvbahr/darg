@@ -1,9 +1,14 @@
-import "std/os"
-
-// The tuning that ships is the tuning the program starts on, so a key added to one and not the other fails here.
-#alloc fn test_the_shipped_tuning_loads() {
+// The content that ships is the content the program starts on, so a key added to a loader and not to its file,
+// or a key name SDL does not know, fails here.
+#alloc fn test_the_shipped_content_loads_and_its_controls_resolve() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let text = os::read_file(&mut allocator, TUNING_PATH) orelse err { panic("cannot read ", TUNING_PATH, ": ", err) }
-    let _ = tuning::Tuning.parse(&mut allocator, Str.from_bytes(text)) orelse err { panic("${err}") }
+    let content = Content.load(&mut allocator, "content")            orelse err { panic("${err}") }
+    let _ = devices::Bound.resolve(&mut allocator, content.controls) orelse err { panic("${err}") }
+}
+
+fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
+    let mut clock = Clock.start(some(Script(frames = 3, frame_seconds = 0.25, command = command::IDLE)))
+    assert(mut clock.tick() == 0.25)
+    assert(mut clock.tick() == 0.25)
 }

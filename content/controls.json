@@ -1,0 +1,14 @@
+{
+  "keys": {
+    "forward": ["W", "Up"],
+    "back": ["S", "Down"],
+    "left": ["A", "Left"],
+    "right": ["D", "Right"],
+    "quit": ["Escape"]
+  },
+  "gamepad": {
+    "steer": "leftx",
+    "accelerate": "righttrigger",
+    "brake": "lefttrigger"
+  }
+}

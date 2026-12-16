@@ -1,0 +1,62 @@
+// Which keys and gamepad axes the player drives with, by the names SDL gives them, loaded from
+// content/controls.json. The names stay text here: the content side knows no device library, so input/devices
+// turns them into SDL's codes when it opens, and refuses a name SDL does not know.
+import "content/reader"
+
+// The keys of each action; any of them held counts, and an empty list leaves the action unbound.
+pub struct Keys {
+    pub forward: Array[Str],
+    pub back:    Array[Str],
+    pub left:    Array[Str],
+    pub right:   Array[Str],
+    pub quit:    Array[Str],
+}
+
+// The gamepad axis of each action, by SDL's axis name (leftx, righttrigger, ...).
+pub struct Gamepad {
+    pub steer:      Str,
+    pub accelerate: Str,
+    pub brake:      Str,
+}
+
+pub struct Controls {
+    pub keys:    Keys,
+    pub gamepad: Gamepad,
+}
+
+pub let DOCUMENT = "controls"
+
+// Reads the text of a controls file whole, or says which key is wrong.
+pub fn Controls.parse(allocator: *mut mem::Allocator, text: Str) -> Controls | reader::LoadError {
+    let mut root = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let controls = Controls(
+        keys    = Keys.read(&mut root, mut allocator) orelse return,
+        gamepad = Gamepad.read(&mut root, mut allocator) orelse return,
+    )
+    root.finish() orelse return
+    return controls
+}
+
+fn Keys.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Keys | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "keys") orelse return
+    let keys = Keys(
+        forward = mut section.texts(mut allocator, "forward") orelse return,
+        back    = mut section.texts(mut allocator, "back") orelse return,
+        left    = mut section.texts(mut allocator, "left") orelse return,
+        right   = mut section.texts(mut allocator, "right") orelse return,
+        quit    = mut section.texts(mut allocator, "quit") orelse return,
+    )
+    section.finish() orelse return
+    return keys
+}
+
+fn Gamepad.read(root: *mut reader::Reader, allocator: *mut mem::Allocator) -> Gamepad | reader::Invalid {
+    let mut section = mut root.section(mut allocator, "gamepad") orelse return
+    let gamepad = Gamepad(
+        steer      = mut section.text("steer") orelse return,
+        accelerate = mut section.text("accelerate") orelse return,
+        brake      = mut section.text("brake") orelse return,
+    )
+    section.finish() orelse return
+    return gamepad
+}

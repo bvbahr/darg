@@ -1,0 +1,34 @@
+import "std/vecmath"
+
+let LENS = Lens(fov = 1.0, near = 0.1, far = 100.0)
+
+// Where `point` lands in normalized device coordinates: x and y from -1 to 1 across the screen.
+fn on_screen(camera: Camera, point: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::project(camera.view_projection, point)
+}
+
+fn test_the_target_is_in_the_middle_of_the_screen() {
+    let target = vecmath::Vec3(3.0, 0.5, 7.0)
+    let camera = Camera.looking(vecmath::Vec3(0.0, 4.0, -2.0), target, LENS, 16.0 / 9.0)
+    let centre = on_screen(camera, target)
+    assert(abs(centre.x) < 0.0001)
+    assert(abs(centre.y) < 0.0001)
+}
+
+fn test_up_is_up_on_the_screen() {
+    let target = vecmath::Vec3(0.0, 0.0, 10.0)
+    let camera = Camera.looking(vecmath::Vec3(0.0, 2.0, 0.0), target, LENS, 1.0)
+    assert(on_screen(camera, target + frame::AXIS_UP).y > 0.0)
+}
+
+// Looking along +z, the left of a vehicle heading +z (+x) is the left of the screen.
+fn test_the_world_left_is_the_screen_left_looking_forward() {
+    let target = vecmath::Vec3(0.0, 0.0, 10.0)
+    let camera = Camera.looking(vecmath::ZERO3, target, LENS, 1.0)
+    assert(on_screen(camera, target + frame::AXIS_LEFT).x < 0.0)
+}
+
+fn test_nearer_points_are_drawn_over_farther_ones() {
+    let camera = Camera.looking(vecmath::ZERO3, vecmath::Vec3(0.0, 0.0, 10.0), LENS, 1.0)
+    assert(on_screen(camera, vecmath::Vec3(0.0, 0.0, 5.0)).z < on_screen(camera, vecmath::Vec3(0.0, 0.0, 50.0)).z)
+}

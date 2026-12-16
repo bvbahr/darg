@@ -1,0 +1,13 @@
+import "vendor/gl"
+
+// The frame just drawn as a binary PPM (P6) image, rows top to bottom. PPM because it is the one image format a
+// few lines write; tools/frames-to-media turns the files into PNG and GIF.
+// cost: allocates about three copies of the frame's pixels in allocator
+pub fn ppm(allocator: *mut mem::Allocator, frame: Frame) -> Array[u8] {
+    let pixels = gl::read_rgb(mut allocator, frame.width, frame.height)
+    let header = fmt(mut allocator, "P6\n${frame.width} ${frame.height}\n255\n")
+    let mut out = Array[u8].with_cap(mut allocator, header.len() + pixels.len())
+    mut out.extend(mut allocator, header.as_bytes())
+    mut out.extend(mut allocator, pixels)
+    return out
+}

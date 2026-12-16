@@ -12,6 +12,8 @@ pub enum Why {
     NotANumber,
     NotAnInteger,
     NotAnArray,
+    NotAString,
+    NotStrings,
     WrongLength { want: int },
     OutOfRange { min: f64, max: f64 },
 }
@@ -37,6 +39,8 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
         NotANumber   => mut w.put_str(" must be a number")
         NotAnInteger => mut w.put_str(" must be an integer")
         NotAnArray   => mut w.put_str(" must be an array")
+        NotAString   => mut w.put_str(" must be a string")
+        NotStrings   => mut w.put_str(" must be an array of strings")
         WrongLength  => write(mut w, " must have ${why.want} numbers")
         OutOfRange   => write(mut w, " must be from ${why.min} to ${why.max}")
     }
@@ -105,6 +109,27 @@ pub fn vec3(r: *mut Reader, key: Str, min: f64, max: f64) -> vecmath::Vec3 | Inv
         set parts[i] = f32(number)
     }
     return vecmath::Vec3(parts[0], parts[1], parts[2])
+}
+
+// The string under `key`.
+pub fn text(r: *mut Reader, key: Str) -> Str | Invalid {
+    let value = mut r.member(key) orelse return
+    return json::as_str(&value)   orelse r.invalid(key, Why.NotAString)
+}
+
+// The array of strings under `key`, which may be empty.
+pub fn texts(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Array[Str] | Invalid {
+    let value = mut r.member(key) orelse return
+    if json::kind(&value) != json::Kind.Array {
+        return r.invalid(key, Why.NotStrings)
+    }
+    let mut out = Array[Str].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let part = json::at(&value, i) orelse return r.invalid(key, Why.NotStrings)
+        let word = json::as_str(&part) orelse return r.invalid(key, Why.NotStrings)
+        mut out.push(mut allocator, word)
+    }
+    return out
 }
 
 // Ends the read: a key the loader never asked for is an error, in the order the file has them.

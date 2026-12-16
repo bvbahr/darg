@@ -1,18 +1,204 @@
-// darg: the vehicle playground. Loads the tuning, which is the one place the program reads content from.
+// darg: the vehicle playground. Opens a window and drives the stand-in from the keyboard and a gamepad until the
+// window is closed or a quit key pressed.
+//
+//   darg                                    play, with the content in ./content
+//   darg -frames 240 -capture out -every 8  240 frames on a fixed frame clock, driven by a scripted command
+//                                           (-throttle, -brake, -steer), every 8th frame written to out/ as PPM
+//                                           and its step, blend and pose printed, so a run can be checked headless
+import "std/flag"
 import "std/os"
+import "std/time"
+import "vendor/gl"
+import "vendor/sdl3"
+import "content/controls"
+import "content/reader"
+import "content/scene"
 import "content/tuning"
+import "input/bindings"
 import "input/devices"
+import "render/render"
+import "sim/command"
+import "sim/stepper"
+import "sim/world"
+import "stage/stage"
 
-let TUNING_PATH = "content/tuning.json"
+// Why the program could not start or had to stop.
+pub error StartError = os::IoError | os::FsError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError
 
-#alloc fn main() {
-    let mut setup_arena = #alloc mem::Arena.create(4 * mem::MB, name = "setup")
+// How the program runs, from the command line.
+struct Options {
+    content: Str,       // the folder holding the content documents
+    script:  ?Script,   // none: play from the devices on the real clock until quit
+    capture: ?Str,      // the folder captured frames go to
+    every:   int,       // capture every nth frame
+}
+
+// A run of a set number of frames, each `frame_seconds` long whatever the real time, under one command.
+struct Script {
+    frames:        int,
+    frame_seconds: f64,
+    command:       command::Command,
+}
+
+// The content documents, as read.
+struct Content {
+    tuning:   tuning::Tuning,
+    scene:    scene::Scene,
+    controls: controls::Controls,
+}
+
+#alloc fn main() -> Nothing | StartError {
+    let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
+    let mut frame_arena = #alloc mem::Arena.create(32 * mem::MB, name = "frame")
 
-    let text   = os::read_file(&mut setup, TUNING_PATH) orelse err { panic("cannot read ", TUNING_PATH, ": ", err) }
-    let values = tuning::Tuning.parse(&mut setup, Str.from_bytes(text)) orelse err {
-        eprintln(err)
-        os::exit(1)
+    let options = Options.parse(&mut setup)
+    let content = Content.load(&mut setup, options.content)            orelse return
+    let bound   = devices::Bound.resolve(&mut setup, content.controls) orelse return
+    if let folder = options.capture {
+        os::make_dir_all(folder) orelse return
     }
-    println("darg: SDL3 ${devices::sdl_version(&mut setup)}, ${values.step_hz} steps a second")
+
+    let window = content.scene.window
+    let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
+    eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
+    let played = #alloc play(&mut setup, &mut frame_arena, &view, content, bound, options)
+    sdl3::close(own view)
+    return played
+}
+
+// Opens the devices, the renderer and the stage in the window's context, runs the loop and closes them again.
+#alloc fn play(
+    setup:       *mut mem::Allocator,
+    frame_arena: *mut mem::Arena,
+    view:        *sdl3::GlWindow,
+    content:     Content,
+    bound:       devices::Bound,
+    options:     Options,
+) -> Nothing | StartError {
+    let own inputs   = #alloc devices::Devices.open(mut setup, bound) orelse return
+    let own renderer = #alloc render::Renderer.open(mut setup) orelse err {
+        devices::close(own inputs)
+        return err
+    }
+    let own shown = #alloc stage::Stage.build(mut setup, content.scene)
+    let ran = #alloc run(mut frame_arena, view, &mut inputs, &renderer, &shown, content, options)
+    stage::close(own shown)
+    render::close(own renderer)
+    devices::close(own inputs)
+    return ran
+}
+
+// The loop: read the devices, step the world for the time that passed, draw it blended between its last two
+// steps, show it.
+#alloc fn run(
+    frame_arena: *mut mem::Arena,
+    view:        *sdl3::GlWindow,
+    inputs:      *mut devices::Devices,
+    renderer:    *render::Renderer,
+    shown:       *stage::Stage,
+    content:     Content,
+    options:     Options,
+) -> Nothing | StartError {
+    let mut steps = stepper::Stepper.at(content.tuning.step_hz)
+    let mut state = world::World.at_spawn(content.tuning)
+    let mut clock = Clock.start(options.script)
+    let mut drawn = 0
+    if options.capture != none {
+        println("frame\tticks\talpha\tx\ty\tz\tyaw")
+    }
+    while (#alloc mut inputs.pump()) == devices::Wish.Play {
+        let wanted = if let script = options.script {
+            script.command
+        } else {
+            bindings::to_command(inputs.readings(), content.tuning.input)
+        }
+        for _ in 0..(mut steps.advance(mut clock.tick())) {
+            mut state.step(wanted)
+        }
+        let alpha = steps.alpha()
+        let at    = state.pose_at(alpha)
+        let size  = sdl3::drawable_size(view)
+        let frame = render::Frame(width = size.w, height = size.h)
+        shown.draw(renderer, frame, at) orelse return
+        if let folder = options.capture {
+            if (drawn % options.every) == 0 {
+                let mut scratch = mut frame_arena.allocator()
+                let number = fmt(&mut scratch, "${drawn}").pad_left(&mut scratch, 5, fill = c'0')
+                os::write_file(fmt(&mut scratch, "${folder}/frame-${number}.ppm"), render::ppm(&mut scratch, frame)) orelse return
+                println(drawn, "\t", state.ticks(), "\t", Fixed.from(alpha, 4), "\t", Fixed.from(at.position.x, 4), "\t", Fixed.from(at.position.y, 4), "\t", Fixed.from(at.position.z, 4), "\t", Fixed.from(at.yaw, 4))
+                mut frame_arena.free_all()
+            }
+        }
+        sdl3::swap(view)
+        set drawn += 1
+        if let script = options.script {
+            if drawn >= script.frames then break
+        }
+    }
+}
+
+// Where frame durations come from: the real clock, or a script's fixed frame length.
+struct Clock {
+    fixed: ?f64,
+    last:  time::Instant,
+}
+
+fn Clock.start(script: ?Script) -> Clock {
+    return Clock(fixed = if let run = script then some(run.frame_seconds) else none, last = time::Instant.now())
+}
+
+// The seconds since the last tick.
+fn tick(clock: *mut Clock) -> f64 {
+    if let seconds = clock.fixed then return seconds
+    let now        = time::Instant.now()
+    let seconds    = (now - clock.last).secs()
+    set clock.last = now
+    return seconds
+}
+
+fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {
+    return Content(
+        tuning   = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
+        scene    = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
+        controls = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
+    )
+}
+
+// The text of content document `document` in `folder`.
+fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | os::IoError {
+    let path = fmt(mut allocator, "${folder}/${document}.json")
+    return Str.from_bytes(os::read_file(mut allocator, path) orelse return)
+}
+
+fn Options.parse(allocator: *mut mem::Allocator) -> Options {
+    let mut flags = flag::FlagSet(mut allocator, "darg")
+    let content  = mut flags.add_str(mut allocator, "content", "content", "the folder holding the content documents")
+    let frames   = mut flags.add_int(mut allocator, "frames", 0, "run this many frames on a fixed frame clock and a scripted command, then stop (0: play until quit)")
+    let frame_hz = mut flags.add_float(mut allocator, "frame-hz", 144.0, "with -frames, frames a second of the fixed frame clock")
+    let throttle = mut flags.add_float(mut allocator, "throttle", 0.0, "with -frames, the scripted throttle, 0 to 1")
+    let brake    = mut flags.add_float(mut allocator, "brake", 0.0, "with -frames, the scripted brake, 0 to 1")
+    let steer = mut flags.add_float(mut allocator, "steer", 0.0, "with -frames, the scripted steer, -1 left to 1 right")
+    let capture  = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder, and print each one's step, blend and pose")
+    let every    = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
+    mut flags.parse_or_exit(mut allocator, os::args())
+    if (every.get(&flags) < 1) or (frames.get(&flags) < 0) or (frame_hz.get(&flags) <= 0.0) {
+        eprintln("darg: -every wants 1 or more, -frames 0 or more and -frame-hz more than 0")
+        os::exit(2)
+    }
+    let script = if frames.get(&flags) == 0 {
+        none
+    } else {
+        some(Script(
+            frames        = frames.get(&flags),
+            frame_seconds = 1.0 / frame_hz.get(&flags),
+            command       = command::Command(throttle = f32(throttle.get(&flags)), brake = f32(brake.get(&flags)), steer = f32(steer.get(&flags))),
+        ))
+    }
+    return Options(
+        content = content.get(&flags),
+        script  = script,
+        capture = if capture.get(&flags) != "" then some(capture.get(&flags)) else none,
+        every   = every.get(&flags),
+    )
 }
