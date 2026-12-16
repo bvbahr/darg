@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W11 next: thin obstacles at speed (thin wall with and without continuous collision, a strip, a step), then W12 the tilt table.
+W12 next: the tilt table and rollover, then the final report.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -79,6 +79,11 @@ W10 (wheel shape and rolling), box car, coast at 15 m/s for 10 s, no drag:
 - Sphere: loses 0.11% of its speed, vertical acceleration RMS 0.011 m/s2 (after the first second), steering at a standstill reaches its angle to 0.00001 degrees. 32-gon: loses 74% of its speed, vertical RMS 2.7 m/s2, steering error 4.8 degrees at 0.5 s. 16-gon: loses all of it (101%), RMS 3.0, steering error 4.4 degrees. The design's 3% bound for a hull fails by a factor of 25.
 - rolling_resistance 0.015 on the sphere gives a deceleration of 0.1478 m/s2, 1.004 of the predicted 0.015 g: Box3D's field is the share of the weight, as skelly's. On a 32-gon the same field gives 1.19 m/s2, drowned by the facets.
 
+W11 (thin obstacles), box car, spheres of radius R:
+- A 0.05 m wall at 25 m/s: the car stops with the furthest body 0.42 m short of the far face and ends at -0.03 m/s, with continuous collision on. With it off the result is nearly the same (0.40 m short, -0.77 m/s): a sub-step of 0.10 m is a quarter of a tyre's radius and the chassis is a box, so nothing is thin enough to tunnel. The design's expected loss of continuous collision does not show.
+- A 0.02 m strip at 25 m/s is crossed with finite states, leaving 82.6% of the speed.
+- A 0.25 m step at 8 m/s with continuous collision: the car is stopped at the step (chassis at z 20.76, height 0.12), the deepest tyre 6.6 mm in. With it off the car climbs it (z 21.7, height 0.25) and a tyre sinks 82 mm into the step on the way, over the 50 mm bound; recorded, not asserted.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -112,6 +117,7 @@ W10 (wheel shape and rolling), box car, coast at 15 m/s for 10 s, no drag:
 - [ ] learning: Box3D with 4 workers gives bit-identical results to 1 worker on the box car (W9), so replays may use workers; one sub-step is stable but 0.07 to 0.3 m off in ride height at 30 and 15 Hz, so the sim steps at 60 Hz or finer with 4 sub-steps.
 - [ ] decision: the wheel is a sphere (W10): a 32-gon hull loses 74% of 15 m/s in 10 s to its facets and a 16-gon all of it, where the sphere loses 0.1%; the tyre's flat patch is then not available and a contact-patch feel must come from the friction model.
 - [ ] learning: the tyre material's rolling_resistance is a usable drag knob on a sphere: 0.015 gives 1.004 of 0.015 g, so skelly's value carries over directly.
+- [ ] learning: continuous collision has nothing to catch for the box car (W11): spheres of this size cannot tunnel a 0.05 m wall at 25 m/s in 0.10 m sub-steps. Keep enable_continuous on; it keeps a tyre 6.6 mm rather than 82 mm inside a 0.25 m step at 8 m/s, at the price of stopping the car at it.
 
 ## Log
 - 2026-12-16 initialized
@@ -128,3 +134,4 @@ W10 (wheel shape and rolling), box car, coast at 15 m/s for 10 s, no drag:
 - 2026-12-16 W8 passes at the default sub-steps; the 8 and 16 sub-step landings from 2 m sink the tyre past 5 cm, recorded as a finding
 - 2026-12-16 W9 passes; 1 sub-step at 15 and 30 Hz is a finding; worker determinism holds
 - 2026-12-16 W10 passes for the sphere; both hulls recorded as a finding; rolling_resistance means a share of weight
+- 2026-12-16 W11 passes; the wall control shows no tunnelling with continuous off

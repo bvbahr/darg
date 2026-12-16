@@ -13,6 +13,7 @@ import tests.harness;
 import tests.input_tests;
 import tests.landing_tests;
 import tests.look_tests;
+import tests.obstacle_tests;
 import tests.pose_tests;
 import tests.brake_tests;
 import tests.bump_tests;
@@ -46,5 +47,6 @@ fn main() {
     landing_tests::run();
     stability_tests::run();
     wheel_shape_tests::run();
+    obstacle_tests::run();
     harness::finish();
 }
