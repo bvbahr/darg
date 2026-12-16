@@ -10,20 +10,37 @@ remote=$1
 # Git names each ref it pushes on standard input, and what a push sends is those refs' commits: not HEAD, and
 # not the working tree. So every commit the remote has not got is checked as it was committed, each in a copy
 # of its own tree, with dp check run in that copy too. A deletion sends no commit.
+#
+# What the remote has got is asked of the remote itself: this clone's remote-tracking refs may name branches
+# deleted since, and a push by URL has none. A commit the remote's refs reach and this clone holds was checked
+# when it was pushed there; one this clone has never fetched cannot be excluded, and needs not be.
+remote_refs=$(git ls-remote "$remote")
+known=()
+while read -r commit _; do
+    git cat-file -e "$commit^{commit}" 2>/dev/null && known+=("$commit")
+done <<<"$remote_refs"
+
 commits=()
 declare -A seen
-while read -r _ local_commit _ remote_commit; do
+take() {
+    [[ -n ${seen[$1]:-} ]] && return
+    seen[$1]=1
+    commits+=("$1")
+}
+while read -r _ local_commit _ _; do
     [[ $local_commit =~ ^0+$ ]] && continue
-    known=(--remotes="$remote")
-    # The remote's ref may name a commit this clone has never fetched, which rev-list cannot exclude.
-    if [[ ! $remote_commit =~ ^0+$ ]] && git cat-file -e "$remote_commit^{commit}" 2>/dev/null; then
-        known+=("$remote_commit")
+    if ((${#known[@]} == 0)); then
+        # A remote that holds none of this history, a new one, would make every commit ever made outgoing,
+        # those from before the checks existed too; what lands there is the pushed tip, so that is checked.
+        echo "pre-push: $remote holds none of this history, so only the pushed tip is checked" >&2
+        take "$local_commit"
+        continue
     fi
-    while read -r commit; do
-        [[ -n ${seen[$commit]:-} ]] && continue
-        seen[$commit]=1
-        commits+=("$commit")
-    done < <(git rev-list --reverse "$local_commit" --not "${known[@]}")
+    outgoing=$(git rev-list --reverse "$local_commit" --not "${known[@]}")
+    for commit in $outgoing; do
+        take "$commit"
+    done
+    take "$local_commit"   # a tip the remote has under another name still lands under this one
 done
 
 snapshot=

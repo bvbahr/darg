@@ -8,7 +8,9 @@ shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-if [[ $(git -C "$repo" config --type=bool extensions.worktreeConfig || true) != true ]]; then
+# The clone's own setting: git honours the extension only there, and without it --worktree writes the shared
+# config, whatever a global or system file says.
+if [[ $(git -C "$repo" config --local --type=bool extensions.worktreeConfig || true) != true ]]; then
     echo "tools/install-hooks: this clone has no per-worktree settings; enable them once with: git config extensions.worktreeConfig true" >&2
     exit 1
 fi
