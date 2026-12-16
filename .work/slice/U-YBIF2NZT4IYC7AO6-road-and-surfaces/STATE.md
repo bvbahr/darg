@@ -5,7 +5,6 @@ owner:
   - BR
   - claude
 created: 2026-12-16
-awaiting: owner
 success_criteria:
   - S5a has taken each note in hand
   - Acceleration, braking and cornering at road speed (100 km/h) have gates on the 4x4, each derived from skelly's values or a stated physical bound, at the game's step
