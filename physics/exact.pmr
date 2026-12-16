@@ -42,9 +42,11 @@ fn Pair.split_of(a: f64) -> Pair {
     return Pair(hi = hi, lo = a - hi)
 }
 
-// `scale` a * b as four f64s that add up to it exactly: the products of the halves of a and b, each exact. `scale` is a
-// power of two or its negative, so it changes no bits. A factor is finite, at most 1e120 and, unless zero, at least 1e-120.
+// `scale` a * b as four f64s that add up to it exactly: the products of the halves of a and b, each exact. `scale` is
+// 1, 2 or the negative of either (the factors of a 3x3 determinant's terms), which change no bits and keep each term within
+// `LARGEST_TERM`. A factor is finite, at most 1e120 and, unless zero, at least 1e-120.
 pub fn product_terms(a: f64, b: f64, scale: f64) -> [4]f64 {
+    assert((abs(scale) == 1.0) or (abs(scale) == 2.0), "a scale other than 1 or 2, or their negatives")
     assert((a == 0.0) or (abs(a) >= SMALLEST_FACTOR), "a factor is too small to multiply exactly")
     assert((b == 0.0) or (abs(b) >= SMALLEST_FACTOR), "a factor is too small to multiply exactly")
     let left  = Pair.split_of(a)

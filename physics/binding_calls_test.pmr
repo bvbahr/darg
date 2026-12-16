@@ -406,10 +406,8 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
     #unsafe destroy_world(world)
 }
 
-// A mesh adds no mass, so it is the density and scale bounds that are in the way, and it is taken on a static body.
-#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
-    let world   = #alloc new_world(vecmath::ZERO3)
-    let ground  = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+// One triangle, built by Box3D; the caller destroys it.
+#alloc fn triangle_mesh() -> *MeshData {
     let points  = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0)]
     let indices = [i32(0), i32(1), i32(2)]
     let def     = MeshDef(
@@ -425,7 +423,14 @@ fn same_snapshot(a: Snapshot, b: Snapshot) -> bool {
         identify_edges     = false,
         clock_wise_winding = false,
     )
-    let mesh = (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+    return (#alloc #unsafe create_mesh(&def, none, 0)) orelse panic("Box3D built no mesh")
+}
+
+// A mesh adds no mass, so on a static body it is the density and scale bounds that are in the way.
+#alloc fn test_a_mesh_shape_takes_the_bounds_of_the_other_shapes() {
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let ground = #alloc new_body(world, BODY_STATIC, vecmath::ZERO3)
+    let mesh   = #alloc triangle_mesh()
     let mut shape_def = #unsafe default_shape_def()
     let one = vecmath::Vec3(1.0, 1.0, 1.0)
     assert((#alloc create_mesh_shape(ground, &shape_def, mesh, one)) != none, "a mesh shape was refused")
@@ -998,4 +1003,54 @@ fn symmetric(xx: f32, yy: f32, zz: f32, xy: f32, xz: f32, yz: f32) -> Matrix3 {
     assert(not (#alloc overridden_with(signed)), "mirrored zeros of different sign were taken as an override")
     let alike = Matrix3(cx = vecmath::Vec3(1.0, minus_zero, 0.0), cy = vecmath::Vec3(minus_zero, 1.0, 0.0), cz = vecmath::Vec3(0.0, 0.0, 1.0))
     assert(#alloc overridden_with(alike), "mirrored zeros of the same sign were refused")
+}
+
+// A mesh has no mass, yet attaching it with the mass update on recomputes the body's from all its shapes (shape.c:297-300):
+// it is judged by the same replay as a hull.
+#alloc fn test_a_mesh_that_makes_the_recomputed_inertia_unusable_is_refused() {
+    let u: f32 = 1.1920929e-07
+    let world  = #alloc new_world(vecmath::ZERO3)
+    let body   = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let held   = {
+        let mut def = unit_density()
+        set def.update_body_mass = false
+        def
+    }
+    let def    = unit_density()
+    let hull_a = unit_hull(symmetric(1.0, 1.0, 1.0, 1.0, 0.0, 0.0))
+    let hull_b = unit_hull(symmetric(u / 4.0, 5.0 * u / 8.0, 0.0, 3.0 * u / 8.0, 0.0, 0.0))
+    assert((#alloc create_hull_shape(body, &held, &hull_a.base)) != none, "the first hull was refused")
+    assert((#alloc create_hull_shape(body, &held, &hull_b.base)) != none, "the second hull was refused")
+    assert((#alloc create_hull_shape(body, &held, &hull_b.base)) != none, "the third hull was refused")
+    let mesh   = #alloc triangle_mesh()
+    let before = snapshot_of(body)
+    assert((#alloc create_mesh_shape(body, &def, mesh, vecmath::Vec3(1.0, 1.0, 1.0))) == none, "the mesh was attached")
+    assert(same_snapshot(snapshot_of(body), before), "a refused mesh changed the body")
+    assert((#alloc create_mesh_shape(body, &held, mesh, vecmath::Vec3(1.0, 1.0, 1.0))) != none, "a mesh was refused when no mass is worked out")
+    #unsafe destroy_mesh(mesh)
+    #unsafe destroy_world(world)
+}
+
+// A hull of negative volume: Box3D sums a negative mass, leaves the weighted centre unscaled (body.c:948-952) and installs
+// a centre and an inertia no replay of a positive mass gives. Refused before attaching whatever the mass update.
+#alloc fn test_a_hull_of_negative_volume_is_refused_with_the_mass_update_on_or_off() {
+    let world = #alloc new_world(vecmath::ZERO3)
+    let body  = #alloc new_body(world, BODY_DYNAMIC, vecmath::ZERO3)
+    let hull  = {
+        let mut hull = unit_hull(symmetric(1.0, 2.0, 5.0, 0.0, 0.0, 0.0))
+        set hull.base.volume = -1.0
+        set hull.base.center = vecmath::Vec3(1.0, 0.0, 0.0)
+        hull
+    }
+    let held = {
+        let mut def = unit_density()
+        set def.update_body_mass = false
+        def
+    }
+    let def    = unit_density()
+    let before = snapshot_of(body)
+    assert((#alloc create_hull_shape(body, &def, &hull.base)) == none, "a hull of volume -1 was attached")
+    assert((#alloc create_hull_shape(body, &held, &hull.base)) == none, "a hull of volume -1 was attached without the update")
+    assert(same_snapshot(snapshot_of(body), before), "a refused hull changed the body")
+    #unsafe destroy_world(world)
 }

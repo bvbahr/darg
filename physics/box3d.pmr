@@ -305,7 +305,7 @@ fn is_finite3(v: vecmath::Vec3) -> bool {
 // word for its size: a caller who lies about it is past what a pointer to a hull can vouch for.
 fn hull_is_supported(hull: *HullData) -> bool {
     let inertia  = hull.central_inertia
-    let measured = math32::is_finite(hull.volume) and math32::is_finite(hull.surface_area) and math32::is_finite(hull.inner_radius) and is_finite3(hull.center) and is_finite3(inertia.cx) and is_finite3(inertia.cy) and is_finite3(inertia.cz)
+    let measured = math32::is_finite(hull.volume) and (hull.volume >= 0.0) and math32::is_finite(hull.surface_area) and math32::is_finite(hull.inner_radius) and is_finite3(hull.center) and is_finite3(inertia.cx) and is_finite3(inertia.cy) and is_finite3(inertia.cz)
     let boxed    = is_supported_point(hull.aabb.lower_bound) and is_supported_point(hull.aabb.upper_bound)
     let counted  = (hull.vertex_count > 0) and (hull.point_offset >= i32(#sizeof(HullData)))
     if not (measured and boxed and counted) {
@@ -541,6 +541,11 @@ fn listed_shape_mass(shape: ShapeId, density: f32) -> MassData {
         let sphere = #unsafe raw_shape_get_sphere(shape)
         return #unsafe raw_compute_sphere_mass(&sphere, density)
     }
+    return MassData.massless()
+}
+
+// What a shape that has no mass (a mesh) adds to a body: nothing, but the recomputation Box3D makes when it is attached.
+fn MassData.massless() -> MassData {
     return MassData(mass = 0.0, center = vecmath::ZERO3, inertia = Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3))
 }
 
@@ -587,13 +592,22 @@ fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
             set weighted = mul_add(weighted, data.mass, data.center)
         }
     }
+    // body.c:948-952: a mass that is not above zero leaves the weighted sum as the centre, unscaled. A mass below zero is
+    // refused outright: only a negative volume gives one, and `hull_is_supported` has refused that.
+    if not (math32::is_finite(mass) and (mass >= 0.0) and is_finite3(weighted)) {
+        return false
+    }
     let inverse_mass = if mass > 0.0 {
         1.0 / mass
     } else {
         0.0
     }
-    let centre = weighted * inverse_mass
-    if (mass > 0.0) and not (math32::is_finite(mass) and math32::is_finite(inverse_mass) and is_finite3(weighted) and is_finite3(centre)) {
+    let centre = if mass > 0.0 {
+        weighted * inverse_mass
+    } else {
+        weighted
+    }
+    if not (math32::is_finite(inverse_mass) and is_finite3(centre)) {
         return false
     }
 
@@ -880,12 +894,16 @@ pub struct MeshData { pub version: u64 }
 #link("b3DestroyMesh")     pub extern fn destroy_mesh(mesh: *MeshData)
 #link("b3CreateMeshShape") #alloc extern fn raw_create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId
 
-// A mesh shape on `body`, none when the density or any scale is outside the bounds of the other shapes or when Box3D
-// refuses it. A mesh takes no part in a body's mass (`b3ComputeShapeMass` gives zero for it, whatever the body's type), so
-// it cannot make the mass unusable, and there is none to check.
+// A mesh shape on `body`, none when the density or any scale is outside the bounds of the other shapes, when attaching it
+// would leave the body a mass the solver cannot use, or when Box3D refuses it. A mesh has no mass of its own
+// (`b3ComputeShapeMass` gives zero for it), but with the mass update on its attachment recomputes the body's from all of
+// its shapes (shape.c:297-300), so it is judged by the same replay as a hull, with mass data of zero.
 #alloc pub fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ?ShapeId {
     let sized = is_supported_size(scale.x) and is_supported_size(scale.y) and is_supported_size(scale.z)
     if not (sized and density_is_supported(def.density)) {
+        return none
+    }
+    if not shape_takes_mass(body, def, MassData.massless()) {
         return none
     }
     let shape = #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale)
