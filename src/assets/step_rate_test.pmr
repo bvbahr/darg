@@ -263,12 +263,13 @@ fn is_within_budget(cost: *Cost) -> bool {
 #alloc fn test_a_shallow_landing_that_sinks_the_tyre_over_the_bound_fails_the_landing_gate_on_the_sink_alone() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let under = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, landing_fixture::SINK_BOUND - 0.001)
+    let shipped = step_rate_fixture::config_at(step_rate::CHOSEN)
+    let under   = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, shipped, landing_fixture::SINK_BOUND - 0.001)
     assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds")
-    let over = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, landing_fixture::SINK_BOUND + 0.001)
+    let over = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, shipped, landing_fixture::SINK_BOUND + 0.001)
     assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds")
     let failed = over.first_failed orelse panic("no bound failed")
-    assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::INJECTED_LANDING), "the bound that failed is ${failed}")
+    assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::candidate_name(&mut allocator, shipped, landing_fixture::HEIGHTS[0])), "the bound that failed is ${failed}")
 }
 
 // W6 run 2 on the 4x4 at W's step (S4 DESIGN, section 4: "W's bounds (60/4)"): the 4x4 does not meet W's bound on the stroke's
@@ -284,5 +285,16 @@ fn is_within_budget(cost: *Cost) -> bool {
     #alloc bump_fixture::pins_its_miss_of_the_stop_at_speed(free, scenario_fixture::Mode.Judge, control, CONTROL_RIDGE_MISS_MOST, step_rate_fixture::RIDGE_LEAN_MOST)
 }
 
-// How far past the stroke's end the 4x4's travel may go at 60/4 before the pinned miss is worse than found (31.7 mm).
+// The pin holds only the miss it was found at, an overshoot of the 30 mm give by at most 35 mm: a car whose travel falls
+// 36 mm short of the stroke's end (no attainment at all, as at 240/8), one that goes exactly to the give (it meets W's bound),
+// and one that overshoots by 36 mm all fail it; 31.7 mm passes.
+fn test_the_pin_of_the_ridge_miss_holds_only_an_overshoot_of_the_give_up_to_its_cap() {
+    assert(bump_fixture::report_of_a_pinned_miss(0.0317, CONTROL_RIDGE_MISS_MOST).failures == 0, "+31.7 mm is the miss")
+    assert(bump_fixture::report_of_a_pinned_miss(-0.036, CONTROL_RIDGE_MISS_MOST).failures > 0, "-36 mm is a car that never reaches the stop")
+    assert(bump_fixture::report_of_a_pinned_miss(0.03, CONTROL_RIDGE_MISS_MOST).failures > 0, "+30 mm meets W's bound")
+    assert(bump_fixture::report_of_a_pinned_miss(0.036, CONTROL_RIDGE_MISS_MOST).failures > 0, "+36 mm is worse than found")
+}
+
+// How far past the stroke's end the 4x4's travel may go at 60/4 before the pinned miss is worse than found (31.7 mm), with a
+// margin: the cap of the pin, not W's give.
 let CONTROL_RIDGE_MISS_MOST: f32 = 0.035

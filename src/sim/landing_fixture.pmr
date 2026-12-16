@@ -147,7 +147,7 @@ fn show(allocator: *mut mem::Allocator, label: Str, landing: Landing) {
 }
 
 // The car from `height` at 2, 4 and 8 sub-steps, every run judged by the bounds worked from its spec. At 8, the control, the
-// tyre's sink is the one bound that is not judged: it is the figure the design records as the reason the world keeps 4.
+// tyre's sink is the one bound that is not judged: it is the figure the design records as the reason the world kept 4 sub-steps at 60 Hz.
 pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32) {
     let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -174,16 +174,24 @@ pub #alloc fn lands_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, heig
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let landing = #alloc land(&mut arena, vehicle, config, height)
-    let name    = fmt(&mut allocator, "drop ${height} m at ${config.step_hz} Hz in ${config.sub_steps} sub-steps")
-    judge(&mut allocator, &mut report, name, landing, height, height < TUB_MAY_TOUCH_FROM)
+    judge_the_candidate(&mut allocator, &mut report, config, height, landing)
     scenario_fixture::finish(&report)
 }
 
-// A shallow landing at `height` that passes every bound but the tyre's sink, which is `sink`, judged as `lands_at` judges one:
-// the report is for a test that the sink alone fails it.
-pub let INJECTED_LANDING = "an injected shallow landing"
+// The one judgement of a landing from `height` under `config`, a candidate step rate's: the real landings and the injected
+// ones of the tests go through it, so what it decides is what both show.
+fn judge_the_candidate(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, config: scenario_fixture::Config, height: f32, landing: Landing) {
+    judge(mut allocator, mut report, candidate_name(mut allocator, config, height), landing, height, height < TUB_MAY_TOUCH_FROM)
+}
 
-pub fn report_of_a_shallow_landing_that_sank(allocator: *mut mem::Allocator, sink: f32) -> scenario_fixture::Report {
+// What a candidate's landing is called in its lines.
+pub fn candidate_name(allocator: *mut mem::Allocator, config: scenario_fixture::Config, height: f32) -> Str {
+    return fmt(mut allocator, "drop ${height} m at ${config.step_hz} Hz in ${config.sub_steps} sub-steps")
+}
+
+// A landing from the shallowest drop under `config` that passes every bound but the tyre's sink, which is `sink`, judged as
+// `lands_at` judges one: the report is for a test that the sink alone fails it.
+pub fn report_of_a_shallow_landing_that_sank(allocator: *mut mem::Allocator, config: scenario_fixture::Config, sink: f32) -> scenario_fixture::Report {
     let landing = Landing(
         impact_speed   = 3.0,
         peak_up        = 0.3,
@@ -199,7 +207,7 @@ pub fn report_of_a_shallow_landing_that_sank(allocator: *mut mem::Allocator, sin
         finite         = true,
     )
     let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
-    judge(mut allocator, &mut report, INJECTED_LANDING, landing, HEIGHTS[0], HEIGHTS[0] < TUB_MAY_TOUCH_FROM)
+    judge_the_candidate(mut allocator, &mut report, config, HEIGHTS[0], landing)
     return report
 }
 

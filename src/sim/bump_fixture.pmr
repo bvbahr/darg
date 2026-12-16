@@ -296,14 +296,13 @@ struct HighRide {
     return HighRide(run = run, crossing = Crossing.of(run.trace, ridge), past_the_stop = most)
 }
 
-// W6's structure at any rate: the wheels meet the ridge, every state is finite, no stop is passed by more than `overshoot_most`
-// (W's give, 30 mm, unless a pin says otherwise), the hubs are back on their lines, and the chassis' up leans from the world's
-// by at most `lean_most` degrees where one is given (it is recorded where not).
-fn judge_the_structure(report: *mut scenario_fixture::Report, ride: HighRide, overshoot_most: f32, lean_most: ?f32) {
+// W6's structure at any rate: the wheels meet the ridge, every state is finite, the hubs are back on their lines, and the
+// chassis' up leans from the world's by at most `lean_most` degrees where one is given (it is recorded where not). How far a
+// stop may be passed is the caller's: W's give (judge_the_give) or a pin's.
+fn judge_the_structure(report: *mut scenario_fixture::Report, ride: HighRide, lean_most: ?f32) {
     let trace = ride.run.trace
     scenario_fixture::check(mut report, "W6.2 the wheels meet the ridge", ride.crossing.found)
     scenario_fixture::check(mut report, "W6.2 every dynamic state of every sample is finite", scenario_fixture::all_finite(trace))
-    scenario_fixture::within(mut report, "W6.2 no wheel's travel went past the stroke's end by more than the stop's give, in metres", ride.past_the_stop, -1.0e9, overshoot_most)
     let crossing  = ride.crossing
     let reference = scenario_fixture::at_time(trace, SETTLED_BY_HIGH)
     scenario_fixture::record("W6.2 the most any hub rose, in metres", most_rise(trace, Reading.HubHeight, reference))
@@ -322,6 +321,27 @@ fn judge_the_structure(report: *mut scenario_fixture::Report, ride: HighRide, ov
     }
 }
 
+// W's give: no wheel's travel goes past the stroke's end by more than 30 mm.
+fn judge_the_give(report: *mut scenario_fixture::Report, ride: HighRide) {
+    scenario_fixture::within(mut report, "W6.2 no wheel's travel went past the stroke's end by more than the stop's give, in metres", ride.past_the_stop, -1.0e9, STOP_OVERSHOOT)
+}
+
+// A car that misses W's bound on the stroke's end by overshooting the stop's give is known to, and no other way: its travel past
+// the stroke's end is over W's 30 mm give and at most `miss_most`. A car that falls short of the stroke's end (travel under
+// -5 mm, no attainment at all) misses W's bound the other way and is not the pinned miss; nor is one that meets W's bound, or
+// that overshoots by more than `miss_most`. W's bound itself is not loosened.
+fn judge_the_pinned_miss(report: *mut scenario_fixture::Report, past_the_stop: f32, miss_most: f32) {
+    scenario_fixture::known_to_miss(mut report, "W6.2 W's bound on the stroke's end, from 5 mm short to the stop's give, the most any wheel's travel went past it, in metres", past_the_stop, -STOP_REACHED, STOP_OVERSHOOT)
+    scenario_fixture::within(mut report, "W6.2 the pinned miss is an overshoot of the give, by at most the figure found plus its margin, in metres", past_the_stop, STOP_OVERSHOOT, miss_most)
+}
+
+// What the pin finds of a ridge whose travel went `past_the_stop` past the stroke's end, for a test of the pin itself.
+pub fn report_of_a_pinned_miss(past_the_stop: f32, miss_most: f32) -> scenario_fixture::Report {
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    judge_the_pinned_miss(&mut report, past_the_stop, miss_most)
+    return report
+}
+
 // W6's attainment: the stroke's end is reached within 5 mm, which W holds its own car to at W's step.
 fn judge_the_stop_reached(report: *mut scenario_fixture::Report, ride: HighRide) {
     scenario_fixture::within(mut report, "W6.2 the stroke's end is reached within 5 mm, the most any wheel's travel went past it, in metres", ride.past_the_stop, -STOP_REACHED, 1.0e9)
@@ -334,7 +354,8 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
-    judge_the_structure(&mut report, ride, STOP_OVERSHOOT, none)
+    judge_the_structure(&mut report, ride, none)
+    judge_the_give(&mut report, ride)
     judge_the_stop_reached(&mut report, ride)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
@@ -347,21 +368,21 @@ pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fix
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
-    judge_the_structure(&mut report, ride, STOP_OVERSHOOT, some(lean_most))
+    judge_the_structure(&mut report, ride, some(lean_most))
+    judge_the_give(&mut report, ride)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
 }
 
-// W's ridge at speed for a car that misses W's bound on the stroke's end, which is not loosened: the miss is pinned as a known
-// failure, held while the travel past the stroke's end stays within `miss_most` (above W's 30 mm give) and every other
-// structural bound holds; it fails if the car comes to meet W's bound or gets worse than `miss_most`.
+// W's ridge at speed for a car that misses W's bound on the stroke's end by overshooting the give, which is not loosened: the
+// miss is pinned as a known failure (judge_the_pinned_miss), held while every other structural bound holds.
 pub #alloc fn pins_its_miss_of_the_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, miss_most: f32, lean_most: f32) {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
-    judge_the_structure(&mut report, ride, miss_most, some(lean_most))
-    scenario_fixture::known_to_miss(&mut report, "W6.2 W's bound on the stroke's end, from 5 mm short to the stop's give, the most any wheel's travel went past it, in metres", ride.past_the_stop, -STOP_REACHED, STOP_OVERSHOOT)
+    judge_the_structure(&mut report, ride, some(lean_most))
+    judge_the_pinned_miss(&mut report, ride.past_the_stop, miss_most)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
 }

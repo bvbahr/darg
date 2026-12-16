@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Captures darg headless as evidence: a release build drives the stand-in forward through a turn on a fixed
-# 144 Hz frame clock against the 60 Hz step, so every frame blends between steps at a different weight. Each view
+# 144 Hz frame clock against the 240 Hz step, so frames blend between steps at three weights in turn. Each view
 # (darg's -view, chase by default) is opened in turn and written to its own folder of EVIDENCE: PNG stills,
 # clip.gif and frames.tsv (each captured frame's step, blend weight and pose). contact.png sets one still of
 # every view side by side, so the views compare at a glance.
@@ -15,7 +15,7 @@ evidence=$(realpath --canonicalize-missing "${1:?usage: tools/capture EVIDENCE [
 shift
 views=("${@:-chase}")
 frame_hz=144
-every=5   # 2 1/12 steps apart, so the captured frames walk through twelve blend weights; the clip runs in real time
+every=5   # 8 1/3 steps apart, so the captured frames cycle through three blend weights; the clip runs in real time
 frames=$DARG_BUILD/capture/frames
 
 "$repo/tools/build" --release

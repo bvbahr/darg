@@ -86,27 +86,33 @@ fn in_the_frame(sample: scenario_fixture::Sample, hub: vecmath::Vec3) -> vecmath
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let rest    = #alloc Settled.of(&mut allocator, made.vehicle)
-    let end     = rest.end
-    let offset  = rest.offset
-    assert(classic_fixture::within(offset, 0.007, 0.0001), "the placement offset is ${offset}")
-    assert(abs(end.at.y - offset) < FRAME_BOUND, "the frame is at ${end.at.y}, the offset is ${offset}")
+    assert_level_at_its_sites(&made, &rest, "production")
+}
+
+// W1.1's bounds but the tyre's penetration, on a car let stand: the placement offset and static sag are the rig's, the frame is
+// at the offset, each hub at its site with its travel within a share of the sag, and the chassis level.
+fn assert_level_at_its_sites(made: *rig::Rig, rest: *Settled, what: Str) {
+    let end    = rest.end
+    let offset = rest.offset
+    assert(classic_fixture::within(offset, 0.007, 0.0001), "${what}: the placement offset is ${offset}")
+    assert(abs(end.at.y - offset) < FRAME_BOUND, "${what}: the frame is at ${end.at.y}, the offset is ${offset}")
     let sag = suspension::Corner.of(&made.vehicle.spec, made.vehicle.mounts[0], rest.gravity).sag
-    assert(classic_fixture::within(sag, 0.0621, 0.0005), "the static sag is ${sag}")
+    assert(classic_fixture::within(sag, 0.0621, 0.0005), "${what}: the static sag is ${sag}")
     for place in suspension::PLACES {
         let state = end.wheels[int(place)]
         let site  = made.vehicle.mounts[int(place)].hub
         let apart = vecmath::length(in_the_frame(end, state.hub) - site)
-        assert(apart < HUB_BOUND, "${made.fittings[int(place)]}'s hub is ${apart} m from its site")
-        assert(abs(state.travel - sag) < sag * TRAVEL_SHARE, "${made.fittings[int(place)]}'s travel is ${state.travel}, the sag is ${sag}")
+        assert(apart < HUB_BOUND, "${what}: ${made.fittings[int(place)]}'s hub is ${apart} m from its site")
+        assert(abs(state.travel - sag) < sag * TRAVEL_SHARE, "${what}: ${made.fittings[int(place)]}'s travel is ${state.travel}, the sag is ${sag}")
     }
     let leaning = lean(end)
-    assert(leaning <= LEAN_BOUND_DEGREES, "the chassis leans ${leaning} degrees")
+    assert(leaning <= LEAN_BOUND_DEGREES, "${what}: the chassis leans ${leaning} degrees")
 }
 
-// W1.1's tyre penetration on the one ground of a world, at zero rolling resistance as DESIGN section 1 and section 4 name, at
-// W's step and at the shipped one. Every wheel misses the millimetre, by 0.05 to 0.14 mm at either rate: each miss is pinned as
-// a known failure (the bound is not loosened; whether the contact's softness or the ground's is the reason is not found), held
-// to the figures it was found at, until the owner decides.
+// W1.1 on the one ground of a world, at zero rolling resistance as DESIGN section 1 and section 4 name, at W's step and at the
+// shipped one: the hub, frame, sag and lean bounds hold at both, and the tyre's penetration is each wheel's own. Every wheel
+// misses the millimetre, by 0.05 to 0.14 mm at either rate: each miss is pinned as a known failure (the bound is not loosened;
+// why the tyre rests that deep is not found), held to the figures it was found at, until the owner decides.
 let PENETRATION_KNOWN_MOST: f32 = 0.0013
 
 #alloc fn test_the_4x4_rests_in_the_ground_by_a_millimetre_at_each_rate() {
@@ -119,6 +125,7 @@ let PENETRATION_KNOWN_MOST: f32 = 0.0013
     let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
     for rate in [step_rate::CONTROL, step_rate::CHOSEN] {
         let rest = #alloc Settled.at(&mut allocator, free, rate)
+        assert_level_at_its_sites(&made, &rest, fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps, no rolling resistance"))
         for place in suspension::PLACES {
             let label = fmt(&mut allocator, "W1.1 ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps: ${made.fittings[int(place)]}'s tyre into the ground, in metres")
             let depth = rest.end.wheels[int(place)].penetration

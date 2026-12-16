@@ -93,8 +93,8 @@ pub #alloc fn launch_travel_moved(vehicle: car::Vehicle, config: scenario_fixtur
 
 // Over the 0.20 m ridge at 15 m/s the chassis' up leans from the world's by at most 30 degrees, pitch and roll together, and
 // the structure W6 holds a car to stands, the stop's give of 30 mm included. The stroke's end reached within 5 mm is W's
-// attainment, which the 4x4 does not yet meet at 60/4 either (pinned, assets/step_rate_test): it is not asked of the rate that
-// is chosen, pending the owner's yes.
+// attainment, which the 4x4 does reach at 60/4 but past the upper allowance, 31.7 mm against 30 (pinned,
+// assets/step_rate_test), and falls short of at the rate that is chosen: it is not asked of that rate, pending the owner's yes.
 pub let RIDGE_LEAN_MOST: f32 = 30.0
 
 // The car at `config` holds every gate that picks the rate, each by its own fixture's bounds, with no rolling resistance
