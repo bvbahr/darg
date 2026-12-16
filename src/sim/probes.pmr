@@ -24,7 +24,7 @@ let REST_SPEED = 0.01
 let SLIDE_SECONDS: f32 = 60.0
 
 // How far above the ground the slider is put down, in metres, so it lands rather than starts inside it.
-let DROP = 0.001
+pub let DROP = 0.001
 
 // The distance, in metres along +z, a slider put on element `slab`, under (`x`, `z`), slides at `speed` before it
 // stops. The slab must be what a ray down meets first there, and the slider must stop within SLIDE_SECONDS.
@@ -62,7 +62,7 @@ pub #alloc fn slide_over(world: *mut course_world::CourseWorld, top: f32, x: f32
 
 // A wheel's size, in metres, and the speed it rolls at, in m/s: the 4x4's wheel, and the speed the DESIGN tests.
 pub let WHEEL_RADIUS: f32 = 0.375
-let WHEEL_SPEED: f32      = 14.0
+pub let WHEEL_SPEED: f32  = 14.0
 let WHEEL_DENSITY: f32    = 200.0
 
 // How far before the seam the wheel is put down, in metres: room to settle, and then a baseline stretch that is
@@ -70,17 +70,17 @@ let WHEEL_DENSITY: f32    = 200.0
 pub let APPROACH: f32 = 9.0
 
 // Its settled height is the mean between these distances before the seam; the seam is felt within FELT of it.
-let BASELINE_FROM: f32 = 7.0
-let BASELINE_TO: f32   = 5.0
-let FELT: f32          = 1.0
+pub let BASELINE_FROM: f32 = 7.0
+pub let BASELINE_TO: f32   = 5.0
+pub let FELT: f32          = 1.0
 
 // The wheel has to be seen past the seam by this much, in metres, before the crossing counts as measured.
-let PASSED: f32 = 1.0
+pub let PASSED: f32 = 1.0
 
 // What the sweep logs: the wheel's state in the samples this near the seam, in metres.
 let LOGGED: f32 = 0.6
 
-let ROLL_SECONDS: f32 = 3.0
+pub let ROLL_SECONDS: f32 = 3.0
 
 // Where two slabs of one height meet, and the line a wheel is rolled across: off the slab with the most room along
 // the axis, across the middle of the edge they share.
@@ -322,6 +322,61 @@ pub #alloc fn butt(world: *course_world::CourseWorld, slab: course::Element) {
     let _ = (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the box has no mass Box3D can use")
 }
 
+// ---- the abutment --------------------------------------------------------------------------------------------------
+
+// Where a paved slab meets an element that is not paved, at the slab's own height: a vertex of the element, a ramp's
+// toe or a kerb's top edge, stands on the outline of the slab's top. A box not turned and level with the slab is paved
+// with it (sim/paving), so what is left is a hull, a turned box, or a box too high to drive across. The wheel crosses
+// the mesh's triangles on one side and a convex shape on the other, which settle it 5 mm apart (L-SJEBDN3QFM4VTTGN).
+pub struct Abutment {
+    pub slab:  int,   // the paved slab
+    pub other: int,   // the element beside it
+}
+
+// Every abutment of `course`.
+pub fn abutments(course: course::Course, allocator: *mut mem::Allocator) -> Array[Abutment] {
+    let regions = paving::regions_of(&course, mut allocator)
+    let mut found = Array[Abutment].with_cap(mut allocator, 16)
+    for region in regions {
+        for slab in region.elements {
+            let plan = paving::Plan.of(course.elements[slab]) orelse panic("a region holds a slab that is no box")
+            for other, element in course.elements {
+                if regions.contains_where({ paved => paved.elements.contains(other) }) {
+                    continue
+                }
+                if stands_on(plan, element, mut allocator) {
+                    mut found.push(mut allocator, Abutment(slab = slab, other = other))
+                }
+            }
+        }
+    }
+    return found
+}
+
+// The points of `element`'s shape, placed where the element stands.
+pub fn placed_points(element: course::Element, allocator: *mut mem::Allocator) -> Array[vecmath::Vec3] {
+    let turn = course::rotation_of(element.rotation_deg)
+    return course::points_of(element.shape, mut allocator).iter().map_into_array(mut allocator, { point =>
+        element.position + vecmath::rotate(turn, point)
+    })
+}
+
+// Whether a vertex of `element`, placed as it is, is at the height of `plan`'s top and on its outline: within
+// paving::LEVEL of it, and not inside it by more than that, which is a shape standing on the slab.
+fn stands_on(plan: paving::Plan, element: course::Element, allocator: *mut mem::Allocator) -> bool {
+    for at in placed_points(element, mut allocator) {
+        if abs(at.y - plan.top) > paving::LEVEL {
+            continue
+        }
+        let near   = (at.x >= (plan.min[0] - paving::LEVEL)) and (at.x <= (plan.max[0] + paving::LEVEL)) and (at.z >= (plan.min[1] - paving::LEVEL)) and (at.z <= (plan.max[1] + paving::LEVEL))
+        let inside = (at.x > (plan.min[0] + paving::LEVEL)) and (at.x < (plan.max[0] - paving::LEVEL)) and (at.z > (plan.min[1] + paving::LEVEL)) and (at.z < (plan.max[1] - paving::LEVEL))
+        if near and not inside {
+            return true
+        }
+    }
+    return false
+}
+
 // ---- the join ------------------------------------------------------------------------------------------------------
 
 // Where along `seam`'s shared edge, on the other axis, the mesh Box3D built its slabs into first leaves it unjoined, if
@@ -412,7 +467,7 @@ fn point_on(seam: Seam, along: f32, y: f32) -> vecmath::Vec3 {
 }
 
 // A point at `along` the ground axis `axis`, `across` the other and at height `y`.
-fn on_axes(axis: int, along: f32, y: f32, across: f32) -> vecmath::Vec3 {
+pub fn on_axes(axis: int, along: f32, y: f32, across: f32) -> vecmath::Vec3 {
     if axis == paving::AXIS_X {
         return vecmath::Vec3(along, y, across)
     }
@@ -426,7 +481,7 @@ fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
 }
 
 // Gives `body`, which rolls along `way`, the shape of `wheel`.
-#alloc fn attach(body: box3d::BodyId, wheel: Wheel, way: vecmath::Vec3) {
+pub #alloc fn attach(body: box3d::BodyId, wheel: Wheel, way: vecmath::Vec3) {
     let mut shape = physics_world::shape_def(1.0)
     set shape.density = WHEEL_DENSITY
     if wheel == {

@@ -1,3 +1,4 @@
+import "std/vecmath"
 import "content/course"
 import "content/materials"
 import "content/world_settings"
@@ -6,6 +7,7 @@ import "loader/documents"
 import "sim/census"
 import "sim/course_build"
 import "sim/course_world"
+import "sim/paving"
 import "sim/probes"
 
 let PITCH_LIMIT = 85.0
@@ -189,6 +191,93 @@ fn named(allocator: *mut mem::Allocator, course: course::Course, seam: probes::S
         println("  ${sample.distance}: ${(sample.height - crossed.rolled.baseline) * 1000.0} mm, climbing ${sample.climb}")
     }
     assert(crossed.rolled.displacement > SEAM_WITHIN)
+}
+
+// The abutments of the shipped course, where a paved slab meets a hull, a turned box or a high box at its own height:
+// none. Its ramp toes (the jumps' kickers) meet a slab that is a box of its own, and its kerbs and rails stand off
+// the paving, so no wheel crosses from mesh to a shape of its own.
+let ABUTMENT_COUNT = 0
+
+#alloc fn test_no_shipped_paved_slab_meets_a_shape_of_its_own_at_its_height() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = shipped(&mut allocator)
+    let found  = probes::abutments(course, &mut allocator)
+    for abutment in found {
+        println("slab ${course.elements[abutment.slab].id} meets ${course.elements[abutment.other].id}")
+    }
+    assert(found.len() == ABUTMENT_COUNT)
+}
+
+// A course of two paved slabs, which are one mesh, and beside them a hull of their height and width, the one kind of
+// shape a paved region may meet edge to edge at its own height: a box not turned does not, it is paved with them.
+// Each is APRON_RUN long along z, so a wheel has the room to settle 5 m or more from every seam on either side of the
+// seam between the mesh and the hull.
+let APRON_RUN: f32 = 24.0
+
+fn apron_course(allocator: *mut mem::Allocator, course: course::Course) -> course::Course {
+    let origin = course.elements[0].origin
+    let half   = vecmath::Vec3(6.0, 0.25, APRON_RUN / 2.0)
+    let slab   = course::Shape.Box(half_extents = half)
+    let mut elements = Array[course::Element].with_cap(mut allocator, 3)
+    for i in 0..3 {
+        let shape = if i == 2 then course::Shape.Hull(points = course::points_of(slab, mut allocator)) else slab
+        mut elements.push(mut allocator, course::Element(
+            id           = fmt(mut allocator, "apron_${i}"),
+            origin       = origin,
+            material     = "asphalt_dry",
+            shape        = shape,
+            position     = vecmath::Vec3(0.0, -0.23, APRON_RUN * f32(i)),
+            rotation_deg = vecmath::ZERO3,
+        ))
+    }
+    let mut apron = course
+    set apron.elements = elements
+    set apron.markers  = []
+    set apron.starts   = []
+    set apron.targets  = []
+    return apron
+}
+
+// The seam of the apron course along +z, where its paved slab meets the hull, rolled from the mesh (`direction` 1.0)
+// or from the hull (-1.0). Each side settles the wheel on its own kind of shape, so each way takes its baseline there.
+fn apron_seam(course: course::Course, abutment: probes::Abutment, direction: f32) -> probes::Seam {
+    let plan    = paving::Plan.of(course.elements[abutment.slab]) orelse panic("the paved slab is a box")
+    let forward = direction > 0.0
+    return probes::Seam(
+        off       = if forward then abutment.slab else abutment.other,
+        onto      = if forward then abutment.other else abutment.slab,
+        axis      = paving::AXIS_Z,
+        at        = plan.max[paving::AXIS_Z],
+        across    = (plan.min[paving::AXIS_X] + plan.max[paving::AXIS_X]) / 2.0,
+        low       = plan.min[paving::AXIS_X],
+        high      = plan.max[paving::AXIS_X],
+        direction = direction,
+        top       = plan.top,
+        approach  = APRON_RUN,
+    )
+}
+
+// A wheel-sized sphere rolled at 14 m/s from a mesh onto a hull of the same top, and from the hull onto the mesh, is
+// felt over 3 mm either way: a known failure of the criterion, kept so it is seen if it is ever fixed. Its settled
+// height is the one it has on the side it is rolled from (probes::roll), a mesh's or a hull's.
+#alloc fn test_a_wheel_rolling_between_a_mesh_and_a_hull_beside_it_is_felt() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = apron_course(&mut allocator, shipped(&mut allocator))
+    let found  = probes::abutments(course, &mut allocator)
+    assert(found.len() == 1)
+    let ways: []f32 = [1.0, -1.0]
+    for way in ways {
+        let seam = apron_seam(course, found[0], way)
+        let mut world = #alloc built_of(&mut allocator, course)
+        let rolled = #alloc probes::roll(&mut world, seam, probes::Wheel.Ball, 0.0, &mut allocator)
+        course_world::destroy(world)
+        let name = fmt(&mut allocator, "${course.elements[seam.off].id}>${course.elements[seam.onto].id}")
+        println("abutment ${name}: strayed ${rolled.displacement * 1000.0} mm from ${rolled.baseline}")
+        assert(abs(rolled.baseline - (seam.top + probes::WHEEL_RADIUS)) < 0.01)
+        assert(rolled.displacement > SEAM_WITHIN)
+    }
 }
 
 fn shipped(allocator: *mut mem::Allocator) -> course::Course {
