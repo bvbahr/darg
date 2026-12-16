@@ -21,8 +21,9 @@ install_reuse() {
     rm -rf "$venv"
     {
         python3 -m venv "$venv"
-        # Every file pip fetches must match a hash in the lock, and nothing outside it is pulled in.
-        "$venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --no-deps \
+        # Every file pip fetches must match a hash in the lock, and nothing outside it is pulled in: wheels
+        # only, since building a source archive would fetch its build tools unlocked.
+        "$venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary=:all: \
             --requirement "$lock_file"
     } || { rm -rf "$venv"; exit 1; }
 }
