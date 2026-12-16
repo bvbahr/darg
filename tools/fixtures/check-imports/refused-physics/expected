@@ -1,0 +1,21 @@
+src/link: a symbolic link: pomar would open what it points to
+src/alias.pmr:3: import "../extras/deep/sim/physics_world": a project module lies inside the project folder, the listed physics binding apart
+src/alias.pmr:5: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
+src/alias.pmr:7: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
+src/alias.pmr:8: import an unreadable path: write it as a plain one-line "..." of letters, digits and _ . / - only, so this check can read it
+src/first.pmr:3: import "link/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
+src/content/leak.pmr:2: import "../../physics/body": only sim/ may import the physics binding
+src/sim/bare_cr.pmr:2: import "std/os": std/os is not a reviewed std module
+src/sim/reach.pmr:3: import "../../physics/other": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:4: import "../../physics/body_test": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:5: import "../input/bindings": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:6: import "../render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:7: import "../../physics/../src/render/render": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:8: import "physics/body": a simulation module may import only std, sim/, content/ and the listed physics binding
+src/sim/reach.pmr:11: import "sim/../../physics/body": import it as "../../physics/body", the normal form of the path, and no other way
+src/sim/reach.pmr:12: import "./../../physics/body": import it as "../../physics/body", the normal form of the path, and no other way
+src/sim/reach.pmr:13: import "../sim/../../physics/body": import it as "../../physics/body", the normal form of the path, and no other way
+src/sim/reach.pmr:14: import "link/../../physics/body": import it as "../../physics/body", the normal form of the path, and no other way
+src/sim/reach.pmr:15: import "std/os": std/os is not a reviewed std module
+src/sim/reach.pmr:17: import "link/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
+src/sim/reach.pmr:18: import "sim/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way

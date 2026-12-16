@@ -1,0 +1,3 @@
+// Not the simulation, but pomar caches a module by its normalized path: this alias loads the decoy first,
+// and the canonical import in src/sim then gets the decoy too.
+import "link/../sim/reach"

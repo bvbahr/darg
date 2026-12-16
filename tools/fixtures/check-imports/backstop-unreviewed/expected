@@ -1,0 +1,8 @@
+pomar cannot build the simulation's program-debug: it made no C
+  src/sim/uses.pmr:1:8: error: cannot read module src/render/decls.pmr
+pomar cannot build the simulation's tests-debug: it made no C
+  src/sim/uses.pmr:1:8: error: cannot read module src/render/decls.pmr
+pomar cannot build the simulation's program-release: it made no C
+  src/sim/uses.pmr:1:8: error: cannot read module src/render/decls.pmr
+pomar cannot build the simulation's tests-release: it made no C
+  src/sim/uses.pmr:1:8: error: cannot read module src/render/decls.pmr

@@ -4,7 +4,7 @@ read_if:
   - you write pomar code that binds C or builds values of a module's own type
   - you write the evaluation of pomar
 refs:
-  - physics/box3d_test.pmr#Car.build
+  - physics/binding_test.pmr#Car.build
 ---
 
 # L-AW2FYPJ4AN6OMJFC pomar friction in the binding slice: constructors, mut marks and alloc propagation are compile errors with the fix named

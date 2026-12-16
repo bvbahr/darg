@@ -1,0 +1,6 @@
+// The binding the simulation may reach: std on the reviewed list, a listed library and a listed function.
+import "std/vecmath"
+
+#library("physics/lib/libbody.a")
+
+#link("b3Made") pub extern fn made() -> vecmath::Vec3

@@ -1,0 +1,5 @@
+import "render/decls"
+
+pub fn one() -> int {
+    return 1
+}

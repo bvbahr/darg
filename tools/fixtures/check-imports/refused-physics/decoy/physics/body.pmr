@@ -1,0 +1,3 @@
+// What src/link/../../physics/body opens through the symbolic link src/link: not physics/body.
+import "std/os"
+pub fn made() -> int { return 1 }
