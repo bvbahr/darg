@@ -10,12 +10,17 @@ Every compiled suffix is read (.c3, .c3i and .c3t), compiler builtins and foreig
 module under darg::sim may be declared only by the file of that name in src/sim, so a file placed elsewhere cannot
 join the simulation, nor redeclare an audited module.
 
-This is the quick first line, which names the source line. A scan of C3's source cannot be complete, so what holds the
-boundary is `sim-symbols`, which reads what the compiled simulation reaches.
+The guarantee is against our own code reaching these by accident, not against code written to evade the check. This
+scan refuses the routes it names (a forbidden import or path, a module alias, `$$` builtins, `@syscall`, `$eval`,
+`$expand`, `@export`, `@init`, `@finalizer`, extern and asm, the `rand` macros, `$exec`, `$embed`, `$include`) and names
+the source line; `sim-symbols` catches the ordinary functions the compiled simulation reaches, which this scan can miss
+(a scan of C3's source cannot be complete). Neither sees a macro that only callers outside src/sim expand, as no
+compilation of src/sim alone holds that expansion.
 
 Usage: boundary [SIM_DIR [ELSEWHERE_DIR ...]]
 Default: src/sim, with every other directory of src as the ones that may not declare a simulation module.
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -35,24 +40,8 @@ IMPLICIT = ("std::core::mem", "std::core::string")
 SIM = "darg::sim"
 SUFFIXES = (".c3", ".c3i", ".c3t")
 
-# What each forbidden root reaches, named in a refusal so the fix is plain.
-ROOTS = {
-    "sdl3": "a device or the window (SDL3)",
-    "opengl": "the renderer (OpenGL)",
-    "libc": "the C library",
-    "std::io": "the filesystem and the console",
-    "std::os": "the operating system",
-    "std::time": "the clock",
-    "std::net": "the network",
-    "std::threads": "threads",
-    "std::math::uuid": "the clock (generate_v7)",
-    "std::math::random": "a seed from the clock",
-    "std::core::env": "the environment",
-    "darg::app": "the window and the devices",
-    "darg::view": "the renderer's side",
-    "darg::input": "the input side of the command boundary",
-    "darg::loop": "the frame loop",
-}
+# What each forbidden root reaches, named in a refusal so the fix is plain; the list is shared with `sim-symbols`.
+ROOTS = {entry["module"]: entry["why"] for entry in json.loads((ROOT / "toolchain" / "sim-boundary.json").read_text())["forbidden"]}
 
 # Constructs that reach outside the language whatever module they name.
 BANNED_SYNTAX = (
@@ -61,6 +50,10 @@ BANNED_SYNTAX = (
     (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
     (re.compile(r"\$\$[A-Za-z_]+"), "a compiler builtin ($$name), which can read the clock or the system"),
     (re.compile(r"\$eval\w*"), "$eval and $evaltype name what they use in a string, which no scan of the source can read"),
+    (re.compile(r"@syscall\b"), "@syscall (std::core::builtin, seen without an import) makes a system call, the clock's among them"),
+    (re.compile(r"@export\b"), "@export renames a function's symbol, so the compiled check could no longer find it among the simulation's"),
+    (re.compile(r"\$expand\b"), "$expand parses code from a string, which no scan of the source can read"),
+    (re.compile(r"@init\b|@finalizer\b"), "@init and @finalizer run code before main and at exit, which no function of the simulation calls"),
     (re.compile(r"=\s*module\b"), "a module alias renames what a path reaches, so no path can be read by its name"),
     (re.compile(r"\b(?:rand|rand_in_range|rnd)\b"), "rand, rand_in_range and rnd are @builtin macros of std::math::random, seen without an import, that seed from the clock"),
     (re.compile(r"\$exec\b"), "$exec runs a program at compile time"),

@@ -1,0 +1,25 @@
+{
+  "comment": "What the simulation may not reach (D-F3G7J4PTL2L7V7IN), read by mise-tasks/boundary (as a module a source may not import or name) and by mise-tasks/sim-symbols (as the symbols the compiled simulation may not keep). A module's symbols are its path with dots and a trailing dot; `kept_prefixes` replaces that where only part of the module is forbidden.",
+  "forbidden": [
+    { "module": "sdl3", "why": "a device or the window (SDL3)" },
+    { "module": "opengl", "why": "the renderer (OpenGL)" },
+    { "module": "libc", "why": "the C library" },
+    {
+      "module": "std::io",
+      "why": "the filesystem and the console",
+      "kept_prefixes": [ "std.io.file.", "std.io.File.", "std.io.os.", "std.io.path." ],
+      "kept_exception": "std::io's formatter is pure and is what std::core::string formats into a buffer with; its files are the filesystem"
+    },
+    { "module": "std::os", "why": "the operating system" },
+    { "module": "std::time", "why": "the clock" },
+    { "module": "std::net", "why": "the network" },
+    { "module": "std::thread", "why": "threads" },
+    { "module": "std::math::uuid", "why": "the clock (generate_v7)" },
+    { "module": "std::math::random", "why": "a seed from the clock" },
+    { "module": "std::core::env", "why": "the environment" },
+    { "module": "darg::app", "why": "the window and the devices" },
+    { "module": "darg::view", "why": "the renderer's side" },
+    { "module": "darg::input", "why": "the input side of the command boundary" },
+    { "module": "darg::loop", "why": "the frame loop" }
+  ]
+}

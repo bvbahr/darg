@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 #MISE description="Fail a change whose compiled simulation reaches a function outside the audited list: the clock, a file, the environment, a thread, a random seed"
-"""What enforces the simulation's boundary (D-F3G7J4PTL2L7V7IN) is what the compiled simulation reaches; `boundary`
-is the quicker first line that names the source line, and a scan of C3's source cannot be complete (a `@builtin`
-macro such as `rand` is visible without an import, a module alias renames what a path reaches, a doc comment hides
-what follows it from a scanner that reads it as code).
+"""Half of what holds the simulation's boundary (D-F3G7J4PTL2L7V7IN), against our own code reaching a clock, a file,
+the environment, a thread or a seed by accident, not against code written to evade it: this reads the ordinary
+functions the compiled simulation reaches, and `boundary` refuses the routes it names and names the source line. A scan
+of C3's source cannot be complete (a `@builtin` macro such as `rand` is visible without an import, a module alias
+renames a path, a doc comment hides what follows it from a scanner that reads it as code), and this reading is of
+a standalone compilation (-O0, a static library) that is not the game's build (-O1, an executable), so neither sees a
+macro that only callers outside src/sim expand: its expansion is in the caller's compilation, which has no counterpart
+here.
 
 The simulation's modules alone (src/sim, with the standard library they use, and nothing of app, input, view, loop or
 the tests) are compiled by the pinned c3c with nothing stripped, one section for each function and datum, and the
@@ -16,16 +20,21 @@ what no root reaches, and what is left must stay within the audited list:
 
 Two things keep the reading honest: the panic function is replaced with one that returns nothing, since the standard
 library's own reaches the filesystem and the process to print a backtrace, and the simulation's panics are not its
-own reach; and the sections that run before main (`.init_array`) are not roots, as they register the whole library.
-The compiled code is the same whatever calls it: a macro that reaches the clock leaves a call to a clock function.
+own reach; and the sections that run before main (`.init_array`) are not roots, as they register the whole library
+(`boundary` refuses `@init` and `@finalizer`, which would add roots of the simulation's own). The debug sections are
+dropped before linking: they name symbols of code the linker discarded (`environ`, from the standard library's process
+code, was one, and only on a host whose compiler split the work another way), and a name in DWARF is not a call.
+The compiler is given a fixed thread count, so that the host's core count does not change how it splits the modules.
 
-Usage: sim-symbols [SIM_DIR [WORK_DIR]]   (default: src/sim, DARG_OUT/sim-symbols)
+The build and its objects live in a new directory made under WORK_DIR, which is removed afterwards and is all that is.
+
+Usage: sim-symbols [SIM_DIR [WORK_PARENT]]   (default: src/sim, DARG_OUT/sim-symbols)
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,29 +63,15 @@ AUDITED_C = {
     "__tls_get_addr": "the address of a thread-local variable (the temporary allocator), which reads no thread's state",
 }
 
-# The standard library's functions the simulation may not keep, by symbol prefix: the modules `boundary` names as
-# roots, as the compiler names their symbols. std.io's formatter is not here: formatting into a buffer is pure,
-# and it is what std::core::string is built on; its files are.
-FORBIDDEN_KEPT = {
-    "std.io.file.": "the filesystem",
-    "std.io.File.": "the filesystem",
-    "std.io.os.": "the filesystem",
-    "std.io.path.": "the filesystem",
-    "std.os.": "the operating system",
-    "std.time.": "the clock",
-    "std.net.": "the network",
-    "std.thread.": "threads",
-    "std.math.uuid.": "the clock (generate_v7)",
-    "std.math.random.": "a seed from the clock",
-    "std.core.env.": "the environment",
-    "libc.": "the C library",
-    "sdl3.": "a device or the window (SDL3)",
-    "opengl.": "the renderer (OpenGL)",
-    "darg.app.": "the window and the devices",
-    "darg.view.": "the renderer's side",
-    "darg.input.": "the input side of the command boundary",
-    "darg.loop.": "the frame loop",
-}
+def forbidden_kept() -> dict:
+    """The symbol prefixes of the modules `boundary` also refuses (toolchain/sim-boundary.json), each with why. A
+    module's symbols are its path with dots; where only part of a module is forbidden (std::io's files, not its pure
+    formatter, which std::core::string formats into a buffer with) the entry names the prefixes."""
+    prefixes = {}
+    for entry in json.loads((ROOT / "toolchain" / "sim-boundary.json").read_text())["forbidden"]:
+        for prefix in entry.get("kept_prefixes", [entry["module"].replace("::", ".") + "."]):
+            prefixes[prefix] = entry["why"]
+    return prefixes
 
 # Replaces the standard library's panic function, which prints a backtrace through the filesystem and the process.
 PANIC_STUB = """module sim_check;
@@ -106,8 +101,6 @@ def symbols(command, kinds) -> list:
 
 def link(sim: Path, work: Path) -> Path:
     """The simulation compiled alone and linked so that only what its functions reach is left; a refusal is printed."""
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
     (work / "panic.c3").write_text(PANIC_STUB)
     (work / "exports.map").write_text(VERSION_SCRIPT)
     project = {
@@ -124,7 +117,7 @@ def link(sim: Path, work: Path) -> Path:
     }
     (work / "project.json").write_text(json.dumps(project, indent=2))
     built = run(
-        ["c3c", "--path", str(work), "build", "sim", "--warn-builtin=error", "--panicfn", "sim_check::panic", "--no-headers"]
+        ["c3c", "--path", str(work), "build", "sim", "--warn-builtin=error", "--panicfn", "sim_check::panic", "--no-headers", "--threads", "2"]
         + ["--obj-out", str(work / "obj"), "--keep-obj", "--build-dir", str(work / "build"), "--output-dir", str(work / "out")],
         cwd=ROOT,
     )
@@ -132,13 +125,15 @@ def link(sim: Path, work: Path) -> Path:
         print(f"sim-symbols: the simulation does not compile alone:\n{built.stdout}{built.stderr}", file=sys.stderr)
         sys.exit(1)
     objects = sorted((work / "obj").glob("*.o"))
-    if len(objects) != 1:
-        print(f"sim-symbols: expected one object of the simulation, found {len(objects)} in {work / 'obj'}", file=sys.stderr)
+    if not objects:
+        print(f"sim-symbols: the build left no object in {work / 'obj'}", file=sys.stderr)
         sys.exit(1)
-    stripped = work / "stripped.o"
-    run(["objcopy", *SECTIONS_BEFORE_MAIN, str(objects[0]), str(stripped)], check=True)
+    (work / "stripped").mkdir()
+    stripped = [work / "stripped" / o.name for o in objects]
+    for before, after in zip(objects, stripped):
+        run(["objcopy", *SECTIONS_BEFORE_MAIN, "--strip-debug", str(before), str(after)], check=True)
     library = work / "sim.so"
-    result = run(["ld", "-shared", "--gc-sections", f"--version-script={work / 'exports.map'}", "-o", str(library), str(stripped)])
+    result = run(["ld", "-shared", "--gc-sections", f"--version-script={work / 'exports.map'}", "-o", str(library), *map(str, stripped)])
     if result.returncode != 0:
         print(f"sim-symbols: linking the simulation failed:\n{result.stderr}", file=sys.stderr)
         sys.exit(1)
@@ -152,17 +147,20 @@ def problems(library: Path):
     for name in sorted(set(symbols(["nm", "-D", "--undefined-only", str(library)], "UwvV"))):
         if name not in AUDITED_C:
             yield f"the compiled simulation calls {name}, which is not an audited C function (AUDITED_C in mise-tasks/sim-symbols)"
+    forbidden = forbidden_kept()
     for name in sorted(set(symbols(["nm", "--defined-only", str(library)], "tTwW"))):
-        for prefix, why in FORBIDDEN_KEPT.items():
+        for prefix, why in forbidden.items():
             if name.startswith(prefix):
                 yield f"the compiled simulation keeps {name}, which reaches {why}"
 
 
 def main(argv) -> int:
     sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
-    work = Path(argv[1]) if argv[1:] else Path(os.environ["DARG_OUT"]) / "sim-symbols"
-    library = link(sim, work)
-    found = list(problems(library))
+    parent = Path(argv[1]) if argv[1:] else Path(os.environ["DARG_OUT"]) / "sim-symbols"
+    parent.mkdir(parents=True, exist_ok=True)
+    # A directory of this run's own under the parent, which is all that is removed: the parent may hold anything.
+    with tempfile.TemporaryDirectory(dir=parent, prefix="run-") as work:
+        found = list(problems(link(sim, Path(work))))
     for line in found:
         print(f"sim-symbols: {line}")
     return 1 if found else 0
