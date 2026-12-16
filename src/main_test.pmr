@@ -1,5 +1,6 @@
 import "std/json"
 import "std/vecmath"
+import "content/glb"
 import "content/free_camera"
 import "content/materials"
 import "content/orbit_camera"
@@ -299,9 +300,10 @@ fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
 let ORBIT_FRAMES = 3
 
 // The orbit view draws the showcased vehicle into the window as the program does: after a few frames, the pixel
-// the vehicle's centre projects to is not the sky the frame is cleared to, and the top-left corner, where the
-// shipped opening shows only sky, is that sky. So a window left blank, cleared to the sky and nothing drawn, fails,
-// and so does a black one. It runs on tools/smoke's display, where Mesa draws in software.
+// the vehicle's centre projects to is not the sky the frame is cleared to, and differs from the same frame drawn
+// without the vehicle, where the road shows through; the top-left corner, where the shipped opening shows only
+// sky, is that sky. So a window left blank, cleared to the sky and nothing drawn, fails, and so do a black one and
+// one drawn without the vehicle. It runs on tools/smoke's display, where Mesa draws in software.
 #alloc fn test_gl_the_orbit_view_draws_the_showcased_vehicle() {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
@@ -327,13 +329,24 @@ let ORBIT_FRAMES = 3
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "orbit_test", window.width, window.height, hidden = true, vsync = false) orelse err {
         panic("${err}")
     }
-    let own renderer    = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
-    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(&vehicle, &course), name = "stage")
-    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(&vehicle, &course), name = "meshes")
+    // The same scene with nothing showcased, to draw the frame without the vehicle.
+    let nothing = vehicle_look::VehicleLook(
+        parts = Array[glb::Model].with_cap(&mut setup, 0),
+        sites = Array[vehicle_look::PartAt].with_cap(&mut setup, 0),
+    )
+    let own renderer = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
+    let kept_bytes  = stage::kept_bytes(&vehicle, &course) + stage::kept_bytes(&nothing, &course)
+    let build_bytes = stage::build_bytes(&vehicle, &course) + stage::build_bytes(&nothing, &course)
+    let mut stage_arena = #alloc mem::Arena.create(kept_bytes, name = "stages")
+    let mut mesh_arena  = #alloc mem::Arena.create(build_bytes, name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
         #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &vehicle, &course)
+    }
+    let own bare = {
+        let mut meshes = mut mesh_arena.allocator()
+        #alloc stage::Stage.build(&mut kept, &mut meshes, content.scene, &nothing, &course)
     }
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(&vehicle, &course))
     let poses = {
@@ -342,25 +355,54 @@ let ORBIT_FRAMES = 3
         scripted.poses_at(0, 0.0, &mut held)
         held
     }
-    let at     = world::World.at_spawn(content.tuning).pose_at(0.0)
-    let size   = sdl3::drawable_size(&view)
-    let frame  = render::Frame(width = size.w, height = size.h)
-    let camera = camera_of(viewer, &shown, content, at, frame)
-    for drawn in 0..ORBIT_FRAMES {
-        if drawn > 0 {
-            sdl3::swap(&view)
-        }
-        #alloc shown.draw(&mut renderer, frame, camera, at, poses, &mut list) orelse err { panic("${err}") }
-    }
-    let image = render::Ppm.read(&mut setup, frame) orelse err { panic("${err}") }
+    let at      = world::World.at_spawn(content.tuning).pose_at(0.0)
+    let size    = sdl3::drawable_size(&view)
+    let frame   = render::Frame(width = size.w, height = size.h)
+    let camera  = camera_of(viewer, &shown, content, at, frame)
+    let drawn   = Drawn(view = &view, frame = frame, camera = camera, at = at, targets = poses)
+    let image   = #alloc drawn.read_back(&mut setup, &shown, &mut renderer, &mut list)
+    let without = #alloc drawn.read_back(&mut setup, &bare, &mut renderer, &mut list)
 
     let sky    = render::Colour.srgb(content.scene.sky).encoded() * 255.0
     let centre = pixel_of(vecmath::project(camera.view_projection, shown.showcase_centre()), frame)
     assert(not shows(image, frame, centre, sky), "the vehicle's centre, at ${centre.x}, ${centre.y}, shows the sky")
+    assert(
+        not shows(image, frame, centre, colour_at(without, frame, centre)),
+        "the vehicle's centre, at ${centre.x}, ${centre.y}, shows what the frame without the vehicle shows",
+    )
     assert(shows(image, frame, Pixel(x = 0, y = 0), sky), "the top-left corner does not show the sky")
+    stage::close(own bare)
     stage::close(own shown)
     render::close(own renderer)
     sdl3::close(own view)
+}
+
+// One orbit frame of the test, to draw with and without the showcased vehicle.
+struct Drawn {
+    view:    *sdl3::GlWindow,
+    frame:   render::Frame,
+    camera:  render::Camera,
+    at:      pose::Pose,
+    targets: []pose::Pose,
+}
+
+// Draws `stage` under `drawn` for ORBIT_FRAMES frames into the window and reads the last back.
+#alloc fn read_back(
+    drawn:     Drawn,
+    allocator: *mut mem::Allocator,
+    stage:     *stage::Stage,
+    renderer:  *mut render::Renderer,
+    list:      *mut render::DrawList,
+) -> render::Ppm {
+    for frame in 0..ORBIT_FRAMES {
+        if frame > 0 {
+            sdl3::swap(drawn.view)
+        }
+        #alloc stage.draw(mut renderer, drawn.frame, drawn.camera, drawn.at, drawn.targets, mut list) orelse err {
+            panic("${err}")
+        }
+    }
+    return render::Ppm.read(mut allocator, drawn.frame) orelse err { panic("${err}") }
 }
 
 // A pixel of a frame, x from the left and y from the top, as a Ppm holds its rows.
@@ -378,7 +420,12 @@ fn pixel_of(seen: vecmath::Vec3, frame: render::Frame) -> Pixel {
 
 // Whether `pixel` of `image`, a read of `frame`, is `colour`, in components from 0 to 255, within 8 bits' rounding.
 fn shows(image: render::Ppm, frame: render::Frame, pixel: Pixel, colour: vecmath::Vec3) -> bool {
-    let at   = ((pixel.y * frame.width) + pixel.x) * 3
-    let read = vecmath::Vec3(f32(image.pixels[at]), f32(image.pixels[at + 1]), f32(image.pixels[at + 2]))
+    let read = colour_at(image, frame, pixel)
     return abs(read.x - colour.x) <= 1.0 and abs(read.y - colour.y) <= 1.0 and abs(read.z - colour.z) <= 1.0
+}
+
+// The colour of `pixel` of `image`, a read of `frame`, in components from 0 to 255.
+fn colour_at(image: render::Ppm, frame: render::Frame, pixel: Pixel) -> vecmath::Vec3 {
+    let at = ((pixel.y * frame.width) + pixel.x) * 3
+    return vecmath::Vec3(f32(image.pixels[at]), f32(image.pixels[at + 1]), f32(image.pixels[at + 2]))
 }
