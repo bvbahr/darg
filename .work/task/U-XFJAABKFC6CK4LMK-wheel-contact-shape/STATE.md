@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OMJTIPX336RZR5EK
 owner:
   - agent (Sonnet coder)
@@ -93,6 +93,7 @@ Reproduce (box3d.sh builds the library, then every test in physics/ runs; the se
 - Going 60 to 240 Hz the hull's hub swing at 30 m/s falls from 30.0 to 7.0 mm; S3's drum (121 mm to 22 mm) is an unsprung drum at another speed, so only the direction is shared. The hull is not flat at 60 Hz at any of the three speeds.
 - The hull's hub lies up to 470 mm (60 Hz, 30 m/s), 171 mm (60 Hz, 15 m/s), 40 mm (120 Hz, 30 m/s) and 20 mm (240 Hz, 30 m/s) from the chassis point along the road; the other hull runs 0.4 mm or less, the round shapes 0.015 mm or less. Hypothesis: the held speed drags the hull's hub against the facets' resistance.
 - Round shapes at 60 Hz roll with the spin ahead of the road by up to 9 % at 30 m/s (1.074, 1.086); at 240 Hz it is within 1 %. Hypothesis: W's W2 note (the ground resisting less than a stiff step supplies), not tested here.
+- #24 merged (00d0491) after astra review and re-reviews 2 and 3 (ready); CI green
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -101,16 +102,17 @@ Reproduce (box3d.sh builds the library, then every test in physics/ runs; the se
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: for W and the owner, the road wheel's contact shape: the figures favour a round one (sphere or capsule: at most 0.25 mm of chassis swing and every step loaded at 60, 120 and 240 Hz and up to 30 m/s) over the 32-side hull, which swings the chassis 35 mm at 30 m/s and 60 Hz and has steps with no loaded contact at 120 and 240 Hz (on this held-speed rig, not a free-rolling car); W's DESIGN already takes the sphere from the Goose run (W10), and this measures the same on pomar's rig; the hull would need a higher step rate and still has steps with no loaded contact
-- [ ] decision: for W and the owner, whether to keep the step rate at 60 Hz: with a round wheel nothing in this table asks for more; with the hull 120 and 240 Hz cut the swing but not the steps with no loaded contact
-- [ ] learning: a chassis swing alone does not show a faceted wheel's steps with no loaded contact: at 120 and 240 Hz the 32-side hull swings the chassis under 2.2 mm while 100 to 488 steps of each 400 to 1600 at 15 and 30 m/s have no loaded contact; why (skipped facets, hopping) is a hypothesis this rig did not test
-- [ ] learning: Box3D at the pin has no rounded hull (a hull carries no radius); a capsule or sphere is the only smooth contact
-- [ ] learning: a manifold point's `totalNormalImpulse` accumulates the solve and relax passes' impulses; Box3D halves it for its force estimate (physics_world.c), not an exact double count. A speculative point can deliver impulses too (types.h, contact_solver.c), so a total above 0 is a push, not proof of touching
-- [ ] backlog: the capsule against the sphere where they differ: a steered, leaning or loaded-sideways wheel and kerbs and seams (a sphere has a point contact, a capsule a line), which flat ground cannot show
-- [ ] backlog: repeat the measurement with the wheel driven by its spin motor at the 4x4's torques instead of a held chassis speed, to see the 60 Hz spin lead (up to 9 %) act on the chassis
+- [x] decision: for W and the owner, the road wheel's contact shape: the figures favour a round one (sphere or capsule: at most 0.25 mm of chassis swing and every step loaded at 60, 120 and 240 Hz and up to 30 m/s) over the 32-side hull, which swings the chassis 35 mm at 30 m/s and 60 Hz and has steps with no loaded contact at 120 and 240 Hz (on this held-speed rig, not a free-rolling car); W's DESIGN already takes the sphere from the Goose run (W10), and this measures the same on pomar's rig; the hull would need a higher step rate and still has steps with no loaded contact → W's Harvest, decided there with the owner
+- [x] decision: for W and the owner, whether to keep the step rate at 60 Hz: with a round wheel nothing in this table asks for more; with the hull 120 and 240 Hz cut the swing but not the steps with no loaded contact → W's Harvest, decided there with the owner
+- [x] learning: a chassis swing alone does not show a faceted wheel's steps with no loaded contact: at 120 and 240 Hz the 32-side hull swings the chassis under 2.2 mm while 100 to 488 steps of each 400 to 1600 at 15 and 30 m/s have no loaded contact; why (skipped facets, hopping) is a hypothesis this rig did not test → L-H5QDKXK6NU774MEK
+- [x] learning: Box3D at the pin has no rounded hull (a hull carries no radius); a capsule or sphere is the only smooth contact → L-6EVYEWLTO3MARDHC
+- [x] learning: a manifold point's `totalNormalImpulse` accumulates the solve and relax passes' impulses; Box3D halves it for its force estimate (physics_world.c), not an exact double count. A speculative point can deliver impulses too (types.h, contact_solver.c), so a total above 0 is a push, not proof of touching → L-4SYBZW43ILVQBVHL
+- [x] backlog: the capsule against the sphere where they differ: a steered, leaning or loaded-sideways wheel and kerbs and seams (a sphere has a point contact, a capsule a line), which flat ground cannot show → B-JETGA72UN3PLAQKL
+- [x] backlog: repeat the measurement with the wheel driven by its spin motor at the 4x4's torques instead of a held chassis speed, to see the 60 Hz spin lead (up to 9 %) act on the chassis → B-AF7SPQRMWUKDGDD3
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 bound the capsule shape and body contact data; measured 3 shapes x 3 rates x 3 speeds; table in Evidence
 - 2026-12-16 review round: rig invariants asserted (finite spin and impulses, suspension within its stops, hub following the chassis, nonempty window); Evidence limited to observations, mechanisms marked hypotheses; contact docs corrected
+- 2026-12-16 phase execute → finalize

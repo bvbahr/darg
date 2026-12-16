@@ -32,6 +32,7 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
+W0 and W1 to W12 wait on the owner's calls on drive-calls/pomar-m1-wave-a.ask.json (the parity run and the restated bounds); the wheel contact shape and step rate below are W's to decide with them.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -47,6 +48,8 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: (with the owner) the road wheel's contact shape: on the wheel-contact rig (U-XFJAABKFC6CK4LMK, #24, physics/wheel_contact_test.pmr) a sphere or capsule swings the chassis at most 0.25 mm with every step loaded at 60, 120 and 240 Hz up to 30 m/s; the 32-side hull swings it 35 mm at 30 m/s and 60 Hz and has steps with no loaded contact at 120 and 240 Hz; W10 already takes the sphere; capsule against sphere is B-JETGA72UN3PLAQKL
+- [ ] decision: (with the owner) the step rate: with a round wheel nothing on that rig asks for more than 60 Hz; the motor-driven run is B-AF7SPQRMWUKDGDD3
 - [ ] decision: the sim reaches Box3D only through physics/box3d, by one relative path listed with its libraries and every Box3D function in toolchain/sim-physics.txt; refines D-UNQS4ACRPKGABQ33
 - [ ] decision: world settings and materials are content documents of their own (content/world_settings.json, content/materials.json), not a tuning section; the friction rule is code, the figures are data
 - [ ] learning: toolchain (pomar): a relative import may leave the project folder (../../physics/box3d works), so a module outside src can be reached; pomar fmt and check of src do not format or check it, so physics/ is its own project too
