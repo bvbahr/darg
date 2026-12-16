@@ -1,0 +1,205 @@
+// SDL3 + OpenGL spike: a lit, rotating box pushed through a still pillar, under a perspective camera.
+// The pillar cuts the box with face culling off, so the seam where they meet is the depth test at work.
+//
+//   box                                  a window until it is closed or Escape is pressed
+//   box -frames 120 -capture out -every 10
+//                                        120 frames at a fixed 60 Hz step, every 10th written to out/ as PPM,
+//                                        then the frame time on stderr
+import "std/os"
+import "std/flag"
+import "std/time"
+import "std/vecmath"
+import "vendor/sdl3"
+import "vendor/gl"
+
+let WIDTH  = 800
+let HEIGHT = 600
+
+// Floats per vertex: position, then normal.
+let VERTEX_FLOATS = 6
+
+let VERTEX = """
+#version 330 core
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+uniform mat4 model;
+uniform mat4 view_projection;
+out vec3 v_world;
+out vec3 v_normal;
+void main() {
+    vec4 world = model * vec4(a_position, 1.0);
+    v_world = world.xyz;
+    v_normal = mat3(model) * a_normal;   // model is rotation and uniform scale only
+    gl_Position = view_projection * world;
+}
+
+"""
+
+let FRAGMENT = """
+#version 330 core
+in vec3 v_world;
+in vec3 v_normal;
+uniform vec3 albedo;
+uniform vec3 light_direction;   // towards the light
+uniform vec3 eye;
+out vec4 result;
+void main() {
+    vec3 n = normalize(v_normal);
+    vec3 l = normalize(light_direction);
+    vec3 h = normalize(l + normalize(eye - v_world));
+    float diffuse = max(dot(n, l), 0.0);
+    float specular = pow(max(dot(n, h), 0.0), 48.0) * step(0.0, diffuse);
+    result = vec4(albedo * (0.15 + 0.85 * diffuse) + vec3(0.35 * specular), 1.0);
+}
+
+"""
+
+// How the program runs, from the command line.
+struct Options {
+    frames:  ?int,   // stop after this many frames, stepping time by 1/60 s each; none runs until closed
+    capture: ?Str,   // folder the captured frames go to
+    every:   int,    // capture every nth frame
+}
+
+#alloc fn main() {
+    let mut setup_arena = #alloc mem::Arena.create(8 * mem::MB, name = "setup")
+    let mut setup       = mut setup_arena.allocator()
+    let mut frame_arena = #alloc mem::Arena.create(8 * mem::MB, name = "frame")
+
+    let options = Options.parse(&mut setup)
+    if let folder = options.capture {
+        os::make_dir_all(folder) orelse err { panic("cannot make ", folder, ": ", err) }
+    }
+
+    let own win = #alloc sdl3::GlWindow.open(&mut setup, "darg: SDL3 + OpenGL spike", WIDTH, HEIGHT, vsync = options.frames == none) orelse err {
+        panic("cannot open a window: ", err.reason)
+    }
+    eprintln(gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
+
+    let program  = #alloc gl::program(&mut setup, VERTEX, FRAGMENT) orelse err { panic(err.log) }
+    let vertices = box_vertices(&mut setup)
+    let vao      = #alloc gl::gen_vertex_array()
+    let vbo      = #alloc gl::gen_buffer()
+    #unsafe gl::bind_vertex_array(vao)
+    #unsafe gl::bind_buffer(gl::ARRAY_BUFFER, vbo)
+    #alloc gl::buffer_f32(gl::ARRAY_BUFFER, vertices, gl::STATIC_DRAW)
+    gl::attrib_f32(0, 3, VERTEX_FLOATS * 4, 0)
+    gl::attrib_f32(1, 3, VERTEX_FLOATS * 4, 12)
+    let vertex_count = vertices.len() / VERTEX_FLOATS
+
+    let model_at           = gl::uniform(&mut setup, program, "model")
+    let view_projection_at = gl::uniform(&mut setup, program, "view_projection")
+    let albedo_at          = gl::uniform(&mut setup, program, "albedo")
+    let light_at           = gl::uniform(&mut setup, program, "light_direction")
+    let eye_at             = gl::uniform(&mut setup, program, "eye")
+
+    let eye    = vecmath::Vec3(1.7, 1.3, 2.3)
+    let view   = vecmath::Mat4.look_at(eye, vecmath::ZERO3, vecmath::AXIS_Y)
+    let pillar = vecmath::Mat4.scaling(vecmath::Vec3(0.35, 2.4, 0.35))
+    #unsafe gl::enable(gl::DEPTH_TEST)
+
+    let start = time::Instant.now()
+    let mut drawn   = 0
+    let mut busy_ns = 0
+    while sdl3::poll(&mut win) {
+        if sdl3::pressed(&win, sdl3::SCANCODE_ESCAPE) { break }
+        let frame_start = time::Instant.now()
+        let seconds     = if options.frames != none then f32(drawn) / 60.0 else f32(time::elapsed(start).secs())
+        let size        = sdl3::drawable_size(&win)
+        let projection  = vecmath::Mat4.perspective(0.9, f32(size.w) / f32(size.h), 0.1, 50.0)
+        let camera      = projection * view
+
+        #unsafe gl::viewport(0, 0, #cast(i32, size.w), #cast(i32, size.h))
+        #unsafe gl::clear_color(0.05, 0.06, 0.09, 1.0)
+        #unsafe gl::clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT)
+        #unsafe gl::use_program(program)
+        gl::uniform_mat4(view_projection_at, camera.elements)
+        #unsafe gl::uniform3f(light_at, 0.6, 1.0, 0.4)
+        #unsafe gl::uniform3f(eye_at, eye.x, eye.y, eye.z)
+
+        let spin = vecmath::Mat4.rotation(vecmath::normalize(vecmath::Vec3(0.3, 1.0, 0.2)), seconds * 0.9)
+        gl::uniform_mat4(model_at, spin.elements)
+        #unsafe gl::uniform3f(albedo_at, 0.85, 0.45, 0.15)
+        gl::draw(gl::TRIANGLES, 0, vertex_count)
+
+        gl::uniform_mat4(model_at, pillar.elements)
+        #unsafe gl::uniform3f(albedo_at, 0.25, 0.55, 0.85)
+        gl::draw(gl::TRIANGLES, 0, vertex_count)
+
+        let code = gl::error_code()
+        if code != 0 {
+            panic("GL error ", code)
+        }
+        #unsafe gl::finish()   // so the frame time is llvmpipe's work, not just the queueing
+        set busy_ns += (time::elapsed(frame_start)).nanos()
+
+        if let folder = options.capture {
+            if (drawn % options.every) == 0 {
+                capture(&mut frame_arena, folder, drawn, size.w, size.h)
+            }
+        }
+        sdl3::swap(&win)
+        set drawn += 1
+        if let limit = options.frames {
+            if drawn >= limit { break }
+        }
+    }
+    if drawn > 0 {
+        let each_ms = (f64(busy_ns) / f64(drawn)) / 1.0e6
+        eprintln(drawn, " frames, ", Fixed.from(each_ms, 2), " ms drawing each (clear to glFinish)")
+    }
+
+    #unsafe gl::delete_vertex_arrays(1, &vao)
+    #unsafe gl::delete_buffers(1, &vbo)
+    #unsafe gl::delete_program(program)
+    sdl3::close(own win)
+}
+
+fn Options.parse(allocator: *mut mem::Allocator) -> Options {
+    let mut flags = flag::FlagSet(mut allocator, "box")
+    let frames  = mut flags.add_int(mut allocator, "frames", 0, "stop after this many frames at a fixed 60 Hz step (0: run until closed)")
+    let capture = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder")
+    let every   = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
+    mut flags.parse_or_exit(mut allocator, os::args())
+    if every.get(&flags) < 1 {
+        panic("-every wants a number from 1")
+    }
+    return Options(
+        frames  = if frames.get(&flags) > 0 then some(frames.get(&flags)) else none,
+        capture = if capture.get(&flags) != "" then some(capture.get(&flags)) else none,
+        every   = every.get(&flags),
+    )
+}
+
+// A unit cube centred on the origin, as 36 vertices of position and normal, two triangles a face.
+fn box_vertices(allocator: *mut mem::Allocator) -> Array[f32] {
+    let mut out = Array[f32].with_cap(mut allocator, 36 * VERTEX_FLOATS)
+    for normal in [vecmath::AXIS_X, -vecmath::AXIS_X, vecmath::AXIS_Y, -vecmath::AXIS_Y, vecmath::AXIS_Z, -vecmath::AXIS_Z] {
+        // u and v span the face; u x v points along the normal, so the corners run counterclockwise seen from outside
+        let u = if abs(normal.y) > 0.5 {
+            vecmath::Vec3(normal.y, 0.0, 0.0)
+        } else {
+            vecmath::Vec3(-normal.z, 0.0, normal.x)
+        }
+        let v      = vecmath::cross(normal, u)
+        let centre = normal * 0.5
+        for corner in [vecmath::Vec2(-1.0, -1.0), vecmath::Vec2(1.0, -1.0), vecmath::Vec2(1.0, 1.0), vecmath::Vec2(-1.0, -1.0), vecmath::Vec2(1.0, 1.0), vecmath::Vec2(-1.0, 1.0)] {
+            let p = centre + (u * (corner.x * 0.5)) + (v * (corner.y * 0.5))
+            mut out.extend(mut allocator, [p.x, p.y, p.z, normal.x, normal.y, normal.z])
+        }
+    }
+    return out
+}
+
+// Writes the frame just drawn as folder/frame-NNNN.ppm. The pixels live in arena only until the file is written.
+fn capture(arena: *mut mem::Arena, folder: Str, index: int, w: int, h: int) {
+    let mut scratch = mut arena.allocator()
+    let pixels = gl::read_rgb(&mut scratch, w, h)
+    let mut file = Array[u8].with_cap(&mut scratch, (w * h * 3) + 32)
+    mut file.extend(&mut scratch, fmt(&mut scratch, "P6\n${w} ${h}\n255\n").as_bytes())
+    mut file.extend(&mut scratch, pixels)
+    let number = fmt(&mut scratch, "${index}").pad_left(&mut scratch, 4, fill = c'0')
+    let path   = fmt(&mut scratch, "${folder}/frame-${number}.ppm")
+    os::write_file(path, file) orelse err { panic("cannot write ", path, ": ", err) }
+    mut arena.free_all()
+}
