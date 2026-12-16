@@ -4,7 +4,7 @@
 # alone. Two kinds of diagnostics reach outside the process, and are kept because what they touch never comes
 # back as a value the simulation can act on: printing, which only writes out, and the --memtrace recorder,
 # which reads the clock and writes a trace file, both for the trace alone. Something joins only after the same
-# reading, and all of it is read again at every pomar bump; tools/check-imports refuses anything else. The
+# reading, and all of it is read again at every pomar bump; mise-tasks/check-imports refuses anything else. The
 # prelude's compiler-supplied functions (`#builtin fn` in core, str, array, map, string, mem) were read too:
 # they compute, manage memory, or print to standard output and error.
 
@@ -54,7 +54,7 @@ extern rt_w_hex
 
 # What pomar's own code generator emits that no std module declares: calls to the runtime for memory, strings,
 # parsing and the test harness, read in the pinned pomar's rt/rt.c to give the simulation nothing from a
-# device, a clock or a file; text written into a buffer by the formatter. The backstop in tools/check-imports holds the C pomar makes of the simulation to
+# device, a clock or a file; text written into a buffer by the formatter. The backstop in mise-tasks/check-imports holds the C pomar makes of the simulation to
 # this list, the externs above and the physics list: a foreign function in it that none names is refused.
 emitted rt_alloc_in
 emitted rt_deep_copy_in

@@ -4,7 +4,7 @@ read_if:
   - you write the evaluation of pomar
   - you judge pomar's cost against another language
 refs:
-  - toolchain/pomar.pin
+  - mise.toml
 ---
 
 # L-2YDXHQ7MKJVGSTXM The owner's retrospective on pomar so far: the fast, informative development loop is its big win, and its tradeoffs fit this kind of game

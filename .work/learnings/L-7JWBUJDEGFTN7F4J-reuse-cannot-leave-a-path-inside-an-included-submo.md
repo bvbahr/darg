@@ -4,7 +4,7 @@ read_if:
   - you want a vendored submodule's files out of the REUSE check
 refs:
   - REUSE.toml
-  - tools/check
+  - mise-tasks/check
 ---
 
 # L-7JWBUJDEGFTN7F4J reuse cannot leave a path inside an included submodule out of its lint

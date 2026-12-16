@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+[settings]
+# mise.lock holds every tool's checksum. With `lockfile` alone, an install records a checksum for a tool that has none
+# and rewrites a stale lock, so the pin would be whatever the download was; `mise install --locked` (CI, and the
+# README's setup) fails instead, so a tool arrives only as the lock names it. A bump is `mise lock` run on purpose.
+# (The `locked` setting would do the same for every mise command, but it also refuses the user's own global tools.)
+lockfile = true
+
+[tools]
+# The pomar compiler, bumped on purpose with the suite green (D-DZYKDUKDU4SMWJHG). mise's github backend picks the
+# linux x64 asset itself.
+"github:bbodi/pomarlang" = "0.1.0"
+# Licence and copyright lint, run by `mise run check`. reuse needs a module to detect file encodings, and none comes
+# with it: the charset-normalizer extra brings one, locked in .mise/locks, so no system package (`file`, libmagic) does.
+"pipx:reuse" = { version = "6.3.0", extras = "charset-normalizer" }
+# Install the pipx tool above; locked mode wants an interpreter that is itself pinned, not whichever uv finds.
+uv = "0.13.6"
+python = "3.13.18"
+
+[env]
+# Every build artefact and cache lives under DARG_BUILD, never in the checkout: /scratch/$USER/darg on a host with a
+# scratch volume, and CI points it at a runner-writable path. It must be absolute (tools/darg-env refuses otherwise).
+DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg') }}"
+# pomar keeps its compiled C objects under XDG_CACHE_HOME (default ~/.cache/pomar), and the tasks keep their
+# temporary files under TMPDIR.
+XDG_CACHE_HOME = "{{ env.DARG_BUILD }}/cache"
+TMPDIR = "{{ env.DARG_BUILD }}/tmp"
+# Makes the three folders, and refuses a DARG_BUILD that is relative or inside the checkout. Last, to see the values above.
+_.source = "tools/darg-env"

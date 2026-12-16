@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Tests tools/fetch against files on disk, in a build folder of its own: a fetch is verified, a cached file that
-# does not hold what its name says is replaced, and a source that does not match the digest is refused.
+#MISE description="Test tools/fetch against files on disk: a fetch is verified, a corrupted cache entry is replaced, a source that does not match its digest is refused"
+# In a build folder of its own.
 set -euo pipefail
 shopt -s inherit_errexit
 
-source "$(dirname "${BASH_SOURCE[0]}")/env"
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
+mkdir -p "$TMPDIR"
 work=$(mktemp -d "$TMPDIR/test-fetch.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export DARG_BUILD=$work/build
@@ -13,7 +14,7 @@ printf 'the pinned bytes\n' > "$work/source"
 sha256=$(sha256sum "$work/source" | cut -d' ' -f1)
 url=file://$work/source
 
-fail() { echo "tools/test-fetch: $1" >&2; exit 1; }
+fail() { echo "test-fetch: $1" >&2; exit 1; }
 
 cached=$("$repo/tools/fetch" "$url" "$sha256" 2>/dev/null)
 cmp -s "$work/source" "$cached" || fail "a fetch does not hold the source"

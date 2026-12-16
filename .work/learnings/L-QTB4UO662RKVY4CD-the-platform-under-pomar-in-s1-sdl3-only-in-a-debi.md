@@ -7,7 +7,7 @@ read_if:
 refs:
   - toolchain/apt-packages.txt
   - .github/workflows/pomar.yml
-  - tools/reuse
+  - mise.toml
 ---
 
 # L-QTB4UO662RKVY4CD The platform under pomar in S1: SDL3 only in a Debian container, apt drift under a pinned image, reuse wanting charset-normalizer

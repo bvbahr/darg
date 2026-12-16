@@ -7,7 +7,7 @@
 // the distance covered), never a limit on the figures, which are for W and the owner to read. Each test prints one table
 // row per run; the rows are the task's Evidence, and
 //
-//     physics/box3d.sh build && tools/pomar test physics --run wheel_contact -v
+//     mise run box3d-test -- --run wheel_contact -v
 //
 // prints them again.
 //
@@ -15,7 +15,7 @@
 // U-GDPP25ZJPA3MHB23, from B-JETGA72UN3PLAQKL): steered, leaning and over a kerb, each for both shapes, one table row per
 // scene and shape, and
 //
-//     physics/box3d.sh build && tools/pomar test physics --run wheel_contact_ -v | grep -E '^ +\| (steered|leaning|kerb)'
+//     mise run box3d-test -- --run wheel_contact_ -v | grep -E '^ +\| (steered|leaning|kerb)'
 //
 // prints their rows.
 //

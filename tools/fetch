@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Downloads URL into the download cache unless a file with the right digest is there already, and prints the
-# cached file's path: `tools/fetch URL SHA256`. The one place darg downloads and verifies anything, so the
-# pinned compiler (tools/pomar) and the pinned vehicle sources (tools/fetch-vehicle) share its check. A file
-# is named by its digest, but the name proves nothing about what a file holds (a cache is writable by whoever
-# can write the folder), so a file already there is checked too, under the lock, and replaced when it differs.
+# cached file's path: `tools/fetch URL SHA256`, in the folder DARG_BUILD names (mise sets it). The one place
+# darg downloads and verifies a file that mise does not install (the vehicle sources, by mise-tasks/fetch-vehicle).
+# A file is named by its digest, but the name proves nothing about what a file holds (a cache is writable by
+# whoever can write the folder), so a file already there is checked too, under the lock, and replaced when it
+# differs.
 set -euo pipefail
 shopt -s inherit_errexit
-
-source "$(dirname "${BASH_SOURCE[0]}")/env"
 
 [[ $# == 2 ]] || { echo "usage: tools/fetch URL SHA256" >&2; exit 2; }
 url=$1

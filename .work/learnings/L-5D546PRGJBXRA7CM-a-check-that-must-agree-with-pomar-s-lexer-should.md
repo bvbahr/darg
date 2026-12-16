@@ -2,7 +2,7 @@
 date: 2026-12-16
 read_if:
   - you write a check that reads pomar source
-  - you change tools/check-imports
+  - you change the import check (tools/check-imports.py)
 refs:
   - tools/check-imports.py#backstop
 ---

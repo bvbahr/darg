@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
+#MISE description="Test the import check against fixture projects that try to get round it"
 # Runs tools/check-imports.py on each fixture project in tools/fixtures/check-imports, from inside it, and fails
 # unless what it refuses is the fixture's `expected`, word for word (empty: nothing refused). A fixture's
 # allow.txt stands in for toolchain/sim-std.txt, and a physics.txt for toolchain/sim-physics.txt; a fixture with
 # no physics.txt admits no physics binding at all. A fixture with a `backstop` file is also built by pomar, as
-# tools/check-imports builds the checkout; a `blind` file names what tools/fixtures/blind-check-imports.py blinds the lexical
+# mise-tasks/check-imports builds the checkout; a `blind` file names what tools/fixtures/blind-check-imports.py blinds the lexical
 # reading to, so a fixture it accepts shows what pomar's own build refuses. The real check has no such switch.
 set -euo pipefail
 shopt -s inherit_errexit
 
-source "$(dirname "${BASH_SOURCE[0]}")/env"
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+# The pinned pomar's install folder, whose std the fixtures import: mise puts its bin/ on PATH.
+pomar_home=$(dirname "$(dirname "$(realpath "$(command -v pomar)")")")
 
-"$repo/tools/pomar" --version >/dev/null   # fetches the pinned pomar, whose std the fixtures import
+mkdir -p "$DARG_BUILD"
 
 failed=0
 for fixture in "$repo"/tools/fixtures/check-imports/*/; do
@@ -29,7 +32,7 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
         || status=$?
     want=$(<"$fixture/expected")
     if [[ $got != "$want" ]] || ((status != (${#want} > 0 ? 1 : 0))); then
-        echo "tools/test-check-imports: $(basename "$fixture"): exit $status, refused:" >&2
+        echo "test-check-imports: $(basename "$fixture"): exit $status, refused:" >&2
         diff <(echo "$want") <(echo "$got") >&2 || true
         failed=1
     fi

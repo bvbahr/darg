@@ -15,4 +15,4 @@ refs:
 - SDL's relative mouse mode is set only when the look button changes, not every frame, and the wheel's notches are kept as a remainder because a high-resolution wheel reports fractions of one. SDL3's wheel direction can be flipped by the device.
 
 ## Why it matters
-Both are device-facing behaviours the headless tests cannot see, so the switch is tested as a pure step on commands and the SDL calls are left to tools/smoke and a look at the frames.
+Both are device-facing behaviours the headless tests cannot see, so the switch is tested as a pure step on commands and the SDL calls are left to mise run smoke and a look at the frames.

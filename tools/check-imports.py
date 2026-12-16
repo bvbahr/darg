@@ -510,7 +510,7 @@ def stage_program(stage, project, files, physics, entries, std_modules, std):
     """A project of the admitted simulation files alone, in a fresh folder: sim/ and content/, the physics
     modules beside it as the lists place them, a std of the listed modules and an empty vendor, a main that
     imports every module of the two trees, and a stand-in for each library file of the binding (the proof
-    against Box3D is physics/box3d.sh's; the build only has to link)."""
+    against Box3D is mise-tasks/box3d's; the build only has to link)."""
     if os.path.exists(stage):
         shutil.rmtree(stage)   # an error stops the check: a stale folder is not a fresh one
     os.makedirs(stage)

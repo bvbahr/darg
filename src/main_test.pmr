@@ -409,7 +409,7 @@ let CAR_SHARE_MOST  = 0.15
 // bounded share of the frame; and some pixel of the frame, wherever the view leaves it, is that sky, so the scene's sky
 // colour is visible. So a window left blank, a black one and one drawn without the car fail, in each view. A complete,
 // upright readback is not proved here: the orientation of what is read back is checked by
-// src/render/screen_gl_test.pmr's text test. It runs on tools/smoke's display, where Mesa draws in software.
+// src/render/screen_gl_test.pmr's text test. It runs on `mise run smoke`'s display, where Mesa draws in software.
 #alloc fn test_gl_the_chase_and_orbit_views_draw_the_driven_car() {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()

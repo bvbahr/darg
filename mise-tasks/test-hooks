@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
-# Tests tools/install-hooks and .githooks/pre-push on a throwaway clone of this checkout's files, with a second
-# worktree and bare remotes. Each test commit writes its name into a file `marker`; dp is a stand-in that
-# fails unless it is called as `dp check` inside a copy the hook made, and logs the marker it finds there, so
-# the log says which commits were checked, each as committed. CI has no dev-proc.
+#MISE description="Test install-hooks and the hooks on a throwaway clone of this checkout's files, with a second worktree and bare remotes"
+# Each test commit writes its name into a file `marker`; dp is a stand-in that fails unless it is called as
+# `dp check` inside a copy the hook made, and logs the marker it finds there, so the log says which commits were
+# checked, each as committed. CI has no dev-proc. mise is a stand-in too: the throwaway clone's configuration is
+# not trusted, so it runs its command as given, with the tools this run already has, and asserts how a hook resolves
+# the tools of a copy (see its body) and logs what it was given, which the pin-bump test reads.
 set -euo pipefail
 shopt -s inherit_errexit
 
-source "$(dirname "${BASH_SOURCE[0]}")/env"
+repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
+mkdir -p "$TMPDIR"
 work=$(mktemp -d "$TMPDIR/test-hooks.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# The hooks and their stand-ins work under a TMPDIR of this run's own, so what they leave behind is this run's alone.
+export TMPDIR=$work/tmp
+mkdir "$TMPDIR"
 clone=$work/clone
 remote=$work/remote.git
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -19,16 +25,40 @@ cat >"$work/bin/dp" <<EOF
 #!/usr/bin/env bash
 [[ \$* == "check --staged" ]] && exit 0
 [[ \$* == check ]] || { echo "dp stand-in: called as dp \$*" >&2; exit 1; }
-[[ \$PWD == "\$TMPDIR"/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
+[[ \$PWD == "\$TMPDIR"/hook.*/pre-push.* ]] || { echo "dp stand-in: run in \$PWD, not a copy the hook made" >&2; exit 1; }
 cat marker >>"$work/dp.log"
 EOF
-chmod +x "$work/bin/dp"
+cat >"$work/bin/mise" <<'EOF'
+#!/usr/bin/env bash
+# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, with an empty
+# global config of the hook's own; the install logs what it installs from (the marker, the last line of mise.toml and
+# a sum of mise.lock and the pipx lock) and the check that it ran in the same copy.
+in_copy() {
+    [[ ${MISE_TRUSTED_CONFIG_PATHS:-} == "$PWD" && $PWD == "$TMPDIR"/hook.*/pre-* ]] \
+        && [[ ${MISE_GLOBAL_CONFIG_FILE:-} == "$TMPDIR"/hook.*/no-global-config.toml && -f $MISE_GLOBAL_CONFIG_FILE && ! -s $MISE_GLOBAL_CONFIG_FILE ]] \
+        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}, global config ${MISE_GLOBAL_CONFIG_FILE:-none}" >&2; exit 1; }
+}
+if [[ $* == "install --locked" ]]; then
+    in_copy
+    echo "install $(<marker) $(tail -n 1 mise.toml) $(cat mise.lock .mise/locks/*/*/uv.lock | cksum | cut -d' ' -f1) $PWD" >>"$STUB_LOG"
+    exit 0
+fi
+if [[ $* == "x -- mise-tasks/check" ]]; then
+    in_copy
+    echo "check $(<marker) $PWD" >>"$STUB_LOG"
+fi
+[[ $1 == x && $2 == -- ]] || { echo "mise stand-in: called as mise $*" >&2; exit 1; }
+shift 2
+exec "$@"
+EOF
+export STUB_LOG=$work/mise.log
+chmod +x "$work/bin/dp" "$work/bin/mise"
 export PATH=$work/bin:$PATH
 touch "$work/dp.log"
 
 failed=0
 fail() {
-    echo "tools/test-hooks: $*" >&2
+    echo "test-hooks: $*" >&2
     failed=1
 }
 expect() {   # expect WHAT ok|fails COMMAND...: runs COMMAND and notes a failure when its outcome is not the one named
@@ -57,7 +87,7 @@ shared_config() { git -C "$clone" config --file "$clone/.git/config" --list; }
 same_shared_config() { [[ $(shared_config) == "$1" ]] || fail "install-hooks changed the shared config"; }
 
 git init --quiet --initial-branch=main "$clone"
-commit pre-tooling   # history from before the checks: it has no tools/check to run
+commit pre-tooling   # history from before the checks: it has no check to run
 # Owned by whoever runs this, or git, run as root in CI, refuses a clone another user owns.
 tar --directory "$repo" --exclude=.git --create . | tar --directory "$clone" --extract --no-same-owner
 commit base
@@ -67,16 +97,16 @@ commit base
 # other's. The clone has one worktree while the switch is off, the case where git itself would let a
 # per-worktree write fall through to the shared config.
 before=$(shared_config)
-expect "install-hooks without per-worktree settings" fails "$clone/tools/install-hooks"
+expect "install-hooks without per-worktree settings" fails "$clone/mise-tasks/install-hooks"
 grep --quiet 'git config extensions.worktreeConfig true' "$work/out" || fail "install-hooks gave no setup line"
 same_shared_config "$before"
 git config --file "$work/global" extensions.worktreeConfig true
-expect "install-hooks with the switch thrown only globally" fails env GIT_CONFIG_GLOBAL="$work/global" "$clone/tools/install-hooks"
+expect "install-hooks with the switch thrown only globally" fails env GIT_CONFIG_GLOBAL="$work/global" "$clone/mise-tasks/install-hooks"
 same_shared_config "$before"
 git -C "$clone" worktree add --quiet -b second "$work/second"
 git -C "$clone" config extensions.worktreeConfig true
 before=$(shared_config)
-expect "install-hooks" ok "$clone/tools/install-hooks"
+expect "install-hooks" ok "$clone/mise-tasks/install-hooks"
 same_shared_config "$before"
 [[ $(git -C "$clone" config core.hooksPath) == "$clone/.githooks" ]] || fail "install-hooks did not set the hooks"
 [[ -z $(git -C "$work/second" config core.hooksPath || true) ]] || fail "the other worktree got the hooks"
@@ -147,8 +177,50 @@ expect "a commit that cannot be walked" fails run_hook origin "$remote" \
 expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :side
 checked "a deletion"
 
+# Each commit is checked with the tools its own pins name, so a branch that bumps a pin is pushed in one go: each
+# commit is installed from its own mise.toml, mise.lock and pipx lock, and checked in that same copy. The stand-in
+# logged, per marker, what it installed from, and where the check after it ran.
+lockfiles=("$clone"/.mise/locks/*/*/uv.lock)
+pipx_lock=${lockfiles[0]#"$clone"/}
+unbumped=$(tail -n 1 "$clone/mise.toml")
+git -C "$clone" switch --quiet -c bump main
+commit before-the-bump
+for pin in mise.toml mise.lock "$pipx_lock"; do
+    echo "# a bumped pin" >>"$clone/$pin"
+done
+commit the-bump
+commit after-the-bump
+git -C "$clone" switch --quiet main
+: >"$work/mise.log"
+expect "pushing a branch that bumps a pin" ok git -C "$clone" push --quiet origin bump
+for marker in before-the-bump the-bump after-the-bump; do
+    revision=$(git -C "$clone" log --format=%H --grep="^$marker\$" bump)
+    last=$unbumped
+    [[ $marker == before-the-bump ]] || last="# a bumped pin"
+    sum=$({ git -C "$clone" show "$revision:mise.lock"; git -C "$clone" show "$revision:$pipx_lock"; } | cksum | cut -d' ' -f1)
+    installed=$(grep --only-matching "^install $marker .*" "$work/mise.log" || true)
+    [[ $installed == "install $marker $last $sum "* ]] \
+        || fail "$marker was not installed from its own pins (wanted '$last' and sum $sum): ${installed:-nothing}"
+    copy=${installed#"install $marker $last $sum "}
+    [[ $(grep --only-matching "^check $marker .*" "$work/mise.log" || true) == "check $marker $copy" ]] \
+        || fail "$marker was not checked in the copy it was installed in, $copy"
+done
+: >"$work/dp.log"
+
+# A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the
+# real ones, of the last commit before the move, pushed from a checkout at main so that its own hooks are the ones run.
+premise=5898ec1
+git -C "$repo" cat-file -e "$premise^{commit}" 2>/dev/null || fail "$premise, the last commit before mise, is not in this clone's history"
+git -C "$clone" switch --quiet --orphan before-mise
+git -C "$repo" archive "$premise" | tar --directory "$clone" --extract --no-same-owner
+tar --directory "$repo" --exclude=.git --create physics/box3d | tar --directory "$clone" --extract --no-same-owner
+commit before-mise
+git -C "$clone" switch --quiet main
+expect "pushing a commit from before mise" ok git -C "$clone" push --quiet origin before-mise
+checked "a commit from before mise" before-mise
+
 # The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
-# checkout has out. A second clone has a two-revision toy submodule, and a tools/check that logs the revision it
+# checkout has out. A second clone has a two-revision toy submodule, and a mise-tasks/check that logs the revision it
 # finds in the snapshot; the checkout is kept at the other revision, so a hook that read the checkout would log it.
 sub=$work/sub
 git init --quiet --initial-branch=main "$sub"
@@ -166,7 +238,7 @@ echo pre-tooling >"$second/marker"
 git -C "$second" add --all
 git -C "$second" commit --quiet --no-verify --message pre-tooling
 tar --directory "$repo" --exclude=.git --exclude=physics/box3d --create . | tar --directory "$second" --extract --no-same-owner
-cat >"$second/tools/check" <<'STUB'
+cat >"$second/mise-tasks/check" <<'STUB'
 #!/usr/bin/env bash
 cat "$(dirname "${BASH_SOURCE[0]}")/../physics/box3d/REV" >>"$SUBMODULE_LOG" 2>/dev/null || echo none >>"$SUBMODULE_LOG"
 STUB
@@ -222,5 +294,10 @@ pin "$absent"
 second_commit pinned-absent
 expect "pushing a gitlink the checkout lacks" fails git -C "$second" push --quiet origin main
 grep --quiet 'git submodule update --init' "$work/out" || fail "the missing submodule revision was not explained"
+
+# Whatever a hook made is gone when it exits, whether its checks passed or failed: every hook above ran with the
+# private TMPDIR, which holds nothing of any other run.
+leftovers=$(find "$TMPDIR" -maxdepth 1 -name 'hook.*')
+[[ -z $leftovers ]] || fail "hook runs left their scratch behind: $leftovers"
 
 exit "$failed"

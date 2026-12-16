@@ -3,7 +3,7 @@
 # resolves its cross-repo refs (pomarlang:, skelly:) by running git in other repositories, which would all
 # answer for this one. So the hooks drop those variables, and in_hook gives GIT_INDEX_FILE back to the one
 # command that reads the index: it names what is being committed, which is not always the index.
-source "$(dirname "${BASH_SOURCE[0]}")/../tools/env"
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 staged_index=${GIT_INDEX_FILE:-}
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -16,7 +16,35 @@ in_hook() {
     fi
 }
 
-# A snapshot holds no submodule, which tools/check reads (its licences). add_submodules SNAPSHOT REVISION gives it
+# Everything a hook run makes lives in scratch, a folder of its own under TMPDIR (which mise sets and makes, mise.toml,
+# read here in the checkout); the trap removes it when the hook exits, however it exits.
+tmpdir=$(mise x -- printenv TMPDIR)
+scratch=$(mktemp -d "$tmpdir/hook.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+# run_checks SNAPSHOT runs the checks of a copy of a commit with the tools that copy pins, not the checkout's: a commit
+# that bumps a pin is checked with the bump, and the commits either side of it with theirs. mise trusts only the
+# configuration it is told to, so the copy is trusted for this run alone, and installs its tools locked, from the
+# cache the checkout shares (a new pin costs one install, and so network access on the first push of it). The user's
+# own global tools stay out of it: under --locked they would be refused for want of a lock. That makes the hook run
+# each checked commit's own mise configuration and check, so it trusts the commits it checks, as running them does.
+# A copy from before mise has the checks as scripts of its own, with their own tools.
+run_checks() {
+    local snapshot=$1 global=$scratch/no-global-config.toml
+    if [[ -x $snapshot/mise-tasks/check ]]; then
+        : >"$global"
+        (
+            cd "$snapshot"
+            export MISE_TRUSTED_CONFIG_PATHS=$snapshot MISE_GLOBAL_CONFIG_FILE=$global
+            mise install --locked
+            mise x -- mise-tasks/check
+        )
+    else
+        "$snapshot/tools/check"
+    fi
+}
+
+# A snapshot holds no submodule, which mise-tasks/check reads (its licences). add_submodules SNAPSHOT REVISION gives it
 # the checkout's Box3D at the revision the snapshot's gitlink names, whatever the checkout has out. REVISION is
 # empty when the snapshot has no such gitlink, as in history from before Box3D.
 add_submodules() {

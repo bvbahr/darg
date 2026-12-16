@@ -9,7 +9,7 @@ refs:
   - src/assets/pack_test.pmr
   - src/sim/rigid_body.pmr
   - physics/box3d.pmr#body_takes_mass
-  - tools/capture
+  - mise-tasks/capture
 ---
 
 # L-TNVEO56YZQGRJ6KT S2's evidence on pomar and its libraries: toolchain, friction, FFI, correctness and performance
@@ -36,7 +36,7 @@ Performance (debug builds, a headless test arena, the assembly's scale only)
 - Parsing vehicles.json and the 56 GLBs took tens of milliseconds; assembling the 4x4 well under a second.
 - Loading classic_4x4's look took 4.4 MB and about 17,600 allocations, not counting the archive's own arena (src/assets/vehicle_look.pmr#PACK_BYTES).
 - 742 hulls built with the mass update off took 0.04 s and with it on 0.12 s; 4000 on took 2.25 s, the replay reading n^2/2 shapes.
-- The capture run draws on llvmpipe at a scripted fixed clock of 144 Hz (tools/capture): that is simulated timing, not measured throughput. Frame cost and physics stepping at S4's scale are still unmeasured.
+- The capture run draws on llvmpipe at a scripted fixed clock of 144 Hz (mise run capture): that is simulated timing, not measured throughput. Frame cost and physics stepping at S4's scale are still unmeasured.
 
 ## Why it matters
 Evidence for the evaluation, keeping pomar's gaps (std digest, test filter, name rules) apart from the libraries' behaviour (Box3D's mass update, GL's front face), and keeping measured costs apart from simulated timing.
