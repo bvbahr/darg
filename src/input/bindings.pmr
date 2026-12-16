@@ -18,9 +18,10 @@ pub struct Readings {
 // The command the devices ask for, both devices summed and held to each axis's range.
 pub fn to_command(readings: Readings, input: tuning::Input) -> command::Command {
     return command::clamped(command::Command(
-        throttle = key_axis(readings.forward) + readings.accelerate,
-        brake    = key_axis(readings.back) + readings.brake,
+        throttle  = key_axis(readings.forward) + readings.accelerate,
+        brake     = key_axis(readings.back) + readings.brake,
         steer = key_axis(readings.right) - key_axis(readings.left) + deadzone(readings.stick_x, input.stick_deadzone),
+        handbrake = 0.0,   // no device asks for it yet; S4 binds one
     ))
 }
 

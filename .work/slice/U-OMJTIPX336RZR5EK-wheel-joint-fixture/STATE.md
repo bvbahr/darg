@@ -31,7 +31,7 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-Initialize: the lead reviews the criteria and DESIGN.md and takes the owner's answers on the parity run and the restated bounds. Once S1 and B have merged, execute: the import boundary, world settings, friction callback and handbrake as the first pull request, then W0, then W1 to W12 in order.
+First PR in progress: handbrake done; next the world settings, the friction callback, then the import boundary. Scenarios W0 to W12 are the next PR.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -49,3 +49,4 @@ Initialize: the lead reviews the criteria and DESIGN.md and takes the owner's an
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's W (U-I4HYVZ3DFSQPMYEO), recomputed for skelly's dry 4x4, 9.81 m/s2, a 0.5 rad lock and the milestone's friction rule, with the Goose run's solver findings adopted and its disproved bounds restated
 - 2026-12-16 design review (astra): first PR owns the import boundary and the handbrake; S1's steering sign kept; W6.0 filter fixture; W9 many-contact thread fixture; W3.4, W5.3 and W7 measured in isolation; W12 bisected; figures corrected
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 handbrake on S1's command: clamp, equality, IDLE, tests; steering stays positive-right

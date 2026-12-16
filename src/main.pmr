@@ -256,7 +256,7 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
         some(Script(
             frames        = frames.get(&flags),
             frame_seconds = 1.0 / frame_hz.get(&flags),
-            command       = command::Command(throttle = f32(throttle.get(&flags)), brake = f32(brake.get(&flags)), steer = f32(steer.get(&flags))),
+            command       = command::Command(throttle = f32(throttle.get(&flags)), brake = f32(brake.get(&flags)), steer = f32(steer.get(&flags)), handbrake = 0.0),
         ))
     }
     return Options(
