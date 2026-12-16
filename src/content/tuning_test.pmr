@@ -58,6 +58,18 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(message == "tuning: stand_in.drag is not a key this document has")
 }
 
+#alloc fn test_repeated_key_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"step_hz\": 50,", "\"step_hz\": 50, \"step_hz\": 60,")
+    assert(message == "tuning: step_hz appears more than once")
+}
+
+#alloc fn test_repeated_key_in_a_section_names_the_section() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal(&mut arena, "\"accel\": 5.0,", "\"accel\": 5.0, \"accel\": 50.0,")
+    assert(message == "tuning: stand_in.accel appears more than once")
+}
+
 #alloc fn test_wrong_kind_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"accel\": 5.0", "\"accel\": \"fast\"") == "tuning: stand_in.accel must be a number")

@@ -8,6 +8,7 @@ import "std/vecmath"
 pub enum Why {
     Missing,
     Unknown,
+    Repeated,
     NotAnObject,
     NotANumber,
     NotAnInteger,
@@ -35,6 +36,7 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
     if why as Why.{
         Missing      => mut w.put_str(" is missing")
         Unknown      => mut w.put_str(" is not a key this document has")
+        Repeated     => mut w.put_str(" appears more than once")
         NotAnObject  => mut w.put_str(" must be an object")
         NotANumber   => mut w.put_str(" must be a number")
         NotAnInteger => mut w.put_str(" must be an integer")
@@ -149,6 +151,14 @@ fn Reader.of(allocator: *mut mem::Allocator, document: Str, section: Str, member
             section
         }, why = Why.NotAnObject)
     }
+    // std/json keeps every member of a repeated key and reads the last, so a repeat would pass unseen.
+    let mut seen = Array[Str].with_cap(mut allocator, json::len(&members))
+    json::members(&members, { key, _ =>
+        if seen.contains(key) {
+            return Invalid(document = document, section = section, key = key, why = Why.Repeated)
+        }
+        mut seen.try_push(key)
+    })
     return Reader(document = document, section = section, members = members, read = Array[Str].with_cap(mut allocator, json::len(&members)))
 }
 
