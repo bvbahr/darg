@@ -177,17 +177,33 @@ struct Swept {
     phase:      f32,
     worst_log:  Str,
     strayed_at: int,   // how many of the phases strayed more than the seam may
-    leaps:      int,   // the phases whose steps go from beyond the edge's speculative reach to its face in one
-    leap_worst: f32,   // and the worst of them
+    entered:    int,   // the phases with a step from beyond the edge's speculative reach to inside it, short of the edge
+    cleared:    int,   // the phases with a step from beyond the reach to past the edge, with no sample between
 }
 
-// Whether a step of `samples` goes from beyond the speculative reach of the seam's edge, at the wheel's height `height`
-// above the top, to the edge's own face or just short of it: the step that meets the next slab with no contact made
-// before it.
-fn leaps(samples: Array[Sample], height: f32) -> bool {
-    let reach = sqrt(((probes::WHEEL_RADIUS + SPECULATIVE) * (probes::WHEEL_RADIUS + SPECULATIVE)) - (height * height))
+// The reach of the seam's edge, in metres before it: how far the wheel, at height `height` above the top, is from the
+// edge when the edge comes within Box3D's speculative distance of the sphere.
+fn reach_of(height: f32) -> f32 {
+    return sqrt(((probes::WHEEL_RADIUS + SPECULATIVE) * (probes::WHEEL_RADIUS + SPECULATIVE)) - (height * height))
+}
+
+// Whether a step of `samples` goes from beyond the speculative reach of the edge to inside it and short of the edge.
+fn entered_reach(samples: Array[Sample], height: f32) -> bool {
+    let reach = reach_of(height)
     for i in 1..samples.len() {
         if samples[i - 1].distance < -reach and samples[i].distance >= -reach and samples[i].distance <= 0.0 {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a step goes from beyond the reach to past the edge: no step then ends where a contact with the edge could
+// have been made first.
+fn cleared_reach(samples: Array[Sample], height: f32) -> bool {
+    let reach = reach_of(height)
+    for i in 1..samples.len() {
+        if samples[i - 1].distance < -reach and samples[i].distance > 0.0 {
             return true
         }
     }
@@ -197,22 +213,27 @@ fn leaps(samples: Array[Sample], height: f32) -> bool {
 // Rolls the rig's wheel across its seam at each phase of one step, in a world of `settings` stepped at `step_hz`.
 #alloc fn Swept.over_phases(allocator: *mut mem::Allocator, label: Str, rig: Rig, settings: world_settings::WorldSettings, step_hz: int, print_all: bool) -> Swept {
     let step = 14.0 / f32(step_hz)
-    let mut swept = Swept(worst = 0.0, phase = 0.0, worst_log = "", strayed_at = 0, leaps = 0, leap_worst = 0.0)
+    let mut swept = Swept(worst = 0.0, phase = 0.0, worst_log = "", strayed_at = 0, entered = 0, cleared = 0)
     for k in 0..PHASES {
         let phase = step * (f32(k) / f32(PHASES))
         let mut built = #alloc built_for(rig, mut allocator, settings, step_hz)
         let rolled = #alloc roll(&mut built.world, Seam.fixture_crossing(), rig.wheel, phase, mut allocator)
         release(built)
-        let mut log = ""
-        for sample in rolled.samples {
-            set log = fmt(mut allocator, "${log} [d ${sample.distance * 1000.0} mm, y ${(sample.height - rolled.baseline) * 1000.0} mm, vy ${sample.climb} m/s]")
+        let log = {
+            let mut line = ""
+            for sample in rolled.samples {
+                set line = fmt(mut allocator, "${line} [d ${sample.distance * 1000.0} mm, y ${(sample.height - rolled.baseline) * 1000.0} mm, vy ${sample.climb} m/s]")
+            }
+            line
         }
         if print_all {
             println("${label} phase ${phase * 1000.0} mm: strays ${rolled.displacement * 1000.0} mm${log}")
         }
-        if leaps(rolled.samples, rolled.baseline) {
-            set swept.leaps += 1
-            set swept.leap_worst = max(swept.leap_worst, rolled.displacement)
+        if entered_reach(rolled.samples, rolled.baseline) {
+            set swept.entered += 1
+        }
+        if cleared_reach(rolled.samples, rolled.baseline) {
+            set swept.cleared += 1
         }
         if rolled.displacement > SEAM_WITHIN {
             set swept.strayed_at += 1
@@ -223,7 +244,7 @@ fn leaps(samples: Array[Sample], height: f32) -> bool {
             set swept.worst_log = log
         }
     }
-    println("${label}: worst ${swept.worst * 1000.0} mm at phase ${swept.phase * 1000.0} mm, ${swept.strayed_at} of ${PHASES} phases over 3 mm, ${swept.leaps} that go from beyond the edge's reach to its face in one step (worst ${swept.leap_worst * 1000.0} mm)")
+    println("${label}: worst ${swept.worst * 1000.0} mm at phase ${swept.phase * 1000.0} mm, ${swept.strayed_at} of ${PHASES} phases over 3 mm, ${swept.entered} with a step into the edge's speculative reach, ${swept.cleared} with a step over it (sphere geometry)")
     return swept
 }
 

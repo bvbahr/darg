@@ -93,9 +93,9 @@ let SEAM_WITHIN = 0.003
 // The seams that, as built, throw the wheel by more than SEAM_WITHIN, as "off>onto": the known failure of the seam
 // criterion, which stays open until the fallback of DESIGN passes. The test fails on a seam that is not listed and
 // fails, and on a listed seam that passes, so neither is noticed late: take a seam out of the list when it is fixed.
-// The seams too close to the slab's far end to roll up to at 14 m/s from a settled baseline 5 m away: lane to lane,
-// 6 m wide. They are left out of the criterion's coverage in the open, here, not skipped.
-let UNROLLABLE = ["lane_dry>lane_wet", "lane_wet>lane_loose", "lane_loose>lane_ice"]
+// The seams the criterion cannot be measured on: lane to lane, where no baseline 5 m from any seam exists, the lanes
+// being 6 m wide. They stay open, named here, and are not counted as passed; the criterion is not relaxed for them.
+let UNMEASURED = ["lane_dry>lane_wet", "lane_wet>lane_loose", "lane_loose>lane_ice"]
 
 let KNOWN_FAILING = [
     "runup>lane_dry",
@@ -150,9 +150,9 @@ fn is_listed(list: []Str, name: Str) -> bool {
     for seam in found {
         if not probes::rollable(seam) {
             let name = named(&mut allocator, course, seam)
-            println("seam ${name} at ${seam.at}: not rolled, ${seam.approach} m of slab to approach on")
-            if not is_listed(UNROLLABLE, name) {
-                println("UNEXPECTED ${name}: has no room to approach and is not listed as unrollable")
+            println("seam ${name} at ${seam.at}: UNMEASURED: no baseline 5 m clear of every seam, ${seam.approach} m of slab to approach on")
+            if not is_listed(UNMEASURED, name) {
+                println("UNEXPECTED ${name}: is unmeasured and not listed as such")
                 set unexpected += 1
             }
             continue
@@ -178,29 +178,35 @@ fn is_listed(list: []Str, name: Str) -> bool {
 }
 
 // How many of the failing seams the first fallback of DESIGN removes: one shape for each run of slabs of one surface
-// that make a box. A seam goes when its two slabs are of one material and as wide as each other along it.
-#alloc fn test_one_shape_per_box_of_one_surface_removes_some_of_the_failing_seams() {
+// that make a box. A seam goes when its two slabs are of one material and as wide as each other along it. Of the 20, 14
+// are between two surfaces and 6 are between slabs of one surface (runup to lane_dry, the lane_loose to the trap,
+// and the four dry pad slabs around the ice), none of which joins to a box: nothing is removed.
+let MIXED_SEAMS        = 14
+let SAME_SURFACE_SEAMS = 6
+
+#alloc fn test_one_shape_per_box_of_one_surface_removes_none_of_the_failing_seams() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let probe  = #alloc built(&mut allocator)
     let course = probe.course
     course_world::destroy(probe)
     let mut removed = 0
-    let mut failing = 0
+    let mut mixed   = 0
+    let mut same    = 0
     for seam in probes::seams(course, &mut allocator) {
-        let name = named(&mut allocator, course, seam)
-        if not is_listed(KNOWN_FAILING, name) {
+        if not is_listed(KNOWN_FAILING, named(&mut allocator, course, seam)) {
             continue
         }
-        set failing += 1
-        let off  = course.elements[seam.off]
-        let onto = course.elements[seam.onto]
-        let one  = probes::is_one_box(course, seam)
-        println("failing seam ${name}: ${off.material} to ${onto.material}, ${if one then "one box" else "stays"}")
-        if one {
+        if course.elements[seam.off].material == course.elements[seam.onto].material {
+            set same += 1
+        } else {
+            set mixed += 1
+        }
+        if probes::is_one_box(course, seam) {
             set removed += 1
         }
     }
-    println("${removed} of ${failing} failing seams are of one surface and one box")
-    assert(failing == KNOWN_FAILING.len())
+    assert(mixed == MIXED_SEAMS)
+    assert(same == SAME_SURFACE_SEAMS)
+    assert(removed == 0)
 }
