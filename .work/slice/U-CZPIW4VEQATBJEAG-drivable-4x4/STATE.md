@@ -19,19 +19,20 @@ success_criteria:
 The owner drives skelly's assembled 4x4 on the proving ground and says how it feels, on a car built as the Goose line's S4 built it, so the two lines' feel and effort compare (D-ZGDPJIVDXUXGOJBF); W's box car gives way to one source of each figure.
 
 ## Scope
-In: the 4x4 from S2's assembly and typed vehicle on W's wheel joints in S3's world; road wheels mapped by site, spare excluded; static load shares and the 7 mm sag; a safe spawn at the course's starts; a basic drivetrain (engine curve, automatic gearbox, high range); gamepad and keyboard input with deadzones, disconnect, steering assistance and default bindings; reset; the overlay and the text it needs in the render contract; tuning overrides and reload; the chase camera; W0 to W12 on the 4x4 and the box car's removal; the README's build-and-run; the feel-notes sheet; retiring S1's stand-in.
-Out: low range, clutch and shift time, engine braking and inertia, gears by the driver, the slip curve, anti-roll, solid axles, air drag (S5a); rough ground, landings and rollover tuning (S5b); props and a second car (S5c); cast-based wheels (D-RVOUF5ERZNJVVNK6); sound; any platform but Linux.
+In: the 4x4 from S2's assembly and typed vehicle on W's wheel joints in S3's world; road wheels by fitting, axle and side, spare excluded; static load shares, the placement offset and static sag; placement and recovery at the course's starts; the step rate confirmed; a basic drivetrain (engine curve, automatic gearbox, high range); gamepad and keyboard input with deadzones, disconnect, steering assistance and default bindings; reset; the overlay and the text it needs in the render contract; tuning overrides, one surface source and reload; the chase camera; W0 to W12 on the 4x4 and the box car's removal; the release path and README's build-and-run; the feel-notes sheet; retiring S1's stand-in.
+Out: any further drivetrain or suspension mechanism (low range, clutch, engine braking, slip curve, anti-roll, solid axles, air drag, gear holding in the air, gears by the driver), which stay evidence-backed candidates for the S5 slices' envelopes and enter S4 only if an S4 acceptance test fails without one; cast-based wheels (D-RVOUF5ERZNJVVNK6); sound; any platform but Linux.
 
 ## Context & constraints
 - Builds on unmerged work: W's seam and vehicle layer (PR #27, W5 to W12 still to come), S3's course world and paving (PR #28), S2's finalize (PR #29). PLAN.md's wave 0 needs none of them.
 - The command boundary stands (D-F3G7J4PTL2L7V7IN): input assists on its side and the sim never reads a device; scripted runs replace devices and clock in one place (D-3HXIK776YJZPUUJP).
 - What is drawn goes through src/render (D-TKQR7RZDDWYT3UD2); looks and bindings are content with loaders in src/content (D-BME2TSTSRWPAP4GA); tuning not owned by the export is validated JSON with a reload key (D-DZYKDUKDU4SMWJHG); driving values come from skelly at the pin (D-VI6GHHVTED4CSCEW).
 - The friction rule is the milestone PLAN's: the tyre's 0.775 times the surface factor.
-- The Goose line's S4 (U-G5LR22KCG5ZHPFIS, closed on main after this milestone retired its Goose units) is the prediction for every figure and the source of the owner's earlier rulings (sheet s4-feel).
+- The Goose line's S4 (U-G5LR22KCG5ZHPFIS) is carried by the milestone PLAN's S4 entry: only figures main's records state, or its state at af26120^ shows, are cited.
+- Lead's calls (2026-12-16, on astra's design review): wheels derived by fitting, axle and side; skelly's frame with the placement offset apart from static sag; 240 Hz in 8 sub-steps as the provisional baseline, confirmed by step-rate; a licensed bitmap font through a screen-space layer.
 - Pinned pomar v0.1.0; checks through tools/; build output under DARG_BUILD.
 
 ## Next
-The owner answers DESIGN.md's questions (Q1 to Q10) on a dert sheet. Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; overrides and chase-camera can start beside it.
+The owner answers DESIGN.md's questions (Q3, Q6 to Q10) on a dert sheet, and S3's lead agrees the one surface source. Then the first task to start is **input** (PLAN.md, wave 0), which needs nothing unmerged; override-merge and render-text start beside it.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -43,23 +44,29 @@ The owner answers DESIGN.md's questions (Q1 to Q10) on a dert sheet. Then the fi
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: (with the owner, Q1) road wheels map to corners from S2's typed vehicle by axle and side, refusing any other layout; no separate mapping document
-- [ ] decision: (with the owner, Q2) the chassis frame is skelly's placement frame; hubs rest at their sites and the car stands 7 mm above the ground, each spring sized to its static share as skelly's staticLoadShares gives it
-- [ ] decision: (with the owner, Q3) S4's drivetrain is the engine curve through an automatic gearbox in high range with reverse on the brake below a set speed, as the Goose line's D-FPHPJDPBSYO2GXX2; the rest of skelly's drivetrain waits for S5a
-- [ ] decision: (with the owner, Q4) the game's step rate and sub-steps, settled by the rig task's measurement against W's 60 Hz proposal and the Goose line's 240 Hz in 8 (D-WLIIH7NBQGAYV46D on main)
-- [ ] decision: rolling resistance belongs to the tyre (skelly's vehicle resistance 0.015); surfaces stay at 0, answering S3's open point
+Durable records promoted from these keep the why and resolving refs (path#symbol) only; figures stay in tests and Evidence.
+- [ ] decision: road wheels are derived from the typed vehicle by fitting, axle and side, joined to their bodies by fitting id; no mapping document (lead's call)
+- [ ] decision: the chassis keeps skelly's frame; the hub's rest is its site, so the car stands at the placement offset, apart from the spring's static sag; springs sized by skelly's static load shares (lead's call)
+- [ ] decision: the game's step rate and sub-steps as step-rate confirms them against its five gates (baseline 240 Hz in 8, lead's call); refs content/tuning.json, content/world_settings.json
+- [ ] decision: the stepper's catch-up budget is a time, not a step count, so a faster rate does not shrink it; refs src/sim/stepper.pmr
+- [ ] decision: (Q3) S4's drivetrain is the engine curve through an automatic gearbox in high range, reverse on the brake below a set speed, the fixture's constant drive kept apart
+- [ ] decision: rolling resistance belongs to the tyre; surfaces stay at 0, answering S3's open point; W's theory runs with it at 0
+- [ ] decision: initial placement launches a fly-by start at its authored speed; recovery is at rest and never replays it (a departure from the Goose line, which ignored start speeds)
 - [ ] decision: a tuning override is a partial document over the named content documents, merged by member and by id, refusing what the base lacks, then read by each document's own loader
-- [ ] decision: (with the owner, Q7) F5 reloads and restarts at the start; R resets under the tuning in force
+- [ ] decision: the course's materials are the one source of surface grip; content/materials.json keeps the tyre (with S3)
+- [ ] decision: (Q7) how reload meets D-DZYKDUKDU4SMWJHG: R reloading at reset, or the clause changed for F5
 - [ ] decision: supersede D-447YERD6PZCFC5AJ: the chase camera follows the chassis from its own content document
-- [ ] decision: (with the owner, Q5) the render contract gains a screen-space text layer; the font is content
-- [ ] decision: (with the owner, Q8) S1's stand-in retires once the 4x4 drives; the orbit camera turns about the driven car
-- [ ] backlog: the milestone PLAN's carry list has no entry for the Goose line's S4, which closed on main after the retirement; add one (Q10) so S5's slices read it too
-- [ ] backlog: the Goose owner's S4 feel notes (gearing, coasting drag, understeer) and the off-centre drift question are S5a input on this line too (B-LPYD3IR6FZRSRQFG, B-5OBP6ABKE24XUF6S on main)
-- [ ] backlog: the automatic gearbox hunts in the air (B-DTCOKS3Q6YYFOX7M on main); hold the gear while no driven wheel is grounded, in S5b if not here
-- [ ] backlog: S2's "load content/vehicle_tuning.json in Content.load once S4 consumes it" and "measure the 742 boxes" close in the rig task
-- [ ] backlog: W's "the handbrake has no device binding yet" closes in the input task; B-ATUWHLHXZDVQNXX2 closes with the owner's drive
-- [ ] learning: (to confirm in rig) the Goose line's sphere wheel sinks at road speed at 60 Hz (L-FPJ7IBNPAAUNB2AN on main); W's rig at the box car's load did not show it, so the rate a rig asks for depends on the vehicle on it
+- [ ] decision: the render contract gains a screen-space text layer; the font is licensed content (lead's call)
+- [ ] decision: S1's stand-in retires; the playable launch opens in Chase; the orbit view turns about the driven car (Q8 for an inspection mode)
+- [ ] decision: (Q10) which W gates hold at which rate on this line, and W7's patch
+- [ ] backlog: S5a input on this line too: the Goose owner's first-drive notes (gearing, coasting drag, understeer; af26120^ STATE) and the off-centre drift question (B-5OBP6ABKE24XUF6S on main)
+- [ ] backlog: S5 candidates with evidence, not commitments: gear holding in the air (B-DTCOKS3Q6YYFOX7M on main), axle beams on crossed ground (B-6HQ4DFTH67RYX6NT on main)
+- [ ] backlog: S2's "load content/vehicle_tuning.json in Content.load" and "measure the 742 boxes" close in rig and step-rate
+- [ ] backlog: W's "the handbrake has no device binding yet" closes in input; B-ATUWHLHXZDVQNXX2 closes with the owner's drive
+- [ ] learning: (to confirm in step-rate) W's corner rig measured height variation per step, not absolute sink, so it cannot speak for the road drop the Goose line measured on the 4x4 (D-WLIIH7NBQGAYV46D on main)
+- [ ] process: a slice that ran on another line after its milestone retired its units needs a carry entry when the line's slice opens, not at its design review
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 design and plan written from wave A's PRs and the Goose line's S4; ten questions for the owner
+- 2026-12-16 design review (astra, not ready, 12 findings) answered: lead settled Q1, Q2, Q4, Q5; per-scenario gate table; step-rate acceptance and S3 migration; one surface source; reload against D-DZYKDUKDU4SMWJHG; golden shares; placement apart from recovery; release path; Chase by default; ownership of shared boundaries; S5 kept out; Goose citations verified and carried in the milestone PLAN

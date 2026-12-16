@@ -87,6 +87,12 @@ Read each with `dp dig <id>`: the retired snapshot is the authority, not main, w
 - Keep its harvest: the axis, reduced-mass, fast-rotation and stale `b3GetWheelJointForce` learnings (each to confirm here), the friction and `collideConnected` decisions, the backlog items (slip-angle sweep, tilted landings and rollover, the upstream bug report).
 - Adapt: the comparison with Goose's `WheelJointDef` comment, Goose's default gravity and "the wrapper has no translation getter" are Goose's; check what Box3D itself exposes through B. Workers: Box3D builds its own scheduler when the count exceeds 1, as Goose relied on, so W9 compares 1 and 4 workers directly. Box3D's contact filters and pre-solve callbacks are reachable from pomar, but stay unused for parity unless a new decision says otherwise (D-RVOUF5ERZNJVVNK6); the friction callback is not one of them.
 
+**S4 from U-G5LR22KCG5ZHPFIS** (`dp dig U-G5LR22KCG5ZHPFIS`; its last state is at af26120^ on main). It ran on main after the retirement above, so the authority is main's accepted records and that state, and only figures they state are cited.
+- Keep, as the prediction S4 measures against: one source per figure derived from the assembly; the car standing at its placement offset on skelly's static load shares; the engine curve through an automatic gearbox (D-FPHPJDPBSYO2GXX2); the capped constant drive for W's theory (D-ONPBCD7BAKR2L2P6); the partial override laid over the base (D-XNEH4PPE6B2WOPZU); the chase camera's turn conventions (D-76YBHRUV3EERDRE6); the step-rate measurements (D-WLIIH7NBQGAYV46D).
+- Ask, do not assume: the owner's rulings on sheet s4-feel, the W gates by rate (D-2DG5BJ2GEKOAFV5T) and W7's patch at 0.35 against this plan's 0.4 among them; F5's restart (D-D27DHMNKZT2EEBU4), which differs from D-DZYKDUKDU4SMWJHG's reload at reset. S4's DESIGN.md lists them as owner questions.
+- Carry to S5 as evidence, not as commitments: the owner's first-drive notes (gearing, coasting drag, understeer), the off-centre drift (B-5OBP6ABKE24XUF6S), gear holding in the air (B-DTCOKS3Q6YYFOX7M), axle beams (B-6HQ4DFTH67RYX6NT).
+- Drop: Goose file names, Nuklear's font, mise tasks.
+
 **S1 from U-76UT6GGOXOEKRJB3**: carried into S1's DESIGN.md already.
 
 ## Tyre friction rule (shared by S3 and W)
