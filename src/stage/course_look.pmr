@@ -132,15 +132,12 @@ fn marker_vertices(allocator: *mut mem::Allocator, course: *course::Course, colo
 // cost: allocates the vertices and the work of finding the faces in allocator
 fn shape_vertices(allocator: *mut mem::Allocator, shape: course::Shape, position: vecmath::Vec3, turn: vecmath::Quat) -> Array[f32] {
     let points = course::points_of(shape, mut allocator)
-    let faces  = hull_faces(mut allocator, points)
     let mut out = Array[f32].with_cap(mut allocator, shape_floats(points.len()))
-    for face in faces {
-        let normal = vecmath::rotate(turn, face.normal)
-        for corner in 1..(face.corners.len() - 1) {
-            for index in [face.corners[0], face.corners[corner], face.corners[corner + 1]] {
-                let at = position + vecmath::rotate(turn, points[index])
-                mut out.extend(mut allocator, [at.x, at.y, at.z, normal.x, normal.y, normal.z])
-            }
+    for triangle in hull_triangles(mut allocator, points) {
+        let normal = vecmath::rotate(turn, triangle.normal)
+        for index in triangle.corners {
+            let at = position + vecmath::rotate(turn, points[index])
+            mut out.extend(mut allocator, [at.x, at.y, at.z, normal.x, normal.y, normal.z])
         }
     }
     return out

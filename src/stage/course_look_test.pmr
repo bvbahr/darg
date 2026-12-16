@@ -31,25 +31,95 @@ fn shipped(allocator: *mut mem::Allocator) -> course::Course {
     assert(painted_in(painted.targets[1], vecmath::Vec3(0.5, 0.5, 0.5)))
 }
 
-// What is drawn is what collides: every vertex of an element's mesh is one of the points its shape is built
-// from, placed as the element is, and every one of those points is drawn.
-#alloc fn test_every_shipped_element_is_drawn_from_its_own_points() {
-    let mut arena     = #alloc mem::Arena.create(course_files::LOAD_BYTES + (4 * mem::MB), name = "test")
-    let mut allocator = mut arena.allocator()
-    let loaded = shipped(&mut allocator)
-    for element in loaded.elements {
+// One edge of a drawn triangle, by the positions of its ends.
+struct DrawnEdge {
+    start: vecmath::Vec3,
+    end:   vecmath::Vec3,
+}
+
+// Whether `a` sorts before `b`, by its start's x, y and z, then its end's.
+fn edge_before(first: DrawnEdge, second: DrawnEdge) -> bool {
+    let left  = [first.start.x, first.start.y, first.start.z, first.end.x, first.end.y, first.end.z]
+    let right = [second.start.x, second.start.y, second.start.z, second.end.x, second.end.y, second.end.z]
+    for axis in 0..6 {
+        if left[axis] != right[axis] then return left[axis] < right[axis]
+    }
+    return false
+}
+
+// The placed points of a material's elements, and the triangles their hulls have.
+struct Placed {
+    points:    Array[vecmath::Vec3],
+    triangles: int,
+}
+
+// The points of every element of `material`, placed as the element is.
+fn Placed.of(allocator: *mut mem::Allocator, course: *course::Course, material: Str) -> Placed {
+    let mut placed = Placed(points = Array[vecmath::Vec3].with_cap(mut allocator, 0), triangles = 0)
+    for element in course.elements {
+        if element.material != material then continue
         let turn   = course::rotation_of(element.rotation_deg)
-        let points = course::points_of(element.shape, &mut allocator)
-        let placed: Array[vecmath::Vec3] = points.iter().map_into_array(&mut allocator, { point =>
+        let points = course::points_of(element.shape, mut allocator)
+        mut placed.points.extend_as(mut allocator, points.iter(), { point =>
             element.position + vecmath::rotate(turn, point)
         })
-        let vertices = shape_vertices(&mut allocator, element.shape, element.position, turn)
+        set placed.triangles += (2 * points.len()) - 4
+    }
+    return placed
+}
+
+// The edges of the triangles of `vertices`, each as wound and, when `reversed`, the other way round, sorted.
+fn drawn_edges(allocator: *mut mem::Allocator, vertices: []f32, reversed: bool) -> Array[DrawnEdge] {
+    let corners = vertices.len() / render::VERTEX_FLOATS
+    let mut edges = Array[DrawnEdge].with_cap(mut allocator, corners)
+    for first in 0..(corners / 3) {
+        for side in 0..3 {
+            let start = corner(vertices, (3 * first) + side)
+            let end   = corner(vertices, (3 * first) + ((side + 1) % 3))
+            mut edges.push(mut allocator, if reversed {
+                DrawnEdge(start = end, end = start)
+            } else {
+                DrawnEdge(start = start, end = end)
+            })
+        }
+    }
+    mut edges.sort_by({ one, other => edge_before(one, other) })
+    return edges
+}
+
+// The meshes as uploaded: each material's mesh is drawn from exactly the placed points of that material's
+// elements, a triangle for each of every element's 2V - 4, none left out, none repeated, none from another
+// element; and its surface is closed and consistently wound, every edge drawn as often one way as the other.
+// Box3D's own hulls are the points' hulls (content/course hands both the same points); once the sim's world is
+// in (pomar-s3-world), this compares against the vertices of the shapes it built.
+#alloc fn test_each_material_is_drawn_closed_from_exactly_its_elements_placed_points() {
+    let mut arena     = #alloc mem::Arena.create(course_files::LOAD_BYTES + (16 * mem::MB), name = "test")
+    let mut allocator = mut arena.allocator()
+    let loaded  = shipped(&mut allocator)
+    let painted = CourseVertices.of(&mut allocator, &loaded)
+    let mut mesh = 0
+    for material in loaded.materials {
+        let elements  = Placed.of(&mut allocator, &loaded, material.id)
+        let placed    = elements.points
+        let triangles = elements.triangles
+        if triangles == 0 then continue
+        let vertices = painted.grounds[mesh].vertices
+        assert(painted_in(painted.grounds[mesh], material.color), material.id)
+        assert(vertices.len() == triangles * 3 * render::VERTEX_FLOATS, "${material.id} draws a triangle for each of its elements' and no more")
         let mut drawn = Array[bool].with_len(&mut allocator, placed.len())
         for index in 0..(vertices.len() / render::VERTEX_FLOATS) {
-            let at        = placed.index_of(corner(vertices, index)) orelse panic("${element.id} draws a vertex that is none of its points")
+            let at        = placed.index_of(corner(vertices, index)) orelse panic("${material.id} draws a vertex that is none of its elements' points")
             set drawn[at] = true
         }
-        assert(not drawn.contains(false), "${element.id} leaves one of its points undrawn")
+        for index, point in placed {
+            assert(drawn[index] or placed.index_of(point) != some(index), "${material.id} leaves a point undrawn")
+        }
+        let wound    = drawn_edges(&mut allocator, vertices, reversed = false)
+        let reversed = drawn_edges(&mut allocator, vertices, reversed = true)
+        assert(wound.equal_where(reversed, { one, other =>
+            one.start == other.start and one.end == other.end
+        }), "${material.id}'s surface is open or wound both ways")
+        set mesh += 1
     }
 }
 
