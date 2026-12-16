@@ -62,7 +62,7 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Held for the owner's four remaining answers (DESIGN, "For the owner", on the s5a-decisions sheet): 1 braking, darg override, ABS later or skelly parity (now noting that coupled front/rear shafts stop 900/850 straight in 63.3 m); 2 character, skelly's curve or a slower car, the shift interruption, and where 1st at 80 km/h was seen; 3 steering, less scrub or unrestricted recovery, aid on keys, both or none; 4 progressive slide, deferred or in S5a's acceptance. The load-split assist has been replaced by the coupled driveline (typed centre coupling + open/locked per-axle differential); the drift comparison goes on the dert sheet as an informational record.
+Held for the owner's four remaining answers (DESIGN, "For the owner", on the s5a-decisions sheet): 1 braking, skelly's 900/850 parity (stops straight in 65.1 m, 0.24°, no lock with coupled front/rear shafts, drag and planned gearbox), the 1000/600 override (70.6 m, 0.19°, front-biased for uncoupled/2WD), or ABS later; 2 character, skelly's curve or a slower car, the shift interruption, and where 1st at 80 km/h was seen; 3 steering, less scrub or unrestricted recovery, aid on keys, both or none; 4 progressive slide, deferred or in S5a's acceptance. The load-split assist has been replaced by the coupled driveline (typed centre coupling + open/locked per-axle differential); the drift comparison goes on the dert sheet as an informational record.
 PLAN steps 1–8 can start without the answers; step 9 takes them.
 
 ## Evidence
@@ -87,7 +87,7 @@ Lock is the tread's speed along the direction of travel under 0.1 of planar spee
 The other numbers come from throwaway probes, since removed. Game step (240 Hz × 8), ground 0.9 (μ 0.6975 with the tyre's 0.775), the 4x4 fixture.
 
 ### Revision measurements (planar speed; rest = planar < 0.05 m/s held 0.5 s)
-- **Stops from 100 km/h on dry**:
+- **Stops from 100 km/h on dry (provisional, pre-step-4 independent motors; see coupled driveline braking table below for the complete configuration):**
 
   | Setting | Rest at | Path | Off line | Turn | First lock | 1st shown at |
   |---|---|---|---|---|---|---|
@@ -105,29 +105,49 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
   - Wet 0.55 from 100 km/h: every wheel locks; 87.3 m; heading under 0.05°; 1st shown at 95–97 km/h.
   - Loose 0.4 from 100 km/h: every wheel locks; 117.7 m.
   - Ice 0.12 from 50 km/h: every wheel locks; still sliding at 15 s, 99 m on.
-- **Coupled driveline probe (`U-YBIF2NZT4IYC7AO6_diff_probe`)**, game step (240 Hz × 8), uniform dry 0.9 unless stated; built with `mise x -- goose build -o /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/probe_src/U-YBIF2NZT4IYC7AO6_diff_probe.goose` and reproduced by `mise x -- /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe`:
+- **Coupled driveline probe (`U-YBIF2NZT4IYC7AO6_diff_probe`)**, game step (240 Hz × 8) and 60 Hz × 4 where noted, uniform dry 0.9 unless stated; built with `mise x -- goose build -o /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/probe_src/U-YBIF2NZT4IYC7AO6_diff_probe.goose` and reproduced by `mise x -- /scratch/agent2/darg/U-YBIF2NZT4IYC7AO6/U-YBIF2NZT4IYC7AO6_diff_probe`:
 
-  | Case | Independent (today) | Open diff + centre coupling | Locked diff + centre coupling |
+  | Case (240 Hz × 8) | Independent (today) | Open diff + centre coupling | Locked diff + centre coupling |
   |---|---|---|---|
   | 9 s full throttle, hdg / x / max \|yr\| (>1 s) | −0.969°, −2.23 m, 0.0063 rad/s | −0.560°, −1.10 m, 0.0024 rad/s | −0.482°, −0.67 m, 0.0027 rad/s |
   | 9 s throttle 0.3, hdg / x / max \|yr\| (>1 s) | −0.039°, −0.009 m, 0.0004 rad/s | −0.039°, −0.009 m, 0.0004 rad/s | −0.002°, −0.005 m, 0.0006 rad/s |
-  | L/R split 0.12 / 0.9, 0.5 s (on slabs: hdg / x) | +1.67°, +0.04 m | +0.57°, +0.01 m | +6.50°, +0.01 m |
-  | L/R split 0.12 / 0.9, 5 s (z / x / v / hdg) | 25.2 m, 8.40 m, 28.9 km/h, +47.2° | 20.1 m, 0.14 m, 24.5 km/h, +0.24° | 18.9 m, 10.66 m, 15.7 km/h, −31.7° (crossed seam) |
-  | L/R split 0.0 / 0.9, 5 s (z / x / v / a_[3,5s]) | 17.9 m, 5.96 m, 16.1 km/h, +0.0001 m/s² | 10.8 m, 0.13 m, 9.30 km/h, −0.0035 m/s² | 18.8 m, 10.10 m, 18.2 km/h, +0.0013 m/s² |
-  | L/R split 0.3 / 0.9, 5 s (z / x / v / hdg) | 37.5 m, 10.31 m, 49.4 km/h, +31.6° | 32.6 m, 0.03 m, 43.4 km/h, −0.28° | 37.6 m, 13.42 m, 36.2 km/h, +175.0° (crossed seam) |
-  | L/R split 0.12 / 0.9 reverse, 3 s (z / v / hdg) | — | −6.00 m, 12.0 km/h, −0.22° | — |
-  | F/R split 0.12 / 0.9, 1.5 s (v / rear share / Δω_p) | 9.71 km/h, 50.0 %, 786.7 rad/s (bypass) | 15.50 km/h, 77.6 %, 8.46 rad/s max (0.08 steady) | — |
-  | F/R split 0.0 / 0.9, 1.5 s (v / rear share / Δω_p) | 7.06 km/h, 50.0 %, 1005.7 rad/s (bypass) | 13.46 km/h, 81.2 %, 8.93 rad/s max (<0.01 steady) | — |
-  | Unloaded front axle, 0.4 s (v / rear share / Δω_p) | 1.57 km/h, 50.0 %, 424.7 rad/s (bypass) | 2.66 km/h, 88.6 %, 8.96 rad/s max (0.56 steady) | — |
+  | L/R split 0.12 / 0.9 fwd, 0.5 s (on slabs: hdg / x) | +1.67°, +0.04 m | +0.57°, +0.01 m | +6.50°, +0.01 m |
+  | L/R split 0.12 / 0.9 rev, 0.5 s (on slabs: hdg / x) | — | −0.21°, +0.005 m | −1.71°, +0.019 m |
+  | L/R split 0.12 / 0.9 fwd, 5 s (z / x / v / hdg) | 25.2 m, 8.40 m, 28.9 km/h, +47.2° | 20.1 m, 0.14 m, 24.5 km/h, +0.24° | 18.9 m, 10.66 m, 15.7 km/h, −31.7° (crossed seam) |
+  | L/R split 0.0 / 0.9 fwd, 5 s (z / x / v / a_[3,5s]) | 17.9 m, 5.96 m, 16.1 km/h, +0.0001 m/s² | 10.8 m, 0.13 m, 9.30 km/h, −0.0034 m/s² | 18.8 m, 10.10 m, 18.2 km/h, +0.0014 m/s² |
+  | L/R split 0.3 / 0.9 fwd, 5 s (z / x / v / hdg) | 37.5 m, 10.31 m, 49.4 km/h, +31.6° | 32.6 m, 0.03 m, 43.4 km/h, −0.28° | 37.6 m, 13.42 m, 36.2 km/h, +175.0° (crossed seam) |
+  | L/R split 0.12 / 0.9 rev, 3 s (z / v / hdg) | — | −6.00 m, 12.0 km/h, −0.22° | −14.4 m, 27.9 km/h, −94.7° (crossed seam) |
   | Steady corner R30 at 36 km/h (R / U / ω_in:ω_out F) | 30.27 m, 0.03°, 26.02:27.34 | 30.57 m, 0.08°, 25.97:27.31 | 41.11 m, 1.30°, 26.81:26.81 |
   | Steady corner R30 at 46 km/h (R / U / ω_in:ω_out F) | 31.08 m, 0.16°, 33.30:34.96 | 31.35 m, 0.20°, 33.25:34.92 | 47.25 m, 1.76°, 34.29:34.29 |
   | Limit corner half-lock 72 km/h (R / a_lat / ω_in:ω_out F) | 60.15 m, 6.40 m/s², 53.65:52.63 | 60.04 m, 6.38 m/s², 53.43:52.42 | 62.21 m, 6.16 m/s², 53.14:53.14 |
-  | Step cost (2160 steps, warmed up; indicative) | 258.7 μs/step | 256.0 μs/step (~0 %) | 256.3 μs/step (~0 %) |
+  | Step cost (2160 steps, warmed up; indicative) | 259.3 μs/step | 255.3 μs/step (~0 %) | 256.8 μs/step (~0 %) |
 
-  - **Open torque equality, transitions & impulse balance:** `max |τ_L − τ_R| = 0.0 N·m` across all 8 sub-steps; dry → 0.12/0.9 → dry recovers from `w_FL = 241.6 / w_FR = 19.0 rad/s` to `41.74 / 41.64 rad/s` (25.6 → 55.3 km/h) with no latch-up; on 0.0/0.9 split, `J_fl = 945.8 N·m·s` vs `I_w·ω_fl = 836.3 N·m·s` (remainder is Box3D normal-load rolling resistance), `v = 9.30 km/h`, `a_[3,5s] = −0.0035 m/s²`.
-  - **Lock & centre passivity / stress:** split-grip braking (0.12/0.9 from 60 km/h, lock stays engaged): `max |Δω| = 2.04 rad/s`, `e_net = (−17.2, −11.3, −1.45) J`; unloading → grip recovery → coast: `max |Δω_f| = 2.21 rad/s`, `e_net = (−17.0, −0.40, −17.9) J`; torque saturation (`300 N·m`, 477 saturated steps): `e_net = (−74 973, −81 034, −1.76) J`, `max_step_e = 0.0`; F/R split & unloaded front: `e_net_c = −59.7` to `−79.7 J`, `max_step_e < 5e-6 J`.
-  - **Braking with centre coupling + engine braking (100 km/h dry):** skelly 900/850 stops straight in `63.3 m` (`max |hdg| = 0.37°`, `max |x| = 0.20 m`); reference 1000/600 stops in `68.5 m` (`max |hdg| = 0.25°`, `max |x| = 0.15 m`).
-  - **Isolated mutations:** open `35/65` split on 0.12/0.9 pulls `+2.22°` at 0.5 s (`+15.4°` at 5 s); `centre_bypass = true` gives `max_prop_err = 787–1006 rad/s` and `50.0 %` rear share; `lock_bypass = true` gives `max |Δω| = 353.6 rad/s` on split grip and `−0.56° / −1.10 m` on launch.
+  - **F/R split grip & unloaded front axle (open diff, measured strictly while axles stay on assigned slabs, seam `z = +0.8 m`, `on_slabs = true`):**
+
+    | Case | Open diff (centre bypass) | Open diff + centre coupling (240 Hz) | Open diff + centre coupling (60 Hz) |
+    |---|---|---|---|
+    | F/R split 0.12 / 0.9 (~0.88 s, v / rear share / Δω_p) | 8.61 km/h, 50.0 %, 766.6 rad/s | 13.34 km/h, 91.1 %, 6.19 max (0.05 end) | 13.41 km/h, 88.9 %, 25.89 max (0.69 end) |
+    | F/R split 0.0 / 0.9 (~0.88 s, v / rear share / Δω_p) | 6.97 km/h, 50.0 %, 988.4 rad/s | 13.31 km/h, 91.5 %, 7.23 max (0.03 end) | 12.21 km/h, 88.5 %, 31.23 max (1.13 end) |
+    | Unloaded front axle (0.4 s, v / rear share / Δω_p) | 1.57 km/h, 50.0 %, 448.0 rad/s | 2.40 km/h, 87.3 %, 7.43 max (1.04 end) | — |
+
+  - **Independent impulse, limiter & zero-drive checks:**
+    - Zero-gravity free-floating car (open diff, 0.25 s): 240 Hz `J_cmd_fl = 16.864156` vs `L_w_fl = 16.864155 N·m·s` (`err = 1.4e-6`), `|L_fl − L_fr| = 0.0`, `L_ch + L_orb + ∑ L_w = −0.013` on `67.46 N·m·s` (`0.019 %`); 60 Hz `err = 4.3e-6`, `|L_fl − L_fr| = 0.0`, `L_total = −0.012` on `64.03 N·m·s`.
+    - Zero-grip split (`0.0/0.9`): with `rr = 0.0`, `J_fl = 836.545` vs `I_w·ω_fl = 836.540 N·m·s` (`residual = 0.005 N·m·s`); with `rr = 0.015`, `J_fl = 945.80` vs `I_w·ω_fl = 836.34 N·m·s`, `v = 9.30 km/h`, `a_[3,5s] = −0.0034 m/s²` (over `[3.0, 5.0] s`).
+    - Airborne limiter: forward 1st `max_shaft = 187.78` vs `ω_lim = 187.77 rad/s` (`max_carrier = 53.652` vs `53.650`); reverse `max_shaft = 209.45` vs `ω_lim = 209.44 rad/s` (`max_carrier = 59.842` vs `59.840`). Zero-drive guard (`drive_share = 0`, `final_drive = 0`): `T_shaft = 0.0`, no NaN.
+    - Dry → 0.12/0.9 → dry transition (open): recovers from `w_FL = 241.6 / w_FR = 19.0 rad/s` to `41.74 / 41.64 rad/s` (25.6 → 55.3 km/h) with no latch-up.
+  - **Lock & centre stress tests (every completed step including the last accounted for):**
+    - 240 Hz: split brake `max_dw = (2.02, 1.88, 1.16)`, `e_net = (−16.7, −11.1, −1.36) J`, `max_se ≤ 3.8e-6 J`; airborne pit (`air_steps = 42`, `recovered = true`) `max_dw_f = 5.10`, `e_net = (−119.6, −31.3) J`, `max_se = (1.1e-4, 0.773) J`; contact reversal `max_dw = (3.72, 2.34)`, `e_net = (−101.7, −5.43) J`, `max_se ≤ 7.5e-6 J`; saturation (`300 N·m`, 357 steps) + release `e_net = (−54 325, −3.18) J`, `max_se ≤ 4.2e-6 J`.
+    - 60 Hz (`ω_n = 0.40/dt = 3.82 Hz`): split brake `max_dw = (8.83, 6.84, 6.95)`, `e_net = (−384.5, −161.6, −50.0) J`, `max_se ≤ 4.5e-5 J`; airborne pit (`air_steps = 24`, `recovered = true`) `max_dw_f = 11.80`, `e_net = (−577.3, −645.2) J`, `max_se ≤ 1.1e-5 J`; contact reversal `max_dw = (21.25, 9.56)`, `e_net = (−1129, −53.8) J`, `max_se ≤ 4.4e-6 J`; saturation (87 steps) + release `e_net = (−41 995, −128.5) J`, `max_se ≤ 1.3e-6 J`.
+  - **Complete-configuration braking comparison (air drag + planned off-throttle gearbox seeded in 3rd + engine braking, dry 0.9 from 100 km/h):**
+
+    | Balance | Rate | Coupled (path / max \|hdg\| / max \|x\| / lock / rest) | Centre bypass (path / max \|hdg\| / max \|x\| / lock / rest) |
+    |---|---|---|---|
+    | 900/850 (skelly parity) | 240 Hz × 8 | 65.10 m, 0.24°, 0.14 m, no lock, 4.95 s | 63.50 m, 164.7°, 6.62 m, RL @ 0.71 s, 4.63 s |
+    | 1000/600 (reference) | 240 Hz × 8 | 70.58 m, 0.19°, 0.11 m, no lock, 5.21 s | 70.58 m, 0.19°, 0.10 m, no lock, 5.21 s |
+    | 900/850 (skelly parity) | 60 Hz × 4 | 62.81 m, 22.2°, 3.67 m, no lock, 4.87 s | 63.13 m, 141.0°, 3.28 m, RL @ 0.85 s, 4.68 s |
+    | 1000/600 (reference) | 60 Hz × 4 | 67.72 m, 22.4°, 5.03 m, no lock, 5.25 s | 67.51 m, 50.2°, 5.78 m, RL @ 2.90 s, 5.18 s |
+
+  - **Isolated mutations:** open `35/65` split on 0.12/0.9 pulls `+2.22°` at 0.5 s (`+15.4°` at 5 s); `centre_bypass = true` gives `max_prop_err = 448–988 rad/s` and `50.0 %` rear share on F/R slabs, and `164.7°` spin / RL lock @ 0.71 s on 900/850 braking; `lock_bypass = true` gives `max |Δω| = 353.6 rad/s` on split grip and `−0.56° / −1.10 m` on launch.
   - On uniform dry W2.1 `constant_drive` (490 N·m, no wheelspin): −0.223°, −0.21 m (test).
 - **Steer sweeps, front slip where lateral acceleration stops rising:** about 2.2° on dry at 36 km/h, 1.7° on wet at 72, 0.9° on ice at 36.
 - **Held key for 4 s, then release: today's key against a 3° window** (steady lateral acceleration, then the front slip at its largest, the settling time after release, and the heading overshoot after release):
@@ -236,3 +256,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 design revised for astra's fifth FIX review: the countersteer oracle uses each pipeline's own target and a piecewise deadline across centre; held for the owner's answers
 - 2026-12-16 design revised: replaced rejected load-split assist with per-axle differential (open default, locked mode), measured via U-YBIF2NZT4IYC7AO6_diff_probe, updated G4/G4b and removed drift owner question
 - 2026-12-16 design revised for astra's FIX review of 7b09b08: unified signed engine output and separate wheel brakes via apply_torque + spin_motor, added skelly's typed centre coupling, passive energy-bounded torsional couplings (Jury stability + stored-twist energy clamp, engaged under brakes), separated physical invariants from trajectory calibrations, ran isolated mutations, and logged S5b/S5c cross-slice note in Harvest
+- 2026-12-16 design revised for astra's FIX review of 3cf091d: rate-adapted compliant torsional coupling (ω_n = min(2π·15, 0.40/dt), safe at 240 and 60 Hz) with pre-step free-pair passivity bound and scoped compliant approximation, real dt passed through car::apply, independent 0g wheel/chassis impulse and rr=0/0.015 tests, airborne/reverse limiter & zero-drive guard, separated forward/reverse G4b expectations, F/R measured strictly on assigned slabs, genuinely airborne pit wheel + contact reversal + saturation release stress tests, G5 centre-bypass mutation, G6 centre-transfer demand model, and complete-configuration braking comparison (drag + planned gearbox + engine braking) at 240 and 60 Hz
