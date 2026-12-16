@@ -26,7 +26,7 @@ TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Owner calls pending: spare mass, inertia source, driving-value stand-ins (sheet /opt/coding/share/darg/s2-import/s2-import.ask.json, under astra review before it goes out). Coding also waits on S1's toolchain.
+Owner calls out on sheet /opt/coding/share/darg/s2-import/s2-import.ask.json (spare, inertia, driving values); coding also waits on S1's toolchain.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -40,7 +40,7 @@ Owner calls pending: spare mass, inertia source, driving-value stand-ins (sheet 
 -->
 - [ ] decision: pin skelly-assets by tag, commit and the sha256 of manifest.json and each pack archive in a darg pin file (the manifest holds no file hashes); v0.19.0 / c371682c; fetch, verify and extract run outside Goose (no hash, gunzip or spawn in its stdlib) into a digest-keyed cache under /scratch locally
 - [ ] decision: "spare excluded" means the stowed spare is not a wheel body but stays on the chassis as rigid kit, so the 4x4 weighs the upstream kerb 1785.0 kg at 48.7 % front; dropping it gives 1758.4 kg and 49.7 %, outside upstream's range (owner to confirm)
-- [ ] decision: the chassis inertia is aggregated from the sidecar collision boxes (each part's mass spread by box volume, re-centred on the exported centre, parallel-axis summed), within 0.2 to 4 % of a mesh integral and 18 to 60 % above point masses
+- [ ] decision: the chassis inertia is aggregated from the sidecar collision boxes (each part's mass spread by box volume, re-centred on the exported centre, parallel-axis summed), within 0.2 to 4 % of a mesh integral, while point masses come out 18 to 60 % low
 - [ ] learning: the export is an assembly: 77 placements sites (key `part`, not `model`), 62 models in one pack, sidecar parts hold massKg, centreOfMass and axis-aligned boxes (no inertia, no hull); every GLB body node carries a -90 degree y rotation that must be applied to match the sidecar frame
 - [ ] learning: the release's classic 4x4 has no site `finish`; sites carry `swing` (animation) and `rides`, which a static import ignores or refuses by name
 - [ ] learning: deadvox's rolling radius is the axle height minus the lowest collision box, 0.375 m for wheel_205r16, with the wheel centre 7 mm below that, so the assembled pose sags 7 mm into level ground
