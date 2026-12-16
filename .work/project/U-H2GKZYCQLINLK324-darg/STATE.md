@@ -57,3 +57,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: owner prefers an open differential per axle for S5a's drift question, with a lockable mode wanted for the 4x4; the S5a designer measures both modes once S5c's revision reports (parallelism 1)
 - 2026-12-16 owner: drive parallelism is 3, set in the untracked AGENTS.local.md; a third line, C3, opened on branch c3 (project darg-c3, U-ICF7XXGQ3VCBUY5G)
 - 2026-12-16 drive: S5a driveline round 4 under astra review (c962d5b); S5c round 6 FIX (P2a through-crossing), designer relaunched; s5-decisions braking question rewritten from confirmed comparison
+- 2026-12-16 drive: owner answered s5-decisions (all 10); S5a and S5b released with the answers; S5a round-5 designer folds them in with astra's round-5 fixes; S5c round 7 under astra review (1e36025); S5b design update waits for a slot
