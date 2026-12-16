@@ -16,15 +16,15 @@ success_criteria:
 Give the 4x4 a hand-built course near the origin to be driven and judged on (D-DD5YX23AM4W3IDTS).
 
 ## Scope
-In: TODO
-Out: TODO
+In: the course as JSON parts (static boxes, hulls, extruded profiles, materials, starts, scripted targets), its loader and checks, drawing it, a free camera, a kinematic scripted target, headless tests.
+Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, input bindings for driving.
 
 ## Context & constraints
 TODO: what is already true, what must stay true, resources available.
 
 
 ## Next
-Design first, no Goose code until S1 merges: a Sonnet researcher fills DESIGN.md.
+DESIGN.md is written and awaits the owner's answers to its open questions and an independent review. Code starts after S1 merges: first the shared `content` loader refactor, then the course loader, build, drawing, camera, target and tests, as in DESIGN.md.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -36,7 +36,15 @@ Design first, no Goose code until S1 merges: a Sonnet researcher fills DESIGN.md
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: friction mixing is multiply and the tyre's friction 1.0, so a surface's friction is the grip coefficient it names (Box3D's default geometric mean squares every contrast); shared with S1's world creation and W
+- [ ] decision: the proving ground is a multi-part JSON course whose drawn geometry is built from the collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar
+- [ ] decision: a scripted target is simulation state, a pure function of the step count, and the free camera is view state with its own command boundary
+- [ ] learning: Goose's `return ... from` labelled return cannot be shared across modules; shared content checks use `exception::throw`
+- [ ] backlog: S1's command.goose says forward is -z, the vehicle frame (S2, glTF) says +z; reconcile before S4
+- [ ] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format
+- [ ] backlog: seam test fallback if butt-joined box tops bump a wheel: one hull per paved region with per-shape materials
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 design written in DESIGN.md: format, layout, camera and target, tests, risks; open questions for the owner
