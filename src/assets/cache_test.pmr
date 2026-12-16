@@ -8,10 +8,11 @@ fn file_of(name: Str) -> sources::File {
     return sources::File(source = name, sha256 = DIGEST)
 }
 
-// A fresh build folder under the temp folder, which the test removes.
+// A build folder of this test run's own, under DARG_BUILD's scratch folder (the temp folder where there is none), so
+// no run touches another's or anything that was there; the test removes what it made.
 fn fresh(allocator: *mut mem::Allocator, name: Str) -> Str {
-    let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/cache-test-${name}")
-    let _ = os::remove_all(mut allocator, folder)
+    let root   = os::getenv(mut allocator, cache::BUILD_VARIABLE) orelse os::temp_dir(mut allocator)
+    let folder = fmt(mut allocator, "${root}/scratch/cache-test-${os::pid()}-${name}")
     os::make_dir_all(fmt(mut allocator, "${folder}/downloads")) orelse err { panic("${err}") }
     return folder
 }

@@ -30,7 +30,9 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-First PR (pomar-s2-reader) is up: pins and fetch, the GLB reader, the typed vehicle. Waiting on the owner: the tar reader (a temporary system-tar helper unpacks the pack meanwhile), the golden fixture. Then the assembly rule, the Box3D hand-off (after B) and the render extension.
+Next PR of S2 (after this one merges): the assembly rule, which turns the typed vehicle and the GLB models into the vehicle's bodies, masses and wheels in the pomar frame, with the headless tests on the real 4x4, and the render extension that draws it. The Box3D mass hand-off is a later PR, after B's binding.
+
+Waits on the owner: the tar reader (a temporary system-tar helper and CI step unpack the pack until then), the golden fixture (no derivative of the CC-BY-NC-SA assets is committed, so the owner says what the golden may hold), and whether the temporary unpack stays until B lands.
 
 ## Evidence
 First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release (`tools/pomar test src`, `--release`); `tools/check`, `tools/test-check-imports`, `tools/test-hooks` clean:
