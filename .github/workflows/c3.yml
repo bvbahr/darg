@@ -22,8 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
-      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt.
-      image: debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+      # debian:trixie-slim, locked by digest; its packages come from toolchain/apt-packages.txt. Pulled from ECR
+      # Public's mirror of Docker's official images, which serves the same digest without Docker Hub's runner logins.
+      image: public.ecr.aws/docker/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     env:
       # A job-level variable cannot use the runner context, so DARG_BUILD is exported in the first step.
       # mise's github backend downloads the pinned compiler with this token, which lifts the anonymous API limit.
