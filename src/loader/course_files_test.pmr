@@ -1,5 +1,6 @@
 import "std/vecmath"
 import "content/course"
+import "loader/override_fixture"
 
 // The free camera's own limit, which the shipped course has to home inside.
 let PITCH_LIMIT = 85.0
@@ -8,7 +9,9 @@ let PITCH_LIMIT = 85.0
 #alloc fn test_the_shipped_course_loads() {
     let mut arena     = #alloc mem::Arena.create(LOAD_BYTES, name = "course")
     let mut allocator = mut arena.allocator()
-    let loaded = load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let loaded = load_course(&mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
     assert(loaded.name == "proving ground")
     assert(loaded.elements.len() >= 100 and loaded.elements.len() <= 400)
     assert(loaded.starts.len() > 30)
@@ -23,7 +26,9 @@ let RUBBLE_HIGHEST = 0.201
 #alloc fn test_the_shipped_rubble_tops_out_between_five_and_twenty_centimetres_in_the_world() {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let loaded = load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let loaded = load_course(&mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
     let mut rocks = 0
     for element in loaded.elements {
         if element.id.starts_with("rubble_") {
@@ -42,7 +47,7 @@ let RUBBLE_HIGHEST = 0.201
 #alloc fn test_a_course_whose_home_looks_further_down_than_the_camera_may_is_refused() {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let _ = load_course(&mut allocator, "content/course", 50.0) orelse err {
+    let _ = load_course(&mut allocator, &tuning_source::Source.of("content"), 50.0) orelse err {
         assert(fmt(&mut allocator, "${err}") == "course: course.json: camera.pitch_deg must be within the free camera's pitch limit of 50.0 degrees, got -60.0")
         return
     }
@@ -52,9 +57,44 @@ let RUBBLE_HIGHEST = 0.201
 #alloc fn test_a_folder_without_a_root_is_refused_naming_the_file() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let _ = load_course(&mut allocator, "content/nowhere", PITCH_LIMIT) orelse err {
+    let _ = load_course(&mut allocator, &tuning_source::Source.of("nowhere"), PITCH_LIMIT) orelse err {
         assert(fmt(&mut allocator, "${err}") == "course: cannot read course.json")
         return
     }
     panic("a folder with no course loads")
+}
+
+// An override of a surface is read as the course's own: the surface it names has the figure it gives, and the others
+// keep theirs.
+#alloc fn test_an_override_of_a_surface_is_read_as_the_courses_own_surface() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let file = override_fixture::written(&mut allocator, "ice", "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"ice\", \"friction\": 0.2}]}}")
+    let over = tuning_source::Override.read(&mut allocator, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    let source = tuning_source::Source(folder = "content", over = some(over))
+    let loaded = load_course(&mut allocator, &source, PITCH_LIMIT) orelse err { panic("${err}") }
+    let ice    = loaded.materials[loaded.materials.index_of_where({ material =>
+        material.id == "ice"
+    }) orelse panic("no ice")]
+    let dirt = loaded.materials[loaded.materials.index_of_where({ material =>
+        material.id == "dirt"
+    }) orelse panic("no dirt")]
+    assert(ice.friction == 0.2)
+    assert(dirt.friction == 0.839, "the surfaces the override does not name keep their figures")
+}
+
+// An override of a surface the course lacks is refused by the course's load, naming the override, the document and the path.
+#alloc fn test_an_override_of_a_surface_the_course_lacks_is_refused_in_the_course_load() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let file = override_fixture::written(&mut allocator, "mud", "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"mud\", \"friction\": 0.2}]}}")
+    let over = tuning_source::Override.read(&mut allocator, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    let source = tuning_source::Source(folder = "content", over = some(over))
+    let _ = load_course(&mut allocator, &source, PITCH_LIMIT) orelse err {
+        assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "tuning override ${file}: course/surfaces.json: materials[\"mud\"] is not an id the base has"))
+        return
+    }
+    panic("an unknown surface was overridden")
 }

@@ -1,0 +1,14 @@
+// A tuning override as a file of its own for the tests that lay one on the shipped content: the override is read from a
+// file, as the program reads it. It reads nothing of the loader, so the tests of the loader modules may use it.
+import "std/os"
+
+// The override's JSON `text` written to a file of its own, and the file's path. The caller removes it with `removed`.
+pub fn written(allocator: *mut mem::Allocator, name: Str, text: Str) -> Str {
+    let path = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}.json")
+    os::write_file(path, text.as_bytes()) orelse err { panic("${err}") }
+    return path
+}
+
+pub fn removed(path: Str) {
+    os::remove_file(path) orelse err { panic("${err}") }
+}

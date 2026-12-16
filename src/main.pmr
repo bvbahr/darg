@@ -30,9 +30,9 @@ import "content/vehicle_tuning"
 import "drive/pilot"
 import "input/bindings"
 import "input/devices"
+import "loader/content_files"
 import "loader/course_files"
-import "loader/documents"
-import "loader/world_files"
+import "loader/tuning_source"
 import "render/render"
 import "sim/body_pose"
 import "sim/car"
@@ -46,7 +46,7 @@ import "sim/stepper"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | world_files::SettingsLoadError | course::Refused | UnknownView | UnknownStart | vehicle_load::Refused | rig::Refused | car::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | content_files::LoadError | course_files::CourseLoadError | course::Refused | UnknownView | UnknownStart | vehicle_load::Refused | rig::Refused | car::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // A -view that names a start or a target the course does not have.
 pub error UnknownView {
@@ -96,20 +96,6 @@ struct Script {
     command:  command::Command,
 }
 
-// The content documents, as read.
-struct Content {
-    tuning:         tuning::Tuning,
-    vehicle_tuning: vehicle_tuning::VehicleTuning,
-    scene:          scene::Scene,
-    controls:       controls::Controls,
-    camera:         free_camera::FreeCamera,
-    chase:          chase_camera::ChaseCamera,
-    orbit:          orbit_camera::OrbitCamera,
-}
-
-// The course's folder in the content folder.
-let COURSE_FOLDER = "course"
-
 // Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
 // content or the window are sized from what bounds it: the content from the longest documents it may read, the
 // course and the vehicle from what the shipped ones were measured to take, the world's bodies and the targets' paths
@@ -120,17 +106,17 @@ let COURSE_FOLDER = "course"
 
     let options = Options.parse(&mut setup)
     let mut capture_arena = #alloc mem::Arena.create(capture_bytes(options.capture), name = "capture")
-    let mut content_arena = #alloc mem::Arena.create(content_bytes(options.content), name = "content")
+    let source = tuning_source::Source.of(options.content)
+    let mut content_arena = #alloc mem::Arena.create(content_files::bytes(options.content), name = "content")
     let content = {
         let mut documents = mut content_arena.allocator()
-        Content.load(&mut documents, options.content) orelse return
+        content_files::Content.load(&mut documents, &source) orelse return
     }
     let bound = devices::Bound.resolve(&mut setup, content.controls, content.camera) orelse return
     let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
     let course = {
         let mut files = mut course_arena.allocator()
-        let folder = fmt(&mut files, "${options.content}/${COURSE_FOLDER}")
-        course_files::load_course(&mut files, folder, content.camera.tuning.pitch_limit_deg) orelse return
+        course_files::load_course(&mut files, &source, content.camera.tuning.pitch_limit_deg) orelse return
     }
     let opened = opened_with(&course, content.tunings(), options.opening) orelse return UnknownView(view = options.view)
     if let folder = options.capture {
@@ -157,10 +143,7 @@ let COURSE_FOLDER = "course"
     let window = content.scene.window
     let own view = #alloc sdl3::GlWindow.open(&mut setup, "darg", window.width, window.height, vsync = options.script == none) orelse return
     eprintln("darg: SDL3 ", devices::sdl_version(&mut setup), ", ", gl::string(&mut setup, gl::VERSION), " on ", gl::string(&mut setup, gl::RENDERER))
-    let settings = world_files::load_world_settings(&mut setup, options.content) orelse err {
-        sdl3::close(own view)
-        return err
-    }
+    let settings = content.settings
     let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
     let mut bodies      = mut world_arena.allocator()
     let mut world       = #alloc course_build::build(&mut bodies, settings, content.tuning.step_hz, course) orelse err {
@@ -195,7 +178,7 @@ struct Drivable {
     capture_arena: *mut mem::Arena,
     vehicle_arena: *mut mem::Arena,
     view:          *sdl3::GlWindow,
-    content:       Content,
+    content:       content_files::Content,
     course_world:  *mut course_world::CourseWorld,   // the course in its world
     opened:        camera_rig::Viewer,
     drivable:      *Drivable,
@@ -240,7 +223,7 @@ struct Drivable {
     renderer:      *mut render::Renderer,
     shown:         *stage::Stage,
     list:          *mut render::DrawList,
-    content:       Content,
+    content:       content_files::Content,
     course_world:  *mut course_world::CourseWorld,   // the course, which draws its targets where its bodies are
     vehicle:       car::Vehicle,                     // built into the course's world
     started:       int,
@@ -321,7 +304,7 @@ struct Drivable {
 
 // What the camera `viewer` shows draws `frame` with: the chase camera behind the car's `chassis`, the free camera
 // where it flies, or the orbit camera about the middle of the car `shown` draws there.
-fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: Content, chassis: body_pose::BodyPose, frame: render::Frame) -> render::Camera {
+fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: content_files::Content, chassis: body_pose::BodyPose, frame: render::Frame) -> render::Camera {
     let aspect = f32(frame.width) / f32(max(frame.height, 1))
     return if viewer.shown == {
         camera_rig::Shown.Free  => viewer.free.drawn(content.camera.tuning, aspect)
@@ -388,51 +371,6 @@ fn write_image(path: Str, image: render::Ppm) -> Nothing | os::FsError {
 fn write_parts(file: *mut os::File, image: render::Ppm) -> Nothing | os::FsError {
     mut file.write(image.header) orelse return
     mut file.write(image.pixels) orelse return
-}
-
-fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {
-    return Content(
-        tuning         = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
-        vehicle_tuning = vehicle_tuning::VehicleTuning.parse(mut allocator, read(mut allocator, folder, vehicle_tuning::DOCUMENT) orelse return) orelse return,
-        scene          = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
-        controls       = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
-        camera         = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
-        chase          = chase_camera::ChaseCamera.parse(mut allocator, read(mut allocator, folder, chase_camera::DOCUMENT) orelse return) orelse return,
-        orbit          = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
-    )
-}
-
-// The tuning of the rig's cameras that keep a state.
-fn tunings(content: Content) -> camera_rig::Tunings {
-    return camera_rig::Tunings(free = content.camera.tuning, chase = content.chase, orbit = content.orbit)
-}
-
-// The text of content document `document` in `folder`.
-fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | documents::ReadError {
-    return documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${document}.json"))
-}
-
-// The furthest an allocator may start an allocation past the end of the one before.
-let ALIGN_MOST = 64
-
-// The documents Content.load reads.
-let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, vehicle_tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT]
-
-// The bytes Content.load takes at most from the content folder `folder`.
-fn content_bytes(folder: Str) -> int {
-    let mut bytes = 0
-    for document in DOCUMENTS {
-        set bytes += document_bytes(folder, document)
-    }
-    return bytes
-}
-
-// The bytes reading and parsing one document takes at most: its path, whose text fmt grows by doubling, so it
-// may take up to four times its length; the text, one byte past the most; the parse.
-fn document_bytes(folder: Str, document: Str) -> int {
-    let path = 4 * (folder.len() + document.len() + 64)
-    let text = reader::DOCUMENT_MOST + 1 + ALIGN_MOST
-    return path + text + reader::read_bytes()
 }
 
 // The -view a run opens with when none is named: the camera that chases the car, which is the one that drives it.

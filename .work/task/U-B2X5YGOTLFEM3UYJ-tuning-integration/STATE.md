@@ -30,6 +30,7 @@ TODO: what is already true, what must stay true, resources available.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- criterion 1/2: override through world construction: test_an_overridden_surface_is_the_friction_a_slider_slides_on (ice 0.2 and dirt 0.5, within 10% of v2/2fg and not of the file's figure); loader-level and refusal tests in loader/tuning_source_test and course_files_test; mutation (override ignored) fails the slide and the document tests; mise run test 923 passed
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -43,3 +44,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 removed content/materials.json: its surfaces map repeated the course's materials and its tyre the typed vehicle's (D-7RVAN5YMEFSG4HGJ); one source for each surface figure
+- 2026-12-16 tuning_source: the content folder with -tuning-override laid on the documents DESIGN s3 names (plus course/surfaces.json); Content moved to loader/content_files, loaders read through the source

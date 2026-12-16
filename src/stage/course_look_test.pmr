@@ -2,6 +2,7 @@ import "std/vecmath"
 import "content/course"
 import "loader/course_files"
 import "loader/shipped_rate_fixture"
+import "loader/tuning_source"
 import "loader/world_files"
 import "render/render"
 import "sim/course_build"
@@ -45,13 +46,17 @@ fn painted_in(mesh: Painted, rgb: vecmath::Vec3) -> bool {
 }
 
 fn shipped(allocator: *mut mem::Allocator) -> course::Course {
-    return course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    return course_files::load_course(mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
 }
 
 // The shipped course built into a world under the shipped settings.
 #alloc fn built(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
     let rate     = shipped_rate_fixture::shipped_rate(mut allocator)
-    let settings = world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
+    let settings = world_files::load_world_settings(mut allocator, &tuning_source::Source.of("content")) orelse err {
+        panic("${err}")
+    }
     return #alloc course_build::build(mut allocator, settings, rate.step_hz, shipped(mut allocator)) orelse err {
         panic("${err}")
     }

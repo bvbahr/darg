@@ -2,7 +2,9 @@ import "std/vecmath"
 import "content/course"
 import "content/world_settings"
 import "loader/course_files"
+import "loader/override_fixture"
 import "loader/shipped_rate_fixture"
+import "loader/tuning_source"
 import "sim/census"
 import "sim/course_build"
 import "sim/course_world"
@@ -24,7 +26,9 @@ let SLIDE_WITHIN = 0.10
 }
 
 #alloc fn built_at(allocator: *mut mem::Allocator, rate: step_rate::Rate) -> course_world::CourseWorld {
-    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let loaded = course_files::load_course(mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
     return #alloc built_of(mut allocator, loaded, rate)
 }
 
@@ -46,8 +50,10 @@ let SLIDE_WITHIN = 0.10
 #alloc fn test_the_shipped_course_builds_within_its_world_bytes() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let loaded = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let rate   = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let loaded = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
     let mut world_arena     = #alloc mem::Arena.create(course_build::world_bytes(&loaded), name = "world")
     let mut world_allocator = mut world_arena.allocator()
     let world = #alloc course_build::build(&mut world_allocator, shipped_rate_fixture::settings_at(&mut allocator, rate), rate.step_hz, loaded) orelse err {
@@ -84,6 +90,57 @@ let GRIP_SLABS = ["lane_dry", "lane_wet", "lane_loose", "lane_ice", "base"]
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc slider_stops_where_the_rule_says(&mut allocator, step_rate::CONTROL)
+}
+
+// A surface the override changes is what the world is built with: a slider let go on the slab slides the distance the
+// overridden figure gives, within a tenth, and not the figure the file has. Ice is paved (a mesh), the base is a box, so
+// each way a surface reaches Box3D is the override's.
+#alloc fn test_an_overridden_surface_is_the_friction_a_slider_slides_on() {
+    let mut arena     = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate  = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let cases = [
+        OverriddenSurface(slab = "lane_ice", material = "ice", friction = 0.2, was = 0.155),
+        OverriddenSurface(slab = "base", material = "dirt", friction = 0.5, was = 0.839),
+    ]
+    for case in cases {
+        let text = fmt(&mut allocator, "{\"course/surfaces.json\": {\"materials\": [{\"id\": \"${case.material}\", \"friction\": ${Fixed.from(case.friction, 3)}}]}}")
+        let file = override_fixture::written(&mut allocator, "slide", text)
+        let over = tuning_source::Override.read(&mut allocator, file) orelse err { panic("${err}") }
+        override_fixture::removed(file)
+        let source = tuning_source::Source(folder = "content", over = some(over))
+        let slid   = #alloc slid_on(&mut allocator, &source, case.slab, rate)
+        let wanted = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * case.friction * GRAVITY)
+        let before = (SLIDE_SPEED * SLIDE_SPEED) / (2.0 * case.was * GRAVITY)
+        println("slider on ${case.slab} overridden to ${case.friction}: slid ${slid} m, the rule says ${wanted} m, the file's figure ${before} m")
+        assert(abs(slid - wanted) <= (wanted * SLIDE_WITHIN))
+        assert(abs(slid - before) > (before * SLIDE_WITHIN), "the slider slid as it does on the file's figure")
+    }
+}
+
+struct OverriddenSurface {
+    slab:     Str,
+    material: Str,
+    friction: f32,
+    was:      f32,   // the figure the file has
+}
+
+// How far a slider let go at SLIDE_SPEED on the slab `id` of the course `source` gives slides before it stops.
+#alloc fn slid_on(allocator: *mut mem::Allocator, source: *tuning_source::Source, id: Str, rate: step_rate::Rate) -> f32 {
+    let course = course_files::load_course(mut allocator, source, PITCH_LIMIT) orelse err { panic("${err}") }
+    let at     = course.elements.index_of_where({ element =>
+        element.id == id
+    }) orelse panic("the course has no slab ${id}")
+    let slab = course.elements[at]
+    let form = slab.shape
+    let half = if form as course::Shape.{
+        Box  => form.half_extents
+        Hull => panic("a slab is a box")
+    }
+    let mut world = #alloc built_of(mut allocator, course, rate)
+    let slid = #alloc probes::slide(&mut world, at, slab.position.x, slab.position.z - half.z + 1.0, SLIDE_SPEED)
+    course_world::destroy(world)
+    return slid
 }
 
 #alloc fn slider_stops_where_the_rule_says(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
@@ -312,7 +369,9 @@ fn apron_seam(course: course::Course, abutment: probes::Abutment, direction: f32
 }
 
 fn shipped(allocator: *mut mem::Allocator) -> course::Course {
-    return course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    return course_files::load_course(mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
 }
 
 // How a wheel crossed a seam: the way it was rolled, how it rolled, and its settled height on the seamless course of

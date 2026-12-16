@@ -1,13 +1,13 @@
-// Loading the world's settings from the content folder.
+// Loading the world's settings from the content folder, through the tuning source.
 import "content/reader"
 import "content/world_settings"
-import "loader/documents"
+import "loader/tuning_source"
 
 // Why the world settings could not be loaded.
-pub error SettingsLoadError = documents::ReadError | reader::LoadError
+pub error SettingsLoadError = tuning_source::SourceError | reader::LoadError
 
-// The world settings in `folder`.
-pub fn load_world_settings(allocator: *mut mem::Allocator, folder: Str) -> world_settings::WorldSettings | SettingsLoadError {
-    let text = documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${world_settings::DOCUMENT}.json")) orelse return
+// The world settings in the content folder of `source`.
+pub fn load_world_settings(allocator: *mut mem::Allocator, source: *tuning_source::Source) -> world_settings::WorldSettings | SettingsLoadError {
+    let text = source.read(mut allocator, fmt(mut allocator, "${world_settings::DOCUMENT}.json")) orelse return
     return world_settings::WorldSettings.parse(mut allocator, text) orelse return
 }
