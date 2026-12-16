@@ -58,6 +58,7 @@ fn run() {
     // rear locks follows from them against its grip.
     brakes_by_the_pedal(fixtures::the_4x4_with_brakes(REFERENCE_FRONT, REFERENCE_REAR), "the reference brakes");
     the_scale_reaches_the_wheels(r);
+    refuses_a_scale_of_infinite_torque();
     brakes_by_the_handbrake(r);
     brakes_on_a_patch(r);
 }
@@ -113,6 +114,27 @@ fn the_scale_reaches_the_wheels(r: rig::Rig) {
     }
     harness::check("W3.5 the rear's scaled pedal is the rig's, not a copy of the front's",
                    scaled.corners[rig::REAR_LEFT].brake.pedal != scaled.corners[rig::FRONT_LEFT].brake.pedal);
+}
+
+// A scale that is positive and finite but multiplies a pedal torque out of range loads, yet the rig refuses it,
+// naming the key, as the F5 reload checks a rig: the drive stays on the rig it has.
+fn refuses_a_scale_of_infinite_torque() {
+    let valid = fixtures::text(fixtures::TUNING_PATH);
+    refuses_a_huge_scale(valid, "front", "{\"vehicle\": {\"brake_scale\": {\"front\": 1e36}}}");
+    refuses_a_huge_scale(valid, "rear", "{\"vehicle\": {\"brake_scale\": {\"rear\": 1e36}}}");
+}
+
+fn refuses_a_huge_scale(valid: u8[:], axle: const u8[:], over: const u8[:]) {
+    let t, err = tuning::load_overridden(valid, over);
+    harness::check(str("W3.5 a ", axle, " brake scale of 1e36 loads: ", err), err.len == 0);
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let rebuilt, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    harness::check(str("W3.5 the rig refuses a ", axle, " brake scale of 1e36, naming the key: ", refusal),
+                   find(refusal, str("vehicle.brake_scale.", axle)) >= 0);
+    harness::check(str("W3.5 the refused ", axle, " rig has no corners"), rebuilt.corners[0].tyre.radius == 0.0);
 }
 
 fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:]) {

@@ -133,7 +133,20 @@ fn derive(v: vehicle::Vehicle&, a: assembly::Assembly&, vt: vehicle_tuning::Vehi
     }
     let inner, _ = steering_angles(r, 1.0);
     r.steering.limit = inner;
+    refuse_infinite_brakes(r, t.brake_scale);
     return scale_brakes(r, t.brake_scale);
+}
+
+// Throws, naming the tuning key, when `scale` takes a wheel's pedal torque out of range: a scale that is
+// positive and finite, for its own part, can still multiply a torque to infinity.
+fn refuse_infinite_brakes(r: Rig, scale: tuning::BrakeScale) {
+    for i in CORNERS {
+        let front = i < REAR_LEFT;
+        guard is_finite(r.corners[i].brake.pedal * (if front { scale.front } else { scale.rear })) else {
+            exception::throw(str("vehicle.brake_scale.", if front { "front" } else { "rear" },
+                                 " makes an infinite pedal torque at the ", CORNER_NAMES[i], " wheel"));
+        }
+    }
 }
 
 // The rig with each axle's pedal brake torque multiplied by its share of `scale`. The handbrake keeps the
