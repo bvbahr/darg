@@ -96,7 +96,7 @@ These need S5a's gearbox interface, or its drive, brake and drag terms for their
   - **Done when:** R8 passes; every W test and S5a's G2 pass; B-DTCOKS3Q6YYFOX7M's done-when is met and the item is dropped. J2's sink at full throttle is measured again.
   - **Mutations:**
     - `air_hold` ignored: kills R8.1.
-    - The inhibit set permanently from the step R8.3's shift starts: kills R8.3's completion. Set permanently from the start: kills R8.4 (no shift after contact).
+    - The inhibit set permanently immediately after R8.3's shift starts, so the shift begins before its countdown freezes: kills R8.3's completion. Set permanently from the start: kills R8.4 (no shift after contact).
     - The predicate always airborne: kills R8.4, and R8.1's predicate check at the first grounded step.
     - The predicate read from the current sample rather than the one apply saw: kills R8.1's check that each step's inhibit equals the previous sample's contact.
     - Contact clearing S5a's own flag: kills a check that an inhibit S5a's test sets on the ground stays set through a landing.
