@@ -8,7 +8,11 @@ Every gate runs on the 4x4 at the game's step (240 Hz × 8, D-WLIIH7NBQGAYV46D) 
 
 The gates drive test-owned worlds that copy each course feature's shape: a slab for a kerb, a hull for a hump or kicker, a tilted ground for a hill. They do not drive the shipped course, because the tests' rule is that a designer's edit to content/ never fails a behaviour test. Only J1's reconciliation measures the real course, and that is a measurement, not a gate.
 
-**The envelope.** "At speed" means the speeds the course authors: kerbs at 15 and 40 km/h, humps at 60, washboard w2 at 80, J2 at 100, the rollover rig at 60. A gate holds that envelope. One authored case fails inside it: washboard w2, which R9 pins. Strikes beyond the envelope are recorded.
+**The envelope.** "At speed" means the speeds the course authors: kerbs at 15 and 40 km/h, humps at 60, washboard w2 at 80, J2 at 100, the rollover rig at 60. A gate holds that envelope, with two exceptions inside it:
+- washboard w2 fails, and R9 pins it;
+- a 0.19 m kerb at 15 km/h hangs the rear axle rather than being crossed, and R2 records it.
+
+Strikes beyond the envelope are recorded.
 
 **Bounds.** Every bound is one of four kinds:
 - a prediction from physics, computed by a theory function from the rig and valid over a stated interval, so S5a's retune moves the bound with the car;
@@ -71,7 +75,7 @@ Each speed has one **flat control**: the same car coasting as far on flat ground
 
 | Gate | Scenario | Bound and its source | Today |
 |---|---|---|---|
-| R2.1 crossed | 0.05 and 0.10 at 4.2 and 11.1 m/s (the authored speeds); 0.19 at 11.1 m/s | Struck, tyre first. **Crossed:** both axles' hubs passed the near face, then the far face, and the run went on at least 1 s after the rear hub left. **No gain:** speed after ≤ 1.01 × the control's. **Kept speed, an engineering requirement:** ≥ the control's × (cos α)², where cos α = (r − h)/r is the edge's contact angle. That ratio is what one rigid axle keeps through a plastic impact at the edge, squared for two axles. It is not a physics bound for a sprung car, which climbs, dissipates in its springs and meets the edge more than once. It is held as the least a car that rides kerbs at its authored speeds should keep. **No launch:** chassis rise over standing ≤ h + bump travel (0.2 m), the most riding over the kerb can lift it. Tyre into the kerb ≤ 0.05 m (W11.3's bound on the same quantity). Hub separation 1 s after ≤ 0.005 (W8's settle). | kept 0.62–0.95 of the control, against (cos α)² 0.24–0.75; least margin 0.09 at 4.2 m/s; rise ≤ 0.28 m |
+| R2.1 crossed | 0.05 and 0.10 at 4.2 and 11.1 m/s (the authored speeds); 0.19 at 11.1 m/s. Runs at 4.2 m/s last 12 s, since the rear hub is only 5.7 m past the near face at 6 s. | Struck, tyre first. **Crossed:** both axles' hubs passed the near face, then the far face, and the run went on at least 1 s after the rear hub left. **No gain:** speed after ≤ 1.01 × the control's. **Kept speed, an engineering requirement:** ≥ the control's × (cos α)², where cos α = (r − h)/r is the edge's contact angle. That ratio is what one rigid axle keeps through a plastic impact at the edge, squared for two axles. It is not a physics bound for a sprung car, which climbs, dissipates in its springs and meets the edge more than once. It is held as the least a car that rides kerbs at its authored speeds should keep. **No launch:** chassis rise over standing ≤ h + bump travel (0.2 m), the most riding over the kerb can lift it. Tyre into the kerb ≤ 0.05 m (W11.3's bound on the same quantity). Hub separation 1 s after ≤ 0.005 (W8's settle). | kept 0.62–0.95 of the control, against (cos α)² 0.24–0.75; least margin 0.09 at 4.2 m/s; rise ≤ 0.28 m |
 | R2.2 kerbs as walls | 0.30, 0.375 and 0.50 at 4.2 and 11.1 m/s, run 10 s | Struck. First contact as the geometry predicts: the tyre where the kerb's top is below the chassis's lowest front point, else the chassis. **W11.3's outcomes:** climbs, hangs, stands against it or rebounds. Rebound ≤ 0.15 of approach (MAX_REBOUND). Rolled back ≤ the distance a MAX_REBOUND rebound coasts under rolling drag. Ground speed < 0.05 m/s for the last 1 s. Facing the way it came. Lean at the end ≤ 30°. Neither chassis nor tyre past the far face. Tyre into the kerb ≤ 0.05. **No launch:** peak rise ≤ the kerb's height + bump travel. | rebound ≤ 0.077; rolled back ≤ 2.72 m against 9.76 at 11.1 m/s; tyre first on 0.30 and 0.375 (chassis 4–37 ms after), chassis only on 0.50 |
 
 **Outside the gates: 0.19 m at 4.2 m/s.**
@@ -137,7 +141,12 @@ In the sim, the test overrides the fixture's 60 Hz to 240 Hz.
   - 1 s on, lean ≤ 0.5°.
 
 ### R8 Gearbox in the air (B-DTCOKS3Q6YYFOX7M) — after S5a
-**The inhibit is S5a's, set from the air.** Each step, before the gearbox decides, the car sets S5a's inhibit flag while no driven wheel touches, and clears it when one does. While it is set, S5a's contract holds everything:
+**The inhibit is S5a's, set from the air.** Each step, before the gearbox decides, the car works out whether any driven wheel touches. While the inhibit is in force, S5a's contract holds everything.
+- The air's reason is kept apart from S5a's own flag, which S5a's tests set independently for their seeded-gear runs.
+- The gearbox sees the inhibit as S5a's flag or the air's.
+- Contact clears only the air's reason, never S5a's flag.
+
+What it holds:
 - the gear;
 - the shift state, a shift's countdown included, which freezes in the air and resumes on contact;
 - range changes.
@@ -151,10 +160,10 @@ Its parts:
 
 | Gate | Scenario | Bound and its source |
 |---|---|---|
-| R8.1 holds | J1 at 29.7 m/s, full throttle, interruption off and on. Airborne ≥ 1 s and take-off gear below top, both asserted. | At every step whose apply saw no driven wheel touching: gear, shift state and time left all unchanged from the step before. |
+| R8.1 holds | J1 at 29.7 m/s, full throttle, interruption off and on. Airborne ≥ 1 s and take-off gear below top, both asserted. | At every step, the air's inhibit equals "no driven wheel touched in the previous sample", the sample apply saw. At every step whose apply saw no driven wheel touching, gear, shift state and time left are all unchanged from the step before. |
 | R8.2 there was something to hold | The same runs with `air_hold` cleared | The matched run starts at least one shift while airborne (today it shifts up three times). This proves the hold in R8.1 prevented real shifts. |
 | R8.3 a shift underway at take-off | J1 at 29.7 m/s, interruption on, gear seeded one below the rule's choice, placed so that the upshift starts less than 0.25 s before take-off. Asserted: at take-off a shift is underway with time left > 0. | The time left is frozen through the flight. The shift completes after touchdown, within the time that was left plus one step, counted from the first driven contact. |
-| R8.4 resumes on contact | J2 at 27.8 m/s, gear seeded so the held gear differs from the selector's choice at landing speed. The matched `air_hold`-cleared run shows the selector's demand, and is asserted. | With `air_hold`, a shift starts within one step plus S5a's decision time after the first driven contact. |
+| R8.4 resumes on contact | J2 at 27.8 m/s, gear seeded so the held gear is wrong for the landing speed | **Precondition, from the held landing state itself:** at the first sample with a driven wheel touching, S5a's shift rule gives a shift. The rule is pullIn(g ± 1) > 1.05 · pullIn(g), computed by theory from the held gear and that sample's grounded wheel speed. This is asserted, so the demand is legal under S5a's rule and is not inferred from a diverged comparison run. **Then,** with `air_hold`, a shift starts within one step plus S5a's decision time after that contact. |
 | R8.5 no overspin | as R8.1 | Fastest rim speed on the last airborne sample ≤ the held gear's redline rim speed × 1.001. The motor holds its target: today 72.930 against 72.930, and with the gear held 30.707 against 30.71. The 0.1 % is float rounding. |
 
 Measured with the hold emulated: no shift in the air, wheels at 2nd's redline (30.7 m/s) rather than 5th's (72.9), J2's sink 0.023 rather than 0.046. Today the gearbox shifts up to 5th three times in the air, and then down to 2nd after touchdown.
@@ -175,7 +184,11 @@ Peak hub separation in m; "rise" is the chassis's peak rise in m.
 **Sweeps:**
 - On the 0.10 kerb at 240 Hz, the error stays ≤ 0.006 up to 19.5 m/s with continuous collision on or off. At 21 m/s it is 0.040 with it on and 0.006 with it off. That onset is the 0.10 kerb's.
 - w2 is 0.0025 at 14 m/s and already 0.037 at 16.7 m/s.
-- The walls reach 0.03–0.045 at 11–22 m/s with continuous collision on or off: a separate case, recorded under R2.
+- The walls are a separate case, recorded under R2:
+  - 0.375 at 11.1 m/s: 0.044 with continuous collision on;
+  - 0.30 at 22.2 m/s: 0.082 on, 0.045 off, 0.036 at 480 Hz.
+
+  The walls' error falls with the step but does not vanish.
 - 32 sub-steps did not cure the peak errors on either kerb strike.
 
 **What this shows and what it does not.** These are associations, and no cause is claimed. The reviewer's hypothesis fits them, and it stays a hypothesis:
@@ -216,6 +229,7 @@ If a goose_physics bump cures it, the test goes red. That bump (D-23IZ7YJAH4XQ4H
 - **The request.** A `change_range` field on command::Command (input reaches the sim only as a command, D-F3G7J4PTL2L7V7IN).
   - It is a request edge: the bindings set it on the frame the key goes down, and the sim takes each command carrying it as one request.
   - Holding the key asks once.
+  - **Across frames,** a frame runs zero or several sim steps. The frame loop carries the edge as it carries reset (src/darg.goose:203–209): kept until a step consumes it, then cleared for the frame's later steps. Reset and range share one helper for that carry, so a press is neither lost in a zero-step frame nor repeated in a multi-step one.
 - **The crawl rule.** The car takes the request only while both of these would turn the engine slower than its idle in low range's 1st:
   - the wheels' speed behind the range;
   - the planar road speed.
@@ -237,13 +251,14 @@ If a goose_physics bump cures it, the test goes red. That bump (D-23IZ7YJAH4XQ4H
 - **On high-grip ground it climbs what high range's torque cannot.** On ground friction 10, at grade 1.0:
   - high range's best case, the curve's peak 400 N·m through 1st, gives 10.83 kN against 11.70 kN of gravity: an upper bound of −0.62 m/s². It slid back 15.6 m in 4 s.
   - low range at full throttle climbed 27.8 m in 4 s, but lifted its front axle, and its mean acceleration (3.95 m/s²) fell under the full-torque lower bound (5.0).
-  - At throttle 0.65 the lower bound from the curve's least torque holds on grades 0.9, 1.0 and 1.1: measured 1.27, 0.91 and 0.60 m/s² against 1.20, 0.86 and 0.56.
+  - At throttle 0.65 the numbers met the least-torque bound (1.27, 0.91 and 0.60 m/s² against 1.20, 0.86 and 0.56 on grades 0.9, 1.0 and 1.1). But a front wheel still left the ground with 0 N of load, so that agreement proves no bound.
 
 | Gate | Scenario | Bound and its source |
 |---|---|---|
 | R10.1 changes only at a crawl | Asks at 0.9 × and 1.1 × the crawl bound, by wheels and by road speed separately (locked wheels sliding); during a shift; airborne; key held for 1 s | Taken below the bound. Refused above it, during a shift and in the air, each with the refusal published. One change per key press. |
-| R10.2 climbs what high range's torque cannot | Ground friction 10, grade 1.0, from rest | **High range at full throttle:** upper bound from the peak torque is negative, so signed up-slope travel over 4 s ≤ 0. **Low range at throttle 0.65:** mean acceleration over 0–1 s ≥ the lower bound from the curve's least torque (0.86 m/s²). The 0.65 keeps both axles driving on average; at full throttle the front axle unloads and the bound does not hold. If S5a's peak-torque launch lifts the front at 0.65 too, step 6 lowers the throttle to keep the lower bound positive (above 0.58) and records it. |
-| R10.3 holds a descent | Coasting from rest in low range's 1st down a 0.2 grade on dirt; the same in high range | **Low range:** speed settles within ±10 % of where S5a's engine braking (70 N·m × rev fraction × ratio) balances gravity less rolling drag. That is 4.72 m/s at 3320 rpm, below the 5200 redline, so S5a's off-throttle rule (up only past redline) keeps 1st. The equilibrium is stable because engine braking rises with speed and gravity does not. The ±10 % covers the torque curve's interpolation and the approach transient. **High range:** speed passes 1.5 × that within 10 s, since 1st's most engine braking (1895 N) is below gravity's pull (3002 N). |
+| R10.4 one press, one request | The edge carry, driven frame by frame: a press on a frame that runs zero steps, followed by a frame that runs one; a press on a frame that runs three steps | The first step after the press sees the request, and no other step does, in both cases. The same holds for reset, which shares the carry. |
+| R10.2 climbs what high range's torque cannot | Ground friction 10, grade 1.0, from rest, full throttle in each range (so S5a's engine braking, scaled by 1 − throttle, is zero) | **High range, a physics bound:** the upper bound from the curve's peak torque is negative, so signed up-slope travel over 4 s ≤ 0. **Low range, a direct comparison:** up-slope travel over 4 s ≥ 2 wheelbases (5.1 m), and the chassis never pitches more than 30° off the slope. The travel is an engineering requirement, not a bound: no acceleration bound holds, because the front axle unloads and lifts a wheel at every throttle that climbs (probe 5). Two wheelbases is far beyond what a wheel-hop, a stall or a slide could read as progress. It is the least that shows the car climbing a grade on which high range must slide back. | high range slid back 15.6 m; low range climbed 27.8 m (24.0 on grade 1.1) |
+| R10.3 holds a descent | Coasting from rest for 15 s in low range's 1st down a 0.2 grade on dirt; the same in high range | **Low range:** speed stays within ±10 % of where S5a's engine braking (70 N·m × rev fraction × ratio) balances gravity less rolling drag, for every sample over 10–15 s. That is 4.72 m/s at 3320 rpm, below the 5200 redline, so S5a's off-throttle rule (up only past redline) keeps 1st. The equilibrium is stable because engine braking rises with speed (806 N per m/s) and gravity does not. That gives a time constant of m_eff / 806 = 2.2 s, so by 10 s, over four time constants, the approach has died out. The ±10 % covers the torque curve's interpolation. **High range:** speed passes 1.5 × that within 10 s, since 1st's most engine braking (1895 N) is below gravity's pull (3002 N). |
 
 ## Car and content changes
 - **car / wheel (after S5a):**
@@ -283,12 +298,12 @@ Not needed by S5b, so it stays in the backlog. No gate here fails or is shaped b
 
 ## Risks & open questions
 - **S5a's merge moves R1, R6's circles, R7, R8, R10 and the coasting controls.** Mitigation: the predictions are functions of the rig with stated intervals, and those gates are written after S5a.
-- **R10.2's lower bound depends on the front axle staying loaded.** Its throttle is chosen for that, and step 6 re-checks it under S5a's launch.
+- **R10.2's low-range half is an engineering requirement, not a bound.** No acceleration bound survives the front axle unloading. Step 6 re-measures it under S5a's launch.
 - **R9 asserts a failure.** A bump that cures it turns the suite red on purpose.
 - **Washboard w2 fails inside the authored envelope** from 60 km/h up. R9 pins it; whether S5b must also fix it is question 3.
 - **The rail trips at 0.74–0.78 of the predicted critical sliding velocity, unexplained.** R6.4 records it.
 - **Chaotic outcomes** (launch height, J2 at 33.3 m/s, the 0.19 m hang at 4.2 m/s) are never asserted; the robust quantities are.
-- **Suite time.** S5b's budgets add about 45 s to a 38.8 s suite (PLAN.md).
+- **Suite time.** S5b's budgets add about 47 s to a 38.8 s suite (PLAN.md).
 
 ## For the owner
 1. **Holding the car on a hill.** Today the brake pedal becomes reverse once *forward* speed is under 1 m/s (D-FPHPJDPBSYO2GXX2). S5a will change that to *planar* speed under 1 m/s. Either way, at a standstill only the rear handbrake holds. Theory puts its limit on dirt at 29 % nose up and 22 % nose down; those are thresholds, not guaranteed holds. Braking all four wheels directly held 45 % in the probe, but the game's pedal mapping does not give that.

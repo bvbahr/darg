@@ -6,7 +6,7 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - 'Slopes, bumps and kerbs on the proving ground have gates on the 4x4 at the game''s step: it climbs, holds and descends within stated bounds, and at the authored speeds kerbs strike without tunnelling or launch; washboard w2, which fails at its authored speed, is pinned by R9 instead'
+  - 'Slopes, bumps and kerbs on the proving ground have gates on the 4x4 at the game''s step: it climbs, holds and descends within stated bounds, and at the authored speeds kerbs strike without tunnelling or launch. Two exceptions: washboard w2 fails at its authored speed and R9 pins it; a 0.19 m kerb at 15 km/h hangs the rear axle and is recorded'
   - Jumps and landings, level, tilted and on three wheels or one side, stay within sink, finiteness and settle bounds
   - Rollover happens where physics says it should, and a recovery (reset or self-righting, as decided) is gated
   - A wheel-joint failure mode is reproduced in a test, with its conditions recorded, before any superseding decision plans cast-based wheels
@@ -70,10 +70,10 @@ Measured with throwaway probes at 240 Hz × 8 on the 4x4, since removed. Scratch
   - On dirt both ranges stop at 0.5.
   - On ground friction 10 at grade 1.0, high range slides back 15.6 m in 4 s.
   - Low range at full throttle climbs 27.8 m, lifts its front axle, and misses the full-torque lower bound (3.95 against 5.0 m/s²).
-  - Low range at throttle 0.65 meets the least-torque lower bound on grades 0.9, 1.0 and 1.1: 1.27, 0.91 and 0.60 against 1.20, 0.86 and 0.56.
+  - Low range at throttle 0.65 reaches 1.27, 0.91 and 0.60 m/s² on grades 0.9, 1.0 and 1.1, but a front wheel still lifts to 0 N, so no acceleration bound holds. At 0.5 it stalls on all three. R10.2 therefore asks for progress (≥ 5.1 m in 4 s at full throttle) rather than an acceleration bound.
   - Cross slope 0.3 holds its line (3°, 2.5 m over 96 m); 0.5 turns 31° downhill.
 - Kerbs, coasting:
-  - At the authored 4.2 and 11.1 m/s, 0.05 to 0.19 are crossed, keeping 0.62–0.95 of the flat control's speed. Rise ≤ 0.28 m, tyre ≤ 0.012 m into the kerb, hub separation ≤ 0.010.
+  - At the authored 4.2 and 11.1 m/s, 0.05 and 0.10 are crossed, and 0.19 at 11.1 m/s, keeping 0.62–0.95 of the flat control's speed. 0.19 at 4.2 m/s is not crossed (below). Rise ≤ 0.28 m, tyre ≤ 0.012 m into the kerb, hub separation ≤ 0.010.
   - 0.19 at 4.2 m/s: the front climbs and the rear does not. The car comes back at 0.22 of its approach, rolls back 1.04 m and is still moving at 0.72 m/s at 6 s.
   - 0.30 to 0.50 act as walls: rebound ≤ 0.077 of approach, rolled back ≤ 2.72 m, tyre ≤ 0.031. The tyre touches first on 0.30 and 0.375; only the chassis touches 0.50. Separation reaches 0.044 (0.375 at 11.1 m/s).
   - Faster: 0.19 at 27.8 and 33.3 m/s launches and rolls the car.
@@ -101,9 +101,9 @@ Measured with throwaway probes at 240 Hz × 8 on the 4x4, since removed. Scratch
   - car::place from the roof leaves the car upright and still.
 - Joint failure (DESIGN.md's R9 table):
   - On the 0.10 kerb at 33.3 m/s and the 0.19 at 27.8 m/s, at the game's settings, the hub is 0.058–0.115 m off line across four approach phases.
-  - With continuous collision off at 240 Hz it is 0.010–0.020, and at 480 Hz 0.006–0.014.
+  - With continuous collision off at 240 Hz it is 0.010–0.0205, and at 480 Hz 0.006–0.014.
   - On the 0.10 kerb the onset is between 19.5 and 21 m/s. 32 sub-steps did not cure the peak errors.
-  - The walls (0.30, 0.375) reach 0.03–0.045 with continuous collision on or off: a separate case.
+  - The walls are a separate case: 0.375 at 11.1 m/s reaches 0.044; 0.30 at 22.2 m/s reaches 0.082 with continuous collision on, 0.045 off and 0.036 at 480 Hz.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -112,7 +112,8 @@ Measured with throwaway probes at 240 Hz × 8 on the 4x4, since removed. Scratch
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: While no driven wheel touches, the car sets S5a's gearbox inhibit, which holds the gear, the shift state with its countdown, and the range; it clears on the first driven contact. Refines D-FPHPJDPBSYO2GXX2.
+- [ ] decision: While no driven wheel touches, the car inhibits S5a's gearbox, holding the gear, the shift state with its countdown, and the range. The air is a reason of its own, OR'd with S5a's flag; the first driven contact clears only the air's reason. Refines D-FPHPJDPBSYO2GXX2.
+- [ ] decision: The frame loop carries a command edge (reset, range) until a sim step consumes it, then clears it for the frame's later steps, so one press is one request whatever the frame's step count.
 - [ ] decision: Low range is chosen by hand through a request-edge command. It is taken only at a crawl, below the speed where low range's 1st would turn the engine under idle by both wheel and road speed, and not during a shift or in the air. A refused request is dropped and shown.
 - [ ] decision: Recovering an overturned 4x4 is the reset; there is no physical self-righting.
 - [ ] learning: At the game's 240 Hz × 8 with continuous collision on, the hub is thrown off its joint's line:
@@ -120,12 +121,16 @@ Measured with throwaway probes at 240 Hz × 8 on the 4x4, since removed. Scratch
   - 6–8 cm on a 0.19 m kerb at 27.8 m/s;
   - 3.7–4.7 cm on washboard w2 from 16.7 m/s.
 
-  With continuous collision off, or at 480 Hz, these cases stay under 2 cm. Walls are different: 3–4.5 cm either way. Sub-steps did not cure the peaks. The cause is not established.
+  With continuous collision off, the kerbs stay at 2.05 cm or under and w2 at 0.3 cm. At 480 Hz, measured for the kerbs only, they stay at 1.4 cm or under.
+
+  Walls are different: the 0.30 m wall at 22.2 m/s reaches 8.2 cm with continuous collision on, 4.5 off and 3.6 at 480 Hz.
+
+  Sub-steps did not cure the kerbs' peaks. The cause is not established.
 - [ ] learning: Tripped rollover on a kerb happens just under the rigid-body critical sliding velocity per side, taken at impact speed: 0.3–0.9 % under on one side and 1.4–1.9 % under on the other. Passing the balance angle does not prove a rollover on a sprung car.
 - [ ] learning: The stability factor that lifts a sprung car's inner wheels is the per-side rigid one less the sprung mass's roll shift. On this car that is about 7 % lower.
 - [ ] backlog: Explain why the rollover course's 0.27 m rail tips the 4x4 at 0.74–0.78 of its critical sliding velocity, when a 0.15 m kerb matches it.
 - [ ] backlog: Washboard w2 at its authored 80 km/h throws the hub 4.7 cm off its joint's line, past the 3 cm S5b holds (R9). Fix or re-author it, per the owner's answer to question 3.
-- [ ] learning: Low range adds no climbing on dirt, where grip limits both ranges. On high-grip ground at full low-range throttle the front axle unloads, and the climb falls under the torque-limited bound.
+- [ ] learning: Low range adds no climbing on dirt, where grip limits both ranges. On high-grip ground the front axle lifts a wheel at every low-range throttle that climbs, so its climb is held to progress, not to a torque bound.
 
 Note: a "right in place" recovery is not needed; the reset is the recovery.
 
@@ -135,3 +140,4 @@ Note: a "right in place" recovery is not needed; the reset is the recovery.
 - 2026-12-16 designed: measured slopes, kerbs, bumps, posed drops, jumps, rollover and the joint against the step; wrote DESIGN.md and PLAN.md
 - 2026-12-16 revised after review: R9 controls (continuous collision, approach phase), per-side rollover bounds, real flight prediction, genuine three-wheel landing, the inhibit on S5a's gearbox, low range in scope; PLAN split around S5a's merge
 - 2026-12-16 revised after the second review: R8 on S5a's inhibit contract with matched runs; R10's feasibility measured and its request semantics set; R2's hang and wall contact; w2 pinned in R9; R1's bounds valid for S5a's drive; trip brackets; executable mutations
+- 2026-12-16 revised after the third review: R10.2's low range held to progress, R10.3's interval, R10.4 and the frame-loop edge carry; the air's inhibit kept apart from S5a's; R8.4's demand from the held state; mutations that kill their gates; learnings corrected

@@ -4,7 +4,7 @@ Every step is a Sonnet coder's. Each one keeps `mise x -- mise run test` and `mi
 
 **Mutations.** Each mutation is a named edit that is applied by hand, run and reverted, never committed. Each names the assertion it must turn red. The step's commit message lists them with the result. If a mutation leaves its assertion green, the gate is fixed before the step is done.
 
-**Budgets.** A budget is the wall time a step's tests add to the suite. At 240 × 8 a simulated second costs about 0.085 s here (probes 3 and 4), so a budget is the step's simulated seconds × 0.085. When a step goes over its budget, its runs are cut to the end of the interval they measure and runs that share a scenario share a trace. Required cases are never thinned to fit. Anything still over goes in STATE for review before the step is closed. The suite was 38.8 s before S5b; the budgets below add about 45 s.
+**Budgets.** A budget is the wall time a step's tests add to the suite. At 240 × 8 a simulated second costs about 0.085 s here (probes 3 and 4), so a budget is the step's simulated seconds × 0.085. When a step goes over its budget, its runs are cut to the end of the interval they measure and runs that share a scenario share a trace. Required cases are never thinned to fit. Anything still over goes in STATE for review before the step is closed. The suite was 38.8 s before S5b; the budgets below add about 47 s.
 
 The probes that measured DESIGN.md's numbers are gone. The steps rebuild their scenarios as gates.
 
@@ -58,12 +58,12 @@ These need nothing from S5a: their bounds come from geometry, friction, mass and
   - **Done when:** they pass at the game's step, and Evidence records the values and the 0.19 m hang's outcome.
   - **Mutations:**
     - The kerb moved 20 m sideways: kills "struck" (R2.1, R2.2).
-    - The kerb 2 m deep rather than 6, so the rear hub's 1 s after leaving is not reached: kills "crossed" in R2.1.
+    - The kerb 200 m deep, so its far face is beyond reach: kills "crossed" in R2.1.
     - The control's speed set to 0: kills "no gain".
-    - The kerb's friction 0: kills "crossed" on 0.19 at 11.1 m/s, as the tyres cannot climb it.
+    - The 0.19 m kerb replaced by a 0.30 m one at 11.1 m/s, which probe 4 showed stops the car: kills "crossed".
     - MAX_REBOUND's rollback bound at 0.05: kills R2.2's rollback on 0.30 at 11.1 (2.40 m).
     - Chassis-first expected on 0.30: kills R2.2's contact order.
-  - **Budget:** R2.1 5 × 6 s, R2.2 6 × 10 s, the hang 10 s, controls 2 × 6 s, R3 6 × 4 s: 136 s simulated, 11.5 s.
+  - **Budget:** R2.1 2 × 6 s at 11.1 m/s and 2 × 12 s at 4.2 m/s, plus 0.19 at 11.1 for 6 s; R2.2 6 × 10 s; the hang 10 s; controls 6 s and 12 s; R3 6 × 4 s. 154 s simulated, 13 s.
 - [ ] 4. **R4 landings** (new src/tests/air_tests.goose).
   - Poses at 2.0 m: three-wheel platform, rolled 15° and 30°, one wheel, nose up 15°, nose down 30°, on its side, on its roof. At 6.6 m: level and rolled 30°. Each wheel-first pose asserts its contact order.
   - **Done when:** R4 passes, B-EA6ZAZUCLD7INNAF's note is met and the item is dropped.
@@ -86,19 +86,20 @@ These need S5a's gearbox interface, or its drive, brake and drag terms for their
   - Measure again:
     - R9's approach speeds, since engine braking slows the coast, and the 0.10 kerb's onset margin;
     - R2's and R3's controls;
-    - R10.2's front-axle load at throttle 0.65 under S5a's peak-torque launch (emulated by final drive as in probe 4);
+    - R10.2's low-range progress under S5a's peak-torque launch (emulated by final drive as in probe 4);
     - J1 on the real course from the start the owner chooses (question 2).
   - **Done when:** everything passes, Evidence records before and after, and J1's start and note are set and B-FT6UP4XCLR5DH2AK dropped.
 - [ ] 7. **R8, the in-air inhibit** (car.goose, wheel.goose).
   - Factor wheel::read's contact test; filter it to the driven corners.
-  - Set S5a's inhibit from it each step before the gearbox decides, behind the `air_hold` seam.
+  - Each step, before the gearbox decides, set the air's reason from it, behind the `air_hold` seam. The gearbox sees S5a's own flag or the air's; contact never clears S5a's flag.
   - R8.1 to R8.5 go in air_tests, sharing traces with step 8.
   - **Done when:** R8 passes; every W test and S5a's G2 pass; B-DTCOKS3Q6YYFOX7M's done-when is met and the item is dropped. J2's sink at full throttle is measured again.
   - **Mutations:**
     - `air_hold` ignored: kills R8.1.
-    - The inhibit set permanently: kills R8.4 (no shift after contact) and R8.3 (no completion).
-    - The predicate always airborne: kills R8.4 and R8.3.
-    - The predicate read from the current sample rather than the one apply saw: kills R8.1 at the take-off step.
+    - The inhibit set permanently from the step R8.3's shift starts: kills R8.3's completion. Set permanently from the start: kills R8.4 (no shift after contact).
+    - The predicate always airborne: kills R8.4, and R8.1's predicate check at the first grounded step.
+    - The predicate read from the current sample rather than the one apply saw: kills R8.1's check that each step's inhibit equals the previous sample's contact.
+    - Contact clearing S5a's own flag: kills a check that an inhibit S5a's test sets on the ground stays set through a landing.
     - The countdown allowed to run in the air: kills R8.3's frozen time.
     - The motor's target at top gear's redline: kills R8.5.
   - **Budget:** J1 × 2 interruption settings × 2 (`air_hold` on and cleared), R8.3, J2 × 2: 7 × 6 s: 42 s simulated, 3.6 s.
@@ -113,8 +114,8 @@ These need S5a's gearbox interface, or its drive, brake and drag terms for their
   - **Done when:** they pass, and Evidence records the values against the predictions.
   - **Mutations:**
     - Ground friction halved: kills R1.1 on the fixed grade.
-    - The handbrake on the front axle: kills R1.3 nose up.
-    - The handbrake torque × 2: kills R1.4 (no slide).
+    - The handbrake disabled: kills R1.3's hold.
+    - All four wheels braked (pedal held as well as the handbrake): kills R1.4's slide, since probe 1's all-wheel pedal held to 0.45, above both of R1.4's grades (0.34 nose up, 0.27 nose down).
     - Drive disabled (throttle ignored): kills R1.2's "drive engaged".
     - The pedal at 0.3 dragging while coasting: kills R1.6's lower bound.
     - Throttle 0.2 while "coasting": kills R1.6's upper bound.
@@ -127,18 +128,21 @@ These need S5a's gearbox interface, or its drive, brake and drag terms for their
     - Lift suppressed (the inner wheels' grounded flag forced true): kills R6.2's "lift".
     - Steer at half lock on dirt: kills R6.1's demand.
   - **Budget:** circles stop 0.5 s after sustained lift or at 12 s: 72 s simulated, 6 s.
-- [ ] 11. **R10, low range** (command.goose, bindings, car.goose, overlay).
+- [ ] 11. **R10, low range** (command.goose, bindings, darg.goose's frame loop, car.goose, overlay).
   - A `change_range` request field, its key and the edge in the bindings.
+  - The frame loop's edge carry, factored out of reset's (src/darg.goose:203–209) into one helper that both use, with R10.4 testing the helper frame by frame.
   - The range state and its overall ratio through S5a's gearbox, motor target and engine braking.
   - The crawl rule on wheels and road speed; the refusals; the published range and refusal.
-  - **Done when:** R10.1 to R10.3 pass; a reset returns high range; the sim never reads the key (D-F3G7J4PTL2L7V7IN).
+  - **Done when:** R10.1 to R10.4 pass; a reset returns high range; the sim never reads the key (D-F3G7J4PTL2L7V7IN).
   - **Mutations:**
     - The crawl rule removed: kills R10.1's refusals.
     - The road-speed half of the rule removed: kills R10.1's locked-wheel case.
     - The request as a level, not an edge: kills R10.1's one change per press.
-    - The range not applied to the motor's target: kills R10.3's equilibrium and a check that low range's 1st redline rim speed is 20.1 / 2.7213 = 7.39 m/s ± 0.1 %.
-    - The range not applied to drive torque: kills R10.2's lower bound.
-  - **Budget:** R10.1 at sim level for about 5 s, R10.2 2 × 4 s, R10.3 2 × 10 s: 33 s simulated, 3 s.
+    - The carry dropped (the edge used only on its own frame's first step): kills R10.4's zero-step case.
+    - The carry not cleared after its first step: kills R10.4's three-step case.
+    - The range not applied to the motor's target: kills a check that low range's 1st redline rim speed is 20.1 / 2.7213 = 7.39 m/s ± 0.1 %.
+    - The range not applied to drive torque: kills R10.2's low-range progress.
+  - **Budget:** R10.1 at sim level for about 5 s, R10.2 2 × 4 s, R10.3 2 × 15 s, R10.4 without physics: 43 s simulated, 3.7 s.
 - [ ] 12. **R7 recovery** (sim_tests, next to resets_to_its_start, overriding the fixture's 60 Hz to 240 Hz).
   - **Done when:** from a car settled on its roof, in 3rd with a shift underway and in low range (all asserted before the reset), the reset meets resets_to_its_start's bounds. The drawn pose's history is at spawn, the gear 1st, no shift, high range, and the lean ≤ 0.5° 1 s on.
   - **Mutations:**
