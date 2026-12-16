@@ -161,8 +161,9 @@ fn float[<3>] whole_momentum(spec::Spec* spec, harness::Sample* sample)
 // car's change of momentum less gravity's; its part up is the normal impulse and its horizontal part the friction. The sideways
 // share of it is the friction's part along the left of the midpoint of the step's momenta, summed over the steps, over `friction`
 // times the normal impulses summed. It is another observable from the acceleration Goose gates, and it reads no wheel's own
-// contact. `chassis_touched` is whether any wheel read a contact on the chassis in them, which pomar takes as unreadable.
-fn float sideways_impulse_share(spec::Spec* spec, List{harness::Sample}* trace, float friction, int steps, bool* chassis_touched)
+// contact. `touched` counts the steps in which the chassis touched anything but its own wheels, a tub on the road, whose impulse
+// would be taken for a tyre's: pomar takes such a window as unreadable, and so does the caller, which prints no share for it.
+fn float sideways_impulse_share(spec::Spec* spec, List{harness::Sample}* trace, float friction, int steps, int* touched)
 {
 	float sideways;
 	float normal;
@@ -177,7 +178,7 @@ fn float sideways_impulse_share(spec::Spec* spec, List{harness::Sample}* trace, 
 		normal += push.y;
 		float travel = math::sqrt(motion.x * motion.x + motion.z * motion.z);
 		if (travel > 0.1f * spec.whole_mass) sideways += (push.x * motion.z - push.z * motion.x) / travel;
-		foreach (state : sample.wheels) *chassis_touched = *chassis_touched || state.touches_chassis;
+		if (sample.chassis_touched) *touched += 1;
 	}
 	return sideways / (friction * normal);
 }
@@ -205,10 +206,17 @@ fn void the_car_slides_wide_at_the_limit() @test
 		harness::measure("W5.3 acceleration along the travel, share of mu g", accel.along / grip);
 		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
 		// Pomar's observable over his window, the first 1.5 s of the standard input: measured, not Goose's, and not gated.
-		bool chassis_touched;
-		float share = sideways_impulse_share(spec, &trace, mixed, scenario.steps_for(1.5f), &chassis_touched);
-		harness::measure("W5.3 supplementary (pomar's observable, not Goose's): sideways impulse over the first 1.5 s, share of mu times the normal impulses", share);
-		harness::measure("W5.3 supplementary: a wheel read a contact on the chassis in that window (1 yes, 0 no)", chassis_touched ? 1.0f : 0.0f);
+		int touched;
+		float share = sideways_impulse_share(spec, &trace, mixed, scenario.steps_for(1.5f), &touched);
+		harness::measure("W5.3 supplementary: steps of the first 1.5 s in which the chassis touched anything but its wheels", (float)touched);
+		if (touched == 0)
+		{
+			harness::measure("W5.3 supplementary (pomar's observable, not Goose's): sideways impulse over the first 1.5 s, share of mu times the normal impulses", share);
+		}
+		else
+		{
+			harness::measure("W5.3 supplementary (pomar's observable, not Goose's): UNREADABLE, the chassis touched the road in the first 1.5 s, so no share", 0.0f);
+		}
 		harness::measure("W5.3 side-slip over the window, in degrees", motion::degrees(motion::mean_of(&trace, 1.0f, 2.0f, &motion::sideslip)));
 		harness::measure("W5.3 side-slip at the end, in degrees", motion::degrees(motion::sideslip(&trace[trace.len() - 1])));
 		harness::within("W5.3 acceleration across the travel, share of mu g", accel.across / grip, 0.6f, 1.1f);
