@@ -155,6 +155,13 @@ fn ramps_meet_their_region_only_at_the_toe() {
     joins_closed("a toe over three slabs each a hair off the next",
                  ramps_scene(west_a_hair_long, east_as_written, str(third, ",\n"), "12.0",
                              "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
+    // The middle slab of three a hair long and high: its bottom vertex at the toe is 0.127 mm off the
+    // straight edge between the toe's ends, which a search by distance would miss.
+    joins_closed("a toe over three slabs, the middle one a hair long and high",
+                 ramps_scene(box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"),
+                             box_element("east", "[2.0, 0.249955, 5.000045]", "[6.0, -0.249955, 5.000045]"),
+                             str(box_element("far", "[2.0, 0.25, 5.0]", "[10.0, -0.25, 5.0]"), ",\n"), "12.0",
+                             "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));
     joins_closed("a toe ending on the corner between two slabs",
                  ramps_scene(west_a_hair_long, east_as_written, "", "4.0",
                              "[[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]]", "[6.0, 0.0, 10.0]"));

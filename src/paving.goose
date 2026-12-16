@@ -71,13 +71,24 @@ struct Slab {
 // ends onto the slabs' top edge (or their corner, when one is as near as the join's tolerance), its
 // lower edge's straight below at the slabs' bottom. The join accepts a face within a tolerance in each
 // direction, and the mesh welds vertices by distance in all three; snapping makes the seam closed by
-// construction.
+// construction. `edge` is the face's upper edge as the profile writes it.
 struct Joint {
     element: i64,
     root:    i64,
     face:    i64,
+    edge:    float3[2],
     top:     float3[2],
     bottom:  f32[2],
+}
+
+// The region's own vertices along each joint's toe, in order from one end of the toe to the other: at
+// the top, and under each of them at the bottom. Joint `k`'s run is `starts[k]` to `starts[k + 1]` of
+// both lists. A toe's neighbouring faces take these as the vertices of the edge they share with it, so
+// that no search by distance decides which vertices the seam holds.
+root struct Ridges {
+    top:    i32[>..] = [],
+    bottom: i32[>..] = [],
+    starts: i64[>..] = [0],
 }
 
 // Finds the course's paved regions and triangulates them into `p`. The error is empty on success; a
@@ -214,7 +225,7 @@ fn join(c: const course::Course&, slabs: const Slab[:], parent: const i64[:], i:
         region = root(parent, contact);
         let first, first_bottom = snapped(slabs, against, top[0], top[1], top[0]);
         let second, second_bottom = snapped(slabs, against, top[0], top[1], top[1]);
-        joints.push(Joint { element: i, root: region, face: wall, top: [first, second],
+        joints.push(Joint { element: i, root: region, face: wall, edge: top, top: [first, second],
                             bottom: [first_bottom, second_bottom] });
     }
     guard !(alone && region != NONE) else {
@@ -626,9 +637,59 @@ fn add_region(p: Paving&, c: const course::Course&, members: const Slab[:], join
         }
     }
     var seated: Joint[>..] = [];
-    for j in joints { seated.push(seat(p, region, below, j)); }
-    for e in profiles { add_profile(p, c, region, e, seated); }
+    var ridges = Ridges { .. };
+    for j in joints {
+        seated.push(seat(p, region, below, j));
+        let top, bottom = ridge(p, region, below, seated[seated.len - 1], j.edge);
+        ridges.top.append(top);
+        ridges.bottom.append(bottom);
+        ridges.starts.push(ridges.top.len);
+    }
+    for e in profiles { add_profile(p, c, region, e, seated, ridges); }
     p.regions.push(region);
+}
+
+// The region's vertices along joint `j`'s toe, from its first seated end to its second, and the
+// vertices under them: every top vertex of the slabs that lies on the toe's edge as the profile writes
+// it (`edge`), which is the line the join accepted the slabs' edges along.
+fn ridge(p: const Paving&, region: const Region&, below: const i32[:], j: Joint, edge: const float3[2]) -> i32[>..], i32[>..] {
+    let vertices = region_vertices(p, region);
+    let direction = normalize(edge[1] - edge[0]);
+    var first = 0;
+    var last = 0;
+    var top: i32[>..] = [];
+    var at:  f32[>..] = [];
+    for v in below.len {
+        guard below[v] != NO_VERTEX else { continue; }
+        if length(vertices[v] - j.top[0]) <= 0.0 { first = v; }
+        if length(vertices[v] - j.top[1]) <= 0.0 { last = v; }
+    }
+    let start = dot(vertices[first] - edge[0], direction);
+    let end = dot(vertices[last] - edge[0], direction);
+    top.push(first as i32);
+    at.push(start);
+    for v in below.len {
+        guard below[v] != NO_VERTEX && v != first && v != last else { continue; }
+        guard off_line(edge[0], direction, vertices[v]) <= SAME_POINT else { continue; }
+        let t = dot(vertices[v] - edge[0], direction);
+        guard t > start + SAME_POINT && t < end - SAME_POINT else { continue; }
+        top.push(v as i32);
+        at.push(t);
+        var k = top.len - 1;
+        while k > 1 && at[k - 1] > at[k] {
+            let along = at[k];
+            at[k] = at[k - 1];
+            at[k - 1] = along;
+            let vertex_below = top[k];
+            top[k] = top[k - 1];
+            top[k - 1] = vertex_below;
+            k--;
+        }
+    }
+    top.push(last as i32);
+    var bottom: i32[>..] = [];
+    for v in top { bottom.push(below[v]); }
+    return top, bottom;
 }
 
 // Joint `j` with its toe's corners where the region's vertices are: slabs a hair apart share one
@@ -678,7 +739,10 @@ fn against_a_face(seams: const float3[:], middle: float3) -> bool {
 // Triangulates the faces of profile `e`'s solid other than those joined into the region: each as a
 // fan from its centre over its corners and every vertex of the region that lies on its edges, so that
 // it shares its seams with the slabs' as they do with each other.
-fn add_profile(p: Paving&, c: const course::Course&, region: Region&, e: i64, joints: const Joint[:]) {
+//
+// An edge a face shares with a joined face is the toe's: it takes the region's vertices along the toe
+// (`ridges`), and no search decides which.
+fn add_profile(p: Paving&, c: const course::Course&, region: Region&, e: i64, joints: const Joint[:], ridges: const Ridges&) {
     let corners = snapped_solid(c, e, joints);
     let n = corners.len / 2;
     var inside = float3_0;
@@ -687,17 +751,23 @@ fn add_profile(p: Paving&, c: const course::Course&, region: Region&, e: i64, jo
         var joined = false;
         for j in joints { joined = joined || j.element == e && j.face == face; }
         guard !joined else { continue; }
-        var ring: float3[>..] = [];
+        var ring: i32[>..] = [];
         let outline = face_outline(corners, n, face);
         for k in outline.len {
             let from = outline[k];
             let to = outline[(k + 1) % outline.len];
-            ring.push(from);
+            let along_toe = toe_run(joints, ridges, e, from, to);
+            guard along_toe.len == 0 else {
+                ring.append(along_toe);
+                continue;
+            }
+            let seated = toe_corner(joints, ridges, e, from);
+            ring.push(if seated != NO_VERTEX { seated } else { vertex(p, region, from) });
             var t: f32 = 0.0;
             while true {
                 let next, found = next_on_edge(region_vertices(p, region), from, to, t);
                 guard found else { break; }
-                ring.push(next);
+                ring.push(vertex(p, region, next));
                 t = dot(next - from, to - from);
             }
         }
@@ -705,11 +775,57 @@ fn add_profile(p: Paving&, c: const course::Course&, region: Region&, e: i64, jo
         for q in outline { centre += q / outline.len as f32; }
         let hub = vertex(p, region, centre);
         for k in ring.len {
-            let a = vertex(p, region, ring[k]);
-            let b = vertex(p, region, ring[(k + 1) % ring.len]);
+            let a = ring[k];
+            let b = ring[(k + 1) % ring.len];
             triangle(p, region, int3 { hub, a, b }, centre - inside, c.elements[e].material);
         }
     }
+}
+
+// The vertices along the edge `from` to `to` if it is the top or the bottom of a toe of profile `e`,
+// either way round, from `from` up to but not `to`; none otherwise.
+fn toe_run(joints: const Joint[:], ridges: const Ridges&, e: i64, from: float3, to: float3) -> i32[>..] {
+    var run: i32[>..] = [];
+    for k in joints.len {
+        guard joints[k].element == e else { continue; }
+        let j = joints[k];
+        let lower = [at_height(j.top[0], j.bottom[0]), at_height(j.top[1], j.bottom[1])];
+        let first = ridges.starts[k];
+        let last = ridges.starts[k + 1] - 1;
+        for edge in 0..4 {
+            let line = if edge < 2 { j.top } else { lower };
+            let forward = edge % 2 == 0;
+            guard same_point(from, if forward { line[0] } else { line[1] })
+                  && same_point(to, if forward { line[1] } else { line[0] }) else { continue; }
+            if forward {
+                for i in first..last { run.push(if edge < 2 { ridges.top[i] } else { ridges.bottom[i] }); }
+            } else {
+                for i in 0..last - first {
+                    run.push(if edge < 2 { ridges.top[last - i] } else { ridges.bottom[last - i] });
+                }
+            }
+        }
+    }
+    return run;
+}
+
+// The vertex at corner `q` of a toe of profile `e`, or NO_VERTEX if `q` is none of a toe's four.
+fn toe_corner(joints: const Joint[:], ridges: const Ridges&, e: i64, q: float3) -> i32 {
+    for k in joints.len {
+        guard joints[k].element == e else { continue; }
+        let j = joints[k];
+        let last = ridges.starts[k + 1] - 1;
+        if same_point(q, j.top[0]) { return ridges.top[ridges.starts[k]]; }
+        if same_point(q, j.top[1]) { return ridges.top[last]; }
+        if same_point(q, at_height(j.top[0], j.bottom[0])) { return ridges.bottom[ridges.starts[k]]; }
+        if same_point(q, at_height(j.top[1], j.bottom[1])) { return ridges.bottom[last]; }
+    }
+    return NO_VERTEX;
+}
+
+// `a` and `b` are the very same point, as one is copied from the other.
+fn same_point(a: float3, b: float3) -> bool {
+    return length(a - b) <= 0.0;
 }
 
 // The corners of face `face` of a solid whose first `n` corners are its outline at one side: side
