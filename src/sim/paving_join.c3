@@ -247,6 +247,26 @@ fn bool comes_near(frame::Vec3[] profile, Slab* slab)
 	return low.x <= slab_high.x + near && slab_low.x <= high.x + near && low.y <= slab_high.y + near && slab_low.y <= high.y + near && low.z <= slab_high.z + near && slab_low.z <= high.z + near;
 }
 
+// Every point of `solid` is over the slab's top, seen from above, to within SAME_POINT: the slab extends beneath it.
+fn bool lies_over(Slab* slab, frame::Vec3[] solid)
+{
+	foreach (p : solid)
+	{
+		bool inside = true;
+		bool outside = true;
+		for (sz k = 0; k < 4; k++)
+		{
+			frame::Vec3 from = slab.corners[k];
+			frame::Vec3 edge = slab.corners[(k + 1) % 4] - from;
+			float side = (edge.x * (p.z - from.z) - edge.z * (p.x - from.x)) / paving_geometry::at_height(edge, 0.0f).length();
+			inside = inside && side >= -paving_geometry::SAME_POINT;
+			outside = outside && side <= paving_geometry::SAME_POINT;
+		}
+		if (!inside && !outside) return false;
+	}
+	return true;
+}
+
 // Profile element `i`, whose solid is `profile` and whose joints are `mine`, meets slab `s` as the rules above allow.
 fn void? keep_clear_of(Slabs* slabs, sz i, frame::Vec3[] profile, Joint[] mine, sz s)
 {
@@ -267,7 +287,8 @@ fn void? keep_clear_of(Slabs* slabs, sz i, frame::Vec3[] profile, Joint[] mine, 
 		bool touching = !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT);
 		if (slabs.size_of(root) <= 1)
 		{
-			if (mine.len > 0 && touching && !overlapping)
+			// Buried in a slab that extends under all of it, as a region sits in the dirt, is support; any other touch is not.
+			if (mine.len > 0 && touching && !(overlapping && lies_over(slab, profile)))
 			{
 				return slabs.refuse_element(i, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
 			}

@@ -12,6 +12,7 @@ import darg::sim::frame;
 import darg::sim::paving;
 import darg::sim::paving_geometry;
 import darg::sim::paving_mesh;
+import darg::sim::paving_slab;
 import darg::tests::fixtures;
 import std::math;
 
@@ -451,6 +452,20 @@ fn String box_element(
 	String position
 ) => string::tformat("    { \"id\": \"%s\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": %s },\n      \"position\": %s }", id, half, position);
 
+// A box of the ramps fixture turned by `rotation` (degrees about x, y and z).
+fn String turned_box_element(
+	String id,
+	String half,
+	String position,
+	String rotation
+) => string::tformat(
+	"    { \"id\": \"%s\", \"material\": \"dry\",\n      \"shape\": { \"kind\": \"box\", \"half_extents\": %s },\n      \"position\": %s, \"rotation_deg\": %s }",
+	id,
+	half,
+	position,
+	rotation
+);
+
 // The fixture's west and east slabs and its rise, each written out (`west` and `east` as box_element writes them), with
 // `more` slabs between them and the rise, each followed by a comma and a newline.
 fn String ramps_scene(
@@ -577,6 +592,17 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 		refuses(
 			"a joined profile's wall against a slab of none",
 			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", far_a), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"far_a\", which is no region's, as well as a paved region"
+		);
+		// The slab turned 0.005 degrees about its centre, at the rise's width: its near wall crosses the rise's far wall by
+		// 0.166 mm at one end and stands within the weld across much of it, so the rise is neither clear of it nor buried
+		// in it as the dirt under a region is.
+		String angled = turned_box_element("far_a", "[2.0, 0.25, 2.0]", "[1.9, -0.25, 18.0]", "[0.0, 0.005, 0.0]");
+		refuses(
+			"a joined profile's wall crossing a slab of none a hair",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", angled), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
 			RAMPS_FILE,
 			"corner_rise",
 			"touches slab \"far_a\", which is no region's, as well as a paved region"
@@ -732,6 +758,61 @@ fn void slabs_welded_apart_across_a_seam_are_refused_and_exact_t_junctions_pass(
 			box_element("far", "[2.0, 0.25, 2.5]", "[6.0, -0.25, 7.5]")
 		);
 		joins_closed("a slab against two that meet along its edge", fixtures::ramps_course_texts().rewritten(RAMPS_FILE, part_of(tee)), "long near far ");
+		// Two slabs whose edges overlap by 0.100136 mm, just enough to be neighbours, with corners too far apart to weld:
+		// each cuts the other's edge where its corner is, and they are one piece through a seam of that length.
+		String barely = string::tformat("%s,\n%s\n", box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"), box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, -4.9999]"));
+		joins_closed("two slabs that are neighbours by 0.1 mm", fixtures::ramps_course_texts().rewritten(RAMPS_FILE, part_of(barely)), "west east ");
+	};
+}
+
+// Whatever shape keeps two neighbours' outlines from sharing a vertex, the region is refused for it: here outlines made
+// apart for the slabs of the barely-neighbours course, then one vertex shared.
+fn void a_region_of_neighbours_with_no_shared_vertex_is_refused() @test
+{
+	@pool()
+	{
+		String barely = string::tformat("%s,\n%s\n", box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"), box_element("east", "[2.0, 0.25, 5.0]", "[6.0, -0.25, -4.9999]"));
+		course::Course loaded;
+		defer loaded.free();
+		fixtures::read_course(fixtures::ramps_course_texts().rewritten(RAMPS_FILE, part_of(barely)), &loaded);
+		content::Refusal refusal;
+		paving_slab::Slabs slabs = paving_slab::find_slabs(&loaded, &refusal);
+		slabs.merge_regions()!!;
+		paving_mesh::Mesh mesh;
+		mesh.init();
+		paving_mesh::Outlines outlines;
+		outlines.vertices.tinit();
+		outlines.starts.tinit();
+		foreach (&slab : slabs.slabs)
+		{
+			outlines.starts.push(outlines.vertices.len());
+			foreach (corner : slab.corners) outlines.vertices.push(mesh.fresh(corner));
+		}
+		outlines.starts.push(outlines.vertices.len());
+		bool refused = false;
+		if (catch paving_mesh::keep_in_one_piece(&slabs, slabs.slabs, &outlines, &mesh)) refused = true;
+		assert(refused, "outlines with no vertex in common were accepted as one region");
+		assert(refusal.message().contains("\"west\": meets \"east\" edge to edge"), "refused as '%s'", refusal.message());
+		outlines.vertices[4] = outlines.vertices[0];
+		if (catch paving_mesh::keep_in_one_piece(&slabs, slabs.slabs, &outlines, &mesh)) refused = false;
+		assert(refused, "outlines with a vertex in common were refused");
+	};
+}
+
+// A box turned 0.02 degrees about x, 1 m tall and 0.2 m deep, has its top level within 0.1 mm but its bottom 0.35 mm
+// off from under its top: it is no slab, so it is not made one of a region of unequal thickness.
+fn void a_box_off_level_by_a_hair_below_its_top_is_no_slab() @test
+{
+	@pool()
+	{
+		String tilted = turned_box_element("tilted", "[2.0, 0.5, 0.1]", "[6.0, -0.5, 5.0]", "[0.02, 0.0, 0.0]");
+		String texts = part_of(string::tformat("%s,\n%s\n", box_element("west", "[2.0, 0.25, 5.0]", "[2.0, -0.25, 5.0]"), tilted));
+		course::Course loaded;
+		defer loaded.free();
+		paving::Paving paving;
+		defer paving.free();
+		paved(fixtures::ramps_course_texts().rewritten(RAMPS_FILE, texts), &loaded, &paving);
+		assert(paving.regions.len() == 0, "a tilted box was paved with a slab: %s", members(&loaded, &paving));
 	};
 }
 

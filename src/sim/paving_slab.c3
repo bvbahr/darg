@@ -121,8 +121,22 @@ fn void? Slabs.merge_regions(&self)
 	}
 }
 
+// A corner of the box's bottom, at its lowest height, is straight below the top's corner `corner`: a slab's sides are
+// upright, as the prism a slab is taken for is. A box turned a hair off level has its top level to the weld and its
+// bottom a long way from under it.
+fn bool stands_over_flat_bottom(pose::Transform transform, frame::Vec3[] points, frame::Vec3 corner, float low)
+{
+	foreach (q : points)
+	{
+		frame::Vec3 p = paving_geometry::world_point(transform, q);
+		if (math::abs(p.y - low) <= paving_geometry::SAME_POINT && paving_geometry::at_height(p - corner, 0.0f).length() <= paving_geometry::SAME_POINT) return true;
+	}
+	return false;
+}
+
 // Element `index` as a level box, if it is one: a box whose upper face has all its corners at the box's highest point
-// in the world, whichever local axis that face is across.
+// in the world, whichever local axis that face is across, and whose sides are upright. A box that is not, however near
+// level, is a hull like any other.
 fn bool slab_of(course::Course* course, sz index, Slab* slab)
 {
 	course::Element* e = course.elements.get_ref(index);
@@ -139,7 +153,7 @@ fn bool slab_of(course::Course* course, sz index, Slab* slab)
 	frame::Vec3[4] corners = upper_face(e.transform, points);
 	foreach (corner : corners)
 	{
-		if (high - corner.y > paving_geometry::SAME_POINT) return false;
+		if (high - corner.y > paving_geometry::SAME_POINT || !stands_over_flat_bottom(e.transform, points, corner, low)) return false;
 	}
 	*slab = { .element = index, .material = e.material, .corners = corners, .top = high, .bottom = low };
 	return true;

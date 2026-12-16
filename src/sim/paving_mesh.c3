@@ -127,6 +127,7 @@ fn void? build_region(Slabs* slabs, Slab[] members, Joint[] joints, Mesh* mesh, 
 	Outlines outlines = outline_slabs(mesh, members, corners.array_view());
 	keep_pinches_apart(mesh, &outlines);
 	keep_seams_whole(slabs, members, &outlines, mesh)!;
+	keep_in_one_piece(slabs, members, &outlines, mesh)!;
 	List{Wall} walls;
 	walls.tinit();
 	foreach (m, &s : members)
@@ -202,7 +203,7 @@ fn Outlines outline_slabs(Mesh* mesh, Slab[] members, frame::Vec3[] corners)
 			while (try next = next_on_edge(corners, from, to, t))
 			{
 				outlines.vertices.push(mesh.vertex(next));
-				t = (next - from).dot(to - from);
+				t = (next - from).dot(to - from) / (to - from).length();
 			}
 		}
 	}
@@ -210,19 +211,21 @@ fn Outlines outline_slabs(Mesh* mesh, Slab[] members, frame::Vec3[] corners)
 	return outlines;
 }
 
-// The nearest of `points` on the edge `from` to `to` past `t` (in units of the edge's squared length), short of `to`.
+// The nearest of `points` on the edge `from` to `to` more than SAME_POINT past `t` (a distance along the edge from
+// `from`) and more than SAME_POINT short of `to`. The distances are compared as they are, in metres, and not as
+// products of lengths, whose rounding is wider than the margin they are held to.
 fn frame::Vec3? next_on_edge(frame::Vec3[] points, frame::Vec3 from, frame::Vec3 to, float t)
 {
-	frame::Vec3 edge = to - from;
-	float along = edge.length();
+	float along = (to - from).length();
+	frame::Vec3 direction = (to - from) / along;
 	frame::Vec3 best;
-	float best_t = edge.dot(edge);
+	float best_t = along;
 	bool found = false;
 	foreach (corner : points)
 	{
-		if (paving_geometry::off_line(from, edge / along, corner) > paving_geometry::SAME_POINT) continue;
-		float u = (corner - from).dot(edge);
-		if (!(u > t + paving_geometry::SAME_POINT * along && u < best_t - paving_geometry::SAME_POINT * along)) continue;
+		if (paving_geometry::off_line(from, direction, corner) > paving_geometry::SAME_POINT) continue;
+		float u = (corner - from).dot(direction);
+		if (!(u > t + paving_geometry::SAME_POINT && u < best_t - paving_geometry::SAME_POINT)) continue;
 		best = corner;
 		best_t = u;
 		found = true;
@@ -266,15 +269,53 @@ fn void? keep_seams_whole(Slabs* slabs, Slab[] members, Outlines* outlines, Mesh
 				int b = ring[(k + 1) % ring.len];
 				frame::Vec3 middle = (mesh.vertices[a] + mesh.vertices[b]) / 2.0f;
 				if (!runs_along(slab, other, middle) || runs_back(outlines.ring((sz)n), a, b)) continue;
-				return slabs.refuse_element(
-					slab.element,
-					"meets \"%s\" edge to edge, but its corners there are further than %g m from that one's, so no seam joins them: they would stand as two closed solids side by side",
-					slabs.id_of(other.element),
-					paving_geometry::SAME_POINT
-				)~;
+				return refuse_unwelded(slabs, slab, other)~;
 			}
 		}
 	}
+}
+
+// The slabs that are neighbours and ended in different pieces of the region's mesh, for whatever reason the weld of their
+// corners failed in: the invariant the check above holds to some shapes of, held to all of them. The region's slabs are
+// one piece, joined where their outlines share a vertex.
+fn void? keep_in_one_piece(Slabs* slabs, Slab[] members, Outlines* outlines, Mesh* mesh)
+{
+	sz[] group = mem::talloc_array(sz, (sz)members.len);
+	foreach (i, &g : group) *g = (sz)i;
+	sz[] owner = mem::talloc_array(sz, mesh.vertices.len());
+	foreach (&o : owner) *o = NONE;
+	for (sz m = 0; m < (sz)members.len; m++)
+	{
+		foreach (v : outlines.ring(m))
+		{
+			if (owner[v] == NONE)
+			{
+				owner[v] = m;
+				continue;
+			}
+			sz a = group_root(group, owner[v]);
+			sz b = group_root(group, m);
+			group[math::max(a, b)] = math::min(a, b);
+		}
+	}
+	foreach (m, &slab : members)
+	{
+		foreach (n, &other : members)
+		{
+			if (n <= m || !paving_slab::share_edge(slab, other) || group_root(group, (sz)m) == group_root(group, (sz)n)) continue;
+			return refuse_unwelded(slabs, slab, other)~;
+		}
+	}
+}
+
+fn fault refuse_unwelded(Slabs* slabs, Slab* slab, Slab* other)
+{
+	return slabs.refuse_element(
+		slab.element,
+		"meets \"%s\" edge to edge, but its corners there are further than %g m from that one's, so no seam joins them: they would stand as two closed solids side by side",
+		slabs.id_of(other.element),
+		paving_geometry::SAME_POINT
+	);
 }
 
 // The point `p`, taken to be on an edge of `slab`'s top, is where that edge runs along an edge of `other`'s top.
@@ -522,7 +563,7 @@ fn void add_profile(course::Course* course, Mesh* mesh, sz e, Joint[] joints, Ri
 			while (try next = next_on_edge(mesh.vertices.array_view(), from, to, t))
 			{
 				ring.push(mesh.vertex(next));
-				t = (next - from).dot(to - from);
+				t = (next - from).dot(to - from) / (to - from).length();
 			}
 		}
 		frame::Vec3 centre;
