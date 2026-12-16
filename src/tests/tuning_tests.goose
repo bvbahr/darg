@@ -5,7 +5,6 @@
 
 namespace tuning_tests;
 
-import std;
 import os;
 import tests.harness;
 import tuning;
@@ -39,11 +38,6 @@ fn run() {
     harness::check("a missing file is refused", missing_err.len > 0);
 }
 
-// Replaces `from` with `to` in a copy of `valid` and expects the load to fail naming `mentions`.
 fn refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
-    harness::check(str(name, ": the mutation applies"), find(valid, from) >= 0);
-    var text: u8[>..] = [];
-    format_replaced(text, valid, from, to);
-    let t, err = tuning::load(text);
-    harness::check(str(name, ": refused naming ", mentions), find(err, mentions) >= 0);
+    harness::refuses(valid, str("tuning: ", name), from, to, mentions, tuning::load);
 }

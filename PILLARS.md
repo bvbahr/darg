@@ -19,7 +19,7 @@ darg adopts five of its siblings' pillars. Each states why and cues the file tha
 
 A designer's number that sits in code is a number only a programmer can change, and an agent that finds one copies the habit. So tuning lives in validated JSON, loaded at start. A literal is fine only for an impossibility, a unit conversion or a mechanism limit, as a named constant.
 
-Bad content is an error at load, and never a silent fallback: a fallback hides a mistake as a game that merely feels wrong, and agents copy the fallbacks they find. See `src/tuning.goose`, which names the offending key and refuses the whole file, and `src/tests/tuning_tests.goose`, which holds each refusal.
+Bad content is an error at load, and never a silent fallback: a fallback hides a mistake as a game that merely feels wrong, and agents copy the fallbacks they find. See `src/content.goose`, which names the offending key and refuses the whole file, and `src/tests/tuning_tests.goose`, which holds each refusal.
 
 ## Zero drift
 
@@ -37,4 +37,4 @@ A defect found before a test or a player costs least. `mise-tasks/check` typeche
 
 ## Typed moddability: a mod states only what it changes
 
-A mod that restates content to change part of it freezes the base as of its writing, so a later change to the base is lost without an error. Content is therefore typed and loaded whole, with every key known, so an override can later name only the keys it changes and clash loudly on the rest. See `src/tuning.goose`. No mod mechanism exists yet; typed partial overrides arrive with the drivable vehicle, on this loader.
+A mod that restates content to change part of it freezes the base as of its writing, so a later change to the base is lost without an error. Content is therefore typed and loaded whole, with every key known, so an override can later name only the keys it changes and clash loudly on the rest. See `src/content.goose` and the documents' own modules, such as `src/tuning.goose`. No mod mechanism exists yet; typed partial overrides arrive with the drivable vehicle, on this loader.
