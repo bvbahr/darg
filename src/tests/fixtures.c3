@@ -133,6 +133,40 @@ fn CourseTexts turns_course_texts()
 	};
 }
 
+// The paving fixtures: the ramps (a rise at a region's corner, a descent narrower than its slab), a ring of seven tiles,
+// slabs upright, rolled over and on their side, and those with a profile spanning two of them.
+fn CourseTexts ramps_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/paving/ramps.json"),
+		.parts = part_list({ "ramps_slabs.json", (String)$embed("../../fixtures/paving/ramps_slabs.json") }),
+	};
+}
+
+fn CourseTexts ring_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/paving/ring.json"),
+		.parts = part_list({ "ring_tiles.json", (String)$embed("../../fixtures/paving/ring_tiles.json") }),
+	};
+}
+
+fn CourseTexts turned_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/paving/turned.json"),
+		.parts = part_list({ "turned_slabs.json", (String)$embed("../../fixtures/paving/turned_slabs.json") }),
+	};
+}
+
+fn CourseTexts turned_spanning_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/paving/turned_spanning.json"),
+		.parts = part_list({ "turned_slabs.json", (String)$embed("../../fixtures/paving/turned_slabs.json") }, { "spanning_ramp.json", (String)$embed("../../fixtures/paving/spanning_ramp.json") }),
+	};
+}
+
 // The proving ground as shipped, every part its root document lists.
 fn CourseTexts shipped_course_texts()
 {
