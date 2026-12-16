@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Remove the vehicle-source cache versions no entry links to; never while a game or a test reads the cache"
+set -euo pipefail
+shopt -s inherit_errexit
+
+# A repair keeps the version it replaces, as a reader may be part way through it, so the space is
+# reclaimed only here, when the owner knows nothing reads the cache.
+exec "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/vehicle-sources" --prune

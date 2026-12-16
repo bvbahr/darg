@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release, rebuilds a damaged cache, and runs side by side with itself"
+#MISE description="Check that the vehicle-sources fetch refuses a skelly commit built on another skelly-assets release, rebuilds a damaged cache, runs side by side with itself and its readers, keeps what it published, and prunes"
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -137,13 +137,19 @@ side_by_side() {
         cat "$copy/first.log" "$copy/second.log" >&2
         exit 1
     fi
+    entries_verified "two side-by-side fetches of $what"
+    echo "the vehicle-sources fetch, run twice side by side on $what, leaves every entry verified"
+}
+
+# Fails unless every pinned entry of the copied cache holds what the warm one does.
+entries_verified() {
+    local after=$1
     for digest in $pinned; do
         if ! diff -r "$copy/cache/by-sha256/$digest/" "$warm/$digest/" >/dev/null 2>&1; then
-            echo "vehicle-sources-test: two side-by-side fetches of $what left entry $digest unlike the pin's" >&2
+            echo "vehicle-sources-test: $after left entry $digest unlike the pin's" >&2
             exit 1
         fi
     done
-    echo "the vehicle-sources fetch, run twice side by side on $what, leaves every entry verified"
 }
 
 rm -rf "$copy/cache"
@@ -152,3 +158,52 @@ side_by_side "a cold cache"
 copy_cache
 appended "$copy/cache/by-sha256/$glb"
 side_by_side "a cache whose $glb was damaged"
+
+# A reader may follow an entry's link and open what it found a moment later, as the game does for each
+# file of a pack. While a repair swaps the damaged pack entry in, a reader that resolves the link, waits
+# and then reads through what it resolved must never find it gone.
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+DARG_CACHE=$copy/cache DARG_VEHICLE_SOURCES_HOLD=1 "$tasks/vehicle-sources" >"$copy/repair.log" 2>&1 &
+repair=$!
+reads=0
+while kill -0 "$repair" 2>/dev/null; do
+    resolved=$(readlink -f "$copy/cache/by-sha256/$pack_digest")
+    sleep 0.2
+    if ! cat "$resolved/${glb#"$pack_digest"/}" >/dev/null 2>"$copy/read.log"; then
+        echo "vehicle-sources-test: a reader lost the pack entry it had resolved while a repair swapped it:" >&2
+        cat "$copy/read.log" >&2
+        exit 1
+    fi
+    reads=$((reads + 1))
+done
+if ! wait "$repair"; then
+    echo "vehicle-sources-test: the repair the reader overlapped failed:" >&2
+    cat "$copy/repair.log" >&2
+    exit 1
+fi
+entries_verified "a repair overlapping a reader"
+echo "a reader overlapping a repair of the pack entry read through the link $reads times without losing it"
+
+# Pruning removes what the repair replaced and keeps every version an entry links to.
+versions_before=$(find "$copy/cache/by-sha256/versions" -mindepth 1 -maxdepth 1 | wc -l)
+DARG_CACHE=$copy/cache "$tasks/vehicle-sources-prune" >/dev/null
+versions_after=$(find "$copy/cache/by-sha256/versions" -mindepth 1 -maxdepth 1 | wc -l)
+entries_verified "pruning"
+pinned_count=$(wc -w <<<"$pinned")
+if ((versions_before <= pinned_count || versions_after != pinned_count)); then
+    echo "vehicle-sources-test: pruning left $versions_after of $versions_before versions, not the $pinned_count linked" >&2
+    exit 1
+fi
+echo "pruning removes the $((versions_before - versions_after)) version(s) no entry links to and keeps the linked ones"
+
+# A fetch that fails once it has published an entry must leave that entry whole: only a version that was
+# never published is rolled back.
+copy_cache
+appended "$copy/cache/by-sha256/$glb"
+if DARG_CACHE=$copy/cache DARG_VEHICLE_SOURCES_FAULT=published "$tasks/vehicle-sources" >"$copy/fault.log" 2>&1; then
+    echo "vehicle-sources-test: the fetch told to fail after publishing succeeded" >&2
+    exit 1
+fi
+entries_verified "a fetch failing right after it published"
+echo "a fetch failing right after it publishes the repaired pack entry leaves that entry verified"

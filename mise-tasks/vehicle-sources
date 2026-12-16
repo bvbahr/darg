@@ -10,14 +10,17 @@ Fetches run side by side (worktrees share DARG_CACHE, and every check and test t
 one), and the game and the tests read the cache while they do. So each digest is verified and replaced
 under its own lock, and an entry is a link to a complete version folder: a replacement builds a new
 version and swaps the link in one rename, so a reader finds the old entry or the new one, never none
-and never half of one, and the old version is removed only after the swap.
+and never half of one. A replaced version is kept, as a reader may be part way through it; `--prune`
+(`mise run vehicle-sources-prune`) removes the versions no entry links to, and must not run while a
+game or a test reads the cache.
 
 It runs outside Goose, whose standard library cannot hash, gunzip or reach the network. skelly's content
 is built on one release, so a skelly commit whose release pin names another release than darg's is
 refused before anything else is fetched (D-VI6GHHVTED4CSCEW).
 
-DARG_VEHICLE_SOURCES names another pin file, and DARG_VEHICLE_SOURCES_HOLD a number of seconds to wait
-between building an entry and publishing it, so the task's own test can overlap two fetches."""
+For the task's own test: DARG_VEHICLE_SOURCES names another pin file, DARG_VEHICLE_SOURCES_HOLD a number
+of seconds to wait between building an entry and publishing it, so two fetches overlap, and
+DARG_VEHICLE_SOURCES_FAULT=published makes the fetch fail right after it publishes an entry."""
 import contextlib
 import fcntl
 import hashlib
@@ -32,6 +35,7 @@ import urllib.request
 
 PINS = os.environ.get("DARG_VEHICLE_SOURCES", "toolchain/vehicle-sources.json")
 HOLD_SECONDS = float(os.environ.get("DARG_VEHICLE_SOURCES_HOLD", "0"))
+FAULT = os.environ.get("DARG_VEHICLE_SOURCES_FAULT", "")
 CACHE = os.path.join(os.environ["DARG_CACHE"], "by-sha256")
 # Under CACHE: the folders the entries link to, and one lock file per digest.
 VERSIONS = "versions"
@@ -45,12 +49,17 @@ class Refusal(Exception):
     pass
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
+    os.makedirs(os.path.join(CACHE, VERSIONS), exist_ok=True)
+    os.makedirs(os.path.join(CACHE, LOCKS), exist_ok=True)
+    if argv == ["--prune"]:
+        return prune()
+    if argv:
+        print("usage: vehicle-sources [--prune]", file=sys.stderr)
+        return 2
     with open(PINS, encoding="utf-8") as f:
         pins = json.load(f)
     assets, skelly = pins["skelly_assets"], pins["skelly"]
-    os.makedirs(os.path.join(CACHE, VERSIONS), exist_ok=True)
-    os.makedirs(os.path.join(CACHE, LOCKS), exist_ok=True)
     try:
         release = fetch_file(raw_url(skelly, skelly["release"]["path"]), skelly["release"]["sha256"])
         with open(release, encoding="utf-8") as f:
@@ -101,7 +110,7 @@ def fetch_file(url: str, digest: str) -> str:
             damaged(f"{path} does not hash to {digest}")
         with building(digest) as version:
             download(url, digest, os.path.join(version, name))
-            publish(version, entry, digest)
+        publish(version, entry, digest)
     return path
 
 
@@ -127,7 +136,7 @@ def fetch_pack(url: str, digest: str, pack: str) -> None:
             else:
                 download(url, digest, archive)
             extract(archive, version, url, pack)
-            publish(version, entry, digest)
+        publish(version, entry, digest)
 
 
 def extract(archive: str, tree: str, url: str, pack: str) -> None:
@@ -196,7 +205,8 @@ def locked(digest: str):
 
 @contextlib.contextmanager
 def building(digest: str):
-    """A new, empty version folder for the digest, removed again if it is not published."""
+    """A new, empty version folder for the digest, removed again if building it fails. It is published
+    only after this scope has closed, so nothing here can remove a version an entry points to."""
     version = tempfile.mkdtemp(dir=os.path.join(CACHE, VERSIONS), prefix=digest + ".")
     try:
         yield version
@@ -215,10 +225,9 @@ def download(url: str, digest: str, path: str) -> None:
 
 
 def publish(version: str, entry: str, digest: str) -> None:
-    """Points the entry at a verified, complete version in one rename, then removes the digest's other
-    versions: the one replaced, and any a run that died left half built. Held under the digest's lock.
-    A reader resolves the link at each open, so from the rename on it opens only the new version, and a
-    file it already holds open stays readable after its version is removed."""
+    """Points the entry at a verified, complete version in one rename, under the digest's lock. The
+    version it replaces is kept: a reader may have followed the old link and not yet opened what it
+    found, so only `--prune`, run while nothing reads the cache, removes it."""
     if HOLD_SECONDS:
         time.sleep(HOLD_SECONDS)
     link = os.path.join(CACHE, f".{digest}.link")
@@ -226,11 +235,27 @@ def publish(version: str, entry: str, digest: str) -> None:
         os.unlink(link)
     os.symlink(os.path.join(VERSIONS, os.path.basename(version)), link)
     os.replace(link, entry)
+    if FAULT == "published":
+        raise RuntimeError("the fault DARG_VEHICLE_SOURCES_FAULT names, raised after publishing")
+
+
+def prune() -> int:
+    """Removes every version no entry links to: those a repair replaced, and any a run that died left
+    half built. Each digest's lock keeps fetches out while its versions are removed; readers are not
+    kept out, so this must not run while a game or a test reads the cache."""
     versions = os.path.join(CACHE, VERSIONS)
-    for other in os.listdir(versions):
-        if other.startswith(digest + ".") and other != os.path.basename(version):
-            shutil.rmtree(os.path.join(versions, other))
+    removed = 0
+    for version in sorted(os.listdir(versions)):
+        digest = version.split(".", 1)[0]
+        with locked(digest):
+            entry = os.path.join(CACHE, digest)
+            linked = os.path.islink(entry) and os.readlink(entry) == os.path.join(VERSIONS, version)
+            if not linked:
+                shutil.rmtree(os.path.join(versions, version))
+                removed += 1
+    print(f"vehicle-sources: pruned {removed} version(s) no entry links to, in {CACHE}")
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
