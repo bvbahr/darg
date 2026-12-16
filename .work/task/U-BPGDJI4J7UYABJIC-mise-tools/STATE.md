@@ -40,10 +40,14 @@ Seen on 2026-12-16: no mise.lock; locally node comes from ~/.config/mise/config.
 
 
 ## Next
-a pi Sonnet coder implements the criteria; astra reviews
+astra reviews; the owner judges the survey below (python3 and the git/curl/tar/sha256sum host tools).
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Tools surveyed. Pinned in mise.toml: cmake, uv, reuse (as before), node 26.12.1, actionlint 1.7.12 and shellcheck 0.11.0 (new: `mise run check` lints the workflows). Host tools, not pinned: the Goose compiler (submodule); git, curl, tar, sha256sum, make and the C/C++ compiler (apt/base system, as the apt packages); python3 (vehicle-sources and its test use only the standard library under -I; a mise python also lacked the gzip module and its shims shadow python3 in checkouts that do not pin it); dp (dev-proc, local only, not on CI).
+- mise.lock: version and checksum per tool for linux-x64, linux-arm64, macos-arm64, macos-x64 (`mise lock --platform ...`). CI jobs install with MISE_LOCKED=true, so a tool the lock lacks fails.
+- node: pinned in mise.toml; the shadow-wasm job runs `mise run shadow-wasm` after the mise-action installs from the lock (also checks node against its locked checksum).
+- Workflows, hook, README and AGENTS.md call no `bash mise-tasks/...` or `mise exec`; the hook's `mise x -- bash -c` runs the check inside the staged copy, which is not a task invocation by name.
+- `mise run check` and `mise run test` pass.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,3 +60,4 @@ a pi Sonnet coder implements the criteria; astra reviews
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 tools pinned, lock written, workflows moved onto `mise run`

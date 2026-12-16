@@ -14,6 +14,7 @@ for entry in $DARG_ENTRY_POINTS; do
 done
 goose format --check src
 reuse lint --quiet
+actionlint .github/workflows/*.yml
 "$tasks/pins"
 "$tasks/pins-test"
 "$tasks/boundary"
