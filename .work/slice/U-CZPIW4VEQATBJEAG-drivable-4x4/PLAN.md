@@ -66,7 +66,7 @@ Each is one task and one coherent PR into pomar, opened when its wave starts.
 - Reload as a transaction, paired with recovery or launch as Q7 settles; tested on the moving fly-by start for each reloading command, refusals at each stage leaving the drive, its motion and identity untouched.
 
 **w-on-4x4** (wave 2). Purpose: W's scenarios on the 4x4; the box car gone. Depends on: rig, step-rate, drivetrain, W's W5 to W12, Q10. Criteria:
-- DESIGN §4's table: the kept assertions always, the Q10(a) ones as gates or measurements as Q10 settles, each at its rate; rolling resistance 0 except W10.2 and W11.3 at production.
+- DESIGN §4's table: the always column (W's, S4's new and step-rate's) whatever Q10 says; the replaced and added columns as gates or measurements as Q10 settles, each at its rate; continuous-off runs as W's recorded controls; rolling resistance 0 except W10.2 and W11.3 at production.
 - W7.2's matched unswitched run, and W7's patch by the rule in DESIGN §4; W3.4 at 0.4.
 - box_car_fixture.pmr and goose_car_fixture.pmr deleted; each figure recorded against the box car's and the Goose line's where stated.
 
