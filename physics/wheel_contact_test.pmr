@@ -15,11 +15,14 @@
 // (b3HullData has an inner radius only, b3ShapeDef none), and the shape types are capsule, compound, height field, hull,
 // mesh and sphere, so there is nothing to round a cylinder with.
 //
+// Two ways to bring the corner along the road (task U-IZZUMYKUSPUEE33B added the second). Held: the chassis point is held
+// at the roll's speed, as a car's whole mass holds it, and the wheel rolls free. Driven: the chassis point is free along
+// the road and the wheel's spin motor drives the corner from rest to the speed, at the 4x4's drive torque per wheel, so
+// what the chassis does along the road is the wheel's doing as well.
+//
 // The rig is the wheel seam's, for one wheel (DESIGN.md of U-OMJTIPX336RZR5EK): a chassis point the 4x4's chassis mass
 // over four, locked against turning and sideways, on a wheel joint whose frames turn x to up and z to the axle, whose spring
-// is derived from the wanted body frequency and damping on the joint's reduced mass. The chassis point is held at the
-// roll's speed along the road, as a car's whole mass holds it, so what moves it vertically is the wheel alone; the wheel
-// rolls free, with no motor.
+// is derived from the wanted body frequency and damping on the joint's reduced mass.
 import "std/math32"
 import "std/vecmath"
 import "box3d"
@@ -43,6 +46,18 @@ let TRAVEL: f32                   = 0.2            // droop and bump from static
 let SUB_STEPS: i32                = 4              // DESIGN's: the world keeps 4
 let TAU: f32                      = 6.2831855
 
+// The 4x4's drive per wheel (DESIGN.md of U-OMJTIPX336RZR5EK, "Drive and brake"): the engine's 400 N m peak through third
+// gear (1.4) and high range with final drive (3.5), over four driven wheels, 400 x 4.9 / 4 = 490 N m at full throttle, a
+// constant torque, which is what a joint motor takes.
+let DRIVE_TORQUE: f32 = 400.0 * 1.4 * 3.5 / 4.0
+// DESIGN's other half of the drive: the spin target is at least the speed asked over the radius (40 m/s there), so the
+// motor stays on its torque cap while the corner gathers speed; here the target is the roll's own speed over the radius.
+// The wheel joint warm-starts an unsteered wheel's spin motor twice (L-IC5C5BYVPS33XTCL, DESIGN's source 6), so the seam
+// enables steering on every wheel and holds the unsteered ones straight with limits of zero; the driven rig does the same.
+let STEERING_HERTZ: f32      = 10.0
+let STEERING_DAMPING: f32    = 1.0
+let MAX_STEERING_TORQUE: f32 = 1500.0
+
 // How far above the wheel's anchor the chassis point sits: arbitrary, as the chassis has no shape and the anchor lies on
 // the suspension axis through it, so no lever arm is made of it.
 let CHASSIS_ABOVE_ANCHOR: f32 = 0.3
@@ -54,11 +69,17 @@ let SPEEDS: [3]f32 = [5.0, 15.0, 30.0]   // a crawl, a track and a road speed of
 
 let SETTLE_SECONDS: f32 = 1.0
 let RUN_UP_SECONDS: f32 = 2.0     // rolled before the measure begins: the spring's ring from the launch is gone by then
+// A driven corner gathers the speed first: it counts as there when the wheel's spin is within 1 % of the motor's target
+// (the chassis point may lie a few per cent short of the road speed the target means: the run-up follows, and the table
+// says the road speed it kept). The drive gives the corner about 3 m/s2, so 30 m/s takes some 10 s; a corner whose
+// wheel is not there by this time has failed the roll.
+let GATHER_SECONDS: f32 = 30.0
+let SPEED_REACHED: f32  = 0.99
 let DISTANCE: f32       = 100.0   // metres measured
-// The ground is a box this long from its middle; the roll starts near its far end: at 30 m/s the run-up and the measure
-// cover 160 m.
-let GROUND_HALF_LENGTH: f32 = 150.0
-let START_Z: f32            = -145.0
+// The ground is a box this long from its middle; the roll starts near its far end: a driven corner at 30 m/s gathers its
+// speed in about 150 m, then the run-up and the measure cover 160 m.
+let GROUND_HALF_LENGTH: f32 = 350.0
+let START_Z: f32            = -345.0
 // How far past its stops the suspension may be seen: the stops are soft.
 let TRAVEL_SLACK: f32 = 0.05
 let CONTACT_CAPACITY  = 8
@@ -68,6 +89,15 @@ let CONTACT_CAPACITY  = 8
 let HUB_TRAIL_LIMIT: f32 = 2.0
 
 enum WheelShape { Cylinder, Capsule, Sphere }
+
+enum Drive { Held, Driven }
+
+fn name_of_drive(drive: Drive) -> Str {
+    return if drive == {
+        Drive.Held   => "held"
+        Drive.Driven => "driven"
+    }
+}
 
 fn name_of(shape: WheelShape) -> Str {
     return if shape == {
@@ -81,7 +111,9 @@ struct Corner {
     world:   WorldId,
     chassis: BodyId,
     wheel:   BodyId,
+    joint:   JointId,
     rate:    int,
+    drive:   Drive,
 }
 
 // What one roll measured over the distance.
@@ -91,7 +123,8 @@ struct Measured {
     hub_swing:     f32,   // the wheel's centre's, in metres
     lost_steps:    int,   // steps in which no contact of the wheel bore on anything
     hub_trail:     f32,   // the most the hub lay behind or ahead of the chassis point along the road, in metres
-    spin_ratio:    f32,   // the wheel's mean spin over the speed it rolls at over its radius: 1 is rolling without slip
+    road_speed:    f32,   // the chassis point's mean speed along the road over the window, in m/s
+    spin_ratio:    f32,   // the wheel's mean spin over the road speed over its radius: 1 is rolling without slip
 }
 
 // ---- the corner's numbers, computed from the spec ---------------------------------------------------------------------------
@@ -179,7 +212,7 @@ fn axes_to_world() -> vecmath::Quat {
     return vecmath::Quat(0.5, 0.5, 0.5, 0.5)
 }
 
-#alloc fn Corner.build(shape: WheelShape, rate: int) -> Corner {
+#alloc fn Corner.build(shape: WheelShape, rate: int, drive: Drive) -> Corner {
     let mut world_def = #unsafe default_world_def()
     set world_def.gravity           = vecmath::Vec3(0.0, GRAVITY, 0.0)
     set world_def.enable_sleep      = false
@@ -226,8 +259,22 @@ fn axes_to_world() -> vecmath::Quat {
     set joint_def.enable_suspension_limit  = true
     set joint_def.lower_suspension_limit   = sag - TRAVEL
     set joint_def.upper_suspension_limit   = sag + TRAVEL
-    let _ = #alloc #unsafe create_wheel_joint(world, &joint_def)
-    return Corner(world = world, chassis = chassis, wheel = wheel, rate = rate)
+    let joint                              = #alloc #unsafe create_wheel_joint(world, &joint_def)
+    if drive == Drive.Driven {
+        straighten(joint)
+    }
+    return Corner(world = world, chassis = chassis, wheel = wheel, joint = joint, rate = rate, drive = drive)
+}
+
+// Steering on and held at zero, so the spin motor is warm-started once.
+fn straighten(joint: JointId) {
+    #unsafe wheel_joint_enable_steering(joint, true)
+    #unsafe wheel_joint_set_steering_hertz(joint, STEERING_HERTZ)
+    #unsafe wheel_joint_set_steering_damping_ratio(joint, STEERING_DAMPING)
+    #unsafe wheel_joint_set_max_steering_torque(joint, MAX_STEERING_TORQUE)
+    #unsafe wheel_joint_enable_steering_limit(joint, true)
+    #unsafe wheel_joint_set_steering_limits(joint, 0.0, 0.0)
+    #unsafe wheel_joint_set_target_steering_angle(joint, 0.0)
 }
 
 // ---- stepping and reading --------------------------------------------------------------------------------------------------
@@ -270,7 +317,8 @@ fn travel(corner: Corner) -> f32 {
     return hub.y - (chassis.y - CHASSIS_ABOVE_ANCHOR)
 }
 
-// Settles the wheel on its spring, then sets the chassis point and the wheel rolling at `speed` along +z.
+// Settles the wheel on its spring, then sets the corner going to `speed` along +z: a held corner is launched at it, a
+// driven one has its spin motor set to the speed over the radius at the drive torque, from rest.
 #alloc fn settle_and_launch(corner: Corner, speed: f32) {
     for _ in 0..int(SETTLE_SECONDS * f32(corner.rate)) {
         #alloc step(corner)
@@ -279,35 +327,58 @@ fn travel(corner: Corner) -> f32 {
     let sag  = static_sag()
     let drop = travel(corner)
     assert(abs(drop - sag) <= (0.2 * sag), "the wheel rests ${drop} m above its anchor, the spring's sag is ${sag} m")
-    #alloc #unsafe body_set_linear_velocity(corner.wheel, vecmath::Vec3(0.0, 0.0, speed))
-    #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::Vec3(speed / WHEEL_RADIUS, 0.0, 0.0))
-    #alloc hold_speed(corner, speed)
+    if corner.drive == {
+        Drive.Held => {
+            #alloc #unsafe body_set_linear_velocity(corner.wheel, vecmath::Vec3(0.0, 0.0, speed))
+            #alloc #unsafe body_set_angular_velocity(corner.wheel, vecmath::Vec3(speed / WHEEL_RADIUS, 0.0, 0.0))
+            #alloc hold_speed(corner, speed)
+        }
+        Drive.Driven => {
+            #alloc #unsafe wheel_joint_set_max_spin_torque(corner.joint, DRIVE_TORQUE)
+            #alloc #unsafe wheel_joint_set_spin_motor_speed(corner.joint, speed / WHEEL_RADIUS)
+            #alloc #unsafe wheel_joint_enable_spin_motor(corner.joint, true)
+        }
+    }
 }
 
-// The chassis point keeps the roll's speed along the road, whatever the wheel gives it: the whole car's mass does.
+// A held corner's chassis point keeps the roll's speed along the road, whatever the wheel gives it: the whole car's mass does.
 #alloc fn hold_speed(corner: Corner, speed: f32) {
     let rising = #unsafe body_get_linear_velocity(corner.chassis)
     #alloc #unsafe body_set_linear_velocity(corner.chassis, vecmath::Vec3(0.0, rising.y, speed))
 }
 
-// Rolls the corner from rest for `RUN_UP_SECONDS` and then `DISTANCE` metres more, and measures the second stretch.
+// Rolls the corner from rest for `RUN_UP_SECONDS` and then `DISTANCE` metres more, and measures the second stretch. A held
+// corner is at its speed from the launch; a driven one gathers it first, and the run-up begins when its chassis point has it.
 #alloc fn roll(corner: Corner, speed: f32) -> Measured {
     #alloc settle_and_launch(corner, speed)
-    let start  = chassis_position(corner).z + (RUN_UP_SECONDS * speed)
-    let finish = start + DISTANCE
+    let held = corner.drive == Drive.Held
+    let mut start = if held {
+        chassis_position(corner).z + (RUN_UP_SECONDS * speed)
+    } else {
+        math32::INF
+    }
     // A run that makes no headway ends here, and fails below on the distance.
-    let step_cap = int((RUN_UP_SECONDS + (DISTANCE / speed)) * f32(corner.rate) * 1.5)
-    let mut steps       = 0
-    let mut taken       = 0
-    let mut lost        = 0
-    let mut spin: f32   = 0.0
-    let mut trail: f32  = 0.0
-    let mut lowest      = math32::INF
-    let mut highest     = math32::NEG_INF
-    let mut hub_lowest  = math32::INF
-    let mut hub_highest = math32::NEG_INF
+    let gather = if held {
+        0.0
+    } else {
+        GATHER_SECONDS
+    }
+    let step_cap = int((gather + RUN_UP_SECONDS + (DISTANCE / speed)) * f32(corner.rate) * 1.5)
+    let mut steps        = 0
+    let mut taken        = 0
+    let mut lost         = 0
+    let mut spin: f32    = 0.0
+    let mut first_z: f32 = 0.0
+    let mut last_z: f32  = 0.0
+    let mut trail: f32   = 0.0
+    let mut lowest       = math32::INF
+    let mut highest      = math32::NEG_INF
+    let mut hub_lowest   = math32::INF
+    let mut hub_highest  = math32::NEG_INF
     for _ in 0..step_cap {
-        #alloc hold_speed(corner, speed)
+        if held {
+            #alloc hold_speed(corner, speed)
+        }
         #alloc step(corner)
         set taken    = taken + 1
         let chassis  = chassis_position(corner)
@@ -319,10 +390,17 @@ fn travel(corner: Corner) -> f32 {
         // The joint holds the wheel under the chassis point every step, the run-up included: a wheel left behind is a rig that came apart, however finite.
         assert(abs(travel(corner) - static_sag()) <= (TRAVEL + TRAVEL_SLACK), "the suspension is ${travel(corner)} m up after ${taken} steps, its stops are ${static_sag() - TRAVEL} and ${static_sag() + TRAVEL}")
         assert(abs(hub.z - chassis.z) <= HUB_TRAIL_LIMIT, "the hub is ${hub.z - chassis.z} m behind the chassis point after ${taken} steps")
-        if chassis.z >= finish {
+        if start == math32::INF and (spinning >= (SPEED_REACHED * speed / WHEEL_RADIUS)) {
+            set start = chassis.z + (RUN_UP_SECONDS * speed)
+        }
+        if chassis.z >= start + DISTANCE {
             break
         }
         if chassis.z >= start {
+            if steps == 0 {
+                set first_z = chassis.z
+            }
+            set last_z      = chassis.z
             set steps       = steps + 1
             set lowest      = min(lowest, chassis.y)
             set highest     = max(highest, chassis.y)
@@ -336,8 +414,10 @@ fn travel(corner: Corner) -> f32 {
         }
     }
     assert(steps > 0, "the measured stretch held no step")
-    assert(chassis_position(corner).z >= finish, "the roll covered ${chassis_position(corner).z - START_Z} of ${(RUN_UP_SECONDS * speed) + DISTANCE} m")
-    return Measured(steps = steps, chassis_swing = highest - lowest, hub_swing = hub_highest - hub_lowest, lost_steps = lost, hub_trail = trail, spin_ratio = (spin / f32(steps)) * (WHEEL_RADIUS / speed))
+    assert(chassis_position(corner).z >= start + DISTANCE, "the roll covered ${chassis_position(corner).z - START_Z} m and did not finish the ${DISTANCE} m window")
+    // The window's first and last steps bound `steps - 1` intervals.
+    let road_speed = (last_z - first_z) * f32(corner.rate) / f32(max(steps - 1, 1))
+    return Measured(steps = steps, chassis_swing = highest - lowest, hub_swing = hub_highest - hub_lowest, lost_steps = lost, hub_trail = trail, road_speed = road_speed, spin_ratio = (spin / f32(steps)) * (WHEEL_RADIUS / road_speed))
 }
 
 // ---- the table ---------------------------------------------------------------------------------------------------------------
@@ -346,25 +426,37 @@ fn millimetres(metres: f32) -> Fixed {
     return Fixed.from(f64(metres * 1000.0), 3)
 }
 
-#alloc fn measure(shape: WheelShape) {
+#alloc fn measure(shape: WheelShape, drive: Drive) {
     for rate in RATES {
         for speed in SPEEDS {
-            let corner   = #alloc Corner.build(shape, rate)
+            let corner   = #alloc Corner.build(shape, rate, drive)
             let measured = #alloc roll(corner, speed)
-            println("| ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_ratio), 3)} |")
+            println("| ${name_of_drive(drive)} | ${name_of(shape)} | ${rate} | ${Fixed.from(f64(speed), 0)} | ${millimetres(measured.chassis_swing)} | ${millimetres(measured.hub_swing)} | ${measured.lost_steps} of ${measured.steps} | ${millimetres(measured.hub_trail)} | ${Fixed.from(f64(measured.spin_ratio), 3)} | ${Fixed.from(f64(measured.road_speed), 3)} |")
             #unsafe destroy_world(corner.world)
         }
     }
 }
 
 #alloc fn test_wheel_contact_cylinder_hull() {
-    #alloc measure(WheelShape.Cylinder)
+    #alloc measure(WheelShape.Cylinder, Drive.Held)
+}
+
+#alloc fn test_wheel_contact_driven_cylinder_hull() {
+    #alloc measure(WheelShape.Cylinder, Drive.Driven)
 }
 
 #alloc fn test_wheel_contact_capsule() {
-    #alloc measure(WheelShape.Capsule)
+    #alloc measure(WheelShape.Capsule, Drive.Held)
+}
+
+#alloc fn test_wheel_contact_driven_capsule() {
+    #alloc measure(WheelShape.Capsule, Drive.Driven)
 }
 
 #alloc fn test_wheel_contact_sphere() {
-    #alloc measure(WheelShape.Sphere)
+    #alloc measure(WheelShape.Sphere, Drive.Held)
+}
+
+#alloc fn test_wheel_contact_driven_sphere() {
+    #alloc measure(WheelShape.Sphere, Drive.Driven)
 }
