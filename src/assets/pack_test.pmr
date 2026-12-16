@@ -15,7 +15,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_the_fetched_files_are_the_pinned_release() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let release = cache::download(&fetched.cache, &mut allocator, fetched.sources.skelly.release) orelse err {
         panic("${err}")
     }
@@ -25,7 +25,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_the_driving_values_are_skellys() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let near    = classic_fixture::near
     assert(near(car.engine.idle_revs, 700.0) and near(car.engine.redline_revs, 5200.0))
@@ -45,7 +45,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_the_wheels_roll_at_the_radius_of_the_export() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     assert(car.wheels.len() == 4)
     for wheel in car.wheels {
@@ -57,7 +57,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_every_model_of_the_classic_4x4_is_in_the_subset() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     assert(car.models.len() == 56)
     for model in car.models {
@@ -75,7 +75,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_the_engine_drives_all_four_wheels_through_both_shafts() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     assert(car.axles[0].fed_by == some(vehicle::Output.Front) and car.axles[1].fed_by == some(vehicle::Output.Rear))
     for wheel in car.wheels {
@@ -86,7 +86,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_the_front_axle_on_the_rear_shaft_is_another_vehicle() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let text    = classic_fixture::vehicles_text(&mut allocator, &fetched)
     let spoiled = text.replace(&mut allocator, "\"from\": \"front_prop_shaft\"", "\"from\": \"prop_shaft\"")
     assert(spoiled != text)
@@ -97,7 +97,7 @@ import "sim/rigid_body_fixture"
 #alloc fn test_a_gearbox_that_the_engine_does_not_turn_is_refused_in_the_fetched_vehicles() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let text    = classic_fixture::vehicles_text(&mut allocator, &fetched)
     let spoiled = text.replace(&mut allocator, "\"from\": \"engine\"", "\"from\": \"frame\"")
     assert(spoiled != text)
@@ -115,7 +115,7 @@ fn is_golden_chassis(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3
 #alloc fn test_the_chassis_has_the_mass_centre_and_inertia_of_skellys_build() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     let golden  = classic_fixture::Golden.read(&mut allocator)
@@ -140,7 +140,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_the_chassis_body_reads_back_skellys_mass_data_with_its_shapes_added_before_it() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.Nothing)
@@ -153,7 +153,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_a_shape_added_to_the_chassis_with_the_mass_update_replaces_the_golden() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.BlockWithMassUpdate)
@@ -168,7 +168,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_a_shape_added_to_the_chassis_without_the_mass_update_keeps_the_golden() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     let read    = #alloc chassis_read_back(&built.chassis, rigid_body_fixture::Afterwards.BlockWithoutMassUpdate)
@@ -178,7 +178,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_the_whole_build_of_72_parts_is_skellys_1687_kilograms_about_one_centre() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     // skelly spreads each part's mass over its own boxes, wheels and spare included, so the whole row is the
@@ -196,7 +196,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_the_four_road_wheels_are_bodies_of_their_own_at_their_hubs() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     let golden  = classic_fixture::Golden.read(&mut allocator)
@@ -221,7 +221,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
 #alloc fn test_the_spare_is_kit_on_the_chassis_seated_in_its_carrier() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let car     = classic_fixture::classic_4x4(&mut allocator, &fetched)
     let built   = classic_fixture::assembled_4x4(&mut allocator, &fetched, &car)
     // the 71 fittings and the spare wheel the carrier holds, drawn
@@ -245,7 +245,7 @@ let ENTRY_CRC32      = 3779874548
 #alloc fn test_the_pinned_archive_indexes_to_its_files_and_one_entry_matches_its_digest() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     assert(fetched.pack.files.len() == PACK_FILES)
     assert(fetched.pack.directories == PACK_DIRECTORIES)
     let entry = classic_fixture::pack_file(&fetched, classic_fixture::PLACEMENTS)

@@ -9,7 +9,7 @@ refs:
   - toolchain/vehicle-sources.json
   - src/content/sources.pmr#check_release
   - src/content/tar.pmr#Archive.index
-  - src/assets/vehicle_look.pmr#pack
+  - src/assets/vehicle_load.pmr#Fetched.open
   - src/assets/pack_test.pmr
   - tools/fetch
 ---

@@ -14,7 +14,7 @@ import "std/os"
 import "std/time"
 import "vendor/gl"
 import "vendor/sdl3"
-import "assets/vehicle_look"
+import "assets/vehicle_load"
 import "camera_rig/camera_rig"
 import "content/chase_camera"
 import "content/controls"
@@ -41,7 +41,7 @@ import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | world_files::SettingsLoadError | course::Refused | UnknownView | vehicle_look::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | documents::ReadError | reader::LoadError | course_files::CourseLoadError | world_files::SettingsLoadError | course::Refused | UnknownView | vehicle_load::Refused | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // A -view that names a start or a target the course does not have.
 pub error UnknownView {
@@ -121,16 +121,16 @@ let COURSE_FOLDER = "course"
     if let folder = options.capture {
         os::make_dir_all(folder) orelse return
     }
-    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_look::LOAD_BYTES, name = "vehicle")
+    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
     let vehicle = {
-        // the pack, inflated and indexed, only for as long as the look takes to read from it
-        let mut pack_arena = #alloc mem::Arena.create(vehicle_look::PACK_BYTES, name = "pack")
+        // the pack, inflated and indexed, only for as long as the vehicle takes to read from it
+        let mut pack_arena = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
         let mut packed     = mut pack_arena.allocator()
         let mut files      = mut vehicle_arena.allocator()
-        let pack = vehicle_look::pack(&mut packed) orelse return
-        let look = vehicle_look::VehicleLook.load(&mut files, &pack, content.scene.showcase.vehicle) orelse return
+        let fetched = vehicle_load::Fetched.open(&mut packed) orelse return
+        let loaded  = vehicle_load::Loaded.load(&mut files, &fetched, content.scene.showcase.vehicle) orelse return
         mut pack_arena.free_all()
-        look
+        loaded
     }
 
     let window = content.scene.window
@@ -153,7 +153,7 @@ let COURSE_FOLDER = "course"
 }
 
 // Opens the devices, the renderer and the stage in the window's context, runs the loop and closes them again.
-// The vehicle's files are freed once the stage has uploaded it.
+// The vehicle's files, the typed vehicle and the assembly among them, are freed once the stage has uploaded it.
 #alloc fn play(
     setup:         *mut mem::Allocator,
     capture_arena: *mut mem::Arena,
@@ -162,7 +162,7 @@ let COURSE_FOLDER = "course"
     content:       Content,
     course_world:  *mut course_world::CourseWorld,   // the course in its world
     opened:        camera_rig::Viewer,
-    vehicle:       *vehicle_look::VehicleLook,
+    loaded:        *vehicle_load::Loaded,
     bound:         devices::Bound,
     options:       Options,
 ) -> Nothing | StartError {
@@ -171,7 +171,8 @@ let COURSE_FOLDER = "course"
         devices::close(own inputs)
         return err
     }
-    let course = &course_world.course
+    let course  = &course_world.course
+    let vehicle = &loaded.assembled
     let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
     let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
     let mut kept        = mut stage_arena.allocator()

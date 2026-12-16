@@ -9,6 +9,7 @@ import "content/car_spec"
 import "content/mass"
 import "sim/body_pose"
 import "sim/command"
+import "sim/drivetrain"
 import "sim/physics_world"
 import "sim/rigid_body"
 import "sim/suspension"
@@ -22,16 +23,20 @@ pub struct Car {
     pub wheels:  [WHEELS]wheel::Wheel,
     pub mounts:  [WHEELS]suspension::Mount,   // where each wheel's hub rests under the chassis, in the order of the places
     pub contact: wheel::Contact,
+    pub train:   ?drivetrain::Train,          // the game's drive, none for a car the wheel fixtures drive with a constant torque
+    pub gear:    drivetrain::Gear,            // the train's gear as of the last `drive`
 }
 
 // What a car is made from: its spec, and its chassis as a rigid, which is whatever shapes the car's source puts on the body.
 // The spec says what the suspension and the drive need of the chassis; the rigid is what Box3D collides; the mounts say where
-// each wheel's hub rests and what its spring carries, in the order of `suspension::PLACES`.
+// each wheel's hub rests and what its spring carries, in the order of `suspension::PLACES`; the train, where there is one,
+// says what the engine does through the gearbox to each wheel, in the same order.
 pub struct Vehicle {
     pub spec:    car_spec::CarSpec,
     pub chassis: mass::Rigid,
     pub mounts:  [WHEELS]suspension::Mount,
     pub contact: wheel::Contact,
+    pub train:   ?drivetrain::Train,
 }
 
 // A vehicle whose chassis stands on the ground at its origin and is centred between its sides, so that its spec alone says
@@ -47,6 +52,7 @@ pub fn Vehicle.centred(spec: car_spec::CarSpec, chassis: mass::Rigid, contact: w
             suspension::Mount.centred(&spec, suspension::Place.RearRight),
         ],
         contact = contact,
+        train   = none,
     )
 }
 
@@ -87,6 +93,8 @@ pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, vehicle: Vehicle, a
         ],
         mounts  = vehicle.mounts,
         contact = vehicle.contact,
+        train   = vehicle.train,
+        gear    = drivetrain::Gear.Forward(index = 0),
     )
 }
 
@@ -131,14 +139,26 @@ pub fn steering_angles(spec: *car_spec::CarSpec, steer: f32) -> Steered {
     }
 }
 
-// What a wheel of `axle` is told: a brake holds it at a stop with the brake's torque, else the throttle drives it towards
-// a speed it cannot reach with the throttle's share of the torque; with neither it turns free.
-fn wheel_command(spec: *car_spec::CarSpec, axle: *car_spec::Axle, command: command::Command, steer_angle: f32) -> wheel::WheelCommand {
-    let braking = (command.brake * axle.pedal_brake_nm) + (command.handbrake * axle.handbrake_nm)
+// What a wheel of `axle` is told: a brake holds it at a stop with the brake's torque, else its motor drives it towards a
+// speed it cannot reach with the torque it has; with neither it turns free.
+fn wheel_command(axle: *car_spec::Axle, brake: f32, handbrake: f32, motor: drivetrain::Motor, steer_angle: f32) -> wheel::WheelCommand {
+    let braking = (brake * axle.pedal_brake_nm) + (handbrake * axle.handbrake_nm)
     if braking > 0.0 {
         return wheel::WheelCommand(spin_speed = 0.0, spin_torque = braking, steer_angle = steer_angle)
     }
-    return wheel::WheelCommand(spin_speed = spin_target(spec), spin_torque = command.throttle * spec.drive.torque_per_wheel, steer_angle = steer_angle)
+    return wheel::WheelCommand(spin_speed = motor.spin_speed, spin_torque = motor.spin_torque, steer_angle = steer_angle)
+}
+
+// What each wheel is told for a steer, the brakes' pedals and each wheel's motor, in the order of the places. The brake wins over
+// the motor, as a held brake does.
+fn commands_of(spec: *car_spec::CarSpec, steer: f32, brake: f32, handbrake: f32, motors: [WHEELS]drivetrain::Motor) -> [WHEELS]wheel::WheelCommand {
+    let steered = steering_angles(spec, steer)
+    return [
+        wheel_command(&spec.axles.front, brake, handbrake, motors[0], steered.left),
+        wheel_command(&spec.axles.front, brake, handbrake, motors[1], steered.right),
+        wheel_command(&spec.axles.rear, brake, handbrake, motors[2], 0.0),
+        wheel_command(&spec.axles.rear, brake, handbrake, motors[3], 0.0),
+    ]
 }
 
 // The speed a driving wheel is told to reach: that of the spec's target road speed, which no wheel reaches, so the torque is the limit.
@@ -146,16 +166,40 @@ pub fn spin_target(spec: *car_spec::CarSpec) -> f32 {
     return spec.drive.target_speed / spec.tyre.radius
 }
 
-// What each wheel is told for a command.
+// What each wheel is told for a command by the wheel fixtures' constant drive: every wheel's torque is the spec's, the throttle's
+// share of it, and the brake pedal brakes however slow the car.
 pub fn wheel_commands(spec: *car_spec::CarSpec, command: command::Command) -> [WHEELS]wheel::WheelCommand {
     let command = command::clamped(command)
-    let steered = steering_angles(spec, command.steer)
-    return [
-        wheel_command(spec, &spec.axles.front, command, steered.left),
-        wheel_command(spec, &spec.axles.front, command, steered.right),
-        wheel_command(spec, &spec.axles.rear,  command, 0.0),
-        wheel_command(spec, &spec.axles.rear,  command, 0.0),
+    let motor   = drivetrain::Motor(spin_speed = spin_target(spec), spin_torque = command.throttle * spec.drive.torque_per_wheel)
+    return commands_of(spec, command.steer, command.brake, command.handbrake, [WHEELS]drivetrain::Motor(fill = motor))
+}
+
+// What each wheel is told for a command by the car's train, the way the game drives: the pedals as the train reads them at the
+// car's speed, the gear its wheels' spin gives, and each motor's torque through that gear. The car keeps the gear it took.
+pub fn drive(car: *mut Car, command: command::Command) -> [WHEELS]wheel::WheelCommand {
+    let train  = car.train orelse panic("a car with no train is driven by wheel_commands")
+    let held   = command::clamped(command)
+    let pedals = drivetrain::pedals(held, forward_speed(car), train.reverse_below)
+    let mut spins = [WHEELS]f32(fill = 0.0)
+    for i in 0..WHEELS {
+        set spins[i] = #unsafe box3d::wheel_joint_get_spin_speed(car.wheels[i].joint)
+    }
+    let shaft    = drivetrain::shaft_speed(train.legs, spins)
+    let gear     = drivetrain::shift(&train.drive, shaft, pedals.throttle)
+    set car.gear = gear
+    let motors   = [
+        drivetrain::motor(&train.drive, train.legs[0], gear, pedals.throttle, shaft),
+        drivetrain::motor(&train.drive, train.legs[1], gear, pedals.throttle, shaft),
+        drivetrain::motor(&train.drive, train.legs[2], gear, pedals.throttle, shaft),
+        drivetrain::motor(&train.drive, train.legs[3], gear, pedals.throttle, shaft),
     ]
+    return commands_of(&car.spec, held.steer, pedals.brake, held.handbrake, motors)
+}
+
+// How fast the car goes along where its chassis heads, in metres per second, negative backwards.
+pub fn forward_speed(car: *Car) -> f32 {
+    let at = #unsafe box3d::body_get_transform(car.chassis)
+    return vecmath::dot(#unsafe box3d::body_get_linear_velocity(car.chassis), vecmath::rotate(at.q, vecmath::AXIS_Z))
 }
 
 // Gives each wheel what it is told.

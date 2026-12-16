@@ -20,6 +20,7 @@ import "content/vehicle"
 import "content/vehicle_tuning"
 import "sim/body_pose"
 import "sim/car"
+import "sim/drivetrain"
 import "sim/frame"
 import "sim/pose"
 import "sim/suspension"
@@ -187,7 +188,7 @@ pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, asse
         mount_of(places[3], shares[3]),
     ]
     return Rig(
-        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere),
+        vehicle  = car::Vehicle(spec = spec, chassis = assembled.chassis, mounts = mounts, contact = wheel::Contact.Sphere, train = some(train_of(mut allocator, typed, places, tuned))),
         fittings = [places[0].wheel.fitting, places[1].wheel.fitting, places[2].wheel.fitting, places[3].wheel.fitting],
     )
 }
@@ -359,13 +360,37 @@ fn reference_torques(typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, gear: 
 // What of `engine_torque`, at the gearbox's output, a wheel gets: its axle's final drive and the transfer output's share of it,
 // shared by the wheels of the axle; none for a wheel no output turns.
 fn wheel_torque(typed: *vehicle::Vehicle, seat: Seat, engine_torque: f32) -> f32 {
+    let leg = leg_of(typed, seat)
+    return engine_torque * leg.final_drive * leg.share
+}
+
+// What a wheel takes of the engine: its axle's final drive and the transfer output's share of the torque, shared by the wheels
+// of the axle; no share for a wheel no output turns.
+fn leg_of(typed: *vehicle::Vehicle, seat: Seat) -> drivetrain::Leg {
     let axle   = typed.axles[seat.wheel.axle]
-    let output = axle.fed_by orelse return 0.0
+    let output = axle.fed_by orelse return drivetrain::Leg(final_drive = axle.final_drive, share = 0.0)
     let share  = if output as vehicle::Output.{
         Front => typed.transfer_case.front_share
         Rear  => typed.transfer_case.rear_share
     }
-    return engine_torque * axle.final_drive * share / f32(WHEELS_PER_AXLE)
+    return drivetrain::Leg(final_drive = axle.final_drive, share = share / f32(WHEELS_PER_AXLE))
+}
+
+// The game's drive: the engine and the gearbox as the typed vehicle has them, in the high range, a leg for each wheel in the
+// order of the places, and the speed under which the brake pedal reverses, which the tuning has.
+fn train_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, places: [car::WHEELS]Seat, tuned: *vehicle_tuning::VehicleTuning) -> drivetrain::Train {
+    let legs: Array[drivetrain::Leg] = places.iter().map_into_array(mut allocator, { seat => leg_of(typed, seat) })
+    return drivetrain::Train(
+        drive = drivetrain::Drive(
+            curve         = typed.engine.torque_curve,
+            idle_revs     = typed.engine.idle_revs,
+            redline_revs  = typed.engine.redline_revs,
+            ratios        = typed.gearbox.ratios,
+            reverse_ratio = typed.gearbox.reverse_ratio,
+        ),
+        legs          = legs,
+        reverse_below = tuned.pedals.reverse_below,
+    )
 }
 
 fn tyre_of(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, seat: Seat, tuned: *vehicle_tuning::VehicleTuning, source: Str) -> car_spec::Tyre {
@@ -411,16 +436,23 @@ fn mount_of(seat: Seat, share: f32) -> suspension::Mount {
 // before does not carry into the new one. It returns where the five bodies stand, which the caller draws from before the
 // first step as it does after.
 pub #alloc fn launch(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32, speed: f32) -> car::Poses {
-    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    #alloc release(mut car)
     return #alloc car::place(car, chassis_at(car, ground, yaw), frame::heading(yaw) * speed)
 }
 
 // A car put back at `ground` and `yaw` at rest: every body stood still and every wheel told nothing, so that what held
-// before the recovery, a throttle or a brake or a steer, does not carry on. Whatever else of a drive is held (the gearbox's
-// gear, a keyboard's steering) is held by their owners, who clear it too. The authored speed of a start is not replayed.
+// before the recovery, a throttle or a brake or a steer, does not carry on, and the gearbox back in its first gear. Whatever
+// else of a drive is held (a keyboard's steering) is held by its owner, who clears it too. The authored speed of a start is
+// not replayed.
 pub #alloc fn recover(car: *mut car::Car, ground: vecmath::Vec3, yaw: f32) -> car::Poses {
-    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    #alloc release(mut car)
     return #alloc car::place(car, chassis_at(car, ground, yaw), vecmath::ZERO3)
+}
+
+// Tells every wheel nothing and puts the gearbox back in the first gear, which the car's own drive holds.
+#alloc fn release(car: *mut car::Car) {
+    #alloc car::apply_wheels(mut car, [car::WHEELS]wheel::WheelCommand(fill = wheel::FREE))
+    set car.gear = drivetrain::Gear.Forward(index = 0)
 }
 
 // The chassis' pose when the car stands on `ground` turned by `yaw`: its origin the placement offset above the ground.

@@ -2,8 +2,8 @@
 // where, mirrored or not, and what it holds. The release writes `rides` and `swing` for animation, which a static
 // pose has no use for; they are set aside by name, so a key the release adds later is a load error and not a
 // site quietly misread (D-VYHUNOROGJHUMLAJ). The frame is the world's (+z forward, +y up, +x left), so no site
-// is turned or swapped into it. Both the assembly and the vehicle's look read the sites here, so what one is
-// refused the other never sees.
+// is turned or swapped into it. The sites are what the assembly is checked against (content/parity); what is drawn
+// and weighed is the assembly's parts, not these.
 import "std/vecmath"
 import "content/reader"
 
@@ -58,22 +58,4 @@ pub fn Stowed.read(allocator: *mut mem::Allocator, entry: *mut reader::Reader) -
     let read = Stowed(wheel = mut held.pack_id(WHEEL_SLOT) orelse return)
     held.finish() orelse return
     return read
-}
-
-// The parts the sites place, each once, in the order a site first uses it.
-// cost: an Array of up to the sites' count in allocator
-pub fn parts(sites: []Site, allocator: *mut mem::Allocator) -> Array[Str] {
-    let mut out = Array[Str].with_cap(mut allocator, sites.len())
-    for site in sites {
-        if not out.contains(site.part) {
-            mut out.push(mut allocator, site.part)
-        }
-    }
-    return out
-}
-
-// The transform from the part's frame to the vehicle's that a site makes: the mirror, if any, then the offset.
-pub fn placing(site: Site) -> vecmath::Mat4 {
-    let mirror = if site.mirror then vecmath::Vec3(-1.0, 1.0, 1.0) else vecmath::ONE3
-    return vecmath::Mat4.translation(site.at) * vecmath::Mat4.scaling(mirror)
 }

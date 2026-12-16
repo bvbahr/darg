@@ -75,3 +75,5 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 lead handed over from agent2 to agent1 (owner's word), in agent1's own clone ~/devel/darg-pomar; the host's drive settings read from an untracked AGENTS.local.md; still holding on the owner's pause
 - 2026-12-16 drive: owner resumed; S4 to execute; rig, input and override-merge started (3 slots)
 - 2026-12-16 drive: merged input (#39), render-text (#40); closed them and the wheel-joint-fixture slice; chase-camera finalized, PR #41; rig and drivetrain in review fixes; started orbit-smoke-corner
+- 2026-12-16 drive: merged #41 chase-camera, #42 orbit-smoke-corner, #44 rig (closed); drivetrain wiring into car.pmr started; step-rate opened (U-XF5SAZUBAQF5UJ76, from B-EZGSBUCR62E3K5CS) and started
+- 2026-12-16 drive: merged drivetrain (#48) and showroom-from-assembly (#49) and closed both; fixed the drive tests the two broke together; ticked S4 waves 0 and 1; opened mise-tasks from B-IMXVNWF3P3Y4A5QS (owner's ask) and started its coder; step-rate in its third astra review, four owner calls to come

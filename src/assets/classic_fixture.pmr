@@ -2,9 +2,8 @@ import "std/json"
 import "std/os"
 import "std/vecmath"
 import "assets/cache"
+import "assets/vehicle_load"
 import "content/assembly"
-import "content/reader"
-import "content/sources"
 import "content/tar"
 import "content/tuning"
 import "content/vehicle"
@@ -12,38 +11,22 @@ import "content/vehicle_tuning"
 import "sim/rig"
 
 // The classic 4x4 as the fetched sources give it, for the tests that read what skelly pins: the pack's tests, and the
-// rig's, which cannot live under sim (sim reads no files) and so read the car here. Where nothing was fetched they say
-// so and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so what
-// the sources must satisfy is never skipped there.
+// rig's, which cannot live under sim (sim reads no files) and so read the car here. They read it as the game does
+// (assets/vehicle_load), and panic where it refuses. Where nothing was fetched they say so and pass, so a checkout
+// builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so what the sources must satisfy
+// is never skipped there.
 let REQUIRE_VARIABLE = "DARG_REQUIRE_VEHICLE_SOURCES"
 
-pub struct Fetched {
-    pub sources: sources::Sources,
-    pub cache:   cache::Cache,
-    pub pack:    tar::Archive,
-}
-
-// What the offline checkout may lack: the cache and its files, which is NotFetched. A pin that does not read, a
-// path of the wrong kind, a file that does not open and a pack that does not inflate or index is a failure
-// wherever the tests run.
-fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::Refused {
-    let cache = cache::Cache.open(mut allocator)                   orelse return
-    cache::require(&cache, mut allocator, sources.skelly.vehicles) orelse return
-    cache::require(&cache, mut allocator, sources.skelly.release)  orelse return
-    let pack = cache::pack(&cache, mut allocator, &sources.assets) orelse return
-    return Fetched(sources = sources, cache = cache, pack = pack)
-}
-
 // The bytes of the pack's file at `path`.
-pub fn pack_file(fetched: *Fetched, path: Str) -> []u8 {
+pub fn pack_file(fetched: *vehicle_load::Fetched, path: Str) -> []u8 {
     return tar::file(&fetched.pack, path) orelse err { panic("${err}") }
 }
 
-// The fetched sources, or none after saying what is not fetched.
-pub fn Fetched.find(allocator: *mut mem::Allocator) -> ?Fetched {
-    let pin     = os::read_text(mut allocator, "toolchain/vehicle-sources.json") orelse err { panic("${err}") }
-    let sources = sources::Sources.parse(mut allocator, pin) orelse err { panic("${err}") }
-    return Fetched.present(mut allocator, sources) orelse err {
+// The fetched sources, or none after saying what is not fetched. What the offline checkout may lack is the cache and
+// its files, which is NotFetched: a pin that does not read, a path of the wrong kind, a file that does not open and a
+// pack that does not inflate or index is a failure wherever the tests run.
+pub fn fetched(allocator: *mut mem::Allocator) -> ?vehicle_load::Fetched {
+    return open_with_release(mut allocator) orelse err {
         if not (err as cache::NotFetched) or os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
             panic("${err}")
         }
@@ -52,29 +35,33 @@ pub fn Fetched.find(allocator: *mut mem::Allocator) -> ?Fetched {
     }
 }
 
-pub let BLUEPRINT  = "classic_4x4"
-pub let WHEEL_PART = "wheel_205r16"
+// The sources the game opens, and skelly's release.json beside them, which only the agreement test reads: the game
+// does not need it fetched.
+fn open_with_release(allocator: *mut mem::Allocator) -> vehicle_load::Fetched | vehicle_load::Refused {
+    let opened = vehicle_load::Fetched.open(mut allocator) orelse return
+    cache::require(&opened.cache, mut allocator, opened.sources.skelly.release) orelse return
+    return opened
+}
+
+pub let BLUEPRINT  = vehicle_load::CLASSIC_4X4
+pub let WHEEL_PART = vehicle_load::WHEEL_PART
 
 pub fn near(a: f32, b: f32) -> bool {
     return abs(a - b) < 0.00001
 }
 
 // The text of the fetched vehicles.json.
-pub fn vehicles_text(allocator: *mut mem::Allocator, fetched: *Fetched) -> Str {
-    let text = cache::download(&fetched.cache, mut allocator, fetched.sources.skelly.vehicles) orelse err {
-        panic("${err}")
-    }
-    return Str.from_bytes(text)
+pub fn vehicles_text(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched) -> Str {
+    return vehicle_load::vehicles_text(mut allocator, fetched) orelse err { panic("${err}") }
 }
 
 // The classic 4x4 read from `text`, the fetched vehicles.json or a spoiled copy of it.
-pub fn read_classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, text: Str) -> vehicle::Vehicle | reader::LoadError {
-    let sidecar = pack_file(fetched, fmt(mut allocator, "things/${WHEEL_PART}.model.json"))
-    return vehicle::Vehicle.parse(mut allocator, text, BLUEPRINT, Str.from_bytes(sidecar))
+pub fn read_classic_4x4(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched, text: Str) -> vehicle::Vehicle | vehicle_load::Refused {
+    return vehicle_load::read_car(mut allocator, &fetched.pack, text)
 }
 
 // The classic 4x4 of the fetched sources.
-pub fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle::Vehicle {
+pub fn classic_4x4(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched) -> vehicle::Vehicle {
     return read_classic_4x4(mut allocator, fetched, vehicles_text(mut allocator, fetched)) orelse err {
         panic("${err}")
     }
@@ -83,24 +70,10 @@ pub fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle
 pub let PLACEMENTS = "vehicles/classic_4x4.placements.json"
 
 // The assembly's sources read from the fetched files, the vehicle's models among them.
-pub fn assembly_sources(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Sources {
-    let manifest = cache::download(&fetched.cache, mut allocator, fetched.sources.assets.manifest) orelse err {
+pub fn assembly_sources(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched, car: *vehicle::Vehicle) -> assembly::Sources {
+    return vehicle_load::assembly_sources(mut allocator, fetched, vehicles_text(mut allocator, fetched), car) orelse err {
         panic("${err}")
     }
-    let placements = pack_file(fetched, PLACEMENTS)
-    let paths      = assembly::pack_paths(mut allocator, car)
-    let mut files = Array[assembly::PackFile].with_cap(mut allocator, paths.len())
-    for path in paths {
-        let bytes = pack_file(fetched, path)
-        mut files.push(mut allocator, assembly::PackFile(path = path, bytes = bytes))
-    }
-    return assembly::Sources(
-        vehicles        = vehicles_text(mut allocator, fetched),
-        manifest        = Str.from_bytes(manifest),
-        placements_path = PLACEMENTS,
-        placements      = Str.from_bytes(placements),
-        pack            = files,
-    )
 }
 
 // Whether `value` is within `tolerance` of `want`, or within half a percent of it.
@@ -112,7 +85,7 @@ pub fn within_percent(value: f32, want: f32) -> bool {
     return within(value, want, abs(want) * 0.005)
 }
 
-pub fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Assembly {
+pub fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched, car: *vehicle::Vehicle) -> assembly::Assembly {
     let sources = assembly_sources(mut allocator, fetched, car)
     return assembly::Assembly.build(mut allocator, car, BLUEPRINT, &sources) orelse err { panic("${err}") }
 }
@@ -168,18 +141,17 @@ pub struct RigInputs {
     pub source:    Str,
 }
 
-pub fn RigInputs.read(allocator: *mut mem::Allocator, fetched: *Fetched) -> RigInputs {
-    let typed     = classic_4x4(mut allocator, fetched)
-    let assembled = assembled_4x4(mut allocator, fetched, &typed)
-    let tuned     = vehicle_tuning::VehicleTuning.parse(mut allocator, os::read_text(mut allocator, "content/vehicle_tuning.json") orelse err {
+pub fn RigInputs.read(allocator: *mut mem::Allocator, fetched: *vehicle_load::Fetched) -> RigInputs {
+    let loaded = vehicle_load::Loaded.load(mut allocator, fetched, BLUEPRINT) orelse err { panic("${err}") }
+    let tuned  = vehicle_tuning::VehicleTuning.parse(mut allocator, os::read_text(mut allocator, "content/vehicle_tuning.json") orelse err {
         panic("${err}")
     }) orelse err { panic("${err}") }
     let shipped = tuning::Tuning.parse(mut allocator, os::read_text(mut allocator, "content/tuning.json") orelse err {
         panic("${err}")
     }) orelse err { panic("${err}") }
     return RigInputs(
-        typed     = typed,
-        assembled = assembled,
+        typed     = loaded.typed,
+        assembled = loaded.assembled,
         tuned     = tuned,
         joint     = shipped.steering,
         source    = fmt(mut allocator, "skelly ${fetched.sources.skelly.commit} vehicles.json"),

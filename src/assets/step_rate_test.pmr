@@ -30,7 +30,7 @@ let PITCH_LIMIT = 85.0
 
 // The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
 #alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
-    let fetched = classic_fixture::Fetched.find(mut allocator) orelse return none
+    let fetched = classic_fixture::fetched(mut allocator) orelse return none
     let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
     return some(made.vehicle)
