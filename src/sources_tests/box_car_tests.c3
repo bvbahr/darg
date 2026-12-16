@@ -127,7 +127,8 @@ fn void the_wheels_boxes_are_the_pinned_models() @test
 		{
 			mass::Box pinned_box = pinned.loaded.assembly.model_boxes[(sz)(model.first_box + i)];
 			mass::Box ours = spec.wheel_boxes[i];
-			assert(math::abs(pinned_box.min - ours.min).max() < TOLERANCE && math::abs(pinned_box.max - ours.max).max() < TOLERANCE, "the wheel's box %d is not the model's", i);
+			// Exactly: the model's coordinates are powers of two, which the document and the spec hold without rounding.
+			assert(pinned_box.min == ours.min && pinned_box.max == ours.max, "the wheel's box %d is not the model's", i);
 		}
 	};
 }

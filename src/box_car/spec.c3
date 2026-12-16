@@ -319,6 +319,7 @@ fn void? Spec.read_wheel(&self, content::Reader* reader, content::Node* wheel)
 	reader.only_keys(wheel, "wheel.", WHEEL_KEYS)!;
 	content::Node* boxes = reader.array(wheel, "wheel.", "boxes", 1, WHEEL_BOXES)!;
 	double biggest;
+	usz largest;
 	foreach (i, item : boxes.items)
 	{
 		String scope = string::tformat("wheel.boxes[%d].", i);
@@ -334,19 +335,15 @@ fn void? Spec.read_wheel(&self, content::Reader* reader, content::Node* wheel)
 		if (mass::volume_of(box) > biggest)
 		{
 			biggest = mass::volume_of(box);
-			if (math::abs(
-				size.x - self.tyre_width
-			) > FIGURE_TOLERANCE || math::abs(
-				size.y - 2.0f * self.tyre_radius
-			) > FIGURE_TOLERANCE) return reader.refuse(
-				"the wheel's biggest box is %g m wide and %g m tall, not the golden's tyre of %g and %g",
-				size.x,
-				size.y,
-				self.tyre_width,
-				2.0f * self.tyre_radius
-			)~;
+			largest = (usz)i;
 		}
 	}
+	float[<3>] tyre = (float[<3>])(self.wheel_boxes[largest].max - self.wheel_boxes[largest].min);
+	if (math::abs(
+		tyre.x - self.tyre_width
+	) > FIGURE_TOLERANCE || math::abs(
+		tyre.y - 2.0f * self.tyre_radius
+	) > FIGURE_TOLERANCE) return reader.refuse("the wheel's biggest box is %g m wide and %g m tall, not the golden's tyre of %g and %g", tyre.x, tyre.y, self.tyre_width, 2.0f * self.tyre_radius)~;
 	self.wheel_box_count = (usz)boxes.items.len();
 }
 

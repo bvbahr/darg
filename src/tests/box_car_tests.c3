@@ -256,6 +256,17 @@ fn void a_wheel_that_is_not_the_goldens_tyre_is_refused() @test
 	assert(refused_with(text).contains("not the golden's tyre"), "a wheel of another width was not refused for it: %s", refused_with(text));
 }
 
+// The tyre is the biggest box wherever the document lists it, so the boxes in the other order are the same wheel.
+fn void the_wheels_boxes_may_come_in_either_order() @test
+{
+	String outer = "{ \"min\": [-0.09375, -0.375, -0.375], \"max\": [0.09375, 0.375, 0.375] }";
+	String inner = "{ \"min\": [-0.0625, -0.21875, -0.21875], \"max\": [0.0625, 0.21875, 0.21875] }";
+	String text = replaced_once(documents::box_car_text(), outer, "OUTER");
+	text = replaced_once(text, inner, outer);
+	text = replaced_once(text, "OUTER", inner);
+	assert(refused_with(text) == "", "the boxes in the other order were refused: %s", refused_with(text));
+}
+
 fn void a_tyre_of_sides_is_refused() @test
 {
 	content::Refusal refusal;
