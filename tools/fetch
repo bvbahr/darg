@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Downloads URL into the download cache unless it is there already, checks it against SHA256, and prints the
+# Downloads URL into the download cache unless a file with the right digest is there already, and prints the
 # cached file's path: `tools/fetch URL SHA256`. The one place darg downloads and verifies anything, so the
 # pinned compiler (tools/pomar) and the pinned vehicle sources (tools/fetch-vehicle) share its check. A file
-# is named by its digest and appears whole or not at all, so a file in the cache is always a verified one.
+# is named by its digest, but the name proves nothing about what a file holds (a cache is writable by whoever
+# can write the folder), so a file already there is checked too, under the lock, and replaced when it differs.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -16,19 +17,23 @@ sha256=$2
 downloads=$DARG_BUILD/downloads
 cached=$downloads/$sha256
 
+mkdir -p "$downloads"
+exec {lock}> "$cached.lock"
+flock "$lock"
+
+matches() { echo "$sha256  $1" | sha256sum --check --status; }
+
+if [[ -f $cached ]] && ! matches "$cached"; then
+    echo "tools/fetch: $cached does not match its sha256, fetching it again" >&2
+    rm -f "$cached"
+fi
 if [[ ! -f $cached ]]; then
-    mkdir -p "$downloads"
-    exec {lock}> "$cached.lock"
-    flock "$lock"
-    if [[ ! -f $cached ]]; then
-        partial=$(mktemp "$cached.XXXXXX")
-        trap 'rm -f "$partial"' EXIT
-        echo "tools/fetch: fetching $url" >&2
-        curl --fail --silent --show-error --location --output "$partial" "$url"
-        echo "$sha256  $partial" | sha256sum --check --status \
-            || { echo "tools/fetch: $url does not match the pinned sha256 $sha256" >&2; exit 1; }
-        chmod 644 "$partial"
-        mv "$partial" "$cached"
-    fi
+    partial=$(mktemp "$cached.XXXXXX")
+    trap 'rm -f "$partial"' EXIT
+    echo "tools/fetch: fetching $url" >&2
+    curl --fail --silent --show-error --location --output "$partial" "$url"
+    matches "$partial" || { echo "tools/fetch: $url does not match the pinned sha256 $sha256" >&2; exit 1; }
+    chmod 644 "$partial"
+    mv "$partial" "$cached"
 fi
 echo "$cached"

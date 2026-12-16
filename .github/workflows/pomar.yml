@@ -33,6 +33,15 @@ jobs:
       # The container has no git, so this downloads the pull request's merge commit as an archive.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The download folder, the pomar archive included, is kept between runs under the digests of the pins, so a
+      # changed pin starts clean; tools/fetch checks each file it finds there against its digest, so a restored
+      # cache is not trusted.
+      - name: Restore the downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/darg/downloads
+          key: downloads-${{ hashFiles('toolchain/vehicle-sources.json', 'toolchain/pomar.pin') }}
+
       - name: Install the system packages
         run: tools/install-packages
 
@@ -40,11 +49,12 @@ jobs:
         run: tools/check
 
       # The checks are only as good as what they catch: the import check against fixtures that try every way
-      # round it, the hooks against throwaway clones.
+      # round it, the hooks against throwaway clones, the fetch against a corrupted cache entry.
       - name: Test the import check and the hooks
         run: |
           tools/test-check-imports
           tools/test-hooks
+          tools/test-fetch
 
       # The vehicle's sources are fetched by digest and never committed (their licence forbids it); the tests of
       # them skip where nothing was fetched, and the variable makes that a failure here. The unpack is
