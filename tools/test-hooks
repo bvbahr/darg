@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Tests tools/install-hooks and .githooks/pre-push on a throwaway clone of this checkout's files, with a second
+# worktree and a bare remote. dp is a stand-in that notes where it ran, since what is tested is that the hook
+# runs it in the pushed commit's copy, and CI has no dev-proc.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+work=$(mktemp -d "$TMPDIR/test-hooks.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+clone=$work/clone
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+mkdir -p "$work/bin"
+printf '#!/usr/bin/env bash\npwd >> %q\n' "$work/dp.log" > "$work/bin/dp"
+chmod +x "$work/bin/dp"
+export PATH=$work/bin:$PATH
+
+failed=0
+expect() {   # expect WHAT ok|fails COMMAND...: runs COMMAND and notes a failure when its outcome is not the one named
+    local what=$1 want=$2 got=ok
+    shift 2
+    "$@" >"$work/out" 2>&1 || got=fails
+    if [[ $got != "$want" ]]; then
+        echo "tools/test-hooks: $what: wanted $want, got $got:" >&2
+        cat "$work/out" >&2
+        failed=1
+    fi
+}
+commit() { git -C "$clone" commit --quiet --no-verify "$@"; }
+shared_config() { git -C "$clone" config --file "$clone/.git/config" --list; }
+
+git init --quiet --initial-branch=main "$clone"
+tar --directory "$repo" --exclude=.git --create . | tar --directory "$clone" --extract
+git -C "$clone" add --all
+commit --message base
+git -C "$clone" worktree add --quiet -b second "$work/second"
+
+# install-hooks never writes the shared config: without per-worktree settings it stops and says how to turn
+# them on; with them, it sets this worktree's hooks and no other's.
+before=$(shared_config)
+expect "install-hooks without per-worktree settings" fails "$clone/tools/install-hooks"
+grep --quiet 'git config extensions.worktreeConfig true' "$work/out" || { echo "tools/test-hooks: no setup line" >&2; failed=1; }
+[[ $(shared_config) == "$before" ]] || { echo "tools/test-hooks: install-hooks changed the shared config" >&2; failed=1; }
+git -C "$clone" config extensions.worktreeConfig true
+before=$(shared_config)
+expect "install-hooks" ok "$clone/tools/install-hooks"
+[[ $(shared_config) == "$before" ]] || { echo "tools/test-hooks: install-hooks changed the shared config" >&2; failed=1; }
+[[ $(git -C "$clone" config core.hooksPath) == "$clone/.githooks" ]] || { echo "tools/test-hooks: hooks not set" >&2; failed=1; }
+[[ -z $(git -C "$work/second" config core.hooksPath || true) ]] || { echo "tools/test-hooks: the other worktree got the hooks" >&2; failed=1; }
+
+# pre-push checks what is pushed, commit by commit, whatever HEAD and the working tree hold.
+git init --quiet --bare "$work/remote.git"
+git -C "$clone" remote add origin "$work/remote.git"
+expect "pushing a clean branch" ok git -C "$clone" push --quiet origin main
+grep --quiet --line-regexp "$TMPDIR/pre-push\..*" "$work/dp.log" \
+    || { echo "tools/test-hooks: dp check did not run in the pushed commit's copy" >&2; failed=1; }
+
+git -C "$clone" switch --quiet -c broken
+echo 'import "std/os"' >> "$clone/src/sim/frame.pmr"
+commit --all --message 'reach the OS from the simulation'
+git -C "$clone" switch --quiet -c mended
+git -C "$clone" checkout --quiet main -- src/sim/frame.pmr
+commit --all --message 'take it back'
+git -C "$clone" switch --quiet main
+expect "pushing another branch than HEAD, broken at its tip" fails git -C "$clone" push --quiet origin broken
+expect "pushing a branch whose tip is clean but whose parent is broken" fails git -C "$clone" push --quiet origin mended
+expect "pushing a clean branch alongside a broken one" fails git -C "$clone" push --quiet origin main broken
+
+git -C "$clone" push --quiet --no-verify origin broken:gone
+expect "deleting a remote branch" ok git -C "$clone" push --quiet origin :gone
+
+exit "$failed"

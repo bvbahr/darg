@@ -1,14 +1,39 @@
 #!/usr/bin/env bash
-# Blocks a push when HEAD fails a check. Enabled per worktree by tools/install-hooks.
+# Blocks a push when a commit it sends fails a check. Enabled per worktree by tools/install-hooks.
 set -euo pipefail
 shopt -s inherit_errexit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib"
 
-# What is pushed is committed, so the checks run on HEAD, whatever the working tree holds.
-snapshot=$(mktemp -d "$TMPDIR/pre-push.XXXXXX")
-trap 'rm -rf "$snapshot"' EXIT
-in_hook git archive HEAD | tar --extract --directory "$snapshot"
-"$snapshot/tools/check"
+remote=$1
 
-dp check
+# Git names each ref it pushes on standard input, and what a push sends is those refs' commits: not HEAD, and
+# not the working tree. So every commit the remote has not got is checked as it was committed, each in a copy
+# of its own tree, with dp check run in that copy too. A deletion sends no commit.
+commits=()
+declare -A seen
+while read -r _ local_commit _ remote_commit; do
+    [[ $local_commit =~ ^0+$ ]] && continue
+    known=(--remotes="$remote")
+    # The remote's ref may name a commit this clone has never fetched, which rev-list cannot exclude.
+    if [[ ! $remote_commit =~ ^0+$ ]] && git cat-file -e "$remote_commit^{commit}" 2>/dev/null; then
+        known+=("$remote_commit")
+    fi
+    while read -r commit; do
+        [[ -n ${seen[$commit]:-} ]] && continue
+        seen[$commit]=1
+        commits+=("$commit")
+    done < <(git rev-list --reverse "$local_commit" --not "${known[@]}")
+done
+
+snapshot=
+trap '[[ -z $snapshot ]] || rm -rf "$snapshot"' EXIT
+for commit in "${commits[@]}"; do
+    echo "pre-push: checking $(git log -1 --format='%h %s' "$commit")" >&2
+    snapshot=$(mktemp -d "$TMPDIR/pre-push.XXXXXX")
+    git archive "$commit" | tar --extract --directory "$snapshot"
+    "$snapshot/tools/check"
+    (cd "$snapshot" && dp check)
+    rm -rf "$snapshot"
+    snapshot=
+done

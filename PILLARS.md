@@ -33,7 +33,7 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `tools/check` type-checks with warnings denied, checks the formatting, lints the licences and checks that the simulation imports no device, window, renderer or clock (`tools/check-imports`). `.githooks/pre-commit` and `.githooks/pre-push` block on it, and `.github/workflows/pomar.yml` blocks a pull request.
+A defect found before a test or a player costs least. `tools/check` type-checks with warnings denied, checks the formatting, lints the licences and checks that the simulation imports no device, window, renderer or clock (`tools/check-imports`). `.githooks/pre-commit` blocks on it for what is committed and `.githooks/pre-push` for every commit pushed, and `.github/workflows/pomar.yml` blocks a pull request.
 
 ## Typed moddability: a mod states only what it changes
 

@@ -19,6 +19,7 @@ git config extensions.worktreeConfig true   # once per clone, so each worktree c
 tools/install-hooks       # once per worktree: pre-commit and pre-push run the checks and dp check
 tools/check               # type-check with warnings denied, format, licences, simulation imports
 tools/test-check-imports  # the import check against fixtures that try to get round it
+tools/test-hooks          # install-hooks and pre-push on a throwaway clone
 tools/pomar test src      # the headless tests: CPU only, no display, no GPU
 tools/run                 # build and run darg from the checkout
 tools/smoke               # build and draw a few frames on a virtual display, as CI does

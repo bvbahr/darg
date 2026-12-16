@@ -39,9 +39,12 @@ jobs:
       - name: Static checks
         run: tools/check
 
-      # The import check is only as good as what it catches: fixtures try every way round it.
-      - name: Test the import check
-        run: tools/test-check-imports
+      # The checks are only as good as what they catch: the import check against fixtures that try every way
+      # round it, the hooks against throwaway clones.
+      - name: Test the import check and the hooks
+        run: |
+          tools/test-check-imports
+          tools/test-hooks
 
       - name: Headless tests
         run: tools/pomar test src
