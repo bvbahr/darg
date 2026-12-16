@@ -42,7 +42,7 @@ The first run builds the pinned Goose compiler and its packages, which takes a f
 
 The first connected gamepad drives; pulling it out releases its throttle. A held key steers towards the lock at a rate and reaches less of it the faster the car goes, as `content/tuning.json` sets.
 
-Options after `mise run run --`: `--tuning-override PATH` lays a partial tuning over `content/tuning.json`, refusing any key it does not have, and `F5` reads both again, showing a refusal in the overlay; `--overlay` opens with the overlay shown; `--script PATH` drives by a script of timed commands instead of the devices, at a fixed frame time, so a run is the same every time; `--frames N` stops after N frames and `--screenshot PATH` saves the last as a PNG. A corner and a jump, each a script with the tuning that sets its start:
+Options after `mise run run --`: `--tuning-override PATH` lays a partial tuning over `content/tuning.json`, refusing any key it does not have, and `F5` reads both again, showing a refusal in the overlay; `--overlay` opens with the overlay shown; `--script PATH` drives by a script of timed commands instead of the devices, in whole frames of a fixed length, so the simulation runs the same every time: the script gives every command it gets, and the driving controls, `R` and `F5` do nothing, while the camera, `F1`, `Tab` and `Escape` still work, as they change only what is shown (a screenshot repeats only if they are left alone); `--frames N` stops after N frames and `--screenshot PATH` saves the last as a PNG. A corner and a jump, each a script with the tuning that sets its start:
 
 ```sh
 mise run run -- --script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json --overlay

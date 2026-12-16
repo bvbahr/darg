@@ -26,33 +26,56 @@ let TOLERANCE: f32 = 0.0001;
 fn run() {
     steps_follow_the_frame_clock();
     a_stall_is_capped();
+    paced_frames_step_their_time();
     bindings_merge_devices();
     chase_bindings_turn_and_zoom();
     scripts_give_their_commands();
 }
 
+// Ten segments of a tenth of a second, whose sum in floating point falls short of a second, then one more.
+let TENTHS = "{\"frame_hz\": 60, \"segments\": [{\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.1, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 1.0, \"throttle\": 0.0, \"brake\": 1.0, \"handbrake\": 0.0, \"steer\": 0.0}]}";
 let SCRIPT = "{\"frame_hz\": 60, \"segments\": [{\"seconds\": 1.0, \"throttle\": 1.0, \"brake\": 0.0, \"handbrake\": 0.0, \"steer\": 0.0}, {\"seconds\": 0.5, \"throttle\": 0.0, \"brake\": 0.5, \"handbrake\": 1.0, \"steer\": -1.0}]}";
 let SHIPPED_SCRIPTS = ["content/scripts/corner", "content/scripts/jump"];
+let CORNER_FRAME_HZ = 60;
+// The shipped corner's run-up, in seconds: its first segment.
+let CORNER_RUN_UP: f64 = 3.0;
 
-// A script holds each segment's command for its time, then gives none; the shipped ones and their
+// A script holds each segment's command for its frames, then gives none; the shipped ones and their
 // tuning overrides load.
 fn scripts_give_their_commands() {
     let s, err = script::load(SCRIPT);
     harness::check(str("script: a script loads: ", err), err.len == 0);
-    harness::check("script: the first segment holds for its time", script::command_at(s, 0.99).throttle == 1.0);
-    let second = script::command_at(s, 1.2);
-    harness::check("script: the second follows it", second.throttle == 0.0 && second.brake == 0.5 && second.handbrake == 1.0 && second.steer == -1.0);
-    let after = script::command_at(s, 1.5);
+    harness::check("script: the first segment holds for its frames", script::command_at(s, 59).throttle == 1.0);
+    let second = script::command_at(s, 60);
+    harness::check("script: the second follows it from its first frame", second.throttle == 0.0 && second.brake == 0.5 && second.handbrake == 1.0 && second.steer == -1.0);
+    harness::check("script: the second holds to its last frame", script::command_at(s, 89).brake == 0.5);
+    let after = script::command_at(s, 90);
     harness::check("script: once run out it gives none", after.throttle == 0.0 && after.brake == 0.0 && after.steer == 0.0);
+    let tenths, tenths_err = script::load(TENTHS);
+    harness::check(str("script: ten tenths load: ", tenths_err), tenths_err.len == 0);
+    harness::check("script: ten tenths of a second end on the second's frame",
+                   script::command_at(tenths, 59).throttle == 1.0 && script::command_at(tenths, 60).brake == 1.0);
     harness::refuses(SCRIPT, "script: a steer beyond full lock", "\"steer\": -1.0", "\"steer\": -1.5", "segments[1].steer", script::load);
     harness::refuses(SCRIPT, "script: a segment of no time", "\"seconds\": 0.5", "\"seconds\": 0.0", "segments[1].seconds", script::load);
+    harness::refuses(SCRIPT, "script: a segment shorter than a frame", "\"seconds\": 0.5", "\"seconds\": 0.001", "segments[1].seconds must last a frame", script::load);
     harness::refuses(SCRIPT, "script: a segment's unknown key", "\"seconds\": 1.0,", "\"seconds\": 1.0, \"reset\": true,", "segments[0].reset", script::load);
     harness::refuses(SCRIPT, "script: no frame rate", "\"frame_hz\": 60", "\"frame_hz\": 0", "frame_hz", script::load);
+    for segments in ["false", "{}", "3"] {
+        let _, scalar_err = script::load(str("{\"frame_hz\": 60, \"segments\": ", segments, "}"));
+        harness::check(str("script: segments of ", segments, " are refused as not an array (", scalar_err, ")"),
+                       find(scalar_err, "segments must be an array") >= 0);
+    }
     for path in SHIPPED_SCRIPTS {
         let _, script_err = script::read(str(path, ".json"));
         let _, tuning_err = tuning::read_overridden("content/tuning.json", str(path, ".tuning.json"));
         harness::check(str("script: ", path, " and its tuning load: ", script_err, tuning_err), script_err.len == 0 && tuning_err.len == 0);
     }
+    // The shipped corner turns in on the frame its run-up ends, not one later.
+    let corner, _ = script::read("content/scripts/corner.json");
+    let turn_in = (CORNER_RUN_UP * CORNER_FRAME_HZ) as i64;
+    harness::check("script: the shipped corner runs up at 60 Hz", corner.frame_hz == CORNER_FRAME_HZ);
+    harness::check("script: the shipped corner runs straight to its last run-up frame", script::command_at(corner, turn_in - 1).steer == 0.0);
+    harness::check("script: the shipped corner turns in on the frame its run-up ends", script::command_at(corner, turn_in).steer != 0.0);
 }
 
 // The chase camera's bindings: a drag turns the vehicle on the screen as the showroom's does, the stick
@@ -90,6 +113,21 @@ fn a_stall_is_capped() {
     harness::check("a ten second stall runs only the capped steps",
                    stepper::advance(s, 10.0) == stepper::MAX_STEPS_PER_FRAME);
     harness::check("the dropped time is not carried", stepper::alpha(s) == 0.0);
+}
+
+// A scripted run's frames step their whole time, however few frames a second they are, and over a second
+// run exactly a second's steps.
+fn paced_frames_step_their_time() {
+    var slow = stepper::paced(240, 10);
+    harness::check("paced: a 10 Hz frame at 240 Hz runs 24 steps, past the stall cap", stepper::advance_paced(slow) == 24);
+    harness::check("paced: and leaves nothing over", stepper::paced_alpha(slow) == 0.0);
+    var uneven = stepper::paced(240, 50);
+    var steps = 0;
+    for _ in 50 { steps += stepper::advance_paced(uneven); }
+    harness::check("paced: fifty 50 Hz frames at 240 Hz run 240 steps", steps == 240);
+    var first = stepper::paced(240, 50);
+    harness::check("paced: the first 50 Hz frame runs 4 steps", stepper::advance_paced(first) == 4);
+    harness::check("paced: and carries four fifths of a step as alpha", abs(stepper::paced_alpha(first) - 0.8) < TOLERANCE);
 }
 
 let INPUT = tuning::Input {

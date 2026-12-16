@@ -54,8 +54,44 @@ fn overridden(name: const u8[:], base: u8[:], over: u8[:]) -> u8[], u8[] {
     var out:     u8[>..] = [];
     var scope:   u8[>..] = [];
     var refusal: u8[>..] = [];
-    guard laid(out, base_root, over_root, scope, refusal) else { return "", str(name, " override: ", refusal); }
+    guard keys_once(over_root, scope, refusal) && laid(out, base_root, over_root, scope, refusal) else {
+        return "", str(name, " override: ", refusal);
+    }
     return out, "";
+}
+
+// Whether every object in `node`, itself and all it holds, gives each key once; false, saying where in
+// `refusal`, if not. A lookup finds only the first of two, so the merge would drop the other unseen.
+// `path` names `node`, a key after a dot and an array's element by its index, as "vehicle.probe[0]"; it is
+// grown and given back as the document is walked.
+recursive fn keys_once(node: json::Node&, path: u8[>..]&, refusal: u8[>..]&) -> bool {
+    let object = is_object(node);
+    var i = 0;
+    var c = node.first;
+    while c {
+        let outer = path.len;
+        if object {
+            if outer > 0 { path.push('.'); }
+            path.append(c.key);
+            var given = 0;
+            var other = node.first;
+            while other {
+                if other.key == c.key { given++; }
+                other .= other.next;
+            }
+            if given > 1 {
+                refusal.append(str(path, " is given ", given, " times"));
+                return false;
+            }
+        } else {
+            path.append(str("[", i, "]"));
+        }
+        guard keys_once(c, path, refusal) else { return false; }
+        path.resize(outer);
+        i++;
+        c .= c.next;
+    }
+    return true;
 }
 
 // The object `base` with the object `over` laid over it, written to `out`; false, saying why in `refusal`,

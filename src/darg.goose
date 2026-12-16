@@ -63,8 +63,8 @@ struct Options {
 }
 
 // How a drive ended: the window closed or Escape pressed, the frames asked for drawn, or the tuning read
-// again; or it could not start under a reloaded tuning.
-enum Ending { Quit, Reload { tuning: tuning::Tuning }, Refused { message: u8[..512] } }
+// again and found drivable.
+enum Ending { Quit, Reload { tuning: tuning::Tuning } }
 
 // What carries over from one drive to the next as the tuning is read again.
 struct Session {
@@ -79,13 +79,15 @@ struct Session {
 fn main() {
     let options = parse_options(args());
 
-    var t, tuning_err = tuning::read_overridden(DEFAULT_TUNING, options.tuning_override);
+    let t, tuning_err = tuning::read_overridden(DEFAULT_TUNING, options.tuning_override);
     guard tuning_err.len == 0 else { abort(tuning_err); }
     let l, look_err = look::read(DEFAULT_LOOK);
     guard look_err.len == 0 else { abort(look_err); }
     var c = course::Course { .. };
     let course_err = course_load::read(DEFAULT_COURSE, c);
     guard course_err.len == 0 else { abort(course_err); }
+    let undrivable = refusal_of(t, c);
+    guard undrivable.len == 0 else { abort(undrivable); }
     var played = default<script::Script>();
     if options.script.len > 0 {
         let s, script_err = script::read(options.script);
@@ -101,29 +103,16 @@ fn main() {
                             reload: "none yet" };
     defer overlay::release(session.shown);
 
-    // A tuning that loads but cannot be driven (a start or a blueprint that is not there) is refused at
-    // the reload, and the drive starts again under the tuning it had.
     var in_force = t;
-    var trying = t;
-    var first = true;
-    loop {
-        let ending = drive(session, trying, c);
-        var quit = false;
-        match ending {
+    var quit = false;
+    while !quit {
+        match drive(session, in_force, c) {
             Quit => { quit = true; },
             Reload r => {
-                in_force = trying;
-                trying = r.tuning;
+                in_force = r.tuning;
                 session.reload = said("read again");
             },
-            Refused r => {
-                guard !first else { abort(r.message); }
-                trying = in_force;
-                session.reload = said(r.message);
-            },
         }
-        if quit { break; }
-        first = false;
     }
 
     if options.screenshot.len > 0 {
@@ -131,18 +120,34 @@ fn main() {
     }
 }
 
-// Drives the 4x4 on course `c` under tuning `t` until the session ends or the tuning is read again.
+// Why tuning `t` cannot be driven on course `c` (a start or a blueprint that is not there), or empty if it
+// can: what drive() builds from it, built and let go.
+fn refusal_of(t: tuning::Tuning, c: const course::Course&) -> u8[] {
+    guard course::start_named(c, t.vehicle.start) != course::NO_START else { return no_start(); }
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let _, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    return refusal;
+}
+
+fn no_start() -> u8[] {
+    return str("tuning: vehicle.start names no start of ", DEFAULT_COURSE);
+}
+
+// Drives the 4x4 on course `c` under tuning `t`, which refusal_of has passed, until the session ends or
+// the tuning is read again. A reload is checked whole before this drive is let go, so a refused one leaves
+// it as it was.
 fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Ending {
     let start = course::start_named(c, t.vehicle.start);
-    guard start != course::NO_START else {
-        return Ending.Refused { message: said(str("tuning: vehicle.start names no start of ", DEFAULT_COURSE)) };
-    }
+    guard start != course::NO_START else { abort(no_start()); }
     var v = vehicle::Vehicle { .. };
     var a = assembly::Assembly { .. };
     var meshes = glb::Meshes { .. };
     var boxes: mass::Box[>..] = [];
     let r, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
-    guard refusal.len == 0 else { return Ending.Refused { message: said(refusal) }; }
+    guard refusal.len == 0 else { abort(refusal); }
 
     var world = sim::create(t, c, r, boxes, start);
     defer sim::destroy(world);
@@ -150,14 +155,18 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
     var scene = view::View { .. };
     view::create(scene, session.look, world, a, meshes);
     defer view::release(scene);
+    // The free camera may hold the mouse; the next drive starts out of it.
+    defer devices::release_mouse();
 
     let options = session.options;
+    // A scripted run is the script's alone: it gives every command the simulation gets, frame by whole
+    // frame, and nothing restarts it; the view's keys stay live, as they change nothing simulated.
     let scripted = options.script.len > 0;
+    var pace = stepper::paced(t.step_hz, max(session.script.frame_hz, 1));
     // Driving, the devices drive the 4x4 and the follow camera trails it; inspecting, they fly the free
     // camera and the 4x4 is left idle.
     var inspecting = false;
     var steer = bindings::KeySteer { value: 0.0 };
-    var played: f64 = 0.0;
     var resetting = false;
     while gfx::frame() {
         if gfx::key_pressed("Escape") { return Ending.Quit; }
@@ -166,20 +175,20 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
             if !inspecting { devices::release_mouse(); }
         }
         if gfx::key_pressed(OVERLAY_KEY) { session.shown.shown = !session.shown.shown; }
-        if gfx::key_pressed(RELOAD_KEY) {
+        if !scripted && gfx::key_pressed(RELOAD_KEY) {
             let next, err = tuning::read_overridden(DEFAULT_TUNING, options.tuning_override);
-            if err.len == 0 { return Ending.Reload { tuning: next }; }
-            session.reload = said(err);
+            let refusal: u8[>..] = if err.len > 0 { copy(err) } else { refusal_of(next, c) };
+            if refusal.len == 0 { return Ending.Reload { tuning: next }; }
+            session.reload = said(refusal);
         }
         let seconds = if scripted { 1.0 / session.script.frame_hz } else { gfx::delta_time() };
         let cmd = if scripted {
-            script::command_at(session.script, played)
+            script::command_at(session.script, pace.frame)
         } else if inspecting {
             command::IDLE
         } else {
             bindings::to_command(devices::poll(), t.input, steer, car::speed(world.car), seconds as f32)
         };
-        played += seconds;
         let look_cmd = if inspecting {
             free_camera_bindings::to_command(devices::poll_free_camera(), session.look.free_camera, t.input, seconds as f32)
         } else {
@@ -192,13 +201,15 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         };
         // A press is one frame's; a frame too short for a step keeps it for the next step.
         resetting = resetting || cmd.reset;
-        for _ in stepper::advance(clock, seconds) {
+        let steps = if scripted { stepper::advance_paced(pace) } else { stepper::advance(clock, seconds) };
+        for _ in steps {
             var stepped = cmd;
             stepped.reset = resetting;
             sim::step(world, stepped);
             resetting = false;
         }
-        view::draw(scene, world, stepper::alpha(clock), seconds as f32, inspecting, look_cmd, chase_cmd);
+        let alpha = if scripted { stepper::paced_alpha(pace) } else { stepper::alpha(clock) };
+        view::draw(scene, world, alpha, seconds as f32, inspecting, look_cmd, chase_cmd);
         overlay::draw(session.shown, world, cmd, files(options), session.reload);
         session.drawn++;
         if session.drawn == options.frames { return Ending.Quit; }

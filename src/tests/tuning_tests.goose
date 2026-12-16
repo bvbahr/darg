@@ -77,6 +77,11 @@ fn overrides(valid: u8[:]) {
 
     refuses_override(valid, "an unknown key", "{\"vehicle\": {\"steering\": {\"hertzz\": 4.0}}}", "vehicle.steering.hertzz is not a known key");
     refuses_override(valid, "an unknown top-level key", "{\"step\": 240}", "step is not a known key");
+    refuses_override(valid, "a key given twice", "{\"step_hz\": 240, \"step_hz\": 120}", "step_hz is given 2 times");
+    refuses_override(valid, "a nested key given twice", "{\"vehicle\": {\"steering\": {\"hertz\": 4.0, \"hertz\": 5.0}}}",
+                     "vehicle.steering.hertz is given 2 times");
+    refuses_override(valid, "a key given twice inside an array", "{\"vehicle\": {\"probe\": [{\"a\": 1, \"a\": 2}]}}",
+                     "vehicle.probe[0].a is given 2 times");
     refuses_override(valid, "an object replaced by a number", "{\"vehicle\": 3}", "vehicle must be an object");
     refuses_override(valid, "a bad value", "{\"vehicle\": {\"hold\": {\"hertz\": -1}}}", "vehicle.hold.hertz must be greater than 0");
     refuses_override(valid, "a wrong type", "{\"input\": {\"steer_seconds\": \"fast\"}}", "input.steer_seconds must be a number");
