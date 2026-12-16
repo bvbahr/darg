@@ -50,3 +50,4 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 - 2026-12-16 drive: wave A designs reviewed by astra and revised (branch pomar-wave-a-designs); owner calls on sheet <shelf>/drive-calls/pomar-m1-wave-a.ask.json
 - 2026-12-16 S1 (U-AX4RWFYEIX2RPTSY, toolchain-loop-ci) delivered: pinned pomar, fixed-step sim behind commands, checks, hooks and CI, SDL3 and GL window; PR #4 ready after four astra rounds, merge pending
 - 2026-12-16 slice B (box3d-binding, U-EYDT2WWLGYPPFMZW) delivered: Box3D reachable from pomar through extern with no C adapter, proof green in CI (PR #7)
+- 2026-12-16 slice S3 (proving-ground, U-4I7722ARMW3ULA7G) delivered: the course as JSON content in the sim's Box3D world, each paved region one welded mesh (all 23 seams within 3 mm), grip by the friction rule, a free camera and scripted kinematic targets; PRs #13, #19, #20, #21 and #28; evidence learning L-NQILHZ564BPSQZEC
