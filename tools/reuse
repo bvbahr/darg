@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs the pinned reuse with the arguments given, installing it first into a virtualenv of its own when
+# this machine has not got that version.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+source "$repo/toolchain/reuse.pin"
+
+venv=$DARG_BUILD/reuse/$REUSE_VERSION
+
+install_reuse() {
+    mkdir -p "$DARG_BUILD/reuse"
+    exec {lock}> "$venv.lock"
+    flock "$lock"
+    [[ -x $venv/bin/reuse ]] && return
+
+    echo "tools/reuse: installing reuse $REUSE_VERSION" >&2
+    # A virtualenv names the path it was made at, so it is made where it stays and removed if it fails.
+    rm -rf "$venv"
+    {
+        python3 -m venv "$venv"
+        "$venv/bin/pip" install --quiet --disable-pip-version-check "reuse==$REUSE_VERSION"
+    } || { rm -rf "$venv"; exit 1; }
+}
+
+[[ -x $venv/bin/reuse ]] || install_reuse
+exec "$venv/bin/reuse" "$@"

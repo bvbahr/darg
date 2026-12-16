@@ -1,0 +1,19 @@
+# shellcheck shell=bash disable=SC2034
+# Sourced by the other tools. Says where this checkout keeps what it fetches and builds, which is never
+# the checkout itself: DARG_BUILD if set (CI points it at a runner-writable path), else /scratch/$USER/darg
+# on a host with a scratch volume, else the user's cache.
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+if [[ -z ${DARG_BUILD:-} ]]; then
+    if [[ -d /scratch ]]; then
+        DARG_BUILD=/scratch/$(id -un)/darg
+    else
+        DARG_BUILD=${XDG_CACHE_HOME:-$HOME/.cache}/darg
+    fi
+fi
+export DARG_BUILD
+
+# pomar keeps its compiled C objects under XDG_CACHE_HOME (default ~/.cache/pomar).
+export XDG_CACHE_HOME=$DARG_BUILD/cache
+export TMPDIR=$DARG_BUILD/tmp
+mkdir -p "$XDG_CACHE_HOME" "$TMPDIR"

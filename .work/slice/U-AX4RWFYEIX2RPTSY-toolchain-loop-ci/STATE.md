@@ -49,3 +49,4 @@ Initialize: the lead reviews the criteria and DESIGN.md, then moves the slice to
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S1 (U-76UT6GGOXOEKRJB3) and adapted to pomar
 - 2026-12-16 carry-over review and spike results: CI builds the graphical program, locks runner image, packages and configure flags, and maps dp's cross-repo refs; window step pinned to SDL3 >= 3.2.10 as the spike proved
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 toolchain: pomar v0.1.0 pinned in toolchain/pomar.pin and fetched by tools/pomar into a digest-keyed cache under DARG_BUILD (/scratch/agent2/darg/U-AX4RWFYEIX2RPTSY here); reuse 6.3.0 pinned in toolchain/reuse.pin and installed by tools/reuse into its own virtualenv. Branch is pomar-toolchain-loop-ci: the name pomar/toolchain-loop-ci cannot exist beside the branch pomar
