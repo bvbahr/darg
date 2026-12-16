@@ -24,9 +24,7 @@ Shadow only: nothing here gates a pull request. goosew is third-party (Apache-2.
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-The spike is done; the job and `toolchain/goosew` + `mise-tasks/shadow-wasm` (DESIGN.md) wait for S1's branch to merge, then are added to the repository. Criterion 3 is a design only, by the task's brief.
+Add shadow-wasm.yml, toolchain/goosew and mise-tasks/shadow-wasm from DESIGN.md once S1 (PR #1) merges, as its own PR.
 
 ## Evidence
 Pin: release `v2026.6-4`, asset `goose-to-wasm-v2026.6-4-linux-x64.tar.gz`, sha256 `aa139a0d5998bedd1c5a1320d0f75e711ad1877dcd0c7f751a0dadbc18cd908c` (computed on the downloaded bytes; GitHub's release digest says the same). `goosew --version`: `goose-to-wasm v2026.6-4 (Goose v2026.6)`. `node --version`: `v26.12.1`.
