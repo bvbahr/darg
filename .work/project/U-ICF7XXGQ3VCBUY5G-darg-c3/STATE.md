@@ -71,3 +71,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: S2 PR 4 merged (#59); S2 PR 5 (mass through B) and W PR 2 (shared fixture) started; paving round 8 in astra re-review
 - 2026-12-16 drive: paving ready after astra's 11th round, PR #60 in CI; S2 PR 5 fixing its review; W PR 2 coding
 - 2026-12-16 drive: PR 5 order test in astra re-review 2, W PR 2 fixing nine review findings, paving CI retry pending
+- 2026-12-16 drive: PR 5 ready as #61; PRs 60 and 61 blocked on Docker Hub pull auth failures, retry at 22:10; W PR 2 fixing re-review 1 (tub height, braking note)
