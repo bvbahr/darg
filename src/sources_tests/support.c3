@@ -6,7 +6,10 @@
 // one anchor of one document and say so.
 module darg::sources_tests::support;
 
+import darg::physics;
 import darg::sim::content;
+import darg::sim::tuning;
+import darg::sim::world;
 import darg::sources::cache;
 import darg::sources::pins;
 import std::collections::list;
@@ -18,6 +21,16 @@ fn String golden_text() => (String)$embed("../../fixtures/classic_4x4_golden.jso
 
 // The vehicle tuning the game ships, whose stand-ins must cite the commit the sources pin.
 fn String shipped_vehicle_tuning_text() => (String)$embed("../../content/vehicle_tuning.json");
+
+// A world as the game makes one, from the tuning the game ships.
+fn WorldId game_world()
+{
+	tuning::Tuning game;
+	content::Refusal refusal;
+	assert(tuning::load((String)$embed("../../content/tuning.json"), &game, &refusal), "the shipped tuning: %s", refusal.message());
+	world::Settings settings = world::settings(&game);
+	return world::create(&settings);
+}
 
 // The pins and the cache the environment names, as `mise run test-sources` leaves them verified.
 fn void open(pins::Pins* pins, cache::Cache* sources)

@@ -42,7 +42,7 @@
         "b3Body_SetLinearVelocity", "b3Body_SetAngularVelocity", "b3Body_ApplyForceToCenter", "b3Body_ApplyTorque",
         "b3Body_GetMass", "b3Body_GetWorldCenter", "b3Body_GetMassData", "b3Body_SetMassData", "b3Body_SetAwake",
         "b3Body_IsAwake", "b3Body_GetType", "b3Body_SetName", "b3Body_GetName", "b3Body_SetTargetTransform",
-        "b3Body_EnableSleep"
+        "b3Body_EnableSleep", "b3Body_GetShapeCount", "b3Body_GetShapes"
       ]
     },
     {
@@ -50,7 +50,8 @@
       "names": [
         "b3DefaultShapeDef", "b3MakeBoxHull", "b3CreateSphereShape", "b3CreateCapsuleShape", "b3CreateHullShape",
         "b3DestroyShape", "b3ComputeSphereMass", "b3ComputeCapsuleMass", "b3ComputeHullMass", "b3Shape_SetFriction",
-        "b3Shape_GetFriction", "b3CreateCylinder", "b3DestroyHull", "b3CreateHull", "b3Shape_GetHull", "b3Shape_GetBody"
+        "b3Shape_GetFriction", "b3CreateCylinder", "b3DestroyHull", "b3CreateHull", "b3Shape_GetHull", "b3Shape_GetBody",
+        "b3MakeOffsetBoxHull", "b3Shape_SetDensity"
       ]
     },
     {

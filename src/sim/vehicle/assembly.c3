@@ -189,13 +189,19 @@ fn mass::Properties Assembly.properties(&self, bool wheels)
 	{
 		List{mass::Body} bodies;
 		bodies.tinit();
-		foreach (&fitting : self.fittings)
-		{
-			if (wheels || !fitting.spin) bodies.push(fitting.body);
-		}
-		foreach (&kit : self.stowed) bodies.push(kit.body);
+		self.collect(wheels, &bodies);
 		return mass::assembled(bodies.array_view(), self.boxes.array_view());
 	};
+}
+
+// Pushes onto `bodies` what a build weighs: the fittings, the road wheels only with `wheels`, then the stowed kit.
+fn void Assembly.collect(&self, bool wheels, List{mass::Body}* bodies)
+{
+	foreach (&fitting : self.fittings)
+	{
+		if (wheels || !fitting.spin) bodies.push(fitting.body);
+	}
+	foreach (&kit : self.stowed) bodies.push(kit.body);
 }
 
 // A road wheel's rolling radius: its axle's height above its lowest point, as skelly's `rollingRadius`.

@@ -5,6 +5,8 @@
 // b3GetHullPoints reads them (src/tests/physics_hull_tests.c3 holds the two to each other).
 module darg::physics;
 
+import std::math;
+
 // The vertices of the hull, in the order Box3D keeps them, valid as long as the hull is. A hull's points are its
 // vertices: a point given to create_hull that fell inside the others, or on a flat face, is not among them.
 fn Vec3[] hull_points(HullData* hull)
@@ -12,4 +14,19 @@ fn Vec3[] hull_points(HullData* hull)
 	if (hull.point_offset == 0) return { };
 	Vec3* points = (Vec3*)((iptr)hull + hull.point_offset);
 	return points[:hull.vertex_count];
+}
+
+// The smallest box, on the axes, that holds the hull's vertices, as the hull's own points give it: the lowest and the
+// highest corner of an axis-aligned box.
+fn Aabb hull_bounds(HullData* hull)
+{
+	Vec3[] points = hull_points(hull);
+	if (points.len == 0) return { };
+	Aabb bounds = { points[0], points[0] };
+	foreach (point : points)
+	{
+		bounds.lower_bound = { math::min(bounds.lower_bound.x, point.x), math::min(bounds.lower_bound.y, point.y), math::min(bounds.lower_bound.z, point.z) };
+		bounds.upper_bound = { math::max(bounds.upper_bound.x, point.x), math::max(bounds.upper_bound.y, point.y), math::max(bounds.upper_bound.z, point.z) };
+	}
+	return bounds;
 }
