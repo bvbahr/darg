@@ -15,7 +15,7 @@
 - src/sim/scenario_fixture.pmr (W's harness): **W**. The ridge and drop grounds land in whichever PR comes first, W's W6/W8 or S4's step-rate, and the other rebases onto them; W's slice lead approves the harness change in either PR, and that PR's author merges it after astra's review.
 - S3's fixtures (src/sim/course_fixture.pmr) at the shipped rate: **step-rate**, after #28 merges.
 - src/main.pmr (the loop, flags, frame handling): **game-drive**; showroom-from-assembly changes its vehicle loading before game-drive starts, and tuning-integration and overlay change it after game-drive merges.
-- src/stage and src/assets/vehicle_look.pmr (what the vehicle is drawn from): **showroom-from-assembly**; game-drive then draws its list at the bodies' poses.
+- src/stage and src/assets/vehicle_load.pmr (what the vehicle is drawn from): **showroom-from-assembly**; game-drive then draws its list at the bodies' poses.
 - src/render: **render-text**; overlay only uses it.
 - The surface source (content/materials.json, content/course/surfaces.json): **tuning-integration**, agreed by S3's lead, who handed S3's backlog line to it.
 

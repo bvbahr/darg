@@ -13,3 +13,4 @@ The vehicle's look draws only the placed parts; the assembly seats the stowed sp
 
 ## Notes
 - 2026-12-16: taken by task showroom-from-assembly (U-KBJN6GEONWDLKXFF): the drawing consumes the assembly's seated placement directly, which supersedes the shared-seating-helper criterion above.
+- closed by task showroom-from-assembly: the showroom draws the assembly's seated spare (assembly::transform, test_every_part_is_drawn_where_the_physics_weighs_it), so no shared seating helper is needed

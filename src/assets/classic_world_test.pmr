@@ -80,7 +80,7 @@ fn in_the_frame(sample: scenario_fixture::Sample, hub: vecmath::Vec3) -> vecmath
 #alloc fn test_the_4x4_settles_level_with_each_hub_at_its_site_and_the_frame_at_the_placement_offset() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let rest    = #alloc Settled.of(&mut allocator, made.vehicle)
@@ -106,7 +106,7 @@ fn in_the_frame(sample: scenario_fixture::Sample, hub: vecmath::Vec3) -> vecmath
 #alloc fn test_shares_swapped_between_the_sides_lean_the_4x4_past_the_bound() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut crossed = made.vehicle
@@ -154,7 +154,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
 #alloc fn test_a_launch_sets_all_five_bodies_rolling_along_the_heading_at_the_authored_speed() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -180,7 +180,7 @@ fn assert_rolling(scenario: *scenario_fixture::Scenario, yaw: f32, speed: f32) {
 #alloc fn test_a_launch_at_no_speed_leaves_the_4x4_standing() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -247,7 +247,7 @@ fn is_at_rest(rest: Rest) -> bool {
 #alloc fn test_a_recovery_puts_the_4x4_back_at_rest_and_clears_what_it_was_doing() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc driven_away(&mut allocator, made.vehicle)
@@ -273,7 +273,7 @@ fn is_at_rest(rest: Rest) -> bool {
 #alloc fn test_a_recovery_that_left_the_wheels_spinning_would_not_be_at_rest() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc driven_away(&mut allocator, made.vehicle)
@@ -297,7 +297,7 @@ fn driven(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCom
 #alloc fn test_a_launch_straight_from_driving_matches_a_fresh_launch() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut fresh = #alloc stand(&mut allocator, made.vehicle)
@@ -327,7 +327,7 @@ fn driven(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCom
 #alloc fn test_a_launch_after_a_recovery_launches_again() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -347,7 +347,7 @@ fn driven(scenario: *scenario_fixture::Scenario) -> [car::WHEELS]wheel::WheelCom
 #alloc fn test_a_coasting_4x4_slows_at_the_tyres_rolling_resistance() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)

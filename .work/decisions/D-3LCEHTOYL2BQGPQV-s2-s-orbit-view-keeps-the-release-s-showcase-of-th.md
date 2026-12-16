@@ -5,7 +5,7 @@ read_if:
   - you change what the orbit view or the showcase draws
   - you draw the drivable 4x4
 refs:
-  - src/assets/vehicle_look.pmr#VehicleLook.load
+  - src/assets/vehicle_load.pmr#Loaded.load
   - src/content/assembly.pmr#Assembly.build
 ---
 

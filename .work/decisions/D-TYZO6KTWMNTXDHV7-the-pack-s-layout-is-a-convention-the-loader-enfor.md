@@ -7,7 +7,7 @@ read_if:
 refs:
   - src/content/assembly.pmr#model_path
   - src/content/sidecar.pmr#Sidecar.parse
-  - src/assets/vehicle_look.pmr#VehicleLook.load
+  - src/assets/vehicle_load.pmr#Loaded.load
 ---
 
 # D-TYZO6KTWMNTXDHV7 The pack's layout is a convention the loader enforces: the sidecar names the body node, a model's GLB is assets/models/<id>.glb, placements are vehicles/<id>.placements.json

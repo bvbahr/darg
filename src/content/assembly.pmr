@@ -62,6 +62,18 @@ pub struct Placed {
     pub turn:    mass::Turn,
 }
 
+// From the part's model frame to the vehicle's: the turn, then the translation. The mirrored and half-turned
+// parts have a negative and a positive determinant, so a drawn mirrored part's winding turns with it
+// (render/transform.winding); each takes a point where mass::Piece.place takes it.
+pub fn transform(part: Placed) -> vecmath::Mat4 {
+    let turn = if part.turn as mass::Turn.{
+        None     => vecmath::Mat4.identity()
+        Mirrored => vecmath::Mat4.scaling(vecmath::Vec3(-1.0, 1.0, 1.0))
+        HalfTurn => vecmath::Mat4.scaling(vecmath::Vec3(-1.0, 1.0, -1.0))
+    }
+    return vecmath::Mat4.translation(part.at) * turn
+}
+
 // A road wheel: its body about its hub, the hub's place in the vehicle, and its rolling radius and width.
 pub struct RoadWheel {
     pub fitting: Str,
@@ -88,7 +100,8 @@ pub fn pack_paths(allocator: *mut mem::Allocator, car: *vehicle::Vehicle) -> Arr
     return paths
 }
 
-// Assembles the blueprint `blueprint` of `car` from `sources`.
+// Assembles the blueprint `blueprint` of `car` from `sources`. The assembly keeps no memory of `sources`, so the
+// pack may be freed once it is built; its fittings' names are `car`'s, which it must outlive.
 pub fn Assembly.build(allocator: *mut mem::Allocator, car: *vehicle::Vehicle, blueprint: Str, sources: *Sources) -> Assembly | Refused {
     let sites = placements::read_sites(mut allocator, sources.placements_path, sources.placements)   orelse return
     parity::check_sites(mut allocator, sources.placements_path, sites, car, sources.vehicles)        orelse return
@@ -126,8 +139,9 @@ fn read_models(allocator: *mut mem::Allocator, car: *vehicle::Vehicle, sources: 
     let mut models = Array[Model].with_cap(mut allocator, car.models.len())
     for id in car.models {
         let sidecar_file = sidecar_path(mut allocator, id)
-        let text         = Str.from_bytes(file_of(sources, sidecar_file) orelse return Absent(path = sidecar_file))
-        let sidecar      = sidecar::Sidecar.parse(mut allocator, sidecar_file, text) orelse return
+        // the sidecar's strings are views of its text, so it is copied: the assembly keeps none of the sources' memory
+        let text    = Str.from_bytes(Array.from(mut allocator, file_of(sources, sidecar_file) orelse return Absent(path = sidecar_file)))
+        let sidecar = sidecar::Sidecar.parse(mut allocator, sidecar_file, text) orelse return
         if sidecar.id != id {
             return reader::Invalid(document = sidecar_file, section = "", key = "id", why = reader::Why.Rule(must = fmt(mut allocator, "be ${id}")))
         }

@@ -19,19 +19,23 @@ success_criteria:
 The orbit view draws exactly the parts darg simulates (the assembly's fittings and seated spare, no fluid sites), as the C3 line does, ahead of game-drive
 
 ## Scope
-In: TODO
-Out: TODO
+In: the production loader (assets/vehicle_load) shared with the test fixture, the stage and showcase drawing Assembly.parts, retiring the placements-only look
+Out: the rig and the bodies' poses (game-drive), main's loop, flags and frames
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+The look took 4.4 MB; the assembly's load keeps the parse trees of vehicles.json and the manifest and takes 44.7 MB, freed with the vehicle arena after the stage upload (main.play). Kept from the look: the pack reader, now vehicle_load::Fetched.open. Retired: VehicleLook, placements::parts and placements::placing.
 
 
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held for the lead's review and the astra review of the branch.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- tools/check ok; tools/pomar test src 841 passed 0 failed; tools/smoke 6 passed incl. test_gl_the_orbit_view_draws_the_showcased_vehicle; orbit captures in /scratch/agent1/darg/U-KBJN6GEONWDLKXFF/evidence/contact.png
+- showcase_test: test_the_showroom_draws_the_assemblys_parts_and_no_fluid_site (72 parts, no fluid model or part), test_every_part_is_drawn_where_the_physics_weighs_it (every part's transform lands its model's centre of mass where mass::Piece.place does; mirrored determinants negative; spare at -0.44875,1.25,-1.73625), test_a_parts_transform_turns_then_places_the_model
+- classic_load_test: loads in LOAD_BYTES (measured peak 44,724,296 bytes of 64 MiB; old look 4.4 MB), test_the_loaded_vehicle_outlives_the_pack (pack arena freed and overwritten), unsupported id refused by name
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -40,7 +44,12 @@ TODO: what is already true, what must stay true, resources available.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] - [ ] decision: the showroom draws Assembly.parts through assembly::transform, the one place a part's turn becomes a matrix; mass::Piece.place and the drawing agree on it by test (refs: src/content/assembly.pmr#transform)
+- [ ] - [ ] learning: five dimensions - toolchain: a test file whose module imports the fixture cannot sit beside the module the fixture imports (import cycle), so loader tests live in classic_load_test; development friction: a function returning a type of its module must be Type.fn, a function of a value fn name(x); FFI: none touched; correctness: json strings are views of the parsed text, so an assembly built from pack text dangled once the pack arena was freed - Assembly.build now copies each sidecar's text, proved by overwriting the freed pack; performance: the vehicles.json and manifest parse trees, not the models, take 44.7 MB of the load (old look 4.4 MB), freed with the vehicle arena after the stage upload; separating pomar from Box3D: nothing here touches the binding
+- [ ] - [ ] backlog: parse vehicles.json and the manifest in a scratch arena so the vehicle arena holds only the assembly (44.7 MB peak now), when game-drive keeps the assembly for the run
+- [ ] - [ ] process: game-drive must move vehicle_arena.free_all() in main.play past rig derivation; the assembly is valid until it
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 executed: showroom draws Assembly.parts through assets/vehicle_load; VehicleLook, placements::parts and placements::placing retired; pack reader kept as vehicle_load::Fetched.open

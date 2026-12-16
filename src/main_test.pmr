@@ -1,7 +1,8 @@
 import "std/json"
 import "std/vecmath"
+import "assets/classic_fixture"
+import "content/assembly"
 import "content/chase_camera"
-import "content/glb"
 import "content/free_camera"
 import "content/materials"
 import "content/orbit_camera"
@@ -327,15 +328,16 @@ let ORBIT_FRAMES = 3
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
     if not (#alloc render::has_display(&mut setup)) then return
-    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_look::LOAD_BYTES, name = "vehicle")
+    let mut vehicle_arena = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
     let mut files         = mut vehicle_arena.allocator()
-    let mut pack_arena    = #alloc mem::Arena.create(vehicle_look::PACK_BYTES, name = "pack")
+    let mut pack_arena    = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
     let mut packed        = mut pack_arena.allocator()
-    let pack    = vehicle_look::fetched_pack(&mut packed) orelse return
-    let content = Content.load(&mut setup, "content")     orelse err { panic("${err}") }
-    let vehicle = vehicle_look::VehicleLook.load(&mut files, &pack, content.scene.showcase.vehicle) orelse err {
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let content = Content.load(&mut setup, "content")   orelse err { panic("${err}") }
+    let loaded  = vehicle_load::Loaded.load(&mut files, &fetched, content.scene.showcase.vehicle) orelse err {
         panic("${err}")
     }
+    let vehicle = loaded.assembled
     let mut course_arena = #alloc mem::Arena.create(course_files::LOAD_BYTES, name = "course")
     let course = {
         let mut files = mut course_arena.allocator()
@@ -351,9 +353,11 @@ let ORBIT_FRAMES = 3
         panic("${err}")
     }
     // The same scene with nothing showcased, to draw the frame without the vehicle.
-    let nothing = vehicle_look::VehicleLook(
-        parts = Array[glb::Model].with_cap(&mut setup, 0),
-        sites = Array[vehicle_look::PartAt].with_cap(&mut setup, 0),
+    let nothing = assembly::Assembly(
+        models  = Array[assembly::Model].with_cap(&mut setup, 0),
+        parts   = Array[assembly::Placed].with_cap(&mut setup, 0),
+        chassis = loaded.assembled.chassis,
+        wheels  = Array[assembly::RoadWheel].with_cap(&mut setup, 0),
     )
     let own renderer = #alloc render::Renderer.open(&mut setup) orelse err { panic("${err}") }
     let kept_bytes  = stage::kept_bytes(&vehicle, &course) + stage::kept_bytes(&nothing, &course)
