@@ -149,3 +149,41 @@ int probe_mesh_def_offsets( size_t* out )
 	}
 	return count;
 }
+
+// ---- capsules and contacts ----
+
+_Static_assert( B3_MAX_MANIFOLD_POINTS == 4, "pomar mirrors b3Manifold with four points" );
+
+size_t probe_size_capsule( void ) { return sizeof( b3Capsule ); }
+size_t probe_size_contact_id( void ) { return sizeof( b3ContactId ); }
+size_t probe_size_contact_data( void ) { return sizeof( b3ContactData ); }
+size_t probe_size_manifold( void ) { return sizeof( b3Manifold ); }
+size_t probe_size_manifold_point( void ) { return sizeof( b3ManifoldPoint ); }
+
+// Where each field of these starts, in declaration order, as the mesh definition's are.
+#define OFFSET_LIST_PROBE( name, ... )                                                                                 \
+	int probe_##name##_offsets( size_t* out )                                                                          \
+	{                                                                                                                  \
+		size_t offsets[] = { __VA_ARGS__ };                                                                            \
+		int count = (int)( sizeof( offsets ) / sizeof( offsets[0] ) );                                                 \
+		for ( int i = 0; i < count; ++i )                                                                              \
+		{                                                                                                              \
+			out[i] = offsets[i];                                                                                       \
+		}                                                                                                              \
+		return count;                                                                                                  \
+	}
+
+OFFSET_LIST_PROBE( capsule, offsetof( b3Capsule, center1 ), offsetof( b3Capsule, center2 ), offsetof( b3Capsule, radius ) )
+OFFSET_LIST_PROBE( contact_id, offsetof( b3ContactId, index1 ), offsetof( b3ContactId, world0 ),
+				   offsetof( b3ContactId, padding ), offsetof( b3ContactId, generation ) )
+OFFSET_LIST_PROBE( contact_data, offsetof( b3ContactData, contactId ), offsetof( b3ContactData, shapeIdA ),
+				   offsetof( b3ContactData, shapeIdB ), offsetof( b3ContactData, manifolds ),
+				   offsetof( b3ContactData, manifoldCount ) )
+OFFSET_LIST_PROBE( manifold, offsetof( b3Manifold, points ), offsetof( b3Manifold, normal ),
+				   offsetof( b3Manifold, twistImpulse ), offsetof( b3Manifold, frictionImpulse ),
+				   offsetof( b3Manifold, rollingImpulse ), offsetof( b3Manifold, pointCount ) )
+OFFSET_LIST_PROBE( manifold_point, offsetof( b3ManifoldPoint, anchorA ), offsetof( b3ManifoldPoint, anchorB ),
+				   offsetof( b3ManifoldPoint, separation ), offsetof( b3ManifoldPoint, baseSeparation ),
+				   offsetof( b3ManifoldPoint, normalImpulse ), offsetof( b3ManifoldPoint, totalNormalImpulse ),
+				   offsetof( b3ManifoldPoint, normalVelocity ), offsetof( b3ManifoldPoint, featureId ),
+				   offsetof( b3ManifoldPoint, triangleIndex ), offsetof( b3ManifoldPoint, persisted ) )
