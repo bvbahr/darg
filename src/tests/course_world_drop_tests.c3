@@ -208,6 +208,148 @@ fn Drop drop_on(course_world_tests::Scene* scene, Face* face, frame::Vec3 point)
 	return { .face = face, .point = point, .start = start, .cube = sim_scene::drop_cube(scene.sim.world, start, { 0.0f, 0.0f, 0.0f }, solid::ELEMENT) };
 }
 
+// The faces each element of the shipped course exposes to the sky, in the order of its records: a box has its top, a
+// hill its plateau and two slopes, a ledge or a cross-slope hill its top and one slope, a rubble hull as many as its
+// points make. Written down once from the records, so that a face the world loses, or an element it drops, is a failure.
+struct Inventoried
+{
+	String id;
+	int faces;
+}
+
+const int INVENTORY_FACES = 244;
+
+const Inventoried[] INVENTORY = {
+	{ "base", 1 },
+	{ "wall_south", 1 },
+	{ "wall_north", 1 },
+	{ "wall_west", 1 },
+	{ "wall_east", 1 },
+	{ "runup", 1 },
+	{ "lane_dry", 1 },
+	{ "lane_wet", 1 },
+	{ "lane_loose", 1 },
+	{ "lane_ice", 1 },
+	{ "gravel_trap", 1 },
+	{ "pad_west", 1 },
+	{ "pad_wet_stripe", 1 },
+	{ "pad_middle", 1 },
+	{ "pad_south", 1 },
+	{ "pad_ice_patch", 1 },
+	{ "pad_north", 1 },
+	{ "pad_east", 1 },
+	{ "j1_approach", 1 },
+	{ "j1_landing", 1 },
+	{ "j2_approach", 1 },
+	{ "j2_landing", 1 },
+	{ "roll_lead_in", 1 },
+	{ "roll_ice_lane", 1 },
+	{ "roll_run_out", 1 },
+	{ "arena", 1 },
+	{ "prop_yard", 1 },
+	{ "end_berm", 1 },
+	{ "j1_kicker", 1 },
+	{ "j1_table", 1 },
+	{ "j1_down_ramp", 1 },
+	{ "j2_kicker", 1 },
+	{ "kerb_h05", 1 },
+	{ "kerb_h10", 1 },
+	{ "kerb_h19", 1 },
+	{ "kerb_h30", 1 },
+	{ "kerb_h37_5", 1 },
+	{ "kerb_h50", 1 },
+	{ "hump_h05", 3 },
+	{ "hump_h10", 3 },
+	{ "hump_h15", 3 },
+	{ "w1_ridge_01", 3 },
+	{ "w1_ridge_02", 3 },
+	{ "w1_ridge_03", 3 },
+	{ "w1_ridge_04", 3 },
+	{ "w1_ridge_05", 3 },
+	{ "w1_ridge_06", 3 },
+	{ "w1_ridge_07", 3 },
+	{ "w1_ridge_08", 3 },
+	{ "w1_ridge_09", 3 },
+	{ "w1_ridge_10", 3 },
+	{ "w1_ridge_11", 3 },
+	{ "w1_ridge_12", 3 },
+	{ "w1_ridge_13", 3 },
+	{ "w1_ridge_14", 3 },
+	{ "w1_ridge_15", 3 },
+	{ "w1_ridge_16", 3 },
+	{ "w2_ridge_01", 3 },
+	{ "w2_ridge_02", 3 },
+	{ "w2_ridge_03", 3 },
+	{ "w2_ridge_04", 3 },
+	{ "w2_ridge_05", 3 },
+	{ "w2_ridge_06", 3 },
+	{ "w2_ridge_07", 3 },
+	{ "w2_ridge_08", 3 },
+	{ "w2_ridge_09", 3 },
+	{ "w2_ridge_10", 3 },
+	{ "w2_ridge_11", 3 },
+	{ "w2_ridge_12", 3 },
+	{ "rubble_01", 4 },
+	{ "rubble_02", 1 },
+	{ "rubble_03", 2 },
+	{ "rubble_04", 2 },
+	{ "rubble_05", 1 },
+	{ "rubble_06", 1 },
+	{ "rubble_07", 1 },
+	{ "rubble_08", 4 },
+	{ "rubble_09", 1 },
+	{ "rubble_10", 4 },
+	{ "rubble_11", 4 },
+	{ "rubble_12", 1 },
+	{ "rubble_13", 1 },
+	{ "rubble_14", 1 },
+	{ "rubble_15", 1 },
+	{ "rubble_16", 1 },
+	{ "rubble_17", 1 },
+	{ "rubble_18", 3 },
+	{ "rubble_19", 4 },
+	{ "rubble_20", 3 },
+	{ "rubble_21", 1 },
+	{ "rubble_22", 1 },
+	{ "rubble_23", 2 },
+	{ "rubble_24", 1 },
+	{ "rubble_25", 1 },
+	{ "rubble_26", 4 },
+	{ "rubble_27", 1 },
+	{ "rubble_28", 1 },
+	{ "rubble_29", 2 },
+	{ "rubble_30", 1 },
+	{ "rubble_31", 1 },
+	{ "rubble_32", 1 },
+	{ "rubble_33", 2 },
+	{ "rubble_34", 4 },
+	{ "rubble_35", 2 },
+	{ "rubble_36", 3 },
+	{ "causeway_up", 1 },
+	{ "causeway_bank_1", 1 },
+	{ "causeway_bank_2", 1 },
+	{ "causeway_bank_3", 1 },
+	{ "causeway_bank_4", 1 },
+	{ "causeway_bank_5", 1 },
+	{ "causeway_down", 1 },
+	{ "ledge_h05", 2 },
+	{ "ledge_h10", 2 },
+	{ "ledge_h20", 2 },
+	{ "ledge_h40", 2 },
+	{ "hill_g05", 3 },
+	{ "hill_g10", 3 },
+	{ "hill_g20", 3 },
+	{ "hill_g30", 3 },
+	{ "hill_g45", 3 },
+	{ "hill_g60", 3 },
+	{ "hill_g100", 3 },
+	{ "cross_g10", 2 },
+	{ "cross_g20", 2 },
+	{ "cross_g30", 2 },
+	{ "roll_rail_west", 1 },
+	{ "roll_rail_east", 1 },
+};
+
 fn void every_exposed_face_does_what_its_surface_says() @test
 {
 	course_world_tests::Scene scene;
@@ -243,6 +385,27 @@ fn void every_exposed_face_does_what_its_surface_says() @test
 				places.push(first);
 			}
 		}
+		// The inventory: the course has no face that nothing exposes, and each element has the faces its records give.
+		assert(covered_faces == 0, "%d faces of the records are covered whole", covered_faces);
+		assert(INVENTORY.len == scene.course.elements.len(), "the inventory has %d elements, the course %d", INVENTORY.len, scene.course.elements.len());
+		int total = 0;
+		foreach (i, &element : scene.course.elements)
+		{
+			int n = 0;
+			int sloped = 0;
+			foreach (&f : faces)
+			{
+				if (f.element != i) continue;
+				n++;
+				if (f.normal.y < 0.999f) sloped++;
+			}
+			assert(INVENTORY[i].id == element.id.str()
+				&& INVENTORY[i].faces == n, "\"%s\" has %d exposed faces, the inventory has \"%s\" with %d", element.id.str(), n, INVENTORY[i].id, INVENTORY[i].faces);
+			// A hill has its plateau and both of its slopes.
+			if (element.id.str().starts_with("hill_g")) assert(sloped == 2, "\"%s\" has %d sloped faces, two are expected", element.id.str(), sloped);
+			total += n;
+		}
+		assert(total == INVENTORY_FACES && total == faces.len(), "%d faces were exposed, %d are inventoried", faces.len(), INVENTORY_FACES);
 		assert(faces.len() > 100, "%d exposed faces were worked out of the records, covered: %d", faces.len(), covered_faces);
 		// Every exposed face gets a cube.
 		Drop[] drops = mem::talloc_array(Drop, faces.len());

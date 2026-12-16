@@ -374,13 +374,13 @@ fn int every_paving_triangle_is_probed(String name, fixtures::CourseTexts texts,
 fn void paving_triangles_are_probed_on_the_lanes() @test
 {
 	int shadowed = every_paving_triangle_is_probed("lanes", fixtures::lanes_course_texts(), "run_up");
-	assert(shadowed > 0, "no triangle lay inside another element (the slabs' undersides lie in the base), so the test holds nothing of those");
+	assert(shadowed == 57, "%d triangles lay inside another element, 57 are expected (the slabs' undersides lie in the base)", shadowed);
 }
 
 fn void paving_triangles_are_probed_on_the_shipped_course() @test
 {
 	int shadowed = every_paving_triangle_is_probed("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
-	assert(shadowed > 0, "no triangle lay inside another element, so the test holds nothing of those");
+	assert(shadowed == 130, "%d triangles lay inside another element, 130 are expected (the slabs' undersides lie in the base)", shadowed);
 }
 
 // The ground the base element spans, from its authored points and where it stands (the base is not turned).
