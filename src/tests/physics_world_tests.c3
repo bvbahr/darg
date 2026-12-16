@@ -82,10 +82,7 @@ fn Car build(BoxHull* ground_hull, BoxHull* chassis_hull, bool sleeping)
 {
 	Car car;
 	car.gravity_y = physics_step::game_gravity_y();
-	WorldDef world_def = physics_step::game_world_def();
-	world_def.enable_sleep = sleeping;
-	world_def.worker_count = 1;
-	car.world = physics::create_world(&world_def);
+	car.world = physics_step::game_world(sleeping);
 
 	ShapeDef shape_def = physics::default_shape_def();
 

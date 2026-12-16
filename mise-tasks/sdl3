@@ -74,6 +74,10 @@ def windowed_targets() -> list:
 def build_objects() -> list:
     """The objects of every windowed target, each built into a directory of its own (their module objects share names)."""
     out = Path(os.environ["DARG_OUT"]) / "sdl3-objects"
+    # Every program links Box3D, which is built from the pinned submodule first.
+    # It runs from the output directory: a pre-commit copy's mise.toml is not trusted, and a tool of its CMake run would read it.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([str(Path(__file__).resolve().parent / "box3d")], check=True, cwd=out.parent, stdout=subprocess.DEVNULL)
     # Objects left by an earlier build are not this tree's, and would be read as though they were.
     shutil.rmtree(out, ignore_errors=True)
     objects = []
@@ -82,7 +86,7 @@ def build_objects() -> list:
         for subdirectory in (directory, directory / "build", directory / "bin"):
             subdirectory.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            ["c3c", "build", target, "--keep-obj", "--obj-out", str(directory / "obj"), "--build-dir", str(directory / "build"), "--output-dir", str(directory / "bin")],
+            ["c3c", "build", target, "--keep-obj", "--obj-out", str(directory / "obj"), "--build-dir", str(directory / "build"), "--output-dir", str(directory / "bin"), "-L", str(out.parent / "lib")],
             check=True,
             cwd=ROOT,
             stdout=subprocess.DEVNULL,

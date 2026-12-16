@@ -17,8 +17,19 @@ the source line; `sim-symbols` catches the ordinary functions the compiled simul
 (a scan of C3's source cannot be complete). Neither sees a macro that only callers outside src/sim expand, as no
 compilation of src/sim alone holds that expansion.
 
-Usage: boundary [SIM_DIR [ELSEWHERE_DIR ...]]
-Default: src/sim, with every other directory of src as the ones that may not declare a simulation module.
+The simulation may import the physics binding, `darg::physics` (src/physics), which is the one place a foreign
+declaration is allowed outside the tests: an `extern` there must carry `@cname` of a Box3D function named in the audited
+list of toolchain/sim-boundary.json (`physics_allowed`), a listed name the binding no longer declares is refused so the
+list cannot go stale, and a list that names anything in `physics_refused` (the clock, scheduling, files, recording, the
+profile, the dumps, the contact filter and the pre-solve callback) is itself refused. Permission comes from the list and
+never from what happens to be declared, so a function newly declared in the binding is refused until it is read and
+listed. The binding is scanned against the same forbidden roots and the same syntax refusals as the simulation, and no
+file elsewhere may declare a `darg::physics` module, so none can join the binding. The foreign test helpers in src/tests
+stay: nothing the simulation may import reaches them.
+
+Usage: boundary [--config FILE] [--physics DIR] [SIM_DIR [ELSEWHERE_DIR ...]]
+Default: toolchain/sim-boundary.json, src/physics and src/sim, with every other directory of src as the ones that may
+not declare a simulation or physics module. With a SIM_DIR given, the physics directory is scanned only if --physics names it.
 """
 import json
 import re
@@ -35,19 +46,39 @@ AUDITED = {
     "std::core::mem": "allocation in the allocators it is given",
     "std::core::string": "formatting into a buffer or the temporary allocator",
     "std::sort": "sorting a slice in place; it imports nothing and calls no C",
+    "darg::physics": "the Box3D binding, whose foreign declarations are held to the audited list",
 }
 # Visible by their short name without an import.
 IMPLICIT = ("std::core::mem", "std::core::string")
 SIM = "darg::sim"
+PHYSICS = "darg::physics"
 SUFFIXES = (".c3", ".c3i", ".c3t")
 
-# What each forbidden root reaches, named in a refusal so the fix is plain; the list is shared with `sim-symbols`.
-ROOTS = {entry["module"]: entry["why"] for entry in json.loads((ROOT / "toolchain" / "sim-boundary.json").read_text())["forbidden"]}
+# What each forbidden root reaches, named in a refusal so the fix is plain, and the Box3D functions the binding may
+# declare and the ones no list may admit; all read from the list shared with `sim-symbols` (see configure).
+ROOTS = {}
+PHYSICS_ALLOWED = set()
+PHYSICS_REFUSED = {}
 
-# Constructs that reach outside the language whatever module they name.
-BANNED_SYNTAX = (
+
+def configure(config: Path):
+    document = json.loads(config.read_text())
+    ROOTS.clear()
+    ROOTS.update({entry["module"]: entry["why"] for entry in document["forbidden"]})
+    PHYSICS_ALLOWED.clear()
+    PHYSICS_ALLOWED.update(name for group in document["physics_allowed"] for name in group["names"])
+    PHYSICS_REFUSED.clear()
+    PHYSICS_REFUSED.update({entry["name"]: entry["why"] for entry in document["physics_refused"]})
+
+
+# A foreign declaration is refused in the simulation, and in the binding read by `physics_problems` instead.
+FOREIGN_SYNTAX = (
     (re.compile(r"\bextern\b"), "extern declares a foreign function"),
     (re.compile(r"@cname\b|@extern\b"), "@cname and @extern name a foreign symbol"),
+)
+
+# Constructs that reach outside the language whatever module they name, in the simulation and the binding alike.
+BANNED_SYNTAX = (
     (re.compile(r"\basm\b|\$asm\b"), "inline assembly"),
     (re.compile(r"\$\$[A-Za-z_]+"), "a compiler builtin ($$name), which can read the clock or the system"),
     (re.compile(r"\$eval\w*"), "$eval and $evaltype name what they use in a string, which no scan of the source can read"),
@@ -123,9 +154,12 @@ def under(path: str, prefix: str) -> bool:
 
 
 def policy_conflicts() -> list:
-    """The audited modules that are also forbidden (or lie under a forbidden one): the two lists then disagree, and
-    the audited one would decide, so the scan refuses to run until the policy says one thing."""
-    return [f"{module} is audited and also forbidden ({ROOTS[root]})" for module in sorted(AUDITED) for root in ROOTS if under(module, root)]
+    """The audited modules that are also forbidden (or lie under a forbidden one), and the Box3D functions that are both
+    listed and refused: the lists then disagree, and the permitting one would decide, so the scan refuses to run until
+    the policy says one thing."""
+    found = [f"{module} is audited and also forbidden ({ROOTS[root]})" for module in sorted(AUDITED) for root in ROOTS if under(module, root)]
+    found += [f"{name} is listed in physics_allowed and also refused ({PHYSICS_REFUSED[name]})" for name in sorted(PHYSICS_ALLOWED & PHYSICS_REFUSED.keys())]
+    return found
 
 
 def reach(path: str) -> str:
@@ -146,14 +180,15 @@ def sim_modules(directory: Path) -> dict:
     return {f"{SIM}::{p.stem}": p for p in sources(directory)}
 
 
-def sim_file_problems(file: Path, code: str):
-    """Every module a simulation file declares must be darg::sim::<its name>, and it must declare one."""
+def sim_file_problems(file: Path, code: str, own: str):
+    """Every module a file declares must be `own` (darg::sim::<its name> in the simulation, darg::physics in the
+    binding), and it must declare one."""
     declared = [(squeezed(m.group(1)), line_of(code, m.start(1))) for m in MODULE.finditer(code)]
     if not declared:
-        yield 1, f"declares no module; a file here is the module {SIM}::{file.stem}"
+        yield 1, f"declares no module; a file here is the module {own}"
     for module, line in declared:
-        if module != f"{SIM}::{file.stem}":
-            yield line, f"declares module {module}, and the file {file.name} is the module {SIM}::{file.stem}"
+        if module != own:
+            yield line, f"declares module {module}, and the file {file.name} is the module {own}"
 
 
 def aliases(code: str, modules: dict, own: str) -> dict:
@@ -193,41 +228,87 @@ def usage_problems(code: str, modules: dict, known: dict):
             yield line_of(code, match.start()), f"uses {written}, which steps into {full}, {reach(full)}"
 
 
-def refusals(file: Path, modules: dict):
+EXTERN = re.compile(r"\bextern\b[^;]*;")
+CNAME = re.compile(r"@cname\s*\(\s*\"([^\"]*)\"\s*\)")
+
+
+def declared_externs(file: Path):
+    """The foreign declarations of a binding file as (line, C name or None for one without a readable @cname). The
+    comment- and string-blanked code keeps every offset of the file, so the name is read from the same place in the text."""
+    text = file.read_text()
+    code = blank(text)
+    for match in EXTERN.finditer(code):
+        name = CNAME.search(text[match.start() : match.end() + 200])
+        yield line_of(code, match.start()), name.group(1) if name else None
+
+
+def physics_extern_problems(file: Path):
+    for line, name in declared_externs(file):
+        if name is None:
+            yield line, "declares a foreign function with no @cname string, so no listed name can permit it"
+        elif name in PHYSICS_REFUSED:
+            yield line, f"declares {name}, which is refused whatever the list says ({PHYSICS_REFUSED[name]})"
+        elif name not in PHYSICS_ALLOWED:
+            yield line, f"declares {name}, which is not on the audited list (physics_allowed in toolchain/sim-boundary.json)"
+
+
+def refusals(file: Path, modules: dict, own: str, foreign_allowed: bool):
+    """What a file of the simulation (foreign declarations refused) or of the binding (held to the list) reaches."""
     code = blank(file.read_text())
-    own = f"{SIM}::{file.stem}"
-    found = list(sim_file_problems(file, code))
+    found = list(sim_file_problems(file, code, own))
     found += usage_problems(code, modules, aliases(code, modules, own))
-    for pattern, why in BANNED_SYNTAX:
+    syntax = BANNED_SYNTAX if foreign_allowed else FOREIGN_SYNTAX + BANNED_SYNTAX
+    for pattern, why in syntax:
         for match in pattern.finditer(code):
             found.append((line_of(code, match.start()), why))
+    if foreign_allowed:
+        found += physics_extern_problems(file)
     return sorted(set(found))
 
 
+def stale_names(files):
+    """The listed names no file of the binding declares."""
+    declared = {name for file in files for _, name in declared_externs(file)}
+    return sorted(PHYSICS_ALLOWED - declared)
+
+
 def elsewhere_problems(file: Path):
-    """A file outside the simulation may not declare a simulation module, nor any module outside darg::."""
+    """A file outside the simulation and the binding may not declare a module of either, nor any module outside darg::."""
     code = blank(file.read_text())
     for match in MODULE.finditer(code):
         module = squeezed(match.group(1))
         if under(module, SIM):
             yield line_of(code, match.start(1)), f"declares {module}, a module of the simulation, outside src/sim"
+        elif under(module, PHYSICS):
+            yield line_of(code, match.start(1)), f"declares {module}, a module of the physics binding, outside src/physics"
         elif not under(module, "darg"):
             yield line_of(code, match.start(1)), f"declares {module}, a module outside darg:: that could replace an audited one"
 
 
 def main(argv):
+    config = ROOT / "toolchain" / "sim-boundary.json"
+    physics = None
+    while argv and argv[0] in ("--config", "--physics"):
+        option, value, argv = argv[0], Path(argv[1]), argv[2:]
+        if option == "--config":
+            config = value
+        else:
+            physics = value
+    configure(config)
     conflicts = policy_conflicts()
     for conflict in conflicts:
-        print(f"boundary: policy conflict: {conflict} (AUDITED in mise-tasks/boundary, toolchain/sim-boundary.json)", file=sys.stderr)
+        print(f"boundary: policy conflict: {conflict} (AUDITED in mise-tasks/boundary, {config.name})", file=sys.stderr)
     if conflicts:
         return 2
-    sim =Path(argv[0]) if argv else ROOT / "src" / "sim"
+    sim = Path(argv[0]) if argv else ROOT / "src" / "sim"
+    if not argv:
+        physics = physics or ROOT / "src" / "physics"
     if argv[1:]:
         elsewhere = [Path(a) for a in argv[1:]]
     elif argv:
         elsewhere = []
     else:
-        elsewhere = [d for d in sorted((ROOT / "src").iterdir()) if d.is_dir() and d != sim]
+        elsewhere = [d for d in sorted((ROOT / "src").iterdir()) if d.is_dir() and d not in (sim, physics)]
     files = sources(sim)
     if not files:
         print(f"boundary: no .c3, .c3i or .c3t file under {sim}", file=sys.stderr)
@@ -235,8 +316,20 @@ def main(argv):
     modules = sim_modules(sim)
     failed = 0
     for file in files:
-        for line, why in refusals(file, modules):
+        for line, why in refusals(file, modules, f"{SIM}::{file.stem}", foreign_allowed=False):
             print(f"{file}:{line}: the simulation {why}")
+            failed += 1
+    if physics:
+        binding = sources(physics)
+        if not binding:
+            print(f"boundary: no .c3, .c3i or .c3t file under {physics}", file=sys.stderr)
+            return 2
+        for file in binding:
+            for line, why in refusals(file, {}, PHYSICS, foreign_allowed=True):
+                print(f"{file}:{line}: the binding {why}")
+                failed += 1
+        for name in stale_names(binding):
+            print(f"{physics}: the list names {name}, which the binding no longer declares (physics_allowed in {config.name})")
             failed += 1
     for directory in elsewhere:
         for file in sources(directory):

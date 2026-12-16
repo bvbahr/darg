@@ -24,5 +24,86 @@
     { "module": "darg::model", "why": "the models' side: the simulation works from the sidecars' boxes and needs no mesh" },
     { "module": "darg::input", "why": "the input side of the command boundary" },
     { "module": "darg::loop", "why": "the frame loop" }
+  ],
+  "physics_comment": "The Box3D functions the binding (src/physics, module darg::physics) may declare and the simulation may call, by C symbol: one list read by mise-tasks/boundary (an extern in src/physics is allowed only for a name here, and a name here that the binding does not declare is stale) and by mise-tasks/sim-symbols (the compiled simulation may leave only these Box3D functions undefined). A function newly declared in the binding is refused until it is read through and listed. `physics_refused` names what no list may admit, so a list that names one is itself refused by both. Box3D reads the clock for its own profiling and starts its own threads only when workers > 1 and no task callback is given; the refused calls are what keep those from the simulation, so a Box3D bump re-reads this list (D-73CFM6YJXEGNM6FO).",
+  "physics_allowed": [
+    {
+      "why": "creating, stepping and reading a world: pure computation on the caller's memory and Box3D's own allocator",
+      "names": [
+        "b3DefaultWorldDef", "b3CreateWorld", "b3DestroyWorld", "b3World_IsValid", "b3World_Step", "b3World_GetGravity",
+        "b3World_GetWorkerCount", "b3World_GetAwakeBodyCount", "b3World_SetFrictionCallback"
+      ]
+    },
+    {
+      "why": "creating, moving and reading a body: pure computation on Box3D's own state",
+      "names": [
+        "b3DefaultBodyDef", "b3CreateBody", "b3DestroyBody", "b3Body_IsValid", "b3Body_GetPosition", "b3Body_GetRotation",
+        "b3Body_GetTransform", "b3Body_SetTransform", "b3Body_GetLinearVelocity", "b3Body_GetAngularVelocity",
+        "b3Body_SetLinearVelocity", "b3Body_SetAngularVelocity", "b3Body_ApplyForceToCenter", "b3Body_ApplyTorque",
+        "b3Body_GetMass", "b3Body_GetWorldCenter", "b3Body_GetMassData", "b3Body_SetMassData", "b3Body_SetAwake",
+        "b3Body_IsAwake", "b3Body_GetType", "b3Body_SetName", "b3Body_GetName", "b3Body_SetTargetTransform",
+        "b3Body_EnableSleep"
+      ]
+    },
+    {
+      "why": "creating, reading and destroying shapes and hulls, and their mass: pure geometry in Box3D's own allocator",
+      "names": [
+        "b3DefaultShapeDef", "b3MakeBoxHull", "b3CreateSphereShape", "b3CreateCapsuleShape", "b3CreateHullShape",
+        "b3DestroyShape", "b3ComputeSphereMass", "b3ComputeCapsuleMass", "b3ComputeHullMass", "b3Shape_SetFriction",
+        "b3Shape_GetFriction", "b3CreateCylinder", "b3DestroyHull", "b3CreateHull", "b3Shape_GetHull", "b3Shape_GetBody"
+      ]
+    },
+    {
+      "why": "building collision meshes from triangles the caller gives, in memory: no file is read (b3LoadHeightField is refused)",
+      "names": [ "b3CreateMesh", "b3DestroyMesh", "b3CreateMeshShape", "b3Shape_GetMeshSurfaceMaterial" ]
+    },
+    {
+      "why": "ray casts and overlap queries against the world, calling back into the caller's own functions",
+      "names": [ "b3DefaultQueryFilter", "b3World_CastRay", "b3World_CastRayClosest", "b3World_OverlapShape" ]
+    },
+    {
+      "why": "creating and driving wheel joints: pure computation on Box3D's own state",
+      "names": [
+        "b3DefaultWheelJointDef", "b3CreateWheelJoint", "b3DestroyJoint", "b3Joint_IsValid", "b3Joint_GetLocalFrameA",
+        "b3Joint_GetLocalFrameB", "b3WheelJoint_EnableSuspension", "b3WheelJoint_IsSuspensionEnabled",
+        "b3WheelJoint_SetSuspensionHertz", "b3WheelJoint_GetSuspensionHertz", "b3WheelJoint_SetSuspensionDampingRatio",
+        "b3WheelJoint_GetSuspensionDampingRatio", "b3WheelJoint_EnableSuspensionLimit",
+        "b3WheelJoint_IsSuspensionLimitEnabled", "b3WheelJoint_SetSuspensionLimits", "b3WheelJoint_GetLowerSuspensionLimit",
+        "b3WheelJoint_GetUpperSuspensionLimit", "b3WheelJoint_EnableSpinMotor", "b3WheelJoint_IsSpinMotorEnabled",
+        "b3WheelJoint_SetSpinMotorSpeed", "b3WheelJoint_GetSpinMotorSpeed", "b3WheelJoint_SetMaxSpinTorque",
+        "b3WheelJoint_GetMaxSpinTorque", "b3WheelJoint_GetSpinSpeed", "b3WheelJoint_GetSpinTorque",
+        "b3WheelJoint_EnableSteering", "b3WheelJoint_IsSteeringEnabled", "b3WheelJoint_SetSteeringHertz",
+        "b3WheelJoint_GetSteeringHertz", "b3WheelJoint_SetSteeringDampingRatio", "b3WheelJoint_GetSteeringDampingRatio",
+        "b3WheelJoint_SetMaxSteeringTorque", "b3WheelJoint_GetMaxSteeringTorque", "b3WheelJoint_EnableSteeringLimit",
+        "b3WheelJoint_IsSteeringLimitEnabled", "b3WheelJoint_SetSteeringLimits", "b3WheelJoint_GetLowerSteeringLimit",
+        "b3WheelJoint_GetUpperSteeringLimit", "b3WheelJoint_SetTargetSteeringAngle", "b3WheelJoint_GetTargetSteeringAngle",
+        "b3WheelJoint_GetSteeringAngle", "b3WheelJoint_GetSteeringTorque"
+      ]
+    }
+  ],
+  "physics_refused": [
+    { "name": "b3World_SetCustomFilterCallback", "why": "the contact filter runs C3 on Box3D's worker threads (D-PV3AU6XJN4FGTJT5)" },
+    { "name": "b3World_SetPreSolveCallback", "why": "the pre-solve callback runs C3 on Box3D's worker threads (D-PV3AU6XJN4FGTJT5)" },
+    { "name": "b3GetTicks", "why": "the clock" },
+    { "name": "b3GetMilliseconds", "why": "the clock" },
+    { "name": "b3GetMillisecondsAndReset", "why": "the clock" },
+    { "name": "b3Yield", "why": "the scheduler" },
+    { "name": "b3Sleep", "why": "the scheduler" },
+    { "name": "b3DynamicTree_Save", "why": "a file" },
+    { "name": "b3DynamicTree_Load", "why": "a file" },
+    { "name": "b3DumpHeightData", "why": "a file" },
+    { "name": "b3LoadHeightField", "why": "a file" },
+    { "name": "b3CreateRecording", "why": "the recording calls, which end in files" },
+    { "name": "b3DestroyRecording", "why": "the recording calls, which end in files" },
+    { "name": "b3Recording_GetData", "why": "the recording calls, which end in files" },
+    { "name": "b3Recording_GetSize", "why": "the recording calls, which end in files" },
+    { "name": "b3World_StartRecording", "why": "the recording calls, which end in files" },
+    { "name": "b3World_StopRecording", "why": "the recording calls, which end in files" },
+    { "name": "b3SaveRecordingToFile", "why": "a file" },
+    { "name": "b3LoadRecordingFromFile", "why": "a file" },
+    { "name": "b3World_GetProfile", "why": "the profile is the clock's timings" },
+    { "name": "b3World_GetCounters", "why": "the profile's counters" },
+    { "name": "b3World_DumpMemoryStats", "why": "a dump to the console or a file" },
+    { "name": "b3World_DumpShapeBounds", "why": "a dump to the console or a file" }
   ]
 }

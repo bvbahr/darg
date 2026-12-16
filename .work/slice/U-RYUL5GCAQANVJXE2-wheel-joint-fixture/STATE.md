@@ -62,10 +62,13 @@ The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, an
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Next
-PR 1 (boundary, world settings and constructor, handbrake) is being built on c3, to DESIGN.md's PR 1 section and nothing of later PRs. All five owner questions are ruled (DESIGN.md, Owner questions). The tyre reader is agreed with S2 before PR 2.
+PR 1 (boundary, world settings and constructor, handbrake) is built on w-work and awaits review and merge into c3. PR 2 is next (the shared fixture); the tyre reader is agreed with S2 before it. All five owner questions are ruled (DESIGN.md, Owner questions).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Boundary criterion (PR 1): the audited list is `physics_allowed` (100 C names in 6 grouped, reasoned entries) and `physics_refused` in toolchain/sim-boundary.json, read by `boundary` and by `sim-symbols`. `mise run check` passes: boundary-test 62 refusals plus the pass cases (a simulation importing the binding), sim-symbols-test 11 refusals plus a pass case, each with a binding or list that names a refused function stopping both checks (exit 2).
+- Constructor criterion (PR 1): `darg::sim::world::create` and `step` (src/sim/world.c3); `sub_steps >= 1` and `workers` in 1..32 are refused by the tuning loader (6 refusals in tuning_tests.c3); `mise-tasks/world-routes` refuses raw creation and rule replacement outside the constructor, the binding and the controls of physics_friction_tests.c3, shown by world-routes-test (8 refusals, 2 passes). The tyre-over-a-patch product mix (0.775 on 0.4 gives about 0.31) is tested through the constructor.
+- `mise run test`: 156 passed in the tests target, 1 passed in teardown-test; `mise run check` and `mise run build` exit 0.
 - Handbrake criterion: `Command.handbrake` (0 released to 1 pulled, idle 0) and `Command.clamped` in src/sim/command.c3, which `Sim.step` now clamps through; src/tests/sim_tests.c3 holds the range, IDLE, the omitted field and the stand-in ignoring it.
 
 ## Harvest
@@ -75,6 +78,11 @@ PR 1 (boundary, world settings and constructor, handbrake) is being built on c3,
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: c3c 0.8.7 has no `int.max`, `INT_MAX` or `int.maxof`; a largest int is a constant of one's own (tuning.c3 LARGEST_INT)
+- [ ] decision: the allocator hooks (b3SetAllocator, b3GetByteCount) are declared by the teardown test itself, not the binding, so the audited list names only what the game may reach
+- [ ] decision: world creation is routed by names, not by the friction-callback field, since raw creation is already confined and a read of Box3D's default is harmless
+- [ ] process: the pre-commit hook runs the whole check (minutes), past the 120 s tool limit; commits must run in the background or be grouped
+- [ ] process: the harness's secret-echo guard blocks `grep -r`, `cat` of mise config and `env | rg`, and a blocked chain runs nothing
 
 ## Log
 - 2026-12-16 initialized; designed from the Goose W at 267ec4e^, its tests at d4e4fb3 and pomar's W at d5a9434^
@@ -85,3 +93,4 @@ PR 1 (boundary, world settings and constructor, handbrake) is being built on c3,
 - 2026-12-16 owner ruled all five, each the recommended option: settings in content/tuning.json, Goose's tub with probes, whole-car squat, spin-down torque off the rear margin, W2.4 to S4; execute begins with PR 1
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 PR 1: the handbrake on S1's command, clamped through one `Command.clamped`
+- 2026-12-16 PR 1: the audited physics list, the settings and constructor, and the route check, with their negative tests

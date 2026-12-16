@@ -3,6 +3,7 @@
 """Each probe is a simulation of one module that reaches the clock or a seed from it by a way the source scanner
 (`boundary`) does not read, or is made not to read; the compiled check must refuse it naming what it reached. A clean
 module must pass. Sources are written under DARG_OUT, never the checkout."""
+import json
 import os
 import shutil
 import subprocess
@@ -10,6 +11,8 @@ import sys
 from pathlib import Path
 
 SYMBOLS = Path(__file__).resolve().parent / "sim-symbols"
+CONFIG = Path(__file__).resolve().parent.parent / "toolchain" / "sim-boundary.json"
+REAL_BINDING = Path(__file__).resolve().parent.parent / "src" / "physics"
 WORK = Path(os.environ["DARG_OUT"]) / "sim-symbols-test"
 SENTINEL = "sentinel.txt"
 FAILURES = []
@@ -31,15 +34,46 @@ CASES = [
 ]
 
 
-def check(source: str, name: str):
+CALLS_BINDING = "module darg::sim::probe;\nimport darg::physics;\nfn bool f(physics::WorldId world) => physics::world_is_valid(world);\n"
+
+# (what it reaches, what the binding also declares, the function the simulation calls, the arguments that also change
+# the list, the exit code, what the refusal must name)
+BINDING_CASES = [
+    ("a Box3D function nobody listed", 'extern fn int mystery() @cname("b3Mystery");', "mystery", lambda name: [], 1, "calls b3Mystery"),
+    ("Box3D's clock, unlisted", 'extern fn ulong ticks() @cname("b3GetTicks");', "ticks", lambda name: [], 1, "refused whatever the list says"),
+    ("Box3D's clock, listed", 'extern fn ulong ticks() @cname("b3GetTicks");', "ticks", lambda name: listing(name, "b3GetTicks"), 2, "policy conflict: b3GetTicks"),
+]
+
+
+def binding_with(name: str, extra: str) -> list:
+    """The arguments that give the check a copy of the binding that also declares `extra`."""
+    binding = WORK / name / "physics"
+    shutil.copytree(REAL_BINDING, binding)
+    (binding / "extra.c3").write_text(f"module darg::physics;\n{extra}\n")
+    return ["--physics", str(binding)]
+
+
+def listing(name: str, listed: str) -> list:
+    """The arguments that give the check the real list with `listed` also admitted."""
+    config = json.loads(CONFIG.read_text())
+    config["physics_allowed"].append({"why": "the test's own", "names": [listed]})
+    path = WORK / name / "config.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config))
+    return ["--config", str(path)]
+
+
+def check(source: str, name: str, arguments=None, extra_files=None):
     sim = WORK / name / "sim"
     sim.mkdir(parents=True)
     (sim / "probe.c3").write_text(source)
+    for file, text in (extra_files or {}).items():
+        (sim / file).write_text(text)
     # The directory the check is given may hold other things, which it must leave be.
     parent = WORK / name / "work"
     parent.mkdir()
     (parent / SENTINEL).write_text("not the check's to remove\n")
-    result = subprocess.run([sys.executable, str(SYMBOLS), str(sim), str(parent)], capture_output=True, text=True)
+    result = subprocess.run([sys.executable, str(SYMBOLS), *(arguments or []), str(sim), str(parent)], capture_output=True, text=True)
     if not (parent / SENTINEL).is_file():
         result.stderr += f"\nthe check removed {SENTINEL} from the directory it was given"
         result.returncode = result.returncode or 1
@@ -66,6 +100,28 @@ def main():
             failures.append(f"{what} was refused without naming {names}: {output.strip()}")
         else:
             print(f"sim-symbols refuses {what}")
+    uses_binding = check(CALLS_BINDING, "binding")
+    if uses_binding.returncode != 0:
+        failures.append(f"a simulation calling a listed Box3D function was refused: {uses_binding.stdout.strip()}{uses_binding.stderr.strip()}")
+    else:
+        print("sim-symbols passes a simulation that calls a listed Box3D function")
+    for index, (what, extra, call, extra_arguments, code, names) in enumerate(BINDING_CASES):
+        name = f"binding{index}"
+        arguments = binding_with(name, extra) + extra_arguments(name)
+        result = check(f"module darg::sim::probe;\nimport darg::physics;\nfn ulong f() => (ulong)physics::{call}();\n", name, arguments)
+        output = result.stdout + result.stderr
+        if result.returncode != code or names not in output:
+            failures.append(f"{what} was not refused (exit {code}) naming {names}: exit {result.returncode}, {output.strip()}")
+        else:
+            print(f"sim-symbols refuses {what}")
+    helper = check(
+        "module darg::sim::probe;\nimport darg::tests::helper;\nfn void f() { helper::call(); }\n",
+        "helper",
+    )
+    if helper.returncode == 0 or "does not compile alone" not in helper.stdout + helper.stderr:
+        failures.append(f"a simulation calling a test module's foreign helper was not refused: {helper.stdout.strip()}{helper.stderr.strip()}")
+    else:
+        print("sim-symbols refuses a simulation that calls a test module's foreign helper")
     for failure in failures:
         print(f"sim-symbols-test: {failure}", file=sys.stderr)
     return 1 if failures else 0

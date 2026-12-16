@@ -7,8 +7,8 @@ shopt -s inherit_errexit
 root=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 source_dir=$root/physics/box3d
 # CMake caches the absolute source directory, so a build directory is never shared between checkouts: DARG_OUT is
-# keyed by the checkout.
-build_dir=$DARG_OUT/box3d
+# keyed by the checkout; the pre-commit hook's copy of it shares that key, so the source directory keys the build too.
+build_dir=$DARG_OUT/box3d/$(printf '%s' "$source_dir" | sha256sum | cut -c1-12)
 mkdir -p "$build_dir" "$DARG_OUT/lib"
 
 # Prints the end of a log and stops.
@@ -48,5 +48,7 @@ archive=$build_dir/src/libbox3d.a
 commands=$build_dir/compile_commands.json
 grep --quiet --fixed-strings -- '-ffp-contract=off' "$commands" || fail "Box3D was not compiled with -ffp-contract=off" "$log"
 if grep --quiet --fixed-strings -- 'BOX3D_DOUBLE_PRECISION' "$commands"; then fail "Box3D was compiled in double precision" "$log"; fi
-cp "$archive" "$DARG_OUT/lib/libbox3d.a"
+# The archive is the same for the same pinned revision; it is renamed into place so a program linking meanwhile never reads half of one.
+cp "$archive" "$DARG_OUT/lib/libbox3d.a.$$"
+mv "$DARG_OUT/lib/libbox3d.a.$$" "$DARG_OUT/lib/libbox3d.a"
 echo "box3d: $DARG_OUT/lib/libbox3d.a"

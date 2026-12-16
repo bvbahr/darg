@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+#MISE description="Check that the world-routes check refuses a raw world and a replaced friction rule outside its few files, and passes the files that may"
+"""A source tree of the files `world-routes` names, with a probe added to each of the places it must refuse; a tree of
+only the permitted files, and one that names the calls in comments, must pass. Sources are written under DARG_OUT,
+never the checkout."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROUTES = Path(__file__).resolve().parent / "world-routes"
+WORK = Path(os.environ["DARG_OUT"]) / "world-routes-test"
+
+# The files the check permits, each holding what it is permitted.
+PERMITTED = {
+    "sim/world.c3": "module darg::sim::world;\nfn WorldId create() => physics::create_world(&def);\n",
+    "physics/calls.c3": 'module darg::physics;\nextern fn WorldId create_world(WorldDef* def) @cname("b3CreateWorld");\n'
+    'extern fn void world_set_friction_callback(WorldId world, FrictionFn callback) @cname("b3World_SetFrictionCallback");\n',
+    "tests/physics_friction_tests.c3": "module darg::tests::physics_friction_tests;\nfn void controls() { physics::create_world(&def); physics::world_set_friction_callback(w, &rule); }\n",
+}
+
+# (what it does, the file it is in, its source, what the refusal must name)
+CASES = [
+    ("a raw world in an ordinary test", "tests/ordinary.c3", "module darg::tests::ordinary;\nfn void f() { WorldId w = physics::create_world(&def); }\n", "create_world"),
+    ("a raw world in the control file of the default-mixing reset (W3.4)", "tests/physics_w3_4_tests.c3", "module darg::tests::w3_4;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
+    ("a raw world in the simulation beside the constructor", "sim/other.c3", "module darg::sim::other;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
+    ("a replaced friction rule in an ordinary test", "tests/ordinary.c3", "module darg::tests::ordinary;\nfn void f() { physics::world_set_friction_callback(w, null); }\n", "world_set_friction_callback"),
+    ("Box3D's world creation through a foreign declaration of a test", "tests/ordinary.c3", 'module darg::tests::ordinary;\nextern fn WorldId mine(WorldDef* def) @cname("b3CreateWorld");\n', "b3CreateWorld"),
+    ("Box3D's rule setter through a foreign declaration of a test", "tests/ordinary.c3", 'module darg::tests::ordinary;\nextern fn void mine(WorldId w, FrictionFn f) @cname("b3World_SetFrictionCallback");\n', "b3World_SetFrictionCallback"),
+    ("a raw world beside a comment that names it", "tests/ordinary.c3", "module darg::tests::ordinary;\n// create_world is for the controls\nfn void f() { physics::create_world(&def); }\n", "ordinary.c3:3"),
+    ("a raw world in a source of another suffix", "tests/ordinary.c3t", "module darg::tests::ordinary;\nfn void f() { physics::create_world(&def); }\n", "create_world"),
+]
+
+COMMENTS = "module darg::tests::ordinary;\n// create_world and world_set_friction_callback are named here\n/* nested /* create_world */ still a comment */\n<* create_world in a doc comment *>\nfn void f() {}\n"
+
+
+def run(files: dict):
+    if WORK.exists():
+        shutil.rmtree(WORK)
+    src = WORK / "src"
+    for relative, source in files.items():
+        (src / relative).parent.mkdir(parents=True, exist_ok=True)
+        (src / relative).write_text(source)
+    return subprocess.run([sys.executable, str(ROUTES), str(src)], capture_output=True, text=True)
+
+
+def main():
+    failures = []
+    clean = run(PERMITTED)
+    if clean.returncode != 0:
+        failures.append(f"the permitted files were refused: {clean.stdout.strip()}")
+    else:
+        print("world-routes passes the constructor, the binding and the controls")
+    commented = run({**PERMITTED, "tests/ordinary.c3": COMMENTS})
+    if commented.returncode != 0:
+        failures.append(f"names in comments were refused: {commented.stdout.strip()}")
+    else:
+        print("world-routes passes names in comments")
+    for what, relative, source, names in CASES:
+        result = run({**PERMITTED, relative: source})
+        if result.returncode != 1 or names not in result.stdout:
+            failures.append(f"{what} was not refused naming {names}: {result.stdout.strip() or result.stderr.strip()}")
+        else:
+            print(f"world-routes refuses {what}")
+    shutil.rmtree(WORK, ignore_errors=True)
+    for failure in failures:
+        print(f"world-routes-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

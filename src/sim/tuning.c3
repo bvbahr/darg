@@ -14,6 +14,11 @@ import darg::sim::frame;
 const usz NAME_CAPACITY = content::KEY_CAPACITY;
 // The fastest fixed step the simulation accepts: past it a frame could not hold a single step.
 const int MAX_STEP_HZ = 1000;
+// The most workers Box3D runs (B3_MAX_WORKERS in its constants.h): it clamps a world's worker count to 1 to this without
+// a sign, so a count beyond it is refused here, and a test shows the bound is Box3D's.
+const int MAX_WORKERS = 32;
+// The largest `int`, which bounds a count the document gives where Box3D sets no limit of its own.
+const long LARGEST_INT = 0x7FFFFFFF;
 // The most sides a tyre's cylinder hull has.
 const int MAX_TYRE_SIDES = 32;
 
@@ -76,12 +81,14 @@ struct Tuning
 {
 	int step_hz;
 	frame::Vec3 gravity;
+	int sub_steps; // Box3D's solver sub-steps in each fixed step
+	int workers; // Box3D's worker threads
 	Vehicle vehicle;
 	Input input;
 	StandIn stand_in;
 }
 
-const String[] KEYS = { "step_hz", "gravity", "vehicle", "input", "stand_in" };
+const String[] KEYS = { "step_hz", "gravity", "sub_steps", "workers", "vehicle", "input", "stand_in" };
 const String[] STAND_IN_KEYS = { "half_extent", "spawn_height", "push", "brake", "rolling_drag" };
 const String[] VEHICLE_KEYS = { "blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below" };
 const String[] STEERING_KEYS = { "hertz", "damping_ratio", "max_torque" };
@@ -112,6 +119,10 @@ fn void? parse(content::Reader* reader, String text, Tuning* tuning)
 	if (step_hz < 1 || step_hz > MAX_STEP_HZ) return reader.refuse("step_hz must be from 1 to %d, got %d", MAX_STEP_HZ, step_hz)~;
 	tuning.step_hz = (int)step_hz;
 	tuning.gravity = reader.vector(root, "", "gravity")!;
+	// Box3D clamps a sub-step count below 1 to 1 and a worker count to its range, so a run would differ from its settings
+	// without a sign.
+	tuning.sub_steps = (int)reader.whole(root, "", "sub_steps", 1, LARGEST_INT)!;
+	tuning.workers = (int)reader.whole(root, "", "workers", 1, MAX_WORKERS)!;
 	parse_vehicle(reader, reader.object(root, "", "vehicle")!, &tuning.vehicle)!;
 	parse_input(reader, reader.object(root, "", "input")!, &tuning.input)!;
 	parse_stand_in(reader, reader.object(root, "", "stand_in")!, &tuning.stand_in)!;
