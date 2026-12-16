@@ -89,7 +89,8 @@ fn follow(c: Camera&, subject: physics::Transform, seconds: f32) {
 
     c.bearing = turned_towards(c.bearing, -c.heading, share);
     let eased_reach = max(lerp(reach, t.distance, share), t.min_distance);
-    c.eye = c.target + c.bearing * eased_reach + frame::UP * lerp(rise, t.height, share); }
+    c.eye = c.target + c.bearing * eased_reach + frame::UP * lerp(rise, t.height, share);
+}
 
 // World to clip space for a screen of the given width over height.
 fn view_projection(c: Camera, aspect: f32) -> float4x4 {
