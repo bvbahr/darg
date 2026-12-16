@@ -20,6 +20,7 @@ import tests.harness;
 import tests.motion;
 import tests.scenario;
 import tests.theory;
+import tests.watch;
 
 let GRAVITY:    f32 = 9.81;
 let ROAD_SPEED: f32 = 100.0 / 3.6;
@@ -51,12 +52,34 @@ fn run() {
     brakes_without_locking_at_60_hz(r, "the reference brakes");
 }
 
+// A stop: every step from the start to the end of the run, and what the driveline's watch made of them.
+struct Stop { watch: watch::Watch, net: f32[watch::COUPLINGS], trace: scenario::Sample[>..] }
+
+// The full pedal held for `REST_BEFORE + motion::REST_HELD` seconds from `ROAD_SPEED` on dry asphalt at `config`'s
+// rate, every step watched including the last, and what the couplings did: they only dissipate, and no step of
+// them gave anything.
+fn watched_stop(r: rig::Rig, config: scenario::Config, name: const u8[:]) -> Stop {
+    var s = scenario::rolling(r, scenario::uniform(config, "asphalt_dry"), ROAD_SPEED);
+    defer scenario::destroy(s);
+    var out = Stop { watch: watch::watch_for(s.config), net: [default<f32>(); watch::COUPLINGS], trace: [scenario::sample(s)] };
+    for _ in ((REST_BEFORE + motion::REST_HELD) / s.config.step + 0.5) as i64 {
+        watch::watched_step(s, out.watch, FULL_PEDAL);
+        out.trace.push(scenario::sample(s));
+    }
+    out.net = watch::nets(s, out.watch);
+    let label = str(name, ", ", (1.0 / s.config.step + 0.5) as i64, " Hz");
+    watch::expect_torques(str("stop, ", label), out.watch);
+    watch::expect_net_energy(str("stop, ", label), out.net);
+    // At 60 Hz × 4 the zero-order-hold estimate of one step is coarser: 0.1 J (the largest is 0.050 J, 900/850).
+    watch::expect_steps_under(str("stop, ", label), out.watch, if s.config.step > 0.01 { 0.1 } else { watch::STEP_ENERGY_BOUND });
+    return out;
+}
+
 // At 60 Hz × 4 a stop is stable and rolls every wheel to rest, but the directional bounds are not applied: Box3D's
 // low-substep contact drift turns the car about 22° from 100 km/h whatever the driveline does (DESIGN G5).
 fn brakes_without_locking_at_60_hz(r: rig::Rig, name: const u8[:]) {
-    var s = scenario::rolling(r, scenario::uniform(scenario::Config {}, "asphalt_dry"), ROAD_SPEED);
-    defer scenario::destroy(s);
-    let whole = scenario::run_held(s, FULL_PEDAL, REST_BEFORE + motion::REST_HELD);
+    let stop = watched_stop(r, scenario::Config {}, name);
+    let whole = stop.trace;
     let rest = motion::rest_time(whole);
     harness::check(str("G5: ", name, " at 60 Hz comes to rest, finite"), rest >= 0.0 && motion::all_finite(whole));
     let trace = if rest >= 0.0 { motion::until(whole, rest) } else { whole[..] };
@@ -73,7 +96,7 @@ struct Gate { rest: f32, path: f32, heading: f32, lateral: f32, locked: bool, sh
 
 // The full pedal from 100 km/h on dry, within G5's bounds, and the figures behind each.
 fn stops_straight(r: rig::Rig, name: const u8[:]) {
-    let g = measured(r);
+    let g = measured(r, name);
     let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
     // Provisional: no engine braking; the centre coupling at its physical limit.
     let stopping = theory::Stopping { mu: dry, front_pedal: 2.0 * r.corners[rig::FRONT_LEFT].brake.pedal,
@@ -91,10 +114,9 @@ fn stops_straight(r: rig::Rig, name: const u8[:]) {
     harness::check(str("G5: the model locks neither axle, ", name), !model.front_locked && !model.rear_locked);
 }
 
-fn measured(r: rig::Rig) -> Gate {
-    var s = scenario::rolling(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), ROAD_SPEED);
-    defer scenario::destroy(s);
-    let whole = scenario::run_held(s, FULL_PEDAL, REST_BEFORE + motion::REST_HELD);
+fn measured(r: rig::Rig, name: const u8[:]) -> Gate {
+    let stop = watched_stop(r, scenario::the_games(), name);
+    let whole = stop.trace;
     let rest = motion::rest_time(whole);
     let trace = if rest >= 0.0 { motion::until(whole, rest) } else { whole[..] };
     let locks = motion::lock_samples(r, trace);

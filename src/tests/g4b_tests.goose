@@ -10,7 +10,6 @@
 namespace g4b_tests;
 
 import car;
-import coupling;
 import math;
 import physics;
 import rig;
@@ -18,6 +17,7 @@ import tests.fixtures;
 import tests.harness;
 import tests.motion;
 import tests.scenario;
+import tests.watch;
 import tuning;
 import vec;
 import wheel;
@@ -57,77 +57,6 @@ fn run() {
         reverses_under_contact(r, hz);
         saturates_and_releases(r, hz);
     }
-}
-
-// --- the three couplings ----------------------------------------------------------------------------------
-
-// The couplings G4b watches: the front axle's lock, the rear axle's, and the centre's.
-let FRONT_LOCK = 0;
-let REAR_LOCK = 1;
-let CENTRE = 2;
-let COUPLINGS = 3;
-let COUPLING_NAMES = ["f", "r", "c"];
-
-// The speed difference across coupling `k` of `c`, rad/s, from the wheels' speeds as they are now: an axle
-// lock's two wheels, the centre's two prop shafts (the wheels' speeds through their gains).
-fn mismatch(c: car::Car, k: i64) -> f32 {
-    let spin = car::spins(c);
-    if k == CENTRE {
-        let link = c.rig.links[0];
-        return abs(car::shaft_speed_of(link.b, spin) - car::shaft_speed_of(link.a, spin));
-    }
-    return abs(spin[car::AXLE_RIGHT[k]] - spin[car::AXLE_LEFT[k]]);
-}
-
-// The energy the twist of coupling `k` holds, J, and the work its last finished step did, J.
-fn twist_energy(c: car::Car, k: i64, dt: f32) -> f32 {
-    if k == CENTRE {
-        return coupling::energy(c.links[0], car::link_inertia(c.rig, c.rig.links[0]), dt);
-    }
-    return coupling::energy(c.locks[k], car::axle_inertia(c.rig, k), dt);
-}
-
-fn work_of(c: car::Car, k: i64) -> f32 {
-    return if k == CENTRE { c.links[0].work } else { c.locks[k].work };
-}
-
-// What a run's couplings did, over every completed step including the last: the largest speed difference and
-// the last, the work the couplings did and the energy their twists hold (together `E_net`, negative while the
-// pair dissipates), and the largest single step's work plus change of stored energy.
-struct Watch {
-    dt:          f32,
-    max_dw:      f32[COUPLINGS],
-    end_dw:      f32[COUPLINGS],
-    work:        f64[COUPLINGS],
-    max_step_e:  f32[COUPLINGS],
-    last_step_e: f32[COUPLINGS],
-}
-
-fn watch_for(config: scenario::Config) -> Watch {
-    return Watch { dt: config.step, max_dw: [default<f32>(); COUPLINGS], end_dw: [default<f32>(); COUPLINGS],
-                   work: [default<f64>(); COUPLINGS], max_step_e: [-1.0e9; COUPLINGS],
-                   last_step_e: [default<f32>(); COUPLINGS] };
-}
-
-// Steps the scenario once under `c` and watches every coupling through it.
-fn watched_step(s: scenario::Scenario&, w: Watch&, c: car::Controls) {
-    var before = [default<f32>(); COUPLINGS];
-    for k in COUPLINGS { before[k] = twist_energy(s.car, k, w.dt); }
-    scenario::step(s, c);
-    for k in COUPLINGS {
-        let dw = mismatch(s.car, k);
-        w.max_dw[k] = max(w.max_dw[k], dw);
-        w.end_dw[k] = dw;
-        let work = work_of(s.car, k);
-        w.work[k] += work;
-        w.last_step_e[k] = work + twist_energy(s.car, k, w.dt) - before[k];
-        w.max_step_e[k] = max(w.max_step_e[k], w.last_step_e[k]);
-    }
-}
-
-// The cumulative estimated work done by coupling `k` plus the energy its twist holds now: its net energy.
-fn e_net(s: scenario::Scenario, w: Watch, k: i64) -> f64 {
-    return w.work[k] + twist_energy(s.car, k, w.dt);
 }
 
 // --- group 0: the angular impulse the driveline delivers and the speeds the limiter holds -----------------
@@ -198,10 +127,12 @@ fn floats_free_of_the_ground(r: rig::Rig, hz: i64) {
     var s = floating(one_gear(without_rolling_resistance(r), 2.9), at_rate(hz));
     defer scenario::destroy(s);
     var delivered = [default<f64>(); rig::CORNERS];
+    var w = watch::watch_for(s.config);
     for _ in (0.5 * hz as f32) as i64 {
-        scenario::step(s, FULL_THROTTLE);
+        watch::watched_step(s, w, FULL_THROTTLE);
         for i in rig::CORNERS { delivered[i] += s.car.delivered.wheels[i] * s.config.step; }
     }
+    watch::expect_torques(str("floating car at ", name), w);
     var held: f32 = 0.0;
     for i in rig::CORNERS { held += abs(wheel_momentum(s.car, i)); }
     harness::measure(str("G4b 0i: the four wheels' angular momentum at ", name, ", N m s"), held);
@@ -227,8 +158,9 @@ fn holds_the_redline_in_the_air(r: rig::Rig, hz: i64, reverse: bool) {
     let limit = r.drive.redline / car::RPM_PER_RADIAN_PER_SECOND / ratio;
     var shaft:   f32 = 0.0;
     var carrier: f32 = 0.0;
+    var w = watch::watch_for(s.config);
     for _ in hz {
-        scenario::step(s, if reverse { REVERSE_THROTTLE } else { FULL_THROTTLE });
+        watch::watched_step(s, w, if reverse { REVERSE_THROTTLE } else { FULL_THROTTLE });
         let spin = car::spins(s.car);
         shaft = max(shaft, abs(car::shaft_speed(s.car)));
         for a in car::AXLES {
@@ -236,6 +168,7 @@ fn holds_the_redline_in_the_air(r: rig::Rig, hz: i64, reverse: bool) {
             carrier = max(carrier, abs(0.5 * (spin[car::AXLE_LEFT[a]] + spin[car::AXLE_RIGHT[a]])) * fd);
         }
     }
+    watch::expect_torques(str("airborne, ", name), w);
     harness::measure(str("G4b 0ii: the redline's speed at the shaft, ", name, ", rad/s"), limit);
     harness::within(str("G4b 0ii: the gearbox's output speed, ", name, ", rad/s"), shaft, 0.98 * limit, limit + 0.5);
     harness::within(str("G4b 0ii: the largest carrier's speed through its final drive, ", name, ", rad/s"), carrier, 0.98 * limit, limit + 0.5);
@@ -253,57 +186,42 @@ fn drives_nothing_with_no_drive(r: rig::Rig, hz: i64) {
     defer scenario::destroy(s);
     var output: f32 = 0.0;
     var finite = true;
+    var w = watch::watch_for(s.config);
     for _ in hz / 2 {
-        scenario::step(s, FULL_THROTTLE);
+        watch::watched_step(s, w, FULL_THROTTLE);
         output = max(output, abs(s.car.delivered.shaft));
         for i in rig::CORNERS { finite = finite && is_finite(s.car.delivered.wheels[i]); }
     }
+    watch::expect_torques(str("no drive at ", hz, " Hz"), w);
     harness::check(str("G4b 0iii: no drive gives no output torque at ", hz, " Hz"), output == 0.0);
     harness::check(str("G4b 0iii: and no NaN anywhere at ", hz, " Hz"), finite && motion::finite(scenario::sample(s)));
 }
 
 // --- runs, and the ground they run on ---------------------------------------------------------------------
 
-// A run: every step's sample, what each wheel's torque delivered (`∑ τ dt`), the largest difference between a
-// driven axle's two wheel torques over the run, the couplings' watch, and how far each coupling's net energy
-// ended (`E_net`).
+// A run: every step's sample, what each wheel's torque delivered (`∑ τ dt`) and the driveline's watch.
 struct Run {
-    impulse:   f32[rig::CORNERS],
-    open_diff: f32,
-    conserved: f32,
-    watch:     Watch,
-    trace:     scenario::Sample[>..],
+    impulse: f32[rig::CORNERS],
+    watch:   watch::Watch,
+    trace:   scenario::Sample[>..],
+}
+
+fn run_of(s: scenario::Scenario) -> Run {
+    return Run { impulse: [default<f32>(); rig::CORNERS], watch: watch::watch_for(s.config), trace: [scenario::sample(s)] };
 }
 
 // Steps `s` for `seconds` under `c`, recording a Run.
 fn run_for(s: scenario::Scenario&, c: car::Controls, seconds: f32) -> Run {
-    var out = Run { impulse: [default<f32>(); rig::CORNERS], open_diff: 0.0, conserved: 0.0, watch: watch_for(s.config), trace: [] };
-    out.trace.push(scenario::sample(s));
+    var out = run_of(s);
     for _ in (seconds / s.config.step + 0.5) as i64 { step_recorded(s, out, c); }
     return out;
 }
 
 // One watched step of `s` under `c`, added to `out`.
 fn step_recorded(s: scenario::Scenario&, out: Run&, c: car::Controls) {
-    watched_step(s, out.watch, c);
+    watch::watched_step(s, out.watch, c);
     out.trace.push(scenario::sample(s));
-    let d = s.car.delivered;
-    for i in rig::CORNERS { out.impulse[i] += d.wheels[i] * s.config.step; }
-    for a in car::AXLES {
-        out.open_diff = max(out.open_diff, abs(d.wheels[car::AXLE_LEFT[a]] - d.wheels[car::AXLE_RIGHT[a]]));
-    }
-    out.conserved = max(out.conserved, abs(shaft_side_torque(s.car) - d.shaft));
-}
-
-// What the wheels' torques add up to at the gearbox: each wheel's torque through its final drive. The couplings
-// pass torque from one shaft to the other and the locks from one wheel to the other, and neither adds any, so it
-// is the gearbox's output on every step, in either differential (N m).
-fn shaft_side_torque(c: car::Car) -> f32 {
-    var sum: f32 = 0.0;
-    for i in rig::CORNERS {
-        if c.rig.corners[i].final_drive > 0.0 { sum += c.delivered.wheels[i] / c.rig.corners[i].final_drive; }
-    }
-    return sum;
+    for i in rig::CORNERS { out.impulse[i] += s.car.delivered.wheels[i] * s.config.step; }
 }
 
 // How high a slab's top stands over the ground's, so a wheel is on a slab or on the ground and never both.
@@ -372,15 +290,14 @@ fn splits_the_grip_left_and_right(r: rig::Rig) {
         defer scenario::destroy(locked);
         let locked_run = run_for(locked, c, seconds);
         harness::check(str("G4b a: finite, open, ", direction), motion::all_finite(open_run.trace));
-        harness::check(str("G4b a: the open differential's torques are equal on every step, ", direction), open_run.open_diff == 0.0);
-        harness::within(str("G4b a: the wheels' torques add up to the gearbox's on every step, open, ", direction, ", N m"), open_run.conserved, 0.0, 0.01);
-        harness::within(str("G4b a: the wheels' torques add up to the gearbox's on every step, locked, ", direction, ", N m"), locked_run.conserved, 0.0, 0.01);
+        watch::expect_torques(str("a, open, ", direction), open_run.watch);
+        watch::expect_torques(str("a, locked, ", direction), locked_run.watch);
         harness::check(str("G4b a: the tyres are on their slabs at 0.5 s, open, ", direction), on_the_slabs(motion::at_time(open_run.trace, 0.5)));
         harness::check(str("G4b a: the tyres are on their slabs at 0.5 s, locked, ", direction), on_the_slabs(motion::at_time(locked_run.trace, 0.5)));
         let h_open = heading_at(open_run, 0.5);
         let h_locked = heading_at(locked_run, 0.5);
-        harness::within(str("G4b a: the locked front axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[FRONT_LOCK], 0.0, 10.0);
-        harness::within(str("G4b a: the locked rear axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[REAR_LOCK], 0.0, 10.0);
+        harness::within(str("G4b a: the locked front axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[watch::FRONT_LOCK], 0.0, 10.0);
+        harness::within(str("G4b a: the locked rear axle's wheels differ at most, ", direction, ", rad/s"), locked_run.watch.max_dw[watch::REAR_LOCK], 0.0, 10.0);
         harness::measure(str("G4b a: heading at 0.5 s, open, ", direction, ", degrees"), h_open);
         harness::measure(str("G4b a: heading at 0.5 s, locked, ", direction, ", degrees"), h_locked);
         harness::within(str("G4b a: open heading at 0.5 s, ", direction, ", degrees"), h_open, -1.5, 1.5);
@@ -412,6 +329,9 @@ fn spin_momentum(s: scenario::Scenario, i: i64) -> f32 {
 //  - Physical invariant, open, no rolling resistance: the front left wheel has nothing to push against, so its
 //    angular momentum is what its torque delivered, `∫ τ dt`, within 0.5 N m s of 836.5 (measured 0.005); with
 //    the tyre's rolling resistance it is dissipative and the delivery exceeds it.
+//  - Physical invariants, at 0.5 s with the tyres still on their slabs: the open differential's heading is within
+//    1.5° of straight (probe +0.70°), the locked one's above the open's, and at least +3.0° (probe +8.75°): the dry
+//    wheel's drive turns the car towards the zero grip.
 //  - Calibration: with the rolling resistance, open, the car's acceleration over 3 to 5 s is under 0.05 m/s²
 //    (−0.0034): the wheel that grips has its half of the torque and the axle's limit.
 fn on_zero_grip_on_one_side(r: rig::Rig) {
@@ -423,7 +343,7 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     let held = spin_momentum(free, rig::FRONT_LEFT);
     harness::measure("G4b b: the front left wheel's momentum, no rolling resistance, N m s", held);
     harness::within("G4b b: its momentum less what its torque delivered, N m s", abs(held - delivered), 0.0, 0.5);
-    harness::check("G4b b: the open differential's torques are equal on every step", run_free.open_diff == 0.0);
+    watch::expect_torques("b, open, no rolling resistance", run_free.watch);
 
     var rolling = split_scenario(r, 0.0, 0.9);
     defer scenario::destroy(rolling);
@@ -435,6 +355,7 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     let a = (motion::speed(motion::at_time(run_rolling.trace, 5.0)) - motion::speed(motion::at_time(run_rolling.trace, 3.0))) / 2.0;
     harness::within("G4b b: acceleration over 3 to 5 s, open, m/s²", a, -100.0, 0.05);
     harness::measure("G4b b: open distance at 5 s, m", motion::at_time(run_rolling.trace, 5.0).at.p.z);
+    watch::expect_torques("b, open, with rolling resistance", run_rolling.watch);
 
     var locked = split_scenario(scenario::with_differential(r, tuning::Differential.Locked), 0.0, 0.9);
     defer scenario::destroy(locked);
@@ -445,6 +366,17 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     harness::measure("G4b b: locked acceleration over 3 to 5 s, m/s²",
                      (motion::speed(there) - motion::speed(motion::at_time(run_locked.trace, 3.0))) / 2.0);
     harness::check("G4b b: finite, locked", motion::all_finite(run_locked.trace));
+    watch::expect_torques("b, locked", run_locked.watch);
+
+    harness::check("G4b b: the tyres are on their slabs at 0.5 s, open", on_the_slabs(motion::at_time(run_rolling.trace, 0.5)));
+    harness::check("G4b b: the tyres are on their slabs at 0.5 s, locked", on_the_slabs(motion::at_time(run_locked.trace, 0.5)));
+    let h_open = heading_at(run_rolling, 0.5);
+    let h_locked = heading_at(run_locked, 0.5);
+    harness::measure("G4b b: heading at 0.5 s, open, degrees", h_open);
+    harness::measure("G4b b: heading at 0.5 s, locked, degrees", h_locked);
+    harness::within("G4b b: open heading at 0.5 s, degrees", h_open, -1.5, 1.5);
+    harness::check("G4b b: the locked heading is above the open's", h_locked > h_open);
+    harness::within("G4b b: locked heading at 0.5 s, degrees", h_locked, 3.0, 100.0);
 }
 
 // --- (c) onto and off split grip ----------------------------------------------------------------------------
@@ -458,8 +390,7 @@ fn leaves_a_split_without_latching(r: rig::Rig) {
     var s = scenario::at_rest(r, scenario::uniform(scenario::the_games(), "asphalt_dry"));
     defer scenario::destroy(s);
     let dry = r.corners[rig::FRONT_LEFT].tyre.friction;
-    var out = Run { impulse: [default<f32>(); rig::CORNERS], open_diff: 0.0, conserved: 0.0, watch: watch_for(s.config), trace: [] };
-    out.trace.push(scenario::sample(s));
+    var out = run_of(s);
     let steps = (4.0 / s.config.step + 0.5) as i64;
     for k in steps {
         if k == (1.0 / s.config.step + 0.5) as i64 { set_left_tyres(s.car, dry * 0.12 / 0.9); }
@@ -467,7 +398,7 @@ fn leaves_a_split_without_latching(r: rig::Rig) {
         step_recorded(s, out, FULL_THROTTLE);
     }
     harness::check("G4b c: finite through both transitions", motion::all_finite(out.trace));
-    harness::check("G4b c: the open differential's torques are equal on every step", out.open_diff == 0.0);
+    watch::expect_torques("c, open", out.watch);
     let entering = motion::speed(motion::at_time(out.trace, 1.0)) * 3.6;
     let leaving = motion::speed(motion::at_time(out.trace, 2.5)) * 3.6;
     let end = motion::speed(motion::at_time(out.trace, 4.0)) * 3.6;
@@ -475,8 +406,8 @@ fn leaves_a_split_without_latching(r: rig::Rig) {
     harness::measure("G4b c: speed leaving the split, km/h", leaving);
     harness::measure("G4b c: speed at the end, km/h", end);
     harness::check("G4b c: the speed climbs again after the split", end > leaving && leaving > entering);
-    harness::within("G4b c: the front axle's wheel speeds differ at the end by, rad/s", out.watch.end_dw[FRONT_LOCK], 0.0, 1.0);
-    harness::within("G4b c: the rear axle's wheel speeds differ at the end by, rad/s", out.watch.end_dw[REAR_LOCK], 0.0, 1.0);
+    harness::within("G4b c: the front axle's wheel speeds differ at the end by, rad/s", out.watch.end_dw[watch::FRONT_LOCK], 0.0, 1.0);
+    harness::within("G4b c: the rear axle's wheel speeds differ at the end by, rad/s", out.watch.end_dw[watch::REAR_LOCK], 0.0, 1.0);
 }
 
 // Gives the left wheels' tyres `friction`: a split of grip under a car on a uniform ground, which the ground's
@@ -499,6 +430,7 @@ struct Corner {
     inner:  f32[2],
     outer:  f32[2],
     apart:  f32[2],
+    watch:  watch::Watch,
 }
 
 fn corner_of(r: rig::Rig, config: scenario::Config) -> Corner {
@@ -506,10 +438,17 @@ fn corner_of(r: rig::Rig, config: scenario::Config) -> Corner {
     defer scenario::destroy(s);
     let l = rig::wheelbase(r);
     let steer = (l / CORNER_RADIUS) / tan(r.steering.centre_lock);
-    let trace = scenario::run_holding_speed(s, CORNER_SPEED, steer, 5.0);
+    // `scenario::run_holding_speed`, watched.
+    var w = watch::watch_for(config);
+    var trace: scenario::Sample[>..] = [scenario::sample(s)];
+    for _ in (5.0 / s.config.step + 0.5) as i64 {
+        watch::watched_step(s, w, car::Controls { throttle: scenario::held_throttle(CORNER_SPEED, scenario::planar_speed(s)),
+                                                  brake: 0.0, handbrake: 0.0, steer: steer });
+        trace.push(scenario::sample(s));
+    }
     harness::check("G4b f: finite, speed held within 2 % over the last second",
                    motion::all_finite(trace) && motion::speed_error(trace, CORNER_SPEED, 4.0, 5.0) <= motion::HELD_SPEED_TOLERANCE);
-    var out = Corner { radius: 0.0, under: 0.0, inner: [default<f32>(); 2], outer: [default<f32>(); 2], apart: [default<f32>(); 2] };
+    var out = Corner { radius: 0.0, under: 0.0, inner: [default<f32>(); 2], outer: [default<f32>(); 2], apart: [default<f32>(); 2], watch: w };
     var n: f32 = 0.0;
     for sample in trace {
         guard sample.time >= 4.0 else { continue; }
@@ -537,6 +476,8 @@ fn corner_of(r: rig::Rig, config: scenario::Config) -> Corner {
 fn corners_on_a_circle(r: rig::Rig) {
     let open = corner_of(r, scenario::uniform(scenario::the_games(), "asphalt_dry"));
     let locked = corner_of(scenario::with_differential(r, tuning::Differential.Locked), scenario::uniform(scenario::the_games(), "asphalt_dry"));
+    watch::expect_torques("f, open", open.watch);
+    watch::expect_torques("f, locked", locked.watch);
     harness::within("G4b f: open radius, m", open.radius, 28.5, 31.5);
     harness::within("G4b f: open understeer angle, degrees", open.under, -100.0, 0.2);
     for a in car::AXLES {
@@ -568,39 +509,40 @@ fn in_the_window(sample: scenario::Sample) -> bool {
 // What a front and rear split run measured over the steps inside the window, all four wheels kept there before
 // and after each step: the speed at its end, the rear axle's share of the whole drive over the first
 // contiguous steps its wheels were loaded (measured normal force of both over 100 N), the largest and last speed
-// difference across the centre coupling, and the couplings' net energy and largest single step.
+// difference across the centre coupling, and the couplings' net energy and largest single step. A step that
+// leaves the window is not counted in anything: the watch is what it was before that step, and the net energies
+// are taken after each accepted step (the car's own twists have moved on by the rejected one, and are not read).
+// `unloaded` is whether the rear wheels' load fell away within the window.
 struct Window {
-    steps:     i64,
-    loaded:    i64,
-    open_diff: f32,
-    speed:     f32,
-    rear:      f32,
-    max_dw:    f32,
-    end_dw:    f32,
-    e_net:     f32[COUPLINGS],
-    max_step:  f32[COUPLINGS],
-    ended_at:  f32,
+    steps:    i64,
+    loaded:   i64,
+    unloaded: bool,
+    speed:    f32,
+    rear:     f32,
+    e_net:    f32[watch::COUPLINGS],
+    ended_at: f32,
+    watch:    watch::Watch,
 }
 
 // Runs `s` under `c` for up to `seconds`, stopping at the first step that leaves the window.
 fn window_run(s: scenario::Scenario&, c: car::Controls, seconds: f32) -> Window {
-    var w = watch_for(s.config);
-    var out = Window { steps: 0, loaded: 0, open_diff: 0.0, speed: 0.0, rear: 0.0, max_dw: 0.0, end_dw: 0.0,
-                       e_net: [default<f32>(); COUPLINGS], max_step: [-1.0e9; COUPLINGS], ended_at: 0.0 };
+    var w = watch::watch_for(s.config);
+    var out = Window { steps: 0, loaded: 0, unloaded: false, speed: 0.0, rear: 0.0,
+                       e_net: [default<f32>(); watch::COUPLINGS], ended_at: 0.0, watch: w };
     var rear_torque: f32 = 0.0;
     var all_torque:  f32 = 0.0;
     var loaded = true;
     for _ in (seconds / s.config.step + 0.5) as i64 {
         guard in_the_window(scenario::sample(s)) else { break; }
         let kept = w;
-        watched_step(s, w, c);
+        watch::watched_step(s, w, c);
         let sample = scenario::sample(s);
         guard in_the_window(sample) else { w = kept; break; }
         out.steps++;
         out.speed = motion::speed(sample);
         out.ended_at = scenario::time(s);
+        for k in watch::COUPLINGS { out.e_net[k] = watch::e_net(s, w, k) as f32; }
         let d = s.car.delivered;
-        for a in car::AXLES { out.open_diff = max(out.open_diff, abs(d.wheels[car::AXLE_LEFT[a]] - d.wheels[car::AXLE_RIGHT[a]])); }
         loaded = loaded && sample.wheels[rig::REAR_LEFT].normal_force + sample.wheels[rig::REAR_RIGHT].normal_force > 100.0;
         if loaded {
             out.loaded++;
@@ -608,13 +550,9 @@ fn window_run(s: scenario::Scenario&, c: car::Controls, seconds: f32) -> Window 
             all_torque += d.wheels[rig::REAR_LEFT] + d.wheels[rig::REAR_RIGHT] + d.wheels[rig::FRONT_LEFT] + d.wheels[rig::FRONT_RIGHT];
         }
     }
+    out.unloaded = !loaded;
     out.rear = if all_torque > 0.0 { rear_torque / all_torque } else { 0.0 };
-    out.max_dw = w.max_dw[CENTRE];
-    out.end_dw = w.end_dw[CENTRE];
-    for k in COUPLINGS {
-        out.e_net[k] = e_net(s, w, k) as f32;
-        out.max_step[k] = w.max_step_e[k];
-    }
+    out.watch = w;
     return out;
 }
 
@@ -648,19 +586,19 @@ fn splits_the_grip_front_and_rear(r: rig::Rig, hz: i64) {
         let w = window_run(s, FULL_THROTTLE, 1.5);
         let label = str("front ", front, ", ", hz, " Hz");
         harness::check(str("G4b d: the window holds steps with the rear axle loaded, ", label), w.loaded > 0);
-        harness::check(str("G4b d: the open differentials' torques are equal on every step, ", label), w.open_diff == 0.0);
-        harness::within(str("G4b d: the rear axle's share of the torque while loaded, ", label), w.rear, 0.7, 1.0);
-        harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), w.max_dw, 0.0, reach);
-        harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), w.end_dw, 0.0, 2.0);
-        harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[CENTRE], -1.0e6, 0.01);
-        harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.max_step[CENTRE], -1.0e6, 0.01);
+        watch::expect_torques(str("d, ", label), w.watch);
+        harness::check(str("G4b d: the rear axle's share of the torque while loaded is over 70 %, ", label), w.rear > 0.7);
+        harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), w.watch.max_dw[watch::CENTRE], 0.0, reach);
+        harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), w.watch.end_dw[watch::CENTRE], 0.0, 2.0);
+        harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[watch::CENTRE], -1.0e6, 0.01);
+        harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.watch.max_step_e[watch::CENTRE], -1.0e6, 0.01);
         harness::measure(str("G4b d: speed at the window's end, km/h, ", label), w.speed * 3.6);
 
         var cut = front_rear_scenario(scenario::uncoupled(r), at_rate(hz), front);
         defer scenario::destroy(cut);
         let m = window_run(cut, FULL_THROTTLE, 1.5);
         harness::check(str("G4b d: bypassing the coupling fails the speed difference and the torque share, ", label),
-                       m.max_dw > reach && m.rear < 0.7);
+                       m.watch.max_dw[watch::CENTRE] > reach && m.rear < 0.7);
     }
 }
 
@@ -685,18 +623,21 @@ fn overhangs(r: rig::Rig, hz: i64) {
     let w = window_run(s, FULL_THROTTLE, 0.4);
     let label = str("overhang, ", hz, " Hz");
     harness::check(str("G4b d: the window holds steps with the rear axle loaded, ", label), w.loaded > 0);
-    harness::within(str("G4b d: the rear axle's share of the torque while loaded, ", label), w.rear, 0.7, 1.0);
-    harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), w.max_dw, 0.0, reach);
-    harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), w.end_dw, 0.0, if hz == 240 { 2.5 } else { 15.0 });
-    harness::check(str("G4b d: it ends under half its peak, ", label), w.end_dw <= 0.5 * w.max_dw);
-    harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[CENTRE], -1.0e6, 0.01);
-    harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.max_step[CENTRE], -1.0e6, 0.01);
+    harness::check(str("G4b d: the run lasts the whole 0.4 s, ", label), w.steps == (0.4 / s.config.step + 0.5) as i64);
+    harness::check(str("G4b d: the rear axle's load falls away in it, ", label), w.unloaded);
+    watch::expect_torques(str("d, ", label), w.watch);
+    harness::check(str("G4b d: the rear axle's share of the torque while loaded is over 70 %, ", label), w.rear > 0.7);
+    harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), w.watch.max_dw[watch::CENTRE], 0.0, reach);
+    harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), w.watch.end_dw[watch::CENTRE], 0.0, if hz == 240 { 2.5 } else { 15.0 });
+    harness::check(str("G4b d: it ends under half its peak, ", label), w.watch.end_dw[watch::CENTRE] <= 0.5 * w.watch.max_dw[watch::CENTRE]);
+    harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[watch::CENTRE], -1.0e6, 0.01);
+    harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.watch.max_step_e[watch::CENTRE], -1.0e6, 0.01);
 
     var cut = overhang_scenario(scenario::uncoupled(r), at_rate(hz));
     defer scenario::destroy(cut);
     let m = window_run(cut, FULL_THROTTLE, 0.4);
     harness::check(str("G4b d: bypassing the coupling fails the speed difference and the torque share, ", label),
-                   m.max_dw > reach && m.rear < 0.7);
+                   m.watch.max_dw[watch::CENTRE] > reach && m.rear < 0.7);
 }
 
 // --- (e) lock and coupling stress ----------------------------------------------------------------------------
@@ -712,13 +653,13 @@ root struct Series {
 }
 
 // One watched step of `s` under `c`, recorded in `series`; the first is the state before.
-fn series_step(s: scenario::Scenario&, w: Watch&, series: Series&, c: car::Controls) {
-    watched_step(s, w, c);
+fn series_step(s: scenario::Scenario&, w: watch::Watch&, series: Series&, c: car::Controls) {
+    watch::watched_step(s, w, c);
     series.time.push(scenario::time(s));
-    for k in COUPLINGS {
-        series.dw.push(mismatch(s.car, k));
+    for k in watch::COUPLINGS {
+        series.dw.push(watch::mismatch(s.car, k));
         series.step.push(w.last_step_e[k]);
-        series.net.push(e_net(s, w, k) as f32);
+        series.net.push(watch::e_net(s, w, k) as f32);
     }
 }
 
@@ -728,7 +669,7 @@ fn dw_between(series: Series&, k: i64, from: f32, to: f32) -> float2 {
     var out = float2 { 0.0, 0.0 };
     for i in series.time.len {
         guard series.time[i] >= from - 1.0e-4 && series.time[i] <= to + 1.0e-4 else { continue; }
-        out = float2 { max(out.x, series.dw[i * COUPLINGS + k]), series.dw[i * COUPLINGS + k] };
+        out = float2 { max(out.x, series.dw[i * watch::COUPLINGS + k]), series.dw[i * watch::COUPLINGS + k] };
     }
     return out;
 }
@@ -740,13 +681,12 @@ fn dw_max(series: Series&, k: i64) -> f32 {
 
 // The net energy of coupling `k` at the end of the series, J.
 fn net_end(series: Series&, k: i64) -> f32 {
-    return series.net[series.net.len - COUPLINGS + k];
+    return series.net[series.net.len - watch::COUPLINGS + k];
 }
 
-// How many steps held coupling `k` at its torque limit... as the speed difference's: counted for the saturation
-// run from the steps' torque: a lock saturates where its torque is at the limit.
+// Whether lock `k` is at its torque limit on the last step.
 fn saturated(c: car::Car, k: i64) -> bool {
-    guard k != CENTRE else { return false; }
+    guard k != watch::CENTRE else { return false; }
     return abs(c.delivered.locks[k]) >= c.rig.driveline.axle_lock_max_torque * 0.999;
 }
 
@@ -755,39 +695,30 @@ fn locked_rig(r: rig::Rig) -> rig::Rig {
     return scenario::with_differential(r, tuning::Differential.Locked);
 }
 
-// The bounds of one stress scenario at one rate: the most any coupling's speed difference may reach, per lock and
-// for the centre, and the cumulative and single-step work bounds.
-struct Reach { lock: f32, centre: f32 }
+// The bounds of one stress scenario at one rate: the most each coupling's speed difference may reach, in the order
+// of the watch's couplings (front lock, rear lock, centre).
+struct Reach { front: f32, rear: f32, centre: f32 }
 
 fn expect_envelope(name: const u8[:], series: Series&, reach: Reach) {
-    harness::within(str("G4b e: ", name, ": front lock's largest speed difference, rad/s"), dw_max(series, FRONT_LOCK), 0.0, reach.lock);
-    harness::within(str("G4b e: ", name, ": rear lock's largest speed difference, rad/s"), dw_max(series, REAR_LOCK), 0.0, reach.lock);
-    harness::within(str("G4b e: ", name, ": centre coupling's largest speed difference, rad/s"), dw_max(series, CENTRE), 0.0, reach.centre);
-    for k in COUPLINGS {
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s net energy, J"), net_end(series, k), -1.0e6, 0.01);
-    }
-}
-
-fn expect_steps_under(name: const u8[:], series: Series&, bound: f32) {
-    for k in COUPLINGS {
-        var worst: f32 = -1.0e9;
-        for i in series.time.len { worst = max(worst, series.step[i * COUPLINGS + k]); }
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s largest single step's estimated work, J"), worst, -1.0e9, bound);
+    let bounds = [reach.front, reach.rear, reach.centre];
+    for k in watch::COUPLINGS {
+        harness::within(str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s largest speed difference, rad/s"), dw_max(series, k), 0.0, bounds[k]);
+        harness::within(str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s net energy, J"), net_end(series, k), -1.0e6, watch::NET_ENERGY_BOUND);
     }
 }
 
 // (i) A car rolling at 60 km/h on ice (0.12) left and dry (0.9) right, the differentials locked, under the full
 // pedal for 2 s: the couplings stay engaged under the brakes (mechanical engagement: each coupling passed torque
 // on the way, none cleared), and their speed differences and energy stay inside the envelopes (240 Hz: each under
-// 4 rad/s, probe 2.02, 1.88, 1.16; 60 Hz: the locks under 12, the centre under 15, probe 8.83, 6.84, 6.95). The probe
-// braked with engine braking in a held gear, which the car does not have until step 5, and which takes the centre's
-// difference down: without it the centre reaches 3.94 and 12.59 rad/s, the 60 Hz bound for it is 15 until step 5
-// reruns G4b with the gearbox.
+// 4 rad/s; 60 Hz: the locks under 12, the centre under 15). Probe: 240 Hz 2.02, 1.88, 1.16; 60 Hz 8.83, 6.84, 6.95,
+// braked with engine braking in a held gear. The car has none until step 5; whether that is what takes the centre's
+// difference down is the hypothesis, not established. Without it the centre reaches 3.94 (240 Hz) and 12.59 (60 Hz)
+// rad/s, so the 60 Hz bound of 15 for it is provisional and step 5, which reruns G4b with the gearbox, restores 12.
 fn brakes_on_split_grip(r: rig::Rig, hz: i64) {
     var s = scenario::rolling(locked_rig(r), slabs_only_at(hz), 60.0 / 3.6);
     defer scenario::destroy(s);
     let _ = add_split(s, 0.12, 0.9, -200.0, 200.0);
-    var w = watch_for(s.config);
+    var w = watch::watch_for(s.config);
     var series = Series {};
     var engaged = true;
     for _ in (2.0 / s.config.step + 0.5) as i64 {
@@ -797,8 +728,10 @@ fn brakes_on_split_grip(r: rig::Rig, hz: i64) {
     let name = str("split-grip braking, ", hz, " Hz");
     harness::check(str("G4b e: ", name, ": every coupling stays engaged under the pedal"), engaged);
     harness::check(str("G4b e: ", name, ": finite"), motion::finite(scenario::sample(s)));
-    expect_envelope(name, series, Reach { lock: if hz == 240 { 4.0 } else { 12.0 }, centre: if hz == 240 { 4.0 } else { 15.0 } });
-    expect_steps_under(name, series, 0.01);
+    watch::expect_torques(name, w);
+    if hz == 240 { expect_envelope(name, series, Reach { front: 4.0, rear: 4.0, centre: 4.0 }); }
+    else { expect_envelope(name, series, Reach { front: 12.0, rear: 12.0, centre: 15.0 }); }
+    watch::expect_steps_under(name, w, 0.01);
 }
 
 fn slabs_only_at(hz: i64) -> scenario::Config {
@@ -812,14 +745,17 @@ fn slabs_only_at(hz: i64) -> scenario::Config {
 // differentials locked, and land on its far lip. Both left wheels become airborne inside the pit's extent, for
 // at least 5 sampled steps each (240 Hz: probe 35 and 35; 60 Hz: 8 and 9) and the car lands past it and recovers.
 //  - Numerical envelopes: the largest speed difference of the front lock, the rear lock and the centre coupling
-//    (240 Hz: 10, 10 and 18 rad/s, probe 5.10, 7.70, 13.21; 60 Hz: 30, 30 and 45, probe 11.80, 22.29, 38.11), and over
-//    the inclusive settling window from 2.0 to 2.5 s the largest and the last of each under 0.5 rad/s.
-//  - The estimated work of a single step: at most 0.05 J on every step outside the impact response of the far lip,
-//    and 1 J (240 Hz) or 6 J (60 Hz) inside it. That window is 35 ms and at least two steps long and is started, and
-//    extended per contact, by a left wheel whose hub is from 6.0 to 8.5 m along that lands (it was airborne and is
-//    grounded) or presses over 15 kN: the +0.77 J (240 Hz) and +4.95 J (60 Hz) steps are the zero-order-hold's
-//    estimate of the work of an impact that reverses a wheel's vertical speed inside one step, which is not a
-//    coupling that gives energy. No step of the settling window is in it.
+//    (240 Hz: 16, 10 and 30 rad/s, probe 5.10, 7.70, 13.21; 60 Hz: 30, 30 and 45, probe 11.80, 22.29, 38.11), and over
+//    the inclusive settling window from 2.0 to 2.5 s the largest and the last of each under 0.5 rad/s, both left
+//    wheels grounded on every step of it.
+//  - The estimated work of a single step, in three classes. Inside the impact response of the far lip: at most 1 J
+//    (240 Hz) or 6 J (60 Hz). That window is 35 ms and at least two steps long and is started, and extended per
+//    step, by a left wheel whose hub is from 6.0 to 8.5 m along that lands (it was airborne and is grounded) or
+//    presses over 15 kN; the +0.77 J (240 Hz) and +4.95 J (60 Hz) steps are the zero-order-hold's estimate of the
+//    work of an impact that reverses a wheel's vertical speed inside one step, which is not a coupling that gives
+//    energy. No step of the settling window is in it. Where the front left hub leaves the near edge (from 4.0 to
+//    4.5 m): the one evidenced event, the centre coupling at 60 Hz, at most 0.05 J (gate 0.043 J); every other
+//    coupling and rate keeps the ordinary bound. Everywhere else: at most 0.01 J, as in every other scenario.
 fn crosses_a_pit(r: rig::Rig, hz: i64) {
     var c = scenario::uniform(at_rate(hz), "asphalt_dry");
     c.ground_length = scenario::GROUND_BEHIND + 4.0;
@@ -827,35 +763,43 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
     defer scenario::destroy(s);
     let _ = scenario::add_slab(s, float3 { -200.0, -1.0, 254.0 }, float3 { 200.0, 1.0, 250.0 }, 0.9, physics::quat_identity);
     let _ = scenario::add_slab(s, float3 { 200.0, -1.0, 256.25 }, float3 { 200.0, 1.0, 249.75 }, 0.9, physics::quat_identity);
-    var w = watch_for(s.config);
+    var w = watch::watch_for(s.config);
     var series = Series {};
     var airborne = [0, 0];
     var previous = scenario::sample(s);
     var impact_until: f32 = -1.0;
     var impact_steps = 0;
     var settle_impacts = 0;
-    var worst_outside = [-1.0e9; COUPLINGS];
-    var worst_inside = [-1.0e9; COUPLINGS];
+    var settle_airborne = 0;
+    var worst_ordinary = [-1.0e9; watch::COUPLINGS];
+    var worst_edge = [-1.0e9; watch::COUPLINGS];
+    var worst_inside = [-1.0e9; watch::COUPLINGS];
     let hold = max(0.035, 2.0 * s.config.step);
     let left = [rig::FRONT_LEFT, rig::REAR_LEFT];
     for _ in (2.5 / s.config.step + 0.5) as i64 {
         series_step(s, w, series, car::COASTING);
         let sample = scenario::sample(s);
         let time = scenario::time(s);
+        let settling = time >= 2.0 - 1.0e-4 && time <= 2.5 + 1.0e-4;
         for j in 2 {
             let hub = sample.wheels[left[j]].hub.z;
             if hub >= 4.0 && hub <= 6.5 && !sample.wheels[left[j]].grounded { airborne[j]++; }
+            if settling && !sample.wheels[left[j]].grounded { settle_airborne++; }
             let landed = !previous.wheels[left[j]].grounded && sample.wheels[left[j]].grounded;
             if hub >= 6.0 && hub <= 8.5 && (landed || sample.wheels[left[j]].normal_force > 15000.0) {
                 impact_until = max(impact_until, time + hold);
-                impact_steps++;
-                if time >= 2.0 { settle_impacts++; }
             }
         }
         let inside = time <= impact_until + 1.0e-4;
-        for k in COUPLINGS {
+        if inside { impact_steps++; }
+        if inside && settling { settle_impacts++; }
+        let edge_z = sample.wheels[rig::FRONT_LEFT].hub.z;
+        let at_edge = edge_z >= 4.0 && edge_z <= 4.5;
+        for k in watch::COUPLINGS {
             let e = w.last_step_e[k];
-            if inside { worst_inside[k] = max(worst_inside[k], e); } else { worst_outside[k] = max(worst_outside[k], e); }
+            if inside { worst_inside[k] = max(worst_inside[k], e); }
+            else if at_edge { worst_edge[k] = max(worst_edge[k], e); }
+            else { worst_ordinary[k] = max(worst_ordinary[k], e); }
         }
         previous = sample;
     }
@@ -866,17 +810,21 @@ fn crosses_a_pit(r: rig::Rig, hz: i64) {
     harness::within(str("G4b e: ", name, ": the front left wheel's airborne steps inside the pit's extent"), airborne[0], 5, 100000);
     harness::within(str("G4b e: ", name, ": the rear left wheel's airborne steps inside the pit's extent"), airborne[1], 5, 100000);
     harness::check(str("G4b e: ", name, ": the car is past the pit at the end"), last.at.p.z > 8.5);
-    let lock_reach:   f32 = if hz == 240 { 16.0 } else { 30.0 };
-    let centre_reach: f32 = if hz == 240 { 30.0 } else { 45.0 };
-    expect_envelope(str(name), series, Reach { lock: lock_reach, centre: centre_reach });
-    for k in COUPLINGS {
+    harness::check(str("G4b e: ", name, ": both left wheels are grounded on every step from 2.0 to 2.5 s"), settle_airborne == 0);
+    watch::expect_torques(name, w);
+    if hz == 240 { expect_envelope(name, series, Reach { front: 16.0, rear: 10.0, centre: 30.0 }); }
+    else { expect_envelope(name, series, Reach { front: 30.0, rear: 30.0, centre: 45.0 }); }
+    for k in watch::COUPLINGS {
+        let label = str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s ");
         let settle = dw_between(series, k, 2.0, 2.5);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s largest speed difference from 2.0 to 2.5 s, rad/s"), settle.x, 0.0, 0.5);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s last speed difference, rad/s"), settle.y, 0.0, 0.5);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s largest step outside the impact response, J"), worst_outside[k], -1.0e9, 0.05);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s largest step inside the impact response, J"), worst_inside[k], -1.0e9, if hz == 240 { 1.0 } else { 6.0 });
+        harness::within(str(label, "largest speed difference from 2.0 to 2.5 s, rad/s"), settle.x, 0.0, 0.5);
+        harness::within(str(label, "last speed difference, rad/s"), settle.y, 0.0, 0.5);
+        harness::within(str(label, "largest ordinary step, J"), worst_ordinary[k], -1.0e9, watch::STEP_ENERGY_BOUND);
+        let edge_bound = if hz == 60 && k == watch::CENTRE { 0.05 } else { watch::STEP_ENERGY_BOUND };
+        harness::within(str(label, "largest step leaving the near edge, J"), worst_edge[k], -1.0e9, edge_bound);
+        harness::within(str(label, "largest step inside the impact response, J"), worst_inside[k], -1.0e9, if hz == 240 { 1.0 } else { 6.0 });
     }
-    harness::measure(str("G4b e: ", name, ": steps in contact with the lip's impact"), impact_steps);
+    harness::measure(str("G4b e: ", name, ": steps in the impact window"), impact_steps);
     harness::check(str("G4b e: ", name, ": the impact window admits no step from 2.0 to 2.5 s"), settle_impacts == 0);
 }
 
@@ -897,7 +845,7 @@ fn reverses_under_contact(r: rig::Rig, hz: i64) {
     defer scenario::destroy(s);
     let dry = r.corners[rig::FRONT_LEFT].tyre.friction;
     set_tyres(s.car, LEFT_TYRES, dry * 0.12 / 0.9);
-    var w = watch_for(s.config);
+    var w = watch::watch_for(s.config);
     var series = Series {};
     let steps = (1.0 / s.config.step + 0.5) as i64;
     for _ in steps { series_step(s, w, series, FULL_THROTTLE); }
@@ -906,8 +854,10 @@ fn reverses_under_contact(r: rig::Rig, hz: i64) {
     for _ in steps { series_step(s, w, series, FULL_BRAKE); }
     let name = str("grip swap and full pedal, ", hz, " Hz");
     harness::check(str("G4b e: ", name, ": finite"), motion::finite(scenario::sample(s)));
-    expect_envelope(name, series, Reach { lock: if hz == 240 { 8.0 } else { 35.0 }, centre: if hz == 240 { 5.0 } else { 15.0 } });
-    expect_steps_under(name, series, 0.01);
+    watch::expect_torques(name, w);
+    if hz == 240 { expect_envelope(name, series, Reach { front: 8.0, rear: 8.0, centre: 5.0 }); }
+    else { expect_envelope(name, series, Reach { front: 35.0, rear: 35.0, centre: 15.0 }); }
+    watch::expect_steps_under(name, w, 0.01);
 }
 
 // (iv) Torque saturation and its release, at both rates: the locks may hold only 300 N m (the centre coupling's
@@ -923,7 +873,7 @@ fn saturates_and_releases(r: rig::Rig, hz: i64) {
     defer scenario::destroy(s);
     let dry = r.corners[rig::FRONT_LEFT].tyre.friction;
     set_tyres(s.car, LEFT_TYRES, 0.0);
-    var w = watch_for(s.config);
+    var w = watch::watch_for(s.config);
     var series = Series {};
     let steps = (1.5 / s.config.step + 0.5) as i64;
     var pinned = [0, 0];
@@ -932,7 +882,7 @@ fn saturates_and_releases(r: rig::Rig, hz: i64) {
         series_step(s, w, series, FULL_THROTTLE);
         for a in car::AXLES {
             if saturated(s.car, a) { pinned[a]++; }
-            capped[a] = max(capped[a], mismatch(s.car, a));
+            capped[a] = max(capped[a], watch::mismatch(s.car, a));
         }
     }
     let release = scenario::time(s);
@@ -941,16 +891,17 @@ fn saturates_and_releases(r: rig::Rig, hz: i64) {
     let name = str("saturation and release, ", hz, " Hz");
     harness::check(str("G4b e: ", name, ": finite"), motion::finite(scenario::sample(s)));
     for a in car::AXLES {
-        harness::within(str("G4b e: ", name, ": the ", COUPLING_NAMES[a], " lock is at its limit for most of the first 1.5 s, steps of ", steps),
+        harness::within(str("G4b e: ", name, ": the ", watch::COUPLING_NAMES[a], " lock is at its limit for most of the first 1.5 s, steps of ", steps),
                         pinned[a], 0.8 * steps as f32, steps);
-        harness::measure(str("G4b e: ", name, ": the ", COUPLING_NAMES[a], " lock's speed difference at the cap, rad/s"), capped[a]);
+        harness::measure(str("G4b e: ", name, ": the ", watch::COUPLING_NAMES[a], " lock's speed difference at the cap, rad/s"), capped[a]);
     }
     let reach: f32 = if hz == 240 { 0.5 } else { 1.0 };
-    for k in COUPLINGS {
+    for k in watch::COUPLINGS {
         let after = dw_between(series, k, release + 0.5, release + 1.5);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s largest speed difference from 0.5 to 1.5 s after release, rad/s"), after.x, 0.0, reach);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s last speed difference, rad/s"), after.y, 0.0, reach);
-        harness::within(str("G4b e: ", name, ": coupling ", COUPLING_NAMES[k], "'s net energy, J"), net_end(series, k), -1.0e6, 0.01);
+        harness::within(str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s largest speed difference from 0.5 to 1.5 s after release, rad/s"), after.x, 0.0, reach);
+        harness::within(str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s last speed difference, rad/s"), after.y, 0.0, reach);
+        harness::within(str("G4b e: ", name, ": coupling ", watch::COUPLING_NAMES[k], "'s net energy, J"), net_end(series, k), -1.0e6, watch::NET_ENERGY_BOUND);
     }
-    expect_steps_under(name, series, 0.01);
+    watch::expect_torques(name, w);
+    watch::expect_steps_under(name, w, 0.01);
 }
