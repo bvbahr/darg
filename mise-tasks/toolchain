@@ -13,7 +13,16 @@ if [[ $(git -C toolchain/goose rev-parse HEAD 2>/dev/null || true) != "$GOOSE_RE
     exit 1
 fi
 
+# The source copy appears whole or not at all, so a build never starts from a half-written one.
+if [[ ! -d $GOOSE_SOURCE ]]; then
+    mkdir -p "$(dirname "$GOOSE_SOURCE")"
+    partial=$(mktemp -d "$GOOSE_SOURCE.XXXXXX")
+    git -C toolchain/goose archive "$GOOSE_REV" | tar -x -C "$partial"
+    mv "$partial" "$GOOSE_SOURCE"
+fi
+
 # No GOOSE_BUILTIN_LIBS: the packages come from the pins in the entry files' import lines, never from
-# whatever src/blessed.txt names (a tag there can move).
-cmake -S toolchain/goose -B "$GOOSE_BUILD" -DCMAKE_BUILD_TYPE=Release > /dev/null
+# whatever src/blessed.txt names (a tag there can move). The copy has no git history to describe, so the
+# compiler's version is the pin.
+cmake -S "$GOOSE_SOURCE" -B "$GOOSE_BUILD" -DCMAKE_BUILD_TYPE=Release -DGOOSE_VERSION="$GOOSE_REV" > /dev/null
 cmake --build "$GOOSE_BUILD" --parallel

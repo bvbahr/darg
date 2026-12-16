@@ -4,5 +4,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-mise run check
+# Git exports the repository it is committing to, and the checks run git in other repositories (the
+# compiler submodule, the fetched packages, the sibling repos decisions cite), which these would point
+# back at this one. Both find this repository again from the working directory.
+unset GIT_DIR GIT_WORK_TREE
+env -u GIT_INDEX_FILE mise run check
 dp check --staged

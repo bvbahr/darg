@@ -17,8 +17,11 @@ DARG_BUILD = "{{ env.DARG_BUILD | default(value='/scratch/' ~ env.USER ~ '/darg'
 # What one checkout builds, keyed by its path so checkouts sharing DARG_BUILD never replace each other's binary.
 DARG_OUT = "{{ env.DARG_BUILD }}/out/{{ config_root | hash(len=12) }}"
 # The compiler builds are keyed by the pinned commit, so checkouts at different pins never replace each other.
+# Each is built from its own copy of that commit's source, as the compiler keeps its source's path for its
+# standard library: a build made from a checkout would break when that checkout moved or was removed.
 GOOSE_REV = "{{ exec(command='git ls-files -s toolchain/goose', cwd=config_root) | split(pat=\" \") | nth(n=1) }}"
-GOOSE_BUILD = "{{ env.DARG_BUILD }}/goose-{{ env.GOOSE_REV }}"
+GOOSE_SOURCE = "{{ env.DARG_BUILD }}/goose/{{ env.GOOSE_REV }}/src"
+GOOSE_BUILD = "{{ env.DARG_BUILD }}/goose/{{ env.GOOSE_REV }}/build"
 # The pinned compiler is the only `goose` a task or the hook sees.
 _.path = ["{{ env.GOOSE_BUILD }}"]
 # Fetched packages and their native builds. The packages are keyed by commit and the native builds by

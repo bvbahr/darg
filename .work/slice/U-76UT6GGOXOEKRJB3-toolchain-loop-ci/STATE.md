@@ -56,3 +56,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 - 2026-12-16 toolchain pinned and built; first `goose run` of a package fetches it into GOOSE_HOME under /scratch
 - 2026-12-16 simulation core, input boundary, windowed and headless entry points in
 - 2026-12-16 checks, hook, CI workflow and docs in
+- 2026-12-16 the compiler builds from its own copy of the pinned source, as a build from a checkout broke when that worktree was removed
