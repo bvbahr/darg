@@ -73,15 +73,40 @@
     {"id": "pad_r45_300", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [121.0289, 0.0225, 22.5], "rotation_deg": [0, 300, 0]},
     {"id": "pad_r45_315", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [128.1802, 0.0225, 31.8198], "rotation_deg": [0, 315, 0]},
     {"id": "pad_r45_330", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [137.5, 0.0225, 38.9711], "rotation_deg": [0, 330, 0]},
-    {"id": "pad_r45_345", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [148.3531, 0.0225, 43.4667], "rotation_deg": [0, 345, 0]}
+    {"id": "pad_r45_345", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [148.3531, 0.0225, 43.4667], "rotation_deg": [0, 345, 0]},
+    {"id": "pad_r20_000", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [125.0, 0.0225, 20.0], "rotation_deg": [0, 0, 0]},
+    {"id": "pad_r20_015", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [130.1764, 0.0225, 19.3185], "rotation_deg": [0, 15, 0]},
+    {"id": "pad_r20_030", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [135.0, 0.0225, 17.3205], "rotation_deg": [0, 30, 0]},
+    {"id": "pad_r20_045", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [139.1421, 0.0225, 14.1421], "rotation_deg": [0, 45, 0]},
+    {"id": "pad_r20_060", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [142.3205, 0.0225, 10.0], "rotation_deg": [0, 60, 0]},
+    {"id": "pad_r20_075", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [144.3185, 0.0225, 5.1764], "rotation_deg": [0, 75, 0]},
+    {"id": "pad_r20_090", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [145.0, 0.0225, 0.0], "rotation_deg": [0, 90, 0]},
+    {"id": "pad_r20_105", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [144.3185, 0.0225, -5.1764], "rotation_deg": [0, 105, 0]},
+    {"id": "pad_r20_120", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [142.3205, 0.0225, -10.0], "rotation_deg": [0, 120, 0]},
+    {"id": "pad_r20_135", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [139.1421, 0.0225, -14.1421], "rotation_deg": [0, 135, 0]},
+    {"id": "pad_r20_150", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [135.0, 0.0225, -17.3205], "rotation_deg": [0, 150, 0]},
+    {"id": "pad_r20_165", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [130.1764, 0.0225, -19.3185], "rotation_deg": [0, 165, 0]},
+    {"id": "pad_r20_180", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [125.0, 0.0225, -20.0], "rotation_deg": [0, 180, 0]},
+    {"id": "pad_r20_195", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [119.8236, 0.0225, -19.3185], "rotation_deg": [0, 195, 0]},
+    {"id": "pad_r20_210", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [115.0, 0.0225, -17.3205], "rotation_deg": [0, 210, 0]},
+    {"id": "pad_r20_225", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [110.8579, 0.0225, -14.1421], "rotation_deg": [0, 225, 0]},
+    {"id": "pad_r20_240", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [107.6795, 0.0225, -10.0], "rotation_deg": [0, 240, 0]},
+    {"id": "pad_r20_255", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [105.6815, 0.0225, -5.1764], "rotation_deg": [0, 255, 0]},
+    {"id": "pad_r20_270", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [105.0, 0.0225, 0.0], "rotation_deg": [0, 270, 0]},
+    {"id": "pad_r20_285", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [105.6815, 0.0225, 5.1764], "rotation_deg": [0, 285, 0]},
+    {"id": "pad_r20_300", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [107.6795, 0.0225, 10.0], "rotation_deg": [0, 300, 0]},
+    {"id": "pad_r20_315", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [110.8579, 0.0225, 14.1421], "rotation_deg": [0, 315, 0]},
+    {"id": "pad_r20_330", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [115.0, 0.0225, 17.3205], "rotation_deg": [0, 330, 0]},
+    {"id": "pad_r20_345", "color": [0.92, 0.92, 0.9], "shape": {"kind": "box", "half_extents": [0.15, 0.0025, 0.75]}, "position": [119.8236, 0.0225, 19.3185], "rotation_deg": [0, 345, 0]}
   ],
   "starts": [
-    {"id": "s5a_skidpad_r15", "note": "circle R 15 about (160, 0), on its west, heading +z", "position": [145, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5a_skidpad_dry_r20", "note": "the dry reference circle, R 20 about (125, 0), from its west", "position": [105, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5a_skidpad_r15","note": "circle R 15 about (160, 0), on its west, heading +z", "position": [145, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
     {"id": "s5a_skidpad_r30", "note": "circle R 30: crosses the wet stripe north and south", "position": [130, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
     {"id": "s5a_skidpad_r45", "note": "circle R 45: its east point meets the ice patch", "position": [115, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
     {"id": "s5a_pad_ice_run", "note": "40 km/h straight through the ice patch (24 m, 2.2 s)", "position": [202, 0.02, -50], "yaw_deg": 0.0, "speed": 11.1}
   ],
   "targets": [
-    {"id": "tgt_orbit", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "loop", "waypoints": [{"position": [130, 0.72, -30], "speed": 8.0}, {"position": [190, 0.72, -30], "speed": 8.0}, {"position": [190, 0.72, 30], "speed": 8.0}, {"position": [130, 0.72, 30], "speed": 8.0}]}
+    {"id": "tgt_orbit", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "loop", "collides": false,"waypoints": [{"position": [130, 0.72, -30], "speed": 8.0}, {"position": [190, 0.72, -30], "speed": 8.0}, {"position": [190, 0.72, 30], "speed": 8.0}, {"position": [130, 0.72, 30], "speed": 8.0}]}
   ]
 }

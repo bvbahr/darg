@@ -34,6 +34,7 @@ AUDITED = {
     "std::collections::list": "a growable array in the caller's allocator",
     "std::core::mem": "allocation in the allocators it is given",
     "std::core::string": "formatting into a buffer or the temporary allocator",
+    "std::sort": "sorting a slice in place; it imports nothing and calls no C",
 }
 # Visible by their short name without an import.
 IMPLICIT = ("std::core::mem", "std::core::string")

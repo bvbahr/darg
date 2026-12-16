@@ -67,7 +67,7 @@ CASES = [
     ("a seed from the clock", {"probe.c3": probe("fn void f() { random::seeder(); }", "import std::math;")}, {}, "std::math::random"),
     ("a foreign function", {"probe.c3": probe("extern fn long clock() @cname(\"clock\");")}, {}, "foreign"),
     ("a file at compile time", {"probe.c3": probe("const char[*] X = $embed(\"/etc/passwd\");")}, {}, "$embed"),
-    ("a module off the audited list", {"probe.c3": probe("fn void f() {}", "import std::sort;")}, {}, "std::sort"),
+    ("a module off the audited list", {"probe.c3": probe("fn void f() {}", "import std::encoding::base64;")}, {}, "std::encoding::base64"),
     ("the clock in an interface file", {"probe.c3": CLEAN, "extra.c3i": "module darg::sim::extra;\nfn long f() { return $$sysclock(); }\n"}, {}, "builtin"),
     ("the clock in a test file", {"probe.c3": CLEAN, "extra.c3t": "module darg::sim::extra;\nimport std::time;\nfn void f() { time::now(); }\n"}, {}, "std::time"),
     ("a simulation module declared outside src/sim", {"probe.c3": CLEAN}, {"intruder.c3": "module darg::sim::intruder;\nimport std::time;\nfn void f() { time::now(); }\n"}, "outside src/sim"),

@@ -63,6 +63,7 @@ struct Node
 	// For a number: false when its text is a number JSON allows but a double cannot hold (1e1000). The grammar is the
 	// parser's to refuse, with an offset; the range is a key's, so it is refused where the key is known.
 	bool representable;
+	// A text's characters, and for a flag "true" or "false".
 	String text;
 	List{Node*} items;
 	List{Member} members;
@@ -164,9 +165,11 @@ fn Node*? Parser.value(&self)
 			node.text = self.string()!;
 		case 't':
 			node.kind = FLAG;
+			node.text = "true";
 			if (!self.take_word("true")) return self.fail("unexpected character")~;
 		case 'f':
 			node.kind = FLAG;
+			node.text = "false";
 			if (!self.take_word("false")) return self.fail("unexpected character")~;
 		case 'n':
 			node.kind = NOTHING;
@@ -380,19 +383,95 @@ fn float? Reader.between(&self, Node* parent, String scope, String key, float lo
 	return value;
 }
 
-// An array of exactly three numbers.
-fn float[<3>]? Reader.vector(&self, Node* parent, String scope, String key)
+// The numbers of an array value, as many as `into` holds. `key` names the value in a message, which is how an element
+// of an array, such as `points[3]`, is told apart from the member that holds the array.
+fn void? Reader.numbers_of(&self, Node* node, String scope, String key, float[] into)
 {
-	Node* node = self.member(parent, scope, key)!;
-	if (node.kind != ARRAY) return self.refuse("%s%s must be an array of 3 numbers", scope, key)~;
-	if (node.items.len() != 3) return self.refuse("%s%s must have 3 numbers, got %d", scope, key, node.items.len())~;
-	float[<3>] result;
+	if (node.kind != ARRAY) return self.refuse("%s%s must be an array of %d numbers", scope, key, into.len)~;
+	if ((usz)node.items.len() != into.len) return self.refuse("%s%s must have %d numbers, got %d", scope, key, into.len, node.items.len())~;
 	foreach (i, item : node.items)
 	{
 		if (item.kind != NUMBER) return self.refuse("%s%s must hold numbers", scope, key)~;
-		result[i] = self.narrowed(self.held(item, scope, key)!, scope, key)!;
+		into[i] = self.narrowed(self.held(item, scope, key)!, scope, key)!;
 	}
-	return result;
+}
+
+// An array value of exactly three numbers.
+fn float[<3>]? Reader.vector_of(&self, Node* node, String scope, String key)
+{
+	float[3] numbers;
+	self.numbers_of(node, scope, key, &numbers)!;
+	return { numbers[0], numbers[1], numbers[2] };
+}
+
+// An array of exactly three numbers.
+fn float[<3>]? Reader.vector(&self, Node* parent, String scope, String key)
+{
+	return self.vector_of(self.member(parent, scope, key)!, scope, key);
+}
+
+// Three numbers, each above 0: the half extents of a box.
+fn float[<3>]? Reader.positive_vector(&self, Node* parent, String scope, String key)
+{
+	float[<3>] value = self.vector(parent, scope, key)!;
+	if (!(value.min() > 0.0f)) return self.refuse("%s%s must be greater than 0 on every axis", scope, key)~;
+	return value;
+}
+
+// Whether `parent` has `key`: the one question a key that may be left out asks, never a way to fall back.
+fn bool Reader.has(&self, Node* parent, String key)
+{
+	foreach (member : parent.members)
+	{
+		if (member.key == key) return true;
+	}
+	return false;
+}
+
+fn bool? Reader.flag(&self, Node* parent, String scope, String key)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != FLAG) return self.refuse("%s%s must be true or false", scope, key)~;
+	return node.text == "true";
+}
+
+// A number from `low` to `high`, both included.
+fn float? Reader.within(&self, Node* parent, String scope, String key, float low, float high)
+{
+	float value = self.number(parent, scope, key)!;
+	if (!(value >= low && value <= high)) return self.refuse("%s%s must be from %g to %g, got %g", scope, key, low, high, value)~;
+	return value;
+}
+
+// A whole number from `low` to `high`, both included.
+fn long? Reader.whole(&self, Node* parent, String scope, String key, long low, long high)
+{
+	long value = self.integer(parent, scope, key)!;
+	if (value < low || value > high) return self.refuse("%s%s must be from %d to %d, got %d", scope, key, low, high, value)~;
+	return value;
+}
+
+// A text of 1 to `longest` characters, which stays a view of the document.
+fn String? Reader.text(&self, Node* parent, String scope, String key, usz longest)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != TEXT || node.text.len == 0 || node.text.len > longest)
+	{
+		return self.refuse("%s%s must be a text of 1 to %d characters", scope, key, longest)~;
+	}
+	return node.text;
+}
+
+// An array of `least` to `most` elements, for the caller to walk.
+fn Node*? Reader.array(&self, Node* parent, String scope, String key, usz least, usz most)
+{
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != ARRAY) return self.refuse("%s%s must be an array", scope, key)~;
+	if ((usz)node.items.len() < least || (usz)node.items.len() > most)
+	{
+		return self.refuse("%s%s must have %d to %d elements, got %d", scope, key, least, most, node.items.len())~;
+	}
+	return node;
 }
 
 // A direction: any vector but zero, returned at unit length. It is scaled by its largest component first, so that a

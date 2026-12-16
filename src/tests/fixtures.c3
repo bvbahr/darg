@@ -6,6 +6,8 @@
 module darg::tests::fixtures;
 
 import darg::sim::content;
+import darg::sim::course;
+import darg::sim::course_read;
 import darg::sim::tuning;
 import darg::view::look;
 
@@ -51,4 +53,96 @@ fn String replaced(String text, String from, String to)
 {
 	sz at = text.index_of(from)!!;
 	return string::tformat("%s%s%s", text[:at], to, text[at + from.len..]);
+}
+
+// A course as the app hands it to the loader: its root document and the part files it lists, as text. The tests build
+// it from embedded documents, so they read no file at run time.
+struct CourseTexts
+{
+	String root;
+	course_read::PartText[] parts;
+}
+
+// The same texts with `from` replaced by `to` in the file named `file`, whose root document is `course.json`.
+fn CourseTexts CourseTexts.mutated(&self, String file, String from, String to)
+{
+	if (file == course_read::ROOT_FILE) return { .root = replaced(self.root, from, to), .parts = self.parts };
+	course_read::PartText[] parts = mem::talloc_array(course_read::PartText, (sz)self.parts.len);
+	foreach (i, part : self.parts)
+	{
+		parts[i] = { .name = part.name, .text = part.name == file ? replaced(part.text, from, to) : part.text };
+	}
+	return { .root = self.root, .parts = parts };
+}
+
+// The same texts with the whole text of the file `file` replaced by `text`.
+fn CourseTexts CourseTexts.rewritten(&self, String file, String text)
+{
+	if (file == course_read::ROOT_FILE) return { .root = text, .parts = self.parts };
+	course_read::PartText[] parts = mem::talloc_array(course_read::PartText, (sz)self.parts.len);
+	foreach (i, part : self.parts) parts[i] = { .name = part.name, .text = part.name == file ? text : part.text };
+	return { .root = self.root, .parts = parts };
+}
+
+fn course_read::PartText[] part_list(course_read::PartText ...texts)
+{
+	course_read::PartText[] kept = mem::talloc_array(course_read::PartText, (sz)texts.len);
+	kept[..] = texts[..];
+	return kept;
+}
+
+// The tests' own course: one slab, a ramp, a marker, a start, a target and three props, and a second part that
+// repeats the slab's id.
+fn CourseTexts fixture_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/course/course.json"),
+		.parts = part_list({ "ground.json", (String)$embed("../../fixtures/course/ground.json") }, { "duplicate.json", (String)$embed("../../fixtures/course/duplicate.json") }),
+	};
+}
+
+// The lanes fixture, a base with a lane of each material and the kickers over them.
+fn CourseTexts lanes_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/lanes/course.json"),
+		.parts = part_list({ "lanes.json", (String)$embed("../../fixtures/lanes/lanes.json") }),
+	};
+}
+
+// The turns fixture, a target turning at its waypoints.
+fn CourseTexts turns_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/turns/course.json"),
+		.parts = part_list({ "ground.json", (String)$embed("../../fixtures/turns/ground.json") }),
+	};
+}
+
+// The proving ground as shipped, every part its root document lists.
+fn CourseTexts shipped_course_texts()
+{
+	return {
+		.root = (String)$embed("../../content/course/course.json"),
+		.parts = part_list(
+			{ "surfaces.json", (String)$embed("../../content/course/surfaces.json") },
+			{ "road.json", (String)$embed("../../content/course/road.json") },
+			{ "handling.json", (String)$embed("../../content/course/handling.json") },
+			{ "jumps.json", (String)$embed("../../content/course/jumps.json") },
+			{ "rough.json", (String)$embed("../../content/course/rough.json") },
+			{ "grades.json", (String)$embed("../../content/course/grades.json") },
+			{ "rollover.json", (String)$embed("../../content/course/rollover.json") },
+			{ "arena.json", (String)$embed("../../content/course/arena.json") }
+		),
+	};
+}
+
+// `texts` read into `course`: the one entry through which a test loads a course, so a refusal is told with its message.
+fn bool load_course(CourseTexts texts, course::Course* course, content::Refusal* refusal) => course_read::load(texts.root, texts.parts, course, refusal);
+
+// `texts` read into `course`, which must load.
+fn void read_course(CourseTexts texts, course::Course* course)
+{
+	content::Refusal refusal;
+	assert(load_course(texts, course, &refusal), "the course: %s", refusal.message());
 }
