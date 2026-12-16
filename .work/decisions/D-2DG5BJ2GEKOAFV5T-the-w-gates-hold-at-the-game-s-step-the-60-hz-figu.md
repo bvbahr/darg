@@ -36,4 +36,4 @@ The game is what the owner drives, so a gate the coarse step alone fails holds w
 ## Consequences
 - A new W scenario names its rate; a gate on driving feel that the coarse step alone fails runs at scenario::the_games().
 - Changing the step means re-measuring every W gate.
-- The lighter rear's lock and the rebound off the step are the car's, recorded as backlog (B-M2ZORRAUOBJSWMKJ) rather than hidden by a gate.
+- The lighter rear's lock and the rebound off the step are the car's and asserted as measured rather than hidden by a gate; whether skelly's own model locks that wheel too is backlog (B-M2ZORRAUOBJSWMKJ, the rear brake balance).

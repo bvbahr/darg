@@ -141,6 +141,7 @@ fn hits_a_wall(r: rig::Rig, continuous: bool) {
         let past = reach.chassis_max - far;
         harness::measure(str(name, "control: chassis' furthest reach past the far face"), past);
         harness::check(str(name, "control: the chassis passes the far face by more than ", TUNNELLED, " m"), past > TUNNELLED);
+        harness::within(str(name, "control: chassis' furthest reach past the far face, within reason"), past, TUNNELLED, 100.0);
         harness::within(str(name, "tyres' furthest reach past the far face"), reach.tyre_max - far, -100.0, 0.0);
     }
 }
@@ -179,11 +180,11 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     // The ways it can end, from each wheel's own position and the axle it is on. A wheel is on top when its
     // centre is above the step's top and inside its lateral and far-edge bounds. Climbed: all four are. Hung:
     // the front axle's two are and the rear axle's two are short of the face. Arrested: none is on top and the
-    // chassis' front stands within STAND_OFF of the face. Rebounded: none is on top, and at its furthest from
-    // where it met the step the car had rolled back at most what a rebound at MAX_REBOUND coasts under rolling
-    // drag. On every path the step threw the car back at most MAX_REBOUND of the speed it came at, and the car
-    // has settled at rest pointing the way it came. A car thrown back harder, rolled further, still moving or
-    // lying sideways is none of them.
+    // chassis' front stands within STAND_OFF of the face. Rebounded: none is on top and the car stands further
+    // back. On every path the step threw the car back at most MAX_REBOUND of the speed it came at, the car
+    // rolled back from its furthest forward at most what a rebound at MAX_REBOUND coasts under rolling drag,
+    // and it has settled at rest pointing the way it came. A car thrown back harder, rolled further, still
+    // moving or lying sideways is none of them.
     var on_top = [false; rig::CORNERS];
     for i in rig::CORNERS {
         let hub = last.wheels[i].hub;
@@ -197,13 +198,13 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     for sample in run.trace { rebound = max(rebound, -sample.velocity.z); }
     let rolled_back = peak_rollback(run.trace);
     let rollback = rollback_bound(r, s.config.gravity);
-    let standing = settle < SETTLED_SPEED && facing && rebound <= MAX_REBOUND * STEP_SPEED;
+    let standing = settle < SETTLED_SPEED && facing && rebound <= MAX_REBOUND * STEP_SPEED && rolled_back <= rollback;
     let climbed = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && on_top[rig::REAR_LEFT] && on_top[rig::REAR_RIGHT] && standing;
     let hung = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && last.wheels[rig::REAR_LEFT].hub.z < WALL_AT
             && last.wheels[rig::REAR_RIGHT].hub.z < WALL_AT && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT] && standing;
     let none_on_top = !on_top[rig::FRONT_LEFT] && !on_top[rig::FRONT_RIGHT] && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT];
     let arrested = none_on_top && front > -STAND_OFF && front < 0.1 && standing;
-    let rebounded = none_on_top && rolled_back <= rollback && front < 0.1 && standing;
+    let rebounded = none_on_top && front < 0.1 && standing;
     harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
     harness::check(str(name, "the car reaches the step and presses on it"), run.pressed);
     harness::check(str(name, "the car climbs it, hangs on it, stands against it or rebounds within bounds"),
