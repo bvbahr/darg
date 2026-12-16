@@ -22,16 +22,14 @@ import wheel;
 let RIDGE_AT:         f32 = 6.0;
 let RIDGE_LENGTH:     f32 = 0.8;
 let RIDGE_HALF_WIDTH: f32 = 3.0;
-// The rear axle has left the ridge once it is this far past its end.
-let LEFT_RIDGE:   f32 = 0.4;
-let SMALL_RIDGE:  f32 = 0.10;
-let BIG_RIDGE:    f32 = 0.20;
-let SLOW:         f32 = 3.0;
-let FAST:         f32 = 6.0;
-let STOP_SPEED:   f32 = 15.0;
-let CROSS_SPEED:  f32 = 2.0;
-let CROSS_HEIGHT: f32 = 0.15;
-let CROSS_GENTLE: f32 = 0.08;
+let SMALL_RIDGE:      f32 = 0.10;
+let BIG_RIDGE:        f32 = 0.20;
+let SLOW:             f32 = 3.0;
+let FAST:             f32 = 6.0;
+let STOP_SPEED:       f32 = 15.0;
+let CROSS_SPEED:      f32 = 2.0;
+let CROSS_HEIGHT:     f32 = 0.15;
+let CROSS_GENTLE:     f32 = 0.08;
 // A wheel's load flickers from step to step as it climbs, so it is read as a mean over a fifth of a second.
 let SMOOTH = 12;
 let CROSS_AT:      f32 = 8.0;
@@ -191,10 +189,13 @@ fn crosses_a_small_ridge(r: rig::Rig, rest: scenario::Sample) {
 // drag. It is read as the car leaves the ridge, not at the end of the run, as the drag takes the same
 // energy a metre from both, a larger share of the slower car's.
 fn kept_speed(r: rig::Rig, config: scenario::Config, trace: scenario::Sample[:], rate: const u8[:]) -> f32 {
-    var after = trace[trace.len - 1];
+    var after = trace[0];
+    var found = false;
     for sample in trace {
-        if left_the_ridge(r, sample) { after = sample; break; }
+        if left_the_ridge(r, sample) { after = sample; found = true; break; }
     }
+    harness::check(str("W6.1 both rear tyres leave the ridge, ", rate), found);
+    guard found else { return 0.0; }
     let last = trace[trace.len - 1];
     let flat = flat_coast_speed(r, config, after.at.p.z - trace[0].at.p.z);
     harness::measure(str("W6.1 finding: speed at the end of the run as a share of before, ", rate), motion::speed(last) / SLOW);
@@ -205,8 +206,11 @@ fn kept_speed(r: rig::Rig, config: scenario::Config, trace: scenario::Sample[:],
     return motion::speed(after) / flat;
 }
 
+// Whether both rear tyres, each its sampled hub and its radius, are wholly past the ridge's far end.
 fn left_the_ridge(r: rig::Rig, sample: scenario::Sample) -> bool {
-    return sample.at.p.z + rig::rear_z(r) > RIDGE_AT + RIDGE_LENGTH + LEFT_RIDGE;
+    let end = RIDGE_AT + RIDGE_LENGTH;
+    return sample.wheels[rig::REAR_LEFT].hub.z - r.corners[rig::REAR_LEFT].tyre.radius > end
+        && sample.wheels[rig::REAR_RIGHT].hub.z - r.corners[rig::REAR_RIGHT].tyre.radius > end;
 }
 
 // The speed of the car coasting from SLOW on flat ground under `config` once it has gone `distance`.

@@ -16,7 +16,7 @@ S4 drives skelly's 4x4 from skelly's engine curve, gearbox and final drives; the
 
 ## Decision
 - The drive is an engine curve through an automatic gearbox. One shaft speed, the mean of the driven wheels' spin through their final drives, sets the revs. Every step, coasting included, the gearbox takes the gear of the most output torque below the redline, or reverse for a negative throttle.
-- Each driven wheel's motor is set to the redline's spin through its gearing, with the curve's torque at those revs. The clutch holds idle revs from a standstill.
+- Each driven wheel's motor targets the redline's spin through its gearing, with the throttle's share of the curve's torque at the engine's present revs (from the shaft speed through the gear), times the gearing and the wheel's drive share. Below idle the revs are held at idle, as a slipping clutch holds them, so the car pulls away on the curve's idle torque.
 - The brake pedal drives backwards below the tuning's reverse_below (1 m/s), so one trigger stops and then backs the car.
 
 ## Why

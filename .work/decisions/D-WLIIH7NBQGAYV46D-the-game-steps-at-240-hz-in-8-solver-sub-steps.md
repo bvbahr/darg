@@ -23,5 +23,5 @@ The game steps at 240 Hz (content/tuning.json step_hz) in 8 solver sub-steps (si
 At 1/240 s the sink is 0.0055 m, the ridge leans the car 8.8 degrees and the veer is 0.22 degrees; 4 sub-steps leave the veer at 0.96. The step costs about 0.25 ms with all 742 chassis boxes, well inside a frame.
 
 ## Consequences
-- A change to the step rate or the sub-steps moves the W figures; the W gates are held at this step (D-2DG5BJ2GEKOAFV5T).
+- A change to the step rate or the sub-steps moves the W figures; the W gates the coarse step alone fails are held at this step (D-2DG5BJ2GEKOAFV5T).
 - The drawn pose is interpolated between steps as before; nothing outside the simulation depends on the rate.

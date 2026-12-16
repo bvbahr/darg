@@ -27,9 +27,11 @@ let HANDBRAKE = car::Controls { handbrake: 1.0, throttle: 0.0, brake: 0.0, steer
 // The pedal's share at which the lighter rear's torque is well under its grip in the dive (W3.2).
 let UNDER_GRIP: f32 = 0.8;
 // A wheel whose spin falls within this share of the road's of nothing is locked; one that never falls
-// under the other bound rolls.
+// under ROLLING rolls. ROLLING sits under the least the three rolling wheels show under the full pedal
+// (the rear right's 0.807 at 60 Hz, 0.925 at the game's step) by a margin for the step's noise, and far
+// over a locking wheel's.
 let LOCKED:  f32 = 0.05;
-let ROLLING: f32 = 0.7;
+let ROLLING: f32 = 0.75;
 // A brake torque above what any tyre's grip holds: every wheel locks.
 let LOCKING_TORQUE: f32 = 3000.0;
 let PATCH_FRICTION: f32 = 0.4;
@@ -102,6 +104,7 @@ fn brakes_by_the_pedal(r: rig::Rig) {
 // The full pedal locks the lighter rear wheel `lighter`, whose least spin falls to nothing, and leaves the
 // other three rolling.
 fn locks_where_the_pedal_outweighs_the_grip(trace: scenario::Sample[:], r: rig::Rig, lighter: i64, name: const u8[:]) {
+    reads_a_stop(trace, str("W3.2 full pedal, ", name));
     for i in rig::CORNERS {
         let range = spin_ratios(trace, r, i);
         harness::measure(str("W3.2 full pedal: the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, ", name), range.y);
@@ -125,6 +128,7 @@ fn lags_under_the_grip(r: rig::Rig, config: scenario::Config, name: const u8[:],
     harness::check(str("W3.2 under the grip: the lighter rear's pedal torque is under its grip in the dive, ", name),
                    UNDER_GRIP * r.corners[lighter].brake.pedal < theory::rear_grip_torque(r, a, s.config.gravity));
     let trace = scenario::run_held(s, car::Controls { brake: UNDER_GRIP, throttle: 0.0, handbrake: 0.0, steer: 0.0 }, 2.5);
+    reads_a_stop(trace, str("W3.2 under the grip, ", name));
     harness::within(str("W3.2 under the grip: largest front wheel spin lag behind v / R, as a share, ", name),
                     spin_lag(trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, bound);
     harness::within(str("W3.2 under the grip: largest rear wheel spin lag behind v / R, as a share, ", name),
@@ -135,6 +139,16 @@ fn lags_under_the_grip(r: rig::Rig, config: scenario::Config, name: const u8[:],
 // still moving.
 fn braking(sample: scenario::Sample) -> bool {
     return sample.time >= 0.3 && motion::speed(sample) > 1.0;
+}
+
+// The stop `trace` has samples to read the wheels' spin from, so a lag or ratio read from none of them,
+// its starting value, cannot pass for a measure.
+fn reads_a_stop(trace: scenario::Sample[:], name: const u8[:]) {
+    var count = 0;
+    for sample in trace {
+        if braking(sample) { count += 1; }
+    }
+    harness::check(str(name, ": the stop has samples to read the spin from"), count > 0);
 }
 
 // Wheel `i`'s spin as a share of the road's, signed.

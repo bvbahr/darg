@@ -14,24 +14,26 @@ refs:
   - src/tests/grip_tests.goose
 ---
 
-# D-2DG5BJ2GEKOAFV5T The W gates hold at the game's step; the 60 Hz figures stay as measurements
+# D-2DG5BJ2GEKOAFV5T Each W gate names the rate it holds at; the gates the coarse step alone fails hold at the game's step
 
 ## Context
-The W scenarios were written for the box car at 60 Hz with 4 sub-steps. Skelly's 4x4 on the same scenarios fails seven of them at 60 Hz, each from the step rather than the car: drift from its off-centre mass (W2.1), the lighter rear wheel locking under a full pedal (W3.2), lean over a fast ridge (W6), speed lost over a ridge and a strip (W6.1, W11.2), the non-continuous wall control (W11.1) and a rebound off a step (W11.3). The owner ruled on each on sheet s4-feel, taking astra's recommendation.
+The W scenarios were written for the box car at 60 Hz with 4 sub-steps. Skelly's 4x4 failed seven of their original gates. Some failures come of the coarse step and vanish at the game's step (1/240 s in 8 sub-steps, D-WLIIH7NBQGAYV46D): W2.1's drift, W6's lean over the fast ridge and W11.2's speed after the strip. Others fail at both rates and are the car's: the lighter rear wheel locks under the full pedal (W3.2), the speed share after the small ridge is 0.42 / 0.43 (W6.1), and the step throws the car back rather than holding it (W11.3). W11.1's non-continuous control fails its 0.5 m ceiling at 60 Hz (1.195 m) and shows no tunnelling at all at the game's step. The owner ruled on each on sheet s4-feel, taking astra's recommendation.
 
 ## Decision
-The W gates hold at the game's step (1/240 s in 8 sub-steps, D-WLIIH7NBQGAYV46D); the 60 Hz figures stay as measurements beside them.
-- W2.1 drift, W3.2's rear lag, W6's lean and W11.2's speed after are gated at the game's step.
-- W3.2's lag is asserted at a pedal under the grip (0.8) at both rates; a full pedal asserts the measured behaviour wheel by wheel: the lighter rear locks, the others roll.
-- W6.1 compares the speed as the car leaves the ridge with the same car coasting as far on flat ground, a measured control.
-- W11.1's non-continuous control asserts the chassis passes the wall (more than 0.1 m), the tyres not.
-- W11.3 accepts a bounded rebound: reverse speed at most 0.15 of the approach, at rest facing forward, rolled back no further than such a rebound coasts.
-- W7's grip patch is 0.35 in both scenarios.
+Each gate names the rate it holds at, and the rate it is only measured at:
+- W2.1 drift: gated at the game's step (0.5 degrees, 1 m); 60 Hz and the centred control measured.
+- W3.2 lag: gated at both rates at a pedal under the grip (0.8 of skelly's), 0.2 at 60 Hz and 0.1 at the game's step. The full pedal is gated at both rates on what it does: the lighter rear locks, the other three roll.
+- W6 lean: gated at the game's step (30 degrees) for the 15 m/s ridge and at 60 Hz for the small ridge and 6 m/s; the 15 m/s ridge at 60 Hz is measured. The structural checks hold at every rate run.
+- W6.1 speed after the small ridge: gated at 60 Hz (0.6 to 1.0) as the speed when both rear tyres clear the ridge over the same car's speed coasting as far on flat ground; the game's step is measured.
+- W11.1 wall at 60 Hz: with continuous collision, gated as before. Without it, the control asserts the chassis passes the far face by more than 0.1 m and the tyres do not.
+- W11.2 strip: gated at the game's step (0.8 to 1.05); 60 Hz measured.
+- W11.3 step at 60 Hz, continuous collision on and off: the car climbs, hangs, stands within 0.5 m, or rebounds within bounds. On every path it is thrown back at no more than 0.15 of its approach speed and settles at rest facing the way it came; a rebound rolls back no further than such a rebound coasts under rolling drag.
+- W7 grip patch: 0.35 in both scenarios.
 
 ## Why
-The game is what the owner drives, so a gate on feel holds where the game runs; the 60 Hz figure shows how far the step alone moves it, so it stays visible rather than gated. A gate the car cannot meet for a reason that is not a fault would be loosened case by case otherwise.
+The game is what the owner drives, so a gate the coarse step alone fails holds where the game runs, and the 60 Hz figure stays visible as a measurement of the step. Where the car itself fails the original criterion at both rates, the gate asserts what the car does, bounded, so a change in that behaviour still fails a test instead of the gate being loosened case by case.
 
 ## Consequences
-- A new W scenario names its rate; a gate on driving feel runs at scenario::the_games().
+- A new W scenario names its rate; a gate on driving feel that the coarse step alone fails runs at scenario::the_games().
 - Changing the step means re-measuring every W gate.
-- Each revised gate was shown to fail under a mutation when it was revised (S4).
+- The lighter rear's lock and the rebound off the step are the car's, recorded as backlog (B-M2ZORRAUOBJSWMKJ) rather than hidden by a gate.
