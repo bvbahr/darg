@@ -80,3 +80,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: #60 (paving) merged, worktree and branch removed; W PR 4 review fixes pushed (b975ba7), in re-review; Box3D's spin clamp named an eighth of a turn in L-7GPZS5R3EZML2HV3 and W DESIGN
 - 2026-12-16 drive: #61 (S2 PR 5) and #62 (W PR 2) merged after CI passed on ECR Public, 286 tests on the merged c3; W PR 3 opened as #65; W PR 4 fixing two wording points from re-review 1; S2 finalizing (owner's look and native render-check answered)
 - 2026-12-16 drive: #65 (W PR 3) merged, worktree and branch removed; W PR 4 opened as #66 (reviewed, CI running); W PR 5 (W3 brakes) started stacked on it
+- 2026-12-16 drive: #66 (W PR 4, W2) merged; S2 finalize fixing six record findings from review; W PR 5 (W3) and W PR 6 (W5) coding; dev-proc-repo skelly mappings follow the checkouts' move to ~/devel
