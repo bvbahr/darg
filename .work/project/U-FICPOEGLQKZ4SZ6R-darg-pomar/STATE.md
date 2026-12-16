@@ -57,3 +57,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: merged #18 (Box3D wheel-seam calls) after re-review 8, closed its task with harvest; #21 (S3 targets) back to its coder with astra's findings (arena sizing, solver limits, transform doc); started S2 mass hand-off (Sonnet) and S2 orbit view + CI smoke (Opus)
 - 2026-12-16 drive: merged #23 (S2 orbit view + CI read-back) after two astra rounds; #21 (S3 targets) rated ready after four rounds, one test to add; #22 (S2 mass) on its third fix round (exact inertia check)
 - 2026-12-16 drive: #21 (S3 targets) merged after an astra merge check; #22 back for Box3D's shape-order replay; #24 (wheel contact) back for rig asserts and evidence wording
+- 2026-12-16 drive: #24 (wheel contact shapes) merged and its task closed; the shape and step-rate calls go to W with the owner; #22 back for the mesh path and negative volumes
