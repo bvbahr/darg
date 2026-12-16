@@ -253,9 +253,9 @@ The inventory above, the constructor's steps, the binding list and the settings'
 - **Start the scenarios on the 4x4 directly.** Lost, because the 4x4 is S4's. The PLAN has W start from the box car as its regression guard until S4.
 
 ## Owner questions
-Each is a point where the Goose and pomar lines took different paths that W meets and that parity does not already settle, or one only the owner can place. None is decided here, and no option is a default (D-5JO7DWGY6YPT64RZ). Each option states its cost. The sheet is c3-w-questions on the dert shelf (STATE's Next names it).
+Each is a point where the Goose and pomar lines took different paths that W meets and that parity does not already settle, or one only the owner can place. None was decided by the design, and no option is a default (D-5JO7DWGY6YPT64RZ); the owner has since ruled all five, below. Each option states its cost. The sheet is c3-w-questions on the dert shelf (STATE's Next names it).
 
-**Rulings (2026-12-16, the owner, each the first option listed):** 1a, 2a, 3b, 4a, 5a.
+**Rulings (2026-12-16, the owner, each the option the design recommended; 3b is not the first listed):** 1a, 2a, 3b, 4a, 5a.
 - 1a: the world settings (sub-steps, workers) live in content/tuning.json. Every "or the constants module under 1c" in this design is void, and the content loader refuses the invalid counts.
 - 2a: the box car keeps Goose's tub and test-only fender probes.
 - 3b: the squat and dive prediction uses the whole car's `M h / L`.

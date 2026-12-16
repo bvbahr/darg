@@ -43,6 +43,19 @@ fn void the_fixture_is_read() @test
 	assert(loaded.stand_in.push == 10.0f && loaded.stand_in.brake == 16.0f && loaded.stand_in.rolling_drag == 0.6f);
 }
 
+fn void the_solver_limits_are_accepted_at_the_bound_and_refused_above_it() @test
+{
+	@pool()
+	{
+		String text = fixtures::replaced(fixtures::replaced(fixtures::tuning_text(), "\"sub_steps\": 4", "\"sub_steps\": 1000"), "\"workers\": 2", "\"workers\": 32");
+		tuning::Tuning loaded;
+		content::Refusal refusal;
+		assert(tuning::load(text, &loaded, &refusal), "%s", refusal.message());
+		assert(loaded.sub_steps == tuning::MAX_SUB_STEPS && loaded.workers == tuning::MAX_WORKERS);
+	};
+	refuses("one sub-step beyond the solver's limit", "\"sub_steps\": 4", "\"sub_steps\": 1001", "sub_steps must be from 1 to 1000");
+}
+
 fn void a_value_out_of_range_is_refused() @test
 {
 	refuses("step_hz is zero", "\"step_hz\": 60", "\"step_hz\": 0", "step_hz");

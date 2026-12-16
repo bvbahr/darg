@@ -42,7 +42,7 @@ Out:
 ## Context & constraints
 - B (U-UR4PEQBYMDFSU67J) supplies the binding, `physics::product_friction` and the tests' step entry. B is merged into c3 (#43), so PR 1 starts from c3.
 - The C3 line has no box car. W builds one again: until S4 moves the scenarios onto the 4x4, it is their only regression guard.
-- The owner rules each divergence between the Goose and pomar lines and gives no default (D-5JO7DWGY6YPT64RZ). DESIGN.md lists them as questions, and none is decided.
+- The owner rules each divergence between the Goose and pomar lines and gives no default (D-5JO7DWGY6YPT64RZ). DESIGN.md lists them as questions, and the owner has ruled all five (DESIGN.md, Owner questions).
 - The game steps at 240 Hz in 8 sub-steps (D-WLIIH7NBQGAYV46D). Tests reach that step through one shared entry, and the gates' rates are D-2DG5BJ2GEKOAFV5T's.
 - No cornerstone decisions before the milestone closes.
 
@@ -67,8 +67,9 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - Boundary criterion (PR 1): the audited list is `physics_allowed` (100 C names in 6 grouped, reasoned entries) and `physics_refused` in toolchain/sim-boundary.json, read by `boundary` and by `sim-symbols`. `mise run check` passes: boundary-test 62 refusals plus the pass cases (a simulation importing the binding), sim-symbols-test 11 refusals plus a pass case, each with a binding or list that names a refused function stopping both checks (exit 2).
-- Constructor criterion (PR 1): `darg::sim::world::create` and `step` (src/sim/world.c3); `sub_steps >= 1` and `workers` in 1..32 are refused by the tuning loader (6 refusals in tuning_tests.c3); `mise-tasks/world-routes` refuses raw creation and rule replacement outside the constructor, the binding and the controls of physics_friction_tests.c3, shown by world-routes-test (8 refusals, 2 passes). The tyre-over-a-patch product mix (0.775 on 0.4 gives about 0.31) is tested through the constructor.
+- Constructor criterion (PR 1): `darg::sim::world::create` and `step` (src/sim/world.c3); `sub_steps` in 1..1000 (the bound well under where Box3D's 16-bit solver sync indices wrap) and `workers` in 1..32 are accepted at the bound and refused outside it by the tuning loader (7 refusals and one acceptance in tuning_tests.c3); `mise-tasks/world-routes` refuses raw creation and rule replacement outside the constructor, the binding and the controls of physics_friction_tests.c3, shown by world-routes-test (8 refusals, 2 passes). The tyre-over-a-patch product mix (0.775 on 0.4 gives about 0.31) is tested through the constructor.
 - `mise run test`: 156 passed in the tests target, 1 passed in teardown-test; `mise run check` and `mise run build` exit 0.
+- Review of PR 1 (astra): six findings fixed in the commit after the rebase onto c3 (an extern is read within its own declaration and comments excluded, the sub-step limit, the foreign-helper compiled case, the forbidden roots generated for the simulation and the binding, files directly under src scanned, wording); the five points I raised are resolved: the car fixture keeps an explicit one-worker override, the allocator hooks stay in the teardown test, no friction_callback field route, MAX_WORKERS stays a tested mechanism limit beside MAX_SUB_STEPS, and the friction literals stay as named PR 1 regression inputs while PR 2 uses the tyre reader.
 - Handbrake criterion: `Command.handbrake` (0 released to 1 pulled, idle 0) and `Command.clamped` in src/sim/command.c3, which `Sim.step` now clamps through; src/tests/sim_tests.c3 holds the range, IDLE, the omitted field and the stand-in ignoring it.
 
 ## Harvest
@@ -93,4 +94,5 @@ PR 1 (boundary, world settings and constructor, handbrake) is built on w-work an
 - 2026-12-16 owner ruled all five, each the recommended option: settings in content/tuning.json, Goose's tub with probes, whole-car squat, spin-down torque off the rear margin, W2.4 to S4; execute begins with PR 1
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 PR 1: the handbrake on S1's command, clamped through one `Command.clamped`
+- 2026-12-16 PR 1 rebased onto c3 (S2's reader, S3's camera) and reviewed; the six findings fixed in one commit
 - 2026-12-16 PR 1: the audited physics list, the settings and constructor, and the route check, with their negative tests

@@ -114,14 +114,21 @@ def main():
             failures.append(f"{what} was not refused (exit {code}) naming {names}: exit {result.returncode}, {output.strip()}")
         else:
             print(f"sim-symbols refuses {what}")
+    # A helper module that is not the simulation's own, with a foreign function it declares itself, called from a root.
     helper = check(
         "module darg::sim::probe;\nimport darg::tests::helper;\nfn void f() { helper::call(); }\n",
         "helper",
+        extra_files={"helper.c3": 'module darg::tests::helper;\nextern fn void darg_helper() @cname("darg_helper");\nfn void call() { darg_helper(); }\n'},
     )
-    if helper.returncode == 0 or "does not compile alone" not in helper.stdout + helper.stderr:
-        failures.append(f"a simulation calling a test module's foreign helper was not refused: {helper.stdout.strip()}{helper.stderr.strip()}")
+    if helper.returncode != 1 or "calls darg_helper" not in helper.stdout + helper.stderr:
+        failures.append(f"a simulation calling a test module's foreign helper was not refused naming it: {helper.stdout.strip()}{helper.stderr.strip()}")
     else:
         print("sim-symbols refuses a simulation that calls a test module's foreign helper")
+    missing = check("module darg::sim::probe;\nimport darg::tests::helper;\nfn void f() { helper::call(); }\n", "missing")
+    if missing.returncode == 0 or "does not compile alone" not in missing.stdout + missing.stderr:
+        failures.append(f"a simulation importing a module that is not there was not refused: {missing.stdout.strip()}{missing.stderr.strip()}")
+    else:
+        print("sim-symbols refuses a simulation that imports a module that is not there")
     for failure in failures:
         print(f"sim-symbols-test: {failure}", file=sys.stderr)
     return 1 if failures else 0

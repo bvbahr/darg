@@ -28,8 +28,8 @@ file elsewhere may declare a `darg::physics` module, so none can join the bindin
 stay: nothing the simulation may import reaches them.
 
 Usage: boundary [--config FILE] [--physics DIR] [SIM_DIR [ELSEWHERE_DIR ...]]
-Default: toolchain/sim-boundary.json, src/physics and src/sim, with every other directory of src as the ones that may
-not declare a simulation or physics module. With a SIM_DIR given, the physics directory is scanned only if --physics names it.
+Default: toolchain/sim-boundary.json, src/physics and src/sim, with every other file under src, those directly in it
+included, as the ones that may not declare a simulation or physics module. With a SIM_DIR given, the physics directory is scanned only if --physics names it.
 """
 import json
 import re
@@ -229,23 +229,29 @@ def usage_problems(code: str, modules: dict, known: dict):
 
 
 EXTERN = re.compile(r"\bextern\b[^;]*;")
+CNAME_TOKEN = re.compile(r"@cname\b")
 CNAME = re.compile(r"@cname\s*\(\s*\"([^\"]*)\"\s*\)")
 
 
 def declared_externs(file: Path):
-    """The foreign declarations of a binding file as (line, C name or None for one without a readable @cname). The
-    comment- and string-blanked code keeps every offset of the file, so the name is read from the same place in the text."""
+    """The foreign declarations of a binding file as (line, C name or None for one without exactly one readable @cname).
+    The comment- and string-blanked code keeps every offset of the file, so a declaration is the span of the code from
+    `extern` to its `;`, an attribute in a comment is not there to be read, and the name is read from the text at the
+    place the one attribute of the code stands. A declaration never borrows the name of the one beside it."""
     text = file.read_text()
     code = blank(text)
     for match in EXTERN.finditer(code):
-        name = CNAME.search(text[match.start() : match.end() + 200])
+        attributes = list(CNAME_TOKEN.finditer(code, match.start(), match.end()))
+        name = CNAME.match(text, attributes[0].start()) if len(attributes) == 1 else None
+        if name and name.end() > match.end():
+            name = None
         yield line_of(code, match.start()), name.group(1) if name else None
 
 
 def physics_extern_problems(file: Path):
     for line, name in declared_externs(file):
         if name is None:
-            yield line, "declares a foreign function with no @cname string, so no listed name can permit it"
+            yield line, "declares a foreign function without exactly one readable @cname string, so no listed name can permit it"
         elif name in PHYSICS_REFUSED:
             yield line, f"declares {name}, which is refused whatever the list says ({PHYSICS_REFUSED[name]})"
         elif name not in PHYSICS_ALLOWED:
@@ -308,7 +314,8 @@ def main(argv):
     elif argv:
         elsewhere = []
     else:
-        elsewhere = [d for d in sorted((ROOT / "src").iterdir()) if d.is_dir() and d not in (sim, physics)]
+        # All of src, files directly under it included, but the two trees that are the simulation and the binding.
+        elsewhere = [ROOT / "src"]
     files = sources(sim)
     if not files:
         print(f"boundary: no .c3, .c3i or .c3t file under {sim}", file=sys.stderr)
@@ -331,8 +338,11 @@ def main(argv):
         for name in stale_names(binding):
             print(f"{physics}: the list names {name}, which the binding no longer declares (physics_allowed in {config.name})")
             failed += 1
+    own_trees = [tree.resolve() for tree in (sim, physics) if tree]
     for directory in elsewhere:
         for file in sources(directory):
+            if any(tree in file.resolve().parents for tree in own_trees):
+                continue
             for line, why in elsewhere_problems(file):
                 print(f"{file}:{line}: {why}")
                 failed += 1
