@@ -338,58 +338,106 @@ fn top_speed(r: rig::Rig, gravity: f32, air: rig::Air, mu: f32, margin: f32) -> 
 // coupling carries from one axle to the other (0 for none).
 struct Stopping { mu: f32, front_pedal: f32, rear_pedal: f32, braking: f32, gear: i64, air: rig::Air, centre_force: f32 }
 
-// A stop's course: the time and the path to rest, and whether either axle locked: wanted more than its grip
-// after the centre coupling moved what it could. (An axle at its grip with the rest carried still rolls.)
-struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool }
+// A stop's course: the time and the path to rest, whether either axle locked at any step, and how many steps
+// had not exactly one consistent lock state (always 0 from `stop`, which aborts on the first; counted by `survey`).
+struct Stop { time: f32, distance: f32, front_locked: bool, rear_locked: bool, unresolved: i64 }
 
-// A car braked from `speed` with `s`, step by step, by G6's force balance. Each axle wants
-// `D = (pedal + its engine braking) / r + its rolling resistance` and its tyres can give `L = mu N`, the load
-// `N` moving by `m a h / L` with the deceleration `a` the balance solves for. An axle that wants more than
-// it can give passes the excess to the other by the centre coupling, as much as the other has headroom for and
-// the cap allows, and is locked only by what the coupling cannot move: at its grip with the rest carried, it still rolls. The air pulls outside the
-// tyres, whether or not the wheels lock, and a locked axle's wheels add no inertia to the mass.
-fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+// What the tyres give at one deceleration `a` when the axles are locked as `front_locked` and `rear_locked`
+// suppose, and the lock state those forces imply. Each axle's brake demand is `D = (pedal + its engine
+// braking) / r + its rolling resistance`; of that a rolling axle's wheels spend `W a` slowing their own spin
+// (`W` the two wheels' inertia over the radius squared), so the tyres must give it `D - W a`, and can give at
+// most `L = mu N`, the load `N` moving by `m a h / L` with `a`. An axle that needs more than it can give
+// passes the excess to the other through the centre coupling: the least of the excess, the other's headroom
+// and the cap. It is locked if some excess is left. The coupling is a rigid shaft below its cap, so an axle the
+// transfer has filled to its grip, while the other is still over, is held by that one and locks with it; at
+// its cap the coupling slips and does not. A locked axle's tyres give `L`; a rolling axle's give what it needs.
+struct Balance { force: f32, front_locked: bool, rear_locked: bool }
+
+fn balance(r: rig::Rig, gravity: f32, s: Stopping, braking: f32, a: f32, front_locked: bool, rear_locked: bool) -> Balance {
     let m = rig::total_mass(r);
     let radius = tyre(r).radius;
+    let wheels = 2.0 * tyre(r).inertia.x / (radius * radius);
     let rear = rear_share(r);
     let lever = m * centre_height(r) / rig::wheelbase(r);
-    let wheel = tyre(r).inertia.x / (radius * radius);
     let engine_front = front_driven_share(r);
-    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false };
+    let front_load = max(0.0, (1.0 - rear) * m * gravity + lever * a);
+    let rear_load = max(0.0, rear * m * gravity - lever * a);
+    let need_front = (s.front_pedal + braking * engine_front) / radius + tyre(r).rolling_resistance * front_load - wheels * a;
+    let need_rear = (s.rear_pedal + braking * (1.0 - engine_front)) / radius + tyre(r).rolling_resistance * rear_load - wheels * a;
+    let limit_front = s.mu * front_load;
+    let limit_rear = s.mu * rear_load;
+    let excess_front = max(0.0, need_front - limit_front);
+    let excess_rear = max(0.0, need_rear - limit_rear);
+    let room_front = max(0.0, limit_front - need_front);
+    let room_rear = max(0.0, limit_rear - need_rear);
+    let give_front = min(min(excess_front, room_rear), s.centre_force);
+    let give_rear = min(min(excess_rear, room_front), s.centre_force);
+    let held_front = excess_rear > give_rear && give_rear == room_front && give_rear < s.centre_force;
+    let held_rear = excess_front > give_front && give_front == room_rear && give_front < s.centre_force;
+    let force_front = if front_locked { limit_front } else { need_front + give_rear - give_front };
+    let force_rear = if rear_locked { limit_rear } else { need_rear + give_front - give_rear };
+    return Balance { force: force_front + force_rear,
+                     front_locked: excess_front > give_front || held_front, rear_locked: excess_rear > give_rear || held_rear };
+}
+
+// The deceleration of a car whose axles are locked as supposed: the tyres' force from `balance` and the air's
+// drag over the car's mass. The load moving with `a` makes it a fixed point, `a = (force(a) + drag) / m`,
+// which this iterates. Within one supposed lock state that is a contraction: a change of `a` moves the force
+// by at most `mu m h / L` of itself, about 0.16 of the mass's, so 32 rounds settle it to the float's
+// precision. The lock state is never iterated: that is `settle`'s to choose.
+fn decelerate(r: rig::Rig, gravity: f32, s: Stopping, braking: f32, drag: f32, front_locked: bool, rear_locked: bool) -> f32 {
+    var a: f32 = 0.0;
+    for _ in 32 { a = (balance(r, gravity, s, braking, a, front_locked, rear_locked).force + drag) / rig::total_mass(r); }
+    return a;
+}
+
+// What `settle` chose: the deceleration, the lock state, and how many of the four hypotheses were consistent.
+struct Settled { a: f32, front_locked: bool, rear_locked: bool, consistent: i64 }
+
+// The lock state of the car at one instant, as a complementarity problem. Take each of the four hypotheses
+// (none, front, rear, both locked), work the deceleration it implies, and keep it if the lock state the forces
+// at that deceleration give is the hypothesis itself: a rolling axle needs no more than its grip and a locked
+// axle needs more, after the transfer. The two tests do not overlap: an axle is locked exactly when rolling is
+// out of its reach, so a wheel that could still roll is never taken as locked. Exactly one hypothesis is
+// consistent; the first is returned and `consistent` says how many were, for `stop` to refuse any other count.
+fn settle(r: rig::Rig, gravity: f32, s: Stopping, braking: f32, drag: f32) -> Settled {
+    var out = Settled { a: 0.0, front_locked: false, rear_locked: false, consistent: 0 };
+    for h in 4 {
+        let front_locked = h == 1 || h == 3;
+        let rear_locked = h >= 2;
+        let a = decelerate(r, gravity, s, braking, drag, front_locked, rear_locked);
+        let b = balance(r, gravity, s, braking, a, front_locked, rear_locked);
+        if b.front_locked == front_locked && b.rear_locked == rear_locked {
+            if out.consistent == 0 { out = Settled { a: a, front_locked: front_locked, rear_locked: rear_locked, consistent: 0 }; }
+            out.consistent++;
+        }
+    }
+    if out.consistent == 0 { out.a = decelerate(r, gravity, s, braking, drag, false, false); }
+    return out;
+}
+
+// A car braked from `speed` with `s`, step by step, by G6's force balance and the lock state `settle` finds.
+// The air pulls outside the tyres, whether or not the wheels lock. Aborts if a step has no consistent lock
+// state or more than one: that is the model's error and not a case to pick from.
+fn stop(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+    let out = survey(r, gravity, s, speed);
+    if out.unresolved > 0 { abort(str("the stop's lock state is not unique at ", out.unresolved, " steps (cap ", s.centre_force, " N)")); }
+    return out;
+}
+
+// `stop`, which counts the steps without a unique lock state and goes on, for a test to assert on.
+fn survey(r: rig::Rig, gravity: f32, s: Stopping, speed: f32) -> Stop {
+    var out = Stop { time: 0.0, distance: 0.0, front_locked: false, rear_locked: false, unresolved: 0 };
     var v = speed;
     for _ in MAX_STEPS {
         guard v > STOPPED else { return out; }
         let braking = engine_braking_torque(r, s.braking, s.gear, 0.0, v);
-        var a: f32 = 0.0;
-        var front_locked = false;
-        var rear_locked = false;
-        for _ in 32 {
-            let front_load = max(0.0, (1.0 - rear) * m * gravity + lever * a);
-            let rear_load = max(0.0, rear * m * gravity - lever * a);
-            let want_front = (s.front_pedal + braking * engine_front) / radius + tyre(r).rolling_resistance * front_load;
-            let want_rear = (s.rear_pedal + braking * (1.0 - engine_front)) / radius + tyre(r).rolling_resistance * rear_load;
-            let limit_front = s.mu * front_load;
-            let limit_rear = s.mu * rear_load;
-            let excess_front = max(0.0, want_front - limit_front);
-            let excess_rear = max(0.0, want_rear - limit_rear);
-            let room_front = max(0.0, limit_front - want_front);
-            let room_rear = max(0.0, limit_rear - want_rear);
-            // What moves is the least of the donor's excess, the receiver's headroom and the cap.
-            let give_front = min(min(excess_front, room_rear), s.centre_force);
-            let give_rear = min(min(excess_rear, room_front), s.centre_force);
-            let force_front = min(want_front + give_rear, limit_front);
-            let force_rear = min(want_rear + give_front, limit_rear);
-            // An axle is locked when its demand is still over its grip once the coupling has moved what it can:
-            // its own, or the other's that fills its headroom to the grip with some left over.
-            front_locked = excess_front > give_front || (give_rear > 0.0 && excess_rear > give_rear && give_rear >= room_front);
-            rear_locked = excess_rear > give_rear || (give_front > 0.0 && excess_front > give_front && give_front >= room_rear);
-            let mass = m + (if front_locked { 0.0 } else { 2.0 * wheel }) + (if rear_locked { 0.0 } else { 2.0 * wheel });
-            a = (force_front + force_rear + drag_force(s.air, v)) / mass;
-        }
-        out.front_locked = out.front_locked || front_locked;
-        out.rear_locked = out.rear_locked || rear_locked;
-        out.distance += v * STEP - 0.5 * a * STEP * STEP;
-        v -= a * STEP;
+        let lock = settle(r, gravity, s, braking, drag_force(s.air, v));
+        if lock.consistent != 1 { out.unresolved++; }
+        out.front_locked = out.front_locked || lock.front_locked;
+        out.rear_locked = out.rear_locked || lock.rear_locked;
+        out.distance += v * STEP - 0.5 * lock.a * STEP * STEP;
+        v -= lock.a * STEP;
         out.time += STEP;
     }
     return out;

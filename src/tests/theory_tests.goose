@@ -31,6 +31,9 @@ let POST_UPSHIFT_HOLD: f32 = 0.5;
 // skelly's air, from the vehicle tuning's stand-ins (content/vehicle_tuning.json) and the fitting boxes' area.
 let AIR = rig::Air { density: 1.2, coefficient: 0.45, area: 3.91 };
 
+// The most a stop may lengthen between neighbouring caps and still be the float's noise, m.
+let MONOTONE_SLACK: f32 = 0.001;
+
 fn run() {
     let r = fixtures::the_4x4();
     frontal_area_from_boxes(r);
@@ -39,6 +42,8 @@ fn run() {
     gears_by_hand(r);
     launch_integrals(r);
     stops_by_closed_form(r);
+    coupled_stops(r);
+    coupling_sweep(r);
     friction_circle(r);
 }
 
@@ -241,6 +246,70 @@ fn stops_by_closed_form(r: rig::Rig) {
     harness::near("theory: the coupled 900/1400 stop, both axles locked, m", both.distance, both_form, 0.002);
     harness::near("theory: the coupled 900/1400 stop against the 54.483 m worked by hand, m", both.distance, 54.483, 0.002);
     harness::check("theory: the coupled 900/1400 stop locks both axles", both.front_locked && both.rear_locked);
+}
+
+// Skelly's pedal torques, 900 and 850 N m a wheel, as the model takes them: each axle's two wheels together.
+fn skelly_stopping(mu: f32, cap: f32) -> theory::Stopping {
+    return theory::Stopping { mu: mu, front_pedal: 1800.0, rear_pedal: 1700.0, braking: 0.0, gear: 2, air: AIR, centre_force: cap };
+}
+
+// The same with the rear at 1400 N m a wheel.
+fn heavy_stopping(mu: f32, cap: f32) -> theory::Stopping {
+    var s = skelly_stopping(mu, cap);
+    s.rear_pedal = 2800.0;
+    return s;
+}
+
+fn coupled_stops(r: rig::Rig) {
+    let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
+    // A small coupling carries a little of the rear's excess and no more: the rear still locks.
+    let small = theory::stop(r, GRAVITY, skelly_stopping(dry, 100.0), ROAD_SPEED);
+    harness::measure("theory: the 900/850 stop with a 100 N cap, m", small.distance);
+    harness::check("theory: a 100 N cap leaves the rear locked and the front rolling", small.rear_locked && !small.front_locked);
+    // Engine braking in a held 3rd, 900/850 coupled at 5000 N.
+    var braked = skelly_stopping(dry, 5000.0);
+    braked.braking = BRAKING_NM;
+    let engine = theory::stop(r, GRAVITY, braked, ROAD_SPEED);
+    harness::measure("theory: the coupled 900/850 stop with engine braking, m", engine.distance);
+    harness::check("theory: engine braking leaves neither axle locked", !engine.front_locked && !engine.rear_locked);
+    // 900/1400 on dry at 2900 N, the case the earlier lock rules did not settle. The rear wants 3,988 N more
+    // than it holds and the cap carries 2,900 N, so the rear locks; the front's headroom is 3,016 N and the
+    // wheels' spin gives it 217 N more, so the 2,900 N fits and the front rolls at the end of its tether.
+    // Between the 54.48 m of both axles sliding and the 69.66 m of a rear alone.
+    let capped = theory::survey(r, GRAVITY, heavy_stopping(dry, 2900.0), ROAD_SPEED);
+    harness::measure("theory: the 900/1400 stop with a 2900 N cap, m", capped.distance);
+    harness::check("theory: the 2900 N cap has one lock state at every step", capped.unresolved == 0);
+    harness::check("theory: the 2900 N cap locks the rear", capped.rear_locked);
+    harness::check("theory: the 2900 N cap leaves the front rolling", !capped.front_locked);
+    harness::within("theory: the 2900 N cap stops between both axles sliding and a rear alone, m", capped.distance, 54.5, 69.6);
+    // Wet, 900/850 coupled, and 900/1400 with 5000 N: both axles are over their grip.
+    let wet = theory::tyre(r).friction * fixtures::material_friction("asphalt_wet");
+    let over = theory::stop(r, GRAVITY, heavy_stopping(wet, 5000.0), ROAD_SPEED);
+    harness::measure("theory: the wet 900/1400 stop with a 5000 N cap, m", over.distance);
+    harness::check("theory: wet, both axles lock", over.front_locked && over.rear_locked);
+}
+
+// The coupling's cap from 0 to 6000 N in steps of 100 N, 900/1400 on dry and on wet: every step of every stop
+// has exactly one consistent lock state, and a stronger coupling never stops the car later.
+fn coupling_sweep(r: rig::Rig) {
+    let grips: f32[2] = [theory::tyre(r).friction * fixtures::material_friction("asphalt_dry"),
+                         theory::tyre(r).friction * fixtures::material_friction("asphalt_wet")];
+    for mu, surface in grips {
+        var last: f32 = INF;
+        var unresolved = 0;
+        var worse = 0;
+        for i in 61 {
+            let stop = theory::survey(r, GRAVITY, heavy_stopping(mu, 100.0 * i), ROAD_SPEED);
+            unresolved += stop.unresolved;
+            if stop.distance > last + MONOTONE_SLACK {
+                worse++;
+                harness::measure(str("theory: sweep ", surface, ": the stop lengthens at cap ", 100 * i, " N, m"), stop.distance - last);
+            }
+            last = stop.distance;
+        }
+        harness::check(str("theory: sweep ", surface, ": every step has exactly one consistent lock state"), unresolved == 0);
+        harness::check(str("theory: sweep ", surface, ": a stronger coupling never stops later"), worse == 0);
+    }
 }
 
 fn friction_circle(r: rig::Rig) {
