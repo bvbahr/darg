@@ -404,13 +404,24 @@ def verdict(imported, importer, project, allowed, physics):
 
 def spelling_verdict(imported, importer, project, physics):
     """Why a file outside the simulation may not spell the import imported so, or None when it may. pomar
-    caches a module by its normalized path but opens the path as written, so any importer's alias of a module
-    decides what every later import of it gets; each must be its own normal form."""
+    caches a module by its normalized path but opens the path as written, and keeps an alias as the source
+    path its own relative imports resolve from, so any importer's alias of a module decides what every later
+    import of it gets. Every project import therefore stays inside the project and is its own normal form,
+    and the physics binding is reached only by the simulation's files."""
     if imported is None:
         return "write it as a plain string, with no escape or ${...}, so this check can read it"
     if imported.startswith(("std/", "vendor/")):
+        if {".", ".."} & set(imported.split("/")):
+            return "a library path has no . or .. component"
         return None
-    return not_normal(imported, normal_form(imported, importer, project, physics)[1])
+    logical, canonical = normal_form(imported, importer, project, physics)
+    if logical in physics:
+        here = os.path.relpath(importer, project).split(os.sep, 1)[0]
+        if here not in PHYSICS_IMPORTERS:
+            return f"only {', '.join(PHYSICS_IMPORTERS)}/ may import the physics binding"
+    elif logical == ".." or logical.startswith("../"):
+        return "a project module lies inside the project folder, the listed physics binding apart"
+    return not_normal(imported, canonical)
 
 
 def is_protected(path, project):
