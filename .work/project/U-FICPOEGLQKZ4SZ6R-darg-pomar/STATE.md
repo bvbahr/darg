@@ -36,6 +36,8 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] process: main and pomar share one clone's .git/config; a hooksPath set there by one line runs on the other. Each line installs its hooks with git config --worktree.
+- [ ] process: dev-proc's installed pre-commit hook (dp check --staged --hook) reports cross-repo refs as not found because git exports GIT_DIR and GIT_INDEX_FILE into hooks; report upstream to dev-proc.
 
 ## Log
 - 2026-12-16 initialized
