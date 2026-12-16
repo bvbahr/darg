@@ -47,6 +47,9 @@ owner's look at the screenshots, then finalize.
   each way) and covering its slabs' tops and bottoms; `src/tests/course_tests.goose` refuses boxes at one height that
   overlap or meet with different bottoms; `src/tests/course_world_tests.goose` probes every drawn region triangle
   (68 on the lanes fixture, 268 shipped) with a ray that must hit it there, facing that way, of that material.
+  A region's mesh is given all the course's materials, and goose_physics takes at most 255 for a mesh shape:
+  `course_load` refuses a 256th, and `course_tests` builds 255 with the last on a region (mutations: a limit of 256
+  aborts the suite in the binding, 254 refuses the 255).
 - Seams, a 0.375 m ball at 14 m/s, worst change of clearance after settling; bound 3 mm. Lanes fixture: run-up to dry
   lane 95.3 mm before, 0.18 mm after; run-up to ice lane 95.3 / 0.18; across the four lanes 283 / 0.18; approach to
   kicker toe 0.37 / 0.37. Shipped course: run-up to dry lane 76.3 / 0.18; run-up to ice lane 76.1 / 0.18; across its
@@ -114,3 +117,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Screenshots of the start, jumps, rough lanes, rollover rig and a moving target, judged
 - 2026-12-16 Lead's call: fix the butt seams in S3. Paved regions are one mesh each; every seam held to 3 mm on the lanes fixture and the shipped course
 - 2026-12-16 Merged main (W slice, goosew shadow job); W's scenario worlds take the course's friction mixing from sim::FRICTION_MIXING; 1065 checks pass, 624 of them W's
+- 2026-12-16 Review finding 1: a course is refused at load past the binding's 255 mesh materials

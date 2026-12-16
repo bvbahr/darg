@@ -10,6 +10,7 @@ import course;
 import course_load;
 import math;
 import os;
+import paving;
 import physics;
 import target;
 import tests.fixtures;
@@ -26,6 +27,14 @@ let RAMP_SHAPE = "{ \"kind\": \"profile\", \"width\": 4.0, \"points\": [[0.0, -0
 let RAMP_POSITION = "\"position\": [10.0, 0.0, 0.0]";
 // A box whose top is at the slab's when it is set 0.25 m down, and whose bottom is not.
 let LEVEL_BOX = "{ \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.0] }";
+// goose_physics' own limit on a mesh shape's materials (src/physics_shape.c at the pin), written
+// here so the test holds course_world::MAX_MESH_MATERIALS to it.
+let BINDING_MESH_MATERIALS = 255;
+// The end of the first material; materials inserted here come before concrete, the ramp's.
+let DIRT_MATERIAL_END = "\"color\": [0.45, 0.33, 0.22] }";
+let RAMP_ELEMENT = "{ \"kind\": \"profile\", \"width\": 4.0, \"points\": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] },\n      \"position\": [10.0, 0.0, 0.0]";
+// The ramp replaced by a box butted to the slab's +x edge, as thick: the two are one paved region.
+let SLAB_NEIGHBOUR = "{ \"kind\": \"box\", \"half_extents\": [2.0, 0.5, 2.0] },\n      \"position\": [22.0, -0.5, 0.0]";
 let MARKER_POSITION = "\"position\": [0.0, 0.0025, -5.0] }";
 let START_POSITION = "\"position\": [0.0, 0.0, -10.0]";
 let SECOND_WAYPOINT = ",\n        { \"position\": [-12.0, 0.52, 10.0], \"speed\": 2.0 }";
@@ -175,6 +184,33 @@ fn refuses_materials() {
             "\"friction\": 0.65, \"restitution\": 1.5", "materials[0] \"dirt\".restitution must be from 0 to 1");
     refuses("a colour channel is beyond 1", "ground.json", "\"color\": [0.45, 0.33, 0.22]",
             "\"color\": [1.5, 0.33, 0.22]", "materials[0] \"dirt\".color must have every channel from 0 to 1");
+    mesh_material_limit();
+}
+
+// The paved region's mesh takes every material of the course: as many as the physics binding allows
+// build, with its last on the region, and one more is refused at load rather than by the binding.
+fn mesh_material_limit() {
+    let most = BINDING_MESH_MATERIALS;
+    var c = course::Course { .. };
+    let err = load_mutated(c, "ground.json", DIRT_MATERIAL_END, str(DIRT_MATERIAL_END, many_materials(most - 2)),
+                           RAMP_ELEMENT, SLAB_NEIGHBOUR);
+    var p = paving::Paving { .. };
+    harness::check(str("course: ", most, " materials load, the last on a paved region ", err), err.len == 0
+                   && c.materials.len == most && paving::pave(c, p).len == 0 && p.regions.len == 1
+                   && c.elements[1].material == most - 1);
+    refuses("a material more than a mesh takes", "ground.json", DIRT_MATERIAL_END,
+            str(DIRT_MATERIAL_END, many_materials(most - 1)),
+            str("course: the course has ", most + 1, " materials; a paved region's mesh takes at most ", most));
+}
+
+// `count` materials, each with a comma before it, as JSON.
+fn many_materials(count: i64) -> u8[] {
+    var text: u8[>..] = [];
+    for i in count {
+        text.append(str(",\n    { \"id\": \"m", i, "\", \"friction\": 0.5, \"restitution\": 0.0, ",
+                        "\"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }"));
+    }
+    return text;
 }
 
 fn refuses_shapes() {

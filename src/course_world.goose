@@ -23,6 +23,9 @@ let VERTEX_TOLERANCE: f32 = 0.001;
 let START_GROUND_TOLERANCE: f32 = 0.002;
 // The steepest ground a vehicle is placed on and stays put without a brake.
 let MAX_START_SLOPE_DEGREES: f32 = 3.0;
+// goose_physics takes at most this many materials for a mesh shape (src/physics_shape.c), and a paved
+// region's mesh is given all the course's, so its triangles can name any.
+let MAX_MESH_MATERIALS = 255;
 
 // Builds the course's elements as static bodies and its targets as kinematic bodies at their first
 // pose onto `bodies`: one per element in order, then the targets. Each paved region (paving.goose) is
@@ -117,7 +120,8 @@ fn region_body(world: physics::World, c: const course::Course&, p: const paving:
     for m in c.materials.len { surfaces.push(surface(c, m)); }
     let body = physics::create_body(world, physics::BodyDef { body_type: physics::STATIC, .. });
     physics::set_name(body, c.elements[p.members[r.first_member]].id);
-    physics::create_mesh_shape(body, physics::ShapeDef {}, mesh, float3_1, surfaces);
+    let shape = physics::create_mesh_shape(body, physics::ShapeDef {}, mesh, float3_1, surfaces);
+    guard physics::is_valid(shape) else { return body, physics::error(); }
     return body, "";
 }
 

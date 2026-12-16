@@ -482,6 +482,10 @@ fn resolve(c: course::Course&) {
         c.targets[i].material = material_index(c, c.targets[i].material_id, c.targets[i].origin);
     }
     guard c.starts.len > 0 else { exception::throw("course has no start"); }
+    guard c.materials.len <= course_world::MAX_MESH_MATERIALS else {
+        exception::throw(str("the course has ", c.materials.len, " materials; a paved region's mesh takes at most ",
+                             course_world::MAX_MESH_MATERIALS));
+    }
 }
 
 fn material_index(c: course::Course&, id: const u8[:], origin: course::Origin) -> i64 {

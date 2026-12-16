@@ -22,8 +22,6 @@ import vec;
 let SAME_POINT: f32 = 0.0001;
 // No region: the element is built alone.
 let NONE: i64 = -1;
-// Box3D takes a mesh triangle's material as a byte.
-let MAX_MATERIALS = 256;
 
 // One region's slices of the paving's lists.
 struct Region {
@@ -104,9 +102,6 @@ fn pave(c: const course::Course&, p: Paving&) -> u8[] {
             if root(parent, b) == a { members.push(slabs[b]); }
         }
         guard members.len > 1 else { continue; }
-        guard c.materials.len <= MAX_MATERIALS else {
-            return str("course: more than ", MAX_MATERIALS, " materials: a paved region's triangles name theirs by a byte");
-        }
         add_region(p, members);
     }
     return "";
