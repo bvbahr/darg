@@ -158,7 +158,14 @@ fn run(chase: Chase, view: bindings::ChaseView, body: body_pose::BodyPose, frame
     assert(run(rest, held, body, 100, 0.1, tuning).distance == tuning.distance_min)
     set held.zoom = -1.0
     assert(run(rest, held, body, 100, 0.1, tuning).distance == tuning.distance_max)
-    assert(rest.advance(idle_view(), body, 0.1, tuning).distance == tuning.distance)
+    // letting go leaves the zoom and the pitch where they were put
+    set notch.wheel = 2
+    let mut tilt = idle_view()
+    set tilt.mouse_dy = 100.0
+    let by_hand       = rest.advance(notch, body, 0.0, tuning).advance(tilt, body, 0.0, tuning)
+    assert(by_hand.distance != tuning.distance and by_hand.pitch != rest.pitch)
+    let idle = run(by_hand, idle_view(), body, 50, 0.1, tuning)
+    assert(idle.distance == by_hand.distance and idle.pitch == by_hand.pitch and idle.turn == by_hand.turn)
 }
 
 // The pitch stays in the tuned range however far it is dragged.

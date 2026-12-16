@@ -54,7 +54,7 @@ pub fn ChaseCamera.parse(allocator: *mut mem::Allocator, text: Str) -> ChaseCame
 }
 
 // Whether the values of `chase` agree with each other: each range the right way round, the rest pose in its
-// range and the depth range ahead of the camera.
+// range and the depth range around every distance the camera may stand at, so the followed point is never clipped.
 fn agreeing(root: *reader::Reader, chase: ChaseCamera) -> Nothing | reader::Invalid {
     if chase.pitch_lowest_deg > chase.pitch_highest_deg {
         return root.breaks("pitch_lowest_deg", "be at most pitch_highest_deg")
@@ -68,7 +68,10 @@ fn agreeing(root: *reader::Reader, chase: ChaseCamera) -> Nothing | reader::Inva
     if chase.distance < chase.distance_min or chase.distance > chase.distance_max {
         return root.breaks("distance", "be from distance_min to distance_max")
     }
-    if chase.near >= chase.far {
-        return root.breaks("near", "be below far")
+    if chase.near >= chase.distance_min {
+        return root.breaks("near", "be below distance_min")
+    }
+    if chase.far <= chase.distance_max {
+        return root.breaks("far", "be above distance_max")
     }
 }

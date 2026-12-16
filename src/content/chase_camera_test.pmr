@@ -57,9 +57,12 @@ fn chase_refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(chase_refusal(&mut arena, "\"pitch_deg\": -12.0", "\"pitch_deg\": 10.0") == "chase_camera: pitch_deg must be from pitch_lowest_deg to pitch_highest_deg")
 }
 
-#alloc fn test_a_chase_depth_range_behind_the_camera_is_refused() {
+// The followed point stands at the distance, so a lens that clips any distance in range is refused.
+#alloc fn test_a_chase_lens_that_clips_the_followed_point_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    assert(chase_refusal(&mut arena, "\"near\": 0.1,\n  \"far\": 1200.0", "\"near\": 5.0,\n  \"far\": 2.0") == "chase_camera: near must be below far")
+    assert(chase_refusal(&mut arena, "\"near\": 0.1", "\"near\": 5.0") == "chase_camera: near must be below distance_min")
+    assert(chase_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 5.0") == "chase_camera: far must be above distance_max")
+    assert(chase_refusal(&mut arena, "\"far\": 1200.0", "\"far\": 25.0") == "chase_camera: far must be above distance_max")
 }
 
 #alloc fn test_a_missing_and_an_unknown_chase_key_are_refused_by_name() {

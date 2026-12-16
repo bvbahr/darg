@@ -31,6 +31,7 @@ TODO: what is already true, what must stay true, resources available.
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - tools/pomar test src 736 passed 0 failed (chase_test, chase_camera_test, viewer_test, scene_test, main_test); tools/check clean; tools/smoke 2 passed (gl)
+- review fixes: lens must clear every distance (near < distance_min, far > distance_max, refusal tests); idle frames keep zoom and pitch; camera_rig comment names ChaseView
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -46,3 +47,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 chase state, content, loader and tests; main touched only to compile (Content.chase, Viewer.chase, Viewer.followed wiring)
+- 2026-12-16 astra review fixes applied
