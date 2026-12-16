@@ -1,5 +1,6 @@
 ---
 created: 2026-12-16
+needs: owner
 ---
 
 # B-ATUWHLHXZDVQNXX2 The owner drives darg on a real display with a real keyboard and gamepad

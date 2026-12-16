@@ -1,5 +1,6 @@
 ---
 created: 2026-12-16
+needs: owner
 ---
 
 # B-MA2OYSXOJPUQK2A3 Owner call: confirm earcut.h's licence (annotated ISC, Mapbox, from upstream; the file carries no notice)

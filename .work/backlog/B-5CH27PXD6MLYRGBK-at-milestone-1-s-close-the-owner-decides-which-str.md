@@ -1,5 +1,6 @@
 ---
 created: 2026-12-16
+needs: owner
 ---
 
 # B-5CH27PXD6MLYRGBK At the pomar line's milestone 1 close, the owner decides which structural decisions, if any, become cornerstones

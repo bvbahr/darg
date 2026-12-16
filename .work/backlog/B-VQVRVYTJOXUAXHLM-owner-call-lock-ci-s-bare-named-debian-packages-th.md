@@ -1,5 +1,6 @@
 ---
 created: 2026-12-16
+needs: owner
 ---
 
 # B-VQVRVYTJOXUAXHLM Owner call: lock CI's bare-named Debian packages through snapshot.debian.org, or keep them floating
