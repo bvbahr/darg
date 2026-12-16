@@ -24,15 +24,15 @@ Make the 4x4 right on paved ground at road speed: acceleration, braking and corn
 - **In:**
   - air drag; engine braking;
   - the gearbox mechanism, its state transitions, and the interface S5b builds on (held gear, shift state, inhibit);
-  - reverse by planar speed;
-  - the drive-split assist, the brake override and the steering aid, as tuning-switched mechanisms;
+  - the reverse latch on planar speed;
+  - the drive-split assist, the brake override, the steering aid and the shift interruption, as tuning-switched mechanisms gated in both settings;
   - gates G1–G10 on paved ground and the grip patches;
   - the drift answer and the owner's s5a-feel sheet;
   - B-XOIRITSN4EDKGIRA and B-5OBP6ABKE24XUF6S, both dropped when S5a closes.
 - **Out:**
   - S5b, built on the gearbox interface after S5a merges: the in-air shift inhibit (B-DTCOKS3Q6YYFOX7M) and the low-range selector. Slopes and standstill on slopes are also S5b's.
   - Moving contact and drag on a moving deck: S5c.
-  - The slip-curve tyre: a follow-up task after the owner's choice (DESIGN approach 8).
+  - The slip-curve tyre, if the owner defers it (question 5 (a)): a backlog task, and the third success criterion is reworded as PLAN step 8 gives. If the owner keeps it (question 5 (b)), it moves to In as a child task and the slice stays open until it passes.
 
 ## Context & constraints
 - Box3D's tyre force is its isotropic Coulomb contact friction. Goose exposes no friction callback, so any slip curve comes from game code, through `physics::set_friction` per step.
@@ -61,15 +61,26 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Design revised for astra's FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions. PLAN steps 1–7 can start without the answers; step 8 takes them.
+Design revised for astra's second FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions on the s5a-decisions sheet. PLAN steps 1–7 can start without the answers; step 8 takes them.
 
 ## Evidence
-`src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test`:
-- 1st shown at road speed with locked wheels;
-- the full-stop spin, with the centre of mass off-centre and centred;
-- the full-throttle drift against W2.1's constant drive and part throttle;
-- the coast on rolling resistance alone;
-- the held key's front scrub.
+`src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite passes in about 41 s on this host). Game step, ground 0.9:
+
+| Reproduction | Measured |
+|---|---|
+| full-pedal stop from 100 km/h: 1st first shown at | 87.9 km/h, the slowest wheel's tread then at 0.48 of road speed (no lock yet) |
+| handbrake from 100 km/h: 1st first shown at | 98.8 km/h |
+| full-pedal stop, 900/850: rest, path, off line, heading at rest | 4.83 s, 67.6 m, 8.1 m, 165° |
+| the same: first lock per wheel, with the heading then | RL 0.85 s at 2.4°; FL 1.98 s at 37°; RR 2.73 s at 79°; FR 2.88 s at 88° |
+| the same, centre of mass on the midline: heading at rest | 155° |
+| 9 s from rest at full throttle: heading, x | −0.969°, −2.23 m |
+| 9 s from rest, W2.1 `constant_drive`: heading | −0.224° |
+| 9 s from rest at throttle 0.3: heading | +0.039° |
+| coast at 100 km/h | 0.143 m/s² |
+| half lock fed directly, 72 km/h: front slip, radius | 14.7°, 60.3 m |
+| right key held through the shipped bindings and `sim::controls`, 72 km/h: front slip, radius | 14.7°, 61.0 m, turning right |
+
+Lock is the tread's speed along the direction of travel under 0.1 of planar speed; rest is planar speed under 0.05 m/s held 0.5 s; slip uses the axle projected into the chassis plane. Once the car has turned, a front wheel's "lock" by that measure is partly the car's own rotation, so the test asserts only the order: a rear wheel first, near straight; the fronts after the car has turned 10° or more.
 
 The other numbers come from throwaway probes, since removed. Game step (240 Hz × 8), ground 0.9 (μ 0.6975 with the tyre's 0.775), the 4x4 fixture.
 
@@ -78,7 +89,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 
   | Setting | Rest at | Path | Off line | Turn | First lock | 1st shown at |
   |---|---|---|---|---|---|---|
-  | 900/850 (skelly) | 4.83 s | 67.7 m | 8.1 m | 165° | 0.85 s, all four | 87.9 km/h |
+  | 900/850 (skelly) | 4.83 s | 67.7 m | 8.1 m | 165° | 0.85 s, rear-left; all four by 2.9 s | 87.9 km/h |
   | 900/850 (skelly), drag and engine braking | 4.64 s | 63.6 m | | 165° | | |
   | handbrake | 5.99 s | 88.8 m | 10.4 m | 180° | | 98.8 km/h, 0.11 s in |
   | 900/595 | 5.88 s | 81.6 m | 0.10 m | 0.16° | no lock | |
@@ -188,13 +199,15 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 -->
 - [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, 5 % margin, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
 - [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
-- [ ] decision: reverse engages by planar speed, not forward speed
-- [ ] decision: the drive-split assist, the brake override and the steering aid are darg tuning-switched mechanisms, each with a parity setting (owner questions 1, 2, 4)
-- [ ] decision: the steering aid stays on the input side (D-F3G7J4PTL2L7V7IN) and keeps the key's steer within a window of the front axle's course
-- [ ] decision: the tyre stays Coulomb in S5a; a slip curve is a follow-up spike with a kill criterion (owner question 5)
+- [ ] decision: reverse is a latch in the sim, entered under `reverse_below` of planar speed with the brake held and the throttle off, held while they stay so, cleared by release, throttle or reset
+- [ ] decision: the drive-split assist, the brake override, the steering aid and the shift interruption are darg tuning-switched mechanisms, each with a parity setting and gated in both; the owner's answers pick only the shipped defaults (owner questions 1–4)
+- [ ] decision: the steering aid stays on the input side (D-F3G7J4PTL2L7V7IN) and keeps the key's steer within a window of the front axle's course, applied once to the summed command, in the tangent-scaled command space
+- [ ] decision: the tyre stays Coulomb unless the slip-curve spike passes its invariant gates with re-derived calibrations (owner question 5)
 - [ ] learning: equal drive torques do not give equal ground forces; the 4x4's full-throttle drift builds during wheelspin, and W2.1's constant drive does not show it
 - [ ] learning: braking measures need planar speed and a sustained rest; signed forward speed passes zero in a spin
-- [ ] learning: the 4x4's hard-stop spin comes from rear lock under skelly's 900/850 brakes, not from the off-centre centre of mass
+- [ ] learning: the 4x4's hard-stop spin starts with a rear wheel locking under skelly's 900/850 brakes while the car is near straight; the off-centre centre of mass is not needed for it
+- [ ] learning: the gearbox drops to 1st as the brakes slow the wheels, before any wheel locks
+- [ ] learning: a latch is needed to hold reverse on planar speed; a stateless rule hovers at the threshold
 - [ ] learning: a steering aid cannot raise the Coulomb tyre's cornering limit; it removes front scrub and shortens recovery
 - [ ] backlog: ABS as an alternative to brake balance, for steering under full pedal on low grip
 - [ ] backlog: tell S5b that drag changes J1's lip speed (B-FT6UP4XCLR5DH2AK) and that the gearbox interface is ready for its in-air inhibit and low-range selector
@@ -204,3 +217,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz �
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 design: measured coast, gearing, understeer sweeps, drift, braking and a slip-curve spike; wrote DESIGN.md and PLAN.md
 - 2026-12-16 design revised for astra's FIX review: re-measured stops, drift and the steering aid; kept the baselines as tests; set the gearbox interface for S5b
+- 2026-12-16 design revised for astra's second FIX review: steering law in the command's conventions, the reverse latch, the reference configuration for gates, independent bounds; the baselines now record lock order, rest and the held key through the bindings
