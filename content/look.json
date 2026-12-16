@@ -1,6 +1,7 @@
 {
   "camera": {
     "distance": 6.0,
+    "min_distance": 2.0,
     "height": 2.5,
     "fov_degrees": 60.0,
     "smoothing": 0.25,

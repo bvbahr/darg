@@ -32,6 +32,8 @@ fn run() {
     refuses(valid, "the field of view is a half turn", "\"fov_degrees\": 60.0", "\"fov_degrees\": 180.0",
             "camera.fov_degrees");
     refuses(valid, "the smoothing is missing", "\"smoothing\": 0.25,", "", "camera.smoothing is missing");
+    refuses(valid, "the camera may come closer than it rests", "\"min_distance\": 2.0", "\"min_distance\": 7.0",
+            "camera.min_distance must not be beyond camera.distance");
     refuses(valid, "the far plane is nearer than the near one", "\"far\": 300.0", "\"far\": 0.05",
             "camera.far");
     refuses(valid, "a camera key is unknown", "\"distance\": 6.0", "\"distance\": 6.0, \"zoom\": 2.0",
@@ -52,6 +54,7 @@ fn run() {
     camera_rests_behind_and_above(l.camera);
     camera_eases_alike_at_any_frame_rate(l.camera);
     camera_keeps_its_heading_when_the_subject_points_up(l.camera);
+    camera_goes_round_a_subject_reversing_through_it(l.camera);
 }
 
 fn refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
@@ -66,9 +69,19 @@ fn camera_rests_behind_and_above(t: camera::Tuning) {
     let expected = facing_x.p + float3 { -t.distance, t.height, 0.0 };
     harness::check("the camera rests behind the subject's heading and above it",
                    length(c.eye - expected) < TOLERANCE);
-    let clip = mul(camera::view_projection(c, 16.0 / 9.0), float4 { 3.0, 1.0, 5.0, 1.0 });
-    harness::check("the subject is in the middle of the screen",
-                   abs(clip.x / clip.w) < TOLERANCE && abs(clip.y / clip.w) < TOLERANCE);
+    harness::check("the subject is in the middle of the screen", centred(c, facing_x.p));
+}
+
+// Whether `point` lands in the middle of the camera's screen: false too if the view is not a number.
+fn centred(c: camera::Camera, point: float3) -> bool {
+    let clip = mul(camera::view_projection(c, 16.0 / 9.0), float4 { point.x, point.y, point.z, 1.0 });
+    return abs(clip.x / clip.w) < TOLERANCE && abs(clip.y / clip.w) < TOLERANCE;
+}
+
+// The camera's distance from the target along the ground.
+fn reach(c: camera::Camera) -> f32 {
+    let offset = c.eye - c.target;
+    return length(offset - frame::UP * dot(offset, frame::UP));
 }
 
 fn camera_eases_alike_at_any_frame_rate(t: camera::Tuning) {
@@ -96,4 +109,38 @@ fn camera_keeps_its_heading_when_the_subject_points_up(t: camera::Tuning) {
     camera::follow(c, on_its_nose, t.smoothing);
     harness::check("a subject pointing straight down leaves the heading as it was",
                    length(c.heading - frame::FORWARD) < TOLERANCE);
+}
+
+// A subject that turns round and backs through the camera's place: a straight line to the new place
+// would pass over it, where the view has no sideways direction and becomes NaN.
+fn camera_goes_round_a_subject_reversing_through_it(t: camera::Tuning) {
+    let reversed = physics::quat_axis_angle(frame::UP, PI);
+    let frame_seconds = t.smoothing / 10.0;
+    let frames = 20;
+    var c = camera::create(t, physics::transform_identity);
+    var kept_away = true;
+    var in_view = true;
+    for i in frames + 1 {
+        let backed = -t.distance * 2.0 * i / frames;
+        let subject = physics::Transform { p: float3 { 0.0, 0.0, backed }, q: reversed };
+        camera::follow(c, subject, frame_seconds);
+        kept_away = kept_away && reach(c) >= t.min_distance - TOLERANCE;
+        in_view = in_view && centred(c, subject.p);
+    }
+    harness::check("backing through the camera, the camera keeps its distance along the ground", kept_away);
+    harness::check("backing through the camera, the subject stays in the middle of the screen", in_view);
+
+    // The worst case outright: the subject straight under the eye, with no time to move.
+    var above = camera::create(t, physics::transform_identity);
+    let under = physics::Transform { p: float3 { 0.0, 0.0, -t.distance }, q: reversed };
+    camera::follow(above, under, 0.0);
+    harness::check("a subject straight under the eye pushes the camera off it",
+                   reach(above) >= t.min_distance - TOLERANCE);
+    harness::check("a subject straight under the eye stays in the middle of the screen",
+                   centred(above, under.p));
+
+    let settled = physics::Transform { p: float3_0, q: reversed };
+    for _ in frames * 5 { camera::follow(c, settled, frame_seconds); }
+    harness::check("the camera comes round to rest behind the reversed subject",
+                   length(c.eye - float3 { 0.0, t.height, t.distance }) < 0.01);
 }
