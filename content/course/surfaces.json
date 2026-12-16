@@ -1,0 +1,22 @@
+{
+  "materials": [
+    {"id": "asphalt_dry", "friction": 1.0, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.45, 0.45, 0.47]},
+    {"id": "asphalt_wet", "friction": 0.71, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.22, 0.26, 0.32]},
+    {"id": "loose_gravel", "friction": 0.516, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.72, 0.62, 0.45]},
+    {"id": "ice", "friction": 0.155, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.75, 0.92, 0.97]},
+    {"id": "dirt", "friction": 0.839, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.42, 0.3, 0.2]},
+    {"id": "concrete", "friction": 1.0, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.72, 0.72, 0.7]},
+    {"id": "rubble_rock", "friction": 0.968, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.3, 0.22, 0.16]},
+    {"id": "target_orange", "friction": 1.0, "restitution": 0.0, "rolling_resistance": 0.0, "color": [0.95, 0.45, 0.1]}
+  ],
+  "elements": [
+    {"id": "base", "material": "dirt", "shape": {"kind": "box", "half_extents": [230, 0.5, 280]}, "position": [0, -0.5, 50]},
+    {"id": "wall_west", "material": "concrete", "shape": {"kind": "box", "half_extents": [1, 1.75, 282]}, "position": [-231, 1.25, 50]},
+    {"id": "wall_east", "material": "concrete", "shape": {"kind": "box", "half_extents": [1, 1.75, 282]}, "position": [231, 1.25, 50]},
+    {"id": "wall_south", "material": "concrete", "shape": {"kind": "box", "half_extents": [230, 1.75, 1]}, "position": [0, 1.25, -231]},
+    {"id": "wall_north", "material": "concrete", "shape": {"kind": "box", "half_extents": [230, 1.75, 1]}, "position": [0, 1.25, 331]}
+  ],
+  "markers": [],
+  "starts": [],
+  "targets": []
+}

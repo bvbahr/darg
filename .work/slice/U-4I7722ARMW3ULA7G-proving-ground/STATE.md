@@ -49,3 +49,4 @@ Initialize: the lead reviews the revised criteria and DESIGN.md. Once S1 and B h
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 first PR, stages 1 and 2: the reader gained records, vec2/vec3 lists, booleans, optional keys and a finite check; src/content/course reads a root and parts from text and assembles them, with a fixture course and a refusal test per rule. Messages follow the DESIGN table but integer ranges print as floats ("from 2.0 to 200.0"), the reader's existing form
 - 2026-12-16 target path: sim/target_path builds a stage timeline (moves and in-place turns) from waypoints and gives the pose as a closed form of the tick; a segment runs at the speed of the waypoint it leaves, as the DESIGN says
+- 2026-12-16 shipped course: eight parts and a root under content/course, generated once by a throwaway script and hand-owned after; loader/ holds the file access (documents, course_files), main reads its documents through it

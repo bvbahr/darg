@@ -1,0 +1,15 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "roll_leadin", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 20.0]}, "position": [-60.0, -0.23, 140.0]},
+    {"id": "roll_ice", "material": "ice", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 30.0]}, "position": [-60.0, -0.23, 190.0]},
+    {"id": "roll_runout", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 15.0]}, "position": [-60.0, -0.23, 235.0]},
+    {"id": "roll_rail_west", "material": "concrete", "shape": {"kind": "box", "half_extents": [0.5, 0.375, 30.0]}, "position": [-68.5, -0.125, 190.0]},
+    {"id": "roll_rail_east", "material": "concrete", "shape": {"kind": "box", "half_extents": [0.5, 0.375, 30.0]}, "position": [-51.5, -0.125, 190.0]}
+  ],
+  "markers": [],
+  "starts": [
+    {"id": "s5b_rollover_rig", "note": "60 km/h into the ice lane", "position": [-60, 0.02, 125], "yaw_deg": 0.0, "speed": 16.7}
+  ],
+  "targets": []
+}

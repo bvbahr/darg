@@ -1,0 +1,15 @@
+{
+  "materials": [],
+  "elements": [
+    {"id": "arena_floor", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [60.0, 0.25, 50.0]}, "position": [160.0, -0.23, 150.0]},
+    {"id": "yard_floor", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [30.0, 0.25, 40.0]}, "position": [-190.0, -0.23, 0.0]}
+  ],
+  "markers": [],
+  "starts": [
+    {"id": "s5c_yard", "note": "prop yard centre", "position": [-190, 0.02, 0], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5c_arena_a", "note": "arena, head on with b, 90 m apart", "position": [160, 0.02, 105], "yaw_deg": 0.0, "speed": 0.0},
+    {"id": "s5c_arena_b", "note": "arena, head on with a, 90 m apart", "position": [160, 0.02, 195], "yaw_deg": 180.0, "speed": 0.0},
+    {"id": "s5c_arena_c", "note": "arena, side-on to the line between a and b", "position": [110, 0.02, 150], "yaw_deg": 90.0, "speed": 0.0}
+  ],
+  "targets": []
+}
