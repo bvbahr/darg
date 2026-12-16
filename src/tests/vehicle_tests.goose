@@ -333,23 +333,65 @@ fn vector(n: json::Node?, key: const u8[:]) -> float3 {
 
 let SHIPPED_TUNING_PATH = "content/vehicle_tuning.json";
 
+// The commit the fixture's citations name.
+let FIXTURE_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
 fn the_tuning_cites_skelly() {
-    let _, shipped_err = vehicle_tuning::read(SHIPPED_TUNING_PATH);
-    harness::check("vehicle tuning: the shipped tuning loads", shipped_err.len == 0);
+    var s = sources::Sources { .. };
+    fn locate() { sources::locate(s); }
+    var refusal: u8[>..] = [];
+    exception::try<u8[]>(locate) { message => refusal.append(message); };
+    let _, shipped_err = vehicle_tuning::read(SHIPPED_TUNING_PATH, s.skelly_commit);
+    harness::check("vehicle tuning: the shipped tuning loads, citing the pinned skelly commit",
+                   refusal.len == 0 && shipped_err.len == 0);
 
     let valid = fixtures::text(fixtures::VEHICLE_TUNING_PATH);
-    let t, err = vehicle_tuning::load(valid);
+    let t, err = vehicle_tuning::load(valid, FIXTURE_COMMIT);
     harness::check("vehicle tuning: the fixture loads", err.len == 0);
     harness::check("vehicle tuning: the fixture's values are read", t.steering_lock == 0.6 && t.spring_hz == 1.5
                    && t.damping_ratio == 0.5 && t.parked_length == 0.2 && t.drag_coefficient == 0.3
                    && t.air_density == 1.0 && t.rolling_resistance == 0.02);
-    tuning_refuses(valid, "a value without its source", ", \"skelly\": \"fixture lock\"", "", "steering_lock.skelly is missing");
-    tuning_refuses(valid, "an empty source", "\"fixture spring\"", "\"\"", "spring_hz.skelly must name");
+    let _, other_err = vehicle_tuning::load(valid, "fedcba9876543210fedcba9876543210fedcba98");
+    harness::check("vehicle tuning: citations of another commit than the pinned one are refused",
+                   find(other_err, "steering_lock.skelly.commit must be the skelly commit the vehicle sources pin") >= 0);
+
+    let lock_citation = "\"skelly\": { \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"file\": \"fixture/lock.ts\", \"symbol\": \"LOCK\" }";
+    tuning_refuses(valid, "a value without its source", str(",\n    ", lock_citation), "", "steering_lock.skelly is missing");
+    tuning_refuses(valid, "a source as one string", lock_citation, "\"skelly\": \"fixture/lock.ts LOCK\"",
+                   "steering_lock.skelly must be an object");
+    tuning_refuses(valid, "a source without its commit",
+                   "\"skelly\": { \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"file\": \"fixture/lock.ts\"",
+                   "\"skelly\": { \"file\": \"fixture/lock.ts\"", "steering_lock.skelly.commit is missing");
+    tuning_refuses(valid, "a commit cut short",
+                   "\"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"file\": \"fixture/lock.ts\"",
+                   "\"commit\": \"01234567\", \"file\": \"fixture/lock.ts\"", "steering_lock.skelly.commit must be");
+    tuning_refuses(valid, "a source without its file", "\"file\": \"fixture/lock.ts\", ", "",
+                   "steering_lock.skelly.file is missing");
+    tuning_refuses(valid, "an empty file", "\"fixture/lock.ts\"", "\"\"", "steering_lock.skelly.file must be a path");
+    tuning_refuses(valid, "a file outside the repository", "\"fixture/lock.ts\"", "\"../lock.ts\"",
+                   "steering_lock.skelly.file must be a path");
+    tuning_refuses(valid, "an absolute file", "\"fixture/lock.ts\"", "\"/fixture/lock.ts\"",
+                   "steering_lock.skelly.file must be a path");
+    tuning_refuses(valid, "a file and a symbol in one", "\"fixture/lock.ts\"", "\"fixture/lock.ts LOCK\"",
+                   "steering_lock.skelly.file must be a path");
+    tuning_refuses(valid, "a source without its symbol", ", \"symbol\": \"LOCK\"", "",
+                   "steering_lock.skelly.symbol is missing");
+    tuning_refuses(valid, "an empty symbol", "\"symbol\": \"LOCK\"", "\"symbol\": \"\"",
+                   "steering_lock.skelly.symbol must be a name");
+    tuning_refuses(valid, "a symbol with an empty part", "\"SPRING.hz\"", "\"SPRING..hz\"",
+                   "spring_hz.skelly.symbol must be a name");
+    tuning_refuses(valid, "a symbol starting with a digit", "\"symbol\": \"LOCK\"", "\"symbol\": \"9LOCK\"",
+                   "steering_lock.skelly.symbol must be a name");
+    tuning_refuses(valid, "an unknown key in a source", "\"symbol\": \"LOCK\"", "\"symbol\": \"LOCK\", \"line\": 3",
+                   "steering_lock.skelly.line is not a known key");
     tuning_refuses(valid, "a lock past a right angle", "\"value\": 0.6", "\"value\": 1.6", "steering_lock.value must be between");
     tuning_refuses(valid, "a spring that does not spring", "\"value\": 1.5", "\"value\": 0", "spring_hz.value must be greater than 0");
     tuning_refuses(valid, "an unknown key", "\"rolling_resistance\"", "\"rolling\"", "rolling is not a known key");
 }
 
 fn tuning_refuses(valid: u8[:], name: const u8[:], from: const u8[:], to: const u8[:], mentions: const u8[:]) {
-    harness::refuses(valid, str("vehicle tuning: ", name), from, to, mentions, vehicle_tuning::load);
+    fn load_fixture(text: u8[:]) -> vehicle_tuning::VehicleTuning, u8[] {
+        return vehicle_tuning::load(text, FIXTURE_COMMIT);
+    }
+    harness::refuses(valid, str("vehicle tuning: ", name), from, to, mentions, load_fixture);
 }
