@@ -1,0 +1,11 @@
+#alloc fn test_the_shipped_font_document_loads_and_draws_ascii() {
+    let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "test")
+    let mut allocator = mut arena.allocator()
+    let font = load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    assert(font.cell.width == 8 and font.cell.height == 16)
+    for code in 0x20..0x7F {
+        assert(font.glyph_of(u32(code)) != 0, "no glyph for ${code}")
+    }
+    assert(font.coverage.len() == (font.glyph_count() * 8 * 16))
+    assert(font.glyph_of(0x4E2D) == 0)
+}

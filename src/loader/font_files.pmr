@@ -1,0 +1,13 @@
+// Loading the font document from the content folder.
+import "content/font"
+import "content/reader"
+import "loader/documents"
+
+// Why the font document could not be loaded.
+pub error FontLoadError = documents::ReadError | reader::LoadError
+
+// The font document in `folder`.
+pub fn load_font(allocator: *mut mem::Allocator, folder: Str) -> font::Font | FontLoadError {
+    let text = documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${font::DOCUMENT}.json")) orelse return
+    return font::Font.parse(mut allocator, text) orelse return
+}

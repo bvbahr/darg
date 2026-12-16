@@ -127,6 +127,7 @@ pub own struct Renderer {
     encoding:           u32,   // the encoding pass's program
     corners:            u32,   // an empty vertex array, as GL needs one bound to draw the triangle
     linear:             own LinearFrame,
+    screen:             own ScreenPass,
 }
 
 // Compiles the shaders.
@@ -140,6 +141,11 @@ pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl
     }
     #unsafe gl::use_program(encoding)
     #unsafe gl::uniform1i(gl::uniform(mut allocator, encoding, "linear_frame"), 0)   // texture unit 0
+    let own screen = #alloc ScreenPass.open(mut allocator) orelse err {
+        #unsafe gl::delete_program(program)
+        #unsafe gl::delete_program(encoding)
+        return err
+    }
     return Renderer(
         program            = program,
         model_at           = gl::uniform(mut allocator, program, "model"),
@@ -154,14 +160,16 @@ pub #alloc fn Renderer.open(allocator: *mut mem::Allocator) -> own Renderer | gl
         encoding           = encoding,
         corners            = #alloc gl::gen_vertex_array(),
         linear             = #alloc LinearFrame.open(),
+        screen             = own screen,
     )
 }
 
 // Draws a frame of `list` under `view` into the window, failing if GL reported an error while it was drawn:
-// clears it to the sky, draws the opaque draws, then blends the translucent ones over them, farthest first.
-// Leaves the list in the order it was drawn. A frame with no pixels, as a minimized window's, draws nothing.
+// clears it to the sky, draws the opaque draws, then blends the translucent ones over them, farthest first, and
+// last the quads of `screen`, if there is one, in the order they were added. Leaves the list in the order it was
+// drawn. A frame with no pixels, as a minimized window's, draws nothing.
 // needs: the window's GL context current
-pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut DrawList) -> Nothing | GlError {
+pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut DrawList, screen: ?*mut Screen = none) -> Nothing | GlError {
     if frame.width == 0 or frame.height == 0 then return
     let towards = vecmath::normalize(view.light.towards)
     let sky     = view.sky.linear
@@ -194,6 +202,9 @@ pub #alloc fn draw(renderer: *mut Renderer, frame: Frame, view: View, list: *mut
     #unsafe gl::disable(gl::BLEND)
     #unsafe gl::depth_mask(1)
     #unsafe gl::front_face(gl::CCW)
+    if let mut screen = screen {
+        #alloc renderer.screen.draw(frame, mut screen)
+    }
     renderer.encode_frame()
 
     let code = gl::error_code()
@@ -241,4 +252,5 @@ pub fn close(renderer: own Renderer) {
     #unsafe gl::delete_program(renderer.encoding)
     #unsafe gl::delete_vertex_arrays(1, &renderer.corners)
     close(own renderer.linear)
+    close(own renderer.screen)
 }
