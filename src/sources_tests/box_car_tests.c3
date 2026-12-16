@@ -57,6 +57,9 @@ fn void Pinned.open(&self)
 	assert(tyre::friction(&self.driving, &self.tyre_friction, &refusal), "the tyre: %s", refusal.message());
 }
 
+// The box car as the documents give it, on the pinned 4x4's tyre.
+fn car::Rig Pinned.rig(&self) => { .spec = documents::the_spec(), .tyre_friction = self.tyre_friction };
+
 fn void Pinned.close(&self)
 {
 	self.driving.free();
