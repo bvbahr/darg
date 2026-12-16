@@ -55,3 +55,26 @@ fn rear_lock_deceleration(spec: carspec::Spec, gravity: f32) -> f32 {
     let h = spec.chassis.center.y;
     return spec.tyre.friction * rear_share * gravity / (1.0 + spec.tyre.friction * h / wheelbase);
 }
+
+// The roll, left side up in radians, of a car turning left under `lateral` acceleration: the sideways
+// force at the centre of mass `h` above the ground, against the springs' stiffness at the half track.
+// Positive for a left turn, which lifts the inside.
+fn roll(spec: carspec::Spec, lateral: f32) -> f32 {
+    let omega = 2.0 * PI * spec.ride.body_hertz;
+    return lateral * spec.chassis.center.y / (omega * omega * spec.half_track * spec.half_track);
+}
+
+// The curvature, yaw rate over speed, of the kinematic bicycle at a front-wheel angle whose tangent is
+// `tan_steer`, steady and with no slip: the centre of mass is `rear_arm` ahead of the rear axle.
+fn curvature(spec: carspec::Spec, tan_steer: f32) -> f32 {
+    let wheelbase = spec.front.z - spec.rear.z;
+    let rear_arm = spec.chassis.center.z - spec.rear.z;
+    let beta = atan(rear_arm * tan_steer / wheelbase);
+    return cos(beta) * tan_steer / wheelbase;
+}
+
+// The tangent of the bicycle's front angle for a steer command: the command's share of the lock's.
+fn tan_steer(spec: carspec::Spec, command: f32) -> f32 {
+    let wheelbase = spec.front.z - spec.rear.z;
+    return command * wheelbase / (wheelbase / tan(spec.steering.inner_lock) + spec.half_track);
+}

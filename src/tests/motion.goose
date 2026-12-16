@@ -34,6 +34,27 @@ fn pitch_of(s: scenario::Sample) -> f32 {
     return pitch(s.at);
 }
 
+// A sample's roll, for `mean`.
+fn roll_of(s: scenario::Sample) -> f32 {
+    return roll(s.at);
+}
+
+// The turn's curvature, yaw rate over speed, for `mean`.
+fn curvature_of(s: scenario::Sample) -> f32 {
+    return yaw_rate(s) / speed(s);
+}
+
+// How fast the chassis moves over the ground, whichever way it points.
+fn ground_speed(s: scenario::Sample) -> f32 {
+    return length(float3 { s.velocity.x, 0.0, s.velocity.z });
+}
+
+// The centripetal acceleration of a steady turn, yaw rate times the speed over the ground (a sliding car
+// does not move the way it points), for `mean`.
+fn lateral_acceleration_of(s: scenario::Sample) -> f32 {
+    return yaw_rate(s) * ground_speed(s);
+}
+
 // Speed along the car's own forward.
 fn speed(s: scenario::Sample) -> f32 {
     return dot(s.velocity, forward(s.at));

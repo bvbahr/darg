@@ -19,6 +19,7 @@ import tests.drive_tests;
 import tests.rest_tests;
 import tests.sim_tests;
 import tests.tuning_tests;
+import tests.steering_tests;
 import tests.wheel_axis_tests;
 import tests.wheel_motor_tests;
 
@@ -34,5 +35,6 @@ fn main() {
     rest_tests::run();
     drive_tests::run();
     brake_tests::run();
+    steering_tests::run();
     harness::finish();
 }

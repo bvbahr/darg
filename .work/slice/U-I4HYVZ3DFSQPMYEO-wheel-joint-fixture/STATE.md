@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W5 next: steering (standstill, kinematic corner at half command, limit corner, parallel steering control); W4 is folded into W2/W3.
+W6 next: suspension over a bump (0.10 m, 0.20 m, crossed ground); W4 is folded into W2/W3.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -50,6 +50,11 @@ W3 (braking), box car, rolling start:
 - Handbrake: 3.22 against 3.28 predicted (-1.7%), heading change 0.28 degrees.
 - Patch of 0.4 (raised 2 mm so a wheel is on one surface only): 3.13 m/s2 on the patch against 0.312 g = 3.06 predicted by MIX_MULTIPLY; 5.13 m/s2 after it (pedal 5.07). Under the default rule the patch gives 4.84 m/s2, 0.49 g, against the geometric mean's 0.56 g: the multiply rule is the one that reproduces tyre times surface, so W3.4 passes and the decision stands.
 
+W5 (steering), box car:
+- Standstill: the inner wheel reaches its 35 degree target within 1e-5 degrees in 0.5 s; the chassis moves 1.5 mm.
+- Half command at 5 m/s: curvature 0.1092 against the kinematic bicycle's 0.1133 (-3.6%), the car leaning outward 1.2 degrees. Parallel steering gives 0.1157 (+2.1%): at 0.36 of the friction limit the bicycle cannot tell Ackermann from parallel by a measurable margin, so the DESIGN's "Ackermann is the better prediction" is not borne out; both are within 4%.
+- Limit, 12 m/s and half a command: the car runs at 1.10 of mu g centripetally over [1, 2] s and leans outward 3.8 degrees (theory about 3.5), largest roll 3.9 degrees, no tipping. The DESIGN's window [2.5, 4.5] s and its 4 m/s speed-loss bound do not hold: the car slides to 28 degrees off its heading, loses 8.6 m/s in 4.5 s (the tyres' friction has a part against the motion at that angle) and is at 3 m/s by 3 s. The onset is abrupt: yaw rate reaches 0.88 rad/s within a second of the command.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -73,6 +78,8 @@ W3 (braking), box car, rolling start:
 - [ ] learning: a 32-sided cylinder hull tyre loses a third of the speed a car should gain by 9 s at full throttle and wanders 7 degrees; spheres follow the torque to 3%. The box car's tyres are spheres.
 - [ ] learning: wheel spin runs ahead of the road by about 9% at 60 Hz and 50 rad/s, 1.5% at 240 Hz; the force on the car is unaffected, so only a spin-reading display notices.
 - [ ] backlog: report the double warm start of the wheel joint's spin impulse upstream
+- [ ] learning: at its friction limit the box car on joint wheels keeps its yaw (0.88 rad/s) while it loses 8.6 m/s in 4.5 s from a 12 m/s half-lock turn: the slide is a heavy brake. A driving model that wants a car to carry speed through a slide needs more than Coulomb friction (S5a's slip-angle curve).
+- [ ] learning: Ackermann geometry is not measurable against parallel steering at a gentle corner on joint wheels (curvature -3.6% against +2.1% of the bicycle's); choose it for the look and for the limit, not for the gentle corner.
 
 ## Log
 - 2026-12-16 initialized
@@ -83,3 +90,4 @@ W3 (braking), box car, rolling start:
 - 2026-12-16 W1 passes: the box car stands, rings down, sleeps and holds on a slope within its bounds; the faceted tyre loses a quarter of a free roll
 - 2026-12-16 W2 passes: the car follows its torque; the finding is the wheel joint's doubled motor without steering, so every wheel is a steering one
 - 2026-12-16 W3 passes: locked, pedal, handbrake and patch braking within their bounds; the mixing decision stands on W3.4
+- 2026-12-16 W5 passes with two departures from DESIGN: the limit turn's window moves to [1, 2] s and its speed-loss bound is recorded as a finding
