@@ -51,3 +51,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: W merged (PR #2), harvested and closed; box car removal moved to S4; S3 seams fixed, merging main before review; S2 fixing review
 - 2026-12-16 drive: S2 merged (PR #5); S4 opened as U-G5LR22KCG5ZHPFIS
 - 2026-12-16 drive: grid moire (#10) and dynamic props (#14) merged; ramp-toe approved after six rounds
+- 2026-12-16 drive: ramp-toe seam (#9) merged; S4 in rework after review (W gates restored)
