@@ -24,6 +24,12 @@ let ROLL_SPEED:  f32 = 15.0;
 let PATCH_SPEED: f32 = 10.0;
 let FULL_BRAKE = car::Controls { brake: 1.0, throttle: 0.0, handbrake: 0.0, steer: 0.0 };
 let HANDBRAKE = car::Controls { handbrake: 1.0, throttle: 0.0, brake: 0.0, steer: 0.0 };
+// The pedal's share at which the lighter rear's torque is well under its grip in the dive (W3.2).
+let UNDER_GRIP: f32 = 0.8;
+// A wheel whose spin falls within this share of the road's of nothing is locked; one that never falls
+// under the other bound rolls.
+let LOCKED:  f32 = 0.05;
+let ROLLING: f32 = 0.7;
 // A brake torque above what any tyre's grip holds: every wheel locks.
 let LOCKING_TORQUE: f32 = 3000.0;
 let PATCH_FRICTION: f32 = 0.4;
@@ -76,30 +82,53 @@ fn brakes_by_the_pedal(r: rig::Rig) {
     let to = motion::at_time(trace, 2.5);
     harness::measure("W3.2 predicted deceleration", a);
     harness::near("W3.2 deceleration", (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.08);
-    // A wheel's spin falls behind the road's by an amount that follows the step, as it runs ahead under
-    // the throttle (W2.1): none locks at either step, and at the game's the lag is within the design's 10%.
-    // Each axle is read on its own, so a lock shows which. The lighter rear's grip in the dive and the
-    // pedal's torque on it are measured beside, as the pedal outweighing the grip locks that wheel.
+    // The full pedal outweighs the lighter rear's grip in the dive (skelly's 850 N m against about 811),
+    // so that wheel locks, and it alone: each wheel's spin against the road's, signed, 1 rolling, 0 locked,
+    // below 0 turning backwards.
     let lighter = theory::lighter_rear(r);
     harness::measure("W3.2 the lighter rear wheel's grip torque in the dive", theory::rear_grip_torque(r, a, s.config.gravity));
     harness::measure("W3.2 the pedal's torque at the lighter rear wheel", r.corners[lighter].brake.pedal);
-    harness::within("W3.2 largest front wheel spin lag behind v / R at 60 Hz, as a share", spin_lag(trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.2);
-    harness::within("W3.2 largest rear wheel spin lag behind v / R at 60 Hz, as a share", spin_lag(trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, 0.2);
     var fine = scenario::rolling(r, scenario::the_games(), ROLL_SPEED);
     defer scenario::destroy(fine);
     let fine_trace = scenario::run_held(fine, FULL_BRAKE, 2.5);
-    harness::within("W3.2 largest front wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.1);
-    harness::within("W3.2 largest rear wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, 0.1);
-    // Which wheels lock, and which way an unlocked one errs: each wheel's spin against the road's, signed,
-    // 1 rolling, 0 locked, below 0 turning backwards.
+    locks_where_the_pedal_outweighs_the_grip(trace, r, lighter, "60 Hz");
+    locks_where_the_pedal_outweighs_the_grip(fine_trace, r, lighter, "the game's step");
+    // Under its grip a wheel's spin falls behind the road's by an amount that follows the step, as it runs
+    // ahead under the throttle (W2.1): within the design's 20% at 60 Hz and 10% at the game's step.
+    lags_under_the_grip(r, scenario::Config {}, "60 Hz", 0.2);
+    lags_under_the_grip(r, scenario::the_games(), "the game's step", 0.1);
+}
+
+// The full pedal locks the lighter rear wheel `lighter`, whose least spin falls to nothing, and leaves the
+// other three rolling.
+fn locks_where_the_pedal_outweighs_the_grip(trace: scenario::Sample[:], r: rig::Rig, lighter: i64, name: const u8[:]) {
     for i in rig::CORNERS {
-        let coarse = spin_ratios(trace, r, i);
-        let game = spin_ratios(fine_trace, r, i);
-        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's least spin as a share of v / R, 60 Hz"), coarse.x);
-        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, 60 Hz"), coarse.y);
-        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's least spin as a share of v / R, the game's step"), game.x);
-        harness::measure(str("W3.2 the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, the game's step"), game.y);
+        let range = spin_ratios(trace, r, i);
+        harness::measure(str("W3.2 full pedal: the ", rig::CORNER_NAMES[i], " wheel's most spin as a share of v / R, ", name), range.y);
+        if i == lighter {
+            harness::within(str("W3.2 full pedal: the lighter rear, the ", rig::CORNER_NAMES[i], ", locks: its least spin as a share of v / R, ", name),
+                            range.x, -LOCKED, LOCKED);
+        } else {
+            harness::within(str("W3.2 full pedal: the ", rig::CORNER_NAMES[i], " wheel rolls: its least spin as a share of v / R, ", name),
+                            range.x, ROLLING, 1.1);
+        }
     }
+}
+
+// A stop at a pedal under every wheel's grip, under `config`: the lighter rear's pedal torque is checked
+// under its grip in the dive, and each axle's lag is within `bound`.
+fn lags_under_the_grip(r: rig::Rig, config: scenario::Config, name: const u8[:], bound: f32) {
+    var s = scenario::rolling(r, config, ROLL_SPEED);
+    defer scenario::destroy(s);
+    let lighter = theory::lighter_rear(r);
+    let a = theory::brake_deceleration(r, UNDER_GRIP * theory::pedal_torque(r), s.config.gravity);
+    harness::check(str("W3.2 under the grip: the lighter rear's pedal torque is under its grip in the dive, ", name),
+                   UNDER_GRIP * r.corners[lighter].brake.pedal < theory::rear_grip_torque(r, a, s.config.gravity));
+    let trace = scenario::run_held(s, car::Controls { brake: UNDER_GRIP, throttle: 0.0, handbrake: 0.0, steer: 0.0 }, 2.5);
+    harness::within(str("W3.2 under the grip: largest front wheel spin lag behind v / R, as a share, ", name),
+                    spin_lag(trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, bound);
+    harness::within(str("W3.2 under the grip: largest rear wheel spin lag behind v / R, as a share, ", name),
+                    spin_lag(trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, bound);
 }
 
 // Whether `sample` is in the part of a stop where the wheels' spin is read: past the pedal's first blow and

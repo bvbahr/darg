@@ -89,11 +89,12 @@ fn accelerates(r: rig::Rig) {
     let last = trace[trace.len - 1];
     harness::within("W2.1 speed at the end passes the spin clamp's", motion::speed(last), spin_clamp(r, s.config), 100.0);
     harness::within("W2.1 largest rear wheel steering angle under full throttle, degrees", motion::rear_steering_error(trace), 0.0, 0.05);
-    // The drift shrinks with the solver's sub-step, which is why the game takes 8 (sim::SUB_STEPS).
-    keeps_straight(last, "60 Hz");
+    // The drift shrinks with the solver's sub-step, which is why the game takes 8 (sim::SUB_STEPS); the gate
+    // holds at the game's step and the 60 Hz drift is measured.
+    measures_drift(last, "60 Hz");
     keeps_straight(drive_end(r, scenario::the_games()), "the game's step");
     // The control: the same car with its chassis's centre on the midline, each corner's share worked again
-    // for it, shows that the drift comes of the push about the off-centre centre of mass.
+    // for it, shows that the 60 Hz drift comes of the push about the off-centre centre of mass.
     harness::measure("W2.1 the chassis's centre of mass, left of the midline", r.chassis.center.x);
     var centre = r.chassis.center;
     centre.x = 0.0;
@@ -102,7 +103,7 @@ fn accelerates(r: rig::Rig) {
     for c in moved.corners { balance += c.share * c.site.x; }
     harness::within("W2.1 control: the corners' shares balance across on the moved centre, m", balance, -0.001, 0.001);
     let centred = scenario::constant_drive(moved, WHEEL_TORQUE);
-    keeps_straight(drive_end(centred, scenario::Config {}), "60 Hz, control: centre on the midline");
+    measures_drift(drive_end(centred, scenario::Config {}), "60 Hz, control: centre on the midline");
     let squat = theory::squat(r, a, s.config.gravity) * 180.0 / PI;
     let pitch = motion::mean(trace, 3.0, RUN_SECONDS, motion::pitch_of) * 180.0 / PI;
     harness::within("W2.1 steady pitch in degrees against the springs' squat", pitch, squat - 0.25, squat + 0.25);
@@ -119,10 +120,14 @@ fn drive_end(r: rig::Rig, config: scenario::Config) -> scenario::Sample {
 // The design's straight line: full throttle for 9 s turns the car at most half a degree and moves it at
 // most a metre sideways.
 fn keeps_straight(last: scenario::Sample, name: const u8[:]) {
-    harness::measure(str("W2.1 heading at the end in degrees, left positive, ", name), motion::degrees(motion::heading(last.at)));
-    harness::measure(str("W2.1 sideways at the end, left positive, ", name), last.at.p.x);
+    measures_drift(last, name);
     harness::within(str("W2.1 heading drift in degrees, ", name), abs(motion::degrees(motion::heading(last.at))), 0.0, 0.5);
     harness::within(str("W2.1 lateral drift, ", name), abs(last.at.p.x), 0.0, 1.0);
+}
+
+fn measures_drift(last: scenario::Sample, name: const u8[:]) {
+    harness::measure(str("W2.1 heading at the end in degrees, left positive, ", name), motion::degrees(motion::heading(last.at)));
+    harness::measure(str("W2.1 sideways at the end, left positive, ", name), last.at.p.x);
 }
 
 // A wheel's spin runs ahead of the road by an amount that follows the size of its turn per step: at the

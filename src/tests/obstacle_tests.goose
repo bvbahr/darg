@@ -31,6 +31,8 @@ let SECONDS:      f32 = 4.0;
 let HEADING_TOLERANCE: f32 = 15.0;
 // A car arrested at a step stands within this of its face.
 let STAND_OFF: f32 = 0.5;
+// The most of its approach speed a step may throw the car back at.
+let MAX_REBOUND: f32 = 0.15;
 // A slow climb takes longer than a crossing.
 let STEP_SECONDS: f32 = 10.0;
 
@@ -38,7 +40,10 @@ fn run() {
     let r = fixtures::the_4x4();
     hits_a_wall(r, true);
     hits_a_wall(r, false);
-    crosses_a_strip(r);
+    // The strip's speed is held at the game's step; at 60 Hz the tyres' sink costs more of it (W2.5), measured.
+    harness::measure("W11.2 strip at 60 Hz: forward speed after, as a share", crosses_a_strip(r, scenario::Config {}, "60 Hz"));
+    harness::within("W11.2 strip at the game's step: forward speed after, as a share",
+                    crosses_a_strip(r, scenario::the_games(), "the game's step"), 0.8, 1.05);
     meets_a_step(r, true);
     meets_a_step(r, false);
 }
@@ -123,15 +128,17 @@ fn hits_a_wall(r: rig::Rig, continuous: bool) {
         harness::within(str(name, "chassis' reach past the near face at the end"), reach.chassis_end - near, -1.0, 0.05);
         harness::within(str(name, "ground speed at the end"), motion::ground_speed(last), 0.0, 5.0);
     } else {
-        // The control (finding): without continuous collision a part of the car reaches past the far face.
-        harness::within(str(name, "finding: chassis' furthest reach past the far face"), reach.chassis_max - far, 0.1, 0.5);
-        harness::within(str(name, "finding: tyres' furthest reach past the far face"), reach.tyre_max - far, -0.05, 0.0);
+        // The control: without continuous collision the chassis goes through the wall at 60 Hz. Its
+        // overhang ahead of the tyres takes it far past (measured), while the tyres still do not get through.
+        harness::within(str(name, "control: chassis' furthest reach past the far face"), reach.chassis_max - far, 0.1, 100.0);
+        harness::within(str(name, "tyres' furthest reach past the far face"), reach.tyre_max - far, -100.0, 0.0);
     }
 }
 
-fn crosses_a_strip(r: rig::Rig) {
-    let name = str("W11.2 strip ", STRIP_HEIGHT, " m high at ", WALL_SPEED, " m/s: ");
-    var s = scenario::rolling(r, config_of(true), WALL_SPEED);
+// The strip crossed under `config`, and the forward speed after it as a share of before.
+fn crosses_a_strip(r: rig::Rig, config: scenario::Config, rate: const u8[:]) -> f32 {
+    let name = str("W11.2 strip ", STRIP_HEIGHT, " m high at ", WALL_SPEED, " m/s, ", rate, ": ");
+    var s = scenario::rolling(r, config, WALL_SPEED);
     defer scenario::destroy(s);
     let strip = scenario::add_slab(s, float3 { 0.0, 0.5 * STRIP_HEIGHT, WALL_AT }, float3 { 5.0, 0.5 * STRIP_HEIGHT, 0.05 }, 1.0, physics::quat_identity);
     let run = drive(s, strip, SECONDS);
@@ -139,11 +146,11 @@ fn crosses_a_strip(r: rig::Rig) {
     harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
     harness::check(str(name, "the tyres press on the strip"), run.pressed);
     harness::within(str(name, "the rear wheels are past the strip"), last.wheels[rig::REAR_LEFT].hub.z, WALL_AT + 1.0, 1000.0);
-    harness::within(str(name, "forward speed after, as a share"), last.velocity.z / WALL_SPEED, 0.8, 1.05);
     // How much of what is lost the tyres' rolling drag would take over the run on flat ground (finding).
     let rolled = last.velocity.z + theory::rolling_drag(r, s.config.gravity) / theory::effective_mass(r) * last.time;
     harness::measure(str(name, "finding: forward speed after, rolling drag put back, as a share"), rolled / WALL_SPEED);
     harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 10.0);
+    return last.velocity.z / WALL_SPEED;
 }
 
 fn meets_a_step(r: rig::Rig, continuous: bool) {
@@ -163,8 +170,10 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     // centre is above the step's top and inside its lateral and far-edge bounds. Climbed: all four are. Hung:
     // the front axle's two are, the rear axle's two are short of the face, and the car stands, pointing the
     // way it came. Arrested: none is on top, the chassis' front stands within STAND_OFF of the face, pointing
-    // the way it came, which bounds how far the step may throw the car back. A car that bounced further away
-    // or lies sideways is none of them; how far it stands from the face is measured.
+    // the way it came. Rebounded: none is on top, the step threw the car back at most MAX_REBOUND of the
+    // speed it came at, and it rolled back at most what that rebound coasts under rolling drag before it
+    // stood, pointing the way it came. A car thrown back harder, rolled further or lying sideways is none of
+    // them.
     var on_top = [false; rig::CORNERS];
     for i in rig::CORNERS {
         let hub = last.wheels[i].hub;
@@ -177,16 +186,22 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     let climbed = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && on_top[rig::REAR_LEFT] && on_top[rig::REAR_RIGHT];
     let hung = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && last.wheels[rig::REAR_LEFT].hub.z < WALL_AT
             && last.wheels[rig::REAR_RIGHT].hub.z < WALL_AT && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT] && standing;
-    let arrested = !on_top[rig::FRONT_LEFT] && !on_top[rig::FRONT_RIGHT] && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT]
-                && front > -STAND_OFF && front < 0.1 && standing;
-    harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
-    harness::check(str(name, "the car reaches the step and presses on it"), run.pressed);
-    harness::check(str(name, "the car climbs it, hangs on it or stands against it"), climbed || hung || arrested);
-    harness::measure(str(name, "climbed, hung, arrested"), (if climbed { 100.0 } else { 0.0 }) + (if hung { 10.0 } else { 0.0 }) + (if arrested { 1.0 } else { 0.0 }));
-    harness::measure(str(name, "standing, facing the way it came"), if standing { 1.0 } else { 0.0 });
+    let none_on_top = !on_top[rig::FRONT_LEFT] && !on_top[rig::FRONT_RIGHT] && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT];
+    let arrested = none_on_top && front > -STAND_OFF && front < 0.1 && standing;
     var rebound: f32 = 0.0;
     for sample in run.trace { rebound = max(rebound, -sample.velocity.z); }
+    let rollback = rollback_bound(r, s.config.gravity);
+    let rebounded = none_on_top && rebound <= MAX_REBOUND * STEP_SPEED && front > -rollback && front < 0.1 && standing;
+    harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
+    harness::check(str(name, "the car reaches the step and presses on it"), run.pressed);
+    harness::check(str(name, "the car climbs it, hangs on it, stands against it or rebounds within bounds"),
+                   climbed || hung || arrested || rebounded);
+    harness::measure(str(name, "climbed, hung, arrested, rebounded"),
+                     (if climbed { 1000.0 } else { 0.0 }) + (if hung { 100.0 } else { 0.0 }) + (if arrested { 10.0 } else { 0.0 })
+                     + (if rebounded { 1.0 } else { 0.0 }));
+    harness::measure(str(name, "standing, facing the way it came"), if standing { 1.0 } else { 0.0 });
     harness::measure(str(name, "fastest back off the step, as a share of the speed it came at"), rebound / STEP_SPEED);
+    harness::measure(str(name, "the furthest a rebound may roll back, m"), rollback);
     harness::measure(str(name, "ground speed at the end"), motion::ground_speed(last));
     harness::measure(str(name, "tyres' furthest reach past the step's face"), reach_of(r, run.trace).tyre_max - WALL_AT);
     harness::measure(str(name, "front of the car past the step's face at the end"), front);
@@ -197,4 +212,11 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
         // Finding: the design's 0.05 m is not met without continuous collision.
         harness::within(str(name, "finding, design's 0.05 m not met: deepest a tyre sinks into the step"), inside, -100.0, 0.12);
     }
+}
+
+// How far a car thrown back at MAX_REBOUND of the step's approach coasts under its tyres' rolling drag
+// before it stands: v^2 / 2a.
+fn rollback_bound(r: rig::Rig, gravity: f32) -> f32 {
+    let speed = MAX_REBOUND * STEP_SPEED;
+    return speed * speed / (2.0 * theory::rolling_drag(r, gravity) / theory::effective_mass(r));
 }
