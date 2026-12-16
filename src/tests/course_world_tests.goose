@@ -173,7 +173,8 @@ fn draws_what_collides(name: const u8[:], world: physics::World, c: const course
         }
     }
     harness::check(str(name, " draws its ", p.regions.len, " paved regions' ", triangles,
-                       " triangles where they collide, of their materials ", astray), astray.len == 0);
+                       " triangles where they collide, of their materials ", astray),
+                   astray.len == 0 && triangles == p.triangles.len && (triangles > 0) == (p.regions.len > 0));
 }
 
 fn nearest(points: const float3[:], p: float3) -> f32 {

@@ -46,7 +46,8 @@ owner's look at the screenshots, then finalize.
   body with per-triangle materials. `src/tests/paving_tests.goose` holds every region closed (each edge crossed once
   each way) and covering its slabs' tops and bottoms; `src/tests/course_tests.goose` refuses boxes at one height that
   overlap or meet with different bottoms; `src/tests/course_world_tests.goose` probes every drawn region triangle
-  (68 on the lanes fixture, 268 shipped) with a ray that must hit it there, facing that way, of that material.
+  (68 on the lanes fixture, 268 shipped) with a ray that must hit it there, facing that way, of that material,
+  and draws exactly the paving's triangles, some wherever there is a region (mutation: drawing none fails it).
   A region's mesh is given all the course's materials, and goose_physics takes at most 255 for a mesh shape:
   `course_load` refuses a 256th, and `course_tests` builds 255 with the last on a region (mutations: a limit of 256
   aborts the suite in the binding, 254 refuses the 255).
@@ -136,3 +137,4 @@ owner's look at the screenshots, then finalize.
 - 2026-12-16 Review finding 4: targets turn in place within Box3D's rotation cap, body and drawing agree
 - 2026-12-16 Review finding 5: the strike is measured from the cube's drop point
 - 2026-12-16 Review finding 6: leaving inspection frees the captured cursor
+- 2026-12-16 Review finding 7: the drawn paving is probed triangle for triangle against the paving's count
