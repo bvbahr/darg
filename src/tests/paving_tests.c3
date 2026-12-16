@@ -666,6 +666,31 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 				"touches slab \"under_the_fan\", which is no region's, as well as a paved region"
 			);
 		}
+		// A slab of none under the rise that cuts through its ride surface halfway up, and one tilted so that the emitted
+		// bottom reaches 0.16 mm below its underside, hold nothing up; a small box inside the rise's own approach, which no
+		// emitted triangle touches, is none of the mesh's business.
+		String[2] under = {
+			box_element("through_rise", "[2.0, 0.625, 3.5]", "[1.9, -0.125, 13.0]"),
+			turned_box_element("tilted_support", "[2.0, 0.125, 3.5]", "[1.9, -0.37488, 13.0]", "[0.0, 0.0, 0.0012]"),
+		};
+		String[2] under_ids = { "through_rise", "tilted_support" };
+		foreach (k, slab : under)
+		{
+			refuses(
+				"a slab of none that does not hold the rise up",
+				ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", slab), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+				RAMPS_FILE,
+				"corner_rise",
+				string::tformat("touches slab \"%s\", which is no region's, as well as a paved region", under_ids[k])
+			);
+		}
+		course::Course approached;
+		defer approached.free();
+		paving::Paving approach_paving;
+		defer approach_paving.free();
+		String approach = string::tformat("%s,\n", box_element("inside_approach", "[0.5, 0.1, 0.1]", "[1.9, -0.25, 9.95]"));
+		paved(ramps_with(ramps_scene(west_slab(), east_slab(), approach, "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")), &approached, &approach_paving);
+		assert(approach_paving.regions.len() == 1, "a box the rise's mesh does not touch was refused");
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",
@@ -855,6 +880,28 @@ fn void a_region_of_neighbours_with_no_shared_vertex_is_refused() @test
 		outlines.vertices[4] = outlines.vertices[0];
 		if (catch paving_mesh::keep_in_one_piece(&slabs, slabs.slabs, &outlines, &mesh)) refused = false;
 		assert(refused, "outlines with a vertex in common were refused");
+	};
+}
+
+// The lane kicker is buried in the lanes' base, a slab of none that holds it up: it covers the kicker's footprint, its
+// floor is below the kicker's, and its top, at 0, is under the kicker's ride surface, which runs from 0.02. Each
+// condition broken alone, by a base that is shorter, shallower or higher, leaves the kicker refused.
+fn void a_buried_profile_is_held_up_by_a_slab_of_none_under_three_conditions() @test
+{
+	@pool()
+	{
+		String base = "\"half_extents\": [20.0, 0.5, 40.0] },\n      \"position\": [0.0, -0.5, 20.0]";
+		String[3] bases = {
+			"\"half_extents\": [20.0, 0.5, 25.5] },\n      \"position\": [0.0, -0.5, 20.0]", // not under all of its footprint
+			"\"half_extents\": [20.0, 0.2, 40.0] },\n      \"position\": [0.0, -0.2, 20.0]", // a floor above the kicker's lowest point
+			"\"half_extents\": [20.0, 0.515, 40.0] },\n      \"position\": [0.0, -0.485, 20.0]", // a top above the ride surface's start
+		};
+		String[3] names = { "a base that stops short of the kicker's footprint", "a base whose floor is above the kicker's", "a base whose top is above the ride surface" };
+		foreach (k, mutated : bases)
+		{
+			refuses(names[k], fixtures::lanes_course_texts()
+				.mutated("lanes.json", base, mutated), "lanes.json", "lane_kicker", "touches slab \"base\", which is no region's, as well as a paved region");
+		}
 	};
 }
 

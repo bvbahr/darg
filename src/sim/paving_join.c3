@@ -273,29 +273,45 @@ fn bool comes_near(frame::Vec3[] profile, frame::Vec3[] slab)
 	return low.x <= slab_high.x + near && slab_low.x <= high.x + near && low.y <= slab_high.y + near && slab_low.y <= high.y + near && low.z <= slab_high.z + near && slab_low.z <= high.z + near;
 }
 
-// A slab that is no region's holds `profile` up, resting in it or on it from above: over every point of the profile
-// the slab's top is at or above the profile's lowest point, and its bottom is below that point. Any other contact with
-// a paved region is a hull against a mesh.
-fn bool supports(Slab* slab, frame::Vec3[] profile)
+// A slab that is no region's holds the profile whose emitted `triangles` (three points to each) these are up only if the
+// profile is over its top face, nowhere below its bottom face's plane, and no upward-facing triangle has a vertex below
+// its top face's plane: the box is convex, so its top then stays under the ride surface and its floor under the profile,
+// and whatever else of the profile is buried in it harms neither. Any other contact with a paved region is a hull
+// against a mesh. All of it is taken from the slab's own oriented box, to within SAME_POINT.
+fn bool supports(Slab* slab, frame::Vec3[] triangles)
 {
-	float lowest = profile[0].y;
-	foreach (p : profile) lowest = math::min(lowest, p.y);
-	if (slab.top < lowest - paving_geometry::SAME_POINT || slab.bottom > lowest + paving_geometry::SAME_POINT) return false;
-	foreach (p : profile)
+	frame::Vec3 up = (slab.corners[1] - slab.corners[0]).cross(slab.corners[2] - slab.corners[1]);
+	up = (up.y < 0.0f ? -up : up) / up.length();
+	foreach (p : triangles)
 	{
-		bool inside = true;
-		bool outside = true;
-		for (sz k = 0; k < 4; k++)
+		if (!over_top_face(slab, p) || (p - slab.bottoms[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
+	}
+	for (sz k = 0; k + 2 < (sz)triangles.len; k += 3)
+	{
+		frame::Vec3 normal = (triangles[k + 1] - triangles[k]).cross(triangles[k + 2] - triangles[k]);
+		if (!(normal.dot(up) > 0.0f)) continue;
+		for (sz m = k; m < k + 3; m++)
 		{
-			frame::Vec3 from = slab.corners[k];
-			frame::Vec3 edge = slab.corners[(k + 1) % 4] - from;
-			float side = (edge.x * (p.z - from.z) - edge.z * (p.x - from.x)) / paving_geometry::at_height(edge, 0.0f).length();
-			inside = inside && side >= -paving_geometry::SAME_POINT;
-			outside = outside && side <= paving_geometry::SAME_POINT;
+			if ((triangles[m] - slab.corners[0]).dot(up) < -paving_geometry::SAME_POINT) return false;
 		}
-		if (!inside && !outside) return false;
 	}
 	return true;
+}
+
+// The point `p` is inside the slab's top face seen from above, to within SAME_POINT.
+fn bool over_top_face(Slab* slab, frame::Vec3 p)
+{
+	bool inside = true;
+	bool outside = true;
+	for (sz k = 0; k < 4; k++)
+	{
+		frame::Vec3 from = slab.corners[k];
+		frame::Vec3 edge = slab.corners[(k + 1) % 4] - from;
+		float side = (edge.x * (p.z - from.z) - edge.z * (p.x - from.x)) / paving_geometry::at_height(edge, 0.0f).length();
+		inside = inside && side >= -paving_geometry::SAME_POINT;
+		outside = outside && side <= paving_geometry::SAME_POINT;
+	}
+	return inside || outside;
 }
 
 // Profile element `i`, whose solid is `profile` and whose joints are `mine`, meets slab `s` as the rules above allow.
