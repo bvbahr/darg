@@ -105,6 +105,25 @@ fn add_slab(s: Scenario, center: float3, half_extents: float3, friction: f32, ro
     return body;
 }
 
+// A static ridge across the road: a triangular prism `length` along z from `z`, `height` high at the middle
+// and `half_width` either side of x = 0. Its base is sunk a little so it never meets the ground edge on.
+fn add_ridge(s: Scenario, z: f32, length: f32, height: f32, half_width: f32) -> physics::Body {
+    let sunk: f32 = -0.05;
+    let points = [
+        float3 { -half_width, sunk, z }, float3 { half_width, sunk, z },
+        float3 { -half_width, sunk, z + length }, float3 { half_width, sunk, z + length },
+        float3 { -half_width, height, z + 0.5 * length }, float3 { half_width, height, z + 0.5 * length },
+    ];
+    let body = physics::create_body(s.world, physics::BodyDef { .. });
+    let hull = physics::create_hull(points);
+    defer physics::destroy(hull);
+    physics::create_hull_shape(body, physics::ShapeDef {
+        material: physics::SurfaceMaterial { friction: s.config.ground_friction, .. },
+        ..
+    }, hull);
+    return body;
+}
+
 fn step(s: Scenario&, controls: car::Controls) {
     car::apply(s.car, controls);
     physics::step(s.world, s.config.step, s.config.sub_steps);

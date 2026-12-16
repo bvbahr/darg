@@ -70,6 +70,7 @@ struct Wheel {
 // What a wheel is doing, in the world frame unless said. Forces are per second, from the contact
 // impulses of the last sub-step.
 struct State {
+    hub:                float3, // the wheel's centre in the world
     travel:             f32,    // along the suspension, up positive, from the spring-free hub
     spin_speed:         f32,    // about the axle, against the chassis
     steering_angle:     f32,
@@ -188,6 +189,7 @@ fn read(w: Wheel, sub_step: f32) -> State {
     let hub = physics::transform_point(wheel_at, frame_b.p);
     let anchor = physics::transform_point(chassis_at, frame_a.p);
     var state = State {
+        hub:            physics::position(w.body),
         travel:         dot(hub - anchor, suspension),
         spin_speed:     physics::spin_speed(w.joint),
         steering_angle: physics::steering_angle(w.joint),

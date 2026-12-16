@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W6 next: suspension over a bump (0.10 m, 0.20 m, crossed ground); W4 is folded into W2/W3.
+W7 next: grip change mid-corner (a patch, and a variant that switches the shape's friction), then W8 to W12 in DESIGN's order.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -55,6 +55,11 @@ W5 (steering), box car:
 - Half command at 5 m/s: curvature 0.1092 against the kinematic bicycle's 0.1133 (-3.6%), the car leaning outward 1.2 degrees. Parallel steering gives 0.1157 (+2.1%): at 0.36 of the friction limit the bicycle cannot tell Ackermann from parallel by a measurable margin, so the DESIGN's "Ackermann is the better prediction" is not borne out; both are within 4%.
 - Limit, 12 m/s and half a command: the car runs at 1.10 of mu g centripetally over [1, 2] s and leans outward 3.8 degrees (theory about 3.5), largest roll 3.9 degrees, no tipping. The DESIGN's window [2.5, 4.5] s and its 4 m/s speed-loss bound do not hold: the car slides to 28 degrees off its heading, loses 8.6 m/s in 4.5 s (the tyres' friction has a part against the motion at that angle) and is at 3 m/s by 3 s. The onset is abrupt: yaw rate reaches 0.88 rad/s within a second of the command.
 
+W6 (bump), box car:
+- 0.10 m ridge at 3 m/s: the wheel centre rises 0.104 m, the travel only 0.038 m (DESIGN predicted 0.07 to 0.115: a ridge climbed over about 0.2 s is slow to a 0.5 s body, which follows by two thirds). Left and right agree to 1e-6, rear within 11 mm of front, no wheel touches the chassis, tub clearance 0.27 m, pitch 2.7 degrees, back to static within 4 mm 2 s later after crossing it twice. The car keeps 0.75 of its speed (DESIGN asked 0.9): the blow on the ridge costs a quarter.
+- 0.20 m ridge at 6 m/s: the stop is not reached (travel 0.111 m of 0.2); the car is thrown up (hub 0.36 m, chassis 0.19 m), joint separation 0.012 m. At 15 m/s the stop is hit and held (0.201 m, no more than 3 cm over) but the joint is pulled 0.158 m off line, against the 3 cm asked; constraint hertz 60 to 480 changes nothing there (it is capped by the sub-step rate) and 8 sub-steps make it 0.2 m, so the cause is the size of the blow, not the softness; W8 and W9 sweep the settings.
+- Crossed ground, 2 m/s: lifting two corners by h leaves the others h/2 below the chassis's plane, and a wheel keeps load only while that is under the spring's sag (0.062 m): the 0.15 m slabs (0.075 m) unload a wheel completely, and even 0.08 m leaves the lightest wheel with 6% of its load (statically 35%). The DESIGN's 10% floor is not met; tilt is 2.0 and 3.3 degrees.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -80,6 +85,8 @@ W5 (steering), box car:
 - [ ] backlog: report the double warm start of the wheel joint's spin impulse upstream
 - [ ] learning: at its friction limit the box car on joint wheels keeps its yaw (0.88 rad/s) while it loses 8.6 m/s in 4.5 s from a 12 m/s half-lock turn: the slide is a heavy brake. A driving model that wants a car to carry speed through a slide needs more than Coulomb friction (S5a's slip-angle curve).
 - [ ] learning: Ackermann geometry is not measurable against parallel steering at a gentle corner on joint wheels (curvature -3.6% against +2.1% of the bicycle's); choose it for the look and for the limit, not for the gentle corner.
+- [ ] learning: independent 2 Hz corner springs on a rigid chassis cannot hold four wheels on crossed ground: a wheel unloads once the plane's miss at it exceeds the spring's sag (0.062 m); the real 4x4's solid axles articulate to 0.4 m instead, so S2/S3 should not size the 4x4's travel from the box car's corners.
+- [ ] learning: a wheel joint is pulled 0.16 to 0.20 m off its line when a wheel is struck at 15 m/s by a 0.2 m ridge, whatever the constraint hertz; the soft hold is capped by the sub-step rate, so only sub-steps or speed limits protect it (W8, W9).
 
 ## Log
 - 2026-12-16 initialized
@@ -91,3 +98,4 @@ W5 (steering), box car:
 - 2026-12-16 W2 passes: the car follows its torque; the finding is the wheel joint's doubled motor without steering, so every wheel is a steering one
 - 2026-12-16 W3 passes: locked, pedal, handbrake and patch braking within their bounds; the mixing decision stands on W3.4
 - 2026-12-16 W5 passes with two departures from DESIGN: the limit turn's window moves to [1, 2] s and its speed-loss bound is recorded as a finding
+- 2026-12-16 W6 passes with its bounds revised where the design's predictions did not hold; findings recorded

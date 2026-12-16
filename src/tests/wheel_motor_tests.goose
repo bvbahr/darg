@@ -24,7 +24,7 @@ fn torque_delivered(steering: bool) -> f32 {
     physics::set_max_spin_torque(p.joint, TORQUE);
     for _ in SECONDS_STEPS { physics::step(p.world, wheel_axis_tests::PROBE_STEP, wheel_axis_tests::PROBE_SUB_STEPS); }
     let inertia = physics::rotational_inertia(p.wheel).cx.x;
-    return physics::angular_velocity(p.wheel).z * inertia / (TORQUE * SECONDS_STEPS as f32 * wheel_axis_tests::PROBE_STEP);
+    return physics::angular_velocity(p.wheel).z * inertia / (TORQUE * SECONDS_STEPS * wheel_axis_tests::PROBE_STEP);
 }
 
 fn run() {
