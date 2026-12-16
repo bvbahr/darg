@@ -1,5 +1,5 @@
-// The course in a Box3D world: one static body for each element and one kinematic body for each scripted target,
-// each in the course's order, and the world's own lifetime and the pose of every body, each step and the one before
+// The course in a Box3D world: one static body for each paved region and for each element not paved, one kinematic
+// body for each scripted target, each in the course's order, and the world's own lifetime and the pose of every body, each step and the one before
 // it, so a frame between two steps can blend them. Building the world from the content is sim/course_build.
 //
 // A target is moved by its path (sim/targets) and by nothing else. Before each step the world sets each target to
@@ -13,6 +13,7 @@
 import "std/vecmath"
 import "content/course"
 import "sim/body_pose"
+import "sim/paving"
 import "sim/physics_world"
 import "sim/pose"
 import "sim/queries"
@@ -27,12 +28,22 @@ pub struct Body {
     pub current:  body_pose::BodyPose,
 }
 
-// The world the course is built into. `bodies[i]` is the body of `course.elements[i]` and `targets[i]` the body of
-// `course.targets[i]`.
+// A paved region of the course in the world: one static body at the origin, whose one mesh shape has a surface for
+// each slab of the region, in its order (sim/paving).
+pub struct Paved {
+    pub region: paving::Region,
+    pub body:   box3d::BodyId,
+    pub shape:  box3d::ShapeId,
+    pub mesh:   *box3d::MeshData,   // the shape holds it, so it is destroyed after the world
+}
+
+// The world the course is built into. `bodies[i]` is the body of `course.elements[i]`, which for a paved slab is its
+// region's, and `targets[i]` the body of `course.targets[i]`.
 pub struct CourseWorld {
     pub physics: physics_world::PhysicsWorld,
     pub course:  course::Course,
     pub bodies:  Array[Body],
+    pub paved:   Array[Paved],
     pub targets: Array[Body],
     pub paths:   targets::Targets,   // where each target is at each step
     pub ticks:   int,                // whole steps taken
@@ -89,14 +100,37 @@ pub fn target_poses_at(world: *CourseWorld, alpha: f32, mut out: []mut pose::Pos
     }
 }
 
-// The element a shape of this world belongs to, if it is one of the course's.
-pub fn element_of(world: *CourseWorld, shape: box3d::ShapeId) -> ?int {
+// The element a shape of this world belongs to at `at`, a point of the shape, if it is one of the course's: for a
+// paved region's, the slab of the region there.
+pub fn element_of(world: *CourseWorld, shape: box3d::ShapeId, at: vecmath::Vec3) -> ?int {
+    for paved in &world.paved {
+        if queries::same_shape(paved.shape, shape) {
+            return some(paving::slab_at(&world.course, &paved.region, at.x, at.z))
+        }
+    }
     return world.bodies.index_of_where({ body => queries::same_shape(body.shape, shape) })
 }
 
-// The vertices of the shape of element `index` as Box3D built it, placed where the body stands: the shape that
-// collides, which a drawing of the element is checked against.
+// The paved region element `index` is a slab of, and its place in the region, if it is paved.
+pub fn paved_at(world: *CourseWorld, index: int) -> ?PavedSlab {
+    for region, paved in &world.paved {
+        if let surface = paved.region.elements.index_of(index) {
+            return some(PavedSlab(region = region, surface = surface))
+        }
+    }
+    return none
+}
+
+// Where a paved slab is: its region in `paved`, and its surface in the region.
+pub struct PavedSlab {
+    pub region:  int,
+    pub surface: int,
+}
+
+// The vertices of the hull of element `index` as Box3D built it, placed where the body stands: the shape that
+// collides, which a drawing of the element is checked against. The element is not paved.
 pub fn built_vertices(world: *CourseWorld, allocator: *mut mem::Allocator, index: int) -> Array[vecmath::Vec3] {
+    assert(paved_at(world, index) == none, "a paved slab has no hull of its own")
     let body   = world.bodies[index]
     let placed = #unsafe box3d::body_get_transform(body.id)
     let hull   = #unsafe box3d::shape_get_hull(body.shape)
@@ -107,9 +141,36 @@ pub fn built_vertices(world: *CourseWorld, allocator: *mut mem::Allocator, index
     return vertices
 }
 
-// Ends the world and everything in it.
+// The triangles of paved slab `slab` as Box3D built them into its region's mesh, placed where the body stands, each
+// wound as it faces out: the surface that collides, which a drawing of the slab is checked against.
+pub fn built_triangles(world: *CourseWorld, allocator: *mut mem::Allocator, slab: PavedSlab) -> Array[[3]vecmath::Vec3] {
+    let paved  = world.paved[slab.region]
+    let placed = #unsafe box3d::body_get_transform(paved.body)
+    let mesh   = paved.mesh
+    let mut triangles = Array[[3]vecmath::Vec3].with_cap(mut allocator, int(mesh.triangle_count))
+    for i in 0..int(mesh.triangle_count) {
+        if int(#unsafe box3d::mesh_material_index(mesh, i)) != slab.surface {
+            continue
+        }
+        let triangle = #unsafe box3d::mesh_triangle(mesh, i)
+        mut triangles.push(mut allocator, [
+            placed_vertex(mesh, placed, triangle.index1), placed_vertex(mesh, placed, triangle.index2),
+            placed_vertex(mesh, placed, triangle.index3),
+        ])
+    }
+    return triangles
+}
+
+fn placed_vertex(mesh: *box3d::MeshData, placed: box3d::Transform, index: i32) -> vecmath::Vec3 {
+    return placed.p + vecmath::rotate(placed.q, #unsafe box3d::mesh_vertex(mesh, int(index)))
+}
+
+// Ends the world and everything in it, and then the meshes its shapes held.
 pub fn destroy(world: CourseWorld) {
     physics_world::destroy(world.physics)
+    for paved in world.paved {
+        #unsafe box3d::destroy_mesh(paved.mesh)
+    }
 }
 
 fn pose_of(id: box3d::BodyId) -> body_pose::BodyPose {

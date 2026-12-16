@@ -15,7 +15,7 @@ pub let FORMAT = 1
 pub let MIN_ELEMENT_SIZE = 0.2
 
 // The furthest from the origin any vertex of the course may be, in metres. Box3D keeps positions in 32-bit floats,
-// which at 500 m are 3e-5 m apart, far under its slop; beyond that is milestone 2's problem (D-DD5YX23AM4W3IDTS).
+// which at 500 m are 3e-5 m apart, far under its slop; beyond that is milestone 2's problem (D-BI2B7SFTJORIACPV).
 pub let MAX_EXTENT = 500.0
 
 // The most elements, or markers, one part may have once `repeat` has made its copies: a part larger than this is a

@@ -624,7 +624,7 @@ fn pace_outcome(arena: *mut mem::Arena, half_extents: Str, waypoints: Str, colli
     let along = "[{ \"position\": [490.0, 0.7, 0.0], \"speed\": 10.0 }, { \"position\": [498.0, 0.7, 0.0], \"speed\": 10.0 }]"
     let back  = "[{ \"position\": [498.0, 0.7, 0.0], \"speed\": 10.0 }, { \"position\": [490.0, 0.7, 0.0], \"speed\": 10.0 }]"
     assert(pace_outcome(&mut arena, "[1.0, 0.7, 3.0]", along, collides = false) ==
-        "course: extra.json: targets[0] \"pace\".waypoints[1].position must keep the body within 500.0 m of the origin, it reaches 501.0 m (D-DD5YX23AM4W3IDTS)")
+        "course: extra.json: targets[0] \"pace\".waypoints[1].position must keep the body within 500.0 m of the origin, it reaches 501.0 m (D-BI2B7SFTJORIACPV)")
     assert(pace_outcome(&mut arena, "[1.0, 0.7, 3.0]", back, collides = false).contains("waypoints[0].position must keep the body within 500.0 m"))
     // and the same body driving the other way fits
     assert(pace_outcome(&mut arena, "[3.0, 0.7, 1.0]", along, collides = false) == "")

@@ -1,7 +1,8 @@
 // Slabs of a course's ground as one static triangle mesh, for the tests that ask whether a mesh carries a wheel over
 // the seam between two slabs better than separate boxes do. Each quad is the top face of a slab at y 0, cut in two
 // triangles that carry the quad's surface, so one body holds every slab and Box3D sees the triangles the slabs share.
-// Test support: the course itself is built from boxes and hulls (sim/course_build).
+// Test support: the course paves its own slabs that meet (sim/paving); these meshes are laid by hand, to ask how a
+// mesh's options and outline change what a wheel feels.
 import "std/vecmath"
 import "sim/course_world"
 import "sim/physics_world"

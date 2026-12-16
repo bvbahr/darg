@@ -1,0 +1,123 @@
+import "sim/course_fixture"
+
+// A fixture course of `slabs`, with the one start a course needs.
+fn course_of(allocator: *mut mem::Allocator, slabs: []Str) -> course::Course {
+    return course_fixture::course_of(mut allocator, slabs, [course_fixture::start(mut allocator, "mark", 0.0, 0.0, -5.0, 0.0)])
+}
+
+#alloc fn test_slabs_that_meet_are_one_region_and_a_slab_alone_is_none() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "near",  "asphalt",  0.0, -10.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "alone", "asphalt", 50.0,   0.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "far",   "dirt",     0.0,  10.0, 6.0, 10.0),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    assert(regions.len() == 1)
+    assert(regions[0].elements.len() == 2)
+    assert(regions[0].elements[0] == 0)
+    assert(regions[0].elements[1] == 2)
+}
+
+// Slabs that meet above a drivable height, or along less than a wheel's width, are not paved together.
+#alloc fn test_slabs_too_high_or_meeting_too_narrowly_are_no_region() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let high = course_of(&mut allocator, [
+        course_fixture::slab_at(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0, 0.5),
+        course_fixture::slab_at(&mut allocator, "far", "asphalt", 0.0, 10.0, 6.0, 10.0, 0.5),
+    ])
+    assert(regions_of(&high, &mut allocator).len() == 0)
+    let corner = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "far", "asphalt", 11.9, 10.0, 6.0, 10.0),
+    ])
+    assert(regions_of(&corner, &mut allocator).len() == 0)
+}
+
+// A wide slab meeting a narrow one, as a runup meets a lane: the wide slab's side is cut where the narrow one's
+// corners are, so the two fans share the seam's vertices, and only the region's outline is walled.
+#alloc fn test_a_wide_slab_is_cut_at_the_corners_of_a_narrow_one_it_meets() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "wide", "asphalt", 0.0, -12.0, 12.0, 12.0),
+        course_fixture::slab(&mut allocator, "narrow", "dirt", 0.0, 12.0, 3.0, 12.0),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    let made    = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
+    // the wide slab: a fan of 6, its outline cut twice, and 5 walls of 2; the narrow: a fan of 4 and 3 walls
+    assert(made.surfaces.count_where({ surface => surface == 0 }) == 6 + (2 * 5))
+    assert(made.surfaces.count_where({ surface => surface == 1 }) == 4 + (2 * 3))
+    assert(made.indices.len() == 3 * made.surfaces.len())
+    for cut in [vecmath::Vec3(-3.0, 0.0, 0.0), vecmath::Vec3(3.0, 0.0, 0.0)] {
+        assert(top_has(made, 0, cut) and top_has(made, 1, cut), "the seam's corner is a point of both fans")
+    }
+}
+
+// Whether a triangle of the top of surface `surface` has a corner at `point`.
+fn top_has(made: Triangles, surface: u8, point: vecmath::Vec3) -> bool {
+    for triangle, of in made.surfaces {
+        let corners = [made.points[int(made.indices[3 * triangle])], made.points[int(made.indices[(3 * triangle) + 1])], made.points[int(made.indices[(3 * triangle) + 2])]]
+        let flat    = (corners[0].y == corners[1].y) and (corners[1].y == corners[2].y)
+        if (of == surface) and flat and ((corners[0] == point) or (corners[1] == point) or (corners[2] == point)) {
+            return true
+        }
+    }
+    return false
+}
+
+fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Region) -> Str {
+    let _ = Triangles.of(course, region, mut allocator) orelse err {
+        return fmt(mut allocator, "${err}")
+    }
+    panic("the region was laid")
+}
+
+// Two slabs of one region that overlap would lay two tops at one height: the region is refused, naming both.
+#alloc fn test_slabs_of_one_region_that_overlap_are_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "west", "asphalt",  5.0,  5.0, 5.0, 5.0),
+        course_fixture::slab(&mut allocator, "east", "asphalt", 15.0,  5.0, 5.0, 5.0),
+        course_fixture::slab(&mut allocator, "over", "dirt",    15.0, 10.0, 5.0, 5.0),
+    ])
+    let regions = regions_of(&course, &mut allocator)
+    assert(regions.len() == 1)
+    let said = refusal(&mut allocator, &course, &regions[0])
+    assert(said.contains("overlaps element \"over\""), said)
+}
+
+// The slab of a region at a point is the one it is in, or else the nearest.
+#alloc fn test_the_slab_at_a_point_is_the_one_under_it_or_the_nearest() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
+        course_fixture::slab(&mut allocator, "far", "dirt", 0.0, 10.0, 6.0, 10.0),
+    ])
+    let region = regions_of(&course, &mut allocator)[0]
+    assert(slab_at(&course, &region, 0.0, -5.0) == 0)
+    assert(slab_at(&course, &region, 0.0, 5.0) == 1)
+    assert(slab_at(&course, &region, 8.0, 15.0) == 1)
+}
+
+// What paving takes is within what paving_bytes says, whatever the course.
+#alloc fn test_paving_a_course_takes_no_more_than_paving_bytes() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_of(&mut allocator, [
+        course_fixture::slab(&mut allocator, "wide",   "asphalt",  0.0, -12.0, 12.0, 12.0),
+        course_fixture::slab(&mut allocator, "narrow", "dirt",     0.0,  12.0,  3.0, 12.0),
+        course_fixture::slab(&mut allocator, "beside", "dirt",     6.0,  12.0,  3.0, 12.0),
+        course_fixture::slab(&mut allocator, "alone",  "asphalt", 50.0,   0.0,  6.0, 10.0),
+    ])
+    let mut paving = #alloc mem::Arena.create(paving_bytes(&course), name = "paving")
+    let mut laid   = mut paving.allocator()
+    for region in regions_of(&course, &mut laid) {
+        let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
+    }
+    assert(paving.usage().peak <= paving_bytes(&course))
+}

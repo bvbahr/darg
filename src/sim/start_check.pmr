@@ -69,7 +69,8 @@ fn check_room(world: *course_world::CourseWorld, start: course::Start, allocator
     }
     let overlaps = queries::overlap_hull(world.physics.id, start.position, corners)
     if overlaps.found > 0 {
-        let element = course_world::element_of(world, overlaps.shapes[0]) orelse panic("the envelope overlaps a shape that is no element")
+        // an overlap names no point: a paved region's slab is the one nearest the start
+        let element = course_world::element_of(world, overlaps.shapes[0], start.position) orelse panic("the envelope overlaps a shape that is no element")
         return refuse(start, fmt(mut allocator, "has its vehicle envelope overlapping element \"${world.course.elements[element].id}\""))
     }
 }

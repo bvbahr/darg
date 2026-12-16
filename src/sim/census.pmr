@@ -61,8 +61,8 @@ fn check_point(world: *course_world::CourseWorld, x: f32, z: f32, allocator: *mu
             break
         }
         if top.material != other.material {
-            let upper = world.course.elements[course_world::element_of(world, top.shape) orelse panic("a shape that is no element")]
-            let lower = world.course.elements[course_world::element_of(world, other.shape) orelse panic("a shape that is no element")]
+            let upper = world.course.elements[course_world::element_of(world, top.shape, top.point) orelse panic("a shape that is no element")]
+            let lower = world.course.elements[course_world::element_of(world, other.shape, other.point) orelse panic("a shape that is no element")]
             let what  = fmt(mut allocator, "is level with element \"${lower.id}\" (${lower.origin.file} ${lower.origin.at}) under ${where}, and they are made of ${world.course.materials[int(top.material)].id} and ${world.course.materials[int(other.material)].id}")
             return course::Refused(file = upper.origin.file, at = upper.origin.at, what = what)
         }
