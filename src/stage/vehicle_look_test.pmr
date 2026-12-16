@@ -4,8 +4,8 @@ import "assets/vehicle_load"
 import "content/assembly"
 import "content/glb"
 import "content/mass"
-import "content/scene"
 import "content/sidecar"
+import "sim/car"
 
 let GLASS = vecmath::Vec4(0.2, 0.4, 0.6, 0.35)
 
@@ -23,7 +23,7 @@ fn primitive(allocator: *mut mem::Allocator, colour: vecmath::Vec4, blend: bool)
     )
 }
 
-// A model of `primitives` and nothing else a showcase reads.
+// A model of `primitives` and nothing else the stage reads.
 fn model(allocator: *mut mem::Allocator, id: Str, primitives: []glb::Primitive) -> assembly::Model {
     let body = sidecar::Body(node = id, mass_kg = 1.0, centre_of_mass = vecmath::ZERO3, boxes = Array[sidecar::Box].with_cap(mut allocator, 0))
     return assembly::Model(
@@ -42,28 +42,38 @@ fn part(model: int, at: vecmath::Vec3, turn: mass::Turn) -> assembly::Placed {
     return assembly::Placed(fitting = "fixture", model = model, at = at, turn = turn)
 }
 
-// An assembly of `models` placed as `parts`, with no mass: the showcase reads neither.
-fn assembled(allocator: *mut mem::Allocator, models: []assembly::Model, parts: []assembly::Placed) -> assembly::Assembly {
+// An assembly of `models` placed as `parts`, with the road wheels `wheels` and no mass: the stage reads neither.
+fn assembled(allocator: *mut mem::Allocator, models: []assembly::Model, parts: []assembly::Placed, wheels: []assembly::RoadWheel) -> assembly::Assembly {
     return assembly::Assembly(
         models  = Array.from(mut allocator, models),
         parts   = Array.from(mut allocator, parts),
         chassis = mass::Rigid(mass_kg = 0.0, centre = vecmath::ZERO3, inertia = vecmath::ZERO3, boxes = Array[sidecar::Box].with_cap(mut allocator, 0)),
-        wheels  = Array[assembly::RoadWheel].with_cap(mut allocator, 0),
+        wheels  = Array.from(mut allocator, wheels),
     )
 }
 
+// The hub of the fixture's one road wheel, which its part is fitted at.
+let HUB = vecmath::Vec3(-0.7, 0.4, 1.3)
+
+// The fittings of the fixture's road wheels, in the order of the wheels' poses: the one it has, then three it has not.
+let FIXTURE_WHEELS: [car::WHEELS]Str = ["hub", "unfitted_1", "unfitted_2", "unfitted_3"]
+
+// No road wheel's fitting: every part is drawn in the vehicle's frame.
+let NO_WHEELS: [car::WHEELS]Str = ["", "", "", ""]
+
 // A vehicle of two models, the first of two primitives and the second of one, placed by three parts: the first
-// model, the second, then the first again mirrored.
+// model, the road wheel's, then the first again mirrored.
 fn fixture(allocator: *mut mem::Allocator) -> assembly::Assembly {
     let body   = [primitive(mut allocator, vecmath::ONE4, blend = false), primitive(mut allocator, GLASS, blend = true)]
     let wheel  = [primitive(mut allocator, vecmath::Vec4(0.1, 0.1, 0.1, 1.0), blend = false)]
     let models = [model(mut allocator, "body", body), model(mut allocator, "wheel", wheel)]
     let parts  = [
         part(0, vecmath::ZERO3, mass::Turn.None),
-        part(1, vecmath::Vec3(-0.7, 0.4, 1.3), mass::Turn.None),
+        assembly::Placed(fitting = "hub", model = 1, at = HUB, turn = mass::Turn.None),
         part(0, vecmath::ZERO3, mass::Turn.Mirrored),
     ]
-    return assembled(mut allocator, models, parts)
+    let road = [assembly::RoadWheel(fitting = "hub", hub = HUB, radius = 0.4, width = 0.2, body = mass::Rigid(mass_kg = 0.0, centre = vecmath::ZERO3, inertia = vecmath::ZERO3, boxes = Array[sidecar::Box].with_cap(mut allocator, 0)))]
+    return assembled(mut allocator, models, parts, road)
 }
 
 fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
@@ -74,22 +84,51 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = fixture(&mut allocator)
-    let shown   = pieces_at(&mut allocator, &vehicle)
+    let shown   = pieces_at(&mut allocator, &vehicle, FIXTURE_WHEELS)
     assert(piece_count(&vehicle) == 3 and shown_count(&vehicle) == 5 and shown.len() == 5)
     assert(shown[0].piece == 0 and shown[1].piece == 1 and shown[2].piece == 2 and shown[3].piece == 0 and shown[4].piece == 1)
     assert(vecmath::determinant(shown[3].local) < 0.0)
 }
 
-// The vehicle stands where the showcase puts it, turned to its heading, and each part moves with it.
-#alloc fn test_the_showcase_stands_every_part_where_it_puts_the_vehicle() {
+// A road wheel's parts move with the wheel's body, whose origin is the hub, so the hub's part stands at the body's
+// origin; every other part keeps its place in the vehicle's frame, which is the chassis'.
+#alloc fn test_a_wheels_parts_move_with_its_body_and_every_other_with_the_chassis() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle  = fixture(&mut allocator)
-    let showcase = scene::Showcase(vehicle = "fixture", at = vecmath::Vec3(10.0, 0.0, -5.0), yaw_degrees = 90.0)
-    let shown    = pieces_at(&mut allocator, &vehicle)
-    let hub      = vecmath::transform_point(standing(showcase) * shown[2].local, vecmath::ZERO3)
-    // a quarter turn from +z heads the vehicle along +x, so its -x side faces +z
-    assert(near(hub, vecmath::Vec3(10.0 + 1.3, 0.4, -5.0 + 0.7)))
+    let vehicle = fixture(&mut allocator)
+    let shown   = pieces_at(&mut allocator, &vehicle, FIXTURE_WHEELS)
+    assert(shown[0].wheel == none and shown[3].wheel == none and shown[4].wheel == none)
+    assert(shown[2].wheel == some(0))
+    assert(near(vecmath::transform_point(shown[2].local, vecmath::ZERO3), vecmath::ZERO3))
+    // the wheel's body at the hub puts its part where the vehicle's frame has it
+    let body = vecmath::Mat4.translation(HUB)
+    assert(near(vecmath::transform_point(body * shown[2].local, vecmath::Vec3(0.0, 1.0, 0.0)), HUB + vecmath::Vec3(0.0, 1.0, 0.0)))
+    assert(shown[0].local == vehicle.parts[0].transform())
+}
+
+// The wheel a part belongs to is the one its fitting names, and the stowed spare, fitted nowhere, has none.
+#alloc fn test_the_stowed_spare_rides_the_chassis() {
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let mut on_wheels = 0
+    for placed in inputs.assembled.parts {
+        let wheel = wheel_of(placed, made.fittings)
+        if wheel != none {
+            set on_wheels += 1
+        }
+        if placed.fitting == classic_fixture::WHEEL_PART {
+            assert(wheel == none, "the stowed spare is not a road wheel")
+        }
+    }
+    assert(on_wheels == 4)
+    for fitting in made.fittings {
+        assert(inputs.assembled.parts.contains_where({ placed => placed.fitting == fitting }), fitting)
+    }
 }
 
 // A part's turn is where mass::Piece.place puts the model's points, which the transform draws it by: a mirrored
@@ -106,25 +145,21 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(vecmath::determinant(plain) > 0.0 and vecmath::determinant(mirror) < 0.0 and vecmath::determinant(half) > 0.0)
 }
 
-// The centre is the middle of the box round every piece where its part puts it, mirrored ones included, moved
-// where the showcase stands the vehicle: x from the mirrored -1 to 1, y from 0 to the wheel's 1.4, z from 0 to
-// the wheel's 1.3, so (0, 0.7, 0.65) on the vehicle, which a quarter turn heads along +x.
-#alloc fn test_the_centre_is_the_middle_of_every_piece_where_the_showcase_stands_it() {
+// The centre is the middle of the box round every piece where its part puts it on the vehicle, mirrored ones
+// included: x from the mirrored -1 to 1, y from 0 to the wheel's 1.4, z from 0 to the wheel's 1.3.
+#alloc fn test_the_centre_is_the_middle_of_every_piece_in_the_vehicles_frame() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = fixture(&mut allocator)
-    assert(near(centre_of(&vehicle, vecmath::Mat4.identity()), vecmath::Vec3(0.0, 0.7, 0.65)))
-    let showcase = scene::Showcase(vehicle = "fixture", at = vecmath::Vec3(10.0, 0.0, -5.0), yaw_degrees = 90.0)
-    assert(near(centre_of(&vehicle, standing(showcase)), vecmath::Vec3(10.65, 0.7, -5.0)))
+    assert(near(centre_of(&vehicle), vecmath::Vec3(0.0, 0.7, 0.65)))
 }
 
-// A vehicle with nothing to draw is centred where the showcase stands it, not on a box of no pieces.
-#alloc fn test_nothing_showcased_is_centred_where_the_showcase_stands() {
+// A vehicle with nothing to draw is centred on its origin, not on a box of no pieces.
+#alloc fn test_nothing_drawn_is_centred_on_the_vehicles_origin() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let nothing  = assembled(&mut allocator, [], [])
-    let showcase = scene::Showcase(vehicle = "fixture", at = vecmath::Vec3(10.0, 0.0, -5.0), yaw_degrees = 90.0)
-    assert(near(centre_of(&nothing, standing(showcase)), vecmath::Vec3(10.0, 0.0, -5.0)))
+    let nothing = assembled(&mut allocator, [], [], [])
+    assert(near(centre_of(&nothing), vecmath::ZERO3))
 }
 
 // glTF's alpha is the colour's only where the material is blended.
@@ -147,7 +182,7 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     let mut arena     = #alloc mem::Arena.create(vehicle_kept_bytes(&vehicle), name = "stage")
     let mut allocator = mut arena.allocator()
     let own pieces    = Array[own Piece].with_cap(&mut allocator, piece_count(&vehicle))
-    let _ = pieces_at(&mut allocator, &vehicle)
+    let _ = pieces_at(&mut allocator, &vehicle, FIXTURE_WHEELS)
     assert(arena.usage().peak <= vehicle_kept_bytes(&vehicle))
     for piece in consume(own pieces) {
         render::close(own piece.mesh)
@@ -185,7 +220,7 @@ let FLUIDS: Array[Str] = ["classic_4x4_fuel", "classic_4x4_engine_oil", "classic
         panic("${err}")
     }
     let vehicle = &loaded.assembled
-    let shown   = pieces_at(&mut allocator, vehicle)
+    let shown   = pieces_at(&mut allocator, vehicle, NO_WHEELS)
     assert(vehicle.parts.len() == 72)
     assert(shown.len() == shown_count(vehicle))
     assert(piece_count(vehicle) < shown.len(), "a model placed by many parts is uploaded once")

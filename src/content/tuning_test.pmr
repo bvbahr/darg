@@ -2,13 +2,6 @@
 pub let VALID = """
 {
   "step_hz": 50,
-  "stand_in": {
-    "spawn": [1.0, 2.0, 3.0],
-    "accel": 5.0,
-    "brake_decel": 10.0,
-    "top_speed": 20.0,
-    "turn_rate": 2.0
-  },
   "input": {
     "stick_deadzone": 0.25,
     "trigger_deadzone": 0.1,
@@ -46,8 +39,6 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let values = Tuning.valid(&mut arena)
     assert(values.step_hz == 50)
-    assert(values.stand_in.spawn.y == 2.0)
-    assert(values.stand_in.turn_rate == 2.0)
     assert(values.input.stick_deadzone == 0.25)
     assert(values.input.trigger_deadzone == 0.1)
     assert(values.input.key_steer_rise_seconds == 0.5)
@@ -63,7 +54,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 #alloc fn test_missing_key_names_the_key() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    assert(refusal(&mut arena, "\"accel\": 5.0,", "") == "tuning: stand_in.accel is missing")
+    assert(refusal(&mut arena, "\"stick_deadzone\": 0.25,", "") == "tuning: input.stick_deadzone is missing")
 }
 
 #alloc fn test_unknown_key_names_the_key() {
@@ -74,8 +65,8 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 #alloc fn test_unknown_key_in_a_section_names_the_section() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "\"accel\": 5.0,", "\"accel\": 5.0, \"drag\": 1.0,")
-    assert(message == "tuning: stand_in.drag is not a key this document has")
+    let message = refusal(&mut arena, "\"stick_deadzone\": 0.25,", "\"stick_deadzone\": 0.25, \"drag\": 1.0,")
+    assert(message == "tuning: input.drag is not a key this document has")
 }
 
 #alloc fn test_repeated_key_is_refused() {
@@ -86,13 +77,13 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 #alloc fn test_repeated_key_in_a_section_names_the_section() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    let message = refusal(&mut arena, "\"accel\": 5.0,", "\"accel\": 5.0, \"accel\": 50.0,")
-    assert(message == "tuning: stand_in.accel appears more than once")
+    let message = refusal(&mut arena, "\"stick_deadzone\": 0.25,", "\"stick_deadzone\": 0.25, \"stick_deadzone\": 0.5,")
+    assert(message == "tuning: input.stick_deadzone appears more than once")
 }
 
 #alloc fn test_wrong_kind_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    assert(refusal(&mut arena, "\"accel\": 5.0", "\"accel\": \"fast\"") == "tuning: stand_in.accel must be a number")
+    assert(refusal(&mut arena, "\"stick_deadzone\": 0.25", "\"stick_deadzone\": \"wide\"") == "tuning: input.stick_deadzone must be a number")
 }
 
 #alloc fn test_fractional_step_rate_is_refused() {
@@ -123,9 +114,11 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(message == "tuning: input.key_steer_fall_seconds must be from 0.01 to 10.0")
 }
 
-#alloc fn test_short_vector_is_refused() {
+// What the stand-in had is not a key tuning has now.
+#alloc fn test_a_stand_in_left_in_the_tuning_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
-    assert(refusal(&mut arena, "[1.0, 2.0, 3.0]", "[1.0, 2.0]") == "tuning: stand_in.spawn must have 3 numbers")
+    let message = refusal(&mut arena, "\"input\": {", "\"stand_in\": { \"accel\": 5.0 }, \"input\": {")
+    assert(message == "tuning: stand_in is not a key this document has")
 }
 
 #alloc fn test_section_that_is_not_an_object_is_refused() {

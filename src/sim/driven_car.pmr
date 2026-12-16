@@ -1,0 +1,76 @@
+// The car the game drives: the rig's 4x4 in the course's world, put at a start, stepped by a player's command, and its five
+// bodies' poses of the last two steps, so that a frame between two steps is drawn at a blend of them (D-F3G7J4PTL2L7V7IN: the
+// simulation reads no device and no clock, so a command and a count of steps are all it is given).
+//
+// A car is put at a start in one of two ways (S4 DESIGN section 1, "Placement versus recovery"). A launch gives it the
+// start's authored speed along the heading, as the program does at its start and at a restart. A recovery puts it back at
+// rest, as a reset does, and never replays the speed.
+import "std/math32"
+import "std/vecmath"
+import "content/course"
+import "sim/body_pose"
+import "sim/car"
+import "sim/command"
+import "sim/course_world"
+import "sim/rig"
+
+pub struct DrivenCar {
+    pub car:  car::Car,
+    start:    course::Start,   // where it is launched and recovered
+    previous: car::Poses,      // the bodies one step ago
+    current:  car::Poses,
+}
+
+// The 4x4 `vehicle` built into `world`, launched at `start`.
+pub #alloc fn DrivenCar.launched(world: *mut course_world::CourseWorld, vehicle: car::Vehicle, start: course::Start) -> DrivenCar | car::Refused {
+    let ground = start.position + vecmath::Vec3(0.0, car::placement_offset(&vehicle), 0.0)
+    let mut built = (#alloc car::Car.build(&world.physics, vehicle, ground, 0.0)) orelse return
+    let placed = #alloc rig::launch(&mut built, start.position, yaw_of(start), start.speed)
+    return DrivenCar(car = built, start = start, previous = placed, current = placed)
+}
+
+fn yaw_of(start: course::Start) -> f32 {
+    return math32::deg_to_rad(start.yaw_deg)
+}
+
+// Puts the car at its start again at the start's speed, which no pose before it blends into.
+pub #alloc fn launch(driven: *mut DrivenCar) {
+    let placed = #alloc rig::launch(&mut driven.car, driven.start.position, yaw_of(driven.start), driven.start.speed)
+    set driven.previous = placed
+    set driven.current  = placed
+}
+
+// Puts the car at its start at rest, with nothing of the drive before it held, which no pose before it blends into.
+pub #alloc fn recover(driven: *mut DrivenCar) {
+    let placed          = #alloc rig::recover(&mut driven.car, driven.start.position, yaw_of(driven.start))
+    set driven.previous = placed
+    set driven.current  = placed
+}
+
+// Advances the car and the course's world by one step under `command`: the car's drive tells each wheel what to do, and the
+// world takes the step and every body's pose with it.
+pub #alloc fn step(driven: *mut DrivenCar, world: *mut course_world::CourseWorld, command: command::Command) {
+    let told = car::drive(&mut driven.car, command)
+    #alloc car::apply_wheels(&mut driven.car, told)
+    #alloc course_world::step(mut world)
+    set driven.previous = driven.current
+    set driven.current  = car::poses(&driven.car)
+}
+
+// The poses to draw the bodies at when the frame sits `alpha` of the way from the previous step to the current one.
+pub fn poses_at(driven: *DrivenCar, alpha: f32) -> car::Poses {
+    return car::Poses(
+        chassis = body_pose::blend(driven.previous.chassis, driven.current.chassis, alpha),
+        wheels  = [
+            body_pose::blend(driven.previous.wheels[0], driven.current.wheels[0], alpha),
+            body_pose::blend(driven.previous.wheels[1], driven.current.wheels[1], alpha),
+            body_pose::blend(driven.previous.wheels[2], driven.current.wheels[2], alpha),
+            body_pose::blend(driven.previous.wheels[3], driven.current.wheels[3], alpha),
+        ],
+    )
+}
+
+// How fast the car goes along where its chassis heads, in metres per second, as the last step left it.
+pub fn speed(driven: *DrivenCar) -> f32 {
+    return car::forward_speed(&driven.car)
+}

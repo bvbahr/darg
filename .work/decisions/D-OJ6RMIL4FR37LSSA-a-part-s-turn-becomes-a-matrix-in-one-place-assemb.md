@@ -6,7 +6,7 @@ read_if:
   - you add a turn to a placed part
 refs:
   - src/content/assembly.pmr#transform
-  - src/stage/showcase.pmr
+  - src/stage/vehicle_look.pmr
 ---
 
 # D-OJ6RMIL4FR37LSSA A part's turn becomes a matrix in one place, assembly::transform, which the showroom and the mass agree on

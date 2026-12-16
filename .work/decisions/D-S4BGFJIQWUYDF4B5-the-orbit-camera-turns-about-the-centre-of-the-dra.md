@@ -6,7 +6,7 @@ read_if:
   - you add a camera to the switch
 refs:
   - src/camera_rig/orbit.pmr#Orbit
-  - src/main_test.pmr#test_gl_the_orbit_view_draws_the_showcased_vehicle
+  - src/main_test.pmr#test_gl_the_chase_view_draws_the_driven_car
 ---
 
 # D-S4BGFJIQWUYDF4B5 The orbit camera turns about the centre of the drawn bounds, is tuned by its own content document, and is proved by a test inside the window's package

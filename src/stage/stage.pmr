@@ -1,40 +1,32 @@
-// What the stage shows: the course with its scripted targets, the stand-in driven on it and the assembled vehicle
-// standing still beside it, all drawn through the render contract under a camera the caller places. How it all
-// looks comes from the scene document, the course's shapes and colours from the course, and the vehicle's from
-// the parts it is assembled from.
+// What the stage shows: the course with its scripted targets and the assembled vehicle driven on it, all drawn
+// through the render contract under a camera the caller places. How it all looks comes from the scene document, the
+// course's shapes and colours from the course, and the vehicle's from the parts it is assembled from, each drawn at
+// the pose of the body it moves with.
 import "std/vecmath"
 import "content/assembly"
 import "content/course"
 import "content/scene"
 import "render/render"
+import "sim/body_pose"
+import "sim/car"
 import "sim/pose"
 
 // The meshes of the scene, held by the GPU, and how to draw them.
 pub own struct Stage {
-    look:     scene::Scene,
-    stand_in: own render::Mesh,
-    course:   own CourseLook,
-    pieces:   Array[own Piece],
-    shown:    Array[PieceAt],
-    standing: vecmath::Mat4,   // from the showcased vehicle's frame to the world
-    centre:   vecmath::Vec3,   // the middle of the showcased vehicle as drawn, in the world
+    look:   scene::Scene,
+    course: own CourseLook,
+    pieces: Array[own Piece],
+    shown:  Array[PieceAt],
+    centre: vecmath::Vec3,   // the middle of the vehicle as drawn, in the chassis' frame
 }
 
 // The furthest an allocator may start an array past the end of the one before.
 let ALIGN_MOST = 64
 
-// The draws of the stand-in.
-let SCENE_DRAWS = 1
-
-// The bytes Stage.build takes from its scratch allocator for `look`, `vehicle` and `course`: the vertices before
-// they go to the GPU.
+// The bytes Stage.build takes from its scratch allocator for `vehicle` and `course`: the vertices before they go to
+// the GPU.
 pub fn build_bytes(vehicle: *assembly::Assembly, course: *course::Course) -> int {
-    return scene_bytes() + pieces_bytes(vehicle) + course_bytes(course)
-}
-
-// The bytes of the vertices of the stand-in.
-fn scene_bytes() -> int {
-    return (WEDGE_FLOATS * #sizeof(f32)) + ALIGN_MOST
+    return pieces_bytes(vehicle) + course_bytes(course)
 }
 
 // The bytes of the vertices of the vehicle's pieces, each a position and a normal for each position, uploaded
@@ -51,7 +43,7 @@ fn pieces_bytes(vehicle: *assembly::Assembly) -> int {
 
 // The most draws a frame of the stage adds to its list: one for each primitive of each part.
 pub fn draws_most(vehicle: *assembly::Assembly, course: *course::Course) -> int {
-    return SCENE_DRAWS + shown_count(vehicle) + course_pieces_most(course)
+    return shown_count(vehicle) + course_pieces_most(course)
 }
 
 // The bytes Stage.build keeps in its lasting allocator for `vehicle` and `course`, and a DrawList of
@@ -68,7 +60,9 @@ fn vehicle_kept_bytes(vehicle: *assembly::Assembly) -> int {
     return pieces + shown + firsts + (3 * ALIGN_MOST)
 }
 
-// Uploads the stand-in `look` asks for, the course and the pieces of the models of `vehicle`, one for each primitive.
+// Uploads the course and the pieces of the models of `vehicle`, one for each primitive. `wheels` are the fittings of
+// its road wheels in the order of car::Poses.wheels, which say which parts turn with a wheel. The stage keeps nothing
+// of `vehicle`.
 // needs: the window's GL context current
 // cost: kept_bytes(vehicle, course) in kept, which lasts as long as the stage; build_bytes(vehicle, course) in
 // scratch, which may be freed once this returns: the GPU keeps its own copy
@@ -77,6 +71,7 @@ pub #alloc fn Stage.build(
     scratch: *mut mem::Allocator,
     look:    scene::Scene,
     vehicle: *assembly::Assembly,
+    wheels:  [car::WHEELS]Str,
     course:  *course::Course,
 ) -> own Stage {
     let own pieces = Array[own Piece].with_cap(mut kept, piece_count(vehicle))
@@ -87,30 +82,33 @@ pub #alloc fn Stage.build(
         }
     }
     return Stage(
-        look     = look,
-        stand_in = #alloc render::Mesh.upload(wedge(mut scratch, look.stand_in.nose)),
-        course   = #alloc CourseLook.upload(mut kept, mut scratch, course),
-        pieces   = own pieces,
-        shown    = pieces_at(mut kept, vehicle),
-        standing = standing(look.showcase),
-        centre   = centre_of(vehicle, standing(look.showcase)),
+        look   = look,
+        course = #alloc CourseLook.upload(mut kept, mut scratch, course),
+        pieces = own pieces,
+        shown  = pieces_at(mut kept, vehicle, wheels),
+        centre = centre_of(vehicle),
     )
 }
 
-// The middle of the showcased vehicle as it is drawn, in the world: where the orbit camera looks.
-pub fn showcase_centre(stage: *Stage) -> vecmath::Vec3 {
-    return stage.centre
+// The middle of the vehicle as it is drawn with its chassis at `chassis`, in the world: where the orbit camera looks.
+pub fn centre_at(stage: *Stage, chassis: body_pose::BodyPose) -> vecmath::Vec3 {
+    return vecmath::transform_point(placed(chassis), stage.centre)
+}
+
+// From the frame of a body at `body` to the world.
+fn placed(body: body_pose::BodyPose) -> vecmath::Mat4 {
+    return vecmath::Mat4.compose(body.position, body.rotation, vecmath::ONE3)
 }
 
 // Draws one frame under `camera` through `list`, which holds draws_most of the vehicle and the course the stage
-// was built with: the stand-in at `at`, and each of the course's targets at its pose in `targets`, in the
-// course's order.
+// was built with: each part of the vehicle at the pose of its body in `bodies`, and each of the course's targets
+// at its pose in `targets`, in the course's order.
 pub #alloc fn draw(
     stage:    *Stage,
     renderer: *mut render::Renderer,
     frame:    render::Frame,
     camera:   render::Camera,
-    at:       pose::Pose,
+    bodies:   car::Poses,
     targets:  []pose::Pose,
     list:     *mut render::DrawList,
 ) -> Nothing | render::GlError {
@@ -128,17 +126,18 @@ pub #alloc fn draw(
     for i, piece in &stage.course.targets {
         mut list.add(&piece.mesh, render::placing(targets[i], vecmath::ONE3), piece.colour)
     }
-    mut list.add(&stage.stand_in, render::placing(at, look.stand_in.size), render::Colour.srgb(look.stand_in.albedo))
+    let chassis = placed(bodies.chassis)
+    let wheels  = [placed(bodies.wheels[0]), placed(bodies.wheels[1]), placed(bodies.wheels[2]), placed(bodies.wheels[3])]
     for shown in stage.shown {
         let piece = &stage.pieces[shown.piece]
-        mut list.add(&piece.mesh, stage.standing * shown.local, piece.colour)
+        let body  = if let wheel = shown.wheel then wheels[wheel] else chassis
+        mut list.add(&piece.mesh, body * shown.local, piece.colour)
     }
     return #alloc mut renderer.draw(frame, view, mut list)
 }
 
 // Frees the meshes.
 pub fn close(stage: own Stage) {
-    render::close(own stage.stand_in)
     close(own stage.course)
     for piece in consume(own stage.pieces) {
         render::close(own piece.mesh)

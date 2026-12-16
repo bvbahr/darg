@@ -113,6 +113,10 @@ pub struct Rig {
     pub fittings: [car::WHEELS]Str,   // in the order of suspension::PLACES
 }
 
+// The bytes Rig.derive takes at most for the shipped 4x4, its own and what it keeps, which lasts as long as the car built from
+// it: measured, with room for a vehicle of a few more boxes.
+pub let DERIVE_BYTES = 4 * mem::MB
+
 // A road wheel as the rig reads it: the typed vehicle's wheel and the assembly's body of it.
 struct Seat {
     wheel: vehicle::Wheel,

@@ -1,4 +1,4 @@
-// The orbit camera's values, loaded from content/orbit_camera.json: where it opens about the showcased vehicle,
+// The orbit camera's values, loaded from content/orbit_camera.json: where it opens about the driven vehicle,
 // how far it may turn and zoom, and what it sees. It turns and zooms with the free camera's bindings, so its
 // document holds no bindings. The camera is view state, not simulation state, so its document is apart from the
 // tuning the simulation runs on.

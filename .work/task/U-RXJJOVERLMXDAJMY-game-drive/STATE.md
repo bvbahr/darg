@@ -46,6 +46,8 @@ TODO
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - the rig keeps nothing of the vehicle arena (clones the chassis boxes, engine curve, gearbox ratios, fittings); classic_rig_test test_the_rig_outlives_the_arena_the_vehicle_was_loaded_into frees and overwrites the arena, fails with the curve left a view
+- the program drives the 4x4: sim/driven_car holds the car launched at a start of the course, stepped by a command, recovered or launched again, its bodies' poses of the last two steps blended by alpha; stage draws chassis parts at the chassis pose and each wheel's parts at its wheel body's pose (origin at the hub); the stand-in, sim/world, stage/shapes and the tuning and scene stand_in/showcase are gone; scene.json names the vehicle and the first start (drive); -view defaults to chase, -start and -handbrake are flags
+- tools/pomar test src: 905 passed, 0 failed; tools/smoke ok (incl. -start s5a_cruise_60 -handbrake 1); test_gl_the_chase_view_draws_the_driven_car: the car differs from the empty frame in 5.4% of the pixels, bounded 2% to 15%
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -58,3 +60,5 @@ TODO
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 main: rig derived into its own arena beside the vehicle load, car built in play before the vehicle arena is freed
+- 2026-12-16 re-pointed two decision refs (D-S4BGFJIQWUYDF4B5, D-OJ6RMIL4FR37LSSA) at the renamed stage/vehicle_look.pmr and the chase framebuffer test; their text is untouched
