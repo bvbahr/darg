@@ -69,14 +69,14 @@ test, with no C adapter unless a test shows the ABI needs one. Owners, one per e
 | `b3Body_SetTargetTransform`, `b3Body_EnableSleep` | S3 PR 3 | targets |
 | `b3Body_SetName`, `b3Body_GetName`, `b3Body_GetType`, `b3Shape_GetBody`, `b3Shape_GetMeshSurfaceMaterial` | S3 PR 3 | the read-backs the body assertions need: a body named by its record, of the right type, a hit's shape on the right body, and the material of the triangle hit (below) |
 | `b3SetAllocator`, `b3GetByteCount` | S3 PR 3, test-only | the teardown test, in its own process |
+| `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`, `b3Body_GetShapes`, `b3Shape_SetDensity` | S2 PR 5 | none |
+| `b3Body_GetContactData` and the manifold types, `b3Joint_GetConstraintForce` | W | none |
 - **A triangle's material is read through the hit, not the shape.** `b3Shape_GetSurfaceMaterial` answers a mesh's
   material zero whatever triangle was hit, so a probe would pass on the wrong material. A probe takes the material
   index from the ray result's `userMaterialId` (the build sets each material's user id to its index in the shape's list) and reads
   that index's friction back through `b3Shape_GetMeshSurfaceMaterial`, then compares both with the course record
   the triangle was paved from. The tests hit a triangle of a nonzero index, and on the 255-material course the
   triangle of the 255th.
-| `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`, `b3Body_GetShapes`, `b3Shape_SetDensity` | S2 PR 5 | none |
-| `b3Body_GetContactData` and the manifold types, `b3Joint_GetConstraintForce` | W | none |
 - **Against W's audited list, whichever lands first.** If W's first PR is in when PR 3 starts, PR 3 adds each extern
   to the list in the commit that declares it (the source check refuses an unlisted declaration), the test-only pair
   where W's ruling on the binding's surface puts test-only calls, and its tests make worlds through `world::create`
@@ -279,7 +279,7 @@ sheet is c3-s3-questions on the dert shelf (STATE's Next names it), its first op
    R 15, 30 and 45 about (160, 0) each cross the wet stripe or meet the ice patch.
    - a. Add pomar's dry circle, R 20 about (125, 0), its start `s5a_skidpad_dry_r20` and its ticks. Cost: a content
      edit to handling.json and one start, which the census and start checks cover; the shipped course then differs
-     from Goose's, and tgt_orbit's path crosses the circle twice, on its west side at (130, -19.4) and (130, 19.4).
+     from Goose's, and tgt_orbit's path crosses the circle twice, on the square's west edge at (130, -19.4) and (130, 19.4).
    - b. Keep Goose's pad. Cost: none now; S5a's steady cornering has no circle with one surface under it, so its
      limit is read across surfaces or on a circle S5a lays then.
 2. **Targets that do not collide** (gates PR 1, the format and the paths, and PR 4). Two separate choices: whether a
