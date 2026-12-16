@@ -58,8 +58,9 @@ pub struct Scenario {
     pub config:  Config,
     pub world:   physics_world::PhysicsWorld,
     pub car:     car::Car,
-    pub gravity: f32,   // the magnitude of the settings' gravity, whichever way the slope tilts it
+    pub gravity: f32,             // the magnitude of the settings' gravity, whichever way the slope tilts it
     pub tick:    int,
+    pub before:  vecmath::Vec3,   // the car's momentum before the last step, which the ground's impulse is measured from
 }
 
 // The settings of a scenario's world.
@@ -125,7 +126,7 @@ pub #alloc fn Scenario.stand_on(world: physics_world::PhysicsWorld, vehicle: car
     let car = (#alloc car::Car.build(&world, vehicle, at, hang)) orelse err {
         panic("the car was refused: ${err}")
     }
-    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0)
+    return Scenario(config = config, world = world, car = car, gravity = -world.settings.gravity.y / cos(config.slope), tick = 0, before = car::momentum(&car))
 }
 
 pub fn destroy(scenario: *Scenario) {
@@ -161,7 +162,7 @@ pub fn sample(scenario: *Scenario) -> Sample {
         turn               = at.q,
         velocity           = #unsafe box3d::body_get_linear_velocity(scenario.car.chassis),
         spin               = #unsafe box3d::body_get_angular_velocity(scenario.car.chassis),
-        wheels = car::read(&scenario.car, physics_world::period(&scenario.world), scenario.world.settings.sub_steps),
+        wheels             = car::read(&scenario.car, scenario.before, scenario.world.settings.gravity, physics_world::period(&scenario.world)),
         chassis_on_a_wheel = car::chassis_touches_a_wheel(&scenario.car),
     )
 }
@@ -169,6 +170,7 @@ pub fn sample(scenario: *Scenario) -> Sample {
 // One step under `commands`.
 pub #alloc fn step(scenario: *mut Scenario, commands: [car::WHEELS]wheel::WheelCommand) {
     #alloc car::apply_wheels(&mut scenario.car, commands)
+    set scenario.before = car::momentum(&scenario.car)
     #alloc physics_world::step(&scenario.world)
     set scenario.tick = scenario.tick + 1
 }

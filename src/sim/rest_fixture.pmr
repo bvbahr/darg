@@ -3,6 +3,7 @@
 // and holds on a slope. Every bound is worked from the car's spec by `theory_fixture` and `suspension`, with its reason
 // beside it.
 import "std/math32"
+import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
 import "sim/car"
@@ -11,6 +12,7 @@ import "sim/physics_world"
 import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
+import "sim/wheel"
 
 let REST_SECONDS: f32 = 5.0
 
@@ -21,8 +23,6 @@ let TRAVEL_SHARE: f32 = 0.2
 // A tyre's separation from the ground, its hub's height less its radius, is within the contact's softness of zero either way:
 // 5 mm.
 let SEPARATION_BOUND: f32 = 0.005
-// The loads must hold up the weight; a fiftieth for the contact's softness.
-let LOAD_SHARE: f32 = 0.02
 // The front share is the chassis' centre's, to a hundredth of the car's weight.
 let FRONT_SHARE_BOUND: f32 = 0.01
 // A wheel's hub keeps to its suspension line, to a millimetre, and its axle square to it, to 0.005 radians.
@@ -84,12 +84,16 @@ pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mod
         let state  = end.wheels[int(place)]
         let corner = suspension::Corner.derive(&spec, place, gravity)
         scenario_fixture::near(&mut report, "W1 rest: travel of a wheel against its sag", state.travel, corner.sag, TRAVEL_SHARE)
-        set loads = loads + state.load_estimate
+        set loads = loads + state.load
         if suspension::is_front(place) {
-            set front = front + state.load_estimate
+            set front = front + state.load
         }
     }
-    scenario_fixture::near(&mut report, "W1 rest: the loads sum to the car's weight", loads, theory_fixture::total_mass(&spec) * gravity, LOAD_SHARE)
+    // The loads are the car's momentum measured, so they hold up the weight as exactly as the car is still, and not to the
+    // contact's softness, which Box3D's own estimate would have been bound by.
+    scenario_fixture::near(&mut report, "W1 rest: the loads sum to the car's weight", loads, theory_fixture::total_mass(&spec) * gravity, CLOSURE_BOUND)
+    let found = momentum_agreement(run.trace, &spec, gravity, physics_world::period(&run.scenario.world))
+    scenario_fixture::within(&mut report, "W1 rest: worst window's disagreement of the wheels' forces with the momentum, as a share of the weight's impulse", found.worst, 0.0, CLOSURE_BOUND)
     scenario_fixture::within(&mut report, "W1 rest: the front axle's share of the load", front / loads, theory_fixture::front_share(&spec) - FRONT_SHARE_BOUND, theory_fixture::front_share(&spec) + FRONT_SHARE_BOUND)
 
     let mut touched = false
@@ -105,30 +109,62 @@ pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mod
 
 // ---- the load, on a rolling run -------------------------------------------------------------------------------------------------
 
-// The seam's load is an estimate (see `wheel::gather_contacts`), and rest cannot check it: at rest the two running impulses it
-// averages are the same. It is checked on a car let drop and rolling, where they differ, against the whole car's momentum:
-// the only vertical forces on the car are its weight and the ground's push, so over a window the loads' impulse less the
-// weight's is the change of the car's vertical momentum.
+// The seam's load and friction are the car's momentum (`car::read`): Box3D keeps no per-step contact force that is right, and
+// its own estimate is 26 % over the momentum on a rolling car, which is why this is a measure and not a check of Box3D's.
+// What is checked is what the momentum cannot say of itself, on a car let drop and rolling: that the wheels' loads and
+// frictions, the ground's whole force on the car shared out, add back to the car's change of momentum less the weight's
+// impulse, window by window, with nothing lost to a wheel that Box3D said pushed nothing; and that the loads fall between the
+// axles as the spec's centre of mass says once the car has settled, which is the sharing, whose basis is Box3D's estimate,
+// meeting a figure that is not the momentum's.
 let MOMENTUM_FROM_HEIGHT: f32 = 0.05
 let MOMENTUM_SECONDS: f32     = 1.5
 let ROLLING_SPEED: f32        = 15.0
 let WINDOW_STEPS              = 6
+// From here the car has settled (the ring-down is over by 1 s, W1), and it rolls on steadily.
+let SETTLED_FROM: f32 = 1.0
+// The wheels' impulse in a window is the change of momentum, to a hundred-thousandth of the weight's impulse over it: the
+// rolling car's momentum is single floats of 2.6e4 N s, which round at 2e-3 N s, a few of them to a window, against the
+// weight's 1.7e3 N s over six steps; that is 1e-5 for eight roundings, and 1.5e-7 is what the box car measures.
+let CLOSURE_BOUND: f32 = 0.00001
+
 struct Agreement {
     worst: f32,
     mean:  f32,
 }
 
-fn loads_of(sample: scenario_fixture::Sample) -> f32 {
-    let mut total: f32 = 0.0
-    for state in sample.wheels {
-        set total = total + state.load_estimate
-    }
-    return total
+// A wheel's force on the car, normal and friction together.
+fn force_of(state: wheel::WheelState) -> vecmath::Vec3 {
+    return (state.normal * state.load) + state.friction
 }
 
-// How far the loads' impulse in each window of the trace is from the car's vertical momentum change, as a share of the weight's
-// impulse over the window: the worst window's and the mean.
+// How far the wheels' impulse in each window of the trace is from the car's momentum change less the weight's impulse, as a
+// share of the weight's impulse over the window: the worst window's and the mean.
 fn momentum_agreement(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, period: f32) -> Agreement {
+    let weight  = theory_fixture::total_mass(spec) * gravity
+    let windows = (trace.len() - 1) / WINDOW_STEPS
+    let mut worst: f32 = 0.0
+    let mut total: f32 = 0.0
+    for window in 0..windows {
+        let first = window * WINDOW_STEPS
+        let last  = first + WINDOW_STEPS
+        let mut applied = vecmath::ZERO3
+        for index in (first + 1)..(last + 1) {
+            for state in trace[index].wheels {
+                set applied = applied + (force_of(state) * period)
+            }
+        }
+        let weights = vecmath::Vec3(0.0, -weight * period * f32(WINDOW_STEPS), 0.0)
+        let change  = (scenario_fixture::momentum(trace[last], spec) - scenario_fixture::momentum(trace[first], spec)) - weights
+        let error   = vecmath::length(applied - change) / (weight * period * f32(WINDOW_STEPS))
+        set worst   = max(worst, error)
+        set total   = total + error
+    }
+    return Agreement(worst = worst, mean = total / f32(windows))
+}
+
+// How far Box3D's own estimate of the load is from the car's vertical momentum change, as `momentum_agreement` has it for the
+// wheels' loads: the figure that says why the seam does not take it.
+fn estimate_agreement(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, period: f32) -> Agreement {
     let weight  = theory_fixture::total_mass(spec) * gravity
     let windows = (trace.len() - 1) / WINDOW_STEPS
     let mut worst: f32 = 0.0
@@ -138,7 +174,9 @@ fn momentum_agreement(trace: Array[scenario_fixture::Sample], spec: *car_spec::C
         let last  = first + WINDOW_STEPS
         let mut applied: f32 = 0.0
         for index in (first + 1)..(last + 1) {
-            set applied = applied + ((loads_of(trace[index]) - weight) * period)
+            for state in trace[index].wheels {
+                set applied = applied + ((state.load_estimate - (weight / 4.0)) * period)
+            }
         }
         let change = scenario_fixture::momentum(trace[last], spec).y - scenario_fixture::momentum(trace[first], spec).y
         let error  = abs(applied - change) / (weight * period * f32(WINDOW_STEPS))
@@ -148,17 +186,42 @@ fn momentum_agreement(trace: Array[scenario_fixture::Sample], spec: *car_spec::C
     return Agreement(worst = worst, mean = total / f32(windows))
 }
 
-// Recorded, not judged: the estimate disagrees with the momentum by far more than a tolerance would allow, and no bound is
-// tuned until its cause is found. Nothing that needs the loads of a moving car (W5) may rely on them before they agree.
-pub #alloc fn load_matches_the_momentum(vehicle: car::Vehicle) {
+// The front axle's share of the loads over the settled samples of the trace.
+fn settled_front_share(trace: Array[scenario_fixture::Sample]) -> f32 {
+    let mut front: f32 = 0.0
+    let mut all: f32   = 0.0
+    for sample in trace {
+        if sample.time >= SETTLED_FROM {
+            for place in suspension::PLACES {
+                let load = sample.wheels[int(place)].load
+                set all  = all + load
+                if suspension::is_front(place) {
+                    set front = front + load
+                }
+            }
+        }
+    }
+    return front / all
+}
+
+pub #alloc fn load_matches_the_momentum(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
     let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut report    = scenario_fixture::Report.begin(mode)
     let mut allocator = mut arena.allocator()
-    let start = scenario_fixture::Start(hang = MOMENTUM_FROM_HEIGHT, speed = ROLLING_SPEED)
-    let run   = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), start, car::wheel_commands(&spec, command::IDLE), MOMENTUM_SECONDS)
-    let found = momentum_agreement(run.trace, &spec, run.scenario.gravity, physics_world::period(&run.scenario.world))
-    scenario_fixture::record("W1 load: mean disagreement with the vertical momentum, as a share of the weight's impulse", found.mean)
-    scenario_fixture::record("W1 load: worst window's disagreement with the vertical momentum, as a share of the weight's impulse", found.worst)
+    let start   = scenario_fixture::Start(hang = MOMENTUM_FROM_HEIGHT, speed = ROLLING_SPEED)
+    let run     = #alloc scenario_fixture::Run.held(&mut allocator, vehicle, scenario_fixture::Config.standard(), start, car::wheel_commands(&spec, command::IDLE), MOMENTUM_SECONDS)
+    let gravity = run.scenario.gravity
+    let period  = physics_world::period(&run.scenario.world)
+    let found   = momentum_agreement(run.trace, &spec, gravity, period)
+    scenario_fixture::within(&mut report, "W1 load: mean disagreement of the wheels' forces with the momentum, as a share of the weight's impulse", found.mean, 0.0, CLOSURE_BOUND)
+    scenario_fixture::within(&mut report, "W1 load: worst window's disagreement of the wheels' forces with the momentum, as a share of the weight's impulse", found.worst, 0.0, CLOSURE_BOUND)
+    let share = theory_fixture::front_share(&spec)
+    scenario_fixture::within(&mut report, "W1 load: the front axle's share of the load on the rolling car", settled_front_share(run.trace), share - FRONT_SHARE_BOUND, share + FRONT_SHARE_BOUND)
+    let estimate = estimate_agreement(run.trace, &spec, gravity, period)
+    scenario_fixture::record("W1 load: Box3D's estimate, mean disagreement with the vertical momentum, as a share of the weight's impulse", estimate.mean)
+    scenario_fixture::record("W1 load: Box3D's estimate, worst window's disagreement with the vertical momentum, as a share of the weight's impulse", estimate.worst)
+    scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
 }
 

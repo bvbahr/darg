@@ -1,0 +1,61 @@
+// The car's sharing of the ground's force over its wheels (`car::share_out`): what it keeps and what it leaves.
+import "std/vecmath"
+import "../../physics/box3d"
+import "sim/car"
+import "sim/wheel"
+
+fn pushing(estimate: f32, normal: vecmath::Vec3) -> wheel::WheelState {
+    return wheel::WheelState(
+        hub                = vecmath::ZERO3,
+        velocity           = vecmath::ZERO3,
+        travel             = 0.0,
+        off_line           = 0.0,
+        angular_separation = 0.0,
+        spin_speed         = 0.0,
+        steering_angle     = 0.0,
+        load_estimate      = estimate,
+        normal             = normal,
+        load               = 0.0,
+        friction           = vecmath::ZERO3,
+        penetration        = 0.0,
+        grounded           = estimate > 0.0,
+        ground             = [wheel::CONTACT_SHAPES]box3d::ShapeId(fill = wheel::NO_SHAPE),
+        grounds            = 0,
+    )
+}
+
+fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) <= 0.001
+}
+
+fn test_the_force_is_shared_in_proportion_to_what_box3d_says_each_wheel_pushed() {
+    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
+    let states = [pushing(300.0, up), pushing(100.0, up), pushing(100.0, up), pushing(500.0, up)]
+    let shared = car::share_out(states, vecmath::Vec3(0.0, 1000.0, 0.0))
+    assert(near(shared[0].load, 300.0) and near(shared[1].load, 100.0) and near(shared[2].load, 100.0) and near(shared[3].load, 500.0))
+}
+
+fn test_a_wheels_part_is_its_load_along_its_normal_and_its_friction_across_it() {
+    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
+    let states = [pushing(1.0, up), pushing(1.0, up), pushing(1.0, up), pushing(1.0, up)]
+    let shared = car::share_out(states, vecmath::Vec3(400.0, 1000.0, -800.0))
+    assert(near(shared[2].load, 250.0))
+    assert(near(shared[2].friction.x, 100.0) and near(shared[2].friction.y, 0.0) and near(shared[2].friction.z, -200.0))
+}
+
+fn test_a_wheel_on_a_slope_takes_its_load_along_its_own_normal() {
+    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
+    let tilted = vecmath::normalize(vecmath::Vec3(0.0, 1.0, 1.0))
+    let states = [pushing(1.0, tilted), pushing(0.0, up), pushing(0.0, up), pushing(0.0, up)]
+    let shared = car::share_out(states, vecmath::Vec3(0.0, 100.0, 0.0))
+    assert(near(shared[0].load, 100.0 * tilted.y))
+    assert(near(vecmath::dot(shared[0].friction, tilted), 0.0))
+    assert(near(shared[1].load, 0.0))
+}
+
+fn test_a_car_whose_wheels_pushed_nothing_is_left_with_no_load() {
+    let up     = vecmath::Vec3(0.0, 1.0, 0.0)
+    let states = [pushing(0.0, up), pushing(0.0, up), pushing(0.0, up), pushing(0.0, up)]
+    let shared = car::share_out(states, vecmath::Vec3(0.0, 1000.0, 0.0))
+    assert(near(shared[0].load, 0.0) and near(shared[3].load, 0.0))
+}

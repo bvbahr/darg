@@ -56,8 +56,10 @@ pub struct WheelState {
     pub angular_separation: f32,                              // how far the axle is from square to the suspension, in radians
     pub spin_speed:         f32,                              // the joint's, positive rolls forward
     pub steering_angle:     f32,
-    pub load_estimate:      f32,                              // newtons along the contact normals, an estimate: see `gather_contacts`
-    pub friction:           vecmath::Vec3,                    // newtons the ground pushes the wheel along its surface, in the world
+    pub load_estimate:      f32,                              // newtons, Box3D's, good only to compare wheels by: see `gather_contacts`
+    pub normal:             vecmath::Vec3,                    // the way the ground pushes the wheel, a unit vector, zero where it does not
+    pub load:               f32,                              // newtons the ground pushes the wheel along `normal`: `car::read` sets it
+    pub friction:           vecmath::Vec3,                    // newtons the ground pushes the wheel across `normal`, in the world: `car::read` sets it
     pub penetration:        f32,                              // how far the tyre is into what it stands on, in metres, zero if clear
     pub grounded:           bool,
     pub ground:             [CONTACT_SHAPES]box3d::ShapeId,   // what the wheel bears on, the first `grounds` of them
@@ -157,8 +159,9 @@ pub #alloc fn roll_with(wheel: *Wheel, velocity: vecmath::Vec3) {
     #alloc #unsafe box3d::body_set_angular_velocity(wheel.body, vecmath::Vec3(velocity.z / wheel.radius, 0.0, 0.0))
 }
 
-// What the step just taken did to the wheel, a step of `period` seconds in `sub_steps` sub-steps.
-pub fn read(wheel: *Wheel, period: f32, sub_steps: int) -> WheelState {
+// What the step just taken, of `period` seconds, did to the wheel, short of its load and friction: those are the car's to
+// say (`car::read`), because only the whole car's momentum measures them.
+pub fn read(wheel: *Wheel, period: f32) -> WheelState {
     let chassis = #unsafe box3d::body_get_transform(wheel.chassis)
     let body    = #unsafe box3d::body_get_transform(wheel.body)
 
@@ -180,13 +183,15 @@ pub fn read(wheel: *Wheel, period: f32, sub_steps: int) -> WheelState {
         spin_speed         = #unsafe box3d::wheel_joint_get_spin_speed(wheel.joint),
         steering_angle     = #unsafe box3d::wheel_joint_get_steering_angle(wheel.joint),
         load_estimate      = 0.0,
+        normal             = vecmath::ZERO3,
+        load               = 0.0,
         friction           = vecmath::ZERO3,
         penetration        = 0.0,
         grounded           = false,
         ground             = [CONTACT_SHAPES]box3d::ShapeId(fill = NO_SHAPE),
         grounds            = 0,
     )
-    gather_contacts(wheel, period, sub_steps, &mut state)
+    gather_contacts(wheel, period, &mut state)
     return state
 }
 
@@ -196,22 +201,21 @@ let CONTACT_CAPACITY = 8
 // after the relax.
 let SOLVES_PER_SUB_STEP = 2
 
-// Adds up the wheel's contacts: the load on its manifold points that bore on something, the friction they gave, and how
-// far into the ground the deepest went.
+// Adds up the wheel's contacts: which of its manifold points bore on something, how hard Box3D says they pushed, the way
+// they pushed, and how far into the ground the deepest went.
 //
-// The load is an estimate: the mean over the step of the two running impulses that Box3D's total adds up in each sub-step,
-// the one after the solve and the one after the relax, over the sub-step's length. The solver warm starts each sub-step by
-// applying the previous running impulse, then applies the solve's and the relax's changes, so the impulse a sub-step
-// applies, restitution aside, is the final relaxed running impulse. The estimate instead averages the biased iterate after
-// the solve with the relaxed one; the two agree where the contact is steady, which is all W1's rest checks, and on a
-// rolling run the estimate disagrees with the car's momentum (recorded in W1). Why is not established: a candidate is that
-// Box3D turns the contact anchors to find the separation within a step but applies the impulse at the fixed anchors, which
-// on a turning tyre moves the anchor off the ground and changes the speculative bias between the two iterates. A point's
-// own `normal_impulse` is the last sub-step's, which is nothing in the relax of a wheel that rolls, whatever it carried.
-// The friction is the last sub-step's, the only one Box3D keeps.
-fn gather_contacts(wheel: *Wheel, period: f32, sub_steps: int, state: *mut WheelState) {
-    let sub_step = period / f32(sub_steps)
-    let null     = box3d::ContactData(
+// What Box3D says is `load_estimate`, which is not a load, and Box3D keeps no figure that is one. A sub-step applies the
+// final relaxed running impulse (the solver warm starts each sub-step by applying the previous one, then applies the solve's
+// and the relax's changes), but the only per-step figures kept are the last sub-step's running impulse and a total of the
+// biased iterate after each solve with the relaxed one after each relax. The last sub-step's reads nothing on a wheel that
+// rolls, at 15 m/s on every step (W1); a candidate is that Box3D finds a separation by turning the contact's anchor with the
+// wheel but applies the impulse at the anchor as it was, so a rolling tyre's point rises off the ground within the step and
+// turns speculative. The total, halved over the step, agrees with the weight where the contact is steady and is 26 % over
+// the car's momentum on a rolling car: the biased iterate after the solve and the relaxed one differ there, and the total
+// cannot say by how much. So the estimate says only which wheel pushed how much more than another,
+// and `car::read` takes the load from the car's momentum and splits it by this.
+fn gather_contacts(wheel: *Wheel, period: f32, state: *mut WheelState) {
+    let null = box3d::ContactData(
         contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
         shape_id_a     = NO_SHAPE,
         shape_id_b     = NO_SHAPE,
@@ -220,20 +224,23 @@ fn gather_contacts(wheel: *Wheel, period: f32, sub_steps: int, state: *mut Wheel
     )
     let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
     let found = int(#unsafe box3d::body_get_contact_data(wheel.body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    let mut pushing = vecmath::ZERO3
     for i in 0..found {
         let data       = contacts[i]
         let wheel_is_a = same_shape(data.shape_id_a, wheel.shape)
         let other      = if wheel_is_a then data.shape_id_b else data.shape_id_a
-        // Box3D's friction impulse is on the second shape of the contact.
+        // A manifold's normal points from the contact's first shape to its second, so the push on the wheel is along it when
+        // the wheel is the second, against it when the first.
         let pushed: f32 = if wheel_is_a then -1.0 else 1.0
         let mut bears = false
         for index in 0..int(data.manifold_count) {
-            let manifold       = #unsafe box3d::manifold_at(data, index)
-            set state.friction = state.friction + (manifold.friction_impulse * (pushed / sub_step))
+            let manifold = #unsafe box3d::manifold_at(data, index)
             for slot in 0..min(int(manifold.point_count), manifold.points.len()) {
                 let point = manifold.points[slot]
                 if point.separation < 0.0 or point.total_normal_impulse > 0.0 {
-                    set state.load_estimate = state.load_estimate + (point.total_normal_impulse / (f32(SOLVES_PER_SUB_STEP) * period))
+                    let estimate            = point.total_normal_impulse / (f32(SOLVES_PER_SUB_STEP) * period)
+                    set state.load_estimate = state.load_estimate + estimate
+                    set pushing             = pushing + (manifold.normal * (pushed * estimate))
                     set state.penetration   = max(state.penetration, -point.separation)
                     set bears               = true
                 }
@@ -246,5 +253,8 @@ fn gather_contacts(wheel: *Wheel, period: f32, sub_steps: int, state: *mut Wheel
                 set state.grounds               = state.grounds + 1
             }
         }
+    }
+    if state.load_estimate > 0.0 {
+        set state.normal = vecmath::normalize(pushing)
     }
 }
