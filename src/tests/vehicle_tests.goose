@@ -35,6 +35,7 @@ let SHARE_TOLERANCE: f32 = 0.00001;
 fn run() {
     the_cart_takes_its_roles_from_its_links();
     an_unsound_cart_is_refused();
+    a_wheel_on_two_suspensions_is_coupled_by_neither();
     the_classic_4x4_drives_as_in_skelly();
     the_tuning_cites_skelly();
 }
@@ -96,6 +97,38 @@ fn the_cart_takes_its_roles_from_its_links() {
                    && a.fittings[v.bars[0].fitting].id == "front_axle" && v.bars[0].stiffness == 5000.0);
     // Its wheels' axles are 0.3 m up and roll on 0.25 m, so they hang 0.05 m clear of y = 0.
     harness::check("vehicle: the cart stands with its wheels on the ground", abs(vehicle::standing_height(v) + 0.05) < EXACT);
+    var claimed_once = true;
+    for w in v.wheels { claimed_once = claimed_once && w.claims == 1; }
+    let beams = vehicle::beams(v);
+    harness::check("vehicle: each wheel rests on one suspension part, and the front axle makes the one beam",
+                   claimed_once && beams.len == 1 && a.fittings[v.hangers[beams[0].hanger].fitting].id == "front_axle");
+}
+
+// A wheel resting on two suspension parts, skelly's unique claim: neither couples it, so the front axle,
+// left with one wheel of its own, makes no beam.
+fn a_wheel_on_two_suspensions_is_coupled_by_neither() {
+    var text: u8[>..] = [];
+    format_replaced(text, fixtures::text(fixtures::CART_PATH), "[0.6, 0.3, 1], \"supportedBy\": [\"front_axle\"]",
+                    "[0.6, 0.3, 1], \"supportedBy\": [\"front_axle\", \"rear_axle\"]");
+    var doc:     json::Node[>..] = [];
+    var decoded: u8[>..]         = [];
+    var a = assembly::Assembly { .. };
+    var v = vehicle::Vehicle { .. };
+    fn read() {
+        let registry .= parsed(text, doc, decoded);
+        assembled(a, registry);
+        vehicle::read(v, a, registry, CART);
+    }
+    var refusal: u8[>..] = [];
+    exception::try<u8[]>(read) { message => refusal.append(message); };
+    harness::check(str("vehicle: the cart with a wheel on both axles reads", refusal), refusal.len == 0);
+    guard refusal.len == 0 else { return; }
+    var claims = 0;
+    for w in v.wheels {
+        if a.fittings[w.fitting].id == "front_left" { claims = w.claims; }
+    }
+    harness::check("vehicle: the wheel on both axles is claimed by both", claims == 2);
+    harness::check("vehicle: no beam couples a wheel two suspension parts claim", vehicle::beams(v).len == 0);
 }
 
 fn an_unsound_cart_is_refused() {

@@ -59,6 +59,7 @@ struct Wheel {
     steered: bool,
     leg:     i64,    // the leg of the drive that turns it, or NONE
     hanger:  i64,    // the suspension it hangs from, or NONE
+    claims:  i64,    // the parts with a suspension or an anti-roll bar that carry it
     brake:   Brake,
 }
 
@@ -183,12 +184,14 @@ fn static_load_shares(v: Vehicle&, centre: float3, least: f32) -> f32[] {
 
 // The beams the hangers make of the road wheels, by skelly's suspensionOf. A hanger that carries the wrong
 // wheels makes none, and its wheels hang on their own springs, as skelly leaves them; the parts riding a
-// beam are not read, as darg's chassis is one rigid body.
+// beam are not read, as darg's chassis is one rigid body. A wheel that more than one part with a
+// suspension or an anti-roll bar carries is coupled by none of them, as skelly will not choose between
+// them.
 fn beams(v: Vehicle&) -> Beam[] {
     var out: Beam[>..] = [];
     for h, i in v.hangers {
         var carried: i64[>..] = [];
-        for w, k in v.wheels { if w.hanger == i { carried.push(k); } }
+        for w, k in v.wheels { if w.hanger == i && w.claims == 1 { carried.push(k); } }
         match h.suspension {
             Solid solid => {
                 guard carried.len == 2 else { continue; }
@@ -770,6 +773,8 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
     rest_on(p, steered);
     let carried = resting_on(p, v.legs.len) { l => v.legs[l].fitting };
     let hung = resting_on(p, v.hangers.len) { h => v.hangers[h].fitting };
+    let claimants = claimants_of(v);
+    let claimed = resting_on(p, claimants.len) { c => claimants[c] };
 
     for i in p.parts.len {
         let part = p.parts[i];
@@ -790,7 +795,7 @@ fn roll(v: Vehicle&, p: Parts&, a: assembly::Assembly&, scope: const u8[:]) {
         }
         v.wheels.push(Wheel { fitting: i, axle: f.at, radius: assembly::rolling_radius(a, f), width: highest - lowest,
                               mass: f.body.mass, tyre: part.tyre, steered: steered[i], leg: leg, hanger: hanger,
-                              brake: Brake { 0.0, 0.0 } });
+                              claims: count_resting(claimed, claimants.len, p.parts.len, i), brake: Brake { 0.0, 0.0 } });
     }
     guard v.wheels.len > 0 else { exception::throw(str(scope, "fittings: no part is a road wheel, so nothing rolls")); }
 
@@ -822,6 +827,27 @@ fn resting_on<Root>(p: Parts&, count: i64) -> bool[>..] {
         rest_on(p, carried[first..first + p.parts.len]);
     }
     return carried;
+}
+
+// The fittings whose part has a suspension or an anti-roll bar, each once: skelly's suspension parts.
+fn claimants_of(v: Vehicle&) -> i64[] {
+    var out: i64[>..] = [];
+    for h in v.hangers { out.push(h.fitting); }
+    for b in v.bars {
+        var listed = false;
+        for f in out { listed = listed || f == b.fitting; }
+        if !listed { out.push(b.fitting); }
+    }
+    return out;
+}
+
+// How many of `count` roots' rows of `carried` hold fitting `i`.
+fn count_resting(carried: bool[:], count: i64, parts: i64, i: i64) -> i64 {
+    var n = 0;
+    for k in count {
+        if carried[k * parts + i] { n++; }
+    }
+    return n;
 }
 
 // The first of `count` roots whose row of `carried` holds fitting `i`, or NONE.

@@ -33,6 +33,11 @@ struct Config {
     bank:            f32  = 0.0, // the ground tipped about the car's long axis, its left side rising
 }
 
+// The step and sub-steps the game ships with; the W scenarios' own default is the design's 60 Hz.
+fn the_games() -> Config {
+    return Config { step: 1.0 / fixtures::shipped_tuning().step_hz, sub_steps: sim::SUB_STEPS };
+}
+
 struct Scenario {
     config: Config,
     world:  physics::World,
@@ -97,6 +102,10 @@ fn rolling(r: rig::Rig, config: Config, speed: f32) -> Scenario {
 // the engine's redline through no gearing (2.3 rad a sub-step) sinks into the ground, as the contact's
 // anchors turn away from the ground within the step.
 let CONSTANT_DRIVE_TOP_SPEED: f32 = 40.0;
+
+// The torque at each wheel the constant-drive runs drive with: skelly's peak 400 N m through third gear
+// 1.4 and final drive 3.5 over four wheels, a middling pull the spin clamp's speed is reached under.
+let STEADY_TORQUE: f32 = 490.0;
 
 // The rig with its engine and gears replaced by one that gives every wheel `torque` at full throttle
 // whatever its speed, towards a spin it never reaches: the drive the wheel scenarios predict a car's

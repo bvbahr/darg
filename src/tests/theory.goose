@@ -106,10 +106,20 @@ fn rear_lock_deceleration(r: rig::Rig, gravity: f32) -> f32 {
 // share of the weight, less its half of the `m a h / L` the slowing moves to the front, at the tyre's
 // friction, on the tyre's radius.
 fn rear_grip_torque(r: rig::Rig, decel: f32, gravity: f32) -> f32 {
-    let m = rig::total_mass(r);
-    let transfer = 0.5 * m * decel * centre_height(r) / rig::wheelbase(r);
-    let share = min(r.corners[rig::REAR_LEFT].share, r.corners[rig::REAR_RIGHT].share);
-    return tyre(r).friction * (share * m * gravity - transfer) * tyre(r).radius;
+    let c = r.corners[lighter_rear(r)];
+    let transfer = 0.5 * rig::total_mass(r) * decel * centre_height(r) / rig::wheelbase(r);
+    return c.tyre.friction * (static_load(r, lighter_rear(r), gravity) - transfer) * c.tyre.radius;
+}
+
+// What corner `i` presses on level ground at rest: its share of the chassis's weight and its own wheel's.
+fn static_load(r: rig::Rig, i: i64, gravity: f32) -> f32 {
+    return (r.corners[i].share * r.chassis.mass + r.corners[i].tyre.mass) * gravity;
+}
+
+// The rear corner that presses the less at rest.
+fn lighter_rear(r: rig::Rig) -> i64 {
+    let g: f32 = 1.0;
+    return if static_load(r, rig::REAR_LEFT, g) <= static_load(r, rig::REAR_RIGHT, g) { rig::REAR_LEFT } else { rig::REAR_RIGHT };
 }
 
 // The roll, left side up in radians, of a car turning left under `lateral` acceleration: the sideways

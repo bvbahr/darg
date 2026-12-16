@@ -124,10 +124,10 @@ fn whole(r: rig::Rig, trace: scenario::Sample[:]) -> Whole {
 // The design's bound on the chassis's lean over any ridge or slab.
 let MAX_LEAN: f32 = 30.0;
 
-fn check_whole(r: rig::Rig, trace: scenario::Sample[:], name: const u8[:], separation: f32, lean: f32) -> Whole {
+fn check_whole(r: rig::Rig, trace: scenario::Sample[:], name: const u8[:], separation: f32) -> Whole {
     let w = whole(r, trace);
     harness::check(str("W6 every state stays finite, ", name), w.finite);
-    harness::within(str("W6 largest lean of the chassis' up in degrees, ", name), w.lean, 0.0, lean);
+    harness::within(str("W6 largest lean of the chassis' up in degrees, ", name), w.lean, 0.0, MAX_LEAN);
     harness::check(str("W6 no wheel touches the chassis, ", name), !w.touched);
     harness::within(str("W6 largest joint separation, ", name), w.separation, 0.0, separation);
     harness::measure(str("W6 deepest a tyre's sphere is inside a chassis box, ", name), w.in_chassis);
@@ -150,7 +150,7 @@ fn crosses_a_small_ridge(r: rig::Rig, rest: scenario::Sample) {
     harness::within("W6.1 front axle's peaks differ by", abs(peak[rig::FRONT_LEFT] - peak[rig::FRONT_RIGHT]), 0.0, 0.005);
     harness::within("W6.1 rear axle's peaks differ by", abs(peak[rig::REAR_LEFT] - peak[rig::REAR_RIGHT]), 0.0, 0.005);
     harness::within("W6.1 rear peak differs from the front's by", abs(peak[rig::REAR_LEFT] - peak[rig::FRONT_LEFT]), 0.0, 0.03);
-    let _ = check_whole(r, trace, "small ridge", 0.01, MAX_LEAN);
+    let _ = check_whole(r, trace, "small ridge", 0.01);
     let boxes = fixtures::chassis_boxes();
     var clearance: f32 = 100.0;
     var pitch:     f32 = 0.0;
@@ -161,10 +161,11 @@ fn crosses_a_small_ridge(r: rig::Rig, rest: scenario::Sample) {
     harness::measure("W6.1 chassis clearance at rest", motion::chassis_clearance(boxes, rest));
     harness::within("W6.1 lowest chassis clearance over the ridge", clearance, 0.10, 100.0);
     harness::within("W6.1 largest pitch in degrees", pitch, 0.0, 4.0);
-    // A coasting car loses the energy of the wheel's blow on the ridge (finding), besides what the tyres'
-    // rolling drag takes over the run on flat ground, which is put back.
+    // A coasting car loses the energy of the wheel's blow on the ridge (finding).
+    harness::within("W6.1 finding: speed after the ridge as a share of before", motion::speed(last) / SLOW, 0.6, 1.0);
+    // How much of what is lost the tyres' rolling drag would take over the run on flat ground (finding).
     let rolled = motion::speed(last) + theory::rolling_drag(r, scenario::Config {}.gravity) / theory::effective_mass(r) * last.time;
-    harness::within("W6.1 finding: speed after the ridge, rolling drag put back, as a share of before", rolled / SLOW, 0.6, 1.0);
+    harness::measure("W6.1 finding: speed after the ridge, rolling drag put back, as a share of before", rolled / SLOW);
     recovers(r, trace, rest);
 }
 
@@ -208,24 +209,26 @@ fn hits_the_bump_stop(r: rig::Rig, rest: scenario::Sample) {
     harness::check("W6.2 the car crossed the ridge at 6 m/s", crossed(r, slow));
     harness::within("W6.2 finding: largest peak travel at 6 m/s over any wheel's own upper limit", over_upper(r, peak_travel(slow)), -100.0, STOP_OVERSHOOT);
     harness::within("W6.2 hub's rise at 6 m/s: the car is thrown up by", peak_hub_rise(slow, rest)[rig::FRONT_LEFT], BIG_RIDGE, 0.5);
-    let _ = check_whole(r, slow, "6 m/s over the big ridge", 0.03, MAX_LEAN);
+    let w = check_whole(r, slow, "6 m/s over the big ridge", 0.03);
+    harness::within("W6.2 deepest a tyre's sphere is inside a chassis box, 6 m/s", w.in_chassis, 0.0, 100.0);
     let fast = ridge_run(r, scenario::Config {}, BIG_RIDGE, STOP_SPEED, 3.0);
     harness::check("W6.2 the car crossed the ridge at 15 m/s", crossed(r, fast));
     // The ridge hits the front wheels; the stop is reached there and held on every wheel.
     harness::within("W6.2 largest peak travel at 15 m/s over any wheel's own upper limit", over_upper(r, peak_travel(fast)), -0.005, STOP_OVERSHOOT);
     // At this speed the joint is pulled apart far past the 3 cm the design allowed; W8 and W9 look at the
-    // settings. At 60 Hz the tyres ride sunk into the ground at road speed (W2.5), the blow on the ridge
-    // pitches the 4x4 past the design's lean (finding), and the bound is held at 240 Hz below.
-    let f = check_whole(r, fast, "15 m/s over the big ridge", 0.3, 60.0);
+    // settings.
+    let f = check_whole(r, fast, "15 m/s over the big ridge", 0.3);
     // The filter has work in every run: each tyre's sphere overlaps the boxes of its hub and axle, and no
     // contact comes of it.
     harness::within("W6.2 deepest a tyre's sphere is inside a chassis box, 15 m/s", f.in_chassis, 0.0, 100.0);
-    // The design's structural check: the big ridge at the finest step stays finite with no tyre through the ground.
+    // The design's structural check: the big ridge at the finest step, 1/240 s and 8 sub-steps, which is
+    // also the game's, stays finite with no tyre through the ground.
     let fine = ridge_run(r, scenario::Config { step: 1.0 / 240.0, sub_steps: 8 }, BIG_RIDGE, STOP_SPEED, 3.0);
     harness::check("W6.2 structural: the 15 m/s ridge at 1/240 s and 8 sub-steps crossed", crossed(r, fine));
-    let _ = check_whole(r, fine, "15 m/s at 1/240 s and 8 sub-steps", 0.03, MAX_LEAN);
+    let w_fine = check_whole(r, fine, "15 m/s at 1/240 s and 8 sub-steps", 0.03);
+    harness::within("W6.2 structural: deepest a tyre's sphere is inside a chassis box at 1/240 s and 8 sub-steps", w_fine.in_chassis, 0.0, 100.0);
     var lowest: f32 = 100.0;
-    for sample in fine { for w in sample.wheels { lowest = min(lowest, w.hub.y); } }
+    for sample in fine { for wheel in sample.wheels { lowest = min(lowest, wheel.hub.y); } }
     harness::within("W6.2 structural: a tyre sinks into the ground at 1/240 s and 8 sub-steps by", r.corners[rig::FRONT_LEFT].tyre.radius - lowest, -100.0, MAX_SINK);
 }
 
@@ -300,7 +303,7 @@ fn cross(r: rig::Rig, rest: scenario::Sample, height: f32, name: const u8[:]) ->
         }
     }
     harness::check(str("W6.3 the load is read inside the crossing, ", name), windows > 0);
-    let w = check_whole(r, trace, str("crossed ground ", name), 0.05, MAX_LEAN);
+    let w = check_whole(r, trace, str("crossed ground ", name), 0.05);
     harness::within(str("W6.3 largest tilt in degrees, ", name), w.lean, 0.0, 6.0);
     return lightest;
 }

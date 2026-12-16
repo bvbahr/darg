@@ -10,10 +10,8 @@ import tests.fixtures;
 import tests.harness;
 import tuning;
 
-let SHIPPED_PATH = "content/tuning.json";
-
 fn run() {
-    let _, shipped_err = tuning::read(SHIPPED_PATH);
+    let _, shipped_err = tuning::read(fixtures::SHIPPED_TUNING_PATH);
     harness::check("the shipped tuning loads", shipped_err.len == 0);
 
     let valid = fixtures::text(fixtures::TUNING_PATH);

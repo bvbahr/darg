@@ -114,16 +114,18 @@ fn hits_a_wall(r: rig::Rig, continuous: bool) {
     harness::measure(str(name, "tyres' reach past the near face at the end"), reach.tyre_end - near);
     harness::measure(str(name, "forward speed after"), last.velocity.z);
     if continuous {
-        // Stopped by the wall: neither the chassis nor a tyre gets past its far face, and they rest short of
-        // it, slow over the ground.
+        // Stopped by the wall: neither the chassis nor a tyre gets past its far face, both did reach it,
+        // and they rest short of it, slow over the ground.
         harness::within(str(name, "chassis' furthest reach past the far face"), reach.chassis_max - far, -100.0, 0.0);
         harness::within(str(name, "tyres' furthest reach past the far face"), reach.tyre_max - far, -100.0, 0.0);
+        harness::within(str(name, "tyres' furthest reach, short of the near face"), reach.tyre_max - near, -0.1, 0.05);
+        harness::within(str(name, "tyres' reach past the near face at the end"), reach.tyre_end - near, -1.0, 0.05);
         harness::within(str(name, "chassis' reach past the near face at the end"), reach.chassis_end - near, -1.0, 0.05);
         harness::within(str(name, "ground speed at the end"), motion::ground_speed(last), 0.0, 5.0);
     } else {
         // The control (finding): without continuous collision a part of the car reaches past the far face.
-        harness::measure(str(name, "finding: chassis' furthest reach past the far face"), reach.chassis_max - far);
-        harness::measure(str(name, "finding: tyres' furthest reach past the far face"), reach.tyre_max - far);
+        harness::within(str(name, "finding: chassis' furthest reach past the far face"), reach.chassis_max - far, 0.1, 0.5);
+        harness::within(str(name, "finding: tyres' furthest reach past the far face"), reach.tyre_max - far, -0.05, 0.0);
     }
 }
 
@@ -137,9 +139,10 @@ fn crosses_a_strip(r: rig::Rig) {
     harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
     harness::check(str(name, "the tyres press on the strip"), run.pressed);
     harness::within(str(name, "the rear wheels are past the strip"), last.wheels[rig::REAR_LEFT].hub.z, WALL_AT + 1.0, 1000.0);
-    // What the tyres' rolling drag takes over the run on flat ground is put back.
+    harness::within(str(name, "forward speed after, as a share"), last.velocity.z / WALL_SPEED, 0.8, 1.05);
+    // How much of what is lost the tyres' rolling drag would take over the run on flat ground (finding).
     let rolled = last.velocity.z + theory::rolling_drag(r, s.config.gravity) / theory::effective_mass(r) * last.time;
-    harness::within(str(name, "forward speed after, rolling drag put back, as a share"), rolled / WALL_SPEED, 0.8, 1.05);
+    harness::measure(str(name, "finding: forward speed after, rolling drag put back, as a share"), rolled / WALL_SPEED);
     harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 10.0);
 }
 
@@ -160,10 +163,8 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     // centre is above the step's top and inside its lateral and far-edge bounds. Climbed: all four are. Hung:
     // the front axle's two are, the rear axle's two are short of the face, and the car stands, pointing the
     // way it came. Arrested: none is on top, the chassis' front stands within STAND_OFF of the face, pointing
-    // the way it came. Thrown back: none is on top and it stands further back than that, pointing the way it
-    // came. The coasting 4x4's front tyres press into the step's edge, are thrown back off it and the car
-    // comes to stand a metre or more short of the face (finding; the box car hung on it). A car that lies
-    // sideways or turned is none of them.
+    // the way it came, which bounds how far the step may throw the car back. A car that bounced further away
+    // or lies sideways is none of them; how far it stands from the face is measured.
     var on_top = [false; rig::CORNERS];
     for i in rig::CORNERS {
         let hub = last.wheels[i].hub;
@@ -176,14 +177,16 @@ fn meets_a_step(r: rig::Rig, continuous: bool) {
     let climbed = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && on_top[rig::REAR_LEFT] && on_top[rig::REAR_RIGHT];
     let hung = on_top[rig::FRONT_LEFT] && on_top[rig::FRONT_RIGHT] && last.wheels[rig::REAR_LEFT].hub.z < WALL_AT
             && last.wheels[rig::REAR_RIGHT].hub.z < WALL_AT && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT] && standing;
-    let none_on_top = !on_top[rig::FRONT_LEFT] && !on_top[rig::FRONT_RIGHT] && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT];
-    let arrested = none_on_top && front > -STAND_OFF && front < 0.1 && standing;
-    let thrown_back = none_on_top && front <= -STAND_OFF && standing;
+    let arrested = !on_top[rig::FRONT_LEFT] && !on_top[rig::FRONT_RIGHT] && !on_top[rig::REAR_LEFT] && !on_top[rig::REAR_RIGHT]
+                && front > -STAND_OFF && front < 0.1 && standing;
     harness::check(str(name, "every state stays finite"), motion::all_finite(run.trace));
     harness::check(str(name, "the car reaches the step and presses on it"), run.pressed);
-    harness::check(str(name, "the car climbs it, hangs on it, stands against it or is thrown back off it"), climbed || hung || arrested || thrown_back);
-    harness::measure(str(name, "finding: climbed, hung, arrested, thrown back"),
-                     (if climbed { 1000.0 } else { 0.0 }) + (if hung { 100.0 } else { 0.0 }) + (if arrested { 10.0 } else { 0.0 }) + (if thrown_back { 1.0 } else { 0.0 }));
+    harness::check(str(name, "the car climbs it, hangs on it or stands against it"), climbed || hung || arrested);
+    harness::measure(str(name, "climbed, hung, arrested"), (if climbed { 100.0 } else { 0.0 }) + (if hung { 10.0 } else { 0.0 }) + (if arrested { 1.0 } else { 0.0 }));
+    harness::measure(str(name, "standing, facing the way it came"), if standing { 1.0 } else { 0.0 });
+    var rebound: f32 = 0.0;
+    for sample in run.trace { rebound = max(rebound, -sample.velocity.z); }
+    harness::measure(str(name, "fastest back off the step, as a share of the speed it came at"), rebound / STEP_SPEED);
     harness::measure(str(name, "ground speed at the end"), motion::ground_speed(last));
     harness::measure(str(name, "tyres' furthest reach past the step's face"), reach_of(r, run.trace).tyre_max - WALL_AT);
     harness::measure(str(name, "front of the car past the step's face at the end"), front);

@@ -17,6 +17,7 @@ import tests.fixtures;
 import tests.harness;
 import tests.motion;
 import tests.scenario;
+import tests.theory;
 import vec;
 import wheel;
 
@@ -40,7 +41,8 @@ struct Drive {
 }
 
 fn run() {
-    let r = fixtures::the_4x4();
+    // A constant torque at the wheels, whose pull theory gives as a t, the same at every step.
+    let r = scenario::constant_drive(fixtures::the_4x4(), scenario::STEADY_TORQUE);
     var reference = drive(r, scenario::Config { step: 1.0 / 240.0 });
     for i in 5 {
         for j in 3 {
@@ -107,17 +109,9 @@ fn check_cell(r: rig::Rig, config: scenario::Config, reference: Drive&) {
     harness::within(str(name, "lean of the chassis' up at the end, degrees"), motion::lean_degrees(last.at), 0.0, 30.0);
     harness::within(str(name, "ride height after the first settle, from the fine reference"),
                     abs(run.settled.at.p.y - reference.settled.at.p.y), 0.0, ride_margin(config));
-    // The engine's pull through its gears, against the same pull at the fine reference's step. What sets it
-    // is the sub-step: a tyre turning far in one sinks into the ground and drags (W2.5), and with a single
-    // sub-step at 1/60 s and 1/120 s the 4x4 gains a third and four fifths of the reference's speed
-    // (findings). Within 1/60 s the bound holds from a 1/240 s sub-step down.
-    let pull = motion::speed(run.throttled) / motion::speed(reference.throttled);
     if config.step <= 1.0 / 60.0 + 1.0e-6 {
-        if config.step / config.sub_steps <= 1.0 / 240.0 + 1.0e-6 {
-            harness::within(str(name, "speed after the throttle, against the fine reference's"), pull, 0.9, 1.1);
-        } else {
-            harness::measure(str(name, "finding: speed after the throttle, against the fine reference's"), pull);
-        }
+        let a = theory::drive_acceleration(r, scenario::STEADY_TORQUE, config.gravity);
+        harness::within(str(name, "speed after the throttle, against a t"), motion::speed(run.throttled) / (a * (THROTTLE_UNTIL - SETTLE)), 0.9, 1.1);
     }
 }
 

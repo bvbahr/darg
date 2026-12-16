@@ -76,19 +76,20 @@ fn brakes_by_the_pedal(r: rig::Rig) {
     let to = motion::at_time(trace, 2.5);
     harness::measure("W3.2 predicted deceleration", a);
     harness::near("W3.2 deceleration", (motion::speed(from) - motion::speed(to)) / (to.time - from.time), a, 0.08);
-    // skelly's rear pedal torque is more than the lighter rear wheel's grip once the dive has moved load
-    // forward, so the rears lock under the full pedal, as they would on the real car; the fronts keep
-    // rolling. A front wheel's spin falls behind the road's by an amount that follows the step, as it runs
-    // ahead under the throttle (W2.1), and at a quarter of the step the lag is within the design's 10%.
-    harness::check("W3.2 the pedal's rear torque is past the lighter rear wheel's grip in the dive",
-                   r.corners[rig::REAR_RIGHT].brake.pedal > theory::rear_grip_torque(r, a, s.config.gravity));
-    harness::measure("W3.2 finding: largest rear wheel spin lag behind v / R at 60 Hz, as a share", spin_lag(trace, r, rig::REAR_LEFT, rig::CORNERS));
-    harness::within("W3.2 finding: largest front wheel spin lag behind v / R at 60 Hz, as a share",
-                    spin_lag(trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.2);
-    var fine = scenario::rolling(r, scenario::Config { step: 1.0 / 240.0 }, ROLL_SPEED);
+    // A wheel's spin falls behind the road's by an amount that follows the step, as it runs ahead under
+    // the throttle (W2.1): none locks at either step, and at the game's the lag is within the design's 10%.
+    // Each axle is read on its own, so a lock shows which. The lighter rear's grip in the dive and the
+    // pedal's torque on it are measured beside, as the pedal outweighing the grip locks that wheel.
+    let lighter = theory::lighter_rear(r);
+    harness::measure("W3.2 the lighter rear wheel's grip torque in the dive", theory::rear_grip_torque(r, a, s.config.gravity));
+    harness::measure("W3.2 the pedal's torque at the lighter rear wheel", r.corners[lighter].brake.pedal);
+    harness::within("W3.2 largest front wheel spin lag behind v / R at 60 Hz, as a share", spin_lag(trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.2);
+    harness::within("W3.2 largest rear wheel spin lag behind v / R at 60 Hz, as a share", spin_lag(trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, 0.2);
+    var fine = scenario::rolling(r, scenario::the_games(), ROLL_SPEED);
     defer scenario::destroy(fine);
-    harness::within("W3.2 largest front wheel spin lag behind v / R at 240 Hz, as a share",
-                    spin_lag(scenario::run_held(fine, FULL_BRAKE, 2.5), r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.1);
+    let fine_trace = scenario::run_held(fine, FULL_BRAKE, 2.5);
+    harness::within("W3.2 largest front wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::FRONT_LEFT, rig::REAR_LEFT), 0.0, 0.1);
+    harness::within("W3.2 largest rear wheel spin lag behind v / R at the game's step, as a share", spin_lag(fine_trace, r, rig::REAR_LEFT, rig::CORNERS), 0.0, 0.1);
 }
 
 // The largest lag of the spin of the wheels from `first` up to `end` behind the road's.

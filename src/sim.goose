@@ -23,8 +23,11 @@ import target;
 import tuning;
 import vec;
 
-// Box3D's recommended solver sub-steps per step.
-let SUB_STEPS = 4;
+// Solver sub-steps per step, twice Box3D's recommended 4: the solver's friction lets the 4x4, its centre of
+// mass off the midline, turn a little in every sub-step under the throttle, so that at 4 it veers a degree
+// in 9 s of full throttle, against a fifth of one at 8 (W2.1). The chassis's 742 boxes' collision, not the
+// solver, costs most of a step, so the 8 cost next to nothing more.
+let SUB_STEPS = 8;
 
 struct Sim {
     tuning: tuning::Tuning,

@@ -14,10 +14,13 @@ import glb;
 import mass;
 import os;
 import rig;
+import sources;
 import tuning;
 import vehicle;
+import vehicle_tuning;
 
 let TUNING_PATH = "src/tests/fixtures/tuning.json";
+let SHIPPED_TUNING_PATH = "content/tuning.json";
 let LOOK_PATH = "src/tests/fixtures/look.json";
 let TRIANGLE_PATH = "src/tests/fixtures/triangle.gltf.json";
 let GOLDEN_PATH = "src/tests/fixtures/classic_4x4_golden.json";
@@ -58,7 +61,16 @@ fn text(path: const u8[:]) -> u8[] {
 }
 
 fn read_tuning() -> tuning::Tuning {
-    let t, err = tuning::read(TUNING_PATH);
+    return tuning_at(TUNING_PATH);
+}
+
+// The tuning the game ships with.
+fn shipped_tuning() -> tuning::Tuning {
+    return tuning_at(SHIPPED_TUNING_PATH);
+}
+
+fn tuning_at(path: const u8[:]) -> tuning::Tuning {
+    let t, err = tuning::read(path);
     guard err.len == 0 else { abort(err); }
     return t;
 }
@@ -80,6 +92,25 @@ fn the_4x4() -> rig::Rig {
     four_by_four = r;
     four_by_four_read = true;
     return four_by_four;
+}
+
+// The 4x4 with its chassis's centre of mass moved to `centre`, each corner's static share of the weight
+// worked again from it as rig::derive works it, so the springs carry the moved chassis level.
+fn the_4x4_with_centre(centre: float3) -> rig::Rig {
+    var r = the_4x4();
+    r.chassis.center = centre;
+    var s = sources::Sources { .. };
+    fn locate() { sources::locate(s); }
+    exception::try<u8[]>(locate) { message => abort(message); };
+    let vt, err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
+    guard err.len == 0 else { abort(err); }
+    let shares = vehicle::static_load_shares(four_by_four_vehicle, centre, vt.min_load_share);
+    for w, i in four_by_four_vehicle.wheels {
+        for c in rig::CORNERS {
+            if r.corners[c].fitting == w.fitting { r.corners[c].share = shares[i]; }
+        }
+    }
+    return r;
 }
 
 // The 4x4's chassis boxes, in its frame.
