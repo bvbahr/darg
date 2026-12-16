@@ -40,3 +40,18 @@ fn squat(spec: carspec::Spec, accel: f32, gravity: f32) -> f32 {
     let rear_stiffness = 2.0 * corners.rear.sprung_mass * omega * omega;
     return (transfer / front_stiffness + transfer / rear_stiffness) / wheelbase;
 }
+
+// The deceleration `total` of brake torque, over all four wheels, gives a rolling car, grip permitting.
+fn brake_deceleration(spec: carspec::Spec, total: f32) -> f32 {
+    return total / (spec.tyre.radius * effective_mass(spec));
+}
+
+// The deceleration of a car whose rear wheels alone slide, with load moving off them as it slows: the
+// rear axle's static load, less `m a h / L`, at the tyre's friction, over the car's mass.
+fn rear_lock_deceleration(spec: carspec::Spec, gravity: f32) -> f32 {
+    let wheelbase = spec.front.z - spec.rear.z;
+    let mass = total_mass(spec);
+    let rear_share = 1.0 - (spec.chassis.center.z - spec.rear.z) / wheelbase;
+    let h = spec.chassis.center.y;
+    return spec.tyre.friction * rear_share * gravity / (1.0 + spec.tyre.friction * h / wheelbase);
+}

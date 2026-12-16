@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-W3 next: braking (locked, real pedal, handbrake, the 0.4 patch), in DESIGN's order.
+W5 next: steering (standstill, kinematic corner at half command, limit corner, parallel steering control); W4 is folded into W2/W3.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -44,6 +44,12 @@ W2 (drive, spin clamp, traction), box car on spheres:
 - Traction: with 2760 N m per wheel the car gets 0.993 of mu g, pitch 2.9 degrees.
 - The 32-sided wheel hull fails W2.1: at 9 s the car reaches 16.2 m/s of 25.5 predicted and drifts 7.5 degrees off line (a facet is 7 cm and passes the substep at 25 m/s). The box car's tyre is a sphere (sides 0); W10 compares the shapes.
 
+W3 (braking), box car, rolling start:
+- Locked (3000 N m): stops in 0.997 of v^2/2 mu g, heading 0.004 degrees, lateral 1 mm, dive 1.18 degrees (theory 1.0-1.3), holds still (6 mm in 2 s).
+- Pedal: 5.15 m/s2 against 5.07 predicted (+1.7%), no wheel locks. Wheel spin lags the road by 14% at 60 Hz and 2.3% at 240 Hz, the mirror of W2's lead: it follows the step, so the DESIGN's 10% holds only at the finer step.
+- Handbrake: 3.22 against 3.28 predicted (-1.7%), heading change 0.28 degrees.
+- Patch of 0.4 (raised 2 mm so a wheel is on one surface only): 3.13 m/s2 on the patch against 0.312 g = 3.06 predicted by MIX_MULTIPLY; 5.13 m/s2 after it (pedal 5.07). Under the default rule the patch gives 4.84 m/s2, 0.49 g, against the geometric mean's 0.56 g: the multiply rule is the one that reproduces tyre times surface, so W3.4 passes and the decision stands.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -55,7 +61,7 @@ W2 (drive, spin clamp, traction), box car on spheres:
 - [ ] learning: suspension hertz acts on the joint's reduced mass (about the wheel mass), so body frequency needs the m_eff conversion (confirmed by W1: with the conversion the car stands on the spring theory's sag to 6e-6 and rings at 1.87 Hz, damping 0.69, for 2 Hz and 0.7 asked)
 - [ ] learning: wheel bodies need allow_fast_rotation, else spin clamps at 0.25 pi / dt (17.7 m/s for the 0.375 m wheel at 60 Hz; confirmed by W2.2: without the flag the car tops out at 16.9 m/s against the 17.67 predicted, with it the car passes 26 m/s)
 - [ ] learning: constraint_force on a wheel joint looks stale in b3GetWheelJointForce; take wheel load from contact manifolds
-- [ ] decision: tyre friction 0.78 with MIX_MULTIPLY, conditional on W3.4 and W7
+- [ ] decision: tyre friction 0.78 with MIX_MULTIPLY (W3.4 passes: 3.13 m/s2 on a 0.4 patch against 3.06 predicted, where the default rule gives 4.84; still conditional on W7)
 - [ ] decision: wheel and chassis separated by collide_connected = false, no group filter
 - [ ] backlog: slip-angle sweep for a progressive grip curve (S5a)
 - [ ] backlog: tilted or three-wheel landings and rollover (S5b)
@@ -76,3 +82,4 @@ W2 (drive, spin clamp, traction), box car on spheres:
 - 2026-12-16 W0 axis probe passes: the solver's axes, not the Goose comment's
 - 2026-12-16 W1 passes: the box car stands, rings down, sleeps and holds on a slope within its bounds; the faceted tyre loses a quarter of a free roll
 - 2026-12-16 W2 passes: the car follows its torque; the finding is the wheel joint's doubled motor without steering, so every wheel is a steering one
+- 2026-12-16 W3 passes: locked, pedal, handbrake and patch braking within their bounds; the mixing decision stands on W3.4

@@ -78,6 +78,13 @@ fn at_rest(spec: carspec::Spec, config: Config) -> Scenario {
     return create(spec, config, float3_0, 0.0);
 }
 
+// The car at rest with every wheel turning to match `speed` forward, so no slip has to settle first.
+fn rolling(spec: carspec::Spec, config: Config, speed: f32) -> Scenario {
+    let s = at_rest(spec, config);
+    car::set_velocity(s.car, physics::rotate(ground_frame(config), frame::FORWARD) * speed);
+    return s;
+}
+
 // Whole steps over their length, so time never drifts.
 fn time(s: Scenario) -> f32 {
     return s.tick * s.config.step;
