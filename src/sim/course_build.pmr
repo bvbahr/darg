@@ -149,7 +149,7 @@ struct Making {
     }
     let form  = making.shape
     let shape = if form as course::Shape.{
-        Box  => #alloc add_box(body, shape_def, form.half_extents)
+        Box  => #alloc add_box(body, shape_def, making.origin, form.half_extents)           orelse return
         Hull => #alloc add_hull(body, shape_def, making.origin, form.points, mut allocator) orelse return
     }
     return course_world::Body.at_rest(body, shape)
@@ -164,9 +164,14 @@ fn surface_of(material: course::Material, index: int) -> box3d::ShapeDef {
     return def
 }
 
-#alloc fn add_box(body: box3d::BodyId, def: box3d::ShapeDef, half_extents: vecmath::Vec3) -> box3d::ShapeId {
-    let hull = #unsafe box3d::make_box_hull(half_extents.x, half_extents.y, half_extents.z)
-    return #alloc #unsafe box3d::create_hull_shape(body, &def, &hull.base)
+// A box the binding takes (sizes and mass within its bounds), or the element is refused.
+#alloc fn add_box(body: box3d::BodyId, def: box3d::ShapeDef, origin: course::Origin, half_extents: vecmath::Vec3) -> box3d::ShapeId | course::Refused {
+    let hull = (box3d::BoxHull.of_box(half_extents.x, half_extents.y, half_extents.z)) orelse {
+        return refuse(origin, "box is not one Box3D takes")
+    }
+    return (#alloc box3d::create_hull_shape(body, &def, &hull.base)) orelse {
+        return refuse(origin, "box has a mass Box3D cannot use")
+    }
 }
 
 // A hull of the element's points, which Box3D must accept whole: every point one of its vertices and no limit
@@ -179,9 +184,9 @@ fn surface_of(material: course::Material, index: int) -> box3d::ShapeDef {
         #unsafe box3d::destroy_hull(hull)
         return refuse(origin, cause)
     }
-    let shape = #alloc #unsafe box3d::create_hull_shape(body, &def, hull)
+    let shape = #alloc box3d::create_hull_shape(body, &def, hull)
     #unsafe box3d::destroy_hull(hull)
-    return shape
+    return shape orelse refuse(origin, "hull has a mass Box3D cannot use")
 }
 
 // Why the built hull is not the author's hull, if it is not.

@@ -59,10 +59,10 @@ let GHOST  = 1
     set def.body_type = box3d::BODY_DYNAMIC
     set def.position  = vecmath::Vec3(x, HALF_BOX, z)
     let body          = #alloc #unsafe box3d::create_body(world.physics.id, &def)
-    let hull          = #unsafe box3d::make_box_hull(HALF_BOX, HALF_BOX, HALF_BOX)
+    let hull          = (box3d::BoxHull.of_box(HALF_BOX, HALF_BOX, HALF_BOX)) orelse panic("the box hull was refused")
     let mut shape = physics_world::shape_def(0.6)
     set shape.density = 1.0
-    let _ = #alloc #unsafe box3d::create_hull_shape(body, &shape, &hull.base)
+    let _ = #alloc box3d::create_hull_shape(body, &shape, &hull.base) orelse panic("the box shape was refused")
     return body
 }
 

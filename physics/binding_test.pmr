@@ -15,36 +15,39 @@ use box3d
 
 #c_source("probe/layout_probe.c", include = "box3d/include")
 
-#link("probe_world_def_size")          extern fn probe_world_def_size         ()                          -> usize
-#link("probe_world_def_default")       extern fn probe_world_def_default      (out: *mut f64)             -> i32
-#link("probe_world_def_read")          extern fn probe_world_def_read         (value: *u8, out: *mut f64) -> i32
-#link("probe_body_def_size")           extern fn probe_body_def_size          ()                          -> usize
-#link("probe_body_def_default")        extern fn probe_body_def_default       (out: *mut f64)             -> i32
-#link("probe_body_def_read")           extern fn probe_body_def_read          (value: *u8, out: *mut f64) -> i32
-#link("probe_shape_def_size")          extern fn probe_shape_def_size         ()                          -> usize
-#link("probe_shape_def_default")       extern fn probe_shape_def_default      (out: *mut f64)             -> i32
-#link("probe_shape_def_read")          extern fn probe_shape_def_read         (value: *u8, out: *mut f64) -> i32
-#link("probe_wheel_joint_def_size")    extern fn probe_wheel_joint_def_size   ()                          -> usize
-#link("probe_wheel_joint_def_default") extern fn probe_wheel_joint_def_default(out: *mut f64)             -> i32
-#link("probe_wheel_joint_def_read")    extern fn probe_wheel_joint_def_read   (value: *u8, out: *mut f64) -> i32
-#link("probe_box_hull_size")           extern fn probe_box_hull_size          ()                          -> usize
-#link("probe_box_hull_default")        extern fn probe_box_hull_default       (out: *mut f64)             -> i32
-#link("probe_box_hull_read")           extern fn probe_box_hull_read          (value: *u8, out: *mut f64) -> i32
-#link("probe_size_world_id")           extern fn probe_size_world_id          ()                          -> usize
-#link("probe_size_body_id")            extern fn probe_size_body_id           ()                          -> usize
-#link("probe_size_shape_id")           extern fn probe_size_shape_id          ()                          -> usize
-#link("probe_size_joint_id")           extern fn probe_size_joint_id          ()                          -> usize
-#link("probe_size_transform")          extern fn probe_size_transform         ()                          -> usize
-#link("probe_size_mass_data")          extern fn probe_size_mass_data         ()                          -> usize
-#link("probe_size_sphere")             extern fn probe_size_sphere            ()                          -> usize
-#link("probe_size_hull_data")          extern fn probe_size_hull_data         ()                          -> usize
-#link("probe_query_filter_size")       extern fn probe_query_filter_size      ()                          -> usize
-#link("probe_query_filter_default")    extern fn probe_query_filter_default   (out: *mut f64)             -> i32
-#link("probe_query_filter_read")       extern fn probe_query_filter_read      (value: *u8, out: *mut f64) -> i32
-#link("probe_size_shape_proxy")        extern fn probe_size_shape_proxy       ()                          -> usize
-#link("probe_size_tree_stats")         extern fn probe_size_tree_stats        ()                          -> usize
-#link("probe_size_mesh_def")           extern fn probe_size_mesh_def          ()                          -> usize
-#link("probe_mesh_def_offsets")        extern fn probe_mesh_def_offsets       (out: *mut usize)           -> i32
+#link("probe_world_def_size")             extern fn probe_world_def_size            ()                          -> usize
+#link("probe_world_def_default")          extern fn probe_world_def_default         (out: *mut f64)             -> i32
+#link("probe_world_def_read")             extern fn probe_world_def_read            (value: *u8, out: *mut f64) -> i32
+#link("probe_body_def_size")              extern fn probe_body_def_size             ()                          -> usize
+#link("probe_body_def_default")           extern fn probe_body_def_default          (out: *mut f64)             -> i32
+#link("probe_body_def_read")              extern fn probe_body_def_read             (value: *u8, out: *mut f64) -> i32
+#link("probe_shape_def_size")             extern fn probe_shape_def_size            ()                          -> usize
+#link("probe_shape_def_default")          extern fn probe_shape_def_default         (out: *mut f64)             -> i32
+#link("probe_shape_def_read")             extern fn probe_shape_def_read            (value: *u8, out: *mut f64) -> i32
+#link("probe_wheel_joint_def_size")       extern fn probe_wheel_joint_def_size      ()                          -> usize
+#link("probe_wheel_joint_def_default")    extern fn probe_wheel_joint_def_default   (out: *mut f64)             -> i32
+#link("probe_wheel_joint_def_read")       extern fn probe_wheel_joint_def_read      (value: *u8, out: *mut f64) -> i32
+#link("probe_revolute_joint_def_size")    extern fn probe_revolute_joint_def_size   ()                          -> usize
+#link("probe_revolute_joint_def_default") extern fn probe_revolute_joint_def_default(out: *mut f64)             -> i32
+#link("probe_revolute_joint_def_read")    extern fn probe_revolute_joint_def_read   (value: *u8, out: *mut f64) -> i32
+#link("probe_box_hull_size")              extern fn probe_box_hull_size             ()                          -> usize
+#link("probe_box_hull_default")           extern fn probe_box_hull_default          (out: *mut f64)             -> i32
+#link("probe_box_hull_read")              extern fn probe_box_hull_read             (value: *u8, out: *mut f64) -> i32
+#link("probe_size_world_id")              extern fn probe_size_world_id             ()                          -> usize
+#link("probe_size_body_id")               extern fn probe_size_body_id              ()                          -> usize
+#link("probe_size_shape_id")              extern fn probe_size_shape_id             ()                          -> usize
+#link("probe_size_joint_id")              extern fn probe_size_joint_id             ()                          -> usize
+#link("probe_size_transform")             extern fn probe_size_transform            ()                          -> usize
+#link("probe_size_mass_data")             extern fn probe_size_mass_data            ()                          -> usize
+#link("probe_size_sphere")                extern fn probe_size_sphere               ()                          -> usize
+#link("probe_size_hull_data")             extern fn probe_size_hull_data            ()                          -> usize
+#link("probe_query_filter_size")          extern fn probe_query_filter_size         ()                          -> usize
+#link("probe_query_filter_default")       extern fn probe_query_filter_default      (out: *mut f64)             -> i32
+#link("probe_query_filter_read")          extern fn probe_query_filter_read         (value: *u8, out: *mut f64) -> i32
+#link("probe_size_shape_proxy")           extern fn probe_size_shape_proxy          ()                          -> usize
+#link("probe_size_tree_stats")            extern fn probe_size_tree_stats           ()                          -> usize
+#link("probe_size_mesh_def")              extern fn probe_size_mesh_def             ()                          -> usize
+#link("probe_mesh_def_offsets")           extern fn probe_mesh_def_offsets          (out: *mut usize)           -> i32
 
 // ---- definitions ----------------------------------------------------------------------------------------------
 
@@ -242,6 +245,27 @@ fn wheel_joint_def_slots(d: *mut WheelJointDef) -> [45]Slot {
     ]
 }
 
+fn revolute_joint_def_slots(d: *mut RevoluteJointDef) -> [38]Slot {
+    let id_a    = body_id_slots(&mut d.base.body_id_a)
+    let id_b    = body_id_slots(&mut d.base.body_id_b)
+    let frame_a = frame_slots(&mut d.base.local_frame_a)
+    let frame_b = frame_slots(&mut d.base.local_frame_b)
+    return [
+        slot(Kind.Pointer, &mut d.base.user_data),
+        id_a[0], id_a[1], id_a[2], id_b[0], id_b[1], id_b[2],
+        frame_a[0], frame_a[1], frame_a[2], frame_a[3], frame_a[4], frame_a[5], frame_a[6],
+        frame_b[0], frame_b[1], frame_b[2], frame_b[3], frame_b[4], frame_b[5], frame_b[6],
+        slot(Kind.F32, &mut d.base.force_threshold), slot( Kind.F32,  &mut d.base.torque_threshold),
+        slot(Kind.F32, &mut d.base.constraint_hertz), slot(Kind.F32,  &mut d.base.constraint_damping_ratio),
+        slot(Kind.F32, &mut d.base.draw_scale), slot(      Kind.Flag, &mut d.base.collide_connected),
+        slot(Kind.I32, &mut d.base.internal_value),
+        slot(Kind.F32, &mut d.target_angle), slot(Kind.Flag, &mut d.enable_spring), slot(Kind.F32, &mut d.hertz),
+        slot(Kind.F32, &mut d.damping_ratio), slot(Kind.Flag, &mut d.enable_limit), slot(Kind.F32, &mut d.lower_angle),
+        slot(Kind.F32, &mut d.upper_angle), slot(Kind.Flag, &mut d.enable_motor), slot(Kind.F32, &mut d.max_motor_torque),
+        slot(Kind.F32, &mut d.motor_speed),
+    ]
+}
+
 // The box hull's arrays are listed at their last element, as the probe does.
 fn box_hull_slots(h: *mut BoxHull) -> [48]Slot {
     return [
@@ -330,6 +354,21 @@ fn test_wheel_joint_def_matches_c() {
     check_each_leaf("WheelJointDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(WheelJointDef), before, read_wheel_joint_def)
 }
 
+fn read_revolute_joint_def(value: *u8, out: *mut f64) -> i32 {
+    return #unsafe probe_revolute_joint_def_read(value, mut out)
+}
+
+fn test_revolute_joint_def_matches_c() {
+    assert_size("RevoluteJointDef", #sizeof(RevoluteJointDef), #unsafe probe_revolute_joint_def_size())
+    let mut c = [MAX_LEAVES]f64(fill = 0.0)
+    let c_count  = #unsafe probe_revolute_joint_def_default(&mut c[0])
+    let pristine = #unsafe default_revolute_joint_def()
+    let mut value = #unsafe default_revolute_joint_def()
+    let slots  = revolute_joint_def_slots(&mut value)
+    let before = check_defaults("RevoluteJointDef", slots, c_count, c)
+    check_each_leaf("RevoluteJointDef", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(RevoluteJointDef), before, read_revolute_joint_def)
+}
+
 fn read_box_hull(value: *u8, out: *mut f64) -> i32 {
     return #unsafe probe_box_hull_read(value, mut out)
 }
@@ -338,8 +377,8 @@ fn test_box_hull_matches_c() {
     assert_size("BoxHull", #sizeof(BoxHull), #unsafe probe_box_hull_size())
     let mut c = [MAX_LEAVES]f64(fill = 0.0)
     let c_count  = #unsafe probe_box_hull_default(&mut c[0])
-    let pristine = #unsafe make_box_hull(0.5, 1.0, 1.5)
-    let mut value = #unsafe make_box_hull(0.5, 1.0, 1.5)
+    let pristine = (BoxHull.of_box(0.5, 1.0, 1.5))  orelse panic("the box hull was refused")
+    let mut value = (BoxHull.of_box(0.5, 1.0, 1.5)) orelse panic("the box hull was refused")
     let slots  = box_hull_slots(&mut value)
     let before = check_defaults("BoxHull", slots, c_count, c)
     check_each_leaf("BoxHull", slots, mut #cast(*mut u8, &mut value), #cast(*u8, &pristine), #sizeof(BoxHull), before, read_box_hull)
@@ -434,16 +473,16 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
     set ground_def.body_type = BODY_STATIC
     set ground_def.position  = vecmath::Vec3(0.0, -1.0, 0.0)
     let ground               = #alloc #unsafe create_body(world, &ground_def)
-    let ground_hull          = #unsafe make_box_hull(50.0, 1.0, 50.0)
-    let _ = #alloc #unsafe create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let ground_hull          = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(ground, &shape_def, &ground_hull.base)
 
     // A mass is set after the shapes: adding a shape afterwards would recompute it.
     let mut chassis_def = #unsafe default_body_def()
     set chassis_def.body_type = BODY_DYNAMIC
     set chassis_def.position  = vecmath::Vec3(0.0, WHEEL_RADIUS, 0.0)
     let chassis               = #alloc #unsafe create_body(world, &chassis_def)
-    let chassis_hull          = #unsafe make_box_hull(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)
-    let _ = #alloc #unsafe create_hull_shape(chassis, &shape_def, &chassis_hull.base)
+    let chassis_hull          = (BoxHull.of_box(CHASSIS_HALF.x, CHASSIS_HALF.y, CHASSIS_HALF.z)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(chassis, &shape_def, &chassis_hull.base)
     #unsafe body_set_mass_data(chassis, mass_of_box(CHASSIS_MASS, CHASSIS_HALF))
 
     let mut wheels = [4]BodyId(fill = chassis)
@@ -456,7 +495,7 @@ fn mass_of_sphere(mass: f32, radius: f32) -> MassData {
         set wheel_def.allow_fast_rotation = true
         let wheel                         = #alloc #unsafe create_body(world, &wheel_def)
         let sphere                        = Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
-        let _ = #alloc #unsafe create_sphere_shape(wheel, &shape_def, &sphere)
+        let _ = #alloc create_sphere_shape(wheel, &shape_def, &sphere)
         #unsafe body_set_mass_data(wheel, mass_of_sphere(WHEEL_MASS, WHEEL_RADIUS))
         set wheels[i] = wheel
 
@@ -647,7 +686,7 @@ fn test_query_types_have_c_sizes() {
 // The points Box3D reports for a hull it built are the ones read at `point_offset`, which is what b3GetHullPoints
 // reads: a box hull lists its own points the same way, so the two must agree corner for corner.
 fn test_hull_points_read_where_box3d_keeps_them() {
-    let hull = #unsafe make_box_hull(1.0, 2.0, 3.0)
+    let hull = (BoxHull.of_box(1.0, 2.0, 3.0)) orelse panic("the box hull was refused")
     assert(hull.base.vertex_count == 8)
     for i in 0..8 {
         assert(#unsafe hull_point(&hull.base, i) == hull.box_points[i])
@@ -689,8 +728,8 @@ fn test_hull_points_read_where_box3d_keeps_them() {
     let body_def  = #unsafe default_body_def()
     let body      = #alloc #unsafe create_body(world, &body_def)
     let shape_def = #unsafe default_shape_def()
-    let made      = #unsafe make_box_hull(1.0, 2.0, 3.0)
-    let shape     = #alloc #unsafe create_hull_shape(body, &shape_def, &made.base)
+    let made      = (BoxHull.of_box(1.0, 2.0, 3.0)) orelse panic("the box hull was refused")
+    let shape     = (#alloc create_hull_shape(body, &shape_def, &made.base)) orelse panic("the hull shape was refused")
     let kept      = #unsafe shape_get_hull(shape)
     assert(kept.vertex_count == 8)
     for i in 0..8 {
@@ -770,8 +809,8 @@ let STEP: f32 = 1.0 / 60.0
     set body_def.body_type = BODY_KINEMATIC
     let body               = #alloc #unsafe create_body(world, &body_def)
     let shape_def          = #unsafe default_shape_def()
-    let made               = #unsafe make_box_hull(1.0, 1.0, 1.0)
-    let _ = #alloc #unsafe create_hull_shape(body, &shape_def, &made.base)
+    let made               = (BoxHull.of_box(1.0, 1.0, 1.0))       orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(body, &shape_def, &made.base) orelse panic("the hull shape was refused")
     return body
 }
 

@@ -13,6 +13,7 @@
 // - the `B3_INLINE` math helpers (`b3MakeRot`, vector and quaternion functions) are not symbols: std/vecmath has them
 //
 // Calls that allocate are `#alloc`; every call is `#unsafe`. A safe layer over this is the wheel seam's, not this file's.
+import "std/math32"
 import "std/vecmath"
 
 #library("physics/lib/libbox3d.a")
@@ -168,6 +169,20 @@ pub struct WheelJointDef {
     pub upper_steering_limit:     f32,
 }
 
+pub struct RevoluteJointDef {
+    pub base:             JointDef,
+    pub target_angle:     f32,
+    pub enable_spring:    bool,
+    pub hertz:            f32,
+    pub damping_ratio:    f32,
+    pub enable_limit:     bool,
+    pub lower_angle:      f32,
+    pub upper_angle:      f32,
+    pub enable_motor:     bool,
+    pub max_motor_torque: f32,
+    pub motor_speed:      f32,
+}
+
 // b3BoxHull: a hull and the arrays its offsets index, in one value. `&hull.base` is what b3CreateHullShape takes,
 // so the hull must stay in a local or a struct while the shape is made (Box3D copies it).
 pub struct HullData {
@@ -222,30 +237,386 @@ pub struct BoxHull {
 #link("b3World_GetWorkerCount")        pub extern fn world_get_worker_count        (world: WorldId) -> i32
 #link("b3World_GetMaximumLinearSpeed") pub extern fn world_get_maximum_linear_speed(world: WorldId) -> f32
 
+// Box3D mixes the two shapes' frictions with this when a contact forms; null puts the default mix back. A pomar
+// `fn(f32, u64, f32, u64) -> f32` is the callback as it stands: a plain function widens to this pointer type, and
+// nothing is captured, so what it needs from the world is a global. Box3D calls it from its workers, so with more
+// than one worker it must be safe to run on several threads.
+#link("b3World_SetFrictionCallback") pub extern fn world_set_friction_callback(world: WorldId, callback: ?*#unsafe fn(f32, u64, f32, u64) -> f32)
+
 // Bodies
-#link("b3DefaultBodyDef")         pub extern fn default_body_def() -> BodyDef
-#link("b3CreateBody")             pub #alloc extern fn create_body(world: WorldId, def: *BodyDef) -> BodyId
-#link("b3Body_GetPosition")       pub extern fn body_get_position       (body: BodyId) -> vecmath::Vec3
-#link("b3Body_GetRotation")       pub extern fn body_get_rotation       (body: BodyId) -> vecmath::Quat
-#link("b3Body_GetTransform")      pub extern fn body_get_transform      (body: BodyId) -> Transform
-#link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
+#link("b3DefaultBodyDef")                        pub extern fn default_body_def() -> BodyDef
+#link("b3CreateBody") pub #alloc extern fn create_body(world: WorldId, def: *BodyDef) -> BodyId
+#link("b3Body_GetPosition")                      pub extern fn body_get_position        (body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetRotation")                      pub extern fn body_get_rotation        (body: BodyId) -> vecmath::Quat
+#link("b3Body_GetTransform")                     pub extern fn body_get_transform       (body: BodyId) -> Transform
+#link("b3Body_GetLinearVelocity")                pub extern fn body_get_linear_velocity (body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetAngularVelocity")               pub extern fn body_get_angular_velocity(body: BodyId) -> vecmath::Vec3
 #link("b3Body_SetLinearVelocity") pub #alloc extern fn body_set_linear_velocity(body: BodyId, velocity: vecmath::Vec3)
-#link("b3Body_GetMassData")       pub extern fn body_get_mass_data(body: BodyId) -> MassData
-#link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
-#link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
-#link("b3Body_IsAwake")           pub extern fn body_is_awake(body: BodyId) -> bool
+#link("b3Body_SetAngularVelocity") pub #alloc extern fn body_set_angular_velocity(body: BodyId, velocity: vecmath::Vec3)
+#link("b3Body_GetWorldCenter")                   pub extern fn body_get_world_center(body: BodyId) -> vecmath::Vec3
+#link("b3Body_GetMassData")                      pub extern fn body_get_mass_data   (body: BodyId) -> MassData
+#link("b3Body_SetMassData")                      pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
+#link("b3Body_GetWorldInverseRotationalInertia") pub extern fn body_get_world_inverse_inertia(body: BodyId) -> Matrix3
+#link("b3Body_SetAwake")                         pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
+#link("b3Body_IsAwake")                          pub extern fn body_is_awake(body: BodyId) -> bool
 
 // Shapes
 #link("b3DefaultShapeDef")   pub extern fn default_shape_def() -> ShapeDef
-#link("b3MakeBoxHull")       pub extern fn make_box_hull    (hx: f32, hy: f32, hz: f32) -> BoxHull
-#link("b3CreateHullShape")   pub #alloc extern fn create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
-#link("b3CreateSphereShape") pub #alloc extern fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
+#link("b3MakeBoxHull")       extern fn raw_make_box_hull       (hx: f32, hy: f32, hz: f32) -> BoxHull
+#link("b3MakeOffsetBoxHull") extern fn raw_make_offset_box_hull(hx: f32, hy: f32, hz: f32, offset: vecmath::Vec3) -> BoxHull
+// The raw call, which `create_cylinder` guards: Box3D's own checks on its arguments are asserts, gone from a release
+// build, and a hull too complex for its limits is logged to the console.
+#link("b3CreateCylinder") #alloc extern fn raw_create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData
+#link("b3DestroyHull")    pub extern fn destroy_hull(hull: *HullData)
+
+pub let CYLINDER_MIN_SIDES: i32 = 3
+pub let CYLINDER_MAX_SIDES: i32 = 32
+
+// The largest extent a shape the binding makes may have, in metres: a cylinder's height, radius and offset, a sphere's
+// radius and centre, a box's half widths and offset. A wheel is under a metre, a car's whole body a few; a kilometre is
+// a margin of three orders over either. The bound is Box3D's f32 inertia, which goes with the fifth power of a size:
+// the largest shape allowed, a box of this half width, is about 8e9 m^3 with an inertia per unit density, about the
+// body's origin and with every corner inside the bound, under 3e16, and the density it is scaled by would have to pass 1e22 to overflow f32's 3.4e38, where a size
+// of 1e8 overflows it on its own.
+pub let MAX_SHAPE_SIZE: f32 = 1000.0
+
+// A size, which is positive, and a coordinate: each within the bound, and neither NaN nor infinite, which are in no range.
+fn is_supported_size(size: f32) -> bool {
+    return (size > 0.0) and (size <= MAX_SHAPE_SIZE)
+}
+
+fn is_supported_coordinate(value: f32) -> bool {
+    return (value >= -MAX_SHAPE_SIZE) and (value <= MAX_SHAPE_SIZE)
+}
+
+fn is_supported_point(point: vecmath::Vec3) -> bool {
+    return is_supported_coordinate(point.x) and is_supported_coordinate(point.y) and is_supported_coordinate(point.z)
+}
+
+fn is_finite3(v: vecmath::Vec3) -> bool {
+    return math32::is_finite(v.x) and math32::is_finite(v.y) and math32::is_finite(v.z)
+}
+
+// Whether a hull is one the binding takes: every number Box3D derived from the points (the measures, the centroid, each
+// entry of the inertia tensor) finite, and the box around the points and each point inside MAX_SHAPE_SIZE. The points
+// are read from where the hull's own offsets put them, after the offsets are checked to stay inside its byte count, so
+// a hull whose fields were changed after it was made is judged as it now stands. The byte count itself is the hull's
+// word for its size: a caller who lies about it is past what a pointer to a hull can vouch for.
+fn hull_is_supported(hull: *HullData) -> bool {
+    let inertia  = hull.central_inertia
+    let measured = math32::is_finite(hull.volume) and math32::is_finite(hull.surface_area) and math32::is_finite(hull.inner_radius) and is_finite3(hull.center) and is_finite3(inertia.cx) and is_finite3(inertia.cy) and is_finite3(inertia.cz)
+    let boxed    = is_supported_point(hull.aabb.lower_bound) and is_supported_point(hull.aabb.upper_bound)
+    let counted  = (hull.vertex_count > 0) and (hull.point_offset >= i32(#sizeof(HullData)))
+    if not (measured and boxed and counted) {
+        return false
+    }
+    let points_end = int(hull.point_offset) + (int(hull.vertex_count) * #sizeof(vecmath::Vec3))
+    if points_end > int(hull.byte_count) {
+        return false
+    }
+    let first = #cast(usize, hull) + usize(hull.point_offset)
+    for i in 0..int(hull.vertex_count) {
+        let point = *#cast(*vecmath::Vec3, first + usize(i * #sizeof(vecmath::Vec3)))
+        if not is_supported_point(point) {
+            return false
+        }
+    }
+    return true
+}
+
+// A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
+// `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape). None for a height
+// or radius outside (0, MAX_SHAPE_SIZE], an offset beyond MAX_SHAPE_SIZE either way, or sides outside 3 to 32: Box3D would assert in a debug build and carry on with a broken hull
+// in a release build, whose hull validity check always passes. The hull it returns has its mass properties checked
+// finite, and is freed here when they are not.
+#alloc pub fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData {
+    let sized  = is_supported_size(height) and is_supported_size(radius)
+    let placed = is_supported_coordinate(y_offset)
+    let sided  = (sides >= CYLINDER_MIN_SIDES) and (sides <= CYLINDER_MAX_SIDES)
+    if not (sized and placed and sided) {
+        return none
+    }
+    let hull = (#alloc #unsafe raw_create_cylinder(height, radius, y_offset, sides)) orelse return none
+    if not hull_is_supported(hull) {
+        #unsafe destroy_hull(hull)
+        return none
+    }
+    return hull
+}
+
+fn is_supported_box(hx: f32, hy: f32, hz: f32) -> bool {
+    return is_supported_size(hx) and is_supported_size(hy) and is_supported_size(hz)
+}
+
+// A box of half widths in (0, MAX_SHAPE_SIZE] about a centre within it, whose corners are within it too, or none. A box hull is a value Box3D builds
+// in place with no failure of its own, so a bound it does not hold is the only refusal there is.
+pub fn BoxHull.of_box(half_x: f32, half_y: f32, half_z: f32) -> ?BoxHull {
+    if not is_supported_box(half_x, half_y, half_z) {
+        return none
+    }
+    let hull = #unsafe raw_make_box_hull(half_x, half_y, half_z)
+    if not hull_is_supported(&hull.base) {
+        return none
+    }
+    return hull
+}
+
+pub fn BoxHull.of_offset_box(half_x: f32, half_y: f32, half_z: f32, offset: vecmath::Vec3) -> ?BoxHull {
+    if not (is_supported_box(half_x, half_y, half_z) and is_supported_point(offset)) {
+        return none
+    }
+    let hull = #unsafe raw_make_offset_box_hull(half_x, half_y, half_z, offset)
+    if not hull_is_supported(&hull.base) {
+        return none
+    }
+    return hull
+}
+
+#link("b3CreateHullShape")   #alloc extern fn raw_create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
+#link("b3CreateSphereShape") #alloc extern fn raw_create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId
+
+// Box3D's own arithmetic for a shape's mass and for shifting an inertia, pure functions of their arguments: what
+// `b3UpdateBodyMassData` is made of, called here to learn what a shape would do to a body before it is attached.
+#link("b3ComputeHullMass")   extern fn raw_compute_hull_mass  (hull: *HullData, density: f32)    -> MassData
+#link("b3ComputeSphereMass") extern fn raw_compute_sphere_mass(sphere: *Sphere, density: f32)    -> MassData
+#link("b3Steiner")           extern fn raw_steiner            (mass: f32, origin: vecmath::Vec3) -> Matrix3
+#link("b3Body_GetType")      extern fn raw_body_get_type      (body: BodyId)                     -> i32
+
+// The densest material a shape may be made of, in kg/m^3: osmium, the densest element, is about 22 600, so this is four
+// times that. The bound is Box3D's f32 mass and inertia: the largest shape allowed, a box of MAX_SHAPE_SIZE half
+// widths, is about 8e9 m^3 with an inertia per unit density about 3e16, so at this density they are
+// 8e14 and 3e21 at most, where f32 overflows at 3.4e38 and a density past 1e22 would take it there.
+pub let MAX_DENSITY: f32 = 1.0e5
+
+// The lightest material a shape may have, short of none (a density of 0 is a shape with no mass): a thousandth of a kg/m^3,
+// below the thinnest gas there is (hydrogen is 0.09). It keeps a shape's mass from underflowing in f32 on the way to a
+// reciprocal that overflows, as a density of 1e-37 does. What it cannot do alone is bound the mass, for a shape may be as
+// small as it likes, so the reciprocal of the mass the body comes to is checked where that mass is known, before the
+// shape is attached (`body_takes_mass`).
+pub let MIN_DENSITY: f32 = 1.0e-3
+
+fn density_is_supported(density: f32) -> bool {
+    return (density == 0.0) or ((density >= MIN_DENSITY) and (density <= MAX_DENSITY))
+}
+
+fn matrix_is_finite(m: Matrix3) -> bool {
+    return is_finite3(m.cx) and is_finite3(m.cy) and is_finite3(m.cz)
+}
+
+// Box3D's vector arithmetic, in the order of its operations (math_functions.h): the replay below has to round as it does.
+fn cross3(a: vecmath::Vec3, b: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+fn dot3(a: vecmath::Vec3, b: vecmath::Vec3) -> f32 {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn mul_add(a: vecmath::Vec3, s: f32, b: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(a.x + s * b.x, a.y + s * b.y, a.z + s * b.z)
+}
+
+// b3Det: the first column dotted with the cross of the others.
+fn determinant(m: Matrix3) -> f32 {
+    return dot3(m.cx, cross3(m.cy, m.cz))
+}
+
+// b3MulMV, b3MulMM and b3Transpose.
+fn mul_matrix_vector(m: Matrix3, a: vecmath::Vec3) -> vecmath::Vec3 {
+    return vecmath::Vec3(m.cx.x * a.x + m.cy.x * a.y + m.cz.x * a.z, m.cx.y * a.x + m.cy.y * a.y + m.cz.y * a.z, m.cx.z * a.x + m.cy.z * a.y + m.cz.z * a.z)
+}
+
+fn mul_matrices(a: Matrix3, b: Matrix3) -> Matrix3 {
+    return Matrix3(cx = mul_matrix_vector(a, b.cx), cy = mul_matrix_vector(a, b.cy), cz = mul_matrix_vector(a, b.cz))
+}
+
+fn transpose(m: Matrix3) -> Matrix3 {
+    return Matrix3(cx = vecmath::Vec3(m.cx.x, m.cy.x, m.cz.x), cy = vecmath::Vec3(m.cx.y, m.cy.y, m.cz.y), cz = vecmath::Vec3(m.cx.z, m.cy.z, m.cz.z))
+}
+
+// b3MakeMatrixFromQuat.
+fn matrix_of(q: vecmath::Quat) -> Matrix3 {
+    let xx = q.x * q.x
+    let yy = q.y * q.y
+    let zz = q.z * q.z
+    let xy = q.x * q.y
+    let xz = q.x * q.z
+    let xw = q.x * q.w
+    let yz = q.y * q.z
+    let yw = q.y * q.w
+    let zw = q.z * q.w
+    return Matrix3(
+        cx = vecmath::Vec3(1.0 - 2.0 * (yy + zz), 2.0 * (xy + zw), 2.0 * (xz - yw)),
+        cy = vecmath::Vec3(2.0 * (xy - zw), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + xw)),
+        cz = vecmath::Vec3(2.0 * (xz + yw), 2.0 * (yz - xw), 1.0 - 2.0 * (xx + yy)),
+    )
+}
+
+// b3RotateVector.
+fn rotate(q: vecmath::Quat, v: vecmath::Vec3) -> vecmath::Vec3 {
+    let axis = vecmath::Vec3(q.x, q.y, q.z)
+    let t1   = cross3(axis, v)
+    let t2   = mul_add(t1, q.w, v)
+    let t3   = cross3(axis, t2)
+    return mul_add(v, 2.0, t3)
+}
+
+// FLT_MIN, which b3InvertT tests the determinant against (times a thousand).
+let SMALLEST_NORMAL: f32 = 1.17549435e-38
+
+// b3InvertT (math_functions.h:900-910), step for step: the three cross products first, whose overflow a finite
+// determinant does not rule out, then the determinant test, the reciprocal and the scaling. None when any of them, or the
+// result, is not finite.
+fn inverted(m: Matrix3) -> ?Matrix3 {
+    let yz  = cross3(m.cy, m.cz)
+    let zx  = cross3(m.cz, m.cx)
+    let xy  = cross3(m.cx, m.cy)
+    let det = dot3(m.cx, yz)
+    if not (is_finite3(yz) and is_finite3(zx) and is_finite3(xy) and math32::is_finite(det)) {
+        return none
+    }
+    if not (abs(det) > 1000.0 * SMALLEST_NORMAL) {
+        return Matrix3(cx = vecmath::ZERO3, cy = vecmath::ZERO3, cz = vecmath::ZERO3)
+    }
+    let inverse_det = 1.0 / det
+    let out         = Matrix3(cx = yz * inverse_det, cy = zx * inverse_det, cz = xy * inverse_det)
+    if not (math32::is_finite(inverse_det) and matrix_is_finite(out)) {
+        return none
+    }
+    return out
+}
+
+// Whether the mass Box3D holds for a body is one the solver can use: the mass, the centre of mass, the inertia tensor and
+// the inverse inertia in the world frame that the solver turns the body with all finite, and the determinant of the
+// tensor finite too. The determinant, not a positive inverse, is what is required, as a body with its rotation locked has
+// an inverse inertia of zero in the world and is none the worse.
+fn body_mass_is_usable(body: BodyId) -> bool {
+    let mass    = #unsafe body_get_mass_data(body)
+    let inverse = #unsafe body_get_world_inverse_inertia(body)
+    let finite  = math32::is_finite(mass.mass) and is_finite3(mass.center) and matrix_is_finite(mass.inertia) and matrix_is_finite(inverse)
+    return finite and math32::is_finite(determinant(mass.inertia))
+}
+
+fn matrix_sum(a: Matrix3, b: Matrix3) -> Matrix3 {
+    return Matrix3(cx = a.cx + b.cx, cy = a.cy + b.cy, cz = a.cz + b.cz)
+}
+
+fn mass_data_is_finite(data: MassData) -> bool {
+    return math32::is_finite(data.mass) and is_finite3(data.center) and matrix_is_finite(data.inertia)
+}
+
+// Whether `body` keeps a mass the solver can use once a shape of mass data `added` is on it, decided before the shape is
+// attached so that a refusal leaves the body as it was: Box3D, once it has the shape, moves the body's centre of mass and
+// its linear velocity with it, which cannot be taken back. So what `b3UpdateBodyMassData` (body.c:939-995 at the pin)
+// does with the combined data is replayed here line for line in f32, and every intermediate and result must be finite;
+// a property of the numbers that Box3D then happens to compute from (a finite determinant, say, which does not make the
+// cross products it is built from finite) is not what is asked. The body's own mass data stands for the shapes it has,
+// as one shape whose inertia is about its centre of mass, as every shape's is about its own; the order Box3D sums the
+// shapes in is not reproduced, so a result within rounding of a limit may differ from Box3D's, and the same reading is
+// made of what Box3D did after the attach (`attached`). A body that is not dynamic takes no mass from its shapes
+// (body.c:889-912), as does a shape of no mass (body.c:958-961); the numbers of the shape itself are checked whatever
+// the body is.
+fn body_takes_mass(body: BodyId, added: MassData) -> bool {
+    if not mass_data_is_finite(added) {
+        return false
+    }
+    if (#unsafe raw_body_get_type(body) != BODY_DYNAMIC) or (added.mass == 0.0) {
+        return true
+    }
+    let have = #unsafe body_get_mass_data(body)
+
+    // body.c:940-941, 948-952: the mass, the sum of the shapes' centres weighted by it, its reciprocal and the centre. A
+    // mass that is not positive is not one Box3D takes a centre from (body.c:948), and is refused.
+    let mass         = have.mass + added.mass
+    let weighted     = mul_add(mul_add(vecmath::ZERO3, have.mass, have.center), added.mass, added.center)
+    let inverse_mass = 1.0 / mass
+    let centre       = weighted * inverse_mass
+    if not ((mass > 0.0) and math32::is_finite(mass) and math32::is_finite(inverse_mass) and is_finite3(weighted) and is_finite3(centre)) {
+        return false
+    }
+
+    // body.c:964-966: each shape's inertia, shifted to the centre by b3Steiner, summed.
+    let shift_have  = #unsafe raw_steiner(have.mass, centre - have.center)
+    let shift_added = #unsafe raw_steiner(added.mass, centre - added.center)
+    let first       = matrix_sum(have.inertia, shift_have)
+    let second      = matrix_sum(added.inertia, shift_added)
+    let inertia     = matrix_sum(first, second)
+    if not (matrix_is_finite(shift_have) and matrix_is_finite(shift_added) and matrix_is_finite(first) and matrix_is_finite(second) and matrix_is_finite(inertia)) {
+        return false
+    }
+
+    // body.c:972-981: the determinant, and when it is positive the inverse (b3InvertT) turned into the world frame.
+    let det = determinant(inertia)
+    if not math32::is_finite(det) { return false }
+    let rotation = #unsafe body_get_rotation(body)
+    if det > 0.0 {
+        let local  = (inverted(inertia)) orelse return false
+        let matrix = matrix_of(rotation)
+        let turned = mul_matrices(matrix, local)
+        let world  = mul_matrices(turned, transpose(matrix))
+        if not (matrix_is_finite(matrix) and matrix_is_finite(turned) and matrix_is_finite(world)) {
+            return false
+        }
+    }
+
+    // body.c:985-995: the centre in the world, and the linear velocity that moving it adds for the body's spin.
+    let origin       = #unsafe body_get_position(body)
+    let old_centre   = #unsafe body_get_world_center(body)
+    let spin         = #unsafe body_get_angular_velocity(body)
+    let velocity     = #unsafe body_get_linear_velocity(body)
+    let offset       = rotate(rotation, centre)
+    let new_centre   = origin + offset
+    let delta_linear = cross3(spin, new_centre - old_centre)
+    let moved        = velocity + delta_linear
+    return is_finite3(offset) and is_finite3(new_centre) and is_finite3(delta_linear) and is_finite3(moved)
+}
+
+// The shape Box3D made, none if it made none (the null id). On a body whose mass is Box3D's from its shapes the mass it
+// comes to is read back, which `body_takes_mass` has already judged and which is therefore a check on that and not a guard.
+fn attached(body: BodyId, shape: ShapeId) -> ?ShapeId {
+    if shape.index1 == 0 {
+        return none
+    }
+    assert(body_mass_is_usable(body), "Box3D made a body with a mass the solver cannot use")
+    return shape
+}
+
+// The shape calls take a definition whose density is 0 or in MIN_DENSITY to MAX_DENSITY, a hull that `hull_is_supported`
+// passes as it is now, not as it was made (its fields are public), and a sphere of a radius and centre within
+// MAX_SHAPE_SIZE, and are none otherwise, before Box3D sees it: its checks are asserts, gone from a release build. Those
+// bounds are the first line. The second is on the body: the shape is none, and the body untouched, if the mass the body
+// would come to with it is not usable (`body_takes_mass`), so a body that has a shape through these calls has a finite mass,
+// centre, inertia and inverse inertia, a finite determinant of the inertia and a mass whose reciprocal is finite. That
+// holds while its mass is Box3D's from its shapes, as `def.update_body_mass` leaves it by default: with it off Box3D has
+// not yet worked the mass out, and `body_set_mass_data` is the caller's own.
+#alloc pub fn create_hull_shape(body: BodyId, def: *ShapeDef, hull: *HullData) -> ?ShapeId {
+    if not (density_is_supported(def.density) and hull_is_supported(hull)) {
+        return none
+    }
+    if not body_takes_mass(body, #unsafe raw_compute_hull_mass(hull, def.density)) {
+        return none
+    }
+    return attached(body, #alloc #unsafe raw_create_hull_shape(body, def, hull))
+}
+
+#alloc pub fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ?ShapeId {
+    let sized = is_supported_size(sphere.radius) and is_supported_point(sphere.center)
+    if not (sized and density_is_supported(def.density)) {
+        return none
+    }
+    if not body_takes_mass(body, #unsafe raw_compute_sphere_mass(sphere, def.density)) {
+        return none
+    }
+    return attached(body, #alloc #unsafe raw_create_sphere_shape(body, def, sphere))
+}
 
 // Wheel joints
 #link("b3DefaultWheelJointDef")                 pub extern fn default_wheel_joint_def() -> WheelJointDef
 #link("b3CreateWheelJoint") pub #alloc extern fn create_wheel_joint(world: WorldId, def: *WheelJointDef) -> JointId
 #link("b3Joint_GetLocalFrameA")                 pub extern fn joint_get_local_frame_a(joint: JointId) -> Transform
 #link("b3Joint_GetLocalFrameB")                 pub extern fn joint_get_local_frame_b(joint: JointId) -> Transform
+#link("b3Joint_SetLocalFrameA")                 pub extern fn joint_set_local_frame_a(joint: JointId, frame: Transform)
+#link("b3Joint_SetLocalFrameB")                 pub extern fn joint_set_local_frame_b(joint: JointId, frame: Transform)
 #link("b3Joint_WakeBodies")                     pub #alloc extern fn joint_wake_bodies(joint: JointId)
 #link("b3WheelJoint_EnableSuspension") pub extern fn wheel_joint_enable_suspension(joint: JointId, enable: bool)
 #link("b3WheelJoint_SetSuspensionHertz") pub extern fn wheel_joint_set_suspension_hertz(joint: JointId, hertz: f32)
@@ -258,9 +629,50 @@ pub struct BoxHull {
 #link("b3WheelJoint_SetSpinMotorSpeed") pub extern fn wheel_joint_set_spin_motor_speed(joint: JointId, speed: f32)
 #link("b3WheelJoint_GetSpinMotorSpeed")         pub extern fn wheel_joint_get_spin_motor_speed(joint: JointId) -> f32
 #link("b3WheelJoint_SetMaxSpinTorque") pub extern fn wheel_joint_set_max_spin_torque(joint: JointId, torque: f32)
-#link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque(joint: JointId) -> f32
-#link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed     (joint: JointId) -> f32
-#link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque    (joint: JointId) -> f32
+#link("b3WheelJoint_GetMaxSpinTorque")          pub extern fn wheel_joint_get_max_spin_torque        (joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinSpeed")              pub extern fn wheel_joint_get_spin_speed             (joint: JointId) -> f32
+#link("b3WheelJoint_GetSpinTorque")             pub extern fn wheel_joint_get_spin_torque            (joint: JointId) -> f32
+#link("b3WheelJoint_IsSuspensionEnabled")       pub extern fn wheel_joint_is_suspension_enabled      (joint: JointId) -> bool
+#link("b3WheelJoint_IsSuspensionLimitEnabled")  pub extern fn wheel_joint_is_suspension_limit_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_GetLowerSuspensionLimit")   pub extern fn wheel_joint_get_lower_suspension_limit (joint: JointId) -> f32
+#link("b3WheelJoint_GetUpperSuspensionLimit")   pub extern fn wheel_joint_get_upper_suspension_limit (joint: JointId) -> f32
+#link("b3WheelJoint_IsSpinMotorEnabled")        pub extern fn wheel_joint_is_spin_motor_enabled      (joint: JointId) -> bool
+#link("b3WheelJoint_EnableSteering")            pub extern fn wheel_joint_enable_steering(joint: JointId, enable: bool)
+#link("b3WheelJoint_IsSteeringEnabled")         pub extern fn wheel_joint_is_steering_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_SetSteeringHertz")          pub extern fn wheel_joint_set_steering_hertz(joint: JointId, hertz: f32)
+#link("b3WheelJoint_GetSteeringHertz")          pub extern fn wheel_joint_get_steering_hertz(joint: JointId) -> f32
+#link("b3WheelJoint_SetSteeringDampingRatio")   pub extern fn wheel_joint_set_steering_damping_ratio(joint: JointId, ratio: f32)
+#link("b3WheelJoint_GetSteeringDampingRatio")   pub extern fn wheel_joint_get_steering_damping_ratio(joint: JointId) -> f32
+#link("b3WheelJoint_SetMaxSteeringTorque")      pub extern fn wheel_joint_set_max_steering_torque(joint: JointId, torque: f32)
+#link("b3WheelJoint_GetMaxSteeringTorque")      pub extern fn wheel_joint_get_max_steering_torque(joint: JointId) -> f32
+#link("b3WheelJoint_EnableSteeringLimit") pub extern fn wheel_joint_enable_steering_limit(joint: JointId, enable: bool)
+#link("b3WheelJoint_IsSteeringLimitEnabled") pub extern fn wheel_joint_is_steering_limit_enabled(joint: JointId) -> bool
+#link("b3WheelJoint_SetSteeringLimits")         pub extern fn wheel_joint_set_steering_limits(joint: JointId, lower: f32, upper: f32)
+#link("b3WheelJoint_GetLowerSteeringLimit") pub extern fn wheel_joint_get_lower_steering_limit(joint: JointId) -> f32
+#link("b3WheelJoint_GetUpperSteeringLimit") pub extern fn wheel_joint_get_upper_steering_limit(joint: JointId) -> f32
+#link("b3WheelJoint_SetTargetSteeringAngle")    pub extern fn wheel_joint_set_target_steering_angle(joint: JointId, radians: f32)
+#link("b3WheelJoint_GetTargetSteeringAngle") pub extern fn wheel_joint_get_target_steering_angle(joint: JointId) -> f32
+#link("b3WheelJoint_GetSteeringAngle")          pub extern fn wheel_joint_get_steering_angle    (joint: JointId) -> f32
+#link("b3WheelJoint_GetSteeringTorque")         pub extern fn wheel_joint_get_steering_torque   (joint: JointId) -> f32
+
+// Revolute joints: limits, motor and angle. The spring calls are not bound: nothing asks for them yet.
+#link("b3DefaultRevoluteJointDef")         pub extern fn default_revolute_joint_def() -> RevoluteJointDef
+#link("b3CreateRevoluteJoint")             pub #alloc extern fn create_revolute_joint(world: WorldId, def: *RevoluteJointDef) -> JointId
+#link("b3RevoluteJoint_GetAngle")          pub extern fn revolute_joint_get_angle(joint: JointId) -> f32
+#link("b3RevoluteJoint_SetTargetAngle")    pub extern fn revolute_joint_set_target_angle(joint: JointId, radians: f32)
+#link("b3RevoluteJoint_GetTargetAngle")    pub extern fn revolute_joint_get_target_angle(joint: JointId) -> f32
+#link("b3RevoluteJoint_EnableLimit")       pub extern fn revolute_joint_enable_limit(joint: JointId, enable: bool)
+#link("b3RevoluteJoint_IsLimitEnabled")    pub extern fn revolute_joint_is_limit_enabled(joint: JointId) -> bool
+#link("b3RevoluteJoint_SetLimits") pub extern fn revolute_joint_set_limits(joint: JointId, lower: f32, upper: f32)
+#link("b3RevoluteJoint_GetLowerLimit")     pub extern fn revolute_joint_get_lower_limit(joint: JointId) -> f32
+#link("b3RevoluteJoint_GetUpperLimit")     pub extern fn revolute_joint_get_upper_limit(joint: JointId) -> f32
+#link("b3RevoluteJoint_EnableMotor")       pub extern fn revolute_joint_enable_motor(joint: JointId, enable: bool)
+#link("b3RevoluteJoint_IsMotorEnabled")    pub extern fn revolute_joint_is_motor_enabled(joint: JointId) -> bool
+#link("b3RevoluteJoint_SetMotorSpeed")     pub extern fn revolute_joint_set_motor_speed(joint: JointId, speed: f32)
+#link("b3RevoluteJoint_GetMotorSpeed")     pub extern fn revolute_joint_get_motor_speed (joint: JointId) -> f32
+#link("b3RevoluteJoint_GetMotorTorque")    pub extern fn revolute_joint_get_motor_torque(joint: JointId) -> f32
+#link("b3RevoluteJoint_SetMaxMotorTorque") pub extern fn revolute_joint_set_max_motor_torque(joint: JointId, torque: f32)
+#link("b3RevoluteJoint_GetMaxMotorTorque") pub extern fn revolute_joint_get_max_motor_torque(joint: JointId) -> f32
 
 // ---- queries and built hulls: what the course's world needs (src/sim/course_world) ----------------------------------
 
@@ -281,8 +693,7 @@ pub let CAST_CONTINUE: f32 = 1.0
 // A convex hull of `points`, built by Box3D, or none when it cannot (the points are in one plane, or the hull
 // would pass `max_vertex_count` or the limits on faces and edges). `destroy_hull` frees it once the shapes made from
 // it exist: Box3D copies a hull into each shape.
-#link("b3CreateHull")  pub #alloc extern fn create_hull(points: *vecmath::Vec3, count: i32, max_vertex_count: i32) -> ?*HullData
-#link("b3DestroyHull") pub extern fn destroy_hull(hull: *HullData)
+#link("b3CreateHull") pub #alloc extern fn create_hull(points: *vecmath::Vec3, count: i32, max_vertex_count: i32) -> ?*HullData
 
 // The hull a hull shape holds, Box3D's own copy, in the shape's frame: it lives as long as the shape.
 #link("b3Shape_GetHull") pub extern fn shape_get_hull(shape: ShapeId) -> *HullData
@@ -329,7 +740,22 @@ pub struct MeshData { pub version: u64 }
 // capacity name where to write the indices of the degenerate triangles skipped, if any.
 #link("b3CreateMesh")      pub #alloc extern fn create_mesh(def: *MeshDef, degenerate: ?*mut i32, degenerate_capacity: i32) -> ?*MeshData
 #link("b3DestroyMesh")     pub extern fn destroy_mesh(mesh: *MeshData)
-#link("b3CreateMeshShape") pub #alloc extern fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId
+#link("b3CreateMeshShape") #alloc extern fn raw_create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId
+
+// A mesh shape on `body`, none when the density or any scale is outside the bounds of the other shapes or when Box3D
+// refuses it. A mesh takes no part in a body's mass (`b3ComputeShapeMass` gives zero for it, whatever the body's type), so
+// it cannot make the mass unusable, and there is none to check.
+#alloc pub fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ?ShapeId {
+    let sized = is_supported_size(scale.x) and is_supported_size(scale.y) and is_supported_size(scale.z)
+    if not (sized and density_is_supported(def.density)) {
+        return none
+    }
+    let shape = #alloc #unsafe raw_create_mesh_shape(body, def, mesh, scale)
+    if shape.index1 == 0 {
+        return none
+    }
+    return shape
+}
 
 // ---- moving a kinematic body: what the course's scripted targets need (src/sim/course_world) ----------------------------
 
