@@ -1,4 +1,4 @@
-// The render contract: what anything drawn goes through, so the stand-in, the vehicle and the course share one
+// The render contract: what anything drawn goes through, so the vehicle and the course share one
 // camera, one light and one way of placing a mesh. A frame is a DrawList of meshes, each at a transform
 // (placing, or any other, a mirror included) in a colour, drawn under a View by Renderer.draw. A draw may be laid
 // in the view's checker, squares of the world's ground plane shaded in turn, so the ground's own motion shows

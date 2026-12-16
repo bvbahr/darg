@@ -111,7 +111,6 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     assert(made.fittings[int(suspension::Place.FrontRight)] == "front_wheel_near")
 }
 
-// The assembly and the typed vehicle list the wheels in an order of their own; the fitting id is what joins them.
 // The game derives the rig and then frees the arena the vehicle was loaded into: nothing the rig holds points into it. The
 // arena is freed and written over, and the rig reads as it did, the chassis' boxes, the engine's curve and the gearbox's
 // ratios, which the typed vehicle and the assembly own, among it.
@@ -126,8 +125,10 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     // the same car, loaded again where the arena's freeing does not reach, is what it must still read as
     let reference = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let want      = classic_fixture::derive(&reference, &mut allocator) orelse err { panic("${err}") }
+    // all the load took, so that nothing the rig holds is left reading where the load was
+    let occupied = loads.usage().peak
     mut loads.free_all()
-    let mut over = Array[u8].with_len(&mut files, vehicle_load::LOAD_BYTES / 2)
+    let mut over = Array[u8].with_len(&mut files, occupied)
     for mut byte in &mut over {
         set *byte = 0x5a
     }
@@ -166,6 +167,28 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     assert((peak <= rig::DERIVE_BYTES) and (peak > half), "the rig took ${peak} bytes")
 }
 
+// The fittings the rig names for the road wheels are the assembly's parts' own, one part to a wheel, and the stowed spare,
+// fitted at the wheel's part, is none of them: the stage draws a part with the wheel whose fitting it is fitted at, so a
+// spare among them would turn with a wheel.
+#alloc fn test_the_road_wheels_fittings_name_one_part_each_and_not_the_stowed_spare() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    for fitting in made.fittings {
+        let mut parts = 0
+        for placed in inputs.assembled.parts {
+            if placed.fitting == fitting {
+                set parts += 1
+            }
+        }
+        assert(parts == 1, "${fitting} is fitted by ${parts} parts")
+        assert(fitting != classic_fixture::WHEEL_PART, "the spare's fitting is a road wheel's")
+    }
+}
+
+// The assembly and the typed vehicle list the wheels in an order of their own; the fitting id is what joins them.
 #alloc fn test_the_order_the_wheels_are_listed_in_changes_nothing() {
     let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()

@@ -1,0 +1,289 @@
+import "std/vecmath"
+import "assets/game_fixture"
+import "camera_rig/camera_rig"
+import "content/chase_camera"
+import "content/course"
+import "content/free_camera"
+import "content/orbit_camera"
+import "content/tuning"
+import "drive/pilot"
+import "input/bindings"
+import "loader/documents"
+import "sim/command"
+import "sim/course_fixture"
+import "sim/course_world"
+import "sim/driven_car"
+
+// One frame of the program's driving on the real course and the 4x4 (drive/pilot): what tells the car, where a press puts
+// it, and what the camera does with it. Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+
+// The documents the frame reads, as the program starts on them.
+struct Shipped {
+    input:   tuning::Input,
+    tunings: camera_rig::Tunings,
+}
+
+fn Shipped.read(allocator: *mut mem::Allocator) -> Shipped {
+    let tuned = tuning::Tuning.parse(mut allocator, document(mut allocator, "tuning")) orelse err { panic("${err}") }
+    let free  = free_camera::FreeCamera.parse(mut allocator, document(mut allocator, "free_camera")) orelse err {
+        panic("${err}")
+    }
+    let chase = chase_camera::ChaseCamera.parse(mut allocator, document(mut allocator, "chase_camera")) orelse err {
+        panic("${err}")
+    }
+    let orbit = orbit_camera::OrbitCamera.parse(mut allocator, document(mut allocator, "orbit_camera")) orelse err {
+        panic("${err}")
+    }
+    return Shipped(input = tuned.input, tunings = camera_rig::Tunings(free = free.tuning, chase = chase, orbit = orbit))
+}
+
+fn document(allocator: *mut mem::Allocator, name: Str) -> Str {
+    return documents::read_document(mut allocator, fmt(mut allocator, "content/${name}.json")) orelse err {
+        panic("${err}")
+    }
+}
+
+// A viewer showing `shown`, each camera where its tuning opens it.
+fn viewer_showing(shown: camera_rig::Shown, course: *course::Course, tunings: camera_rig::Tunings) -> camera_rig::Viewer {
+    return camera_rig::Viewer(
+        shown = shown,
+        free  = camera_rig::View.home(*course, tunings.free),
+        chase = camera_rig::Chase.opening(tunings.chase),
+        orbit = camera_rig::Orbit.opening(tunings.orbit),
+    )
+}
+
+let NONE_HELD = bindings::Readings(forward = false, back = false, left = false, right = false, handbrake = false, stick_x = 0.0, accelerate = 0.0, brake = 0.0)
+let FORWARD   = bindings::Readings(forward = true, back = false, left = false, right = false, handbrake = false, stick_x = 0.0, accelerate = 0.0, brake = 0.0)
+let RIGHT     = bindings::Readings(forward = false, back = false, left = false, right = true, handbrake = false, stick_x = 0.0, accelerate = 0.0, brake = 0.0)
+let BOTH_HELD = bindings::Readings(forward = true, back = false, left = false, right = true, handbrake = false, stick_x = 0.0, accelerate = 0.0, brake = 0.0)
+let RESET     = bindings::Presses(reset = true, restart = false)
+let RESTART   = bindings::Presses(reset = false, restart = true)
+let BOTH      = bindings::Presses(reset = true, restart = true)
+
+// What a frame brings, as the program makes it: `steps` steps of `seconds` in all, `pressed` taken by the first of them,
+// `readings` held by the devices and `scripted` the command a script holds.
+struct Brought {
+    steps:    int,
+    seconds:  f32,
+    pressed:  bindings::Presses,
+    readings: bindings::Readings,
+    scripted: ?command::Command,
+}
+
+fn turn_of(shown: Shipped, brought: Brought) -> pilot::Turn {
+    return pilot::Turn(
+        steps    = brought.steps,
+        pressed  = brought.pressed,
+        readings = brought.readings,
+        scripted = brought.scripted,
+        seconds  = brought.seconds,
+        input    = shown.input,
+        tunings  = shown.tunings,
+    )
+}
+
+// A pilot of the car of `game`, its steering keys' wheel at `keys_steer`.
+fn pilot_of(game: *game_fixture::Game, keys_steer: f32) -> pilot::Pilot {
+    return pilot::Pilot(driven = game.driven, keys_steer = keys_steer)
+}
+
+// One frame of `brought` for `subject` in `game`, the viewer it leaves.
+#alloc fn framed(subject: *mut pilot::Pilot, game: *mut game_fixture::Game, shown: Shipped, viewer: camera_rig::Viewer, brought: Brought) -> camera_rig::Viewer {
+    return #alloc pilot::frame(mut subject, &mut game.world, viewer, turn_of(shown, brought))
+}
+
+// The steering keys' wheel a frame of `brought` leaves a pilot of `game`'s car holding from `keys_steer` before it.
+#alloc fn keys_after(game: *mut game_fixture::Game, shown: Shipped, viewer: camera_rig::Viewer, keys_steer: f32, brought: Brought) -> f32 {
+    let mut subject = pilot_of(game, keys_steer)
+    let _ = #alloc framed(&mut subject, mut game, shown, viewer, brought)
+    return subject.keys_steer
+}
+
+// What the frame's presses are: only a frame that takes a step and is not scripted takes them, so that a press waits for
+// a step and no key reaches a script.
+fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script() {
+    assert(pilot::presses_taken(scripted = false, steps = 1))
+    assert(pilot::presses_taken(scripted = false, steps = 5))
+    assert(not pilot::presses_taken(scripted = false, steps = 0))
+    assert(not pilot::presses_taken(scripted = true, steps = 1))
+    assert(not pilot::presses_taken(scripted = true, steps = 0))
+}
+
+// A script tells the car in every view, so that every view can be captured of the same run, and the devices only in the
+// chase view, where they say nothing else in the others: the command the frame uses, whichever view is shown.
+#alloc fn test_a_script_drives_in_every_view_and_the_devices_only_in_the_chase_view() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let shown   = Shipped.read(&mut allocator)
+    let course  = course_fixture::course_of(&mut allocator, [], [course_fixture::start(&mut allocator, "first", 0.0, 0.0, 0.0, 0.0)])
+    let script  = game_fixture::throttle(0.8, -0.3)
+    let chase   = viewer_showing(camera_rig::Shown.Chase, &course, shown.tunings)
+    let orbit   = viewer_showing(camera_rig::Shown.Orbit, &course, shown.tunings)
+    let free    = viewer_showing(camera_rig::Shown.Free, &course, shown.tunings)
+    let seconds = 0.1
+    // the devices drive in the chase view and idle elsewhere, the steering keys' wheel back at centre
+    let driving = pilot::told(chase, none, BOTH_HELD, 0.0, f32(seconds), 0.0, shown.input)
+    assert(driving.command.throttle == 1.0 and driving.keys_steer > 0.0)
+    for away in [orbit, free] {
+        let idle = pilot::told(away, none, BOTH_HELD, driving.keys_steer, f32(seconds), 0.0, shown.input)
+        assert(idle.command == command::IDLE and idle.keys_steer == 0.0)
+    }
+    let back = pilot::told(chase, none, BOTH_HELD, 0.0, f32(seconds), 0.0, shown.input)
+    assert(back.keys_steer == driving.keys_steer, "the wheel starts from centre again")
+    // a script drives in every view, whatever the devices hold
+    for any in [chase, orbit, free] {
+        let scripted = pilot::told(any, some(script), BOTH_HELD, 0.4, f32(seconds), 0.0, shown.input)
+        assert(scripted.command == script and scripted.keys_steer == 0.0)
+    }
+}
+
+// A frame in the orbit view moves the car under a script and leaves it at rest under the devices, which the orbit view
+// does not read, whatever they hold: the effect of the command each tells, not only the command.
+#alloc fn test_a_script_moves_the_car_in_the_orbit_view_and_the_devices_do_not() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut by_script = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+    let mut by_hand   = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+    let orbit = viewer_showing(camera_rig::Shown.Orbit, &by_script.world.course, shown.tunings)
+    let mut scripted = pilot_of(&by_script, 0.0)
+    let mut devices  = pilot_of(&by_hand, 0.0)
+    let steps  = game_fixture::SECONDS * by_script.step_hz
+    let script = Brought(steps = steps, seconds = 3.0, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = some(game_fixture::throttle(1.0, 0.0)))
+    let hands  = Brought(steps = steps, seconds = 3.0, pressed = bindings::NO_PRESSES, readings = FORWARD, scripted = none)
+    let _ = #alloc framed(&mut scripted, &mut by_script, shown, orbit, script)
+    let _ = #alloc framed(&mut devices, &mut by_hand, shown, orbit, hands)
+    assert(driven_car::speed(&scripted.driven) > 3.0, "the script's throttle moves the car in the orbit view")
+    assert(abs(driven_car::speed(&devices.driven)) < 0.1, "the devices' throttle does not, in the orbit view")
+    course_world::destroy(by_script.world)
+    course_world::destroy(by_hand.world)
+}
+
+// No physical press reaches a scripted run: the press the devices hold at every frame is offered only where
+// presses_taken says so, which a script does not, so that two runs of the same script end where each other does, the one
+// whose devices hold a reset and a restart and the one whose devices hold nothing.
+#alloc fn test_a_physical_press_cannot_change_a_scripted_run() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut pressed = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let mut quiet   = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let chase  = viewer_showing(camera_rig::Shown.Chase, &pressed.world.course, shown.tunings)
+    let script = game_fixture::throttle(1.0, 0.2)
+    let mut with_presses = pilot_of(&pressed, 0.0)
+    let mut without      = pilot_of(&quiet, 0.0)
+    let steps = pressed.step_hz
+    for _ in 0..game_fixture::SECONDS {
+        let held     = if pilot::presses_taken(scripted = true, steps = steps) then BOTH else bindings::NO_PRESSES
+        let pressing = Brought(steps = steps, seconds = 1.0, pressed = held, readings = BOTH_HELD, scripted = some(script))
+        let resting  = Brought(steps = steps, seconds = 1.0, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = some(script))
+        let _ = #alloc framed(&mut with_presses, &mut pressed, shown, chase, pressing)
+        let _ = #alloc framed(&mut without, &mut quiet, shown, chase, resting)
+    }
+    assert(driven_car::poses_at(&with_presses.driven, 1.0).chassis == driven_car::poses_at(&without.driven, 1.0).chassis)
+    assert(vecmath::length(driven_car::poses_at(&without.driven, 1.0).chassis.position - driven_car::poses_at(&without.driven, 0.0).chassis.position) > 0.0)
+    course_world::destroy(pressed.world)
+    course_world::destroy(quiet.world)
+}
+
+// A reset or a restart puts the car where it starts before the frame is told its command, so that the first step, and all
+// the others, are told of the car where it was put: the steering keys' wheel is centred, whether the keys are held or
+// let go, and the lock the held keys reach is the lock at the speed the car was put at, which is none for a reset and the
+// start's for a restart; the keys' wheel without a press carries on from where it was.
+#alloc fn test_a_placement_tells_the_frame_of_the_car_where_it_was_put() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let chase     = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
+    let returning = 0.7   // the wheel the keys held, still coming back to centre
+    // a short frame, so the wheel does not reach its lock, and a long one, which does
+    let short: f32 = 0.01
+    let long: f32  = 10.0
+    let letting_go = Brought(steps = 4, seconds = short, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none)
+
+    // keys let go: the wheel is at centre after a reset or a restart, and has only begun to come back without one
+    for placing in [RESET, RESTART] {
+        let centred = #alloc keys_after(&mut game, shown, chase, f32(returning), Brought(steps = 4, seconds = short, pressed = placing, readings = NONE_HELD, scripted = none))
+        assert(centred == 0.0, "the wheel is at centre after a placement")
+    }
+    let coming_back = #alloc keys_after(&mut game, shown, chase, f32(returning), letting_go)
+    assert(coming_back > 0.0 and coming_back < returning, "without a press the wheel carries on coming back")
+
+    // keys held: it rises from centre in the frame of a placement, and from where it was in any other
+    let from_centre = bindings::key_steer(0.0, 1.0, short, 0.0, shown.input)
+    let carried     = bindings::key_steer(f32(returning), 1.0, short, driven_car::speed(&game.driven), shown.input)
+    assert(from_centre != carried)
+    let reset = #alloc keys_after(&mut game, shown, chase, f32(returning), Brought(steps = 4, seconds = short, pressed = RESET, readings = RIGHT, scripted = none))
+    assert(reset == from_centre, "after a reset the held wheel rises from centre")
+    let carrying = #alloc keys_after(&mut game, shown, chase, f32(returning), Brought(steps = 4, seconds = short, pressed = bindings::NO_PRESSES, readings = RIGHT, scripted = none))
+    assert(carrying != from_centre, "with no press the held wheel rises from where it was")
+
+    // held long enough to reach the lock, which narrows with speed: the lock of the speed the car was put at
+    let at_rest  = #alloc keys_after(&mut game, shown, chase, f32(returning), Brought(steps = 4, seconds = long, pressed = RESET, readings = RIGHT, scripted = none))
+    let at_speed = #alloc keys_after(&mut game, shown, chase, f32(returning), Brought(steps = 4, seconds = long, pressed = RESTART, readings = RIGHT, scripted = none))
+    assert(at_rest == bindings::key_steer(0.0, 1.0, long, 0.0, shown.input), "a reset's lock is the lock at rest")
+    assert(abs(at_speed - bindings::key_steer(0.0, 1.0, long, game_fixture::CRUISE_SPEED, shown.input)) < 0.01, "a restart's lock is the lock at the start's speed")
+    assert(at_speed < at_rest)
+    course_world::destroy(game.world)
+}
+
+// A press is taken by the frame's first step and no other: a restart in a frame of several steps launches once, so that
+// the car has gone on from its start after the frame, as far as the steps took it, and not been put back by each; a frame
+// of no step moves nothing; and when both presses were taken, the restart wins.
+#alloc fn test_a_press_is_taken_once_by_the_first_step_and_a_restart_wins_a_tie() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let chase = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
+    let start = driven_car::poses_at(&game.driven, 0.0).chassis.position
+    let mut subject = pilot_of(&game, 0.0)
+    // away from the start, as a drive leaves it
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 120, seconds = 0.5, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = some(game_fixture::throttle(1.0, 0.0))))
+    let away = driven_car::poses_at(&subject.driven, 1.0).chassis.position
+    assert(vecmath::length(away - start) > 5.0)
+    // a frame of no step moves nothing
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 0, seconds = 0.0, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none))
+    assert(driven_car::poses_at(&subject.driven, 1.0).chassis.position == away)
+    // both pressed in a frame of several steps: launched once at the start's speed, and the steps then take it on
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 8, seconds = 0.0, pressed = BOTH, readings = NONE_HELD, scripted = none))
+    let went = vecmath::length(driven_car::poses_at(&subject.driven, 1.0).chassis.position - start)
+    assert(went > 0.3 and went < 1.0, "eight steps after one launch the car is ${went} m on from its start")
+    assert(driven_car::speed(&subject.driven) > 10.0, "the tie is a restart, at the start's speed")
+    // a reset alone puts it back at rest
+    let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 1, seconds = 0.0, pressed = RESET, readings = NONE_HELD, scripted = none))
+    assert(driven_car::speed(&subject.driven) < 1.0 and vecmath::length(driven_car::poses_at(&subject.driven, 1.0).chassis.position - start) < 0.05)
+    course_world::destroy(game.world)
+}
+
+// A placement snaps the chase camera behind the car at once, from wherever the player turned it, and leaves the camera
+// shown as it was; a frame with no press leaves the viewer as it was.
+#alloc fn test_a_placement_snaps_the_chase_camera_behind_the_car_from_a_turned_view() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let shown   = Shipped.read(&mut allocator)
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let opened  = viewer_showing(camera_rig::Shown.Orbit, &game.world.course, shown.tunings)
+    let chassis = driven_car::poses_at(&game.driven, 0.0).chassis
+    // the chase camera turned about the car, and eased to another heading
+    let behind_now = camera_rig::Chase.behind(shown.tunings.chase, chassis)
+    let turned     = camera_rig::Chase(heading = behind_now.heading + 1.0, turn = 3.0, pitch = behind_now.pitch, distance = behind_now.distance)
+    let viewer     = camera_rig::Viewer(shown = opened.shown, free = opened.free, chase = turned, orbit = opened.orbit)
+    let mut subject = pilot_of(&game, 0.0)
+    let quiet = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 0, seconds = 0.01, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none))
+    assert(quiet.chase == turned, "with no press the camera is where it was")
+    for placing in [RESET, RESTART] {
+        let snapped = #alloc framed(&mut subject, &mut game, shown, viewer, Brought(steps = 0, seconds = 0.01, pressed = placing, readings = NONE_HELD, scripted = none))
+        let behind  = camera_rig::Chase.behind(shown.tunings.chase, driven_car::poses_at(&subject.driven, 0.0).chassis)
+        assert(snapped.chase == behind and snapped.chase != turned, "the camera is put behind the car at once")
+        assert(snapped.shown == camera_rig::Shown.Orbit, "the camera shown is the one it was")
+    }
+    course_world::destroy(game.world)
+}

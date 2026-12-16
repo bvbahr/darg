@@ -49,6 +49,7 @@ TODO
 - the program drives the 4x4: sim/driven_car holds the car launched at a start of the course, stepped by a command, recovered or launched again, its bodies' poses of the last two steps blended by alpha; stage draws chassis parts at the chassis pose and each wheel's parts at its wheel body's pose (origin at the hub); the stand-in, sim/world, stage/shapes and the tuning and scene stand_in/showcase are gone; scene.json names the vehicle and the first start (drive); -view defaults to chase, -start and -handbrake are flags
 - tools/pomar test src: 905 passed, 0 failed; tools/smoke ok (incl. -start s5a_cruise_60 -handbrake 1); test_gl_the_chase_view_draws_the_driven_car: the car differs from the empty frame in 5.4% of the pixels, bounded 2% to 15%
 - game_test (src/assets): the 4x4 on the real course at the shipped rate drives forward along the start's heading with all four wheels grounded; every body at alpha 0.5 lies between its two steps (chassis and wheels moved, rotation half the arc), front wheels drawn at the joint's steering angle, rear at none, all spun; reset puts the five bodies back within 2 mm at rest and restart launches at 16.7 m/s; the handbrake slows more than coasting. rig::DERIVE_BYTES set to 32 KB from the measured 21 KB, held by test_the_rig_derives_in_the_bytes_asked_for. Full suite 910 passed, 0 failed; tools/check, tools/smoke clean.
+- Review round 1: placement resolved before the first step's command (pilot_test, both placements, held and released, 4-step frame); presses never taken under a script; orbit framebuffer test moves the car; wheel parts' composition tested with signed steering; whole 44.7 MB load overwritten, chassis left borrowed fails it; real-pack fittings test in src/assets; -start and -handbrake options tested. Checks: tools/check 0, tools/pomar test src 918 passed 0 failed, tools/smoke 6 passed.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -58,6 +59,8 @@ TODO
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] learning (toolchain/dev friction): a test file's helpers are shared by its package's other test files, so deleting a test file (shapes_test) silently removed helpers another used; move helpers with the code they test. Correctness: a first interpolation test passed with the chassis unblended because the car barely moved between steps; assert each body moved before comparing its blend. FFI/perf/Box3D separation: no change; the rig now clones what it keeps so the load arena can be freed, derive costs 21 KB.
+- [ ] Decision: a scripted run drives in every view and takes no press from a device, while devices drive only in Chase (DESIGN 2 says why); the lead's call, tested on the effective command in src/assets/pilot_test.pmr.
+- [ ] Learning: test files share no helpers, so a helper two test files need lives in a pub fixture module (assets/game_fixture); the frame's logic lives in src/drive/pilot so a test can drive it without devices or a clock.
 
 ## Log
 - 2026-12-16 initialized
@@ -65,3 +68,4 @@ TODO
 - 2026-12-16 main: rig derived into its own arena beside the vehicle load, car built in play before the vehicle arena is freed
 - 2026-12-16 re-pointed two decision refs (D-S4BGFJIQWUYDF4B5, D-OJ6RMIL4FR37LSSA) at the renamed stage/vehicle_look.pmr and the chase framebuffer test; their text is untouched
 - 2026-12-16 game_test added; DERIVE_BYTES measured and tightened
+- 2026-12-16 Round 1 review fixes done

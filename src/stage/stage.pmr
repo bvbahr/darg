@@ -100,6 +100,14 @@ fn placed(body: body_pose::BodyPose) -> vecmath::Mat4 {
     return vecmath::Mat4.compose(body.position, body.rotation, vecmath::ONE3)
 }
 
+// From the frame of the model of `shown` to the world: its part's place on the body it moves with, which is a wheel's when
+// it is a road wheel's part and the chassis' otherwise, moved by that body's `placed` pose. A wheel's body carries its
+// steering and its spin in its rotation about its hub.
+fn drawn_at(shown: PieceAt, chassis: vecmath::Mat4, wheels: [car::WHEELS]vecmath::Mat4) -> vecmath::Mat4 {
+    let body = if let wheel = shown.wheel then wheels[wheel] else chassis
+    return body * shown.local
+}
+
 // Draws one frame under `camera` through `list`, which holds draws_most of the vehicle and the course the stage
 // was built with: each part of the vehicle at the pose of its body in `bodies`, and each of the course's targets
 // at its pose in `targets`, in the course's order.
@@ -130,8 +138,7 @@ pub #alloc fn draw(
     let wheels  = [placed(bodies.wheels[0]), placed(bodies.wheels[1]), placed(bodies.wheels[2]), placed(bodies.wheels[3])]
     for shown in stage.shown {
         let piece = &stage.pieces[shown.piece]
-        let body  = if let wheel = shown.wheel then wheels[wheel] else chassis
-        mut list.add(&piece.mesh, body * shown.local, piece.colour)
+        mut list.add(&piece.mesh, drawn_at(shown, chassis, wheels), piece.colour)
     }
     return #alloc mut renderer.draw(frame, view, mut list)
 }

@@ -5,6 +5,7 @@ import "content/assembly"
 import "content/glb"
 import "content/mass"
 import "content/sidecar"
+import "sim/body_pose"
 import "sim/car"
 
 let GLASS = vecmath::Vec4(0.2, 0.4, 0.6, 0.35)
@@ -42,7 +43,7 @@ fn part(model: int, at: vecmath::Vec3, turn: mass::Turn) -> assembly::Placed {
     return assembly::Placed(fitting = "fixture", model = model, at = at, turn = turn)
 }
 
-// An assembly of `models` placed as `parts`, with the road wheels `wheels` and no mass: the stage reads neither.
+// An assembly of `models` placed as `parts`, with the road wheels `wheels`, whose hubs the stage reads, and no mass, which it does not.
 fn assembled(allocator: *mut mem::Allocator, models: []assembly::Model, parts: []assembly::Placed, wheels: []assembly::RoadWheel) -> assembly::Assembly {
     return assembly::Assembly(
         models  = Array.from(mut allocator, models),
@@ -100,35 +101,52 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(shown[0].wheel == none and shown[3].wheel == none and shown[4].wheel == none)
     assert(shown[2].wheel == some(0))
     assert(near(vecmath::transform_point(shown[2].local, vecmath::ZERO3), vecmath::ZERO3))
-    // the wheel's body at the hub puts its part where the vehicle's frame has it
-    let body = vecmath::Mat4.translation(HUB)
-    assert(near(vecmath::transform_point(body * shown[2].local, vecmath::Vec3(0.0, 1.0, 0.0)), HUB + vecmath::Vec3(0.0, 1.0, 0.0)))
     assert(shown[0].local == vehicle.parts[0].transform())
 }
 
-// The wheel a part belongs to is the one its fitting names, and the stowed spare, fitted nowhere, has none.
-#alloc fn test_the_stowed_spare_rides_the_chassis() {
-    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+// The poses the bodies of the fixture are drawn at: the chassis turned and moved, and its one road wheel moved off its
+// rest, steered about the vehicle's up and spun about its axle, each of them its own.
+let STEER: f32 = 0.4
+let SPIN: f32  = 1.1
+
+fn chassis_pose() -> body_pose::BodyPose {
+    return body_pose::BodyPose(position = vecmath::Vec3(5.0, 0.2, -3.0), rotation = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, 0.7))
+}
+
+fn wheel_pose(steer: f32, spin: f32) -> body_pose::BodyPose {
+    let steered = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, steer)
+    let spun    = vecmath::Quat.from_axis_angle(vecmath::AXIS_X, spin)
+    return body_pose::BodyPose(position = vecmath::Vec3(5.4, 0.7, -1.0), rotation = steered * spun)
+}
+
+// The matrix a piece is drawn by, which the stage composes from its body's pose and its part's place: a point of a road
+// wheel's part lands at the wheel's position and turns with the wheel's rotation, about the hub, whatever the chassis does;
+// and a point of any other part lands where the chassis' pose puts it in the vehicle's frame.
+#alloc fn test_a_wheels_parts_are_drawn_by_its_pose_and_every_other_by_the_chassis() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
-    let mut packed    = mut packs.allocator()
-    let fetched = classic_fixture::fetched(&mut packed) orelse return
-    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
-    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
-    let mut on_wheels = 0
-    for placed in inputs.assembled.parts {
-        let wheel = wheel_of(placed, made.fittings)
-        if wheel != none {
-            set on_wheels += 1
-        }
-        if placed.fitting == classic_fixture::WHEEL_PART {
-            assert(wheel == none, "the stowed spare is not a road wheel")
-        }
-    }
-    assert(on_wheels == 4)
-    for fitting in made.fittings {
-        assert(inputs.assembled.parts.contains_where({ placed => placed.fitting == fitting }), fitting)
-    }
+    let vehicle = fixture(&mut allocator)
+    let shown   = pieces_at(&mut allocator, &vehicle, FIXTURE_WHEELS)
+    let wheel   = wheel_pose(STEER, SPIN)
+    let other   = wheel_pose(STEER, 0.0)
+    let unmoved = [placed(wheel), placed(wheel), placed(wheel), placed(wheel)]
+    let tilted  = chassis_pose()
+    let chassis = placed(tilted)
+    let corner  = vecmath::Vec3(0.3, 1.0, 0.5)
+    // the wheel's part, model point `corner`, is at `corner` from the hub of the wheel's body, turned as it is
+    let drawn = vecmath::transform_point(drawn_at(shown[2], chassis, unmoved), corner)
+    assert(near(drawn, wheel.position + vecmath::rotate(wheel.rotation, corner)))
+    // steered and spun apart: the axle stays put under spin, and steering turns it about the up
+    let axle    = vecmath::Vec3(0.5, 0.0, 0.0)
+    let along   = vecmath::transform_point(drawn_at(shown[2], chassis, unmoved), axle)
+    let steered = vecmath::transform_point(drawn_at(shown[2], chassis, [placed(other), placed(other), placed(other), placed(other)]), axle)
+    assert(near(along, steered), "spinning moves a point on the axle")
+    assert(near(along - wheel.position, vecmath::Vec3(0.5 * f32(cos(STEER)), 0.0, -0.5 * f32(sin(STEER)))), "steering turns the axle about the up")
+    // the chassis does not move the wheel's part, and every other part is drawn by the chassis
+    let elsewhere = placed(body_pose::BodyPose(position = vecmath::Vec3(-40.0, 3.0, 8.0), rotation = vecmath::Quat.identity()))
+    assert(near(vecmath::transform_point(drawn_at(shown[2], elsewhere, unmoved), corner), drawn))
+    let part_point = vecmath::Vec3(0.2, 0.3, 0.1)
+    assert(near(vecmath::transform_point(drawn_at(shown[0], chassis, unmoved), part_point), tilted.position + vecmath::rotate(tilted.rotation, part_point)))
 }
 
 // A part's turn is where mass::Piece.place puts the model's points, which the transform draws it by: a mirrored

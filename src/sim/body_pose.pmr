@@ -1,5 +1,5 @@
 // Where a body of the physics world is and how it is turned: what a drawn body is placed by, and what is blended
-// between two steps. sim/pose keeps the stand-in's single yaw; a body of the course turns every way.
+// between two steps. sim/pose keeps a single yaw, which is all a scripted target turns; a body of the car turns every way.
 import "std/vecmath"
 import "sim/pose"
 

@@ -1,0 +1,70 @@
+// What drives the car for one frame of the program: who tells it, where a press puts it, and the steps it takes. It is
+// the program's frame with the devices and the clock taken out, so a test runs it on a world and a car, and what a
+// script or a device reads is the same code below the point where main chooses between them (D-3HXIK776YJZPUUJP).
+import "camera_rig/camera_rig"
+import "content/tuning"
+import "input/bindings"
+import "sim/command"
+import "sim/course_world"
+import "sim/driven_car"
+
+// The car, and the wheel the steering keys hold, as a share of the lock, which carries over from one frame to the next.
+pub struct Pilot {
+    pub driven:     driven_car::DrivenCar,
+    pub keys_steer: f32,
+}
+
+// What one frame brings: how many steps it takes, the presses the first of them takes, and what drives the car.
+pub struct Turn {
+    pub steps:    int,
+    pub pressed:  bindings::Presses,    // taken from the devices only when `presses_taken` says so
+    pub readings: bindings::Readings,   // what the devices hold
+    pub scripted: ?command::Command,    // the command a script holds, which tells the car in every view and in place of the devices
+    pub seconds:  f32,
+    pub input:    tuning::Input,
+    pub tunings:  camera_rig::Tunings,
+}
+
+// Whether a frame takes the devices' presses: only when it takes a step to act on them, which a press waits for
+// otherwise, and never under a script, which no key may change.
+pub fn presses_taken(scripted: bool, steps: int) -> bool {
+    return not scripted and steps > 0
+}
+
+// What tells the car for a frame, `viewer` shown and the car going `speed`: a script's command in every view, so that
+// every view can be captured of the same run, and otherwise what the devices read while the camera shown drives and
+// nothing in the others, with the steering keys' wheel back at centre, so that it starts from there on coming back.
+pub fn told(viewer: camera_rig::Viewer, scripted: ?command::Command, readings: bindings::Readings, keys_steer: f32, seconds: f32, speed: f32, input: tuning::Input) -> bindings::Driven {
+    if let held = scripted {
+        return bindings::Driven(command = held, keys_steer = 0.0)
+    }
+    if not viewer.drives() {
+        return bindings::Driven(command = command::IDLE, keys_steer = 0.0)
+    }
+    return bindings::drive(readings, keys_steer, seconds, speed, input)
+}
+
+// One frame: a press puts the car back where it starts, at rest for a reset and at the start's speed for a restart, which
+// wins when both were pressed; the steering keys' wheel and the chase camera go back with it, and the command of every
+// step is then told of the car where it was put, the controls still held as they are. Returns the viewer, the chase camera
+// behind the car at once when it was put back.
+pub #alloc fn frame(pilot: *mut Pilot, world: *mut course_world::CourseWorld, viewer: camera_rig::Viewer, turn: Turn) -> camera_rig::Viewer {
+    let placed = turn.pressed.reset or turn.pressed.restart
+    if turn.pressed.restart {
+        #alloc driven_car::launch(&mut pilot.driven)
+    } else if turn.pressed.reset {
+        #alloc driven_car::recover(&mut pilot.driven)
+    }
+    let seen = if placed {
+        viewer.placed_behind(driven_car::poses_at(&pilot.driven, 0.0).chassis, turn.tunings)
+    } else {
+        viewer
+    }
+    let held             = if placed then 0.0 else pilot.keys_steer
+    let driven           = told(seen, turn.scripted, turn.readings, held, turn.seconds, driven_car::speed(&pilot.driven), turn.input)
+    set pilot.keys_steer = driven.keys_steer
+    for _ in 0..turn.steps {
+        #alloc driven_car::step(&mut pilot.driven, mut world, driven.command)
+    }
+    return seen
+}
