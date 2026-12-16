@@ -260,7 +260,11 @@ uploaded (D-P4AFTHHRZTOZCRY4). Frame times under llvmpipe are noted only as floo
   from its GLB, transformed by its placement (mirror included), and their union projected. It follows the subject
   list and owes nothing to the captured pixels. A changed share above it means something other than the subject
   changed (the ground or sky drawn differently), and is refused too.
-- **Shown refusing**: render-check runs the same comparison with the subject removed (changed share 0) and with only
+- **Where it runs**: in the showroom, as `showroom --check` (accepted 0, refused 3, failed 1), with the floor, the
+  tolerance and the ceiling in `src/view/coverage.c3`. It draws through the showroom's own path and renders no
+  frame of its own making, and render-check stays free of the vehicle sources. The smoke requires the 1280x720 frame
+  on each run and that giving the start view's yaw or pitch alone judges the same frame as giving neither.
+- **Shown refusing**: the smoke runs the same comparison with the subject removed (changed share 0) and with only
   the four road wheels drawn, and requires both refused; with either accepted the check proves nothing.
 - The subject is the simulated parts, as Goose's figure is, so the floor stays; the changed share measured is reported
   beside it, and a share below 0.06 goes to the owner with the frame rather than to a new floor.

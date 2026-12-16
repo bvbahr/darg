@@ -28,6 +28,8 @@ FRAMES = "240"
 BODY_PIXELS = 500
 # What the showroom exits with when its frame does not show the vehicle (EXIT_REFUSED in src/showroom/main.c3).
 SHOWROOM_REFUSED = 3
+# The frame criterion 7's floor is set for; the display below gives the window exactly this.
+FRAME_SIZE = (1280, 720)
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -61,6 +63,33 @@ def start_problem(program, result, exits=0):
     return None
 
 
+CHECK_LINE = re.compile(r"^showroom check, .*?: (\d+\.\d+) of the (\d+)x(\d+) frame changed", re.MULTILINE)
+
+
+def check_problem(program, result, exits):
+    """Why a showroom check is not accepted: as `start_problem`, or it judged a frame that is not the 1280x720 one the floor
+    is set for, whatever window the display gave it."""
+    problem = start_problem(program, result, exits)
+    if problem:
+        return problem
+    found = CHECK_LINE.search(result.stdout)
+    if not found:
+        return f"{program} printed no check line"
+    size = (int(found.group(2)), int(found.group(3)))
+    if size != FRAME_SIZE:
+        return f"{program} judged a {size[0]}x{size[1]} frame, not {FRAME_SIZE[0]}x{FRAME_SIZE[1]}"
+    return None
+
+
+def same_check(program, result, reference):
+    """Why a showroom run that gives one angle of the start view and leaves the other to the document did not judge the same
+    frame as the run that gives neither."""
+    found, wanted = CHECK_LINE.search(result.stdout), CHECK_LINE.search(reference.stdout)
+    if found and wanted and found.group(0) != wanted.group(0):
+        return f"{program} changed {found.group(1)} of the frame, not the {wanted.group(1)} of the document's own start view"
+    return None
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     bmp = SHOTS / "frame.bmp"
@@ -75,14 +104,22 @@ def main():
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
     wheels = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "wheels")
     nothing = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "none")
+    # Giving the start view's own yaw, or its own pitch, alone must change nothing: each angle is the document's until given.
+    start = json.loads((ROOT / "content" / "showroom.json").read_text())["orbit"]
+    yawed = run("showroom", "--content", str(ROOT / "content"), "--check", "--yaw", str(start["yaw_degrees"]))
+    pitched = run("showroom", "--content", str(ROOT / "content"), "--check", "--pitch", str(start["pitch_degrees"]))
     failures = [
         problem
         for problem in (
             start_problem("darg", game),
             start_problem("render-check", check),
-            start_problem("showroom", showroom),
-            start_problem("showroom with only the road wheels", wheels, SHOWROOM_REFUSED),
-            start_problem("showroom with no part", nothing, SHOWROOM_REFUSED),
+            check_problem("showroom", showroom, 0),
+            check_problem("showroom with only the road wheels", wheels, SHOWROOM_REFUSED),
+            check_problem("showroom with no part", nothing, SHOWROOM_REFUSED),
+            check_problem("showroom given its start yaw alone", yawed, 0),
+            check_problem("showroom given its start pitch alone", pitched, 0),
+            same_check("showroom given its start yaw alone", yawed, showroom),
+            same_check("showroom given its start pitch alone", pitched, showroom),
         )
         if problem
     ]

@@ -94,6 +94,18 @@ fn void Orbit.aim(&self, float yaw_degrees, float pitch_degrees)
 	self.pitch = math::deg_to_rad(math::clamp(pitch_degrees, tuning.min_pitch_degrees, tuning.max_pitch_degrees));
 }
 
+// Turns the orbit to a bearing alone, keeping its elevation.
+fn void Orbit.aim_yaw(&self, float yaw_degrees)
+{
+	self.aim(yaw_degrees, math::rad_to_deg(self.pitch));
+}
+
+// Turns the orbit to an elevation alone, keeping its bearing.
+fn void Orbit.aim_pitch(&self, float pitch_degrees)
+{
+	self.aim(math::rad_to_deg(self.yaw), pitch_degrees);
+}
+
 // Turns the orbit by a drag of `across` and `down` pixels: a drag to the right turns the subject to the right, and a drag
 // down lifts the eye over it.
 fn void Orbit.drag(&self, float across, float down)

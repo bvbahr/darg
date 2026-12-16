@@ -98,6 +98,21 @@ fn void the_orbit_starts_in_front_and_turns_round() @test
 	assert(math::abs(math::rad_to_deg(orbit.yaw) + 10.0f * loaded.orbit.degrees_per_pixel) < TOLERANCE && orbit.eye().x < TARGET.x, "a drag turns the eye by the tuning's degrees per pixel");
 }
 
+fn void one_angle_is_aimed_without_the_other_moving() @test
+{
+	stage::Stage loaded = read_stage();
+	float yaw = loaded.orbit.yaw_degrees;
+	float pitch = loaded.orbit.pitch_degrees;
+	orbit::Orbit yawed = orbit::create(&loaded.orbit, TARGET);
+	yawed.aim_yaw(yaw + 50.0f);
+	assert(math::abs(math::rad_to_deg(yawed.yaw) - (yaw + 50.0f)) < TOLERANCE && math::abs(math::rad_to_deg(yawed.pitch) - pitch) < TOLERANCE, "a bearing alone moved the elevation");
+	orbit::Orbit pitched = orbit::create(&loaded.orbit, TARGET);
+	pitched.aim_pitch(pitch + 20.0f);
+	assert(math::abs(math::rad_to_deg(pitched.pitch) - (pitch + 20.0f)) < TOLERANCE && math::abs(math::rad_to_deg(pitched.yaw) - yaw) < TOLERANCE, "an elevation alone moved the bearing");
+	pitched.aim_pitch(1000.0f);
+	assert(math::abs(math::rad_to_deg(pitched.pitch) - loaded.orbit.max_pitch_degrees) < TOLERANCE, "an elevation alone is held within the limits");
+}
+
 fn void the_orbit_keeps_within_its_limits() @test
 {
 	stage::Stage loaded = read_stage();

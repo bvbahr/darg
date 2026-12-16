@@ -7,7 +7,9 @@ functions that version exports are recorded in toolchain/sdl3-<version>-symbols.
 SDL_ symbol they leave undefined that the record lacks, so a call only one program makes is held to the minimum too.
 The record is itself checked against the installed libSDL3 when that is the minimum version.
 
-Usage: sdl3 [--record] [--require SDL_SYMBOL ...] [OBJECT_DIR | OBJECT.o ...]
+`--targets` prints the programs the default run builds and checks, one a line.
+
+Usage: sdl3 [--record | --targets] [--require SDL_SYMBOL ...] [OBJECT_DIR | OBJECT.o ...]
 (default: compile every windowed target into a fresh DARG_OUT/sdl3-objects, and require the calls the game makes). The
 objects must exist, and each --require symbol must be among their undefined ones.
 """
@@ -142,6 +144,9 @@ def check(paths, required) -> int:
 def main(args) -> int:
     if args[:1] == ["--record"]:
         return record()
+    if args[:1] == ["--targets"]:
+        print("\n".join(windowed_targets()))
+        return 0
     required = [args[i + 1] for i in range(len(args) - 1) if args[i] == "--require"]
     paths = [a for i, a in enumerate(args) if a != "--require" and not (i > 0 and args[i - 1] == "--require")]
     return check(paths, required)

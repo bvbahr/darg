@@ -3,7 +3,8 @@
 """Compiles two probes against the vendored binding: one calls getSystemPageSize, declared there and absent from SDL
 3.2.10, and must be refused naming it; one calls init, which 3.2.10 has, and must pass. A required call the objects
 lack, and an object directory with no objects, must be refused too, as must a directory of two objects whose second
-alone makes the missing call. Written under DARG_OUT."""
+alone makes the missing call, and that the default run's list of programs holds the game, the showroom and the render
+check. Written under DARG_OUT."""
 import os
 import shutil
 import subprocess
@@ -67,6 +68,14 @@ def main():
         failures.append(f"two objects, the second lacking a call, gave {result.returncode}: {result.stdout.strip()}{result.stderr.strip()}")
     else:
         print("sdl3 check, a call only the second object makes: refused, naming it")
+    # The default run checks the objects of every windowed program project.json declares: dropping one from that list would
+    # leave it unchecked, and the explicit objects above would not show it.
+    targets = subprocess.run([sys.executable, str(SDL3), "--targets"], capture_output=True, text=True).stdout.split()
+    missing = [program for program in ("darg", "showroom", "render-check") if program not in targets]
+    if missing:
+        failures.append(f"the default run does not check {', '.join(missing)}; it checks {', '.join(targets)}")
+    else:
+        print("sdl3 check, default run: the game, the showroom and the render check are all checked")
     for failure in failures:
         print(f"sdl3-test: {failure}", file=sys.stderr)
     return 1 if failures else 0

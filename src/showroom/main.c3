@@ -45,9 +45,10 @@ const String USAGE = "usage: showroom [--content DIR] [--yaw DEGREES] [--pitch D
 struct Options
 {
 	String content;
-	// Where the orbit starts, where the document's own start is not wanted.
-	bool aimed;
+	// Where the orbit starts, each angle apart, where the document's own start is not wanted: the other keeps the document's.
+	bool yawed;
 	float yaw;
+	bool pitched;
 	float pitch;
 	// 0 runs until the window is closed.
 	uint frames;
@@ -106,14 +107,14 @@ fn bool parse(String[] args, Options* options)
 			double? yaw = args[++i].to_double();
 			if (catch yaw) return false;
 			options.yaw = (float)yaw;
-			options.aimed = true;
+			options.yawed = true;
 		}
 		else if (args[i] == "--pitch" && more)
 		{
 			double? pitch = args[++i].to_double();
 			if (catch pitch) return false;
 			options.pitch = (float)pitch;
-			options.aimed = true;
+			options.pitched = true;
 		}
 		else if (args[i] == "--frames" && more)
 		{
@@ -226,7 +227,8 @@ fn int show(Options* options, Showroom* showroom)
 	upload(&renderer, showroom);
 
 	orbit::Orbit orbit = orbit::create(&showroom.stage.orbit, showroom.subject.centre);
-	if (options.aimed) orbit.aim(options.yaw, options.pitch);
+	if (options.yawed) orbit.aim_yaw(options.yaw);
+	if (options.pitched) orbit.aim_pitch(options.pitch);
 	if (options.check) return check(options, showroom, &renderer, &orbit, context.window);
 	return look_over(options, showroom, &renderer, &orbit, context.window);
 }
