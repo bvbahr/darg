@@ -25,7 +25,7 @@ Bad content is an error at load, and never a silent fallback: a fallback hides a
 
 A sentence that a code change can make false, without anyone touching it, will eventually be false, and readers act on it. So code owns what and how, kept true by types and tests, and prose holds the why. Prose cues code by path and symbol, and a superseded sentence is replaced, never amended.
 
-The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is pinned by the checksum in `mise.lock`, the vendored bindings by the commit recorded with them (D-73CFM6YJXEGNM6FO), and the vehicle sources by digest in `toolchain/vehicle-sources.json`; a check that fails on a copy differing from its pin is required wherever a pin is copied.
+The same goes for facts: a pin has one declaration, and what is fetched is verified against it. The C3 compiler is to be pinned by the checksum in `mise.lock`, the vendored bindings by the commit recorded with them (D-73CFM6YJXEGNM6FO), and the vehicle sources by digest in `toolchain/vehicle-sources.json`; a check that fails on a copy differing from its pin is required wherever a pin is copied.
 
 ## A maintainable design over short-term churn
 
