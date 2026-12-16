@@ -31,10 +31,11 @@ Out: the 4x4's real driveline, torque curve and tyre curve (S4); drawing (W is h
 - Needs S1 (U-AX4RWFYEIX2RPTSY: test runner, tuning content, command struct, import check) and B (U-EYDT2WWLGYPPFMZW: the binding, extended here); headless only.
 
 ## Next
-First PR in progress: handbrake done; next the world settings, the friction callback, then the import boundary. Scenarios W0 to W12 are the next PR.
+First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1 to W12 (the owner's calls on the parity run and restated bounds first).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- First PR, headless on this host: tools/check, tools/pomar test src (111, debug and --release), physics/box3d.sh test (10), tools/test-check-imports (new fixtures: accepted binding, direct reach with the binding present, transitive reach through the binding's imports/externs/libraries/foreign source, a symlinked binding), tools/test-hooks all pass. The product friction callback, a pomar fn set on b3WorldDef, slows a 0.4 box on 1.0 ground and a 0.5 on 0.5 as the product predicts (0.4 and 0.25 against 0.63 and 0.5 for the mean), within 0.1 m/s over 0.5 s; shipped tyre 0.75/0.80 and surface factors are content, and no test asserts the dry figure
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -43,6 +44,17 @@ First PR in progress: handbrake done; next the world settings, the friction call
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: the sim reaches Box3D only through physics/box3d, by one relative path listed with its libraries and every Box3D function in toolchain/sim-physics.txt; refines D-UNQS4ACRPKGABQ33
+- [ ] decision: world settings and materials are content documents of their own (content/world_settings.json, content/materials.json), not a tuning section; the friction rule is code, the figures are data
+- [ ] learning: toolchain (pomar): a relative import may leave the project folder (../../physics/box3d works), so a module outside src can be reached; pomar fmt and check of src do not format or check it, so physics/ is its own project too
+- [ ] learning: toolchain (pomar): the friction callback is a plain pomar fn assigned to a ?*#unsafe fn field with no cast; a test file shares its module's names but needs its own imports; #alloc and #unsafe must mark every call that reaches them, tests included
+- [ ] learning: friction (pomar): the checker's rules (no bare bool arguments, constructors named Type.fn, let mut never changed, a block's return leaves the function) cost edits but caught slips before a run; f-string-free enum matches replace if-chains
+- [ ] learning: FFI (pomar): no new layout was needed for four extra calls; ids, vectors and a function pointer field crossed as declared
+- [ ] learning: correctness (pomar): the product callback measured on Box3D at f555ee42 matches the prediction within 0.1 m/s in 0.5 s; bit-for-bit repeatable with three workers on a two-contact scene (not W9's many-contact proof)
+- [ ] learning: performance (pomar): not measured by this PR; the callback is one multiply, and its thread safety on several workers is W9's
+- [ ] learning: Box3D: friction mixing is a world callback set at creation; b3World_Get* exist for gravity, workers and maximum speed but not for contact tuning, so the contact settings are not read back by a test
+- [ ] backlog: the handbrake has no device binding yet (S4); to_command always sends 0
+- [ ] backlog: whether darg runs more than one worker is W9's call; the shipped world settings say 1
 
 ## Log
 - 2026-12-16 initialized
@@ -52,3 +64,5 @@ First PR in progress: handbrake done; next the world settings, the friction call
 - 2026-12-16 handbrake on S1's command: clamp, equality, IDLE, tests; steering stays positive-right
 - 2026-12-16 world settings and materials (tyre, surface factors) as content documents with loaders, bool and table reads added to the reader; the world settings are their own document, not a tuning section, so the stand-in's removal leaves them alone
 - 2026-12-16 import boundary: the sim may import physics/box3d by the relative path, listed in toolchain/sim-physics.txt with its libraries and every Box3D function it declares; fixtures refuse direct and transitive reach
+- 2026-12-16 rebased onto pomar after B merged (c916c67); the first PR's diff is W's alone
+- 2026-12-16 CI builds Box3D before the headless tests, since the sim's tests now link it
