@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -45,6 +45,7 @@ TODO
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - pomar.yml pulls public.ecr.aws/docker/library/debian at the same digest (8aa5a7bf…); the C3 line's c3.yml has pulled it since efd3f67, with green runs at 21:47 and 21:53 while Docker Hub's anonymous limit held
+- CI green on 2775df9 with the image pulled from ECR Public; merged (#68)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -58,3 +59,4 @@ TODO
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 pomar.yml moved to ECR Public's mirror, as the C3 line did (efd3f67 on c3)
+- 2026-12-17 phase execute → finalize
