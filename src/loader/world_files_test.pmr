@@ -159,7 +159,7 @@ fn is_listed(list: []Str, name: Str) -> bool {
         }
         set rolled_count += 1
         let mut world = #alloc built(&mut allocator)
-        let rolled = #alloc probes::roll(&mut world, seam, 0.0, &mut allocator)
+        let rolled = #alloc probes::roll(&mut world, seam, probes::Wheel.Ball, 0.0, &mut allocator)
         course_world::destroy(world)
         let name = named(&mut allocator, course, seam)
         println("seam ${name} at ${seam.at}: strayed ${rolled.displacement * 1000.0} mm from ${rolled.baseline}")
@@ -175,4 +175,32 @@ fn is_listed(list: []Str, name: Str) -> bool {
     }
     assert(unexpected == 0)
     println("${found.len()} seams, ${rolled_count} rolled, worst ${worst * 1000.0} mm")
+}
+
+// How many of the failing seams the first fallback of DESIGN removes: one shape for each run of slabs of one surface
+// that make a box. A seam goes when its two slabs are of one material and as wide as each other along it.
+#alloc fn test_one_shape_per_box_of_one_surface_removes_some_of_the_failing_seams() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let probe  = #alloc built(&mut allocator)
+    let course = probe.course
+    course_world::destroy(probe)
+    let mut removed = 0
+    let mut failing = 0
+    for seam in probes::seams(course, &mut allocator) {
+        let name = named(&mut allocator, course, seam)
+        if not is_listed(KNOWN_FAILING, name) {
+            continue
+        }
+        set failing += 1
+        let off  = course.elements[seam.off]
+        let onto = course.elements[seam.onto]
+        let one  = probes::is_one_box(course, seam)
+        println("failing seam ${name}: ${off.material} to ${onto.material}, ${if one then "one box" else "stays"}")
+        if one {
+            set removed += 1
+        }
+    }
+    println("${removed} of ${failing} failing seams are of one surface and one box")
+    assert(failing == KNOWN_FAILING.len())
 }

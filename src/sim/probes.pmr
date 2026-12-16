@@ -30,9 +30,14 @@ let DROP = 0.001
 pub #alloc fn slide(world: *mut course_world::CourseWorld, slab: int, x: f32, z: f32, speed: f32) -> f32 {
     let ground = queries::cast_down(world.physics.id, x, z)
     assert(course_world::element_of(world, ground.items[0].shape) == some(slab))
+    return #alloc slide_over(mut world, ground.items[0].point.y, x, z, speed)
+}
+
+// The same slide, put down on whatever ground has its top at `top` under (`x`, `z`).
+pub #alloc fn slide_over(world: *mut course_world::CourseWorld, top: f32, x: f32, z: f32, speed: f32) -> f32 {
     let mut def = #unsafe box3d::default_body_def()
     set def.body_type              = box3d::BODY_DYNAMIC
-    set def.position               = vecmath::Vec3(x, ground.items[0].point.y + SLIDER_HALF.y + DROP, z)
+    set def.position               = vecmath::Vec3(x, top + SLIDER_HALF.y + DROP, z)
     set def.linear_velocity        = vecmath::Vec3(0.0, 0.0, speed)
     set def.motion_locks.angular_x = true
     set def.motion_locks.angular_y = true
@@ -108,6 +113,15 @@ pub struct Seam {
     pub top:       f32,
     pub approach:  f32,   // the room on the slab it rolls off, along the axis
 }
+
+// What rolls: a sphere, which has no facets and no width, or a drum of a wheel's width, a hull of DRUM_SIDES facets,
+// as many as Box3D's own cylinder has at most, rolling on its axis.
+pub enum Wheel { Ball, Drum }
+
+let DRUM_SIDES = 32
+
+// The drum's half width along its axis, in metres: the 4x4's wheel is 0.18 wide.
+let DRUM_HALF_WIDTH: f32 = 0.09
 
 // The wheel at one step near the seam.
 pub struct Sample {
@@ -209,11 +223,37 @@ fn past(seam: Seam, position: vecmath::Vec3) -> f32 {
     return (along - seam.at) * seam.direction
 }
 
-// Rolls a wheel-sized sphere across `seam` at WHEEL_SPEED from `APPROACH` plus `phase` before it, and reports how far its
+// Gives `body`, which rolls along `way`, the shape of `wheel`.
+#alloc fn attach(body: box3d::BodyId, wheel: Wheel, way: vecmath::Vec3) {
+    let mut shape = physics_world::shape_def(1.0)
+    set shape.density = WHEEL_DENSITY
+    if wheel == {
+        Wheel.Ball => {
+            let ball = box3d::Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
+            let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &ball)
+        }
+        Wheel.Drum => {
+            // its ring is in the plane of up and `way`, its axis across `way`; a vertex is at the bottom to begin with
+            let axis = vecmath::cross(vecmath::Vec3(0.0, 1.0, 0.0), way) * DRUM_HALF_WIDTH
+            let mut points = [64]vecmath::Vec3(fill = vecmath::ZERO3)
+            for i in 0..DRUM_SIDES {
+                let angle               = (2.0 * 3.14159265 * f32(i)) / f32(DRUM_SIDES)
+                let rim                 = (vecmath::Vec3(0.0, 1.0, 0.0) * (WHEEL_RADIUS * cos(angle))) + (way * (WHEEL_RADIUS * sin(angle)))
+                set points[2 * i]       = rim - axis
+                set points[(2 * i) + 1] = rim + axis
+            }
+            let hull = (#alloc #unsafe box3d::create_hull(&points[0], i32(2 * DRUM_SIDES), i32(2 * DRUM_SIDES))) orelse panic("Box3D built no hull for the drum")
+            let _ = #alloc #unsafe box3d::create_hull_shape(body, &shape, hull)
+            #unsafe box3d::destroy_hull(hull)
+        }
+    }
+}
+
+// Rolls a wheel-sized `wheel` across `seam` at WHEEL_SPEED from `APPROACH` plus `phase` before it, and reports how far its
 // height strays from its settled height within FELT of the seam. `phase` moves where the steps fall about the seam,
 // which one step of the world (WHEEL_SPEED over the step rate) makes a different crossing each time. It panics if the
 // wheel never gets PASSED beyond the seam or has no stretch to settle on.
-pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, phase: f32, allocator: *mut mem::Allocator) -> Rolled {
+pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, wheel: Wheel, phase: f32, allocator: *mut mem::Allocator) -> Rolled {
     let way   = point_on(seam, seam.direction, 0.0) - point_on(seam, 0.0, 0.0)
     let start = point_on(seam, seam.at - (seam.direction * (APPROACH + phase)), seam.top + WHEEL_RADIUS + DROP)
     let mut def = #unsafe box3d::default_body_def()
@@ -222,10 +262,7 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, phase: f32
     set def.linear_velocity  = way * WHEEL_SPEED
     set def.angular_velocity = vecmath::cross(vecmath::Vec3(0.0, 1.0, 0.0), way) * (WHEEL_SPEED / WHEEL_RADIUS)
     let body                 = #alloc #unsafe box3d::create_body(world.physics.id, &def)
-    let mut shape = physics_world::shape_def(1.0)
-    set shape.density = WHEEL_DENSITY
-    let ball          = box3d::Sphere(center = vecmath::ZERO3, radius = WHEEL_RADIUS)
-    let _ = #alloc #unsafe box3d::create_sphere_shape(body, &shape, &ball)
+    #alloc attach(body, wheel, way)
     let mut sum: f32      = 0.0
     let mut counted       = 0
     let mut baseline: f32 = 0.0
@@ -256,4 +293,16 @@ pub #alloc fn roll(world: *mut course_world::CourseWorld, seam: Seam, phase: f32
     assert(counted > 0)
     assert(furthest > PASSED)
     return Rolled(baseline = baseline, displacement = strayed, samples = seen)
+}
+
+// Whether the two slabs of `seam` are one material and as wide as each other along the seam: then they are one box,
+// and Box3D need not be asked about the seam between them.
+pub fn is_one_box(course: course::Course, seam: Seam) -> bool {
+    let off  = course.elements[seam.off]
+    let onto = course.elements[seam.onto]
+    let a    = plan_of(off)  orelse return false
+    let b    = plan_of(onto) orelse return false
+    let side = 1 - seam.axis
+    let same = (abs(a.min[side] - b.min[side]) <= LEVEL) and (abs(a.max[side] - b.max[side]) <= LEVEL)
+    return same and (off.material == onto.material)
 }

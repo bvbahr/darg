@@ -294,3 +294,36 @@ pub #unsafe fn hull_point(hull: *HullData, index: int) -> vecmath::Vec3 {
     let at = #cast(usize, hull) + usize(hull.point_offset) + usize(index * #sizeof(vecmath::Vec3))
     return *#cast(*vecmath::Vec3, at)
 }
+
+// ---- triangle meshes: static terrain of triangles, each with its own surface (spike, src/sim/mesh_slabs) ----------------
+
+// What a mesh is built from: vertices and, 3 to a triangle, indices into them, wound counter-clockwise seen from the
+// side a body rests on unless `clock_wise_winding`. `material_indices` gives each triangle an index into the
+// `materials` of the ShapeDef a shape of the mesh is made with. `identify_edges` has Box3D find the edges two
+// triangles share and flag the flat ones, which a hull's contact with a triangle's flat edge already claimed by a
+// neighbour's face contact skips. (Sphere contacts take another path in mesh_contact.c: they drop a contact with an
+// edge or vertex that a neighbour's face contact claimed, with no flags.) The arrays are read while the mesh is built
+// and not kept.
+pub struct MeshDef {
+    pub vertices:           ?*vecmath::Vec3,
+    pub stride:             usize,   // between vertices, in bytes: 0 for contiguous
+    pub indices:            ?*i32,
+    pub material_indices:   ?*u8,
+    pub weld_tolerance:     f32,
+    pub vertex_count:       i32,
+    pub triangle_count:     i32,
+    pub weld_vertices:      bool,
+    pub use_median_split:   bool,
+    pub identify_edges:     bool,
+    pub clock_wise_winding: bool,
+}
+
+// A built mesh: the head of Box3D's b3MeshData, whose tree, vertices and triangles hang off its end. Only ever held by
+// pointer, and given to `create_mesh_shape`.
+pub struct MeshData { pub version: u64 }
+
+// A mesh built from `def`, or none when it cannot be (no triangles, or all of them degenerate). `degenerate` and its
+// capacity name where to write the indices of the degenerate triangles skipped, if any.
+#link("b3CreateMesh")      pub #alloc extern fn create_mesh(def: *MeshDef, degenerate: ?*mut i32, degenerate_capacity: i32) -> ?*MeshData
+#link("b3DestroyMesh")     pub extern fn destroy_mesh(mesh: *MeshData)
+#link("b3CreateMeshShape") pub #alloc extern fn create_mesh_shape(body: BodyId, def: *ShapeDef, mesh: *MeshData, scale: vecmath::Vec3) -> ShapeId

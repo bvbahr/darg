@@ -43,6 +43,8 @@ use box3d
 #link("probe_query_filter_read")       extern fn probe_query_filter_read      (value: *u8, out: *mut f64) -> i32
 #link("probe_size_shape_proxy")        extern fn probe_size_shape_proxy       ()                          -> usize
 #link("probe_size_tree_stats")         extern fn probe_size_tree_stats        ()                          -> usize
+#link("probe_size_mesh_def")           extern fn probe_size_mesh_def          ()                          -> usize
+#link("probe_mesh_def_offsets")        extern fn probe_mesh_def_offsets       (out: *mut usize)           -> i32
 
 // ---- definitions ----------------------------------------------------------------------------------------------
 
@@ -677,4 +679,65 @@ fn test_hull_points_read_where_box3d_keeps_them() {
     ]
     let hull = #alloc #unsafe create_hull(&flat[0], 4, 128)
     assert(hull == none)
+}
+
+// ---- meshes ----------------------------------------------------------------------------------------------------
+
+// Where C has each field of a mesh definition, in declaration order, and how many fields that is.
+fn c_mesh_def_offsets(count: *mut i32) -> [MAX_LEAVES]usize {
+    let mut offsets = [MAX_LEAVES]usize(fill = 0)
+    set *count = #unsafe probe_mesh_def_offsets(&mut offsets[0])
+    return offsets
+}
+
+// Each field of a mesh definition sits where C has it, in declaration order: a mirror whose bools or pointers drifted
+// would hand Box3D the wrong triangle count or a wild index array.
+fn test_mesh_def_matches_c() {
+    assert_size("MeshDef", #sizeof(MeshDef), #unsafe probe_size_mesh_def())
+    let mut count: i32 = 0
+    let c   = c_mesh_def_offsets(&mut count)
+    let def = MeshDef(
+        vertices           = none,
+        stride             = 0,
+        indices            = none,
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 0,
+        triangle_count     = 0,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    let base = #cast(usize, &def)
+    let mine = [
+        #cast(usize, &def.vertices), #cast(usize, &def.stride), #cast(usize, &def.indices), #cast(usize, &def.material_indices),
+        #cast(usize, &def.weld_tolerance), #cast(usize, &def.vertex_count), #cast(usize, &def.triangle_count),
+        #cast(usize, &def.weld_vertices), #cast(usize, &def.use_median_split), #cast(usize, &def.identify_edges),
+        #cast(usize, &def.clock_wise_winding),
+    ]
+    assert(int(count) == mine.len())
+    for i, address in mine {
+        assert(address - base == c[i], "MeshDef: field ${i} is ${address - base} bytes in, ${c[i]} in C")
+    }
+}
+
+// A triangle of no area is no mesh, and Box3D says so by building none.
+#alloc fn test_a_mesh_of_one_degenerate_triangle_builds_none() {
+    let points          = [vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), vecmath::Vec3(2.0, 0.0, 0.0)]
+    let indices: [3]i32 = [0, 1, 2]
+    let def             = MeshDef(
+        vertices           = &points[0],
+        stride             = 0,
+        indices            = &indices[0],
+        material_indices   = none,
+        weld_tolerance     = 0.0,
+        vertex_count       = 3,
+        triangle_count     = 1,
+        weld_vertices      = false,
+        use_median_split   = false,
+        identify_edges     = false,
+        clock_wise_winding = false,
+    )
+    assert((#alloc #unsafe create_mesh(&def, none, 0)) == none)
 }

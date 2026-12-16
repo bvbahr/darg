@@ -1,6 +1,7 @@
 import "content/world_settings"
 import "sim/course_build"
 import "sim/course_fixture"
+import "sim/mesh_slabs"
 
 let SEAM_WITHIN = 0.003
 
@@ -43,7 +44,7 @@ fn the_seam(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -
     let mut allocator = mut arena.allocator()
     let mut world     = #alloc world_of(&mut allocator, [course_fixture::slab(&mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 20.0)])
     let middle = Seam(off = 0, onto = 0, axis = 1, at = 0.0, across = 0.0, direction = 1.0, top = 0.0, approach = 20.0)
-    let rolled = #alloc roll(&mut world, middle, 0.0, &mut allocator)
+    let rolled = #alloc roll(&mut world, middle, Wheel.Ball, 0.0, &mut allocator)
     assert(rolled.displacement <= SEAM_WITHIN)
     course_world::destroy(world)
 }
@@ -57,7 +58,7 @@ fn the_seam(world: *course_world::CourseWorld, allocator: *mut mem::Allocator) -
         course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -10.0, 6.0, 10.0),
         course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 10.0, 6.0, 10.0),
     ])
-    let rolled = #alloc roll(&mut world, the_seam(&world, &mut allocator), 0.0, &mut allocator)
+    let rolled = #alloc roll(&mut world, the_seam(&world, &mut allocator), Wheel.Ball, 0.0, &mut allocator)
     println("two butted boxes: the wheel strays ${rolled.displacement * 1000.0} mm")
     assert(rolled.displacement > (10.0 * SEAM_WITHIN))
     course_world::destroy(world)
@@ -74,6 +75,100 @@ let SPECULATIVE = 0.02
 // The seam of the fixture's two slabs, 24 m each, butted at z 0.
 fn Seam.fixture_crossing() -> Seam {
     return Seam(off = 0, onto = 1, axis = 1, at = 0.0, across = 0.0, direction = 1.0, top = 0.0, approach = 24.0)
+}
+
+// How the near slab of a mesh meets the far one: both 12 m wide with their corners at the same two places; or the near
+// slab 24 m wide against a far one 6 m wide, as a runup meets a lane, with the near slab's edge a single long edge the
+// far slab's corners are not on; or the same with the near slab cut where the far one's corners are, so that the
+// triangles share vertices along the seam.
+enum Outline { Matched, Tee, TeeConformed }
+
+// What a sweep rolls a wheel over: two slabs of the fixture course, or a mesh of two quads in a world whose course is
+// only two slabs to start on, away from the mesh.
+struct Rig {
+    elements:  [2]Str,
+    start_x:   f32,
+    meshed:    bool,
+    outline:   Outline,
+    surfaces:  [2]u8,   // of the mesh's near and far slabs
+    frictions: [2]f32,
+    options:   mesh_slabs::Options,
+    wheel:     Wheel,
+}
+
+// The ground under the fixture's seam as two slabs of the course, 24 m each.
+fn Rig.slabs(near: Str, far: Str, wheel: Wheel) -> Rig {
+    return Rig(elements = [near, far], start_x = 0.0, meshed = false, outline = Outline.Matched, surfaces = [0, 0], frictions = [1.0, 1.0], options = mesh_slabs::SEAMLESS, wheel = wheel)
+}
+
+// The same ground as one mesh of two quads, of surfaces with `frictions`.
+fn Rig.mesh(allocator: *mut mem::Allocator, outline: Outline, surfaces: [2]u8, frictions: [2]f32, options: mesh_slabs::Options, wheel: Wheel) -> Rig {
+    let aside = course_fixture::slab(mut allocator, "aside", "asphalt", 50.0, 0.0, 6.0, 24.0)
+    let other = course_fixture::slab(mut allocator, "other", "asphalt", 80.0, 0.0, 6.0, 24.0)
+    return Rig(elements = [aside, other], start_x = 50.0, meshed = true, outline = outline, surfaces = surfaces, frictions = frictions, options = options, wheel = wheel)
+}
+
+// Both slabs as one box, and a slab beside it: a rig with no seam at all, at the same crossing.
+fn Rig.one_shape(allocator: *mut mem::Allocator, wheel: Wheel) -> Rig {
+    let one   = course_fixture::slab(mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 24.0)
+    let aside = course_fixture::slab(mut allocator, "aside", "asphalt", 50.0, 0.0, 6.0, 24.0)
+    return Rig.slabs(one, aside, wheel)
+}
+
+// A world built for a rig, and the mesh it holds, which is freed after the world is.
+struct Built {
+    world: course_world::CourseWorld,
+    mesh:  ?*box3d::MeshData,
+}
+
+#alloc fn built_for(rig: Rig, allocator: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int) -> Built {
+    let start  = course_fixture::start(mut allocator, "mark", rig.start_x, 0.0, -5.0, 0.0)
+    let course = course_fixture::course_of(mut allocator, rig.elements, [start])
+    let mut world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+        panic("${err}")
+    }
+    if not rig.meshed {
+        return Built(world = world, mesh = none)
+    }
+    let quads = quads_of(rig)
+    return Built(world = world, mesh = some(#alloc mesh_slabs::add(&mut world, quads.slice(0, quad_count(rig.outline)), rig.frictions, rig.options)))
+}
+
+fn quad_count(outline: Outline) -> int {
+    if outline == {
+        Outline.Matched      => return 2
+        Outline.Tee          => return 2
+        Outline.TeeConformed => return 4
+    }
+}
+
+fn quads_of(rig: Rig) -> [4]mesh_slabs::Quad {
+    let near     = rig.surfaces[0]
+    let far      = rig.surfaces[1]
+    let unfilled = mesh_slabs::Quad(min = [0.0, 0.0], max = [0.0, 0.0], surface = 0)
+    if rig.outline == {
+        Outline.Matched => return [
+            mesh_slabs::Quad(min = [-6.0, -24.0], max = [6.0, 0.0], surface = near),
+            mesh_slabs::Quad(min = [-6.0, 0.0], max = [6.0, 24.0], surface = far), unfilled, unfilled,
+        ]
+        Outline.Tee => return [
+            mesh_slabs::Quad(min = [-12.0, -24.0], max = [12.0, 0.0], surface = near),
+            mesh_slabs::Quad(min = [-3.0, 0.0], max = [3.0, 24.0], surface = far), unfilled, unfilled,
+        ]
+        Outline.TeeConformed => return [
+            mesh_slabs::Quad(min = [-12.0, -24.0], max = [-3.0, 0.0], surface = near),
+            mesh_slabs::Quad(min = [-3.0, -24.0], max = [3.0, 0.0], surface = near),
+            mesh_slabs::Quad(min = [3.0, -24.0], max = [12.0, 0.0], surface = near),
+            mesh_slabs::Quad(min = [-3.0, 0.0], max = [3.0, 24.0], surface = far),
+        ]
+    }
+}
+
+fn release(built: Built) {
+    course_world::destroy(built.world)
+    if let mesh = built.mesh {
+        #unsafe box3d::destroy_mesh(mesh)
+    }
 }
 
 // What a sweep of the phases found: the worst stray, at which phase, and the line of the worst phase's samples.
@@ -99,18 +194,15 @@ fn leaps(samples: Array[Sample], height: f32) -> bool {
     return false
 }
 
-// Rolls the wheel across the seam of `elements` at each phase of one step, in a world of `settings` stepped at `step_hz`.
-#alloc fn Swept.over_phases(allocator: *mut mem::Allocator, label: Str, near: Str, far: Str, settings: world_settings::WorldSettings, step_hz: int, print_all: bool) -> Swept {
+// Rolls the rig's wheel across its seam at each phase of one step, in a world of `settings` stepped at `step_hz`.
+#alloc fn Swept.over_phases(allocator: *mut mem::Allocator, label: Str, rig: Rig, settings: world_settings::WorldSettings, step_hz: int, print_all: bool) -> Swept {
     let step = 14.0 / f32(step_hz)
     let mut swept = Swept(worst = 0.0, phase = 0.0, worst_log = "", strayed_at = 0, leaps = 0, leap_worst = 0.0)
     for k in 0..PHASES {
-        let phase  = step * (f32(k) / f32(PHASES))
-        let course = course_fixture::course_of(mut allocator, [near, far], [start_in_the_middle(mut allocator)])
-        let mut world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
-            panic("${err}")
-        }
-        let rolled = #alloc roll(&mut world, Seam.fixture_crossing(), phase, mut allocator)
-        course_world::destroy(world)
+        let phase = step * (f32(k) / f32(PHASES))
+        let mut built = #alloc built_for(rig, mut allocator, settings, step_hz)
+        let rolled = #alloc roll(&mut built.world, Seam.fixture_crossing(), rig.wheel, phase, mut allocator)
+        release(built)
         let mut log = ""
         for sample in rolled.samples {
             set log = fmt(mut allocator, "${log} [d ${sample.distance * 1000.0} mm, y ${(sample.height - rolled.baseline) * 1000.0} mm, vy ${sample.climb} m/s]")
@@ -135,12 +227,20 @@ fn leaps(samples: Array[Sample], height: f32) -> bool {
     return swept
 }
 
+fn near_slab(allocator: *mut mem::Allocator) -> Str {
+    return course_fixture::slab(mut allocator, "near", "asphalt", 0.0, -12.0, 6.0, 12.0)
+}
+
+fn far_slab(allocator: *mut mem::Allocator) -> Str {
+    return course_fixture::slab(mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0)
+}
+
 #alloc fn test_the_phase_sweep_of_two_butted_boxes() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let settings = course_fixture::settings(&mut allocator)
-    let near     = course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -12.0, 6.0, 12.0)
-    let swept    = #alloc Swept.over_phases(&mut allocator, "as built", near, course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0), settings, 60, print_all = true)
+    let rig      = Rig.slabs(near_slab(&mut allocator), far_slab(&mut allocator), Wheel.Ball)
+    let swept    = #alloc Swept.over_phases(&mut allocator, "as built", rig, settings, 60, print_all = true)
     assert(swept.worst > (10.0 * SEAM_WITHIN))
 }
 
@@ -148,32 +248,142 @@ fn leaps(samples: Array[Sample], height: f32) -> bool {
     let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let settings = course_fixture::settings(&mut allocator)
-    let near     = course_fixture::slab(&mut allocator, "near", "asphalt", 0.0, -12.0, 6.0, 12.0)
-    let far      = course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0)
+    let near     = near_slab(&mut allocator)
+    let far      = far_slab(&mut allocator)
+    let plain    = Rig.slabs(near, far, Wheel.Ball)
     for sub_steps in [1, 8, 16, 32] {
         let mut more = settings
         set more.sub_steps = sub_steps
-        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "sub_steps ${sub_steps}"), near, far, more, 60, print_all = false)
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "sub_steps ${sub_steps}"), plain, more, 60, print_all = false)
     }
     for step_hz in [120, 240, 480] {
-        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "step ${step_hz} Hz"), near, far, settings, step_hz, print_all = false)
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "step ${step_hz} Hz"), plain, settings, step_hz, print_all = false)
     }
     let lowers: [5]f32 = [0.001, 0.003, 0.006, 0.01, 0.02]
     for lower in lowers {
-        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab ${lower * 1000.0} mm lower"), near, course_fixture::slab_at(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0, -lower), settings, 60, print_all = false)
+        let lowered = Rig.slabs(near, course_fixture::slab_at(&mut allocator, "far", "asphalt", 0.0, 12.0, 6.0, 12.0, -lower), Wheel.Ball)
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab ${lower * 1000.0} mm lower"), lowered, settings, 60, print_all = false)
     }
     let overlaps: [3]f32 = [0.5, 2.0, 6.0]
     for overlap in overlaps {
-        let overlapped = course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0 - (overlap / 2.0), 6.0, 12.0 + (overlap / 2.0))
-        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "slabs overlapped ${overlap} m"), near, overlapped, settings, 60, print_all = false)
+        let overlapped = Rig.slabs(near, course_fixture::slab(&mut allocator, "far", "asphalt", 0.0, 12.0 - (overlap / 2.0), 6.0, 12.0 + (overlap / 2.0)), Wheel.Ball)
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "slabs overlapped ${overlap} m"), overlapped, settings, 60, print_all = false)
     }
     let bevels: [4]f32 = [0.005, 0.02, 0.05, 0.1]
     for bevel in bevels {
-        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab bevelled ${bevel * 1000.0} mm"), near, course_fixture::bevelled(&mut allocator, "far", "asphalt", 0.0, 24.0, 6.0, bevel), settings, 60, print_all = false)
+        let cut = Rig.slabs(near, course_fixture::bevelled(&mut allocator, "far", "asphalt", 0.0, 24.0, 6.0, bevel), Wheel.Ball)
+        let _ = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "next slab bevelled ${bevel * 1000.0} mm"), cut, settings, 60, print_all = false)
     }
     // the remedy that works where it can be had: the slabs are one shape
-    let one    = course_fixture::slab(&mut allocator, "one", "asphalt", 0.0, 0.0, 6.0, 24.0)
-    let aside  = course_fixture::slab(&mut allocator, "aside", "asphalt", 50.0, 0.0, 6.0, 24.0)
-    let merged = #alloc Swept.over_phases(&mut allocator, "one shape instead of two", one, aside, settings, 60, print_all = false)
+    let merged = #alloc Swept.over_phases(&mut allocator, "one shape instead of two", Rig.one_shape(&mut allocator, Wheel.Ball), settings, 60, print_all = false)
     assert(merged.worst <= SEAM_WITHIN)
+}
+
+// ---- the mesh ------------------------------------------------------------------------------------------------------
+
+let ASPHALT_ONLY: [2]f32 = [1.0, 1.0]
+
+// The three ways a mesh is built from its corners: with the shared ones welded and the shared edges found, welded only,
+// and neither, so that the two slabs' triangles have no vertex or edge in common as far as Box3D knows; and the first
+// with speculative contacts for the mesh.
+struct MeshBuild {
+    label:   Str,
+    options: mesh_slabs::Options,
+}
+
+let MESH_BUILDS = [
+    MeshBuild(label = "welded, edges found", options = mesh_slabs::SEAMLESS),
+    MeshBuild(label = "welded", options = mesh_slabs::Options(weld_vertices = true, identify_edges = false, speculative_contact = false)),
+    MeshBuild(label = "loose", options = mesh_slabs::Options(weld_vertices = false, identify_edges = false, speculative_contact = false)),
+    MeshBuild(label = "welded, edges found, speculative", options = mesh_slabs::Options(weld_vertices = true, identify_edges = true, speculative_contact = true)),
+]
+
+// The worst stray of one wheel at one step rate over each way of making the ground.
+struct Compared {
+    meshed: f32,   // the mesh, welded and its edges found
+    loose:  f32,   // the mesh, its corners not welded
+    boxes:  f32,   // two boxes
+    one:    f32,   // one box, with no seam
+}
+
+// Rolls the wheel over the mesh in each way of building it, over two boxes, and over one box.
+#alloc fn Compared.of_grounds(allocator: *mut mem::Allocator, label: Str, wheel: Wheel, step_hz: int) -> Compared {
+    let settings = course_fixture::settings(mut allocator)
+    let mut meshed: f32 = 0.0
+    let mut loose: f32  = 0.0
+    for build in MESH_BUILDS {
+        let rig   = Rig.mesh(mut allocator, Outline.Matched, [0, 0], ASPHALT_ONLY, build.options, wheel)
+        let swept = #alloc Swept.over_phases(mut allocator, fmt(mut allocator, "${label}, mesh ${build.label}"), rig, settings, step_hz, print_all = false)
+        if build.label == "welded, edges found" {
+            set meshed = swept.worst
+        }
+        if build.label == "loose" {
+            set loose = swept.worst
+        }
+    }
+    let boxes = Rig.slabs(near_slab(mut allocator), far_slab(mut allocator), wheel)
+    let apart = #alloc Swept.over_phases(mut allocator, fmt(mut allocator, "${label}, two boxes"), boxes, settings, step_hz, print_all = false)
+    let one   = #alloc Swept.over_phases(mut allocator, fmt(mut allocator, "${label}, one box"), Rig.one_shape(mut allocator, wheel), settings, step_hz, print_all = false)
+    return Compared(meshed = meshed, loose = loose, boxes = apart.worst, one = one.worst)
+}
+
+// The spike's answer for the ball: a mesh whose triangles share their corners across the seam carries it as one box
+// does; the same mesh with the corners not welded is the two boxes again.
+#alloc fn test_the_phase_sweep_of_a_ball_over_a_mesh_of_two_slabs() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let found = #alloc Compared.of_grounds(&mut allocator, "ball 60 Hz", Wheel.Ball, 60)
+    assert(found.meshed <= SEAM_WITHIN)
+    assert(found.one <= SEAM_WITHIN)
+    assert(found.loose > (10.0 * SEAM_WITHIN))
+    assert(found.boxes > (10.0 * SEAM_WITHIN))
+}
+
+// A drum of 32 facets, the most Box3D's own cylinder has, rolls with a stray of its own at 14 m/s even over one box:
+// a facet comes every 4 ms, several to a step. What its seam adds is judged against that.
+#alloc fn test_the_phase_sweep_of_a_drum_over_a_mesh_of_two_slabs_at_60_hz() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let found = #alloc Compared.of_grounds(&mut allocator, "drum 60 Hz", Wheel.Drum, 60)
+    assert(found.one > (10.0 * SEAM_WITHIN))
+}
+
+#alloc fn test_the_phase_sweep_of_a_drum_over_a_mesh_of_two_slabs_at_240_hz() {
+    let mut arena     = #alloc mem::Arena.create(3072 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let found = #alloc Compared.of_grounds(&mut allocator, "drum 240 Hz", Wheel.Drum, 240)
+    assert(found.one > SEAM_WITHIN)
+}
+
+// What a triangle's own surface does: a slider put on each half of a mesh of two surfaces slides as far as the
+// friction rule says of that half's factor, v^2 / (2 f g).
+#alloc fn test_each_half_of_a_mesh_grips_by_its_own_surface() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let settings          = course_fixture::settings(&mut allocator)
+    let rig = Rig.mesh(&mut allocator, Outline.Matched, [0, 1], [1.0, 0.5], mesh_slabs::SEAMLESS, Wheel.Ball)
+    let speed: f32        = 8.0
+    let halves: [2][2]f32 = [[-14.0, 1.0], [2.0, 0.5]]
+    for half in halves {
+        let mut built = #alloc built_for(rig, &mut allocator, settings, 60)
+        let slid   = #alloc slide_over(&mut built.world, 0.0, 0.0, half[0], speed)
+        let wanted = (speed * speed) / (2.0 * half[1] * 9.81)
+        println("slider on the mesh half of friction ${half[1]} from z ${half[0]}: slid ${slid} m, the rule says ${wanted} m")
+        assert(abs(slid - wanted) < (0.03 * wanted))
+        release(built)
+    }
+}
+
+// A mesh of slabs of unlike widths, as the course's runups meet its lanes: whether the triangles on the two sides of the
+// seam share vertices decides what Box3D knows of the edge between them.
+#alloc fn test_the_phase_sweep_of_a_ball_over_a_mesh_of_unlike_widths() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let settings = course_fixture::settings(&mut allocator)
+    for outline in [Outline.Tee, Outline.TeeConformed] {
+        let label = if outline == Outline.Tee then "uncut" else "cut at the far slab's corners"
+        let rig   = Rig.mesh(&mut allocator, outline, [0, 0], ASPHALT_ONLY, mesh_slabs::SEAMLESS, Wheel.Ball)
+        let swept = #alloc Swept.over_phases(&mut allocator, fmt(&mut allocator, "ball 60 Hz, mesh of unlike widths, ${label}"), rig, settings, 60, print_all = false)
+        assert((swept.worst <= SEAM_WITHIN) == (outline == Outline.TeeConformed))
+    }
 }
