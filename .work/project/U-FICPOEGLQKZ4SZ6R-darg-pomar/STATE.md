@@ -67,3 +67,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 drive: W0-W4 (#27) and capsule (#30) merged and closed; S3 mesh and S4 design back in fixes; S4 owner sheet out
 - 2026-12-16 drive: S4 design merged (3f22c02), held on the owner's sheet; per-sub-step impulse (#32) narrowed after review; W8-W12 started; S3 mesh in re-review 5
 - 2026-12-16 drive: S3 mesh merged (13ed076), task closed; S3 agreed S4's tuning-integration owns the surface source; S3 finalize started; #32 and #33 back with coders after astra
+- 2026-12-16 drive: S3 delivered and closed (#34, 5d2e947); per-wheel load ready after astra round 5, finalizing; W8-W12 in re-review fixes; settle-step measuring the shipped box-hull crossings
