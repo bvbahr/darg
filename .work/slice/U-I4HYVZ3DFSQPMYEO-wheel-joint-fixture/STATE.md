@@ -24,7 +24,7 @@ Box3D wheel joint axes differ from the Goose comment (see DESIGN.md source 1). B
 
 
 ## Next
-DESIGN.md is written; a coder implements it after S1 merges, W0 first.
+Code waits for S1's merge; then a Sonnet coder builds W0 first (the axis probe).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -50,3 +50,4 @@ DESIGN.md is written; a coder implements it after S1 merges, W0 first.
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 DESIGN.md written: box car, scenarios W0 to W12, values from skelly's 4x4
+- 2026-12-16 Lead on the design's open calls: driving values follow the owner's rule that skelly is the source (steering lock from skelly's vehicles.json, not skelly-assets' comment; ride and tyre stand-ins stay until S2's rework finds skelly's figures); gravity 9.81 m/s² for the real weight; the box car's spec is deleted after S4 and its tests rerun against the 4x4's spec.
