@@ -11,4 +11,4 @@ The automatic gearbox picks its gear from the driven wheels' spin every step, so
 - The gear holds while no driven wheel is grounded
 
 ## Notes
-car::best_gear, car::shaft_speed.
+Seen on the Goose line (car::best_gear, car::shaft_speed on main); the C3 line's port of the drive (D-FPHPJDPBSYO2GXX2) inherits the same behaviour unless it holds the gear.
