@@ -18,6 +18,10 @@
       "sources": [ "src/render_check/**", "src/gl/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
+    "sources-tests": {
+      "type": "test",
+      "sources": [ "src/sources/**", "src/sources_tests/**" ]
+    },
     "tests": {
       "type": "test",
       "sources": [ "src/tests/*", "src/physics/**", "src/app/files.c3" ],

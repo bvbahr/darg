@@ -72,6 +72,10 @@ jobs:
       - name: Headless tests
         run: env -u DISPLAY mise run test
 
+      # Fetches and verifies the pinned vehicle sources, then assembles the classic 4x4 from them against skelly's golden.
+      - name: Vehicle-source tests
+        run: env -u DISPLAY mise run test-sources
+
       # Links against libSDL3 3.2.10, so a call to a function it lacks fails here too.
       - name: Build the windowed program
         run: mise run build
