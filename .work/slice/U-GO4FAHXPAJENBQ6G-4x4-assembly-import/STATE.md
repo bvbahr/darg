@@ -69,6 +69,7 @@ Orbit PR (branch pomar-s2-orbit), `tools/pomar test src` 532 passed in debug and
 - Frames from six orbit angles and the capture run are on the shelf at /opt/coding/share/darg/pomar-s2-orbit/ (contact.png first): the 4x4 sits in the middle of every frame, from the front three-quarter opening round to the rear and down to nearly straight above; glass shows the cab, the mirrored far-side wheels are solid, and the top-left corner of the opening is sky.
 - Criterion 5: #23 merged (2836f6f) after two astra rounds. The orbit view draws the 4x4; CI's headless step reads back the orbit frame (centre ≠ clear, corner = clear, centre differs from the same frame with nothing showcased), each shown to fail on a blank, black or vehicle-less frame. CI: https://github.com/bvbahr/darg/actions/runs/49762664635
 - #22 merged (cdbc0a3) after astra reviews 1 to 6 (6: ready) and its two Lows fixed; CI green
+- #26 merged (74a4471): the tar reader reads the verified pack (3649 files), the temporary unpack is gone, and the golden is a committed fixture its generator writes (criteria 1 and 3)
 
 ## Harvest
 - [ ] learning: pomar toolchain: std/bin (byte-buffer numbers, pure) joins the reviewed list; the file-per-test filter is `tools/pomar test src --run <name>`; names are package-wide, so a constant in one file collides with the same name in another of the folder

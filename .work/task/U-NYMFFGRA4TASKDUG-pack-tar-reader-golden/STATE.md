@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-GO4FAHXPAJENBQ6G
 owner:
   - agent (Sonnet coder)
@@ -36,6 +36,7 @@ Waiting on the astra review of the draft PR into pomar; then merge.
 - Loader: assets/cache.pmr inflates the verified archive through std gzip into the reader; tools/unpack-vehicle-pack and its CI step are gone.
 - Golden: tools/skelly-golden/classic_4x4.test.ts ran at skelly 2fef84e1 with skelly-assets v0.19.0 and wrote figures identical to the Goose fixture's; it writes the fixture itself, provenance and its own digest included, so a pin bump regenerates it with no hand step; the fixture is beside it, annotated CC-BY-NC-SA-4.0 for Bjorn Roberg; tools/reuse --include-submodules lint passes.
 - tools/pomar test src: 583 passed, 0 failed, with DARG_REQUIRE_VEHICLE_SOURCES=1; tools/check and tools/test-check-imports pass.
+- #26 merged (74a4471) after astra review 1 (three Medium, three Low, fixed) and re-review 2 (ready, one Low fixed); CI green
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -44,9 +45,10 @@ Waiting on the astra review of the draft PR into pomar; then merge.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: std has no SHA-256, so a test's digest of an entry is a CRC-32 and its length; a std digest would let the tests match the fetch step's.
+- [x] learning: std has no SHA-256, so a test's digest of an entry is a CRC-32 and its length; a std digest would let the tests match the fetch step's. → L-CX5FZW2CLUG6IQUQ
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 reader, loader and golden done; draft PR opened
+- 2026-12-16 phase execute → finalize
