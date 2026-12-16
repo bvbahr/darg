@@ -270,17 +270,33 @@ pub struct BoxHull {
 pub let CYLINDER_MIN_SIDES: i32 = 3
 pub let CYLINDER_MAX_SIDES: i32 = 32
 
+// The largest height, radius and |y offset| `create_cylinder` takes, in metres. A wheel is under a metre, a car's whole
+// body a few; a kilometre is a margin of three orders over either. The bound is Box3D's f32 inertia, which goes with
+// the fifth power of a size: at 1000 m a hull's inertia per unit density is about 1e15, and the density it is scaled by
+// would have to pass 1e23 to overflow f32's 3.4e38, where a size of 1e8 overflows it on its own.
+pub let CYLINDER_MAX_SIZE: f32 = 1000.0
+
 // A cylinder about the y axis, `height` tall from `y_offset`, with `sides` facets: a hull Box3D allocates, which
 // `destroy_hull` frees once the shapes made from it exist (Box3D copies the hull into each shape). None for a height
-// or radius that is not positive and finite, an offset that is not finite, or sides outside 3 to 32, where Box3D would
-// assert in a debug build and carry on with a broken hull in a release build.
+// or radius outside (0, CYLINDER_MAX_SIZE], an offset beyond CYLINDER_MAX_SIZE either way (NaN and infinity are
+// outside every range), or sides outside 3 to 32: Box3D would assert in a debug build and carry on with a broken hull
+// in a release build, whose hull validity check always passes. The hull it returns has its mass properties checked
+// finite, and is freed here when they are not.
 #alloc pub fn create_cylinder(height: f32, radius: f32, y_offset: f32, sides: i32) -> ?*HullData {
-    let sized = (height > 0.0) and (radius > 0.0) and math32::is_finite(height) and math32::is_finite(radius)
-    let sided = (sides >= CYLINDER_MIN_SIDES) and (sides <= CYLINDER_MAX_SIDES)
-    if not (sized and sided and math32::is_finite(y_offset)) {
+    let sized  = (height > 0.0) and (height <= CYLINDER_MAX_SIZE) and (radius > 0.0) and (radius <= CYLINDER_MAX_SIZE)
+    let placed = (y_offset >= -CYLINDER_MAX_SIZE) and (y_offset <= CYLINDER_MAX_SIZE)
+    let sided  = (sides >= CYLINDER_MIN_SIDES) and (sides <= CYLINDER_MAX_SIDES)
+    if not (sized and placed and sided) {
         return none
     }
-    return #alloc #unsafe raw_create_cylinder(height, radius, y_offset, sides)
+    let hull    = (#alloc #unsafe raw_create_cylinder(height, radius, y_offset, sides)) orelse return none
+    let inertia = hull.central_inertia
+    let finite  = math32::is_finite(hull.volume) and math32::is_finite(hull.surface_area) and math32::is_finite(hull.inner_radius) and math32::is_finite(inertia.cx.x) and math32::is_finite(inertia.cy.y) and math32::is_finite(inertia.cz.z)
+    if not finite {
+        #unsafe destroy_hull(hull)
+        return none
+    }
+    return hull
 }
 #link("b3CreateHullShape")   pub #alloc extern fn create_hull_shape  (body: BodyId, def: *ShapeDef, hull: *HullData) -> ShapeId
 #link("b3CreateSphereShape") pub #alloc extern fn create_sphere_shape(body: BodyId, def: *ShapeDef, sphere: *Sphere) -> ShapeId

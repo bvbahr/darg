@@ -100,6 +100,16 @@ fn same_frame(a: Transform, b: Transform) -> bool {
         assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
         assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
     }
+    // Sizes that are finite and still overflow Box3D's f32 inertia, and the edge of the supported range.
+    for size in [f32(1.0e8), f32(1.0e19), CYLINDER_MAX_SIZE * 1.01] {
+        assert((#alloc create_cylinder(size, 1.0, 0.0, 8)) == none, "a cylinder of height ${size} was made")
+        assert((#alloc create_cylinder(1.0, size, 0.0, 8)) == none, "a cylinder of radius ${size} was made")
+        assert((#alloc create_cylinder(1.0, 1.0, size, 8)) == none, "a cylinder offset by ${size} was made")
+        assert((#alloc create_cylinder(1.0, 1.0, -size, 8)) == none, "a cylinder offset by -${size} was made")
+    }
+    let largest = (#alloc create_cylinder(CYLINDER_MAX_SIZE, CYLINDER_MAX_SIZE, -CYLINDER_MAX_SIZE, CYLINDER_MAX_SIDES)) orelse panic("the largest supported cylinder was refused")
+    assert(math32::is_finite(largest.volume) and math32::is_finite(largest.central_inertia.cx.x) and (largest.central_inertia.cx.x > 0.0), "the largest cylinder's mass properties are ${largest.volume} and ${largest.central_inertia.cx.x}")
+    #unsafe destroy_hull(largest)
     for offset in [math32::NAN, math32::INF, math32::NEG_INF] {
         assert((#alloc create_cylinder(1.0, 1.0, offset, 8)) == none, "a cylinder offset by ${offset} was made")
     }

@@ -48,6 +48,7 @@ PR open; merge origin/pomar once W's first PR (#11) lands, then rerun the tests
 - merged origin/pomar (W's #11): layout proof now in physics/binding_test.pmr; the seam's externs join toolchain/sim-physics.txt after reading their sources (no device, clock or file in hull.c, wheel_joint.c, revolute_joint.c, body/joint setters)
 - review fixes: create_cylinder is a checked wrapper over a private b3CreateCylinder (boundaries and refusals tested; sim-physics.txt unchanged, still lists the one extern and tools/check passes); torque asserted nonzero and bounded early; friction callback sees distinct frictions and high-bit 64-bit ids; a spin alone wakes a sleeping body. physics/box3d.sh test: 22 passed
 - create_cylinder also refuses a non-finite height, radius or offset (NaN, infinity tested); test-hooks passes
+- create_cylinder bounds height, radius and |y offset| to CYLINDER_MAX_SIZE (1000 m, justified in the doc comment), checks the hull's mass properties finite and frees it if not; extreme-size regression test
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
