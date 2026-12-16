@@ -7,6 +7,7 @@
 namespace rest_tests;
 
 import car;
+import frame;
 import math;
 import physics;
 import rig;
@@ -39,6 +40,9 @@ fn stands_on_its_springs(r: rig::Rig) {
     let trace = scenario::run_held(s, car::COASTING, 5.0);
     let last = trace[trace.len - 1];
     harness::within("W1.1 chassis height drift", abs(last.at.p.y - r.standing_height), 0.0, 0.005);
+    // The showroom stands the vehicle level at the standing height: the pose it settles to on its springs.
+    let up = physics::rotate(last.at.q, frame::UP);
+    harness::within("W1.1 settled lean from the showroom's level pose, degrees", degrees(asin(min(length(float2 { up.x, up.z }), 1.0))), 0.0, 0.02);
     var load:              f32 = 0.0;
     var front:             f32 = 0.0;
     var worst_separation:  f32 = 0.0;

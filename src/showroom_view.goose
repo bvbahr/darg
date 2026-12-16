@@ -38,6 +38,8 @@ fn create(sr: Showroom&, l: look::Look, st: stage::Stage, a: assembly::Assembly&
     sr.items.push(render::Item { mesh: sr.ground, model: render::moved(-frame::UP * st.ground_half_extents.y),
                                  color: render::opaque(st.ground_color), see_through: false, gridded: true });
 
+    // Each spring is sized so that its hub sits at its site under its share of the weight, so the pose the
+    // vehicle settles to on its springs is the assembled one, level, at the standing height (W1.1).
     let lift = frame::UP * vehicle::standing_height(v);
     for f in a.fittings {
         let model = a.models[f.model];
