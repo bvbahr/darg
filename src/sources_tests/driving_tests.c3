@@ -12,7 +12,7 @@ import darg::sim::vehicle;
 import darg::sim::vehicle_tuning;
 import darg::sources::cache;
 import darg::sources::pins;
-import darg::sources::vehicle;
+import darg::sources::vehicle_source;
 import darg::sources_tests::support;
 import std::collections::list;
 import std::math;
@@ -65,11 +65,11 @@ fn void the_classic_4x4_drives_as_skelly_reads_it() @test
 		support::open(&pins, &sources);
 		defer sources.free();
 		content::Refusal refusal;
-		sources::vehicle::Loaded loaded;
-		assert(sources::vehicle::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
+		vehicle_source::Loaded loaded;
+		assert(vehicle_source::load(mem, &sources, support::VEHICLE, &loaded, &refusal), "the classic 4x4 is refused: %s", refusal.message());
 		defer loaded.free(mem);
 		assembly::Documents documents;
-		assert(sources::vehicle::gather(&sources, support::VEHICLE, &documents, &refusal), "%s", refusal.message());
+		assert(vehicle_source::gather(&sources, support::VEHICLE, &documents, &refusal), "%s", refusal.message());
 		assembly::Assembly* car = &loaded.assembly;
 		vehicle::Vehicle driving;
 		assert(vehicle::read(mem, car, documents.vehicles, &driving, &refusal), "the classic 4x4 does not drive: %s", refusal.message());
@@ -173,6 +173,12 @@ fn void the_classic_4x4_drives_as_skelly_reads_it() @test
 			content::Node* ends = golden.array(expected, "ends");
 			content::Node* offsets = golden.array(expected, "offsets");
 			assert(id_of(car, driving.hangers[beam.hanger].fitting) == golden.reader.name(expected, "", "fittingId")!!, "beam %d hangs from %s", i, id_of(car, driving.hangers[beam.hanger].fitting));
+			// The kind is the hanger's suspension; the riders (the springs a beam carries) are not compared, as darg's chassis is one
+			// rigid body and the typed vehicle does not keep them.
+			String kind = golden.reader.name(expected, "", "kind")!!;
+			assert(driving.hangers[beam.hanger].suspension.kind == (kind == "solid"
+				? vehicle::SuspensionKind.SOLID
+				: vehicle::SuspensionKind.BOGIE) && (kind == "solid" || kind == "bogie"), "beam %d is a %s in skelly", i, kind);
 			assert(beam.ends[0] == (sz)ends.items[0].number && beam.ends[1] == (sz)ends.items[1].number && beam.along == golden.reader.integer(
 				expected,
 				"",

@@ -21,7 +21,7 @@ const double PART_MASS = 10.0;
 const float EXACT = 0.00001f;
 
 // The cart as an assembly: each fitting a 10 kg part at its place, each spinning one a wheel's box.
-fn assembly::Assembly cart_assembly(String text)
+fn assembly::Assembly cart_assembly(String text, double mass = PART_MASS)
 {
 	content::Refusal refusal;
 	content::Reader reader = { .document = "cart.json", .refusal = &refusal };
@@ -45,7 +45,7 @@ fn assembly::Assembly cart_assembly(String text)
 				.part = assembly::text_of(reader.name(fitting, "", "part")!!),
 				.at = at,
 				.spin = spin,
-				.body = { .mass = PART_MASS, .centre = at, .first = first, .count = (usz)cart.boxes.len() - first },
+				.body = { .mass = mass, .centre = at, .first = first, .count = (usz)cart.boxes.len() - first },
 			}
 		);
 	}
@@ -53,9 +53,9 @@ fn assembly::Assembly cart_assembly(String text)
 }
 
 // Reads the cart in `text` into `car`, which the caller frees on success.
-fn bool read_cart(String text, vehicle::Vehicle* car, content::Refusal* refusal)
+fn bool read_cart(String text, vehicle::Vehicle* car, content::Refusal* refusal, double mass = PART_MASS)
 {
-	assembly::Assembly cart = cart_assembly(text);
+	assembly::Assembly cart = cart_assembly(text, mass);
 	return vehicle::read(mem, &cart, text, car, refusal);
 }
 
@@ -214,4 +214,98 @@ fn void an_undrivable_part_is_refused() @test
 	String unspun = fixtures::cart_text();
 	for (usz wheel = 0; wheel < 4; wheel++) unspun = fixtures::replaced(unspun, "\"spin\": true", "\"spin\": false");
 	refuses_in(unspun, "a cart with no road wheels", "[\"wheel\"]", "[\"structure\"]", "no part is a road wheel");
+}
+
+// A lookup finds the first of two keys, so the second would be read by nothing and could say anything: a registry that gives
+// the id it is asked for, or a member it reads, twice is refused whichever of the two is the one asked for.
+fn void a_key_given_twice_is_refused_where_it_is_looked_up() @test
+{
+	refuses("a fitting whose second id is the one asked for", "{ \"id\": \"engine\", \"part\"", "{ \"id\": \"ghost\", \"id\": \"engine\", \"part\"", "fittings[].id is given 2 times");
+	refuses("an item whose second id is the one asked for", "{ \"id\": \"cart_engine\", \"vehicle\"", "{ \"id\": \"ghost\", \"id\": \"cart_engine\", \"vehicle\"", "items[].id is given 2 times");
+	refuses("a blueprint whose second id is the one asked for", "\"id\": \"cart\",", "\"id\": \"other\", \"id\": \"cart\",", "vehicleBlueprints[].id is given 2 times");
+	refuses(
+		"a fitting with two drives",
+		"\"drive\": { \"from\": \"engine\" }",
+		"\"drive\": { \"from\": \"engine\" }, \"drive\": { \"from\": \"rear_axle\" }",
+		"fittings[gearbox].drive is given 2 times"
+	);
+	refuses("a fitting with two supports", "\"supportedBy\": [\"engine\"]", "\"supportedBy\": [\"engine\"], \"supportedBy\": [\"body\"]", "fittings[gearbox].supportedBy is given 2 times");
+	refuses("a fitting of a key unknown", "\"supportedBy\": [\"engine\"]", "\"supportedBy\": [\"engine\"], \"carries\": 3", "fittings[gearbox].carries is not a known key");
+	refuses(
+		"an item with two ratings",
+		"{ \"id\": \"cart_shaft\", \"vehicle\": { \"capabilities\": [\"structure\"] }",
+		"{ \"id\": \"cart_shaft\", \"vehicle\": { \"capabilities\": [\"structure\"] }, \"vehicle\": { \"capabilities\": [\"wheel\"] }",
+		"items[cart_shaft].vehicle is given 2 times"
+	);
+}
+
+// Skelly's support cycle is spelled out in the refusal, which has a message of a fixed length: a cycle of long ids is cut
+// short, and the fitting and key it names stay whole.
+fn void a_long_support_cycle_is_refused_by_name() @test
+{
+	@pool()
+	{
+		usz count = 24;
+		DString text;
+		text.tinit();
+		text.append("{ \"items\": [ { \"id\": \"cart_body\" } ], \"vehicleBlueprints\": [ { \"id\": \"cart\", \"fittings\": [");
+		for (usz i = 0; i < count; i++)
+		{
+			if (i > 0) text.append(", ");
+			text.appendf("{ \"id\": \"%s\", \"part\": \"cart_body\", \"at\": [0, 0, 0], \"supportedBy\": [\"%s\"] }", ring_id(i), ring_id((i + 1) % count));
+		}
+		text.append("] } ] }");
+		vehicle::Vehicle car;
+		content::Refusal refusal;
+		bool read = read_cart(text.str_view(), &car, &refusal);
+		if (read) car.free();
+		assert(!read, "the ring of fittings was read");
+		String message = refusal.message();
+		assert(message.contains(string::tformat("fittings[%s].supportedBy: the support runs round a cycle, %s", ring_id(0), ring_id(0))), "refused with '%s'", message);
+		assert(message.contains("..."), "the cycle's end is not marked cut in '%s'", message);
+	};
+}
+
+// 60 characters, each different from the next fitting's.
+fn String ring_id(usz i) => string::tformat("ring%d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i)[:60];
+
+// What leaves a float is refused where it is read, not published as an infinity or a zero.
+fn void a_wheel_or_a_rating_beyond_float_is_refused() @test
+{
+	refuses("a wheel placed beyond float", "\"at\": [0.6, 0.3, 1]", "\"at\": [0.6, 0.3, 1e39]", "z is out of range");
+	refuses("a wheel placed so far that its box has no width", "\"at\": [0.6, 0.3, 1]", "\"at\": [1e30, 0.3, 1]", "must each be positive in float");
+
+	@pool()
+	{
+		String text = fixtures::cart_text();
+		vehicle::Vehicle car;
+		content::Refusal refusal;
+		double[3] masses = { 1e300, 1e-50, 0.0 };
+		foreach (mass : masses)
+		{
+			bool read = read_cart(text, &car, &refusal, mass);
+			if (read) car.free();
+			assert(!read, "a wheel of mass %g was read", mass);
+			assert(refusal.message().contains(mass > 1.0 ? "mass is out of range" : "must each be positive in float"), "mass %g: refused with '%s'", mass, refusal.message());
+		}
+	};
+
+	// Two low ranges that each fit multiply out of float, or into nothing.
+	String huge = fixtures::replaced(fixtures::cart_text(), "\"capabilities\": [\"transmission\"], \"gearbox\"", "\"capabilities\": [\"transmission\"], \"lowRange\": 3e38, \"gearbox\"");
+	refuses_in(huge, "low ranges that multiply beyond float", "\"lowRange\": 2", "\"lowRange\": 3e38", "the low ranges compound out of range");
+	String tiny = fixtures::replaced(fixtures::cart_text(), "\"capabilities\": [\"transmission\"], \"gearbox\"", "\"capabilities\": [\"transmission\"], \"lowRange\": 1e-30, \"gearbox\"");
+	refuses_in(tiny, "low ranges that multiply into nothing", "\"lowRange\": 2", "\"lowRange\": 1e-30", "the low ranges compound out of range");
+
+	// A wheel on two braking parts takes the sum of what each gives it.
+	String brakes = fixtures::cart_text();
+	brakes = fixtures::replaced(brakes, "\"torqueNewtonMetres\": 1000", "\"torqueNewtonMetres\": 3.4e38");
+	brakes = fixtures::replaced(brakes, "\"torqueNewtonMetres\": 800", "\"torqueNewtonMetres\": 3.4e38");
+	brakes = fixtures::replaced(brakes, "\"at\": [-0.6, 0.3, 1], \"supportedBy\": [\"front_axle\"]", "\"at\": [-0.6, 0.3, 1], \"supportedBy\": [\"body\"]");
+	refuses_in(
+		brakes,
+		"brakes that add up beyond float",
+		"\"at\": [0.6, 0.3, 1], \"supportedBy\": [\"front_axle\"]",
+		"\"at\": [0.6, 0.3, 1], \"supportedBy\": [\"front_axle\", \"rear_axle\"]",
+		"the brakes at the wheel add up out of range"
+	);
 }

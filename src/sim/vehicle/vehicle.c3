@@ -44,6 +44,8 @@ const String[] ANTI_ROLL_KEYS = { "stiffnessNewtonsPerMetre", "dampingNewtonSimS
 const double SPLIT_TOLERANCE = 0.000001;
 // The most elements an array of a part's ratings may hold: far beyond any part, so that a count is only ever a bound on what is read.
 const usz ARRAY_MOST = 1024;
+// How much of a support cycle a refusal spells out: the refusal's message is of a fixed length.
+const usz CYCLE_SHOWN = 160;
 
 // A run of `count` elements of a list, from `first`.
 struct Span
@@ -426,7 +428,7 @@ fn Vehicle? stage(assembly::Assembly* assembly, String vehicles, content::Refusa
 	r.vehicles.unique_keys(registry, "")!;
 	r.items = r.array(registry, "", "items")!;
 	String id = assembly.vehicle.str();
-	content::Node* blueprint = r.by_id(r.array(registry, "", "vehicleBlueprints")!, "vehicleBlueprints", id, "the vehicle names")!;
+	content::Node* blueprint = assembly::by_id(&r.vehicles, r.array(registry, "", "vehicleBlueprints")!, "vehicleBlueprints", id, "the vehicle names")!;
 	r.scope = string::tformat("vehicleBlueprints[%s].", id);
 	r.vehicles.only_keys(blueprint, r.scope, assembly::BLUEPRINT_KEYS)!;
 	r.blueprint_fittings = r.array(blueprint, r.scope, "fittings")!;
@@ -444,47 +446,8 @@ fn content::Node*? Reading.array(&self, content::Node* parent, String scope, Str
 	return self.vehicles.array(parent, scope, key, 0, ARRAY_MOST);
 }
 
-// The one element of `array` whose "id" is `id`; `what` names the array and `wanted_by` the field that named the id. One
-// found twice is refused, as the assembly refuses it.
-fn content::Node*? Reading.by_id(&self, content::Node* array, String what, String id, String wanted_by)
-{
-	content::Node* found = null;
-	usz count;
-	foreach (element : array.items)
-	{
-		content::Node* held = self.vehicles.optional(element, "id");
-		if (!held || held.kind != content::Kind.TEXT || held.text != id) continue;
-		found = element;
-		count++;
-	}
-	if (count == 0) return self.vehicles.refuse("%s has no %s, which %s", what, id, wanted_by)~;
-	if (count > 1) return self.vehicles.refuse("%s[%s] is given twice", what, id)~;
-	return found;
-}
-
-fn String? Reading.text(&self, content::Node* parent, String scope, String key)
-{
-	content::Node* node = self.vehicles.member(parent, scope, key)!;
-	if (node.kind != content::Kind.TEXT) return self.vehicles.refuse("%s%s must be a string", scope, key)~;
-	return node.text;
-}
-
-// An id, as the assembly takes one: letters, digits, '_', '-' and '.', not starting with '.'.
-fn String? Reading.name(&self, content::Node* parent, String scope, String key)
-{
-	String value = self.text(parent, scope, key)!;
-	bool ok = value.len > 0 && value.len <= assembly::ID_CAPACITY && value[0] != '.';
-	foreach (c : value) ok = ok && assembly::plain(c);
-	if (!ok) return self.vehicles.refuse("%s%s must be an id of up to %d letters, digits, _, - and .", scope, key, assembly::ID_CAPACITY)~;
-	return value;
-}
-
-// An optional boolean: absent is false.
-fn bool? Reading.flag(&self, content::Node* parent, String scope, String key)
-{
-	if (!self.vehicles.has(parent, key)) return false;
-	return self.vehicles.flag(parent, scope, key);
-}
+// The lookups of ids, names, texts and flags are the assembly's (`assembly::by_id`, `name_of`, `text_of_member`, `flag_of`),
+// so that the two read the registry alike.
 
 // The number a node holds, which `scope` and `key` name in a message.
 fn float? Reading.number_of(&self, content::Node* node, String scope, String key)
@@ -509,8 +472,9 @@ fn Part? Reading.part(&self, sz i)
 {
 	assembly::Fitting* f = &self.assembly.fittings[i];
 	String id = f.id.str();
-	content::Node* fitting = self.by_id(self.blueprint_fittings, string::tformat("%sfittings", self.scope), id, "the assembly fits")!;
+	content::Node* fitting = assembly::by_id(&self.vehicles, self.blueprint_fittings, string::tformat("%sfittings", self.scope), id, "the assembly fits")!;
 	String scope = string::tformat("%sfittings[%s].", self.scope, id);
+	self.vehicles.only_keys(fitting, scope, assembly::FITTING_KEYS)!;
 	Part result = { .supports = { self.p.supports.len(), 0 }, .from = NONE, .engine = NONE, .gearbox = NONE, .split = { self.p.splits.len(), 0 } };
 
 	if (self.vehicles.has(fitting, "supportedBy"))
@@ -527,14 +491,15 @@ fn Part? Reading.part(&self, sz i)
 		content::Node* drive = self.vehicles.object(fitting, scope, "drive")!;
 		String drive_scope = string::tformat("%sdrive.", scope);
 		self.vehicles.only_keys(drive, drive_scope, DRIVE_KEYS)!;
-		String from = self.text(drive, drive_scope, "from")!;
+		String from = assembly::text_of_member(&self.vehicles, drive, drive_scope, "from")!;
 		String missing = string::tformat("%sfrom names %s, which is no other fitting", drive_scope, content::shorten(from));
 		result.from = self.index_of(from, missing)!;
 		if (result.from == i) return self.vehicles.refuse("%s", missing)~;
-		if (self.vehicles.has(drive, "output")) result.output = assembly::text_of(self.name(drive, drive_scope, "output")!);
+		if (self.vehicles.has(drive, "output")) result.output = assembly::text_of(assembly::name_of(&self.vehicles, drive, drive_scope, "output")!);
 	}
 
-	content::Node* item = self.by_id(self.items, "items", f.part.str(), string::tformat("%spart names", scope))!;
+	content::Node* item = assembly::by_id(&self.vehicles, self.items, "items", f.part.str(), string::tformat("%spart names", scope))!;
+	self.vehicles.unique_keys(item, string::tformat("items[%s].", f.part.str()))!;
 	if (!self.vehicles.has(item, "vehicle")) return result;
 	String at = string::tformat("items[%s].vehicle.", f.part.str());
 	content::Node* ratings = self.vehicles.object(item, string::tformat("items[%s].", f.part.str()), "vehicle")!;
@@ -559,7 +524,7 @@ fn Part? Reading.part(&self, sz i)
 		self.p.gearboxes.push(gearbox);
 	}
 	if (self.vehicles.has(ratings, "split")) result.split = self.split(self.vehicles.object(ratings, at, "split")!, string::tformat("%ssplit.", at))!;
-	result.coupled = self.flag(ratings, at, "coupled")!;
+	result.coupled = assembly::flag_of(&self.vehicles, ratings, at, "coupled")!;
 	if (self.vehicles.has(ratings, "lowRange")) result.low_range = self.vehicles.positive(ratings, at, "lowRange")!;
 	if (self.vehicles.has(ratings, "finalDrive")) result.final_drive = self.vehicles.positive(ratings, at, "finalDrive")!;
 	if (self.vehicles.has(ratings, "brake"))
@@ -626,7 +591,7 @@ fn Engine? Reading.engine(&self, content::Node* e, String scope)
 
 fn Gearbox? Reading.gearbox(&self, content::Node* g, String scope)
 {
-	String shift = self.text(g, scope, "shift")!;
+	String shift = assembly::text_of_member(&self.vehicles, g, scope, "shift")!;
 	Gearbox result = { .ratios = { self.p.ratios.len(), 0 } };
 	if (shift == "manual")
 	{
@@ -692,7 +657,7 @@ fn Grip? Reading.grip(&self, content::Node* tyre, String scope, String axis)
 
 fn Suspension? Reading.suspension(&self, content::Node* s, String scope)
 {
-	String kind = self.text(s, scope, "kind")!;
+	String kind = assembly::text_of_member(&self.vehicles, s, scope, "kind")!;
 	if (kind == "solid")
 	{
 		self.vehicles.only_keys(s, scope, SOLID_KEYS)!;
@@ -755,7 +720,16 @@ fn void? Reading.supports_end(&self)
 				while (path[from].fitting != on) from--;
 				for (sz k = from; k < path.len(); k++) cycle.appendf("%s -> ", self.assembly.fittings[path[k].fitting].id.str());
 				cycle.append(self.assembly.fittings[on].id.str());
-				return self.vehicles.refuse("%sfittings[%s].supportedBy: the support runs round a cycle, %s", self.scope, self.assembly.fittings[on].id.str(), cycle.str_view())~;
+				// The refusal's buffer is fixed, so a long cycle is cut after its first links; the fitting and key stay whole.
+				String around = cycle.str_view();
+				bool cut = around.len > CYCLE_SHOWN;
+				return self.vehicles.refuse(
+					"%sfittings[%s].supportedBy: the support runs round a cycle, %s%s",
+					self.scope,
+					self.assembly.fittings[on].id.str(),
+					cut ? around[:CYCLE_SHOWN] : around,
+					cut ? "..." : ""
+				)~;
 			}
 			if (!ended[on])
 			{
@@ -921,6 +895,9 @@ fn void? Reading.plan(&self)
 	pl.children.tinit();
 	self.walk(&pl, engine);
 	if (pl.gearbox == NONE || self.v.legs.len() == 0) return self.vehicles.refuse("%sfittings: the engine's drive reaches no final drive through a gearbox", self.scope)~;
+
+	// The low ranges of the parts on the way multiply, and a product of valid ratings can leave what a float holds.
+	if (!math::is_finite(pl.low_range) || !(pl.low_range > 0.0f)) return self.vehicles.refuse("%sfittings: the low ranges compound out of range, got %g", self.scope, (double)pl.low_range)~;
 
 	Engine driving = self.p.engines[self.p.parts[engine].engine];
 	self.v.engine = driving;
@@ -1121,13 +1098,28 @@ fn void? Reading.roll(&self)
 			lowest = math::min(lowest, boxes[f.body.first + b].min.x);
 			highest = math::max(highest, boxes[f.body.first + b].max.x);
 		}
+		// Narrowed to float checked, and each dimension must stay positive in float as it was in double.
+		float radius = self.vehicles.narrowed(self.assembly.rolling_radius(f), at, "radius")!;
+		float width = self.vehicles.narrowed(highest - lowest, at, "width")!;
+		float mass = self.vehicles.narrowed(f.body.mass, at, "mass")!;
+		if (!(radius > 0.0f && width > 0.0f && mass > 0.0f)) return self.vehicles.refuse(
+			"%sthe wheel's radius %g, width %g and mass %g must each be positive in float",
+			at,
+			(double)radius,
+			(double)width,
+			(double)mass
+		)~;
 		self.v.wheels.push(
 			{
 				.fitting = i,
-				.axle = { (float)f.at.x, (float)f.at.y, (float)f.at.z },
-				.radius = (float)self.assembly.rolling_radius(f),
-				.width = (float)(highest - lowest),
-				.mass = (float)f.body.mass,
+				.axle = {
+					self.vehicles.narrowed(f.at.x, at, "x")!,
+					self.vehicles.narrowed(f.at.y, at, "y")!,
+					self.vehicles.narrowed(f.at.z, at, "z")!,
+				},
+				.radius = radius,
+				.width = width,
+				.mass = mass,
 				.tyre = part.tyre,
 				.steered = steered[i],
 				.leg = first_resting(carried.array_view(), leg_roots.len(), count, i),
@@ -1154,6 +1146,14 @@ fn void? Reading.roll(&self)
 			if (!self.rests_directly(wheel.fitting, j)) continue;
 			wheel.brake.pedal += brake.pedal / (float)held;
 			wheel.brake.handbrake += brake.handbrake / (float)held;
+		}
+	}
+	// Brakes of several parts add up at a wheel, and a sum of valid ratings can leave what a float holds.
+	foreach (&wheel : self.v.wheels)
+	{
+		if (!math::is_finite(wheel.brake.pedal) || !math::is_finite(wheel.brake.handbrake))
+		{
+			return self.vehicles.refuse("%sfittings[%s]: the brakes at the wheel add up out of range", self.scope, self.assembly.fittings[wheel.fitting].id.str())~;
 		}
 	}
 }
