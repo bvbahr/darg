@@ -36,9 +36,9 @@ First PR (this one): the course content and its loader, the target path and the 
 - wiring the camera to the devices (key and axis names resolved by input/devices, the mouse look button and wheel read, the frame loop calling camera_rig::advance) waits on drawing.
 
 ## Evidence
-- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr, 59 tests; the reader's new record, list and flag functions are covered through them).
+- Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr; the reader's new record, list and flag functions are covered through them). Review fixes: a target is held to the reach limit facing along each segment at both ends and, when it turns in place, through the turn (route.pmr, refusal tests for both); a part's repeats are counted before any copy is made, refused within the reader's own budget; messages name the record by its id and a target's waypoint by its index; assembly takes exactly the root's parts.
 - The shipped course loads and has 100..400 elements, 3 targets and over 30 starts (src/loader/course_files_test.pmr).
-- Target path: position and heading error before, at, during and after each waypoint type, a collidable dwell at 90 degrees a second, a snapping non-contact heading, period and return of loop and ping-pong (src/sim/target_path_test.pmr).
+- Target path: stage boundaries are placed on whole steps (a boundary at 0.1 + 0.2 s is step 18, not 19), tested before, at and after a fractional boundary and a fractional round, and a real +179 to -179 degree turn; position and heading error before, at, during and after each waypoint type, a collidable dwell at 90 degrees a second, a snapping non-contact heading, period and return of loop and ping-pong (src/sim/target_path_test.pmr).
 - Free camera: 12 m in 1 s, fast, clamps, wheel steps, determinism, start wrap and offset, home, follow, and the home pose framing the base's eight corners inside 0.9 of the half-field at 60 degrees and 4:3 (src/camera_rig/view_test.pmr, bindings_test.pmr).
 - S1's import check refuses a camera_rig import from the simulation (tools/fixtures/check-imports/refused).
 
@@ -50,6 +50,9 @@ First PR (this one): the course content and its loader, the target path and the 
 - [ ] learning: (pomar, friction) a type with no #impl(op::eq) cannot be compared in an assert, so every command and view struct needs one before its test can say "same twice"
 - [ ] learning: (pomar, toolchain) check-imports reads src/sim and src/content only, so file reads live in src/loader and the content tests that need a file move there too
 - [ ] learning: (correctness) the DESIGN's home pose [0, 400, -250] at pitch -60 frames the base with its near corner at about 0.899 of the half-field, a margin of a tenth of a percent; any change of lens or aspect needs the framing test rerun
+- [ ] learning: (correctness) a stage boundary is a time, and adding fractions of a second does not land on the step it belongs to (0.1 + 0.2 is a hair over 0.3, 0.3 - 0.1 a hair under 0.2): decide which step a boundary is on from whole steps, where each stage and round begins, never by comparing seconds
+- [ ] learning: (correctness) a bound on a body's reach has to be checked at the pose the body will have, its heading included, and through a turn in place: a point of a turning body is furthest out where it lines up with the line from the origin, which is not at either end of the turn
+- [ ] learning: (performance) a limit on what a document may expand to has to be checked before the expansion is allocated: the loader that rejected an over-long repeat only after making every copy could be made to exhaust its arena with a document under the size limit
 - [ ] backlog: the camera's key and axis names are not resolved against SDL until input/devices is wired to them; a wrong name fails at start, not at load
 
 ## Log
@@ -61,3 +64,4 @@ First PR (this one): the course content and its loader, the target path and the 
 - 2026-12-16 target path: sim/target_path builds a stage timeline (moves and in-place turns) from waypoints and gives the pose as a closed form of the tick; a segment runs at the speed of the waypoint it leaves, as the DESIGN says
 - 2026-12-16 shipped course: eight parts and a root under content/course, generated once by a throwaway script and hand-owned after; loader/ holds the file access (documents, course_files), main reads its documents through it
 - 2026-12-16 free camera: camera_rig (command, view, bindings) and content/free_camera.json; deviations from the DESIGN: its own document, pitch limit 85 not 89, stick look rate and speed range checked at load, key `rise`/`sink` for up/down, follow cycles none then each target
+- 2026-12-16 review of the first PR (astra): findings 1, 3, 4, 7 and 8 fixed here: sim and content share one route (content/course/route.pmr: legs and turns), the target path puts its boundaries on whole steps, repeats are counted before copies, records are named by id in every message, assembly takes the root's parts and no others

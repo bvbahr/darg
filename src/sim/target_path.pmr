@@ -17,9 +17,6 @@ import "sim/pose"
 // the solver's clamp and the range where its small-angle velocity is exact.
 pub let TARGET_TURN_RATE_DEG = 90.0
 
-// A turn shorter than this, in radians, is none: the path goes on straight.
-let TURN_LEAST = 0.000000001
-
 // One stretch of a path: a move along a segment, or a turn in place at a waypoint. Angles are radians about +y
 // and times seconds, in f64, so a long path's timeline keeps its precision.
 enum Stage {
@@ -30,91 +27,80 @@ enum Stage {
 // A target's path, built once from its waypoints.
 pub struct Path {
     stages: Array[Stage],
-    period: f64,   // seconds the stages take, once round
+    ends:   Array[f64],   // the seconds into a round at which each stage ends; the last is the period
+    period: f64,          // seconds the stages take, once round
     mode:   course::Mode,
 }
+
+// How far, in steps, a time may fall short of a step and still be on it. Adding fractions of a second does not
+// land on the step a boundary belongs to (0.1 + 0.2 is a hair over 0.3 and 0.3 - 0.1 a hair under 0.2), so a
+// boundary is placed on the first step at or past it, give or take this.
+let STEP_SLACK = 0.000001
 
 // The path of a target through `waypoints`, in `mode`, which turns in place at each waypoint if `collides`.
 // A loop and a ping-pong turn at the end of a round as well, back to where it began.
 pub fn Path.build(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode, collides: bool) -> Path {
-    let legs = legs_of(mut allocator, waypoints, mode)
-    let mut stages = Array[Stage].with_cap(mut allocator, 2 * legs.len() + 1)
+    let legs  = course::legs_of(mut allocator, waypoints, mode)
+    let turns = if collides {
+        course::turns_of(mut allocator, legs, mode)
+    } else {
+        Array[course::Turn].with_cap(mut allocator, 0)
+    }
+    let mut stages = Array[Stage].with_cap(mut allocator, legs.len() + turns.len())
+    let mut ends   = Array[f64].with_cap(mut allocator, legs.len() + turns.len())
     let mut period = 0.0
+    let mut next   = 0
     for i, leg in legs {
-        if collides and i > 0 {
-            add_turn(&mut stages, mut allocator, legs[i - 1].yaw, leg)
-        }
         mut stages.push(mut allocator, Stage.Move(start = leg.start, finish = leg.finish, yaw = leg.yaw, seconds = leg.seconds))
+        set period += leg.seconds
+        mut ends.push(mut allocator, period)
+        if next < turns.len() and turns[next].after == i {
+            let turn    = turns[next]
+            let seconds = abs(turn.turn) / math::deg_to_rad(TARGET_TURN_RATE_DEG)
+            mut stages.push(mut allocator, Stage.Turn(at = turn.at, from_yaw = turn.from_yaw, turn = turn.turn, seconds = seconds))
+            set period += seconds
+            mut ends.push(mut allocator, period)
+            set next += 1
+        }
     }
-    if collides and mode != course::Mode.Once {
-        add_turn(&mut stages, mut allocator, legs[legs.len() - 1].yaw, legs[0])
-    }
-    for stage in stages {
-        set period += seconds_of(stage)
-    }
-    return Path(stages = stages, period = period, mode = mode)
+    return Path(stages = stages, ends = ends, period = period, mode = mode)
 }
 
-// The pose of the target at step `tick` of a simulation stepping `step_hz` times a second.
+// The pose of the target at step `tick` of a simulation stepping `step_hz` times a second. Which stage a step
+// falls in is decided on whole steps, where each stage and each round begins, and never by comparing seconds.
 pub fn pose_at(path: *Path, tick: int, step_hz: int) -> pose::Pose {
-    let time = f64(tick) / f64(step_hz)
-    let mut left = if path.mode == course::Mode.Once then min(time, path.period) else fmod(time, path.period)
-    for stage in path.stages {
-        if left < seconds_of(stage) {
-            return sample(stage, left / seconds_of(stage))
+    let hz     = f64(step_hz)
+    let origin = f64(if path.mode == course::Mode.Once then 0 else round_of(path, tick, hz)) * path.period
+    for i, stage in path.stages {
+        if tick < step_of(origin + path.ends[i], hz) {
+            let began = origin + (if i == 0 then 0.0 else path.ends[i - 1])
+            return sample(stage, clamp((f64(tick) / hz - began) / seconds_of(stage), 0.0, 1.0))
         }
-        set left -= seconds_of(stage)
     }
     return sample(path.stages[path.stages.len() - 1], 1.0)
+}
+
+// The first step at or after `seconds`.
+fn step_of(seconds: f64, hz: f64) -> int {
+    return int(ceil((seconds * hz) - STEP_SLACK))
+}
+
+// The round of a loop or a ping-pong that step `tick` is in, counting from 0.
+fn round_of(path: *Path, tick: int, hz: f64) -> int {
+    let mut round = int(floor(f64(tick) / (path.period * hz)))
+    while round > 0 and tick < step_of(f64(round) * path.period, hz) {
+        set round -= 1
+    }
+    while tick >= step_of((f64(round) * path.period) + path.period, hz) {
+        set round += 1
+    }
+    return round
 }
 
 // How long one trip round the path takes, in seconds: a once path's whole length, and a loop's or a ping-pong's
 // period.
 pub fn seconds(path: *Path) -> f64 {
     return path.period
-}
-
-// One segment travelled: where it goes, which way that faces, and how long it takes.
-struct Leg {
-    start:   vecmath::Vec3,
-    finish:  vecmath::Vec3,
-    yaw:     f64,
-    seconds: f64,
-}
-
-// The segments in the order they are travelled: forward through the waypoints, then for a loop the one from the
-// last back to the first, for a ping-pong the same segments backwards at the same speeds.
-fn legs_of(allocator: *mut mem::Allocator, waypoints: []course::Waypoint, mode: course::Mode) -> Array[Leg] {
-    let mut legs = Array[Leg].with_cap(mut allocator, 2 * waypoints.len())
-    for i in 0..(waypoints.len() - 1) {
-        mut legs.push(mut allocator, Leg.between(waypoints[i].position, waypoints[i + 1].position, waypoints[i].speed))
-    }
-    if mode == course::Mode.Loop {
-        let last = waypoints.len() - 1
-        mut legs.push(mut allocator, Leg.between(waypoints[last].position, waypoints[0].position, waypoints[last].speed))
-    }
-    if mode == course::Mode.PingPong {
-        let forward = legs.len()
-        for i in 0..forward {
-            let back = legs[forward - 1 - i]
-            mut legs.push(mut allocator, Leg(start = back.finish, finish = back.start, yaw = back.yaw + math::PI, seconds = back.seconds))
-        }
-    }
-    return legs
-}
-
-fn Leg.between(start: vecmath::Vec3, finish: vecmath::Vec3, speed: f32) -> Leg {
-    let along = finish - start
-    return Leg(start = start, finish = finish, yaw = atan2(f64(along.x), f64(along.z)), seconds = f64(vecmath::length(along)) / f64(speed))
-}
-
-// Adds the turn in place from heading `from_yaw` to the heading of `next` at its start, the shorter way, unless
-// they are the same heading.
-fn add_turn(stages: *mut Array[Stage], allocator: *mut mem::Allocator, from_yaw: f64, next: Leg) {
-    let turn = math::wrap_angle(next.yaw - from_yaw)
-    if abs(turn) >= TURN_LEAST {
-        mut stages.push(mut allocator, Stage.Turn(at = next.start, from_yaw = from_yaw, turn = turn, seconds = abs(turn) / math::deg_to_rad(TARGET_TURN_RATE_DEG)))
-    }
 }
 
 fn seconds_of(stage: Stage) -> f64 {

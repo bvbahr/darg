@@ -206,6 +206,12 @@ pub fn breaks(r: *Reader, key: Str, must: Str) -> Invalid {
     return r.invalid(key, Why.Rule(must = must))
 }
 
+// Calls this reader's object by `id` in messages from now on, once it is known: its sections and the records in it
+// are named after it too.
+pub fn identify(r: *mut Reader, allocator: *mut mem::Allocator, id: Str) {
+    set r.section = fmt(mut allocator, "${r.section} \"${id}\"")
+}
+
 // What this reader's object is called in messages: its section, empty at the top of the document.
 pub fn name(r: *Reader) -> Str {
     return r.section

@@ -153,7 +153,7 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
     assert(course.elements[5].id == "ridge_02")
     assert(course.elements[6].id == "ridge_03")
     assert(course.elements[6].position.z == -46.0)
-    assert(course.elements[6].origin.at == "elements[4]")
+    assert(course.elements[6].origin.at == "elements[4] \"ridge\"")
 }
 
 #alloc fn test_a_profile_is_a_hull_of_two_points_for_each_of_its_own() {
@@ -214,11 +214,11 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_an_unknown_key_is_refused_in_every_kind_of_record() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "\"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5", "\"restitution\": 0.0, \"rolling_resistance\": 0.0, \"colour\": [0.5, 0.5, 0.5], \"color\": [0.5") ==
-        "course: surfaces.json: materials[0].colour is not a key this document has")
+        "course: surfaces.json: materials[0] \"asphalt\".colour is not a key this document has")
     assert(part_refusal(&mut arena, "\"half_extents\": [12.0, 0.5, 100.0]", "\"half_extent\": [12.0, 0.5, 100.0]") ==
-        "course: surfaces.json: elements[0].shape.half_extents is missing")
+        "course: surfaces.json: elements[0] \"slab\".shape.half_extents is missing")
     assert(part_refusal(&mut arena, "\"position\": [0.0, 0.025, 0.0]", "\"position\": [0.0, 0.025, 0.0], \"yaw\": 0.0") ==
-        "course: surfaces.json: markers[0].yaw is not a key this document has")
+        "course: surfaces.json: markers[0] \"line\".yaw is not a key this document has")
 }
 
 #alloc fn test_a_key_the_format_names_nowhere_is_refused_at_the_top() {
@@ -228,30 +228,30 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 
 #alloc fn test_a_missing_key_is_refused_in_every_kind_of_record() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"friction\": 1.0, ", "") == "course: surfaces.json: materials[0].friction is missing")
+    assert(part_refusal(&mut arena, "\"friction\": 1.0, ", "") == "course: surfaces.json: materials[0] \"asphalt\".friction is missing")
     assert(part_refusal(&mut arena, "\"material\": \"asphalt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [12.0, 0.5, 100.0] }, ", "") ==
-        "course: surfaces.json: elements[0].material is missing")
-    assert(part_refusal(&mut arena, "\"color\": [1.0, 1.0, 1.0], ", "") == "course: surfaces.json: markers[0].color is missing")
+        "course: surfaces.json: elements[0] \"slab\".material is missing")
+    assert(part_refusal(&mut arena, "\"color\": [1.0, 1.0, 1.0], ", "") == "course: surfaces.json: markers[0] \"line\".color is missing")
     assert(part_refusal(&mut arena, "\"markers\": [", "\"mark\": [") == "course: surfaces.json: markers is missing")
 }
 
 #alloc fn test_a_missing_key_in_a_start_and_a_target_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"note\": \"the standing start\", ", "") == "course: extra.json: starts[0].note is missing")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"collides\": true,", "") == "course: extra.json: targets[0].collides is missing")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"note\": \"the standing start\", ", "") == "course: extra.json: starts[0] \"start_a\".note is missing")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"collides\": true,", "") == "course: extra.json: targets[0] \"pace\".collides is missing")
 }
 
 #alloc fn test_a_wrong_type_and_a_wrong_vector_length_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": \"high\"") == "course: surfaces.json: materials[0].friction must be a number")
-    assert(part_refusal(&mut arena, "[12.0, 0.5, 100.0]", "[12.0, 0.5]") == "course: surfaces.json: elements[0].shape.half_extents must have 3 numbers")
+    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": \"high\"") == "course: surfaces.json: materials[0] \"asphalt\".friction must be a number")
+    assert(part_refusal(&mut arena, "[12.0, 0.5, 100.0]", "[12.0, 0.5]") == "course: surfaces.json: elements[0] \"slab\".shape.half_extents must have 3 numbers")
     assert(part_refusal(&mut arena, "\"elements\": [", "\"elements\": 3, \"x\": [") == "course: surfaces.json: elements must be an array")
     assert(part_refusal(&mut arena, "\"materials\": [\n    {", "\"materials\": [\n    3, {") == "course: surfaces.json: materials[0] must be an object")
 }
 
 #alloc fn test_a_number_that_overflows_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": 1e999") == "course: surfaces.json: materials[0].friction must be finite")
+    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": 1e999") == "course: surfaces.json: materials[0] \"asphalt\".friction must be finite")
 }
 
 // Ids
@@ -271,25 +271,25 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_an_id_that_leaves_no_room_for_its_copies_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "\"id\": \"ridge\"", "\"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"")
-    assert(message == "course: surfaces.json: elements[4].id must leave room for the copies' numbers, at most 36 bytes")
+    assert(message == "course: surfaces.json: elements[4] \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\".id must leave room for the copies' numbers, at most 36 bytes")
 }
 
 #alloc fn test_an_id_defined_twice_in_a_part_is_refused_naming_where() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, edited(&mut arena, SURFACES, "\"id\": \"hill\"", "\"id\": \"slab\""), EXTRA)
-    assert(message == "course: surfaces.json: elements[1] id \"slab\" is already defined in surfaces.json elements[0]")
+    assert(message == "course: surfaces.json: elements[1] \"slab\" repeats the id of surfaces.json elements[0] \"slab\"")
 }
 
 #alloc fn test_an_id_defined_in_two_parts_is_refused_naming_both() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, SURFACES, edited(&mut arena, EXTRA, "\"id\": \"pace\"", "\"id\": \"slab\""))
-    assert(message == "course: extra.json: targets[0] id \"slab\" is already defined in surfaces.json elements[0]")
+    assert(message == "course: extra.json: targets[0] \"slab\" repeats the id of surfaces.json elements[0] \"slab\"")
 }
 
 #alloc fn test_a_body_and_a_marker_cannot_share_an_id() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, edited(&mut arena, SURFACES, "\"id\": \"line\"", "\"id\": \"hill\""), EXTRA)
-    assert(message == "course: surfaces.json: markers[0] id \"hill\" is already defined in surfaces.json elements[1]")
+    assert(message == "course: surfaces.json: markers[0] \"hill\" repeats the id of surfaces.json elements[1] \"hill\"")
 }
 
 #alloc fn test_a_start_may_share_an_id_with_a_body() {
@@ -306,13 +306,13 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_a_start_defined_twice_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, SURFACES, edited(&mut arena, EXTRA, "\"id\": \"start_b\"", "\"id\": \"start_a\""))
-    assert(message == "course: extra.json: starts[1] id \"start_a\" is already defined in extra.json starts[0]")
+    assert(message == "course: extra.json: starts[1] \"start_a\" repeats the id of extra.json starts[0] \"start_a\"")
 }
 
 #alloc fn test_a_material_defined_twice_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, edited(&mut arena, SURFACES, "\"id\": \"dirt\"", "\"id\": \"asphalt\""), EXTRA)
-    assert(message == "course: surfaces.json: materials[1] id \"asphalt\" is already defined in surfaces.json materials[0]")
+    assert(message == "course: surfaces.json: materials[1] \"asphalt\" repeats the id of surfaces.json materials[0] \"asphalt\"")
 }
 
 // References
@@ -320,13 +320,13 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_an_undefined_material_is_refused_listing_the_defined_ones() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, edited(&mut arena, SURFACES, "\"material\": \"dirt\",\n      \"shape\": { \"kind\": \"profile\", \"width\": 12.0", "\"material\": \"tarmak\",\n      \"shape\": { \"kind\": \"profile\", \"width\": 12.0"), EXTRA)
-    assert(message == "course: surfaces.json: elements[1] material \"tarmak\" is not defined; defined: asphalt, dirt")
+    assert(message == "course: surfaces.json: elements[1] \"hill\" material \"tarmak\" is not defined; defined: asphalt, dirt")
 }
 
 #alloc fn test_a_target_with_an_undefined_material_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = assembly_refusal(&mut arena, SURFACES, edited(&mut arena, EXTRA, "\"id\": \"orbit\", \"material\": \"asphalt\"", "\"id\": \"orbit\", \"material\": \"ice\""))
-    assert(message == "course: extra.json: targets[1] material \"ice\" is not defined; defined: asphalt, dirt")
+    assert(message == "course: extra.json: targets[1] \"orbit\" material \"ice\" is not defined; defined: asphalt, dirt")
 }
 
 #alloc fn test_a_course_with_no_start_is_refused() {
@@ -348,14 +348,30 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
     }
 }
 
+#alloc fn test_a_part_the_root_does_not_name_is_refused_and_not_assembled() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let root  = Root.parse(&mut allocator, ROOT)                      orelse err { panic("${err}") }
+    let first = Part.parse(&mut allocator, "surfaces.json", SURFACES) orelse err { panic("${err}") }
+    let other = Part.parse(&mut allocator, "extra.json", EXTRA)       orelse err { panic("${err}") }
+    let stray = Part.parse(&mut allocator, "stray.json", SURFACES.replace(&mut allocator, "\"id\": \"slab\"", "\"id\": \"slab_two\"")) orelse err {
+        panic("${err}")
+    }
+    if let _ = Course.assemble(&mut allocator, root, [first, other, stray]) {
+        panic("a part the root does not name is assembled")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "course: course.json: parts do not name stray.json, which was supplied")
+    }
+}
+
 // Materials
 
 #alloc fn test_a_material_out_of_range_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": 3.0") == "course: surfaces.json: materials[0].friction must be from 0.0 to 2.0")
-    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": -1.0") == "course: surfaces.json: materials[0].friction must be from 0.0 to 2.0")
-    assert(part_refusal(&mut arena, "\"restitution\": 0.0", "\"restitution\": 1.5") == "course: surfaces.json: materials[0].restitution must be from 0.0 to 1.0")
-    assert(part_refusal(&mut arena, "[0.5, 0.5, 0.5]", "[0.5, 1.5, 0.5]") == "course: surfaces.json: materials[0].color must be from 0.0 to 1.0")
+    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": 3.0") == "course: surfaces.json: materials[0] \"asphalt\".friction must be from 0.0 to 2.0")
+    assert(part_refusal(&mut arena, "\"friction\": 1.0", "\"friction\": -1.0") == "course: surfaces.json: materials[0] \"asphalt\".friction must be from 0.0 to 2.0")
+    assert(part_refusal(&mut arena, "\"restitution\": 0.0", "\"restitution\": 1.5") == "course: surfaces.json: materials[0] \"asphalt\".restitution must be from 0.0 to 1.0")
+    assert(part_refusal(&mut arena, "[0.5, 0.5, 0.5]", "[0.5, 1.5, 0.5]") == "course: surfaces.json: materials[0] \"asphalt\".color must be from 0.0 to 1.0")
 }
 
 // Shapes
@@ -363,19 +379,19 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_an_unknown_shape_kind_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "\"kind\": \"box\", \"half_extents\": [12.0, 0.5, 100.0]", "\"kind\": \"sphere\", \"half_extents\": [12.0, 0.5, 100.0]") ==
-        "course: surfaces.json: elements[0].shape.kind must be box, hull or profile")
+        "course: surfaces.json: elements[0] \"slab\".shape.kind must be box, hull or profile")
 }
 
 #alloc fn test_a_box_with_a_zero_half_extent_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "[12.0, 0.5, 100.0]", "[12.0, 0.0, 100.0]") ==
-        "course: surfaces.json: elements[0].shape.half_extents must be greater than 0 on every axis")
+        "course: surfaces.json: elements[0] \"slab\".shape.half_extents must be greater than 0 on every axis")
 }
 
 #alloc fn test_a_thin_element_is_refused_naming_its_size() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "[12.0, 0.5, 100.0]", "[12.0, 0.05, 100.0]") ==
-        "course: surfaces.json: elements[0].shape must be at least 0.2 m in its smallest size, got 0.100 m (it could be tunnelled; bury it deeper)")
+        "course: surfaces.json: elements[0] \"slab\".shape must be at least 0.2 m in its smallest size, got 0.100 m (it could be tunnelled; bury it deeper)")
 }
 
 #alloc fn test_a_thin_marker_is_not_refused() {
@@ -388,46 +404,46 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 
 #alloc fn test_a_hull_of_three_and_of_129_points_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, ", [0.0, 0.0, 2.0]]", "]") == "course: surfaces.json: elements[3].shape.points must have from 4 to 128 entries")
+    assert(part_refusal(&mut arena, ", [0.0, 0.0, 2.0]]", "]") == "course: surfaces.json: elements[3] \"wedge\".shape.points must have from 4 to 128 entries")
     let mut allocator = mut arena.allocator()
     let mut points    = String.with_cap(&mut allocator, 4096)
     for i in 0..129 {
         mut points.push_str(&mut allocator, fmt(&mut allocator, "[${i}.0, ${i * i}.0, 0.0], "))
     }
     assert(part_refusal(&mut arena, "[[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]]", fmt(&mut allocator, "[${points.as_str()}[0.0, 0.0, 1.0]]")) ==
-        "course: surfaces.json: elements[3].shape.points must have from 4 to 128 entries")
+        "course: surfaces.json: elements[3] \"wedge\".shape.points must have from 4 to 128 entries")
 }
 
 #alloc fn test_a_flat_hull_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "[0.0, 0.0, 2.0]]", "[2.0, 2.0, 0.0]]") ==
-        "course: surfaces.json: elements[3].shape.points must make a solid hull: all of them are in one plane")
+        "course: surfaces.json: elements[3] \"wedge\".shape.points must make a solid hull: all of them are in one plane")
 }
 
 #alloc fn test_a_hull_in_a_line_and_a_hull_with_a_repeated_point_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(part_refusal(&mut arena, "[[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]]", "[[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [4.0, 0.0, 0.0], [6.0, 0.0, 0.0]]") ==
-        "course: surfaces.json: elements[3].shape.points must make a solid hull: all of them are in one line")
+        "course: surfaces.json: elements[3] \"wedge\".shape.points must make a solid hull: all of them are in one line")
     assert(part_refusal(&mut arena, "[0.0, 0.0, 2.0]]", "[0.0, 2.0, 0.0]]") ==
-        "course: surfaces.json: elements[3].shape.points must make a solid hull: points[3] repeats points[2]")
+        "course: surfaces.json: elements[3] \"wedge\".shape.points must make a solid hull: points[3] repeats points[2]")
 }
 
 #alloc fn test_a_clockwise_profile_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "[[0.0, -0.5], [6.0, -0.5], [6.0, 3.575], [3.0, 3.575], [0.0, 0.0]]", "[[0.0, 0.0], [3.0, 3.575], [6.0, 3.575], [6.0, -0.5], [0.0, -0.5]]")
-    assert(message == "course: surfaces.json: elements[2].shape.points must be a convex profile, counter-clockwise: the turn at point 0 goes the wrong way")
+    assert(message == "course: surfaces.json: elements[2] \"steep\".shape.points must be a convex profile, counter-clockwise: the turn at point 0 goes the wrong way")
 }
 
 #alloc fn test_a_concave_profile_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "[[0.0, -0.5], [6.0, -0.5], [6.0, 3.575], [3.0, 3.575], [0.0, 0.0]]", "[[0.0, -0.5], [6.0, -0.5], [6.0, 3.575], [3.0, 1.0], [0.0, 3.0]]")
-    assert(message == "course: surfaces.json: elements[2].shape.points must be a convex profile, counter-clockwise: the turn at point 3 goes the wrong way")
+    assert(message == "course: surfaces.json: elements[2] \"steep\".shape.points must be a convex profile, counter-clockwise: the turn at point 3 goes the wrong way")
 }
 
 #alloc fn test_a_profile_with_a_repeated_point_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "[6.0, -0.5], [6.0, 3.575]", "[6.0, -0.5], [6.0, -0.5], [6.0, 3.575]")
-    assert(message == "course: surfaces.json: elements[2].shape.points must be a convex profile, counter-clockwise: point 2 repeats point 1")
+    assert(message == "course: surfaces.json: elements[2] \"steep\".shape.points must be a convex profile, counter-clockwise: point 2 repeats point 1")
 }
 
 #alloc fn test_a_profile_that_winds_twice_is_refused() {
@@ -440,9 +456,9 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 
 #alloc fn test_a_narrow_profile_and_a_profile_of_two_points_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"width\": 6.0", "\"width\": 0.1") == "course: surfaces.json: elements[2].shape.width must be at least 0.2")
+    assert(part_refusal(&mut arena, "\"width\": 6.0", "\"width\": 0.1") == "course: surfaces.json: elements[2] \"steep\".shape.width must be at least 0.2")
     assert(part_refusal(&mut arena, "[[0.0, -0.5], [6.0, -0.5], [6.0, 3.575], [3.0, 3.575], [0.0, 0.0]]", "[[0.0, -0.5], [6.0, -0.5]]") ==
-        "course: surfaces.json: elements[2].shape.points must have from 3 to 32 entries")
+        "course: surfaces.json: elements[2] \"steep\".shape.points must have from 3 to 32 entries")
 }
 
 // Placement
@@ -450,36 +466,36 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_an_element_beyond_five_hundred_metres_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "\"position\": [0.0, -0.48, 0.0]", "\"position\": [0.0, -0.48, 600.0]")
-    assert(message.starts_with("course: surfaces.json: elements[0].position must keep the body within 500.0 m of the origin, it reaches 7"))
+    assert(message.starts_with("course: surfaces.json: elements[0] \"slab\".position must keep the body within 500.0 m of the origin, it reaches 7"))
 }
 
 #alloc fn test_a_repeat_that_runs_out_of_reach_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "\"count\": 3, \"step\": [0.0, 0.0, 2.0]", "\"count\": 200, \"step\": [0.0, 0.0, 5.0]")
-    assert(message.starts_with("course: surfaces.json: elements[4].position must keep the body within 500.0 m of the origin"))
+    assert(message.starts_with("course: surfaces.json: elements[4] \"ridge\".position must keep the body within 500.0 m of the origin"))
 }
 
 #alloc fn test_the_reach_counts_the_turn_of_the_body() {
     // a slab 400 m long just fits turned along z, and not when the turn sends the far end out to 600
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = part_refusal(&mut arena, "\"position\": [0.0, -0.48, 0.0]", "\"position\": [400.0, -0.48, 0.0], \"rotation_deg\": [0.0, 90.0, 0.0]")
-    assert(message.contains("elements[0].position must keep the body within 500.0 m"))
+    assert(message.contains("elements[0] \"slab\".position must keep the body within 500.0 m"))
 }
 
 #alloc fn test_a_repeat_count_of_one_and_of_201_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"count\": 3", "\"count\": 1") == "course: surfaces.json: elements[4].repeat.count must be from 2.0 to 200.0")
-    assert(part_refusal(&mut arena, "\"count\": 3", "\"count\": 201") == "course: surfaces.json: elements[4].repeat.count must be from 2.0 to 200.0")
+    assert(part_refusal(&mut arena, "\"count\": 3", "\"count\": 1") == "course: surfaces.json: elements[4] \"ridge\".repeat.count must be from 2.0 to 200.0")
+    assert(part_refusal(&mut arena, "\"count\": 3", "\"count\": 201") == "course: surfaces.json: elements[4] \"ridge\".repeat.count must be from 2.0 to 200.0")
 }
 
 #alloc fn test_a_repeat_step_of_zero_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"step\": [0.0, 0.0, 2.0]", "\"step\": [0.0, 0.0, 0.0]") == "course: surfaces.json: elements[4].repeat.step must not be zero")
+    assert(part_refusal(&mut arena, "\"step\": [0.0, 0.0, 2.0]", "\"step\": [0.0, 0.0, 0.0]") == "course: surfaces.json: elements[4] \"ridge\".repeat.step must not be zero")
 }
 
 #alloc fn test_a_repeat_may_not_have_an_unknown_key() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(part_refusal(&mut arena, "\"count\": 3,", "\"count\": 3, \"gap\": 1,") == "course: surfaces.json: elements[4].repeat.gap is not a key this document has")
+    assert(part_refusal(&mut arena, "\"count\": 3,", "\"count\": 3, \"gap\": 1,") == "course: surfaces.json: elements[4] \"ridge\".repeat.gap is not a key this document has")
 }
 
 #alloc fn test_a_part_with_more_than_2000_elements_is_refused() {
@@ -490,16 +506,40 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
         mut elements.push_str(&mut allocator, fmt(&mut allocator, "{ \"id\": \"bar_${i}\", \"material\": \"asphalt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 1.0, 1.0] }, \"position\": [0.0, 0.0, 0.0], \"repeat\": { \"count\": 200, \"step\": [0.5, 0.0, 0.0] } }, "))
     }
     let crowded = part_refusal(&mut arena, "\"elements\": [", fmt(&mut allocator, "\"elements\": [${elements.as_str()}"))
-    assert(crowded == "course: surfaces.json: elements must make at most 2000 records, repeats counted, got 2207")
+    assert(crowded == "course: surfaces.json: elements[10] \"bar_10\".repeat.count must keep the part to 2000 records, repeats counted, it would make 2200")
+}
+
+#alloc fn test_a_part_that_asks_for_more_copies_than_it_may_is_refused_within_the_readers_budget() {
+    // as many 200-copy records as a document of the longest size holds: making their copies would take far more
+    // than the budget, so the part is refused for asking, before any copy is made
+    let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut elements  = String.with_cap(&mut allocator, reader::DOCUMENT_MOST)
+    mut elements.push_str(&mut allocator, "{ \"materials\": [], \"markers\": [], \"starts\": [], \"targets\": [], \"elements\": [")
+    let mut count = 0
+    while elements.len() < reader::DOCUMENT_MOST - 200 {
+        if count > 0 {
+            mut elements.push_str(&mut allocator, ", ")
+        }
+        mut elements.push_str(&mut allocator, fmt(&mut allocator, "{ \"id\": \"bar_${count}\", \"material\": \"m\", \"shape\": { \"kind\": \"box\", \"half_extents\": [1.0, 1.0, 1.0] }, \"position\": [0.0, 0.0, 0.0], \"repeat\": { \"count\": 200, \"step\": [0.5, 0.0, 0.0] } }"))
+        set count += 1
+    }
+    mut elements.push_str(&mut allocator, "] }")
+    assert(count > 300)
+    if let _ = Part.parse(&mut allocator, "surfaces.json", elements.as_str()) {
+        panic("a part of ${count} records of 200 copies loads")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "course: surfaces.json: elements[10] \"bar_10\".repeat.count must keep the part to 2000 records, repeats counted, it would make 2200")
+    }
 }
 
 // Starts
 
 #alloc fn test_a_start_note_and_speed_are_ranged() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"speed\": 27.8", "\"speed\": 80.0") == "course: extra.json: starts[1].speed must be from 0.0 to 60.0")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"note\": \"the fly-by\"", "\"note\": \"\"") == "course: extra.json: starts[1].note must be from 1 to 80 bytes")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"yaw_deg\": 90.0", "\"yaw_deg\": 1e999") == "course: extra.json: starts[1].yaw_deg must be finite")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"speed\": 27.8", "\"speed\": 80.0") == "course: extra.json: starts[1] \"start_b\".speed must be from 0.0 to 60.0")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"note\": \"the fly-by\"", "\"note\": \"\"") == "course: extra.json: starts[1] \"start_b\".note must be from 1 to 80 bytes")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"yaw_deg\": 90.0", "\"yaw_deg\": 1e999") == "course: extra.json: starts[1] \"start_b\".yaw_deg must be finite")
 }
 
 // Targets
@@ -507,37 +547,76 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
 #alloc fn test_a_target_with_one_waypoint_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = refusal(&mut arena, "extra.json", EXTRA, ", { \"position\": [0.0, 0.7, 50.0], \"speed\": 10.0 }", "")
-    assert(message == "course: extra.json: targets[0].waypoints must have from 2 to 64 entries")
+    assert(message == "course: extra.json: targets[0] \"pace\".waypoints must have from 2 to 64 entries")
 }
 
 #alloc fn test_a_target_with_two_equal_waypoints_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = refusal(&mut arena, "extra.json", EXTRA, "[0.0, 0.7, 50.0]", "[0.0, 0.7, -50.0]")
-    assert(message == "course: extra.json: targets[0].waypoints[1].position must differ from the waypoint before it")
+    assert(message == "course: extra.json: targets[0] \"pace\".waypoints[1].position must differ from the waypoint before it")
 }
 
 #alloc fn test_a_looping_target_that_ends_where_it_began_is_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     let message = refusal(&mut arena, "extra.json", EXTRA, "[50.0, 0.7, 30.0]", "[10.0, 0.7, -10.0]")
-    assert(message == "course: extra.json: targets[1].waypoints must not end where they began, since the target loops")
+    assert(message == "course: extra.json: targets[1] \"orbit\".waypoints must not end where they began, since the target loops")
 }
 
 #alloc fn test_a_target_waypoint_speed_of_zero_and_a_bad_mode_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
     assert(refusal(&mut arena, "extra.json", EXTRA, "\"speed\": 8.0 }, { \"position\": [50.0, 0.7, -10.0]", "\"speed\": 0.0 }, { \"position\": [50.0, 0.7, -10.0]") ==
-        "course: extra.json: targets[1].waypoints[0].speed must be greater than 0")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"mode\": \"once\"", "\"mode\": \"bounce\"") == "course: extra.json: targets[0].mode must be once, loop or pingpong")
+        "course: extra.json: targets[1] \"orbit\".waypoints[0].speed must be greater than 0")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"mode\": \"once\"", "\"mode\": \"bounce\"") == "course: extra.json: targets[0] \"pace\".mode must be once, loop or pingpong")
 }
 
 #alloc fn test_a_target_that_collides_must_say_so_as_a_boolean() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "\"collides\": true", "\"collides\": 1") == "course: extra.json: targets[0].collides must be true or false")
+    assert(refusal(&mut arena, "extra.json", EXTRA, "\"collides\": true", "\"collides\": 1") == "course: extra.json: targets[0] \"pace\".collides must be true or false")
 }
 
 #alloc fn test_a_thin_target_and_a_target_out_of_reach_are_refused() {
     let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
-    assert(refusal(&mut arena, "extra.json", EXTRA, "[1.0, 0.7, 2.3]", "[1.0, 0.05, 2.3]").contains("targets[0].shape must be at least 0.2 m"))
-    assert(refusal(&mut arena, "extra.json", EXTRA, "[0.0, 0.7, 50.0]", "[0.0, 0.7, 700.0]").contains("targets[0].position must keep the body within 500.0 m"))
+    assert(refusal(&mut arena, "extra.json", EXTRA, "[1.0, 0.7, 2.3]", "[1.0, 0.05, 2.3]").contains("targets[0] \"pace\".shape must be at least 0.2 m"))
+    assert(refusal(&mut arena, "extra.json", EXTRA, "[0.0, 0.7, 50.0]", "[0.0, 0.7, 700.0]").contains("targets[0] \"pace\".waypoints[1].position must keep the body within 500.0 m"))
+}
+
+// The waypoints of the fixture's `pace` target.
+let PACE_WAYPOINTS = "[{ \"position\": [0.0, 0.7, -50.0], \"speed\": 10.0 }, { \"position\": [0.0, 0.7, 50.0], \"speed\": 10.0 }]"
+
+// What the fixture's part `extra.json` is refused with when the `pace` target, and the `orbit` target with its
+// shape, are changed to these, or "" when it loads.
+fn pace_outcome(arena: *mut mem::Arena, half_extents: Str, waypoints: Str, collides: bool) -> String {
+    let mut allocator = mut arena.allocator()
+    let shaped = edited(mut arena, EXTRA, "[1.0, 0.7, 2.3]", half_extents)
+    let solid  = if collides then shaped else edited(mut arena, shaped, "\"collides\": true", "\"collides\": false")
+    let moved  = edited(mut arena, solid, PACE_WAYPOINTS, waypoints)
+    if let _ = Part.parse(&mut allocator, "extra.json", moved) {
+        return fmt(&mut allocator, "")
+    } else err {
+        return fmt(&mut allocator, "${err}")
+    }
+}
+
+#alloc fn test_a_target_is_checked_facing_along_its_segment_at_both_ends() {
+    // 6 m long along z, and driving along x, it reaches 3 m further than its position says
+    let mut arena = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let along = "[{ \"position\": [490.0, 0.7, 0.0], \"speed\": 10.0 }, { \"position\": [498.0, 0.7, 0.0], \"speed\": 10.0 }]"
+    let back  = "[{ \"position\": [498.0, 0.7, 0.0], \"speed\": 10.0 }, { \"position\": [490.0, 0.7, 0.0], \"speed\": 10.0 }]"
+    assert(pace_outcome(&mut arena, "[1.0, 0.7, 3.0]", along, collides = false) ==
+        "course: extra.json: targets[0] \"pace\".waypoints[1].position must keep the body within 500.0 m of the origin, it reaches 501.0 m (D-DD5YX23AM4W3IDTS)")
+    assert(pace_outcome(&mut arena, "[1.0, 0.7, 3.0]", back, collides = false).contains("waypoints[0].position must keep the body within 500.0 m"))
+    // and the same body driving the other way fits
+    assert(pace_outcome(&mut arena, "[3.0, 0.7, 1.0]", along, collides = false) == "")
+}
+
+#alloc fn test_a_target_that_turns_in_place_is_checked_through_the_turn() {
+    // both headings, 80 degrees either side of +x, keep the body in reach, and the turn between them passes through
+    // facing +z, out where it stands
+    let mut arena = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let corner = "[{ \"position\": [-9.85, 0.7, 493.3], \"speed\": 10.0 }, { \"position\": [0.0, 0.7, 495.0], \"speed\": 10.0 }, { \"position\": [-9.85, 0.7, 496.7], \"speed\": 10.0 }]"
+    assert(pace_outcome(&mut arena, "[1.0, 0.7, 6.0]", corner, collides = false) == "")
+    let message = pace_outcome(&mut arena, "[1.0, 0.7, 6.0]", corner, collides = true)
+    assert(message.starts_with("course: extra.json: targets[0] \"pace\".waypoints[1].position must keep the body within 500.0 m of the origin, it reaches 501.1 m turning in place"))
 }
 
 // The root

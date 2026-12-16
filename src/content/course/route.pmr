@@ -1,0 +1,117 @@
+// The way a target travels, as the segments between its waypoints and the turns between those. The content
+// checks a target's reach against it and the sim builds the target's path from it, so the two cannot disagree
+// about where a target faces or goes.
+import "std/math"
+import "std/vecmath"
+import "content/reader"
+
+// A turn shorter than this, in radians, is none: the path goes on straight.
+let SWING_LEAST = 0.000000001
+
+// One segment travelled: where it goes, which way that faces, and how long it takes. Angles are radians about +y
+// and times seconds, in f64, so a long path's timeline keeps its precision.
+pub struct Leg {
+    pub start:   vecmath::Vec3,
+    pub finish:  vecmath::Vec3,
+    pub yaw:     f64,
+    pub seconds: f64,
+    pub first:   int,   // the waypoint it starts at
+    pub last:    int,   // the waypoint it ends at
+}
+
+// A turn in place at the end of a leg: the target holds its position and swings, the shorter way, to the heading of
+// the leg after.
+pub struct Turn {
+    pub after:    int,   // the leg it follows
+    pub at:       vecmath::Vec3,
+    pub waypoint: int,
+    pub from_yaw: f64,
+    pub turn:     f64,   // signed, from -pi up to but not including pi
+}
+
+// The segments in the order they are travelled: forward through the waypoints, then for a loop the one from the
+// last back to the first, for a ping-pong the same segments backwards at the same speeds.
+pub fn legs_of(allocator: *mut mem::Allocator, waypoints: []Waypoint, mode: Mode) -> Array[Leg] {
+    let last = waypoints.len() - 1
+    let mut legs = Array[Leg].with_cap(mut allocator, 2 * waypoints.len())
+    for i in 0..last {
+        mut legs.push(mut allocator, Leg.between(waypoints, i, i + 1))
+    }
+    if mode == Mode.Loop {
+        mut legs.push(mut allocator, Leg.between(waypoints, last, 0))
+    }
+    if mode == Mode.PingPong {
+        let forward = legs.len()
+        for i in 0..forward {
+            let back = legs[forward - 1 - i]
+            mut legs.push(mut allocator, Leg(start = back.finish, finish = back.start, yaw = back.yaw + math::PI, seconds = back.seconds, first = back.last, last = back.first))
+        }
+    }
+    return legs
+}
+
+// The turns a collidable target makes between its legs, in travel order: at each waypoint where one leg gives
+// way to the next, and for a loop or a ping-pong at the end of a round, back to its first leg. A turn between
+// headings that are the same is none.
+pub fn turns_of(allocator: *mut mem::Allocator, legs: []Leg, mode: Mode) -> Array[Turn] {
+    let mut turns = Array[Turn].with_cap(mut allocator, legs.len())
+    for i in 0..legs.len() {
+        if (i + 1 < legs.len()) or mode != Mode.Once {
+            let next = legs[(i + 1) % legs.len()]
+            let turn = math::wrap_angle(next.yaw - legs[i].yaw)
+            if abs(turn) >= SWING_LEAST {
+                mut turns.push(mut allocator, Turn(after = i, at = next.start, waypoint = next.first, from_yaw = legs[i].yaw, turn = turn))
+            }
+        }
+    }
+    return turns
+}
+
+fn Leg.between(waypoints: []Waypoint, first: int, last: int) -> Leg {
+    let start  = waypoints[first].position
+    let finish = waypoints[last].position
+    let along  = finish - start
+    return Leg(
+        start   = start,
+        finish  = finish,
+        yaw     = atan2(f64(along.x), f64(along.z)),
+        seconds = f64(vecmath::length(along)) / f64(waypoints[first].speed),
+        first   = first,
+        last    = last,
+    )
+}
+
+// Refuses a target that goes out of reach of the origin anywhere it can be: at both ends of every leg, facing
+// along it, and, when it `collides` and so turns in place, at every heading it passes through on the way round.
+pub fn check_route(r: *reader::Reader, shape: Shape, waypoints: []Waypoint, mode: Mode, collides: bool, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    let legs = legs_of(mut allocator, waypoints, mode)
+    for leg in legs {
+        check_facing(r, shape, leg.start, leg.yaw, leg.first, mut allocator) orelse return
+        check_facing(r, shape, leg.finish, leg.yaw, leg.last, mut allocator) orelse return
+    }
+    if collides {
+        for turn in turns_of(mut allocator, legs, mode) {
+            check_swept(r, shape, turn, mut allocator) orelse return
+        }
+    }
+}
+
+fn check_facing(r: *reader::Reader, shape: Shape, position: vecmath::Vec3, yaw: f64, waypoint: int, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    let reach = reach_of(shape, position, vecmath::Vec3(0.0, f32(math::rad_to_deg(yaw)), 0.0), mut allocator)
+    check_reach(r, fmt(mut allocator, "waypoints[${waypoint}].position"), reach, "", mut allocator) orelse return
+}
+
+// A point of the body, turning in place about the target's position, is furthest from the origin where it is on
+// the line from the origin through that position or at an end of the turn; the ends are the legs' own.
+fn check_swept(r: *reader::Reader, shape: Shape, turn: Turn, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    let outward = turn.at
+    for point in points_of(shape, mut allocator) {
+        let aligned = atan2(f64((outward.x * point.z) - (outward.z * point.x)), f64((outward.x * point.x) + (outward.z * point.z)))
+        let into    = math::wrap_angle(aligned - turn.from_yaw)
+        let inside  = if turn.turn >= 0.0 then into >= 0.0 and into <= turn.turn else into <= 0.0 and into >= turn.turn
+        if inside {
+            let swung = vecmath::rotate(rotation_of(vecmath::Vec3(0.0, f32(math::rad_to_deg(aligned)), 0.0)), point)
+            check_reach(r, fmt(mut allocator, "waypoints[${turn.waypoint}].position"), vecmath::length(turn.at + swung), " turning in place", mut allocator) orelse return
+        }
+    }
+}

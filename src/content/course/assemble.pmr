@@ -2,12 +2,16 @@
 // body names is defined, and there is somewhere to start.
 import "content/reader"
 
-// The course the root names, made of its parts, which come in the root's order.
+// The course the root names, made of its parts, which are exactly the root's, in its order: a part it does not
+// name is no part of the course, and one it names that is not there is unreadable.
 pub fn Course.assemble(allocator: *mut mem::Allocator, root: Root, parts: []Part) -> Course | CourseError {
     for i, name in root.parts {
         if i >= parts.len() or parts[i].file != name {
             return Unreadable(file = name)
         }
+    }
+    if parts.len() > root.parts.len() {
+        return Refused(file = ROOT_FILE, at = "parts", what = fmt(mut allocator, "do not name ${parts[root.parts.len()].file}, which was supplied"))
     }
     let mut course = Course(
         name      = root.name,
@@ -58,7 +62,7 @@ fn check_ids(course: *Course, allocator: *mut mem::Allocator) -> Nothing | Refus
 
 fn define(ids: *mut Map[Str, Origin], allocator: *mut mem::Allocator, id: Str, origin: Origin) -> Nothing | Refused {
     if let first = get(ids, id) {
-        return Refused(file = origin.file, at = origin.at, what = fmt(mut allocator, "id \"${id}\" is already defined in ${first.file} ${first.at}"))
+        return Refused(file = origin.file, at = origin.at, what = fmt(mut allocator, "repeats the id of ${first.file} ${first.at}"))
     }
     mut ids.put(mut allocator, id, origin)
 }

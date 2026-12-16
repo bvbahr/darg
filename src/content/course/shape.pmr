@@ -44,11 +44,17 @@ pub fn check_solid(r: *reader::Reader, shape: Shape, allocator: *mut mem::Alloca
     }
 }
 
-// Refuses a body whose furthest point, placed at `position` and turned by `rotation_deg`, is out of reach.
-pub fn check_extent(r: *reader::Reader, shape: Shape, position: vecmath::Vec3, rotation_deg: vecmath::Vec3, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
-    let reach = reach_of(shape, position, rotation_deg, mut allocator)
+// Refuses a body whose furthest point, placed at `position` and turned by `rotation_deg`, is out of reach. `key`
+// is what the refusal names: the position that puts it there.
+pub fn check_extent(r: *reader::Reader, shape: Shape, position: vecmath::Vec3, rotation_deg: vecmath::Vec3, key: Str, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
+    check_reach(r, key, reach_of(shape, position, rotation_deg, mut allocator), "", mut allocator) orelse return
+}
+
+// Refuses a `reach` from the origin that is further than the course may go. `doing` says what the body was doing
+// when it got there, if it was more than standing: it begins with a space.
+pub fn check_reach(r: *reader::Reader, key: Str, reach: f32, doing: Str, allocator: *mut mem::Allocator) -> Nothing | reader::Invalid {
     if reach > MAX_EXTENT {
-        return r.breaks("position", fmt(mut allocator, "keep the body within ${MAX_EXTENT} m of the origin, it reaches ${Fixed.from(reach, 1)} m (D-DD5YX23AM4W3IDTS)"))
+        return r.breaks(key, fmt(mut allocator, "keep the body within ${MAX_EXTENT} m of the origin, it reaches ${Fixed.from(reach, 1)} m${doing} (D-DD5YX23AM4W3IDTS)"))
     }
 }
 

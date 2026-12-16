@@ -70,11 +70,11 @@ fn read_elements(root: *mut reader::Reader, allocator: *mut mem::Allocator, file
     let mut records = mut root.records(mut allocator, "elements", 0, MAX_ELEMENTS) orelse return
     let mut out     = Array[Element].with_cap(mut allocator, records.len())
     for mut record in &mut records {
-        let id       = read_id(mut record, mut allocator)                 orelse return
-        let material = mut record.text("material")                        orelse return
-        let shape    = Shape.read(mut record, mut allocator, "shape")     orelse return
-        check_solid(record, shape, mut allocator)                         orelse return
-        let placed = read_placement(mut record, mut allocator, shape, id) orelse return
+        let id       = read_id(mut record, mut allocator)                            orelse return
+        let material = mut record.text("material")                                   orelse return
+        let shape    = Shape.read(mut record, mut allocator, "shape")                orelse return
+        check_solid(record, shape, mut allocator)                                    orelse return
+        let placed = read_placement(mut record, mut allocator, shape, id, out.len()) orelse return
         mut out.extend_as(mut allocator, placed.copies(id, mut allocator), { copy =>
             Element(
                 id           = copy.id,
@@ -87,7 +87,6 @@ fn read_elements(root: *mut reader::Reader, allocator: *mut mem::Allocator, file
         })
         record.finish() orelse return
     }
-    check_count(root, mut allocator, "elements", out.len()) orelse return
     return out
 }
 
@@ -99,7 +98,7 @@ fn read_markers(root: *mut reader::Reader, allocator: *mut mem::Allocator, file:
         let color  = mut record.vec3("color", 0.0, 1.0)             orelse return
         let shape  = Shape.read(mut record, mut allocator, "shape") orelse return
         let half   = if shape as Shape.Box then shape.half_extents else return record.breaks("shape", "be a box")
-        let placed = read_placement(mut record, mut allocator, shape, id) orelse return
+        let placed = read_placement(mut record, mut allocator, shape, id, out.len()) orelse return
         mut out.extend_as(mut allocator, placed.copies(id, mut allocator), { copy =>
             Marker(
                 id           = copy.id,
@@ -112,7 +111,6 @@ fn read_markers(root: *mut reader::Reader, allocator: *mut mem::Allocator, file:
         })
         record.finish() orelse return
     }
-    check_count(root, mut allocator, "markers", out.len()) orelse return
     return out
 }
 
@@ -142,16 +140,14 @@ fn read_targets(root: *mut reader::Reader, allocator: *mut mem::Allocator, file:
     let mut records = mut root.records(mut allocator, "targets", 0, MAX_ELEMENTS) orelse return
     let mut out     = Array[Target].with_cap(mut allocator, records.len())
     for mut record in &mut records {
-        let id       = read_id(mut record, mut allocator)               orelse return
-        let material = mut record.text("material")                      orelse return
-        let shape    = Shape.read(mut record, mut allocator, "shape")   orelse return
-        check_solid(record, shape, mut allocator)                       orelse return
-        let mode      = read_mode(mut record)                           orelse return
-        let collides  = mut record.flag("collides")                     orelse return
-        let waypoints = read_waypoints(mut record, mut allocator, mode) orelse return
-        for waypoint in waypoints {
-            check_extent(record, shape, waypoint.position, vecmath::ZERO3, mut allocator) orelse return
-        }
+        let id       = read_id(mut record, mut allocator)                    orelse return
+        let material = mut record.text("material")                           orelse return
+        let shape    = Shape.read(mut record, mut allocator, "shape")        orelse return
+        check_solid(record, shape, mut allocator)                            orelse return
+        let mode      = read_mode(mut record)                                orelse return
+        let collides  = mut record.flag("collides")                          orelse return
+        let waypoints = read_waypoints(mut record, mut allocator, mode)      orelse return
+        check_route(record, shape, waypoints, mode, collides, mut allocator) orelse return
         mut out.push(mut allocator, Target(
             id        = id,
             origin    = Origin(file = file, at = record.name()),
@@ -199,19 +195,14 @@ fn read_waypoints(record: *mut reader::Reader, allocator: *mut mem::Allocator, m
     return out
 }
 
-// The element, or marker, ids this part makes are numbered from 1; a part that makes more than it may is refused.
-fn check_count(root: *reader::Reader, allocator: *mut mem::Allocator, key: Str, count: int) -> Nothing | reader::Invalid {
-    if count > MAX_ELEMENTS {
-        return root.breaks(key, fmt(mut allocator, "make at most ${MAX_ELEMENTS} records, repeats counted, got ${count}"))
-    }
-}
-
-// An id: a lower-case letter, then lower-case letters, digits and underscores, from 1 to 40 bytes.
+// An id: a lower-case letter, then lower-case letters, digits and underscores, from 1 to 40 bytes. The record is
+// called by it in every message from then on.
 fn read_id(record: *mut reader::Reader, allocator: *mut mem::Allocator) -> Str | reader::Invalid {
     let id = mut record.text("id") orelse return
     if not is_id(id) {
         return record.breaks("id", fmt(mut allocator, "match ^[a-z][a-z0-9_]{0,${ID_LONGEST - 1}}$, got \"${id}\""))
     }
+    mut record.identify(mut allocator, id)
     return id
 }
 
@@ -243,8 +234,10 @@ struct Copy {
     position: vecmath::Vec3,
 }
 
-// Reads where a body is placed, and checks that all of it, every copy, stays in reach.
-fn read_placement(record: *mut reader::Reader, allocator: *mut mem::Allocator, shape: Shape, id: Str) -> Placement | reader::Invalid {
+// Reads where a body is placed, and checks that the part has room for it, `made` records being made already, and
+// that all of it, every copy, stays in reach. The room is checked before any copy is made or measured: a part
+// that asks for more than it may is refused for what it asks, not after it has been given it.
+fn read_placement(record: *mut reader::Reader, allocator: *mut mem::Allocator, shape: Shape, id: Str, made: int) -> Placement | reader::Invalid {
     let position     = mut record.vec3("position", -COORDINATE_MOST, COORDINATE_MOST) orelse return
     let rotation_deg = if record.has("rotation_deg") {
         mut record.vec3("rotation_deg", -COORDINATE_MOST, COORDINATE_MOST) orelse return
@@ -264,8 +257,15 @@ fn read_placement(record: *mut reader::Reader, allocator: *mut mem::Allocator, s
             return record.breaks("id", fmt(mut allocator, "leave room for the copies' numbers, at most ${ID_LONGEST - COPY_SUFFIX} bytes"))
         }
     }
+    if made + placement.count > MAX_ELEMENTS {
+        return record.breaks(if placement.count > 1 {
+            "repeat.count"
+        } else {
+            "id"
+        }, fmt(mut allocator, "keep the part to ${MAX_ELEMENTS} records, repeats counted, it would make ${made + placement.count}"))
+    }
     for number in 0..placement.count {
-        check_extent(record, shape, position + (placement.step * f32(number)), rotation_deg, mut allocator) orelse return
+        check_extent(record, shape, position + (placement.step * f32(number)), rotation_deg, "position", mut allocator) orelse return
     }
     return placement
 }
