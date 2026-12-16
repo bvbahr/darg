@@ -76,7 +76,7 @@ fn Archive.read_fixture(allocator: *mut mem::Allocator, bytes: []u8) -> Archive 
     let mut allocator = mut arena.allocator()
     let mut bytes     = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x"), tar_fixture::end_blocks(&mut allocator)])
     set bytes[100] = c'7'   // the mode, which the checksum covers
-    assert(refusal(&mut allocator, bytes) == "pack/a: chksum is 2015, the header's bytes sum to 2070")
+    assert(refusal(&mut allocator, bytes) == "pack/a: chksum is 3565, the header's bytes sum to 3572")
 }
 
 #alloc fn test_a_checksum_that_is_not_octal_is_refused() {
@@ -94,6 +94,24 @@ fn Archive.read_fixture(allocator: *mut mem::Allocator, bytes: []u8) -> Archive 
     set bytes[125] = c'8'
     tar_fixture::seal(&mut bytes, 0)
     assert(refusal(&mut allocator, bytes) == "pack/a: size is not an octal number")
+}
+
+// Each numeric field the reader does not use, spoiled and the header resealed, so that the refusal is of the field
+// and not of the checksum.
+fn refusal_of_spoiled(allocator: *mut mem::Allocator, at: int) -> String {
+    let mut bytes = tar_fixture::joined(mut allocator, [tar_fixture::file_entry(mut allocator, "pack/a", "x"), tar_fixture::end_blocks(mut allocator)])
+    set bytes[at + 2] = c'8'
+    tar_fixture::seal(&mut bytes, 0)
+    return refusal(mut allocator, bytes)
+}
+
+#alloc fn test_a_mode_uid_gid_or_mtime_that_is_not_octal_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert(refusal_of_spoiled(&mut allocator, 100) == "pack/a: mode is not an octal number")
+    assert(refusal_of_spoiled(&mut allocator, 108) == "pack/a: uid is not an octal number")
+    assert(refusal_of_spoiled(&mut allocator, 116) == "pack/a: gid is not an octal number")
+    assert(refusal_of_spoiled(&mut allocator, 136) == "pack/a: mtime is not an octal number")
 }
 
 #alloc fn test_ustar_posix_magic_is_refused() {
@@ -154,6 +172,19 @@ fn Archive.read_fixture(allocator: *mut mem::Allocator, bytes: []u8) -> Archive 
     assert(refusal(&mut allocator, folder_bytes) == "pack/a: name must be ended by /, for a directory")
 }
 
+#alloc fn test_a_directory_that_is_the_folder_twice_or_an_empty_segment_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let twice = tar_fixture::joined(&mut allocator, [tar_fixture::folder_entry(&mut allocator, "pack/"), tar_fixture::folder_entry(&mut allocator, "pack/"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, twice) == "pack/: name is the name of an entry already read")
+    let things = tar_fixture::joined(&mut allocator, [tar_fixture::folder_entry(&mut allocator, "pack/things/"), tar_fixture::folder_entry(&mut allocator, "pack/things/"), tar_fixture::end_blocks(&mut allocator)])
+    assert(refusal(&mut allocator, things) == "pack/things/: name is the name of an entry already read")
+    for name in ["pack//", "pack/a//", "pack/./", "pack/../"] {
+        let bytes = tar_fixture::joined(&mut allocator, [tar_fixture::folder_entry(&mut allocator, name), tar_fixture::end_blocks(&mut allocator)])
+        assert(refusal(&mut allocator, bytes) == fmt(&mut allocator, "${name}: name must be without an empty, . or .. segment"))
+    }
+}
+
 #alloc fn test_a_directory_with_a_size_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -172,8 +203,8 @@ fn Archive.read_fixture(allocator: *mut mem::Allocator, bytes: []u8) -> Archive 
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let whole = tar_fixture::joined(&mut allocator, [tar_fixture::file_entry(&mut allocator, "pack/a", "x".repeat(&mut allocator, 600)), tar_fixture::end_blocks(&mut allocator)])
-    // the file's data is cut short of its padding, and then of its size
-    assert(refusal(&mut allocator, whole.slice(0, BLOCK + BLOCK)) == "pack/a: size reaches past the archive")
+    // the file's payload is whole but its padding to 1024 bytes is cut short, and then the payload itself is
+    assert(refusal(&mut allocator, whole.slice(0, BLOCK + 600)) == "pack/a: size reaches past the archive")
     assert(refusal(&mut allocator, whole.slice(0, BLOCK + 100)) == "pack/a: size reaches past the archive")
 }
 

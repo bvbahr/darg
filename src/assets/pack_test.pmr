@@ -343,6 +343,7 @@ fn is_the_assemblys(read: rigid_body_fixture::Readback, chassis: mass::Rigid) ->
     assert(built.wheels.len() == 4 and golden.wheels.len() == 4)
     for index, wheel in built.wheels {
         let weighed = golden.wheels[index]
+        assert(wheel.fitting == weighed.id, "the wheel ${wheel.fitting} is weighed as ${weighed.id}")
         assert(within(wheel.body.mass_kg, f32(weighed.massKg), 0.1) and near(wheel.radius, 0.375) and near(wheel.width, 0.1875))
         assert(near(wheel.body.centre.x, 0.0) and near(wheel.body.centre.y, 0.0) and near(wheel.body.centre.z, 0.0))
         // skelly gives a wheel no inertia: it is pomar's disc rule, mass::disc_inertia, about the hub

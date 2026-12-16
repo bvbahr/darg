@@ -3,13 +3,18 @@
 // reader, whose own tests use it, so a block is written out here.
 let BLOCK_BYTES = 512
 
-// A header of `name`, `flag` and `size` as the packer writes it: GNU magic, the checksum sealed in.
+// A header of `name`, `flag` and `size` as the packer writes it: mode 644, owner 0:0 and time 0, GNU magic, the
+// checksum sealed in.
 pub fn header_of(allocator: *mut mem::Allocator, name: Str, flag: u8, size: int) -> Array[u8] {
     let mut block = Array[u8].with_len(mut allocator, BLOCK_BYTES)
     for at in 0..name.len() {
         set block[at] = name.byte_at(at)
     }
+    put_octal(&mut block, 100,  8, 420)   // 0644
+    put_octal(&mut block, 108,  8, 0)
+    put_octal(&mut block, 116,  8, 0)
     put_octal(&mut block, 124, 12, size)
+    put_octal(&mut block, 136, 12, 0)
     set block[156] = flag
     for at, byte in "ustar  ".as_bytes() {
         set block[257 + at] = byte

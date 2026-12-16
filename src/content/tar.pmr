@@ -6,9 +6,9 @@
 // directory (`5`) that is skipped, and a GNU long name (`L`) that names the entry after it. All of them under one
 // folder, the pack's. Anything else is refused naming the entry and the field, so that a changed packer is a load
 // error and not an archive quietly misread (D-VYHUNOROGJHUMLAJ): another typeflag (links, `K`, sparse, pax `x`
-// and `g`), a header whose checksum is not its bytes' sum, a size or checksum that is not octal, a name outside
-// the folder or with an empty, `.` or `..` segment, a name twice, a size that reaches past the archive, and an
-// archive that does not end in two zero blocks and zeros.
+// and `g`), a header whose checksum is not its bytes' sum, a mode, uid, gid, size, mtime or checksum that is not
+// octal, a name outside the folder or with an empty, `.` or `..` segment, a file or a directory named twice, a
+// size that reaches past the archive, and an archive that does not end in two zero blocks and zeros.
 
 pub let BLOCK = 512
 
@@ -28,6 +28,20 @@ let MAGIC_BYTES = 6
 let VERSION_AT  = 263
 
 let LONG_NAME_ENTRY = "././@LongLink"
+
+// A numeric field the packer writes in octal and the reader ignores, so a header that is not the packer's shows.
+struct Number {
+    field: Str,
+    at:    int,
+    bytes: int,
+}
+
+let NUMBERS = [
+    Number(field = "mode",  at = 100, bytes = 8),
+    Number(field = "uid",   at = 108, bytes = 8),
+    Number(field = "gid",   at = 116, bytes = 8),
+    Number(field = "mtime", at = 136, bytes = 12),
+]
 
 // What an entry is, by its typeflag.
 enum Kind {
@@ -102,6 +116,7 @@ struct Header {
 pub fn Archive.index(allocator: *mut mem::Allocator, bytes: []u8, root: Str) -> Archive | Refused {
     let prefix = fmt(mut allocator, "${root}/")
     let mut archive    = Archive(files = Map[Str, []u8].with_cap(mut allocator, 64), directories = 0)
+    let mut folders    = Map[Str, bool].with_cap(mut allocator, 8)
     let mut long: ?Str = none
     let mut at         = 0
     while at < bytes.len() {
@@ -134,6 +149,9 @@ pub fn Archive.index(allocator: *mut mem::Allocator, bytes: []u8, root: Str) -> 
         let relative = name.trim_prefix(prefix)
         if header.kind == Kind.Directory {
             check_directory(name, relative, header.size) orelse return
+            if mut folders.put(mut allocator, name, true) != none {
+                return Refused(entry = name, field = "name", fault = Fault.Repeated)
+            }
             set archive.directories += 1
             continue
         }
@@ -171,6 +189,9 @@ fn Header.read(allocator: *mut mem::Allocator, bytes: []u8, at: int) -> Header |
     }
     let kind = Kind.of(block[FLAG_AT]) orelse return Refused(entry = name, field = "typeflag", fault = Fault.NotSupported)
     let size = octal(block.slice(SIZE_AT, SIZE_AT + SIZE_BYTES)) orelse return Refused(entry = name, field = "size", fault = Fault.NotOctal)
+    for number in NUMBERS {
+        octal(block.slice(number.at, number.at + number.bytes)) orelse return Refused(entry = name, field = number.field, fault = Fault.NotOctal)
+    }
     return Header(name = name, kind = kind, size = size)
 }
 
@@ -197,7 +218,10 @@ fn check_directory(name: Str, relative: Str, size: int) -> Nothing | Refused {
     if not name.ends_with("/") {
         return Refused(entry = name, field = "name", fault = Fault.Must(want = "ended by /, for a directory"))
     }
-    check_segments(name, relative.trim_suffix("/")) orelse return
+    // the folder itself is the one directory with nothing below it
+    if relative != "" {
+        check_segments(name, relative.trim_suffix("/")) orelse return
+    }
 }
 
 fn check_file(name: Str, relative: Str) -> Nothing | Refused {
@@ -209,9 +233,6 @@ fn check_file(name: Str, relative: Str) -> Nothing | Refused {
 
 // A path below the folder has no empty, `.` or `..` segment, which would name something else or nothing.
 fn check_segments(name: Str, below: Str) -> Nothing | Refused {
-    if below == "" {
-        return
-    }
     for segment in below.split_iter("/") {
         if segment == {
             "", ".", ".." => return Refused(entry = name, field = "name", fault = Fault.Must(want = "without an empty, . or .. segment"))

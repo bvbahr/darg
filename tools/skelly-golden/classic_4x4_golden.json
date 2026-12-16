@@ -6,22 +6,70 @@
     "skelly_assets_tag": "v0.19.0",
     "skelly_assets_commit": "c371682caf56293d8bbe6c313b83dcf63e338826",
     "generator": "tools/skelly-golden/classic_4x4.test.ts",
-    "generator_sha256": "5e678062f8872272fba2ca4eb40c2354a941301e2310b7cbf6f06c47626c0d32"
+    "generator_sha256": "ff79374e5a8d3cdbe65ede5bab622827b1ee281fe6f0c35df72cc449a3c9515d"
   },
   "whole": {
     "massKg": 1686.9999999999986,
-    "centreOfMass": [-0.022997684668257485, 0.6407941183752967, 0.08267058704666108],
-    "inertiaDiagonal": [3068.3813849007743, 3206.4175436421433, 654.6445218448215]
+    "centreOfMass": [
+      -0.022997684668257485,
+      0.6407941183752967,
+      0.08267058704666108
+    ],
+    "inertiaDiagonal": [
+      3068.3813849007743,
+      3206.4175436421433,
+      654.6445218448215
+    ]
   },
   "chassis": {
     "massKg": 1580.599999999999,
-    "centreOfMass": [-0.024545801616696426, 0.659157584271242, 0.08352352293288448],
-    "inertiaDiagonal": [2878.905005859441, 2971.5201026761215, 581.9576412487172]
+    "centreOfMass": [
+      -0.024545801616696426,
+      0.659157584271242,
+      0.08352352293288448
+    ],
+    "inertiaDiagonal": [
+      2878.905005859441,
+      2971.5201026761215,
+      581.9576412487172
+    ]
   },
   "wheels": [
-    { "id": "front_wheel_near", "massKg": 26.6, "centreOfMass": [-0.743, 0.368, 1.34] },
-    { "id": "front_wheel_far", "massKg": 26.6, "centreOfMass": [0.743, 0.368, 1.34] },
-    { "id": "rear_wheel_near", "massKg": 26.6, "centreOfMass": [-0.743, 0.368, -1.2] },
-    { "id": "rear_wheel_far", "massKg": 26.6, "centreOfMass": [0.743, 0.368, -1.2] }
+    {
+      "id": "front_wheel_near",
+      "massKg": 26.6,
+      "centreOfMass": [
+        -0.743,
+        0.368,
+        1.34
+      ]
+    },
+    {
+      "id": "front_wheel_far",
+      "massKg": 26.6,
+      "centreOfMass": [
+        0.743,
+        0.368,
+        1.34
+      ]
+    },
+    {
+      "id": "rear_wheel_near",
+      "massKg": 26.6,
+      "centreOfMass": [
+        -0.743,
+        0.368,
+        -1.2
+      ]
+    },
+    {
+      "id": "rear_wheel_far",
+      "massKg": 26.6,
+      "centreOfMass": [
+        0.743,
+        0.368,
+        -1.2
+      ]
+    }
   ]
 }
