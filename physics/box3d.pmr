@@ -8,7 +8,7 @@
 //
 // What the C side gives that pomar writes as another type:
 // - an enum (`b3BodyType`) is an `i32`, which is what C's enum is on x86-64 SysV; `BODY_STATIC` and the like are its values
-// - a `float` pair or triple is std/vecmath's Vec3 and Quat, whose layout is b3Vec3's and b3Quat's
+// - a `float` triple and quadruple are std/vecmath's Vec3 and Quat, whose layouts are b3Vec3's and b3Quat's
 // - a callback or an opaque pointer the proof leaves null is a `?*u8`; the friction callback is typed
 // - the `B3_INLINE` math helpers (`b3MakeRot`, vector and quaternion functions) are not symbols: std/vecmath has them
 //
@@ -216,6 +216,7 @@ pub struct BoxHull {
 #link("b3DefaultWorldDef") pub extern fn default_world_def() -> WorldDef
 #link("b3CreateWorld")     pub #alloc extern fn create_world(def: *WorldDef) -> WorldId
 #link("b3DestroyWorld")    pub extern fn destroy_world(world: WorldId)
+#link("b3World_IsValid")   pub extern fn world_is_valid(world: WorldId) -> bool
 #link("b3World_Step")      pub #alloc extern fn world_step(world: WorldId, time_step: f32, sub_step_count: i32)
 
 // Bodies
@@ -227,7 +228,7 @@ pub struct BoxHull {
 #link("b3Body_GetLinearVelocity") pub extern fn body_get_linear_velocity(body: BodyId) -> vecmath::Vec3
 #link("b3Body_GetMassData")       pub extern fn body_get_mass_data      (body: BodyId) -> MassData
 #link("b3Body_SetMassData")       pub extern fn body_set_mass_data(body: BodyId, mass_data: MassData)
-#link("b3Body_SetAwake")          pub extern fn body_set_awake(body: BodyId, awake: bool)
+#link("b3Body_SetAwake")          pub #alloc extern fn body_set_awake(body: BodyId, awake: bool)
 #link("b3Body_IsAwake")           pub extern fn body_is_awake(body: BodyId) -> bool
 
 // Shapes
@@ -241,7 +242,7 @@ pub struct BoxHull {
 #link("b3CreateWheelJoint") pub #alloc extern fn create_wheel_joint(world: WorldId, def: *WheelJointDef) -> JointId
 #link("b3Joint_GetLocalFrameA")                 pub extern fn joint_get_local_frame_a(joint: JointId) -> Transform
 #link("b3Joint_GetLocalFrameB")                 pub extern fn joint_get_local_frame_b(joint: JointId) -> Transform
-#link("b3Joint_WakeBodies")                     pub extern fn joint_wake_bodies(joint: JointId)
+#link("b3Joint_WakeBodies")                     pub #alloc extern fn joint_wake_bodies(joint: JointId)
 #link("b3WheelJoint_EnableSuspension") pub extern fn wheel_joint_enable_suspension(joint: JointId, enable: bool)
 #link("b3WheelJoint_SetSuspensionHertz") pub extern fn wheel_joint_set_suspension_hertz(joint: JointId, hertz: f32)
 #link("b3WheelJoint_GetSuspensionHertz")        pub extern fn wheel_joint_get_suspension_hertz(joint: JointId) -> f32

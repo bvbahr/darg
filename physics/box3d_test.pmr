@@ -55,8 +55,22 @@ fn read(slot: Slot) -> f64 {
         Kind.U64     => return f64(*#cast(*u64, at))
         Kind.U8      => return f64(*#cast(*u8, at))
         Kind.Flag    => return if *#cast(*bool, at) then 1.0 else 0.0
-        Kind.Pointer => return f64(*#cast(*usize, at))
+        Kind.Pointer => return f64(pointer_bits(at))
     }
+}
+
+// The bits of the pointer stored at `at`, copied out as bytes: the slot holds a live optional pointer or function
+// pointer, which pomar's aliasing rules keep from being read as an integer.
+fn pointer_bits(at: usize) -> usize {
+    let mut bits: usize = 0
+    #unsafe mem::copy(mut #cast(*mut u8, &mut bits), #cast(*u8, at), #sizeof(usize))
+    return bits
+}
+
+// Stores `bits` into the pointer slot at `at`, as bytes.
+fn set_pointer_bits(at: usize, bits: usize) {
+    let mut source = bits
+    #unsafe mem::copy(mut #cast(*mut u8, at), #cast(*u8, &mut source), #sizeof(usize))
 }
 
 // Moves the leaf to a value of its own, found by `step`, that is not the one it had. Each step is distinct, so two
@@ -73,7 +87,7 @@ fn nudge(slot: Slot, step: int) {
         Kind.U64     => set *#cast(*mut u64, at) = wrapping_add(*#cast(*u64, at), u64(step) << 32)
         Kind.U8      => set *#cast(*mut u8, at) = wrapping_add(*#cast(*u8, at), u8(step))
         Kind.Flag    => set *#cast(*mut bool, at) = not *#cast(*bool, at)
-        Kind.Pointer => set *#cast(*mut usize, at) = 0x1000 + #cast(usize, step * 16)
+        Kind.Pointer => set_pointer_bits(at, 0x1000 + #cast(usize, step * 16))
     }
 }
 
@@ -331,7 +345,7 @@ fn test_small_types_have_c_sizes() {
 //
 // A chassis on four wheel joints, set up as W will set up a vehicle. Box3D's solver slides a wheel along frame A's x
 // axis and spins it about frame B's z axis, so the frames turn x to world up and z to the axle (world x): the
-// quarter turn about (1, 1, 1) that takes x to y, y to z and z to x. The car faces +z, and the wheels start at their
+// 120 degree turn about (1, 1, 1), the quaternion (0.5, 0.5, 0.5, 0.5), that takes x to y, y to z and z to x. The car faces +z, and the wheels start at their
 // joints' anchors, so the springs begin free and the chassis sinks onto them.
 
 let GRAVITY: f32   = -9.81
@@ -454,12 +468,22 @@ fn MassData.of_sphere(mass: f32, radius: f32) -> MassData {
     }
 }
 
-fn drive(car: Car) {
-    #unsafe body_set_awake(car.chassis, true)
+// Sets the spin motors going. They do not wake a sleeping car.
+fn set_motors(car: Car) {
     for joint in car.joints {
         #unsafe wheel_joint_set_spin_motor_speed(joint, SPIN_SPEED)
         #unsafe wheel_joint_enable_spin_motor(joint, true)
     }
+}
+
+#alloc fn drive(car: Car) {
+    #alloc #unsafe body_set_awake(car.chassis, true)
+    set_motors(car)
+}
+
+fn destroy(car: Car) {
+    #unsafe destroy_world(car.world)
+    assert(not #unsafe world_is_valid(car.world), "the world is still valid after it was destroyed")
 }
 
 // How far wheel i has moved up its joint's axis from the anchor: the wheel joint has no getter for it, so it is the
@@ -504,14 +528,14 @@ fn speed(car: Car) -> f32 {
         println("wheel ${i}: travel ${Fixed.from(f64(measured), 4)} m, predicted ${Fixed.from(f64(predicted), 4)} m")
         assert(abs(measured - predicted) <= (0.2 * predicted), "wheel ${i} travel ${measured} m, the spring predicts ${predicted} m")
     }
-    #unsafe destroy_world(car.world)
+    destroy(car)
 }
 
 #alloc fn test_spin_motors_drive_the_car() {
     let car = #alloc Car.build(false)
     #alloc step(car, SETTLE_STEPS)
     let start = #unsafe body_get_position(car.chassis)
-    drive(car)
+    #alloc drive(car)
     #alloc step(car, 120)
     for i in 0..4 {
         let spin = #unsafe wheel_joint_get_spin_speed(car.joints[i])
@@ -522,25 +546,29 @@ fn speed(car: Car) -> f32 {
     let moved = end.z - start.z
     println("the car moved ${Fixed.from(f64(moved), 3)} m along +z")
     assert(moved > 0.5, "the car moved ${moved} m along +z")
-    #unsafe destroy_world(car.world)
+    destroy(car)
 }
 
-// Box3D's behaviour, kept as a finding for the wheel seam: with sleep on, a settled car sleeps, and setting
-// the motors does not wake it. Only the first half is asserted.
-#alloc fn test_a_sleeping_car_and_its_motors() {
+// Box3D's behaviour, which the wake call is there for: a settled car sleeps, setting the motors does not wake it, and
+// waking it makes the motors drive it.
+#alloc fn test_a_sleeping_car_needs_waking_to_drive() {
     let car = #alloc Car.build(true)
     #alloc step(car, SETTLE_STEPS)
     assert(not #unsafe body_is_awake(car.chassis), "the settled car is still awake")
     let start = #unsafe body_get_position(car.chassis)
-    for joint in car.joints {
-        #unsafe wheel_joint_set_spin_motor_speed(joint, SPIN_SPEED)
-        #unsafe wheel_joint_enable_spin_motor(joint, true)
-    }
+    set_motors(car)
     #alloc step(car, 60)
+    assert(not #unsafe body_is_awake(car.chassis), "setting the motors woke the car")
+    let still = #unsafe body_get_position(car.chassis)
+    assert(abs(still.z - start.z) < 0.001, "the sleeping car moved ${still.z - start.z} m")
+    #alloc drive(car)
+    assert(#unsafe body_is_awake(car.chassis), "the car is asleep after it was woken")
+    #alloc step(car, 120)
     let end   = #unsafe body_get_position(car.chassis)
     let moved = end.z - start.z
-    println("motors set on a sleeping car: it moved ${Fixed.from(f64(moved), 3)} m, awake: ${#unsafe body_is_awake(car.chassis)}")
-    #unsafe destroy_world(car.world)
+    println("woken, the car moved ${Fixed.from(f64(moved), 3)} m along +z")
+    assert(moved > 0.5, "the woken car moved ${moved} m along +z")
+    destroy(car)
 }
 
 fn same_bits(a: Transform, b: Transform) -> bool {
@@ -556,14 +584,14 @@ fn same_bits(a: Transform, b: Transform) -> bool {
 #alloc fn run_and_collect() -> [5]Transform {
     let car = #alloc Car.build(false)
     #alloc step(car, SETTLE_STEPS)
-    drive(car)
+    #alloc drive(car)
     #alloc step(car, 120)
     let mut ends = [5]Transform(fill = Transform(p = vecmath::ZERO3, q = vecmath::Quat.identity()))
     set ends[0] = #unsafe body_get_transform(car.chassis)
     for i in 0..4 {
         set ends[i + 1] = #unsafe body_get_transform(car.wheels[i])
     }
-    #unsafe destroy_world(car.world)
+    destroy(car)
     return ends
 }
 

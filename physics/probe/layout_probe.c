@@ -62,12 +62,21 @@
 	X( boxPlanes[5].normal.x ) X( boxPlanes[5].normal.y ) X( boxPlanes[5].normal.z ) X( boxPlanes[5].offset )         \
 	X( boxFaces[5].edge ) X( padding[1] ) X( vx[7] ) X( vy[7] ) X( vz[7] ) X( nx[7] ) X( ny[7] ) X( nz[7] )
 
+// The most leaves a definition may list: the buffers pomar hands over hold that many.
+#define PROBE_MAX_LEAVES 64
+
+// The sizes the mirrors write as a plain integer, which a smaller or larger compiler choice would silently change.
+_Static_assert( sizeof( b3BodyType ) == 4, "pomar mirrors b3BodyType as an i32" );
+
+#define COUNT_LEAF( path ) +1
+
 #define READ_NUMBER( path ) out[count++] = (double)( value->path );
 #define READ_POINTER( path ) out[count++] = (double)(uintptr_t)( value->path );
 
 // probe_<name>_size, probe_<name>_default (Box3D's default in C) and probe_<name>_read (a struct from pomar).
 // Each returns the number of leaves it wrote.
 #define PROBE( name, Type, LEAVES, make_default )                                                                      \
+	_Static_assert( 0 LEAVES( COUNT_LEAF, COUNT_LEAF ) <= PROBE_MAX_LEAVES, #name " lists more leaves than the buffers hold" ); \
 	size_t probe_##name##_size( void )                                                                                 \
 	{                                                                                                                  \
 		return sizeof( Type );                                                                                         \
