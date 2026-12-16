@@ -45,3 +45,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: parallel 3 — S1 coder and S2 research running; web-export review done, recorded as backlog.
 - 2026-12-16 drive: S2 research merged (7c2927f); its three owner calls drafted on a sheet, astra reviewing.
 - 2026-12-16 drive: S2 owner sheet out; W and S3 opened with design-only research running beside S1 (3 slots).
+- 2026-12-16 drive: S1 code in, draft PR #1 with CI running; Opus render step started (slots: S1 render, W design, S3 design).

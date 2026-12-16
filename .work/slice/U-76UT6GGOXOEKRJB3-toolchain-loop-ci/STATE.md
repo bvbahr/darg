@@ -42,3 +42,4 @@ Brief a Sonnet coder in a worktree for the toolchain pin and build first, then t
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 Sonnet coder's work rebased onto main, checks and tests green locally; draft PR https://github.com/bvbahr/darg/pull/1 opened (gh needs -R bvbahr/darg here: its default repo is mork); Opus render step started.
