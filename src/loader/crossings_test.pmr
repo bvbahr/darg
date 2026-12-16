@@ -1,29 +1,31 @@
+import "content/course"
 import "content/world_settings"
 import "loader/course_files"
 import "loader/world_files"
 import "sim/crossings"
-import "sim/probes"
 
 let PITCH_LIMIT = 85.0
 let STEP_HZ     = 60
 
-// The most a crossing may show in a wheel's height, in metres (DESIGN section 4): the seam criterion.
+// What a wheel may show in its height at a crossing, in metres, to be within the seam criterion's yardstick: DESIGN
+// section 4's seam bound. DESIGN excludes slope transitions from that criterion, so here, where every crossing is a
+// slope's end, it is a yardstick for what the 4x4 will feel, not a failure of S3's own.
 let FELT_WITHIN = 0.003
 
-// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height. The jumps' four
-// toes and the table's end, the humps' and the ridges' two each, the causeway's and the ledges' ramps, the hills' two
-// ends each and the side slopes' toes.
+// The crossings of the shipped course: a ramp's toe or top on the ground or on a box, at one height.
 let CROSSING_COUNT = 95
 
-// How many of them a wheel can be rolled over, one way or the other, from 5 m or more of straight ground. A ramp too
-// short to settle on, or ridges so close that none has the stretch, is not measured in the direction that would
-// roll off it.
-let MEASURED_COUNT = 49
+// The ways over them (each crossing, rolled along its axis and against it) that have no line, by why: the wheel's run
+// before the crossing is 9.233 m (crossings::lead_of), which a ramp or a profile that is shorter, or has a bend in it,
+// does not give.
+let UNREACHED_GAP    = 0
+let UNREACHED_BENT   = 132
+let UNREACHED_UNEVEN = 9
 
-// The crossings a wheel feels over FELT_WITHIN at some phase of the steps, each the shapes it rolls from and onto, where
-// the crossing is along its axis, and the way it is rolled: a known failure of the criterion, to be taken off the list
-// when it is fixed.
-let KNOWN_FELT: []Str = [
+// The ways a wheel rolls at the crossing's own bend, whose seam stray is over FELT_WITHIN, or which the shapes throw
+// the wheel off the ground at: each the shapes it rolls from and onto, where the crossing is along its axis, and the
+// way it is rolled. Each is a known failure to be taken off the list when it is fixed.
+let KNOWN_SEAM: []Str = [
     "j1_approach>j1_kicker@-5.5+",
     "j1_table>j1_downramp@22.0+",
     "j1_downramp>j1_landing@27.5-",
@@ -34,10 +36,6 @@ let KNOWN_FELT: []Str = [
     "hump_h10>base@-162.0+",
     "hump_h15>base@-138.0-",
     "hump_h15>base@-142.0+",
-    "w1_ridge_01>base@-120.25+",
-    "w1_ridge_16>base@-101.75-",
-    "w2_ridge_01>base@-90.4+",
-    "w2_ridge_12>base@-63.199997-",
     "cause_up>base@-190.0+",
     "cause_down>base@-134.35-",
     "ledge_05_ramp>base@-195.0+",
@@ -75,49 +73,203 @@ let KNOWN_FELT: []Str = [
     "cross_g30>base@-88.0-",
 ]
 
-fn settings(allocator: *mut mem::Allocator) -> world_settings::WorldSettings {
-    return world_files::load_world_settings(mut allocator, "content") orelse err { panic("${err}") }
+// The ways whose window of a metre about the crossing takes in a second crossing, the other foot of a ridge of 0.5 m
+// or 0.8 m: a stray there is the profile's, both feet's, and is not given to one crossing.
+let KNOWN_COMPOUND: []Str = [
+    "w1_ridge_01>base@-120.25+",
+    "w1_ridge_16>base@-101.75-",
+    "w2_ridge_01>base@-90.4+",
+    "w2_ridge_12>base@-63.199997-",
+]
+
+// The ways whose seam stray is within FELT_WITHIN, but where the runs differ over it in the air: a stray in flight is
+// the runs' own, not the seam's.
+let KNOWN_FLIGHT: []Str = []
+
+// The slopes of the control crests (crossings::control_of), in rise over run: the ledges' ramps and the steepest crest
+// of the course, the kickers' 2 m over 5.5 m.
+let CONTROL_SLOPES: []f32 = [0.2, 0.3636]
+
+// What a way over a crossing came to.
+enum Kind {
+    Seam,       // the seam strays over FELT_WITHIN, or the shapes threw the wheel
+    Compound,   // another crossing is in the window
+    Flight,     // the seam strays within FELT_WITHIN, the runs differ in the air
+    Passed,
+    Gap,        // no line: the ground gives out under it
+    Bent,       // no line: a bend is in the wheel's run before the crossing
+    Uneven,     // no line: a stretch of the surface is not straight
+}
+
+fn kind_of(reason: crossings::Reason) -> Kind {
+    return if reason as crossings::Reason.{
+        Gap    => Kind.Gap
+        Bent   => Kind.Bent
+        Uneven => Kind.Uneven
+    }
+}
+
+struct Verdict {
+    name: Str,
+    kind: Kind,
+}
+
+// The names of the ways that came to `kind`.
+fn named_as(verdicts: Array[Verdict], kind: Kind, allocator: *mut mem::Allocator) -> Array[Str] {
+    let mut found = Array[Str].with_cap(mut allocator, verdicts.len())
+    for verdict in verdicts {
+        if verdict.kind == kind {
+            mut found.push(mut allocator, verdict.name)
+        }
+    }
+    return found
+}
+
+fn count_of(verdicts: Array[Verdict], kind: Kind) -> int {
+    let mut counted = 0
+    for verdict in verdicts {
+        if verdict.kind == kind {
+            set counted += 1
+        }
+    }
+    return counted
+}
+
+fn named(at: ?f32, allocator: *mut mem::Allocator) -> Str {
+    if let found = at {
+        return fmt(mut allocator, "${found}")
+    }
+    return "-"
+}
+
+fn origin_of(origin: crossings::Origin) -> Str {
+    return if origin as crossings::Origin.{
+        Grounded => "neither run left the ground"
+        Thrown   => "the course's run left, the twin's did not"
+        Twin     => "the twin's run left, the course's did not"
+        Flown    => "both left"
+    }
 }
 
 fn the_way(direction: f32) -> Str {
     return if direction > 0.0 then "+" else "-"
 }
 
-// Every crossing of the shipped course is rolled over each way it can be, at every phase of the steps, as the seam
-// test rolls a seam (probes::roll), against the same wheel over the surface as one mesh, and the worst stray within
-// 1 m of it is kept. Each way over 3 mm is a known failure, so one that is no longer felt, or a new one, fails.
-#alloc fn test_a_wheel_rolls_over_every_shipped_crossing_as_it_is_known_to() {
-    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let course = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let bench  = crossings::Bench(course = course, settings = settings(&mut allocator), step_hz = STEP_HZ)
-    let found  = crossings::crossings(course, &mut allocator)
-    assert(found.len() == CROSSING_COUNT)
-    let ways: []f32 = [1.0, -1.0]
-    let mut felt     = Array[Str].with_cap(&mut allocator, found.len())
-    let mut measured = 0
-    for crossing in found {
-        for way in ways {
-            let name = fmt(&mut allocator, "${course.elements[crossing.first].id}>${course.elements[crossing.second].id}@${crossing.at}${the_way(way)}")
-            let line = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse continue
-            let mut worst: f32 = 0.0
-            for k in 0..crossings::PHASES {
-                let phase = f32(k) * (probes::WHEEL_SPEED / f32(STEP_HZ)) / f32(crossings::PHASES)
-                set worst = max(worst, #alloc crossings::strayed(&bench, line, phase, &mut allocator))
-            }
-            println("crossing ${name}: strayed ${worst * 1000.0} mm")
-            set measured += 1
-            if worst > FELT_WITHIN {
-                mut felt.push(&mut allocator, name)
-            }
+// Prints what the two runs did over the crossing: the conditions of each at the crest and when it left the ground and
+// touched it again, and the steps about the crossing, the course's and the twin's side by side.
+fn trace(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator) {
+    let strayed = worst.strayed
+    println("${name}: seam ${worst.seam * 1000.0} mm, in flight ${worst.flight * 1000.0} mm, ${origin_of(strayed.origin)}")
+    println("    course: left ${named(strayed.rolled.left, mut allocator)} landed ${named(strayed.rolled.landed, mut allocator)}, ${strayed.rolled.speed} m/s with ${strayed.rolled.climb} m/s up before the crossing")
+    println("    twin:   left ${named(strayed.twin.left, mut allocator)} landed ${named(strayed.twin.landed, mut allocator)}, ${strayed.twin.speed} m/s with ${strayed.twin.climb} m/s up before the crossing")
+    for i, pace in worst.runs.rolled {
+        if abs(pace.distance) <= 1.5 and i < worst.runs.twin.len() {
+            let twin = worst.runs.twin[i]
+            println("      course ${pace.distance} m: ${pace.height} m ${pace.climb} m/s ${pace.grounded} | twin ${twin.distance} m: ${twin.height} m ${twin.climb} m/s ${twin.grounded}")
         }
     }
-    println("${measured} of ${found.len() * 2} ways measured, ${felt.len()} felt")
-    for name in felt {
-        assert(KNOWN_FELT.contains(name), "a new crossing is felt: ${name}")
+}
+
+// Rolls a wheel over a hull's crest, which has no seam, and over the twin of it. Whatever they differ by is the twin's
+// own: the largest of it in the seam's own phase, before either leaves the ground, is returned.
+#alloc fn crest_disagreement(course: course::Course, settings: world_settings::WorldSettings, allocator: *mut mem::Allocator) -> f32 {
+    let ways: []f32 = [1.0, -1.0]
+    let mut disagreement: f32 = 0.0
+    for slope in CONTROL_SLOPES {
+        let control = crossings::control_of(course, slope, mut allocator)
+        let bench   = crossings::Bench(course = control.course, settings = settings, step_hz = STEP_HZ)
+        for way in ways {
+            let line = #alloc crossings::line_over(&bench, control.crossing, way, mut allocator) orelse err {
+                panic("the control crest has no line: ${err.reason}")
+            }
+            let worst = #alloc crossings::worst_of(&bench, line, mut allocator)
+            #alloc trace(fmt(mut allocator, "control crest of ${slope} ${the_way(way)}"), worst, mut allocator)
+            set disagreement = max(disagreement, worst.seam)
+        }
     }
-    for name in KNOWN_FELT {
-        assert(felt.contains(name), "a known failure is no longer felt: ${name}")
+    return disagreement
+}
+
+// Every crossing of the shipped course is rolled over each way it has a line for, at every phase of the steps, as the
+// seam test rolls a seam (probes::roll), against the same wheel over the surface as one mesh of the course's own
+// materials. What each does is told apart:
+//  - the seam stray, up to the first step either wheel is not on the ground, is the one that the 3 mm yardstick is
+//    kept for; at a crest it must be more than the seamless crest's own disagreement with its twin to count,
+//  - the stray from there on is the runs' flight, not the seam's, and is kept apart,
+//  - a way whose window holds a second crossing is compound, and is kept apart.
+// A way is a known failure, listed, or it passes: one no longer felt, or a new one, fails.
+#alloc fn test_a_wheel_rolls_over_every_shipped_crossing_as_it_is_known_to() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let settings     = world_files::load_world_settings(&mut allocator, "content")        orelse err { panic("${err}") }
+    let disagreement = #alloc crest_disagreement(course, settings, &mut allocator)
+    let bench        = crossings::Bench(course = course, settings = settings, step_hz = STEP_HZ)
+    let found        = crossings::crossings(course, &mut allocator)
+    assert(found.len() == CROSSING_COUNT)
+    let ways: []f32 = [1.0, -1.0]
+    let verdicts    = {
+        let mut made = Array[Verdict].with_cap(&mut allocator, 2 * found.len())
+        for crossing in found {
+            for way in ways {
+                let name = fmt(&mut allocator, "${course.elements[crossing.first].id}>${course.elements[crossing.second].id}@${crossing.at}${the_way(way)}")
+                let line = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse err {
+                    mut made.push(&mut allocator, Verdict(name = name, kind = kind_of(err.reason)))
+                    continue
+                }
+                let worst = #alloc crossings::worst_of(&bench, line, &mut allocator)
+                let felt  = worst.seam > FELT_WITHIN or worst.thrown
+                let alone = not crossings::compound(found, crossing)
+                // at a crest the twin disagrees with a seamless one by `disagreement` alone, so a stray no more than
+                // that is no evidence of a seam
+                if crossings::crest(line) and felt and not worst.thrown {
+                    assert(worst.seam > disagreement, "${name}: its stray is no more than a seamless crest's")
+                }
+                if crossings::crest(line) or not alone {
+                    #alloc trace(name, worst, &mut allocator)
+                } else {
+                    println("${name}: seam ${worst.seam * 1000.0} mm, in flight ${worst.flight * 1000.0} mm, ${origin_of(worst.strayed.origin)}")
+                }
+                let kind = if not alone {
+                    Kind.Compound
+                } else if felt {
+                    Kind.Seam
+                } else if worst.flight > FELT_WITHIN {
+                    Kind.Flight
+                } else {
+                    Kind.Passed
+                }
+                mut made.push(&mut allocator, Verdict(name = name, kind = kind))
+            }
+        }
+        made
     }
-    assert(measured == MEASURED_COUNT)
+    let seam     = named_as(verdicts, Kind.Seam, &mut allocator)
+    let compound = named_as(verdicts, Kind.Compound, &mut allocator)
+    let flight   = named_as(verdicts, Kind.Flight, &mut allocator)
+    let gap      = count_of(verdicts, Kind.Gap)
+    let bent     = count_of(verdicts, Kind.Bent)
+    let uneven   = count_of(verdicts, Kind.Uneven)
+    println("no line: ${gap} for no ground, ${bent} for a bend in the run, ${uneven} for an uneven stretch; the control crest's disagreement ${disagreement * 1000.0} mm")
+    assert(gap == UNREACHED_GAP)
+    assert(bent == UNREACHED_BENT)
+    assert(uneven == UNREACHED_UNEVEN)
+    for name in seam {
+        assert(KNOWN_SEAM.contains(name), "a new crossing is felt: ${name}")
+    }
+    for name in KNOWN_SEAM {
+        assert(seam.contains(name), "a known failure is no longer felt: ${name}")
+    }
+    for name in compound {
+        assert(KNOWN_COMPOUND.contains(name), "a new compound crossing: ${name}")
+    }
+    for name in KNOWN_COMPOUND {
+        assert(compound.contains(name), "a known compound crossing is no longer measured: ${name}")
+    }
+    for name in flight {
+        assert(KNOWN_FLIGHT.contains(name), "a new difference in flight: ${name}")
+    }
+    for name in KNOWN_FLIGHT {
+        assert(flight.contains(name), "a known difference in flight is gone: ${name}")
+    }
 }
