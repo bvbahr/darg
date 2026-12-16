@@ -1,56 +1,97 @@
 # Plan
 
-Each step is a coherent commit, or a short run of them, made by a Sonnet coder and reviewed by an Opus reviewer. Each step's proof is the gate it adds or keeps green, at the game's step unless it names 60 Hz. The owner's answers in DESIGN.md's "For the owner" section can change steps 5, 6, 7 and 8. Steps 1–4 do not wait on them.
+Each step is a coherent commit, or a short run of them, by a Sonnet coder, reviewed by an Opus reviewer. Every gate runs on `scenario::the_games()`. Each step lists the mutation checks that must make its gates fail; the coder runs each one once, by hand, and records the result in STATE.md's Evidence.
+
+Steps 1–7 depend on no owner answer. Steps marked **[owner]** take a value or default from DESIGN's "For the owner" section. The mechanism of each lands in the ordered step with a parity default, and the owner's answer only sets the default.
 
 ## Steps
-- [ ] **1. Measurement scaffolding.**
-  - Add `motion`/`scenario` helpers for gear, wheel slip angle, path radius and stopping distance.
-  - Add the `theory` functions the gates need: rolling + drag + engine-braking deceleration; 0–100 km/h integrated over the torque curve, gears and shift time; ideal rear brake share; frontal area from the rig.
-  - Decide the unused `low_range` read (DESIGN approach 4).
-  - Proof: theory tests against hand values. Frontal area 3.91 m², drag 815 N at 100 km/h.
+- [ ] **1. Baselines and helpers, before behaviour changes.**
+  - **Helpers.** `scenario`: seed a legal gear for a rolling start; a uniform-material config; hold speed; true rest (planar < 0.05 m/s for 0.5 s). `motion`: planar path length, displacement, heading excursion, lateral excursion, wheel lock samples, front axle course, wheel slip angle. Each gets a helper test.
+  - **Theory.** `theory` gains:
+    - rolling + drag + engine-braking deceleration;
+    - the traction-limited 0–100 km/h integral with launch revs, rotating inertia and shift interruption;
+    - the axle-limited stopping model;
+    - the friction-circle cornering floor;
+    - the frontal area from fitting boxes;
+    - the drag-limited top gear and speed.
+
+    Each is checked against hand-worked values.
+  - **Baselines kept as tests** (measured today, each asserting today's figure as a reproduction):
+    - 1st at 87.9 km/h in a full-pedal stop and at 98.8 km/h under the handbrake;
+    - the 165° spin with 900/850;
+    - drift −0.97° and −2.23 m on the production drivetrain against −0.22° under `constant_drive`;
+    - coast 0.143 m/s²;
+    - held-key front slip 15° at 72 km/h.
+
+    Each later step flips its reproduction into its gate.
 - [ ] **2. Air drag.**
-  - The rig derives frontal area from its fitting boxes and wheels. The car applies drag at the centre of mass against the full velocity, from `vehicle_tuning`'s drag coefficient and air density.
-  - Proof: G1 without engine braking, coasting at 100 km/h within ±10 % of 0.63 m/s². Top speed in 5th below the redline's 262 km/h and within ±5 % of theory's drag-limited speed, on a ground long enough to reach it.
-- [ ] **3. Engine braking and the automatic gearbox.**
-  - `vehicle_tuning` gains braking torque (70 N·m), shift margin (0.05) and shift time (0.25 s), validated at load with their refusals in `tuning_tests`.
-  - `car::best_gear` becomes skelly's automatic rule with over-rev protection on the car's road speed; the drive is cut during a shift. The overlay shows the held gear.
-  - Proof: G1 with engine braking; G2, which reproduces "80 in 1st" as a failing test first (full pedal and handbrake from 100 km/h); G3.
-- [ ] **4. Drive shares by axle load.**
-  - The rig splits each axle's content drive share between its wheels by their static load shares.
-  - Proof: G4. Yaw rate < 0.01 rad/s over 9 s at full throttle (measured +0.11° in total). The existing W gates stay green.
-- [ ] **5. Brake balance** (owner question 2).
-  - Content: front 1000 and rear 600 N·m per wheel, or the owner's choice. Update B-M2ZORRAUOBJSWMKJ with the darg measurement.
-  - Proof: G5 on dry; the W3.2 lock assertion is rewritten to the new balance.
-- [ ] **6. Grip-patch gates.**
-  - Rewrite road.json's stopping-distance notes to G6's formula.
-  - Add G6 and G7 over the course's starts (dry, wet, loose, ice; the R30/R45 skidpads, the wet stripe and the ice patch).
-  - Proof: G6, G7.
-- [ ] **7. Steering to the grip** (owner question 3).
-  - The car caps the front steering target at the tyre's peak slip from the measured front slip, smoothed by a content time constant. The peak slip and the time constant go in `vehicle_tuning`.
-  - `bindings::lock_share` is removed where the aid applies.
-  - Proof: G8 on dry and ice at 60 and 100 km/h; G9; the steering tests stay green.
-- [ ] **8. Slip-curve spike** (owner question 5; a task of its own, after the owner's feel check).
-  - Schedule each tyre's friction each step from skelly's combined slip, behind a content switch.
-  - Kill criterion, any one of:
-    - a full-pedal stop from 100 km/h turns more than 5° with step 5's balance;
-    - a held key at 72 km/h with step 7's aid gives side-slip above 10°;
-    - friction alternates step to step by more than 20 % in a steady corner;
-    - the car creeps at a standstill on flat ground.
-  - If it passes, it becomes a decision superseding the Coulomb tyre's place in D-LSGJGT7RDXZBPSIH, and G7/G8 are re-derived.
-- [ ] **9. The owner's feel check.** A dert sheet s5a-feel with DESIGN's list, the build hash and the tuning. Then the owner's answers go back into the decisions.
+  - The rig derives frontal area from the typed vehicle's fitting boxes. The car applies drag at the centre of mass against the full velocity, with `vehicle_tuning`'s Cd and ρ.
+  - Proof: G1 drag-alone run; top speed equals `theory`'s derived gear and speed within ±5 % (expected 4th, about 186 km/h).
+  - Mutation: drag removed.
+- [ ] **3. Gearbox and engine braking.**
+  - Brake torque, curve and manual shift time pass from the typed vehicle through the rig. `vehicle_tuning` gains the 0.05 shift margin as a stand-in citing `spikeWorld.ts:69–80`. Tuning gains `vehicle.shift_interruption`, default false.
+  - The gearbox becomes its own state: held gear, shift state, inhibit.
+  - It runs skelly's automatic rule with pullIn and the limiter, the over-rev guard on planar road speed, and the precedence in DESIGN approach 3.
+  - The interface S5b builds on (read the gear, the shift state and the inhibit; set the inhibit) is public and tested.
+  - The overlay shows the held gear, the revs from the gearbox, and the shift state.
+  - **Replaced assertions:**
+    - in `src/tests/drive_tests.goose:193–242`, W2.4's "most torque" change points, "holds fifth" and the idle-torque pull-away become skelly's rule's change points and the launch-revs pull-away;
+    - "never changes down under a held throttle" stays.
+  - Proof: G1 complete, G2 (a)–(f), G3; the step 1 reproductions of "1st at 88/99 km/h" now fail as intended and are replaced.
+  - Mutation: stuck gear, no interruption, guard removed, inhibit ignored, engine braking removed.
+- [ ] **4. Reverse by planar speed.**
+  - `sim::controls` engages reverse only under `reverse_below` of planar speed.
+  - Proof: a sim test holds the brake through a spin and through a straight stop, and reverse engages only after a true rest.
+  - Mutation: forward speed restored.
+- [ ] **5. Grip-patch fixtures and gates.**
+  - Uniform-material fixtures; G6 uniform runs and the course runs from the material line, with the road.json notes rewritten from G6's model and the course identifiers; G7, with the course transitions apart; G9; G10, kept as the reproducible slip sweep.
+  - Proof: G6, G7, G9, G10.
+  - Mutation: ground friction ignored, tyre friction halved, anti-roll doubled.
+- [ ] **6. Brake override mechanism.**
+  - `vehicle.brake_scale { front, rear }` in tuning: validated positive, refusals in `tuning_tests`, applied by the rig.
+  - **Default.** 1 and 1, which is skelly parity.
+  - G5 runs at the owner's choice. With parity, the 165° reproduction stays.
+  - W3.2 stays at both rates and is re-derived for the scale.
+  - Proof: tuning validation and partial override tests; a reload with a new scale rebuilds the car with it.
+  - Mutation: scale ignored.
+- [ ] **7. Drive-split and steering-aid mechanisms.**
+  - **Drive split.** `vehicle.drive_by_load` in tuning: the rig splits each axle's drive share by static load. G4 (both forms), G4b.
+  - **Steering aid.** `input.aid_window` and `input.aid_speed` in tuning.
+    - The sim publishes u, the front axle's course and the front grounded flag.
+    - `bindings` applies DESIGN approach 7's law to the keys, and to the stick where chosen, in place of `half_lock_speed` where the aid applies.
+    - `src/tests/input_tests.goose:197` ("at the half-lock speed a held key reaches half the lock") is replaced by the aid's law tests: window clamp, low speed, reverse, air hold, release, countersteer.
+    - The overlay shows the assisted steer and stops advertising the half-lock rule (`overlay.goose:74`).
+  - Proof: G4, G4b, G8; tuning validation, partial override, reload and reset tests for each key.
+  - Mutation: equal split while load is chosen; window 0; window at full lock.
+- [ ] **8. Owner defaults [owner].** Set `drive_by_load` (question 1), `brake_scale` (question 2), `shift_interruption` (question 3) and the aid's inputs (question 4) to the owner's answers, with the gates for each chosen form green. Record decisions.
+- [ ] **9. Feel check.** A dert sheet s5a-feel with DESIGN's list, the build hash and the tuning.
+
+## Follow-up (outside the slice's order; after the owner's answer to question 5)
+**Slip-curve spike.** Schedule each tyre's friction each step from skelly's combined slip, behind a tuning switch.
+
+- **Kill criterion.** Any one of these kills the spike:
+  - full-pedal stop from 100 km/h with step 8's balance: heading excursion > 5° at any step;
+  - held key at 72 km/h with the aid: side-slip > 10° held for 0.25 s or more;
+  - steady corner at 72 km/h: any tyre's friction changes by more than 20 % of its 1 s mean between consecutive steps, for more than 5 % of a 2 s window;
+  - standing on flat ground for 10 s after a true rest: more than 0.01 m of chassis displacement.
+- **Pass.** All of G1–G10 stay green. G10's progression ratio rises to ≥ 0.8 with the peak within 5 % of today's.
+- **What a pass does not change.** It does not supersede D-RVOUF5ERZNJVVNK6; that still needs its envelope failure reproduced.
 
 ## Children
-None: S5a runs as one slice. Step 8 is a follow-up task, if the owner chooses it.
+None. The follow-up spike is a task of its own, if the owner chooses it.
 
 ## Verification
-- **"Each note in hand":**
+- **Each owner note:**
   - coast: G1;
   - understeer: G8 and the feel check;
-  - power and gearing: G2, G3 and owner question 4;
-  - "80 in 1st": G2, which first reproduces it.
-- **Road-speed gates:** G3, G5 and G7, derived as the DESIGN table states.
-- **Slip sweep and progressive feel:** the sweep is measured (Evidence). The slip-curve decision is recorded (DESIGN approach 8). The progressive measures are G8 and G9.
-- **Grip patches:** G6, G7.
-- **Drag, ranges, gearing:** steps 2 and 3, and DESIGN approach 4.
-- **Drift answer:** DESIGN's "For the owner" question 1 on the s5a-feel sheet; G4.
-- **Owner's road feel:** step 9.
+  - power and gearing: G2, G3 and question 3;
+  - "80 in 1st": the step 1 reproduction, then G2 (d).
+- **Road-speed gates.** Acceleration G3, braking G5 and G6, cornering G7, each from the source in DESIGN's gate list.
+- **Slip sweep and progressive behaviour:**
+  - the sweep is G10;
+  - lean is G9;
+  - progressive slide is the owner's question 5: deferred to the follow-up spike, or kept in acceptance.
+- **Grip patches.** G6, G7.
+- **Drag, ranges, gearing.** Steps 2–3; low range is read, and S5b selects it.
+- **Drift answer.** Question 1 on the s5a-feel sheet; G4.
+- **The owner's road feel.** Step 9.

@@ -10,6 +10,7 @@
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import tests.assembly_tests;
+import tests.baseline_tests;
 import tests.brake_tests;
 import tests.bump_tests;
 import tests.course_tests;
@@ -68,5 +69,6 @@ fn main() {
     wheel_shape_tests::run();
     obstacle_tests::run();
     tilt_tests::run();
+    baseline_tests::run();
     harness::finish();
 }

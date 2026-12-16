@@ -22,14 +22,15 @@ Make the 4x4 right on paved ground at road speed: acceleration, braking and corn
 
 ## Scope
 - **In:**
-  - air drag; engine braking; the automatic gearbox's rule and shift time;
-  - drive shares by axle load; brake balance;
-  - steering to the grip;
-  - gates G1–G9 on paved ground and the grip patches;
+  - air drag; engine braking;
+  - the gearbox mechanism, its state transitions, and the interface S5b builds on (held gear, shift state, inhibit);
+  - reverse by planar speed;
+  - the drive-split assist, the brake override and the steering aid, as tuning-switched mechanisms;
+  - gates G1–G10 on paved ground and the grip patches;
   - the drift answer and the owner's s5a-feel sheet;
   - B-XOIRITSN4EDKGIRA and B-5OBP6ABKE24XUF6S, both dropped when S5a closes.
 - **Out:**
-  - Low range selection, slopes, standstill on slopes, and the gear held in the air (B-DTCOKS3Q6YYFOX7M): S5b.
+  - S5b, built on the gearbox interface after S5a merges: the in-air shift inhibit (B-DTCOKS3Q6YYFOX7M) and the low-range selector. Slopes and standstill on slopes are also S5b's.
   - Moving contact and drag on a moving deck: S5c.
   - The slip-curve tyre: a follow-up task after the owner's choice (DESIGN approach 8).
 
@@ -54,18 +55,76 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 ### Notes
 - Gears 2.9 / 1.9 / 1.4 / 1.0 / 0.8, reverse 2.6, final drive 3.5; tyre rolling radius 0.375 m; redline 5200 rpm; rolling resistance 0.015.
 - Speed at the redline, v = 5200 rpm / (ratio x 3.5) x 2 pi / 60 x 0.375: 1st 72.4 km/h, 2nd 110.5, 3rd 150.0, 4th 210.0, 5th 262.5, reverse 80.8.
-- 1st tops out at 72.4 km/h by the gearing; what the owner read as 80 km/h in 1st is not yet explained (the wheel's spin lead is 1.5% at the game's 240 Hz, L-7GPZS5R3EZML2HV3).
-- Skelly has a transfer case with a low range of 2.7213 (the golden's lowRange). darg reads it (vehicle::low_range) but the drive does not use it, so the car always runs in high range; in low range 1st would top out at 26.6 km/h.
-- vehicle_tuning's drag_coefficient and air_density are read, but no air drag is applied: coasting loses only rolling resistance.
+- Skelly has a transfer case with a low range of 2.7213 (the golden's lowRange). darg reads it (vehicle::low_range), and S5b adds its selector.
 
 
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
-Design done (DESIGN.md, PLAN.md). Next: the lead reviews the design, and the owner answers DESIGN's "For the owner" questions. Then PLAN steps 1–4 start; they do not wait on the answers.
+Design revised for astra's FIX review. Next: the lead re-reviews it, then the owner answers DESIGN's "For the owner" questions. PLAN steps 1–7 can start without the answers; step 8 takes them.
 
 ## Evidence
-All measurements were taken with a throwaway probe, since removed. Game step (240 Hz × 8), ground 0.9 (μ 0.6975 with the tyre's 0.775), the 4x4 fixture.
+`src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test`:
+- 1st shown at road speed with locked wheels;
+- the full-stop spin, with the centre of mass off-centre and centred;
+- the full-throttle drift against W2.1's constant drive and part throttle;
+- the coast on rolling resistance alone;
+- the held key's front scrub.
+
+The other numbers come from throwaway probes, since removed. Game step (240 Hz × 8), ground 0.9 (μ 0.6975 with the tyre's 0.775), the 4x4 fixture.
+
+### Revision measurements (planar speed; rest = planar < 0.05 m/s held 0.5 s)
+- **Stops from 100 km/h on dry**:
+
+  | Setting | Rest at | Path | Off line | Turn | First lock | 1st shown at |
+  |---|---|---|---|---|---|---|
+  | 900/850 (skelly) | 4.83 s | 67.7 m | 8.1 m | 165° | 0.85 s, all four | 87.9 km/h |
+  | 900/850 (skelly), drag and engine braking | 4.64 s | 63.6 m | | 165° | | |
+  | handbrake | 5.99 s | 88.8 m | 10.4 m | 180° | | 98.8 km/h, 0.11 s in |
+  | 900/595 | 5.88 s | 81.6 m | 0.10 m | 0.16° | no lock | |
+  | 900/595, drag and engine braking | | 75.0 m | | 0.17° | | |
+  | 1000/600 | 5.50 s | 76.4 m | 0.09 m | 0.17° | no lock | |
+  | 1000/600, drag and engine braking | 5.21 s | 70.6 m | 0.10 m | 0.19° | | |
+
+  - The pedal-only estimate for 1000/600 is 79.1 m.
+  - "Drag and engine braking" means added by the probe, the latter in a held 3rd gear stepping down below idle.
+- **Stops on other surfaces**, all three balances, with drag and engine braking:
+  - Wet 0.55 from 100 km/h: every wheel locks; 87.3 m; heading under 0.05°; 1st shown at 95–97 km/h.
+  - Loose 0.4 from 100 km/h: every wheel locks; 117.7 m.
+  - Ice 0.12 from 50 km/h: every wheel locks; still sliding at 15 s, 99 m on.
+- **Drift, production drivetrain, 9 s, left positive:**
+
+  | Case | Heading | x |
+  |---|---|---|
+  | full throttle, equal split | −0.969° | −2.23 m |
+  | full throttle, load split | +0.114° | +0.21 m |
+  | throttle 0.3, equal split | −0.039° | |
+  | throttle 0.3, load split | +0.006° | |
+  | full throttle on ground 1.0, equal split | −0.817° | |
+  | W2.1 `constant_drive`, ground 1.0 or 0.9 | −0.223° | −0.21 m |
+  | left tyres at 0.3 grip, 5 s, equal split | +22.1° | |
+  | left tyres at 0.3 grip, 5 s, load split | +26.7° | |
+
+  - On ground 1.0 at 2 s the left wheels read 50.6 km/h and the right 42.3.
+  - In a steady corner at 72 km/h, the equal split holds 6.33 m/s² and the load split 6.35.
+- **Steer sweeps, front slip where lateral acceleration stops rising:** about 2.2° on dry at 36 km/h, 1.7° on wet at 72, 0.9° on ice at 36.
+- **Held key for 4 s, then release: today's key against a 3° window** (steady lateral acceleration, then the front slip at its largest, the settling time after release, and the heading overshoot after release):
+
+  | Ground | Speed | Steady lateral accel. | Front slip | Settle | Heading after release |
+  |---|---|---|---|---|---|
+  | dry | 36 km/h | 6.41 vs 6.59 | 14.0° vs 3.8° | 0.29 vs 0.23 s | |
+  | dry | 72 km/h | 6.33 vs 6.37 | 15.2° vs 3.4° | 0.66 vs 0.57 s | 5.5° vs 4.0° |
+  | dry | 100 km/h | 6.46 vs 6.28 | 15.0° vs 3.4° | | |
+  | wet | 72 km/h | 3.95 vs 3.96 | | 0.48 vs 0.38 s | |
+  | ice | 72 km/h | 0.88 vs 0.89 | | | |
+  | ice | 100 km/h | 0.89 vs 0.89 | | | |
+
+  - At 100 km/h on dry, lateral acceleration at 1 s is 6.14 vs 7.66 m/s², and peak side-slip 2.7° vs 3.7°.
+  - On ice at 100 km/h the radius is 863 m both ways.
+  - Dry to ice at 2.5 s, at 72 km/h: peak side-slip 85° vs 36°, heading after release 70° vs 23°. At 36 km/h both spin.
+- **Typed data.** brakingNm 70 and manual shiftSimSeconds 0.25 are in the golden (`classic_4x4_golden.json:237–251`). Skelly's automatic shifts in zero time (`vehicleDriveline.ts:626,646`).
+
+### Design measurements (ff4720e; the stop rows were void and are replaced above)
 
 - **Rig.** 1687 kg; wheelbase 2.54 m; centre-of-gravity height 0.648 m; rear share 0.495. Centre x −0.023 m. Corner shares FL 0.244, FR 0.261, RL 0.239, RR 0.256. Frontal area by skelly's rule 2.11 × 1.85 = 3.91 m².
 - **Full throttle.**
@@ -74,12 +133,11 @@ All measurements were taken with a throwaway probe, since removed. Game step (24
   - Launch wheelspin: wheels at 53 km/h against the car's 34 km/h at 2 s.
   - Heading −0.97° and x −2.23 m at 9 s.
 - **Coast from 100 km/h.** 0.143 m/s² (rolling resistance only), in 2nd.
-- **"80 in 1st".** 1st is shown at 85.8 km/h 0.75 s into a full-pedal stop from 100 km/h, and at 97.5 km/h under the handbrake.
 - **Steer sweeps.**
   - Peak lateral acceleration: 0.679 g at 36 km/h, 0.655 g at 72 km/h, 0.678 g at 100 km/h.
   - U at 72 km/h: 0.016° at 0.08 g, 0.08° at 0.34 g, 0.33° at 0.47 g, 1.0° at 0.59 g.
   - At the limit the front slips 3.5–4.2° and the rear 1.65°.
-  - Below the limit the slip angle is 0.05° at 0.08 g: an effective stiffness of 94·Fz per rad, against skelly's 4.17·Fz.
+  - Below the limit the slip angle is 0.05° at 0.08 g: an order-of-magnitude stiffness of about 100·Fz per rad, against the 4.17·Fz of skelly's lateral law. This is not a measured derivative.
   - Roll is linear, 0.19° to 3.06°.
 - **Constant steer for a 30 m radius, speed ramped.** The radius holds at 30 m up to 0.4 g and reaches 39.9 m at 0.6 g.
 - **Understeer candidates at 72 km/h**, peak lateral acceleration:
@@ -111,23 +169,11 @@ All measurements were taken with a throwaway probe, since removed. Game step (24
   | centred centre of mass | +0.013° | 0.016 m |
   | drive shares by load | +0.11° | 0.21 m |
 
-- **Brakes from 100 km/h**, stop time, distance and heading:
 
-  | Setting | Time | Distance | Heading |
-  |---|---|---|---|
-  | full pedal | 3.14 s | 60.2 m | +103.7° (rear left locks) |
-  | full pedal, centred centre of mass | 3.51 s | 63.9 m | −101.6° |
-  | handbrake | 2.48 s | 58.9 m | −100.7° |
-  | pedal 0.8 | 6.26 s | 86.9 m | −0.15° |
-  | pedal 0.6 | not stopped at 8 s | 114.6 m | −0.20° |
-  | rear ×0.7 | 5.88 s | 81.6 m | −0.13° |
-  | rear ×0.5 | 6.60 s | 91.7 m | −0.11° |
-  | rear ×0.7, wet 0.55 | 6.63 s | 92.3 m | −0.03° |
-
-- **Slip-curve spike** (friction = μ·clamp(s, 0.05, 1), with s skelly's combined slip):
+- **Slip-curve spike** (friction = μ·clamp(s, 0.05, 1), with s skelly's combined slip; the floor-free min(1, s) is unmeasured):
   - At 72 km/h: the front slip runs 0.3° → 10.3° at 0.66 g; U 0.17° → 1.23°; side-slip −7.8° at the peak.
   - At 100 km/h: peak 0.629 g.
-  - 0–100 km/h in 7.19 s.
+  - 0–100 km/h in 7.19 s, against 6.39 s unscheduled (12.5 % slower).
   - Drift −3.75° (x −6.75 m); with drive shares by load, +0.37°.
   - Full pedal: 103° spin with skelly's brakes, and also with the rear at 0.7.
   - Held key at 72 km/h: side-slip −45°, a spin.
@@ -140,18 +186,21 @@ All measurements were taken with a throwaway probe, since removed. Game step (24
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: drive shares within an axle follow the wheels' static load shares, because the 4x4's locked halves split torque by traction (supersedes the equal 0.25 split)
-- [ ] decision: the automatic gearbox follows skelly's rule (5 % margin, hold off throttle, 0.25 s shift) with over-rev protection on road speed
-- [ ] decision: air drag uses skelly's rule, at the centre of mass against the full velocity, with frontal area derived from the rig
-- [ ] decision: steering to the grip replaces steering by speed (after owner question 3)
-- [ ] decision: the tyre stays Coulomb in S5a; a slip curve is a scheduled-friction spike with a kill criterion (after owner question 5)
-- [ ] learning: Box3D's Coulomb tyre corners like a rail: 0.05° of slip at 0.08 g, 94·Fz per rad, about 22× skelly's tyre; balance changes barely move the limit, because friction is linear in load
+- [ ] decision: the automatic gearbox follows skelly's automatic rule (pullIn with the limiter, 5 % margin, hold off throttle), plus two darg choices: an over-rev guard on planar road speed, and an optional shift interruption of the typed manual shift time. It exposes held gear, shift state and an inhibit for S5b.
+- [ ] decision: air drag and engine braking follow skelly's rules, with values from the typed vehicle and `vehicle_tuning`'s pinned stand-ins
+- [ ] decision: reverse engages by planar speed, not forward speed
+- [ ] decision: the drive-split assist, the brake override and the steering aid are darg tuning-switched mechanisms, each with a parity setting (owner questions 1, 2, 4)
+- [ ] decision: the steering aid stays on the input side (D-F3G7J4PTL2L7V7IN) and keeps the key's steer within a window of the front axle's course
+- [ ] decision: the tyre stays Coulomb in S5a; a slip curve is a follow-up spike with a kill criterion (owner question 5)
+- [ ] learning: equal drive torques do not give equal ground forces; the 4x4's full-throttle drift builds during wheelspin, and W2.1's constant drive does not show it
+- [ ] learning: braking measures need planar speed and a sustained rest; signed forward speed passes zero in a spin
 - [ ] learning: the 4x4's hard-stop spin comes from rear lock under skelly's 900/850 brakes, not from the off-centre centre of mass
-- [ ] learning: a slip curve multiplies the off-centre pull four times (−0.97° → −3.75° in 9 s), because a compliant tyre turns the yaw moment into heading
-- [ ] backlog: ABS as a later alternative to brake balance
-- [ ] backlog: tell S5b that drag changes J1's lip speed (B-FT6UP4XCLR5DH2AK) and that the gearbox now holds its gear off throttle (B-DTCOKS3Q6YYFOX7M)
+- [ ] learning: a steering aid cannot raise the Coulomb tyre's cornering limit; it removes front scrub and shortens recovery
+- [ ] backlog: ABS as an alternative to brake balance, for steering under full pedal on low grip
+- [ ] backlog: tell S5b that drag changes J1's lip speed (B-FT6UP4XCLR5DH2AK) and that the gearbox interface is ready for its in-air inhibit and low-range selector
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 design: measured coast, gearing, understeer sweeps, drift, braking and a slip-curve spike; wrote DESIGN.md and PLAN.md
+- 2026-12-16 design revised for astra's FIX review: re-measured stops, drift and the steering aid; kept the baselines as tests; set the gearbox interface for S5b
