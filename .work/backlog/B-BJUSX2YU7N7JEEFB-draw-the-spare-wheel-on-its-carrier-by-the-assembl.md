@@ -12,4 +12,4 @@ The vehicle's look draws only the placed parts; the assembly seats the stowed sp
 - the drawn spare sits where the assembly's chassis mass puts it
 
 ## Notes
-TODO
+- 2026-12-16: taken by task showroom-from-assembly (U-KBJN6GEONWDLKXFF): the drawing consumes the assembly's seated placement directly, which supersedes the shared-seating-helper criterion above.
