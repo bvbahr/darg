@@ -8,7 +8,7 @@ created: 2026-12-16
 success_criteria:
   - 'The owner drives skelly-assets'' classic 4x4 on the proving ground in the C3 build, with keyboard and with gamepad, and signs off its feel as weighty and forgiving on a dert sheet that records the build and tuning identity: it leans, grips and slides progressively and stays forgiving to drive'
   - That drive covers road speeds (accelerating, braking, cornering), rough ground (slopes, bumps, kerbs), jumps, landings, rollovers and recovery, surfaces of different grip, and contact with moving props and other vehicles, with believable physics and inertia
-  - 'The whole W gate matrix of D-2DG5BJ2GEKOAFV5T runs headless on the 4x4 in the C3 CI job: every gate, W7''s 0.35 patch in both scenarios included, passes at its unchanged threshold and the rate the decision names for it; the gated controls pass as stated; and the measurement-only runs it names are run and their figures reported beside the gates'
+  - 'The W scenarios W0 to W12 run headless on the 4x4 in the C3 CI job: every gate and structural assertion passes at its unchanged threshold, at the rate D-2DG5BJ2GEKOAFV5T names for the gates it changed (W7''s 0.35 patch in both scenarios included), and each figure that decision marks measured is reported beside its gate'
 ---
 
 # milestone/physics-and-vehicles
@@ -51,3 +51,4 @@ Out: milestone 2's backlog items (other ground, measurable criteria, thin obstac
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 Opened with the slice plan (PLAN.md) and S1 U-BNLD6BFE3AYRK3OT; the owner's calls drafted as sheet c3-m1-calls (tyre rule, contact callbacks, parity default, formatter, feel notes, Goose refs), for review before it goes out; they hold wave A, which is not opened yet, so no open unit is held
 - 2026-12-16 Review (astra) fixed: the gate matrix is fixed outside every owner default, W7 at 0.35 included, and criterion 3 keeps its controls and measurements; B resolves the Box3D pin from goose_physics@805ad86 first; the feel notes are historical inputs and the feel-notes and goose-refs questions are dropped; Sources replace the scratch inventory
+- 2026-12-16 Re-review (astra) fixed: the W rates as D-2DG5BJ2GEKOAFV5T classifies them, structural assertions gated throughout, W0 to W12 in criterion 3; the reset question states R and F5 under each default, F5's restart kept only as the answer leaves it

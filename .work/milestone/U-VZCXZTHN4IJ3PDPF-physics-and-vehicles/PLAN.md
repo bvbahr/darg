@@ -5,7 +5,16 @@ Adapted from the Goose line's owner-approved plan (milestone U-CYOKJ7DQOPD7RTFN,
 Every slice ends with a pull request into `c3`, the C3 CI job green, an independent review (reviewer from agent-herder.local.toml), and a learning on the five dimensions (toolchain, development friction, FFI, correctness, performance) that says for each finding whether C3 or a library (Box3D, SDL3, GL, Mesa, the vendor bindings) causes it, and where the Goose or pomar figure is missing or measured differently (D-UJCKJY3HR4YHVRY7).
 
 ## What parity fixes
-The Goose milestone's acceptance and the W gate matrix (D-2DG5BJ2GEKOAFV5T) are fixed on this line. No owner default below changes them: every gate keeps its threshold and the rate it is held at, W7's patch stays 0.35 in both its scenarios, the gated controls and behaviours (W11.1 without continuous collision, W3.2's full pedal, W11.3's bounded outcomes) pass as stated, and the measurement-only runs it names (the 60 Hz runs beside the gates held at the game's step, the game's step beside W6.1's 60 Hz gate, W2.1's centred control) are run and their figures reported. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
+The Goose milestone's acceptance, the W scenarios W0 to W12 with their gates, and the rates D-2DG5BJ2GEKOAFV5T sets for the gates it changed are fixed on this line. No owner default below changes them. That decision's classification, held as it stands:
+- W2.1 drift: gated at the game's step (0.5 degrees, 1 m); the 60 Hz run and the centred control measured.
+- W3.2: the lag gated at both rates at 0.8 of skelly's pedal (0.2 at 60 Hz, 0.1 at the game's step); the full pedal gated at both rates on what it does (the lighter rear locks, the other three roll).
+- W6 lean: the 15 m/s ridge gated at the game's step (30 degrees) and measured at 60 Hz; the small ridge and 6 m/s gated at 60 Hz; the structural checks gated at every rate run.
+- W6.1 speed after the small ridge: gated at 60 Hz (0.6 to 1.0); the game's step measured.
+- W11.1 wall at 60 Hz: with continuous collision gated as before; without it, gated on the chassis passing the far face by more than 0.1 m and the tyres not.
+- W11.2 strip: gated at the game's step (0.8 to 1.05); 60 Hz measured.
+- W11.3 step at 60 Hz, continuous collision on and off: gated on its bounded outcomes.
+- W7 grip patch: 0.35 in both scenarios.
+Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Steps
 - [ ] Wave 0: S1 and B side by side. B's PR merges after S1's, as it joins S1's CI job and hooks.
@@ -62,9 +71,12 @@ The three run in parallel. What they share has one owner each, so no two slices 
 - Drop: comparisons with Goose's wrapper and its defaults.
 
 ### S4: the drivable 4x4, first owner drive (U-G5LR22KCG5ZHPFIS)
-- Keep: the twelve criteria; one source per figure derived from the assembly; the automatic gearbox (D-FPHPJDPBSYO2GXX2); the chase camera's turn conventions (D-76YBHRUV3EERDRE6); typed partial overrides (D-XNEH4PPE6B2WOPZU); F5's restart (D-D27DHMNKZT2EEBU4); scripted runs (D-ZAA42NSQAI672DDV); the content already on this branch (content/tuning.json, content/vehicle_tuning.json, content/scripts); the box car's removal once W runs on the 4x4; the gate matrix, W7 at 0.35 included.
+- Keep: the twelve criteria; one source per figure derived from the assembly; the automatic gearbox (D-FPHPJDPBSYO2GXX2); the chase camera's turn conventions (D-76YBHRUV3EERDRE6); typed partial overrides (D-XNEH4PPE6B2WOPZU); a reload checked whole before the running drive is let go; scripted runs (D-ZAA42NSQAI672DDV); the content already on this branch (content/tuning.json, content/vehicle_tuning.json, content/scripts); the box car's removal once W runs on the 4x4; the gate matrix, W7 at 0.35 included.
 - Recompute: the step rate's measurements and its cost on this line, as evidence for the evaluation (D-WLIIH7NBQGAYV46D holds); SDL3 input (pomar L-RO45IZVQDPFNZUGU on trigger rest values).
-- Ask: where pomar's S4 diverged from the Goose rulings (placement at the start's authored speed, what reset and reload do), the parity default answers. D-D27DHMNKZT2EEBU4 (F5 reloads and restarts) and D-73CFM6YJXEGNM6FO's "loaded at start and on a vehicle reset, with a reload key" read differently on whether R reloads; S4's design settles the reading under the parity default.
+- Ask: where pomar's S4 diverged from the Goose rulings (placement at the start's authored speed, what the reset key does), the parity default answers. The two decisions do not conflict: D-D27DHMNKZT2EEBU4 gives F5 the reload and restart, and the kickoff D-73CFM6YJXEGNM6FO asks for tuning loaded on a vehicle reset. What conflicts with the kickoff's plain reading is Goose's R, which recovers without reloading.
+  - Under the Goose default: R recovers at rest under the tuning in force; F5 reloads and restarts. The kickoff's clause is revised so a recovery need not reload (pomar weighed this as its Q7(b)); D-D27DHMNKZT2EEBU4 holds.
+  - Under the pomar default: R reloads, then recovers at rest; F5 still reloads and restarts. Both decisions hold as written, and R's reload is a departure from Goose named in S4's learning (pomar's owner took this as Q7(a), with its restart on another key).
+  - Whichever holds, S4 keeps F5's restart only as the answer above leaves it.
 - The owner's feel notes come back on a dert sheet that records the build and tuning identity.
 
 ### Wave C: the envelope, in three slices, after S4
@@ -116,4 +128,4 @@ Every Goose source is a commit and path in this repo, so it cannot move under a 
 
 ## Verification
 - Criteria 1 and 2 are shown at S6: the owner's sign-off on a dert sheet that records the build and tuning identity and the route driven, with keyboard and with gamepad; the envelope is covered slice by slice, road and grip in S5a, rough ground and air in S5b, moving contact in S5c, each with headless tests and the owner's drive notes.
-- Criterion 3 is shown when S4 has moved W0 to W12 onto the 4x4 and the C3 CI job runs the whole matrix: every gate passes at the rate it names, and the measurement-only runs and controls are run and their figures reported; S5a to S5c keep it so.
+- Criterion 3 is shown when S4 has moved W0 to W12 onto the 4x4 and the C3 CI job runs them: every gate passes at its threshold and the rate "What parity fixes" names, structural assertions included, and each figure that list marks measured is reported beside its gate; S5a to S5c keep it so.
