@@ -53,3 +53,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-16 drive: grid moire (#10) and dynamic props (#14) merged; ramp-toe approved after six rounds
 - 2026-12-16 drive: ramp-toe seam (#9) merged; S4 in rework after review (W gates restored)
 - 2026-12-16 drive: owner answered the S4 sheet: W gates revised as astra recommended; feel 'carry on' with notes for S5a; grid, left-hand drive, midtones, rubble and free camera kept
+- 2026-12-16 drive: S4 merged (PR #17); opened S5a U-YBIF2NZT4IYC7AO6, S5b U-UDMA444MQHUP43DM, S5c U-MECBQ66COWG2SLAR
