@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - agent (Sonnet coder)
@@ -121,6 +121,7 @@ Held-speed (the merged rig, rerun on this branch; chassis point set to the speed
 - Hull, driven against held: steps with no loaded contact at 15 and 30 m/s, 120 Hz then 240 Hz, 260 and 102, 495 and 507 against 254 and 100, 488 and 486; all other hull runs 0. Chassis swing 31.5 against 22.2 mm at 60 Hz and 30 m/s, 3.84 against 2.02 mm at 120 Hz and 15 m/s; the other hull swing pairs (driven against held, mm) are 4.065 and 3.460 (60 Hz, 5 m/s), 9.809 and 7.333 (60 Hz, 15 m/s), 0.627 and 0.917, 1.422 and 0.756 (120 Hz, 5 and 30 m/s), 0.104 and 0.210, 0.576 and 0.454, 1.800 and 1.675 (240 Hz, 5, 15 and 30 m/s). Hub offset along the road: 60.9 against 0.24 mm at 120 Hz and 15 m/s, 86.8 against 173.2 at 60 Hz and 15 m/s, 51.2 against 45.9 at 240 Hz and 30 m/s, 0.06 against 0.21 at 240 Hz and 15 m/s; the offsets of the faceted wheel are irregular between the two modes and rates. Sphere and capsule: swings 0.11 mm or under in both modes, every step loaded in all 36 sphere and capsule runs, hub offset 0.031 mm or under.
 - **The held-speed figures of the merged task (#24) are geometry-sensitive.** This branch's held rows differ from #24's hull rows: 22.2 against 34.6 mm swing at 60 Hz and 30 m/s, and the largest hub offset at 240 Hz and 30 m/s 45.9 against 20.1 mm (60 Hz and 15 m/s 173.2 against 170.6, other cells by tenths of a millimetre or less). Only the ground length (150 to 350 m) and the start (-145 to -345 m) changed, together. Hypothesis, not tested: the faceted wheel's behaviour at a coarse step depends on where the facets fall along the road, which the start shifts; nothing isolates the ground length from the start. Quote #24's hull figures with that in mind.
 - A 60 Hz, 15 m/s sphere debug run (not kept) held the chassis point at 14.53 m/s for 25 s with the wheel at its 40.0 rad/s target and no resistance in the rig. Hypothesis, not tested (no motor torque was read): the steady slip at coarse steps is the solver's.
+- #25 merged (b28f383) after astra re-review 3 and a merge of origin/pomar onto the checked set_mass_data, table byte-identical; CI green
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -129,12 +130,13 @@ Held-speed (the merged rig, rerun on this branch; chassis point set to the speed
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: on the wheel contact rig with the spin motor (490 N m ceiling, speed v/R) and the chassis point free, the wheel reaches at least 99 % of its target spin and the chassis point settles 0.1 to 8 % short of the road speed it means (most at 60 Hz), steadily except for the hull at 30 m/s at 60 and 120 Hz; sphere and capsule swings are 0.11 mm or less with every step loaded in both modes; the faceted hull's swings (up to 9.3 mm apart at 60 Hz and 30 m/s), hub offsets and unloaded steps differ irregularly from held. Mechanisms are hypotheses, untested.
-- [ ] backlog: read the motor's spin torque (wheel_joint_get_spin_torque) and the contact's tangent impulse in the driven rig to see whether the steady slip at coarse steps is the solver's or a resistance.
-- [ ] learning: #24's hull figures are geometry-sensitive: moving the ground length and the start together changed the held hull's swing at 60 Hz and 30 m/s from 34.6 to 22.2 mm and its largest hub offset at 240 Hz and 30 m/s from 20.1 to 45.9 mm. W's shape decision quotes #24's table, so it must be read with that (and ideally the rig repeated from several start offsets, ground length held; start offset is the untested hypothesis).
-- [ ] backlog: repeat the held and driven hull rows over several start offsets, then ground lengths separately, before a hull figure is quoted.
+- [x] learning: on the wheel contact rig with the spin motor (490 N m ceiling, speed v/R) and the chassis point free, the wheel reaches at least 99 % of its target spin and the chassis point settles 0.1 to 8 % short of the road speed it means (most at 60 Hz), steadily except for the hull at 30 m/s at 60 and 120 Hz; sphere and capsule swings are 0.11 mm or less with every step loaded in both modes; the faceted hull's swings (up to 9.3 mm apart at 60 Hz and 30 m/s), hub offsets and unloaded steps differ irregularly from held. Mechanisms are hypotheses, untested. → L-DSLMLRZCCNFZGPGM
+- [x] backlog: read the motor's spin torque (wheel_joint_get_spin_torque) and the contact's tangent impulse in the driven rig to see whether the steady slip at coarse steps is the solver's or a resistance. → B-B66EAIHJPDJRIXTY
+- [x] learning: #24's hull figures are geometry-sensitive: moving the ground length and the start together changed the held hull's swing at 60 Hz and 30 m/s from 34.6 to 22.2 mm and its largest hub offset at 240 Hz and 30 m/s from 20.1 to 45.9 mm. W's shape decision quotes #24's table, so it must be read with that (and ideally the rig repeated from several start offsets, ground length held; start offset is the untested hypothesis). → L-WFOG3RBA623MJPET, and noted on W's shape decision
+- [x] backlog: repeat the held and driven hull rows over several start offsets, then ground lengths separately, before a hull figure is quoted. → B-H4VVIJKTVF6X7UUV
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 driven mode and table measured
+- 2026-12-16 phase execute → finalize
