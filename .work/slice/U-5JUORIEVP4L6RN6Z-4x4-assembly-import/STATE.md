@@ -38,7 +38,18 @@ Research first, with no Goose code: inspect a real release and write DESIGN.md. 
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: pin skelly-assets by tag, commit and the sha256 of manifest.json and each pack archive in a darg pin file (the manifest holds no file hashes); v0.19.0 / c371682c; fetch, verify and extract run outside Goose (no hash, gunzip or spawn in its stdlib) into a digest-keyed cache under /scratch locally
+- [ ] decision: "spare excluded" means the stowed spare is not a wheel body but stays on the chassis as rigid kit, so the 4x4 weighs the upstream kerb 1785.0 kg at 48.7 % front; dropping it gives 1758.4 kg and 49.7 %, outside upstream's range (owner to confirm)
+- [ ] decision: the chassis inertia is aggregated from the sidecar collision boxes (each part's mass spread by box volume, re-centred on the exported centre, parallel-axis summed), within 0.2 to 4 % of a mesh integral and 18 to 60 % above point masses
+- [ ] learning: the export is an assembly: 77 placements sites (key `part`, not `model`), 62 models in one pack, sidecar parts hold massKg, centreOfMass and axis-aligned boxes (no inertia, no hull); every GLB body node carries a -90 degree y rotation that must be applied to match the sidecar frame
+- [ ] learning: the release's classic 4x4 has no site `finish`; sites carry `swing` (animation) and `rides`, which a static import ignores or refuses by name
+- [ ] learning: deadvox's rolling radius is the axle height minus the lowest collision box, 0.375 m for wheel_205r16, with the wheel centre 7 mm below that, so the assembled pose sags 7 mm into level ground
+- [ ] learning: tyres and rims overlap the axle and brake boxes by design, so the wheel bodies must not collide with the chassis body
+- [ ] learning: Goose's Box3D discards a mass override when a shape is added or removed, so MassData goes on last; MassData.inertia is about the centre of mass
+- [ ] backlog: ask skelly-assets to export steering lock, suspension travel and rates, engine torque, gearbox and final-drive ratios, brake torque and per-part inertia (today only comments and authoring constants hold them)
+- [ ] backlog: measure about 750 box shapes on one dynamic body (cost, thin-slab tunnelling at road speed) and merge boxes if needed, without changing MassData
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 research: v0.19.0 fetched under /scratch, 62 GLBs surveyed, mass and inertia aggregated against upstream's tool, DESIGN.md filled
