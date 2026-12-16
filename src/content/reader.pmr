@@ -20,6 +20,21 @@ pub enum Why {
     Rule { must: Str },   // a loader's own rule over a value read whole, such as a vector's length
 }
 
+// The longest a content document may be, in bytes. Far above what one holds now (under a kilobyte), so content
+// grows freely for a long while, and a bound on what reading and parsing one may take.
+pub let DOCUMENT_MOST = 65536
+
+// What Reader.open, std/json and a loader's reads take of their allocator for each byte of a document, at
+// most. A JSON value takes at least two bytes of text, itself and a separator, and the densest document, an
+// array of one-digit numbers, takes 84 bytes for each byte of it; the tests hold every loader to this on the
+// densest shapes at DOCUMENT_MOST.
+let READ_PER_BYTE = 128
+
+// The bytes a loader's parse of a document of up to DOCUMENT_MOST bytes takes of its allocator at most.
+pub fn read_bytes() -> int {
+    return DOCUMENT_MOST * READ_PER_BYTE
+}
+
 // Prints as `document: section.key why`; the section is empty at the top of the document.
 pub error Invalid { document: Str, section: Str, key: Str, why: Why }
 

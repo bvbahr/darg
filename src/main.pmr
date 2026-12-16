@@ -23,7 +23,14 @@ import "sim/world"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | TooLong | reader::LoadError | devices::UnknownName | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+
+// The content document at `path` is longer than reader::DOCUMENT_MOST.
+pub error TooLong { path: Str }
+
+pub #impl(core::fmt) fn format(err: TooLong, w: *mut string::Writer) {
+    write(mut w, "${err.path} is longer than ${reader::DOCUMENT_MOST} bytes, the most a content document may be")
+}
 
 // How the program runs, from the command line.
 struct Options {
@@ -47,17 +54,21 @@ struct Content {
     controls: controls::Controls,
 }
 
-// Setup holds the content documents and what is read at start, all small; the arenas that hold what grows with
-// content or the window are sized from it: the meshes from the scene (play), a capture from the largest frame
-// it takes.
+// Setup holds what is read at start that is small whatever the content; the arenas that hold what grows with
+// content or the window are sized from what bounds it: the content from the longest documents it may read,
+// the meshes from the scene (play), a capture from the largest frame it takes.
 #alloc fn main() -> Nothing | StartError {
     let mut setup_arena = #alloc mem::Arena.create(16 * mem::MB, name = "setup")
     let mut setup       = mut setup_arena.allocator()
 
     let options = Options.parse(&mut setup)
     let mut capture_arena = #alloc mem::Arena.create(capture_bytes(options.capture), name = "capture")
-    let content = Content.load(&mut setup, options.content)            orelse return
-    let bound   = devices::Bound.resolve(&mut setup, content.controls) orelse return
+    let mut content_arena = #alloc mem::Arena.create(content_bytes(options.content), name = "content")
+    let content = {
+        let mut documents = mut content_arena.allocator()
+        Content.load(&mut documents, options.content) orelse return
+    }
+    let bound = devices::Bound.resolve(&mut setup, content.controls) orelse return
     if let folder = options.capture {
         os::make_dir_all(folder) orelse return
     }
@@ -199,10 +210,29 @@ fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartE
     )
 }
 
-// The text of content document `document` in `folder`.
-fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | os::IoError {
-    let path = fmt(mut allocator, "${folder}/${document}.json")
-    return Str.from_bytes(os::read_file(mut allocator, path) orelse return)
+// The text of content document `document` in `folder`. It reads one byte past the most a document may be, so
+// a longer one is refused without its length ever being allocated, even if it grows while being read.
+fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | os::IoError | TooLong {
+    let path  = fmt(mut allocator, "${folder}/${document}.json")
+    let bytes = os::read_file_at(mut allocator, path, 0, reader::DOCUMENT_MOST + 1) orelse return
+    if bytes.len() > reader::DOCUMENT_MOST then return TooLong(path = path)
+    return Str.from_bytes(bytes)
+}
+
+// The furthest an allocator may start an allocation past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Content.load takes at most from the content folder `folder`.
+fn content_bytes(folder: Str) -> int {
+    return document_bytes(folder, tuning::DOCUMENT) + document_bytes(folder, scene::DOCUMENT) + document_bytes(folder, controls::DOCUMENT)
+}
+
+// The bytes reading and parsing one document takes at most: its path, whose text fmt grows by doubling, so it
+// may take up to four times its length; the text, one byte past the most; the parse.
+fn document_bytes(folder: Str, document: Str) -> int {
+    let path = 4 * (folder.len() + document.len() + 64)
+    let text = reader::DOCUMENT_MOST + 1 + ALIGN_MOST
+    return path + text + reader::read_bytes()
 }
 
 fn Options.parse(allocator: *mut mem::Allocator) -> Options {
