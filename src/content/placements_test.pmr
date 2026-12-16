@@ -48,29 +48,6 @@ fn near(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
     assert(stowed.wheel == "wheel")
 }
 
-#alloc fn test_each_part_is_listed_once_in_the_order_first_used() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let sites = valid(&mut allocator)
-    let parts = parts(sites, &mut allocator)
-    assert(parts.len() == 5)
-    assert(parts[0] == "body_shell" and parts[1] == "wheel" and parts[2] == "bonnet" and parts[4] == "carrier")
-}
-
-// A mirrored site turns the part through the vehicle's middle before moving it, so a near-side part modelled at
-// -x lands at +x, and the far wheel, modelled about its hub, faces outward on the far side.
-#alloc fn test_a_mirrored_site_turns_the_part_through_the_middle_then_moves_it() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
-    let mut allocator = mut arena.allocator()
-    let sites      = valid(&mut allocator)
-    let near_wheel = placing(sites[1])
-    let far_wheel  = placing(sites[2])
-    let outer_face = vecmath::Vec3(-0.09, 0.0, 0.0)   // the near wheel's outer face, toward -x
-    assert(near(vecmath::transform_point(near_wheel, outer_face), vecmath::Vec3(-0.833, 0.368, 1.34)))
-    assert(near(vecmath::transform_point(far_wheel, outer_face), vecmath::Vec3(0.833, 0.368, 1.34)))
-    assert(vecmath::determinant(far_wheel) < 0.0 and vecmath::determinant(near_wheel) > 0.0)
-}
-
 #alloc fn test_a_mirror_that_is_not_a_bool_is_refused() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()

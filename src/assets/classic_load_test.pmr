@@ -1,0 +1,83 @@
+import "std/os"
+import "std/vecmath"
+import "assets/classic_fixture"
+import "assets/vehicle_load"
+import "content/assembly"
+import "content/scene"
+
+// The vehicle the shipped scene shows loads in what LOAD_BYTES keeps, the pack read in an arena of its own, as main
+// does, which fails at its cap: the 4x4, 72 parts from its models, whatever the pack holds beyond them left out.
+#alloc fn test_the_showcased_vehicle_loads_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let text  = os::read_text(&mut scratch, "content/scene.json") orelse err { panic("${err}") }
+    let shown = scene::Scene.parse(&mut scratch, text)            orelse err { panic("${err}") }
+    assert(shown.showcase.vehicle == vehicle_load::CLASSIC_4X4, "the counts below are the 4x4's")
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, shown.showcase.vehicle) orelse err {
+        panic("${err}")
+    }
+    assert(loaded.assembled.parts.len() == 72)
+    assert(loaded.assembled.wheels.len() == 4)
+    for model in loaded.assembled.models {
+        assert(model.primitives.len() > 0)
+    }
+}
+
+// Nothing the assembly keeps points into the pack: the pack's memory is freed and written over, and the models'
+// names and the sidecars' strings, which the pack's text held, still read.
+#alloc fn test_the_loaded_vehicle_outlives_the_pack() {
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, vehicle_load::CLASSIC_4X4) orelse err {
+        panic("${err}")
+    }
+    mut packs.free_all()
+    let mut over = Array[u8].with_len(&mut packed, 64 * mem::MB)
+    for mut byte in &mut over {
+        set *byte = 0x5a
+    }
+    for model in loaded.assembled.models {
+        assert(model.sidecar.id == model.id)
+        assert(model.sidecar.file == assembly::model_path(&mut allocator, model.id))
+        assert(model.sidecar.body.node != "")
+    }
+}
+
+// The windscreen's pane is the pack's glass (#9eb3b8 at 35%), drawn blended.
+#alloc fn test_the_windscreen_is_blended_glass() {
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    let loaded  = vehicle_load::Loaded.load(&mut allocator, &fetched, vehicle_load::CLASSIC_4X4) orelse err {
+        panic("${err}")
+    }
+    let models = loaded.assembled.models
+    let pane   = models[models.index_of_where({ model =>
+        model.id == "classic_4x4_windscreen"
+    }) orelse panic("no windscreen")].primitives[0]
+    assert(pane.blend)
+    assert(vecmath::length(pane.colour - vecmath::Vec4(0.342392, 0.447988, 0.477000, 0.35)) < 0.00001)
+}
+
+#alloc fn test_a_vehicle_darg_does_not_assemble_is_refused_by_name() {
+    let mut arena     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut allocator = mut arena.allocator()
+    let mut packs     = #alloc mem::Arena.create(vehicle_load::PACK_BYTES, name = "pack")
+    let mut packed    = mut packs.allocator()
+    let fetched = classic_fixture::fetched(&mut packed) orelse return
+    if let _ = vehicle_load::Loaded.load(&mut allocator, &fetched, "no_such_vehicle") {
+        panic("loads")
+    } else err {
+        assert(fmt(&mut allocator, "${err}") == "darg assembles classic_4x4, not no_such_vehicle")
+    }
+}

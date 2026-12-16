@@ -1,9 +1,9 @@
-// What the stage shows: the course with its scripted targets, the stand-in driven on it and a vehicle of the pack
+// What the stage shows: the course with its scripted targets, the stand-in driven on it and the assembled vehicle
 // standing still beside it, all drawn through the render contract under a camera the caller places. How it all
 // looks comes from the scene document, the course's shapes and colours from the course, and the vehicle's from
-// the pack.
+// the parts it is assembled from.
 import "std/vecmath"
-import "assets/vehicle_look"
+import "content/assembly"
 import "content/course"
 import "content/scene"
 import "render/render"
@@ -16,6 +16,7 @@ pub own struct Stage {
     course:   own CourseLook,
     pieces:   Array[own Piece],
     shown:    Array[PieceAt],
+    standing: vecmath::Mat4,   // from the showcased vehicle's frame to the world
     centre:   vecmath::Vec3,   // the middle of the showcased vehicle as drawn, in the world
 }
 
@@ -27,7 +28,7 @@ let SCENE_DRAWS = 1
 
 // The bytes Stage.build takes from its scratch allocator for `look`, `vehicle` and `course`: the vertices before
 // they go to the GPU.
-pub fn build_bytes(vehicle: *vehicle_look::VehicleLook, course: *course::Course) -> int {
+pub fn build_bytes(vehicle: *assembly::Assembly, course: *course::Course) -> int {
     return scene_bytes() + pieces_bytes(vehicle) + course_bytes(course)
 }
 
@@ -36,10 +37,11 @@ fn scene_bytes() -> int {
     return (WEDGE_FLOATS * #sizeof(f32)) + ALIGN_MOST
 }
 
-// The bytes of the vertices of the vehicle's pieces, each a position and a normal for each position.
-fn pieces_bytes(vehicle: *vehicle_look::VehicleLook) -> int {
+// The bytes of the vertices of the vehicle's pieces, each a position and a normal for each position, uploaded
+// once per model however many parts place it.
+fn pieces_bytes(vehicle: *assembly::Assembly) -> int {
     let mut bytes = 0
-    for model in vehicle.parts {
+    for model in vehicle.models {
         for primitive in model.primitives {
             set bytes += (primitive.positions.len() * 2 * #sizeof(f32)) + ALIGN_MOST
         }
@@ -47,26 +49,26 @@ fn pieces_bytes(vehicle: *vehicle_look::VehicleLook) -> int {
     return bytes
 }
 
-// The most draws a frame of the stage adds to its list.
-pub fn draws_most(vehicle: *vehicle_look::VehicleLook, course: *course::Course) -> int {
+// The most draws a frame of the stage adds to its list: one for each primitive of each part.
+pub fn draws_most(vehicle: *assembly::Assembly, course: *course::Course) -> int {
     return SCENE_DRAWS + shown_count(vehicle) + course_pieces_most(course)
 }
 
 // The bytes Stage.build keeps in its lasting allocator for `vehicle` and `course`, and a DrawList of
 // draws_most(vehicle, course).
-pub fn kept_bytes(vehicle: *vehicle_look::VehicleLook, course: *course::Course) -> int {
+pub fn kept_bytes(vehicle: *assembly::Assembly, course: *course::Course) -> int {
     return vehicle_kept_bytes(vehicle) + course_kept_bytes(course) + render::list_bytes(draws_most(vehicle, course))
 }
 
 // The bytes the stage keeps for the pieces of `vehicle` and where they stand.
-fn vehicle_kept_bytes(vehicle: *vehicle_look::VehicleLook) -> int {
+fn vehicle_kept_bytes(vehicle: *assembly::Assembly) -> int {
     let pieces = piece_count(vehicle) * #sizeof(own Piece)
     let shown  = shown_count(vehicle) * #sizeof(PieceAt)
-    let firsts = (vehicle.parts.len() + 1) * #sizeof(int)
+    let firsts = (vehicle.models.len() + 1) * #sizeof(int)
     return pieces + shown + firsts + (3 * ALIGN_MOST)
 }
 
-// Uploads the stand-in `look` asks for, the course and the pieces of `vehicle`.
+// Uploads the stand-in `look` asks for, the course and the pieces of the models of `vehicle`, one for each primitive.
 // needs: the window's GL context current
 // cost: kept_bytes(vehicle, course) in kept, which lasts as long as the stage; build_bytes(vehicle, course) in
 // scratch, which may be freed once this returns: the GPU keeps its own copy
@@ -74,11 +76,11 @@ pub #alloc fn Stage.build(
     kept:    *mut mem::Allocator,
     scratch: *mut mem::Allocator,
     look:    scene::Scene,
-    vehicle: *vehicle_look::VehicleLook,
+    vehicle: *assembly::Assembly,
     course:  *course::Course,
 ) -> own Stage {
     let own pieces = Array[own Piece].with_cap(mut kept, piece_count(vehicle))
-    for model in vehicle.parts {
+    for model in vehicle.models {
         for primitive in model.primitives {
             let own mesh = #alloc render::Mesh.upload_indexed(render::vertices(mut scratch, primitive.positions, primitive.normals), primitive.indices)
             mut pieces.push(mut kept, Piece(mesh = own mesh, colour = colour_of(primitive)))
@@ -89,7 +91,8 @@ pub #alloc fn Stage.build(
         stand_in = #alloc render::Mesh.upload(wedge(mut scratch, look.stand_in.nose)),
         course   = #alloc CourseLook.upload(mut kept, mut scratch, course),
         pieces   = own pieces,
-        shown    = pieces_at(mut kept, vehicle, standing(look.showcase)),
+        shown    = pieces_at(mut kept, vehicle),
+        standing = standing(look.showcase),
         centre   = centre_of(vehicle, standing(look.showcase)),
     )
 }
@@ -128,7 +131,7 @@ pub #alloc fn draw(
     mut list.add(&stage.stand_in, render::placing(at, look.stand_in.size), render::Colour.srgb(look.stand_in.albedo))
     for shown in stage.shown {
         let piece = &stage.pieces[shown.piece]
-        mut list.add(&piece.mesh, shown.transform, piece.colour)
+        mut list.add(&piece.mesh, stage.standing * shown.local, piece.colour)
     }
     return #alloc mut renderer.draw(frame, view, mut list)
 }

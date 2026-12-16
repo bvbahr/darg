@@ -1,0 +1,110 @@
+// The drivable vehicle, read from the fetched sources: skelly's vehicles.json for what it drives like, and the
+// release's pack for the models, assembled into the parts the physics weighs and the showroom draws. It finds the
+// sources and hands the bytes of their files to the content readers, which take bytes only.
+import "std/os"
+import "assets/cache"
+import "content/assembly"
+import "content/reader"
+import "content/sources"
+import "content/tar"
+import "content/vehicle"
+
+// The pin file, from the checkout's top, where darg runs.
+pub let PIN = "toolchain/vehicle-sources.json"
+
+// The one vehicle darg assembles: its blueprint in vehicles.json, its placements file in the pack, and the part
+// its road wheels are, whose sidecar the typed vehicle reads their radius from.
+pub let CLASSIC_4X4 = "classic_4x4"
+pub let WHEEL_PART  = "wheel_205r16"
+
+// The bytes loading the classic 4x4 takes from the allocator that keeps the result, measured, not derived: the
+// parsed trees of the 4.6 MB vehicles.json and the manifest that the pack is checked against stay in it beside the
+// assembly, and take most of it. The pinned release takes 44.7 MB, and its test loads it in these; a new pin that
+// takes more fails that test, which is the figure to measure again.
+pub let LOAD_BYTES = 64 * mem::MB
+
+// The bytes reading the pinned pack takes: its archive and the 55 MB it inflates to, in what the loader allows,
+// and the index of its 3649 files, and the compressed archive beside them.
+pub let PACK_BYTES = 192 * mem::MB
+
+// The vehicle asked for is not one darg assembles.
+pub error Unsupported { vehicle: Str }
+
+pub #impl(core::fmt) fn format(err: Unsupported, w: *mut string::Writer) {
+    write(mut w, "darg assembles ${CLASSIC_4X4}, not ${err.vehicle}")
+}
+
+// What may stop the vehicle from loading.
+pub error Refused = cache::Refused | reader::LoadError | assembly::Refused | tar::Absent | Unsupported
+
+// The pinned sources as the build folder's cache holds them: the pin, the cache and the pack inflated from it.
+pub struct Fetched {
+    pub sources: sources::Sources,
+    pub cache:   cache::Cache,
+    pub pack:    tar::Archive,
+}
+
+// The vehicle as the physics and the showroom take it: the typed vehicle and the parts assembled from it.
+// Nothing in it points into the pack, so the pack's memory may be freed once it is loaded; its strings are in the
+// allocator it was loaded into, with the text of vehicles.json.
+pub struct Loaded {
+    pub typed:     vehicle::Vehicle,
+    pub assembled: assembly::Assembly,
+}
+
+// The pinned sources, read from the verified archive in the cache of DARG_BUILD. Their files are views of memory in
+// `allocator`, which must outlive the pack.
+// cost: within PACK_BYTES in allocator
+pub fn Fetched.open(allocator: *mut mem::Allocator) -> Fetched | Refused {
+    let pin     = os::read_text(mut allocator, PIN)                 orelse return
+    let pinned  = sources::Sources.parse(mut allocator, pin)        orelse return
+    let fetched = cache::Cache.open(mut allocator)                  orelse return
+    cache::require(&fetched, mut allocator, pinned.skelly.vehicles) orelse return
+    cache::require(&fetched, mut allocator, pinned.assets.manifest) orelse return
+    let pack = cache::pack(&fetched, mut allocator, &pinned.assets) orelse return
+    return Fetched(sources = pinned, cache = fetched, pack = pack)
+}
+
+// The vehicle called `vehicle`, assembled from `fetched`, which vehicles.json is read from once.
+// cost: within LOAD_BYTES in allocator for the classic 4x4, as measured
+pub fn Loaded.load(allocator: *mut mem::Allocator, fetched: *Fetched, vehicle: Str) -> Loaded | Refused {
+    if vehicle != CLASSIC_4X4 {
+        return Unsupported(vehicle = vehicle)
+    }
+    let text      = vehicles_text(mut allocator, fetched)                                orelse return
+    let typed     = read_car(mut allocator, &fetched.pack, text)                         orelse return
+    let files     = assembly_sources(mut allocator, fetched, text, &typed)               orelse return
+    let assembled = assembly::Assembly.build(mut allocator, &typed, CLASSIC_4X4, &files) orelse return
+    return Loaded(typed = typed, assembled = assembled)
+}
+
+// The text of the pinned vehicles.json.
+pub fn vehicles_text(allocator: *mut mem::Allocator, fetched: *Fetched) -> Str | Refused {
+    let bytes = cache::download(&fetched.cache, mut allocator, fetched.sources.skelly.vehicles) orelse return
+    return Str.from_bytes(bytes)
+}
+
+// The classic 4x4 read from `vehicles`, the text of vehicles.json.
+pub fn read_car(allocator: *mut mem::Allocator, pack: *tar::Archive, vehicles: Str) -> vehicle::Vehicle | Refused {
+    let sidecar = tar::file(pack, assembly::sidecar_path(mut allocator, WHEEL_PART))             orelse return
+    return vehicle::Vehicle.parse(mut allocator, vehicles, CLASSIC_4X4, Str.from_bytes(sidecar)) orelse return
+}
+
+// What the assembly reads for `car`: `vehicles`, the manifest, the placements and the files its models need.
+pub fn assembly_sources(allocator: *mut mem::Allocator, fetched: *Fetched, vehicles: Str, car: *vehicle::Vehicle) -> assembly::Sources | Refused {
+    let manifest        = cache::download(&fetched.cache, mut allocator, fetched.sources.assets.manifest) orelse return
+    let placements_path = fmt(mut allocator, "vehicles/${CLASSIC_4X4}.placements.json")
+    let placements      = tar::file(&fetched.pack, placements_path) orelse return
+    let paths           = assembly::pack_paths(mut allocator, car)
+    let mut files = Array[assembly::PackFile].with_cap(mut allocator, paths.len())
+    for path in paths {
+        mut files.push(mut allocator, assembly::PackFile(path = path, bytes = tar::file(&fetched.pack, path) orelse return))
+    }
+    return assembly::Sources(
+        vehicles        = vehicles,
+        manifest        = Str.from_bytes(manifest),
+        placements_path = placements_path,
+        placements      = Str.from_bytes(placements),
+        pack            = files,
+    )
+}
