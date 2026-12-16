@@ -27,10 +27,8 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 
 ## Next
 astra's review of PR 8 (`/opt/coding/share/darg/agent-herder/darg.s3-review.01M9YGT2V4KZT6KJGFRTN2TF6F.5.md`),
-FIX, eight findings: the mesh material limit is 255; a box's upper face from its world corners; welding that makes a
-non-manifold region; target orientation past Box3D's rotation cap; the strike test passing before impact; mouse
-capture after inspection; the paving probe's triangle count; STATE's figures. The ramp toe stays backlog. Then the
-owner's look at the screenshots, then finalize.
+FIX, eight findings, each fixed (Log): astra's re-review of the fixes. The ramp toe stays backlog. Then the owner's
+look at the screenshots, then finalize.
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
