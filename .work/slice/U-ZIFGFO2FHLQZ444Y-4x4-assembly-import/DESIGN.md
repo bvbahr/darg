@@ -158,13 +158,14 @@ read-back alone passes with no shape attached. The test therefore proves the sha
   - its mass to the golden's chassis mass;
   - its centre to the box-mass centroid the test computes itself (each box's centre from the sidecar and the site,
     weighted by its share of its part's mass), not to the golden's centre;
-  - its inertia, moved by the parallel-axis term from its own centre to the golden's centre, to the golden's
-    diagonal.
+  - its inertia, moved by the parallel-axis term from its own centre to the golden's centre (adding
+    M(|d|²I − d dᵀ), d the offset between the centres), to the golden's diagonal.
 
   All within the golden's tolerances, the f32 share of them to be confirmed against the rounding observed. A box
   left out, misplaced or of the wrong size moves these figures.
-- **Read-back and order**: the first body, whose mass data was set last, reads back exactly the golden's chassis
-  mass, centre and inertia (the golden's centre is held here, where it was set); a control then adds one shape with
+- **Read-back and order**: the first body, whose mass data was set last, reads back exactly the f32 mass data it was
+  given, since Box3D stores what it is handed; those figures agree with the golden's chassis mass, centre and inertia
+  within the golden's tolerances (the golden's centre is held here, where it was set); a control then adds one shape with
   the update on and shows the figures replaced.
 - **Externs this adds to B's src/physics/calls.c3**, in PR 5: `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`,
   `b3Body_GetShapes`, `b3Shape_GetHull`, `b3Shape_SetDensity`; reading a hull's points needs a layout test of the
