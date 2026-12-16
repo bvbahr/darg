@@ -13,6 +13,7 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import assembly;
+import command;
 import course;
 import course_load;
 import exception;
@@ -43,6 +44,10 @@ let STAGE = "content/showroom.json";
 // it covers from where its camera starts, the game's box 0.014 and the showroom's vehicle 0.12.
 let BOX_SHARE = 0.007;
 let VEHICLE_SHARE = 0.06;
+
+// A prop thrown up at this speed for this many steps has left its authored place.
+let THROWN_SPEED: f32 = 5.0;
+let THROWN_STEPS = 6;
 
 // Two panes of half opacity over black, the red nearer: blended in linear light, the farther first, the
 // middle pixel is red 0.5 and blue 0.25, which encode to sRGB 188 and 137. Blended in sRGB it would be
@@ -86,7 +91,7 @@ let WALL_CORNER:  float3 = float3 { 5.29, 2.0, 3.0 };
 fn main() {
     guard gfx::open_headless(WIDTH, HEIGHT) else { abort(str("gfx: ", gfx::error())); }
     defer gfx::close();
-    let failures = game_draws_its_box() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
+    let failures = game_draws_its_box() + game_draws_props_at_their_pose() + showroom_draws_its_vehicle() + see_through_panes_blend_in_linear_light()
                  + far_grid_shows_its_cells_mean()
                  + flat_grid_matches("near lines are drawn sharp at their width", ABOVE_RIGHT, ABOVE_DOWN,
                                      ABOVE_CORNER, 0.02, 0.1)
@@ -123,6 +128,39 @@ fn game_draws_its_box() -> i64 {
                  scene.follow.eye);
     let background = gfx::read_pixels(gfx::screen());
     return over_background("the game draws its box", drawn, background, BOX_SHARE);
+}
+
+// A prop thrown into the air is drawn at its simulated pose half way between the last two steps, not where
+// it was authored.
+fn game_draws_props_at_their_pose() -> i64 {
+    let t, tuning_err = tuning::read(TUNING);
+    guard tuning_err.len == 0 else { abort(tuning_err); }
+    let l, look_err = look::read(LOOK);
+    guard look_err.len == 0 else { abort(look_err); }
+    var c = course::Course { .. };
+    let course_err = course_load::read(COURSE, c);
+    guard course_err.len == 0 else { abort(course_err); }
+    guard c.props.len > 0 else { abort("render-check: the shipped course has no props to draw"); }
+    var world = sim::create(t, c);
+    defer sim::destroy(world);
+    var scene = view::create(l, world);
+    defer view::release(scene);
+
+    physics::set_linear_velocity(sim::prop_body(world, 0), float3 { 0.0, THROWN_SPEED, 0.0 });
+    for _ in THROWN_STEPS { sim::step(world, command::IDLE); }
+    gfx::frame();
+    view::draw(scene, world, 0.5, 0.0, false, free_camera::IDLE);
+    let drawn = scene.items[view::prop_item(world, 0)].model;
+    let simulated = render::model_matrix(sim::prop_pose(world, 0, 0.5));
+    let authored = render::model_matrix(c.props[0].transform);
+    var failures = 0;
+    if drawn != simulated || drawn == authored {
+        print("FAIL render-check: a prop is drawn at its simulated pose, not its authored one");
+        failures++;
+    } else {
+        print("ok   render-check: a prop is drawn at its simulated pose, not its authored one");
+    }
+    return failures;
 }
 
 fn showroom_draws_its_vehicle() -> i64 {

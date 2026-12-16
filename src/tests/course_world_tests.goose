@@ -116,12 +116,12 @@ fn holds_its_rules(name: const u8[:], t: tuning::Tuning, c: const course::Course
     dropped_cubes_obey_slope_and_grip(name, t, world, c, bodies);
 }
 
-// One body per element and target, each named by its record's id; a paved region's elements share
-// one, named by its first.
+// One body per element, target and prop, each named by its record's id; a paved region's elements
+// share one, named by its first.
 fn bodies_are_its_records(name: const u8[:], c: const course::Course&, p: const paving::Paving&,
                           bodies: const physics::Body[:]) {
-    harness::check(str(name, " has one body per element and target"),
-                   bodies.len == c.elements.len + c.targets.len);
+    harness::check(str(name, " has one body per element, target and prop"),
+                   bodies.len == c.elements.len + c.targets.len + c.props.len);
     var named = true;
     for i in c.elements.len {
         var first = i;
@@ -129,6 +129,9 @@ fn bodies_are_its_records(name: const u8[:], c: const course::Course&, p: const 
         named = named && physics::name(bodies[i]) == c.elements[first].id && bodies[i] == bodies[first];
     }
     for i in c.targets.len { named = named && physics::name(bodies[c.elements.len + i]) == c.targets[i].id; }
+    for i in c.props.len {
+        named = named && physics::name(bodies[c.elements.len + c.targets.len + i]) == c.props[i].id;
+    }
     harness::check(str(name, "'s bodies are named by their records' ids, a paved region's by its first"), named);
 }
 

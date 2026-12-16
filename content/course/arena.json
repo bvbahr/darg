@@ -1,5 +1,8 @@
 {
-  "materials": [],
+  "materials": [
+    {"id": "prop_cone", "friction": 0.6, "restitution": 0.1, "rolling_resistance": 0.0, "color": [0.95, 0.35, 0.05]},
+    {"id": "prop_wood", "friction": 0.5, "restitution": 0.05, "rolling_resistance": 0.0, "color": [0.62, 0.45, 0.25]}
+  ],
   "elements": [],
   "markers": [],
   "starts": [
@@ -10,5 +13,10 @@
   ],
   "targets": [
     {"id": "tgt_crossing", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "pingpong", "waypoints": [{"position": [-30, 0.72, 120], "speed": 6.0}, {"position": [30, 0.72, 120], "speed": 6.0}]}
+  ],
+  "props": [
+    {"id": "yard_cone", "material": "prop_cone", "mass": 3.0, "shape": {"kind": "hull", "points": [[-0.2, 0.0, -0.2], [0.2, 0.0, -0.2], [-0.2, 0.0, 0.2], [0.2, 0.0, 0.2], [-0.06, 0.7, -0.06], [0.06, 0.7, -0.06], [-0.06, 0.7, 0.06], [0.06, 0.7, 0.06]]}, "position": [-201, 0.02, 18], "repeat": {"count": 12, "step": [2, 0, 0]}},
+    {"id": "yard_crate", "material": "prop_wood", "mass": 25.0, "shape": {"kind": "box", "half_extents": [0.25, 0.25, 0.25]}, "position": [-200, 0.27, 28], "repeat": {"count": 5, "step": [5, 0, 0]}},
+    {"id": "yard_block", "material": "prop_wood", "mass": 150.0, "shape": {"kind": "box", "half_extents": [0.5, 0.5, 0.5]}, "position": [-196, 0.52, 36], "repeat": {"count": 3, "step": [6, 0, 0]}}
   ]
 }

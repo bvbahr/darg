@@ -50,6 +50,8 @@ fn run() {
     refuses_placements();
     refuses_starts();
     refuses_targets();
+    reads_props();
+    refuses_props();
 }
 
 fn shipped_course_loads() {
@@ -124,8 +126,8 @@ fn refuses_keys_and_types() {
             "\"mode\": \"pingpong\", \"loop\": true,", "targets[0] \"mover\".loop is not a known key");
     refuses("an unknown waypoint key", "ground.json", "\"speed\": 2.0 }", "\"speed\": 2.0, \"wait\": 1.0 }",
             "targets[0] \"mover\".waypoints[1].wait is not a known key");
-    refuses("an unknown part key", "ground.json", "\"markers\": [", "\"props\": [], \"markers\": [",
-            "ground.json: props is not a known key");
+    refuses("an unknown part key", "ground.json", "\"markers\": [", "\"decals\": [], \"markers\": [",
+            "ground.json: decals is not a known key");
     refuses("a root key is missing", "course.json",
             "  \"envelope\": { \"min\": [-1.1, 0.05, -2.6], \"max\": [1.1, 2.0, 2.2] },\n", "", "envelope is missing");
     refuses("a material key is missing", "ground.json", "\"friction\": 0.65, ", "",
@@ -350,6 +352,62 @@ fn refuses_targets() {
             "\"id\": \"mover\", \"material\": \"steel\"", "targets[0] \"mover\".material \"steel\" is not defined");
     refuses("a target drives off the course", "ground.json", "[-12.0, 0.52, 10.0]", "[-12.0, 0.52, 499.9]",
             "targets[0] \"mover\".reaches");
+}
+
+fn reads_props() {
+    var c = course::Course { .. };
+    let err = fixtures::read_course(c);
+    harness::check(str("the fixture course loads with its props ", err), err.len == 0);
+    harness::check("a prop's id, material and place are read", c.props.len == 2 && c.props[0].id == "crate"
+                   && c.props[0].material == 0 && c.props[1].material == 1
+                   && c.props[0].transform.p == float3 { -12.0, 0.3, 0.0 });
+    harness::check("a prop's weight is the one of mass and density it gave", c.props[0].mass == 20.0
+                   && c.props[0].density == 0.0 && c.props[1].mass == 0.0 && c.props[1].density == 400.0);
+    harness::check("a prop's origin names its file and path", course::place(c, c.props[1].origin) == "ground.json: props[1] \"cone\"");
+
+    var lanes = course::Course { .. };
+    harness::check("a part that leaves out props has none", fixtures::read_lanes(lanes).len == 0 && lanes.props.len == 0);
+
+    let repeated = load_mutated(c, "ground.json", "\"position\": [-5.0, 0.0, 8.0]",
+                                "\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 3, \"step\": [1.0, 0.0, 0.0] }",
+                                "", "");
+    harness::check("course: a repeated prop loads as numbered instances a step apart", repeated.len == 0
+                   && c.props.len == 4 && c.props[1].id == "cone_01" && c.props[3].id == "cone_03"
+                   && c.props[3].transform.p == float3 { -3.0, 0.0, 8.0 });
+}
+
+fn refuses_props() {
+    refuses("a prop with both a mass and a density", "ground.json", "\"mass\": 20.0,", "\"mass\": 20.0, \"density\": 5.0,",
+            "props[0] \"crate\".give exactly one of mass and density, got both");
+    refuses("a prop with neither", "ground.json", "\"mass\": 20.0,", "",
+            "props[0] \"crate\".give exactly one of mass and density, got neither");
+    refuses("a prop that weighs nothing", "ground.json", "\"mass\": 20.0", "\"mass\": 0.0",
+            "props[0] \"crate\".mass must be from 0.05 to 5000.0, got 0.0");
+    refuses("a prop made of nothing", "ground.json", "\"density\": 400.0", "\"density\": 5.0",
+            "props[1] \"cone\".density must be from 10.0 to 20000.0, got 5.0");
+    refuses("a prop's mass is not a number", "ground.json", "\"mass\": 20.0", "\"mass\": \"heavy\"",
+            "props[0] \"crate\".mass must be a number");
+    refuses("an unknown prop key", "ground.json", "\"mass\": 20.0,", "\"mass\": 20.0, \"bounce\": 1.0,",
+            "props[0] \"crate\".bounce is not a known key");
+    refuses("a prop's material is not defined", "ground.json", "\"id\": \"crate\", \"material\": \"dirt\"",
+            "\"id\": \"crate\", \"material\": \"steel\"", "props[0] \"crate\".material \"steel\" is not defined");
+    refuses("a prop is thin", "ground.json", "\"half_extents\": [0.3, 0.3, 0.3]", "\"half_extents\": [0.3, 0.05, 0.3]",
+            "props[0] \"crate\".shape.smallest size");
+    refuses("a prop's hull is flat", "ground.json", "[-0.1, 0.6, -0.1], [0.1, 0.6, -0.1], [-0.1, 0.6, 0.1], [0.1, 0.6, 0.1]",
+            "[-0.1, 0.0, -0.1], [0.1, 0.0, -0.1], [-0.1, 0.0, 0.1], [0.1, 0.0, 0.1]", "props[1] \"cone\".");
+    refuses("a prop is off the course", "ground.json", "\"position\": [-12.0, 0.3, 0.0]", "\"position\": [-612.0, 0.3, 0.0]",
+            "props[0] \"crate\".reaches");
+    refuses("a prop takes an element's id", "ground.json", "\"id\": \"crate\"", "\"id\": \"slab\"",
+            "props[0] \"slab\".id \"slab\" is already defined in ground.json: elements[0] \"slab\"");
+    refuses("a prop takes a target's id", "ground.json", "\"id\": \"crate\"", "\"id\": \"mover\"",
+            "props[0] \"mover\".id \"mover\" is already defined in ground.json: targets[0] \"mover\"");
+    refuses("a prop takes another prop's id", "ground.json", "\"id\": \"cone\"", "\"id\": \"crate\"",
+            "props[1] \"crate\".id \"crate\" is already defined in ground.json: props[0] \"crate\"");
+    refuses_both("more props than a course holds", "ground.json", "\"position\": [-12.0, 0.3, 0.0]",
+                 "\"position\": [-12.0, 0.3, 0.0], \"repeat\": { \"count\": 200, \"step\": [0.0, 0.0, 0.1] }",
+                 "\"position\": [-5.0, 0.0, 8.0]",
+                 "\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 57, \"step\": [0.1, 0.0, 0.0] }",
+                 "props[1] \"cone\".would make the course have more than 256 props");
 }
 
 // `count` distinct points on a ring, as JSON.

@@ -28,8 +28,10 @@ struct Sim {
     box:      physics::Body,
     box_pose: pose::Pose,
     tick:     i64,
-    // The course's bodies: each element's, then one per target, in the course's order. The elements of
-    // a paved region share its body (course_world::build).
+    // Each prop's pose across the latest step, for drawing.
+    prop_poses: pose::Pose[..course::MAX_PROPS],
+    // The course's bodies: each element's, then one per target, then one per prop, in the course's
+    // order. The elements of a paved region share its body (course_world::build).
     bodies: physics::Body[>..],
 }
 
@@ -52,8 +54,11 @@ fn create(t: tuning::Tuning, c: const course::Course&) -> Sim {
         ..
     }, t.box.half_extents);
 
+    var prop_poses: pose::Pose[..course::MAX_PROPS] = [];
+    for p in c.props { prop_poses.push(pose::at_rest(p.transform)); }
+
     return Sim { tuning: t, course: c, world: world, box: box, box_pose: pose::at_rest(physics::transform(box)),
-                 tick: 0, bodies: bodies };
+                 tick: 0, bodies: bodies, prop_poses: prop_poses };
 }
 
 // A surface's friction scales a tyre's only if the two are multiplied; Box3D's default, their
@@ -82,7 +87,21 @@ fn step(s: Sim&, cmd: command::Command) {
     physics::apply_force_to_center(s.box, force, true);
     physics::step(s.world, seconds, SUB_STEPS);
     pose::advance(s.box_pose, physics::transform(s.box));
+    for i in s.prop_poses.len { pose::advance(s.prop_poses[i], physics::transform(prop_body(s, i))); }
     s.tick++;
+}
+
+// Puts every prop back at its authored pose, at rest. The rest of the world carries on from where it is.
+fn reset_props(s: Sim&) {
+    for i in s.prop_poses.len {
+        let body = prop_body(s, i);
+        let authored = s.course.props[i].transform;
+        physics::set_transform(body, authored.p, authored.q);
+        physics::set_linear_velocity(body, float3_0);
+        physics::set_angular_velocity(body, float3_0);
+        physics::set_awake(body, true);
+        s.prop_poses[i] = pose::at_rest(authored);
+    }
 }
 
 // Simulated seconds so far: whole steps over the rate, so it never drifts.
@@ -96,6 +115,15 @@ fn element_body(s: Sim&, i: i64) -> physics::Body {
 
 fn target_body(s: Sim&, i: i64) -> physics::Body {
     return s.bodies[s.course.elements.len + i];
+}
+
+fn prop_body(s: Sim&, i: i64) -> physics::Body {
+    return s.bodies[s.course.elements.len + s.course.targets.len + i];
+}
+
+// Prop `i`'s pose `alpha` of the way from the last step to the current one, for drawing.
+fn prop_pose(s: Sim&, i: i64, alpha: f32) -> physics::Transform {
+    return pose::between(s.prop_poses[i], alpha);
 }
 
 // Target `i`'s pose `alpha` of the way from the last step to the current one, for drawing.
