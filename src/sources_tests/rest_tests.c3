@@ -275,8 +275,10 @@ fn float rolled_down_a_slope(car::Rig* rig)
 	return (maths::vector(trace[trace.len() - 1].chassis.p) - maths::vector(start.chassis.p)).length();
 }
 
-// The step's impulse is every point's, whatever its state at the step's end: a facet that pushed and then lifted still pushed.
-fn void a_lifted_facet_still_counts_its_impulse() @test
+// The step's impulse is every point's, whatever its state at the step's end: a point that reads ungrounded (Box3D measures its
+// separation before solving, so it may still touch) and accumulated impulse still counts it. This proves the sum is not
+// filtered by the end state, not that the tyre physically left the ground.
+fn void a_point_read_as_ungrounded_still_counts_its_impulse() @test
 {
 	@pool()
 	{
@@ -290,15 +292,15 @@ fn void a_lifted_facet_still_counts_its_impulse() @test
 		harness::Scenario scenario = harness::create(&rig, config);
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(ROLL_SECONDS));
-		int lifted;
+		int ungrounded;
 		foreach (sample : trace)
 		{
 			foreach (state : sample.wheels)
 			{
-				if (!state.grounded && state.step_impulse > 0.0f) lifted++;
+				if (!state.grounded && state.step_impulse > 0.0f) ungrounded++;
 			}
 		}
-		harness::measure("W1.4 wheel-steps pushing in the step and open at its end", (float)lifted);
-		harness::check("W1.4: a facet lifted at the end of the step still counts the impulse it pushed with", lifted > 0);
+		harness::measure("W1.4 wheel-steps with positive accumulated impulse despite an ungrounded reading", (float)ungrounded);
+		harness::check("W1.4: positive accumulated impulse is counted despite an ungrounded reading", ungrounded > 0);
 	};
 }

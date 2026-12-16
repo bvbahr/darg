@@ -206,7 +206,7 @@ fn void Wheel.read_contacts(&self, float sub_step, State* state)
 				for (int p = 0; p < manifold.point_count; p++)
 				{
 					ManifoldPoint* point = &manifold.points[p];
-					// The step's impulse counts whatever the point's state at its end: a point that pushed and then opened still pushed.
+					// The step's impulse counts whatever the point's state at its end: a point that read open and had pushed still pushed.
 					state.step_impulse += point.total_normal_impulse;
 					if (!(point.separation < 0.0f || point.normal_impulse > 0.0f)) continue;
 					if (chassis)
