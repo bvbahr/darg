@@ -47,3 +47,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-16 Carry-over done: milestone U-OTZ33ADLNWQZB23E opened with the Goose milestone's acceptance and an adapted plan, slices U-AX4RWFYEIX2RPTSY (S1) and U-EYDT2WWLGYPPFMZW (Box3D binding) in initialize, backlog adapted (B-6FX6H4Z5KAKNEGJ6 rewritten for pomar, B-5CH27PXD6MLYRGBK retargeted, B-VN3NRNMD6OFT6CKY noted, the rest kept).
 - 2026-12-16 drive: spike U-N7KCLZ2K4L2NWWTC closed (4 learnings); S1 and B coding, wave A designs being written (3 slots)
 - 2026-12-16 drive: S1 merged (PR #4) and closed; wave A designs merged (PR #6); B in final fixes; W and S2 first PRs started (3 slots)
+- 2026-12-16 drive: B merged (PR #7); S2 first PR merged (PR #12) after three astra rounds; W first PR in its seventh round (import checker vs pomar's lexer, adding a pomar-output backstop); S3 first PR fixing review; S2 render extension started (Opus)
