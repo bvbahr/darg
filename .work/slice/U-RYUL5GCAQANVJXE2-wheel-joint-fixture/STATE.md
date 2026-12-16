@@ -80,3 +80,4 @@ Held on the owner: the questions in DESIGN.md's "Owner questions" are on the der
 - 2026-12-16 revised after review: the boundary as one audited fail-closed list, the golden mass distribution required, the constructor enforced, the scenario and learning inventory completed, owner questions with their costs put on the dert sheet c3-w-questions
 - 2026-12-16 revised after re-review: foreign declarations refused only in the simulation and the binding, the constructor's exceptions stated, Goose's observables and gates kept with pomar's measures beside them, the questions narrowed to the five parity leaves open
 - 2026-12-16 revised after third review: predictions on Goose's standing height, W6.3's crossing conditions in full, the constructor's exceptions narrowed against merged B, the code-constants option held at compile time
+- 2026-12-16 design reviewed ready; the sheet c3-w-questions is with the owner
