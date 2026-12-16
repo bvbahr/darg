@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The triangles that draw a physics hull: the same corners a body collides with, flat shaded. Plain
-// data with no GPU behind it, so a test can hold what is drawn against what collides; render.goose
-// uploads it.
+// The triangles that draw a physics hull or a paved region: the same corners a body collides with,
+// flat shaded. Plain data with no GPU behind it, so a test can hold what is drawn against what
+// collides; render.goose uploads it.
 
 namespace mesh;
 
+import paving;
 import physics;
 import vec;
 
@@ -45,4 +46,20 @@ fn append_body(out: Vertex[>..]&, body: physics::Body) {
     let hull = physics::hull(physics::shapes(body)[0]);
     defer physics::destroy(hull);
     append_hull(out, hull, physics::transform(body));
+}
+
+// The triangles of every paved region that are of the course material `material`, as their meshes
+// hold them: already wound counterclockwise seen from outside, in the world's frame.
+fn append_paving(out: Vertex[>..]&, p: const paving::Paving&, material: i64) {
+    for r in p.regions {
+        let corners = paving::region_vertices(p, r);
+        for t in r.first_triangle..r.first_triangle + r.triangle_count {
+            guard p.materials[t] == material else { continue; }
+            let a = corners[p.triangles[t].x];
+            let b = corners[p.triangles[t].y];
+            let c = corners[p.triangles[t].z];
+            let n = normalize(cross(b - a, c - a));
+            out.append([Vertex { pos: a, normal: n }, Vertex { pos: b, normal: n }, Vertex { pos: c, normal: n }]);
+        }
+    }
 }

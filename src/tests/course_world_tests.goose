@@ -5,7 +5,8 @@
 // records, it draws what collides, a ray finds one surface at every spot, and a box dropped anywhere
 // rests or slides as the slope and the grip say. They run over every element with no per-element code,
 // so they run on the shipped course as well as the fixtures: a new element is checked by adding it.
-// Seams and grip are measured on the lanes fixture, built to have every kind of seam the course has.
+// Grip is measured on the lanes fixture, and seams on it, built to have every kind of seam the course
+// has, and on the shipped course's own.
 
 namespace course_world_tests;
 
@@ -15,6 +16,7 @@ import course_world;
 import frame;
 import math;
 import mesh;
+import paving;
 import physics;
 import sim;
 import std;
@@ -27,6 +29,10 @@ let SHIPPED_PATH = "content/course/course.json";
 
 // The drawing mesh's corners are the hull's own, moved by one transform: only f32 rounding apart.
 let SAME_POINT: f32 = 0.0001;
+// A drawn triangle is probed by a ray from this far off its face to as far behind it, and the face hit
+// must turn within f32 rounding of the drawn one.
+let PROBE:       f32 = 0.1;
+let SAME_NORMAL: f32 = 0.9999;
 
 // The census casts a ray every metre, off by a fraction no layout is written on, so no ray runs down
 // the seam between two slabs.
@@ -64,6 +70,8 @@ let WHEEL_SPEED:    f32 = 14.0;
 let SEAM_TOLERANCE: f32 = 0.003;
 // The wheel settles this far before its height is taken as the one to keep.
 let SEAM_SETTLE: f32 = 1.0;
+// A tenth of a millimetre: a thirtieth of the bound it serves.
+let CLEARANCE_RESOLUTION: f32 = 0.0001;
 
 // The friction check's slide and the share its stopping distance may miss v^2 / (2 mu g) by.
 let SLIDE_SPEED: f32 = 8.0;
@@ -84,6 +92,7 @@ fn run() {
     holds_its_rules("the lanes fixture", t, lanes);
     holds_its_rules("the shipped course", t, shipped);
     seams_are_level(t, lanes);
+    shipped_seams_are_level(t, shipped);
     grip_stops_a_slide(t, lanes);
 }
 
@@ -93,25 +102,38 @@ fn holds_its_rules(name: const u8[:], t: tuning::Tuning, c: const course::Course
     var bodies: physics::Body[>..] = [];
     let err = course_world::build(world, c, bodies);
     harness::check(str(name, " builds ", err), err.len == 0);
-    bodies_are_its_records(name, c, bodies);
-    draws_what_collides(name, bodies);
+    var p = paving::Paving { .. };
+    paving::pave(c, p);
+    bodies_are_its_records(name, c, p, bodies);
+    draws_what_collides(name, world, c, p, bodies);
     one_surface_everywhere(name, world, c, bodies);
     dropped_cubes_obey_slope_and_grip(name, t, world, c, bodies);
 }
 
-fn bodies_are_its_records(name: const u8[:], c: const course::Course&, bodies: const physics::Body[:]) {
+// One body per element and target, each named by its record's id; a paved region's elements share
+// one, named by its first.
+fn bodies_are_its_records(name: const u8[:], c: const course::Course&, p: const paving::Paving&,
+                          bodies: const physics::Body[:]) {
     harness::check(str(name, " has one body per element and target"),
                    bodies.len == c.elements.len + c.targets.len);
     var named = true;
-    for i in c.elements.len { named = named && physics::name(bodies[i]) == c.elements[i].id; }
+    for i in c.elements.len {
+        var first = i;
+        if p.region_of[i] != paving::NONE { first = p.members[p.regions[p.region_of[i]].first_member]; }
+        named = named && physics::name(bodies[i]) == c.elements[first].id && bodies[i] == bodies[first];
+    }
     for i in c.targets.len { named = named && physics::name(bodies[c.elements.len + i]) == c.targets[i].id; }
-    harness::check(str(name, "'s bodies are named by their records' ids"), named);
+    harness::check(str(name, "'s bodies are named by their records' ids, a paved region's by its first"), named);
 }
 
-// Every corner the mesh is drawn with is a corner of the hull, and every corner of the hull is drawn.
-fn draws_what_collides(name: const u8[:], bodies: const physics::Body[:]) {
+// Every hull is drawn with its own corners, and every drawn triangle of a paved region is where its
+// mesh collides, facing the same way, of the material drawn.
+fn draws_what_collides(name: const u8[:], world: physics::World, c: const course::Course&, p: const paving::Paving&,
+                       bodies: const physics::Body[:]) {
     var failed: u8[>..] = [];
-    for body in bodies {
+    for i in bodies.len {
+        if i < c.elements.len && p.region_of[i] != paving::NONE { continue; }
+        let body = bodies[i];
         var drawn: mesh::Vertex[>..] = [];
         mesh::append_body(drawn, body);
         let hull = physics::hull(physics::shapes(body)[0]);
@@ -127,7 +149,31 @@ fn draws_what_collides(name: const u8[:], bodies: const physics::Body[:]) {
         }
         if !same && failed.len == 0 { failed.append(physics::name(body)); }
     }
-    harness::check(str(name, " draws each body with its hull's corners ", failed), failed.len == 0);
+    harness::check(str(name, " draws each hull with its corners ", failed), failed.len == 0);
+
+    var triangles = 0;
+    var astray: u8[>..] = [];
+    for m in c.materials.len {
+        var drawn: mesh::Vertex[>..] = [];
+        mesh::append_paving(drawn, p, m);
+        for k in drawn.len / 3 {
+            let corner = drawn[3 * k];
+            let centre = (drawn[3 * k].pos + drawn[3 * k + 1].pos + drawn[3 * k + 2].pos) / 3.0;
+            var found = false;
+            for hit in physics::cast_ray(world, centre + corner.normal * PROBE, corner.normal * (-2.0 * PROBE),
+                                         physics::QueryFilter {}) {
+                found = found || physics::shape_type(hit.shape) == physics::SHAPE_MESH
+                                 && length(hit.point - centre) <= SAME_POINT
+                                 && dot(hit.normal, corner.normal) >= SAME_NORMAL && hit.material_id == m as u64;
+            }
+            if !found && astray.len == 0 {
+                astray.append(str(c.materials[m].id, " triangle at (", centre.x, ", ", centre.y, ", ", centre.z, ")"));
+            }
+            triangles++;
+        }
+    }
+    harness::check(str(name, " draws its ", p.regions.len, " paved regions' ", triangles,
+                       " triangles where they collide, of their materials ", astray), astray.len == 0);
 }
 
 fn nearest(points: const float3[:], p: float3) -> f32 {
@@ -337,28 +383,44 @@ fn judge(c: const course::Course&, d: Drop) -> u8[] {
     return "";
 }
 
-// A wheel rolled across each kind of butt seam keeps its height over the surface.
+// A wheel rolled across each kind of seam the lanes fixture has keeps its height over the surface.
 fn seams_are_level(t: tuning::Tuning, c: const course::Course&) {
     let world = physics::create_world(sim::world_def(t));
     defer physics::destroy(world);
     var bodies: physics::Body[>..] = [];
     course_world::build(world, c, bodies);
-    // A wheel resting a slop deep meets the next body's top edge as a step and is thrown up: 8 to 28 cm
-    // here. Box3D smooths only the edges inside one mesh, so a butt seam between two bodies bumps until
-    // the build makes each paved region one mesh (Harvest). Those crossings are measured, not held to
-    // the bound.
-    let BUTT_SEAM = true;
-    roll(t, world, bodies, "from the run-up onto a lane of its own material", float3 { 8.0, 0.0, -4.0 }, frame::FORWARD,
-         6.0, BUTT_SEAM);
-    roll(t, world, bodies, "from the run-up onto the ice lane", float3 { -4.0, 0.0, -4.0 }, frame::FORWARD, 6.0, BUTT_SEAM);
-    roll(t, world, bodies, "across the four lanes", float3 { 9.5, 0.0, 20.0 }, frame::RIGHT, 13.0, BUTT_SEAM);
-    roll(t, world, bodies, "from a lane onto the kicker's toe", float3 { 8.0, 0.0, 36.0 }, frame::FORWARD, 6.0, false);
+    roll(t, world, "from the run-up onto a lane of its own material", float3 { 8.0, 0.0, -4.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "from the run-up onto the ice lane", float3 { -4.0, 0.0, -4.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "across the four lanes", float3 { 9.5, 0.0, 20.0 }, frame::RIGHT, 13.0);
+    // The kicker has an approach slab of its own, as the course's jumps do: Box3D rests a wheel on a
+    // mesh one slop higher than on a hull, so a paved region's edge drops onto a hull's toe by 5 mm.
+    roll(t, world, "from the kicker's approach onto its toe", float3 { 15.0, 0.0, 36.0 }, frame::FORWARD, 6.0);
 }
 
-// Rolls a wheel `distance` metres from `from` along `direction`, measuring its clearance over the
-// nearest surface against the clearance it settled to.
-fn roll(t: tuning::Tuning, world: physics::World, bodies: const physics::Body[:], name: const u8[:], from: float3,
-        direction: float3, distance: f32, butt_seam: bool) {
+// The same over the shipped course's own seams: the straight, the skid pad's tiles, the rollover
+// lane's ice and the jumps' toes.
+fn shipped_seams_are_level(t: tuning::Tuning, c: const course::Course&) {
+    let world = physics::create_world(sim::world_def(t));
+    defer physics::destroy(world);
+    var bodies: physics::Body[>..] = [];
+    course_world::build(world, c, bodies);
+    roll(t, world, "the course from the run-up onto the dry lane", float3 { -9.0, 0.0, -3.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "the course from the run-up onto the ice lane", float3 { 9.0, 0.0, -3.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "the course across its four lanes", float3 { 10.5, 0.0, 100.0 }, frame::RIGHT, 19.0);
+    roll(t, world, "the course from the lanes into the gravel trap", float3 { -3.0, 0.0, 197.0 }, frame::FORWARD, 6.0);
+    roll(t, world, "the skid pad from its east strip over the ice patch, the middle and the wet stripe",
+         float3 { 218.0, 0.0, 0.0 }, frame::RIGHT, 52.0);
+    roll(t, world, "the skid pad from its wet stripe onto its west tile", float3 { 153.0, 0.0, 0.0 }, frame::RIGHT, 6.0);
+    roll(t, world, "the skid pad over its south tile, the ice patch and its north tile", float3 { 202.0, 0.0, -15.0 },
+         frame::FORWARD, 30.0);
+    roll(t, world, "the rollover lane over its ice into its run-out", float3 { -60.0, 0.0, 157.0 }, frame::FORWARD, 66.0);
+    roll(t, world, "the course onto J1's kicker", float3 { 40.0, 0.0, -8.5 }, frame::FORWARD, 6.0);
+    roll(t, world, "the course onto J2's kicker", float3 { 64.0, 0.0, -8.5 }, frame::FORWARD, 6.0);
+}
+
+// Rolls a wheel `distance` metres from `from` along `direction`, and holds its clearance over the
+// nearest surface to the clearance it settled to.
+fn roll(t: tuning::Tuning, world: physics::World, name: const u8[:], from: float3, direction: float3, distance: f32) {
     let ground = top_at(world, from);
     let start = float3 { from.x, ground.point.y + WHEEL_RADIUS, from.z };
     let wheel = physics::create_body(world, physics::BodyDef {
@@ -381,11 +443,7 @@ fn roll(t: tuning::Tuning, world: physics::World, bodies: const physics::Body[:]
         physics::step(world, 1.0 / t.step_hz, sim::SUB_STEPS);
         let centre = physics::position(wheel);
         travelled = dot(centre - start, direction);
-        var gap = course::MAX_EXTENT;
-        for body in bodies {
-            let _, d = physics::closest_point(body, centre);
-            gap = min(gap, d);
-        }
+        let gap = clearance(world, centre);
         if !settled && travelled >= SEAM_SETTLE {
             settled = true;
             kept = gap;
@@ -393,13 +451,25 @@ fn roll(t: tuning::Tuning, world: physics::World, bodies: const physics::Body[:]
         if settled { worst = max(worst, abs(gap - kept)); }
         steps++;
     }
-    if butt_seam {
-        harness::check(str("a wheel at road speed rolls ", name, ", bumping ", worst, " m at the butt seam"),
-                       travelled >= distance);
-    } else {
-        harness::check(str("a wheel at road speed rolls ", name, " within ", worst, " m of its height"),
-                       travelled >= distance && worst <= SEAM_TOLERANCE);
+    harness::check(str("a wheel at road speed rolls ", name, " within ", worst, " m of its height"),
+                   travelled >= distance && worst <= SEAM_TOLERANCE);
+}
+
+// How far `p` is from the nearest static surface: the radius, to CLEARANCE_RESOLUTION, of the largest
+// ball there that overlaps none. Box3D's closest point serves convex shapes only, and a paved region
+// is a mesh.
+fn clearance(world: physics::World, p: float3) -> f32 {
+    var clear:   f32 = 0.0;
+    var touches: f32 = 2.0 * WHEEL_RADIUS;
+    while touches - clear > CLEARANCE_RESOLUTION {
+        let radius = (clear + touches) / 2.0;
+        var hit = false;
+        for shape in physics::overlap_shape(world, p, [float3_0], radius, physics::QueryFilter {}) {
+            hit = hit || physics::body_type(physics::body(shape)) == physics::STATIC;
+        }
+        if hit { touches = radius; } else { clear = radius; }
     }
+    return clear;
 }
 
 // A cube slid along each grip lane and the dirt stops in v^2 / (2 mu g).

@@ -28,7 +28,8 @@ struct Sim {
     box:      physics::Body,
     box_pose: pose::Pose,
     tick:     i64,
-    // The course's bodies: one per element, then one per target, in the course's order.
+    // The course's bodies: each element's, then one per target, in the course's order. The elements of
+    // a paved region share its body (course_world::build).
     bodies: physics::Body[>..],
 }
 

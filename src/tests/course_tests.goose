@@ -23,6 +23,9 @@ let SHIPPED_MAX_ELEMENTS = 400;
 let SLAB_SIZE = "\"half_extents\": [20.0, 0.5, 20.0]";
 let SLAB_POSITION = "\"position\": [0.0, -0.5, 0.0]";
 let RAMP_SHAPE = "{ \"kind\": \"profile\", \"width\": 4.0, \"points\": [[0.0, -0.5], [6.0, -0.5], [6.0, 1.0], [0.0, 0.0]] }";
+let RAMP_POSITION = "\"position\": [10.0, 0.0, 0.0]";
+// A box whose top is at the slab's when it is set 0.25 m down, and whose bottom is not.
+let LEVEL_BOX = "{ \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 2.0] }";
 let MARKER_POSITION = "\"position\": [0.0, 0.0025, -5.0] }";
 let START_POSITION = "\"position\": [0.0, 0.0, -10.0]";
 let SECOND_WAYPOINT = ",\n        { \"position\": [-12.0, 0.52, 10.0], \"speed\": 2.0 }";
@@ -214,6 +217,12 @@ fn refuses_shapes() {
             str("{ \"kind\": \"hull\", \"points\": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], ",
                 "[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.5, 1.0, 0.5], [0.0, 1.0, 1.0], [1.0, 1.0, 1.0]] }"),
             "elements[1] \"ramp\".shape.points[6] is not a vertex of the hull (interior or coplanar)");
+    refuses_both("a box meets another at its top but not its bottom", "ground.json", RAMP_SHAPE, LEVEL_BOX,
+                 RAMP_POSITION, "\"position\": [22.0, -0.25, 0.0]",
+                 "elements[0] \"slab\": meets element \"ramp\" edge to edge at its top, but its bottom is at -1.0 m");
+    refuses_both("a box overlaps another at the height of its top", "ground.json", RAMP_SHAPE, LEVEL_BOX,
+                 RAMP_POSITION, "\"position\": [10.0, -0.25, 0.0]",
+                 "elements[0] \"slab\": overlaps element \"ramp\" at the height of its top");
     refuses("a profile is too narrow", "ground.json", "\"width\": 4.0", "\"width\": 0.1",
             "elements[1] \"ramp\".shape.width must be at least 0.2, got 0.1");
     refuses("a profile has 2 points", "ground.json", RAMP_SHAPE,

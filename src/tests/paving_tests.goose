@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// The paved regions as triangles: each a closed solid whose seams share their vertices, covering
+// exactly the tops of the slabs it is made of. Held on the lanes fixture, whose region is known, and
+// on every region of the shipped course.
+
+namespace paving_tests;
+
+import course;
+import course_load;
+import math;
+import paving;
+import physics;
+import std;
+import tests.fixtures;
+import tests.harness;
+import vec;
+
+let SHIPPED_PATH = "content/course/course.json";
+// Areas summed over a few hundred f32 triangles of up to 100 m: a millionth of the area.
+let AREA_SHARE: f32 = 0.000001;
+// A face this close to level is a top or a bottom.
+let LEVEL: f32 = 0.9999;
+
+fn run() {
+    var lanes = course::Course { .. };
+    harness::check("paving: the lanes fixture loads", fixtures::read_lanes(lanes).len == 0);
+    var p = paving::Paving { .. };
+    harness::check("paving: the lanes fixture paves", paving::pave(lanes, p).len == 0);
+    the_lanes_are_one_region(lanes, p);
+    regions_are_closed_slabs("the lanes fixture", lanes, p);
+
+    var shipped = course::Course { .. };
+    harness::check("paving: the shipped course loads", course_load::read(SHIPPED_PATH, shipped).len == 0);
+    harness::check("paving: the shipped course paves", paving::pave(shipped, p).len == 0);
+    regions_are_closed_slabs("the shipped course", shipped, p);
+}
+
+// The run-up and the four lanes meet edge to edge at one height; the dirt under them, the kicker's
+// approach, which touches none, and the kicker, which is no box, stay alone.
+fn the_lanes_are_one_region(c: const course::Course&, p: const paving::Paving&) {
+    var members: u8[>..] = [];
+    for i in c.elements.len {
+        if p.region_of[i] != paving::NONE { members.append(str(c.elements[i].id, " ")); }
+    }
+    harness::check(str("paving: the lanes fixture's one region is its run-up and lanes: ", members),
+                   p.regions.len == 1 && members == "run_up lane_dry lane_wet lane_loose lane_ice ");
+}
+
+// Every edge of a region's triangles is crossed once each way, so the mesh is closed, wound one way
+// and has no vertex on another triangle's edge; its tops and its bottoms each add up to its slabs'.
+fn regions_are_closed_slabs(name: const u8[:], c: const course::Course&, p: const paving::Paving&) {
+    var open:      u8[>..] = [];
+    var misplaced: u8[>..] = [];
+    for r in p.regions {
+        let first = c.elements[p.members[r.first_member]].id;
+        let corners = paving::region_vertices(p, r);
+        let triangles = p.triangles[r.first_triangle..r.first_triangle + r.triangle_count];
+        for t in triangles {
+            for k in 3 {
+                let a = corner(t, k);
+                let b = corner(t, (k + 1) % 3);
+                if (crossings(triangles, a, b) != 1 || crossings(triangles, b, a) != 1) && open.len == 0 {
+                    open.append(str("the region of ", first, " at vertex ", a));
+                }
+            }
+        }
+        var written: f32 = 0.0;
+        for m in r.member_count {
+            let e = c.elements[p.members[r.first_member + m]];
+            var h = float3_0;
+            for q in course::points(c, e.shape) { h = float3 { max(h.x, q.x), max(h.y, q.y), max(h.z, q.z) }; }
+            written += 4.0 * h.x * h.z;
+        }
+        var tops:    f32 = 0.0;
+        var bottoms: f32 = 0.0;
+        for t in triangles {
+            let n = cross(corners[t.y] - corners[t.x], corners[t.z] - corners[t.x]);
+            if n.y >= LEVEL * length(n) { tops += length(n) / 2.0; }
+            if -n.y >= LEVEL * length(n) { bottoms += length(n) / 2.0; }
+        }
+        if (abs(tops - written) > AREA_SHARE * written || abs(bottoms - written) > AREA_SHARE * written)
+           && misplaced.len == 0 {
+            misplaced.append(str("the region of ", first, ": tops ", tops, " m2 and bottoms ", bottoms, " m2, not ",
+                                 written, " m2"));
+        }
+    }
+    harness::check(str("paving: ", name, "'s ", p.regions.len, " regions are closed ", open), open.len == 0);
+    harness::check(str("paving: ", name, "'s regions cover their slabs' tops and bottoms ", misplaced),
+                   misplaced.len == 0);
+}
+
+// How many of the triangles run from vertex `a` to vertex `b` along an edge.
+fn crossings(triangles: const int3[:], a: i32, b: i32) -> i64 {
+    var n = 0;
+    for t in triangles {
+        for k in 3 {
+            if corner(t, k) == a && corner(t, (k + 1) % 3) == b { n++; }
+        }
+    }
+    return n;
+}
+
+fn corner(t: int3, k: i64) -> i32 {
+    return if k == 0 { t.x } else if k == 1 { t.y } else { t.z };
+}

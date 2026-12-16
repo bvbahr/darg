@@ -17,7 +17,8 @@ Give the 4x4 a hand-built course near the origin to be driven and judged on (D-D
 
 ## Scope
 In: the course as JSON parts (static boxes, hulls, extruded profiles, materials, starts, scripted targets), its loader and checks, drawing it, a free camera, a kinematic scripted target, headless tests.
-Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, input bindings for driving.
+Out: dynamic props (S5c), heightfields and terrain meshes (milestone 2), any vehicle, input bindings for driving.
+Paved regions are built as meshes from the course's boxes (Harvest), not authored as meshes.
 
 ## Context & constraints
 Built on S1 (`slice/toolchain-loop-ci`): forward is +z (`src/frame.goose`), content is checked by `src/content.goose`,
@@ -25,8 +26,8 @@ drawing goes through `src/render.goose`, the follow camera's tuning lives in `co
 "Assumed from S1" predates that and is read against it.
 
 ## Next
-The lead's call on the butt-seam bump (Harvest): it argues for building paved regions as one mesh, a change DESIGN
-did not foresee. The owner's look at the screenshots, then finalize.
+Review of the paved regions with the slice, and the lead's call on a ramp toe at a paved region's edge (Harvest
+backlog). The owner's look at the screenshots, then finalize.
 
 ## Evidence
 - Course format and load-time refusals: `src/course.goose`, `src/course_load.goose`, `src/course_world.goose`;
@@ -35,14 +36,35 @@ did not foresee. The owner's look at the screenshots, then finalize.
   and with its envelope in an element).
 - The shipped course (`content/course/`, nine files, DESIGN section 2) loads and passes every check; `sim::create`
   builds it into a world with multiply friction mixing and moves its targets by step count; darg draws it from the
-  bodies' hulls (`src/mesh.goose`).
+  bodies' hulls and the paved regions' triangles (`src/mesh.goose`).
+- Paved regions: `src/paving.goose` finds the level boxes that meet edge to edge at one height (the shipped
+  course has four: the straight with its gravel trap, the skid pad's seven tiles, the rollover lane, the walls) and
+  triangulates each as one closed mesh with shared seam vertices; `src/course_world.goose` builds it as one static
+  body with per-triangle materials. `src/tests/paving_tests.goose` holds every region closed (each edge crossed once
+  each way) and covering its slabs' tops and bottoms; `src/tests/course_tests.goose` refuses boxes at one height that
+  overlap or meet with different bottoms; `src/tests/course_world_tests.goose` probes every drawn region triangle
+  (68 on the lanes fixture, 268 shipped) with a ray that must hit it there, facing that way, of that material.
+- Seams, a 0.375 m ball at 14 m/s, worst change of clearance after settling; bound 3 mm. Lanes fixture: run-up to dry
+  lane 95.3 mm before, 0.18 mm after; run-up to ice lane 95.3 / 0.18; across the four lanes 283 / 0.18; approach to
+  kicker toe 0.37 / 0.37. Shipped course: run-up to dry lane 76.3 / 0.18; run-up to ice lane 76.1 / 0.18; across its
+  four lanes 152 / 0.27; lanes into gravel trap 76.5 / 0.18; skid pad east strip over ice, middle and wet stripe
+  381 / 0.18; wet stripe to west tile 76.3 / 0.18; south tile over ice to north tile 80.9 / 0.18; rollover lane over
+  ice into run-out 95.1 / 0.18; J1 toe 0.27 / 0.27; J2 toe 0.37 / 0.37. "Before" is the same test with the merge
+  disabled once (12 of 14 crossings fail).
+- The seam experiment (`/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose`, same ball, rise after the seam,
+  not spinning / spinning): two boxes 143 / 96 mm; a compound of two box hulls 143 / 96 mm; two meshes 141 / 79 mm;
+  one mesh with the seam's vertices duplicated (unwelded, or welded at tolerance 0) 141 / 77 mm; one mesh with a
+  T-junction 141 / 77 mm; one mesh whose triangles share the seam's vertices 3.4 to 3.7 / 0.15 mm, with or without
+  `identify_edges` and with per-triangle materials 0.9 / 0.12. A 24-sided cylinder hull bumped 130 to 140 mm on boxes.
+- Screenshot `07-paved-overview.png`: the paved regions draw as before, materials and tiles in place.
 - Free camera: `src/free_camera.goose` (flies, jumps to starts, rides with targets) behind its own command and
   bindings (`src/free_camera_bindings.goose`); `src/tests/free_camera_tests.goose` checks its maths and bindings
   headless. `mise-tasks/boundary`, run by `mise run check`, refuses any import path from `sim` to a device, window,
   camera or drawing module.
 - Physics: `src/tests/course_world_tests.goose` holds the fixture, the lanes fixture and the shipped course to
-  their rules with no per-element code: bodies named by id, each drawn from its hull's corners, ground under all
-  261 696 one-metre census points of the shipped course with no two materials at one height, and 1 m-spaced cubes
+  their rules with no per-element code: bodies named by id (a paved region's by its first), hulls drawn from their
+  corners, ground under all
+  one-metre census points of the shipped course with no two materials at one height, and 1 m-spaced cubes
   dropped on every element's exposed top resting or sliding as slope and grip say (the dirt ladder: g05 to g45
   hold, g100 slides). A cube slid at 8 m/s stops within 0.5 % of v^2/(2 mu g) on dry, wet, loose, ice and dirt.
   `src/tests/target_tests.goose` times paths against hand values; `src/tests/sim_tests.goose` holds the kinematic
@@ -70,7 +92,10 @@ did not foresee. The owner's look at the screenshots, then finalize.
 - [ ] backlog: S1's 1 m grid shimmers into moiré on far surfaces and on side faces seen edge-on (walls, kickers, the causeway); fade it with distance or mip it
 - [ ] backlog: dynamic props for S5c need a `props` array and a dynamic body kind in the course format
 - [ ] learning: Box3D throws a rolling wheel off a butt seam between two bodies: a 0.375 m sphere at 14 m/s rests a slop (5.7 mm) deep, meets the next body's top edge as a step, and is thrown 9.5 cm onto a lane, 28 cm across four lanes and 8 to 14 cm over two bare boxes; a 24-sided cylinder hull likewise. Two boxes, a baked compound of two hulls, two meshes and one mesh whose seam vertices are not shared all bump; only one mesh whose triangles share the seam's vertices rolls flat (0.15 mm). A profile's toe meeting a slab does not bump (0.4 mm). Measured by `src/tests/course_world_tests.goose` and `/scratch/agent2/darg/U-QF2JELBWUYJK2ZYU/exp/seam.goose`
-- [ ] backlog: build each paved region as one triangle mesh with shared seam vertices and per-triangle materials, so a wheel crosses grip changes and tile seams without a bump; DESIGN's fallback (a compound of hulls) does not help. Affects the build stage, the drawing and W's wheel bodies; the seam test then holds butt seams to 3 mm
+- [ ] decision: each paved region (the level boxes that meet edge to edge at one height) is built as one static triangle mesh whose seams share their vertices, with per-triangle materials, derived at build time from the course's boxes, which stay the authored source. Box3D makes a contact per body pair and smooths an edge only between triangles of one mesh that share it, so a butt seam between two bodies throws a wheel 8 to 38 cm; a compound of hulls (DESIGN's fallback, 143 / 96 mm), separate meshes (141 / 79 mm) and one mesh with unshared seam vertices (141 / 77 mm) all bump, one mesh with shared vertices does not (0.15 mm). Boxes at one height that overlap, or meet with different bottoms, are refused, as neither is one closed slab
+- [ ] learning: Box3D rests a contact on a mesh one linear slop (5 mm, `B3_MESH_REST_OFFSET`) shallower than on a hull, so a wheel crossing from a paved region onto a hull at the same height drops 5.3 mm (measured on the lanes fixture's kicker toe at a lane's end)
+- [ ] learning: goose_physics' `closest_point(body, …)` skips mesh shapes (returns 3.4e38) and `closest_point(shape, …)` crashes on a mesh shape; the seam test measures clearance by growing a ball with `overlap_shape` instead. Worth reporting upstream
+- [ ] backlog: a ramp whose toe meets a paved region's edge drops a wheel 5 mm onto it (mesh to hull); the shipped jumps have approach slabs of their own (hull to hull, 0.3 mm), but a course could put a kicker at a lane's end. Join such a ramp into the region's mesh, or refuse it at load
 - [ ] learning: a cube dropped on a hill's crest needs samples off the crest's edges; the drop test samples each element's top at its centre and a 4 by 4 grid at the eighths, not DESIGN's centre and quarter points, which fall on the crests of the 100 % hill
 
 ## Log
@@ -84,3 +109,4 @@ did not foresee. The owner's look at the screenshots, then finalize.
 - 2026-12-16 Rebased on main after S1 merged; the free camera opens darg over the course, Tab switches to driving the box
 - 2026-12-16 The physics tests of DESIGN section 4; two buried rubble rocks raised; butt seams bump a wheel, measured and escalated
 - 2026-12-16 Screenshots of the start, jumps, rough lanes, rollover rig and a moving target, judged
+- 2026-12-16 Lead's call: fix the butt seams in S3. Paved regions are one mesh each; every seam held to 3 mm on the lanes fixture and the shipped course

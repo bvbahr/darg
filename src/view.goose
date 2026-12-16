@@ -4,8 +4,9 @@
 // What the player sees of the simulation: the course and its bodies, drawn through the follow camera
 // behind the box or through the free camera. It reads the simulation and never changes it. Moving
 // bodies are drawn at their pose between the last two steps (pose.goose), so motion is smooth at any
-// frame rate. The course's static elements are drawn from their bodies' hulls, merged into one mesh a
-// material, and its markers into one mesh a colour.
+// frame rate. The course's static elements are drawn from their bodies' hulls and its paved regions
+// from the triangles their meshes collide with, merged into one mesh a material, and its markers into
+// one mesh a colour.
 
 namespace view;
 
@@ -15,6 +16,7 @@ import free_camera;
 import gfx;
 import look;
 import mesh;
+import paving;
 import physics;
 import pose;
 import render;
@@ -51,11 +53,18 @@ fn create(l: look::Look, s: sim::Sim&) -> View {
         v.items.push(render::Item { mesh: render::upload(vertices), transform: sim::target_pose(s, i, 1.0),
                                     color: c.materials[c.targets[i].material].color, gridded: false });
     }
+    var p = paving::Paving { .. };
+    let paved = paving::pave(c, p);
+    // sim::create built the same regions from the same course.
+    guard paved.len == 0 else { abort(str("a built course failed to pave: ", paved)); }
     for m in c.materials.len {
         var vertices: mesh::Vertex[>..] = [];
         for i in c.elements.len {
-            if c.elements[i].material == m { mesh::append_body(vertices, sim::element_body(s, i)); }
+            if c.elements[i].material == m && p.region_of[i] == paving::NONE {
+                mesh::append_body(vertices, sim::element_body(s, i));
+            }
         }
+        mesh::append_paving(vertices, p, m);
         if vertices.len > 0 {
             v.items.push(render::Item { mesh: render::upload(vertices), transform: physics::transform_identity,
                                         color: c.materials[m].color, gridded: true });

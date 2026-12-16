@@ -15,6 +15,7 @@ import tests.free_camera_tests;
 import tests.harness;
 import tests.input_tests;
 import tests.look_tests;
+import tests.paving_tests;
 import tests.pose_tests;
 import tests.sim_tests;
 import tests.target_tests;
@@ -24,6 +25,7 @@ fn main() {
     tuning_tests::run();
     look_tests::run();
     course_tests::run();
+    paving_tests::run();
     course_world_tests::run();
     sim_tests::run();
     pose_tests::run();

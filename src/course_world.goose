@@ -10,6 +10,7 @@ namespace course_world;
 import course;
 import frame;
 import math;
+import paving;
 import physics;
 import std;
 import vec;
@@ -24,11 +25,26 @@ let START_GROUND_TOLERANCE: f32 = 0.002;
 let MAX_START_SLOPE_DEGREES: f32 = 3.0;
 
 // Builds the course's elements as static bodies and its targets as kinematic bodies at their first
-// pose, each named by its id, onto `bodies`: the elements in order, then the targets. A shape's
-// `user_material_id` is its material's index in the course, so a hit says what it hit. The error is
-// empty on success.
+// pose onto `bodies`: one per element in order, then the targets. Each paved region (paving.goose) is
+// one body, which all its elements share, named by its first; every other body is named by its
+// record's id. A surface's `user_material_id` is its material's index in the course, so a hit says
+// what it hit. The error is empty on success.
 fn build(world: physics::World, c: const course::Course&, bodies: physics::Body[>..]&) -> u8[] {
-    for e in c.elements {
+    var p = paving::Paving { .. };
+    let paved = paving::pave(c, p);
+    guard paved.len == 0 else { return paved; }
+    var regions: physics::Body[>..] = [];
+    for r in p.regions {
+        let body, err = region_body(world, c, p, r);
+        guard err.len == 0 else { return str("course: a paved region failed to build: ", err); }
+        regions.push(body);
+    }
+    for i in c.elements.len {
+        let e = c.elements[i];
+        guard p.region_of[i] == paving::NONE else {
+            bodies.push(regions[p.region_of[i]]);
+            continue;
+        };
         let body, err = body_of(world, c, e.id, e.shape, e.transform, physics::STATIC, e.material);
         guard err.len == 0 else { return refusal(c, e.origin, err); }
         bodies.push(body);
@@ -78,14 +94,38 @@ fn body_of(world: physics::World, c: const course::Course&, id: const u8[:], sha
     let body = physics::create_body(world, physics::BodyDef { body_type: body_type, position: pose.p,
                                                               rotation: pose.q, .. });
     physics::set_name(body, id);
-    let m = c.materials[material];
-    physics::create_hull_shape(body, physics::ShapeDef {
-        material: physics::SurfaceMaterial { friction: m.friction, restitution: m.restitution,
-                                             rolling_resistance: m.rolling_resistance,
-                                             user_material_id: material as u64, .. },
-        ..
-    }, hull);
+    physics::create_hull_shape(body, physics::ShapeDef { material: surface(c, material), .. }, hull);
     return body, "";
+}
+
+// Region `r` as one static mesh in the world's frame, each triangle of its own material.
+fn region_body(world: physics::World, c: const course::Course&, p: const paving::Paving&,
+               r: paving::Region) -> physics::Body, u8[] {
+    var indices:   i32[>..] = [];
+    var materials: u8[>..]  = [];
+    for t in r.first_triangle..r.first_triangle + r.triangle_count {
+        let triangle = p.triangles[t];
+        indices.append([triangle.x, triangle.y, triangle.z]);
+        materials.push(p.materials[t] as u8);
+    }
+    let mesh = physics::create_mesh(paving::region_vertices(p, r), indices, materials,
+                                    physics::MeshDef { identify_edges: true, .. });
+    guard physics::is_valid(mesh) else { return physics::Body { 0 }, physics::error(); }
+    // The shape keeps the mesh's data until it is destroyed; the handle is not needed after.
+    defer physics::destroy(mesh);
+    var surfaces: physics::SurfaceMaterial[>..] = [];
+    for m in c.materials.len { surfaces.push(surface(c, m)); }
+    let body = physics::create_body(world, physics::BodyDef { body_type: physics::STATIC, .. });
+    physics::set_name(body, c.elements[p.members[r.first_member]].id);
+    physics::create_mesh_shape(body, physics::ShapeDef {}, mesh, float3_1, surfaces);
+    return body, "";
+}
+
+// The course's material `material` as Box3D's, its `user_material_id` the index.
+fn surface(c: const course::Course&, material: i64) -> physics::SurfaceMaterial {
+    let m = c.materials[material];
+    return physics::SurfaceMaterial { friction: m.friction, restitution: m.restitution,
+                                      rolling_resistance: m.rolling_resistance, user_material_id: material as u64, .. };
 }
 
 // Every point written for a hull is one of the corners Box3D kept. Boxes and profiles are corners by
