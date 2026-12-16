@@ -153,7 +153,14 @@ fn void the_classic_4x4_drives_as_skelly_reads_it() @test
 		vehicle_tuning::VehicleTuning tuning;
 		assert(vehicle_tuning::load(support::shipped_vehicle_tuning_text(), pins.commit(), &tuning, &refusal), "%s", refusal.message());
 		content::Node* whole = golden.object(golden.root, "whole");
-		List{float} shares = driving.static_load_shares(tmem, golden.reader.vector(whole, "whole.", "centreOfMass")!!, tuning.min_load_share);
+		List{float} shares;
+		assert(driving.static_load_shares(
+			tmem,
+			golden.reader.vector(whole, "whole.", "centreOfMass")!!,
+			tuning.min_load_share,
+			&shares,
+			&refusal
+		), "the load shares are refused: %s", refusal.message());
 		content::Node* expected_shares = golden.array(golden.driving, "staticLoadShares");
 		assert(expected_shares.items.len() == shares.len());
 		foreach (i, share : expected_shares.items) assert(math::abs(shares[i] - (float)share.number) < SHARE_TOLERANCE, "road wheel %d carries %g, skelly's %g", i, shares[i], share.number);

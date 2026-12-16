@@ -47,6 +47,11 @@ const usz ARRAY_MOST = 1024;
 // How far from the origin a road wheel may stand, in metres: far beyond any vehicle, so that the sums and squares of wheel
 // places the beams and the load shares make stay within float.
 const float EXTENT_MOST = 100000.0f;
+// How far apart, in metres, a vehicle's wheels must stand along x and along z for the load shares' lever rule: a wheelbase
+// or track under a tenth of a metre is no vehicle's, and a spread that small is mostly rounding in float.
+const double LEAST_SPAN = 0.1;
+// How far the load shares may sum from 1 once normalised: a double's rounding over a handful of wheels, with room to spare.
+const double SHARE_SUM_TOLERANCE = 0.000000001;
 // How much of a support cycle a refusal spells out: the refusal's message is of a fixed length.
 const usz CYCLE_SHOWN = 160;
 
@@ -256,30 +261,75 @@ fn float Vehicle.standing_height(&self)
 // lever rule (`vehicleWeight.ts`, `staticLoadShares`): even, then tilted along x and along z until the shares balance on the
 // centre, and none below `least`. Every road wheel darg rolls stands, so none is left out as skelly leaves out a track's
 // hanging ones. The shares are in `allocator`, a share for each wheel.
-fn List{float} Vehicle.static_load_shares(&self, Allocator allocator, float[<3>] centre, float least)
+//
+// The rule divides by how far the wheels spread, so wheels that barely spread would turn a rounding error into a lever.
+// Wheels must span `LEAST_SPAN` along x and along z, and the sums are made in double. Whatever the centre, the shares are
+// then checked before they are handed over: each finite and within [0, 1], and together 1. False, with the reason in
+// `refusal`, hands over nothing.
+fn bool Vehicle.static_load_shares(&self, Allocator allocator, float[<3>] centre, float least, List{float}* out, content::Refusal* refusal)
 {
-	float n = (float)self.wheels.len();
-	float[<3>] mean = { };
-	foreach (&wheel : self.wheels) mean += wheel.axle / n;
-	float[<3>] spread = { };
+	if (!(math::is_finite(centre.x) && math::is_finite(centre.z) && math::is_finite(least) && least >= 0.0f && least < 1.0f))
+	{
+		(void)refusal.refuse("the load shares need a finite centre and a least share from 0 up to but not including 1, got (%g, %g) and %g", (double)centre.x, (double)centre.z, (double)least);
+		return false;
+	}
+	double n = (double)self.wheels.len();
+	double[<3>] mean = { };
+	double[<3>] low = { math::DOUBLE_MAX, 0.0, math::DOUBLE_MAX };
+	double[<3>] high = { -math::DOUBLE_MAX, 0.0, -math::DOUBLE_MAX };
 	foreach (&wheel : self.wheels)
 	{
-		float[<3>] d = wheel.axle - mean;
+		double[<3>] axle = { wheel.axle.x, wheel.axle.y, wheel.axle.z };
+		mean += axle / n;
+		low = { math::min(low.x, axle.x), 0.0, math::min(low.z, axle.z) };
+		high = { math::max(high.x, axle.x), 0.0, math::max(high.z, axle.z) };
+	}
+	if (!(high.x - low.x >= LEAST_SPAN && high.z - low.z >= LEAST_SPAN))
+	{
+		(void)refusal.refuse("the wheels must span at least %g m along x and along z for their load shares, spanning %g and %g", LEAST_SPAN, high.x - low.x, high.z - low.z);
+		return false;
+	}
+	double[<3>] spread = { };
+	foreach (&wheel : self.wheels)
+	{
+		double[<3>] d = { wheel.axle.x - mean.x, 0.0, wheel.axle.z - mean.z };
 		spread += d * d;
 	}
-	float lever_x = spread.x > 0.0f ? (centre.x - mean.x) / spread.x : 0.0f;
-	float lever_z = spread.z > 0.0f ? (centre.z - mean.z) / spread.z : 0.0f;
-	List{float} shares;
-	shares.init(allocator);
-	float total = 0.0f;
+	double lever_x = ((double)centre.x - mean.x) / spread.x;
+	double lever_z = ((double)centre.z - mean.z) / spread.z;
+	List{double} weights;
+	weights.tinit();
+	double total = 0.0;
 	foreach (&wheel : self.wheels)
 	{
-		float share = math::max(least, 1.0f / n + lever_x * (wheel.axle.x - mean.x) + lever_z * (wheel.axle.z - mean.z));
-		shares.push(share);
-		total += share;
+		double weight = math::max((double)least, 1.0 / n + lever_x * (wheel.axle.x - mean.x) + lever_z * (wheel.axle.z - mean.z));
+		weights.push(weight);
+		total += weight;
 	}
-	foreach (&share : shares) *share /= total;
-	return shares;
+	if (!(math::is_finite(total) && total > 0.0))
+	{
+		(void)refusal.refuse("the wheels' load shares do not add up to a weight, got %g", total);
+		return false;
+	}
+	double sum = 0.0;
+	foreach (&weight : weights)
+	{
+		*weight /= total;
+		if (!(math::is_finite(*weight) && *weight >= 0.0 && *weight <= 1.0))
+		{
+			(void)refusal.refuse("a wheel's load share must be finite and within 0 to 1, got %g", *weight);
+			return false;
+		}
+		sum += *weight;
+	}
+	if (!(math::abs(sum - 1.0) < SHARE_SUM_TOLERANCE))
+	{
+		(void)refusal.refuse("the wheels' load shares must sum to 1, got %g", sum);
+		return false;
+	}
+	out.init(allocator);
+	foreach (weight : weights) out.push((float)weight);
+	return true;
 }
 
 // The beams the hangers make of the road wheels, by skelly's suspensionOf, in `allocator`. A hanger that carries the wrong

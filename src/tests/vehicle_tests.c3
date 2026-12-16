@@ -266,6 +266,58 @@ fn void a_long_support_cycle_is_refused_by_name() @test
 	};
 }
 
+// A vehicle of wheels at the given places and nothing else: what the load shares are asked of.
+fn vehicle::Vehicle wheels_at(float[<3>][] axles)
+{
+	vehicle::Vehicle car;
+	car.wheels.tinit();
+	foreach (axle : axles) car.wheels.push({ .axle = axle });
+	return car;
+}
+
+fn void refuses_shares(String name, float[<3>][] axles, float[<3>] centre, float least, String mentions)
+{
+	vehicle::Vehicle car = wheels_at(axles);
+	List{float} shares;
+	content::Refusal refusal;
+	assert(!car.static_load_shares(tmem, centre, least, &shares, &refusal), "%s: the shares were handed over", name);
+	assert(refusal.message().contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, refusal.message(), mentions);
+}
+
+// The lever rule divides by the wheels' spread: wheels that all but coincide, however they got there, are refused by name
+// instead of becoming an infinite lever or a total of nothing, and what is handed over always sums to 1.
+fn void load_shares_are_refused_unless_they_are_sound() @test
+{
+	@pool()
+	{
+		refuses_shares("wheels a hair apart", { { 0.6, 0.3, 2e-19 }, { -0.6, 0.3, 2e-19 }, { 0.6, 0.3, -2e-19 }, { -0.6, 0.3, -2e-19 } }, { 0.0, 0.0, 100.0 }, 0.02, "must span at least");
+		float[<3>][10] row;
+		foreach (i, &axle : row) *axle = { (float)i - 4.5f, 0.3, 1.0 };
+		refuses_shares("wheels in one line across", &row, { 0.0, 0.0, 2.0 }, 0.0, "must span at least");
+		float[<3>][4] cart = { { 0.6, 0.3, 1 }, { -0.6, 0.3, 1 }, { 0.6, 0.3, -1 }, { -0.6, 0.3, -1 } };
+		float nothing = 0.0f;
+		refuses_shares("a centre that is no number", &cart, { 0.0, 0.0, nothing / nothing }, 0.02, "need a finite centre");
+		refuses_shares("a least share of the whole weight", &cart, { 0.0, 0.0, 0.0 }, 1.0, "need a finite centre");
+
+		// The same wheels with a centre anywhere finite give shares that are each within 0 to 1 and sum to 1.
+		vehicle::Vehicle car = wheels_at(&cart);
+		float[3] heights = { 0.0, 1.0, 1000.0 };
+		foreach (z : heights)
+		{
+			List{float} shares;
+			content::Refusal refusal;
+			assert(car.static_load_shares(tmem, { 0.0, 0.0, z }, 0.0, &shares, &refusal), "a centre at z %g: %s", z, refusal.message());
+			float sum;
+			foreach (share : shares)
+			{
+				assert(share >= 0.0f && share <= 1.0f, "a share of %g at z %g", share, z);
+				sum += share;
+			}
+			assert(math::abs(sum - 1.0f) < EXACT, "the shares sum to %g at z %g", sum, z);
+		}
+	};
+}
+
 // 60 characters, each different from the next fitting's.
 fn String ring_id(usz i) => string::tformat("ring%d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i)[:60];
 
