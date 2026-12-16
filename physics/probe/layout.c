@@ -127,6 +127,22 @@
 	X( b3RayResult, fraction ) X( b3RayResult, triangleIndex ) X( b3RayResult, childIndex )                            \
 	X( b3RayResult, nodeVisits ) X( b3RayResult, leafVisits ) X( b3RayResult, hit )
 
+#define FIELDS_b3ContactId( X ) X( b3ContactId, index1 ) X( b3ContactId, world0 ) X( b3ContactId, padding ) X( b3ContactId, generation )
+
+#define FIELDS_b3ManifoldPoint( X )                                                                                    \
+	X( b3ManifoldPoint, anchorA ) X( b3ManifoldPoint, anchorB ) X( b3ManifoldPoint, separation )                       \
+	X( b3ManifoldPoint, baseSeparation ) X( b3ManifoldPoint, normalImpulse ) X( b3ManifoldPoint, totalNormalImpulse )  \
+	X( b3ManifoldPoint, normalVelocity ) X( b3ManifoldPoint, featureId ) X( b3ManifoldPoint, triangleIndex )           \
+	X( b3ManifoldPoint, persisted )
+
+#define FIELDS_b3Manifold( X )                                                                                         \
+	X( b3Manifold, points ) X( b3Manifold, normal ) X( b3Manifold, twistImpulse ) X( b3Manifold, frictionImpulse )     \
+	X( b3Manifold, rollingImpulse ) X( b3Manifold, pointCount )
+
+#define FIELDS_b3ContactData( X )                                                                                      \
+	X( b3ContactData, contactId ) X( b3ContactData, shapeIdA ) X( b3ContactData, shapeIdB )                            \
+	X( b3ContactData, manifolds ) X( b3ContactData, manifoldCount )
+
 #define FIELDS_b3ShapeProxy( X ) X( b3ShapeProxy, points ) X( b3ShapeProxy, count ) X( b3ShapeProxy, radius )
 
 #define FIELDS_b3TreeStats( X ) X( b3TreeStats, nodeVisits ) X( b3TreeStats, leafVisits )
@@ -137,7 +153,8 @@
 	T( b3ShapeId ) T( b3JointId ) T( b3Capacity ) T( b3WorldDef ) T( b3MotionLocks ) T( b3BodyDef ) T( b3MassData )    \
 	T( b3Filter ) T( b3SurfaceMaterial ) T( b3ShapeDef ) T( b3Sphere ) T( b3Capsule ) T( b3HullData )                  \
 	T( b3HullVertex ) T( b3HullHalfEdge ) T( b3HullFace ) T( b3BoxHull ) T( b3JointDef ) T( b3WheelJointDef )     \
-	T( b3MeshDef ) T( b3MeshData ) T( b3QueryFilter ) T( b3RayResult ) T( b3ShapeProxy ) T( b3TreeStats )
+	T( b3MeshDef ) T( b3MeshData ) T( b3QueryFilter ) T( b3RayResult ) T( b3ShapeProxy ) T( b3TreeStats ) \
+	T( b3ContactId ) T( b3ManifoldPoint ) T( b3Manifold ) T( b3ContactData )
 
 // The mirrors state the single-precision types and a four-byte enum; a Box3D built or configured otherwise fails here.
 _Static_assert( sizeof( b3Pos ) == sizeof( b3Vec3 ), "the binding mirrors b3Pos as b3Vec3: single precision" );

@@ -380,6 +380,57 @@ struct RayResult
 	bool hit;
 }
 
+const int MAX_MANIFOLD_POINTS = 4;
+
+struct ContactId
+{
+	int index1;
+	ushort world0;
+	short padding;
+	uint generation;
+}
+
+// One point of a contact: speculative ones may be separated.
+struct ManifoldPoint
+{
+	// Relative to each body's centre of mass, in the world's frame.
+	Vec3 anchor_a;
+	Vec3 anchor_b;
+	// Negative when penetrating.
+	float separation;
+	float base_separation;
+	float normal_impulse;
+	float total_normal_impulse;
+	float normal_velocity;
+	uint feature_id;
+	// The triangle of a mesh or height field shape.
+	int triangle_index;
+	bool persisted;
+}
+
+// What a pair of shapes press on each other: 0 to 4 points about one normal.
+struct Manifold
+{
+	ManifoldPoint[MAX_MANIFOLD_POINTS] points;
+	// In the world's frame, from shape A to shape B.
+	Vec3 normal;
+	float twist_impulse;
+	Vec3 friction_impulse;
+	Vec3 rolling_impulse;
+	int point_count;
+}
+
+// A touching contact of a body. `manifolds` points into Box3D's own data and is good until the world next steps;
+// a mesh or height field gives several.
+struct ContactData
+{
+	ContactId contact_id;
+	ShapeId shape_id_a;
+	ShapeId shape_id_b;
+	Manifold* manifolds;
+	int manifold_count;
+}
+
 // A convex shape for a query: a point cloud wrapped with a radius, so a sphere is one point.
 struct ShapeProxy
 {

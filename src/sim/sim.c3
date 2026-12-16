@@ -31,9 +31,9 @@ import darg::sim::world;
 import std::math;
 import std::math::quaternion;
 
-// The stand-in is on the ground when a ray from its centre reaches a surface this far below its underside: a few of
-// Box3D's 5 mm slops, which it rests within.
-const float GROUND_REACH = 0.05f;
+// The stand-in is on the ground when it touches a surface whose normal is this near up (cos 60 degrees): a wall or a
+// kerb's face is no ground, a ramp or a hill's slope is.
+const float SUPPORT_MIN_UP = 0.5f;
 const String STAND_IN_NAME = "stand_in";
 
 struct Sim
@@ -85,8 +85,38 @@ fn bool create(Tuning* tuning, course::Course* course, Sim* sim, content::Refusa
 		sim.destroy();
 		return false;
 	}
-	sim.add_stand_in(course.starts.get_ref((sz)start));
+	course::Start* at = course.starts.get_ref((sz)start);
+	if (!sim.spawn_is_clear(course, at, refusal))
+	{
+		sim.destroy();
+		return false;
+	}
+	sim.add_stand_in(at);
 	return true;
+}
+
+// Whether the stand-in's box, where it is made (the start's position raised by the spawn height, turned to its
+// heading), overlaps no element or target at its first pose: the start's own envelope is checked when the course is
+// built, and the box is not that volume. The refusal names the start's record and the body.
+fn bool Sim.spawn_is_clear(&self, course::Course* course, course::Start* start, content::Refusal* refusal)
+{
+	tuning::StandIn* stand_in = &self.tuning.stand_in;
+	quaternion::Quat heading = target::heading_rotation((double)start.yaw);
+	physics::Vec3[8] corners;
+	foreach (i, &corner : corners)
+	{
+		float half = stand_in.half_extent;
+		frame::Vec3 local = { (i & 1) != 0 ? half : -half, (i & 2) != 0 ? half : -half, (i & 4) != 0 ? half : -half };
+		*corner = solid::vec_to_box3d(heading.rotate_vec3(local));
+	}
+	course_world::Overlapped overlapped;
+	ShapeProxy box = { .points = &corners, .count = 8, .radius = 0.0f };
+	physics::Vec3 centre = solid::vec_to_box3d(start.position + frame::UP * stand_in.spawn_height);
+	physics::world_overlap_shape(self.world, centre, &box, solid::seeing(solid::ELEMENT | solid::TARGET), &course_world::first_shape, &overlapped);
+	if (!overlapped.found) return true;
+	ZString name = physics::body_get_name(physics::shape_get_body(overlapped.shape));
+	(void)refusal.refuse("course: %s: the stand-in's spawn volume overlaps \"%s\"", course.place(start.origin), name);
+	return false;
 }
 
 // Destroys the world, and only then frees the meshes its shapes pointed at. The simulation is empty afterwards.
@@ -169,28 +199,32 @@ fn void Sim.push_stand_in(&self, command::Command held, float dt)
 	physics::body_apply_force_to_center(self.stand_in_solid.body, solid::vec_to_box3d(push * self.stand_in_mass), true);
 }
 
-// Whether a surface of the course is just under the stand-in's underside, anywhere under its footprint: on a slope the
-// box rests on its uphill edge, with the ground under its centre farther down than the reach. A ray down from each
-// corner of the footprint and one from the centre are cast.
+// Whether the stand-in rests on something: one of its touching contacts, as Box3D has it after the last step, presses
+// up (its normal within SUPPORT_MIN_UP of up). Where it touches is the world's to say, whatever the footprint, a lip
+// or a slope's uphill edge, and a wall beside it gives no support.
 fn bool Sim.on_ground(&self)
 {
-	float half = self.tuning.stand_in.half_extent;
-	physics::Vec3 centre = physics::body_get_position(self.stand_in_solid.body);
-	physics::Vec3 ahead = solid::vec_to_box3d(self.forward * half);
-	physics::Vec3 aside = solid::vec_to_box3d(self.right * half);
-	physics::Vec3 down = { 0.0f, -(half + GROUND_REACH), 0.0f };
-	float[5] along = { 0.0f, 1.0f, 1.0f, -1.0f, -1.0f };
-	float[5] across = { 0.0f, 1.0f, -1.0f, 1.0f, -1.0f };
-	for (usz i = 0; i < 5; i++)
+	BodyId body = self.stand_in_solid.body;
+	ShapeId own = self.stand_in_solid.shape;
+	CInt capacity = physics::body_get_contact_capacity(body);
+	if (capacity <= 0) return false;
+	@pool()
 	{
-		physics::Vec3 from = {
-			centre.x + along[i] * ahead.x + across[i] * aside.x,
-			centre.y,
-			centre.z + along[i] * ahead.z + across[i] * aside.z,
-		};
-		if (physics::world_cast_ray_closest(self.world, from, down, solid::seeing(solid::ELEMENT)).hit) return true;
-	}
-	return false;
+		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+		CInt count = physics::body_get_contact_data(body, contacts.ptr, capacity);
+		for (CInt c = 0; c < count; c++)
+		{
+			ContactData* contact = &contacts[c];
+			// The manifold's normal runs from shape A to shape B: up from the ground is with it when the stand-in is B.
+			float sign = contact.shape_id_a.index1 == own.index1 ? -1.0f : 1.0f;
+			for (CInt m = 0; m < contact.manifold_count; m++)
+			{
+				Manifold* manifold = &contact.manifolds[m];
+				if (manifold.point_count > 0 && sign * manifold.normal.y >= SUPPORT_MIN_UP) return true;
+			}
+		}
+		return false;
+	};
 }
 
 // The ground speed of the stand-in, in m/s: what the input side scales a held key's steering by.

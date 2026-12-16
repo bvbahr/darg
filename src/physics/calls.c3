@@ -54,6 +54,10 @@ extern fn BodyType body_get_type(BodyId body) @cname("b3Body_GetType");
 // Box3D copies the name, so the caller's string may go; an unnamed body's name is the empty string.
 extern fn void body_set_name(BodyId body, ZString name) @cname("b3Body_SetName");
 extern fn ZString body_get_name(BodyId body) @cname("b3Body_GetName");
+// How many touching contacts a body has: the capacity `body_get_contact_data` needs.
+extern fn CInt body_get_contact_capacity(BodyId body) @cname("b3Body_GetContactCapacity");
+// Fills `data` with the body's touching contacts, up to `capacity`, and returns how many it wrote.
+extern fn CInt body_get_contact_data(BodyId body, ContactData* data, CInt capacity) @cname("b3Body_GetContactData");
 // Sets the velocity that brings the body to `target` after `time_step`: for a kinematic body, which is moved by its
 // velocity. The result is close and not exact. A body that is already asleep is not woken by a movement whose
 // velocity is below the sleep threshold, and then no target is applied; an awake body is always moved.

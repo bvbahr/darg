@@ -42,7 +42,7 @@
         "b3Body_SetLinearVelocity", "b3Body_SetAngularVelocity", "b3Body_ApplyForceToCenter", "b3Body_ApplyTorque",
         "b3Body_GetMass", "b3Body_GetWorldCenter", "b3Body_GetMassData", "b3Body_SetMassData", "b3Body_SetAwake",
         "b3Body_IsAwake", "b3Body_GetType", "b3Body_SetName", "b3Body_GetName", "b3Body_SetTargetTransform",
-        "b3Body_EnableSleep"
+        "b3Body_EnableSleep", "b3Body_GetContactCapacity", "b3Body_GetContactData"
       ]
     },
     {

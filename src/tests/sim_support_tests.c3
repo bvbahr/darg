@@ -132,6 +132,61 @@ fn void the_brake_holds_the_stand_in_on_a_slope() @test
 	assert(sim.speed() < 0.1f * gathered, "the braked stand-in goes %g m/s, where gravity alone gives %g", sim.speed(), gathered);
 }
 
+// The stand-in set at `at`, unturned and still, on the shipped course.
+fn void place(sim::Sim* sim, physics::Vec3 at)
+{
+	physics::body_set_transform(sim.stand_in_solid.body, at, { { 0.0f, 0.0f, 0.0f }, 1.0f });
+	physics::body_set_linear_velocity(sim.stand_in_solid.body, { 0.0f, 0.0f, 0.0f });
+}
+
+// On J1's kicker at its lip, where the underside is level with the lip's top (1.22) and the box reaches 0.18 m past
+// the lip: the ground under its centre is below the reach of a ray from the centre, and the four corners' rays fall,
+// two of them, off the end, and the other two on a face tilted away from where they are cast. The contact is the
+// lip's, which the world reports.
+fn void the_stand_in_resting_on_the_kickers_lip_is_on_the_ground() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	sim_scene::load_shipped(&loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("s5b_jump_j1_70");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	place(&sim, { 40.0f, 1.72f, -0.32f });
+	int resting = 0;
+	for (int i = 0; i < 120; i++)
+	{
+		sim.step(command::IDLE);
+		physics::Vec3 at = physics::body_get_position(sim.stand_in_solid.body);
+		if (math::abs(at.y - 1.72f) > 0.02f || math::abs(at.z + 0.32f) > 0.05f) continue;
+		resting++;
+		assert(sim.on_ground(), "step %d: the stand-in rests on the lip at y %g and is not on the ground", i, at.y);
+	}
+	assert(resting >= MIN_RESTING_STEPS, "only %d steps resting on the lip: the test followed nothing", resting);
+}
+
+// Beside the 0.5 m kerb: the stand-in's underside is 0.3 m above the base and its corners' rays meet the kerb's roof
+// 0.2 m above the underside, but it touches the kerb's side, which is a wall, and nothing it stands on. It is held in
+// the air by being set back each step, and is not on the ground while it is.
+fn void the_stand_in_beside_a_kerb_is_not_on_the_ground() @test
+{
+	course::Course loaded;
+	defer loaded.free();
+	sim_scene::load_shipped(&loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("s5b_jump_j1_70");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	defer sim.destroy();
+	physics::Vec3 at = { -42.0f, 0.8f, -80.4999f };
+	int touching = 0;
+	for (int i = 0; i < 20; i++)
+	{
+		place(&sim, at);
+		sim.step(command::IDLE);
+		if (physics::body_get_contact_capacity(sim.stand_in_solid.body) > 0) touching++;
+		assert(!sim.on_ground(), "step %d: the stand-in is called on the ground beside a kerb it hangs 0.3 m above the base", i);
+	}
+	assert(touching == 20, "the stand-in touched the kerb in only %d of 20 steps, so the test holds nothing", touching);
+}
+
 // The shipped jumps' kickers, 17 and 20 degrees, the stand-in set down on each.
 fn void the_stand_in_is_on_the_ground_on_the_shipped_kickers() @test
 {

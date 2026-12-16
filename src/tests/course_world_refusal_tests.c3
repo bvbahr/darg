@@ -138,6 +138,22 @@ fn void a_beam_overhead_does_not_refuse_a_clear_start() @test
 	refuses("the same beam at a metre", low, "start", "course: ground.json: starts[0] \"start\": the vehicle envelope overlaps element \"beam\"");
 }
 
+// A beam clear of the 2 m envelope that the stand-in's box, spawned from 1.5 to 2.5 m, still overlaps: the box is made
+// inside it, and the refusal is the simulation's, for the stand-in's own volume. A decimetre higher it is accepted.
+fn void a_beam_the_stand_in_spawns_inside_is_refused() @test
+{
+	String beam = "\"elements\": [\n    { \"id\": \"beam\", \"material\": \"dirt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [2.0, 0.25, 3.0] }, \"position\": [0.0, 2.5, -10.0] },";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam);
+	refuses("a beam across the spawn volume", texts, "start", "course: ground.json: starts[0] \"start\": the stand-in's spawn volume overlaps \"beam\"");
+	fixtures::CourseTexts clear = fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", beam.replace(tmem, "0.0, 2.5, -10.0", "0.0, 2.8, -10.0"));
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(clear, &loaded);
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+}
+
 // A start the tuning does not name is refused by the tuning's key, before anything is built.
 fn void a_vehicle_start_the_course_lacks_is_refused() @test
 {
