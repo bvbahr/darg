@@ -1,5 +1,6 @@
 // Where a body is and which way it faces: what the simulation hands the renderer, and what the renderer
 // blends between two steps.
+import "std/math32"
 import "std/vecmath"
 
 pub struct Pose {
@@ -11,10 +12,11 @@ pub #impl(op::eq) fn equals(a: Pose, b: Pose) -> bool {
     return a.position == b.position and a.yaw == b.yaw
 }
 
-// The pose `alpha` of the way from `previous` to `current`, alpha from 0 to 1.
+// The pose `alpha` of the way from `previous` to `current`, alpha from 0 to 1, turning the shorter way: a yaw is
+// any angle, so two that differ by whole turns face the same way and blend without spinning.
 pub fn blend(previous: Pose, current: Pose, alpha: f32) -> Pose {
     return Pose(
         position = vecmath::lerp(previous.position, current.position, alpha),
-        yaw      = previous.yaw + ((current.yaw - previous.yaw) * alpha),
+        yaw      = previous.yaw + (math32::wrap_angle(current.yaw - previous.yaw) * alpha),
     )
 }

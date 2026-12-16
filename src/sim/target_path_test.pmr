@@ -263,3 +263,15 @@ fn Path.fractional(allocator: *mut mem::Allocator, mode: course::Mode, speed: f3
     assert(turned(pose_at(&path, 61).yaw, math::deg_to_rad(-179.0)))
     assert(turned(pose_at(&path, 62).yaw, math::deg_to_rad(-179.0)))
 }
+
+// A ping-pong of colliding legs makes the most stages a waypoint can, and fits in what path_bytes asks for, in an
+// arena that fails at its cap.
+#alloc fn test_a_path_builds_in_the_bytes_asked_for() {
+    let modes = [course::Mode.Once, course::Mode.Loop, course::Mode.PingPong]
+    for mode in modes {
+        let mut arena     = #alloc mem::Arena.create(path_bytes(3), name = "path")
+        let mut allocator = mut arena.allocator()
+        let _ = Path.around_corner(&mut allocator, mode, collides = true)
+        assert(arena.usage().peak <= path_bytes(3))
+    }
+}
