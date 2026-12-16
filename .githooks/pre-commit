@@ -15,10 +15,10 @@ in_commit() {
     if [[ -n $staged_index ]]; then GIT_INDEX_FILE=$staged_index "$@"; else "$@"; fi
 }
 
-# The environment and the compiler come from the checkout, not the copy below (mise trusts only the
-# checkout's configuration), so what sets them up must be what is being committed: an unstaged edit
-# to mise.toml could drop an entry point from the checks, or select another compiler.
-bootstrap=(mise.toml mise-tasks/toolchain)
+# The environment, the compiler and the check task itself come from the checkout, not the copy below (mise
+# trusts only the checkout's configuration), so what sets them up must be what is being committed: an
+# unstaged edit to mise.toml could drop an entry point from the checks, or select another compiler.
+bootstrap=(mise.toml mise-tasks/toolchain mise-tasks/check)
 if ! in_commit git diff --quiet -- "${bootstrap[@]}"; then
     echo "pre-commit: ${bootstrap[*]} differ from what is being committed; stage or drop those changes" >&2
     exit 1
@@ -36,6 +36,6 @@ mise run toolchain
 snapshot=$(mise x -- printenv DARG_OUT)/staged
 rm -rf "$snapshot"
 in_commit git checkout-index --all --prefix="$snapshot/"
-mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
+DARG_CHECK_TREE=$snapshot mise run check
 
 in_commit dp check --staged
