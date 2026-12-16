@@ -8,7 +8,7 @@ pub let VALID = """
     "right": ["D"],
     "handbrake": ["Space"],
     "reset": ["R"],
-    "restart": ["F5"],
+    "restart": ["Backspace"],
     "overlay": ["F1"],
     "recentre": ["C"],
     "quit": []
