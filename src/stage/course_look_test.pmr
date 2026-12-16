@@ -10,6 +10,30 @@ import "sim/course_world"
 // The free camera's own limit, which the shipped course has to home inside.
 let PITCH_LIMIT = 85.0
 
+// The position of the vertex `index` of drawn `vertices`.
+fn corner(vertices: []f32, index: int) -> vecmath::Vec3 {
+    let at = index * render::VERTEX_FLOATS
+    return vecmath::Vec3(vertices[at], vertices[at + 1], vertices[at + 2])
+}
+
+// The normal of the vertex `index` of drawn `vertices`.
+fn normal(vertices: []f32, index: int) -> vecmath::Vec3 {
+    let at = (index * render::VERTEX_FLOATS) + 3
+    return vecmath::Vec3(vertices[at], vertices[at + 1], vertices[at + 2])
+}
+
+// The volume a closed mesh holds, counted positive only for triangles that wind counterclockwise from outside;
+// a triangle wound the wrong way subtracts its part, so a wrong one shows as a volume too small.
+fn signed_volume(vertices: []f32) -> f32 {
+    let mut volume: f32 = 0.0
+    for triangle in 0..(vertices.len() / (3 * render::VERTEX_FLOATS)) {
+        let first = corner(vertices, triangle * 3)
+        let edge  = vecmath::cross(corner(vertices, (triangle * 3) + 1), corner(vertices, (triangle * 3) + 2))
+        set volume += vecmath::dot(first, edge) / 6.0
+    }
+    return volume
+}
+
 // How far a drawn corner may be from the built vertex it stands for, and a built vertex outside a drawn triangle's
 // plane, in metres: a few f32 steps where the course reaches (one is 0.015 mm past 128 m), since the drawing and Box3D
 // place the same point by the same pose, each rounding on its own, and a small triangle's plane tilts with them.

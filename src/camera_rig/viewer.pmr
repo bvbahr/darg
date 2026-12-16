@@ -1,5 +1,5 @@
 // Which camera the screen shows: the free camera, the one that chases what is driven, or the one that orbits the
-// showcased vehicle. The keys and the gamepad mean one or another, never two, since the free camera flies with the
+// driven vehicle. The keys and the gamepad mean one or another, never two, since the free camera flies with the
 // keys and the triggers that drive: what the devices say goes to the camera shown, and the others hold still.
 import "content/chase_camera"
 import "content/course"
@@ -60,6 +60,12 @@ pub fn advance(viewer: Viewer, command: Command, seconds: f32, tunings: Tunings,
 pub fn followed(viewer: Viewer, view: bindings::ChaseView, body: body_pose::BodyPose, seconds: f32, tunings: Tunings) -> Viewer {
     if viewer.shown != Shown.Chase then return viewer
     return Viewer(shown = viewer.shown, free = viewer.free, chase = viewer.chase.advance(view, body, seconds, tunings.chase), orbit = viewer.orbit)
+}
+
+// The viewer with the chase camera put straight behind `body` at once, as a start or a reset places the car: the
+// camera shown stays the one shown.
+pub fn placed_behind(viewer: Viewer, body: body_pose::BodyPose, tunings: Tunings) -> Viewer {
+    return Viewer(shown = viewer.shown, free = viewer.free, chase = Chase.behind(tunings.chase, body), orbit = viewer.orbit)
 }
 
 // Whether what the devices say drives: only while the chase camera is shown.

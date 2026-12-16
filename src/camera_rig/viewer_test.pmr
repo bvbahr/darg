@@ -74,7 +74,7 @@ fn held_still(after: Viewer, before: Viewer) -> bool {
     assert(flown.free != free.free and flown.orbit == orbited.orbit)
 }
 
-// While the chase camera is shown, what the devices say moves the stand-in and neither the free camera nor the
+// While the chase camera is shown, what the devices say drives the car and moves neither the free camera nor the
 // orbit camera, which are where they were left when they are shown again.
 #alloc fn test_the_cameras_that_keep_a_state_hold_still_while_the_chase_camera_is_shown() {
     let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")

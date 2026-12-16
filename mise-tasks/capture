@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #MISE description="Capture darg headless as evidence: stills, a clip, the poses and a contact sheet of each view, in a folder; usage: mise run capture -- EVIDENCE [VIEW...]"
-# A release build drives the stand-in forward through a turn on a fixed 144 Hz frame clock against the 240 Hz step, so
-# frames blend between steps at three weights in turn. Each view (darg's -view, chase by default) is opened in turn
-# and written to its own folder of EVIDENCE: PNG stills, clip.gif and frames.tsv (each captured frame's step, blend
-# weight and pose). contact.png sets one still of every view side by side, so the views compare at a glance.
+# A release build drives the 4x4 forward through a turn from the scene's start on a fixed 144 Hz frame clock against the
+# 240 Hz step, so frames blend between steps at three weights in turn. Each view (darg's -view, chase by default) is
+# opened in turn and written to its own folder of EVIDENCE: PNG stills, clip.gif and frames.tsv (each captured frame's
+# step, blend weight, pose and speed). contact.png sets one still of every view side by side, so the views compare at a glance.
 set -euo pipefail
 shopt -s inherit_errexit
 

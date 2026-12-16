@@ -1,0 +1,97 @@
+// The game's car on the real course for the tests that drive it (S4 DESIGN, "Tests"): the 4x4 the rig derives, in the shipped
+// course's world at the shipped rate, launched at one of its starts. Where nothing was fetched the tests say so and pass
+// (assets/classic_fixture).
+import "std/math32"
+import "std/vecmath"
+import "assets/classic_fixture"
+import "loader/course_files"
+import "loader/shipped_rate_fixture"
+import "sim/car"
+import "sim/command"
+import "sim/course_build"
+import "sim/course_world"
+import "sim/driven_car"
+import "sim/frame"
+import "sim/physics_world"
+import "sim/wheel"
+
+let PITCH_LIMIT = 85.0
+
+// The start with room to drive off from rest, and the one that is launched at an authored speed, 16.7 m/s.
+pub let STANDING          = "s5a_standing_runup"
+pub let CRUISE            = "s5a_cruise_60"
+pub let CRUISE_SPEED: f32 = 16.7
+
+// The tests step a few seconds at the shipped rate.
+pub let SECONDS = 3
+
+// The course in its world and the car launched at a start of it.
+pub struct Game {
+    pub world:   course_world::CourseWorld,
+    pub driven:  driven_car::DrivenCar,
+    pub step_hz: int,
+}
+
+// The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
+pub #alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
+    let fetched = classic_fixture::fetched(mut allocator) orelse return none
+    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
+    return some(made.vehicle)
+}
+
+// The shipped course built into a world at the shipped rate, with `vehicle` launched at its start `id`.
+pub #alloc fn Game.at(allocator: *mut mem::Allocator, vehicle: car::Vehicle, id: Str) -> Game {
+    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let rate   = shipped_rate_fixture::shipped_rate(mut allocator)
+    let start  = loaded.starts[loaded.starts.index_of_where({ each =>
+        each.id == id
+    }) orelse panic("the course has no start ${id}")]
+    let mut world = #alloc course_build::build(mut allocator, shipped_rate_fixture::settings_at(mut allocator, rate), rate.step_hz, loaded) orelse err {
+        panic("${err}")
+    }
+    let driven = #alloc driven_car::DrivenCar.launched(&mut world, vehicle, start) orelse err { panic("${err}") }
+    return Game(world = world, driven = driven, step_hz = rate.step_hz)
+}
+
+// `steps` steps under `command`.
+pub #alloc fn drive(game: *mut Game, command: command::Command, steps: int) {
+    for _ in 0..steps {
+        #alloc driven_car::step(&mut game.driven, &mut game.world, command)
+    }
+}
+
+// One step under `command`, and what it did to each wheel.
+pub #alloc fn read_step(game: *mut Game, command: command::Command) -> [car::WHEELS]wheel::WheelState {
+    let begun = car::beginning(&game.driven.car)
+    #alloc driven_car::step(&mut game.driven, &mut game.world, command)
+    return car::read(&game.driven.car, begun, game.world.physics.settings.gravity, physics_world::period(&game.world.physics))
+}
+
+pub fn throttle(share: f32, steer: f32) -> command::Command {
+    return command::Command(throttle = share, brake = 0.0, steer = steer, handbrake = 0.0)
+}
+
+// A drive of `seconds` under `command` from a launch at the start `id`, the last step of it read: where the car began and
+// what its wheels did in that step, and the game, which the caller destroys.
+pub struct Drove {
+    pub game:   Game,
+    pub from:   vecmath::Vec3,
+    pub wheels: [car::WHEELS]wheel::WheelState,
+}
+
+pub #alloc fn Drove.from_start(allocator: *mut mem::Allocator, vehicle: car::Vehicle, id: Str, command: command::Command, seconds: int) -> Drove {
+    let mut game = #alloc Game.at(mut allocator, vehicle, id)
+    let from = driven_car::poses_at(&game.driven, 0.0).chassis.position
+    #alloc drive(&mut game, command, (seconds * game.step_hz) - 1)
+    let wheels = #alloc read_step(&mut game, command)
+    return Drove(game = game, from = from, wheels = wheels)
+}
+
+// The heading of the start `id`, as a unit vector.
+pub fn heading_at(game: *Game, id: Str) -> vecmath::Vec3 {
+    let start = game.world.course.starts[game.world.course.starts.index_of_where({ each =>
+        each.id == id
+    }) orelse panic("no start ${id}")]
+    return frame::heading(math32::deg_to_rad(start.yaw_deg))
+}

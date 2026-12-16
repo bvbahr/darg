@@ -1,0 +1,149 @@
+import "std/vecmath"
+import "assets/game_fixture"
+import "sim/body_pose"
+import "sim/car"
+import "sim/command"
+import "sim/course_world"
+import "sim/driven_car"
+import "sim/suspension"
+
+// The game's car on the real course, under scripted commands, as the program steps it (S4 DESIGN, "Tests"; the car and the
+// course are assets/game_fixture's). Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+
+// Three seconds at full throttle from a standing start move the car forward along the start's heading, with all four
+// wheels on the road.
+#alloc fn test_the_4x4_drives_forward_along_the_starts_heading_with_every_wheel_grounded() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let drove   = #alloc game_fixture::Drove.from_start(&mut allocator, vehicle, game_fixture::STANDING, game_fixture::throttle(1.0, 0.0), game_fixture::SECONDS)
+    let game    = drove.game
+    let wheels  = drove.wheels
+    let moved   = driven_car::poses_at(&game.driven, 1.0).chassis.position - drove.from
+    let along   = vecmath::dot(moved, game_fixture::heading_at(&game, game_fixture::STANDING))
+    assert(along > 5.0, "the car moved ${along} m along its heading")
+    assert(abs(vecmath::length(moved) - along) < 1.0, "the car kept to its heading, moving ${vecmath::length(moved)} m for ${along} m along it")
+    assert(driven_car::speed(&game.driven) > 3.0)
+    for wheel in wheels {
+        assert(wheel.grounded)
+    }
+    course_world::destroy(game.world)
+}
+
+// The angle between two rotations, in radians.
+fn between(a: vecmath::Quat, b: vecmath::Quat) -> f32 {
+    return 2.0 * acos(min(abs(vecmath::dot(a, b)), 1.0))
+}
+
+// The turn of the wheel's axle about the chassis' up, in the chassis' frame, in the joint's sense: positive to the left,
+// as a heading turns toward +x. It is the steering the wheel is drawn at, and does not change as the wheel spins.
+fn drawn_steering(chassis: body_pose::BodyPose, wheel: body_pose::BodyPose) -> f32 {
+    let axle = vecmath::rotate(vecmath::conjugate(chassis.rotation), vecmath::rotate(wheel.rotation, vecmath::AXIS_X))
+    return atan2(-axle.z, axle.x)
+}
+
+// One body's poses at the two steps and the one between, named for what an assertion says.
+struct Body {
+    name:   Str,
+    before: body_pose::BodyPose,
+    half:   body_pose::BodyPose,
+    after:  body_pose::BodyPose,
+}
+
+// A frame between two steps is drawn at a blend of them: every body at alpha 0.5 is half way between its poses of the two
+// steps, its position on the line between them and its rotation half the arc; every wheel has spun between the steps; and
+// the front wheels are drawn steered at the joint's own signed angle, which is to the left for a steer to the left and to
+// the right for one to the right, while the rear ones, which do not steer, are drawn straight.
+#alloc fn test_every_bodys_drawn_pose_lies_between_its_two_steps_and_steered_as_the_joints_read() {
+    for steer in [0.5, -0.5] {
+        let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+        let mut allocator = mut arena.allocator()
+        let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+        let drove   = #alloc game_fixture::Drove.from_start(&mut allocator, vehicle, game_fixture::STANDING, game_fixture::throttle(0.6, f32(steer)), game_fixture::SECONDS)
+        let game    = drove.game
+        let states  = drove.wheels
+        let before  = driven_car::poses_at(&game.driven, 0.0)
+        let half    = driven_car::poses_at(&game.driven, 0.5)
+        let after   = driven_car::poses_at(&game.driven, 1.0)
+        let bodies  = [
+            Body(name = "chassis", before = before.chassis, half = half.chassis, after = after.chassis),
+            Body(name = "front left", before = before.wheels[0], half = half.wheels[0], after = after.wheels[0]),
+            Body(name = "front right", before = before.wheels[1], half = half.wheels[1], after = after.wheels[1]),
+            Body(name = "rear left", before = before.wheels[2], half = half.wheels[2], after = after.wheels[2]),
+            Body(name = "rear right", before = before.wheels[3], half = half.wheels[3], after = after.wheels[3]),
+        ]
+        for body in bodies {
+            assert(vecmath::length(body.after.position - body.before.position) > 0.001, "${body.name}: it moved between the steps")
+            let middle = (body.before.position + body.after.position) * 0.5
+            assert(vecmath::length(body.half.position - middle) < 0.00001, "${body.name}: its position is on the line between the steps")
+            let whole = between(body.before.rotation, body.after.rotation)
+            assert(abs(between(body.before.rotation, body.half.rotation) - (whole / 2.0)) < 0.0005, "${body.name}: its rotation is half the arc")
+        }
+        for place in 0..car::WHEELS {
+            let wheel = bodies[1 + place]
+            assert(between(wheel.before.rotation, wheel.after.rotation) > 0.001, "${wheel.name}: it spun between the steps")
+            let read  = states[place].steering_angle
+            let drawn = drawn_steering(after.chassis, after.wheels[place])
+            if suspension::is_front(suspension::PLACES[place]) {
+                assert(abs(drawn - read) < 0.03, "${wheel.name}: it is drawn steered ${drawn} where the joint reads ${read}")
+                assert(abs(read) > 0.05, "${wheel.name}: it steers")
+                // the player's steer is positive to the right, the joint's angle positive to the left
+                assert((read < 0.0) == (steer > 0.0), "${wheel.name}: it turns the way the steer asks")
+            } else {
+                assert(abs(drawn) < 0.03, "${wheel.name}: it does not steer")
+            }
+        }
+        course_world::destroy(game.world)
+    }
+}
+
+// A reset puts the car back at its start at rest, and no pose of the drive before it blends into the drawn one: every body
+// is drawn at its placed pose at any alpha, and the next step moves none of them more than 2 mm with the car at rest. A
+// restart launches it again at the start's authored speed.
+#alloc fn test_a_reset_puts_the_car_back_at_rest_and_a_restart_launches_it_again() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    let launched = driven_car::poses_at(&game.driven, 0.0)
+    assert(abs(driven_car::speed(&game.driven) - game_fixture::CRUISE_SPEED) < 0.1, "launched at ${driven_car::speed(&game.driven)} m/s")
+    #alloc game_fixture::drive(&mut game, game_fixture::throttle(1.0, 0.4), 5 * game.step_hz)
+    assert(vecmath::length(driven_car::poses_at(&game.driven, 1.0).chassis.position - launched.chassis.position) > 20.0)
+    #alloc driven_car::recover(&mut game.driven)
+    let placed         = driven_car::poses_at(&game.driven, 0.0)
+    let alphas: [3]f32 = [0.25, 0.5, 1.0]
+    for alpha in alphas {
+        let drawn = driven_car::poses_at(&game.driven, alpha)
+        assert(drawn.chassis == placed.chassis, "the chassis at alpha ${alpha}")
+        for place in 0..car::WHEELS {
+            assert(drawn.wheels[place] == placed.wheels[place], "the wheel ${place} at alpha ${alpha}")
+        }
+    }
+    assert(vecmath::length(placed.chassis.position - launched.chassis.position) < 0.002, "the chassis is back at its start")
+    #alloc game_fixture::drive(&mut game, command::IDLE, 1)
+    let stepped = driven_car::poses_at(&game.driven, 1.0)
+    assert(vecmath::length(stepped.chassis.position - placed.chassis.position) < 0.002, "the first step after the reset moves the chassis")
+    for place in 0..car::WHEELS {
+        assert(vecmath::length(stepped.wheels[place].position - placed.wheels[place].position) < 0.002, "the first step after the reset moves wheel ${place}")
+    }
+    assert(abs(driven_car::speed(&game.driven)) < 0.1, "the car is at rest, at ${driven_car::speed(&game.driven)} m/s")
+    #alloc driven_car::launch(&mut game.driven)
+    assert(abs(driven_car::speed(&game.driven) - game_fixture::CRUISE_SPEED) < 0.1, "launched again at ${driven_car::speed(&game.driven)} m/s")
+    course_world::destroy(game.world)
+}
+
+// The handbrake a script holds slows a car that is launched at speed more than letting it coast: the scripted command
+// reaches the car as the devices' does.
+#alloc fn test_a_scripted_handbrake_slows_the_car_more_than_coasting() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
+    #alloc game_fixture::drive(&mut game, command::IDLE, 2 * game.step_hz)
+    let coasting = driven_car::speed(&game.driven)
+    #alloc driven_car::launch(&mut game.driven)
+    #alloc game_fixture::drive(&mut game, command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 1.0), 2 * game.step_hz)
+    let held = driven_car::speed(&game.driven)
+    assert(held < (coasting - 3.0), "the handbrake leaves ${held} m/s where coasting leaves ${coasting}")
+    course_world::destroy(game.world)
+}

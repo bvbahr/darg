@@ -1,6 +1,8 @@
 import "std/vecmath"
 import "content/assembly"
 import "content/vehicle"
+import "assets/vehicle_load"
+import "sim/rig"
 import "sim/suspension"
 import "assets/classic_fixture"
 
@@ -107,6 +109,83 @@ fn refusal(allocator: *mut mem::Allocator, inputs: *classic_fixture::RigInputs) 
     assert(made.vehicle.mounts[int(suspension::Place.RearLeft)].hub.z < -1.1)
     assert(made.fittings[int(suspension::Place.FrontLeft)] == "front_wheel_far")
     assert(made.fittings[int(suspension::Place.FrontRight)] == "front_wheel_near")
+}
+
+// The game derives the rig and then frees the arena the vehicle was loaded into: nothing the rig holds points into it. The
+// arena is freed and written over, and the rig reads as it did, the chassis' boxes, the engine's curve and the gearbox's
+// ratios, which the typed vehicle and the assembly own, among it.
+#alloc fn test_the_rig_outlives_the_arena_the_vehicle_was_loaded_into() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut loads     = #alloc mem::Arena.create(vehicle_load::LOAD_BYTES, name = "vehicle")
+    let mut files     = mut loads.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut files, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    // the same car, loaded again where the arena's freeing does not reach, is what it must still read as
+    let reference = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let want      = classic_fixture::derive(&reference, &mut allocator) orelse err { panic("${err}") }
+    // all the load took, so that nothing the rig holds is left reading where the load was
+    let occupied = loads.usage().peak
+    mut loads.free_all()
+    let mut over = Array[u8].with_len(&mut files, occupied)
+    for mut byte in &mut over {
+        set *byte = 0x5a
+    }
+    let train = made.vehicle.train orelse panic("the 4x4 has a train")
+    let kept  = want.vehicle.train orelse panic("the 4x4 has a train")
+    assert(train.drive.curve.len() > 1 and train.drive.curve.len() == kept.drive.curve.len(), "the engine's curve")
+    for i in 0..train.drive.curve.len() {
+        assert(train.drive.curve[i] == kept.drive.curve[i], "the engine's curve, point ${i}")
+    }
+    assert(train.drive.ratios.len() > 1 and train.drive.ratios.len() == kept.drive.ratios.len(), "the gearbox's ratios")
+    for i in 0..train.drive.ratios.len() {
+        assert(train.drive.ratios[i] == kept.drive.ratios[i], "the gearbox's ratio ${i}")
+    }
+    assert(made.vehicle.chassis.boxes.len() == 742 and want.vehicle.chassis.boxes.len() == 742, "the chassis has 742 boxes")
+    for i in 0..742 {
+        let box = made.vehicle.chassis.boxes[i]
+        assert(box.min == want.vehicle.chassis.boxes[i].min and box.max == want.vehicle.chassis.boxes[i].max, "the chassis' box ${i}")
+    }
+    for place in suspension::PLACES {
+        assert(made.fittings[int(place)] == want.fittings[int(place)], "the fitting at ${int(place)}")
+    }
+}
+
+// The game derives the rig in an arena of rig::DERIVE_BYTES, which fails at its cap: the 4x4 derives in it, and takes
+// more than half of it, so the allowance stays near what was measured.
+#alloc fn test_the_rig_derives_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut rigs      = #alloc mem::Arena.create(rig::DERIVE_BYTES, name = "rig")
+    let mut kept      = mut rigs.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let _ = classic_fixture::derive(&inputs, &mut kept) orelse err { panic("${err}") }
+    let peak = rigs.usage().peak
+    let half = rig::DERIVE_BYTES / 2
+    assert((peak <= rig::DERIVE_BYTES) and (peak > half), "the rig took ${peak} bytes")
+}
+
+// The fittings the rig names for the road wheels are the assembly's parts' own, one part to a wheel, and the stowed spare,
+// fitted at the wheel's part, is none of them: the stage draws a part with the wheel whose fitting it is fitted at, so a
+// spare among them would turn with a wheel.
+#alloc fn test_the_road_wheels_fittings_name_one_part_each_and_not_the_stowed_spare() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    for fitting in made.fittings {
+        let mut parts = 0
+        for placed in inputs.assembled.parts {
+            if placed.fitting == fitting {
+                set parts += 1
+            }
+        }
+        assert(parts == 1, "${fitting} is fitted by ${parts} parts")
+        assert(fitting != classic_fixture::WHEEL_PART, "the spare's fitting is a road wheel's")
+    }
 }
 
 // The assembly and the typed vehicle list the wheels in an order of their own; the fitting id is what joins them.
