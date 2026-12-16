@@ -13,8 +13,12 @@ import glb;
 import mass;
 import math;
 import rig;
+import car;
+import physics;
 import tests.fixtures;
 import tests.harness;
+import tests.motion;
+import tests.scenario;
 import tuning;
 import vehicle;
 
@@ -25,6 +29,8 @@ fn run() {
     the_coupling_is_rate_safe();
     the_free_pair_is_passive_and_stable();
     the_coupling_passes_nothing_it_cannot();
+    goes_straight(r);
+    stays_engaged_until_reset(r);
 }
 
 // The 4x4's one coupling, skelly's transfer case with no centre differential (golden `couplings: [[[0], [1]]]`):
@@ -146,4 +152,63 @@ fn the_coupling_passes_nothing_it_cannot() {
     let down = coupling::begin(c, 500.0, 0.0, 0.1, 300.0, 1.0 / 240.0, false);
     harness::near("G4b: and the other way", down, -300.0, 0.0001);
     harness::check("G4b: a coupling that passed torque is active", c.active);
+}
+
+// --- G4: the straight line ------------------------------------------------------------------------------
+
+let FULL_THROTTLE = car::Controls { throttle: 1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 };
+let PART_THROTTLE = car::Controls { throttle: 0.3, brake: 0.0, handbrake: 0.0, steer: 0.0 };
+let STRAIGHT_SECONDS: f32 = 9.0;
+
+// What a straight run is judged on: the heading and sideways at its end, left positive, and the largest yaw
+// rate after the first second.
+struct Drift { heading: f32, sideways: f32, yaw_rate: f32 }
+
+fn drift_of(r: rig::Rig, c: car::Controls) -> Drift {
+    var s = scenario::at_rest(r, scenario::uniform(scenario::the_games(), "asphalt_dry"));
+    defer scenario::destroy(s);
+    let trace = scenario::run_held(s, c, STRAIGHT_SECONDS);
+    var yaw: f32 = 0.0;
+    for sample in trace {
+        if sample.time > 1.0 { yaw = max(yaw, abs(motion::yaw_rate(sample))); }
+    }
+    let last = trace[trace.len - 1];
+    return Drift { heading: motion::degrees(motion::heading(last.at)), sideways: last.at.p.x, yaw_rate: yaw };
+}
+
+// G4: the coupled driveline drives straight on dry at the game's step, with the car's centre of mass off the
+// midline (D-DU42U7DAXOV6LMZ7): full throttle and throttle 0.3 for 9 s from rest, in each differential. The
+// drift builds while the tyres spin, and the budgets are Coulomb-tyre calibrations (DESIGN G4), measured by
+// the probe at -0.56 degrees and -1.10 m (open) and -0.48 degrees and -0.67 m (locked) at full throttle.
+fn goes_straight(r: rig::Rig) {
+    let open_full = drift_of(r, FULL_THROTTLE);
+    let open_part = drift_of(r, PART_THROTTLE);
+    let locked = scenario::with_differential(r, tuning::Differential.Locked);
+    let locked_full = drift_of(locked, FULL_THROTTLE);
+    let locked_part = drift_of(locked, PART_THROTTLE);
+    harness::within("G4: open, full throttle, heading after 9 s, degrees", open_full.heading, -0.75, 0.75);
+    harness::within("G4: open, full throttle, sideways after 9 s, m", open_full.sideways, -1.4, 1.4);
+    harness::within("G4: open, throttle 0.3, heading after 9 s, degrees", open_part.heading, -0.1, 0.1);
+    harness::within("G4: locked, full throttle, heading after 9 s, degrees", locked_full.heading, -0.65, 0.65);
+    harness::within("G4: locked, full throttle, sideways after 9 s, m", locked_full.sideways, -0.9, 0.9);
+    harness::within("G4: locked, throttle 0.3, heading after 9 s, degrees", locked_part.heading, -0.05, 0.05);
+    harness::check("G4: locked full throttle drifts less than open's in heading", abs(locked_full.heading) < abs(open_full.heading));
+    harness::check("G4: locked full throttle drifts less than open's sideways", abs(locked_full.sideways) < abs(open_full.sideways));
+    for yaw in [open_full.yaw_rate, open_part.yaw_rate, locked_full.yaw_rate, locked_part.yaw_rate] {
+        harness::within("G4: the largest yaw rate after 1 s, rad/s", yaw, 0.0, 0.01);
+    }
+}
+
+// The couplings are mechanical: they stay engaged under the pedal and the handbrake, and only `car::place`, a
+// reset's placing of the car, clears them (twist, remembered torque and engagement), as it clears the wheels' speed.
+fn stays_engaged_until_reset(r: rig::Rig) {
+    var s = scenario::rolling(scenario::with_differential(r, tuning::Differential.Locked), scenario::the_games(), 16.0);
+    defer scenario::destroy(s);
+    for _ in 240 { scenario::step(s, car::Controls { throttle: 0.0, brake: 1.0, handbrake: 1.0, steer: 0.3 }); }
+    harness::check("G4: the centre coupling is engaged under the pedal and the handbrake", s.car.links[0].active);
+    harness::check("G4: the axle locks are engaged under the pedal and the handbrake", s.car.locks[0].active && s.car.locks[1].active);
+    harness::check("G4: a coupling holds a twist after braking a turning car", s.car.links[0].twist != 0.0 || s.car.locks[0].twist != 0.0 || s.car.locks[1].twist != 0.0);
+    car::place(s.car, float3_0, physics::quat_identity);
+    harness::check("G4: a reset clears the centre coupling", s.car.links[0].twist == 0.0 && s.car.links[0].last_tau == 0.0 && !s.car.links[0].active);
+    harness::check("G4: a reset clears the axle locks", s.car.locks[0].twist == 0.0 && s.car.locks[1].twist == 0.0 && !s.car.locks[0].active && !s.car.locks[1].active);
 }
