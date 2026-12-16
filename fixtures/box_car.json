@@ -1,0 +1,12 @@
+{
+  "tub": {
+    "source": "the chassis geometry the owner ruled (D-5JO7DWGY6YPT64RZ, W owner question 2a): the Goose line's box-car tub, which reaches over the tyres, whose spheres come within 0.368 m of the midline; its mass is the golden's, whatever it is made of",
+    "half": [0.6, 0.3, 2.2],
+    "position": [0.0, 0.62, -0.2]
+  },
+  "travel": {
+    "source": "the 4x4's solid axle articulates 0.4 m (the golden's suspension beams), shared evenly above and below the static pose; the sum is checked against the golden when the car is read",
+    "droop": 0.2,
+    "bump": 0.2
+  }
+}

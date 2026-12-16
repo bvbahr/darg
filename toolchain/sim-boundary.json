@@ -80,6 +80,14 @@
         "b3WheelJoint_GetUpperSteeringLimit", "b3WheelJoint_SetTargetSteeringAngle", "b3WheelJoint_GetTargetSteeringAngle",
         "b3WheelJoint_GetSteeringAngle", "b3WheelJoint_GetSteeringTorque"
       ]
+    },
+    {
+      "why": "reading the touching contacts of a body into the caller's array: the manifolds are Box3D's own data, read and not kept",
+      "names": [ "b3Body_GetContactCapacity", "b3Body_GetContactData" ]
+    },
+    {
+      "why": "reading back what a build set, a shape's surface and a joint's hold, so a test shows the figure reached the body",
+      "names": [ "b3Shape_GetSurfaceMaterial", "b3Joint_GetConstraintTuning" ]
     }
   ],
   "physics_refused": [
