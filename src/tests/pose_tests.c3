@@ -17,9 +17,10 @@ fn Quat turn(float angle) => quaternion::from_axis_angle{float}(frame::UP, angle
 // Two transforms place a body alike: the same position, and the same forward and up.
 fn bool same(pose::Transform a, pose::Transform b)
 {
-	return (a.position - b.position).length() < TOLERANCE
-		&& (a.rotation.rotate_vec3(frame::FORWARD) - b.rotation.rotate_vec3(frame::FORWARD)).length() < TOLERANCE
-		&& (a.rotation.rotate_vec3(frame::UP) - b.rotation.rotate_vec3(frame::UP)).length() < TOLERANCE;
+	bool same_place = (a.position - b.position).length() < TOLERANCE;
+	bool same_forward = (a.rotation.rotate_vec3(frame::FORWARD) - b.rotation.rotate_vec3(frame::FORWARD)).length() < TOLERANCE;
+	bool same_up = (a.rotation.rotate_vec3(frame::UP) - b.rotation.rotate_vec3(frame::UP)).length() < TOLERANCE;
+	return same_place && same_forward && same_up;
 }
 
 // From standing at one metre up to two metres on and a quarter turn left, about +y.

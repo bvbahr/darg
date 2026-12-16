@@ -184,7 +184,8 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 				case SdlEventType.QUIT: running = false;
 				case SdlEventType.GAMEPAD_ADDED:
 				case SdlEventType.GAMEPAD_REMOVED: devices.rescan();
-				case SdlEventType.KEY_DOWN: if (event.key.key == SdlKeycode.KEY_ESCAPE) running = false;
+				case SdlEventType.KEY_DOWN:
+					if (event.key.key == SdlKeycode.KEY_ESCAPE) running = false;
 				default:
 			}
 		}
@@ -233,9 +234,11 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 // The GL 3.3 core context with a 24-bit depth buffer and double buffering, which the renderer draws with.
 fn bool request_context_attributes()
 {
+	// c3fmt off
 	return sdlgl::setAttribute(SdlGLAttr.CONTEXT_MAJOR_VERSION, 3)
 		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, 3)
 		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE)
 		&& sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, 24)
 		&& sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
+	// c3fmt on
 }

@@ -19,7 +19,8 @@ import std::math;
 // The ground is a slab whose top face is the plane y = 0; its thickness is never seen, only that it is not zero.
 const float GROUND_THICKNESS = 0.1f;
 
-// Position xyz, normal xyz; the six faces of a unit cube centred on the origin.
+// Position xyz, normal xyz; the six faces of a unit cube centred on the origin, a vertex to a group.
+// c3fmt off
 const float[*] CUBE = {
 	0.5f, -0.5f, -0.5f, 1, 0, 0,    0.5f, 0.5f, -0.5f, 1, 0, 0,    0.5f, 0.5f, 0.5f, 1, 0, 0,    0.5f, -0.5f, 0.5f, 1, 0, 0,
 	-0.5f, -0.5f, 0.5f, -1, 0, 0,   -0.5f, 0.5f, 0.5f, -1, 0, 0,   -0.5f, 0.5f, -0.5f, -1, 0, 0, -0.5f, -0.5f, -0.5f, -1, 0, 0,
@@ -28,6 +29,7 @@ const float[*] CUBE = {
 	-0.5f, -0.5f, 0.5f, 0, 0, 1,    0.5f, -0.5f, 0.5f, 0, 0, 1,    0.5f, 0.5f, 0.5f, 0, 0, 1,    -0.5f, 0.5f, 0.5f, 0, 0, 1,
 	0.5f, -0.5f, -0.5f, 0, 0, -1,   -0.5f, -0.5f, -0.5f, 0, 0, -1, -0.5f, 0.5f, -0.5f, 0, 0, -1, 0.5f, 0.5f, -0.5f, 0, 0, -1,
 };
+// c3fmt on
 const int CUBE_INDICES = 36;
 const int FLOATS_PER_VERTEX = 6;
 const int BYTES_PER_FLOAT = 4;
