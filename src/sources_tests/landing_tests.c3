@@ -15,11 +15,13 @@
 module darg::sources_tests::landing_tests;
 
 import darg::box_car::car;
+import darg::box_car::ground;
 import darg::box_car::harness;
 import darg::box_car::maths;
 import darg::box_car::motion;
 import darg::box_car::spec;
 import darg::box_car::theory;
+import darg::box_car::wheel;
 import darg::physics;
 import darg::sources_tests::box_car_tests;
 import std::collections::list;
@@ -47,11 +49,12 @@ const float MIN_CLEARANCE = 0.03f;
 const float MAX_OVER_UPPER = 0.03f;
 const float MAX_PEAK_SEPARATION = 0.03f;
 
+// Goose's far bound where a gate keeps only one side, as the other scenarios have it.
+const float BOUND = 100.0f;
+
 // What a landing left, from the starting state through every step.
 struct Landing
 {
-	int samples;
-	int expected; // the starting state and every step
 	bool finite;
 	float fall; // the speed the car fell at
 	float sink; // m the lowest hub stands under the tyre's radius
@@ -68,16 +71,6 @@ struct Landing
 	int chassis_contacts; // wheel-steps in which a tyre pressed its own chassis
 }
 
-// The trace of a run: the starting state first, as Goose pushes it before stepping, then each step's.
-fn List{harness::Sample} run_from_the_start(harness::Scenario* scenario, int steps)
-{
-	List{harness::Sample} trace;
-	trace.tinit();
-	trace.push(scenario.sample());
-	foreach (&sample : scenario.run(steps)) trace.push(*sample);
-	return trace;
-}
-
 // The car of `rig` dropped from `height` under `config`: its wheels hang at the spring's free length, `free_hang` below where
 // the loaded car presses them, and the car is released `height` above where its tyres touch.
 fn Landing land(car::Rig* rig, harness::Config config, float height)
@@ -87,19 +80,31 @@ fn Landing land(car::Rig* rig, harness::Config config, float height)
 	defer scenario.destroy();
 	spec::Spec* spec = &scenario.rig.spec;
 	int steps = scenario.steps_for(SECONDS);
-	List{harness::Sample} trace = run_from_the_start(&scenario, steps);
+	wheel::Command[spec::WHEELS] free;
+	List{harness::Sample} trace = ground::run_from_start(&scenario, steps, free);
+	// A trace that is empty or short of a sample would pass every gate of a maximum taken over it, and `last` would read past it.
+	harness::check(
+		string::tformat(
+			"W8 %g m in %d sub-steps at %d Hz: the trace holds the starting state and every step (%d of %d)",
+			height,
+			config.world.sub_steps,
+			config.world.step_hz,
+			(int)trace.len(),
+			steps + 1
+		),
+		(int)trace.len() == steps + 1
+	);
 
-	float upper;
-	foreach (&wheel : scenario.car.wheels) upper = math::max(upper, physics::wheel_joint_get_upper_suspension_limit(wheel.joint));
+	float upper = theory::upper_travel(spec);
 
-	Landing landing = { .samples = (int)trace.len(), .expected = steps + 1, .finite = true, .fall = theory::fall_speed(spec, height) };
+	Landing landing = { .finite = true, .fall = theory::fall_speed(spec, height) };
 	float lowest_hub = math::FLOAT_MAX;
 	float clearance = math::FLOAT_MAX;
 	float travel;
 	foreach (&sample : trace)
 	{
 		landing.finite = landing.finite && motion::finite(sample);
-		landing.lean = math::max(landing.lean, motion::lean_degrees(sample));
+		landing.lean = math::max(landing.lean, motion::lean_degrees(sample.chassis));
 		landing.rise = math::max(landing.rise, sample.velocity.y);
 		clearance = math::min(clearance, motion::tub_clearance(spec, sample));
 		foreach (i, &state : sample.wheels)
@@ -122,29 +127,9 @@ fn Landing land(car::Rig* rig, harness::Config config, float height)
 	return landing;
 }
 
-// A bound with one end: the quantity measured, and gated not to pass `high`. Never a sentinel standing for the other end.
-fn void at_most(String name, float value, float high)
-{
-	harness::measure(name, value);
-	harness::check(string::tformat("%s is at most %g", name, high), value <= high);
-}
-
-fn void at_least(String name, float value, float low)
-{
-	harness::measure(name, value);
-	harness::check(string::tformat("%s is at least %g", name, low), value >= low);
-}
-
-// A trace that is empty or short of a sample would pass every gate of a maximum taken over it.
-fn void the_trace_is_whole(String name, Landing* landing)
-{
-	harness::check(string::tformat("%sthe trace holds the starting state and every step (%d of %d)", name, landing.samples, landing.expected), landing.samples == landing.expected);
-}
-
 // Goose's gates of one landing of the matrix, at the height and sub-steps it ran at.
 fn void gate_landing(String name, Landing* landing, float height, int sub_steps)
 {
-	the_trace_is_whole(name, landing);
 	harness::measure(string::tformat("%spredicted speed fallen at", name), landing.fall);
 	harness::check(string::tformat("%severy state stays finite", name), landing.finite);
 	// The design allowed 5 cm. From 6 m/s, 8 sub-steps at 1/60 s sink the tyre past it, against under a centimetre at 4: more
@@ -166,9 +151,9 @@ fn void gate_landing(String name, Landing* landing, float height, int sub_steps)
 	harness::within(string::tformat("%sjoint separation 4 s on", name), landing.settled_separation, 0.0f, MAX_SETTLED_SEPARATION);
 	if (height < TALL_DROP)
 	{
-		at_least(string::tformat("%schassis clearance", name), landing.clearance, MIN_CLEARANCE);
-		at_most(string::tformat("%speak travel over the upper limit", name), landing.over_upper, MAX_OVER_UPPER);
-		at_most(string::tformat("%speak joint separation", name), landing.peak_separation, MAX_PEAK_SEPARATION);
+		harness::within(string::tformat("%schassis clearance", name), landing.clearance, MIN_CLEARANCE, BOUND);
+		harness::within(string::tformat("%speak travel over the upper limit", name), landing.over_upper, -BOUND, MAX_OVER_UPPER);
+		harness::within(string::tformat("%speak joint separation", name), landing.peak_separation, 0.0f, MAX_PEAK_SEPARATION);
 	}
 	else
 	{
@@ -222,9 +207,8 @@ fn void the_finest_step_survives_the_tallest_drop() @test
 		harness::Config config = harness::the_games();
 		Landing landing = land(&rig, config, HEIGHTS[2]);
 		String name = string::tformat("W8 structural: %g m at the game's step (%d Hz, %d sub-steps): ", HEIGHTS[2], config.world.step_hz, config.world.sub_steps);
-		the_trace_is_whole(name, &landing);
 		harness::check(string::tformat("%severy state stays finite", name), landing.finite);
-		at_most(string::tformat("%sthe tyre sinks into the ground by", name), landing.sink, MAX_SINK);
+		harness::within(string::tformat("%sthe tyre sinks into the ground by", name), landing.sink, -BOUND, MAX_SINK);
 		harness::within(string::tformat("%slargest lean in degrees", name), landing.lean, 0.0f, MAX_LEAN);
 		harness::within(string::tformat("%sheight 4 s on", name), landing.height_error, 0.0f, MAX_HEIGHT_ERROR);
 		harness::measure(string::tformat("%srise as a share of the fall's speed", name), landing.rise / landing.fall);
@@ -264,7 +248,6 @@ fn void the_hold_hertz_and_the_step_are_measured() @test
 					harness::Config config = harness::defaults();
 					config.world.sub_steps = sub_steps;
 					Landing landing = land(&soft, config, height);
-					the_trace_is_whole(string::tformat("W8 claim, %g m, %g Hz, %d sub-steps: ", height, hertz, sub_steps), &landing);
 					harness::check(string::tformat("W8 claim, %g m, %g Hz, %d sub-steps: every state stays finite", height, hertz, sub_steps), landing.finite);
 					spread(&sink, landing.sink);
 					spread(&rise, landing.rise);
