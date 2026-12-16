@@ -53,6 +53,16 @@ fn worst_of(sample: scenario_fixture::Sample, radius: f32) -> Worst {
     return Worst(separation = separation, off_line = off_line, square = square)
 }
 
+// A diagnostic, recorded: the tyre's sink at rest in a world that never sleeps, the setting the Goose run's world had, to set
+// beside the sink of the shipped one before the difference from its figure is put down to anything else.
+pub #alloc fn sinks_with_sleep_off(vehicle: car::Vehicle) {
+    let mut arena = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let run   = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.never_sleeping(), 0.0, REST_SECONDS)
+    let worst = worst_of(scenario_fixture::last(run.trace), vehicle.spec.tyre.radius)
+    scenario_fixture::record("W1 rest, sleep off: the tyre furthest from the ground, hub height less radius", worst.separation)
+    scenario_fixture::destroy(&run.scenario)
+}
+
 pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
@@ -275,7 +285,7 @@ let FREE_ROLL_SHARE: f32   = 0.2
 
 fn on_a_slope() -> scenario_fixture::Config {
     let standard = scenario_fixture::Config.standard()
-    return scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = SLOPE, mixing = standard.mixing)
+    return scenario_fixture::Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = SLOPE, mixing = standard.mixing, sleeping = standard.sleeping)
 }
 
 // The handbrake's rear torque holds the car on 15 degrees: the grip of its two wheels is far more than the slope's pull.

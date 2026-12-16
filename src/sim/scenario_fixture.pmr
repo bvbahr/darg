@@ -10,6 +10,7 @@ import "content/world_settings"
 import "sim/car"
 import "sim/course_fixture"
 import "sim/physics_world"
+import "sim/suspension"
 import "sim/wheel"
 
 pub let STEP_HZ = 60
@@ -22,6 +23,13 @@ pub struct Config {
     pub ground_friction: f32,
     pub slope:           f32,   // radians; the car rolls down it, towards +z
     pub mixing:          Mixing,
+    pub sleeping:        Sleeping,
+}
+
+// Whether the world lets a resting body sleep.
+pub enum Sleeping {
+    Shipped,   // as the shipped settings say
+    Off,       // never: a diagnostic, to set a figure beside one taken in a world that never slept
 }
 
 // How two shapes in contact mix their frictions.
@@ -31,13 +39,19 @@ pub enum Mixing {
 }
 
 pub fn Config.standard() -> Config {
-    return Config(step_hz = STEP_HZ, sub_steps = 0, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product)
+    return Config(step_hz = STEP_HZ, sub_steps = 0, ground_friction = 1.0, slope = 0.0, mixing = Mixing.Product, sleeping = Sleeping.Shipped)
+}
+
+// The standard config in a world that never sleeps.
+pub fn Config.never_sleeping() -> Config {
+    let standard = Config.standard()
+    return Config(step_hz = standard.step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = Sleeping.Off)
 }
 
 // The standard config stepped `step_hz` times a second.
 pub fn Config.stepped_at(step_hz: int) -> Config {
     let standard = Config.standard()
-    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing)
+    return Config(step_hz = step_hz, sub_steps = standard.sub_steps, ground_friction = standard.ground_friction, slope = standard.slope, mixing = standard.mixing, sleeping = standard.sleeping)
 }
 
 pub struct Scenario {
@@ -55,6 +69,9 @@ pub fn settings_of(allocator: *mut mem::Allocator, config: Config) -> world_sett
     }
     if config.sub_steps > 0 {
         set settings.sub_steps = config.sub_steps
+    }
+    if config.sleeping == Sleeping.Off {
+        set settings.sleep = false
     }
     let g                = -settings.gravity.y
     set settings.gravity = vecmath::Vec3(0.0, -g * cos(config.slope), g * sin(config.slope))
@@ -260,6 +277,63 @@ pub fn mean_pitch(trace: Array[Sample], from_seconds: f32, to_seconds: f32) -> f
     return total / f32(count)
 }
 
+// ---- the wheels' spin against the road's ---------------------------------------------------------------------------------------
+
+// Which wheels a reading looks at.
+pub enum Wheels {
+    All,
+    Front,
+    Rear,
+}
+
+fn includes(wheels: Wheels, place: suspension::Place) -> bool {
+    return if wheels == {
+        Wheels.All   => true
+        Wheels.Front => suspension::is_front(place)
+        Wheels.Rear  => not suspension::is_front(place)
+    }
+}
+
+// A car moves faster than a metre a second while its wheels are read against its speed: the share of a stopped car's speed is
+// nothing to read.
+pub let ROLLING_ABOVE: f32 = 1.0
+
+// What the wheels' spin read against the road's speed, v / R, came to over the samples of a window in which the car rolls.
+// A reading that saw no sample says nothing, so it is held to the count of those it saw.
+pub struct SpinReading {
+    pub samples: int,   // the wheel readings it was made of
+    pub ahead:   f32,   // the most any wheel's spin ran ahead of v / R, as a share of it; nothing if none did
+    pub behind:  f32,   // the most any wheel's spin lagged v / R, as a share of it; nothing if none did
+    pub surface: f32,   // the most any wheel's surface moved, as a share of the road's speed
+}
+
+// The largest departure either way.
+pub fn spin_error(reading: SpinReading) -> f32 {
+    return max(reading.ahead, reading.behind)
+}
+
+// The wheels' spin against the road's over the samples from `from` to `until` seconds in which the car rolls.
+pub fn spin_reading(trace: Array[Sample], radius: f32, wheels: Wheels, from: f32, until: f32) -> SpinReading {
+    let mut samples      = 0
+    let mut ahead: f32   = 0.0
+    let mut behind: f32  = 0.0
+    let mut surface: f32 = 0.0
+    for sample in trace {
+        if (sample.time >= from) and (sample.time <= until) and (speed(sample) > ROLLING_ABOVE) {
+            for place in suspension::PLACES {
+                if includes(wheels, place) {
+                    let share   = sample.wheels[int(place)].spin_speed * radius / speed(sample)
+                    set samples = samples + 1
+                    set ahead   = max(ahead, share - 1.0)
+                    set behind  = max(behind, 1.0 - share)
+                    set surface = max(surface, abs(share))
+                }
+            }
+        }
+    }
+    return SpinReading(samples = samples, ahead = ahead, behind = behind, surface = surface)
+}
+
 pub fn last(trace: Array[Sample]) -> Sample {
     return trace[trace.len() - 1]
 }
@@ -329,6 +403,12 @@ pub fn near(report: *mut Report, label: Str, value: f32, expected: f32, toleranc
 pub fn check(report: *mut Report, label: Str, ok: bool) {
     println("${label} ${verdict(report, ok)}")
     count(mut report, ok)
+}
+
+// A spin reading made of at least `at_least` wheel readings: a bound on one that saw nothing would pass on nothing.
+pub fn covers(report: *mut Report, label: Str, reading: SpinReading, at_least: int) {
+    println("${label}: ${reading.samples} wheel readings, at least ${at_least} ${verdict(report, reading.samples >= at_least)}")
+    count(mut report, reading.samples >= at_least)
 }
 
 // Ends the scenario: it fails if any bound did.

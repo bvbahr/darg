@@ -8,7 +8,6 @@ import "content/car_spec"
 import "sim/car"
 import "sim/command"
 import "sim/scenario_fixture"
-import "sim/suspension"
 import "sim/theory_fixture"
 
 let FULL_THROTTLE = command::Command(throttle = 1.0, brake = 0.0, steer = 0.0, handbrake = 0.0)
@@ -27,8 +26,9 @@ let LATERAL_BOUND: f32 = 1.0
 let SQUAT_FROM: f32  = 3.0
 let SQUAT_BOUND: f32 = 0.25
 // A wheel's spin follows the road to 3 % at a quarter of the step, from the moment the car rolls at all.
-let SPIN_BOUND: f32    = 0.03
-let ROLLING_ABOVE: f32 = 1.0
+let SPIN_BOUND: f32 = 0.03
+// and over at least a thousand wheel readings, some four seconds of four wheels at that step: a run that never rolls reads none.
+let SPIN_READINGS = 1000
 // What grip gives: from 0.9, a friction short of its coefficient, to 1.02, the energy a rounding may make.
 let GRIP_LOW: f32  = 0.9
 let GRIP_HIGH: f32 = 1.02
@@ -82,10 +82,16 @@ pub #alloc fn accelerates(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
 pub #alloc fn spin_follows_the_road(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let slow = #alloc driven(&mut arena, vehicle, scenario_fixture::Config.standard(), RUN_SECONDS, Spin.Fast)
-    let fine = #alloc driven(&mut arena, vehicle, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), RUN_SECONDS, Spin.Fast)
-    scenario_fixture::record("W2 worst wheel spin ahead of the road at 60 Hz", spin_lead(&slow))
-    scenario_fixture::within(&mut report, "W2 worst wheel spin ahead of the road at 240 Hz", spin_lead(&fine), 0.0, SPIN_BOUND)
+    let slow           = #alloc driven(&mut arena, vehicle, scenario_fixture::Config.standard(), RUN_SECONDS, Spin.Fast)
+    let fine           = #alloc driven(&mut arena, vehicle, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), RUN_SECONDS, Spin.Fast)
+    let coarse_reading = spin_over(&slow)
+    let fine_reading   = spin_over(&fine)
+    scenario_fixture::record("W2 wheel spin ahead of the road at most, at 60 Hz",  coarse_reading.ahead)
+    scenario_fixture::record("W2 wheel spin behind the road at most, at 60 Hz",    coarse_reading.behind)
+    scenario_fixture::record("W2 wheel spin ahead of the road at most, at 240 Hz", fine_reading.ahead)
+    scenario_fixture::record("W2 wheel spin behind the road at most, at 240 Hz",   fine_reading.behind)
+    scenario_fixture::covers(&mut report, "W2 wheel readings of the run at 240 Hz", fine_reading, SPIN_READINGS)
+    scenario_fixture::within(&mut report, "W2 worst wheel spin error against the road at 240 Hz", scenario_fixture::spin_error(fine_reading), 0.0, SPIN_BOUND)
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&slow.scenario)
     scenario_fixture::destroy(&fine.scenario)
@@ -129,18 +135,9 @@ fn spin_clamp(spec: *car_spec::CarSpec, config: scenario_fixture::Config) -> f32
     return 0.25 * math32::PI * spec.tyre.radius * f32(config.step_hz)
 }
 
-// The most any wheel's spin differs from the road's, as a share of it, at any step of the run in which the car rolls.
-fn spin_lead(run: *scenario_fixture::Run) -> f32 {
-    let radius = run.scenario.car.spec.tyre.radius
-    let mut worst: f32 = 0.0
-    for sample in run.trace {
-        if scenario_fixture::speed(sample) > ROLLING_ABOVE {
-            for place in suspension::PLACES {
-                set worst = max(worst, abs((sample.wheels[int(place)].spin_speed * radius / scenario_fixture::speed(sample)) - 1.0))
-            }
-        }
-    }
-    return worst
+// The wheels' spin against the road's over the run, at every step in which the car rolls.
+fn spin_over(run: *scenario_fixture::Run) -> scenario_fixture::SpinReading {
+    return scenario_fixture::spin_reading(run.trace, run.scenario.car.spec.tyre.radius, scenario_fixture::Wheels.All, 0.0, scenario_fixture::last(run.trace).time)
 }
 
 #alloc fn driven(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config, seconds: f32, spin: Spin) -> scenario_fixture::Run {

@@ -27,6 +27,7 @@ import "sim/scenario_fixture"
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc goose_car_fixture::vehicle(&mut allocator)
     #alloc rest_fixture::settles_at_rest(vehicle, scenario_fixture::Mode.Record)
+    #alloc rest_fixture::sinks_with_sleep_off(vehicle)
     #alloc rest_fixture::load_matches_the_momentum(vehicle)
     #alloc rest_fixture::rings_down(vehicle, scenario_fixture::Mode.Record)
     #alloc rest_fixture::sleeps_and_wakes(vehicle, scenario_fixture::Mode.Record)
