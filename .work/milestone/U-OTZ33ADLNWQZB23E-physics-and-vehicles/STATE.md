@@ -31,7 +31,7 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 - S2 delivered: the classic 4x4 loads from pinned sources, matches skelly's golden (chassis 1580.6 kg, wheel 26.6 kg), is built as a Box3D body with that mass data and drawn in an orbit view; 585 tests pass on the real pack
-- S2 open question for the owner (criterion 5, not claimed met): the orbit view's showcase draws the release's 77 sites from 62 models (src/assets/vehicle_look.pmr, vehicle_look_test.pmr), while the physical assembly is 71 fittings plus the stowed spare as chassis kit and the showcase omits that spare; the owner decides whether a release showcase satisfies 'the assembled 4x4 is drawn'
+- S2 criterion 5, answered by the owner (accept-showcase, D-3LCEHTOYL2BQGPQV; S4 draws exactly what it simulates): the orbit view's showcase draws the release's 77 sites from 62 models (src/assets/vehicle_look.pmr, vehicle_look_test.pmr), while the physical assembly is 71 fittings plus the stowed spare as chassis kit and the showcase omits that spare; the owner accepted the release showcase for S2
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
