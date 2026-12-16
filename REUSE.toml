@@ -1,0 +1,6 @@
+version = 1
+
+[[annotations]]
+path = ["**"]
+SPDX-FileCopyrightText = "Björn Roberg"
+SPDX-License-Identifier = "EUPL-1.2"
