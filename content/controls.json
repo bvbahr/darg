@@ -4,11 +4,24 @@
     "back": ["S", "Down"],
     "left": ["A", "Left"],
     "right": ["D", "Right"],
+    "handbrake": ["Space"],
+    "reset": ["R"],
+    "restart": ["F5"],
+    "overlay": ["F1"],
+    "recentre": ["C"],
     "quit": ["Escape"]
   },
   "gamepad": {
     "steer": "leftx",
     "accelerate": "righttrigger",
-    "brake": "lefttrigger"
+    "brake": "lefttrigger",
+    "turn_x": "rightx",
+    "turn_y": "righty",
+    "handbrake": "a",
+    "reset": "y",
+    "restart": "start",
+    "recentre": "rightstick",
+    "zoom_in": "dpup",
+    "zoom_out": "dpdown"
   }
 }

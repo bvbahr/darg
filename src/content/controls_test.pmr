@@ -6,12 +6,25 @@ pub let VALID = """
     "back": ["S"],
     "left": ["A"],
     "right": ["D"],
+    "handbrake": ["Space"],
+    "reset": ["R"],
+    "restart": ["F5"],
+    "overlay": ["F1"],
+    "recentre": ["C"],
     "quit": []
   },
   "gamepad": {
     "steer": "leftx",
     "accelerate": "righttrigger",
-    "brake": "lefttrigger"
+    "brake": "lefttrigger",
+    "turn_x": "rightx",
+    "turn_y": "righty",
+    "handbrake": "a",
+    "reset": "y",
+    "restart": "start",
+    "recentre": "rightstick",
+    "zoom_in": "dpup",
+    "zoom_out": "dpdown"
   }
 }
 """
@@ -40,6 +53,13 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(controls.keys.forward[1] == "Up")
     assert(controls.keys.quit.len() == 0)
     assert(controls.gamepad.accelerate == "righttrigger")
+    assert(controls.keys.reset[0] == "R")
+    assert(controls.gamepad.recentre == "rightstick")
+}
+
+#alloc fn test_a_missing_button_names_the_button() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"handbrake\": \"a\",", "") == "controls: gamepad.handbrake is missing")
 }
 
 #alloc fn test_a_key_list_that_is_not_strings_is_refused() {
