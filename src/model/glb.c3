@@ -124,6 +124,7 @@ fn Model Model.copy(&self, Allocator allocator)
 
 fn Model? stage(content::Reader* reader, char[] bytes, String body_node)
 {
+	if (body_node.len == 0) return reader.refuse("the body node's name is empty, which names no node")~;
 	Chunks chunks = split(reader, bytes)!;
 	content::Node* root = reader.parse((String)bytes[chunks.json_at:chunks.json_len])!;
 	reader.require_object(root)!;
@@ -338,7 +339,8 @@ fn usz? Gltf.find_body(&self, content::Node* nodes, usz[] children, String root_
 	usz found = none;
 	foreach (child : children)
 	{
-		if (text_of(self.reader.optional(nodes.items[(sz)child], "name")) != body_name) continue;
+		content::Node* name = self.reader.optional(nodes.items[(sz)child], "name");
+		if (!name || name.kind != content::Kind.TEXT || name.text != body_name) continue;
 		if (found != none) return self.reader.refuse("%schildren: more than one is named %s", root_scope, body_name)~;
 		found = child;
 	}
@@ -466,17 +468,23 @@ fn Primitive? Gltf.primitive(&self, content::Node* node, String scope, Placement
 		triangles[i] = load_u32(self.bin, indices.start + i * COMPONENT_BYTES);
 		if (triangles[i] >= vertices.len) return self.reader.refuse("%sindices: index %d at %d is not below the vertex count %d", scope, triangles[i], i, vertices.len)~;
 	}
-	// The placement is applied before the geometry is judged: finite numbers can still be carried to infinity, or
-	// rounded together, by it, and what is handed over is what was judged.
+	// What the exporter wrote is judged as written, where the numbers are exact: unit normals shaded flat.
+	for (usz i = 0; i < triangles.len; i += 3)
+	{
+		self.flat(scope, i, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]])!;
+	}
+	// Then the placement, which can carry finite numbers to infinity or round corners together, and rounds a normal's
+	// agreement by an amount that depends on the scale: after it only what the draw needs is required, that every corner
+	// is finite, every triangle has area and every normal still faces the way the triangle is wound.
 	for (usz i = 0; i < vertices.len; i++)
 	{
 		vertices[i].position = turned(placement.rotation, vertices[i].position) + placement.translation;
 		vertices[i].normal = turned(placement.rotation, vertices[i].normal);
-		if (!is_finite3(vertices[i].position) || !is_finite3(vertices[i].normal)) return self.reader.refuse("%sattributes: vertex %d is not a finite position once placed", scope, i)~;
+		if (!is_finite3(vertices[i].position) || !is_finite3(vertices[i].normal)) return self.reader.refuse("%sattributes: vertex %d is not finite once placed", scope, i)~;
 	}
 	for (usz i = 0; i < triangles.len; i += 3)
 	{
-		self.flat(scope, i, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]])!;
+		self.placed(scope, i, vertices[triangles[i]], vertices[triangles[i + 1]], vertices[triangles[i + 2]])!;
 	}
 
 	Material material = DEFAULT_MATERIAL;
@@ -509,6 +517,22 @@ fn void? Gltf.flat(&self, String scope, usz index, Vertex a, Vertex b, Vertex c)
 		if (!(agreement >= FLAT_AGREEMENT))
 		{
 			return self.reader.refuse("%sthe normal of corner %d of the triangle at index %d leans off the triangle's: it is not shaded flat", scope, k, index)~;
+		}
+	}
+}
+
+// The triangle at `index` once placed still has a finite, positive area and is wound toward each corner's normal.
+fn void? Gltf.placed(&self, String scope, usz index, Vertex a, Vertex b, Vertex c)
+{
+	frame::Vec3 face = (b.position - a.position).cross(c.position - a.position);
+	float area = face.length();
+	if (!(area > 0.0f && math::is_finite(area))) return self.reader.refuse("%sthe triangle at index %d has no area once placed", scope, index)~;
+	Vertex[3] corners = { a, b, c };
+	foreach (k, corner : corners)
+	{
+		if (!(face.dot(corner.normal) > 0.0f))
+		{
+			return self.reader.refuse("%sthe triangle at index %d is wound against the normal of its corner %d once placed", scope, index, k)~;
 		}
 	}
 }

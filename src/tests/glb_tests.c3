@@ -281,6 +281,11 @@ fn void a_node_without_a_name_is_refused_or_passed_over_and_never_dereferenced()
 		assert(attempt(container(sibling, fixture_buffer()), BODY).read, "an unnamed sibling is passed over");
 		// An unnamed body is not the one the sidecar names.
 		refuses("an unnamed body", "\"name\": \"body\", \"mesh\": 0,", "\"mesh\": 0,", "none is named body");
+		refuses("a body whose name is not text", "\"name\": \"body\", \"mesh\": 0,", "\"name\": 5, \"mesh\": 0,", "none is named body");
+		// A name that is empty names no node, not even the one without a name.
+		String unnamed = fixtures::replaced(fixtures::triangle_text(), "\"name\": \"body\", \"mesh\": 0,", "\"mesh\": 0,");
+		refuses_bytes("an unnamed body and an empty requested name", container(unnamed, fixture_buffer()), "", "body node's name is empty");
+		refuses_bytes("a named body and an empty requested name", container(fixtures::triangle_text(), fixture_buffer()), "", "body node's name is empty");
 	};
 }
 
@@ -294,6 +299,27 @@ fn void no_mesh_but_the_bodys_is_read_or_left() @test
 		String loose = fixtures::replaced(fixtures::triangle_text(), PORT, string::tformat("%s, { \"mesh\": 0 }", PORT));
 		refuses_bytes("a mesh on a node nothing lists", container(loose, fixture_buffer()), BODY, "nodes[3].mesh");
 		refuses("a second mesh", "\"meshes\": [{ \"name\": \"body\",", "\"meshes\": [{ \"name\": \"spare\", \"primitives\": [] }, { \"name\": \"body\",", "meshes must hold exactly one mesh");
+	};
+}
+
+// A small, steep triangle shaded flat and put 1024 up: the placement rounds away its height above its plane, so a
+// corner's normal no longer agrees with the triangle's to the exporter's tolerance. It is still a triangle with an area,
+// wound toward its normals, and is read: the flat shading is judged as written and not after the rounding.
+fn void a_placement_that_only_rounds_a_flat_triangle_still_reads() @test
+{
+	@pool()
+	{
+		float[9] corners = { 0, 0, 0, 1.0f / 2048.0f, 0, 1.0f / 32768.0f, 0, 1.0f / 2048.0f, 0 };
+		// The face normal is (-1/16, 0, 1) over its length.
+		float[9] normals = { -0.0623783f, 0, 0.998053f, -0.0623783f, 0, 0.998053f, -0.0623783f, 0, 0.998053f };
+		String json = fixtures::replaced(fixtures::replaced(fixtures::triangle_text(), "[0.5, 0, 0]", "[0, 0, 1024]"), "[0, -0.7071067811865475, 0, 0.7071067811865476]", "[0, 0, 0, 1]");
+		glb::Model model = read_model(container(json, buffer(WOUND, corners, normals)), BODY);
+		assert(model.primitives[0].vertices[1].position[2] == 1024.0f, "the placement rounded the corner's height away");
+		// A normal that leans off the triangle's is refused as written, whatever the placement does to it.
+		float[9] leaning = normals;
+		leaning[6] = 0.6f;
+		leaning[8] = 0.8f;
+		refuses_bytes("a leaning normal under the same placement", container(json, buffer(WOUND, corners, leaning)), BODY, "leans off");
 	};
 }
 
