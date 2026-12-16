@@ -82,3 +82,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 drive: #65 (W PR 3) merged, worktree and branch removed; W PR 4 opened as #66 (reviewed, CI running); W PR 5 (W3 brakes) started stacked on it
 - 2026-12-16 drive: #66 (W PR 4, W2) merged; S2 finalize fixing six record findings from review; W PR 5 (W3) and W PR 6 (W5) coding; dev-proc-repo skelly mappings follow the checkouts' move to ~/devel
 - 2026-12-16 drive: S3 PR 4 re-review 1: findings 4, 5 and 9 fixed; six remain (hull distinctness, stand-in support, spawn volume against overhead, seam traversal, drop coverage, covered probes); queued for the next free slot
+- 2026-12-16 drive: S2 (4x4 assembly import) closed and merged, its 13 records reviewed; W PR 5 (W3 brakes) pushed as c3-w-pr5 with two gates under Goose's (rear right rolls 0.732 at 60 Hz, speed after the stop -2.07e-5), in astra review for their cause; S3 PR 4 fixing six re-review findings; W PR 6 (W5) coding
