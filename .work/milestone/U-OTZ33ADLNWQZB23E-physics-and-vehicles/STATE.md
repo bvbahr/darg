@@ -44,3 +44,4 @@ No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
 - 2026-12-16 carry-over review: PLAN keeps S3's props extension and seam fallback, has W's predictions recomputed, restores the separate go/no-go at close, takes retired units from dp dig only; the spike's result recorded
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 owner started the drive toward milestone 1 completion (/loop /dev-drive parallelism=3); adapted plan taken as approved
+- 2026-12-16 drive: wave A designs reviewed by astra and revised (branch pomar-wave-a-designs); owner calls on sheet <shelf>/drive-calls/pomar-m1-wave-a.ask.json
