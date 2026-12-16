@@ -40,7 +40,8 @@ pub struct Capsule   { pub center1: vecmath::Vec3, pub center2: vecmath::Vec3, p
 pub struct ContactId { pub index1: i32, pub world0: u16, pub padding: i16, pub generation: u32 }
 
 // What one contact point did in a step. `total_normal_impulse` is what the sub-steps pushed along the normal in all:
-// above zero, the shapes interacted, which a point that is only speculative (near, not touching) never does.
+// above zero, the point had an interaction in the step; a speculative point (near, not touching) can deliver impulses
+// too, so it does not prove the shapes touched.
 pub struct ManifoldPoint {
     pub anchor_a:             vecmath::Vec3,
     pub anchor_b:             vecmath::Vec3,
@@ -302,8 +303,9 @@ pub struct BoxHull {
 #link("b3Body_GetContactData") pub extern fn body_get_contact_data(body: BodyId, data: *mut ContactData, capacity: i32) -> i32
 
 // What the sub-steps of the last step pushed along the normals of every manifold point of a contact, in newton seconds:
-// above zero when the shapes bore on each other, zero for a contact that was only near. Each push is counted twice (the
-// solve and the relax pass), so a force over the step is half of this over its length.
+// above zero when some point took an impulse in the step (a speculative point can too, so it is not proof the shapes
+// touched), zero for a contact that was only near. Box3D's own force estimate is half of this over the step's length
+// (physics_world.c): the solve and relax passes each add to the total, and need not add the same.
 pub #unsafe fn total_normal_impulse(data: ContactData) -> f32 {
     let manifolds = data.manifolds orelse return 0.0
     let mut total: f32 = 0.0

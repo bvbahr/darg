@@ -229,8 +229,8 @@ fn unsupported_sizes() -> [7]f32 {
     ))
     let found = #unsafe body_get_contact_data(resting, &mut contacts[0], 4)
     assert(found == 1, "the resting box has ${found} touching contacts")
-    // Box3D adds each sub-step's push twice (the solve and the relax passes: it halves the total for a force, physics_world.c),
-    // so half the total is the box's weight over the step: its mass (a cubic metre of the default density) times 10 m/s2
+    // Box3D's force estimate is half the total (physics_world.c: the solve and relax passes each add to it), which for a box
+    // at rest is its weight over the step: its mass (a cubic metre of the default density) times 10 m/s2
     // times 1/60 s.
     let impulse      = 0.5 * (#unsafe total_normal_impulse(contacts[0]))
     let resting_mass = #unsafe body_get_mass_data(resting)
