@@ -10,7 +10,12 @@
   "targets": {
     "darg": {
       "type": "executable",
-      "sources": [ "src/app/**" ],
+      "sources": [ "src/app/**", "src/gl/**" ],
+      "dependencies": [ "sdl3", "opengl" ]
+    },
+    "render-check": {
+      "type": "executable",
+      "sources": [ "src/render_check/**", "src/gl/**" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
     "tests": {

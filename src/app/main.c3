@@ -8,7 +8,8 @@ module darg::app::main;
 
 import darg::app::devices;
 import darg::app::files;
-import darg::app::render;
+import darg::gl::context;
+import darg::gl::renderer;
 import darg::input::bindings;
 import darg::loop::stepper;
 import darg::sim::command;
@@ -16,9 +17,12 @@ import darg::sim::content;
 import darg::sim::pose;
 import darg::sim::sim;
 import darg::sim::tuning;
+import darg::sim::frame;
 import darg::view::camera;
+import darg::view::colour;
 import darg::view::look;
-import opengl;
+import darg::view::scene;
+import darg::view::transform;
 import sdl3;
 import std::io;
 
@@ -26,6 +30,8 @@ const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
+// The ground is a slab whose top face is the plane y = 0; its thickness is never seen, only that it is not zero.
+const float GROUND_THICKNESS = 0.1f;
 const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp] [--demo]";
 
 struct Options
@@ -127,36 +133,16 @@ fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
 
 fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 {
-	if (!sdl3::init({ .video = true, .gamepad = true }))
+	context::Context context;
+	defer context.close();
+	if (catch err = context.open("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .gamepad = true }))
 	{
-		io::eprintfn("SDL_Init failed: %s", (ZString)sdl3::getError());
+		io::eprintfn("the window could not start: %s", err);
 		return 1;
 	}
-	defer sdl3::quit();
+	SdlWindow* window = context.window;
 
-	if (!request_context_attributes())
-	{
-		io::eprintfn("SDL_GL_SetAttribute failed: %s", (ZString)sdl3::getError());
-		return 1;
-	}
-	SdlWindow* window = sdl3::createWindow("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .opengl = true, .resizable = true });
-	if (!window)
-	{
-		io::eprintfn("createWindow failed: %s", (ZString)sdl3::getError());
-		return 1;
-	}
-	defer sdl3::destroyWindow(window);
-	SdlGLContext context = sdlgl::createContext(window);
-	if (!context)
-	{
-		io::eprintfn("createContext failed: %s", (ZString)sdl3::getError());
-		return 1;
-	}
-	defer sdlgl::destroyContext(context);
-	// Without vertical sync the loop still runs, only unpaced and tearing: said, not fatal.
-	if (!sdlgl::setSwapInterval(1)) io::eprintfn("no vertical sync: %s", (ZString)sdl3::getError());
-
-	render::Renderer renderer;
+	renderer::Renderer renderer;
 	if (catch err = renderer.init())
 	{
 		io::eprintfn("the renderer could not start: %s", err);
@@ -217,12 +203,13 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 
 		pose::Transform shown = sim.body.between(stepper.alpha());
 		camera.follow(shown, (float)frame_seconds);
-		renderer.draw(&camera, look, shown, tuning.stand_in.half_extent, width, height);
+		scene::Draw[2] draws = scene_draws(&renderer, look, shown, tuning.stand_in.half_extent);
+		renderer.draw(&camera, look, &draws, width, height);
 		frame++;
 		bool last_frame = options.frames > 0 && frame >= options.frames;
 		if (last_frame && options.capture)
 		{
-			if (!renderer.save_bmp(options.screenshot, width, height))
+			if (!renderer::save_bmp(options.screenshot, width, height))
 			{
 				io::eprintfn("saving %s failed: %s", options.screenshot, (ZString)sdl3::getError());
 				return 1;
@@ -245,14 +232,24 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 	return 0;
 }
 
-// The GL 3.3 core context with a 24-bit depth buffer and double buffering, which the renderer draws with.
-fn bool request_context_attributes()
+// The gridded ground slab and the stand-in body, `body_half_extent` from its centre to each face (the extent the
+// simulation collides with), both placements of the renderer's unit cube. The look's colours are linear light already.
+fn scene::Draw[2] scene_draws(renderer::Renderer* renderer, look::Look* look, pose::Transform body, float body_half_extent)
 {
-	// c3fmt off
-	return sdlgl::setAttribute(SdlGLAttr.CONTEXT_MAJOR_VERSION, 3)
-		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_MINOR_VERSION, 3)
-		&& sdlgl::setAttribute(SdlGLAttr.CONTEXT_PROFILE_MASK, (int)sdlgl::CONTEXT_PROFILE_CORE)
-		&& sdlgl::setAttribute(SdlGLAttr.DEPTH_SIZE, 24)
-		&& sdlgl::setAttribute(SdlGLAttr.DOUBLEBUFFER, 1);
-	// c3fmt on
+	pose::Transform ground = pose::IDENTITY;
+	ground.position.y = -GROUND_THICKNESS * 0.5f;
+	float side = 2.0f * body_half_extent;
+	return {
+		{
+			.mesh = renderer.cube,
+			.placement = transform::plain(ground, { look.ground.size, GROUND_THICKNESS, look.ground.size }),
+			.colour = colour::opaque(look.ground.color),
+			.gridded = true,
+		},
+		{
+			.mesh = renderer.cube,
+			.placement = transform::plain(body, { side, side, side }),
+			.colour = colour::opaque(look.stand_in.color),
+		},
+	};
 }

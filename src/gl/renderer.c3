@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// Draws the scene the render contract describes (src/view): meshes uploaded once and drawn per placement, each with its
+// own linear colour, mirrored placements that face their normals, and see-through draws after the opaque ones, farthest
+// first. Light and blending are linear; the window's sRGB framebuffer encodes once on write (D-YWWE2DED6BWR7HIY). Nothing
+// here reaches the simulation.
+module darg::gl::renderer;
+
+import darg::sim::frame;
+import darg::view::camera;
+import darg::view::colour;
+import darg::view::look;
+import darg::view::mesh;
+import darg::view::scene;
+import darg::view::transform;
+import opengl::gl;
+import sdl3;
+import std::collections::list;
+import std::io;
+import std::math;
+
+const int BYTES_PER_FLOAT = 4;
+const int BYTES_PER_INDEX = 4;
+
+const VERTEX_SHADER = `#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+uniform mat4 uModel;
+uniform mat3 uNormalMatrix;
+uniform mat4 uViewProj;
+out vec3 vNormal;
+out vec3 vWorld;
+void main()
+{
+	vec4 world = uModel * vec4(aPos, 1.0);
+	vWorld = world.xyz;
+	vNormal = uNormalMatrix * aNormal;
+	gl_Position = uViewProj * world;
+}
+`;
+
+// Every colour arrives in linear light, decoded once on the CPU (view/colour.c3), and the shader writes linear light: the
+// framebuffer encodes it once, so nothing here converts.
+const FRAGMENT_SHADER = `#version 330 core
+in vec3 vNormal;
+in vec3 vWorld;
+uniform vec4 uColor;
+uniform vec3 uEye;
+uniform vec3 uToward;
+uniform vec3 uSky;
+uniform vec2 uSpecular;
+uniform vec2 uAmbient;
+uniform vec3 uGridColor;
+uniform vec2 uGrid;
+uniform int uGridded;
+out vec4 fragColor;
+
+// The area under lines of width w centred on every multiple of s, from -s/2 to x.
+float lineArea(float x, float s, float w)
+{
+	float t = x + 0.5 * s;
+	return floor(t / s) * w + clamp(mod(t, s) - 0.5 * s, -0.5 * w, 0.5 * w) + 0.5 * w;
+}
+
+// The share of the pixel's footprint, f wide around p, that the lines cover: the box filter of the line train, exact
+// at any footprint, and the mean w/s once the footprint spans many lines.
+float lineCover(float p, float f, float s, float w)
+{
+	f = max(f, 1e-4);
+	return (lineArea(p + 0.5 * f, s, w) - lineArea(p - 0.5 * f, s, w)) / f;
+}
+
+void main()
+{
+	vec3 n = normalize(vNormal);
+	vec3 base = uColor.rgb;
+	if (uGridded != 0)
+	{
+		vec2 footprint = abs(dFdx(vWorld.xz)) + abs(dFdy(vWorld.xz));
+		// A face that lies along an axis has no lines of that axis's train on it.
+		float cx = abs(n.x) > 0.99 ? 0.0 : lineCover(vWorld.x, footprint.x, uGrid.x, uGrid.y);
+		float cz = abs(n.z) > 0.99 ? 0.0 : lineCover(vWorld.z, footprint.y, uGrid.x, uGrid.y);
+		base = mix(base, uGridColor, 1.0 - (1.0 - cx) * (1.0 - cz));
+	}
+	vec3 ambient = mix(vec3(1.0), uSky, uAmbient.y) * uAmbient.x;
+	vec3 l = normalize(uToward);
+	float diffuse = max(dot(n, l), 0.0);
+	vec3 h = normalize(l + normalize(uEye - vWorld));
+	float specular = pow(max(dot(n, h), 0.0), uSpecular.x) * uSpecular.y;
+	vec3 lit = base * (ambient + (vec3(1.0) - ambient) * diffuse) + vec3(specular);
+	fragColor = vec4(lit, uColor.a);
+}
+`;
+
+// One mesh as the GPU holds it.
+struct GpuMesh
+{
+	uint vao;
+	uint vbo;
+	uint ebo;
+	int index_count;
+}
+
+struct Renderer
+{
+	uint program;
+	int u_model;
+	int u_normal_matrix;
+	int u_view_projection;
+	int u_color;
+	int u_eye;
+	int u_toward;
+	int u_sky;
+	int u_ambient;
+	int u_specular;
+	int u_grid_color;
+	int u_grid;
+	int u_gridded;
+	List{GpuMesh} meshes;
+	List{mesh::Bounds} bounds;
+	// The unit cube, uploaded at init: the course's slabs and a stand-in body are placements of it.
+	usz cube;
+}
+
+faultdef SHADER_REFUSED, PROGRAM_REFUSED;
+
+// Builds what the scene draws with. GL must be loaded (`Context.open`).
+fn void? Renderer.init(&self)
+{
+	uint vertex = compile(gl::GL_VERTEX_SHADER, VERTEX_SHADER)!;
+	uint fragment = compile(gl::GL_FRAGMENT_SHADER, FRAGMENT_SHADER)!;
+	self.program = gl::createProgram();
+	gl::attachShader(self.program, vertex);
+	gl::attachShader(self.program, fragment);
+	gl::linkProgram(self.program);
+	int linked;
+	gl::getProgramiv(self.program, gl::GL_LINK_STATUS, &linked);
+	if (!linked) return PROGRAM_REFUSED~;
+
+	self.u_model = gl::getUniformLocation(self.program, "uModel");
+	self.u_normal_matrix = gl::getUniformLocation(self.program, "uNormalMatrix");
+	self.u_view_projection = gl::getUniformLocation(self.program, "uViewProj");
+	self.u_color = gl::getUniformLocation(self.program, "uColor");
+	self.u_eye = gl::getUniformLocation(self.program, "uEye");
+	self.u_toward = gl::getUniformLocation(self.program, "uToward");
+	self.u_sky = gl::getUniformLocation(self.program, "uSky");
+	self.u_ambient = gl::getUniformLocation(self.program, "uAmbient");
+	self.u_specular = gl::getUniformLocation(self.program, "uSpecular");
+	self.u_grid_color = gl::getUniformLocation(self.program, "uGridColor");
+	self.u_grid = gl::getUniformLocation(self.program, "uGrid");
+	self.u_gridded = gl::getUniformLocation(self.program, "uGridded");
+	// The window's framebuffer is sRGB (`Context.open` verified it): it encodes what is written and blends in linear light.
+	gl::enable(gl::GL_FRAMEBUFFER_SRGB);
+	gl::enable(gl::GL_DEPTH_TEST);
+	gl::enable(gl::GL_CULL_FACE);
+	gl::blendFunc(gl::GL_SRC_ALPHA, gl::GL_ONE_MINUS_SRC_ALPHA);
+	mesh::Mesh cube = mesh::unit_cube();
+	self.cube = self.upload(&cube);
+}
+
+fn uint? compile(uint kind, String source)
+{
+	uint shader = gl::createShader(kind);
+	char* text = source.ptr;
+	int length = (int)source.len;
+	gl::shaderSource(shader, 1, &text, &length);
+	gl::compileShader(shader);
+	int compiled;
+	gl::getShaderiv(shader, gl::GL_COMPILE_STATUS, &compiled);
+	if (!compiled)
+	{
+		char[1024] log;
+		gl::getShaderInfoLog(shader, 1024, null, &log);
+		io::eprintfn("shader refused: %s", (ZString)&log);
+		return SHADER_REFUSED~;
+	}
+	return shader;
+}
+
+// Uploads `mesh` once and returns its index, which a `scene::Draw` names.
+fn usz Renderer.upload(&self, mesh::Mesh* mesh)
+{
+	GpuMesh gpu = { .index_count = (int)mesh.indices.len };
+	uint[1] vao, vbo, ebo;
+	gl::genVertexArrays(1, &vao);
+	gl::genBuffers(1, &vbo);
+	gl::genBuffers(1, &ebo);
+	gpu.vao = vao[0];
+	gpu.vbo = vbo[0];
+	gpu.ebo = ebo[0];
+	gl::bindVertexArray(gpu.vao);
+	gl::bindBuffer(gl::GL_ARRAY_BUFFER, gpu.vbo);
+	gl::bufferData(gl::GL_ARRAY_BUFFER, (sz)(mesh.vertices.len * BYTES_PER_FLOAT), mesh.vertices.ptr, gl::GL_STATIC_DRAW);
+	gl::bindBuffer(gl::GL_ELEMENT_ARRAY_BUFFER, gpu.ebo);
+	gl::bufferData(gl::GL_ELEMENT_ARRAY_BUFFER, (sz)(mesh.indices.len * BYTES_PER_INDEX), mesh.indices.ptr, gl::GL_STATIC_DRAW);
+	int stride = (int)(mesh::FLOATS_PER_VERTEX * BYTES_PER_FLOAT);
+	gl::vertexAttribPointer(0, 3, gl::GL_FLOAT, 0, stride, (void*)0);
+	gl::enableVertexAttribArray(0);
+	gl::vertexAttribPointer(1, 3, gl::GL_FLOAT, 0, stride, (void*)(uptr)(3 * BYTES_PER_FLOAT));
+	gl::enableVertexAttribArray(1);
+	self.meshes.push(gpu);
+	self.bounds.push(mesh.bounds);
+	return (usz)(self.meshes.len() - 1);
+}
+
+// Draws `draws` as `camera` sees them, lit by `look`'s light, into a surface `width` by `height` pixels. The clear colour
+// is the look's sky, which is linear light like every colour, so the frame's encode returns it as authored.
+fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Draw[] draws, int width, int height)
+{
+	gl::viewport(0, 0, width, height);
+	frame::Vec3 sky = look.light.sky;
+	gl::depthMask(gl::GL_TRUE);
+	gl::clearColor(sky.x, sky.y, sky.z, 1.0f);
+	gl::clear(gl::GL_COLOR_BUFFER_BIT | gl::GL_DEPTH_BUFFER_BIT);
+	gl::useProgram(self.program);
+
+	Matrix4f view_projection = camera.view_projection((float)width / (float)height);
+	gl::uniformMatrix4fv(self.u_view_projection, 1, 0, &view_projection.m);
+	gl::uniform3f(self.u_eye, camera.eye.x, camera.eye.y, camera.eye.z);
+	frame::Vec3 toward = look.light.toward;
+	gl::uniform3f(self.u_toward, toward.x, toward.y, toward.z);
+	// The ambient light leans from white towards the sky's colour by the look's tint.
+	gl::uniform3f(self.u_sky, sky.x, sky.y, sky.z);
+	gl::uniform2f(self.u_ambient, look.light.ambient, look.light.sky_tint);
+	gl::uniform2f(self.u_specular, look.light.specular_power, look.light.specular_strength);
+	frame::Vec3 grid = look.grid.color;
+	gl::uniform3f(self.u_grid_color, grid.x, grid.y, grid.z);
+	gl::uniform2f(self.u_grid, look.grid.spacing, look.grid.line_width);
+
+	@pool()
+	{
+		usz[] order = scene::order(draws, self.bounds.array_view(), camera.eye);
+		bool blending;
+		foreach (index : order)
+		{
+			scene::Draw* draw = &draws[index];
+			// The see-through draws are all after the opaque ones: from the first, blend and stop writing depth.
+			if (draw.blend && !blending)
+			{
+				gl::enable(gl::GL_BLEND);
+				gl::depthMask(gl::GL_FALSE);
+				blending = true;
+			}
+			self.place(draw);
+			GpuMesh* mesh = &self.meshes[(sz)draw.mesh];
+			gl::bindVertexArray(mesh.vao);
+			gl::drawElements(gl::GL_TRIANGLES, mesh.index_count, gl::GL_UNSIGNED_INT, null);
+		}
+	};
+	gl::disable(gl::GL_BLEND);
+	gl::depthMask(gl::GL_TRUE);
+}
+
+// Sets what one draw differs by: its matrices, which side of a triangle is its front, and its colour (whose alpha counts
+// only for a see-through draw).
+fn void Renderer.place(&self, scene::Draw* draw)
+{
+	Matrix4f model = transform::model(draw.placement);
+	Matrix3f normal = transform::normal_matrix(model);
+	gl::uniformMatrix4fv(self.u_model, 1, 0, &model.m);
+	gl::uniformMatrix3fv(self.u_normal_matrix, 1, 0, &normal.m);
+	// A reflected placement winds its triangles the other way round on screen, so the front is the clockwise side.
+	gl::frontFace(transform::flips_winding(model) ? gl::GL_CW : gl::GL_CCW);
+	colour::Colour c = draw.colour;
+	gl::uniform4f(self.u_color, c.r, c.g, c.b, draw.blend ? c.a : 1.0f);
+	gl::uniform1i(self.u_gridded, draw.gridded ? 1 : 0);
+}
+
+const int BYTES_PER_PIXEL = 4;
+
+// What was drawn, as RGBA bytes with the top row first, in the temporary allocator. The read is made with the framebuffer's
+// encode off, since whether a read converts is a driver's reading of the specification: the bytes are the screen's values
+// as the encode wrote them.
+fn char[] read_frame(int width, int height)
+{
+	sz row = (sz)width * BYTES_PER_PIXEL;
+	char[] pixels = mem::talloc_array(char, row * height);
+	char[] flipped = mem::talloc_array(char, row * height);
+	gl::disable(gl::GL_FRAMEBUFFER_SRGB);
+	gl::readPixels(0, 0, width, height, gl::GL_RGBA, gl::GL_UNSIGNED_BYTE, pixels.ptr);
+	gl::enable(gl::GL_FRAMEBUFFER_SRGB);
+	// GL rows start at the bottom.
+	sz rows = height;
+	for (sz y = 0; y < rows; y++) mem::copy(&flipped[y * row], &pixels[(rows - 1 - y) * row], row);
+	return flipped;
+}
+
+// Saves what was drawn as a BMP, which SDL 3.2 can write (it has no PNG writer; L-TT4KOVHUOS4ALAVL).
+fn bool save_bmp(String path, int width, int height)
+{
+	@pool()
+	{
+		char[] pixels = read_frame(width, height);
+		SdlSurface* surface = sdl3::createSurfaceFrom(width, height, SdlPixelFormat.RGBA32, pixels.ptr, width * BYTES_PER_PIXEL);
+		if (!surface) return false;
+		bool saved = sdl3::saveBMP(surface, path.zstr_tcopy());
+		sdl3::destroySurface(surface);
+		return saved;
+	};
+}
