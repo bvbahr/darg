@@ -1,0 +1,43 @@
+---
+phase: initialize
+parent: U-FICPOEGLQKZ4SZ6R
+owner:
+  - BR
+  - claude
+created: 2026-12-16
+success_criteria:
+  - 'The owner drives skelly-assets'' classic 4x4 on the proving ground with keyboard and with gamepad, and signs off its feel as weighty and forgiving: it leans, grips and slides progressively and stays forgiving to drive'
+  - That drive covers road speeds (accelerating, braking, cornering), rough ground (slopes, bumps, kerbs), jumps, landings, rollovers and recovery, surfaces of different grip, and contact with moving props and other vehicles, with believable physics and inertia
+---
+
+# milestone/physics-and-vehicles
+
+## Purpose
+Prove that a vehicle feels right in pomar plus Box3D: skelly-assets' classic 4x4, with its exported physical properties, driven on a hand-built proving ground, with the same acceptance as the Goose line's milestone 1 (retired here as U-CYOKJ7DQOPD7RTFN; it continues on main), so the two languages are judged on the same game.
+
+## Scope
+In: the slices and the renderer spike in PLAN.md.
+Out: milestone 2's backlog items (other ground, measurable criteria, thin obstacles, a character), more vehicles, other platforms, a browser build.
+
+## Context & constraints
+Binding on this line: kickoff D-DZYKDUKDU4SMWJHG (pomar v0.1.0 pin, Linux only, PRs into pomar with a pomar CI job of its own, herder roles, JSON tuning); parity D-ZGDPJIVDXUXGOJBF (the Goose milestone's acceptance, the evaluation on five dimensions); physics D-75UCGDI4NJ6HMGKU (Box3D at the Goose line's revision through pomar's extern, thin C adapter allowed, proved first by a small test); renderer D-L2CXEDKE2I65SMW6 (SDL3 and OpenGL after a spike, task U-N7KCLZ2K4L2NWWTC).
+Kept from the Goose line, language-free: pillars D-VYHUNOROGJHUMLAJ, vehicles D-VI6GHHVTED4CSCEW, wheel joints D-RVOUF5ERZNJVVNK6, proving ground D-DD5YX23AM4W3IDTS, fixed step D-F3G7J4PTL2L7V7IN, licence D-JO7PNQYUUANSDMVD.
+No cornerstones before this milestone closes (B-5CH27PXD6MLYRGBK).
+
+## Next
+<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
+     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+
+## Evidence
+<!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+## Harvest
+<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
+     - [ ] decision: …   → record decision
+     - [ ] learning: …   → record learning
+     - [ ] backlog: …    → record backlog
+     - [ ] process: …    → retrospective (change the process, or drop it)
+-->
+
+## Log
+- 2026-12-16 initialized
