@@ -5,8 +5,51 @@ path = ["**"]
 SPDX-FileCopyrightText = "Björn Roberg"
 SPDX-License-Identifier = "EUPL-1.2"
 
-# Box3D, the pinned submodule physics/box3d; the licence is the one in its LICENSE.
+# Box3D, the pinned submodule physics/box3d. The base is the licence in its LICENSE; the exceptions below are the
+# files that carry another one, each read from the notice in the file or beside it. Files with their own SPDX tags
+# keep them. `reuse --include-submodules lint` is the check: plain `reuse lint` does not read the submodule.
 [[annotations]]
 path = ["physics/box3d/**"]
 SPDX-FileCopyrightText = "2026 Erin Catto"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/extern/sokol/**"]
+SPDX-FileCopyrightText = "Andre Weissflog"
+SPDX-License-Identifier = "Zlib"
+
+[[annotations]]
+path = ["physics/box3d/src/rapidhash.h"]
+SPDX-FileCopyrightText = "2025 Nicolas De Carli"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/src/verstable.h"]
+SPDX-FileCopyrightText = "2023-2025 Jackson L. Allan"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/src/qsort.h", "physics/box3d/samples/gfx/qsort.h"]
+SPDX-FileCopyrightText = "2013, 2017 Alexey Tourbin"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/samples/jsmn.h"]
+SPDX-FileCopyrightText = "2010 Serge Zaitsev"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/samples/tiny_obj_loader.h"]
+SPDX-FileCopyrightText = "2012-Present Syoyo Fujita and many contributors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["physics/box3d/samples/stb_truetype.h"]
+SPDX-FileCopyrightText = "2017 Sean Barrett"
+SPDX-License-Identifier = "MIT OR Unlicense"
+
+# No notice in the file; mapbox/earcut.hpp, which it is, is ISC.
+[[annotations]]
+path = ["physics/box3d/samples/earcut.h"]
+SPDX-FileCopyrightText = "Mapbox"
+SPDX-License-Identifier = "ISC"
