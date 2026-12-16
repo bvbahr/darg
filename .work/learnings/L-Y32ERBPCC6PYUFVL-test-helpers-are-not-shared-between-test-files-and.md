@@ -5,12 +5,19 @@ read_if:
 refs:
   - src/assets/game_fixture.pmr#Game
   - src/drive/pilot.pmr#frame
+  - src/main_test.pmr
+  - src/sim/rig.pmr#DERIVE_BYTES
 ---
 
 # L-Y32ERBPCC6PYUFVL Test helpers are not shared between test files, and a frame's logic is testable once it leaves the program's loop
 
 ## Observation
-Five dimensions. Toolchain and development friction: a test file's helpers are not visible to another, and the one time they seemed to be the coupling was accidental, so a helper two test files need lives in a pub fixture module (assets/game_fixture). Frame logic taken out of main into src/drive/pilot is testable with no devices or clock, which is where the review's placement and press bugs were found. Correctness: an interpolation test passed with the chassis unblended because the car barely moved between steps, so assert each body moved first; a view's test must assert which view it got, not only what it selected. FFI: no change. Performance: the rig derives in 21 KB, held by a 32 KB arena. Separating pomar from Box3D: no change; the rig clones what it keeps so the load arena can be freed.
+Five dimensions.
+- Toolchain and development friction: a test file's helpers are not visible to another test file, and the one time they seemed to be was accidental coupling; a helper two test files share is a fixture of its own. Frame logic that leaves the program's loop is testable without devices or a clock, and that is where the review's placement and press bugs surfaced.
+- Correctness: a test can pass for the wrong reason when its precondition does not hold (a car that barely moved hides a missing blend; a view substituted for another hides that view's checks), so a test asserts its precondition before what it measures.
+- FFI: no change.
+- Performance: the rig's derivation stays well inside its arena.
+- Separating pomar from Box3D: no change; owning what the rig keeps is what lets the load arena go.
 
 ## Why it matters
 Each of these cost a review round or a wrong pass; the first two shape where the next test goes.
