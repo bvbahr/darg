@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // A reader for the binary glTF that skelly-assets exports, and for nothing more: one buffer in the BIN
-// chunk, meshes on the root's children, triangles of float positions and normals with 32-bit indices,
-// and materials of a base colour. Anything outside that subset is refused with a message naming it, so a
+// chunk, meshes on the root's children, flat-shaded triangles of float positions and normals with
+// 32-bit indices, and materials of a base colour. Anything outside that subset is refused with a message naming it, so a
 // release that starts to use a feature is seen at load rather than drawn wrong.
 //
 // A model is read into its own frame, each mesh node's translation and rotation applied: the exporter
@@ -25,8 +25,8 @@ struct Corner { pos: float3, normal: float3 }
 // A surface's base colour, linear RGB with its opacity in w, and whether it is drawn see-through.
 struct Material { color: float4, blend: bool }
 
-// The corners `first` to `first + count` of a mesh library, three to a triangle, each wound
-// counterclockwise seen from the side its normal points to.
+// The corners `first` to `first + count` of a mesh library, three to a triangle and at least one
+// triangle, each wound counterclockwise seen from the side its corners' shared normal points to.
 struct Primitive { first: i64, count: i64, material: Material }
 
 // The primitives `first` to `first + count` of a mesh library.
@@ -52,6 +52,10 @@ let INDEX_BYTES = 4;
 
 // The most a rotation's length may stray from 1 and still be read as a rotation rather than a scale.
 let UNIT_TOLERANCE: f32 = 0.001;
+
+// The least cosine between a corner's normal and its triangle's: the exporter writes the face normal
+// itself, so this only leaves room for f32 rounding of the smallest triangles' cross products.
+let FLAT_AGREEMENT: f32 = 0.999;
 
 // What glTF draws a primitive that names no material with.
 let DEFAULT_MATERIAL = Material { color: float4 { 1.0, 1.0, 1.0, 1.0 }, blend: false };
@@ -173,14 +177,13 @@ fn scene(meshes: Meshes&, f: File) {
     let root_scope = str("nodes[", root_index, "].");
     let root .= element(nodes, "nodes", root_index);
     content::only_keys(root, root_scope, ["name", "children", "extras"]);
-    guard json::member(root, "children") else { exception::throw(str(root_scope, "children is missing")); }
-    json::each(content::member(root, root_scope, "children")) { child =>
+    json::each(items(root, root_scope, "children")) { child =>
         let child_index = index(child, str(root_scope, "children"));
         let child_scope = str("nodes[", child_index, "].");
         let node .= element(nodes, "nodes", child_index);
         content::only_keys(node, child_scope, ["name", "children", "mesh", "translation", "rotation", "extras"]);
         if json::member(node, "children") {
-            json::each(content::member(node, child_scope, "children")) { grandchild =>
+            json::each(items(node, child_scope, "children")) { grandchild =>
                 let g = index(grandchild, str(child_scope, "children"));
                 let below .= element(nodes, "nodes", g);
                 guard !json::member(below, "mesh") && !json::member(below, "children") else {
@@ -215,7 +218,7 @@ fn mesh(meshes: Meshes&, f: File, mesh_index: i64, at: Placement) {
     let m .= element(content::member(f.root, "", "meshes"), "meshes", mesh_index);
     content::only_keys(m, scope, ["name", "primitives", "extras"]);
     var p = 0;
-    json::each(content::member(m, scope, "primitives")) { primitive =>
+    json::each(items(m, scope, "primitives")) { primitive =>
         let primitive_scope = str(scope, "primitives[", p, "].");
         meshes.primitives.push(read_primitive(meshes, f, primitive, primitive_scope, at));
         p++;
@@ -251,17 +254,38 @@ fn read_primitive(meshes: Meshes&, f: File, p: json::Node&, scope: const u8[:], 
             meshes.corners.push(Corner { pos: rotate(at.rotation, positions.vec3(vertex)) + at.translation,
                                          normal: rotate(at.rotation, normals.vec3(vertex)) });
         }
-        let a = meshes.corners[first + i];
-        let b = meshes.corners[first + i + 1];
-        let c = meshes.corners[first + i + 2];
-        guard dot(cross(b.pos - a.pos, c.pos - a.pos), a.normal) >= 0.0 else {
-            exception::throw(str(scope, "the triangle at index ", i, " is wound against its normal: inside out"));
-        }
+        flat(meshes, first + i, scope, i);
         i += 3;
     }
     var material = DEFAULT_MATERIAL;
     if json::member(p, "material") { material = read_material(f, content::integer(p, scope, "material")); }
     return Primitive { first: first, count: indices.count, material: material };
+}
+
+// The triangle at `corner` is shaded flat as the exporter writes it: each of its corners carries the
+// triangle's own unit normal, so each corner faces the way the triangle is wound. `index` is where the
+// triangle starts in the primitive's indices.
+fn flat(meshes: Meshes&, corner: i64, scope: const u8[:], index: i64) {
+    let a = meshes.corners[corner].pos;
+    let face = cross(meshes.corners[corner + 1].pos - a, meshes.corners[corner + 2].pos - a);
+    let area = length(face);
+    guard area > 0.0 else { exception::throw(str(scope, "the triangle at index ", index, " has no area")); }
+    for k in 3 {
+        let normal = meshes.corners[corner + k].normal;
+        guard abs(length(normal) - 1.0) <= UNIT_TOLERANCE else {
+            exception::throw(str(scope, "the normal of corner ", k, " of the triangle at index ", index,
+                                 " is not of unit length"));
+        }
+        let agreement = dot(face, normal) / area;
+        guard agreement > 0.0 else {
+            exception::throw(str(scope, "the triangle at index ", index, " is wound against the normal of its corner ", k,
+                                 ": inside out"));
+        }
+        guard agreement >= FLAT_AGREEMENT else {
+            exception::throw(str(scope, "the normal of corner ", k, " of the triangle at index ", index,
+                                 " leans off the triangle's: it is not shaded flat"));
+        }
+    }
 }
 
 fn read_material(f: File, i: i64) -> Material {
@@ -310,7 +334,7 @@ fn accessor(f: File, i: i64, component: i64, kind: const u8[:], size: i64) -> Ac
                              " of ", component, " is read"));
     }
     let count = content::integer(a, scope, "count");
-    guard count >= 0 else { exception::throw(str(scope, "count must not be negative")); }
+    guard count > 0 else { exception::throw(str(scope, "count is ", count, ", where it must be positive")); }
     var offset = 0;
     if json::member(a, "byteOffset") { offset = content::integer(a, scope, "byteOffset"); }
 
@@ -324,11 +348,20 @@ fn accessor(f: File, i: i64, component: i64, kind: const u8[:], size: i64) -> Ac
     var view_offset = 0;
     if json::member(view, "byteOffset") { view_offset = content::integer(view, view_scope, "byteOffset"); }
     let view_length = content::integer(view, view_scope, "byteLength");
-    guard view_offset >= 0 && view_length >= 0 && view_offset + view_length <= f.buffer_len else {
-        exception::throw(str(view_scope, "runs past the end of its buffer"));
+
+    // Each number is held inside what contains it before it is added or multiplied, as the JSON may hold
+    // any i64 and a sum or product beyond it would overflow.
+    guard view_offset >= 0 && view_offset <= f.buffer_len else {
+        exception::throw(str(view_scope, "byteOffset ", view_offset, " is outside its buffer's ", f.buffer_len, " bytes"));
     }
-    guard offset >= 0 && offset + count * size <= view_length else {
-        exception::throw(str(scope, "runs past the end of its buffer view"));
+    guard view_length >= 0 && view_length <= f.buffer_len - view_offset else {
+        exception::throw(str(view_scope, "byteLength ", view_length, " runs past the end of its buffer"));
+    }
+    guard offset >= 0 && offset <= view_length else {
+        exception::throw(str(scope, "byteOffset ", offset, " is outside its buffer view's ", view_length, " bytes"));
+    }
+    guard count <= (view_length - offset) / size else {
+        exception::throw(str(scope, "count ", count, " runs past the end of its buffer view"));
     }
     return Accessor { index: i, offset: view_offset + offset, count: count, size: size };
 }
@@ -364,6 +397,13 @@ fn count(array: json::Node&) -> i64 {
         Arr a => a.count,
         _ => 0,
     }
+}
+
+// The array at `key`, which glTF requires to hold at least one element.
+fn items(parent: json::Node&, scope: const u8[:], key: const u8[:]) -> json::Node& {
+    let node .= content::member(parent, scope, key);
+    guard count(node) > 0 else { exception::throw(str(scope, key, " must be a non-empty array")); }
+    return node;
 }
 
 // The element `i` of `array`, which `scope` names.

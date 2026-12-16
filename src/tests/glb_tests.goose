@@ -18,8 +18,8 @@ let TOLERANCE: f32 = 0.0001;
 
 // The triangle's corners in its mesh's frame, counterclockwise seen from +z, which its normals face.
 let CORNERS: f32[9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-let NORMAL = float3 { 0.0, 0.0, 1.0 };
-let WOUND: u32[3] = [0, 1, 2];
+let NORMALS: f32[9] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+let WOUND:   u32[3] = [0, 1, 2];
 
 fn run() {
     let json = fixtures::text(fixtures::TRIANGLE_PATH);
@@ -27,6 +27,8 @@ fn run() {
     mirrors_into_a_twin_that_faces_its_normals(json);
     refuses_outside_the_subset(json);
     refuses_a_broken_buffer(json);
+    refuses_extreme_numbers(json);
+    refuses_malformed_shapes(json);
     refuses_a_broken_container(json);
 }
 
@@ -109,6 +111,59 @@ fn refuses_a_broken_buffer(json: u8[:]) {
     var nan = CORNERS;
     nan[4] = 0.0 / 0.0;
     refuses_bytes("a position that is not a number", assembled(json, bin(WOUND, nan)), "not a finite number");
+
+    // The exporter shades flat: every corner carries the triangle's own unit normal, so each is checked.
+    var turned = NORMALS;
+    turned[5] = -1.0;
+    refuses_bytes("a later corner facing away", assembled(json, shaded(WOUND, CORNERS, turned)),
+                  "wound against the normal of its corner 1");
+    var leaning = NORMALS;
+    leaning[7] = 0.6;
+    leaning[8] = 0.8;
+    refuses_bytes("a corner normal off the triangle's", assembled(json, shaded(WOUND, CORNERS, leaning)),
+                  "normal of corner 2 of the triangle at index 0 leans off");
+    var long = NORMALS;
+    long[8] = 2.0;
+    refuses_bytes("a normal that is not of unit length", assembled(json, shaded(WOUND, CORNERS, long)),
+                  "normal of corner 2 of the triangle at index 0 is not of unit length");
+    var collinear = CORNERS;
+    collinear[6] = 2.0;
+    collinear[7] = 0.0;
+    refuses_bytes("a triangle with no area", assembled(json, bin(WOUND, collinear)), "has no area");
+}
+
+// The JSON may hold any i64 where a byte offset, length or count is read; each extreme is refused by its
+// key before it is added to or multiplied by anything.
+fn refuses_extreme_numbers(json: u8[:]) {
+    refuses_extreme(json, "9223372036854775807");
+    refuses_extreme(json, "-9223372036854775808");
+}
+
+fn refuses_extreme(json: u8[:], extreme: const u8[:]) {
+    refuses(json, str("a view offset of ", extreme), "\"byteOffset\": 72,", str("\"byteOffset\": ", extreme, ","),
+            "bufferViews[2].byteOffset");
+    refuses(json, str("a view length of ", extreme), "\"byteLength\": 12,", str("\"byteLength\": ", extreme, ","),
+            "bufferViews[2].byteLength");
+    refuses(json, str("an accessor offset of ", extreme), "\"count\": 3, \"type\": \"SCALAR\"",
+            str("\"byteOffset\": ", extreme, ", \"count\": 3, \"type\": \"SCALAR\""), "accessors[2].byteOffset");
+    refuses(json, str("an accessor count of ", extreme), "\"count\": 3, \"type\": \"SCALAR\"",
+            str("\"count\": ", extreme, ", \"type\": \"SCALAR\""), "accessors[2].count");
+}
+
+// glTF's shapes: the arrays a model is read through hold at least one element, and accessors one value.
+fn refuses_malformed_shapes(json: u8[:]) {
+    refuses(json, "children that are not an array", "\"children\": [1]", "\"children\": 1", "nodes[0].children");
+    refuses(json, "no children", "\"children\": [1]", "\"children\": []", "nodes[0].children");
+    refuses(json, "a body's children that are not an array", "\"children\": [2]", "\"children\": { \"port\": 2 }",
+            "nodes[1].children");
+    refuses(json, "primitives that are not an array", "\"name\": \"body\", \"primitives\": [",
+            "\"name\": \"body\", \"primitives\": {}, \"extras\": [", "meshes[0].primitives");
+    refuses(json, "no primitives", "\"name\": \"body\", \"primitives\": [",
+            "\"name\": \"body\", \"primitives\": [], \"extras\": [", "meshes[0].primitives");
+    refuses(json, "a primitive of no indices", "\"count\": 3, \"type\": \"SCALAR\"", "\"count\": 0, \"type\": \"SCALAR\"",
+            "accessors[2].count is 0");
+    refuses(json, "a mesh of no positions", "\"count\": 3, \"type\": \"VEC3\", \"min\"",
+            "\"count\": 0, \"type\": \"VEC3\", \"min\"", "accessors[0].count is 0");
 }
 
 fn refuses_a_broken_container(json: u8[:]) {
@@ -133,14 +188,12 @@ fn refuses_a_broken_container(json: u8[:]) {
 // --- building GLB bytes --------------------------------------------------------------------------
 
 // The fixture's buffer: three positions, then three normals, then the indices in `order`.
-fn bin(order: u32[3], corners: f32[9]) -> u8[] {
+fn bin(order: u32[3], corners: f32[9]) -> u8[] { shaded(order, corners, NORMALS) }
+
+fn shaded(order: u32[3], corners: f32[9], normals: f32[9]) -> u8[] {
     var out: u8[>..] = [];
     for x in corners { binary::write_f32le(out, x); }
-    for k in 3 {
-        binary::write_f32le(out, NORMAL.x);
-        binary::write_f32le(out, NORMAL.y);
-        binary::write_f32le(out, NORMAL.z);
-    }
+    for x in normals { binary::write_f32le(out, x); }
     for i in order { binary::write_u32le(out, i); }
     return out;
 }
