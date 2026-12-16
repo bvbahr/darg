@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The windowed entry point: polls devices into commands, steps the simulation at its fixed rate and
-// draws what it holds. `mise run run` starts it; `-- --frames N` stops after N frames, and
+// draws what it holds. It opens on the free camera over the course; Tab switches to driving the box. `mise run run` starts it; `-- --frames N` stops after N frames, and
 // `-- --screenshot PATH` saves the last frame drawn as a PNG.
 //
 // The packages are pinned here and in tests.goose, and `mise run pins` checks that the two agree.
@@ -12,9 +12,12 @@ import gfx from "github.com/aardappel/goose_gfx@73c712244c647d399330fbb774eab91d
 import physics from "github.com/aardappel/goose_physics@805ad8698593e2f7fb05d7b3f62d8cf75b6e435f";
 
 import bindings;
+import command;
 import course;
 import course_load;
 import devices;
+import free_camera;
+import free_camera_bindings;
 import look;
 import os;
 import sim;
@@ -28,6 +31,8 @@ let WINDOW_HEIGHT = 720;
 let DEFAULT_TUNING = "content/tuning.json";
 let DEFAULT_LOOK = "content/look.json";
 let DEFAULT_COURSE = "content/course/course.json";
+// Switches between flying the free camera and driving the box.
+let SWITCH_KEY = "Tab";
 let USAGE = "usage: darg [--frames N] [--screenshot PATH]";
 
 struct Options { frames: i64, screenshot: u8[>..] }
@@ -54,13 +59,22 @@ fn main() {
     var scene = view::create(l, world);
     defer view::release(scene);
 
+    // Inspecting, the devices fly the free camera and the box is left idle; driving, they push the box
+    // and the follow camera trails it.
+    var inspecting = true;
     var drawn = 0;
     while gfx::frame() {
         if gfx::key_pressed("Escape") { break; }
-        let cmd = bindings::to_command(devices::poll(), t.input);
+        if gfx::key_pressed(SWITCH_KEY) { inspecting = !inspecting; }
         let seconds = gfx::delta_time();
+        let cmd = if inspecting { command::IDLE } else { bindings::to_command(devices::poll(), t.input) };
+        let look_cmd = if inspecting {
+            free_camera_bindings::to_command(devices::poll_free_camera(), l.free_camera, t.input, seconds as f32)
+        } else {
+            free_camera::IDLE
+        };
         for _ in stepper::advance(clock, seconds) { sim::step(world, cmd); }
-        view::draw(scene, world, stepper::alpha(clock), seconds as f32);
+        view::draw(scene, world, stepper::alpha(clock), seconds as f32, inspecting, look_cmd);
         drawn++;
         if drawn == options.frames { break; }
     }
