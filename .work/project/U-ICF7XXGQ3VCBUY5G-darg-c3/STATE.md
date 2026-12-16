@@ -52,3 +52,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-16 Carry-over: backlog adapted; B-5CH27PXD6MLYRGBK, B-6FX6H4Z5KAKNEGJ6, B-VN3NRNMD6OFT6CKY, B-6HQ4DFTH67RYX6NT, B-DTCOKS3Q6YYFOX7M and B-XDHRCXRIXJMAFT3W reworded for the C3 line; B-7ZC3ISYVL3LSBR6Y and B-HXWIJZNUNODZQZXX (goosew-only) dropped; the rest, the S5 feel inputs among them, kept as they are
 - 2026-12-16 carry-over review: L-2YCO names the PR's base branch; L-6LCK and L-BIZX read as Goose-line comparison evidence
 - 2026-12-16 carry-over review: D-YWWE supersedes D-EP52 and D-NX22 supersedes D-RVOU (Goose limits apart from C3 policy); Goose wording out of D-QA3U, D-WLII, D-2DG5, D-YSJD; prune safety back in D-HPCN; D-P4AF's showroom reason fixed
+- 2026-12-16 carry-over review: B-6FX6 carries the bounded browser-versus-native Box3D step from B-HXWI
