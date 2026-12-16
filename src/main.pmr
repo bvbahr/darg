@@ -24,6 +24,7 @@ import "content/orbit_camera"
 import "content/reader"
 import "content/scene"
 import "content/tuning"
+import "content/vehicle_tuning"
 import "input/bindings"
 import "input/devices"
 import "loader/course_files"
@@ -80,12 +81,13 @@ struct Script {
 
 // The content documents, as read.
 struct Content {
-    tuning:   tuning::Tuning,
-    scene:    scene::Scene,
-    controls: controls::Controls,
-    camera:   free_camera::FreeCamera,
-    chase:    chase_camera::ChaseCamera,
-    orbit:    orbit_camera::OrbitCamera,
+    tuning:         tuning::Tuning,
+    vehicle_tuning: vehicle_tuning::VehicleTuning,
+    scene:          scene::Scene,
+    controls:       controls::Controls,
+    camera:         free_camera::FreeCamera,
+    chase:          chase_camera::ChaseCamera,
+    orbit:          orbit_camera::OrbitCamera,
 }
 
 // The course's folder in the content folder.
@@ -323,12 +325,13 @@ fn write_parts(file: *mut os::File, image: render::Ppm) -> Nothing | os::FsError
 
 fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {
     return Content(
-        tuning   = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
-        scene    = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
-        controls = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
-        camera   = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
-        chase    = chase_camera::ChaseCamera.parse(mut allocator, read(mut allocator, folder, chase_camera::DOCUMENT) orelse return) orelse return,
-        orbit    = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
+        tuning         = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
+        vehicle_tuning = vehicle_tuning::VehicleTuning.parse(mut allocator, read(mut allocator, folder, vehicle_tuning::DOCUMENT) orelse return) orelse return,
+        scene          = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
+        controls       = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
+        camera         = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
+        chase          = chase_camera::ChaseCamera.parse(mut allocator, read(mut allocator, folder, chase_camera::DOCUMENT) orelse return) orelse return,
+        orbit          = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
     )
 }
 
@@ -346,7 +349,7 @@ fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | doc
 let ALIGN_MOST = 64
 
 // The documents Content.load reads.
-let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT]
+let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, vehicle_tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT]
 
 // The bytes Content.load takes at most from the content folder `folder`.
 fn content_bytes(folder: Str) -> int {

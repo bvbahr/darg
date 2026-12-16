@@ -2,7 +2,10 @@ let TUNING = """
 {
   "steering": {"lock_radians": 0.5, "cites": "contactModel.ts, MAX_STEER_RADIANS"},
   "suspension": {"frequency_hz": 2.0, "damping_ratio": 0.7, "parked_length_metres": 0.15, "cites": "raycastModel.ts, RAYCAST_TUNING"},
-  "resistance": {"drag_coefficient": 0.45, "air_density": 1.2, "rolling_resistance": 0.015, "cites": "driveline.ts, RESISTANCE"}
+  "resistance": {"drag_coefficient": 0.45, "air_density": 1.2, "rolling_resistance": 0.015, "cites": "driveline.ts, RESISTANCE"},
+  "load_shares": {"minimum": 0.02, "cites": "vehicleWeight.ts, MIN_LOAD_SHARE"},
+  "chassis": {"friction": 0.5, "cites": "the box car's"},
+  "reference_drive": {"gear": 3, "traction_gear": 1, "target_speed": 40.0, "cites": "W's scenarios"}
 }
 """
 
@@ -24,6 +27,16 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(abs(tuning.suspension.damping_ratio - 0.7) < 0.00001)
     assert(abs(tuning.resistance.rolling_resistance - 0.015) < 0.00001)
     assert(tuning.resistance.cites == "driveline.ts, RESISTANCE")
+    assert(abs(tuning.load_shares.minimum - 0.02) < 0.00001)
+    assert(abs(tuning.chassis.friction - 0.5) < 0.00001)
+    assert(tuning.reference_drive.gear == 3 and tuning.reference_drive.traction_gear == 1)
+    assert(tuning.reference_drive.cites == "W's scenarios")
+}
+
+#alloc fn test_a_group_added_to_the_tuning_needs_its_citation() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, ", \"cites\": \"vehicleWeight.ts, MIN_LOAD_SHARE\"", "") == "vehicle_tuning: load_shares.cites is missing")
+    assert(refusal(&mut arena, "\"gear\": 3", "\"gear\": 0") == "vehicle_tuning: reference_drive.gear must be from 1.0 to 20.0")
 }
 
 #alloc fn test_a_value_without_its_citation_is_refused() {
@@ -45,4 +58,9 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 #alloc fn test_a_group_that_is_missing_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal(&mut arena, "\"steering\"", "\"steer\"") == "vehicle_tuning: steering is missing")
+}
+
+#alloc fn test_a_group_it_does_not_know_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"steering\":", "\"aero\": {\"cites\": \"x\"}, \"steering\":") == "vehicle_tuning: aero is not a key this document has")
 }

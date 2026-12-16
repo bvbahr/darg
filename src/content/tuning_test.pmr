@@ -15,6 +15,12 @@ pub let VALID = """
     "key_steer_rise_seconds": 0.5,
     "key_steer_fall_seconds": 0.25,
     "key_lock_half_speed": 15.0
+  },
+  "steering": {
+    "hertz": 8.0,
+    "damping_ratio": 0.9,
+    "max_torque": 1200.0,
+    "limit_radians": 0.7
   }
 }
 """
@@ -47,6 +53,12 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
     assert(values.input.key_steer_rise_seconds == 0.5)
     assert(values.input.key_steer_fall_seconds == 0.25)
     assert(values.input.key_lock_half_speed == 15.0)
+    assert(values.steering.hertz == 8.0 and values.steering.limit_radians == 0.7)
+}
+
+#alloc fn test_a_steering_joint_figure_out_of_range_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal(&mut arena, "\"limit_radians\": 0.7", "\"limit_radians\": 2.0") == "tuning: steering.limit_radians must be from 0.0 to 1.5")
 }
 
 #alloc fn test_missing_key_names_the_key() {

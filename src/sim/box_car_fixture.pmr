@@ -82,5 +82,5 @@ pub #alloc fn chassis_of(allocator: *mut mem::Allocator, spec: *car_spec::CarSpe
 // The box car: its spec and its tub.
 pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
     let spec = #alloc spec(mut allocator)
-    return car::Vehicle(spec = spec, chassis = #alloc chassis_of(mut allocator, &spec, TUB), contact = wheel::Contact.Sphere)
+    return car::Vehicle.centred(spec, #alloc chassis_of(mut allocator, &spec, TUB), wheel::Contact.Sphere)
 }

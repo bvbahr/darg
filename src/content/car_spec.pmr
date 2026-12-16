@@ -3,7 +3,8 @@
 // figure, and a test that takes a spec runs unchanged on any car: the wheel joint fixture's box car, and the 4x4 once
 // S4 reads it from the assembled vehicle.
 //
-// The chassis' origin is on the ground between the axles; x is the car's left, y up and z forward, and the car is the
+// The chassis' origin is on the ground between the axles (a car whose tyres hang from the frame, the 4x4, stands its
+// origin a placement offset above it); x is the car's left, y up and z forward, and the car is the
 // same left and right, so every figure is of the left side or the whole.
 import "std/vecmath"
 import "content/materials"
@@ -100,13 +101,28 @@ pub fn CarSpec.parse(allocator: *mut mem::Allocator, text: Str) -> CarSpec | rea
         drive    = Drive.read(mut allocator, &mut root) orelse return,
     )
     root.finish() orelse return
-    if spec.axles.front.z <= spec.axles.rear.z {
-        return root.breaks("axles", "have the front axle ahead of the rear")
-    }
-    if spec.chassis.centre.z <= spec.axles.rear.z or spec.chassis.centre.z >= spec.axles.front.z {
-        return root.breaks("chassis", "have its centre of mass between the axles")
+    if let fault = geometry_fault(&spec) {
+        return root.breaks(fault.section, fault.need)
     }
     return spec
+}
+
+// A way a spec's geometry is not a car's: `section` of it must `need`.
+pub struct Fault {
+    pub section: Str,
+    pub need:    Str,
+}
+
+// What is wrong with the layout of `spec`, if anything: the one check a spec parsed from a document and a spec derived from
+// a vehicle both pass, so that no wheelbase is zero or negative where the steering and the suspension divide by it.
+pub fn geometry_fault(spec: *CarSpec) -> ?Fault {
+    if spec.axles.front.z <= spec.axles.rear.z {
+        return some(Fault(section = "axles", need = "have the front axle ahead of the rear"))
+    }
+    if spec.chassis.centre.z <= spec.axles.rear.z or spec.chassis.centre.z >= spec.axles.front.z {
+        return some(Fault(section = "chassis", need = "have its centre of mass between the axles"))
+    }
+    return none
 }
 
 // The least a chassis' inertia about an axis may be, in kg m^2: the suspension divides by the pitch and the roll, so a

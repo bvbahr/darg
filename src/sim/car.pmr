@@ -7,6 +7,7 @@ import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
 import "content/mass"
+import "sim/body_pose"
 import "sim/command"
 import "sim/physics_world"
 import "sim/rigid_body"
@@ -19,14 +20,45 @@ pub struct Car {
     pub spec:    car_spec::CarSpec,
     pub chassis: box3d::BodyId,
     pub wheels:  [WHEELS]wheel::Wheel,
+    pub mounts:  [WHEELS]suspension::Mount,   // where each wheel's hub rests under the chassis, in the order of the places
+    pub contact: wheel::Contact,
 }
 
 // What a car is made from: its spec, and its chassis as a rigid, which is whatever shapes the car's source puts on the body.
-// The spec says what the suspension and the drive need of the chassis; the rigid is what Box3D collides.
+// The spec says what the suspension and the drive need of the chassis; the rigid is what Box3D collides; the mounts say where
+// each wheel's hub rests and what its spring carries, in the order of `suspension::PLACES`.
 pub struct Vehicle {
     pub spec:    car_spec::CarSpec,
     pub chassis: mass::Rigid,
+    pub mounts:  [WHEELS]suspension::Mount,
     pub contact: wheel::Contact,
+}
+
+// A vehicle whose chassis stands on the ground at its origin and is centred between its sides, so that its spec alone says
+// where its wheels rest: the box car's.
+pub fn Vehicle.centred(spec: car_spec::CarSpec, chassis: mass::Rigid, contact: wheel::Contact) -> Vehicle {
+    return Vehicle(
+        spec    = spec,
+        chassis = chassis,
+        mounts  = [
+            suspension::Mount.centred(&spec, suspension::Place.FrontLeft),
+            suspension::Mount.centred(&spec, suspension::Place.FrontRight),
+            suspension::Mount.centred(&spec, suspension::Place.RearLeft),
+            suspension::Mount.centred(&spec, suspension::Place.RearRight),
+        ],
+        contact = contact,
+    )
+}
+
+// The corner of the wheel at `place` of `vehicle`, under gravity of `gravity` metres per second squared downward.
+pub fn corner(vehicle: *Vehicle, place: suspension::Place, gravity: f32) -> suspension::Corner {
+    return suspension::Corner.of(&vehicle.spec, vehicle.mounts[int(place)], gravity)
+}
+
+// How far the chassis' origin stands above level ground when every hub is at its rest position: the tyre's radius less the
+// hub's height in the chassis' frame, which is nothing for a car whose frame is on the ground.
+pub fn placement_offset(car: *Car) -> f32 {
+    return car.spec.tyre.radius - car.mounts[0].hub.y
 }
 
 // What the car cannot be made into.
@@ -43,19 +75,21 @@ pub #alloc fn Car.build(world: *physics_world::PhysicsWorld, vehicle: Vehicle, a
         spec    = spec,
         chassis = chassis,
         wheels  = [
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontLeft,  vehicle.contact),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.FrontRight, vehicle.contact),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearLeft,   vehicle.contact),
-            #alloc wheel_at(world, &spec, chassis, at, hang, suspension::Place.RearRight,  vehicle.contact),
+            #alloc wheel_at(world, &vehicle, chassis, at, hang, suspension::Place.FrontLeft),
+            #alloc wheel_at(world, &vehicle, chassis, at, hang, suspension::Place.FrontRight),
+            #alloc wheel_at(world, &vehicle, chassis, at, hang, suspension::Place.RearLeft),
+            #alloc wheel_at(world, &vehicle, chassis, at, hang, suspension::Place.RearRight),
         ],
+        mounts  = vehicle.mounts,
+        contact = vehicle.contact,
     )
 }
 
 // The wheel at `place`, on the spring its corner derives; the front wheels steer. The spring is derived for gravity's whole
 // strength, however a scenario tilts it: a car is tuned for the weight it carries, not for the slope it is put on.
-#alloc fn wheel_at(world: *physics_world::PhysicsWorld, spec: *car_spec::CarSpec, chassis: box3d::BodyId, at: vecmath::Vec3, hang: f32, place: suspension::Place, contact: wheel::Contact) -> wheel::Wheel {
-    let corner = suspension::Corner.derive(spec, place, vecmath::length(world.settings.gravity))
-    return #alloc wheel::Wheel.build(world, spec, chassis, at, corner, hang, steered = suspension::is_front(place), contact = contact)
+#alloc fn wheel_at(world: *physics_world::PhysicsWorld, vehicle: *Vehicle, chassis: box3d::BodyId, at: vecmath::Vec3, hang: f32, place: suspension::Place) -> wheel::Wheel {
+    let corner = corner(vehicle, place, vecmath::length(world.settings.gravity))
+    return #alloc wheel::Wheel.build(world, &vehicle.spec, chassis, at, corner, hang, steered = suspension::is_front(place), contact = vehicle.contact)
 }
 
 // The two front wheels' joint angles for a steer command, positive to the left.
@@ -144,6 +178,61 @@ pub #alloc fn lift(car: *Car, height: f32) {
 #alloc fn lift_body(body: box3d::BodyId, up: vecmath::Vec3) {
     let at = #unsafe box3d::body_get_transform(body)
     #alloc #unsafe box3d::body_set_transform(body, at.p + up, at.q)
+}
+
+// Where the car's five bodies stand: its chassis and its wheels in the order of the places.
+pub struct Poses {
+    pub chassis: body_pose::BodyPose,
+    pub wheels:  [WHEELS]body_pose::BodyPose,
+}
+
+// Where the car's bodies stand now.
+pub fn poses(car: *Car) -> Poses {
+    return Poses(
+        chassis = body_pose_of(car.chassis),
+        wheels  = [
+            body_pose_of(car.wheels[0].body),
+            body_pose_of(car.wheels[1].body),
+            body_pose_of(car.wheels[2].body),
+            body_pose_of(car.wheels[3].body),
+        ],
+    )
+}
+
+fn body_pose_of(body: box3d::BodyId) -> body_pose::BodyPose {
+    let at = #unsafe box3d::body_get_transform(body)
+    return body_pose::BodyPose(position = at.p, rotation = at.q)
+}
+
+// Puts the car where its chassis stands at `chassis`, each wheel at its rest under it with its steering and its spin
+// straight, and sets it going at `velocity`, every wheel rolling along with it and nothing else turning. It returns where the
+// bodies now stand, which a caller that draws between steps takes for the pose before and the pose after alike.
+//
+// The wheels' spring stands at the static compression the car's corners derive, so a car put down on level ground at its
+// rest height has nothing to settle. A sphere's body has no turn of its own, so that a prism's, which is turned to put its
+// axis on the axle, is not put back here.
+pub #alloc fn place(car: *Car, chassis: body_pose::BodyPose, velocity: vecmath::Vec3) -> Poses {
+    if car.contact as wheel::Contact.Prism {
+        panic("a prism wheel's body is turned off the chassis' axes, which placing does not put back")
+    }
+    let forward = vecmath::rotate(chassis.rotation, vecmath::AXIS_Z)
+    let axle    = vecmath::rotate(chassis.rotation, vecmath::AXIS_X)
+    #alloc put_body(car.chassis, chassis, velocity, vecmath::ZERO3)
+    let mut wheels = [WHEELS]body_pose::BodyPose(fill = chassis)
+    for i in 0..WHEELS {
+        let road_wheel = car.wheels[i]
+        let at         = body_pose::BodyPose(position = chassis.position + vecmath::rotate(chassis.rotation, car.mounts[i].hub), rotation = chassis.rotation)
+        #alloc put_body(road_wheel.body, at, velocity, axle * (vecmath::dot(velocity, forward) / road_wheel.radius))
+        set wheels[i] = at
+    }
+    return Poses(chassis = chassis, wheels = wheels)
+}
+
+#alloc fn put_body(body: box3d::BodyId, at: body_pose::BodyPose, velocity: vecmath::Vec3, spin: vecmath::Vec3) {
+    #alloc #unsafe box3d::body_set_transform(body, at.position, at.rotation)
+    #alloc #unsafe box3d::body_set_linear_velocity(body, velocity)
+    #alloc #unsafe box3d::body_set_angular_velocity(body, spin)
+    #alloc #unsafe box3d::body_set_awake(body, true)
 }
 
 // Sets the whole car going at `velocity`, every wheel rolling along with it.
