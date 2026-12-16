@@ -197,6 +197,18 @@ fn near(a: f32, b: f32) -> bool {
     assert(refusal_of_word(&mut arena, 12, 100000) == "part.glb: chunks[0] reaches past what holds it")
 }
 
+#alloc fn test_a_json_chunk_that_is_not_a_multiple_of_four_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let json_length = (VALID_JSON.len() + 3) & ~3
+    assert(refusal_of_word(&mut arena, 12, u32(json_length - 1)) == "part.glb: chunks[0] must be a multiple of 4 bytes long")
+}
+
+#alloc fn test_a_bin_chunk_that_is_not_a_multiple_of_four_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let at = 20 + ((VALID_JSON.len() + 3) & ~3)
+    assert(refusal_of_word(&mut arena, at, 83) == "part.glb: chunks[1] must be a multiple of 4 bytes long")
+}
+
 #alloc fn test_a_first_chunk_that_is_not_json_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     assert(refusal_of_word(&mut arena, 16, 0x004E4942) == "part.glb: chunks[0] must be the JSON chunk")
@@ -411,6 +423,24 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     assert(message == "part.glb: accessors[2].type must be SCALAR")
 }
 
+#alloc fn test_a_bin_chunk_with_more_than_three_bytes_past_the_buffer_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"byteLength\": 84}", "{\"byteLength\": 80}")
+    assert(message == "part.glb: buffers[0].byteLength must be from 81 to 84, the BIN chunk's length less its padding")
+}
+
+#alloc fn test_an_accessor_offset_that_is_not_a_multiple_of_its_component_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"bufferView\": 0, ", "{\"byteOffset\": 2, \"bufferView\": 0, ")
+    assert(message == "part.glb: accessors[0].byteOffset must be a multiple of 4, the size of its component")
+}
+
+#alloc fn test_a_view_that_puts_an_accessor_off_its_component_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "\"byteOffset\": 36, \"byteLength\": 36", "\"byteOffset\": 34, \"byteLength\": 36")
+    assert(message == "part.glb: accessors[1] must be placed at a multiple of 4 bytes into the buffer")
+}
+
 #alloc fn test_an_accessor_past_its_view_is_refused() {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let message = refusal_of_json(&mut arena, "\"count\": 3, \"type\": \"SCALAR\"", "\"count\": 6, \"type\": \"SCALAR\"")
@@ -483,4 +513,86 @@ fn refusal_cut_at(arena: *mut mem::Arena, length: int) -> String {
     let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
     let message = refusal_of_buffer(&mut arena, 1.0, -1.0, 2)
     assert(message == "part.glb: meshes[0].primitives[0] has triangle 0 wound against its normals")
+}
+
+#alloc fn test_a_version_that_is_not_two_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let wanted = "part.glb: asset.version must be 2.0 or a later 2.x"
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"1.0\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"3.0\"") == wanted)
+    assert(refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"20\"") == wanted)
+}
+
+#alloc fn test_a_later_two_point_x_version_is_read() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let json  = edited(&mut allocator, "\"version\": \"2.0\"", "\"version\": \"2.1\"")
+    let model = Model.parse(&mut allocator, FILE, NODE, container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
+        panic("${err}")
+    }
+    assert(model.primitives.len() == 1)
+}
+
+#alloc fn test_a_minimum_version_above_two_point_zero_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "\"version\": \"2.0\"", "\"version\": \"2.0\", \"minVersion\": \"2.1\"")
+    assert(message == "part.glb: asset.minVersion must be 2.0")
+}
+
+#alloc fn test_a_file_with_two_meshes_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "\"meshes\": [{\"primitives\"", "\"meshes\": [{\"primitives\": []}, {\"primitives\"")
+    assert(message == "part.glb: meshes must be 1 long")
+}
+
+#alloc fn test_a_translated_root_above_the_body_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"name\": \"root\",", "{\"translation\": [0, 1, 0], \"name\": \"root\",")
+    assert(message == "part.glb: nodes[0].translation must be (0, 0, 0), as it is above the body")
+}
+
+#alloc fn test_a_turned_root_above_the_body_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"name\": \"root\",", "{\"rotation\": [0, 0.7071067811865475, 0, 0.7071067811865476], \"name\": \"root\",")
+    assert(message == "part.glb: nodes[0].rotation must be (0, 0, 0, 1), as it is above the body")
+}
+
+#alloc fn test_a_scaled_or_matrixed_root_above_the_body_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    assert(refusal_of_json(&mut arena, "{\"name\": \"root\",", "{\"scale\": [2, 2, 2], \"name\": \"root\",") == "part.glb: nodes[0].scale is not in the subset the exporter writes")
+    assert(refusal_of_json(&mut arena, "{\"name\": \"root\",", "{\"matrix\": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1], \"name\": \"root\",") == "part.glb: nodes[0].matrix is not in the subset the exporter writes")
+}
+
+#alloc fn test_an_identity_root_above_the_body_is_read() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let json  = edited(&mut allocator, "{\"name\": \"root\",", "{\"translation\": [0, 0, 0], \"rotation\": [0, 0, 0, 1], \"name\": \"root\",")
+    let model = Model.parse(&mut allocator, FILE, NODE, container(&mut allocator, json, buffer(&mut allocator, 1.0, 1.0, 2))) orelse err {
+        panic("${err}")
+    }
+    assert(model.primitives.len() == 1)
+}
+
+#alloc fn test_a_body_that_the_scene_does_not_reach_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"name\": \"root\", \"children\": [1]}", "{\"name\": \"root\"}")
+    assert(message == "part.glb: nodes[1] must be below the scene's root")
+}
+
+#alloc fn test_a_scene_with_two_roots_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "\"scenes\": [{\"nodes\": [0]}]", "\"scenes\": [{\"nodes\": [0, 1]}]")
+    assert(message == "part.glb: scenes[0].nodes must be 1 long")
+}
+
+#alloc fn test_a_node_under_two_parents_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "{\"name\": \"root\", \"children\": [1]}", "{\"name\": \"root\", \"children\": [1, 2]}")
+    assert(message == "part.glb: nodes[1].children must be a tree, each node under one parent")
+}
+
+#alloc fn test_a_scene_other_than_the_first_is_refused() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let message = refusal_of_json(&mut arena, "\"scene\": 0", "\"scene\": 1")
+    assert(message == "part.glb: scene must be from 0 to 0")
 }

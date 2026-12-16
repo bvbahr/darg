@@ -63,3 +63,4 @@ First PR (branch pomar-s2-reader), 170 headless tests pass in debug and release 
 - 2026-12-16 execute: CI fetches and unpacks the vehicle sources and requires them in the tests
 - 2026-12-16 review (astra) 1+6: tools/fetch verifies a cache hit under the lock and replaces a mismatch (tools/test-fetch); CI caches downloads keyed by the pins
 - 2026-12-16 review (astra) 7: offline skip only on NotFetched; a bad pin or an I/O failure fails
+- 2026-12-16 review (astra) 3+4: GLB reader checks chunk/accessor alignment, BIN padding, asset.version 2.x, one mesh, one scene root with the body below it and nothing above it moving it
