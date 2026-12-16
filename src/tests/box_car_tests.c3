@@ -329,6 +329,9 @@ fn void the_chassis_is_the_tub_and_the_tyres_are_spheres() @test
 	assert(left.hit && near(left.point.x, HALF_X), "the tub's left side is at %g m", left.point.x);
 	RayResult right = physics::world_cast_ray_closest(scenario.world, { -5.0f, middle, AT_Z }, { 10.0f, 0.0f, 0.0f }, physics::default_query_filter());
 	assert(right.hit && near(right.point.x, -HALF_X), "the tub's right side is at %g m", right.point.x);
+	// Its underside: a ray up from just above the ground meets it, which the top and the sides leave free to move.
+	RayResult under = physics::world_cast_ray_closest(scenario.world, { 0.0f, 0.001f, AT_Z }, { 0.0f, 5.0f, 0.0f }, physics::default_query_filter());
+	assert(under.hit && near(under.point.y, lift + AT_Y - HALF_Y), "the tub's underside is %g m up, not %g", under.point.y, lift + AT_Y - HALF_Y);
 	// A tyre is a sphere of the tyre's radius at its hub: it stands a diameter high there and is lower beside its centre.
 	foreach (wheel : spec.wheels)
 	{
