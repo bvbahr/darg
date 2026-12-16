@@ -30,7 +30,7 @@ Out: the drivable body, wheel joints and drivetrain (S4), box merging or the sha
 
 
 ## Next
-Initialize: the lead takes the owner's answers on where the fetch and read run and on committing the golden fixture; then, once S1 and B have merged, execute: pin and fetch first, then the tar reader on the real archive, the GLB reader, the assembly golden, the Box3D hand-off, the orbit view last.
+First PR (branch pomar-s2-reader): pins and fetch, the GLB reader, the typed vehicle from the export's driving values. Waiting on the owner: the tar reader (archive files are unpacked by a temporary system-tar helper meanwhile), the golden fixture, the Box3D hand-off (B), the render extension.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -48,3 +48,4 @@ Initialize: the lead takes the owner's answers on where the fetch and read run a
 - 2026-12-16 criteria and DESIGN.md carried from the Goose line's S2 (U-5JUORIEVP4L6RN6Z) and its run on branch slice/4x4-assembly-import, adapted to pomar: S1's fetch step, the archive read in pomar, the hand-off checked through B's binding
 - 2026-12-16 design review (astra): GNU tar subset tested on the real archive, readers take bytes, mass-flag controls, framebuffer assertion, owner of the render extension; the golden committed minimal with generator and provenance
 - 2026-12-16 phase initialize → execute
+- 2026-12-16 execute: tools/fetch is the one digest-verified download (pomar uses it too); toolchain/vehicle-sources.json pins the four files

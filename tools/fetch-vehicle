@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Fetches the four files toolchain/vehicle-sources.json pins, the skelly-assets release's manifest and ground-
+# vehicles pack and skelly's vehicles.json and release.json, into the download cache through tools/fetch
+# (D-VI6GHHVTED4CSCEW). The pin file is the only place they are written; the files are never committed
+# (D-JO7PNQYUUANSDMVD).
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+# One "url sha256" line a file.
+pins=$(python3 -I - "$repo/toolchain/vehicle-sources.json" <<'PY'
+import json, sys
+
+pin = json.load(open(sys.argv[1]))
+assets, skelly = pin["assets"], pin["skelly"]
+for part in ("manifest", "pack"):
+    file = assets[part]
+    print(f"https://github.com/{assets['repository']}/releases/download/{assets['tag']}/{file['name']} {file['sha256']}")
+for part in ("vehicles", "release"):
+    file = skelly[part]
+    print(f"https://raw.githubusercontent.com/{skelly['repository']}/{skelly['commit']}/{file['path']} {file['sha256']}")
+PY
+)
+
+while read -r url sha256; do
+    "$repo/tools/fetch" "$url" "$sha256" >/dev/null
+done <<< "$pins"
