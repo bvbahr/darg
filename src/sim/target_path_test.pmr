@@ -275,3 +275,23 @@ fn Path.fractional(allocator: *mut mem::Allocator, mode: course::Mode, speed: f3
         assert(arena.usage().peak <= path_bytes(3))
     }
 }
+
+// The walk finds the poses by going on from where it is, and they must be the poses `pose_at` gives from the start:
+// at every step of a round, across each stage's end and at the round's own, which is its start for a loop and a
+// ping-pong and its last pose for a path that is run once.
+#alloc fn test_a_walk_gives_the_poses_pose_at_gives() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let modes = [course::Mode.Once, course::Mode.Loop, course::Mode.PingPong]
+    for mode in modes {
+        let path   = Path.around_corner(&mut allocator, mode, collides = true)
+        let length = int(path.seconds() * f64(STEP_HZ))
+        let mut walk = Walk.begin()
+        for tick in 1..(length + 1) {
+            let walked = next(&mut walk, &path) orelse panic("the walk ended at step ${tick}")
+            let there  = pose_at(&path, tick)
+            assert(walked.position == there.position and walked.yaw == there.yaw, "step ${tick} of ${length}")
+        }
+        assert(next(&mut walk, &path) == none)
+    }
+}

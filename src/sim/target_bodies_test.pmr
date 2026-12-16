@@ -1,0 +1,357 @@
+// The scripted targets as bodies of the course's world: what the world does with a path, and what a body of the world
+// does to what meets it. The paths themselves are tested apart (sim/target_path_test).
+import "std/vecmath"
+import "content/world_settings"
+import "sim/body_pose"
+import "sim/course_build"
+import "sim/course_fixture"
+import "sim/course_world"
+import "sim/physics_world"
+import "sim/pose"
+import "sim/queries"
+import "../../physics/box3d"
+
+// How far a collidable target may be from its path's position after a step, in metres, and how far its heading, in
+// degrees. Box3D carries it there with the velocity it derives from the two poses, so the position is exact up to
+// the float rounding of a speed times a step (a few f32 steps, 0.5 micrometre at 6 m), and the heading to the error of
+// reading the angle off a quaternion difference, which is its sine to first order: a step turns 1.5 degrees
+// (sim/target_path), where the two differ by a few millionths of a degree. The round measured 1.5e-8 m and 5.5e-5
+// degrees at worst; these leave room for the rounding of a longer path, and are a hundredth of the millimetre and a
+// hundredth of the tenth of a degree the design asks of a target.
+let POSITION_WITHIN = 0.00001
+let HEADING_WITHIN  = 0.001
+
+// How far a body put outright at a pose may turn from it, in degrees. Its position is exact: Box3D keeps the position it
+// is given. It renormalises the turn at the step, which moves a quaternion of f32 parts by the last bit of one part
+// (0.70710677 to 0.7071068), a millionth of a degree.
+let SET_HEADING_WITHIN = 0.0001
+
+// The ground the targets move over and a box on it, at the y of its centre.
+let HALF_BOX = 0.5
+
+// The fixture's two targets. `pusher` collides and goes round a triangle of three corners, so its round has three
+// turns in place and one of them (the one at the end of the round) back to where it began; `ghost` does not collide
+// and goes once along a line.
+#alloc fn world_of(allocator: *mut mem::Allocator) -> course_world::CourseWorld {
+    let ground = course_fixture::slab(mut allocator, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
+    let start  = course_fixture::start(mut allocator, "mark", 0.0, 0.0, 0.0, 0.0)
+    let pusher = course_fixture::target(mut allocator, "pusher", "loop", collides = true, half = HALF_BOX, waypoints = [
+        course_fixture::waypoint(mut allocator, -6.0, HALF_BOX, -6.0, 8.0),
+        course_fixture::waypoint(mut allocator,  6.0, HALF_BOX, -6.0, 8.0),
+        course_fixture::waypoint(mut allocator,  6.0, HALF_BOX,  6.0, 8.0),
+    ])
+    let ghost = course_fixture::target(mut allocator, "ghost", "once", collides = false, half = HALF_BOX, waypoints = [
+        course_fixture::waypoint(mut allocator, -8.0, HALF_BOX, 8.0, 5.0),
+        course_fixture::waypoint(mut allocator, 8.0, HALF_BOX, 8.0, 5.0),
+    ])
+    let course = course_fixture::course_with_targets(mut allocator, [ground], [start], [pusher, ghost])
+    return #alloc course_build::build(mut allocator, course_fixture::settings(mut allocator), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+}
+
+let PUSHER = 0
+let GHOST  = 1
+
+// A box that falls and rests where it is put, at (`x`, `z`), for a target to meet.
+#alloc fn put_box(world: *course_world::CourseWorld, x: f32, z: f32) -> box3d::BodyId {
+    let mut def = #unsafe box3d::default_body_def()
+    set def.body_type = box3d::BODY_DYNAMIC
+    set def.position  = vecmath::Vec3(x, HALF_BOX, z)
+    let body          = #alloc #unsafe box3d::create_body(world.physics.id, &def)
+    let hull          = (box3d::BoxHull.of_box(HALF_BOX, HALF_BOX, HALF_BOX)) orelse panic("the box hull was refused")
+    let mut shape = physics_world::shape_def(0.6)
+    set shape.density = 1.0
+    let _ = #alloc box3d::create_hull_shape(body, &shape, &hull.base) orelse panic("the box shape was refused")
+    return body
+}
+
+// The world after `steps` steps, with a box in the pusher's path and a box in the ghost's.
+struct Played {
+    world:  course_world::CourseWorld,
+    pushed: box3d::BodyId,   // the box in the pusher's path, at (0, -6)
+    passed: box3d::BodyId,   // the box in the ghost's, at (0, 8)
+}
+
+#alloc fn Played.after(allocator: *mut mem::Allocator, steps: int) -> Played {
+    let mut world = #alloc world_of(mut allocator)
+    let pushed = #alloc put_box(&world, 0.0, -6.0)
+    let passed = #alloc put_box(&world, 0.0, 8.0)
+    for _ in 0..steps {
+        #alloc course_world::step(&mut world)
+    }
+    return Played(world = world, pushed = pushed, passed = passed)
+}
+
+// The angle between two turns, in degrees: twice the angle of the vector part of their difference against its
+// scalar part, which stays exact for the smallest angles where the arc cosine of a dot product does not.
+fn heading_error(a: vecmath::Quat, b: vecmath::Quat) -> f32 {
+    let difference = a * vecmath::Quat(-b.x, -b.y, -b.z, b.w)
+    let vector     = vecmath::length(vecmath::Vec3(difference.x, difference.y, difference.z))
+    return 2.0 * atan2(vector, abs(difference.w)) * (180.0 / 3.1415927)
+}
+
+// Whether `body` is at `wanted`, which is a pose a path gave: at its position exactly and, but for the last bit of a
+// part of its quaternion, at its heading.
+fn is_at(body: body_pose::BodyPose, wanted: body_pose::BodyPose) -> bool {
+    return body.position == wanted.position and heading_error(body.rotation, wanted.rotation) < SET_HEADING_WITHIN
+}
+
+// Whole steps of one trip round a path, and thirty more.
+fn round_steps(world: *course_world::CourseWorld, index: int) -> int {
+    return int(ceil(world.paths.seconds(index) * f64(course_fixture::STEP_HZ))) + 30
+}
+
+// Every pose a target's body took in a run of `steps` steps, first to last, against its path's.
+struct Worst {
+    position: f32,
+    heading:  f32,
+}
+
+#alloc fn follow(world: *mut course_world::CourseWorld, index: int, steps: int) -> Worst {
+    let mut worst = Worst(position = 0.0, heading = 0.0)
+    for tick in 1..(steps + 1) {
+        #alloc course_world::step(mut world)
+        let wanted         = body_pose::BodyPose.of(world.paths.pose_at(index, tick))
+        let at             = world.targets[index].current
+        set worst.position = max(worst.position, vecmath::distance(at.position, wanted.position))
+        set worst.heading  = max(worst.heading, heading_error(at.rotation, wanted.rotation))
+    }
+    return worst
+}
+
+// A body that moves has the pose of the step before it and that of the step, and a frame between them is blended
+// from the first to the second: a quarter of the way is a quarter from the step before, and the other way round
+// would be three quarters.
+#alloc fn test_a_moving_target_is_drawn_between_the_step_before_and_the_step() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let run    = #alloc Played.after(&mut allocator, 100)
+    let world  = run.world
+    let before = world.paths.pose_at(GHOST, 99)
+    let at     = world.paths.pose_at(GHOST, 100)
+    assert(vecmath::distance(before.position, at.position) > 0.05, "the target moves in a step")
+    assert(is_at(world.targets[GHOST].previous, body_pose::BodyPose.of(before)))
+    assert(is_at(world.targets[GHOST].current, body_pose::BodyPose.of(at)))
+    let mut poses = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
+    let alphas: [3]f32 = [0.0, 0.25, 1.0]
+    for alpha in alphas {
+        course_world::target_poses_at(&world, alpha, &mut poses)
+        let wanted = pose::blend(before, at, alpha)
+        assert(vecmath::distance(poses[GHOST].position, wanted.position) < 0.00001, "alpha ${alpha}")
+    }
+    course_world::target_poses_at(&world, 0.25, &mut poses)
+    let reversed = pose::blend(at, before, 0.25)
+    assert(vecmath::distance(poses[GHOST].position, reversed.position) > 0.01, "a reversed history is told apart")
+    course_world::destroy(world)
+}
+
+// A turn of the pusher is drawn as the heading its body has: the pose a draw is placed by is the body's.
+#alloc fn test_a_target_is_drawn_at_the_heading_of_its_body() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut world     = #alloc world_of(&mut allocator)
+    let mut poses     = [2]pose::Pose(fill = pose::Pose(position = vecmath::ZERO3, yaw = 0.0))
+    for tick in 1..(round_steps(&world, PUSHER) + 1) {
+        #alloc course_world::step(&mut world)
+        course_world::target_poses_at(&world, 1.0, &mut poses)
+        let ahead = vecmath::rotate(world.targets[PUSHER].current.rotation, vecmath::AXIS_Z)
+        assert(abs(ahead.x - sin(poses[PUSHER].yaw)) < 0.0001, "step ${tick}")
+        assert(abs(ahead.z - cos(poses[PUSHER].yaw)) < 0.0001, "step ${tick}")
+    }
+    course_world::destroy(world)
+}
+
+// A collidable target is where its path is after every step of a whole round, its turns in place included, and then
+// for thirty steps more of the next round.
+#alloc fn test_a_collidable_target_reaches_its_pose_every_step_of_a_round() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut world     = #alloc world_of(&mut allocator)
+    let steps = round_steps(&world, PUSHER)
+    assert(steps > 400, "the round is long enough to hold three turns")
+    let worst = #alloc follow(&mut world, PUSHER, steps)
+    assert(worst.position < POSITION_WITHIN, "position ${worst.position}")
+    assert(worst.heading < HEADING_WITHIN, "heading ${worst.heading}")
+    course_world::destroy(world)
+}
+
+// A target that does not collide is exactly where its path is at every step until its end and after.
+#alloc fn test_a_non_contact_target_is_exactly_at_its_pose() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut world     = #alloc world_of(&mut allocator)
+    for tick in 1..(round_steps(&world, GHOST) + 1) {
+        #alloc course_world::step(&mut world)
+        assert(is_at(world.targets[GHOST].current, body_pose::BodyPose.of(world.paths.pose_at(GHOST, tick))), "step ${tick}")
+    }
+    course_world::destroy(world)
+}
+
+// A replay of the same steps gives the same poses to the bit, those of the targets and of a box one of them pushes.
+#alloc fn test_a_replay_gives_the_same_poses_bit_for_bit() {
+    let mut arena     = #alloc mem::Arena.create(2 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let first  = #alloc Played.after(&mut allocator, 400)
+    let second = #alloc Played.after(&mut allocator, 400)
+    for i in 0..2 {
+        assert(first.world.targets[i].current == second.world.targets[i].current, "target ${i}")
+        assert(first.world.targets[i].previous == second.world.targets[i].previous, "target ${i}")
+    }
+    for i in 0..2 {
+        let boxes = [[first.pushed, second.pushed], [first.passed, second.passed]]
+        assert((#unsafe box3d::body_get_transform(boxes[i][0])).p == (#unsafe box3d::body_get_transform(boxes[i][1])).p, "box ${i}")
+        assert((#unsafe box3d::body_get_transform(boxes[i][0])).q == (#unsafe box3d::body_get_transform(boxes[i][1])).q, "box ${i}")
+    }
+    assert((#unsafe box3d::body_get_position(first.pushed)).x > 1.0, "the replayed box was pushed")
+    course_world::destroy(first.world)
+    course_world::destroy(second.world)
+}
+
+// A box in a collidable target's path is pushed along it, and one in a non-contact target's path is not touched.
+#alloc fn test_a_collidable_target_pushes_a_box_and_a_non_contact_one_does_not() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let run    = #alloc Played.after(&mut allocator, 180)
+    let pushed = #unsafe box3d::body_get_position(run.pushed)
+    assert(pushed.x > 3.0, "the box in the pusher's path was pushed to x ${pushed.x}")
+    assert(abs(pushed.z - -6.0) < 0.5, "and along the path")
+    let passed = #unsafe box3d::body_get_position(run.passed)
+    assert(vecmath::distance(passed, vecmath::Vec3(0.0, HALF_BOX, 8.0)) < 0.001, "the box in the ghost's path was moved to ${passed}")
+    assert(run.world.paths.pose_at(GHOST, 180).position.x > 0.0, "the ghost has gone through where the box stands")
+    course_world::destroy(run.world)
+}
+
+// A question about the course finds its ground, and no target standing over it.
+#alloc fn test_a_query_of_the_course_does_not_find_a_target() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let world = #alloc world_of(&mut allocator)
+    let at    = world.paths.pose_at(PUSHER, 0).position
+    let hits  = queries::cast_down(world.physics.id, at.x, at.z)
+    assert(hits.found == 1)
+    assert(course_world::element_of(&world, hits.items[0].shape) == some(0))
+    course_world::destroy(world)
+}
+
+// ---- what the world can carry a target along, and what building it takes --------------------------------------------
+
+// The text of the refusal of a course whose one target goes to and fro 12 m at `speed`, built at `step_hz` under
+// settings that cap a body's speed at `cap`; none if it builds.
+#alloc fn refusal_of(allocator: *mut mem::Allocator, step_hz: int, cap: Str, collides: bool, speed: f32) -> ?Str {
+    return #alloc refusal_along(mut allocator, step_hz, cap, collides, from_x = -6.0, to_x = 6.0, speed = speed)
+}
+
+// The same, for a target that goes from `from_x` to `to_x` and back at `speed`.
+#alloc fn refusal_along(allocator: *mut mem::Allocator, step_hz: int, cap: Str, collides: bool, from_x: f32, to_x: f32, speed: f32) -> ?Str {
+    let ground = course_fixture::slab(mut allocator, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
+    let start  = course_fixture::start(mut allocator, "mark", 0.0, 0.0, 0.0, 0.0)
+    let target = course_fixture::target(mut allocator, "runner", "loop", collides = collides, half = HALF_BOX, waypoints = [
+        course_fixture::waypoint(mut allocator, from_x, HALF_BOX, -6.0, speed),
+        course_fixture::waypoint(mut allocator, to_x, HALF_BOX, -6.0, speed),
+    ])
+    let course   = course_fixture::course_with_targets(mut allocator, [ground], [start], [target])
+    let settings = world_settings::WorldSettings.parse(mut allocator, course_fixture::SETTINGS.replace(mut allocator, "400.0", cap)) orelse err {
+        panic("${err}")
+    }
+    let world = #alloc course_build::build(mut allocator, settings, step_hz, course) orelse err {
+        return some(fmt(mut allocator, "${err}"))
+    }
+    course_world::destroy(world)
+    return none
+}
+
+// At 1 Hz a half turn of a collidable target is 90 degrees a step, and Box3D turns a body 45 at most.
+#alloc fn test_a_collidable_target_that_turns_too_far_in_a_step_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_of(&mut allocator, 1, "400.0", collides = true, speed = 8.0) orelse panic("the course was built")
+    assert(refused.contains("runner") or refused.contains("targets[0]"), refused)
+    assert(refused.contains("turns 90.0000"), refused)
+    assert(refused.contains("at 1 steps a second"), refused)
+}
+
+// A collidable target faster than the world's speed cap would be held back by it, so it is refused; capped at 10 m/s
+// the 8 m/s one is carried and the 27.8 m/s one is not.
+#alloc fn test_a_collidable_target_faster_than_the_speed_cap_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 27.8) orelse panic("the course was built")
+    assert(refused.contains("moves at 27.69"), refused)
+    assert(refused.contains("maximum_linear_speed of 10.000000 m/s"), refused)
+    assert((#alloc refusal_of(&mut allocator, 60, "10.0", collides = true, speed = 8.0)) == none)
+}
+
+// Far from the origin the f32 positions a target is given are spaced 1/32768 m apart at 300 m, so a path at 1.02 m/s
+// and 1000 Hz is stepped by 33 or 34 of them, 1.037 m/s at the larger, over a 1.021 m/s cap that the average speed
+// is under: the solver's clamp would let the body travel at most 9.874 of the 10 m. Near the origin the same path
+// and cap are carried.
+#alloc fn test_a_collidable_target_whose_poses_are_stepped_over_the_cap_by_f32_spacing_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 300.0, to_x = 310.0, speed = 1.02) orelse panic("the course was built")
+    assert(refused.contains("moves at 1.03"), refused)
+    assert(refused.contains("maximum_linear_speed of 1.021"), refused)
+    assert((#alloc refusal_along(&mut allocator, 1000, "1.021", collides = true, from_x = 0.0, to_x = 10.0, speed = 1.02)) == none)
+}
+
+// At 9 Hz the same half turn is 18 steps of exactly 10 degrees on average, the most allowed, but the f32 yaws the world
+// is given step by some of them a little over it, so it is refused.
+#alloc fn test_a_collidable_target_whose_f32_yaws_turn_over_the_limit_in_a_step_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refusal_of(&mut allocator, 9, "400.0", collides = true, speed = 8.0) orelse panic("the course was built")
+    assert(refused.contains("a step may turn, at 9 steps a second"), refused)
+    assert(refused.contains("degrees in a step, over the 10.000000"), refused)
+    assert(not refused.contains("turns 10.000000 degrees"), refused)
+}
+
+// The solver clamps only a velocity over the cap: 0.5 m a step at 16 Hz is 8 m/s exactly, which an 8 m/s cap lets by,
+// and a cap a hair under it does not.
+#alloc fn test_a_collidable_target_at_exactly_the_cap_is_carried() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert((#alloc refusal_along(&mut allocator, 16, "8.0", collides = true, from_x = 0.0, to_x = 8.0, speed = 8.0)) == none)
+    let refused = #alloc refusal_along(&mut allocator, 16, "7.999999", collides = true, from_x = 0.0, to_x = 8.0, speed = 8.0) orelse panic("the course was built")
+    assert(refused.contains("moves at 8.000000 m/s"), refused)
+    assert(refused.contains("maximum_linear_speed of 7.999999 m/s"), refused)
+}
+
+// A target that does not collide is set at its pose and asked nothing of the solver, so neither limit binds it.
+#alloc fn test_a_non_contact_target_is_not_held_to_the_solvers_limits() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert((#alloc refusal_of(&mut allocator, 1, "10.0", collides = false, speed = 27.8)) == none)
+}
+
+// A course of many starts, all good, builds in the bytes world_bytes asks for, and a bad one is refused in them too:
+// the checks of a start that passes write nothing, and the one that fails writes its text within the budget.
+#alloc fn test_a_course_of_many_starts_builds_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(4 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let ground = course_fixture::slab(&mut scratch, "ground", "asphalt", 0.0, 0.0, 20.0, 20.0)
+    let mut starts = Array[Str].with_cap(&mut scratch, 201)
+    for i in 0..200 {
+        mut starts.push(&mut scratch, course_fixture::start(&mut scratch, fmt(&mut scratch, "s${i}"), f32(i % 20) - 10.0, 0.0, f32(i / 20) - 5.0, 0.0))
+    }
+    let good = course_fixture::course_of(&mut scratch, [ground], starts)
+    mut starts.push(&mut scratch, course_fixture::start(&mut scratch, "bad", 0.0, 5.0, 0.0, 0.0))
+    let bad      = course_fixture::course_of(&mut scratch, [ground], starts)
+    let settings = course_fixture::settings(&mut scratch)
+    let mut arena     = #alloc mem::Arena.create(course_build::world_bytes(&good), name = "world")
+    let mut allocator = mut arena.allocator()
+    let world = #alloc course_build::build(&mut allocator, settings, course_fixture::STEP_HZ, good) orelse err {
+        panic("${err}")
+    }
+    assert(arena.usage().peak <= course_build::world_bytes(&good))
+    course_world::destroy(world)
+    let mut tight      = #alloc mem::Arena.create(course_build::world_bytes(&bad), name = "refusal")
+    let mut allocator2 = mut tight.allocator()
+    let _ = #alloc course_build::build(&mut allocator2, settings, course_fixture::STEP_HZ, bad) orelse err {
+        let said = fmt(&mut scratch, "${err}")
+        assert(said.contains("bad"), said)
+        assert(tight.usage().peak <= course_build::world_bytes(&bad))
+        return
+    }
+    panic("the bad start was accepted")
+}
