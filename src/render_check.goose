@@ -69,8 +69,8 @@ let MEAN_TOLERANCE = 0.01;    // of the cells' mean
 let BEAT_TOLERANCE = 0.01;    // of the cells' mean, as the squares' standard deviation
 
 // The points a pixel's footprint is counted at, and how far, in the full linear range, a pixel may stray
-// from the lines' share counted so: an 8-bit sRGB step is under 0.005 at the ground's brightness, and the
-// count is off by under 1 / FLAT_SAMPLES.
+// from the lines' share counted so: an 8-bit sRGB step is about 0.006 at the ground's brightness, so
+// rounding to it is off by half that, and the count is off by under 1 / FLAT_SAMPLES.
 let FLAT_SAMPLES = 4096;
 let FLAT_TOLERANCE = 0.006;
 

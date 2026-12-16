@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CYOKJ7DQOPD7RTFN
 owner:
   - claude
@@ -33,7 +33,7 @@ S1's 1 m grid shimmers into moire on far surfaces and on side faces seen edge-on
 The grid is box-filtered analytically from the screen-space derivatives rather than faded by distance, as a distance fade leaves faces seen edge on near the camera shimmering. Lines get a width on the surface (`grid.line_width`), as a line a pixel wide at any distance covers more of its cell the farther it is, so no distance has one right mean to fade to. The footprint integrates the whole periodic train of lines in closed form, as integrating only the nearest line loses its neighbours' share once a line and the footprint together pass a cell, which shifts the mean the fade then eases to. The old moire on the course slab's front face came from that face lying in a grid plane (z constant on a whole metre), where the line test divided rounding noise by rounding noise.
 
 ## Next
-The owner judges the near grid's strength in the chase view once S4 drives: 2 cm lines are about two pixels wide at the chase camera's 6 m, and fainter than the old pixel-wide lines from some 10 m on.
+Harvested and in finalize: close the task; the owner's judgement of the grid in S4's chase view is B-4F2B7H3NTP5Y2XAJ.
 
 ## Evidence
 - Start view, 1280x720 on lavapipe, before and after, with 2x crops of the far ground, the slab's front face, the kickers and the near grid: `/scratch/agent2/darg/U-PTRM7W7VSKLYC2DE/shots/{before,after}/`; the showroom's near grid in `after/showroom.png`.
@@ -43,12 +43,14 @@ The owner judges the near grid's strength in the chase view once S4 drives: 2 cm
 - `mise run check`, `mise run test` and `mise run render-smoke` pass.
 
 ## Harvest
-- [ ] decision: the grid is box-filtered analytically from screen-space derivatives, its lines a width on the surface, drawn at least a pixel wide and as much fainter, easing to the cell's mean colour under two pixels a cell; a face lying in a grid plane takes none of its lines
-- [ ] learning: a procedural pattern on flat-shaded hulls meets faces lying exactly in its planes (course elements sit on whole metres), where a derivative-based test divides rounding noise by rounding noise; a test over such faces needs a defined answer, not a guard
-- [ ] backlog: judge the grid's line width and colour in the S4 chase view
+- [x] decision: the grid is box-filtered analytically from screen-space derivatives, its lines a width on the surface, drawn at least a pixel wide and as much fainter, easing to the cell's mean colour under two pixels a cell; a face lying in a grid plane takes none of its lines → D-QA3UJYZJ32ROJGN7 (local)
+- [x] learning: a procedural pattern on flat-shaded hulls meets faces lying exactly in its planes (course elements sit on whole metres), where a derivative-based test divides rounding noise by rounding noise; a test over such faces needs a defined answer, not a guard → L-7VSUWN3PNTPOVQBU
+- [x] backlog: judge the grid's line width and colour in the S4 chase view → B-4F2B7H3NTP5Y2XAJ
 
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 grid filtered analytically, line width as content, render-check holds the far grid's mean
 - 2026-12-16 review (FIX): the filter integrates the whole train of lines; render-check holds it pixel by pixel, near and on a wall in a grid plane
+- 2026-12-16 re-review APPROVED; the footprint's ends are taken within the cell; harvested into D-QA3UJYZJ32ROJGN7, L-7VSUWN3PNTPOVQBU, B-4F2B7H3NTP5Y2XAJ
+- 2026-12-16 phase execute → finalize

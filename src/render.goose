@@ -113,7 +113,9 @@ let FRAGMENT_SHADER = embed_shader("frag", """
         float footprint = max(length(vec2(dFdx(u), dFdy(u))), LEAST);
         float drawn = min(max(width, footprint), 1.0);
         // From where the footprint starts and ends, measured so that a line starts at each whole number.
-        float start = u + 0.5 * (drawn - footprint);
+        // The lines repeat every cell, so u is taken within its cell first: far from the origin a float
+        // is too coarse to tell a footprint's two ends apart.
+        float start = fract(u) + 0.5 * (drawn - footprint);
         float end = start + footprint;
         float inside = (floor(end) - floor(start)) * drawn + min(fract(end), drawn) - min(fract(start), drawn);
         float sampled = inside / footprint * width / drawn;
