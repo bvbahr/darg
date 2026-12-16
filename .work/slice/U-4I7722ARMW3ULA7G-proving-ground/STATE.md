@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -29,7 +30,7 @@ Out: dynamic props (S5c), heightfields and meshes (milestone 2), any vehicle, dr
 - Needs S1 (U-AX4RWFYEIX2RPTSY: content module, sim and stepper, import check, render contract, window), B (U-EYDT2WWLGYPPFMZW: binding, extended here) W's first pull request (U-OMJTIPX336RZR5EK: import boundary, world settings and the friction callback) for stage 3, and S2 (U-GO4FAHXPAJENBQ6G: the render contract's colour) for the drawing; DESIGN.md lists each seam.
 
 ## Next
-World (#19), drawing (#20) and the targets as kinematic bodies (#21) are merged. What remains of S3: the owner's call on the seam. The seam criterion is not met as built and waits on the owner's sheet drive-calls/pomar-s3-ground (mesh supersede of D-DD5YX23AM4W3IDTS, the narrow-lane baseline, the first look).
+Waits on the owner's call on the seam. World (#19), drawing (#20) and the targets as kinematic bodies (#21) are merged. The seam criterion is not met as built and waits on the owner's sheet drive-calls/pomar-s3-ground (mesh supersede of D-DD5YX23AM4W3IDTS, the narrow-lane baseline, the first look).
 
 ## Evidence
 - Stages 1 and 2 (content/course): a fixture course and one refusal test per rule of the DESIGN table, every refusal naming file, record and cause (src/content/course/course_test.pmr; the reader's new record, list and flag functions are covered through them). Review fixes: a target is held to the reach limit facing along each segment at both ends and, when it turns in place, through the turn (route.pmr, refusal tests for both); a part's repeats are counted before any copy is made, refused within the reader's own budget; messages name the record by its id and a target's waypoint by its index; assembly takes exactly the root's parts.
