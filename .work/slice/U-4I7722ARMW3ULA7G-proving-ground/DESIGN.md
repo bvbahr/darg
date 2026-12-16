@@ -9,8 +9,9 @@ D-DD5YX23AM4W3IDTS: milestone 1 drives on a hand-built, bounded course near the 
 - The course is JSON: a root file that lists part files; each part holds the same five arrays (materials, elements, markers, starts, targets). Parts exist so S5a, S5b and S5c each add to their own file and never conflict.
 - An element is a static body with one box or hull shape. One more shape kind, `profile`, resolves to a hull at load: a convex polygon in the (z, y) plane extruded across x, because a slope or a kerb is what the owner reads and edits as rise and run, not as eight 3-D points.
 - Drawn geometry is the collision geometry: the drawing builder reads the same points that built the shape, so there is no second description to drift.
-- The loader is three stages: parse and check each part (pure, no physics); assemble the parts (ids, references); build into a Box3D world (hulls, then the checks that need the world: starts rest on ground and are clear). Stages 1 and 2 need nothing from B or W, so they are written first.
+- The loader is three stages: parse and check each part (pure, no physics); assemble the parts (ids, references); build into a Box3D world (hulls, then the checks that need the world: starts rest on ground and are clear). Stages 1 and 2 need nothing from B or W, so they are written first. Stages 1 and 2 live in `src/content/` and touch no filesystem: the root reader takes bytes, and parts come through a source interface (a part name in, its bytes or "cannot read" out) that a loader outside content backs with the files beside `course.json` and the tests back with fixtures in memory.
 - The free camera is view state outside the simulation with its own command struct. A scripted target is inside the simulation as a kinematic body whose pose is a pure function of the step count, so it needs no input at all.
+- S3 puts the first production Box3D world into S1's sim (PLAN.md names it the owner): the world's creation from the course, its stepping and destruction, per-body previous and current poses with full rotation in place of S1's single yaw-only pose, and interpolation by `alpha` across them. S4 adds the vehicle to that world.
 - Units are metres, kilograms, seconds and, in content, degrees. The frame is S1's: +y up, +z along the main straight, +x to the left of a vehicle heading +z. A start's `yaw_deg` turns a vehicle about +y so its heading is (sin yaw, 0, cos yaw): yaw 0 heads +z, yaw 90 heads +x.
 
 ## 1. Content format
@@ -27,7 +28,7 @@ content/course/grades.json      part: grade ladder, cross slopes, S5b starts
 content/course/rollover.json    part: ice lane with trip rails, S5b starts
 content/course/arena.json       part: S5c yard and arena, S5c starts, the crossing target
 ```
-`course.json` lists its parts in `parts`, in load order. References resolve after all parts are read, so a part may use what another defined (an element may use a material from `surfaces.json`). Nothing is found by directory listing: a part that is not named is not loaded, and a named part that is absent is an error, so a stray file never changes the course.
+`course.json` lists its parts in `parts`, in load order; the source resolves each name next to `course.json`. References resolve after all parts are read, so a part may use what another defined (an element may use a material from `surfaces.json`). Nothing is found by directory listing: a part that is not named is not loaded, and a named part that is absent is an error, so a stray file never changes the course.
 
 ### Root (`course.json`), every key required
 | key | type | rule |
@@ -35,8 +36,8 @@ content/course/arena.json       part: S5c yard and arena, S5c starts, the crossi
 | `format` | integer | must be 1; any other value is refused, never migrated |
 | `name` | string | 1 to 40 bytes |
 | `envelope` | object `{min, max}` | two `float3`, `min < max` on every axis: the space the largest vehicle needs above its start, in the vehicle's frame (origin on the ground between the axles). For the 4x4 (S2: z -2.544 to 2.094, x +-1.056, up to y 1.844): `min [-1.1, 0.05, -2.6]`, `max [1.1, 2.0, 2.2]` |
-| `camera` | object `{position, yaw_deg, pitch_deg}` | the free camera's first pose: `[0, 120, -320]`, yaw 0, pitch -25 (the whole course in view) |
-| `parts` | string array | 1 to 32 file names, unique, each `^[a-z][a-z0-9_]*\.json$`, resolved next to `course.json` |
+| `camera` | object `{position, yaw_deg, pitch_deg}` | the free camera's first pose: `[0, 400, -250]`, yaw 0, pitch -60. It frames the base and its wall (x -232..232, z -232..332, up to 3 m) at the tuned 60 degree vertical field and a 4:3 window, the narrowest supported, with every corner inside 90 % of the half-field; a camera test projects the corners, so a moved base or a changed field fails it |
+| `parts` | string array | 1 to 32 file names, unique, each `^[a-z][a-z0-9_]*\.json$`, resolved by the source next to `course.json` |
 
 ### Part, every key required (an empty array says "none")
 `{ "materials": [...], "elements": [...], "markers": [...], "starts": [...], "targets": [...] }`
@@ -63,7 +64,11 @@ content/course/arena.json       part: S5c yard and arena, S5c starts, the crossi
 
 **start** `{ id, note, position, yaw_deg, speed }`: where a vehicle is placed. `position` is the vehicle frame's origin on the ground, so its `y` is the surface height; `speed` is the initial speed along the heading in m/s (0 for a standing start; a fly-by start exists so a test does not depend on the drivetrain reaching road speed). `note`: 1 to 80 bytes, why this start exists. Ids carry the consuming slice as a prefix (`s5a_`, `s5b_`, `s5c_`) by convention only.
 
-**target** `{ id, material, shape, mode, waypoints }`: a scripted kinematic body. `mode` is `once` (stops at the last waypoint), `loop` (last waypoint back to the first) or `pingpong`. `waypoints` is 2 to 64 of `{ position, speed }`: the target travels from each waypoint to the next at that waypoint's `speed` (m/s, > 0, at most 60). Its heading follows the segment it is on, and a turn at a waypoint is instant (open question 1). The initial pose is the first waypoint.
+**target** `{ id, material, shape, mode, collides, waypoints }`: a scripted kinematic body. `mode` is `once` (stops at the last waypoint), `loop` (last waypoint back to the first) or `pingpong`. `waypoints` is 2 to 64 of `{ position, speed }`: the target travels from each waypoint to the next at that waypoint's `speed` (m/s, > 0, at most 60). Its heading follows the segment it is on. The initial pose is the first waypoint.
+
+Orientation at a waypoint depends on `collides`, because Box3D moves a kinematic body toward a target pose by a velocity it derives from the quaternion difference (body.c 1268 to 1283 at the pin, exact only for small angles) and clamps rotation to 45 degrees a step (`B3_MAX_ROTATION`, solver.c 183 to 224), so a 90 degree turn in one step is neither reached nor what a struck body should feel:
+- `collides: false`, non-contact scenery: the shape filters out every contact, the pose is set directly each step (`b3Body_SetTransform`, no velocity), and the heading snaps to the next segment at the waypoint.
+- `collides: true`: the pose goes through `b3Body_SetTargetTransform`, and at each waypoint the target holds its position and turns in place at `TARGET_TURN_RATE` 90 degrees a second (1.5 degrees a step at 60 Hz, far inside the clamp and the small-angle range) before the next segment starts; the dwell, |turn| / rate, is part of the path's timeline, so the pose stays a closed form of the step count.
 
 **id**: `^[a-z][a-z0-9_]{0,39}$`. Unique across elements, markers and targets together (they are all bodies or draw items named in errors and overlays); materials and starts each have their own namespace.
 
@@ -82,7 +87,7 @@ Every failure refuses the whole course with one message, `course: <file>: <path>
 
 | class | rule | message (the substring a test pins) |
 |---|---|---|
-| file | unreadable part or root | `course: cannot read <file>` |
+| file | the source cannot supply a part or the root | `course: cannot read <file>` |
 | syntax | not JSON, or root not an object | `course: <file>: json: ...` / `: must be an object` |
 | keys | a key the schema does not name | `<path>.<key> is not a course key` |
 | keys | a required key absent | `<path>.<key> is missing` |
@@ -97,16 +102,19 @@ Every failure refuses the whole course with one message, `course: <file>: <path>
 | shape | box half extent <= 0 | `half_extents must be greater than 0 on every axis` |
 | shape | thin element: smallest local extent < `MIN_ELEMENT_SIZE` 0.2 m | `smallest size 0.05 m is under 0.2 m (it could be tunnelled; bury it deeper)` |
 | shape | hull: fewer than 4 or more than 128 points | `points must be 4 to 128, got 3` |
-| shape | hull: coplanar or degenerate (stage 3: Box3D returns no hull) | `points do not form a solid hull` |
-| shape | hull: a point is not a vertex (interior, or on a face or edge; stage 3) | `point 5 is not a vertex of the hull (interior or coplanar)` |
+| shape | hull: all points within one plane, or repeated (stage 1, checked in pomar so the cause is exact) | `points do not form a solid hull (all within one plane)` |
+| shape | hull: Box3D returns no hull for points that are not coplanar (stage 3) | `points do not form a hull Box3D accepts` |
+| shape | hull: a point is not a vertex of the built hull, read back by vertex (stage 3) | `point 5 is not a vertex of the hull (interior, or on a face or edge)` |
+| shape | hull: the built hull reaches `B3_MAX_HULL_VERTICES`, faces or edges (stage 3) | `hull has 128 faces, Box3D's limit; split the element` |
 | shape | profile: not counter-clockwise, not convex, repeated point | `profile must be convex and counter-clockwise (turn at point 3 goes the wrong way)` |
 | shape | profile: width < 0.2, fewer than 3 points | `width must be at least 0.2` |
 | placement | any world-space vertex beyond `MAX_EXTENT` 500 m of the origin | `reaches 612.0 m from the origin; the course must stay within 500 m (D-DD5YX23AM4W3IDTS)` |
 | repeat | count outside 2..200, step zero | `repeat.count must be from 2 to 200, got 1` |
 | start | `speed` outside 0..60, `yaw_deg` not finite | `speed must be from 0 to 60, got 80` |
-| start | no ground within 2 mm below `position.y` (floating or buried) | `start "x": ground at (x, z) is 0.020 m, not y 0.000` |
+| start | no ground within 2 mm below `position.y` (floating or buried; a ray from above, every hit collected) | `start "x": ground at (x, z) is 0.020 m, not y 0.000` |
 | start | ground not level within 3 degrees | `start "x": the ground there slopes 11.3 degrees` |
-| start | the envelope overlaps an element | `start "x": the vehicle envelope overlaps element "kerb_h19"` |
+| start | the envelope overlaps an element (`b3World_OverlapShape` with the envelope as a box proxy at the start's pose) | `start "x": the vehicle envelope overlaps element "kerb_h19"` |
+| target | `collides` not a boolean | as types |
 | start | none defined in the whole course | `course has no start` |
 | target | fewer than 2 waypoints, a zero-length segment, `speed` <= 0, unknown `mode` | `waypoints[1] is the same point as waypoints[0]` |
 | target | a pose outside bounds, or a thin shape | as elements |
@@ -115,7 +123,7 @@ Deliberately not a rule: overlapping elements of different materials at the same
 
 ### How a later slice adds an element, with no code change
 1. Add an object to the `elements` (or `markers`, `starts`, `targets`, `materials`) array of its own part, or add a part file and one name to `parts`.
-2. Run the headless tests. The load tests refuse a mistake naming the record; the census and the drop test (section 4) cover the new element without being edited, because they iterate every element.
+2. Run the headless tests. The load tests refuse a mistake naming the record; the census and the collision probes (section 4) cover the new element without being edited, because they iterate every element.
 
 Adding a *kind* (a cylinder, a mesh, a sensor zone, S5c's dynamic props) is a code change in one place, the record-kind table and its builder, plus a fixture and a refusal test. Ids are the handle for typed partial overrides later (`{ "id": "ice", "friction": 0.2 }` states only what changes); that mechanism arrives with S4's tuning and nothing in this format blocks it.
 
@@ -158,7 +166,7 @@ Every flat surface is at one of two heights, so coplanar overlaps never happen: 
 | braking lanes | z 0..200; x -12..-6 dry, -6..0 wet, 0..6 loose, 6..12 ice; paved | four 6 m slabs, 200 m long | one braking line, four grips: the same approach, only the surface differs |
 | gravel trap | -12..12, 200..260; paved | `loose_gravel` | a runoff for a car that did not stop |
 | end berm | -12..12, 262..266 | concrete box 3 m high | the straight ends |
-| skid pad | 100..220, -60..60; paved | tiles of `asphalt_dry`; wet stripe x 150..170 over the full z; ice patch x 190..214, z -12..12 | steady cornering on dry; a grip change crossed mid-corner |
+| skid pad | 100..220, -60..60; paved | tiles of `asphalt_dry`; wet stripe x 150..170 over the full z; ice patch x 190..214, z -12..12 | a dry reference circle R 20 about (125, 0), x 105..145, wholly dry; circles about (160, 0) that cross a grip change mid-corner |
 | jump complex | x 30..80, z -150..130 | J1 and J2 | S5b jumps and landings; W's landing |
 | arena | 100..220, 100..200; paved | one dry slab | S5c head-on, tail and side contacts |
 | prop yard | -220..-160, -40..40; paved | one dry slab | S5c loose props; reserved |
@@ -172,14 +180,14 @@ g = 9.81 m/s2. Road speed 100 km/h = 27.78 m/s (owner), v2 = 771.6 m2/s2. The st
 
 | surface | mu (4x4) | decel m/s2 | from 100 km/h | from 60 km/h | from 50 km/h |
 |---|---|---|---|---|---|
-| dry | 0.775 | 7.60 | 50.8 m | 18.3 m | 12.7 m |
-| wet | 0.55 | 5.40 | 71.5 m | 25.7 m | 17.9 m |
-| loose | 0.40 | 3.92 | 98.3 m | 35.4 m | 24.6 m |
-| ice | 0.12 | 1.18 | 327 m | 118 m | 81.9 m |
+| dry | 0.775 | 7.60 | 50.7 m | 18.3 m | 12.7 m |
+| wet | 0.5503 | 5.40 | 71.5 m | 25.7 m | 17.9 m |
+| loose | 0.3999 | 3.92 | 98.3 m | 35.4 m | 24.6 m |
+| ice | 0.1201 | 1.18 | 327.4 m | 118 m | 81.8 m |
 
-The braking zone is 200 m: twice the 100 km/h figure for dry, wet and loose (102, 143, 197 m), room for a car that brakes at half its limit. Ice from 100 km/h cannot fit and need not; ice tests start at 50 km/h (82 m, doubled 164 m) and the start `s5a_brake_ice_50` says so.
+The braking zone is 200 m: twice the 100 km/h figure for dry, wet and loose (101, 143, 197 m), room for a car that brakes at half its limit. Ice from 100 km/h cannot fit and need not; ice tests start at 50 km/h (82 m, doubled 164 m) and the start `s5a_brake_ice_50` says so.
 
-Run-up: reaching 27.78 m/s after 200 m of constant acceleration needs 1.93 m/s2 (0 to 100 km/h in 14.4 s); W2 predicts 3.0 m/s2 for skelly's 4x4 in first gear, and the fly-by starts reach road speed with no run-up anyway. The straight is 400 m (200 run-up, 200 braking) plus the 60 m gravel trap.
+Run-up: reaching 27.78 m/s after 200 m of constant acceleration needs 1.93 m/s2 (0 to 100 km/h in 14.4 s); W2 predicts 3.0 m/s2 for skelly's 4x4 in third gear of the high range, and the fly-by starts reach road speed with no run-up anyway. The straight is 400 m (200 run-up, 200 braking) plus the 60 m gravel trap.
 
 ### Grip patches
 The `friction` column is the surface factor (content); the effective grip is what the 4x4 gets (tyre 0.775 times the factor); the factors and their reasons are PLAN.md's, copied nowhere else but this content.
@@ -187,15 +195,15 @@ The `friction` column is the surface factor (content); the effective grip is wha
 | material | friction (factor) | 4x4 effective | restitution | colour | reason for the effective grip |
 |---|---|---|---|---|---|
 | `asphalt_dry` | 1.0 | 0.775 | 0 | mid grey | the reference road: the tyre's own rating |
-| `asphalt_wet` | 0.710 | 0.55 | 0 | dark blue-grey | wet asphalt runs 0.5 to 0.6 |
-| `loose_gravel` | 0.516 | 0.40 | 0 | tan | loose surfaces run 0.35 to 0.5 (a Coulomb value; sinking is not modelled) |
-| `ice` | 0.155 | 0.12 | 0 | pale cyan | ice runs 0.05 to 0.15; slippery but controllable |
+| `asphalt_wet` | 0.710 | 0.5503 | 0 | dark blue-grey | wet asphalt runs 0.5 to 0.6 |
+| `loose_gravel` | 0.516 | 0.3999 | 0 | tan | loose surfaces run 0.35 to 0.5 (a Coulomb value; sinking is not modelled) |
+| `ice` | 0.155 | 0.1201 | 0 | pale cyan | ice runs 0.05 to 0.15; slippery but controllable |
 | `dirt` | 0.839 | 0.65 | 0 | brown | packed earth 0.6 to 0.7; holds to 33.0 degrees |
 | `concrete` | 1.0 | 0.775 | 0 | light grey | kerbs, ledges, banks, walls, rails |
 | `rubble_rock` | 0.968 | 0.75 | 0 | dark brown | rock boxes |
 | `target_orange` | 1.0 | 0.775 | 0 | orange | scripted targets |
 
-Restitution is 0 everywhere: a landing that bounces would test Box3D's restitution threshold (1 m/s), not the suspension. Skid pad speeds at the limit, v = sqrt(mu g R): dry R 15, 30, 45 m gives 10.7, 15.1, 18.5 m/s (38, 54, 67 km/h); wet R 30 gives 12.7 m/s (46 km/h); the ice patch at R 30 gives 5.9 m/s (21 km/h). R 45 plus half a vehicle fits the 60 m half-width with 13 m to spare. Holding on a slope needs mu >= tan(angle): dirt holds the 4x4 to 33 degrees, ice to 6.8 degrees (a 12 % grade).
+Restitution is 0 everywhere: a landing that bounces would test Box3D's restitution threshold (1 m/s), not the suspension. Skid pad speeds at the limit, v = sqrt(mu g R): the dry reference circle, R 20 about (125, 0), gives 12.3 m/s (44 km/h) with nothing but dry asphalt under it (its outer wheels reach x 103.9, inside the pad's edge at 100, and its inner side stays 5 m west of the wet stripe); about (160, 0), every circle crosses the wet stripe twice, so on dry R 15, 30, 45 m (10.7, 15.1, 18.5 m/s, 38, 54, 67 km/h) are grip-change circles, wet R 30 gives 12.7 m/s (46 km/h), and the ice patch at R 30 gives 5.9 m/s (21 km/h). R 45 plus half a vehicle fits the 60 m half-width with 13 m to spare. Holding on a slope needs mu >= tan(angle): dirt holds the 4x4 to 33 degrees, ice to 6.8 degrees (a 12 % grade).
 
 ### Slopes of named grades (grade ladder, dirt)
 A hill is one `profile` hull: up-slope, a 6 m flat top, a symmetric down-slope, toe at z = 0, buried to y -0.5. The name is the grade (rise over run); the flat top is longer than the 4x4's 4.64 m so it can sit wholly on top.
@@ -229,7 +237,7 @@ Both lanes are 16 m wide, paved, lip at z = 0, on a 144.5 m approach (z -150 to 
 | id | x | kicker (rise x run, angle) | what follows | flight |
 |---|---|---|---|---|
 | J1 table-top | 32..48 | 1.2 x 5.5 m, 12.3 deg | 12 m gap (dirt, 1.2 m below), a 10 m table at the kicker's height (concrete), a down-ramp 1.2 x 5.5 m to the paved landing at z 27.5..130 | reaches the table above 60.5 km/h (range sin(2 theta) v2 / g = 12 m at 16.8 m/s); at 100 km/h it lands about 37.6 m past the lip, on the flat |
-| J2 big air | 56..72 | 2.0 x 5.5 m, 20.0 deg | a gap to a paved landing at z 12..130 (a short jump lands on dirt, 2 m down) | at 60 km/h lands 22.6 m past the lip, at 100 km/h 55.6 m, apex 4.6 m above the lip |
+| J2 big air | 56..72 | 2.0 x 5.5 m, 20.0 deg | a gap to a paved landing at z 12..130 (a short jump lands on dirt, 2 m down) | at 60 km/h lands 22.6 m past the lip, at 100 km/h 55.5 m, apex 4.6 m above the lip |
 
 The landing slabs are 102.5 m (J1) and 118 m (J2) long and 16 m wide: the 100 km/h flights plus 50 m of settling.
 
@@ -242,11 +250,12 @@ A tipping car needs lateral force above the slide limit, which only a trip gives
 | `s5a_standing_runup` | (0, 0.02, -195) | 0 | acceleration from rest over the whole 200 m |
 | `s5a_cruise_100` | (-9, 0.02, -60) | 27.8 | road speed 2.2 s before the braking line, dry lane |
 | `s5a_cruise_60` | (-9, 0.02, -60) | 16.7 | 60 km/h, for corners and braking |
-| `s5a_brake_dry_100` | (-9, 0.02, -60) | 27.8 | 50.8 m limit |
+| `s5a_brake_dry_100` | (-9, 0.02, -60) | 27.8 | 50.7 m limit |
 | `s5a_brake_wet_100` | (-3, 0.02, -60) | 27.8 | 71.5 m |
 | `s5a_brake_loose_100` | (3, 0.02, -60) | 27.8 | 98.3 m |
-| `s5a_brake_ice_50` | (9, 0.02, -60) | 13.9 | 81.9 m |
-| `s5a_skidpad_r15` | (145, 0.02, 0) | 0 | circle R 15 about (160, 0), start on its west, heading +z |
+| `s5a_brake_ice_50` | (9, 0.02, -60) | 13.9 | 81.8 m |
+| `s5a_skidpad_dry_r20` | (105, 0.02, 0) | 0 | the dry reference circle, R 20 about (125, 0), start on its west, heading +z |
+| `s5a_skidpad_r15` | (145, 0.02, 0) | 0 | circle R 15 about (160, 0), start on its west, heading +z; crosses the wet stripe north and south |
 | `s5a_skidpad_r30` | (130, 0.02, 0) | 0 | R 30; crosses the wet stripe north and south |
 | `s5a_skidpad_r45` | (115, 0.02, 0) | 0 | R 45; its east point meets the ice patch |
 | `s5a_pad_ice_run` | (202, 0.02, -50) | 11.1 | 40 km/h straight through the ice patch (24 m, 2.2 s) |
@@ -268,16 +277,16 @@ A tipping car needs lateral force above the slide limit, which only a trip gives
 A start's `y` is written, then checked against the ground at load, so a start that a later element covers fails at load, not at the owner's desk.
 
 ### Markers (drawn only)
-A line across the straight at z = 0 (the braking line) and a tick every 10 m along z = 10..190, both 24 m wide, 0.3 m deep, 0.005 above paved, white; a longer tick every 50 m. Posts every 10 m along both sides of the straight (x = +-13, 0.2 x 1 x 0.2 m). Skid-pad radii as short ticks around (160, 0) at R 15, 30 and 45 every 15 degrees (rotated boxes, hence `rotation_deg`). Landing-zone ticks every 10 m.
+A line across the straight at z = 0 (the braking line) and a tick every 10 m along z = 10..190, both 24 m wide, 0.3 m deep, 0.005 above paved, white; a longer tick every 50 m. Posts every 10 m along both sides of the straight (x = +-13, 0.2 x 1 x 0.2 m). Skid-pad radii as short ticks around (160, 0) at R 15, 30 and 45 and around (125, 0) at R 20, every 15 degrees (rotated boxes, hence `rotation_deg`). Landing-zone ticks every 10 m.
 
 ### Scripted targets
 | id | where | shape | path |
 |---|---|---|---|
-| `tgt_pace` | straight, x = -9 | box half extents `[1.05, 0.7, 2.3]`, `target_orange` | `once`, (-9, 0.72, -190) to (-9, 0.72, 250) at 27.8 m/s: a lead car through the course in 15.8 s |
-| `tgt_crossing` | straight at z = 120 | same | `pingpong`, (-30, 0.72, 120) to (30, 0.72, 120) at 6 m/s: broadside across the road every 10 s |
-| `tgt_orbit` | skid pad | same | `loop`, (130, 0.72, -30), (190, 0.72, -30), (190, 0.72, 30), (130, 0.72, 30) at 8 m/s: a 240 m lap in 30 s |
+| `tgt_pace` | straight, x = -9 | box half extents `[1.05, 0.7, 2.3]`, `target_orange` | `once`, collides, (-9, 0.72, -190) to (-9, 0.72, 250) at 27.8 m/s: a lead car through the course in 15.8 s |
+| `tgt_crossing` | straight at z = 120 | same | `pingpong`, collides, (-30, 0.72, 120) to (30, 0.72, 120) at 6 m/s: broadside across the road, 10 s each way plus a 2 s turn at each end |
+| `tgt_orbit` | skid pad | same | `loop`, non-contact, (130, 0.72, -30), (190, 0.72, -30), (190, 0.72, 30), (130, 0.72, 30) at 8 m/s: a 240 m lap in 30 s, its corners snapped; it crosses the dry reference circle, so it must not collide |
 
-Inert scenery for S3 (inspection, camera follow); S5c is where they hit and are hit. Their poses are not checked for clearance against starts.
+Scenery for S3 (inspection, camera follow); S5c is where the collidable ones hit and are hit. Their poses are not checked for clearance against starts.
 
 ### Element count
 About 150 elements after `repeat` (base and walls 5, road 9, pad 11, jumps 8, hills 7, cross 3, rough about 80 with rubble, rollover 5, yard and arena 2) and about 120 markers; each element is one body and one shape.
@@ -301,15 +310,15 @@ The camera never touches the physics world; it reads the course's starts and the
 
 ### How both stay outside the input boundary (D-F3G7J4PTL2L7V7IN)
 - The sim's boundary is S1's command struct, and the sim never reads a device, a window or the frame clock. The camera is not the simulation: it has its own command, integrates over frame seconds (it is not replayed or authoritative), and no simulation module imports the camera or its bindings. S1's import check already refuses a camera module in the sim; S3 names its camera modules so that check sees them, and adds the check's own test case for a camera import.
-- The target takes no command at all. Its pose is a pure function of (path, step count, step rate), so a replay of an empty command list reproduces it exactly. The sim's step sets each target's kinematic target for the step about to be taken (`b3Body_SetTargetTransform` with the pose at tick + 1, the step's time, wake) before `b3World_Step`. The target is simulation state, deterministic, with no device and no frame clock behind it.
+- The target takes no command at all. Its pose is a pure function of (path, step count, step rate), so a replay of an empty command list reproduces it exactly. Before `b3World_Step`, the sim's step sets each target for the step about to be taken from the pose at tick + 1: a collidable one by `b3Body_SetTargetTransform` (the step's time, wake), a non-contact one by `b3Body_SetTransform`. The target is simulation state, deterministic, with no device and no frame clock behind it.
 
 ### Path sampling
-Segment i has length L_i and speed v_i, so duration T_i = L_i / v_i; time is t = tick / step rate in f64. `once`: clamp t to the total T. `loop`: t mod T, the last segment running from the last waypoint to the first. `pingpong`: period 2T, forward then back along the same segments at the same speeds. Position interpolates linearly within the segment; heading is the segment's direction, reversed on the way back. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
+Segment i has length L_i and speed v_i, so duration T_i = L_i / v_i; a collidable target adds a dwell D_i = |turn at waypoint i| / `TARGET_TURN_RATE` before each segment but the first (and, for `pingpong`, the 180 degree turn at each end), a non-contact one none. Time is t = tick / step rate in f64. `once`: clamp t to the total T. `loop`: t mod T, the last segment running from the last waypoint to the first. `pingpong`: period 2T, forward then back along the same segments at the same speeds. Position interpolates linearly within the segment and holds during a dwell; heading is the segment's direction, turning by the shorter way at the fixed rate during a dwell. The pose before step n+1 is a closed form of n+1, never an accumulated sum, so it cannot drift.
 
 ## 4. Tests (headless, `pomar test`: no window, no GPU)
 Refusal tests follow S1's pattern: mutate a known-good text, check that the mutation applied, expect a refusal naming the cause.
 
-**Fixtures.** A small fixture course beside the tests (a root and one part: two materials, one box element, one profile element, one steep profile of 50 degrees, one marker, one start, one target), not the shipped course, so editing the shipped content never breaks a refusal test.
+**Fixtures.** A small fixture course beside the tests (a root and one part: two materials, one box element, one profile element, one steep profile of 50 degrees, one marker, one start, a collidable and a non-contact target), not the shipped course, so editing the shipped content never breaks a refusal test. Geometry fixtures for the world checks: two slabs of different materials overlapping at one height (the census must fail), two slabs butt-joined at a 0.5 m seam (it must pass), and a start buried in a box (the start check must fail).
 
 **Load tests (pure, stages 1 and 2)**
 - the shipped course loads, every part, with the element count within a wide band (100..400);
@@ -317,33 +326,35 @@ Refusal tests follow S1's pattern: mutate a known-good text, check that the muta
 - one refusal per row of the rules table, naming `<file>: <path>` and the cause: unreadable part and root, not JSON, root not an object, an unknown key in each record kind (a typo such as `half_extent`), a missing key in each, wrong type, wrong vector length, a non-finite number (`1e999`), `format` 2, a bad id, a duplicate id in one part and across two, duplicate, missing or empty `parts`, an undefined material (the message lists the defined ones), friction -1 and 3, colour 1.5, a zero half extent, an element thinner than 0.2 m, hulls of 3 and 129 points, a clockwise, concave or repeated-point profile, a position at 600 m, `repeat.count` 1 and 201, a zero `repeat.step`, a start at speed 80, a target with one waypoint, with two equal waypoints, with speed 0, and with mode `"bounce"`.
 
 **Build tests (Box3D world, stage 3)**
-- a hull of coplanar points is refused; a hull with an interior point is refused naming the point; a start 0.1 m in the air, buried, on a 10 degree slope, and inside a box are each refused naming the start (and, for the last, the element);
+- a hull of coplanar points is refused in stage 1; a hull with an interior point is refused naming the point, found by reading the built hull's vertices back (below) and comparing them with the authored points; a start 0.1 m in the air, buried, on a 10 degree slope, and inside a box are each refused naming the start (and, for the last, the element, found by the envelope overlap query);
 - the world has one body per element and instance, named by id, and every element's drawing vertices equal its hull's vertices;
-- **surface census**: cast a ray down from y = 50 on a 1 m grid across the paved zones and a 4 m grid elsewhere. At every hit the nearest two hits are 1 mm or more apart in y or share a material (no coplanar ambiguity), and every cell inside -230..230 x -230..330 hits something (no hole to fall through);
-- **seam**: a sphere of radius 0.375 m, rolling at 14 m/s, crosses each butt seam of equal-height slabs (run-up to lanes, lane to lane, pad tiles, ramp toes); its centre stays within 3 mm of r above the surface (a wheel must not jump at a seam); if not, the fallback (Risks) is applied and recorded.
+- **surface census**: cast a ray down from y = 50 with `b3World_CastRay` and a callback that collects every hit (not the closest only), on a 1 m grid across the paved zones and a 4 m grid elsewhere, the grid offset by 0.25 m so no ray lands on the 0.5 m seam lattice where two slabs share an edge. At every grid point the two highest hits are 1 mm or more apart in y or share a material (no coplanar ambiguity), and every point inside -230..230 x -230..330 hits something (no hole to fall through). The overlap fixture fails it and the butt-joined fixture passes;
+- **seam**: a sphere of radius 0.375 m, rolling at 14 m/s, crosses each butt seam of equal-height slabs (run-up to lanes, lane to lane, pad tiles; slope transitions such as ramp toes are not seams and are left out). Its settled height above the surface is measured over a stretch at least 5 m from any seam, and the seam displacement is its height's deviation from that baseline within 1 m either side of the seam: within 3 mm (a wheel must not jump at a seam). If it fails, the fallback (Risks) is applied and the same test must then pass; a fallback that still fails is not a pass.
 
-**The dropped box, on every surface, with no per-element code.** For each element, find an exposed top point: its local bounding-box centre and four quarter points, a ray down from y = 50, the first hit on that element (an element with none is dead content, `element "x" is entirely covered`). Drop a 0.4 m cube (density 200, friction 1.0, the reference tyre of the friction rule, so the effective grip is the surface's factor) with its base 0.5 m above the hit, one cube per point, all in one world, points at least 1 m apart. Step 4 s (240 steps at 60 Hz). With theta the hit normal's angle from vertical and mu_eff the friction rule's product:
-- flat (theta < 1 degree): the cube is asleep or below 0.01 m/s and its centre is at hit height plus 0.2 within 8 mm (the 5 mm slop plus margin);
-- sloped: the cube never passes below the surface (its centre's signed distance from the hit plane stays at least 0.2 minus 8 mm: no tunnelling); it is at rest if tan(theta) < 0.8 mu_eff and has travelled 1 m or more if tan(theta) > 1.25 mu_eff; the band between is not asserted (a cube's static friction at the limit is a solver detail). On the dirt ladder (factor 0.839) that asserts g05..g60 hold and leaves g100 in the band; the fixture's 50 degree slope is the case that asserts a slide.
+**Placing probes, with no per-element code.** For each element, find exposed top points: its local bounding-box centre and four quarter points, each a collecting ray down from y = 50 whose highest hit is on that element (an element with none is dead content, `element "x" is entirely covered`). A probe goes there only if `b3World_OverlapShape` finds its drop volume (the probe's box from the hit up to 0.5 m above its top) clear of every other element; points are at least 1 m apart, and all probes share one world. A probe whose footprint corners, each tested by a ray, all hit the same element within 1 mm of the centre's plane is *supported*; any other is a probe on an edge, a ridge or a narrow top.
+
+**Collision probe (every element).** A 0.4 m cube (density 200, friction 1.0, the reference tyre of the friction rule, so the effective grip is the surface's factor), dropped with its base 0.5 m above the hit, stepped 4 s (240 steps at 60 Hz). On every element: the cube's centre never goes below the element's surface along the drop ray by more than 8 mm (no tunnelling; 5 mm slop plus margin). On a supported, flat (normal within 1 degree of vertical) footprint: it is asleep or below 0.01 m/s, its centre at hit height plus 0.2 within 8 mm. Unsupported probes assert only no tunnelling, since a cube on a ridge or an edge rightly tips off.
+
+**Planar friction (grip slabs and slopes).** A low, broad slider (a box 1.0 x 0.1 x 1.0 m, density 200, friction 1.0) with its rotation locked (Box3D's motion locks on all three angular axes), so it slides and cannot tip or roll, and friction is the only thing measured:
+- flat grip slabs (dry, wet, loose and ice lanes, and the dirt): started at 8 m/s along +z, its stopping distance is within 10 % of v2 / (2 mu_eff g), with mu_eff the surface factor (dry 3.26 m, ice 21.0 m; the lanes are 200 m). The measured values are reported too, so W and S4 see what Box3D does.
+- slopes (the grade ladder and the fixture's 50 degree slope), set on a supported footprint with theta the normal's angle from vertical: at rest if tan(theta) < 0.8 mu_eff, travelled 1 m or more if tan(theta) > 1.25 mu_eff, the band between not asserted. On the dirt ladder (factor 0.839) that asserts g05..g60 hold and leaves g100 in the band; the fixture's slope asserts a slide.
 
 A new element is covered by adding it; no test edit.
 
-**Friction.** On each flat grip slab (dry, wet, loose and ice lanes, and the dirt), give the cube 8 m/s along +z; its stopping distance is within 10 % of v2 / (2 mu_eff g), with mu_eff from the shared friction rule (dry 3.26 m, ice 21.0 m; the lanes are 200 m). The measured values are reported too, so W and S4 see what Box3D does.
-
 **Camera and target (pure)**
-- the camera: 1 s of forward move at `move_speed` 12 moves 12 m along the heading; fast multiplies; look clamps pitch at the limit; wheel steps clamp speed; the same commands give the same state twice; next start wraps and places the camera at `start_offset` in the start's frame; home restores the pose;
-- the path: `once` holds at the end, `loop` repeats with period T, `pingpong` returns at 2T; headings follow the segments; positions at 5 sampled ticks match hand-computed values; per-segment speeds time each segment by L/v;
-- the kinematic body: after 600 sim steps with the idle command, the target body is within 1 mm of the path's pose at 600; two sims stepped identically have bit-identical target and dropped-cube poses (determinism).
+- the camera: 1 s of forward move at `move_speed` 12 moves 12 m along the heading; fast multiplies; look clamps pitch at the limit; wheel steps clamp speed; the same commands give the same state twice; next start wraps and places the camera at `start_offset` in the start's frame; home restores the pose; the shipped course's home pose projects the base's eight corners inside 90 % of the half-field at the tuned field and a 4:3 window;
+- the path: `once` holds at the end, `loop` repeats with period T, `pingpong` returns at 2T; headings follow the segments; positions at 5 sampled ticks match hand-computed values; per-segment speeds time each segment by L/v; a collidable path's dwell holds position and turns by the shorter way at `TARGET_TURN_RATE`, and a non-contact path's heading snaps at the waypoint;
+- the kinematic bodies (world): for each kind, at the step before a waypoint, at it, mid-dwell (collidable) and 30 steps after, the body's position is within 1 mm and its heading within 0.1 degree of the path's pose; the non-contact target generates no contact with a body placed on its path; after 600 sim steps with the idle command both are within those bounds of the path's pose at 600; two sims stepped identically have bit-identical target and probe poses (determinism).
 
-Timing: about 150 cubes for 240 steps plus seam, friction and census is a few seconds in one world. `pomar test` runs each test in its own process with a 10 s default timeout (S1), so the world tests set their timeout, and the measured time goes into the learning's performance dimension.
+Timing: about 150 probes for 240 steps plus seam, friction and census is a few seconds in one world. `pomar test` runs each test in its own process with a 10 s default timeout (S1), so the world tests set their timeout, and the measured time goes into the learning's performance dimension.
 
 ## What S3 needs from S1, B and W (stated, so a change there is seen)
-- **S1, content module:** whole-file refusal, every key required, unknown key an error, the message naming the key. S3 needs it to take a prefix (`course: <file>:`) and a JSON path, and to read part files; if it only knows `tuning: <key>`, S3 widens it in the module, not around it.
-- **S1, sim and stepper:** the sim keeps previous and current pose per body, steps at the tuned rate, and hands `alpha`. S3 builds the course and its targets into the sim's Box3D world and sets the targets before each step; the sim's creation takes the course (open question 4 on who first puts the Box3D world into the sim).
-- **S1, import check and layout:** the camera and its bindings sit on the input/render side.
-- **S1, render contract:** transform, mesh, camera. S3 needs per-vertex colour and one static course mesh plus a few boxes moved by interpolated pose; the same extension S2 needs, landed once by whichever slice reaches it first.
-- **B, binding:** world, static body, box hull shape, step. S3 adds to B's module, with B's layout test for each new struct: `b3CreateHull` and `b3DestroyHull` (with the hull's vertex count readable, or one adapter function if the hull struct does not mirror, as B's adapter rule allows), `b3World_CastRayClosest` and its result, `b3Shape_GetBody`, `b3Body_SetName`, kinematic bodies with `b3Body_SetTargetTransform`, and `b3ShapeDef.baseMaterial` (friction, restitution, rolling resistance, user material id).
-- **W, world settings:** gravity, step, sub-steps, workers and the friction callback in one shared module; S3's build stage creates its world through it, so a test world and the game's world cannot differ. Until W's first pull request lands, stages 1 and 2, the camera and the target path are S3's work.
+- **S1, content module:** whole-file refusal, every key required, unknown key an error, the message naming the key; `Reader.open` already takes text. S3 needs it to take a prefix (`course: <file>:`) and a JSON path; if it only knows its present form, S3 widens it in the module, not around it. Part files come through S3's source interface, never a path read inside content.
+- **S1, sim and stepper:** S1 leaves one stand-in with a yaw-only pose and its own integration; S3 replaces it with the Box3D world it owns (Approach), per-body poses with full rotation, and `alpha` across them, keeping S1's fixed step and command boundary.
+- **S1, import check and layout:** the camera and its bindings sit on the input/render side; the course file loader sits outside content.
+- **S1, render contract:** transform, mesh, camera. S3 needs per-vertex colour and one static course mesh plus a few boxes moved by interpolated pose; colour comes from S2's extension (S2 owns it, PLAN.md).
+- **B, binding:** B has world, body, box hull, hull shape, sphere shape, step, mass data and `world_is_valid`, and mirrors `b3HullData` with `vertex_count` and `point_offset`. S3 adds to B's module, with B's layout test for each new struct and no adapter: `b3CreateHull` and `b3DestroyHull`; the hull's vertices read in pomar by reproducing Box3D's inline `b3GetHullPoints` (the points at `point_offset` bytes from the hull), with a test that compares them with a box hull's known corners; `b3World_CastRay` with its collecting callback and result, `b3World_OverlapShape` with a shape proxy, `b3Shape_GetBody`, `b3Body_SetName`, kinematic bodies with `b3Body_SetTargetTransform` and `b3Body_SetTransform`, the body definition's motion locks, the shape filter, and `b3ShapeDef.baseMaterial` (friction, restitution, rolling resistance, user material id).
+- **W, first PR:** the import boundary that lets the sim reach B's binding, and the world settings (gravity, step, sub-steps, workers and the friction callback) in one shared module; S3's world is created through it, so a test world and the game's world cannot differ. Until it lands, stages 1 and 2, the camera and the target path are S3's work.
 
 ## Alternatives considered
 - **One `course.json` with all elements.** Rejected: S5a, S5b and S5c add to it in parallel and conflict on every merge.
@@ -356,28 +367,26 @@ Timing: about 150 cubes for 240 steps plus seam, friction and census is a few se
 - **Surface values as absolute coefficients with a tyre of 1.0** (the retired rule): replaced by the milestone's rule, so the 4x4's tyre is skelly's, read and not replaced (D-VI6GHHVTED4CSCEW).
 
 ## Risks
-- **Thin geometry and tunnelling.** Box3D's continuous collision is on by default with 4 sub-steps. At 100 km/h a vehicle moves 0.46 m a step; the 6 m deep kerbs and 2 m walls are far deeper than that. The danger is geometry thin in the direction of travel: `MIN_ELEMENT_SIZE` holds every element to 0.2 m, and every kerb, bump and hump is a buried block, never a slab of its stated height. The smallest named feature (0.05 m) is ten times the slop; the drop test exercises each. S5c's dynamic props and a 60 m/s target are what could still tunnel.
-- **Ghost collisions at butt seams.** Adjacent boxes with coplanar tops expose an internal edge a wheel can catch. Mitigations in the design: seams at multiples of 0.5 m (exact in f32), long seams crossing the driven line at right angles, lanes as full-length slabs, and the seam test measuring the bump. If it exceeds 3 mm, the fallback, in order: (1) merge each run of equal-material, equal-height slabs into one shape, which removes the seams within a material and changes only the build stage; (2) for seams between materials, one mesh per paved region with per-triangle materials and Box3D's internal-edge handling, which departs from D-DD5YX23AM4W3IDTS's boxes and hulls and needs a decision first. The retired fallback (per-shape materials of a compound) keeps the internal edges, so it is not one. Either way, recorded as a learning.
-- **Hull limits.** At most 128 vertices, faces and edges (`B3_MAX_HULL_*`); the build must not silently thin a hull, so every authored point must be a vertex and a profile has at most 32 points. Concave terrain is several convex elements; the loader can detect a point that is not a vertex, not an author's concave intent. `b3CreateHull` returns no hull for coplanar points, which stage 3 refuses. Box3D copies a hull into the world's database when the shape is made, so the loader frees its own.
-- **Friction.** The callback multiplies, so the stored factors depend on it: a world created without the shared settings would mix by Box3D's geometric mean and give ice 0.39 instead of 0.155 for the cube. Every world S3 builds comes from W's settings module, and the friction test catches a world that does not. A tyre straddling two lanes has two contacts with their own friction: physical, and a split-grip braking case for free.
+- **Thin geometry and tunnelling.** Box3D's continuous collision is on by default with 4 sub-steps. At 100 km/h a vehicle moves 0.46 m a step; the 6 m deep kerbs and 2 m walls are far deeper than that. The danger is geometry thin in the direction of travel: `MIN_ELEMENT_SIZE` holds every element to 0.2 m, and every kerb, bump and hump is a buried block, never a slab of its stated height. The smallest named feature (0.05 m) is ten times the slop; the collision probes exercise each. S5c's dynamic props and a 60 m/s target are what could still tunnel.
+- **Ghost collisions at butt seams.** Adjacent boxes with coplanar tops expose an internal edge a wheel can catch. Mitigations in the design: seams at multiples of 0.5 m (exact in f32), long seams crossing the driven line at right angles, lanes as full-length slabs, and the seam test measuring the bump. If it exceeds 3 mm, the fallback, in order: (1) merge each run of equal-material, equal-height slabs into one shape, which removes the seams within a material and changes only the build stage; (2) for seams between materials, one mesh per paved region with per-triangle materials and Box3D's internal-edge handling, which departs from D-DD5YX23AM4W3IDTS's boxes and hulls and is taken only after a superseding decision. The retired fallback (per-shape materials of a compound) keeps the internal edges, so it is not one. Either way the seam test must pass after the fallback, and the outcome is recorded as a learning.
+- **Hull limits.** At most 128 vertices, faces and edges (`B3_MAX_HULL_*`); the build must not silently thin a hull, so every authored point must be a vertex and a profile has at most 32 points. Concave terrain is several convex elements; the loader can detect a point that is not a vertex, not an author's concave intent. Coplanar points are refused in pomar before Box3D sees them, so a null `b3CreateHull` and a hull that dropped points at a limit each get their own message. Box3D copies a hull into the world's database when the shape is made, so the loader frees its own.
+- **Friction.** The callback multiplies, so the stored factors depend on it: a world created without the shared settings would mix by Box3D's geometric mean and give ice 0.39 instead of 0.155 for the slider. Every world S3 builds comes from W's settings module, and the friction test catches a world that does not. A tyre straddling two lanes has two contacts with their own friction: physical, and a split-grip braking case for free.
 - **Overlapping surfaces at one height** produce two manifolds with different friction for one contact; the two-layer rule and the census prevent it.
 - **Precision.** 500 m limits positions to a spacing of 3e-5 m; hulls carry small local coordinates. Drawing the 560 m base from 0.1 m near to 1200 m far may z-fight markers 5 mm above paved at distance; decided against the render, not here.
-- **Kinematic targets.** `b3Body_SetTargetTransform` sets the velocity that reaches the pose in one step; a struck target behaves as infinite mass (intended, recorded so S5c does not read it as a bug); a turn at a waypoint is a one-step angular jump.
+- **Kinematic targets.** `b3Body_SetTargetTransform` sets the velocity that reaches the pose in one step, so a collidable target's turns are bounded (format) and its pose error is tested; a struck target behaves as infinite mass (intended, recorded so S5c does not read it as a bug). A non-contact target set by `b3Body_SetTransform` carries no velocity, so it must never touch anything, which its filter and test hold it to.
 - **The giant base slab.** One 460 x 560 m box overlaps every broadphase query; fine for a static body, a content change if a profiler ever points at it.
 
 ## Open questions
 Settled by the owner and lead on the Goose line, and carried: road speed 100 km/h; separate zones off one straight; every feature stays; realistic grip with ice at 0.12. The dry figure itself (0.775 against the retired 0.90) is the friction rule's owner question (PLAN.md).
 
-Still open, the defaults hold unless the owner says otherwise:
-1. **Targets turn instantly at waypoints.** Fine as scenery; say now if S5c wants a believable second-vehicle path.
-2. **Drawing.** A world-space 10 m checker in the ground's shader (render only, helps perceive speed), the colours above, and markers in the first drawing: yes by default.
-3. **Camera keys and gamepad layout** are defaults until the owner says otherwise.
+Settled in wave A's design review: targets snap at waypoints only when they cannot collide and turn at a bounded rate when they can (the format above); S3 owns the sim's Box3D world (PLAN.md).
 
-For the lead:
-4. **Who first puts the Box3D world into S1's sim.** S1 leaves the sim with its own integration; S3 is the first slice whose sim world must hold bodies (course and targets), and S4 the first with a vehicle. Recommendation: S3 does it, on W's world settings, since its targets are the first simulation state Box3D moves.
+Still open, the defaults hold unless the owner says otherwise:
+1. **Drawing.** A world-space 10 m checker in the ground's shader (render only, helps perceive speed), the colours above, and markers in the first drawing: yes by default.
+2. **Camera keys and gamepad layout** are defaults until the owner says otherwise.
 
 ## Carried harvest (to promote at this slice's finalize, each confirmed here first)
 - decision: the proving ground is a multi-part JSON course drawn from its collision points, with two flat layers (ground 0, paved +0.02) so no surfaces are coplanar.
-- decision: a scripted target is simulation state, a pure function of the step count; the free camera is view state with its own command boundary.
+- decision: a scripted target is simulation state, a pure function of the step count, snapped when it cannot collide and turned at a bounded rate when it can; the free camera is view state with its own command boundary.
 - backlog: S5c's loose props need a `props` row and a dynamic body kind in the course's record-kind table.
 - backlog (only if the seam test fails): the seam fallback above.
