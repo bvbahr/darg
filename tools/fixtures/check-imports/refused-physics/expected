@@ -1,3 +1,6 @@
+src/link: a symbolic link: pomar would open what it points to
+src/first.pmr:3: import "link/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
+src/content/leak.pmr:2: import "../../physics/body": only sim/ may import the physics binding
 src/sim/reach.pmr:3: import "../../physics/other": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:4: import "../../physics/body_test": a simulation module may import only std, sim/, content/ and the listed physics binding
 src/sim/reach.pmr:5: import "../input/bindings": a simulation module may import only std, sim/, content/ and the listed physics binding
@@ -11,4 +14,3 @@ src/sim/reach.pmr:14: import "link/../../physics/body": import it as "../../phys
 src/sim/reach.pmr:15: import "std/os": std/os is not a reviewed std module
 src/sim/reach.pmr:17: import "link/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
 src/sim/reach.pmr:18: import "sim/../sim/reach": import it as "sim/reach", the normal form of the path, and no other way
-src/content/leak.pmr:2: import "../../physics/body": only sim/ may import the physics binding

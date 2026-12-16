@@ -1,4 +1,5 @@
-src/sim/linked: a symbolic link: the simulation's files must be its own
+src/sim/linked: a symbolic link: pomar would open what it points to
+src/content/deep/files.pmr:1: import "std/os": std/os is not a reviewed std module
 src/sim/layout.pmr:2: import "std/time": std/time is not a reviewed std module
 src/sim/layout.pmr:3: import "std/os": std/os is not a reviewed std module
 src/sim/layout.pmr:5: import an unreadable path: write it as a plain string, with no escape or ${...}, so this check can read it
@@ -16,4 +17,3 @@ src/sim/reach.pmr:6: import "sim/nowhere": sim/nowhere is not a module of the pr
 src/sim/reach.pmr:7: #link: a simulation module may not reach foreign code
 src/sim/reach.pmr:7: extern: a simulation module may not reach foreign code
 src/sim/sub/helper.pmr:2: import "vendor/sdl3": a simulation module may import only std, sim/, content/ and the listed physics binding
-src/content/deep/files.pmr:1: import "std/os": std/os is not a reviewed std module

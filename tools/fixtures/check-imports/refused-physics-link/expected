@@ -1,3 +1,4 @@
 physics/body.pmr: a symbolic link: the physics binding's files must be its own
 physics.txt:4: extern b3Made: no module on the list declares it
 physics.txt:3: library physics/lib/libbody.a: no module on the list links it
+physics/body.pmr: a symbolic link: pomar would open what it points to

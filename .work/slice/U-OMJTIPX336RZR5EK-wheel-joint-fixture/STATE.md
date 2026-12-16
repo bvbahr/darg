@@ -69,3 +69,4 @@ First PR is up as a draft into pomar; once CI is green and it merges, W0 then W1
 - 2026-12-16 CI builds Box3D before the headless tests, since the sim's tests now link it
 - 2026-12-16 astra's review of the first PR: physics import spelled importer-relative only (symlink fixture), test siblings of the binding refused and the layout proof moved to physics/binding_test.pmr, body_set_linear_velocity marked #alloc, workers capped at B3_MAX_WORKERS 32, dry factor no longer asserted, committed .pyc removed
 - 2026-12-16 astra's re-review: the normal-form rule now holds for every project import of the protected trees, not only the binding; fixture src/link/../sim/reach
+- 2026-12-16 astra's re-review 2: symlinks refused anywhere in src/ and in physics/ outside the Box3D submodule, and every importer's project imports held to their normal form (pomar caches by normalized key but opens as written); fixture src/first.pmr loads the decoy before the canonical import

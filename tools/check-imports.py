@@ -370,21 +370,25 @@ def not_normal(imported, canonical):
     return None
 
 
-def verdict(imported, importer, project, allowed, physics):
-    """Why the protected file importer may not import imported, or None when it may."""
-    if imported is None:
-        return "write it as a plain string, with no escape or ${...}, so this check can read it"
-    if imported.startswith("std/"):
-        return None if imported in allowed else f"{imported} is not a reviewed std module"
+def normal_form(imported, importer, project, physics):
+    """The module path imported names, and the one spelling of it pomar opens as this check read it."""
     relative = imported.startswith("../") or imported.startswith("./")
     here = os.path.relpath(os.path.dirname(importer), project)
     logical = os.path.normpath(os.path.join(here, imported) if relative else imported)
     # The binding lies outside the project folder, so only a path from the importer reaches it.
     if relative or logical in physics:
         spelling = os.path.relpath(os.path.join(project, logical), os.path.dirname(importer))
-        canonical = spelling if spelling.startswith("../") else "./" + spelling
-    else:
-        canonical = logical
+        return logical, spelling if spelling.startswith("../") else "./" + spelling
+    return logical, logical
+
+
+def verdict(imported, importer, project, allowed, physics):
+    """Why the simulation's file importer may not import imported, or None when it may."""
+    if imported is None:
+        return "write it as a plain string, with no escape or ${...}, so this check can read it"
+    if imported.startswith("std/"):
+        return None if imported in allowed else f"{imported} is not a reviewed std module"
+    logical, canonical = normal_form(imported, importer, project, physics)
     if logical in physics:
         here = os.path.relpath(importer, project).split(os.sep, 1)[0]
         if here not in PHYSICS_IMPORTERS:
@@ -398,27 +402,51 @@ def verdict(imported, importer, project, allowed, physics):
     return not_normal(imported, canonical)
 
 
-def protected_files(project):
-    """The .pmr files of the protected trees, and the symbolic links in them. pomar follows a link to a module
-    wherever it points, where a walk of the trees would not, so the simulation's files must be its own: a
-    link is refused, not followed."""
+def spelling_verdict(imported, importer, project, physics):
+    """Why a file outside the simulation may not spell the import imported so, or None when it may. pomar
+    caches a module by its normalized path but opens the path as written, so any importer's alias of a module
+    decides what every later import of it gets; each must be its own normal form."""
+    if imported is None:
+        return "write it as a plain string, with no escape or ${...}, so this check can read it"
+    if imported.startswith(("std/", "vendor/")):
+        return None
+    return not_normal(imported, normal_form(imported, importer, project, physics)[1])
+
+
+def is_protected(path, project):
+    return os.path.relpath(path, project).split(os.sep, 1)[0] in PROTECTED
+
+
+def project_files(project):
+    """Every .pmr file of the project folder, and every symbolic link in it. pomar follows a link to a module
+    wherever it points, where a walk of the folder would not, so the project's files must be its own: a link
+    is refused, not followed."""
     files, links = [], []
-    for tree in PROTECTED:
-        top = os.path.join(project, tree)
-        if os.path.islink(top):
-            links.append(top)
-            continue
-        for folder, folders, names in os.walk(top):
-            links += [
-                os.path.join(folder, name) for name in sorted(folders + names) if os.path.islink(os.path.join(folder, name))
-            ]
-            folders[:] = sorted(name for name in folders if not os.path.islink(os.path.join(folder, name)))
-            files += [
-                os.path.join(folder, name)
-                for name in sorted(names)
-                if name.endswith(".pmr") and not os.path.islink(os.path.join(folder, name))
-            ]
+    for folder, folders, names in os.walk(project):
+        links += [os.path.join(folder, name) for name in sorted(folders + names) if os.path.islink(os.path.join(folder, name))]
+        folders[:] = sorted(name for name in folders if not os.path.islink(os.path.join(folder, name)))
+        files += [
+            os.path.join(folder, name)
+            for name in sorted(names)
+            if name.endswith(".pmr") and not os.path.islink(os.path.join(folder, name))
+        ]
     return files, links
+
+
+def physics_links(project):
+    """The symbolic links of the physics project that pomar could follow to a module: a link to a folder or to
+    a .pmr file. The Box3D submodule's own sources are not pomar's, and a built library may be a link."""
+    root = os.path.normpath(os.path.join(project, PHYSICS_ROOT))
+    links = []
+    for folder, folders, names in os.walk(root):
+        folders[:] = sorted(name for name in folders if (folder, name) != (root, "box3d") and not os.path.islink(os.path.join(folder, name)))
+        links += [
+            os.path.join(folder, name)
+            for name in sorted(os.listdir(folder))
+            if os.path.islink(os.path.join(folder, name))
+            and (name.endswith(".pmr") or os.path.isdir(os.path.join(folder, name)))
+        ]
+    return links
 
 
 def main():
@@ -438,19 +466,27 @@ def main():
         refusals += why
         refusals += check_physics(physics, args.physics, args.project, allowed)
         physics = physics["module"]
-    files, links = protected_files(args.project)
-    refusals += [f"{link}: a symbolic link: the simulation's files must be its own" for link in links]
+    files, links = project_files(args.project)
+    links += physics_links(args.project)
+    refusals += [f"{os.path.normpath(link)}: a symbolic link: pomar would open what it points to" for link in links]
     for path in files:
         try:
             toks = read_tokens(path)
         except Unreadable as error:
             refusals.append(f"{path}: cannot read it: {error}")
             continue
+        protected = is_protected(path, args.project)
         for imported, line in imports(toks):
-            why = verdict(imported, path, args.project, allowed, physics)
+            why = (
+                verdict(imported, path, args.project, allowed, physics)
+                if protected
+                else spelling_verdict(imported, path, args.project, physics)
+            )
             if why:
                 written = "an unreadable path" if imported is None else f'"{imported}"'
                 refusals.append(f"{path}:{line}: import {written}: {why}")
+        if not protected:
+            continue
         for kind, value, line in toks:
             if kind in ("word", "directive") and value in FOREIGN:
                 refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
