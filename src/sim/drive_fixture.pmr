@@ -86,13 +86,14 @@ pub #alloc fn drives_straight_under(vehicle: car::Vehicle, mode: scenario_fixtur
 // What `drives_straight_under` finds, as its report, for a test that expects it to fail. A car that goes nowhere drifts
 // nowhere, so the run is first held to have been driven: along its heading at a speed a car with torque reaches.
 let DRIVEN_SPEED_LEAST: f32 = 10.0
+pub let DRIVEN_LABEL        = "W2 the speed the car was driven to, in m/s"
 
 pub #alloc fn straight_drive_report(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) -> scenario_fixture::Report {
     let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run = #alloc driven(&mut arena, vehicle, config, RUN_SECONDS, Spin.Fast)
     let end = scenario_fixture::last(run.trace)
-    scenario_fixture::within(&mut report, "W2 the speed the car was driven to, in m/s", scenario_fixture::speed(end), DRIVEN_SPEED_LEAST, 1.0e9)
+    scenario_fixture::within(&mut report, DRIVEN_LABEL, scenario_fixture::speed(end), DRIVEN_SPEED_LEAST, 1.0e9)
     judge_drift(&mut report, end)
     scenario_fixture::destroy(&run.scenario)
     return report

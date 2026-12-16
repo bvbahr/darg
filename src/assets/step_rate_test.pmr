@@ -254,31 +254,35 @@ fn is_within_budget(cost: *Cost) -> bool {
     set dead.spec.drive.torque_per_wheel = 0.0
     let report = #alloc drive_fixture::straight_drive_report(dead, scenario_fixture::Mode.Judge, step_rate_fixture::config_at(step_rate::CHOSEN))
     assert(report.failures == 1, "${report.failures} bounds failed, the precondition alone should")
+    let failed = report.first_failed orelse panic("no bound failed")
+    assert(failed == drive_fixture::DRIVEN_LABEL, "the bound that failed is ${failed}")
 }
 
-// Landing at a rate that sinks a tyre fails W8's bound at the rate that is chosen: 60 Hz with 8 sub-steps, which W8 records as
-// the reason the world once kept 4, sinks the 4x4's tyre by more than the bound from 2 m.
-#alloc fn test_a_rate_that_sinks_the_tyre_fails_the_landing_gate() {
-    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+// W8's tyre sink is bounded at the shipped rate: a shallow landing that passes every other bound and sinks the tyre just over
+// the bound fails on the sink alone, and one just under it passes.
+#alloc fn test_a_shallow_landing_that_sinks_the_tyre_over_the_bound_fails_the_landing_gate_on_the_sink_alone() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc the_4x4(&mut allocator) orelse return
-    let free    = step_rate_fixture::without_rolling_resistance(vehicle)
-    let sinking = step_rate_fixture::config_at(step_rate::Rate(step_hz = 60, sub_steps = 8))
-    let sunk    = #alloc landing_fixture::tyre_sink(free, 2.0, sinking)
-    assert(sunk > landing_fixture::SINK_BOUND, "the tyre sank ${sunk} m")
-    let report = #alloc landing_fixture::landing_report(free, scenario_fixture::Mode.Judge, 2.0, sinking)
-    assert(report.failures > 0, "the landing gate passed a tyre that sank ${sunk} m")
+    let under = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, landing_fixture::SINK_BOUND - 0.001)
+    assert(under.failures == 0, "a sink just under the bound failed ${under.failures} bounds")
+    let over = landing_fixture::report_of_a_shallow_landing_that_sank(&mut allocator, landing_fixture::SINK_BOUND + 0.001)
+    assert(over.failures == 1, "a sink just over the bound failed ${over.failures} bounds")
+    let failed = over.first_failed orelse panic("no bound failed")
+    assert(failed == landing_fixture::sink_label(&mut allocator, landing_fixture::INJECTED_LANDING), "the bound that failed is ${failed}")
 }
 
-// The attainment W asks of the stop, held to the 4x4 at W's step (S4 DESIGN, section 4: W6 run 2, "W's bounds (60/4)"). W's
-// whole bound of the stop, from 5 mm short to the stop's 3 cm give, is recorded beside it: the 4x4 overshoots it by 1.7 mm
-// there, which the task that runs W on the 4x4 is to settle.
-#alloc fn test_the_4x4_reaches_its_stop_over_the_ridge_at_the_control_rate() {
+// W6 run 2 on the 4x4 at W's step (S4 DESIGN, section 4: "W's bounds (60/4)"): the 4x4 does not meet W's bound on the stroke's
+// end, from 5 mm short to the stop's 30 mm give: its wheel's travel goes 31.7 mm past it. The miss is the owner's to settle and
+// W's bound is not loosened: it is pinned as a known failure, held while the overshoot stays within 35 mm and the lean, the
+// finiteness, the meeting and the hubs' return all hold, and it fails if the car comes to meet the bound.
+#alloc fn test_the_4x4_misses_the_stroke_s_end_bound_over_the_ridge_at_the_control_rate_by_the_pinned_figure() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc the_4x4(&mut allocator) orelse return
     let free    = step_rate_fixture::without_rolling_resistance(vehicle)
     let control = step_rate_fixture::config_at(step_rate::CONTROL)
-    #alloc bump_fixture::reaches_its_stop_at_speed(free, scenario_fixture::Mode.Judge, control)
-    #alloc bump_fixture::meets_its_stop_at_speed(free, scenario_fixture::Mode.Record, control)
+    #alloc bump_fixture::pins_its_miss_of_the_stop_at_speed(free, scenario_fixture::Mode.Judge, control, CONTROL_RIDGE_MISS_MOST, step_rate_fixture::RIDGE_LEAN_MOST)
 }
+
+// How far past the stroke's end the 4x4's travel may go at 60/4 before the pinned miss is worse than found (31.7 mm).
+let CONTROL_RIDGE_MISS_MOST: f32 = 0.035

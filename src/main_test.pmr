@@ -307,9 +307,32 @@ fn test_an_orbit_view_names_the_orbit_camera_and_its_turn() {
 }
 
 fn test_a_scripted_clock_ticks_its_frame_length_whatever_the_real_time() {
-    let mut clock = Clock.start(some(Script(frames = 3, frame_seconds = 0.25, command = command::IDLE)))
-    assert(mut clock.tick() == 0.25)
-    assert(mut clock.tick() == 0.25)
+    let mut clock = Clock.start(some(Script(frames = 3, frame_hz = 4, command = command::IDLE)))
+    let first = mut clock.tick()
+    assert(first.seconds == 0.25 and first.ticks == 1)
+    let second = mut clock.tick()
+    assert(second.seconds == 0.25 and second.ticks == 1)
+}
+
+// The stepper the scripted clock makes counts the script's frames exactly: 144 frames a second feed 240 steps a second
+// without losing one to a rounded frame length.
+fn test_a_scripted_clock_at_144_hz_gives_exactly_the_steps_of_240_hz() {
+    assert(steps_of_frames(3) == 5)
+    assert(steps_of_frames(6) == 10)
+    assert(steps_of_frames(144) == 240)
+}
+
+// The steps `frames` frames of a 144 Hz script run at 240 Hz, through the clock the program counts its steps with.
+fn steps_of_frames(frames: int) -> int {
+    let mut clock = Clock.start(some(Script(frames = frames, frame_hz = 144, command = command::IDLE)))
+    let mut steps = clock.counting(240)
+    let mut total = 0
+    for _ in 0..frames {
+        let frame_time = mut clock.tick()
+        let ran        = mut steps.advance_ticks(frame_time.ticks)
+        set total += ran
+    }
+    return total
 }
 
 // How many frames the orbit view is drawn for before it is read back: more than one, so a frame that only the

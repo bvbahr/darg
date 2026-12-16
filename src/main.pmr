@@ -72,11 +72,13 @@ struct Options {
     view:    Str,       // the -view that names it, for its refusal
 }
 
-// A run of a set number of frames, each `frame_seconds` long whatever the real time, under one command.
+// A run of a set number of frames, each 1 / `frame_hz` seconds long whatever the real time, under one command. The frame
+// rate is whole so that a frame is exactly a tick of the scripted clock the stepper counts in: 3 frames at 144 Hz are
+// exactly 5 steps at 240 Hz.
 struct Script {
-    frames:        int,
-    frame_seconds: f64,
-    command:       command::Command,
+    frames:   int,
+    frame_hz: int,
+    command:  command::Command,
 }
 
 // The content documents, as read.
@@ -204,9 +206,9 @@ let COURSE_FOLDER = "course"
     opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
-    let mut steps           = stepper::Stepper.at(content.tuning.step_hz)
-    let mut state           = world::World.at_spawn(content.tuning)
     let mut clock           = Clock.start(options.script)
+    let mut steps           = clock.counting(content.tuning.step_hz)
+    let mut state           = world::World.at_spawn(content.tuning)
     let mut viewer          = opened
     let mut drawn           = 0
     let mut keys_steer: f32 = 0.0   // the wheel the steering keys hold, as a share of the lock
@@ -216,8 +218,9 @@ let COURSE_FOLDER = "course"
     }
     while (#alloc mut inputs.pump()) == devices::Wish.Play {
         mut inputs.hold_pointer(view)
-        let seconds = mut clock.tick()
-        let looked  = if options.script != none {
+        let frame_time = mut clock.tick()
+        let seconds    = frame_time.seconds
+        let looked     = if options.script != none {
             camera_rig::IDLE
         } else {
             camera_rig::to_command(inputs.camera_readings(), content.tuning.input, free, f32(seconds))
@@ -231,7 +234,7 @@ let COURSE_FOLDER = "course"
         }
         set keys_steer = driven.keys_steer
         let wanted     = if let script = options.script then script.command else driven.command
-        for _ in 0..(mut steps.advance(seconds)) {
+        for _ in 0..(mut steps.advance_ticks(frame_time.ticks)) {
             // nothing takes a reset or restart yet: the stand-in has no start to go back to
             let _ = mut inputs.take_presses()
             mut state.step(wanted)
@@ -278,23 +281,38 @@ fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: Content,
     }
 }
 
-// Where frame durations come from: the real clock, or a script's fixed frame length.
+// Where frame durations come from: the real clock, whose ticks are nanoseconds, or a script's frames, each one tick of a
+// clock that ticks at the script's frame rate.
 struct Clock {
-    fixed: ?f64,
-    last:  time::Instant,
+    frame_hz: ?int,
+    last:     time::Instant,
 }
 
 fn Clock.start(script: ?Script) -> Clock {
-    return Clock(fixed = if let run = script then some(run.frame_seconds) else none, last = time::Instant.now())
+    return Clock(frame_hz = if let run = script then some(run.frame_hz) else none, last = time::Instant.now())
 }
 
-// The seconds since the last tick.
-fn tick(clock: *mut Clock) -> f64 {
-    if let seconds = clock.fixed then return seconds
+// What a frame lasted: in seconds for what moves with time, and in ticks of the clock for the stepper.
+struct FrameTime {
+    seconds: f64,
+    ticks:   int,
+}
+
+// The stepper that counts the ticks this clock gives.
+fn counting(clock: *Clock, step_hz: int) -> stepper::Stepper {
+    if let frame_hz = clock.frame_hz then return stepper::Stepper.on(step_hz, frame_hz)
+    return stepper::Stepper.at(step_hz)
+}
+
+// The time since the last tick.
+fn tick(clock: *mut Clock) -> FrameTime {
+    if let frame_hz = clock.frame_hz {
+        return FrameTime(seconds = 1.0 / f64(frame_hz), ticks = 1)
+    }
     let now        = time::Instant.now()
     let seconds    = (now - clock.last).secs()
     set clock.last = now
-    return seconds
+    return FrameTime(seconds = seconds, ticks = int((seconds * f64(stepper::CLOCK_HZ)) + 0.5))
 }
 
 // The bytes one captured frame takes: its image, and its path from capture_path, whose texts fmt grows by
@@ -372,7 +390,7 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
     let mut flags = flag::FlagSet(mut allocator, "darg")
     let content  = mut flags.add_str(mut allocator, "content", "content", "the folder holding the content documents")
     let frames   = mut flags.add_int(mut allocator, "frames", 0, "run this many frames on a fixed frame clock and a scripted command, then stop (0: play until quit)")
-    let frame_hz = mut flags.add_float(mut allocator, "frame-hz", 144.0, "with -frames, frames a second of the fixed frame clock")
+    let frame_hz = mut flags.add_int(mut allocator, "frame-hz", 144, "with -frames, whole frames a second of the fixed frame clock")
     let throttle = mut flags.add_float(mut allocator, "throttle", 0.0, "with -frames, the scripted throttle, 0 to 1")
     let brake    = mut flags.add_float(mut allocator, "brake", 0.0, "with -frames, the scripted brake, 0 to 1")
     let steer = mut flags.add_float(mut allocator, "steer", 0.0, "with -frames, the scripted steer, -1 left to 1 right")
@@ -380,7 +398,7 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
     let every    = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
     let view     = mut flags.add_str(mut allocator, "view", "home", "the camera to open with: home, chase, start:<id>, follow:<target id>, orbit or orbit:<yaw>,<pitch>")
     mut flags.parse_or_exit(mut allocator, os::args())
-    if (every.get(&flags) < 1) or (frames.get(&flags) < 0) or (frame_hz.get(&flags) <= 0.0) {
+    if (every.get(&flags) < 1) or (frames.get(&flags) < 0) or (frame_hz.get(&flags) <= 0) {
         eprintln("darg: -every wants 1 or more, -frames 0 or more and -frame-hz more than 0")
         os::exit(2)
     }
@@ -392,9 +410,9 @@ fn Options.parse(allocator: *mut mem::Allocator) -> Options {
         none
     } else {
         some(Script(
-            frames        = frames.get(&flags),
-            frame_seconds = 1.0 / frame_hz.get(&flags),
-            command       = command::Command(throttle = f32(throttle.get(&flags)), brake = f32(brake.get(&flags)), steer = f32(steer.get(&flags)), handbrake = 0.0),
+            frames   = frames.get(&flags),
+            frame_hz = frame_hz.get(&flags),
+            command  = command::Command(throttle = f32(throttle.get(&flags)), brake = f32(brake.get(&flags)), steer = f32(steer.get(&flags)), handbrake = 0.0),
         ))
     }
     return Options(
