@@ -28,6 +28,6 @@ Each gate names the rate it holds at, and the rate it is only measured at:
 The game is what the owner drives, so a gate the coarse step alone fails holds where the game runs, and the 60 Hz figure stays visible as a measurement of the step. Where the car itself fails the original criterion at both rates, the gate asserts what the car does, bounded, so a change in that behaviour still fails a test instead of the gate being loosened case by case.
 
 ## Consequences
-- A new W scenario names its rate; a gate on driving feel that the coarse step alone fails runs at scenario::the_games().
+- A new W scenario names its rate; a gate on driving feel that the coarse step alone fails runs at the game's step, reached as D-WLIIH7NBQGAYV46D says.
 - Changing the step means re-measuring every W gate.
 - The lighter rear's lock and the rebound off the step are the car's and asserted as measured rather than hidden by a gate; whether skelly's own model locks that wheel too is backlog (B-M2ZORRAUOBJSWMKJ, the rear brake balance).

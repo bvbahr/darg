@@ -15,7 +15,7 @@ refs:
 At 60 Hz the 4x4 rides 0.107 m sunk into the ground at 25 m/s (a tyre turning far within one step sinks), is pitched 38.7 degrees by a 15 m/s ridge, and full throttle veers it 4.9 degrees in 9 s. The W slice's defaults were 60 Hz with 4 sub-steps (L-FPJ7IBNPAAUNB2AN).
 
 ## Decision
-The game steps at 240 Hz (content/tuning.json step_hz) in 8 solver sub-steps (sim::SUB_STEPS). Tests reach that step through scenario::the_games().
+The game steps at 240 Hz (content/tuning.json step_hz) in 8 solver sub-steps. Tests reach the game's step through one shared entry, not their own copy of the rate.
 
 ## Why
 At 1/240 s the sink is 0.0055 m, the ridge leans the car 8.8 degrees and the veer is 0.22 degrees; 4 sub-steps leave the veer at 0.96. The step costs about 0.25 ms with all 742 chassis boxes, well inside a frame.

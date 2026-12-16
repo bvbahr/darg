@@ -19,7 +19,7 @@ The imported vehicle needs to be looked at before it can drive, and the release'
 The orbit view is its own entry point, `showroom`, with no simulation, not a mode of the game. Render checks never upload or publish their frames. How a check draws without a display on this line is for the slice that adds it.
 
 ## Why
-The game then never needs the vehicle sources to start, and the frames show the release's models.
+The showroom inspects the imported vehicle without a simulation or a drivetrain, so a model can be looked at before it can drive, and a fault in the import is seen apart from one in the physics. The frames show the release's models, which may not be published.
 
 ## Consequences
 CI's render smoke proves each view draws its subject but publishes no picture of it.

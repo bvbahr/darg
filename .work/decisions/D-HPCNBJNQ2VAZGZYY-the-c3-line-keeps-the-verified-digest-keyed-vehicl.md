@@ -29,5 +29,5 @@ One verifier, running before any C3 build exists, serves the toolchain, the test
 
 ## Consequences
 - Every task that reads the sources depends on the fetch, and CI keys its cache on the pin file and the fetch script.
-- Replaced versions pile up until `mise run vehicle-sources-prune`.
+- Replaced versions pile up until `mise run vehicle-sources-prune`, which must never run while a game or a test reads the cache, since a reader may be part way through a version it deletes.
 - Moving a pin is an edit to the pin file that the fetch checks for agreement between the two sources.
