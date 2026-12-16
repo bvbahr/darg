@@ -15,6 +15,20 @@
     "rolling_resistance": 0.015,
     "cites": "skelly 2fef84e1, packages/deadvox/src/debug/driveSpike/driveline.ts, RESISTANCE"
   },
+  "load_shares": {
+    "minimum": 0.02,
+    "cites": "skelly 2fef84e1, packages/engine/src/core/vehicleWeight.ts, MIN_LOAD_SHARE"
+  },
+  "chassis": {
+    "friction": 0.5,
+    "cites": "darg's own: the chassis' shapes are not a tyre, so they grip as half the reference road"
+  },
+  "reference_drive": {
+    "gear": 3,
+    "traction_gear": 1,
+    "target_speed": 40.0,
+    "cites": "darg's own, W's scenarios: the constant torque of the engine's peak in third gear and the high range, and in first gear and the low range for a run that asks for more than the tyre holds, to a speed no wheel reaches"
+  },
   "pedals": {
     "reverse_below_metres_per_second": 1.0,
     "cites": "darg's own, D-FPHPJDPBSYO2GXX2: below this forward speed the brake pedal drives backwards"

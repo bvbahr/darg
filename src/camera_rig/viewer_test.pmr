@@ -1,6 +1,10 @@
+import "std/vecmath"
+import "content/chase_camera"
 import "content/course"
 import "content/free_camera"
 import "content/orbit_camera"
+import "sim/body_pose"
+import "sim/pose"
 
 fn Command.switching() -> Command {
     let mut command = IDLE
@@ -16,17 +20,17 @@ fn Command.switching_flying() -> Command {
 }
 
 fn Tunings.valid(arena: *mut mem::Arena) -> Tunings {
-    return Tunings(free = free_camera::FreeCamera.valid(mut arena).tuning, orbit = orbit_camera::OrbitCamera.valid(mut arena))
+    return Tunings(free = free_camera::FreeCamera.valid(mut arena).tuning, chase = chase_camera::ChaseCamera.valid(mut arena), orbit = orbit_camera::OrbitCamera.valid(mut arena))
 }
 
 // The viewer showing `shown`, each camera where it opens.
 fn Viewer.opened(shown: Shown, course: course::Course, tunings: Tunings) -> Viewer {
-    return Viewer(shown = shown, free = View.home(course, tunings.free), orbit = Orbit.opening(tunings.orbit))
+    return Viewer(shown = shown, free = View.home(course, tunings.free), chase = Chase.opening(tunings.chase), orbit = Orbit.opening(tunings.orbit))
 }
 
 // Whether `after` shows the camera `before` did, with every camera where it was.
 fn held_still(after: Viewer, before: Viewer) -> bool {
-    return after.shown == before.shown and after.free == before.free and after.orbit == before.orbit
+    return after.shown == before.shown and after.free == before.free and after.chase == before.chase and after.orbit == before.orbit
 }
 
 #alloc fn test_the_switch_goes_round_the_cameras_and_only_the_chase_camera_drives() {
@@ -85,8 +89,26 @@ fn held_still(after: Viewer, before: Viewer) -> bool {
         command
     }
     assert(held_still(chase.advance(turning, 1.0, tunings, course, []), chase))
-    let free = Viewer(shown = Shown.Free, free = chase.free, orbit = chase.orbit)
+    let free = Viewer(shown = Shown.Free, free = chase.free, chase = chase.chase, orbit = chase.orbit)
     assert(free.advance(turning, 1.0, tunings, course, []).free != chase.free)
-    let orbit = Viewer(shown = Shown.Orbit, free = chase.free, orbit = chase.orbit)
+    let orbit = Viewer(shown = Shown.Orbit, free = chase.free, chase = chase.chase, orbit = chase.orbit)
     assert(orbit.advance(turning, 1.0, tunings, course, []).orbit != chase.orbit)
+}
+
+// The chase view moves the chase camera while it is shown, and while another is shown it moves nothing.
+#alloc fn test_the_chase_view_moves_only_the_chase_camera_and_only_while_it_is_shown() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course  = course::Course.fixture(&mut allocator)
+    let tunings = Tunings.valid(&mut arena)
+    let body    = body_pose::BodyPose.of(pose::Pose(position = vecmath::Vec3(1.0, 0.0, 2.0), yaw = 0.5))
+    let mut drag = STILL
+    set drag.mouse_dx = 40.0
+    let chase         = Viewer.opened(Shown.Chase, course, tunings)
+    let moved         = chase.followed(drag, body, 0.1, tunings)
+    assert(moved.chase != chase.chase and moved.free == chase.free and moved.orbit == chase.orbit)
+    for shown in [Shown.Free, Shown.Orbit] {
+        let away = Viewer.opened(shown, course, tunings)
+        assert(held_still(away.followed(drag, body, 0.1, tunings), away))
+    }
 }

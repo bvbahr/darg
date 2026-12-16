@@ -23,10 +23,29 @@ pub fn is_left(place: Place) -> bool {
     return place == Place.FrontLeft or place == Place.RearLeft
 }
 
+// Where a wheel's hub rests under the chassis and how much of the chassis' weight its spring carries: what a car's source
+// says of a corner, beside what the spec says of the whole car.
+pub struct Mount {
+    pub hub:   vecmath::Vec3,   // at rest, in the chassis' frame
+    pub share: f32,             // of the chassis' weight, from 0 to 1
+}
+
+// The mount of a car whose chassis stands on the ground at its origin and is centred between its sides, as the spec states
+// it: the hub at its tyre's radius on the axle's line, and half the axle's share of the weight.
+pub fn Mount.centred(spec: *car_spec::CarSpec, place: Place) -> Mount {
+    let front     = is_front(place)
+    let axle      = if front          then &spec.axles.front else &spec.axles.rear
+    let side: f32 = if is_left(place) then 1.0               else -1.0
+    return Mount(
+        hub   = vecmath::Vec3(side * spec.axles.half_track, spec.tyre.radius, axle.z),
+        share = axle_share(spec, front) * 0.5,
+    )
+}
+
 pub struct Corner {
     pub sprung_kg:           f32,             // the chassis' mass the wheel's spring carries
     pub sag:                 f32,             // how far the spring is compressed at rest: g / w^2
-    pub anchor:              vecmath::Vec3,   // where the spring is free, the hub at its rest height less the sag, in the chassis' frame
+    pub anchor:              vecmath::Vec3,   // where the spring is free, the hub at its rest position less the sag up the suspension, in the chassis' frame
     pub reduced_mass:        f32,
     pub joint_hertz:         f32,
     pub joint_damping_ratio: f32,
@@ -44,17 +63,21 @@ pub fn axle_share(spec: *car_spec::CarSpec, front: bool) -> f32 {
     }
 }
 
-// The corner of the wheel at `place`, under gravity of `gravity` metres per second squared downward.
+// The corner of the wheel at `place` of a car whose mounts are `Mount.centred`, under gravity of `gravity` metres per second
+// squared downward.
 pub fn Corner.derive(spec: *car_spec::CarSpec, place: Place, gravity: f32) -> Corner {
-    let front     = is_front(place)
-    let axle      = if front          then &spec.axles.front else &spec.axles.rear
-    let side: f32 = if is_left(place) then 1.0               else -1.0
-    let sprung    = spec.chassis.mass_kg * axle_share(spec, front) * 0.5
-    let omega     = 2.0 * math32::PI * spec.ride.body_hertz
-    let sag       = gravity / (omega * omega)
-    let anchor    = vecmath::Vec3(side * spec.axles.half_track, spec.tyre.radius - sag, axle.z)
-    let reduced   = reduced_mass(spec, anchor - spec.chassis.centre)
-    let ratio     = sprung / reduced
+    return Corner.of(spec, Mount.centred(spec, place), gravity)
+}
+
+// The corner of a wheel at `mount`: the spring is free `sag` below the hub's rest position along the chassis' up, so that the
+// hub rests at `mount.hub` under the weight its share puts on it.
+pub fn Corner.of(spec: *car_spec::CarSpec, mount: Mount, gravity: f32) -> Corner {
+    let sprung  = spec.chassis.mass_kg * mount.share
+    let omega   = 2.0 * math32::PI * spec.ride.body_hertz
+    let sag     = gravity / (omega * omega)
+    let anchor  = mount.hub - vecmath::Vec3(0.0, sag, 0.0)
+    let reduced = reduced_mass(spec, anchor - spec.chassis.centre)
+    let ratio   = sprung / reduced
     return Corner(
         sprung_kg           = sprung,
         sag                 = sag,

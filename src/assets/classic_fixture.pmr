@@ -1,0 +1,192 @@
+import "std/json"
+import "std/os"
+import "std/vecmath"
+import "assets/cache"
+import "content/assembly"
+import "content/reader"
+import "content/sources"
+import "content/tar"
+import "content/tuning"
+import "content/vehicle"
+import "content/vehicle_tuning"
+import "sim/rig"
+
+// The classic 4x4 as the fetched sources give it, for the tests that read what skelly pins: the pack's tests, and the
+// rig's, which cannot live under sim (sim reads no files) and so read the car here. Where nothing was fetched they say
+// so and pass, so a checkout builds offline; CI sets DARG_REQUIRE_VEHICLE_SOURCES, which makes that a failure, so what
+// the sources must satisfy is never skipped there.
+let REQUIRE_VARIABLE = "DARG_REQUIRE_VEHICLE_SOURCES"
+
+pub struct Fetched {
+    pub sources: sources::Sources,
+    pub cache:   cache::Cache,
+    pub pack:    tar::Archive,
+}
+
+// What the offline checkout may lack: the cache and its files, which is NotFetched. A pin that does not read, a
+// path of the wrong kind, a file that does not open and a pack that does not inflate or index is a failure
+// wherever the tests run.
+fn Fetched.present(allocator: *mut mem::Allocator, sources: sources::Sources) -> Fetched | cache::Refused {
+    let cache = cache::Cache.open(mut allocator)                   orelse return
+    cache::require(&cache, mut allocator, sources.skelly.vehicles) orelse return
+    cache::require(&cache, mut allocator, sources.skelly.release)  orelse return
+    let pack = cache::pack(&cache, mut allocator, &sources.assets) orelse return
+    return Fetched(sources = sources, cache = cache, pack = pack)
+}
+
+// The bytes of the pack's file at `path`.
+pub fn pack_file(fetched: *Fetched, path: Str) -> []u8 {
+    return tar::file(&fetched.pack, path) orelse err { panic("${err}") }
+}
+
+// The fetched sources, or none after saying what is not fetched.
+pub fn Fetched.find(allocator: *mut mem::Allocator) -> ?Fetched {
+    let pin     = os::read_text(mut allocator, "toolchain/vehicle-sources.json") orelse err { panic("${err}") }
+    let sources = sources::Sources.parse(mut allocator, pin) orelse err { panic("${err}") }
+    return Fetched.present(mut allocator, sources) orelse err {
+        if not (err as cache::NotFetched) or os::getenv(mut allocator, REQUIRE_VARIABLE) != none {
+            panic("${err}")
+        }
+        println("skipped: ${err}")
+        return none
+    }
+}
+
+pub let BLUEPRINT  = "classic_4x4"
+pub let WHEEL_PART = "wheel_205r16"
+
+pub fn near(a: f32, b: f32) -> bool {
+    return abs(a - b) < 0.00001
+}
+
+// The text of the fetched vehicles.json.
+pub fn vehicles_text(allocator: *mut mem::Allocator, fetched: *Fetched) -> Str {
+    let text = cache::download(&fetched.cache, mut allocator, fetched.sources.skelly.vehicles) orelse err {
+        panic("${err}")
+    }
+    return Str.from_bytes(text)
+}
+
+// The classic 4x4 read from `text`, the fetched vehicles.json or a spoiled copy of it.
+pub fn read_classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, text: Str) -> vehicle::Vehicle | reader::LoadError {
+    let sidecar = pack_file(fetched, fmt(mut allocator, "things/${WHEEL_PART}.model.json"))
+    return vehicle::Vehicle.parse(mut allocator, text, BLUEPRINT, Str.from_bytes(sidecar))
+}
+
+// The classic 4x4 of the fetched sources.
+pub fn classic_4x4(allocator: *mut mem::Allocator, fetched: *Fetched) -> vehicle::Vehicle {
+    return read_classic_4x4(mut allocator, fetched, vehicles_text(mut allocator, fetched)) orelse err {
+        panic("${err}")
+    }
+}
+
+pub let PLACEMENTS = "vehicles/classic_4x4.placements.json"
+
+// The assembly's sources read from the fetched files, the vehicle's models among them.
+pub fn assembly_sources(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Sources {
+    let manifest = cache::download(&fetched.cache, mut allocator, fetched.sources.assets.manifest) orelse err {
+        panic("${err}")
+    }
+    let placements = pack_file(fetched, PLACEMENTS)
+    let paths      = assembly::pack_paths(mut allocator, car)
+    let mut files = Array[assembly::PackFile].with_cap(mut allocator, paths.len())
+    for path in paths {
+        let bytes = pack_file(fetched, path)
+        mut files.push(mut allocator, assembly::PackFile(path = path, bytes = bytes))
+    }
+    return assembly::Sources(
+        vehicles        = vehicles_text(mut allocator, fetched),
+        manifest        = Str.from_bytes(manifest),
+        placements_path = PLACEMENTS,
+        placements      = Str.from_bytes(placements),
+        pack            = files,
+    )
+}
+
+// Whether `value` is within `tolerance` of `want`, or within half a percent of it.
+pub fn within(value: f32, want: f32, tolerance: f32) -> bool {
+    return abs(value - want) < tolerance
+}
+
+pub fn within_percent(value: f32, want: f32) -> bool {
+    return within(value, want, abs(want) * 0.005)
+}
+
+pub fn assembled_4x4(allocator: *mut mem::Allocator, fetched: *Fetched, car: *vehicle::Vehicle) -> assembly::Assembly {
+    let sources = assembly_sources(mut allocator, fetched, car)
+    return assembly::Assembly.build(mut allocator, car, BLUEPRINT, &sources) orelse err { panic("${err}") }
+}
+
+// A body skelly's own code weighed: its mass, centre and inertia diagonal, as the golden fixture holds them.
+pub struct GoldenBody {
+    pub massKg:          f64,
+    pub centreOfMass:    Array[f64],
+    pub inertiaDiagonal: Array[f64],
+}
+
+// A road wheel as skelly weighs it, with the share of the weight its spring is sized to carry: by the lever rule about
+// the chassis' centre, which is what a chassis' springs carry, and about the whole build's, which skelly's own contact
+// models use.
+pub struct GoldenWheel {
+    pub id:               Str,
+    pub massKg:           f64,
+    pub centreOfMass:     Array[f64],
+    pub chassisLoadShare: f64,
+    pub wholeLoadShare:   f64,
+}
+
+// The classic 4x4 as skelly's assembledBuild and assembledVehicle weigh it at the pin: the fixture, with its
+// provenance, is beside the generator that wrote it (tools/skelly-golden/).
+pub struct Golden {
+    pub whole:   GoldenBody,
+    pub chassis: GoldenBody,
+    pub wheels:  Array[GoldenWheel],
+}
+
+let GOLDEN_FILE = "tools/skelly-golden/classic_4x4_golden.json"
+
+pub fn Golden.read(allocator: *mut mem::Allocator) -> Golden {
+    let text = os::read_text(mut allocator, GOLDEN_FILE) orelse err { panic("${err}") }
+    return json::decode[Golden](mut allocator, text)     orelse err { panic("${err}") }
+}
+
+// Whether a mass, centre and inertia diagonal are `golden`'s, within DESIGN.md's tolerances: 0.1 kg, 1 mm and 0.5 %.
+pub fn is_golden(mass_kg: f32, centre: vecmath::Vec3, inertia: vecmath::Vec3, golden: *GoldenBody) -> bool {
+    let centred = within(centre.x, f32(golden.centreOfMass[0]), 0.001) and within(centre.y, f32(golden.centreOfMass[1]), 0.001) and within(centre.z, f32(golden.centreOfMass[2]), 0.001)
+    let turning = within_percent(inertia.x, f32(golden.inertiaDiagonal[0])) and within_percent(inertia.y, f32(golden.inertiaDiagonal[1])) and within_percent(inertia.z, f32(golden.inertiaDiagonal[2]))
+    return within(mass_kg, f32(golden.massKg), 0.1) and centred and turning
+}
+
+// What the rig is made from, read as the game reads it: the typed vehicle and its assembly from the fetched sources, the
+// vehicle tuning and the steering joint from the shipped content. Each is a value of its own so that a test can spoil one
+// and derive again.
+pub struct RigInputs {
+    pub typed:     vehicle::Vehicle,
+    pub assembled: assembly::Assembly,
+    pub tuned:     vehicle_tuning::VehicleTuning,
+    pub joint:     tuning::Steering,
+    pub source:    Str,
+}
+
+pub fn RigInputs.read(allocator: *mut mem::Allocator, fetched: *Fetched) -> RigInputs {
+    let typed     = classic_4x4(mut allocator, fetched)
+    let assembled = assembled_4x4(mut allocator, fetched, &typed)
+    let tuned     = vehicle_tuning::VehicleTuning.parse(mut allocator, os::read_text(mut allocator, "content/vehicle_tuning.json") orelse err {
+        panic("${err}")
+    }) orelse err { panic("${err}") }
+    let shipped = tuning::Tuning.parse(mut allocator, os::read_text(mut allocator, "content/tuning.json") orelse err {
+        panic("${err}")
+    }) orelse err { panic("${err}") }
+    return RigInputs(
+        typed     = typed,
+        assembled = assembled,
+        tuned     = tuned,
+        joint     = shipped.steering,
+        source    = fmt(mut allocator, "skelly ${fetched.sources.skelly.commit} vehicles.json"),
+    )
+}
+
+// The rig of `inputs`, or what it refuses them for.
+pub fn derive(inputs: *RigInputs, allocator: *mut mem::Allocator) -> rig::Rig | rig::Refused {
+    return rig::Rig.derive(mut allocator, &inputs.typed, &inputs.assembled, &inputs.tuned, inputs.joint, inputs.source)
+}

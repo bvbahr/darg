@@ -13,5 +13,11 @@
     "key_steer_rise_seconds": 0.35,
     "key_steer_fall_seconds": 0.2,
     "key_lock_half_speed": 20.0
+  },
+  "steering": {
+    "hertz": 10.0,
+    "damping_ratio": 1.0,
+    "max_torque": 1500.0,
+    "limit_radians": 0.6981317
   }
 }

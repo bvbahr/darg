@@ -1,0 +1,165 @@
+import "std/vecmath"
+import "content/font"
+
+// An atlas the GPU never held, for laying out text, which reads only the font. Let it go with `drop_atlas`. Its
+// font's cells are 3 by 2 pixels: the fallback is cell 0, A cell 1, B cell 2, the cell of ink cell 3, each 3
+// texels to the right of the one before.
+fn GlyphAtlas.fake(font: font::Font) -> own GlyphAtlas {
+    return GlyphAtlas(texture = 0, font = font)
+}
+
+fn drop_atlas(atlas: own GlyphAtlas) {
+    #unsafe forget(own atlas)
+}
+
+fn Colour.white() -> Colour {
+    return Colour.linear(vecmath::Vec4(1.0, 1.0, 1.0, 1.0))
+}
+
+fn Rect.of(x: int, y: int, width: int, height: int) -> Rect {
+    return Rect(x = x, y = y, width = width, height = height)
+}
+
+fn assert_quad(quad: Quad, at: Rect, from: Texels) {
+    assert(quad.at.x == at.x and quad.at.y == at.y and quad.at.width == at.width and quad.at.height == at.height, "at ${quad.at.x},${quad.at.y} ${quad.at.width}x${quad.at.height}")
+    assert(quad.from.left == from.left and quad.from.top == from.top, "from ${quad.from.left},${quad.from.top}")
+    assert(quad.from.right == from.right and quad.from.bottom == from.bottom, "to ${quad.from.right},${quad.from.bottom}")
+}
+
+#alloc fn test_text_places_each_glyph_a_cell_right_of_the_one_before_from_its_cell_of_the_sheet() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.text("AB", x = 10, y = 20, scale = 1, colour = Colour.white())
+    assert(screen.quads.len() == 2)
+    assert_quad(screen.quads[0], Rect.of(10, 20, 3, 2), Texels(left = 3.0, top = 0.0, right = 6.0, bottom = 2.0))
+    assert_quad(screen.quads[1], Rect.of(13, 20, 3, 2), Texels(left = 6.0, top = 0.0, right = 9.0, bottom = 2.0))
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_scale_magnifies_the_cells_and_the_advance_but_not_what_is_read_from_the_sheet() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.text("AB", x = 0, y = 0, scale = 3, colour = Colour.white())
+    assert_quad(screen.quads[0], Rect.of(0, 0, 9, 6), Texels(left = 3.0, top = 0.0, right = 6.0, bottom = 2.0))
+    assert_quad(screen.quads[1], Rect.of(9, 0, 9, 6), Texels(left = 6.0, top = 0.0, right = 9.0, bottom = 2.0))
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_code_point_the_font_lacks_draws_its_fallback_and_a_line_feed_starts_a_line_below() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.text("Z\nAé", x = 5, y = 7, scale = 2, colour = Colour.white())
+    assert(screen.quads.len() == 3)
+    assert_quad(screen.quads[0], Rect.of(5, 7, 6, 4), Texels(left = 0.0, top = 0.0, right = 3.0, bottom = 2.0))
+    assert_quad(screen.quads[1], Rect.of(5, 11, 6, 4), Texels(left = 3.0, top = 0.0, right = 6.0, bottom = 2.0))
+    assert_quad(screen.quads[2], Rect.of(11, 11, 6, 4), Texels(left = 0.0, top = 0.0, right = 3.0, bottom = 2.0))
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_clip_cuts_a_glyph_to_the_pixel_and_drops_one_wholly_outside() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.text("AB", x = 10, y = 20, scale = 1, colour = Colour.white(), clip = Rect.of(11, 20, 3, 2))
+    assert(screen.quads.len() == 2)
+    assert_quad(screen.quads[0], Rect.of(11, 20, 2, 2), Texels(left = 4.0, top = 0.0, right = 6.0, bottom = 2.0))
+    assert_quad(screen.quads[1], Rect.of(13, 20, 1, 2), Texels(left = 6.0, top = 0.0, right = 7.0, bottom = 2.0))
+    mut screen.clear()
+    mut screen.text("AB", x = 10, y = 20, scale = 1, colour = Colour.white(), clip = Rect.of(0, 0, 10, 100))
+    assert(screen.quads.len() == 0)
+    mut screen.text("AB", x = 10, y = 20, scale = 1, colour = Colour.white(), clip = Rect.of(10, 22, 20, 5))
+    assert(screen.quads.len() == 0)
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_clip_part_way_through_a_magnified_texel_reads_a_part_of_it() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.text("A", x = 0, y = 0, scale = 2, colour = Colour.white(), clip = Rect.of(1, 1, 3, 2))
+    assert_quad(screen.quads[0], Rect.of(1, 1, 3, 2), Texels(left = 3.5, top = 0.5, right = 5.0, bottom = 1.5))
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_rectangle_is_drawn_from_the_cell_of_ink_and_one_with_no_pixels_adds_nothing() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    let panel = Colour.linear(vecmath::Vec4(0.0, 0.0, 0.0, 0.5))
+    mut screen.rect(Rect.of(4, 6, 100, 50), panel)
+    mut screen.rect(Rect.of(4, 6, 0, 50), panel)
+    mut screen.rect(Rect.of(4, 6, 100, -1), panel)
+    assert(screen.quads.len() == 1)
+    assert_quad(screen.quads[0], Rect.of(4, 6, 100, 50), Texels(left = 9.0, top = 0.0, right = 12.0, bottom = 2.0))
+    assert(screen.quads[0].colour.alpha == 0.5)
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_quads_keep_the_order_they_were_added_in_and_clear_empties_the_layer() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 8)
+    mut screen.rect(Rect.of(0, 0, 10, 10), Colour.white())
+    mut screen.text("A", x = 1, y = 1, scale = 1, colour = Colour.white())
+    assert(screen.quads[0].at.width == 10 and screen.quads[1].at.width == 3)
+    mut screen.clear()
+    assert(screen.quads.len() == 0)
+    drop_atlas(own atlas)
+}
+
+#alloc fn test_a_text_measures_by_its_longest_line_and_its_lines() {
+    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let font = font::Font.valid(&mut arena)
+    assert(measure(&font, "", 1).width == 0 and measure(&font, "", 1).height == 2)
+    assert(measure(&font, "AB", 2).width == 12 and measure(&font, "AB", 2).height == 4)
+    let size = measure(&font, "A\nABA\nB", 3)
+    assert(size.width == 27 and size.height == 18)
+}
+
+#alloc fn test_the_intersection_of_two_rectangles_is_what_they_share_if_they_share_pixels() {
+    let a = Rect.of(0, 0, 10, 10)
+    assert_quad_at(a.intersect(Rect.of(5, 5, 10, 10)) orelse panic("they share pixels"), Rect.of(5, 5, 5, 5))
+    assert(a.intersect(Rect.of(10, 0, 5, 5)) == none)
+    assert(a.intersect(Rect.of(-5, 3, 5, 4)) == none)
+    assert_quad_at(a.intersect(Rect.of(-5, 3, 6, 4)) orelse panic("they share pixels"), Rect.of(0, 3, 1, 4))
+}
+
+fn assert_quad_at(got: Rect, want: Rect) {
+    assert(got.x == want.x and got.y == want.y and got.width == want.width and got.height == want.height)
+}
+
+// Each quad becomes two triangles over its corners, with its place in the sheet at each and its colour.
+#alloc fn test_the_vertices_of_a_quad_are_two_triangles_over_its_corners() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let own atlas     = GlyphAtlas.fake(font::Font.valid(&mut arena))
+    let mut screen    = Screen.with_cap(&mut allocator, &atlas, 2)
+    mut screen.text("A", x = 10, y = 20, scale = 1, colour = Colour.linear(vecmath::Vec4(0.25, 0.5, 0.75, 0.5)))
+    mut screen.build_vertices()
+    assert(screen.vertices.len() == QUAD_FLOATS)
+    // top left, top right, bottom right, then top left, bottom right, bottom left: x, y, sheet x, sheet y, r, g, b, a
+    let want: [6][8]f32 = [
+        [10.0, 20.0, 3.0, 0.0, 0.25, 0.5, 0.75, 0.5],
+        [13.0, 20.0, 6.0, 0.0, 0.25, 0.5, 0.75, 0.5],
+        [13.0, 22.0, 6.0, 2.0, 0.25, 0.5, 0.75, 0.5],
+        [10.0, 20.0, 3.0, 0.0, 0.25, 0.5, 0.75, 0.5],
+        [13.0, 22.0, 6.0, 2.0, 0.25, 0.5, 0.75, 0.5],
+        [10.0, 22.0, 3.0, 2.0, 0.25, 0.5, 0.75, 0.5],
+    ]
+    for vertex, floats in want {
+        for i, value in floats {
+            assert(screen.vertices[(vertex * 8) + i] == value, "vertex ${vertex} float ${i}")
+        }
+    }
+    drop_atlas(own atlas)
+}

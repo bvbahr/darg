@@ -70,5 +70,5 @@ pub let TUB = box_car_fixture::Tub(half = vecmath::Vec3(0.6, 0.3, 2.2), at = vec
 
 pub #alloc fn vehicle(allocator: *mut mem::Allocator) -> car::Vehicle {
     let spec = #alloc spec(mut allocator)
-    return car::Vehicle(spec = spec, chassis = #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB), contact = wheel::Contact.Sphere)
+    return car::Vehicle.centred(spec, #alloc box_car_fixture::chassis_of(mut allocator, &spec, TUB), wheel::Contact.Sphere)
 }

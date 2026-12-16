@@ -16,6 +16,7 @@ import "vendor/gl"
 import "vendor/sdl3"
 import "assets/vehicle_look"
 import "camera_rig/camera_rig"
+import "content/chase_camera"
 import "content/controls"
 import "content/course"
 import "content/free_camera"
@@ -23,6 +24,7 @@ import "content/orbit_camera"
 import "content/reader"
 import "content/scene"
 import "content/tuning"
+import "content/vehicle_tuning"
 import "input/bindings"
 import "input/devices"
 import "loader/course_files"
@@ -31,6 +33,7 @@ import "loader/world_files"
 import "render/render"
 import "sim/command"
 import "sim/course_build"
+import "sim/body_pose"
 import "sim/course_world"
 import "sim/pose"
 import "sim/stepper"
@@ -78,11 +81,13 @@ struct Script {
 
 // The content documents, as read.
 struct Content {
-    tuning:   tuning::Tuning,
-    scene:    scene::Scene,
-    controls: controls::Controls,
-    camera:   free_camera::FreeCamera,
-    orbit:    orbit_camera::OrbitCamera,
+    tuning:         tuning::Tuning,
+    vehicle_tuning: vehicle_tuning::VehicleTuning,
+    scene:          scene::Scene,
+    controls:       controls::Controls,
+    camera:         free_camera::FreeCamera,
+    chase:          chase_camera::ChaseCamera,
+    orbit:          orbit_camera::OrbitCamera,
 }
 
 // The course's folder in the content folder.
@@ -235,7 +240,13 @@ let COURSE_FOLDER = "course"
         let alpha = steps.alpha()
         let at    = state.pose_at(alpha)
         course_world::target_poses_at(course_world, alpha, mut poses)
-        set viewer = viewer.advance(looked, f32(seconds), content.tunings(), course_world.course, poses)
+        set viewer     = viewer.advance(looked, f32(seconds), content.tunings(), course_world.course, poses)
+        let chase_view = if options.script != none {
+            camera_rig::STILL
+        } else {
+            bindings::chase_view(inputs.chase_readings(), content.tuning.input)
+        }
+        set viewer = viewer.followed(chase_view, body_pose::BodyPose.of(at), f32(seconds), content.tunings())
         let size   = sdl3::drawable_size(view)
         let frame  = render::Frame(width = size.w, height = size.h)
         #alloc shown.draw(mut renderer, frame, camera_of(viewer, shown, content, at, frame), at, poses, mut list) orelse return
@@ -256,13 +267,13 @@ let COURSE_FOLDER = "course"
     }
 }
 
-// What the camera `viewer` shows draws `frame` with: the chase camera after the stand-in at `at`, the free camera
+// What the camera `viewer` shows draws `frame` with: the chase camera behind the stand-in at `at`, the free camera
 // where it flies, or the orbit camera about the showcased vehicle `shown` stands.
 fn camera_of(viewer: camera_rig::Viewer, shown: *stage::Stage, content: Content, at: pose::Pose, frame: render::Frame) -> render::Camera {
     let aspect = f32(frame.width) / f32(max(frame.height, 1))
     return if viewer.shown == {
         camera_rig::Shown.Free  => viewer.free.drawn(content.camera.tuning, aspect)
-        camera_rig::Shown.Chase => shown.chase_camera(at, aspect)
+        camera_rig::Shown.Chase => viewer.chase.drawn(body_pose::BodyPose.of(at), content.chase, aspect)
         camera_rig::Shown.Orbit => viewer.orbit.drawn(content.orbit, shown.showcase_centre(), aspect)
     }
 }
@@ -314,17 +325,19 @@ fn write_parts(file: *mut os::File, image: render::Ppm) -> Nothing | os::FsError
 
 fn Content.load(allocator: *mut mem::Allocator, folder: Str) -> Content | StartError {
     return Content(
-        tuning   = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
-        scene    = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
-        controls = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
-        camera   = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
-        orbit    = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
+        tuning         = tuning::Tuning.parse(mut allocator, read(mut allocator, folder, tuning::DOCUMENT) orelse return) orelse return,
+        vehicle_tuning = vehicle_tuning::VehicleTuning.parse(mut allocator, read(mut allocator, folder, vehicle_tuning::DOCUMENT) orelse return) orelse return,
+        scene          = scene::Scene.parse(mut allocator, read(mut allocator, folder, scene::DOCUMENT) orelse return) orelse return,
+        controls       = controls::Controls.parse(mut allocator, read(mut allocator, folder, controls::DOCUMENT) orelse return) orelse return,
+        camera         = free_camera::FreeCamera.parse(mut allocator, read(mut allocator, folder, free_camera::DOCUMENT) orelse return) orelse return,
+        chase          = chase_camera::ChaseCamera.parse(mut allocator, read(mut allocator, folder, chase_camera::DOCUMENT) orelse return) orelse return,
+        orbit          = orbit_camera::OrbitCamera.parse(mut allocator, read(mut allocator, folder, orbit_camera::DOCUMENT) orelse return) orelse return,
     )
 }
 
 // The tuning of the rig's cameras that keep a state.
 fn tunings(content: Content) -> camera_rig::Tunings {
-    return camera_rig::Tunings(free = content.camera.tuning, orbit = content.orbit)
+    return camera_rig::Tunings(free = content.camera.tuning, chase = content.chase, orbit = content.orbit)
 }
 
 // The text of content document `document` in `folder`.
@@ -336,7 +349,7 @@ fn read(allocator: *mut mem::Allocator, folder: Str, document: Str) -> Str | doc
 let ALIGN_MOST = 64
 
 // The documents Content.load reads.
-let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, orbit_camera::DOCUMENT]
+let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, vehicle_tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT]
 
 // The bytes Content.load takes at most from the content folder `folder`.
 fn content_bytes(folder: Str) -> int {
@@ -428,22 +441,23 @@ fn Opening.turned(angles: Str) -> ?Opening {
 fn opened_with(course: *course::Course, tunings: camera_rig::Tunings, opening: Opening) -> ?camera_rig::Viewer {
     let home  = camera_rig::View.home(*course, tunings.free)
     let orbit = camera_rig::Orbit.opening(tunings.orbit)
+    let chase = camera_rig::Chase.opening(tunings.chase)
     let free  = camera_rig::Shown.Free
     return if opening as Opening.{
-        Home  => some(camera_rig::Viewer(shown = free, free = home, orbit = orbit))
-        Chase => some(camera_rig::Viewer(shown = camera_rig::Shown.Chase, free = home, orbit = orbit))
+        Home  => some(camera_rig::Viewer(shown = free, free = home, chase = chase, orbit = orbit))
+        Chase => some(camera_rig::Viewer(shown = camera_rig::Shown.Chase, free = home, chase = chase, orbit = orbit))
         Start => {
             let index = course.starts.index_of_where({ start => start.id == opening.id }) orelse return none
-            some(camera_rig::Viewer(shown = free, free = camera_rig::View.at_start(*course, tunings.free, index), orbit = orbit))
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.at_start(*course, tunings.free, index), chase = chase, orbit = orbit))
         }
         Follow => {
             let index = course.targets.index_of_where({ target => target.id == opening.id }) orelse return none
-            some(camera_rig::Viewer(shown = free, free = camera_rig::View.following(*course, tunings.free, index), orbit = orbit))
+            some(camera_rig::Viewer(shown = free, free = camera_rig::View.following(*course, tunings.free, index), chase = chase, orbit = orbit))
         }
-        Orbit       => some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, orbit = orbit))
+        Orbit => some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, chase = chase, orbit = orbit))
         OrbitTurned => {
             let turned = camera_rig::Orbit.turned(tunings.orbit, opening.yaw_deg, opening.pitch_deg)
-            some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, orbit = turned))
+            some(camera_rig::Viewer(shown = camera_rig::Shown.Orbit, free = home, chase = chase, orbit = turned))
         }
     }
 }
