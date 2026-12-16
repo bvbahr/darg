@@ -1,0 +1,70 @@
+// What a vehicle runs on that skelly keeps only as constants in its code, not in vehicles.json, as darg's own
+// tuning (D-VI6GHHVTED4CSCEW): loaded from content/vehicle_tuning.json, each group citing the constant it was
+// taken from, so a bump of the skelly pin is a deliberate re-reading of these and not a silent drift.
+import "content/reader"
+
+pub struct Steering {
+    pub lock_radians: f32,   // how far the steered wheels turn at full lock
+    pub cites:        Str,
+}
+
+pub struct Suspension {
+    pub frequency_hz:         f32,   // the spring's natural frequency
+    pub damping_ratio:        f32,   // 1 is critically damped
+    pub parked_length_metres: f32,   // the spring's length with the car parked
+    pub cites:                Str,
+}
+
+pub struct Resistance {
+    pub drag_coefficient:   f32,
+    pub air_density:        f32,   // kilograms per cubic metre
+    pub rolling_resistance: f32,   // share of the weight that holds a rolling car back
+    pub cites:              Str,
+}
+
+pub struct VehicleTuning {
+    pub steering:   Steering,
+    pub suspension: Suspension,
+    pub resistance: Resistance,
+}
+
+pub let DOCUMENT = "vehicle_tuning"
+
+// Reads the text of the vehicle tuning file whole, or says which key is wrong.
+pub fn VehicleTuning.parse(allocator: *mut mem::Allocator, text: Str) -> VehicleTuning | reader::LoadError {
+    let mut root       = reader::Reader.open(mut allocator, DOCUMENT, text) orelse return
+    let mut steering   = mut root.section(mut allocator, "steering")        orelse return
+    let mut suspension = mut root.section(mut allocator, "suspension")      orelse return
+    let mut resistance = mut root.section(mut allocator, "resistance")      orelse return
+    let tuning = VehicleTuning(
+        steering = Steering(
+            lock_radians = mut steering.float("lock_radians", 0.0, 1.5) orelse return,
+            cites        = mut steering.cites() orelse return,
+        ),
+        suspension = Suspension(
+            frequency_hz         = mut suspension.float("frequency_hz", 0.1, 20.0) orelse return,
+            damping_ratio        = mut suspension.float("damping_ratio", 0.0, 5.0) orelse return,
+            parked_length_metres = mut suspension.float("parked_length_metres", 0.0, 2.0) orelse return,
+            cites                = mut suspension.cites() orelse return,
+        ),
+        resistance = Resistance(
+            drag_coefficient   = mut resistance.float("drag_coefficient", 0.0, 5.0) orelse return,
+            air_density        = mut resistance.float("air_density", 0.0, 10.0) orelse return,
+            rolling_resistance = mut resistance.float("rolling_resistance", 0.0, 1.0) orelse return,
+            cites              = mut resistance.cites() orelse return,
+        ),
+    )
+    steering.finish()   orelse return
+    suspension.finish() orelse return
+    resistance.finish() orelse return
+    return tuning
+}
+
+// The citation of a group, which a value without one may not enter.
+fn cites(r: *mut reader::Reader) -> Str | reader::Invalid {
+    let cites = mut r.text("cites") orelse return
+    if cites == "" {
+        return r.breaks("cites", "say where the values come from")
+    }
+    return cites
+}

@@ -1,0 +1,18 @@
+{
+  "steering": {
+    "lock_radians": 0.5,
+    "cites": "skelly 2fef84e1, packages/deadvox/src/debug/driveSpike/contactModel.ts, MAX_STEER_RADIANS"
+  },
+  "suspension": {
+    "frequency_hz": 2.0,
+    "damping_ratio": 0.7,
+    "parked_length_metres": 0.15,
+    "cites": "skelly 2fef84e1, packages/deadvox/src/debug/driveSpike/raycastModel.ts, RAYCAST_TUNING"
+  },
+  "resistance": {
+    "drag_coefficient": 0.45,
+    "air_density": 1.2,
+    "rolling_resistance": 0.015,
+    "cites": "skelly 2fef84e1, packages/deadvox/src/debug/driveSpike/driveline.ts, RESISTANCE"
+  }
+}

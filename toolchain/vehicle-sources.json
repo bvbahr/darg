@@ -1,0 +1,15 @@
+{
+  "assets": {
+    "repository": "roobie/skelly-assets",
+    "tag": "v0.19.0",
+    "commit": "c371682caf56293d8bbe6c313b83dcf63e338826",
+    "manifest": { "name": "manifest.json", "sha256": "bf36ab058de4776528a20c3be7720a5a090bad9de0639c151ee3e92a79cd6a77" },
+    "pack": { "name": "skelly.ground-vehicles.tar.gz", "sha256": "b0572dd8a4a54a39e848a8435aa22146c5ab4a5620f0090f51d74c8185ef181f" }
+  },
+  "skelly": {
+    "repository": "roobie/skelly",
+    "commit": "2fef84e1f1f1b199e4f4ebc94c8db9ffcfde8fa5",
+    "vehicles": { "path": "packages/mods/skelly.ground-vehicles/vehicles.json", "sha256": "4a29863bb6f3a999d5f379dcb423fe4c6734a28b8665519bd082cb7d210d8080" },
+    "release": { "path": "tools/skelly-assets/release.json", "sha256": "5cdfec312cd4de7810a18064e151e6c5bfadc6fd7334b28bf76c4f5a16940573" }
+  }
+}

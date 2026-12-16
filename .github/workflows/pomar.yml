@@ -42,6 +42,15 @@ jobs:
       - name: Let git read the checkout
         run: git config --global --add safe.directory '*'
 
+      # The download folder, the pomar archive included, is kept between runs under the digests of the pins, so a
+      # changed pin starts clean; tools/fetch checks each file it finds there against its digest, so a restored
+      # cache is not trusted.
+      - name: Restore the downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/darg/downloads
+          key: downloads-${{ hashFiles('toolchain/vehicle-sources.json', 'toolchain/pomar.pin') }}
+
       - name: Install the system packages
         run: tools/install-packages
 
@@ -49,18 +58,31 @@ jobs:
         run: tools/check
 
       # The checks are only as good as what they catch: the import check against fixtures that try every way
-      # round it, the hooks against throwaway clones.
+      # round it, the hooks against throwaway clones, the fetch against a corrupted cache entry.
       - name: Test the import check and the hooks
         run: |
           tools/test-check-imports
           tools/test-hooks
+          tools/test-fetch
+
+      # The vehicle's sources are fetched by digest and never committed (their licence forbids it); the tests of
+      # them skip where nothing was fetched, and the variable makes that a failure here. The unpack is
+      # temporary, until the tar reader reads the archive itself.
+      - name: Fetch the vehicle sources
+        run: |
+          tools/fetch-vehicle
+          tools/unpack-vehicle-pack
 
       - name: Headless tests
+        env:
+          DARG_REQUIRE_VEHICLE_SOURCES: "1"
         run: tools/pomar test src
 
       # The program ships as a release build, so the tests run as one too: the boundary tests size arenas for
       # the largest content a release build must take.
       - name: Headless tests, release build
+        env:
+          DARG_REQUIRE_VEHICLE_SOURCES: "1"
         run: tools/pomar test src --release
 
       # Builds Box3D at the pinned revision (a few seconds, so nothing is cached) and proves the binding against it.

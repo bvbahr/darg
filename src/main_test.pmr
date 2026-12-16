@@ -1,4 +1,5 @@
 import "std/json"
+import "content/vehicle_tuning"
 
 // The content that ships is the content the program starts on, so a key added to a loader and not to its file,
 // or a key name SDL does not know, fails here.
@@ -7,6 +8,14 @@ import "std/json"
     let mut allocator = mut arena.allocator()
     let content = Content.load(&mut allocator, "content")            orelse err { panic("${err}") }
     let _ = devices::Bound.resolve(&mut allocator, content.controls) orelse err { panic("${err}") }
+}
+
+// The vehicle tuning is not read at start yet (the drivable body is S4's), but what ships must load.
+#alloc fn test_the_shipped_vehicle_tuning_loads() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let text = os::read_text(&mut allocator, "content/vehicle_tuning.json") orelse err { panic("${err}") }
+    let _ = vehicle_tuning::VehicleTuning.parse(&mut allocator, text)       orelse err { panic("${err}") }
 }
 
 // The path of the last frame a run can number, in a folder as long as Linux takes, fits in what capture_bytes

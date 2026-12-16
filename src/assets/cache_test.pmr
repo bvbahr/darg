@@ -1,0 +1,69 @@
+import "std/os"
+import "assets/cache"
+import "content/sources"
+
+let DIGEST = "b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8b0572dd8"
+
+fn file_of(name: Str) -> sources::File {
+    return sources::File(source = name, sha256 = DIGEST)
+}
+
+// A build folder of this test run's own, under DARG_BUILD's scratch folder (the temp folder where there is none), so
+// no run touches another's or anything that was there; the test removes what it made.
+fn fresh(allocator: *mut mem::Allocator, name: Str) -> Str {
+    let root   = os::getenv(mut allocator, cache::BUILD_VARIABLE) orelse os::temp_dir(mut allocator)
+    let folder = fmt(mut allocator, "${root}/scratch/cache-test-${os::pid()}-${name}")
+    os::make_dir_all(fmt(mut allocator, "${folder}/downloads")) orelse err { panic("${err}") }
+    return folder
+}
+
+#alloc fn test_a_download_that_is_not_there_is_not_fetched() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = fresh(&mut allocator, "absent")
+    let cache  = cache::Cache.at(folder)
+    if let _ = cache.require(&mut allocator, file_of("vehicles.json")) {
+        panic("an absent file is required")
+    } else err {
+        assert(err as cache::NotFetched)
+    }
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}
+
+#alloc fn test_a_folder_at_a_downloads_path_is_a_failure_and_not_a_missing_file() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = fresh(&mut allocator, "folder")
+    os::make_dir_all(fmt(&mut allocator, "${folder}/downloads/${DIGEST}")) orelse err { panic("${err}") }
+    let cache = cache::Cache.at(folder)
+    if let _ = cache.require(&mut allocator, file_of("vehicles.json")) {
+        panic("a folder is required as a file")
+    } else err {
+        assert(err as cache::WrongKind)
+        assert(fmt(&mut allocator, "${err}") == fmt(&mut allocator, "${folder}/downloads/${DIGEST} is not a file"))
+    }
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}
+
+#alloc fn test_a_file_at_the_packs_path_is_a_failure_and_not_a_missing_pack() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = fresh(&mut allocator, "pack")
+    let cache  = cache::Cache.at(folder)
+    let assets = sources::Assets(repository = "r", tag = "t", commit = "c", manifest = file_of("m.json"), pack = file_of("skelly.ground-vehicles.tar.gz"))
+    if let _ = cache.pack_folder(&mut allocator, &assets) {
+        panic("an absent pack is found")
+    } else err {
+        assert(err as cache::NotFetched)
+    }
+    os::make_dir_all(fmt(&mut allocator, "${folder}/vehicle-pack/${DIGEST}")) orelse err { panic("${err}") }
+    os::write_file(fmt(&mut allocator, "${folder}/vehicle-pack/${DIGEST}/skelly.ground-vehicles"), "x".as_bytes()) orelse err {
+        panic("${err}")
+    }
+    if let _ = cache.pack_folder(&mut allocator, &assets) {
+        panic("a file is found as the pack")
+    } else err {
+        assert(err as cache::WrongKind)
+    }
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}

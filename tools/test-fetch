@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Tests tools/fetch against files on disk, in a build folder of its own: a fetch is verified, a cached file that
+# does not hold what its name says is replaced, and a source that does not match the digest is refused.
+set -euo pipefail
+shopt -s inherit_errexit
+
+source "$(dirname "${BASH_SOURCE[0]}")/env"
+
+work=$(mktemp -d "$TMPDIR/test-fetch.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+export DARG_BUILD=$work/build
+printf 'the pinned bytes\n' > "$work/source"
+sha256=$(sha256sum "$work/source" | cut -d' ' -f1)
+url=file://$work/source
+
+fail() { echo "tools/test-fetch: $1" >&2; exit 1; }
+
+cached=$("$repo/tools/fetch" "$url" "$sha256" 2>/dev/null)
+cmp -s "$work/source" "$cached" || fail "a fetch does not hold the source"
+
+# A hit is checked: a file of the right name and other contents is replaced, whatever the source says now.
+printf 'planted\n' > "$cached"
+again=$("$repo/tools/fetch" "$url" "$sha256" 2>/dev/null)
+[[ $again == "$cached" ]] || fail "the cached path moved"
+cmp -s "$work/source" "$cached" || fail "a corrupted cache entry was returned as verified"
+
+# And a source that is not what the digest names is refused, with nothing cached under that name.
+printf 'planted\n' > "$work/source"
+printf 'planted\n' > "$cached"
+if "$repo/tools/fetch" "$url" "$sha256" 2>/dev/null; then fail "a source that does not match was accepted"; fi
+[[ ! -e $cached ]] || fail "a refused fetch left a file under the digest"

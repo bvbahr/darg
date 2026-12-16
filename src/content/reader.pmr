@@ -16,7 +16,9 @@ pub enum Why {
     NotAnArray,
     NotAString,
     NotStrings,
-    NotABoolean,
+    NotABool,
+    NotNumbers,
+    NotObjects,
     NotFinite,
     WrongLength { want: int },
     WrongCount { min: int, max: int },
@@ -63,7 +65,9 @@ pub #impl(core::fmt) fn format(err: Invalid, w: *mut string::Writer) {
         NotAnArray   => mut w.put_str(" must be an array")
         NotAString   => mut w.put_str(" must be a string")
         NotStrings   => mut w.put_str(" must be an array of strings")
-        NotABoolean  => mut w.put_str(" must be true or false")
+        NotABool     => mut w.put_str(" must be true or false")
+        NotNumbers   => mut w.put_str(" must be an array of numbers")
+        NotObjects   => mut w.put_str(" must be an array of objects")
         NotFinite    => mut w.put_str(" must be finite")
         WrongLength  => write(mut w, " must have ${why.want} numbers")
         WrongCount   => write(mut w, " must have from ${why.min} to ${why.max} entries")
@@ -169,17 +173,6 @@ pub fn records(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, least: 
     return out
 }
 
-// Whether the object has a member `key`, for the keys a document may leave out.
-pub fn has(r: *Reader, key: Str) -> bool {
-    return json::get(&r.members, key) != none
-}
-
-// The boolean under `key`.
-pub fn flag(r: *mut Reader, key: Str) -> bool | Invalid {
-    let value = mut r.member(key) orelse return
-    return json::as_bool(&value)  orelse r.invalid(key, Why.NotABoolean)
-}
-
 // The string under `key`.
 pub fn text(r: *mut Reader, key: Str) -> Str | Invalid {
     let value = mut r.member(key) orelse return
@@ -197,6 +190,68 @@ pub fn texts(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Array[
         let part = json::at(&value, i) orelse return r.invalid(key, Why.NotStrings)
         let word = json::as_str(&part) orelse return r.invalid(key, Why.NotStrings)
         mut out.push(mut allocator, word)
+    }
+    return out
+}
+
+// Whether the object has `key`, which the loader reads next or not at all.
+pub fn has(r: *Reader, key: Str) -> bool {
+    return json::get(&r.members, key) != none
+}
+
+// Marks `key` as read without taking its value, for a member of a document someone else keeps that the loader
+// has no use for; absent is fine.
+pub fn skip(r: *mut Reader, key: Str) {
+    if r.has(key) and not r.read.contains(key) {
+        mut r.read.try_push(key)
+    }
+}
+
+// The boolean under `key`.
+pub fn flag(r: *mut Reader, key: Str) -> bool | Invalid {
+    let value = mut r.member(key) orelse return
+    return json::as_bool(&value)  orelse r.invalid(key, Why.NotABool)
+}
+
+// The array of numbers under `key`, each from min to max.
+pub fn floats(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64) -> Array[f32] | Invalid {
+    let value = mut r.member(key) orelse return
+    return r.numbers_of(mut allocator, key, value, min, max) orelse return
+}
+
+// The array of pairs of numbers under `key`, each from min to max.
+pub fn pairs(r: *mut Reader, allocator: *mut mem::Allocator, key: Str, min: f64, max: f64) -> Array[vecmath::Vec2] | Invalid {
+    let value = mut r.member(key) orelse return
+    if json::kind(&value) != json::Kind.Array {
+        return r.invalid(key, Why.NotAnArray)
+    }
+    let mut out = Array[vecmath::Vec2].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let row     = json::at(&value, i) orelse return r.invalid(key, Why.NotAnArray)
+        let numbers = r.numbers_of(mut allocator, key, row, min, max) orelse return
+        if numbers.len() != 2 {
+            return r.invalid(key, Why.WrongLength(want = 2))
+        }
+        mut out.push(mut allocator, vecmath::Vec2(numbers[0], numbers[1]))
+    }
+    return out
+}
+
+// The elements of the array under `key`, each an object read as a section of its own, named `key[index]`.
+pub fn objects(r: *mut Reader, allocator: *mut mem::Allocator, key: Str) -> Array[Reader] | Invalid {
+    let value = mut r.member(key) orelse return
+    if json::kind(&value) != json::Kind.Array {
+        return r.invalid(key, Why.NotObjects)
+    }
+    let mut out = Array[Reader].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let element = json::at(&value, i) orelse return r.invalid(key, Why.NotObjects)
+        let name    = if r.section == "" {
+            fmt(mut allocator, "${key}[${i}]")
+        } else {
+            fmt(mut allocator, "${r.section}.${key}[${i}]")
+        }
+        mut out.push(mut allocator, Reader.of(mut allocator, r.document, name, element) orelse return)
     }
     return out
 }
@@ -295,6 +350,22 @@ fn expect_list(r: *Reader, key: Str, value: *json::Value, least: int, most: int)
 // How an entry of the array under `key` is named in messages.
 fn entry(allocator: *mut mem::Allocator, key: Str, index: int) -> Str {
     return fmt(mut allocator, "${key}[${index}]")
+}
+
+fn numbers_of(r: *Reader, allocator: *mut mem::Allocator, key: Str, value: json::Value, min: f64, max: f64) -> Array[f32] | Invalid {
+    if json::kind(&value) != json::Kind.Array {
+        return r.invalid(key, Why.NotNumbers)
+    }
+    let mut out = Array[f32].with_cap(mut allocator, json::len(&value))
+    for i in 0..json::len(&value) {
+        let part   = json::at(&value, i) orelse return r.invalid(key, Why.NotNumbers)
+        let number = json::as_f64(&part) orelse return r.invalid(key, Why.NotNumbers)
+        if number < min or number > max {
+            return r.invalid(key, Why.OutOfRange(min = min, max = max))
+        }
+        mut out.push(mut allocator, f32(number))
+    }
+    return out
 }
 
 fn invalid(r: *Reader, key: Str, why: Why) -> Invalid {
