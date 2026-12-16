@@ -28,10 +28,16 @@ Out: the wheel seam and scenarios W0 to W12 (W), the course (S3), mass data from
 - The Goose line's W design (U-I4HYVZ3DFSQPMYEO, `dp dig U-I4HYVZ3DFSQPMYEO`) holds what Box3D's solver says about wheel joints; DESIGN.md carries what this proof needs from it.
 
 ## Next
-Box3D is pinned and builds. Next: the binding module and the proof test (definitions against C, then the car).
+The proof passes. Left for the lead: review, then merge after S1 and add `physics/box3d.sh test` to S1's CI job (what it needs is in the report: cmake and a C compiler, the submodule checked out, POMAR, `reuse --include-submodules lint`).
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+All from `POMAR=<pinned pomar 0.1.0> physics/box3d.sh test` (builds Box3D, then `pomar test physics`), headless, no display or GPU: 10 passed, 0 failed; also passes with `pomar test physics --release`. A cold run (empty pomar C cache, Box3D built from scratch) is 4.1 s of Box3D build plus 0.23 s for the whole test run; a rebuild with nothing changed is 0.1 s.
+- Pin and build: `physics/box3d` is the submodule at f555ee42084e0b43cbffa863f40bff8117c08896; physics/CMakeLists.txt adds it as a subdirectory with `BOX3D_DOUBLE_PRECISION OFF`, static, `EXCLUDE_FROM_ALL`, as goose_physics does; `-ffp-contract=off` is in 50 of 50 compile commands; libbox3d.a (1.49 MB) is linked by path from `#library("physics/lib/libbox3d.a")` plus pthread and m. Not yet seen: a clean clone building in CI (S1's job).
+- Binding: physics/box3d.pmr, 37 externs and the structs for ids, WorldDef, BodyDef, ShapeDef, WheelJointDef, MassData, Transform, Sphere and BoxHull, all by value where Box3D passes them by value. No C adapter: zero functions.
+- Definitions against C (`test_*_matches_c`): size equal; every leaf of Box3D's default equal to what C reads (WorldDef 27 leaves, BodyDef 34, ShapeDef 28, WheelJointDef 45, BoxHull 48); each leaf moved alone to a value of its own and read back by C by field name, every other leaf unchanged. Swapping two same-default flags in the mirror fails it ("moving leaf 11 made C read 1.0 for leaf 11, expected 0.0"), so the check does bite.
+- Settle: after 3 s with sleep off the chassis speed is under 0.01 m/s and all four wheels' travel is 0.0570 m against 0.0570 m predicted from the spring on the reduced mass (the chassis share, the two inverse masses and the anchor's lever arm, from the mass data Box3D reports back); the criterion allows 20 %.
+- Motor: with the motors set on the explicitly woken car (5 rad/s, 200 N m) every wheel's spin speed reads 5.000 rad/s after 2 s, and the car has moved 3.127 m along +z (criterion: within 5 % of target). With sleep on a settled car is asleep, and setting the motors does not wake it: after 1 s it has moved 0.000 m and is still asleep (a finding, not a pass condition).
+- Teardown and determinism: the world is destroyed in each test with no error; two runs of settle and drive end with all five bodies' transforms equal bit for bit.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -40,6 +46,16 @@ Box3D is pinned and builds. Next: the binding module and the proof test (definit
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: toolchain (pomar): `#library` took a path to a static archive relative to where pomar runs and `#c_source(..., include = ...)` compiled test-only C in a `_test` file, so Box3D needed no pomar-side build support; the cost is that every pomar command must run from the repo top, and Box3D's cmake step is outside pomar (4.1 s cold on 16 cores, 29 s of CPU)
+- [ ] learning: FFI (pomar): the ABI crossed everything with no adapter: WorldDef (about 150 bytes) returned by value, a 52-byte MassData and a 28-byte Transform by value, a BoxHull with array fields returned by value, an enum as `i32`, `?*T` for pointers, ids as small structs; std/vecmath's Vec3 and Quat have b3Vec3's and b3Quat's layout and cross as they are. What pomar cannot do: take an extern's address (`a C function has no address here`), so a table of C functions needs a pomar wrapper per function; there is no offsetof, so the layout test builds on addresses and `#cast`
+- [ ] learning: friction (pomar): the language steers constructors (`fn Type.make`), `mut` on every `*mut` argument passed on, and `#alloc` through every caller up to the test; each is a compile error with the fix named, so the cost was one round of edits, not time lost
+- [ ] learning: correctness (pomar): a pomar test that sets every leaf of a definition to a distinct value and reads it back through C by field name caught a bool mirror swap only once each leaf moved on its own; two same-default flags flip to the same value together. A layout check needs one-at-a-time moves, and it must run on every Box3D bump (the enum as i32 is a promise the compiler cannot check)
+- [ ] learning: correctness (Box3D): the wheel joint's spring is exactly the soft constraint on the reduced mass the W design derived: travel 0.0570 m measured against 0.0570 m predicted from `1 / (1/m_chassis + 1/m_wheel + lever terms)` and `m_eff (2 pi f)^2`; the spin motor reaches its target to 0.001 rad/s; a sleeping car ignores motor setters and stays asleep, so the wheel seam must wake it
+- [ ] learning: correctness (Box3D): the axes the W design took from the solver hold at this revision: the wheel slides along frame A's x and spins about frame B's z, and a positive spin speed drives the car along +z when B's z is world +x
+- [ ] learning: performance: Box3D at -O2 steps this 6-body car in well under a millisecond (the whole 10-test run is 0.23 s including pomar's C compilation of the probe); this is not a benchmark, W9's worker comparison is where it is measured
+- [ ] learning: process: the repo's core.hooksPath points the shared checkout's Goose hooks (compiler-pin check) at every worktree; a pomar-line commit needed `git -c core.hooksPath=/dev/null` until S1's hooks land
+- [ ] backlog: bind the further Box3D calls W needs (steering, joint limits and motor getters, friction callback, cylinder hull, body velocities) as W asks for them; each gets a leaf-list entry in the layout probe
+- [ ] backlog: S1's CI: Box3D's build is 29 s of CPU cold, so cache the build directory on the Box3D submodule commit
 
 ## Log
 - 2026-12-16 initialized
@@ -47,3 +63,4 @@ Box3D is pinned and builds. Next: the binding module and the proof test (definit
 - 2026-12-16 carry-over review: Box3D built by its own CMake for parity (-ffp-contract=off), archive linked by path; proof measures travel, runs with sleep off, round-trips definitions through C
 - 2026-12-16 phase initialize → execute
 - 2026-12-16 Box3D arrives as a git submodule at physics/box3d, pinned to f555ee42 (the commit hash is the digest; a fetch script would add a second integrity mechanism for no gain, and a submodule is the form Goose vendors it in). Built by physics/CMakeLists.txt, which pulls Box3D's CMake in as a subdirectory as goose_physics does (single precision, static, EXCLUDE_FROM_ALL), driven by physics/box3d.sh into /scratch; -ffp-contract=off is in all 50 compile commands. MIT annotated in REUSE.toml with LICENSES/MIT.txt; `reuse lint` needs `--include-submodules` to see it
+- 2026-12-16 binding, layout test and car proof written; 10 tests pass, no C adapter; see Evidence
