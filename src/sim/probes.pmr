@@ -322,6 +322,55 @@ pub #alloc fn butt(world: *course_world::CourseWorld, slab: course::Element) {
     let _ = (#alloc box3d::create_hull_shape(body, &shape, &hull.base)) orelse panic("the box has no mass Box3D can use")
 }
 
+// ---- the abutment --------------------------------------------------------------------------------------------------
+
+// Where a paved slab meets an element that is not paved, at the slab's own height: a vertex of the element, a ramp's
+// toe or a kerb's top edge, stands on the outline of the slab's top. A box not turned and level with the slab is paved
+// with it (sim/paving), so what is left is a hull, a turned box, or a box too high to drive across. The wheel crosses
+// the mesh's triangles on one side and a convex shape on the other, which settle it 5 mm apart (L-SJEBDN3QFM4VTTGN).
+pub struct Abutment {
+    pub slab:  int,   // the paved slab
+    pub other: int,   // the element beside it
+}
+
+// Every abutment of `course`.
+pub fn abutments(course: course::Course, allocator: *mut mem::Allocator) -> Array[Abutment] {
+    let regions = paving::regions_of(&course, mut allocator)
+    let mut found = Array[Abutment].with_cap(mut allocator, 16)
+    for region in regions {
+        for slab in region.elements {
+            let plan = paving::Plan.of(course.elements[slab]) orelse panic("a region holds a slab that is no box")
+            for other, element in course.elements {
+                if regions.contains_where({ paved => paved.elements.contains(other) }) {
+                    continue
+                }
+                if stands_on(plan, element, mut allocator) {
+                    mut found.push(mut allocator, Abutment(slab = slab, other = other))
+                }
+            }
+        }
+    }
+    return found
+}
+
+// Whether a vertex of `element`, placed as it is, is at the height of `plan`'s top and on its outline: within
+// paving::LEVEL of it, and not inside it by more than that, which is a shape standing on the slab.
+fn stands_on(plan: paving::Plan, element: course::Element, allocator: *mut mem::Allocator) -> bool {
+    let turn = course::rotation_of(element.rotation_deg)
+    for point in course::points_of(element.shape, mut allocator) {
+        let at = element.position + vecmath::rotate(turn, point)
+        if abs(at.y - plan.top) > paving::LEVEL {
+            continue
+        }
+        let near   = (at.x >= (plan.min[0] - paving::LEVEL)) and (at.x <= (plan.max[0] + paving::LEVEL)) and (at.z >= (plan.min[1] - paving::LEVEL)) and (at.z <= (plan.max[1] + paving::LEVEL))
+        let inside = (at.x > (plan.min[0] + paving::LEVEL)) and (at.x < (plan.max[0] - paving::LEVEL)) and (at.z > (plan.min[1] + paving::LEVEL)) and (at.z < (plan.max[1] - paving::LEVEL))
+        if near and not inside {
+            return true
+        }
+    }
+    return false
+}
+
 // ---- the join ------------------------------------------------------------------------------------------------------
 
 // Where along `seam`'s shared edge, on the other axis, the mesh Box3D built its slabs into first leaves it unjoined, if
