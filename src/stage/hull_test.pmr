@@ -1,0 +1,101 @@
+import "std/vecmath"
+
+// The eight corners of a box of `half` half extents about the origin.
+fn box_corners(half: vecmath::Vec3) -> [8]vecmath::Vec3 {
+    let mut out = [8]vecmath::Vec3(fill = vecmath::ZERO3)
+    for i in 0..8 {
+        let x      = if (i & 1) == 0 then -half.x else half.x
+        let y      = if (i & 2) == 0 then -half.y else half.y
+        let z      = if (i & 4) == 0 then -half.z else half.z
+        set out[i] = vecmath::Vec3(x, y, z)
+    }
+    return out
+}
+
+// The points of a prism: a regular polygon of `sides` in the plane y = 0, raised to y = 1.
+fn prism(allocator: *mut mem::Allocator, sides: int) -> Array[vecmath::Vec3] {
+    let mut out = Array[vecmath::Vec3].with_cap(mut allocator, 2 * sides)
+    for side in 0..sides {
+        let angle = (f32(side) * 6.2831853) / f32(sides)
+        let x     = cos(angle)
+        let z     = sin(angle)
+        mut out.push(mut allocator, vecmath::Vec3(x, 0.0, z))
+        mut out.push(mut allocator, vecmath::Vec3(x, 1.0, z))
+    }
+    return out
+}
+
+// Every face's corners lie on its plane, wind counterclockwise about its outward normal, and leave every point
+// of the hull on the inside.
+fn faces_hold(points: []vecmath::Vec3, faces: []HullFace) -> bool {
+    for face in faces {
+        let first = points[face.corners[0]]
+        for corner in 1..(face.corners.len() - 1) {
+            let a = points[face.corners[corner]] - first
+            let b = points[face.corners[corner + 1]] - first
+            if vecmath::dot(vecmath::cross(a, b), face.normal) <= 0.0 then return false
+        }
+        for point in points {
+            if vecmath::dot(point - first, face.normal) > PLANE_SLACK then return false
+        }
+    }
+    return true
+}
+
+// The volume of the hull, from its faces fanned about their first corners.
+fn volume_of(points: []vecmath::Vec3, faces: []HullFace) -> f32 {
+    let mut volume: f32 = 0.0
+    for face in faces {
+        let first = points[face.corners[0]]
+        for corner in 1..(face.corners.len() - 1) {
+            let edge = vecmath::cross(points[face.corners[corner]], points[face.corners[corner + 1]])
+            set volume += vecmath::dot(first, edge) / 6.0
+        }
+    }
+    return volume
+}
+
+#alloc fn test_a_box_has_six_square_faces_wound_outward() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let corners = box_corners(vecmath::Vec3(1.0, 0.5, 2.0))
+    let faces   = hull_faces(&mut allocator, corners)
+    assert(faces.len() == 6)
+    assert(not faces.contains_where({ face => face.corners.len() != 4 }))
+    assert(faces_hold(corners, faces))
+    assert(abs(volume_of(corners, faces) - 8.0) < 0.0001)
+}
+
+// A prism's sides are each one quad and its ends one polygon each, whatever the number of sides.
+#alloc fn test_a_prism_has_a_face_for_each_side_and_each_end() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for sides in [3, 5, 12] {
+        let points = prism(&mut allocator, sides)
+        let faces  = hull_faces(&mut allocator, points)
+        assert(faces.len() == sides + 2)
+        assert(faces_hold(points, faces))
+    }
+}
+
+// A tetrahedron needs no point of its own on any face but three.
+#alloc fn test_a_tetrahedron_has_four_triangles() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let points = [vecmath::ZERO3, vecmath::Vec3(2.0, 0.0, 0.0), vecmath::Vec3(0.0, 2.0, 0.0), vecmath::Vec3(0.0, 0.0, 2.0)]
+    let faces  = hull_faces(&mut allocator, points)
+    assert(faces.len() == 4)
+    assert(faces_hold(points, faces))
+    assert(abs(volume_of(points, faces) - (8.0 / 6.0)) < 0.0001)
+}
+
+// The faces of the largest hull a course takes fit in what hull_bytes asks for, in an arena that fails at its cap.
+#alloc fn test_the_faces_of_a_large_hull_fit_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let points = prism(&mut scratch, 64)
+    let mut arena     = #alloc mem::Arena.create(hull_bytes(points.len()), name = "faces")
+    let mut allocator = mut arena.allocator()
+    let _ = hull_faces(&mut allocator, points)
+    assert(arena.usage().peak <= hull_bytes(points.len()))
+}
