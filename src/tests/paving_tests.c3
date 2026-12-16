@@ -607,6 +607,24 @@ fn void a_joined_profile_touches_its_region_only_at_its_toe() @test
 			"corner_rise",
 			"touches slab \"far_a\", which is no region's, as well as a paved region"
 		);
+		// A slab over the rise, whose bottom cuts into its top from above and whose top is clear of it, holds nothing up.
+		refuses(
+			"a joined profile under a slab of none",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", box_element("roof", "[2.0, 0.25, 3.5]", "[1.9, 1.1, 13.0]")), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"roof\", which is no region's, as well as a paved region"
+		);
+		// A slab 0.25 m deep turned 0.01 degrees is a slab, and its real bottom edge, not the one a level slab would have
+		// under its top, is 0.056 mm from the rise's wall.
+		String tipped = turned_box_element("far_a", "[2.0, 0.25, 0.125]", "[1.9, 0.25, 16.12510]", "[0.01, 0.0, 0.0]");
+		refuses(
+			"a joined profile's wall against the real edge of a slab of none",
+			ramps_with(ramps_scene(west_slab(), east_slab(), string::tformat("%s,\n", tipped), "3.8", RISE_POINTS, "[1.9, 0.0, 10.0]")),
+			RAMPS_FILE,
+			"corner_rise",
+			"touches slab \"far_a\", which is no region's, as well as a paved region"
+		);
 		String west_a_hair_long = box_element("west", "[2.0, 0.249955, 5.000045]", "[2.0, -0.249955, 5.000045]");
 		refuses(
 			"a toe ending on the corner between two slabs touches the first",

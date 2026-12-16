@@ -17,12 +17,14 @@ import std::math;
 // No slab, no face and no region.
 const sz NONE = -1;
 
-// A level box: its top's corners in order round it, and the heights of its faces.
+// A level box: its top's corners in order round it, the corners of its bottom, each as the box has it in the world and
+// each under the top's corner of the same index, and the heights of its faces.
 struct Slab
 {
 	sz element; // into the course's elements
 	usz material;
 	frame::Vec3[4] corners;
+	frame::Vec3[4] bottoms;
 	float top;
 	float bottom;
 }
@@ -121,15 +123,19 @@ fn void? Slabs.merge_regions(&self)
 	}
 }
 
-// A corner of the box's bottom, at its lowest height, is straight below the top's corner `corner`: a slab's sides are
-// upright, as the prism a slab is taken for is. A box turned a hair off level has its top level to the weld and its
-// bottom a long way from under it.
-fn bool stands_over_flat_bottom(pose::Transform transform, frame::Vec3[] points, frame::Vec3 corner, float low)
+// The corner of the box's bottom, at its lowest height, that is straight below the top's corner `corner`, to within
+// SAME_POINT: a slab's sides are upright, as the prism a slab is taken for is. A box turned a hair off level has its top
+// level to the weld and its bottom a long way from under it.
+fn bool bottom_under(pose::Transform transform, frame::Vec3[] points, frame::Vec3 corner, float low, frame::Vec3* found)
 {
 	foreach (q : points)
 	{
 		frame::Vec3 p = paving_geometry::world_point(transform, q);
-		if (math::abs(p.y - low) <= paving_geometry::SAME_POINT && paving_geometry::at_height(p - corner, 0.0f).length() <= paving_geometry::SAME_POINT) return true;
+		if (math::abs(p.y - low) <= paving_geometry::SAME_POINT && paving_geometry::at_height(p - corner, 0.0f).length() <= paving_geometry::SAME_POINT)
+		{
+			*found = p;
+			return true;
+		}
 	}
 	return false;
 }
@@ -151,11 +157,12 @@ fn bool slab_of(course::Course* course, sz index, Slab* slab)
 		low = math::min(low, y);
 	}
 	frame::Vec3[4] corners = upper_face(e.transform, points);
-	foreach (corner : corners)
+	frame::Vec3[4] bottoms;
+	foreach (k, corner : corners)
 	{
-		if (high - corner.y > paving_geometry::SAME_POINT || !stands_over_flat_bottom(e.transform, points, corner, low)) return false;
+		if (high - corner.y > paving_geometry::SAME_POINT || !bottom_under(e.transform, points, corner, low, &bottoms[k])) return false;
 	}
-	*slab = { .element = index, .material = e.material, .corners = corners, .top = high, .bottom = low };
+	*slab = { .element = index, .material = e.material, .corners = corners, .bottoms = bottoms, .top = high, .bottom = low };
 	return true;
 }
 
@@ -244,14 +251,14 @@ fn float Slab.along_edge(&self, frame::Vec3 from, frame::Vec3 to)
 
 fn frame::Vec3 Slab.centre(&self) => (self.corners[0] + self.corners[1] + self.corners[2] + self.corners[3]) / 4.0f;
 
-// The slab as a prism like a profile's: its top's corners, then the same below.
+// The slab as a prism like a profile's: its top's corners, then its bottom's, each as the box has them in the world.
 fn frame::Vec3[] Slab.solid(&self)
 {
 	frame::Vec3[] corners = mem::talloc_array(frame::Vec3, 8);
 	for (sz k = 0; k < 4; k++)
 	{
 		corners[k] = self.corners[k];
-		corners[4 + k] = paving_geometry::at_height(self.corners[k], self.bottom);
+		corners[4 + k] = self.bottoms[k];
 	}
 	return corners;
 }

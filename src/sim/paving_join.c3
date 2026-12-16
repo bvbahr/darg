@@ -218,16 +218,19 @@ fn void? keep_clear_of_regions(Slabs* slabs, Joint[] joints)
 			frame::Vec3[] profile = paving_geometry::solid(slabs.course, e);
 			for (sz s = 0; s < (sz)slabs.slabs.len; s++)
 			{
-				if (!comes_near(profile, &slabs.slabs[s])) continue;
-				keep_clear_of(slabs, i, profile, mine, s)!;
+				@pool()
+				{
+					if (!comes_near(profile, slabs.slabs[s].solid())) continue;
+					keep_clear_of(slabs, i, profile, mine, s)!;
+				};
 			}
 		};
 	}
 }
 
-// The profile's points and the slab's solid are within SAME_POINT of each other along every axis of the world: a
-// quick test that leaves out what cannot touch.
-fn bool comes_near(frame::Vec3[] profile, Slab* slab)
+// The bounds of the points of two solids come within SAME_POINT of each other along every axis of the world: a quick
+// test that leaves out what cannot touch.
+fn bool comes_near(frame::Vec3[] profile, frame::Vec3[] slab)
 {
 	frame::Vec3 low = profile[0];
 	frame::Vec3 high = profile[0];
@@ -236,21 +239,26 @@ fn bool comes_near(frame::Vec3[] profile, Slab* slab)
 		low = { math::min(low.x, q.x), math::min(low.y, q.y), math::min(low.z, q.z) };
 		high = { math::max(high.x, q.x), math::max(high.y, q.y), math::max(high.z, q.z) };
 	}
-	frame::Vec3 slab_low = slab.corners[0];
-	frame::Vec3 slab_high = slab.corners[0];
-	foreach (q : slab.corners)
+	frame::Vec3 slab_low = slab[0];
+	frame::Vec3 slab_high = slab[0];
+	foreach (q : slab)
 	{
-		slab_low = { math::min(slab_low.x, q.x), slab.bottom, math::min(slab_low.z, q.z) };
-		slab_high = { math::max(slab_high.x, q.x), slab.top, math::max(slab_high.z, q.z) };
+		slab_low = { math::min(slab_low.x, q.x), math::min(slab_low.y, q.y), math::min(slab_low.z, q.z) };
+		slab_high = { math::max(slab_high.x, q.x), math::max(slab_high.y, q.y), math::max(slab_high.z, q.z) };
 	}
 	float near = paving_geometry::SAME_POINT;
 	return low.x <= slab_high.x + near && slab_low.x <= high.x + near && low.y <= slab_high.y + near && slab_low.y <= high.y + near && low.z <= slab_high.z + near && slab_low.z <= high.z + near;
 }
 
-// Every point of `solid` is over the slab's top, seen from above, to within SAME_POINT: the slab extends beneath it.
-fn bool lies_over(Slab* slab, frame::Vec3[] solid)
+// A slab that is no region's holds `profile` up, resting in it or on it from above: over every point of the profile
+// the slab's top is at or above the profile's lowest point, and its bottom is below that point. Any other contact with
+// a paved region is a hull against a mesh.
+fn bool supports(Slab* slab, frame::Vec3[] profile)
 {
-	foreach (p : solid)
+	float lowest = profile[0].y;
+	foreach (p : profile) lowest = math::min(lowest, p.y);
+	if (slab.top < lowest - paving_geometry::SAME_POINT || slab.bottom > lowest + paving_geometry::SAME_POINT) return false;
+	foreach (p : profile)
 	{
 		bool inside = true;
 		bool outside = true;
@@ -287,8 +295,7 @@ fn void? keep_clear_of(Slabs* slabs, sz i, frame::Vec3[] profile, Joint[] mine, 
 		bool touching = !paving_geometry::separated(profile, prism, paving_geometry::SAME_POINT);
 		if (slabs.size_of(root) <= 1)
 		{
-			// Buried in a slab that extends under all of it, as a region sits in the dirt, is support; any other touch is not.
-			if (mine.len > 0 && touching && !(overlapping && lies_over(slab, profile)))
+			if (mine.len > 0 && touching && !supports(slab, profile))
 			{
 				return slabs.refuse_element(i, "touches slab \"%s\", which is no region's, as well as a paved region: the mesh would step against the hull", slabs.id_of(slab.element))~;
 			}
