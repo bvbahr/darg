@@ -101,7 +101,7 @@ struct Climb {
 #alloc fn test_a_held_throttle_accelerates_the_4x4_and_shifts_up_at_the_redline() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let climbed = #alloc Climb.hold(&mut allocator, made.vehicle, 14)
@@ -118,7 +118,7 @@ struct Climb {
 #alloc fn test_a_brake_with_the_throttle_held_slows_the_4x4() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -142,7 +142,7 @@ let ROLLING: f32 = 5.0
 #alloc fn test_the_brake_alone_above_the_reverse_speed_brakes_and_does_not_reverse() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -164,7 +164,7 @@ let ROLLING: f32 = 5.0
 #alloc fn test_the_brake_alone_from_rest_reverses_the_4x4() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
@@ -185,7 +185,7 @@ let ROLLING: f32 = 5.0
 #alloc fn test_a_recovery_and_a_launch_put_the_gearbox_back_in_the_first_gear() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let fetched = classic_fixture::Fetched.find(&mut allocator) orelse return
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
     let mut scenario = #alloc stand(&mut allocator, made.vehicle)
