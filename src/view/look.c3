@@ -138,15 +138,24 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	parse_overlay(reader, reader.object(root, "", "overlay")!, &look.overlay)!;
 }
 
-// The fewest columns a look may give: the longest line of the overlay's own words at its widest values (the command at its
-// extremes, `src/tests/overlay_tests.c3` holds it), so that a valid look never wraps a figure the overlay shows.
+// The fewest columns a look may give: the longest line of the overlay's own words with the shipped figures and the command at
+// its extremes (`src/tests/overlay_tests.c3` holds it). A figure that grows past what is shown, a speed in the thousands or a
+// steering torque of many digits, makes its line wrap at its spaces, so that no figure is ever cut.
 const int OVERLAY_LEAST_COLUMNS = 45;
+// The widest a margin, a width or a row may be, in pixels: wider than any screen, and well inside the 16 bits Nuklear holds a
+// window's size in.
+const float OVERLAY_MOST_PIXELS = 8192.0f;
 const int OVERLAY_MOST_COLUMNS = 120;
 // The widest a character of the overlay's font is, as a share of the font's size (Proggy Clean at 13 pixels advances 7, or
 // 0.54 of it; `src/tests/panel_tests.c3` holds the font against this), and what a panel takes of its width besides its text:
 // two borders of 2 pixels and two paddings of 4. A look whose width cannot hold its columns of that font is refused.
 const float OVERLAY_ADVANCE_PER_PIXEL = 0.54f;
 const float OVERLAY_CHROME_PIXELS = 12.0f;
+
+fn void? overlay_within_a_screen(content::Reader* reader, String key, float pixels)
+{
+	if (pixels > OVERLAY_MOST_PIXELS) return reader.refuse("overlay.%s is %g, past the %g pixels a screen is wide", key, pixels, OVERLAY_MOST_PIXELS)~;
+}
 
 fn void? parse_overlay(content::Reader* reader, content::Node* node, Overlay* overlay)
 {
@@ -156,6 +165,10 @@ fn void? parse_overlay(content::Reader* reader, content::Node* node, Overlay* ov
 	overlay.row_pixels = reader.positive(node, scope, "row_pixels")!;
 	overlay.margin_pixels = reader.non_negative(node, scope, "margin_pixels")!;
 	overlay.width_pixels = reader.positive(node, scope, "width_pixels")!;
+	// Nuklear holds a window's size in 16 bits, and no screen is wider than this: past it the panel is not one that could be seen.
+	overlay_within_a_screen(reader, "row_pixels", overlay.row_pixels)!;
+	overlay_within_a_screen(reader, "margin_pixels", overlay.margin_pixels)!;
+	overlay_within_a_screen(reader, "width_pixels", overlay.width_pixels)!;
 	overlay.columns = (int)reader.whole(node, scope, "columns", OVERLAY_LEAST_COLUMNS, OVERLAY_MOST_COLUMNS)!;
 	float needed = (float)overlay.columns * overlay.font_pixels * OVERLAY_ADVANCE_PER_PIXEL + OVERLAY_CHROME_PIXELS;
 	if (overlay.width_pixels < needed) return reader.refuse(

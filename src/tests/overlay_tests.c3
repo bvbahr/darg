@@ -115,8 +115,9 @@ fn void the_command_in_force_is_shown_held_to_its_range() @test
 	};
 }
 
-// The shortest line the look may give (`look::OVERLAY_LEAST_COLUMNS`) is the longest line of the overlay's own words, at the
-// widest values it takes: at that length no row of it is wrapped, and one column less wraps one, so the figure is held both ways.
+// The shortest line the look may give (`look::OVERLAY_LEAST_COLUMNS`) is the longest line of the overlay's own words with the
+// shipped figures and the command at its extremes: at that length no row of it is wrapped, and one column less wraps one, so
+// the figure is held both ways. Figures past the shipped ones are held to wrap, not to fit, by the next test.
 fn void the_least_columns_a_look_may_give_is_the_longest_fixed_line() @test
 {
 	@pool()
@@ -133,6 +134,31 @@ fn void the_least_columns_a_look_may_give_is_the_longest_fixed_line() @test
 		assert(at_least.len == unwrapped, "at the least columns, %d, the overlay wraps: %d rows for %d", least, at_least.len, unwrapped);
 		usz one_short = overlay::lines(&scene.sim, &widest, least - 1).len;
 		assert(one_short > unwrapped, "at %d columns the overlay still fits in %d rows: the least is not the longest line", least - 1, one_short);
+	};
+}
+
+// A figure wider than the shipped ones, a speed of three digits and a steering torque of seven, wraps at its spaces and keeps
+// every digit, however few columns the look gives.
+fn void figures_wider_than_the_shipped_ones_wrap_and_lose_no_digit() @test
+{
+	@pool()
+	{
+		sim_scene::Scene scene;
+		scene.open(fixtures::fixture_course_texts());
+		defer scene.close();
+		lift(&scene.sim, 60.0f);
+		scene.sim.tuning.vehicle.steering.max_torque = 1234567.0f;
+		scene.sim.tuning.vehicle.steering.hertz = 1000000.0f;
+		overlay::Facts facts;
+		usz least = (usz)look::OVERLAY_LEAST_COLUMNS;
+		String[] lines = overlay::lines(&scene.sim, &facts, least);
+		foreach (line : lines) assert(line.len <= least, "a row of %d characters in %d columns: '%s'", line.len, least, line);
+		assert(line_with(lines, "1234567").len > 0, "the steering torque lost a digit or was cut");
+		assert(line_with(lines, "1000000").len > 0, "the steering frequency lost a digit or was cut");
+		String[] narrow = overlay::lines(&scene.sim, &facts, 20);
+		foreach (line : narrow) assert(line.len <= 20, "a row of %d characters in 20 columns: '%s'", line.len, line);
+		assert(line_with(narrow, "216.0 km/h").len > 0, "a three-digit speed was cut by the wrap");
+		assert(line_with(narrow, "60.0 m/s").len > 0, "the speed in m/s was cut by the wrap");
 	};
 }
 
@@ -214,7 +240,8 @@ fn Words seen(sim::Sim* sim)
 {
 	Words words;
 	words.tinit();
-	words.push((uint)sim.tick);
+	words.push((uint)((ulong)sim.tick & 0xFFFFFFFF));
+	words.push((uint)((ulong)sim.tick >> 32));
 	words.push((uint)sim.car.gear);
 	put_pose(&words, &sim.body);
 	foreach (&held : sim.wheels) put_pose(&words, held);

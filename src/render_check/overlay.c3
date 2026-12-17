@@ -87,6 +87,16 @@ fn bool check(renderer::Renderer* renderer, String content_directory, sim::Sim* 
 		overlay::Facts facts = { .content = content_directory };
 		// Its first rows only: a panel that reached the frame's foot would be inside its clip whichever end the clip counts from.
 		String[] lines = overlay::lines(simulation, &facts, (usz)look.overlay.columns)[:SHOWN_ROWS];
+		// Everything below samples inside the panel's rectangle: a frame that does not hold it cannot be read, so it is refused,
+		// in floats and before anything is composed, whatever the look's figures are.
+		float margin = look.overlay.margin_pixels;
+		float panel_wide = look.overlay.width_pixels;
+		float panel_high = panel::height_of(&look.overlay, lines.len);
+		if (!(margin >= 0.0f && panel_wide >= (float)PANEL_LEAST && panel_high >= (float)PANEL_LEAST && margin + panel_wide <= (float)width && margin + panel_high <= (float)height))
+		{
+			io::eprintfn("render-check: the overlay panel, %g by %g at %g, %g, does not fit the %d by %d frame it is read from", panel_wide, panel_high, margin, margin, width, height);
+			return false;
+		}
 		screen::Layer? composed = overlay_panel.compose(lines, &look.overlay);
 		if (catch err = composed)
 		{
@@ -97,16 +107,10 @@ fn bool check(renderer::Renderer* renderer, String content_directory, sim::Sim* 
 		layer.draw(&composed, width, height);
 		readback::Pixels shown = readback::read(width, height);
 
-		int left = (int)look.overlay.margin_pixels;
+		int left = (int)margin;
 		int top = left;
-		int panel_width = (int)look.overlay.width_pixels;
-		int panel_height = (int)panel::height_of(&look.overlay, lines.len);
-		// Everything below samples inside the panel's rectangle: a frame that does not hold it cannot be read, so it is refused.
-		if (left < 0 || top < 0 || panel_width < PANEL_LEAST || panel_height < PANEL_LEAST || left + panel_width > width || top + panel_height > height)
-		{
-			io::eprintfn("render-check: the overlay panel, %d by %d at %d, %d, does not fit the %d by %d frame it is read from", panel_width, panel_height, left, top, width, height);
-			return false;
-		}
+		int panel_width = (int)panel_wide;
+		int panel_height = (int)panel_high;
 		// Inside the panel, past where any line of text reaches, in the first row: the window's own colour, as Nuklear gives it.
 		int[3] inside = shown.at(left + panel_width - 12, top + 12);
 		bool grey = true;
