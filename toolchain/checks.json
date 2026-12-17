@@ -12,13 +12,13 @@
     {"name": "world-routes", "command": ["{tasks}/world-routes"], "inputs": ["."]},
     {"name": "world-routes-test", "command": ["{tasks}/world-routes-test"], "inputs": ["mise-tasks"]},
     {"name": "pins", "command": ["{tasks}/pins"], "always": true},
-    {"name": "pins-test", "command": ["{tasks}/pins-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
+    {"name": "pins-test", "command": ["{tasks}/pins-test"], "inputs": ["mise-tasks", "toolchain", "vendor", "physics/box3d"]},
     {"name": "hook-test", "command": ["{tasks}/hook-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
     {"name": "check-test", "command": ["{tasks}/check-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
     {"name": "unbound", "command": ["{tasks}/unbound"], "inputs": ["."]},
     {"name": "unbound-test", "command": ["{tasks}/unbound-test"], "inputs": ["mise-tasks", "src/physics"]},
     {"name": "sdl3", "command": ["{tasks}/sdl3"], "inputs": ["."]},
-    {"name": "sdl3-test", "command": ["{tasks}/sdl3-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
+    {"name": "sdl3-test", "command": ["{tasks}/sdl3-test"], "inputs": ["mise-tasks", "toolchain", "vendor", "project.json"]},
     {"name": "reuse", "command": ["reuse", "--include-submodules", "lint", "--quiet"], "always": true},
     {"name": "vehicle-sources-test", "command": ["{tasks}/vehicle-sources-test"], "inputs": ["mise-tasks", "toolchain"]}
   ]

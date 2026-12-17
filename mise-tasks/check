@@ -23,6 +23,16 @@ what it points at is not in the key. DARG_VEHICLE_SOURCES names a file the fetch
 read only where no revision is known. Every DARG_ variable but the paths of the host is part of the key, as the steps
 read some of them (the vehicle sources' pin file, the fault and the hold the fetch's tests inject, the SDL3 minimum).
 
+A step that names its inputs is run under strace, which lists the files it opens and runs; one that reads a file its
+inputs do not name fails, so a gap in toolchain/checks.json is found in the run that has it, not by a pull request.
+What strace cannot tell is a file only looked at (stat) and a directory only listed. A step with `.` among its inputs
+names everything, and an `always` step is never skipped, so neither is traced. Where strace is absent the steps run
+unchecked, except under DARG_CHECK_FRESH=1, which needs it. A process that is itself traced (this driver, run by the
+test of the driver, run as a step of this one) cannot trace, so it runs its steps unchecked.
+
+A step does not inherit DARG_CHECK_SNAPSHOT: a step that ran the driver in another tree would otherwise skip and
+record there.
+
 Run from wherever the checks' inputs are (the checkout, or the pre-commit hook's copy of what is staged), so the other
 checks are this task's siblings, not whatever task the current directory's mise finds.
 
@@ -31,8 +41,11 @@ Usage: check   (DARG_CHECK_FRESH=1 runs every step)
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 TASKS = Path(__file__).resolve().parent
@@ -44,6 +57,17 @@ KEPT = 64
 HOST_VARIABLES = {"DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "DARG_CHECK_SNAPSHOT", "DARG_BOX3D_GITLINK"}
 # The overrides that name a file a step reads, which are keyed by its content: the same path can hold other content.
 FILE_VARIABLES = {"DARG_VEHICLE_SOURCES"}
+# What a step may open without naming it: the repository, which the copy the hook checks does not have and the key skips,
+# and the state mise keeps beside mise.toml.
+UNKEYED = {".git", ".mise"}
+# The calls that open or run a file, and the ones that decide which directory a relative path is read from.
+OPENING = {"open", "openat", "openat2", "execve", "execveat"}
+SPAWNING = {"clone", "clone3", "fork", "vfork"}
+TRACED_CALLS = ",".join(sorted(OPENING | SPAWNING | {"chdir"}))
+CALL = re.compile(r"^(\d+)\s+(\w+)\((.*)$")
+RESUMED = re.compile(r"^(\d+)\s+<\.\.\. (\w+) resumed>(.*)$")
+RESULT = re.compile(r"\)\s+=\s+(-?\d+|\?)(?:\s.*)?$")
+ARGUMENT = re.compile(r'^(?:(AT_FDCWD|\d+)(?:<[^>]*>)?,\s*)?"((?:[^"\\]|\\.)*)"(.*)$')
 
 
 def load(root: Path) -> dict:
@@ -183,19 +207,141 @@ def record(cache: Path, step: dict, wanted: str):
     prune(directory)
 
 
+def opened(log: str, start: Path) -> set:
+    """The files that strace's log (made with -f and TRACED_CALLS) shows opened or run, as paths: absolute, or relative
+    to the directory the process was in, which `chdir` and the processes that inherit it say. A directory, a failed
+    call and a path relative to a descriptor are left out."""
+    here = {}  # pid to its directory, once known
+    waiting = {}  # pid to what it did before its parent's `clone` returned, whose directory it inherits
+    found = set()
+
+    def handle(pid: int, name: str, rest: str, begins: bool):
+        """`begins` is a call's own line, as against the line that resumes it, which holds only its result."""
+        result = RESULT.search(rest)
+        failed = result is not None and result[1].startswith("-")
+        if name in SPAWNING:
+            if result and result[1].isdigit() and int(result[1]) > 0:
+                child = int(result[1])
+                if child not in here:
+                    here[child] = here[pid]
+                    for event in waiting.pop(child, []):
+                        handle(child, *event)
+        elif name in OPENING and begins and not failed:
+            argument = ARGUMENT.match(rest)
+            if not argument or "O_DIRECTORY" in argument[3]:
+                return
+            descriptor, path = argument[1], argument[2]
+            if path.startswith("/"):
+                found.add(os.path.normpath(path))
+            elif descriptor in (None, "AT_FDCWD"):
+                found.add(os.path.normpath(os.path.join(here[pid], path)))
+        elif name == "chdir" and begins and not failed:
+            argument = ARGUMENT.match(rest)
+            if argument:
+                here[pid] = Path(os.path.normpath(os.path.join(here[pid], argument[2])))
+
+    for line in log.splitlines():
+        resumed = RESUMED.match(line)
+        call = CALL.match(line)
+        if not (resumed or call):
+            continue
+        pid, name, rest = (int(resumed[1]), resumed[2], resumed[3]) if resumed else (int(call[1]), call[2], call[3])
+        if pid not in here and not here and not waiting:
+            here[pid] = start  # the traced command itself
+        if pid in here:
+            handle(pid, name, rest, call is not None)
+        else:
+            # A child's first lines can come before its parent's `clone` returns, as the parent waits for it.
+            waiting.setdefault(pid, []).append((name, rest, call is not None))
+    while waiting:  # a process whose parent the log never shows
+        pid, events = waiting.popitem()
+        here[pid] = start
+        for event in events:
+            handle(pid, *event)
+    return found
+
+
+def undeclared(paths: set, root: Path, step: dict, config: dict) -> list:
+    """The paths under `root`, relative to it, that the step opened and neither it nor the whole list of steps names; one
+    under `excluded` is named by nobody, as the key skips it."""
+    named = list(step["inputs"]) + config["global"]
+    unnamed = set()
+    for path in paths:
+        # A directory opened without O_DIRECTORY (git does this to `.`) is not read for its content.
+        if not Path(path).is_relative_to(root) or os.path.isdir(path):
+            continue
+        relative = os.path.relpath(path, root)
+        if relative.split("/")[0] in UNKEYED:
+            continue
+        if any(covers(prefix, relative) for prefix in config["excluded"]) or not any(covers(prefix, relative) for prefix in named):
+            unnamed.add(relative)
+    return sorted(unnamed)
+
+
+def is_traced() -> bool:
+    """Whether a tracer is attached to this process, which then cannot start one of its own."""
+    try:
+        return re.search(r"^TracerPid:\s*(\d+)", Path("/proc/self/status").read_text(), re.M)[1] != "0"
+    except (OSError, TypeError):
+        return False
+
+
+def traceable(step: dict) -> bool:
+    return not step.get("always") and "." not in step["inputs"]
+
+
+def run(step: dict, config: dict, root: Path, tasks: Path, strace=None) -> int:
+    """Runs the step's command in `root`, without the flag that makes a tree the hook's copy: a step that ran the driver
+    in another tree would otherwise skip and record there. With `strace` (a program) a step that names its inputs also
+    fails when it opens a file they do not name."""
+    command = [part.replace("{tasks}", str(tasks)) for part in step["command"]]
+    env = {name: value for name, value in os.environ.items() if name != "DARG_CHECK_SNAPSHOT"}
+    if not (strace and traceable(step)):
+        return subprocess.run(command, cwd=root, env=env).returncode
+    with tempfile.TemporaryDirectory(prefix="check-") as directory:
+        log = Path(directory) / "trace"
+        traced = [strace, "-f", "-qq", "-e", f"trace={TRACED_CALLS}", "-e", "signal=none", "-o", str(log), "--", *command]
+        returncode = subprocess.run(traced, cwd=root, env=env).returncode
+        if returncode != 0:
+            return returncode
+        unnamed = undeclared(opened(log.read_text(errors="replace"), root), root, step, config)
+    if unnamed:
+        print(f"check: {step['name']} opens what its inputs in toolchain/checks.json do not name: {', '.join(unnamed)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def tracer(fresh: bool):
+    """(the strace to run steps under or None, whether to stop): no strace stops a full run, which is where an unnamed
+    input is to be found, and is only said otherwise."""
+    program = shutil.which("strace")
+    if program is None:
+        if fresh:
+            print("check: DARG_CHECK_FRESH=1 needs strace, which checks that each step names what it opens", file=sys.stderr)
+        else:
+            print("check: no strace, so the inputs the steps name are not checked against what they open")
+        return None, fresh
+    return (None if is_traced() else program), False
+
+
 def main() -> int:
-    memo = is_snapshot() and os.environ.get("DARG_CHECK_FRESH") != "1"
+    fresh = os.environ.get("DARG_CHECK_FRESH") == "1"
+    strace, stop = tracer(fresh)
+    if stop:
+        return 1
+    memo = is_snapshot() and not fresh
     if memo:
         cache = Path(os.environ["DARG_CACHE"]) / "checks"
         planned = plan(ROOT, cache, environment())
     else:
         planned = [(step, None, False) for step in load(ROOT)["steps"]]
+    config = load(ROOT)
     for step, wanted, skipped in planned:
         if skipped:
             print(f"check: {step['name']}: passed before on the same inputs")
             continue
         print(f"check: {step['name']}", flush=True)
-        if subprocess.run([part.replace("{tasks}", str(TASKS)) for part in step["command"]]).returncode != 0:
+        if run(step, config, ROOT, TASKS, strace) != 0:
             print(f"check: {step['name']} failed", file=sys.stderr)
             return 1
         if wanted:

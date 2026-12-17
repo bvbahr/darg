@@ -29,9 +29,9 @@ Each commit ran all 18 check steps, which took 113 s even for a change to record
 - Keying by inputs rather than by staged paths means the hook cannot be wrong about a path it never reads, and a second run of the same tree costs nothing.
 - A working tree can hold ignored files and change during a run, so a pass recorded there could be untrue of the commit. The staged copy is fixed, and the explicit flag keeps any other tree without `.git`, such as an export or a tarball, from being taken for it.
 - A symlink can lead outside what the key hashes.
-- CI is the backstop for a step that reads a file it does not declare.
+- A step that opens a file it does not declare would be skipped wrongly, so the driver runs each step that names its inputs under strace and fails one that opens an undeclared file, in any run that executes it. That costs a quarter to a half more time on the long test steps and adds no run, where running each step again in a tree of its declared inputs would add a whole run, over 100 s. A step that only looks at a file or lists a directory is not seen, which is the price of a tracer that reports opens.
+- A tracer cannot be traced, so the driver run as a step of the driver (check-test, hook-test) runs its steps untraced, and the real strace is tested only where check-test is run by itself.
 
 ## Consequences
-- A step that reads a path it does not declare can be skipped wrongly until CI catches it.
-- A new step, or a test that reads a new path, must be declared in `toolchain/checks.json` (B-A2WFXVKGMKGHVC44).
+- A new step, or a test that reads a new path, must be declared in `toolchain/checks.json`, or its run fails naming the path. A full run (`DARG_CHECK_FRESH=1`, which CI sets) needs strace, in `toolchain/apt-packages.txt`.
 - `mise run check` in a working tree always runs everything.
