@@ -50,8 +50,10 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: check-imports' backstop folder was rebuilt from nothing every run (stage_program wipes it), so keying it by checkout path bought no reuse and leaked one per worktree; a temp folder owned by the tool that fills it is removed where it is made
-- [ ] process: a pkill by pattern is refused by the harness; kill by the pid of the background start
+- [x] backlog → B-EF33ZKM2EDQXWSMW: test-hooks failed once ("a commit from before mise: checked [], wanted [before-mise]") and check once with no output, each passing on a rerun
+- [x] dropped (bounded by the number of hard kills, and the folder's name says what it is): a SIGKILL still strands one backstop-* folder per kill
+- [x] learning → L-PWUOIP5KZMHSCWD6: check-imports' backstop folder was rebuilt from nothing every run (stage_program wipes it), so keying it by checkout path bought no reuse and leaked one per worktree; a temp folder owned by the tool that fills it is removed where it is made
+- [x] dropped (the harness's own rule, already in every session's instructions): a pkill by pattern is refused by the harness; kill by the pid of the background start
 
 ## Log
 - 2026-12-17 initialized
