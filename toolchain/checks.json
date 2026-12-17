@@ -1,0 +1,25 @@
+{
+  "excluded": [".work"],
+  "global": ["mise.toml", "mise.lock", "toolchain/checks.json", "mise-tasks/check"],
+  "steps": [
+    {"name": "compile", "command": ["{tasks}/compile"], "inputs": ["."]},
+    {"name": "format", "command": ["{tasks}/format", "--check"], "inputs": ["."]},
+    {"name": "format-test", "command": ["{tasks}/format-test"], "inputs": ["mise-tasks", "toolchain", ".c3fmt"]},
+    {"name": "boundary", "command": ["{tasks}/boundary"], "inputs": ["."]},
+    {"name": "boundary-test", "command": ["{tasks}/boundary-test"], "inputs": ["mise-tasks", "toolchain"]},
+    {"name": "sim-symbols", "command": ["{tasks}/sim-symbols"], "inputs": ["."]},
+    {"name": "sim-symbols-test", "command": ["{tasks}/sim-symbols-test"], "inputs": ["mise-tasks", "toolchain", "src/physics"]},
+    {"name": "world-routes", "command": ["{tasks}/world-routes"], "inputs": ["."]},
+    {"name": "world-routes-test", "command": ["{tasks}/world-routes-test"], "inputs": ["mise-tasks"]},
+    {"name": "pins", "command": ["{tasks}/pins"], "always": true},
+    {"name": "pins-test", "command": ["{tasks}/pins-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
+    {"name": "hook-test", "command": ["{tasks}/hook-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
+    {"name": "check-test", "command": ["{tasks}/check-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
+    {"name": "unbound", "command": ["{tasks}/unbound"], "inputs": ["."]},
+    {"name": "unbound-test", "command": ["{tasks}/unbound-test"], "inputs": ["mise-tasks", "src/physics"]},
+    {"name": "sdl3", "command": ["{tasks}/sdl3"], "inputs": ["."]},
+    {"name": "sdl3-test", "command": ["{tasks}/sdl3-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
+    {"name": "reuse", "command": ["reuse", "--include-submodules", "lint", "--quiet"], "always": true},
+    {"name": "vehicle-sources-test", "command": ["{tasks}/vehicle-sources-test"], "inputs": ["mise-tasks", "toolchain"]}
+  ]
+}
