@@ -197,6 +197,67 @@ fn void a_trace_with_a_hidden_sample_is_not_contiguous() @test
 	};
 }
 
+fn void a_zero_rate_or_a_bad_duration_is_not_contiguous() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} two = still(2, 0.0f, 0.4f, 0.0f);
+		two[1].time = 1.0f;
+		two[1].tick = 1;
+		assert(!motion::contiguous(two.array_view(), 0, 1.0f), "a rate of zero is contiguous");
+		assert(!motion::contiguous(two.array_view(), -1, 1.0f), "a negative rate is contiguous");
+		List{harness::Sample} full = still(61, 0.0f, 0.4f, 0.0f);
+		assert(motion::contiguous(full.array_view(), 60, 1.0f), "the control is not contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, -1.0f), "a negative duration is contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, zero / zero), "a NaN duration is contiguous");
+		assert(!motion::contiguous(full.array_view(), 60, 1.0f / zero), "an infinite duration is contiguous");
+	};
+}
+
+fn void a_run_reaches_only_a_duration_no_one_can_ask_for_never() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} full = still(61, 0.0f, 0.4f, 0.0f);
+		assert(motion::reaches_at_least(full.array_view(), 60, 1.0f), "the control does not reach a second");
+		assert(!motion::reaches_at_least(full.array_view(), 60, -1.0f), "a run reaches -1 s");
+		assert(!motion::reaches_at_least(full.array_view(), 60, -1.0f / zero), "a run reaches minus infinity");
+		assert(!motion::reaches_at_least(full.array_view(), 60, 1.0f / zero), "a run reaches infinity");
+		assert(!motion::reaches_at_least(full.array_view(), 60, zero / zero), "a run reaches NaN seconds");
+		assert(!motion::reaches_at_least(full.array_view(), 0, 1.0f), "a run reaches a second at no rate");
+		assert(!motion::reaches_at_least(full.array_view(), 60, 1.0e30f), "a run reaches 1e30 s");
+	};
+}
+
+fn void a_run_a_whole_tick_short_does_not_reach_the_seconds_even_at_a_high_rate() @test
+{
+	@pool()
+	{
+		// 0 to 999 at 1000 Hz is 0.999 s: a millisecond short of a second, which a fixed slack in seconds would pass.
+		List{harness::Sample} trace;
+		trace.tinit();
+		for (int tick = 0; tick < 1000; tick++) trace.push({ .tick = tick, .time = harness::time_of(tick, 1000) });
+		assert(!motion::reaches_at_least(trace.array_view(), 1000, 1.0f), "a tick short of a second reaches it");
+		assert(motion::reaches_at_least(trace.array_view(), 1000, 0.999f), "0.999 s does not reach 0.999 s");
+		trace.push({ .tick = 1000, .time = harness::time_of(1000, 1000) });
+		assert(motion::reaches_at_least(trace.array_view(), 1000, 1.0f), "a whole second does not reach a second");
+	};
+}
+
+fn void a_trace_longer_than_the_run_asked_is_not_contiguous() @test
+{
+	@pool()
+	{
+		// A 15 s trace with a moving sample at 13.5 s: read as a 14 s run it would pass and settle at nothing.
+		List{harness::Sample} trace = still(901, 0.0f, 0.4f, 0.0f);
+		trace[810].velocity.x = 0.2f;
+		assert(!motion::contiguous(trace.array_view(), 60, 14.0f), "15 s is contiguous as 14 s");
+		assert(motion::contiguous(trace.array_view(), 60, 15.0f), "15 s is not contiguous as 15 s");
+	};
+}
+
 fn void a_nan_timestamp_cannot_hide_a_moving_sample_from_the_settle() @test
 {
 	@pool()
@@ -381,7 +442,12 @@ fn void an_ending_is_not_read_from_a_run_too_short_to_settle_in() @test
 	@pool()
 	{
 		List{harness::Sample} short_run = still(31, 10.0f, 0.375f, 8.0f);
-		assert(!motion::contiguous(short_run.array_view(), 60, obstacle::SETTLE_SECONDS), "half a second covers the settle");
+		assert(!motion::reaches_at_least(short_run.array_view(), 60, obstacle::SETTLE_SECONDS), "half a second covers the settle");
+		List{harness::Sample} long_run = still(181, 10.0f, 0.375f, 8.0f);
+		assert(motion::reaches_at_least(long_run.array_view(), 60, obstacle::SETTLE_SECONDS), "three seconds do not reach one");
+		float zero = 0.0f;
+		long_run[100].time = zero / zero;
+		assert(!motion::reaches_at_least(long_run.array_view(), 60, obstacle::SETTLE_SECONDS), "a run with a NaN timestamp reaches the settle");
 	};
 }
 

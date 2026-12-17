@@ -41,9 +41,9 @@ fn int first_over(float[] leans, float limit)
 fn int settle_index(List{harness::Sample}* trace, int step_hz, float seconds, float settle)
 {
 	if (!motion::contiguous(trace.array_view(), step_hz, seconds)) return NONE;
-	int tick = (int)(settle * (float)step_hz + 0.5f);
-	if (settle < 0.0f || tick >= (int)trace.len()) return NONE;
-	return tick;
+	long tick = motion::run_ticks(step_hz, settle);
+	if (tick < 0 || tick >= (long)trace.len()) return NONE;
+	return (int)tick;
 }
 
 fn Reading read(List{harness::Sample}* trace, float[<3>] normal, int step_hz, float seconds, float settle)
