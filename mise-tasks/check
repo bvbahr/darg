@@ -14,6 +14,7 @@ pomar check src --deny-warnings
 pomar fmt src --check
 pomar check physics --deny-warnings
 pomar fmt physics --check
-# The submodule Box3D is a checkout of its own, which plain `reuse lint` does not read.
-reuse --include-submodules lint --quiet
+# The submodule Box3D is a checkout of its own, which plain `reuse lint` does not read. Its --quiet fails with no word
+# of what it found, so its report is kept for a failure to show, as the other checks show theirs.
+report=$(reuse --include-submodules lint 2>&1) || { echo "$report" >&2; exit 1; }
 "$tasks/check-imports"

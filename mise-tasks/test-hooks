@@ -222,17 +222,29 @@ for marker in before-the-bump the-bump after-the-bump; do
 done
 : >"$work/dp.log"
 
-# A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: the
-# real ones, of the last commit before the move, pushed from a checkout at main so that its own hooks are the ones run.
+# A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: its own
+# tools/check, the real one of the last commit before the move, pushed from a checkout at main so that its own hooks are
+# the ones run. The tools it calls are stand-ins that log their arguments: the real ones fetch a pomar and install reuse
+# from the network on a build folder's first run, which a gate must not wait on, and they check nothing of the hook.
 premise=5898ec1
 git -C "$repo" cat-file -e "$premise^{commit}" 2>/dev/null || fail "$premise, the last commit before mise, is not in this clone's history"
 git -C "$clone" switch --quiet --orphan before-mise
 git -C "$repo" archive "$premise" | tar --directory "$clone" --extract --no-same-owner
-tar --directory "$repo" --exclude=.git --create physics/box3d | tar --directory "$clone" --extract --no-same-owner
+for tool in pomar reuse check-imports; do
+    cat >"$clone/tools/$tool" <<'EOF'
+#!/usr/bin/env bash
+echo "$(basename "$0")${*:+ $*}" >>"$PREMISE_LOG"
+EOF
+done
+export PREMISE_LOG=$work/premise.log
+: >"$PREMISE_LOG"
 commit before-mise
 git -C "$clone" switch --quiet main
 expect "pushing a commit from before mise" ok git -C "$clone" push --quiet origin before-mise
 checked "a commit from before mise" before-mise
+[[ $(<"$PREMISE_LOG") == "$(printf '%s\n' 'pomar check src --deny-warnings' 'pomar fmt src --check' 'pomar check physics --deny-warnings' \
+    'pomar fmt physics --check' 'reuse --include-submodules lint --quiet' check-imports)" ]] \
+    || fail "a commit from before mise was not checked by its own tools/check: $(<"$PREMISE_LOG")"
 
 # The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
 # checkout has out. A second clone has a two-revision toy submodule, and a mise-tasks/check that logs the revision it
