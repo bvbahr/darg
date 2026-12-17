@@ -45,7 +45,36 @@ Build and scratch: /scratch/agent1/darg/U-JTB5EIT35SCKZCAS (baseline.txt is P5's
   The control's last sample must reach switch + 1.5 s and its window must be readable.
 - W7.2 next step: more than 1.05 of the new friction's grip in the step after the switch, or in the six after.
 
+### Mutations (logs in /scratch/agent1/darg/U-JTB5EIT35SCKZCAS/mutations/, each reverted, none committed)
+Each defect was put in, the intended assertion failed (not the build), and the defect was taken out. Baseline with the patch at 0.35: only W5.3's reach fails.
+- Patch rule: no mutation at 0.4, the rule line panics (patch_of(rule) 0.35 against CHOSEN_PATCH 0.4) (M00).
+- Chassis touches nothing read off the wheel body: W5.3, W7.1, W7 variant, control-readable and the test's window assert fail (M02).
+- Control 1e-3 m/s faster: the bit-for-bit line fails at sample 0 velocity (M03); control's ground role mapped Other: fails at sample 1 (M04).
+- Control run cut to switch + 1 s: the "lasts to 1.5 s" and the test's window asserts fail (M05).
+- A run's patch laid at 0.5 or switch to friction + 1e-3 or returned read-back + 0.01: the read-back lines fail (M06, M07, M08).
+- Friction set one step late: step-after grip 1.311 fails (M09); seven steps late: six-step grip 1.304 fails (M10).
+- patch_limit x 1.6: W7.1 on-share 0.516 and the switched share 0.564 fail (M11).
+- Roll from the x-axis angle, yaw +1.51, slip against the car's right, spin +3.01: roll 91.98, yaw ratio 2.61, slip 92.6, spin 3.67 fail (M12).
+- Curvature x 1.6: before-share 0.618 fails; zero-length on window fails; scan denominator x 0.5: scan 1.681 fails (M13).
+- Patch moved 50 m: the all-four-wheels-on-patch, last-wheel-left and before lines fail, and then lateral_fixture.pmr:38 panics (index -1) because before_last is -1: the intended lines fail first, the panic is a consequence (M14).
+- RECOVERY_SECONDS read as 100: "the last wheel left the patch and a full second follows" and end side-slip 6.61 fail (M15); before window required to be 600 steps: the "before" coverage line fails (M16).
+- W5.1 inner reference + 2.1 deg: both angle lines fail; start 0.03 m off: displacement 0.0302 fails; W5.2 count from 2 x step_hz: window line and yaw ratio fail; curvature from 1.2 x the lock tangent: yaw ratio fails (M17).
+- W5.2 steer negated: yaw-sign and rolls-outward lines fail; W5.3 scan grip x 0.5 (friction 1.775 fails), outward roll reference x 2.5 (3.557 against [5.18, 12.09] fails), tilt off the forward (90.15 deg fails) (M18).
+- W5.3 normal judge reference grip x 1.4: the 4x4 already misses at 60/4, so run at the shipped 240/8 where it passes at 0.885: it falls to 0.632 and fails (M19).
+
+### Arena peaks and wall times
+- Peaks, debug and release the same: the test arena holds the 107,428,784 B rig derivation (x 1.5 = 153.7 MiB, taken to 160); fixture arenas 34 KB (W5.1), 318 KB (W5.2), 145 KB (W5.3), 342 KB (W7.1), 379 KB (W7.2); the control run 0.38 MB (x 10 = 4 MB). No arena needed a resize.
+- Wall times: debug W5.1 0.84 s, W5.2 1.0 s, W5.3 0.9 s, W7.1 1.02 s, W7.2 1.03 s (file 5.0 s); release 0.51, 0.63, 0.65 s per test (file 4.7 s). A 10 s default timeout leaves room.
+- Box car: the full suite after the change differs from the baseline only by added lines; 999 passed, 3 failed (the three verified 4x4 misses).
+
+### Verified misses at 60/4 (P9: no pin)
+W5.3 reach 0.6176, W7.1 on-share 0.7770, and W7.2's rule line (outcome 0.35). Shipped-rate diagnosis (240/8, temporary edit of Config.standard, reverted): W5.3 0.8852 passes, W7.1 on-share 0.9896 passes with end side-slip 7.80 deg failing 5, control 4.2125 m/s2 so the rule would keep 0.4, W7.2 passes. Log: /scratch/agent1/darg/U-JTB5EIT35SCKZCAS/t4_shipped_rate.txt.
+
 ## Harvest
+- [ ] decision: W7's patch moves to 0.35 on the 4x4 at 60/4 (rule outcome Moves; owner-gated, Q10); main already gates 0.35 (D-2DG5BJ2GEKOAFV5T)
+- [ ] learning: the 4x4's W5.3 and W7.1 misses at 60/4 vanish at the shipped 240/8 (0.885, 0.990), but W7.1's end side-slip then misses (7.80 deg > 5); the rule's outcome depends on the rate (control 3.03 at 60/4, 4.21 at 240/8)
+- [ ] learning: a W7 window helper panics (index -1) when the patch is never reached; the failing lines print first
+- [ ] backlog: B-QLEIBHNCT5GDXGXW and B-2JWDYYZF2FYR6WIU restated with the 4x4's figures
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
      - [ ] learning: …   → record learning
@@ -59,3 +88,4 @@ Build and scratch: /scratch/agent1/darg/U-JTB5EIT35SCKZCAS (baseline.txt is P5's
 - 2026-12-17 W5.1 and W5.2 pass on the 4x4; W5.3's reach share misses at 60/4 (0.6176 against [0.8, 1.05])
 - 2026-12-17 W7.1 on-share misses at patch 0.4 (0.7770 against [0.8, 1.2]); passes at 0.35 (0.8259)
 - 2026-12-17 W7.2 control added and bit-for-bit prefix holds; control 3.0317 m/s2 gives the rule's 0.35 outcome (owner-gated)
+- 2026-12-17 mutations done (M00-M19), all reverted; arena peaks and times recorded

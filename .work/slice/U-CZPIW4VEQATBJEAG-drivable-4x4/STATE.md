@@ -65,6 +65,11 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 
 | row | rate | 4x4 | box car | Goose 4x4 |
 |---|---|---|---|---|
+| W5.1 inner angle (deg, [32.03, 34.03]) / displacement (m, <= 0.02) | 60/4 | 33.033 / 0.00147, pass (CI not yet run) | passes, as the 4x4 | main states none |
+| W5.2 curvature (per m; band [0.0980, 0.1151]) | 60/4 | 0.10552 against the bicycle's 0.10653, pass; rolls outward 1.151 deg (CI not yet run) | passes, 0.10552 | main states none |
+| W5.3 reach share of mu N ([0.8, 1.05]) | 60/4 | 0.6176, verified miss (CI not yet run); at 240/8: 0.8852, pass (a diagnosis, not a run of the suite) | 0.614, known miss (B-QLEIBHNCT5GDXGXW) | main states none |
+| W7.1 on-share ([0.8, 1.2]), patch 0.4 | 60/4 | 0.7770, verified miss (CI not yet run); at patch 0.35: 0.8259, pass; at 240/8, 0.4: 0.9896, pass, but end side-slip 7.80 deg misses <= 5 | 0.782, known miss (B-2JWDYYZF2FYR6WIU) | main gates W7 at patch 0.35 in both scenarios (D-2DG5BJ2GEKOAFV5T); no figure |
+| W7.2 switched-window share / next-step grip, patch 0.4 | 60/4 | 0.8506 / 0.7681 (six steps 0.7867), pass; unswitched prefix bit for bit; control 3.0317 m/s2 (needs 3.345 at 0.4, 2.927 at 0.35): the rule gives 0.35, owner-gated (Q10); the test fails at its rule line until the patch moves | 0.849, pass; control 3.0172 m/s2 (rule not applied) | main gates the switch at 0.35; no figure |
 
 #### T5a
 

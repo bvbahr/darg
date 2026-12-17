@@ -12,3 +12,4 @@ The reach over the first 1.5 s is within [0.8, 1.05] on the box car, or the owne
 
 ## Notes
 W5.3's sideways impulse over the first 1.5 s is 0.614 of mu times the normal impulses on the box car at 12 m/s, steer 0.5, against DESIGN's [0.8, 1.05]. The test pins it as a known failure and fails if the figure stops failing; DESIGN gives no reason for the miss and no remedy is known. The owner decides whether the bound, the car or the tyre moves. Figures: L-DDWTEEDXTAJI3HDS, the unit U-LXENMVKB3UVHYFT4's Evidence.
+- 2026-12-17 (U-JTB5EIT35SCKZCAS): the 4x4 at 60/4 misses it the same way, 0.6176 (box car 0.614), at patch 0.35 too; the 4x4 at the shipped 240/8 holds it, 0.8852. The 4x4's miss is a verified miss of W's bound at the coarse step, so the rate, not the car, is what moves it: the owner says whether W5.3 is gated at the game's step (as D-2DG5BJ2GEKOAFV5T did for the Goose 4x4's other gates) and the box car keeps its pin until T6.
