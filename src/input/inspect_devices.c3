@@ -6,9 +6,12 @@
 // `State` and nothing else of them reaches here, so the table is tested without a window. The keys are Goose's: WASD or
 // the arrows fly, E or Space rise and Q or Left Ctrl sink, Left Shift is fast, Home goes home, [ and ] jump between the
 // starts, T rides with the next target, and the right mouse button turns the view; on a pad the left stick flies, the
-// right stick looks, the triggers raise and lower and the right shoulder is fast.
+// right stick looks, the triggers raise and lower and the right shoulder is fast. The same `State` gives the chase camera
+// its readings (chase_bindings.c3): the left mouse button drags it round, the wheel zooms it, and while driving the
+// right stick turns and zooms it.
 module darg::input::inspect_devices;
 
+import darg::input::chase_bindings;
 import darg::input::free_camera_bindings;
 
 // The keys the free camera and the view's switch use.
@@ -33,6 +36,7 @@ enum Key
 	T,
 	TAB,
 	R,
+	C,
 }
 
 const usz KEY_COUNT = Key::len;
@@ -69,18 +73,34 @@ fn void Presses.note_event(&self, uint code, bool repeat, uint[KEY_COUNT] codes)
 	}
 }
 
+// The mouse's drag since the last poll: the motion of each event delivered with the left button down, as the showroom's
+// orbit takes it. The button's state at the poll would count a move made before the press and lose a drag pressed and let
+// go within one frame. The app notes each motion event as SDL delivers it and hands the sum over at the poll.
+struct Drag
+{
+	float[<2>] pixels; // +x right, +y down the screen
+}
+
+// Notes one motion event of `motion` pixels, made while the left button was `left_down`.
+fn void Drag.note(&self, float[<2>] motion, bool left_down)
+{
+	if (left_down) self.pixels += motion;
+}
+
 // What the devices held at one frame.
 struct State
 {
 	Keys keys; // held at the poll, for the actions that last as long as the key
 	Presses went_down; // the presses since the last poll, for the actions that happen once a press
 	bool look_button; // the right mouse button
+	float[<2>] drag; // pixels the mouse moved with its left button held, summed by `Drag`
 	float[<2>] mouse_motion; // pixels moved since the last frame, +x right, +y down the screen
 	float wheel; // notches turned since the last frame, away from the player positive
 	// The first pad, as sticks and triggers read, undeadened.
 	bool pad_fast; // its right shoulder
 	bool pad_reset; // its top face button went down since the last poll
 	bool pad_handbrake; // its bottom face button is held
+	bool pad_recentre; // its right stick's click went down since the last poll
 	float[<2>] pad_move; // left stick
 	float[<2>] pad_look; // right stick
 	float pad_raise; // right trigger
@@ -96,10 +116,15 @@ fn bool State.pressed(&self, Key key) => self.presses(key) > 0;
 // Whether the car is to be put back at the start: R went down, or the pad's top face button did, since the last frame.
 fn bool State.reset_pressed(&self) => self.pressed(R) || self.pad_reset;
 
-// Whether a pad's button going down is the reset the game reads: the top face button (`north`) of the pad the game reads
-// (`selected`, which no pad has the id 0 of), and not of another pad that is plugged in, whose axes and held buttons are
-// not read either. `from` is the id of the pad the event came from.
-fn bool counts_as_pad_reset(bool north, uint from, uint selected) => north && selected != 0 && from == selected;
+// Whether the chase camera is to go back behind the car: C went down, or the pad's right stick was clicked, since the last
+// frame.
+fn bool State.recentre_pressed(&self) => self.pressed(C) || self.pad_recentre;
+
+// Whether a pad's button going down is one the game reads: `wanted`, the button it names (the top face button for the
+// reset, the right stick's click for the camera), of the pad the game reads (`selected`, which no pad has the id 0 of),
+// and not of another pad that is plugged in, whose axes and held buttons are not read either. `from` is the id of the pad
+// the event came from.
+fn bool counts_as_pad_press(bool wanted, uint from, uint selected) => wanted && selected != 0 && from == selected;
 
 // The driving handbrake is held: Space, which the free camera rises with, or the pad's bottom face button.
 fn bool State.handbrake_held(&self) => self.keys.held(SPACE) || self.pad_handbrake;
@@ -127,5 +152,17 @@ fn free_camera_bindings::Readings readings(State* state)
 		.look_stick = state.pad_look,
 		.raise = state.pad_raise,
 		.lower = state.pad_lower,
+	};
+}
+
+// The readings the chase camera's bindings take from `state`: the mouse's motion counts as a drag only while the left
+// button is held, the right stick turns and zooms it, and C or the stick's click puts it back behind.
+fn chase_bindings::Readings chase_readings(State* state)
+{
+	return {
+		.drag = state.drag,
+		.wheel = state.wheel,
+		.stick = state.pad_look,
+		.recentre = state.recentre_pressed(),
 	};
 }

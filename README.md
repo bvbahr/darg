@@ -20,6 +20,9 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 | Steer | A and D, or Left and Right | left stick |
 | Handbrake | Space | south button |
 | Put the car back at its start, at rest | R | north button |
+| Turn the follow camera round the car | drag with the left mouse button | right stick |
+| Zoom the follow camera | mouse wheel | right stick, up and down |
+| Put the follow camera back behind | C | right stick's click |
 | Fly the free camera, and back | Tab | |
 
 ## Set up, build, run, test

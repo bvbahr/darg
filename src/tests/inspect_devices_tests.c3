@@ -110,13 +110,13 @@ fn void each_key_makes_its_own_reading_and_no_other() @test
 }
 
 // A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view,
-// and R, which resets the car; neither is a reading of the camera.
-fn void every_key_but_tab_and_r_is_bound() @test
+// R, which resets the car, and C, which recentres the chase camera; none is a reading of the free camera.
+fn void every_key_but_tab_r_and_c_is_bound() @test
 {
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
 	{
 		Key key = Key::from_ordinal(i);
-		bool unbound = key == Key.TAB || key == Key.R;
+		bool unbound = key == Key.TAB || key == Key.R || key == Key.C;
 		bool listed = false;
 		foreach (binding : TABLE) listed = listed || binding.key == key;
 		assert(listed != unbound, "%s is %s in the table", key, listed ? "listed" : "missing");
@@ -143,10 +143,10 @@ fn void a_reset_is_the_press_of_r_or_the_pads_top_button() @test
 // The top face button of a second pad is not the reset: the game reads one pad, and only that one's button is the press.
 fn void only_the_selected_pads_top_button_is_the_reset() @test
 {
-	assert(inspect_devices::counts_as_pad_reset(true, 7, 7), "the selected pad's top button resets");
-	assert(!inspect_devices::counts_as_pad_reset(true, 9, 7), "another pad's top button does not");
-	assert(!inspect_devices::counts_as_pad_reset(false, 7, 7), "the selected pad's other buttons do not");
-	assert(!inspect_devices::counts_as_pad_reset(true, 0, 0), "with no pad selected nothing does");
+	assert(inspect_devices::counts_as_pad_press(true, 7, 7), "the selected pad's top button resets");
+	assert(!inspect_devices::counts_as_pad_press(true, 9, 7), "another pad's top button does not");
+	assert(!inspect_devices::counts_as_pad_press(false, 7, 7), "the selected pad's other buttons do not");
+	assert(!inspect_devices::counts_as_pad_press(true, 0, 0), "with no pad selected nothing does");
 }
 
 // Space and the pad's bottom face button hold the handbrake while they are held, and a press that is let go is not held.

@@ -13,6 +13,7 @@ import darg::app::files;
 import darg::gl::context;
 import darg::gl::renderer;
 import darg::input::bindings;
+import darg::input::chase_bindings;
 import darg::input::free_camera_bindings;
 import darg::input::inspect_devices;
 import darg::input::view_mode;
@@ -222,6 +223,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 				case SdlEventType.GAMEPAD_ADDED:
 				case SdlEventType.GAMEPAD_REMOVED:     devices.rescan();
 				case SdlEventType.MOUSE_WHEEL:         devices.turned(&event.wheel);
+				case SdlEventType.MOUSE_MOTION:        devices.moved(&event.motion);
 				case SdlEventType.GAMEPAD_BUTTON_DOWN: devices.pad_pressed(&event.gbutton);
 				case SdlEventType.KEY_DOWN:
 					devices.pressed(&event.key);
@@ -261,6 +263,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		float alpha = stepper.alpha();
 		pose::Transform shown = sim.body.between(alpha);
 		// The follow camera keeps easing behind the 4x4 whichever mode it is in, so that switching back finds it in place.
+		camera.steer(mode.chase_command(chase_bindings::to_command(inspect_devices::chase_readings(&inspected), &look.camera, tuning.input.stick_deadzone, (float)frame_seconds)));
 		camera.follow(shown, (float)frame_seconds);
 		bool last_frame = options.frames > 0 && frame + 1 >= options.frames;
 		@pool()
