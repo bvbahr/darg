@@ -4,6 +4,7 @@ parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
 created: 2026-12-17
+awaiting: owner
 success_criteria:
   - the ground under each profile and 9.233 m or more of the base either side is one mesh, so the wheel meets the base box only that far from the slope
   - 'every new boundary between the mesh and the base box is a verified transition: measured with the crossings test''s method, because moving a boundary is not removing it'
