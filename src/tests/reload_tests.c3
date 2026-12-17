@@ -91,6 +91,8 @@ struct Snapshot
 	long tick;
 	bool world_alive;
 	usz[] meshes;
+	// The ids that pick the car's meshes among them (`car_drawing::draws`).
+	usz[] first_primitive;
 	ulong[] sums;
 	usz live;
 	usz released;
@@ -136,6 +138,7 @@ fn Snapshot Run.snapshot(&self)
 		.tick = drive.sim.tick,
 		.world_alive = physics::world_is_valid(drive.sim.world),
 		.meshes = mem::talloc_array(usz, drive.picture.uploaded.len),
+		.first_primitive = mem::talloc_array(usz, drive.picture.first_primitive.len),
 		.sums = mem::talloc_array(ulong, drive.picture.drawing.parts.len()),
 		.live = self.gpu.live,
 		.released = self.gpu.released,
@@ -144,6 +147,7 @@ fn Snapshot Run.snapshot(&self)
 		.starts = (usz)drive.course.starts.len(),
 	};
 	taken.meshes[..] = drive.picture.uploaded[..];
+	taken.first_primitive[..] = drive.picture.first_primitive[..];
 	foreach (i, &part : drive.picture.drawing.parts) taken.sums[i] = part_sum(part);
 	taken.note_pose(&drive.sim.body);
 	taken.note_body(drive.sim.car.chassis);
@@ -175,6 +179,8 @@ fn void assert_same(String what, Snapshot* before, Snapshot* after)
 	}
 	assert(before.meshes.len == after.meshes.len && before.sums.len == after.sums.len, "%s: the picture was replaced", what);
 	foreach (i, id : before.meshes) assert(id == after.meshes[i], "%s: the picture's mesh %d is %d, not %d", what, i, after.meshes[i], id);
+	assert(before.first_primitive.len == after.first_primitive.len, "%s: the car's models were replaced", what);
+	foreach (i, id : before.first_primitive) assert(id == after.first_primitive[i], "%s: the car's model %d starts at mesh %d, not %d", what, i, after.first_primitive[i], id);
 	foreach (i, sum : before.sums) assert(sum == after.sums[i], "%s: the picture's part %d draws something else", what, i);
 	assert(before.live == after.live
 		&& before.released == after.released, "%s: the GPU's meshes changed, %d held and %d released from %d and %d", what, after.live, after.released, before.live, before.released);

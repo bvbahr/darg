@@ -85,6 +85,41 @@ fn void a_long_key_is_named_in_full() @test
 	};
 }
 
+fn String letters(usz count)
+{
+	DString key;
+	key.tinit();
+	for (usz i = 0; i < count; i++) key.append_char((char)('a' + i % 26));
+	return key.str_view();
+}
+
+// A message is cut to the refusal's buffer and ends in "...": a key longer than the buffer is refused, and does not abort.
+fn void assert_cut(String name, String over, String begins)
+{
+	tuning::Tuning loaded;
+	content::Refusal refusal;
+	assert(!tuning::load_over(fixtures::tuning_text(), over, &loaded, &refusal), "%s: the override was taken", name);
+	String message = refusal.message();
+	assert(message.len == content::MESSAGE_CAPACITY, "%s: the message is %d bytes", name, message.len);
+	assert(message.starts_with(begins), "%s: refused with '%s', which does not begin '%s'", name, message, begins);
+	assert(message.ends_with("..."), "%s: the cut message does not end in '...'", name);
+}
+
+fn void a_key_longer_than_the_refusal_is_refused_and_not_an_abort() @test
+{
+	@pool()
+	{
+		String key = letters(600);
+		String begins = string::tformat("tuning override: vehicle.%s", key[:100]);
+		assert_cut("an unknown key", string::tformat("{ \"vehicle\": { \"%s\": 1 } }", key), begins);
+		assert_cut("a key twice", string::tformat("{ \"vehicle\": { \"%s\": 1, \"%s\": 2 } }", key, key), begins);
+		// What fits is named whole.
+		String fits = letters(450);
+		refused("a long key that fits", string::tformat("{ \"vehicle\": { \"%s\": 1 } }", fits), string::tformat("vehicle.%s is not a key of the base", fits));
+		refused("a long key twice that fits", string::tformat("{ \"vehicle\": { \"%s\": 1, \"%s\": 2 } }", fits, fits), string::tformat("vehicle.%s is given 2 times", fits));
+	};
+}
+
 fn void a_key_given_twice_is_refused_by_its_path() @test
 {
 	refused("a top-level key", "{ \"step_hz\": 30, \"step_hz\": 120 }", "tuning override: step_hz is given 2 times");

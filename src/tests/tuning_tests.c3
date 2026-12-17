@@ -130,7 +130,8 @@ fn void a_document_that_is_not_json_is_refused() @test
 	assert(!tuning::load("{} {}", &loaded, &refusal));
 }
 
-fn void a_long_unknown_key_is_cut_in_the_message() @test
+// A key longer than the message's buffer is named as far as the buffer holds, and ends in "...".
+fn void a_long_unknown_key_is_refused_and_the_message_is_cut() @test
 {
 	@pool()
 	{
@@ -142,6 +143,7 @@ fn void a_long_unknown_key_is_cut_in_the_message() @test
 		tuning::Tuning loaded;
 		content::Refusal refusal;
 		assert(!tuning::load(text, &loaded, &refusal));
-		assert(refusal.message().contains("is not a known key"), "%s", refusal.message());
+		String message = refusal.message();
+		assert(message.len == content::MESSAGE_CAPACITY && message.starts_with("tuning: kkkkkkkk") && message.ends_with("..."), "%s", message);
 	};
 }

@@ -16,7 +16,9 @@ import std::math;
 faultdef REFUSED;
 
 const usz MESSAGE_CAPACITY = 512;
-// A key read from a document is cut to this before it enters a message, so a long one cannot overflow it.
+const String ELLIPSIS = "...";
+// The longest a name (an id, a vehicle, a part's file) may be, and what `shorten` cuts a key to where it is named in a
+// message that has other things to say.
 const usz KEY_CAPACITY = 64;
 // Nesting deeper than any document here needs; a deeper one is refused instead of overflowing the stack.
 const usz MAX_DEPTH = 16;
@@ -33,9 +35,26 @@ struct Refusal
 fn String Refusal.message(&self) => (String)self.buffer[:self.len];
 
 // Records why the document is refused, and returns the fault that unwinds the reading.
+// A message longer than the buffer is cut and ends in "...": `bformat` aborts on a message that does not fit, and a key
+// is the document's to make as long as it likes.
 fn fault Refusal.refuse(&self, String format, args...)
 {
-	self.len = string::bformat(&self.buffer, format, ...args).len;
+	@pool()
+	{
+		String text = string::tformat(format, ...args);
+		if (text.len <= MESSAGE_CAPACITY)
+		{
+			self.buffer[:text.len] = text[..];
+			self.len = text.len;
+		}
+		else
+		{
+			usz kept = MESSAGE_CAPACITY - ELLIPSIS.len;
+			self.buffer[:kept] = text[:kept];
+			self.buffer[kept:ELLIPSIS.len] = ELLIPSIS[..];
+			self.len = MESSAGE_CAPACITY;
+		}
+	};
 	return REFUSED;
 }
 
@@ -78,9 +97,10 @@ struct Reader
 
 fn fault Reader.refuse(&self, String format, args...)
 {
-	char[MESSAGE_CAPACITY] message;
-	String text = string::bformat(&message, format, ...args);
-	return self.refusal.refuse("%s: %s", self.document, text);
+	@pool()
+	{
+		return self.refusal.refuse("%s: %s", self.document, string::tformat(format, ...args));
+	};
 }
 
 // Parses `text` as JSON. Strings take no escapes and a number is a double, which is all content holds.
@@ -287,7 +307,7 @@ fn void? Reader.only_keys(&self, Node* object, String scope, String[] allowed)
 	{
 		bool known = false;
 		foreach (name : allowed) known = known || name == member.key;
-		if (!known) return self.refuse("%s%s is not a known key", scope, shorten(member.key))~;
+		if (!known) return self.refuse("%s%s is not a known key", scope, member.key)~;
 	}
 	self.unique_keys(object, scope)!;
 }
@@ -300,7 +320,7 @@ fn void? Reader.unique_keys(&self, Node* object, String scope)
 	{
 		usz given = 0;
 		foreach (other : object.members) given += other.key == member.key ? 1 : 0;
-		if (given > 1) return self.refuse("%s%s is given %d times", scope, shorten(member.key), given)~;
+		if (given > 1) return self.refuse("%s%s is given %d times", scope, member.key, given)~;
 	}
 }
 

@@ -47,8 +47,10 @@ fn bool check(renderer::Renderer* renderer, course::Course* proving_ground, file
 	}
 	else
 	{
+		// Given back, and no more checks: the rest assume the refusal, and would only fail again on what this left.
 		io::eprintfn("render-check: a mesh of 2^60 floats was uploaded as mesh %d; the failure path cannot be forced on this driver", refused);
-		passed = false;
+		renderer.release(refused);
+		return false;
 	}
 	if (renderer.live() != held || renderer.meshes.len() != length)
 	{
