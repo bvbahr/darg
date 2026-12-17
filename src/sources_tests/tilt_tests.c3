@@ -119,7 +119,9 @@ fn void the_tipping_angle_narrowed_below_the_step() @test
 		car::Rig rig = pinned.rig();
 		float stable;
 		float over = (float)STEP_DEGREES;
-		bool available = true;
+		// The bracket's stable end is measured and not assumed: level ground must itself leave the car stable.
+		tilt::Reading level = run_bank(&rig, 0.0f);
+		bool available = level.complete && level.finite && level.lean <= OVER;
 		// A run that is short or not finite gives no bracket: what is measured says so and nothing is asserted.
 		while (available && over <= (float)TOP_DEGREES)
 		{

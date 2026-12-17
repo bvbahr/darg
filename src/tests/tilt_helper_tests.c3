@@ -202,6 +202,22 @@ fn void a_trace_that_lacks_what_the_reading_needs_is_incomplete() @test
 	};
 }
 
+fn void the_drift_is_read_from_the_sample_the_check_took_for_the_settles() @test
+{
+	@pool()
+	{
+		// The sample at 0.9995 s is the settle's within the slack, and the drift is from it: 1 m, not from the last sample's own.
+		List{harness::Sample} trace;
+		trace.tinit();
+		trace.push(sample_at(0.0f, 0.0f, 0.0f));
+		trace.push(sample_at(0.9995f, 0.0f, 0.0f));
+		trace.push(sample_at(3.0f, 1.0f, 0.0f));
+		tilt::Reading reading = tilt::read(&trace, LEVEL, 3.0f, 1.0f);
+		assert(reading.complete, "a trace with its sample 0.5 ms from the settle reads as incomplete");
+		assert(near(reading.drift, 1.0f), "the drift is %g m, not 1 m from the settle's sample", reading.drift);
+	};
+}
+
 // ---- the first angle over ----
 
 fn void the_first_angle_over_is_the_first_and_none_is_none() @test

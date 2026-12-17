@@ -39,26 +39,30 @@ fn int first_over(float[] leans, float limit)
 	return NONE;
 }
 
-// Whether `trace` holds what a reading needs: every time a number, the starting state, a sample at `settle` and one at the run's
-// end `seconds`. A trace of its last sample alone, which the reading of the drift would take for the settle's as well, is not.
-fn bool covers(List{harness::Sample}* trace, float seconds, float settle)
+// The index of the sample a reading takes for the settle's, or NONE where `trace` does not hold what a reading needs: every time
+// a number, the starting state, a sample at `settle` and one at the run's end `seconds`. A trace of its last sample alone, which
+// the drift would take for the settle's as well, holds none. The drift reads this very sample, so the check and the reading
+// cannot differ on which one is the settle's.
+fn int settle_index(List{harness::Sample}* trace, float seconds, float settle)
 {
-	if (trace.len() == 0) return false;
-	bool settled;
-	foreach (&sample : *trace)
+	if (trace.len() == 0) return NONE;
+	int found = NONE;
+	foreach (i, &sample : *trace)
 	{
-		if (!math::is_finite(sample.time)) return false;
-		if (math::abs(sample.time - settle) <= SETTLE_SLACK) settled = true;
+		if (!math::is_finite(sample.time)) return NONE;
+		if (math::abs(sample.time - settle) <= SETTLE_SLACK && (found == NONE || math::abs(sample.time - settle) < math::abs((*trace)[found].time - settle))) found = (int)i;
 	}
 	harness::Sample* first = &(*trace)[0];
 	harness::Sample* last = &(*trace)[trace.len() - 1];
-	return settled && math::abs(first.time) <= TIME_SLACK && last.time >= seconds - TIME_SLACK;
+	if (math::abs(first.time) > TIME_SLACK || last.time < seconds - TIME_SLACK) return NONE;
+	return found;
 }
 
 fn Reading read(List{harness::Sample}* trace, float[<3>] normal, float seconds, float settle)
 {
 	Reading reading;
-	if (!covers(trace, seconds, settle)) return reading;
+	int settled = settle_index(trace, seconds, settle);
+	if (settled == NONE) return reading;
 	harness::Sample* last = &(*trace)[trace.len() - 1];
 	reading.complete = true;
 	reading.finite = true;
@@ -68,6 +72,6 @@ fn Reading read(List{harness::Sample}* trace, float[<3>] normal, float seconds, 
 		reading.peak = math::max(reading.peak, motion::lean_from_degrees(sample.chassis, normal));
 	}
 	reading.lean = motion::lean_from_degrees(last.chassis, normal);
-	reading.drift = (maths::vector(last.chassis.p) - maths::vector(motion::at_time(trace, settle).chassis.p)).length();
+	reading.drift = (maths::vector(last.chassis.p) - maths::vector((*trace)[settled].chassis.p)).length();
 	return reading;
 }
