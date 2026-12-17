@@ -58,7 +58,13 @@ struct Car {
     links:     coupling::Coupling[rig::MAX_LINKS],
     locks:     coupling::Coupling[AXLES],
     delivered: Delivered,
+    // The front axle's course at the last step a front wheel was grounded, which `place` clears (`land`).
+    ground: Ground,
 }
+
+// The front axle's course, left positive in radians, at the last step a front wheel was grounded, and whether one
+// has been since the car was placed.
+struct Ground { course: f32, seen: bool }
 
 // A car of rig `r` in `world`, its chassis's collision boxes `boxes` in the vehicle frame.
 fn create(world: physics::World, r: rig::Rig, boxes: const mass::Box[:], spawn: Spawn) -> Car {
@@ -84,7 +90,8 @@ fn create(world: physics::World, r: rig::Rig, boxes: const mass::Box[:], spawn: 
         wheels[i] = wheel::build(world, chassis, wheel_def(r, corners[i], i), spawn.hang);
     }
     return Car { rig: r, corners: corners, chassis: chassis, wheels: wheels, box: gearbox::start(r.drive),
-                 links: [coupling::IDLE; rig::MAX_LINKS], locks: [coupling::IDLE; AXLES], delivered: default<Delivered>() };
+                 links: [coupling::IDLE; rig::MAX_LINKS], locks: [coupling::IDLE; AXLES], delivered: default<Delivered>(),
+                 ground: Ground { course: 0.0, seen: false } };
 }
 
 // The chassis's boxes, which carry no mass of their own: the assembly's mass data is set whole.
@@ -364,6 +371,7 @@ fn place(car: Car&, position: float3, rotation: physics::Quat) {
     car.box = gearbox::start(car.rig.drive);
     car.links = [coupling::IDLE; rig::MAX_LINKS];
     car.locks = [coupling::IDLE; AXLES];
+    car.ground = Ground { course: 0.0, seen: false };
     let at = physics::Transform { p: position, q: rotation };
     physics::set_transform(car.chassis, position, rotation);
     physics::set_linear_velocity(car.chassis, float3_0);
@@ -403,13 +411,22 @@ fn front_course(car: Car) -> f32 {
     return atan2(dot(planar, physics::rotate(q, frame::LEFT)), dot(planar, physics::rotate(q, frame::FORWARD)));
 }
 
-// What the car tells the input side after a step whose solver sub-steps were `sub_step` seconds long.
-fn feedback(car: Car, sub_step: f32) -> command::Feedback {
+// Notes the front axle's course if a front wheel is grounded after the step the world has just taken, with solver
+// sub-steps of `sub_step` seconds: the memory the aid holds its window on through the air.
+fn land(car: Car&, sub_step: f32) {
     let states = read(car, sub_step);
+    if states[rig::FRONT_LEFT].grounded || states[rig::FRONT_RIGHT].grounded {
+        car.ground = Ground { course: front_course(car), seen: true };
+    }
+}
+
+// What the car tells the input side after a step: its speed, the front axle's course when a front wheel was last
+// grounded (and whether one has been since it was placed) and the lock.
+fn feedback(car: Car) -> command::Feedback {
     return command::Feedback {
-        speed:          speed(car),
-        front_course:   front_course(car),
-        front_grounded: states[rig::FRONT_LEFT].grounded || states[rig::FRONT_RIGHT].grounded,
-        lock:           car.rig.steering.centre_lock,
+        speed:         speed(car),
+        ground_course: car.ground.course,
+        ground_seen:   car.ground.seen,
+        lock:          car.rig.steering.centre_lock,
     };
 }

@@ -33,29 +33,28 @@ struct Readings {
     brake:      f32,
 }
 
-// What the steering has reached and remembers, carried from frame to frame. `value` is the held steer, -1 to 1,
-// to the right positive: the keys' alone, or with the aid on both devices, the keys' and the stick's. `course` is the
-// front axle's course, left positive in radians, when a front wheel was last grounded, which `seen` says has happened
-// since the last reset.
-struct Steer { value: f32, course: f32, seen: bool }
+// What the steering has reached, carried from frame to frame: the held steer, -1 to 1, to the right positive: the
+// keys' alone, or with the aid on both devices, the keys' and the stick's.
+struct Steer { value: f32 }
 
-// The steering of a car that has not moved: centred, and having seen no ground.
+// The steering of a car that has not moved: centred.
 fn centred() -> Steer {
-    return Steer { value: 0.0, course: 0.0, seen: false };
+    return Steer { value: 0.0 };
 }
 
 // The command for this frame's readings `r`, `seconds` long, with the car as `car` says it is; moves the steering
 // `held` on.
-fn to_command(r: Readings, input: tuning::Input, held: Steer&, car: command::Feedback, seconds: f32) -> command::Command {
+fn to_command(r: Readings, input: tuning::Input, held: Steer&, feedback: command::Feedback, seconds: f32) -> command::Command {
+    // A reset's own frame has the car's feedback from before it.
+    let car = if r.reset { command::forgotten(feedback) } else { feedback };
     let keys = key_axis(r.right, r.left);
     let stick = deadzone(r.stick_x, input.stick_deadzone);
-    remember(held, car, r.reset);
     // With the aid on both devices the two are summed before anything else and steered as one; otherwise the keys
     // are steered alone and the stick is added to them, as it is.
     let both = input.steering_aid == tuning::SteeringAid.Both;
     let asked = if both { clamp(keys + stick, -1.0, 1.0) } else { keys };
     let free = if both { clamp(keys * lock_share(input, car.speed) + stick, -1.0, 1.0) } else { keys * lock_share(input, car.speed) };
-    held.value = key_steer(held.value, steer_target(asked, free, input, held, car), input, seconds);
+    held.value = key_steer(held.value, steer_target(asked, free, input, car), input, seconds);
     return command::Command {
         throttle:  clamp(key_value(r.forward) + deadzone(r.accelerate, input.trigger_deadzone), 0.0, 1.0),
         brake:     clamp(key_value(r.back) + deadzone(r.brake, input.trigger_deadzone), 0.0, 1.0),
@@ -65,28 +64,16 @@ fn to_command(r: Readings, input: tuning::Input, held: Steer&, car: command::Fee
     };
 }
 
-// Notes the front axle's course while a front wheel is on the ground, and forgets it on a reset, whose frame's
-// feedback is the car's from before it.
-fn remember(held: Steer&, car: command::Feedback, reset: bool) {
-    if reset {
-        held.course = 0.0;
-        held.seen = false;
-    } else if car.front_grounded {
-        held.course = car.front_course;
-        held.seen = true;
-    }
-}
-
 // Where the steer is going, given what is `asked` of it (-1 to 1, 0 for nothing) and what it falls back to without
 // the aid, `free`: nothing asked is centre, at any speed; else the window's target while the aid is live; else
 // `free`. Live is: the setting on, the car faster forward than the tuning's aid speed (so reversing never brings it
-// in), and a front wheel grounded now or since the last reset. In the air it is the course last seen on the ground
-// the window stays on.
-fn steer_target(asked: f32, free: f32, input: tuning::Input, held: Steer, car: command::Feedback) -> f32 {
+// in), and a front wheel grounded now or since the last reset. In the air the window stays on the course last seen
+// on the ground, which the car's feedback holds.
+fn steer_target(asked: f32, free: f32, input: tuning::Input, car: command::Feedback) -> f32 {
     guard asked != 0.0 else { return 0.0; }
-    let live = input.steering_aid != tuning::SteeringAid.Off && car.speed > input.aid_speed && held.seen && car.lock > 0.0;
+    let live = input.steering_aid != tuning::SteeringAid.Off && car.speed > input.aid_speed && car.ground_seen && car.lock > 0.0;
     guard live else { return free; }
-    return window(asked, held.course, input.aid_window * PI / 180.0, car.lock);
+    return window(asked, car.ground_course, input.aid_window * PI / 180.0, car.lock);
 }
 
 // The steer, as a command, that a request `asked` (-1 to 1, right positive) becomes within `width` radians either

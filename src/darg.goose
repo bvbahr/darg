@@ -188,7 +188,7 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         let source = host::source(scripted, frame, inspecting);
         let scripted_cmd = if source == host::Source.Script { script::command_at(session.script, pace.frame) } else { command::IDLE };
         let devices_cmd = if source == host::Source.Devices {
-            bindings::to_command(devices::poll(), t.input, steer, sim::feedback(world), seconds as f32)
+            bindings::to_command(devices::poll(), t.input, steer, host::feedback(world, held), seconds as f32)
         } else {
             command::IDLE
         };

@@ -46,6 +46,13 @@ fn held() -> Held {
     return Held { stepped: command::IDLE, resetting: false };
 }
 
+// What the simulation says of the car as the input side is to take it: while a reset is waiting for a step, the
+// car is not the one the sim still holds, and its ground and course are forgotten.
+fn feedback(world: sim::Sim&, h: Held) -> command::Feedback {
+    let f = sim::feedback(world);
+    return if h.resetting { command::forgotten(f) } else { f };
+}
+
 // Runs `steps` steps of `world` under `cmd`. A press is one frame's: a reset of `cmd` is kept until a step takes
 // it, and goes to the first step alone.
 fn run(world: sim::Sim&, h: Held&, cmd: command::Command, steps: i64) {

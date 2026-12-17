@@ -135,6 +135,7 @@ fn step(s: Sim&, cmd: command::Command) {
     car::apply(s.car, driven.controls, seconds);
     physics::step(s.world, seconds, SUB_STEPS);
     car::finish(s.car, seconds);
+    car::land(s.car, seconds / SUB_STEPS);
     record_acceleration(s, seconds);
     pose::advance(s.chassis_pose, physics::transform(s.car.chassis));
     for w, i in s.car.wheels { pose::advance(s.wheel_poses[i], physics::transform(w.body)); }
@@ -144,7 +145,7 @@ fn step(s: Sim&, cmd: command::Command) {
 
 // What the car tells the input side as the last step left it (car::feedback).
 fn feedback(s: Sim&) -> command::Feedback {
-    return car::feedback(s.car, 1.0 / (s.tuning.step_hz * SUB_STEPS));
+    return car::feedback(s.car);
 }
 
 // Notes the forward acceleration the step just taken came to, from the forward speed it began at to the one it

@@ -50,7 +50,7 @@ fn run() {
 }
 
 // What a held key and its release came to, read from a trace and the aid's frames.
-struct Held { slip: f32, steady: f32, at_one: f32, settle: f32, finite: bool, speed_error: f32 }
+struct Held { slip: f32, steady: f32, at_one: f32, settle: motion::Settling, finite: bool, speed_error: f32 }
 
 fn setting(aid: tuning::SteeringAid) -> tuning::Tuning {
     var t = fixtures::shipped_tuning();
@@ -89,10 +89,20 @@ fn read_held(trace: scenario::Sample[:], speed: f32) -> Held {
         slip:        motion::degrees(slip),
         steady:      sweep::mean_abs(lateral[..], trace, RELEASE - STEADY_SECONDS, RELEASE),
         at_one:      sweep::mean_abs(lateral[..], trace, AT_ONE_FROM, AT_ONE_TO),
-        settle:      motion::settling_time(trace, RELEASE, YAW_SETTLED, YAW_SETTLED_HOLD),
+        settle:      motion::settling(trace, RELEASE, YAW_SETTLED, YAW_SETTLED_HOLD),
         finite:      motion::all_finite(trace),
         speed_error: motion::speed_error(trace, speed, 0.0, RELEASE + AFTER),
     };
+}
+
+// Records a settling time under `name`, marked as censored where the trace ended first: its seconds are then only the
+// longest the trace could show.
+fn measure_settling(name: const u8[:], s: motion::Settling) {
+    if s.settled {
+        harness::measure(str(name, ", s"), s.seconds);
+    } else {
+        harness::measure(str(name, ", s, CENSORED: not settled by the trace's end"), s.seconds);
+    }
 }
 
 // The uniform-road bounds (DESIGN): the aid against today's key in the same direction.
@@ -100,7 +110,9 @@ fn meets_the_uniform_bounds(name: const u8[:], aided: Held, unaided: Held) {
     harness::check(str("G8: front slip within the slip limit, ", name), aided.slip <= SLIP_LIMIT_DEGREES);
     harness::check(str("G8: steady |a_lat| at least ", ACCELERATION_SHARE, " of today's key, ", name), aided.steady >= ACCELERATION_SHARE * unaided.steady);
     harness::check(str("G8: |a_lat| at 1 s at least ", ACCELERATION_SHARE, " of today's key, ", name), aided.at_one >= ACCELERATION_SHARE * unaided.at_one);
-    harness::check(str("G8: settling no longer than today's key, ", name), aided.settle <= unaided.settle);
+    harness::check(str("G8: the aided car settles within the trace, ", name), aided.settle.settled);
+    harness::check(str("G8: settling no longer than today's key, which a car that never settles is censored for, ", name),
+                   aided.settle.settled && (!unaided.settle.settled || aided.settle.seconds <= unaided.settle.seconds));
     harness::check(str("G8: every sample finite and the speed held, ", name), aided.finite && aided.speed_error <= motion::HELD_SPEED_TOLERANCE);
 }
 
@@ -122,9 +134,10 @@ fn uniform_road(r: rig::Rig, material: const u8[:], speed: f32) {
             harness::measure(str("G8: today's key's steady |a_lat|, ", name, ", m/s^2"), unaided.steady);
             harness::measure(str("G8: |a_lat| at 1 s, ", name, ", m/s^2"), aided.at_one);
             harness::measure(str("G8: today's key's |a_lat| at 1 s, ", name, ", m/s^2"), unaided.at_one);
-            harness::measure(str("G8: settling, ", name, ", s"), aided.settle);
-            harness::measure(str("G8: today's key's settling, ", name, ", s"), unaided.settle);
+            measure_settling(str("G8: settling, ", name), aided.settle);
+            measure_settling(str("G8: today's key's settling, ", name), unaided.settle);
             harness::measure(str("G8: held speed error, ", name), aided.speed_error);
+            harness::measure(str("G8: today's key's held speed error, ", name), unaided.speed_error);
             meets_the_uniform_bounds(name, aided, unaided);
         }
     }
@@ -141,9 +154,9 @@ fn target_of(aid: tuning::SteeringAid, input: tuning::Input, frame: scenario::Fr
     let asked = if both { clamp(a + s, -1.0, 1.0) } else { a };
     guard asked != 0.0 else { return 0.0; }
     let share = 1.0 / (1.0 + abs(frame.feedback.speed) / input.half_lock_speed);
-    let live = aid != tuning::SteeringAid.Off && frame.feedback.speed > input.aid_speed && frame.seen;
+    let live = aid != tuning::SteeringAid.Off && frame.feedback.speed > input.aid_speed && frame.feedback.ground_seen;
     guard live else { return if both { clamp(a * share + s, -1.0, 1.0) } else { a * share }; }
-    let course = frame.course * 180.0 / PI;
+    let course = frame.feedback.ground_course * 180.0 / PI;
     let wanted = -atan(asked * tan(lock)) * 180.0 / PI;
     let edge = clamp(clamp(wanted, course - input.aid_window, course + input.aid_window), -lock * 180.0 / PI, lock * 180.0 / PI);
     return -tan(edge * PI / 180.0) / tan(lock);
@@ -201,6 +214,13 @@ fn largest_sideslip(trace: scenario::Sample[:]) -> f32 {
     return motion::degrees(worst);
 }
 
+// The speed held up to the drop, after which the throttle is off: asserted for an aided run, recorded for today's key's.
+fn held_to_the_drop(name: const u8[:], trace: scenario::Sample[:], asserted: bool) {
+    let error = motion::speed_error(trace, 72.0 / 3.6, 0.0, DROP_AT);
+    harness::measure(str("G8: ", name, ", held speed error up to the drop"), error);
+    if asserted { harness::check(str("G8: ", name, ", the speed is held up to the drop"), error <= motion::HELD_SPEED_TOLERANCE); }
+}
+
 fn grip_drop_and_countersteer(r: rig::Rig) {
     let lock = r.steering.centre_lock;
     for left in [true, false] {
@@ -209,8 +229,11 @@ fn grip_drop_and_countersteer(r: rig::Rig) {
         let unaided = slide_run(r, left, tuning::SteeringAid.Off, false, ff);
         let unaided_slide = largest_sideslip(unaided[..]);
         harness::measure(str("G8: grip drop, ", way, ", today's key's largest side-slip, degrees"), unaided_slide);
+        held_to_the_drop(str("grip drop, ", way, ", today's key"), unaided[..], false);
         var cf: scenario::Frame[>..] = [];
         let counter_unaided = slide_run(r, left, tuning::SteeringAid.Off, true, cf);
+        countersteer_law(str(way, ", today's key"), counter_unaided[..], cf[..], tuning::SteeringAid.Off, r.steering.centre_lock);
+        held_to_the_drop(str("countersteer, ", way, ", today's key"), counter_unaided[..], false);
         for aid in [tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
             let name = str(way, ", ", name_of(aid));
             var f: scenario::Frame[>..] = [];
@@ -222,21 +245,27 @@ fn grip_drop_and_countersteer(r: rig::Rig) {
 
             var c: scenario::Frame[>..] = [];
             let counter = slide_run(r, left, aid, true, c);
-            let side = largest_sideslip(counter[..]);
-            harness::measure(str("G8: countersteer, ", name, ", largest side-slip, degrees"), side);
-            harness::check(str("G8: countersteer, ", name, ", every sample finite"), motion::all_finite(counter[..]));
-            let input = setting(aid).input;
-            let seconds = 1.0 / FRAME_HZ as f32;
-            let held = law_error(c[..], aid, input, lock, COUNTER_FROM, COUNTER_TO, seconds);
-            let freed = law_error(c[..], aid, input, lock, COUNTER_TO, GRIP_DROP_SECONDS, seconds);
-            harness::measure(str("G8: countersteer, ", name, ", largest frame's departure from the law while held"), held);
-            harness::measure(str("G8: countersteer, ", name, ", largest frame's departure from the law after release"), freed);
-            harness::check(str("G8: countersteer, ", name, ", each held frame is one smoothing step towards its target"), held <= LAW_TOLERANCE);
-            harness::check(str("G8: countersteer, ", name, ", each frame after the release is one step towards centre"), freed <= LAW_TOLERANCE);
-            wheels_follow_a_steady_command(name, counter[..], c[..], lock);
-            let _ = counter_unaided;
+            harness::measure(str("G8: countersteer, ", name, ", largest side-slip, degrees"), largest_sideslip(counter[..]));
+            countersteer_law(name, counter[..], c[..], aid, lock);
+            held_to_the_drop(str("grip drop, ", name), trace[..], true);
+            held_to_the_drop(str("countersteer, ", name), counter[..], true);
         }
     }
+}
+
+// The countersteer run's frames against the law: while the opposite key is held and after its release each is one
+// smoothing step towards its target, and where the command stands still the wheels are at its angle.
+fn countersteer_law(name: const u8[:], trace: scenario::Sample[:], frames: scenario::Frame[:], aid: tuning::SteeringAid, lock: f32) {
+    harness::check(str("G8: countersteer, ", name, ", every sample finite"), motion::all_finite(trace));
+    let input = setting(aid).input;
+    let seconds = 1.0 / FRAME_HZ as f32;
+    let held = law_error(frames, aid, input, lock, COUNTER_FROM, COUNTER_TO, seconds);
+    let freed = law_error(frames, aid, input, lock, COUNTER_TO, GRIP_DROP_SECONDS, seconds);
+    harness::measure(str("G8: countersteer, ", name, ", largest frame's departure from the law while held"), held);
+    harness::measure(str("G8: countersteer, ", name, ", largest frame's departure from the law after release"), freed);
+    harness::check(str("G8: countersteer, ", name, ", each held frame is one smoothing step towards its target"), held <= LAW_TOLERANCE);
+    harness::check(str("G8: countersteer, ", name, ", each frame after the release is one step towards centre"), freed <= LAW_TOLERANCE);
+    wheels_follow_a_steady_command(name, trace, frames, lock);
 }
 
 // The centreline wheel's angle against the angle the command gives, at the end of each frame whose command has stayed
@@ -256,6 +285,7 @@ fn wheels_follow_a_steady_command(name: const u8[:], trace: scenario::Sample[:],
         checked++;
     }
     harness::measure(str("G8: countersteer, ", name, ", frames with a steady command"), checked);
+    harness::check(str("G8: countersteer, ", name, ", at least one span was steady, so the wheel angle was compared"), checked >= 1);
     harness::within(str("G8: countersteer, ", name, ", largest centreline wheel angle error over steady spans, degrees"),
                     motion::degrees(worst), 0.0, ANGLE_TOLERANCE_DEGREES);
 }
@@ -283,6 +313,13 @@ fn raw_error(frames: scenario::Frame[:], from: f32, to: f32, aid: tuning::Steeri
     return worst;
 }
 
+// The speed held over a whole run: asserted where the run is the aid's windowed one, recorded for pipeline (a)'s raw
+// stick, which the owner has yet to rule on.
+fn held_through(name: const u8[:], error: f32, asserted: bool) {
+    harness::measure(str("G8: ", name, ", held speed error"), error);
+    if asserted { harness::check(str("G8: ", name, ", the speed is held"), error <= motion::HELD_SPEED_TOLERANCE); }
+}
+
 fn stick_cases(r: rig::Rig) {
     let lock = r.steering.centre_lock;
     let seconds = 1.0 / FRAME_HZ as f32;
@@ -294,6 +331,7 @@ fn stick_cases(r: rig::Rig) {
         var f: scenario::Frame[>..] = [];
         let trace = pressed(r, stick, aid, f);
         let alone = read_held(trace[..], 72.0 / 3.6);
+        held_through(str("the stick alone, ", name), alone.speed_error, aid == tuning::SteeringAid.Both);
         harness::measure(str("G8: the stick alone at full right, ", name, ", front slip, degrees"), alone.slip);
         harness::check(str("G8: the stick alone, ", name, ", every sample finite"), alone.finite);
         if aid == tuning::SteeringAid.Keys {
@@ -310,6 +348,8 @@ fn stick_cases(r: rig::Rig) {
         }
         var g: scenario::Frame[>..] = [];
         let opposed = pressed(r, against, aid, g);
+        held_through(str("the right key against the full left stick, ", name), motion::speed_error(opposed[..], 72.0 / 3.6, 0.0, RELEASE + AFTER),
+                     aid == tuning::SteeringAid.Both);
         harness::check(str("G8: the right key against the full left stick, ", name, ", every sample finite"), motion::all_finite(opposed[..]));
         let held = law_error(g[..], aid, input, lock, 0.0, RELEASE + AFTER, seconds);
         harness::measure(str("G8: the right key against the full left stick, ", name, ", largest departure of the held steer from the law"), held);
@@ -342,10 +382,11 @@ fn frame_rates(r: rig::Rig) {
                 var g: scenario::Frame[>..] = [];
                 let aided = read_held(held_key(r, "asphalt_dry", speed, left, aid, hz, g)[..], speed);
                 let name = str("dry at 72 km/h, ", way, ", ", name_of(aid), ", ", hz, " Hz frames");
+                harness::measure(str("G8: today's key's held speed error, ", name), unaided.speed_error);
                 if hz == FRAME_RATES[0] { reference = aided.steady; }
                 harness::measure(str("G8: steady |a_lat|, ", name, ", m/s^2"), aided.steady);
                 harness::measure(str("G8: front slip, ", name, ", degrees"), aided.slip);
-                harness::measure(str("G8: settling, ", name, ", s"), aided.settle);
+                measure_settling(str("G8: settling, ", name), aided.settle);
                 harness::measure(str("G8: steady |a_lat| against the 240 Hz frames', ", name, ", share off"), abs(aided.steady - reference) / reference);
                 meets_the_uniform_bounds(name, aided, unaided);
                 harness::check(str("G8: steady |a_lat| within ", FRAME_RATE_SHARE, " of the 240 Hz frames', ", name),

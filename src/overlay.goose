@@ -71,7 +71,7 @@ fn draw(o: Overlay, s: sim::Sim&, cmd: command::Command, paused: bool, files: co
         line(c, str("steering ", readout::fixed(t.vehicle.steering.hertz, 1), " Hz, ", readout::fixed(t.vehicle.steering.max_torque, 0), " N m"));
         line(c, str("key steer ", readout::fixed(t.input.steer_seconds, 2), " s to lock, ", readout::fixed(t.input.centre_seconds, 2), " s back"));
         line(c, readout::aid_line(t.input));
-        if readout::shows_half_lock(t.input) { line(c, readout::half_lock_line(t.input)); }
+        if readout::shows_half_lock(t.input) { line(c, readout::half_lock_line(t.input)); } else { line(c, readout::aid_window_line(t.input)); }
         line(c, str("deadzones: stick ", readout::fixed(t.input.stick_deadzone, 2), ", trigger ", readout::fixed(t.input.trigger_deadzone, 2)));
         line(c, "F1 overlay  F5 reload  R reset  C camera");
         // A refusal names the file and the key, so it may run to several lines.

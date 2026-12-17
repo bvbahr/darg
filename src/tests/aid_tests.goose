@@ -9,9 +9,16 @@
 namespace aid_tests;
 
 import bindings;
+import car;
 import command;
+import course;
+import host;
 import math;
+import rig;
+import sim;
+import tests.fixtures;
 import tests.harness;
+import tests.scenario;
 import tuning;
 
 let FRAME:          f32 = 1.0 / 60.0;
@@ -27,10 +34,14 @@ fn run() {
     the_window_is_cut_at_the_lock();
     the_aid_needs_speed_ground_and_a_request();
     the_air_holds_the_window();
+    the_ground_is_remembered_through_the_air();
+    a_reset_without_a_step_forgets_the_ground();
     release_and_neutral();
+    the_steer_reaches_a_fixed_target_in_time();
     the_stick_alone();
     the_key_against_the_stick();
     a_reload_changes_the_setting_at_once();
+    a_reload_changes_the_window_and_the_speed();
     a_reset_forgets_the_ground();
     the_window_is_the_tuning_s();
 }
@@ -51,9 +62,10 @@ fn radians(degrees: f32) -> f32 {
     return degrees * PI / 180.0;
 }
 
-// The car at `speed` m/s with its front axle's course `course` degrees to the left, on the ground or in the air.
+// The car at `speed` m/s with its front axle's course `course` degrees to the left, as of the last time a front wheel
+// was grounded; `grounded` says whether one has been since the last reset.
 fn car(speed: f32, course: f32, grounded: bool) -> command::Feedback {
-    return command::Feedback { speed: speed, front_course: radians(course), front_grounded: grounded, lock: radians(LOCK_DEGREES) };
+    return command::Feedback { speed: speed, ground_course: radians(course), ground_seen: grounded, lock: radians(LOCK_DEGREES) };
 }
 
 fn held(right: bool, left: bool, stick: f32) -> bindings::Readings {
@@ -153,24 +165,106 @@ fn the_aid_needs_speed_ground_and_a_request() {
     }
 }
 
-// In the air the window stays on the course last seen on the ground, whatever the car then says; the first grounded
-// step's course takes it again.
+// The car's feedback carries the course last seen on the ground, so in the air the window stays on it, and below the
+// aid speed the aid is off in the air as on the ground.
 fn the_air_holds_the_window() {
     for aid in [tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
         let name: u8[>..] = if aid == tuning::SteeringAid.Keys { "(a)" } else { "(b)" };
         var s = bindings::centred();
-        let down = steer_after(held(true, false, 0.0), aid, s, car(CRUISE, 8.0, true), SETTLE);
-        close(str("aid ", name, ": on the ground the window is on the course"), down, command_for(nearest_to_the_right(8.0)));
-        let up = steer_after(held(true, false, 0.0), aid, s, car(CRUISE, -9.0, false), SETTLE);
-        close(str("aid ", name, ": in the air it stays on the last grounded course, not the one the air says"),
-                      up, command_for(nearest_to_the_right(8.0)));
-        let landed = steer_after(held(true, false, 0.0), aid, s, car(CRUISE, -9.0, true), SETTLE);
-        close(str("aid ", name, ": landed, the first grounded course takes it again"), landed, command_for(nearest_to_the_right(-9.0)));
+        close(str("aid ", name, ": the window stays on the course last seen on the ground"),
+                      steer_after(held(true, false, 0.0), aid, s, car(CRUISE, 8.0, true), SETTLE), command_for(nearest_to_the_right(8.0)));
         var slow = bindings::centred();
-        steer_after(held(true, false, 0.0), aid, slow, car(CRUISE, 8.0, true), 1);
         close(str("aid ", name, ": under the aid speed the aid is off in the air too"),
-                      steer_after(held(true, false, 0.0), aid, slow, car(1.0, 8.0, false), SETTLE),
+                      steer_after(held(true, false, 0.0), aid, slow, car(1.0, 8.0, true), SETTLE),
                       1.0 / (1.0 + 1.0 / input(aid).half_lock_speed));
+    }
+}
+
+// The car holds the course of the last step a front wheel was grounded across the steps it spends in the air, which
+// is what the window rests on there, and `place` clears it. A car lifted off the ground keeps its course; one placed
+// anew in the air has none.
+fn the_ground_is_remembered_through_the_air() {
+    let r = fixtures::the_4x4();
+    var s = scenario::rolling(r, scenario::the_games(), CRUISE);
+    defer scenario::destroy(s);
+    harness::check("air: a car not yet stepped has seen no ground", !car::feedback(s.car).ground_seen);
+    for _ in 30 { scenario::step(s, car::Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.3 }); }
+    let down = car::feedback(s.car);
+    harness::check("air: after steps on the ground it has seen ground", down.ground_seen);
+    harness::check("air: and its course is the front axle's, turned left by a left steer", abs(down.ground_course) > 0.0001);
+    scenario::lift(s, 5.0);
+    for _ in 20 { scenario::step(s, car::Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: -0.5 }); }
+    harness::check("air: still in the air after the steps", car::feedback(s.car).ground_seen && scenario::sample(s).at.p.y > 2.0);
+    let before = car::feedback(s.car).ground_course;
+    for _ in 20 { scenario::step(s, car::Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.5 }); }
+    close("air: the course stays what the last grounded step left, across any number of steps in the air",
+          car::feedback(s.car).ground_course, before);
+    car::place(s.car, float3 { 0.0, 5.0, 0.0 }, physics::quat_identity);
+    harness::check("air: a placed car has no ground and no course", !car::feedback(s.car).ground_seen && car::feedback(s.car).ground_course == 0.0);
+}
+
+// A reset pressed in a frame that runs no step waits in the host for the next step, and until then the sim still
+// holds the car from before it: the aid is given no ground and no course for it, for that frame and the ones that
+// follow until a step takes the reset.
+fn a_reset_without_a_step_forgets_the_ground() {
+    let t = fixtures::read_tuning();
+    var c = course::Course { .. };
+    let err = fixtures::read_course(c);
+    harness::check(str("reset: the fixture course loads: ", err), err.len == 0);
+    var world = sim::create(t, c, fixtures::the_4x4(), fixtures::chassis_boxes(), course::start_named(c, t.vehicle.start));
+    defer sim::destroy(world);
+    var h = host::held();
+    host::run(world, h, command::IDLE, 5);
+    harness::check("reset: the sim has seen the ground", sim::feedback(world).ground_seen);
+    harness::check("reset: and the host gives it as it is, nothing waiting", host::feedback(world, h).ground_seen);
+    host::run(world, h, command::Command { reset: true, .. }, 0);
+    harness::check("reset: a reset waiting for a step: the sim still has the old ground", sim::feedback(world).ground_seen);
+    let waiting = host::feedback(world, h);
+    harness::check("reset: but the host gives the aid none of it", !waiting.ground_seen && waiting.ground_course == 0.0);
+    host::run(world, h, command::IDLE, 0);
+    harness::check("reset: and still none a frame later, before any step", !host::feedback(world, h).ground_seen);
+    host::run(world, h, command::IDLE, 1);
+    harness::check("reset: once a step has taken the reset the car's own feedback is back", host::feedback(world, h).ground_seen);
+}
+
+// The deadline DESIGN gives for the held steer to reach a target that stays where it is, from `old`: the distance at
+// the rate it goes at when the target is on the same side, and across centre the way in at the centring rate and the
+// way out at the turning rate.
+fn deadline(old: f32, target: f32, i: tuning::Input) -> f32 {
+    let centre = 1.0 / i.centre_seconds;
+    let turn = 1.0 / i.steer_seconds;
+    guard old * target >= 0.0 else { return abs(old) / centre + abs(target) / turn; }
+    return abs(target - old) / (if abs(target) < abs(old) { centre } else { turn });
+}
+
+// With the car's course and speed held fixed, and so the law's target, the held steer reaches it within the deadline
+// plus one frame and stays: from either side of the target and across centre, under each pipeline.
+fn the_steer_reaches_a_fixed_target_in_time() {
+    let olds:    f32[5]  = [0.0, -0.8, 0.5, 0.5, -0.2];
+    let courses: f32[5]  = [0.0, 12.0, 12.0, 0.0, -40.0];
+    let rights:  bool[5] = [true, true, true, false, true];
+    for aid in [tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
+        let name: u8[>..] = if aid == tuning::SteeringAid.Keys { "(a)" } else { "(b)" };
+        let i = input(aid);
+        for k in olds.len {
+            let target = if rights[k] { command_for(nearest_to_the_right(courses[k])) } else { command_for(nearest_to_the_left(courses[k])) };
+            let label = str("aid ", name, ": from ", olds[k], " to ", target, " at a course of ", courses[k], " degrees");
+            var s = bindings::centred();
+            s.value = olds[k];
+            let readings = held(rights[k], !rights[k], 0.0);
+            let limit = deadline(olds[k], target, i) + FRAME;
+            var reached = -1.0;
+            var strayed = false;
+            for f in 120 {
+                bindings::to_command(readings, i, s, car(CRUISE, courses[k], true), FRAME);
+                let there = abs(s.value - target) <= TOLERANCE * 0.01;
+                if reached < 0.0 && there { reached = (f + 1) * FRAME; }
+                if reached >= 0.0 && !there { strayed = true; }
+            }
+            harness::check(str(label, ": it is reached"), reached >= 0.0);
+            harness::check(str(label, ": within the deadline of ", limit, " s, at ", reached), reached >= 0.0 && reached <= limit + 1.0e-4);
+            harness::check(str(label, ": and it stays there"), !strayed);
+        }
     }
 }
 
@@ -246,36 +340,60 @@ fn the_key_against_the_stick() {
                   1.0 / (1.0 + CRUISE / 20.0) - 1.0);
 }
 
-// A reload swaps the tuning under a running drive: the next frame takes the new setting, with what the steering has
-// already seen of the ground; a restarted drive starts centred and unseen.
+// A reload swaps the tuning under a running drive: the next frame takes the new setting, the car's feedback carrying
+// the ground it has seen; a restarted drive starts centred.
 fn a_reload_changes_the_setting_at_once() {
     var s = bindings::centred();
     let unaided = steer_after(held(true, false, 0.0), tuning::SteeringAid.Off, s, car(CRUISE, 10.0, true), SETTLE);
     close("reload: with the aid off a held key is the half-lock key", unaided, 0.5);
     let aided = steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, s, car(CRUISE, 10.0, true), SETTLE);
-    close("reload: switched to the keys' aid, the next frames are the window's, on the course seen while it was off",
+    close("reload: switched to the keys' aid, the next frames are the window's, on the course the car holds",
                   aided, command_for(nearest_to_the_right(10.0)));
     close("reload: and back, the half-lock key again", steer_after(held(true, false, 0.0), tuning::SteeringAid.Off, s, car(CRUISE, 10.0, true), SETTLE), 0.5);
-    let fresh = bindings::centred();
-    harness::check("reload: a restarted drive starts centred, with no ground seen", fresh.value == 0.0 && fresh.course == 0.0 && !fresh.seen);
+    harness::check("reload: a restarted drive starts centred", bindings::centred().value == 0.0);
 }
 
-// A reset forgets the ground and the course: the frame it is pressed in has no aid, whatever the car's feedback from
-// before it said, and a front wheel down afterwards brings it back.
-fn a_reset_forgets_the_ground() {
+// The window and the aid speed are read from the tuning each frame, so a reload that changes either takes at once:
+// a narrower window settles at its own edge, a faster aid speed than the car's turns the aid off, and both back.
+fn a_reload_changes_the_window_and_the_speed() {
     var s = bindings::centred();
-    steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, s, car(CRUISE, 10.0, true), 1);
-    harness::check("reset: a grounded frame has seen ground and the course", s.seen && abs(s.course - radians(10.0)) < TOLERANCE);
+    let wide = input(tuning::SteeringAid.Keys);
+    var narrow = wide;
+    narrow.aid_window = 1.0;
+    var fast = wide;
+    fast.aid_speed = CRUISE + 5.0;
+    let readings = held(true, false, 0.0);
+    for _ in SETTLE { bindings::to_command(readings, wide, s, car(CRUISE, 0.0, true), FRAME); }
+    close("reload: the window as it was", s.value, command_for(-WINDOW_DEGREES));
+    for _ in SETTLE { bindings::to_command(readings, narrow, s, car(CRUISE, 0.0, true), FRAME); }
+    close("reload: reloaded to 1 degree, the key settles at the new edge", s.value, command_for(-1.0));
+    for _ in SETTLE { bindings::to_command(readings, wide, s, car(CRUISE, 0.0, true), FRAME); }
+    close("reload: and back to 3 degrees", s.value, command_for(-WINDOW_DEGREES));
+    for _ in SETTLE { bindings::to_command(readings, fast, s, car(CRUISE, 0.0, true), FRAME); }
+    close("reload: an aid speed above the car's turns the aid off, the key is the half-lock key", s.value, 1.0 / (1.0 + CRUISE / wide.half_lock_speed));
+    for _ in SETTLE { bindings::to_command(readings, wide, s, car(CRUISE, 0.0, true), FRAME); }
+    close("reload: and back, the aid is live again", s.value, command_for(-WINDOW_DEGREES));
+}
+
+// A reset gives the aid no ground: the frame it is pressed in has none whatever the feedback says, so the key is the
+// one without the aid there, and the next frames, with the car's own feedback, bring it back.
+fn a_reset_forgets_the_ground() {
     let pressed = bindings::Readings { right: true, reset: true, .. };
+    var s = bindings::centred();
+    steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, s, car(CRUISE, 10.0, true), SETTLE);
+    let windowed = s.value;
     let cmd = bindings::to_command(pressed, input(tuning::SteeringAid.Keys), s, car(CRUISE, 10.0, true), FRAME);
-    harness::check("reset: the reset frame forgets both", !s.seen && s.course == 0.0 && cmd.reset);
-    var again = bindings::centred();
-    steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, again, car(CRUISE, 10.0, true), 1);
-    bindings::to_command(pressed, input(tuning::SteeringAid.Keys), again, car(CRUISE, 10.0, true), FRAME);
-    let in_the_air = steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, again, car(CRUISE, 10.0, false), SETTLE);
-    close("reset: in the air after it, no aid", in_the_air, 1.0 / (1.0 + CRUISE / 20.0));
-    let down = steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, again, car(CRUISE, 10.0, true), SETTLE);
-    close("reset: and the ground seen again brings it back", down, command_for(nearest_to_the_right(10.0)));
+    harness::check("reset: the reset frame carries the reset on", cmd.reset);
+    var a = bindings::centred();
+    steer_after(held(true, false, 0.0), tuning::SteeringAid.Keys, a, car(CRUISE, 10.0, true), SETTLE);
+    var b = bindings::centred();
+    b.value = a.value;
+    var c = bindings::centred();
+    c.value = a.value;
+    let with_ground = bindings::to_command(held(true, false, 0.0), input(tuning::SteeringAid.Keys), b, car(CRUISE, 10.0, true), FRAME).steer;
+    let without = bindings::to_command(pressed, input(tuning::SteeringAid.Keys), c, car(CRUISE, 10.0, true), FRAME).steer;
+    close("reset: the window's steer is held on a frame with ground", with_ground, windowed);
+    harness::check("reset: but the reset frame goes towards the key's own share of the lock, not the window's", without > windowed);
 }
 
 // The window is the tuning's own `aid_window`, in degrees: 1, 3 and 6 degrees each settle at their own edge.

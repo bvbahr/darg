@@ -48,12 +48,17 @@ fn steer_line(cmd: command::Command) -> u8[] {
     return str("steer ", fixed(cmd.steer, 2), " (right positive)");
 }
 
-// Which steering aid is on, and what it works to.
+// Which steering aid is on. What it works to is a line of its own (`aid_window_line`): the two together would run past
+// the panel's width at the panel's font.
 fn aid_line(input: tuning::Input) -> u8[] {
     let setting: u8[>..] = if input.steering_aid == tuning::SteeringAid.Off { "off" }
                            else if input.steering_aid == tuning::SteeringAid.Keys { "keys" } else { "keys and stick" };
-    guard input.steering_aid != tuning::SteeringAid.Off else { return str("steering aid ", setting); }
-    return str("steering aid ", setting, ": ", fixed(input.aid_window, 1), " deg window, over ", fixed(input.aid_speed, 1), " m/s");
+    return str("steering aid ", setting);
+}
+
+// The window the aid steers within and the speed it needs, which only an aid that is on has.
+fn aid_window_line(input: tuning::Input) -> u8[] {
+    return str("aid window ", fixed(input.aid_window, 1), " deg, over ", fixed(input.aid_speed, 1), " m/s");
 }
 
 // Whether the speed at which a held key reaches half the lock is worth showing: only while the aid is off, as with the

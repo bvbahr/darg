@@ -231,6 +231,7 @@ fn step(s: Scenario&, controls: car::Controls) {
     car::apply(s.car, controls, s.config.step);
     physics::step(s.world, s.config.step, s.config.sub_steps);
     car::finish(s.car, s.config.step);
+    car::land(s.car, sub_step(s));
     s.tick++;
 }
 
@@ -412,16 +413,13 @@ struct Drive {
 }
 
 // What one frame of the bindings read and gave, with the steering they moved: the time it began, the feedback it
-// was given, its readings, the held steer before it and after it, the front axle's course the aid remembered and
-// whether it had seen ground, and the command.
+// was given, its readings, the held steer before it and after it, and the command.
 struct Frame {
     time:     f32,
     feedback: command::Feedback,
     readings: bindings::Readings,
     before:   f32,
     after:    f32,
-    course:   f32,
-    seen:     bool,
     command:  command::Command,
 }
 
@@ -451,11 +449,11 @@ fn run_driven(s: Scenario&, t: tuning::Tuning, drive: const Drive&, frames: Fram
     for k in round(drive.seconds * drive.frame_hz) as i64 {
         let at = k / drive.frame_hz as f32;
         let readings = readings_at(drive.presses, at);
-        let feedback = car::feedback(s.car, sub_step(s));
+        let feedback = car::feedback(s.car);
         let before = steering.value;
         var cmd = bindings::to_command(readings, t.input, steering, feedback, 1.0 / drive.frame_hz);
         frames.push(Frame { time: at, feedback: feedback, readings: readings, before: before, after: steering.value,
-                            course: steering.course, seen: steering.seen, command: cmd });
+                            command: cmd });
         for _ in stepper::advance_paced(pace) {
             if drive.drop_at >= 0.0 && !dropped && time(s) >= drive.drop_at - 1.0e-4 {
                 for shape in physics::shapes(s.ground) { physics::set_friction(shape, drive.drop_friction); }

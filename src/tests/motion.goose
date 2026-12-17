@@ -390,22 +390,24 @@ fn centreline_angle(s: scenario::Sample) -> f32 {
     return atan(2.0 * a * b / (a + b));
 }
 
-// The seconds from `from` until the car's |yaw rate| first stays under `rate` for `hold` seconds, or SETTLED_NEVER if
-// the trace ends first. The count is of samples and so of whole steps.
-let SETTLED_NEVER: f32 = 99.0;
+// How long a car took to settle: `settled` is false for a trace that ended first, when `seconds` is not a time but the
+// longest the trace could show, and a run so cut off is censored, never an ordinary time.
+struct Settling { settled: bool, seconds: f32 }
 
-fn settling_time(trace: scenario::Sample[:], from: f32, rate: f32, hold: f32) -> f32 {
+// The seconds from `from` until the car's |yaw rate| first stays under `rate` for `hold` seconds. The count is of
+// samples and so of whole steps.
+fn settling(trace: scenario::Sample[:], from: f32, rate: f32, hold: f32) -> Settling {
     var since: f32 = -1.0;
     for s in trace {
         guard s.time >= from - 1.0e-4 else { continue; }
         if abs(yaw_rate(s)) < rate {
             if since < 0.0 { since = s.time; }
-            if s.time - since >= hold - 1.0e-4 { return since - from; }
+            if s.time - since >= hold - 1.0e-4 { return Settling { settled: true, seconds: since - from }; }
         } else {
             since = -1.0;
         }
     }
-    return SETTLED_NEVER;
+    return Settling { settled: false, seconds: trace[trace.len - 1].time - from };
 }
 
 // The mean of `series` over each sample and the `window` seconds before it, `step` seconds apart: the moving

@@ -16,7 +16,15 @@ let IDLE = Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, rese
 
 // What the simulation tells the input side after each step, the one way back across the boundary: the input side
 // reads it to shape the next command and the simulation never reads the input side's own state. `speed` is the
-// forward speed in m/s, negative reversing; `front_course` the angle of the front axle's velocity from the chassis's
-// forward in its ground plane, in radians, left positive; `front_grounded` whether any front wheel is grounded; and
-// `lock` the angle of a wheel on the car's centreline at full lock, in radians.
-struct Feedback { speed: f32, front_course: f32, front_grounded: bool, lock: f32 }
+// forward speed in m/s, negative reversing; `ground_course` the angle of the front axle's velocity from the
+// chassis's forward in its ground plane, in radians, left positive, as of the last step a front wheel was grounded;
+// `ground_seen` whether one has been since the last reset; and `lock` the angle of a wheel on the car's centreline at
+// full lock, in radians. The sim holds the course across its steps, so a frame that runs none or several loses
+// nothing of it.
+struct Feedback { speed: f32, ground_course: f32, ground_seen: bool, lock: f32 }
+
+// What the input side is to take of `f` while a reset it has pressed is yet to be stepped: the ground and the course
+// from before the reset are gone.
+fn forgotten(f: Feedback) -> Feedback {
+    return Feedback { speed: f.speed, ground_course: 0.0, ground_seen: false, lock: f.lock };
+}

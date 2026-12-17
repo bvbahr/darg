@@ -159,7 +159,7 @@ fn scrubs_the_front_on_a_held_key(r: rig::Rig) {
     var reversing = false;
     var last = scenario::sample(s);
     for _ in (CORNER_SECONDS / s.config.step) as i64 {
-        var cmd = bindings::to_command(bindings::Readings { right: true, .. }, t.input, held, car::feedback(s.car, scenario::sub_step(s)), s.config.step);
+        var cmd = bindings::to_command(bindings::Readings { right: true, .. }, t.input, held, car::feedback(s.car), s.config.step);
         cmd.throttle = clamp(scenario::SPEED_GAIN * (CORNER_SPEED - motion::speed(last)), 0.0, 1.0);
         let driven = sim::controls(cmd, scenario::planar_speed(s), reversing, t.vehicle.reverse_below);
         reversing = driven.reversing;

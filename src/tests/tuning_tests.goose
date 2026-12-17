@@ -184,6 +184,19 @@ fn overrides_the_steering_aid(valid: u8[:], base: tuning::Tuning) {
     harness::check(str("tuning override: the aid speed alone loads, at 0: ", slow_err), slow_err.len == 0);
     harness::check("tuning override: the aid speed alone changes, the setting and the window stay",
                    slow.input.aid_speed == 0.0 && slow.input.steering_aid == base.input.steering_aid && slow.input.aid_window == base.input.aid_window);
+    // A reload reads the files afresh: an override taken for one reload is gone the next, back to the file's own value,
+    // and a later override changes its own key and not the earlier one's.
+    let first, first_err = tuning::load_overridden(valid, "{\"input\": {\"aid_window\": 7.0, \"aid_speed\": 9.0, \"steering_aid\": \"both\"}}");
+    let second, second_err = tuning::load_overridden(valid, "{\"input\": {\"aid_window\": 4.0}}");
+    let again, again_err = tuning::load_overridden(valid, "{}");
+    harness::check(str("tuning reload: the three loads succeed: ", first_err, second_err, again_err), first_err.len == 0 && second_err.len == 0 && again_err.len == 0);
+    harness::check("tuning reload: the first override took all three keys",
+                   first.input.aid_window == 7.0 && first.input.aid_speed == 9.0 && first.input.steering_aid == tuning::SteeringAid.Both);
+    harness::check("tuning reload: the second changes the window and not the keys the first set",
+                   second.input.aid_window == 4.0 && second.input.aid_speed == base.input.aid_speed && second.input.steering_aid == base.input.steering_aid);
+    harness::check("tuning reload: with no override the file's window, speed and setting are back",
+                   again.input.aid_window == base.input.aid_window && again.input.aid_speed == base.input.aid_speed
+                   && again.input.steering_aid == base.input.steering_aid);
     refuses_override(valid, "a steering aid that is not known", "{\"input\": {\"steering_aid\": \"sticks\"}}", "input.steering_aid must be \"off\", \"keys\" or \"both\", got \"sticks\"");
     refuses_override(valid, "an aid window of nothing", "{\"input\": {\"aid_window\": 0}}", "input.aid_window must be between 0.0 and 90.0");
     refuses_override(valid, "an aid window past a quarter turn", "{\"input\": {\"aid_window\": 91}}", "input.aid_window must be between 0.0 and 90.0");

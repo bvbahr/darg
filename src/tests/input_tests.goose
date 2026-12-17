@@ -269,7 +269,7 @@ let FRAME: f32 = 1.0 / 60.0;
 
 // What the car says of itself going straight at `speed` on the ground, its wheels' lock half a radian.
 fn at_speed(speed: f32) -> command::Feedback {
-    return command::Feedback { speed: speed, front_course: 0.0, front_grounded: true, lock: 0.5 };
+    return command::Feedback { speed: speed, ground_course: 0.0, ground_seen: true, lock: 0.5 };
 }
 
 // One frame of `r` from a centred keyboard steer, standing still.
