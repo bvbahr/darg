@@ -239,53 +239,87 @@ pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> 
     return paving_estimate(course, mut allocator).bytes
 }
 
-// What paving_bytes found, and what it took to: `looked` is the nodes and slabs the index looked at to find what is
-// beside each slab, which grows with the course's slabs and with how many are beside each, where a scan of every slab
-// for each is the square of their number whatever lies beside.
+// What paving_bytes found, and what it took to: `looked` is the nodes and slabs the indexes looked at to find what is
+// beside each slab, and `worst` what it looked at for the one slab that took most. They grow with the course's slabs
+// and with how many are beside each, where a scan of every slab for each is the square of their number whatever lies
+// beside.
 pub struct Estimate {
     pub bytes:  int,
     pub looked: int,
+    pub worst:  int,
 }
 
 pub fn paving_estimate(course: *course::Course, allocator: *mut mem::Allocator) -> Estimate {
-    let count                        = course.elements.len()
-    let regions_most                 = count / 2
-    let tables                       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
-    let regions = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
-    let slabs                        = pavable_plans(course, mut allocator)
-    let boxes: Array[box_index::Box] = slabs.iter().map_into_array(mut allocator, { plan =>
-        box_index::Box(min = plan.min, max = plan.max)
-    })
-    let index = box_index::Index.of(boxes, mut allocator)
-    let mut estimate = Estimate(bytes = tables + regions, looked = 0)
-    for i in 0..slabs.len() {
-        let beside  = Beside.of(&index, slabs, i, &mut estimate.looked)
-        let outline = SIDES + beside.corners
-        let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
-        set estimate.bytes += (3 * #sizeof(Plan)) + (5 * #sizeof(int)) + (2 * #sizeof(f32))
-        set estimate.bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
-        set estimate.bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
-        set estimate.bytes += 2 * outline * #sizeof(End)
+    let count        = course.elements.len()
+    let regions_most = count / 2
+    let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
+    let regions      = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
+    let slabs        = Slabs.of(course, mut allocator)
+    let mut estimate = Estimate(bytes = tables + regions, looked = 0, worst = 0)
+    for marked in [false, true] {
+        for i in 0..slabs.group(marked).plans.len() {
+            let before         = estimate.looked
+            let beside         = Beside.of(&slabs, marked, i, &mut estimate.looked)
+            let outline        = SIDES + beside.corners
+            let wall           = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
+            set estimate.worst = max(estimate.worst, estimate.looked - before)
+            set estimate.bytes += (3 * #sizeof(Plan)) + (5 * #sizeof(int)) + (2 * #sizeof(f32))
+            set estimate.bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
+            set estimate.bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
+            set estimate.bytes += 2 * outline * #sizeof(End)
+        }
     }
     return estimate
 }
 
-// The plans of the slabs of `course` that could be paved, in its order.
-fn pavable_plans(course: *course::Course, allocator: *mut mem::Allocator) -> Array[Plan] {
-    let mut slabs = Array[Plan].with_cap(mut allocator, course.elements.len())
-    for element in course.elements {
-        let plan = Plan.of(element) orelse continue
-        if pavable(plan) {
-            mut slabs.push(mut allocator, plan)
-        }
-    }
-    return slabs
+// The slabs that could be paved, in two groups: those the course marks paved, which are laid at whatever height they
+// are at, and those that are not, which are laid with the slabs of their own height. Each group has an index of the
+// boxes of its slabs, on the ground and up by their tops, so that what is beside a slab is found by what touches its
+// box at its height, where a slab level with it is the one at the same height, and a slab a metre higher is not looked at.
+struct Slabs {
+    unmarked: Group,
+    marked:   Group,
 }
 
-// The bytes paving_estimate takes from its allocator for `course`, at most, whatever it holds: the slabs that could be
-// paved, their boxes and the index of them.
+struct Group {
+    plans: Array[Plan],   // in the course's order
+    index: box_index::Index,
+}
+
+fn Slabs.of(course: *course::Course, allocator: *mut mem::Allocator) -> Slabs {
+    return Slabs(unmarked = Group.of(course, marked = false, allocator = mut allocator), marked = Group.of(course, marked = true, allocator = mut allocator))
+}
+
+fn group(slabs: *Slabs, marked: bool) -> *Group {
+    return if marked then &slabs.marked else &slabs.unmarked
+}
+
+// The slabs of `course` that could be paved, that the course marks paved if `marked`, and the index of them.
+fn Group.of(course: *course::Course, marked: bool, allocator: *mut mem::Allocator) -> Group {
+    let mut count = 0
+    for element in course.elements {
+        let plan = Plan.of(element) orelse continue
+        if pavable(plan) and (plan.marked == marked) {
+            set count += 1
+        }
+    }
+    let mut plans = Array[Plan].with_cap(mut allocator, count)
+    for element in course.elements {
+        let plan = Plan.of(element) orelse continue
+        if pavable(plan) and (plan.marked == marked) {
+            mut plans.push(mut allocator, plan)
+        }
+    }
+    let boxes: Array[box_index::Box] = plans.iter().map_into_array(mut allocator, { plan =>
+        box_index::Box.on(plan.min, plan.max, plan.top, plan.top)
+    })
+    return Group(plans = plans, index = box_index::Index.of(boxes, mut allocator))
+}
+
+// The bytes paving_estimate takes from its allocator for `course` of `count` elements, at most, whatever it holds: the
+// slabs that could be paved, their boxes and the indexes of them, two groups of them between them.
 pub fn paving_scratch(count: int) -> int {
-    return (count * (#sizeof(Plan) + #sizeof(box_index::Box))) + box_index::bytes(count) + (2 * ALIGN_MOST)
+    return (count * (#sizeof(Plan) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (4 * ALIGN_MOST)
 }
 
 // What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it (a
@@ -293,35 +327,71 @@ pub fn paving_scratch(count: int) -> int {
 // on its sides, short of its own corners. A region holds no more of either, as its slabs meet at one height
 // (Triangles.of), and no more slabs than SLABS_MOST less its own: a region with more is refused before its triangles
 // are made, so what is beside a slab past that many takes no more than that many do, and is not looked for.
+//
+// What is not looked for is not counted, so a slab with that many beside it is given the most corners a slab of a
+// region has on its sides, whichever of the slabs it looked at were all it would have found: the slabs a region
+// holds beside a slab are not those that touch it, but those that meet it or meet the ones that do, and the ones
+// the look stopped at may be of the first kind (with no corner on the sides) while those it did not reach are of the
+// second (Meeting needs a seam of SEAM_WIDTH, a touch does not). A slab of a region of SLABS_MOST at most has at
+// most SLABS_MOST less its own beside it, and a corner of one is on at most one of its sides (along_side leaves out
+// those within LEVEL of an end of one), so four of each at most, CORNERS_MOST. A slab that no region of that many
+// holds takes no triangles at all, which is less.
 struct Beside {
     slabs:   int,
     corners: int,
 }
 
-// What is beside slab `slab` of `slabs`, which `index` was made of, counting what it looked at in `looked`.
-fn Beside.of(index: *box_index::Index, slabs: []Plan, slab: int, looked: *mut int) -> Beside {
-    let plan = slabs[slab]
+let CORNERS_MOST = 4 * (SLABS_MOST - 1)
+
+// How high a question of every height reaches, up and down, in metres: further than any course does.
+let EVERY_HEIGHT: f32 = 1000000.0
+
+// What is beside slab `slab` of group `marked` of `slabs`, counting what it looked at in `looked`.
+fn Beside.of(slabs: *Slabs, marked: bool, slab: int, looked: *mut int) -> Beside {
+    let plan = slabs.group(marked).plans[slab]
     let mut beside = Beside(slabs = 0, corners = 0)
-    for j in box_index::touching(index, box_index::Box(min = plan.min, max = plan.max), LEVEL, mut looked) {
-        let other = slabs[j]
-        let apart = abs(other.top - plan.top) > LEVEL and not (plan.marked or other.marked)
-        if (j == slab) or apart {
+    // a slab is at every height if it is marked paved, and the slabs marked paved are beside it whichever its height
+    let mut full = gather(&mut beside, &slabs.unmarked, plan, if marked {
+        -1
+    } else {
+        slab
+    }, every = plan.marked, looked = mut looked)
+    if not full {
+        set full = gather(&mut beside, &slabs.marked, plan, if marked {
+            slab
+        } else {
+            -1
+        }, every = true, looked = mut looked)
+    }
+    if full {
+        set beside.corners = CORNERS_MOST
+    }
+    return beside
+}
+
+// Adds to `beside` the slabs of `group` other than slab `itself` of it, which touch the box of `plan`, at its height or
+// at every height if `every`: and says whether it holds as many as a region may beside one slab, which is where it stops.
+fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bool, looked: *mut int) -> bool {
+    let low  = if every then -EVERY_HEIGHT else plan.top
+    let high = if every then EVERY_HEIGHT  else plan.top
+    for j in box_index::touching(&group.index, box_index::Box.on(plan.min, plan.max, low, high), LEVEL, mut looked) {
+        if j == itself {
             continue
         }
         set beside.slabs += 1
         for side_index in 0..SIDES {
             let side = Side.of(plan, side_index)
-            for corner in corners_of(other) {
+            for corner in corners_of(group.plans[j]) {
                 if along_side(side, corner) != none {
                     set beside.corners += 1
                 }
             }
         }
         if beside.slabs == (SLABS_MOST - 1) {
-            break
+            return true
         }
     }
-    return beside
+    return false
 }
 
 // The slab of `region` at (`x`, `z`), or the nearest to it outside them all.

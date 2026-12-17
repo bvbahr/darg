@@ -2,14 +2,19 @@
 // scan of all of them for each slab takes time quadratic in their number, so a course of tens of thousands of slabs
 // (the course format allows 64000 elements) stalled before it could be refused (B-A6H54NXFT2Z7OUNJ).
 //
-// The index is a tree of packed boxes. The boxes are sorted along a Z-order curve through the ground by their middles, so
-// that boxes in a run are near each other whatever the layout (a line, a column, a grid, a heap), and every LEAF boxes
+// The index is a tree of packed boxes. The boxes are sorted along a Z-order curve through the ground and up by their
+// middles, so that boxes in a run are near each other whatever the layout (a line, a column, a grid, a heap, a stack of
+// boxes at one place and different heights), and every LEAF boxes
 // in a row are one leaf; FAN leaves, then FAN of those, and so on, are one node above, until one node is left. A node's
 // box holds those under it, so a question skips the whole of a node whose box does not touch. It is built once, in
 // O(n log n), and its memory is a function of the count alone (bytes).
 //
 // The answers are exact: a box is given for each box that touches, the way a scan would. The work of a question is
-// counted in what it looked at, nodes and boxes, which the caller adds up (`looked`) to show its cost.
+// counted in what it looked at, nodes and boxes, which the caller adds up (`looked`) to show its cost. A question
+// looks at the FAN nodes under each node whose box touches it, and at the LEAF boxes of each leaf whose box touches it,
+// so its work is what the boxes of the nodes it touches make it. No layout-free count of those holds: a run of the
+// curve that crosses a large boundary has a box that is a long strip. The layouts that matter are held to a count
+// each, by the tests.
 
 // How many boxes a leaf holds, and how many nodes a node above holds.
 pub let LEAF = 8
@@ -26,9 +31,18 @@ let LEVELS_MOST = 64
 // The most bytes an allocator may start an array past the end of the one before.
 let ALIGN_MOST = 64
 
+// The axes of a box: across and along the ground, and up. A question that has no use for height puts every box at one.
+pub let AXES = 3
+
+// A box of the ground, from its least x and z to its greatest, and from its least height to its greatest.
 pub struct Box {
-    pub min: [2]f32,
-    pub max: [2]f32,
+    pub min: [3]f32,
+    pub max: [3]f32,
+}
+
+// The box of the ground from `min` to `max`, at one height.
+pub fn Box.on(min: [2]f32, max: [2]f32, low: f32, high: f32) -> Box {
+    return Box(min = [min[0], min[1], low], max = [max[0], max[1], high])
 }
 
 // A node, or a leaf: the box that holds what is under it, and what is under it: `count` boxes from `first` in the
@@ -46,9 +60,12 @@ pub struct Index {
     nodes:  Array[Node],   // each level's after the one below, the root last
 }
 
-// The bytes of an index of `count` boxes, at most: it asks no more of its allocator.
-pub fn bytes(count: int) -> int {
-    return (2 * count * #sizeof(int)) + (count * #sizeof(Box)) + (nodes_most(count) * #sizeof(Node)) + (4 * ALIGN_MOST)
+// The bytes of `indexes` indexes of `count` boxes between them, at most: they ask no more of their allocator. A leaf
+// is at most LEAF boxes, so the leaves of indexes of fewer boxes between them are those of all of them, and one more
+// for each index past the first.
+pub fn bytes(count: int, indexes: int) -> int {
+    let nodes = (2 * (leaves_of(count) + indexes - 1)) + (indexes * LEVELS_MOST)
+    return (2 * count * #sizeof(int)) + (count * #sizeof(Box)) + (nodes * #sizeof(Node)) + (indexes * 4 * ALIGN_MOST)
 }
 
 fn nodes_most(count: int) -> int {
@@ -96,11 +113,11 @@ fn sorted(boxes: []Box, allocator: *mut mem::Allocator) -> Array[int] {
 // of its place across each axis, one bit of each after another.
 fn curve_at(box: Box, whole: Box) -> int {
     let mut code = 0
-    for axis in 0..2 {
+    for axis in 0..AXES {
         let span  = max(whole.max[axis] - whole.min[axis], 0.000001)
         let place = int(((middle(box, axis) - whole.min[axis]) / span) * f32(CURVE_MOST))
         for bit in 0..CURVE_BITS {
-            set code = code | (((place >> bit) & 1) << ((2 * bit) + axis))
+            set code = code | (((place >> bit) & 1) << ((AXES * bit) + axis))
         }
     }
     return code
@@ -148,14 +165,18 @@ fn hull_of_nodes(nodes: []Node) -> Box {
 }
 
 fn joined(a: Box, b: Box) -> Box {
-    return Box(min = [min(a.min[0], b.min[0]), min(a.min[1], b.min[1])], max = [max(a.max[0], b.max[0]), max(a.max[1], b.max[1])])
+    return Box(
+        min = [min(a.min[0], b.min[0]), min(a.min[1], b.min[1]), min(a.min[2], b.min[2])],
+        max = [max(a.max[0], b.max[0]), max(a.max[1], b.max[1]), max(a.max[2], b.max[2])],
+    )
 }
 
-// Whether `a` and `b` overlap or meet, as far apart as `gap`.
+// Whether `a` and `b` overlap or meet, as far apart as `gap` on each axis.
 pub fn touch(a: Box, b: Box, gap: f32) -> bool {
     let x = min(a.max[0], b.max[0]) - max(a.min[0], b.min[0])
     let z = min(a.max[1], b.max[1]) - max(a.min[1], b.min[1])
-    return (x >= -gap) and (z >= -gap)
+    let y = min(a.max[2], b.max[2]) - max(a.min[2], b.min[2])
+    return (x >= -gap) and (z >= -gap) and (y >= -gap)
 }
 
 // Every box of the index that touches `query`, as far apart as `gap`, by its place in the list the index was made of,

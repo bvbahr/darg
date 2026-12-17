@@ -7,7 +7,8 @@ fn scattered(allocator: *mut mem::Allocator, count: int) -> Array[Box] {
         let z    = f32((at * 53) % 89)
         let wide = 0.5 + f32(at % 5)
         let deep = 0.5 + f32((at / 5) % 5)
-        mut boxes.push(mut allocator, Box(min = [x, z], max = [x + wide, z + deep]))
+        let low  = f32((at * 7) % 11) * 0.3
+        mut boxes.push(mut allocator, Box.on([x, z], [x + wide, z + deep], low, low + 0.2))
     }
     return boxes
 }
@@ -38,23 +39,36 @@ fn finds_as_a_scan_does(index: *Index, boxes: []Box, query: Box, gap: f32, alloc
                 assert(finds_as_a_scan_does(&index, boxes, query, gap, &mut allocator), "${count} boxes, gap ${gap}")
             }
             // a box far from all of them, and one that holds them all, are each a question too
-            assert(finds_as_a_scan_does(&index, boxes, Box(min = [500.0, 500.0], max = [501.0, 501.0]), gap, &mut allocator))
-            assert(finds_as_a_scan_does(&index, boxes, Box(min = [-1.0, -1.0], max = [200.0, 200.0]), gap, &mut allocator))
+            assert(finds_as_a_scan_does(&index, boxes, Box.on([500.0, 500.0], [501.0, 501.0], 0.0, 1.0), gap, &mut allocator))
+            assert(finds_as_a_scan_does(&index, boxes, Box.on([-1.0, -1.0], [200.0, 200.0], -10.0, 10.0), gap, &mut allocator))
+            // the ground a box is over is not enough: it must be at the height as well
+            assert(finds_as_a_scan_does(&index, boxes, Box.on([-1.0, -1.0], [200.0, 200.0], 1000.0, 1001.0), gap, &mut allocator))
         }
     }
 }
 
-// An index of `count` boxes is made in the bytes bytes(count) says, of an allocator that has no more.
+// An index of `count` boxes is made in the bytes bytes(count, 1) says, of an allocator that has no more, and two of them
+// that `count` boxes are split between in those of bytes(count, 2), however the boxes are split.
 #alloc fn test_an_index_is_made_in_the_bytes_asked_for() {
     let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     for count in [0, 1, 9, 1000, 64000] {
         let boxes = scattered(&mut scratch, count)
-        let mut arena     = #alloc mem::Arena.create(bytes(count), name = "index")
+        let mut arena     = #alloc mem::Arena.create(bytes(count, 1), name = "index")
         let mut allocator = mut arena.allocator()
         let index = Index.of(boxes, &mut allocator)
-        assert(arena.usage().peak <= bytes(count), "${count} boxes took ${arena.usage().peak} of ${bytes(count)}")
+        assert(arena.usage().peak <= bytes(count, 1), "${count} boxes took ${arena.usage().peak} of ${bytes(count, 1)}")
         assert(index.order.len() == count)
+        for first in [0, 1, count / 2, count - 1, count] {
+            if first < 0 or first > count {
+                continue
+            }
+            let mut pair           = #alloc mem::Arena.create(bytes(count, 2), name = "indexes")
+            let mut pair_allocator = mut pair.allocator()
+            let _ = Index.of(boxes.slice(0, first), &mut pair_allocator)
+            let _ = Index.of(boxes.slice(first, count), &mut pair_allocator)
+            assert(pair.usage().peak <= bytes(count, 2), "${first} and ${count - first} boxes took ${pair.usage().peak} of ${bytes(count, 2)}")
+        }
     }
 }
 
@@ -71,9 +85,9 @@ fn finds_as_a_scan_does(index: *Index, boxes: []Box, query: Box, gap: f32, alloc
         for at in 0..count {
             let start = 3.0 * f32(at)
             mut boxes.push(&mut allocator, if along == 0 {
-                Box(min = [start, 0.0], max = [start + 1.0, 1.0])
+                Box.on([start, 0.0], [start + 1.0, 1.0], 0.0, 0.0)
             } else {
-                Box(min = [0.0, start], max = [1.0, start + 1.0])
+                Box.on([0.0, start], [1.0, start + 1.0], 0.0, 0.0)
             })
         }
         let index = Index.of(boxes, &mut allocator)
