@@ -58,7 +58,8 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 	out.push(string::tformat("start   \"%s\"", sim.tuning.vehicle.start.str()));
 	wrap("content  ", "         ", facts.content, columns, &out);
 	wrap("override ", "         ", facts.tuning_override.len == 0 ? "none" : facts.tuning_override, columns, &out);
-	out.push(string::tformat("step %d Hz x %d sub-steps, tyre %d sides", sim.tuning.step_hz, sim.tuning.sub_steps, sim.tuning.vehicle.tyre_sides));
+	int sides = sim.tuning.vehicle.tyre_sides;
+	out.push(string::tformat("step %d Hz x %d sub-steps, tyre %s", sim.tuning.step_hz, sim.tuning.sub_steps, sides == 0 ? "sphere" : string::tformat("%d sides", sides)));
 	out.push(string::tformat("steering %.0f Hz, damping %.2f, %.0f N m", sim.tuning.vehicle.steering.hertz, sim.tuning.vehicle.steering.damping_ratio, sim.tuning.vehicle.steering.max_torque));
 	out.push(string::tformat("deadzones stick %.2f, trigger %.2f", sim.tuning.input.stick_deadzone, sim.tuning.input.trigger_deadzone));
 	wrap("", "  ", facts.reload.len == 0 ? NO_RELOAD : facts.reload, columns, &out);

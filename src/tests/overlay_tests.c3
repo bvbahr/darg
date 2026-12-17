@@ -181,7 +181,9 @@ fn void a_refused_reload_is_worded_in_lines_that_fit_and_lose_nothing() @test
 		sim_scene::Scene scene;
 		scene.open(fixtures::fixture_course_texts());
 		defer scene.close();
-		String said = overlay::refused("tuning override: vehicle.steering.hertz must be positive, got -3; nothing was changed in the running drive");
+		String message = "tuning override: vehicle.steering.hertz must be positive, got -3; nothing was changed in the running drive";
+		String said = overlay::refused(message);
+		assert(said == string::tformat("reload refused: %s", message), "the refusal is worded '%s'", said);
 		String[] lines = overlay::lines(&scene.sim, &&(overlay::Facts) { .reload = said }, COLUMNS);
 		usz first = lines.len;
 		foreach (i, line : lines) if (line.starts_with("reload refused: ")) first = (usz)i;
@@ -221,8 +223,8 @@ fn void a_word_longer_than_a_line_is_cut_and_a_cut_leaves_a_character_whole() @t
 		sim_scene::Scene scene;
 		scene.open(fixtures::fixture_course_texts());
 		defer scene.close();
-		// Thirty two-byte characters, none broken by the cut.
-		String word = "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé";
+		// One ASCII letter and then two-byte characters, so that a cut at a line's length falls between the bytes of one.
+		String word = "xééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé";
 		String[] lines = overlay::lines(&scene.sim, &&(overlay::Facts) { .reload = word }, COLUMNS);
 		usz found;
 		foreach (line : lines)
@@ -230,8 +232,10 @@ fn void a_word_longer_than_a_line_is_cut_and_a_cut_leaves_a_character_whole() @t
 			if (!line.contains("é")) continue;
 			found += line.len;
 			assert(line.len <= COLUMNS, "'%s' is %d bytes of %d", line, line.len, COLUMNS);
-			assert(line.len % 2 == 0 || line.starts_with("  "), "'%s' ends in the middle of a character", line);
-			assert(!line.contains("\xc3 ") && !line.ends_with("\xc3"), "a character was cut in '%s'", line);
+			// A line ends on a whole character: not on a lead byte, whose continuation the next line would then start with.
+			assert((line[^1] & 0xC0) != 0xC0, "'%s' ends in the middle of a character", line);
+			String body = line.trim();
+			assert((body[0] & 0xC0) != 0x80, "'%s' starts in the middle of a character", line);
 		}
 		assert(found >= word.len, "the cut lost text: %d of %d bytes", found, word.len);
 	};

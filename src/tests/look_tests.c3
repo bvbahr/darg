@@ -80,7 +80,7 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the overlay's rows are shorter than its text", "\"row_pixels\": 16.0", "\"row_pixels\": 12.0", "overlay.row_pixels must not be short of overlay.font_pixels");
 	refuses("the overlay's font is a speck", "\"font_pixels\": 13.0", "\"font_pixels\": 1.0", "overlay.font_pixels");
 	refuses("the overlay's lines hold no characters", "\"columns\": 52", "\"columns\": 0", "overlay.columns");
-	refuses("the overlay's lines are a whole screen wide", "\"columns\": 52", "\"columns\": 5000", "overlay.columns");
+	refuses("the overlay's lines are a whole screen wide", "\"columns\": 52", "\"columns\": 121", "overlay.columns");
 	refuses("the overlay's margin is behind the window", "\"margin_pixels\": 10.0", "\"margin_pixels\": -1.0", "overlay.margin_pixels");
 	refuses("the overlay key is unknown", "\"columns\": 52", "\"columns\": 52, \"opacity\": 1.0", "overlay.opacity is not a known key");
 	refuses("an overlay key is missing", "    \"width_pixels\": 380.0,\n", "", "overlay.width_pixels is missing");

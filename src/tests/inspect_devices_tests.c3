@@ -110,14 +110,14 @@ fn void each_key_makes_its_own_reading_and_no_other() @test
 }
 
 // A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view,
-// R, which resets the car, F5, which reloads the drive, and C, which recentres the chase camera; none is a reading of the
-// free camera.
-fn void every_key_but_tab_r_f5_and_c_is_bound() @test
+// R, which resets the car, F5, which reloads the drive, C, which recentres the chase camera, and F1, which shows the overlay;
+// none is a reading of the free camera.
+fn void every_key_but_tab_r_f5_c_and_f1_is_bound() @test
 {
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
 	{
 		Key key = Key::from_ordinal(i);
-		bool unbound = key == Key.TAB || key == Key.R || key == Key.F5 || key == Key.C;
+		bool unbound = key == Key.TAB || key == Key.R || key == Key.F5 || key == Key.C || key == Key.F1;
 		bool listed = false;
 		foreach (binding : TABLE) listed = listed || binding.key == key;
 		assert(listed != unbound, "%s is %s in the table", key, listed ? "listed" : "missing");
@@ -153,6 +153,21 @@ fn void a_reload_is_the_press_of_f5() @test
 	inspect_devices::State kept = held(Key.F5);
 	assert(!kept.reload_pressed(), "F5 held on from before reloads again");
 	assert(!down.reset_pressed(), "F5 resets");
+}
+
+// The overlay is shown or hidden by the press of F1 alone, once a press: not held on from before, and no other key asks for it.
+fn void the_overlay_is_toggled_by_the_press_of_f1() @test
+{
+	inspect_devices::State others = pressed(Key.F5, Key.R, Key.TAB, Key.C);
+	assert(!others.overlay_pressed(), "keys that are not F1 toggle the overlay");
+	inspect_devices::State down = pressed(Key.F1);
+	assert(down.overlay_pressed(), "F1 going down toggles the overlay");
+	inspect_devices::State quick = tapped(Key.F1);
+	assert(quick.overlay_pressed(), "F1 pressed and let go within the frame still toggles it");
+	inspect_devices::State kept = held(Key.F1);
+	assert(!kept.overlay_pressed(), "F1 held on from before toggles it again");
+	assert(!down.reload_pressed() && !down.reset_pressed(), "F1 reloads or resets");
+	assert(!pressed(Key.F5).overlay_pressed(), "F5 toggles the overlay");
 }
 
 // The top face button of a second pad is not the reset: the game reads one pad, and only that one's button is the press.

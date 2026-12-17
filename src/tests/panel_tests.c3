@@ -121,6 +121,20 @@ fn void the_window_stands_at_the_margin_and_the_width_of_the_look() @test
 		screen::Layer layer = panel.compose({ "speed  36.0 km/h", "gear   3" }, &look)!!;
 		Extent window = extent(&panel, &layer, false);
 		float height = panel::height_of(&look, 2);
+		// The overlay's own height, a score of rows, where an error in the gap between two of them is a score of pixels.
+		String[18] rows;
+		foreach (&row : rows) *row = "";
+		rows[17] = "WWWWWWWWWW";
+		screen::Layer tall = panel.compose(&rows, &look)!!;
+		// The window holds its rows by Nuklear's own style, counted here by hand (the border and padding, the rows, four between).
+		Extent tall_window = extent(&panel, &tall, false);
+		float held = look.margin_pixels + 2.0f * INSET + 18.0f * look.row_pixels + 17.0f * 4.0f;
+		assert(math::abs(tall_window.bottom - held) < FRINGE, "the window of %d rows ends at %g, where its rows end at %g", rows.len, tall_window.bottom, held);
+		Extent last = extent(&panel, &tall, true);
+		float last_top = look.margin_pixels + INSET + 17.0f * (look.row_pixels + 4.0f);
+		assert(last.count >= 10 * 4 && last.top >= last_top - 1.0f
+			&& last.bottom <= last_top + look.row_pixels
+				+ 1.0f, "the last of %d rows has %d corners spanning %g to %g, its row %g to %g", rows.len, last.count, last.top, last.bottom, last_top, last_top + look.row_pixels);
 		assert(math::abs(
 			window.left - look.margin_pixels
 		) < FRINGE && math::abs(window.top - look.margin_pixels) < FRINGE, "the window starts at %g, %g, not the margin %g", window.left, window.top, look.margin_pixels);

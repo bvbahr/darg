@@ -18,6 +18,7 @@ import darg::gl::context;
 import darg::gl::renderer;
 import darg::render_check::depth;
 import darg::render_check::grid;
+import darg::render_check::overlay;
 import darg::render_check::props;
 import darg::render_check::readback;
 import darg::render_check::shots;
@@ -141,6 +142,7 @@ fn int main(String[] args)
 	defer built.close();
 	passed &= props::check(&renderer, &built, &tuning, &look, width, height);
 	passed &= upload::check(&renderer, &proving_ground, &car, &built.simulation);
+	passed &= overlay::check(&renderer, content, &built.simulation, &look, width, height);
 	if (!passed) io::eprintfn("render-check: the frame is not what the render contract gives");
 	return passed ? 0 : 1;
 }

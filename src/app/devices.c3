@@ -80,6 +80,7 @@ fn SdlScancode scancode(inspect_devices::Key key)
 		case R:             return SdlScancode.R;
 		case F5:            return SdlScancode.F5;
 		case C:             return SdlScancode.C;
+		case F1:            return SdlScancode.F1;
 	}
 }
 
