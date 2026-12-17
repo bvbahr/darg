@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -47,11 +47,11 @@ TODO: what is already true, what must stay true, resources available.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: W9's 4x4 cells all pass the design's 0.1 m travel bound, 15/1 included (0.0135 m), so B-MQZM3AZ76IWF3Y2H is the box car's alone; recording the 4x4's and the box car's figure side by side is what showed it (no cause claimed)
-- [ ] learning (correctness): a mutation brief's defect can fail to reach its assertion: W12's stillness run banked at 85 degrees leaves the lean at 30 and 22 degrees because the car slides instead of tipping; a shift over the band's width is the guaranteed fallback, so each defect must be run before it is trusted
-- [ ] learning (performance): every arena a 4x4 W row uses is small; the only large one is the 107.4 MB the rig load takes, held in the test's own arena, and the fixtures' 16 MB and 64 MB arenas peak at 18.7 MB at most, so none needed resizing
-- [ ] process: a coder cannot keep the pre-commit hook honest and a temporary peak-reading edit at once: the measurement edit was kept out of the commit by a local WIP commit and a soft reset; a task-level scratch env.sh and a P3 timing script made each rerun one line
-- [ ] backlog: stability_fixture's expected miss is one cell (a ?Cell), since zero-length arrays are refused and no empty slice exists in pomar; T6 deletes BOX_CAR_UPPER_STOP_MISS with the box car and can then drop the argument
+- [x] learning: W9's 4x4 cells all pass the design's 0.1 m travel bound, 15/1 included (0.0135 m), so B-MQZM3AZ76IWF3Y2H is the box car's alone; recording the 4x4's and the box car's figure side by side is what showed it (no cause claimed) → restated in B-MQZM3AZ76IWF3Y2H
+- [x] learning (correctness): a mutation brief's defect can fail to reach its assertion: W12's stillness run banked at 85 degrees leaves the lean at 30 and 22 degrees because the car slides instead of tipping; a shift over the band's width is the guaranteed fallback, so each defect must be run before it is trusted → L-ODQJEOBEWX4MDXJ6
+- [x] learning (performance): every arena a 4x4 W row uses is small; the only large one is the 107.4 MB the rig load takes, held in the test's own arena, and the fixtures' 16 MB and 64 MB arenas peak at 18.7 MB at most, so none needed resizing → already L-TWFPA7QW46CPPUYG
+- [x] process: a coder cannot keep the pre-commit hook honest and a temporary peak-reading edit at once: the measurement edit was kept out of the commit by a local WIP commit and a soft reset; a task-level scratch env.sh and a P3 timing script made each rerun one line → retrospective: nothing to change, the WIP commit is the sanctioned way to set work aside
+- [x] backlog: stability_fixture's expected miss is one cell (a ?Cell), since zero-length arrays are refused and no empty slice exists in pomar; T6 deletes BOX_CAR_UPPER_STOP_MISS with the box car and can then drop the argument → B-WKWHHAZLUVTYKQDX
 
 ## Log
 - 2026-12-17 initialized
@@ -59,3 +59,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-17 fixtures take the expected miss, the vehicle's rolling resistance and assert placed; new test file written
 - 2026-12-17 W9 judged on every 4x4 cell (15/1 included: upper stop 0.0135 m); workers and placed pass; W10.1, W10.2, W12 pass in debug (local pending CI)
 - 2026-12-17 W10.1, W10.2 and W12 pass; the mutations are done (patches and logs in /scratch/agent1/darg/U-YHAKN2YM3NW57ZZF/mut)
+- 2026-12-17 phase execute → finalize
