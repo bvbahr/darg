@@ -96,8 +96,10 @@ pub struct Generation {
     pub started: int,
 }
 
-// The bytes the course's world and the rig take at most in a generation, whatever the content: the shipped course takes
-// a few hundred KB, and its test keeps this at least twice that.
+// The bytes the course's world and the rig may ask for in a generation. An arena cannot be destroyed or grown, so this is
+// reserved for each of the two, as address space that costs nothing until it is used, and a course asking for more is
+// refused (world_fits). It is enough for today's course and a stress course (drive/world_cap_test), and no course size is
+// planned: measure again when the workload changes.
 pub let WORLD_MOST = 16 * mem::MB
 
 // The bytes the names the content binds take at most.
@@ -107,6 +109,18 @@ let BOUND_MOST = mem::MB
 // laid on them, the names, and the world.
 pub fn generation_bytes(folder: Str) -> int {
     return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::LOAD_BYTES + BOUND_MOST + WORLD_MOST
+}
+
+// The bytes the world of `course` and the rig take of a generation, at most.
+pub fn world_need(course: *course::Course) -> int {
+    return course_build::world_bytes(course) + rig::DERIVE_BYTES
+}
+
+// Whether the world of `course` and the rig fit in what a generation keeps for them: a course that does not is refused
+// before anything is built, as it would fill the arena.
+pub fn world_fits(course: *course::Course) -> Nothing | TooBig {
+    let needs = world_need(course)
+    if needs > WORLD_MOST then return TooBig(what = "the course's world and the rig", needs = needs, have = WORLD_MOST)
 }
 
 // The index among `course`'s starts of the one the 4x4 is put at: the -start `named`, or the scene's when there is
@@ -130,8 +144,7 @@ pub #alloc fn Built.build(allocator: *mut mem::Allocator, request: Request, blue
     if let drawn = stage {
         if drawn != course.targets.len() then return StageChanged(was = drawn, now = course.targets.len())
     }
-    let needs = course_build::world_bytes(&course) + rig::DERIVE_BYTES
-    if needs > WORLD_MOST then return TooBig(what = "the course's world and the rig", needs = needs, have = WORLD_MOST)
+    world_fits(&course) orelse return
     let made = rig::Rig.derive(mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
     let mut world = #alloc course_build::build(mut allocator, content.settings, content.tuning.step_hz, course) orelse return
     let driven = #alloc driven_car::DrivenCar.launched(&mut world, made.vehicle, course.starts[started]) orelse err {
