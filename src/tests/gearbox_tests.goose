@@ -8,6 +8,7 @@
 namespace gearbox_tests;
 
 import assembly;
+import car;
 import exception;
 import engine;
 import gearbox;
@@ -16,7 +17,9 @@ import mass;
 import rig;
 import sources;
 import tests.fixtures;
+import tests.gear_tests;
 import tests.harness;
+import tests.scenario;
 import tuning;
 import vehicle;
 import vehicle_tuning;
@@ -33,6 +36,7 @@ fn run() {
     bounds_the_wheelspin_veto(r);
     refuses_a_downshift_into_an_over_rev(r);
     shifts_an_automatic_box_at_its_own_margin(r);
+    rebuilds_the_car_under_a_reloaded_tuning();
 }
 
 let DT: f32 = 1.0 / 240.0;
@@ -216,6 +220,27 @@ fn shifts_an_automatic_box_at_its_own_margin(r: rig::Rig) {
     harness::near("G2: a manual box takes the bench's margin", manual.margin, vt.bench_shift_margin, 0.0001);
     harness::near("G2: and its own shift time with the interruption on", manual.shift_seconds, 0.3, 0.0001);
     harness::check("G2: and none with it off", drive_of(v, vt, false).shift_seconds == 0.0);
+    runs_an_automatic_box(r, automatic);
+}
+
+// A car whose box is the typed automatic one (its margin, no shift time) changes gear in a launch at the speed theory's
+// rule gives for that margin, 1st to 2nd later than the bench's, and with the clutch never open.
+fn runs_an_automatic_box(r: rig::Rig, automatic: rig::Drive) {
+    var typed = r;
+    typed.drive.margin = automatic.margin;
+    typed.drive.shift_seconds = automatic.shift_seconds;
+    let ticks = gear_tests::launch(typed, -1.0);
+    let made = gear_tests::changes(ticks);
+    guard made.len >= 1 else { harness::check("G2: the automatic box shifts in a launch", false); return; }
+    let expected = gear_tests::upshift_speed(typed, 0, 1.0);
+    harness::check("G2: the automatic box upshifts 1 to 2", made[0].from == 0 && made[0].to == 1);
+    harness::measure("G2: the bench margin's 1 to 2 speed, m/s", gear_tests::upshift_speed(r, 0, 1.0));
+    harness::measure("G2: the automatic margin's 1 to 2 speed, m/s", expected);
+    harness::near("G2: and at theory's speed for its own margin, m/s", made[0].rolled, expected, gear_tests::UPSHIFT_TOLERANCE);
+    harness::check("G2: which is later than the bench margin's", expected > gear_tests::upshift_speed(r, 0, 1.0));
+    var open = 0;
+    for t in ticks { if t.shift > 0.0 { open++; } }
+    harness::check("G2: and the clutch is never open", open == 0);
 }
 
 fn drive_of(v: vehicle::Vehicle&, vt: vehicle_tuning::VehicleTuning, interrupts: bool) -> rig::Drive {
@@ -223,4 +248,35 @@ fn drive_of(v: vehicle::Vehicle&, vt: vehicle_tuning::VehicleTuning, interrupts:
     fn derive() { d = rig::drive(v, vt, interrupts); }
     exception::try<u8[]>(derive) { message => abort(message); };
     return d;
+}
+
+// The rig an F5 reload builds from the fixture tuning with `over` on it: read the tuning, then the rig from it.
+fn reloaded_rig(over: const u8[:]) -> rig::Rig {
+    let valid = fixtures::text(fixtures::TUNING_PATH);
+    let t, err = tuning::load_overridden(valid, over);
+    harness::check(str("the reload's override loads: ", err), err.len == 0);
+    var v = vehicle::Vehicle { .. };
+    var a = assembly::Assembly { .. };
+    var meshes = glb::Meshes { .. };
+    var boxes: mass::Box[>..] = [];
+    let r, refusal = rig::read(v, a, meshes, boxes, t.vehicle);
+    harness::check(str("the reload's rig is read: ", refusal), refusal.len == 0);
+    return r;
+}
+
+// A car rebuilt from a reloaded tuning shifts as the tuning says: one step of full throttle at 20 m/s in 1st, past
+// its shift point, upshifts, and the clutch opens for the typed time or not at all with the interruption off, and the
+// hold the shift starts is the tuning's.
+fn rebuilds_the_car_under_a_reloaded_tuning() {
+    let overs: const u8[:][3] = ["{}", "{\"vehicle\": {\"shift_interruption\": false}}", "{\"vehicle\": {\"anti_hunting\": {\"post_upshift_hold_s\": 0.3}}}"];
+    for over, i in overs {
+        let r = reloaded_rig(over);
+        var s = scenario::rolling_in_gear(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), 20.0, 0);
+        defer scenario::destroy(s);
+        scenario::step(s, car::Controls { throttle: 1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 });
+        let label = str("the car rebuilt under ", over);
+        harness::check(str("G2: ", label, " upshifts at once"), car::gear(s.car) == 1);
+        harness::near(str("G2: ", label, " opens the clutch for the tuning's shift time, s"), car::shift_left(s.car), if i == 1 { 0.0 } else { 0.25 }, 0.0001);
+        harness::near(str("G2: ", label, " holds the downshift for the tuning's time, s"), s.car.box.downshift_hold, if i == 2 { 0.3 } else { 0.5 }, 0.0001);
+    }
 }

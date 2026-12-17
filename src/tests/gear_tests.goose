@@ -22,14 +22,12 @@ import tests.theory;
 let GRAVITY:    f32 = 9.81;
 let ROAD_SPEED: f32 = 100.0 / 3.6;
 // The game's step, seconds, which the limiter's share in the rule depends on.
-let STEP: f32 = 1.0 / 240.0;
+let STEP: f32 = scenario::the_games().step;
 let FULL = car::Controls { throttle: 1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 };
 
-// G2 (a)'s bound: each upshift within this share of the speed theory's rule gives.
+// G2 (a)'s bound: each upshift within this share of the speed theory's rule gives, on the wheels' tread and over the
+// ground alike (measured at most 1.5 % under over the ground, from the tyres' slip under full throttle).
 let UPSHIFT_TOLERANCE: f32 = 0.02;
-// The tyres' slip under full throttle: how far under theory's no-slip speed the car runs over the ground when the box
-// shifts on the wheels' speed.
-let SLIP_TOLERANCE: f32 = 0.05;
 // G3's bound: 0 to 100 km/h, and each hand-checked point, within this share of theory's integral.
 let LAUNCH_TOLERANCE: f32 = 0.03;
 
@@ -43,6 +41,8 @@ struct Tick {
     gear:      i64,
     shift:     f32,  // the seconds the clutch has left open
     hold:      f32,  // the seconds before a downshift under throttle may follow an upshift
+    veto:      f32,  // the seconds in a row the wheelspin guard has held a downshift off
+    hub:       f32,  // the least z of the wheels' hubs, m: the rearmost wheel's place along the road
     shaft:     f32,  // the torque the engine's shaft was given, N m
     revs:      f32,
     throttle:  f32,
@@ -59,14 +59,16 @@ fn tick(s: scenario::Scenario, throttle: f32) -> Tick {
     var ground: f32 = 0.0;
     var grounded = 0;
     var all: f32 = 0.0;
+    var hub: f32 = INF;
     for c, i in s.car.rig.corners {
+        hub = min(hub, wheels[i].hub.z);
         guard c.drive_share > 0.0 else { continue; }
         tread += wheels[i].spin_speed * c.tyre.radius;
         driven++;
         all += c.final_drive * wheels[i].spin_speed;
         if wheels[i].grounded { ground += c.final_drive * wheels[i].spin_speed; grounded++; }
     }
-    return Tick { z: physics::transform(s.car.chassis).p.z, speed: scenario::planar_speed(s), rolled: tread / driven, output: if grounded > 0 { ground / grounded } else { all / driven }, gear: car::gear(s.car), shift: car::shift_left(s.car), hold: s.car.box.downshift_hold,
+    return Tick { z: physics::transform(s.car.chassis).p.z, speed: scenario::planar_speed(s), rolled: tread / driven, output: if grounded > 0 { ground / grounded } else { all / driven }, gear: car::gear(s.car), shift: car::shift_left(s.car), hold: s.car.box.downshift_hold, veto: s.car.box.wheelspin_veto, hub: hub,
                   shaft: s.car.delivered.shaft, revs: s.car.box.revs, throttle: throttle, inhibited: car::inhibited(s.car) };
 }
 
@@ -82,6 +84,12 @@ fn record(s: scenario::Scenario&, keys: scenario::Key[:], seconds: f32, inhibit_
         ticks.push(tick(s, controls.throttle));
     }
     return ticks;
+}
+
+// Whether the clutch is closed by the next step, which the box runs its rule on: what the shift has left, less the step,
+// is nothing, as the box works it out in f32.
+fn closes_on_the_next_step(t: Tick) -> bool {
+    return t.shift - STEP <= 0.0;
 }
 
 fn changes(ticks: Tick[:]) -> Change[>..] {
@@ -185,7 +193,7 @@ fn launches_through_the_gears(r: rig::Rig, ticks: Tick[:], name: const u8[:]) {
         let expected = upshift_speed(r, k, 1.0);
         harness::measure(str("G2 a: theory's upshift ", k + 1, " to ", k + 2, ", m/s"), expected);
         harness::near(str("G2 a: the upshift ", k + 1, " to ", k + 2, " is at theory's speed on the wheels' tread (", name, "), m/s"), made[k].rolled, expected, UPSHIFT_TOLERANCE);
-        harness::near(str("G2 a: and the car over the ground is within the slip of it (", name, "), m/s"), made[k].speed, expected, SLIP_TOLERANCE);
+        harness::near(str("G2 a: and the car over the ground is within the same bound of it (", name, "), m/s"), made[k].speed, expected, UPSHIFT_TOLERANCE);
     }
 }
 
@@ -360,7 +368,8 @@ fn stops_in_a_legal_gear(surface: const u8[:]) {
                 let name = str(surface, ", ", if ri == 0 { "skelly's 900/850" } else { "the reference 1000/600" }, ", from ", gear + 1, "th, ", if ci == 0 { "full pedal" } else { "handbrake" });
                 let ticks = stop(r, surface, gear, controls, -1.0);
                 keeps_under_its_redline(r, ticks, name);
-                downshifts_when_first_allowed(r, ticks, name);
+                let downshifts = downshifts_when_first_allowed(r, ticks, name);
+                if surface == "asphalt_wet" { harness::check(str("G2 d': on wet the guard holds a downshift off before it releases it (", name, ")"), downshifts.refused > 0); }
                 harness::check(str("G2 e: the car at rest after the stop is in 1st (", name, ")"), ticks[ticks.len - 1].speed < 0.05 && ticks[ticks.len - 1].gear == 0);
                 if ri == 0 && gear == 2 && ci == 1 {
                     holds_the_gear_when_inhibited(stop(r, surface, gear, controls, STOP_INHIBIT_AT), ticks, str("the stop ", name));
@@ -378,24 +387,56 @@ fn keeps_under_its_redline(r: rig::Rig, ticks: Tick[:], name: const u8[:]) {
     harness::check(str("G2 d: the gear's redline speed is at least the road speed at every step (", name, ")"), worst >= 0.0);
 }
 
-// G2 (d'): on every step where the revs are surely under idle in a gear above 1st, the clutch is closed and the
-// gear below could take the road speed under its redline, the box downshifts on that step. The revs and the road
-// speed are those the step before left (the first record, before any step has read the wheels, is not one).
-fn downshifts_when_first_allowed(r: rig::Rig, ticks: Tick[:], name: const u8[:]) {
+// How far, as a share of a threshold, a quantity may sit from it for the test to leave it undecided: the f32 rounding
+// of the few products and quotients between the wheels' speeds and the box's comparison.
+let THRESHOLD_ROUNDING: f32 = 1.0e-5;
+
+// G2 (d'): off the throttle, on every step where the clutch is closed by it, the gear is above 1st and no inhibit is set, the
+// box's rule asks for a downshift when the revs the wheels give are under idle, and its guard allows it when the gear
+// below redlines at or over the road speed. A step that is both asked and allowed downshifts, and one asked and
+// refused does not; so the downshift comes on the first step the guard releases it, and not a step later. The revs
+// and the road speed are those the step before left (the first record, before any step has read the wheels, is not
+// one). A step that sits within the f32 rounding of either threshold is undecided and left out, and counted.
+struct Downshifts {
+    honoured:  i64, // asked and allowed, and made on that step
+    late:      i64, // asked and allowed, and not made on that step
+    refused:   i64, // asked and refused by the guard, and not made
+    broken:    i64, // asked and refused, and made
+    undecided: i64,
+}
+
+fn downshifts_when_first_allowed(r: rig::Rig, ticks: Tick[:], name: const u8[:]) -> Downshifts {
     let d = r.drive;
     let rolling = theory::final_drive(r) / theory::tyre(r).radius;
-    var blocked = 0;
-    var late = 0;
+    var out = Downshifts { honoured: 0, late: 0, refused: 0, broken: 0, undecided: 0 };
     for k in 2..ticks.len {
         let before = ticks[k - 1];
-        guard before.gear > 0 && before.shift <= STEP * 1.01 && !before.inhibited else { continue; }
-        guard engine::turning(d.ratios[before.gear], before.output) < d.idle * (1.0 - CLEAR) else { continue; }
+        guard before.gear > 0 && closes_on_the_next_step(before) && !before.inhibited else { continue; }
+        let revs = engine::turning(d.ratios[before.gear], before.output);
         let below = engine::redline_speed(d, d.ratios[before.gear - 1]);
-        if below < before.speed * rolling * (1.0 + CLEAR) { blocked++; }
-        else if below > before.speed * rolling * (1.0 + 4.0 * CLEAR) && ticks[k].gear >= before.gear { late++; }
+        let over = before.speed * rolling;
+        guard abs(revs - d.idle) > THRESHOLD_ROUNDING * d.idle else {
+            out.undecided++;
+            continue;
+        }
+        guard revs < d.idle else { continue; }
+        guard abs(below - over) > THRESHOLD_ROUNDING * over else {
+            out.undecided++;
+            continue;
+        }
+        let made = ticks[k].gear < before.gear;
+        if below >= over {
+            if made { out.honoured++; } else { out.late++; }
+        } else {
+            if made { out.broken++; } else { out.refused++; }
+        }
     }
-    harness::measure(str("G2 d': steps the guard held a downshift off the revs asked for (", name, ")"), blocked as f32);
-    harness::check(str("G2 d': no step the guard allowed was left without the downshift (", name, ")"), late == 0);
+    harness::measure(str("G2 d': steps the guard refused a downshift the revs asked for (", name, ")"), out.refused as f32);
+    harness::measure(str("G2 d': downshifts made on the step they were asked for and allowed (", name, ")"), out.honoured as f32);
+    harness::measure(str("G2 d': steps left undecided by rounding (", name, ")"), out.undecided as f32);
+    harness::check(str("G2 d': every downshift asked for and allowed is made on that step (", name, ")"), out.late == 0 && out.honoured > 0);
+    harness::check(str("G2 d': and none the guard refuses is (", name, ")"), out.broken == 0);
+    return out;
 }
 
 let ICE_SECONDS:         f32 = 15.0;
@@ -434,48 +475,68 @@ fn survives_the_ice(r: rig::Rig, name: const u8[:]) {
     }
 }
 
-// With neither guard the box on ice reverses at least this often (25 measured).
+// With neither guard the box on ice reverses at least this often at either throttle (25 and 18 measured).
 let HUNTING_DOWNSHIFTS = 10;
+// The hold alone is not enough at half throttle: it reverses at least this often there (8 measured).
+let HOLD_ALONE_DOWNSHIFTS = 4;
 
-// G2 (g), the guards one at a time on the ice from rest at full throttle with the interruption on: the post-upshift
-// hold alone, the wheelspin veto alone, both (the shipped rule) and neither: each guard alone keeps the gears from
-// reversing, and without both they hunt.
+// G2 (g), the guards one at a time on the ice from rest with the interruption on, at full and at half throttle: the
+// post-upshift hold alone, the wheelspin veto alone, both (the shipped rule) and neither. Both keep the gears from
+// reversing at either throttle and neither hunts at both; the hold alone is enough at full throttle and not at half,
+// where the wheels slip on after the hold has run out, which is the case that needs the veto.
 fn compares_the_anti_hunting_guards(r: rig::Rig) {
     let ice = scenario::uniform(scenario::the_games(), "ice");
-    for case in 0..4 {
-        var guarded = r;
-        let hold = case == 0 || case == 2;
-        let veto = case == 1 || case == 2;
-        if !hold { guarded.anti_hunting.post_upshift_hold_s = 0.0; }
-        if !veto { guarded.anti_hunting.wheelspin_inhibit_max_s = 0.0; }
-        var s = scenario::at_rest(guarded, ice);
-        defer scenario::destroy(s);
-        let ticks = record(s, [scenario::Key { at: 0.0, controls: FULL }], ICE_SECONDS, -1.0);
-        let label = if case == 0 { "the hold only" } else if case == 1 { "the veto only" } else if case == 2 { "the hold and the veto" } else { "neither" };
-        harness::measure(str("G2 g: ice, downshifts with ", label), count_down(changes(ticks)) as f32);
-        harness::measure(str("G2 g: ice, the share of the steps the clutch is closed with ", label), engaged_share(ticks));
-        let downshifts = count_down(changes(ticks));
-        harness::check(str("G2 g: ice, ", label, if case < 3 { " keep the gears from reversing" } else { " hunt between the gears, which the guards are for" }),
-                       if case < 3 { downshifts == 0 } else { downshifts >= HUNTING_DOWNSHIFTS });
+    let throttles: car::Controls[2] = [FULL, HALF];
+    for controls in throttles {
+        for case in 0..4 {
+            var guarded = r;
+            let hold = case == 0 || case == 2;
+            let veto = case == 1 || case == 2;
+            if !hold { guarded.anti_hunting.post_upshift_hold_s = 0.0; }
+            if !veto { guarded.anti_hunting.wheelspin_inhibit_max_s = 0.0; }
+            var s = scenario::at_rest(guarded, ice);
+            defer scenario::destroy(s);
+            let ticks = record(s, [scenario::Key { at: 0.0, controls: controls }], ICE_SECONDS, -1.0);
+            let guards = if case == 0 { "the hold only" } else if case == 1 { "the veto only" } else if case == 2 { "the hold and the veto" } else { "neither" };
+            let label = str(guards, " at ", if controls.throttle == 1.0 { "full" } else { "half" }, " throttle");
+            let downshifts = count_down(changes(ticks));
+            harness::measure(str("G2 g: ice, downshifts with ", label), downshifts as f32);
+            harness::measure(str("G2 g: ice, the share of the steps the clutch is closed with ", label), engaged_share(ticks));
+            let half = controls.throttle < 1.0;
+            if case == 3 {
+                harness::check(str("G2 g: ice, ", label, " hunt between the gears, which the guards are for"), downshifts >= HUNTING_DOWNSHIFTS);
+            } else if case == 0 && half {
+                harness::check(str("G2 g: ice, ", label, " is not enough: the gears still reverse"), downshifts >= HOLD_ALONE_DOWNSHIFTS);
+            } else {
+                harness::check(str("G2 g: ice, ", label, " keep the gears from reversing"), downshifts == 0);
+            }
+        }
     }
 }
 
 // G2 (g), steady dry kickdown: 50 km/h in 3rd at full throttle with no hold, the box kicks down 3 to 2 on the first
-// step and 2 to 1 as soon as the clutch has closed.
+// step and 2 to 1 on the first step the clutch is closed for.
 fn kicks_down_on_dry(r: rig::Rig) {
     var s = scenario::rolling_in_gear(r, dry(), 50.0 / 3.6, 2);
     defer scenario::destroy(s);
     let ticks = record(s, [scenario::Key { at: 0.0, controls: FULL }], 3.0, -1.0);
     let made = changes(ticks);
     harness::check("G2 g: the steady kickdown starts on the first step, 3 to 2", made.len >= 1 && made[0].step == 1 && made[0].from == 2 && made[0].to == 1);
-    harness::check("G2 g: and goes on to 1st", made.len >= 2 && made[1].from == 1 && made[1].to == 0);
+    guard made.len >= 2 else { harness::check("G2 g: and goes on to 1st", false); return; }
+    var eligible = -1;
+    for k in made[0].step + 1..ticks.len { if eligible < 0 && closes_on_the_next_step(ticks[k - 1]) { eligible = k; } }
+    harness::measure("G2 g: the kickdown 2 to 1 is made on step", made[1].step as f32);
+    harness::measure("G2 g: and the first step the clutch is closed for is", eligible as f32);
+    harness::check("G2 g: and goes on to 1st on the first step the clutch is closed for", made[1].from == 1 && made[1].to == 0 && made[1].step == eligible);
 }
 // Steps `s` under `partial` until the box upshifts, then under full throttle, up to `seconds`, recording every step.
 fn record_kickdown(s: scenario::Scenario&, partial: car::Controls, seconds: f32) -> Tick[>..] {
     var ticks: Tick[>..] = [tick(s, partial.throttle)];
     let start = car::gear(s.car);
+    var upshifted = false;
     for _ in (seconds / s.config.step + 0.5) as i64 {
-        let controls = if car::gear(s.car) > start { FULL } else { partial };
+        upshifted = upshifted || car::gear(s.car) > start;
+        let controls = if upshifted { FULL } else { partial };
         scenario::step(s, controls);
         ticks.push(tick(s, controls.throttle));
     }
@@ -519,30 +580,41 @@ fn kicks_down_after_a_partial_throttle_upshift(r: rig::Rig, throttle: f32) {
 // G2 (g), ice launch onto dry: the gears climb on ice, and with all four wheels on dry the box is back in 1st within
 // this many seconds.
 let DRY_RETURN_SECONDS: f32 = 1.5;
-// The dry slab begins this far along the ice, and stands this high over it, so a wheel is on one or the other.
-let ICE_END:    f32 = 100.0;
-let SLAB_RAISE: f32 = 0.002;
+// The ice ends, and the dry begins, this far along the road. The dry slab stands SLAB_RAISE over the ice, which ends
+// where it begins, so a wheel is on one or the other and never both.
+let ICE_END: f32 = 100.0;
+
+// Whether the driven wheels' tread runs faster than the road under the car by more than the box's guard allows.
+fn wheels_spin(r: rig::Rig, t: Tick) -> bool {
+    return t.rolled > r.anti_hunting.wheelspin_ratio * t.speed + r.anti_hunting.wheelspin_margin_ms;
+}
 
 fn returns_to_first_on_dry_after_ice(r: rig::Rig, name: const u8[:]) {
-    var s = scenario::at_rest(r, scenario::uniform(scenario::the_games(), "ice"));
+    var ice = scenario::uniform(scenario::the_games(), "ice");
+    ice.ground_length = scenario::GROUND_BEHIND + ICE_END;
+    var s = scenario::at_rest(r, ice);
     defer scenario::destroy(s);
-    let _ = scenario::add_slab(s, float3 { 0.0, -0.5 + SLAB_RAISE, ICE_END + 200.0 }, float3 { 20.0, 0.5, 200.0 },
+    let _ = scenario::add_slab(s, float3 { 0.0, -0.5 + scenario::SLAB_RAISE, ICE_END + 200.0 }, float3 { 20.0, 0.5, 200.0 },
                                fixtures::material_friction("asphalt_dry"), physics::quat_identity);
     let ticks = record(s, [scenario::Key { at: 0.0, controls: FULL }], 20.0, -1.0);
     var dry_at = -1;
-    for k in ticks.len { if dry_at < 0 && ticks[k].z + rig::rear_z(r) > ICE_END { dry_at = k; } }
+    for k in ticks.len { if dry_at < 0 && ticks[k].hub > ICE_END { dry_at = k; } }
     guard dry_at >= 0 else { harness::check("G2 g: the car reaches the dry", false); return; }
     var climbed = 0;
-    for k in 0..dry_at { climbed = max(climbed, ticks[k].gear); }
+    var spinning = 0;
+    for k in 0..dry_at {
+        climbed = max(climbed, ticks[k].gear);
+        if wheels_spin(r, ticks[k]) { spinning++; }
+    }
     var back = -1;
     for k in dry_at..ticks.len { if back < 0 && ticks[k].gear == 0 { back = k; } }
     harness::measure("G2 g: the highest gear reached on the ice, 0 is 1st", climbed as f32);
     harness::measure("G2 g: the seconds the car is on the ice", dry_at * STEP);
+    harness::measure("G2 g: the steps the wheels spin on the ice", spinning as f32);
     harness::measure(str("G2 g: the seconds from all wheels on dry to 1st (", name, ")"), if back >= 0 { (back - dry_at) * STEP } else { INF });
+    harness::check(str("G2 g: the wheels spin on the ice, over a second of it (", name, ")"), spinning * STEP > 1.0);
     harness::check(str("G2 g: the box climbs to 4th at least on the ice (", name, ")"), climbed >= ICE_FULL_GEAR);
-    // With the clutch open for each downshift after the first, the others take the shift time each more.
-    let allowed = DRY_RETURN_SECONDS + (climbed - 1) * r.drive.shift_seconds;
-    harness::check(str("G2 g: and is in 1st within 1.5 s of the wheels all on dry, and the shifts' own time (", name, ")"), back >= 0 && (back - dry_at) * STEP <= allowed);
+    harness::check(str("G2 g: and is in 1st within 1.5 s of the wheels all on dry (", name, ")"), back >= 0 && (back - dry_at) * STEP <= DRY_RETURN_SECONDS);
     harness::check(str("G2 g: and accelerates on the dry (", name, ")"), ticks[ticks.len - 1].speed > ticks[dry_at].speed + 3.0);
 }
 
@@ -566,18 +638,26 @@ fn restarts_in_fifth(r: rig::Rig) {
 
 // G2 (g), stationary on split grip (0.0 left, 0.9 right) in 5th at throttle 0.5 with the hold at 0.5 s: the wheel that
 // spins holds the downshift off, and not for ever: 5th to 4th on the first step after the hold and the longest veto.
+// The slabs carry all the grip (`scenario::slabs_only`), and the veto's timer, which runs only while the tyres spin,
+// has run the whole of its bound when the downshift is made.
 fn recovers_on_split_grip(r: rig::Rig) {
-    var s = scenario::at_rest(r, dry());
+    var s = scenario::at_rest(r, scenario::slabs_only());
     defer scenario::destroy(s);
-    let _ = scenario::add_slab(s, float3 { 20.0, -0.5 + SLAB_RAISE, 0.0 }, float3 { 20.0, 0.5, 200.0 }, 0.0, physics::quat_identity);
-    let _ = scenario::add_slab(s, float3 { -20.0, -0.5 + SLAB_RAISE, 0.0 }, float3 { 20.0, 0.5, 200.0 }, fixtures::material_friction("asphalt_dry"), physics::quat_identity);
+    let _ = scenario::add_split(s, 0.0, fixtures::material_friction("asphalt_dry"), -200.0, 200.0);
     s.car.box.gear = 4;
     s.car.box.downshift_hold = r.anti_hunting.post_upshift_hold_s;
     let ticks = record(s, [scenario::Key { at: 0.0, controls: car::Controls { throttle: 0.5, brake: 0.0, handbrake: 0.0, steer: 0.0 } }], 5.0, -1.0);
     let made = changes(ticks);
     guard made.len >= 1 else { harness::check("G2 g: the split-grip restart in 5th downshifts", false); return; }
-    let expected = r.anti_hunting.post_upshift_hold_s + r.anti_hunting.wheelspin_inhibit_max_s;
+    let longest = r.anti_hunting.wheelspin_inhibit_max_s;
+    let expected = r.anti_hunting.post_upshift_hold_s + longest;
+    var spinning = 0;
+    for k in 0..made[0].step { if wheels_spin(r, ticks[k]) { spinning++; } }
     harness::measure("G2 g: split grip, the first downshift, s", made[0].step * STEP);
+    harness::measure("G2 g: split grip, the veto's timer on the step before it, s", ticks[made[0].step - 1].veto);
+    harness::check("G2 g: split grip, the wheels spin on every step from the end of the hold to the downshift",
+                   spinning * STEP >= expected - r.anti_hunting.post_upshift_hold_s - STEP);
+    harness::check("G2 g: split grip, the veto has held the downshift for its longest when it is made", ticks[made[0].step - 1].veto >= longest - STEP);
     harness::check("G2 g: split grip, 5th to 4th on the first step after the hold and the longest wheelspin veto",
                    made[0].from == 4 && made[0].to == 3 && abs(made[0].step * STEP - expected) <= 2.0 * STEP);
 }

@@ -62,6 +62,7 @@ fn run() {
     refuses(valid, "the wheelspin ratio is under 1", "\"wheelspin_ratio\": 1.15", "\"wheelspin_ratio\": 0.9", "vehicle.anti_hunting.wheelspin_ratio must be at least 1");
     refuses(valid, "the wheelspin margin is negative", "\"wheelspin_margin_ms\": 1.0", "\"wheelspin_margin_ms\": -1.0", "vehicle.anti_hunting.wheelspin_margin_ms must not be negative");
     refuses(valid, "the post-upshift hold is negative", "\"post_upshift_hold_s\": 0.5", "\"post_upshift_hold_s\": -0.5", "vehicle.anti_hunting.post_upshift_hold_s must not be negative");
+    refuses(valid, "the wheelspin inhibit bound is negative", "\"wheelspin_inhibit_max_s\": 2.0", "\"wheelspin_inhibit_max_s\": -2.0", "vehicle.anti_hunting.wheelspin_inhibit_max_s must not be negative");
     refuses(valid, "the inhibit bound is not a number", "\"wheelspin_inhibit_max_s\": 2.0", "\"wheelspin_inhibit_max_s\": \"long\"", "vehicle.anti_hunting.wheelspin_inhibit_max_s must be a number");
     refuses(valid, "an anti-hunting key is unknown", "\"wheelspin_ratio\": 1.15", "\"wheelspin_ratio\": 1.15, \"gain\": 1.0", "vehicle.anti_hunting.gain");
     refuses(valid, "the anti-hunting is missing", ",\n    \"anti_hunting\": {\n      \"wheelspin_ratio\": 1.15,\n      \"wheelspin_margin_ms\": 1.0,\n      \"post_upshift_hold_s\": 0.5,\n      \"wheelspin_inhibit_max_s\": 2.0\n    }", "", "vehicle.anti_hunting is missing");
@@ -116,6 +117,13 @@ fn overrides(valid: u8[:]) {
                    && plain.vehicle.anti_hunting.wheelspin_ratio == base.vehicle.anti_hunting.wheelspin_ratio
                    && plain.vehicle.anti_hunting.wheelspin_margin_ms == base.vehicle.anti_hunting.wheelspin_margin_ms
                    && plain.vehicle.anti_hunting.wheelspin_inhibit_max_s == base.vehicle.anti_hunting.wheelspin_inhibit_max_s);
+    overrides_each_anti_hunting_key_alone(valid, base);
+    let still, still_err = tuning::load_overridden(valid, "{\"vehicle\": {\"shift_interruption\": false}}");
+    harness::check(str("tuning override: the shift interruption alone loads: ", still_err), still_err.len == 0);
+    harness::check("tuning override: the shift interruption alone changes, the anti-hunting and the differential stay",
+                   !still.vehicle.shift_interruption && same_hunting(still.vehicle.anti_hunting, base.vehicle.anti_hunting)
+                   && still.vehicle.differential == base.vehicle.differential);
+    refuses_override(valid, "a negative wheelspin inhibit bound", "{\"vehicle\": {\"anti_hunting\": {\"wheelspin_inhibit_max_s\": -1.0}}}", "vehicle.anti_hunting.wheelspin_inhibit_max_s must not be negative");
     refuses_override(valid, "an unknown anti-hunting key", "{\"vehicle\": {\"anti_hunting\": {\"gain\": 1.0}}}", "vehicle.anti_hunting.gain is not a known key");
     refuses_override(valid, "a wheelspin ratio under 1", "{\"vehicle\": {\"anti_hunting\": {\"wheelspin_ratio\": 0.5}}}", "vehicle.anti_hunting.wheelspin_ratio must be at least 1");
     refuses_override(valid, "a shift interruption of a word", "{\"vehicle\": {\"shift_interruption\": \"yes\"}}", "vehicle.shift_interruption must be true or false");
@@ -139,6 +147,33 @@ fn overrides(valid: u8[:]) {
     refuses_override(valid, "not JSON", "{", "tuning override: json:");
     let _, missing_err = tuning::read_overridden(fixtures::TUNING_PATH, "src/tests/fixtures/no_such_override.json");
     harness::check("tuning override: a missing override is refused naming it", missing_err == "tuning: cannot read src/tests/fixtures/no_such_override.json");
+}
+
+let HUNTING_KEYS = ["wheelspin_ratio", "wheelspin_margin_ms", "post_upshift_hold_s", "wheelspin_inhibit_max_s"];
+
+fn hunting_keys(h: tuning::AntiHunting) -> f32[4] {
+    return [h.wheelspin_ratio, h.wheelspin_margin_ms, h.post_upshift_hold_s, h.wheelspin_inhibit_max_s];
+}
+
+fn same_hunting(a: tuning::AntiHunting, b: tuning::AntiHunting) -> bool {
+    let x = hunting_keys(a);
+    let y = hunting_keys(b);
+    for k in x.len { guard x[k] == y[k] else { return false; } }
+    return true;
+}
+
+// Each anti-hunting key, named alone in an override, takes its value and leaves the other three and the shift
+// interruption as they were.
+fn overrides_each_anti_hunting_key_alone(valid: u8[:], base: tuning::Tuning) {
+    let before = hunting_keys(base.vehicle.anti_hunting);
+    for k in HUNTING_KEYS.len {
+        let t, err = tuning::load_overridden(valid, str("{\"vehicle\": {\"anti_hunting\": {\"", HUNTING_KEYS[k], "\": 3.0}}}"));
+        harness::check(str("tuning override: ", HUNTING_KEYS[k], " alone loads: ", err), err.len == 0);
+        let after = hunting_keys(t.vehicle.anti_hunting);
+        var others = t.vehicle.shift_interruption == base.vehicle.shift_interruption;
+        for j in HUNTING_KEYS.len { if j != k { others = others && after[j] == before[j]; } }
+        harness::check(str("tuning override: ", HUNTING_KEYS[k], " alone changes, the other three keys and the interruption stay"), after[k] == 3.0 && others);
+    }
 }
 
 fn refuses_override(valid: u8[:], name: const u8[:], over: const u8[:], mentions: const u8[:]) {
