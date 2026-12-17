@@ -14,11 +14,11 @@ import math;
 import tests.harness;
 import tuning;
 
-let FRAME: f32 = 1.0 / 60.0;
-let TOLERANCE: f32 = 0.0001;
-let LOCK_DEGREES: f32 = 28.0;
+let FRAME:          f32 = 1.0 / 60.0;
+let TOLERANCE:      f32 = 0.0001;
+let LOCK_DEGREES:   f32 = 28.0;
 let WINDOW_DEGREES: f32 = 3.0;
-let CRUISE: f32 = 20.0;
+let CRUISE:         f32 = 20.0;
 // Long enough, in frames, for a steer to travel from one lock to the other at the tuning's rates and settle.
 let SETTLE = 180;
 
@@ -43,7 +43,7 @@ fn close(name: const u8[:], value: f32, expected: f32) {
 fn input(aid: tuning::SteeringAid) -> tuning::Input {
     return tuning::Input {
         stick_deadzone: 0.2, trigger_deadzone: 0.1, steer_seconds: 0.5, centre_seconds: 0.25, half_lock_speed: 20.0,
-        steering_aid: aid, aid_window: WINDOW_DEGREES, aid_speed: 3.0,
+        steering_aid:   aid, aid_window: WINDOW_DEGREES, aid_speed: 3.0,
     };
 }
 
@@ -87,8 +87,8 @@ fn nearest_to_the_left(course: f32) -> f32 {
 // window's edge nearest the request, which across the course is counter-steering, and is the mirror of itself.
 fn the_window_follows_the_course() {
     for aid in [tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
-        let name: u8[>..] = if aid == tuning::SteeringAid.Keys { "(a)" } else { "(b)" };
-        let courses: f32[5] = [0.0, 5.0, -5.0, 12.0, -12.0];
+        let name:    u8[>..] = if aid == tuning::SteeringAid.Keys { "(a)" } else { "(b)" };
+        let courses: f32[5]  = [0.0, 5.0, -5.0, 12.0, -12.0];
         for course in courses {
             var right = bindings::centred();
             let by_right = steer_after(held(true, false, 0.0), aid, right, car(CRUISE, course, true), SETTLE);

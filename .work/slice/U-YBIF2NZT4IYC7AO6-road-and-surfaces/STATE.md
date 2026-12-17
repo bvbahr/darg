@@ -491,3 +491,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz Ã
 - 2026-12-17 step 7 review round 3: the confirmation boundary tested at the sample it falls on, the step-7 casts and the helpers they use explicit, those five modules clean under `--debug`.
 - 2026-12-17 PLAN step 8, part 1: the steering aid on the input side: `input.steering_aid` (provisionally "off"), `aid_window`, `aid_speed`, the car's feedback (`command::Feedback`), the law and its two pipelines in `bindings`, their tuning and law tests
 - 2026-12-17 PLAN step 8, part 2: the overlay's assisted steer and aid line (half-lock line only with the aid off), `scenario::run_driven`, G8's uniform-road, grip-drop, countersteer, stick and frame-rate cases; the ice-100 km/h steady bound and the grip-drop side-slip bound fail as specified and go back to the owner; mutations not yet run
+- 2026-12-17 Step 8 test files formatted (goose format); the pre-push check had refused them

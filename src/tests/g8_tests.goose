@@ -30,12 +30,12 @@ let AFTER:   f32 = 4.0;
 let FRAME_HZ = 60;
 
 // DESIGN's windows and bounds.
-let FRONT_SLIP_FROM:   f32 = 0.5;
-let STEADY_SECONDS:    f32 = 1.0;
-let AT_ONE_FROM:       f32 = 0.9;
-let AT_ONE_TO:         f32 = 1.1;
-let YAW_SETTLED:       f32 = 0.02;
-let YAW_SETTLED_HOLD:  f32 = 0.5;
+let FRONT_SLIP_FROM:    f32 = 0.5;
+let STEADY_SECONDS:     f32 = 1.0;
+let AT_ONE_FROM:        f32 = 0.9;
+let AT_ONE_TO:          f32 = 1.1;
+let YAW_SETTLED:        f32 = 0.02;
+let YAW_SETTLED_HOLD:   f32 = 0.5;
 let ACCELERATION_SHARE: f32 = 0.95;
 let SLIP_LIMIT_DEGREES: f32 = 5.0;
 
@@ -171,15 +171,15 @@ fn law_error(frames: scenario::Frame[:], aid: tuning::SteeringAid, input: tuning
 
 // The grip-drop and the countersteer cases (DESIGN): dry at 72 km/h, a held key, the ground dropping to ice at 2.5 s
 // with the throttle off from then, released at 4 s; and the same with the opposite key over [3 s, 4.5 s).
-let DROP_AT:      f32 = 2.5;
-let COUNTER_FROM: f32 = 3.0;
-let COUNTER_TO:   f32 = 4.5;
-let GRIP_DROP_SECONDS: f32 = 6.0;
-let SIDESLIP_SHARE: f32 = 0.6;
-let LAW_TOLERANCE: f32 = 0.0001;
+let DROP_AT:                 f32 = 2.5;
+let COUNTER_FROM:            f32 = 3.0;
+let COUNTER_TO:              f32 = 4.5;
+let GRIP_DROP_SECONDS:       f32 = 6.0;
+let SIDESLIP_SHARE:          f32 = 0.6;
+let LAW_TOLERANCE:           f32 = 0.0001;
 let ANGLE_TOLERANCE_DEGREES: f32 = 1.0;
-let ANGLE_SETTLE: f32 = 0.1;
-let COMMAND_STAYS: f32 = 0.01;
+let ANGLE_SETTLE:            f32 = 0.1;
+let COMMAND_STAYS:           f32 = 0.01;
 
 fn slide_run(r: rig::Rig, left: bool, aid: tuning::SteeringAid, counter: bool, frames: scenario::Frame[>..]&) -> scenario::Sample[>..] {
     let speed: f32 = 72.0 / 3.6;
