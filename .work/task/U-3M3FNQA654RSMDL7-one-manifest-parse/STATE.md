@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-ICF7XXGQ3VCBUY5G
 owner:
   - claude
@@ -52,3 +52,5 @@ TODO
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 measured on c3-manifest-parse (72ddf3e): about 1.1 s of 18 s CPU saved; scrapped, D-IYT6K6F75JKW5H4Z
+- 2026-12-17 phase execute → finalize
