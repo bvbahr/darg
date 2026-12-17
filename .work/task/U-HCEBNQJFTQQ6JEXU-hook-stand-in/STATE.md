@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -46,6 +46,7 @@ From gate-flakes (U-YEYTXFNHTC6EBXNA), which already uses stand-ins for the netw
 - Mutation 1, pre-push hook skips run_checks: test-hooks fails (every pushing case: 'the check was asked for [], wanted [...]', the refusing cases 'wanted fails, got ok', the bump cases 'not installed from its own pins'). Reverted; passes. Mutation 2, `exit 0` as the first line of mise-tasks/check (the real verdict broken): the stand-in logs its dispatch before the real check runs, so the verdict line stays; what fails is only 'pushing a commit the real check refuses: wanted fails, got ok' and 'the real check's refusal was not shown'. The clean side-1 run still passes, as it should. Reverted; passes. Mutation 3, side-1 removed from REAL_CHECK_FOR: fails 'two advanced branches, the clean commit the real check passes: no real verdict on side-1' (asserted before `checked` clears the log). Reverted; passes. Each rejection case now clears the logs before its push, so its `rejected` verdict on broken-1 is its own.
 - Wall time of mise run test-hooks on this host (load average 4 to 12 from other agents): before 6m45.8s (real), after 32.1s (and 31.1s, 31.5s on repeated runs). A measurement, no bound asserted. test-check-imports, fmt and check pass.
 - astra review: round 1 ready after fixes (shared verdict log across rejection cases; side-1 real verdict unasserted; STATE TODOs), round 2 ready to merge
+- merged as #114, CI green in 6m3s; local gate on the merged tree: check 0, test-check-imports 0, test-hooks 0
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -60,3 +61,4 @@ From gate-flakes (U-YEYTXFNHTC6EBXNA), which already uses stand-ins for the netw
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 stand-in verdicts in test-hooks; mutations recorded
 - 2026-12-17 review fixes: rejection cases clear logs, side-1 real verdict asserted
+- 2026-12-17 phase execute → finalize
