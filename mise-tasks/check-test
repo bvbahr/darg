@@ -41,7 +41,7 @@ WORK = Path(os.environ["DARG_OUT"]) / "check-test"
 # A tracer that logs the open $OPENS names, if any, and runs the command: what the driver is tested with, as it cannot
 # run strace where this test is itself run under strace.
 STAND_IN = WORK / "bin" / "strace"
-STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\n: > "$log"\n[[ -z ${OPENS:-} ]] || echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" >> "$log"\n[[ -z ${EXECS:-} ]] || echo "1 execve(\\"$EXECS\\", [\\"x\\"], 0x0 /* 0 vars */) = 0" >> "$log"\nexec "$@"\n'
+STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\n[[ -z ${REFUSE:-} ]] || { echo "strace: ptrace: Operation not permitted" >&2; exit 1; }\n: > "$log"\n[[ -z ${OPENS:-} ]] || echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" >> "$log"\n[[ -z ${EXECS:-} ]] || echo "1 execve(\\"$EXECS\\", [\\"x\\"], 0x0 /* 0 vars */) = 0" >> "$log"\nexec "$@"\n'
 
 # A bytecode file beside the driver would be a file of the tree the steps read.
 sys.dont_write_bytecode = True
@@ -191,6 +191,16 @@ def keys():
         (root / path).chmod(mode)
     expect("the modes put back", runs(root, cache), ALWAYS)
 
+    # A mise configuration file the copy holds, and then does not: the key of every step changes with it, in either way.
+    # (In a cache of its own: with the file gone the key is the one the tree had before, which is recorded in `cache`.)
+    other = WORK / "keys-cache-mise"
+    shutil.rmtree(other, ignore_errors=True)
+    write(root, ".mise.toml", "[env]\nA = 1\n")
+    settle(root, other)
+    expect("a .mise.toml settled", runs(root, other), ALWAYS)
+    (root / ".mise.toml").unlink()
+    expect("a .mise.toml removed from the copy alone", runs(root, other), EVERYTHING)
+
     # A link anywhere in the tree, named by an input or not, leaves every step with no key: the trace sees a file opened
     # through a link as its target, so a link could be retargeted unseen. Only what the key leaves out (`.work`) is free of it.
     for what, path, target, wanted in (
@@ -253,6 +263,18 @@ def keys():
         for name in ("DARG_VEHICLE_SOURCES", "DARG_VEHICLE_SOURCES_FAULT", "DARG_VEHICLE_SOURCES_HOLD", "DARG_REQUIRE_MINIMUM_SDL3", "DARG_ANY_OVERRIDE"):
             was = check.environment()
             os.environ[name] = "x"
+            say(check.environment() != was, f"{name} is part of the environment")
+            del os.environ[name]
+        # What picks the tools and libraries: a tool shadowed earlier on PATH, the old one intact, is another environment.
+        shadow = WORK / "shadow"
+        shadow.mkdir(exist_ok=True)
+        was = check.environment()
+        os.environ["PATH"] = f"{shadow}:{os.environ['PATH']}"
+        say(check.environment() != was, "another PATH, with a tool shadowed earlier on it and the old one intact, is another environment")
+        os.environ["PATH"] = f"{program.parent}:{path}"
+        say(check.environment() == was, "the same PATH put back is the same environment")
+        for name in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONPATH", "PKG_CONFIG_PATH", "LIBRARY_PATH"):
+            os.environ[name] = str(shadow)
             say(check.environment() != was, f"{name} is part of the environment")
             del os.environ[name]
         was = check.environment()
@@ -464,6 +486,16 @@ def hook():
     commit("a staged change to content, the tool the same", ALWAYS | PROJECT, "content/x.json", '{"a": 10}\n')
     (bin / "tool").unlink()
     commit("a staged change to content, the tool gone", EVERYTHING, "content/x.json", '{"a": 11}\n')
+    # What the steps ran and cannot be read is never recorded, so they run again though nothing else changed.
+    commit("a staged change to content, the tool still gone", EVERYTHING, "content/x.json", '{"a": 12}\n')
+    write(work, "bin/tool", "#!/bin/sh\n# three\n")
+    (bin / "tool").chmod(0o755)
+    commit("a staged change to content, the tool back", EVERYTHING, "content/x.json", '{"a": 14}\n')
+    commit("a staged change to content, the tool the same again", ALWAYS | PROJECT, "content/x.json", '{"a": 15}\n')
+    # A directory put first on PATH, every tool on the old one intact: the steps resolve their tools through PATH.
+    (work / "shadow").mkdir()
+    env["PATH"] = f"{work / 'shadow'}:{env['PATH']}"
+    commit("a staged change to content, a directory put first on PATH", EVERYTHING, "content/x.json", '{"a": 13}\n')
 
 
 def flag():
@@ -538,28 +570,74 @@ def reading_of_the_trace():
     got = check.opened("\n".join(interleaved) + "\n", start)
     say(got == wanted, "an open split by another thread's chdir is read from the file it returned, else the directory it named", f"got {sorted(got)}, wanted {sorted(wanted)}")
 
-    # What ran is told from what was only opened, and only a file outside the tree that ran, or a shared library, is a tool.
-    tools = WORK / "tools"
-    tools.mkdir(parents=True, exist_ok=True)
-    for name in ("nm", "libz.so.1", "data.json", "mine"):
-        write(tools, name, name)
-    ran = set()
+    # Every file read or run outside the tree is keyed, but what the step made before it could read. A file is read by
+    # an open with read access or a run; it is the step's own where its first open truncated it or created it (O_EXCL).
+    outer = WORK / "outer"
+    shutil.rmtree(outer, ignore_errors=True)
+    for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "made-then-read"):
+        write(outer, name, name)
+    (outer / "dir").mkdir()
     log = "\n".join([
-        f'40 execve("{tools}/nm", ["nm"], 0x0 /* 3 vars */) = 0',
-        f'40 execve("{tools}/absent", ["x"], 0x0 /* 3 vars */) = -1 ENOENT (No such file or directory)',
-        f'40 openat(AT_FDCWD, "{tools}/libz.so.1", O_RDONLY|O_CLOEXEC) = 3',
-        f'40 openat(AT_FDCWD, "{tools}/data.json", O_RDONLY) = 3',
-        f'40 execve("{tools}/mine", ["mine"], 0x0 /* 3 vars */) = 0',
+        f'40 execve("{outer}/nm", ["nm"], 0x0 /* 3 vars */) = 0',
+        f'40 execve("{outer}/absent", ["x"], 0x0 /* 3 vars */) = -1 ENOENT (No such file or directory)',
+        f'40 openat(AT_FDCWD, "{outer}/libz.so.1", O_RDONLY|O_CLOEXEC) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/mod.py", O_RDONLY|O_CLOEXEC) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/data.json", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/state", O_RDWR|O_CREAT, 0666) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/c3fmt", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/written", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/made-then-read", O_WRONLY|O_CREAT|O_EXCL, 0666) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/made-then-read", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/later", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/later", O_WRONLY|O_TRUNC) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/appended", O_WRONLY|O_CREAT|O_APPEND, 0666) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/dir", O_RDONLY) = 3',
+        '40 openat(AT_FDCWD, "/proc/self/maps", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD, "{outer}/gone", O_RDONLY) = 3',
+        f'40 mkdir("{outer}/scratch", 0700) = 0',
+        f'40 mkdirat(AT_FDCWD<{outer}>, "existing", 0777) = -1 EEXIST (File exists)',
+        f'40 openat(AT_FDCWD, "{outer}/scratch/.git/HEAD", O_RDONLY) = 3',
+        f'40 rename("{outer}/HEAD.lock", "{outer}/moved") = 0',
+        f'40 renameat2(AT_FDCWD<{outer}>, "a.lock", AT_FDCWD<{outer}>, "moved-too", RENAME_NOREPLACE) = 0',
+        f'40 openat(AT_FDCWD, "{outer}/moved", O_RDONLY) = 3',
+        f'40 openat(AT_FDCWD<{outer}>, "moved-too", O_RDONLY) = 3',
     ]) + "\n"
-    seen = check.opened(log, Path("/r"), ran)
-    say(ran == {f"{tools}/nm", f"{tools}/mine"}, "a file strace shows run is told from one it shows opened", f"got {sorted(ran)}")
-    got = check.outside(seen, ran, WORK / "tree", host=[])
-    wanted = sorted(f"{tools}/{name}" for name in ("nm", "libz.so.1", "mine"))
-    say(got == wanted, "the tools a step used are what ran and the shared libraries, outside the tree", f"got {got}")
-    got = check.outside(seen, ran, tools)
-    say(got == [], "what is inside the tree, or built into by the host, is not a tool", f"got {got}")
-    got = check.outside(seen, ran, WORK / "tree", host=[tools])
-    say(got == [], "what the host builds into is not a tool", f"got {got}")
+    write(outer, "Főtanús", "an escaped name")
+    log += f'40 openat(AT_FDCWD, "{outer}/F\\305\\221tan\\303\\272s", O_RDONLY) = 3\n40 openat(AT_FDCWD<{outer}>, "x\\"y\\\\z", O_RDONLY) = 3\n'
+    reads, made = set(), set()
+    check.opened(log, Path("/r"), reads, made)
+    say(f"{outer}/Főtanús" in reads and f'{outer}/x"y\\z' in reads, "a path strace escaped is read as the bytes it stands for", f"got {sorted(reads)[-4:]}")
+    say(made == {f"{outer}/{name}" for name in ("written", "made-then-read", "scratch", "moved", "moved-too")}, "a file the step truncated, created, made a directory of or moved into place is its own; a failed mkdir makes nothing", f"got {sorted(made)}")
+    say(f"{outer}/written" not in reads and f"{outer}/appended" not in reads and f"{outer}/state" in reads and f"{outer}/later" in reads, "a file opened only to write is not read, one opened to read and write, or read first, is", f"got {sorted(reads)}")
+    got = check.outside(reads, made, WORK / "tree")
+    wanted = sorted(f"{outer}/{name}" for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "gone", "Főtanús", 'x"y\\z'))
+    say(got == wanted, "every file read or run outside the tree is keyed (tools, libraries, modules, data, persistent files), and a gone one too", f"got {got}")
+    got = check.outside(reads, made, outer)
+    say(got == [], "what is inside the tree is left to the key of the tree", f"got {got}")
+
+    # A record holds the digest of each; it stops holding when one changes, goes, or is added to, or is no record.
+    cache = WORK / "outer-cache"
+    shutil.rmtree(cache, ignore_errors=True)
+    step = {"name": "s"}
+    used = [f"{outer}/nm", f"{outer}/mod.py"]
+    say(check.record(cache, step, "k", used) and check.holds(cache / "s" / "k", {}), "a record holds while what it names is as it was")
+    (outer / "mod.py").write_text("another module")
+    say(not check.holds(cache / "s" / "k", {}), "a record stops holding when a module outside the tree changes")
+    (outer / "mod.py").write_text("mod.py")
+    say(check.holds(cache / "s" / "k", {}), "a record holds again when it is put back")
+    (outer / "nm").unlink()
+    say(not check.holds(cache / "s" / "k", {}), "a record stops holding when a file it names is gone, and gone reads the same twice")
+    say(not check.holds(cache / "s" / "k", {}), "a file that cannot be read never compares equal to one that could not be read")
+    write(outer, "nm", "nm")
+    say(not check.record(cache, step, "gone", [f"{outer}/gone"]) and not (cache / "s" / "gone").exists(), "a file that cannot be read when the pass is recorded means no record")
+    for what, text in (("a record that is no list", '{"a": 1}'), ("an entry that is no pair", '[["a"]]'), ("an entry of numbers", "[[1, 2]]"), ("a path that is no string", '[[null, "x"]]'), ("text that is not json", "{"), ("an empty record", "")):
+        (cache / "s" / "bad").write_text(text)
+        try:
+            holding = check.holds(cache / "s" / "bad", {})
+        except Exception as error:
+            holding = f"raised {error!r}"
+        say(holding is False, f"{what} does not hold, and does not crash", f"{holding}")
+    say(not check.holds(cache / "s" / "missing", {}), "a record that is not there does not hold")
 
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
@@ -628,16 +706,18 @@ def without_tracer():
     bash = WORK / "no-tracer-path"
     bash.mkdir()
     (bash / "bash").symlink_to(shutil.which("bash"))  # the stubs' interpreter, and nothing else: no strace
-    write(WORK, "refusing/strace", "#!/usr/bin/env bash\necho 'strace: ptrace: Operation not permitted' >&2\nexit 1\n")
-    (WORK / "refusing" / "strace").chmod(0o755)
-    for what, path in (("without strace", str(bash)), ("with a strace that cannot trace", f"{WORK / 'refusing'}:{os.environ['PATH']}")):
+    shutil.rmtree(cache, ignore_errors=True)
+    runner(root, cache, snapshot=True)("with a tracer, the hook's copy records a pass", ["a", "gate", "b", "z"], 0)
+    recorded = sorted(cache.rglob("*"))
+    say(any(path.is_file() for path in recorded), "with a tracer, passes are recorded", f"{recorded}")
+    # The records stay, and are not reused where no tracer can vouch for the run: each case starts from them.
+    # The refusing strace is the stand-in on the same PATH, so that the key is the one the records were made under.
+    for what, environment in (("without strace", {"PATH": str(bash)}), ("with a strace that cannot trace", {"REFUSE": "1"})):
         run = runner(root, cache, snapshot=True)
-        environment = {"PATH": path}
-        shutil.rmtree(cache, ignore_errors=True)
         run(f"{what}, a full run stops before any step", [], 1, DARG_CHECK_FRESH="1", **environment)
-        run(f"{what}, the hook's copy runs every step", ["a", "gate", "b", "z"], 0, **environment)
-        run(f"{what}, the hook's copy runs every step again, as nothing was recorded", ["a", "gate", "b", "z"], 0, **environment)
-        say(not cache.exists(), f"{what}, nothing is recorded", f"{cache} exists")
+        run(f"{what}, the hook's copy runs every step, though a pass was recorded", ["a", "gate", "b", "z"], 0, **environment)
+        run(f"{what}, the hook's copy runs every step again", ["a", "gate", "b", "z"], 0, **environment)
+        say(sorted(cache.rglob("*")) == recorded, f"{what}, nothing more is recorded", f"{sorted(cache.rglob('*'))}")
 
 
 def the_trace():
