@@ -33,7 +33,10 @@ fn float pitch(harness::Sample* sample) => math::asin(forward(sample).y);
 const float[<3>] UP = { 0.0f, 1.0f, 0.0f };
 
 // The angle in degrees between the chassis's up and the world's, so an upside-down car reads 180.
-fn float lean_degrees(Transform at) => math::acos(math::clamp(maths::rotate(at.q, UP).y, -1.0f, 1.0f)) * 180.0f / (float)math::PI;
+fn float lean_degrees(Transform at) => lean_from_degrees(at, UP);
+
+// The same against a ground whose normal is `normal`, as W12's banked ground has it.
+fn float lean_from_degrees(Transform at, float[<3>] normal) => math::acos(math::clamp(maths::dot(maths::rotate(at.q, UP), normal), -1.0f, 1.0f)) * 180.0f / (float)math::PI;
 
 fn bool finite3(physics::Vec3 v) => math::is_finite(v.x) && math::is_finite(v.y) && math::is_finite(v.z);
 

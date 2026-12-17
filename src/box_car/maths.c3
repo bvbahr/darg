@@ -17,6 +17,14 @@ fn float[<3>] cross(float[<3>] a, float[<3>] b) => { a.y * b.z - a.z * b.y, a.z 
 
 const Quat NO_TURN = { { 0.0f, 0.0f, 0.0f }, 1.0f };
 
+// The turn `first` followed by the turn `then`, as one quaternion (the Hamilton product `then * first`).
+fn Quat compose(Quat then, Quat first)
+{
+	float[<3>] a = vector(then.v);
+	float[<3>] b = vector(first.v);
+	return { plain(then.s * b + first.s * a + cross(a, b)), then.s * first.s - dot(a, b) };
+}
+
 // A vector turned by a unit quaternion: v + s t + u x t, with t = 2 u x v and u the quaternion's vector part.
 fn float[<3>] rotate(Quat q, float[<3>] v)
 {
