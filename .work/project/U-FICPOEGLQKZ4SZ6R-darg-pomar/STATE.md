@@ -106,3 +106,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged wheel-overlap (#95) and last-impulse (#97) on one integration run and closed both; course-past-load is ready after six astra rounds
 - 2026-12-17 drive: course-past-load merged (#101) and closed; contact-capacity reviewed (runs alone: check input); slope-transitions scope sheet with the owner
 - 2026-12-17 drive: merged #88 (backstop-cleanup) and closed U-5VMREA4CBEB2OYLW; slope-transitions and spring-force at astra round 3
+- 2026-12-17 drive: merged #105 (mass-readback), recorded D-GAV56FW7GCVFGKDM, closed U-54MMDXQAS62FEXBX; contact-capacity next in the solo CI queue
