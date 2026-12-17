@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The windowed game: an SDL3 window with a GL context, a fixed-step simulation moved by commands, and a render loop
-// that draws the pose interpolated between steps behind a follow camera. The devices are read here and become
-// commands before the simulation sees them; the simulation reads no device, window or clock.
+// that draws the course and the bodies on it at their poses interpolated between steps. It opens flying the free camera
+// over the course; Tab switches to driving the stand-in behind a follow camera and back. The devices are read here and
+// become commands before the simulation sees them; the simulation reads no device, window or clock.
 module darg::app::main;
 
 import darg::app::devices;
@@ -11,6 +12,9 @@ import darg::app::files;
 import darg::gl::context;
 import darg::gl::renderer;
 import darg::input::bindings;
+import darg::input::free_camera_bindings;
+import darg::input::inspect_devices;
+import darg::input::view_mode;
 import darg::loop::stepper;
 import darg::sim::command;
 import darg::sim::content;
@@ -21,18 +25,20 @@ import darg::sim::tuning;
 import darg::sim::frame;
 import darg::view::camera;
 import darg::view::colour;
+import darg::view::course_drawing;
+import darg::view::free_camera;
 import darg::view::look;
+import darg::view::mesh;
 import darg::view::scene;
 import darg::view::transform;
 import sdl3;
 import std::io;
+import std::math;
 
 const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
-// The ground is a slab whose top face is the plane y = 0; its thickness is never seen, only that it is not zero.
-const float GROUND_THICKNESS = 0.1f;
 const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp] [--demo]";
 
 struct Options
@@ -44,7 +50,7 @@ struct Options
 	bool capture;
 	String screenshot;
 	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
-	// way to press one here).
+	// way to press one here), and so opens driving and not flying.
 	bool demo;
 }
 
@@ -169,13 +175,32 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		return 1;
 	}
 
-	devices::Devices devices;
+	// What the course looks like, uploaded once: the static parts are in the world's frame, and a target's or a prop's is
+	// placed each frame.
+	course_drawing::Drawing drawing;
+	if (!course_drawing::build(proving_ground, &drawing, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return 1;
+	}
+	defer drawing.free();
+	usz[] mesh_ids = mem::new_array(usz, drawing.parts.len());
+	defer free(mesh_ids);
+	foreach (i, &part : drawing.parts)
+	{
+		mesh::Mesh uploaded = part.triangles.mesh();
+		mesh_ids[i] = renderer.upload(&uploaded);
+	}
+
+	devices::Devices devices = { .window = window };
 	devices.rescan();
 	defer devices.close();
 
 	stepper::Stepper stepper = stepper::create(tuning.step_hz);
 	bindings::KeySteer key_steer;
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);
+	free_camera::Camera free = free_camera::create(&look.free_camera, proving_ground);
+	view_mode::Mode mode = options.demo ? view_mode::Mode.DRIVE : view_mode::Mode.INSPECT;
 
 	bool running = true;
 	bool captured = false;
@@ -193,7 +218,9 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 				case SdlEventType.QUIT: running = false;
 				case SdlEventType.GAMEPAD_ADDED:
 				case SdlEventType.GAMEPAD_REMOVED: devices.rescan();
+				case SdlEventType.MOUSE_WHEEL:     devices.turned(&event.wheel);
 				case SdlEventType.KEY_DOWN:
+					devices.pressed(&event.key);
 					if (event.key.key == SdlKeycode.KEY_ESCAPE) running = false;
 				default:
 			}
@@ -215,15 +242,30 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		double frame_seconds = (double)(now - last) / NANOSECONDS;
 		last = now;
 
+		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
+		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
+		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
-		command::Command command = bindings::to_command(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
+		command::Command command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
 		int steps = stepper.advance(frame_seconds);
 		for (int i = 0; i < steps; i++) sim.step(command);
 
-		pose::Transform shown = sim.body.between(stepper.alpha());
+		float alpha = stepper.alpha();
+		pose::Transform shown = sim.body.between(alpha);
+		// The follow camera keeps easing behind the stand-in whichever mode it is in, so that switching back finds it in place.
 		camera.follow(shown, (float)frame_seconds);
-		scene::Draw[2] draws = scene_draws(&renderer, look, shown, tuning.stand_in.half_extent);
-		renderer.draw(&camera, look, &draws, width, height);
+		@pool()
+		{
+			pose::Transform[] targets = mem::talloc_array(pose::Transform, sim.course.targets.len());
+			foreach (i, &target : sim.course.targets) targets[i] = target.pose.between(alpha);
+			free_camera::Command flying = free_camera_bindings::to_command(inspect_devices::readings(&inspected), &look.free_camera, &tuning.input, (float)frame_seconds);
+			free.advance(mode.camera_command(flying), (float)frame_seconds, proving_ground, targets);
+			scene::Draw[] draws = scene_draws(&renderer, look, &drawing, mesh_ids, &sim, alpha, shown, tuning.stand_in.half_extent);
+			float aspect = (float)width / (float)height;
+			bool inspecting = mode == view_mode::Mode.INSPECT;
+			Matrix4f view_projection = inspecting ? free.view_projection(aspect) : camera.view_projection(aspect);
+			renderer.draw_from(view_projection, inspecting ? free.position : camera.eye, look, draws, width, height);
+		};
 		frame++;
 		bool last_frame = options.frames > 0 && frame >= options.frames;
 		if (last_frame && options.capture)
@@ -251,24 +293,19 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 	return 0;
 }
 
-// The gridded ground slab and the stand-in body, `body_half_extent` from its centre to each face (the extent the
-// simulation collides with), both placements of the renderer's unit cube. The look's colours are linear light already.
-fn scene::Draw[2] scene_draws(renderer::Renderer* renderer, look::Look* look, pose::Transform body, float body_half_extent)
+// The frame's draws, in the temporary allocator: the course's parts and then the stand-in body, `body_half_extent` from its
+// centre to each face (the extent the simulation collides with), a placement of the renderer's unit cube. The colours are
+// linear light already.
+fn scene::Draw[] scene_draws(renderer::Renderer* renderer, look::Look* look, course_drawing::Drawing* drawing, usz[] mesh_ids, sim::Sim* sim, float alpha, pose::Transform body, float body_half_extent)
 {
-	pose::Transform ground = pose::IDENTITY;
-	ground.position.y = -GROUND_THICKNESS * 0.5f;
+	scene::Draw[] course = drawing.draws(sim, alpha, mesh_ids);
+	scene::Draw[] draws = mem::talloc_array(scene::Draw, course.len + 1);
+	draws[:course.len] = course[..];
 	float side = 2.0f * body_half_extent;
-	return {
-		{
-			.mesh = renderer.cube,
-			.placement = transform::plain(ground, { look.ground.size, GROUND_THICKNESS, look.ground.size }),
-			.colour = colour::opaque(look.ground.color),
-			.gridded = true,
-		},
-		{
-			.mesh = renderer.cube,
-			.placement = transform::plain(body, { side, side, side }),
-			.colour = colour::opaque(look.stand_in.color),
-		},
+	draws[course.len] = {
+		.mesh = renderer.cube,
+		.placement = transform::plain(body, { side, side, side }),
+		.colour = colour::opaque(look.stand_in.color),
 	};
+	return draws;
 }

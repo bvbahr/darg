@@ -307,6 +307,32 @@ fn void it_jumps_to_the_starts_and_home() @test
 	assert(close(camera.position, course.manifest.camera.position) && camera.yaw == course.manifest.camera.yaw && camera.pitch == course.manifest.camera.pitch, "home is the course's camera pose");
 }
 
+// Presses gathered into one frame go as far as they would a frame each: two steps from none are two starts along, and two
+// follows ride with the first target and then with none.
+fn void presses_in_one_frame_go_as_far_as_presses_in_several() @test
+{
+	look::Look look = fixtures::read_look();
+	course::Course course;
+	test_course(&course);
+	defer course.free();
+	free_camera::Camera two = level(&look.free_camera, &course);
+	two.advance({ .next_start = 2 }, SECONDS, &course, { });
+	assert(two.start == 1, "two presses of next from none are the second start, not the first");
+	free_camera::Camera round = level(&look.free_camera, &course);
+	round.advance({ .next_start = 3 }, SECONDS, &course, { });
+	assert(round.start == 0, "three presses from none wrap round to the first");
+	free_camera::Camera back = level(&look.free_camera, &course);
+	back.advance({ .next_start = -2 }, SECONDS, &course, { });
+	assert(back.start == 0, "two presses of previous from none are the one before the last");
+	pose::Transform[1] targets = { at({ 10.0f, 1.0f, 0.0f }, pose::IDENTITY.rotation) };
+	free_camera::Camera ride = level(&look.free_camera, &course);
+	ride.advance({ .follow = 2 }, SECONDS, &course, &targets);
+	assert(ride.following == free_camera::NONE, "two presses of follow ride with the target and then with none");
+	free_camera::Camera once = level(&look.free_camera, &course);
+	once.advance({ .follow = 1 }, SECONDS, &course, &targets);
+	assert(once.following == 0, "and one rides with it");
+}
+
 fn void it_rides_with_a_target() @test
 {
 	look::Look look = fixtures::read_look();
@@ -536,9 +562,11 @@ fn void the_wheel_is_the_speed_steps_and_the_buttons_name_a_start_a_target_or_ho
 {
 	assert(bound({ .wheel = 2.0f }).speed_steps == 2.0f, "two wheel notches are two speed steps");
 	assert(bound({ .wheel = -1.0f }).speed_steps == -1.0f, "and a notch back is one step slower");
-	assert(bound({ .next_start = true }).next_start == 1, "next start asks for the next start");
-	assert(bound({ .previous_start = true }).next_start == -1, "previous start asks for the previous one");
-	assert(bound({ .next_start = true, .previous_start = true }).next_start == 0, "both together go nowhere");
-	assert(bound({ .follow = true }).follow == 1, "follow asks for the next target");
+	assert(bound({ .next_start = 1 }).next_start == 1, "next start asks for the next start");
+	assert(bound({ .previous_start = 1 }).next_start == -1, "previous start asks for the previous one");
+	assert(bound({ .next_start = 1, .previous_start = 1 }).next_start == 0, "both together go nowhere");
+	assert(bound({ .next_start = 2 }).next_start == 2 && bound({ .previous_start = 3 }).next_start == -3, "each press goes a start");
+	assert(bound({ .follow = 1 }).follow == 1, "follow asks for the next target");
+	assert(bound({ .follow = 2 }).follow == 2, "two presses of follow ask for two targets along");
 	assert(bound({ .home = true }).home, "home asks for home");
 }

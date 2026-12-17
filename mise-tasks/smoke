@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle"
+#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its grid check finds thin dark lines along rows and down columns of the floor, not two distinct line families"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
-DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the ground's hue with its grid
+DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
 below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check, which
 reads its own frame and must pass. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
 its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
 (src/view/coverage.c3); the same judgement is run on the frame with only the four road wheels and on the frame with no
 part, and it must refuse both, or it proves nothing. Each program must print its start line, naming GL_VERSION (Mesa
 gives a newer context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are
-never uploaded (D-P4AFTHHRZTOZCRY4).
+never uploaded (D-P4AFTHHRZTOZCRY4). What the grid check does not prove: two distinct line families (a floor of rays from
+one point passes), as the demo's bearing turns on the wall clock; that is criterion 11's render check, at a fixed pose.
 """
 import json
 import os
@@ -18,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
@@ -30,6 +31,14 @@ BODY_PIXELS = 500
 SHOWROOM_REFUSED = 3
 # The frame criterion 7's floor is set for; the display below gives the window exactly this.
 FRAME_SIZE = (1280, 720)
+# A grid line is a thin run of pixels darker than the floor beside it: under this share of the row's median brightness, at
+# most this wide, and a row of the floor crosses between 2 and 40 of them.
+GRID_DARKER = 0.85
+GRID_LINE_WIDTH = 8
+GRID_RUNS = (2, 40)
+GRID_NEIGHBOURHOOD = 24
+GRID_ROWS = 60  # the bottom rows of the frame that a row is read from
+GRID_COLUMN_ROWS = 240  # and those a column is read from: lines that run nearly level are seen further apart down a column
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -91,6 +100,7 @@ def same_check(program, result, reference):
 
 
 def main():
+    grid_self_check()
     SHOTS.mkdir(parents=True, exist_ok=True)
     bmp = SHOTS / "frame.bmp"
     bmp.unlink(missing_ok=True)
@@ -137,7 +147,7 @@ def main():
             print(f"  {problem}")
         return 1
     print(
-        f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them, render-check passed, "
+        f"smoke: drew {FRAMES} frames; the sky, the course and the body are as the look authors them, render-check passed, "
         "and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
     )
     return 0
@@ -148,9 +158,85 @@ def dominant(color):
     return max(range(3), key=lambda channel: color[channel])
 
 
+def thin_dark_runs(light):
+    """The middles of the runs, at most GRID_LINE_WIDTH wide, of a line of pixels (their brightness) that are darker than
+    the pixels around them: their median, over GRID_NEIGHBOURHOOD either side, so that where one material meets another is
+    no line."""
+    middles, run = [], 0
+    for i in range(len(light) + 1):
+        around = sorted(light[max(0, i - GRID_NEIGHBOURHOOD) : i + GRID_NEIGHBOURHOOD + 1])
+        if i < len(light) and light[i] < GRID_DARKER * around[len(around) // 2]:
+            run += 1
+        elif run:
+            if run <= GRID_LINE_WIDTH:
+                middles.append(i - run / 2)
+            run = 0
+    return middles
+
+
+def has_thin_dark_runs(light):
+    return GRID_RUNS[0] <= len(thin_dark_runs(light)) <= GRID_RUNS[1]
+
+
+def grid_problems(image):
+    """Whether the bottom of the frame holds thin dark lines both along a row of the floor and down a column of it, which
+    holds at any bearing of the grid: the demo turns on the wall clock, so the frame has none fixed. A flat band, however
+    many colours its pixels take, has none, bars or stripes in one direction only lack the other's, and a speckled band
+    has runs by the hundred. It does not prove two distinct line families (a family of rays alone passes): that is the
+    render check's, which has a fixed capture pose."""
+    width, height = image.size
+    problems = []
+    rows = range(height - GRID_ROWS, height, 6)
+    across = sum(has_thin_dark_runs([sum(image.getpixel((x, y))[:3]) for x in range(width)]) for y in rows)
+    if across < len(rows) / 2:
+        problems.append(f"the ground's grid lines are not along the bottom rows: {across} of {len(rows)} rows hold a few thin dark runs")
+    columns = range(0, width, 16)
+    seen = [thin_dark_runs([sum(image.getpixel((x, y))[:3]) for y in range(height - GRID_COLUMN_ROWS, height)]) for x in columns]
+    down = sum(GRID_RUNS[0] <= len(runs) <= GRID_RUNS[1] for runs in seen)
+    if down < len(columns) / 4:
+        problems.append(f"the ground's grid lines are not down the bottom columns: {down} of {len(columns)} columns hold a few thin dark runs")
+    return problems
+
+
+def grid_self_check():
+    """The grid check must refuse a flat band, a speckled one and axis-aligned bars or stripes of one direction only, and
+    accept a grid and one turned 45 degrees, or it proves nothing. (Parallel diagonal stripes pass: it does not prove two
+    line families.)"""
+    size = (1280, 720)
+    ground = (90, 92, 95)
+    flat = Image.new("RGB", size, ground)
+    abutting = Image.new("RGB", size, ground)
+    for y in range(660, 720, 15):
+        abutting.paste((60, 60, 60), (0, y, size[0], y + 15))
+    speckled = Image.new("RGB", size, ground)
+    for x in range(0, size[0], 4):
+        for y in range(480, 720, 4):
+            speckled.putpixel((x, y), (40, 40, 40))
+    bars = Image.new("RGB", size, ground)
+    for y in range(480, 720, 20):
+        bars.paste((50, 50, 50), (0, y, size[0], y + 4))
+    stripes = Image.new("RGB", size, ground)
+    for x in range(100, size[0], 150):
+        stripes.paste((50, 50, 50), (x, 480, x + 2, 720))
+    grid = bars.copy()
+    for x in range(100, size[0], 150):
+        grid.paste((50, 50, 50), (x, 480, x + 2, 720))
+    assert grid_problems(flat) and grid_problems(abutting), "the grid check accepts a flat band"
+    assert grid_problems(speckled), "the grid check accepts speckle"
+    assert grid_problems(bars), "the grid check accepts a floor of bars across it only"
+    assert grid_problems(stripes), "the grid check accepts a floor of stripes along it only"
+    turned = Image.new("RGB", size, ground)
+    draw = ImageDraw.Draw(turned)
+    for c in range(-256, size[0] + 720, 128):
+        draw.line([(c - 480, 480), (c - 719, 719)], fill=(50, 50, 50), width=2)
+        draw.line([(c + 480, 480), (c + 719, 719)], fill=(50, 50, 50), width=2)
+    assert not grid_problems(grid), f"the grid check refuses a grid: {grid_problems(grid)}"
+    assert not grid_problems(turned), f"the grid check refuses a grid turned 45 degrees: {grid_problems(turned)}"
+
+
 def frame_problems(image, look):
-    """What the frame lacks of the scene: the sky as authored above the horizon, a ground of the authored hue below
-    it with its grid lines, and a block of the body's hue near the centre."""
+    """What the frame lacks of the scene: the sky as authored above the horizon, the course below it with its grid lines
+    (its colours are its materials', which the look does not know), and a block of the body's hue near the centre."""
     width, height = image.size
     problems = []
 
@@ -161,10 +247,9 @@ def frame_problems(image, look):
         problems.append(f"the top rows are not the sky {sky}: {len(wrong)} of {len(top)} pixels differ, first {wrong[0]}")
 
     floor = [image.getpixel((x, y)) for y in range(height - 60, height) for x in range(0, width, 8)]
-    if sum(pixel[dominant(look["ground"]["color"])] == max(pixel) for pixel in floor) < 0.9 * len(floor):
-        problems.append("the bottom rows are not mostly of the ground's hue")
-    if len(set(floor)) < 4:
-        problems.append("the ground shows no grid, one flat colour or nearly")
+    if sum(max(abs(pixel[c] - sky[c]) for c in range(3)) > 8 for pixel in floor) < 0.9 * len(floor):
+        problems.append("the bottom rows are mostly the sky's colour: no course is drawn there")
+    problems.extend(grid_problems(image))
 
     near = [image.getpixel((x, y)) for y in range(height // 2 - 150, height // 2 + 150) for x in range(width // 2 - 150, width // 2 + 150)]
     body = dominant(look["stand_in"]["color"])

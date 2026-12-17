@@ -37,13 +37,11 @@ fn void the_fixture_is_read() @test
 	assert(math::abs(loaded.light.toward.length() - 1.0f) < 0.0001f, "the light's direction is a unit vector");
 }
 
-// The look's colours are picked on screen and held as linear light from the load on: the fixture's ground is
-// (0.3, 0.5, 0.3) on screen, and half on screen is 0.21404 of linear light.
+// The look's colours are picked on screen and held as linear light from the load on: the fixture's sky blue is 0.82 on
+// screen.
 fn void the_colours_are_decoded_to_linear_light_once_at_load() @test
 {
 	look::Look loaded = fixtures::read_look();
-	assert(math::abs(loaded.ground.color.y - 0.21404f) < 0.0001f, "the ground's green is %g", loaded.ground.color.y);
-	assert(math::abs(loaded.ground.color.x - colour::to_linear(0.3f)) < 0.0001f);
 	assert(math::abs(loaded.light.sky.z - colour::to_linear(0.82f)) < 0.0001f, "the sky's blue is %g", loaded.light.sky.z);
 	assert(math::abs(loaded.grid.color.x - colour::to_linear(0.22f)) < 0.0001f, "the grid's red is %g", loaded.grid.color.x);
 	assert(math::abs(loaded.stand_in.color.y - colour::to_linear(0.3f)) < 0.0001f, "the stand-in's green is %g", loaded.stand_in.color.y);
@@ -70,9 +68,7 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the highlight has no power", "\"specular_power\": 32.0", "\"specular_power\": 0.0", "light.specular_power");
 	refuses("the highlight is stronger than the light", "\"specular_strength\": 0.2", "\"specular_strength\": 1.5", "light.specular_strength");
 	refuses("a light key is missing", "    \"specular_power\": 32.0,\n", "", "light.specular_power is missing");
-	refuses("the ground has no size", "\"size\": 300.0", "\"size\": 0.0", "ground.size");
-	refuses("the ground's colour is beyond 1", "\"color\": [0.3, 0.5, 0.3]", "\"color\": [0.3, 1.5, 0.3]", "ground.color");
-	refuses("a ground key is unknown", "\"size\": 300.0", "\"size\": 300.0, \"tiles\": 1", "ground.tiles is not a known key");
+	refuses("the look has a ground of its own", "\"stand_in\": {", "\"ground\": { \"size\": 300.0 }, \"stand_in\": {", "ground is not a known key");
 	refuses("the stand-in's colour is beyond 1", "\"color\": [0.8, 0.3, 0.2]", "\"color\": [0.8, 3.0, 0.2]", "stand_in.color");
 	refuses("the stand-in section is misnamed", "\"stand_in\": {", "\"stand_out\": {", "stand_out is not a known key");
 	refuses("a stand-in colour is missing", "    \"color\": [0.8, 0.3, 0.2]\n", "", "stand_in.color is missing");
