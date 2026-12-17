@@ -55,6 +55,7 @@ pub struct Outcome {
     pub touching_after_a_second: int,                       // at least, by `touching_at_least`
     pub steps:                   Array[StepRecord],         // each step's
     pub transforms:              Array[box3d::Transform],   // every body's, at the end
+    pub placed:                  [4]f32,                    // each car's chassis' height, read before the first step: where `car_in` put it
 }
 
 // A world of `config` with the pile and the four cars, driven for `SECONDS` at full throttle, and what came of it.
@@ -68,6 +69,13 @@ pub #alloc fn drive_crowd(arena: *mut mem::Arena, vehicle: car::Vehicle, config:
         #alloc car_in(&world, vehicle, LANES[2]),
         #alloc car_in(&world, vehicle, LANES[3]),
     ]
+    let placed = {
+        let mut heights = [4]f32(fill = 0.0)
+        for i in 0..4 {
+            set heights[i] = (#unsafe box3d::body_get_transform(cars[i].chassis)).p.y
+        }
+        heights
+    }
     let bodies = {
         let mut all = boxes
         for driven in cars {
@@ -97,7 +105,7 @@ pub #alloc fn drive_crowd(arena: *mut mem::Arena, vehicle: car::Vehicle, config:
     }
     physics_world::destroy(world)
     let after_a_second = int((CONTACTS_AT * f32(config.step_hz)) + 0.5) - 1
-    return Outcome(touching_after_a_second = records[after_a_second].touching, steps = records, transforms = transforms)
+    return Outcome(touching_after_a_second = records[after_a_second].touching, steps = records, transforms = transforms, placed = placed)
 }
 
 fn no_contact() -> box3d::ContactData {
@@ -123,9 +131,9 @@ fn touching_at_least(bodies: Array[box3d::BodyId]) -> int {
     return reports / 2
 }
 
-// A car at the start of lane `x`.
+// A car at the start of lane `x`, its frame at the placement offset above the ground so that its tyres stand on it.
 #alloc fn car_in(world: *physics_world::PhysicsWorld, vehicle: car::Vehicle, x: f32) -> car::Car {
-    return (#alloc car::Car.build(world, vehicle, vecmath::Vec3(x, 0.0, 0.0), 0.0)) orelse err {
+    return (#alloc car::Car.build(world, vehicle, vecmath::Vec3(x, car::placement_offset(&vehicle), 0.0), 0.0)) orelse err {
         panic("the car was refused: ${err}")
     }
 }
@@ -157,10 +165,6 @@ fn touching_at_least(bodies: Array[box3d::BodyId]) -> int {
     return bodies
 }
 
-fn same_bits(a: f32, b: f32) -> bool {
-    return #bitcast(u32, a) == #bitcast(u32, b)
-}
-
 // Whether two crowds ended with every body at the same transform, bit for bit.
 pub fn same_crowd(a: Outcome, b: Outcome) -> bool {
     if a.transforms.len() != b.transforms.len() {
@@ -169,7 +173,7 @@ pub fn same_crowd(a: Outcome, b: Outcome) -> bool {
     for i in 0..a.transforms.len() {
         let x    = a.transforms[i]
         let y    = b.transforms[i]
-        let same = same_bits(x.p.x, y.p.x) and same_bits(x.p.y, y.p.y) and same_bits(x.p.z, y.p.z) and same_bits(x.q.x, y.q.x) and same_bits(x.q.y, y.q.y) and same_bits(x.q.z, y.q.z) and same_bits(x.q.w, y.q.w)
+        let same = scenario_fixture::same_vector(x.p, y.p) and scenario_fixture::same_turn(x.q, y.q)
         if not same {
             return false
         }

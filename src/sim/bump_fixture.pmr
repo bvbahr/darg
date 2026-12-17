@@ -280,14 +280,13 @@ struct HighRide {
 }
 
 #alloc fn ride_the_high_ridge(vehicle: car::Vehicle, config: scenario_fixture::Config, allocator: *mut mem::Allocator) -> HighRide {
-    let spec  = vehicle.spec
     let world = #alloc scenario_fixture::create_world(mut allocator, config)
     let ridge = #alloc scenario_fixture::add_ridge(&world, HIGH_NEAR, RIDGE_LENGTH, HIGH_RIDGE, config.ground_friction)
     let run   = #alloc ride(mut allocator, vehicle, world, config, HIGH_SPEED, HIGH_RUN)
     let mut upper: f32 = 1.0e9
     let mut most: f32  = -1.0e9
     for place in suspension::PLACES {
-        let corner = suspension::Corner.derive(&spec, place, run.scenario.gravity)
+        let corner = car::corner(&vehicle, place, run.scenario.gravity)
         set upper  = min(upper, corner.upper)
         set most   = max(most, peak(run.trace, Reading.Travel, place, 0, run.trace.len() - 1) - corner.upper)
     }
@@ -441,9 +440,9 @@ struct Steps {
 }
 
 // A wheel's load as a share of its static load, which is its corner's sprung mass and the tyre's weight.
-fn load_share(spec: *car_spec::CarSpec, gravity: f32, place: suspension::Place, load: f32) -> f32 {
-    let corner = suspension::Corner.derive(spec, place, gravity)
-    return load / ((corner.sprung_kg + spec.tyre.mass_kg) * gravity)
+fn load_share(vehicle: *car::Vehicle, gravity: f32, place: suspension::Place, load: f32) -> f32 {
+    let corner = car::corner(vehicle, place, gravity)
+    return load / ((corner.sprung_kg + vehicle.spec.tyre.mass_kg) * gravity)
 }
 
 fn on_a_step(state: wheel::WheelState, steps: Steps) -> bool {
@@ -525,7 +524,7 @@ struct Shares {
     lift_rear:      f32,
 }
 
-fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32, reference: scenario_fixture::Sample, occupancy: Occupancy) -> Shares {
+fn Shares.of(trace: Array[scenario_fixture::Sample], vehicle: *car::Vehicle, gravity: f32, reference: scenario_fixture::Sample, occupancy: Occupancy) -> Shares {
     let mut shares = Shares(least = 1.0e9, least_place = suspension::Place.FrontLeft, when = 0.0, steady_samples = 0, steady = 0.0, lift_front = 0.0, lift_rear = 0.0)
     for sample in trace {
         set shares.lift_front = max(shares.lift_front, sample.wheels[int(suspension::Place.FrontLeft)].hub.y - reference.wheels[int(suspension::Place.FrontLeft)].hub.y)
@@ -533,7 +532,7 @@ fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, g
     }
     for index in occupancy.first..(occupancy.last + 1) {
         for place in suspension::PLACES {
-            let share = load_share(spec, gravity, place, scenario_fixture::reference_load(trace[index], place))
+            let share = load_share(vehicle, gravity, place, scenario_fixture::reference_load(trace[index], place))
             if share < shares.least {
                 set shares.least       = share
                 set shares.least_place = place
@@ -545,7 +544,7 @@ fn Shares.of(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, g
         for index in occupancy.both_first..(occupancy.both_last + 1) {
             if trace[index].time >= trace[occupancy.both_first].time + ROCKING_SECONDS {
                 for place in [suspension::Place.FrontRight, suspension::Place.RearLeft] {
-                    set shares.steady         = shares.steady + load_share(spec, gravity, place, scenario_fixture::reference_load(trace[index], place))
+                    set shares.steady         = shares.steady + load_share(vehicle, gravity, place, scenario_fixture::reference_load(trace[index], place))
                     set shares.steady_samples = shares.steady_samples + 1
                 }
             }
@@ -631,8 +630,8 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     let reference = trace[reference_of(trace)]
     let counted   = Occupancy.of(trace, single.steps, reference_of(trace))
     let seen      = Occupancy.of(shipped.run.trace, shipped.steps, reference_of(shipped.run.trace))
-    let sag       = suspension::Corner.derive(&spec, suspension::Place.FrontRight, gravity).sag
-    let shares    = Shares.of(trace, &spec, gravity, reference, counted)
+    let sag       = car::corner(&vehicle, suspension::Place.FrontRight, gravity).sag
+    let shares    = Shares.of(trace, &vehicle, gravity, reference, counted)
     let contacts  = Contacts.of(shipped.run.trace, seen)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the reference run is the diagonal crossing (1 if so): a clean reference, both diagonal wheels on their steps at once, the other two on none, the front-right wheel's own step well behind"), if is_clean(counted) {
         1.0

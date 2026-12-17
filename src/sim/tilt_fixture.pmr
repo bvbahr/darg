@@ -31,9 +31,11 @@ let SHARE_LOW: f32     = 0.8
 let SHARE_HIGH: f32    = 1.0
 let SLACK_DEGREES: f32 = 0.5
 
-// What a car on one bank did.
+// What a car on one bank did. A bank is signed: a positive one tilts gravity toward +x, the car's left, and a negative one
+// toward -x.
 struct Bank {
     lean:          f32,   // degrees from the ground's normal at the end
+    roll:          f32,   // degrees, signed, at the end: positive when the left (+x) side is the raised one
     drift:         f32,   // the furthest the chassis was from where it started, over the whole run
     settled_drift: f32,   // how far it moved from the end of the first second to the end: recorded beside it
     finite:        bool,
@@ -48,6 +50,7 @@ fn furthest_from_start(trace: Array[scenario_fixture::Sample]) -> f32 {
     return furthest
 }
 
+// The car on a bank of `degrees`, signed as `Bank` says, for `SECONDS` with its handbrake on.
 #alloc fn bank_at(arena: *mut mem::Arena, vehicle: car::Vehicle, degrees: f32) -> Bank {
     let mut allocator = mut arena.allocator()
     let config    = scenario_fixture::banked(scenario_fixture::with_ground_friction(scenario_fixture::Config.standard(), GRIP), degrees * math32::PI / 180.0)
@@ -56,6 +59,7 @@ fn furthest_from_start(trace: Array[scenario_fixture::Sample]) -> f32 {
     let end       = scenario_fixture::last(run.trace)
     let out       = Bank(
         lean          = scenario_fixture::degrees(scenario_fixture::lean_from(end, vecmath::AXIS_Y)),
+        roll          = scenario_fixture::degrees(scenario_fixture::roll_of(end)),
         drift         = furthest_from_start(run.trace),
         settled_drift = vecmath::length(end.at - scenario_fixture::at_time(run.trace, SETTLE).at),
         finite        = scenario_fixture::all_finite(run.trace),
@@ -65,58 +69,78 @@ fn furthest_from_start(trace: Array[scenario_fixture::Sample]) -> f32 {
     return out
 }
 
-// Where the car tips, found as above; `found` is false when it never does by `LAST_DEGREES`.
+// Where the car tips, found as above toward the side `sign` names (+1 the left, +x; -1 the right), in degrees of bank without its
+// sign; `found` is false when it never does by `LAST_DEGREES`. `roll` is the signed roll of the run at the smallest bank found
+// to tip, which says which way the car went over.
 struct Threshold {
     degrees: f32,
     found:   bool,
     finite:  bool,   // whether every run it took was finite
+    roll:    f32,
 }
 
-#alloc fn find_threshold(arena: *mut mem::Arena, vehicle: car::Vehicle) -> Threshold {
+#alloc fn find_threshold(arena: *mut mem::Arena, vehicle: car::Vehicle, sign: f32) -> Threshold {
     let mut finite       = true
     let mut stable: f32  = FIRST_DEGREES
     let mut tipped: f32  = -1.0
+    let mut roll: f32    = 0.0
     let mut degrees: f32 = FIRST_DEGREES
     while tipped < 0.0 and degrees <= LAST_DEGREES {
-        let bank   = #alloc bank_at(mut arena, vehicle, degrees)
+        let bank   = #alloc bank_at(mut arena, vehicle, sign * degrees)
         set finite = finite and bank.finite
         if bank.lean > OVER {
             set tipped = degrees
+            set roll   = bank.roll
         } else {
             set stable  = degrees
             set degrees = degrees + STEP_DEGREES
         }
     }
     if tipped < 0.0 {
-        return Threshold(degrees = -1.0, found = false, finite = finite)
+        return Threshold(degrees = -1.0, found = false, finite = finite, roll = 0.0)
     }
     while tipped - stable > RESOLUTION {
         let middle = 0.5 * (stable + tipped)
-        let bank   = #alloc bank_at(mut arena, vehicle, middle)
+        let bank   = #alloc bank_at(mut arena, vehicle, sign * middle)
         set finite = finite and bank.finite
         if bank.lean > OVER {
             set tipped = middle
+            set roll   = bank.roll
         } else {
             set stable = middle
         }
     }
-    return Threshold(degrees = 0.5 * (stable + tipped), found = true, finite = finite)
+    return Threshold(degrees = 0.5 * (stable + tipped), found = true, finite = finite, roll = roll)
+}
+
+// One side of the car: that it stays where it is at 30 degrees of bank toward it, and tips within W's band of its own tipping
+// angle, over toward that side. `tag` names the side in the labels, where the left's (+x) own go bare.
+#alloc fn judge_side(arena: *mut mem::Arena, report: *mut scenario_fixture::Report, vehicle: car::Vehicle, left: bool, tag: Str) {
+    let mut text      = #alloc mem::Arena.create(mem::MB, name = "labels")
+    let mut allocator = mut text.allocator()
+    let sign: f32 = if left then 1.0 else -1.0
+    let static_at = scenario_fixture::degrees(theory_fixture::tipping_bank(&vehicle, left))
+    let still     = #alloc bank_at(mut arena, vehicle, sign * FIRST_DEGREES)
+    scenario_fixture::record(fmt(&mut allocator, "W12${tag} static tipping angle in degrees, atan(distance from the whole car's centre to the side's hubs / centre height)"), static_at)
+    scenario_fixture::within(mut report, fmt(&mut allocator, "W12${tag} stable at 30 degrees: the lean in degrees"), still.lean, 0.0, OVER)
+    scenario_fixture::within(mut report, fmt(&mut allocator, "W12${tag} stable at 30 degrees: the drift over the whole run"), still.drift, 0.0, STILL_BOUND)
+    scenario_fixture::record(fmt(&mut allocator, "W12${tag} stable at 30 degrees: the drift after the first second"), still.settled_drift)
+    let found = #alloc find_threshold(mut arena, vehicle, sign)
+    scenario_fixture::check(mut report, fmt(&mut allocator, "W12${tag} every bank's run stays finite"), found.finite and still.finite)
+    scenario_fixture::check(mut report, fmt(&mut allocator, "W12${tag} the car tips over by 85 degrees"), found.found)
+    scenario_fixture::record(fmt(&mut allocator, "W12${tag} the angle the car tips at, in degrees"), found.degrees)
+    scenario_fixture::record(fmt(&mut allocator, "W12${tag} that angle as a share of the static angle"), found.degrees / static_at)
+    scenario_fixture::within(mut report, fmt(&mut allocator, "W12${tag} the angle the car tips at, in degrees"), found.degrees, (SHARE_LOW * static_at) - SLACK_DEGREES, (SHARE_HIGH * static_at) + SLACK_DEGREES)
+    // A bank toward +x puts the +x side down, so the car that goes over toward it has its left side lowered (a negative roll),
+    // and the other way for a bank toward -x.
+    scenario_fixture::record(fmt(&mut allocator, "W12${tag} the roll in degrees of the run at the smallest bank found to tip, positive when the left side is the raised one"), found.roll)
+    scenario_fixture::check(mut report, fmt(&mut allocator, "W12${tag} the car goes over toward the side it is banked to"), (left and found.roll < 0.0) or (not left and found.roll > 0.0))
 }
 
 pub #alloc fn tips_where_the_mass_says(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let static_at = scenario_fixture::degrees(theory_fixture::tipping_bank(&vehicle.spec))
-    let still     = #alloc bank_at(&mut arena, vehicle, FIRST_DEGREES)
-    scenario_fixture::record("W12 static tipping angle in degrees, atan(half track / centre height)", static_at)
-    scenario_fixture::within(&mut report, "W12 stable at 30 degrees: the lean in degrees", still.lean, 0.0, OVER)
-    scenario_fixture::within(&mut report, "W12 stable at 30 degrees: the drift over the whole run", still.drift, 0.0, STILL_BOUND)
-    scenario_fixture::record("W12 stable at 30 degrees: the drift after the first second", still.settled_drift)
-    let found = #alloc find_threshold(&mut arena, vehicle)
-    scenario_fixture::check(&mut report, "W12 every bank's run stays finite", found.finite and still.finite)
-    scenario_fixture::check(&mut report, "W12 the car tips over by 85 degrees", found.found)
-    scenario_fixture::record("W12 the angle the car tips at, in degrees", found.degrees)
-    scenario_fixture::record("W12 that angle as a share of the static angle", found.degrees / static_at)
-    scenario_fixture::within(&mut report, "W12 the angle the car tips at, in degrees", found.degrees, (SHARE_LOW * static_at) - SLACK_DEGREES, (SHARE_HIGH * static_at) + SLACK_DEGREES)
+    #alloc judge_side(&mut arena, &mut report, vehicle, left = true, tag = "")
+    #alloc judge_side(&mut arena, &mut report, vehicle, left = false, tag = " toward -x")
     scenario_fixture::finish(&report)
 }

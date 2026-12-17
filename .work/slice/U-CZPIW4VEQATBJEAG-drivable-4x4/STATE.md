@@ -36,6 +36,47 @@ Out: any further drivetrain or suspension mechanism (low range, clutch, engine b
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 
+### W-on-4x4 comparison
+
+Filled by each row task under its own heading only (cells per the plan's P6). T6 audits it.
+
+#### T1
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+| W6.0 | - | car-independent: no comparison | - | - |
+
+#### T2a
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+#### T2b
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+#### T3
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+#### T4
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+#### T5a
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+#### T5b
+
+| row | rate | 4x4 | box car | Goose 4x4 |
+|---|---|---|---|---|
+
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision

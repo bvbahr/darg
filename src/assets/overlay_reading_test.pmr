@@ -1,3 +1,4 @@
+import "assets/classic_fixture"
 import "assets/game_fixture"
 import "overlay/overlay"
 import "sim/car"
@@ -21,7 +22,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
 #alloc fn test_a_car_at_rest_reads_standing_in_first_at_idle_with_every_wheel_at_its_rest_travel() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let game    = {
         let mut standing = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
         #alloc game_fixture::drive(&mut standing, command::IDLE, standing.step_hz)
@@ -46,7 +47,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
 #alloc fn test_a_car_under_full_throttle_reads_its_chassis_speed_its_gear_and_revs_and_squatting_rear_wheels() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let told    = game_fixture::throttle(1.0, 0.0)
     let game    = {
         let mut driving = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
@@ -71,7 +72,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
 #alloc fn test_a_car_lifted_off_the_road_reads_every_wheel_in_the_air() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let game    = {
         let mut lifted = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
         #alloc game_fixture::drive(&mut lifted, command::IDLE, 10)
@@ -100,7 +101,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
 #alloc fn test_reading_the_car_leaves_it_as_it_was() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let told    = game_fixture::throttle(1.0, 0.3)
     let read    = {
         let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)

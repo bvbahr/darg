@@ -246,7 +246,7 @@ pub #alloc fn Scenario.stand_at(world: physics_world::PhysicsWorld, vehicle: car
 // position (translation 0), which is the sag below their rest height.
 pub #alloc fn Scenario.dropped(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: Config, height: f32) -> Scenario {
     let world = #alloc create_world(mut allocator, config)
-    let sag   = suspension::Corner.derive(&vehicle.spec, suspension::Place.FrontLeft, vecmath::length(world.settings.gravity)).sag
+    let sag   = car::corner(&vehicle, suspension::Place.FrontLeft, vecmath::length(world.settings.gravity)).sag
     return #alloc Scenario.stand_at(world, vehicle, config, vecmath::Vec3(0.0, car::placement_offset(&vehicle) + height + sag, 0.0), sag)
 }
 
@@ -663,6 +663,21 @@ pub fn extent_along(boxes: Array[sidecar::Box], sample: Sample, direction: vecma
 // The lowest point of the chassis' collision boxes above the ground plane y = 0.
 pub fn lowest_point(boxes: Array[sidecar::Box], sample: Sample) -> f32 {
     return -extent_along(boxes, sample, vecmath::Vec3(0.0, -1.0, 0.0))
+}
+
+// ---- bit for bit -------------------------------------------------------------------------------------------------------------
+
+// Whether two floats are the same bit for bit: `==` takes +0 and -0 for one number and a NaN for none.
+pub fn same_bits(a: f32, b: f32) -> bool {
+    return #bitcast(u32, a) == #bitcast(u32, b)
+}
+
+pub fn same_vector(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
+    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z)
+}
+
+pub fn same_turn(a: vecmath::Quat, b: vecmath::Quat) -> bool {
+    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z) and same_bits(a.w, b.w)
 }
 
 // ---- the report ------------------------------------------------------------------------------------------------------------
