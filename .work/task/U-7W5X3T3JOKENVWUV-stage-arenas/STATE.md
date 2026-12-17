@@ -48,8 +48,8 @@ Sized by the formulas plus a stated quarter (stage::room_for), not by a dry-run 
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the stage's arenas are capped at room_for(formula), a quarter over each formula, because a cap only reserves address space, tests run Stage.build in arenas capped at the formula itself so a formula outgrown fails a test while the program still runs, and a use at the formula then stands at the exit report's 80 percent flag; a quarter over a dry-run measure because the exact triangle count of a hull needs the hull built, and pomar's rt/memory.h recommends a quarter over reach; refs: src/stage/stage.pmr#room_for
-- [ ] learning: L-U2E4HUR6KOO5TLSK's inference that a heavier load fails at the cap is corrected: the formulas scale with the load, so the 84 and 88 percent are their slack; only a formula that undercounts fails, which two loads (the real one and a made heavier one) held to the formulas do not rule out but make less likely
+- [x] decision → D-E6FINCXVTIV2VRQN: the stage's arenas are capped at room_for(formula), a quarter over each formula, because a cap only reserves address space, tests run Stage.build in arenas capped at the formula itself so a formula outgrown fails a test while the program still runs, and a use at the formula then stands at the exit report's 80 percent flag; a quarter over a dry-run measure because the exact triangle count of a hull needs the hull built, and pomar's rt/memory.h recommends a quarter over reach; refs: src/stage/stage.pmr#room_for
+- [x] learning → L-U2E4HUR6KOO5TLSK amended: its inference that a heavier load fails at the cap is corrected: the formulas scale with the load, so the 84 and 88 percent are their slack; only a formula that undercounts fails, which two loads (the real one and a made heavier one) held to the formulas do not rule out but make less likely
 
 ## Log
 - 2026-12-17 initialized
