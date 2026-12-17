@@ -20,6 +20,7 @@ import "loader/content_files"
 import "loader/course_files"
 import "loader/tuning_source"
 import "sim/car"
+import "sim/command"
 import "sim/course_build"
 import "sim/course_world"
 import "sim/driven_car"
@@ -175,7 +176,7 @@ pub #alloc fn Drive.open(setup: *mut mem::Allocator, request: Request, blueprint
     let built = #alloc Built.build(&mut first, request, blueprint, none) orelse return
     return Drive(
         now       = built.generation,
-        pilot     = pilot::Pilot(driven = built.driven, keys_steer = 0.0),
+        pilot     = pilot::Pilot(driven = built.driven, keys_steer = 0.0, told = command::IDLE),
         request   = request,
         blueprint = blueprint,
         stage     = built.generation.world.targets.len(),
@@ -203,7 +204,7 @@ pub #alloc fn reload(drive: *mut Drive) -> ?Str {
     course_world::destroy(drive.now.world)
     mut drive.arenas[drive.live].free_all()
     set drive.now   = built.generation
-    set drive.pilot = pilot::Pilot(driven = built.driven, keys_steer = 0.0)
+    set drive.pilot = pilot::Pilot(driven = built.driven, keys_steer = 0.0, told = command::IDLE)
     set drive.live  = next
     return none
 }

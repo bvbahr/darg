@@ -115,7 +115,7 @@ fn drawn_at(shown: PieceAt, chassis: vecmath::Mat4, wheels: [car::WHEELS]vecmath
 
 // Draws one frame under `camera` through `list`, which holds draws_most of the vehicle and the course the stage
 // was built with: each part of the vehicle at the pose of its body in `bodies`, and each of the course's targets
-// at its pose in `targets`, in the course's order.
+// at its pose in `targets`, in the course's order; then the quads of `screen`, if there is one, over the scene.
 pub #alloc fn draw(
     stage:    *Stage,
     renderer: *mut render::Renderer,
@@ -124,6 +124,7 @@ pub #alloc fn draw(
     bodies:   car::Poses,
     targets:  []pose::Pose,
     list:     *mut render::DrawList,
+    screen: ?*mut render::Screen = none,
 ) -> Nothing | render::GlError {
     let view = render::View(
         sky     = render::Colour.srgb(stage.sky),
@@ -144,7 +145,7 @@ pub #alloc fn draw(
         let piece = &stage.pieces[shown.piece]
         mut list.add(&piece.mesh, drawn_at(shown, chassis, wheels), piece.colour)
     }
-    return #alloc mut renderer.draw(frame, view, mut list)
+    return #alloc mut renderer.draw(frame, view, mut list, screen = screen)
 }
 
 // Frees the meshes.

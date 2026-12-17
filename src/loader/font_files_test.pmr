@@ -9,3 +9,13 @@
     assert(font.coverage.len() == (font.glyph_count() * 8 * 16))
     assert(font.glyph_of(0x4E2D) == 0)
 }
+
+// The font loads in the bytes `bytes` says, whatever the folder's name is, as the shipped font does: the arena has no
+// more than that, and its allocations past the cap would panic.
+#alloc fn test_the_shipped_font_loads_in_the_bytes_asked_for() {
+    let mut arena     = #alloc mem::Arena.create(bytes("content"), name = "test")
+    let mut allocator = mut arena.allocator()
+    let font = load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    assert(font.glyph_count() > 0x7F - 0x20)
+    assert(arena.usage().peak <= bytes("content"))
+}

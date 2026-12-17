@@ -1,0 +1,49 @@
+// What the panel reads of the drive: the car's speed, gear and revs, each wheel's contact and travel, and the figures it
+// steps at. Everything here only reads: no body, joint or world is changed, and the panel's text is the pure
+// module's (overlay.pmr).
+import "std/vecmath"
+import "content/world_settings"
+import "drive/session"
+import "sim/car"
+import "sim/command"
+import "sim/drivetrain"
+import "sim/suspension"
+import "sim/wheel"
+
+// The reading of `car` as the last step left it, told `told` by its pilot, in a world of `settings` stepped at `step_hz`.
+pub fn Reading.of(car: *car::Car, told: command::Command, step_hz: int, settings: *world_settings::WorldSettings, identity: Identity, reload: Reload) -> Reading {
+    let gravity = vecmath::length(settings.gravity)
+    let period  = 1.0 / f32(step_hz)
+    let mut wheels = [car::WHEELS]WheelReading(fill = WheelReading(grounded = false, travel_mm = 0.0))
+    let mut spins  = [car::WHEELS]f32(fill = 0.0)
+    for i in 0..car::WHEELS {
+        let road      = &car.wheels[i]
+        let state     = wheel::read(road, gravity, period, wheel::travel_of(road))
+        let rest      = suspension::Corner.of(&car.spec, car.mounts[i], gravity).sag
+        set wheels[i] = WheelReading(grounded = state.grounded, travel_mm = (state.travel - rest) * MM_PER_M)
+        set spins[i]  = state.spin_speed
+    }
+    return Reading(
+        speed     = car::forward_speed(car),
+        engine    = engine_of(car, spins),
+        told      = told,
+        wheels    = wheels,
+        step_hz   = step_hz,
+        sub_steps = settings.sub_steps,
+        identity  = identity,
+        reload    = reload,
+    )
+}
+
+// The identity of `drive`, with the file of the `-tuning-override` it was started with.
+pub fn Identity.of(drive: *session::Drive, tuning: ?Str) -> Identity {
+    return Identity(start = drive.now.world.course.starts[drive.now.started].id, tuning = tuning)
+}
+
+// The gear the car's gearbox is in and the revs its wheels' spins give it, or none for a car with no train.
+fn engine_of(car: *car::Car, spins: [car::WHEELS]f32) -> ?Engine {
+    let train = car.train orelse return none
+    let shaft = drivetrain::shaft_speed(train.legs, spins)
+    let ratio = drivetrain::ratio_of(&train.drive, car.gear)
+    return some(Engine(gear = car.gear, revs = drivetrain::revs(&train.drive, ratio, shaft)))
+}

@@ -1,0 +1,127 @@
+import "std/vecmath"
+import "vendor/sdl3"
+import "loader/font_files"
+
+// The panel in a real frame, read back from a window: its text lands on the pixels the font inks where its lines are,
+// over a backing that darkens the sky and nowhere else, and a frame drawn without it has none of it. The sky is a mid
+// grey, so that the backing, which only darkens, can be told from it.
+
+let FRAME = render::Frame(width = 640, height = 480)
+
+// The linear grey of the sky; the backing blends black over it at BACKING_ALPHA.
+let SKY: f32 = 0.5
+
+// The frame, drawn with the panel of `text` over the sky when `shown`, and without it otherwise, read back.
+#alloc fn frame_with(allocator: *mut mem::Allocator, text: Str, shown: bool) -> render::Ppm {
+    let own window = #alloc sdl3::GlWindow.open(mut allocator, "overlay_test", FRAME.width, FRAME.height, hidden = true, vsync = false) orelse err {
+        panic("${err}")
+    }
+    let own renderer = #alloc render::Renderer.open(mut allocator) orelse err { panic("${err}") }
+    let font = font_files::load_font(mut allocator, "content")     orelse err { panic("${err}") }
+    let own atlas  = #alloc render::GlyphAtlas.upload(mut allocator, font)
+    let mut screen = render::Screen.with_cap(mut allocator, &atlas, quads_most())
+    let panel = Panel.of(FRAME, &font, text)
+    draw(&mut screen, panel, text)
+    let view = render::View(
+        sky     = render::Colour.linear(vecmath::Vec4(SKY, SKY, SKY, 1.0)),
+        camera  = render::Camera(view_projection = vecmath::Mat4.identity(), far = 10.0),
+        light   = render::Light(towards = vecmath::AXIS_Z, ambient = 1.0),
+        checker = render::Checker(cell = 1.0, shade = 0.0),
+    )
+    let mut list = render::DrawList.with_cap(mut allocator, 1)
+    if shown {
+        #alloc mut renderer.draw(FRAME, view, &mut list, screen = &mut screen) orelse err { panic("${err}") }
+    } else {
+        #alloc mut renderer.draw(FRAME, view, &mut list) orelse err { panic("${err}") }
+    }
+    let image = render::Ppm.read(mut allocator, FRAME) orelse err { panic("${err}") }
+    render::close(own atlas)
+    render::close(own renderer)
+    sdl3::close(own window)
+    return image
+}
+
+fn red_at(image: render::Ppm, x: int, y: int) -> int {
+    return int(image.pixels[((y * FRAME.width) + x) * 3])
+}
+
+// The value a grey of linear `share` is stored as in the window.
+fn stored(share: f32) -> f32 {
+    return render::Colour.linear(vecmath::Vec4(share, share, share, 1.0)).encoded().x * 255.0
+}
+
+// Whether the font has ink under the pixel `x`, `y` for the lines of `text` laid from `left`, `top` at `scale`.
+fn inked(font: *font::Font, text: Str, left: int, top: int, scale: int, x: int, y: int) -> bool {
+    if x < left or y < top then return false
+    let row    = (y - top) / (font.cell.height * scale)
+    let column = (x - left) / (font.cell.width * scale)
+    let mut line = ""
+    let mut at   = 0
+    for each in text.split_byte(c'\n') {
+        if at == row {
+            set line = each
+        }
+        set at += 1
+    }
+    if column >= line.chars_count() then return false
+    let mut code = 0
+    let mut seen = 0
+    line.chars_indexed({ _, glyph =>
+        if seen == column {
+            set code = int(glyph)
+        }
+        set seen += 1
+    })
+    let glyph  = font.glyph_of(u32(code))
+    let across = ((x - left) % (font.cell.width * scale)) / scale
+    let down   = ((y - top) % (font.cell.height * scale)) / scale
+    return font.coverage[(((glyph * font.cell.height) + down) * font.cell.width) + across] == font::INK
+}
+
+// Shown, the panel's text is white on exactly the pixels the font inks, its backing darkens the sky inside the
+// rectangle the panel stands in and leaves the rest of the frame the sky's, and the text is where the lines are.
+#alloc fn test_gl_the_panel_inks_its_lines_over_a_darkened_backing_and_leaves_the_rest_of_the_sky() {
+    let mut fixtures  = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc render::has_display(&mut allocator)) then return
+    let mut room   = #alloc mem::Arena.create(lines_bytes(), name = "lines")
+    let mut shared = mut room.allocator()
+    let text   = lines(&mut shared, Reading.cruising())
+    let image  = #alloc frame_with(&mut allocator, text, shown = true)
+    let font   = font_files::load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    let panel  = Panel.of(FRAME, &font, text)
+    let back   = panel.back orelse panic("the panel stands in the frame")
+    let backed = stored(SKY * (1.0 - BACKING_ALPHA))
+    let bare   = stored(SKY)
+    let mut inked_pixels = 0
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let inside = (x >= back.x) and (x < (back.x + back.width)) and (y >= back.y) and (y < (back.y + back.height))
+            let seen   = f32(red_at(image, x, y))
+            if inside and inked(&font, text, panel.x, panel.y, panel.scale, x, y) {
+                assert(seen == 255.0, "pixel ${x},${y} is ${seen}, not ink")
+                set inked_pixels += 1
+            } else if inside {
+                assert(abs(seen - backed) <= 1.0, "pixel ${x},${y} is ${seen}, not the backing's ${backed}")
+            } else {
+                assert(abs(seen - bare) <= 1.0, "pixel ${x},${y} is ${seen}, not the sky's ${bare}")
+            }
+        }
+    }
+    assert(inked_pixels > 1000, "the panel's lines have ink: ${inked_pixels} pixels")
+}
+
+// Hidden, the frame is the sky from corner to corner.
+#alloc fn test_gl_a_frame_without_the_panel_is_the_sky_alone() {
+    let mut fixtures  = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut allocator = mut fixtures.allocator()
+    if not (#alloc render::has_display(&mut allocator)) then return
+    let image = #alloc frame_with(&mut allocator, "speed", shown = false)
+    let bare  = stored(SKY)
+    for y in 0..FRAME.height {
+        for x in 0..FRAME.width {
+            let seen = f32(red_at(image, x, y))
+            assert(abs(seen - bare) <= 1.0, "pixel ${x},${y} is ${seen}, not the sky's ${bare}")
+        }
+    }
+}
