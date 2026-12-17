@@ -12,18 +12,17 @@
 // The wheels come front pair first and the right wheel first, so the lighter rear, the one on the car's left, is the last.
 module darg::sources_tests::brake_tests;
 
-import darg::box_car::car;
-import darg::box_car::driver;
-import darg::box_car::harness;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::fixture;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sim::wheel;
-import darg::sources_tests::box_car_tests;
 import darg::sources_tests::drive_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -54,18 +53,17 @@ fn void a_locked_car_slides_to_a_stop() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		car::Rig locking = rig;
-		foreach (&wheel : locking.spec.wheels) wheel.pedal = LOCKING_TORQUE;
-		harness::Scenario scenario = harness::create(&locking, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		fixture::Fixture locking = fixture.with_pedal(LOCKING_TORQUE);
+		harness::Scenario scenario = harness::create_on(&locking, harness::defaults());
 		defer scenario.destroy();
 		scenario.roll_at(ROLL_SPEED);
 		harness::Sample start = scenario.sample();
-		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
-		float a = theory::grip_acceleration(&rig.spec, mixed);
+		float mixed = drive_tests::mixed_friction(&fixture.rig, &scenario.config);
+		float a = theory::grip_acceleration(&fixture.rig.spec, mixed);
 		List{harness::Sample} trace = scenario.drive(FULL_BRAKE, scenario.steps_for(2.2f));
 		// The distance to a stop, from where the car stops: the first sample at which it has.
 		harness::Sample stopped;
@@ -85,7 +83,7 @@ fn void a_locked_car_slides_to_a_stop() @test
 		harness::within("W3.1 stopping distance as a share of v^2 / 2 mu g", distance / (ROLL_SPEED * ROLL_SPEED / (2.0f * a)), 0.9f, 1.1f);
 		harness::within("W3.1 heading change in degrees", math::abs(motion::degrees(motion::heading(&stopped))), 0.0f, 2.0f);
 		harness::within("W3.1 lateral displacement", math::abs(stopped.chassis.p.x), 0.0f, 0.15f);
-		float dive = -motion::degrees(theory::squat(&rig.spec, a));
+		float dive = -motion::degrees(theory::squat(&fixture.rig.spec, a));
 		float pitch = motion::degrees(motion::mean_pitch(&trace, 0.3f, 1.2f));
 		harness::measure("W3.1 predicted dive pitch in degrees, the whole car's M h / L (ruling 3b)", dive);
 		harness::within("W3.1 dive pitch in degrees", pitch, dive * 1.5f, dive * 0.5f);
@@ -151,11 +149,11 @@ fn void the_full_pedal_locks_the_lighter_rear_alone_at_60_hz() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		full_pedal(&rig, harness::defaults(), "60 Hz");
+		fixture::Fixture fixture = pinned.fixture();
+		full_pedal(&fixture, harness::defaults(), "60 Hz");
 	};
 }
 
@@ -163,22 +161,22 @@ fn void the_full_pedal_locks_the_lighter_rear_alone_at_the_games_step() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		full_pedal(&rig, harness::the_games(), "the game's step");
+		fixture::Fixture fixture = pinned.fixture();
+		full_pedal(&fixture, harness::the_games(), "the game's step");
 	};
 }
 
-fn void full_pedal(car::Rig* rig, harness::Config config, String name)
+fn void full_pedal(fixture::Fixture* fixture, harness::Config config, String name)
 {
-	spec::Spec* spec = &rig.spec;
+	spec::Spec* spec = &fixture.rig.spec;
 	sz lighter = theory::lighter_rear(spec);
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	scenario.roll_at(ROLL_SPEED);
-	float mixed = drive_tests::mixed_friction(rig, &scenario.config);
+	float mixed = drive_tests::mixed_friction(&fixture.rig, &scenario.config);
 	float a = theory::brake_deceleration(spec, theory::pedal_torque(spec));
 	float grip = theory::rear_grip_torque(spec, a, mixed);
 	List{harness::Sample} trace = scenario.drive(FULL_BRAKE, scenario.steps_for(2.5f));
@@ -230,23 +228,23 @@ fn void a_pedal_under_the_grip_lags_by_a_bounded_share() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		lags_under_the_grip(&rig, harness::defaults(), "60 Hz", 0.2f);
-		lags_under_the_grip(&rig, harness::the_games(), "the game's step", 0.1f);
+		fixture::Fixture fixture = pinned.fixture();
+		lags_under_the_grip(&fixture, harness::defaults(), "60 Hz", 0.2f);
+		lags_under_the_grip(&fixture, harness::the_games(), "the game's step", 0.1f);
 	};
 }
 
-fn void lags_under_the_grip(car::Rig* rig, harness::Config config, String name, float bound)
+fn void lags_under_the_grip(fixture::Fixture* fixture, harness::Config config, String name, float bound)
 {
-	spec::Spec* spec = &rig.spec;
-	harness::Scenario scenario = harness::create(rig, config);
+	spec::Spec* spec = &fixture.rig.spec;
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	scenario.roll_at(ROLL_SPEED);
 	sz lighter = theory::lighter_rear(spec);
-	float mixed = drive_tests::mixed_friction(rig, &scenario.config);
+	float mixed = drive_tests::mixed_friction(&fixture.rig, &scenario.config);
 	float a = theory::brake_deceleration(spec, UNDER_GRIP * theory::pedal_torque(spec));
 	harness::measure(string::tformat("W3.2 under the grip, %s: predicted deceleration", name), a);
 	harness::measure(string::tformat("W3.2 under the grip, %s: the lighter rear's pedal torque", name), UNDER_GRIP * spec.wheels[lighter].pedal);
@@ -269,15 +267,15 @@ fn void the_handbrake_locks_the_rear_alone() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		scenario.roll_at(ROLL_SPEED);
-		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
-		float a = theory::rear_lock_deceleration(&rig.spec, mixed);
+		float mixed = drive_tests::mixed_friction(&fixture.rig, &scenario.config);
+		float a = theory::rear_lock_deceleration(&fixture.rig.spec, mixed);
 		List{harness::Sample} trace = scenario.drive(HANDBRAKE, scenario.steps_for(1.5f));
 		harness::Sample* from = motion::at_time(&trace, 0.3f);
 		harness::Sample* to = motion::at_time(&trace, 1.5f);
@@ -357,7 +355,7 @@ fn float patch_deceleration(harness::Scenario* scenario, bool on_patch, String n
 	float end = PATCH_START + PATCH_LENGTH;
 	BodyId patch = scenario.add_slab({ 0.0f, -0.5f + PATCH_RAISE, 0.5f * (PATCH_START + end) }, { 20.0f, 0.5f, 0.5f * PATCH_LENGTH }, PATCH_FRICTION);
 	scenario.roll_at(PATCH_SPEED);
-	wheel::Command[spec::WHEELS] commands = driver::commands(spec, FULL_BRAKE);
+	wheel::Command[spec::WHEELS] commands = scenario.commands(FULL_BRAKE);
 	// The run starts with the start itself, as Goose's does: the car is rolling and its first window position may be 0.
 	List{harness::Sample} trace;
 	trace.tinit();
@@ -410,24 +408,25 @@ fn void a_patch_takes_the_product_of_the_frictions() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		float mu = physics::product_friction(rig.tyre_friction, 0, PATCH_FRICTION, 0);
-		float g = rig.spec.gravity;
-		float pedal = theory::brake_deceleration(&rig.spec, theory::pedal_torque(&rig.spec));
+		fixture::Fixture fixture = pinned.fixture();
+		float tyre_friction = fixture.rig.tyre_friction;
+		float mu = physics::product_friction(tyre_friction, 0, PATCH_FRICTION, 0);
+		float g = fixture.rig.spec.gravity;
+		float pedal = theory::brake_deceleration(&fixture.rig.spec, theory::pedal_torque(&fixture.rig.spec));
 		harness::measure("W3.4 the friction the product rule makes of the patch", mu);
-		harness::Scenario on = harness::create(&rig, harness::defaults());
+		harness::Scenario on = harness::create_on(&fixture, harness::defaults());
 		defer on.destroy();
 		harness::near("W3.4 deceleration on the patch", patch_deceleration(&on, true, "product rule"), mu * g, 0.12f);
-		harness::Scenario after = harness::create(&rig, harness::defaults());
+		harness::Scenario after = harness::create_on(&fixture, harness::defaults());
 		defer after.destroy();
 		harness::near("W3.4 deceleration after the patch", patch_deceleration(&after, false, "product rule"), pedal, 0.12f);
 		// The control: the same patch under Box3D's own mixing. Measured only, as Goose prints it.
-		harness::Scenario control = harness::create(&rig, harness::defaults());
+		harness::Scenario control = harness::create_on(&fixture, harness::defaults());
 		defer control.destroy();
-		float geometric = math::sqrt(rig.tyre_friction * PATCH_FRICTION) * g;
+		float geometric = math::sqrt(tyre_friction * PATCH_FRICTION) * g;
 		harness::measure("W3.4 control: predicted deceleration on the patch under the default mixing, sqrt(tyre x patch) g", geometric);
 		harness::measure("W3.4 control: measured deceleration on the patch under the default mixing", patch_deceleration(&control, true, "default mixing", true));
 		harness::measure("W3.4 product rule: predicted deceleration on the patch, tyre x patch x g", mu * g);

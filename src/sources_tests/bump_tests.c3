@@ -18,14 +18,14 @@ module darg::sources_tests::bump_tests;
 
 import darg::box_car::car;
 import darg::box_car::fenders;
-import darg::box_car::ground;
 import darg::box_car::documents;
 import darg::box_car::driver;
-import darg::box_car::harness;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::ground;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::vehicle;
 import darg::sim::wheel;

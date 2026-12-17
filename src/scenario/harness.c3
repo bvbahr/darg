@@ -4,13 +4,14 @@
 // What a scenario of the box car is run in: a world from the constructor (D-G56RCNKVLOCELJNC), flat ground at y = 0, the car
 // standing on it, a step that gives each wheel its command, and a sample of everything a gate reads after each step. A
 // scenario sees the chassis, the commands and the wheel seam only, so the 4x4 can take the box car's place.
-module darg::box_car::harness;
+module darg::scenario::harness;
 
 import darg::box_car::car;
 import darg::box_car::documents;
 import darg::box_car::driver;
 import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::fixture;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sim::tuning;
@@ -81,7 +82,8 @@ struct Sample
 struct Scenario
 {
 	Config config;
-	car::Rig rig;
+	fixture::Fixture fixture; // the car's kind
+	car::Rig rig; // what a prediction reads of it: the fixture's
 	WorldId world;
 	BodyId ground;
 	car::Car car;
@@ -107,7 +109,14 @@ fn physics::Quat ground_frame(Config* config)
 // `hang` below where their springs stand them, as a car released from a height.
 fn Scenario create(car::Rig* rig, Config config, float raise = 0.0f, float hang = 0.0f)
 {
-	Scenario scenario = { .config = config, .rig = *rig };
+	fixture::Fixture box = fixture::box(rig);
+	return create_on(&box, config, raise, hang);
+}
+
+// The same on the car of `chosen`: the box car, or the 4x4.
+fn Scenario create_on(fixture::Fixture* chosen, Config config, float raise = 0.0f, float hang = 0.0f)
+{
+	Scenario scenario = { .config = config, .fixture = *chosen, .rig = chosen.rig };
 	scenario.world = world::create(&scenario.config.world);
 	physics::Quat at = ground_frame(&config);
 
@@ -121,8 +130,8 @@ fn Scenario create(car::Rig* rig, Config config, float raise = 0.0f, float hang 
 	BoxHull hull = physics::make_box_hull(GROUND_HALF.x, GROUND_HALF.y, GROUND_HALF.z);
 	physics::create_hull_shape(scenario.ground, &ground_shape, &hull.base);
 
-	float[<3>] origin = maths::rotate(at, { 0.0f, rig.spec.lift() + raise, 0.0f });
-	scenario.car = car::build(scenario.world, &scenario.rig, origin, at, hang);
+	float[<3>] origin = maths::rotate(at, { 0.0f, chosen.standing_height() + raise, 0.0f });
+	scenario.car = scenario.fixture.build(scenario.world, origin, at, hang);
 	return scenario;
 }
 
@@ -152,11 +161,13 @@ fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[spec::WHEELS]
 	return samples;
 }
 
-// The car held to one command for `steps` steps, answered as the driver module has it, the throttle giving each wheel
-// `drive_torque` at full.
+// What each wheel is asked for under `asked`, the throttle giving each wheel `drive_torque` at full (Fixture.commands).
+fn wheel::Command[spec::WHEELS] Scenario.commands(&self, command::Command asked, float drive_torque = driver::STEADY_TORQUE) => self.fixture.commands(asked, drive_torque);
+
+// The car held to one command for `steps` steps.
 fn List{Sample} Scenario.drive(&self, command::Command asked, int steps, float drive_torque = driver::STEADY_TORQUE)
 {
-	return self.run_held(steps, driver::commands(&self.rig.spec, asked, drive_torque));
+	return self.run_held(steps, self.commands(asked, drive_torque));
 }
 
 // A static box in the world, flat on the ground, of surface friction `friction`: a patch the tyres cross.

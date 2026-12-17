@@ -6,7 +6,7 @@ read_if:
   - you ask which solver settings matter for a joint-wheeled car
 refs:
   - src/sim/vehicle/wheel.c3#build
-  - src/box_car/harness.c3
+  - src/scenario/harness.c3
   - src/sources_tests/support.c3
 ---
 
