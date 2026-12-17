@@ -1,6 +1,5 @@
 ---
 phase: finalize
-awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -37,7 +36,7 @@ The wheel rolled from `j1_approach` onto `j1_kicker`, from `j1_landing` onto `j1
 
 
 ## Next
-Awaiting the owner's three calls on the sheet gpc21:/opt/coding/share/darg/drive-calls/pomar-jump-toes.ask.json (curbs at 8 m, j1's phase-0 landing, the 60 Hz difference); astra's round 5 found the code ready after its fixes, made in c63643b
+Open the PR
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -46,6 +45,7 @@ Awaiting the owner's three calls on the sheet gpc21:/opt/coding/share/darg/drive
 - the jumps' flights: test_a_wheel_flies_off_each_jump_as_it_did_before (both rates) rolls a ball at 23.6 m/s (j1) and 27.8 m/s (j2) over the paved kickers from 4 phases and pins the paved crest height (+-1 mm), climb (+-0.01 m/s), apex (+-5 mm) and landing (+-2 cm) of each phase on its own, a regression pin, not a bound on the difference (the hull's ball is printed, not asserted): the paved ball is 5 mm higher at the crest (the ride) but at the shipped rate climbs up to 0.047 m/s faster (j1 phase 0; control flights reach 0.056 m/s) and its apex there is 28 mm higher (j1 phase 0; the 66 mm is j2 at the control rate); that is more than the ride. The change makes three welded regions (j1 approach and kicker, j1 landing with table and downramp, j2 approach and kicker); j2's separate landing stays a box. The shipped j1 landing moved from z 21.8 (hull, grazes the table's end) to z 27.6 (paved, clears it) in phase 0 of 4; in the other three both land at z 22.1
 - review fixes: highest_at starts from the requested z (ramp hulls in any corner order); touching ramps of different rises are refused, naming both; a marked element that cannot be paved is refused at build, naming the element and the key (documented in course.pmr's Element); mutations each fail a test: highest_at taking the first point, agree removed, marked_all_paved removed. 966 tests pass, check, fmt, smoke pass
 - astra review: rounds 1 to 5; round 5 ready after fixes (made in c63643b) and the owner's decisions; the owner sheet was reviewed by astra and revised to its wording
+- owner (2026-12-17, sheet pomar-jump-toes): the curbs keep their old steps, the criterion counting new crossing places (D-ZX37Q4KAYLOAVZXA); j1's changed phase-0 flight is accepted as the regression baseline; the 60 Hz post-touch difference is recorded as unexplained and bounded, not holding the shipped rate, with no backlog item
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -55,6 +55,7 @@ Awaiting the owner's three calls on the sheet gpc21:/opt/coding/share/darg/drive
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [x] decision: a toe is welded by an opt-in content flag paved on an element, not by paving every ramp whose toe meets a flat slab, which would pull about 40 other crossings (hills, humps) into the mesh
+- [x] decision: the owner's call, a crossing's lead is owed by new crossing places, not by a change of collision representation (D-ZX37Q4KAYLOAVZXA)
 - [x] decision: the table is marked paved with the ramps, since the j1 table-to-downramp boundary sits 5.5 m from the landing toe, under the 9.233 m lead, and would be a new box-to-mesh boundary
 - [x] learning: toolchain and correctness: paving needed sloped slabs (height by z, level slabs laid at one mean), and the flat-only assumptions (probes stands_on, start_check corners, the look test's box bounds and flat top_area) did not fail to compile: reading found most, and a review found three more (L-W2OLYADKEYSAV6VI)
 - [x] learning: the crossing finder and stands_on see only same-height vertex meetings, so lateral 20 mm curbs to the base are never inventoried, a general blind spot (L-D5ZK4B7H2Y46SZ4H)
@@ -71,3 +72,4 @@ Awaiting the owner's three calls on the sheet gpc21:/opt/coding/share/darg/drive
 - 2026-12-17 round 2: curb trajectory comparison, low ramp parts as curbs, flight pins, records narrowed
 - 2026-12-17 round 4: pre-touch lag held to the ride alone; the one full-suite failure seen in round 3 was the cost gate of the 4x4 (step_rate_test.pmr judge_cost: 95th percentile 4.574 ms against 1 ms, finished in 9.33 s), not a 10 s timeout, under a host load average of 38 to 68; passes alone, cause not established
 - 2026-12-17 round 3: curb crossings aimed and asserted, lag allowance from the first touch, per-phase flight pins, records trimmed
+- 2026-12-17 owner's calls applied: old-step, accept, note
