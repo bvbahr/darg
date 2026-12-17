@@ -1,0 +1,231 @@
+import "assets/classic_fixture"
+import "content/assembly"
+import "content/sidecar"
+import "content/vehicle"
+import "loader/shipped_rate_fixture"
+import "sim/car"
+import "sim/command"
+import "sim/chassis_overlap_fixture"
+import "sim/rig"
+import "sim/scenario_fixture"
+import "sim/step_rate_fixture"
+import "sim/suspension"
+
+// The wheel-overlap task (D-VRTCDD5O35MVZPRB): skelly-assets' export has the tyre and rim boxes overlap the axle and brake
+// boxes by design, so the 4x4's wheel bodies must not touch its chassis. The car is the one the game builds, from the fetched
+// export; where nothing was fetched the tests say so and pass (assets/classic_fixture).
+//
+// Every shape of the car has Box3D's default filter, so what keeps a wheel from the chassis is the wheel joint's
+// `collide_connected` being false (sim/wheel): Box3D makes no contact for a pair of shapes whose bodies a joint connects
+// that way. The tests prove it on the built car's own geometry and not on the filter's bits.
+
+// The fitting the export calls the brakes.
+let BRAKES = "brakes"
+
+// The fitting each box of the chassis belongs to, in the order of the boxes: the assembly's order of fittings, each with the
+// boxes of its model, and a stowed wheel's after the fitting that holds it.
+fn box_owners(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, assembled: *assembly::Assembly) -> Array[Str] {
+    let mut owners = Array[Str].with_cap(mut allocator, assembled.chassis.boxes.len())
+    for fitted in typed.fittings {
+        if typed.wheels.contains_where({ wheel => wheel.fitting == fitted.id }) {
+            continue
+        }
+        let model = assembled.models.index_of_where({ held =>
+            held.id == fitted.model
+        }) orelse panic("the model ${fitted.model} was not read")
+        mut owners.extend_as(mut allocator, assembled.models[model].sidecar.body.boxes, { _ => fitted.id })
+        if let kit = fitted.wheel {
+            let kept = assembled.models.index_of_where({ held =>
+                held.id == kit.model
+            }) orelse panic("the model ${kit.model} was not read")
+            mut owners.extend_as(mut allocator, assembled.models[kept].sidecar.body.boxes, { _ => kit.item })
+        }
+    }
+    assert(owners.len() == assembled.chassis.boxes.len(), "${owners.len()} owners for ${assembled.chassis.boxes.len()} chassis boxes")
+    return owners
+}
+
+// The fittings that `hits` are in, each once, in the order they are first met.
+fn fittings_of(allocator: *mut mem::Allocator, owners: Array[Str], boxes: Array[int]) -> Array[Str] {
+    let mut named = Array[Str].with_cap(mut allocator, boxes.len())
+    for box in boxes {
+        if not named.contains(owners[box]) {
+            mut named.push(mut allocator, owners[box])
+        }
+    }
+    return named
+}
+
+// The wheel's own boxes, as the assembly has them about the hub, of the road wheel `fitting`.
+fn wheel_boxes(assembled: *assembly::Assembly, fitting: Str) -> Array[sidecar::Box] {
+    let at = assembled.wheels.index_of_where({ body =>
+        body.fitting == fitting
+    }) orelse panic("the assembly has no wheel ${fitting}")
+    return assembled.wheels[at].body.boxes
+}
+
+// The fitting of the axle that the road wheel `fitting` is on.
+fn axle_of(typed: *vehicle::Vehicle, fitting: Str) -> Str {
+    let at = typed.wheels.index_of_where({ wheel =>
+        wheel.fitting == fitting
+    }) orelse panic("the vehicle has no wheel ${fitting}")
+    return typed.axles[typed.wheels[at].axle].fitting
+}
+
+// ---- the overlap that is filtered -------------------------------------------------------------------------------------------
+
+#alloc fn test_each_wheels_tyre_and_rim_boxes_overlap_its_axle_and_the_front_ones_the_brakes_at_rest() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let owners  = box_owners(&mut allocator, &inputs.typed, &inputs.assembled)
+    let boxes   = inputs.assembled.chassis.boxes
+    let radius  = made.vehicle.spec.tyre.radius
+    for place in suspension::PLACES {
+        let fitting = made.fittings[int(place)]
+        let hub     = made.vehicle.mounts[int(place)].hub
+        let parts   = chassis_overlap_fixture::box_overlaps(&mut allocator, boxes, wheel_boxes(&inputs.assembled, fitting), hub, 0.0)
+        let met = fittings_of(&mut allocator, owners, parts.iter().map_into_array(&mut allocator, { part => part.box }))
+        let shape   = fittings_of(&mut allocator, owners, chassis_overlap_fixture::sphere_overlaps(&mut allocator, boxes, hub, radius).iter().map_into_array(&mut allocator, { part =>
+            part.box
+        }))
+        println("${fitting}: its tyre and rim boxes are into ${met.len()} fittings of the chassis, ${met}; its collision sphere into ${shape.len()}, ${shape}")
+        assert(met.contains(axle_of(&inputs.typed, fitting)), "${fitting}'s boxes are not into its axle ${axle_of(&inputs.typed, fitting)}")
+        for part in met {
+            assert(shape.contains(part), "${fitting}'s boxes are into ${part}, which its collision sphere is not")
+        }
+        for part in met {
+            println("${fitting}: its tyre and rim boxes are into ${part} by ${deepest_into(parts, owners, part)} m")
+        }
+        if suspension::is_front(place) {
+            assert(met.contains(BRAKES), "${fitting}'s boxes are not into the ${BRAKES}")
+        }
+    }
+}
+
+// The deepest any of a wheel's boxes is into a box of the chassis fitting `fitting`.
+fn deepest_into(parts: Array[chassis_overlap_fixture::BoxOverlap], owners: Array[Str], fitting: Str) -> f32 {
+    let mut most: f32 = 0.0
+    for part in parts {
+        if owners[part.box] == fitting {
+            set most = max(most, part.depth)
+        }
+    }
+    return most
+}
+
+// ---- Box3D's contacts over the stroke and the lock -------------------------------------------------------------------------
+
+// A car of `vehicle` that has never stepped, in a world with no ground, so that what touches a wheel is the chassis or nothing.
+#alloc fn fresh(allocator: *mut mem::Allocator, vehicle: car::Vehicle) -> scenario_fixture::Scenario {
+    let config = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(mut allocator))
+    let world  = #alloc scenario_fixture::create_bare_world(mut allocator, config)
+    return #alloc scenario_fixture::Scenario.stand_on(world, vehicle, config, 0.0)
+}
+
+#alloc fn test_no_wheel_of_the_4x4_touches_its_chassis_anywhere_in_its_stroke_and_lock() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    for place in suspension::PLACES {
+        let figures = #alloc fresh(&mut allocator, made.vehicle)
+        let road    = figures.car.wheels[int(place)]
+        let rest    = suspension::Corner.of(&made.vehicle.spec, made.vehicle.mounts[int(place)], figures.gravity).sag
+        scenario_fixture::destroy(&figures)
+        let lock    = if suspension::is_front(place) then made.vehicle.spec.steering.limit_radians else 0.0
+        let travels = [road.spring.lower, rest, road.spring.upper]
+        let steers  = [-lock, 0.0, lock]
+        for travel in travels {
+            for end, steer in steers {
+                // a wheel that does not steer has one lock
+                if lock == 0.0 and end != 1 {
+                    continue
+                }
+                let pose = chassis_overlap_fixture::Pose(travel = travel, steer = steer)
+                #alloc judge_pose(&mut report, &mut allocator, &made, &inputs.assembled, place, pose)
+            }
+        }
+    }
+    scenario_fixture::finish(&report)
+}
+
+// One pose of the wheel at `place`: that the car's wheel there is into the chassis' boxes, and that Box3D yet keeps no touching
+// contact of the wheel or of the chassis.
+#alloc fn judge_pose(report: *mut scenario_fixture::Report, allocator: *mut mem::Allocator, made: *rig::Rig, assembled: *assembly::Assembly, place: suspension::Place, pose: chassis_overlap_fixture::Pose) {
+    let fitting = made.fittings[int(place)]
+    let label   = fmt(mut allocator, "${fitting} at travel ${pose.travel} m and steer ${pose.steer} rad")
+    let mut scenario = #alloc fresh(mut allocator, made.vehicle)
+    let hub    = chassis_overlap_fixture::hub_in_chassis(&scenario.car.wheels[int(place)], pose.travel)
+    let sphere = chassis_overlap_fixture::sphere_overlaps(mut allocator, assembled.chassis.boxes, hub, made.vehicle.spec.tyre.radius)
+    let parts  = chassis_overlap_fixture::box_overlaps(mut allocator, assembled.chassis.boxes, wheel_boxes(assembled, fitting), hub, pose.steer)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: the wheel's sphere is into the chassis"), sphere.len() > 0)
+    scenario_fixture::record(fmt(mut allocator, "${label}: its sphere's deepest into a chassis box, in metres"), chassis_overlap_fixture::deepest(sphere))
+    scenario_fixture::record(fmt(mut allocator, "${label}: its tyre and rim boxes' deepest into a chassis box, in metres"), chassis_overlap_fixture::deepest_box(parts))
+    let seen = #alloc chassis_overlap_fixture::put_at(&mut scenario, place, pose)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no touching contact of the wheel"), seen.wheel == 0)
+    scenario_fixture::check(mut report, fmt(mut allocator, "${label}: Box3D keeps no touching contact of the chassis with a wheel"), not seen.chassis)
+    scenario_fixture::destroy(&scenario)
+}
+
+// ---- the car as it drives ---------------------------------------------------------------------------------------------------
+
+// A ridge higher than the stroke above rest (0.25 m against 0.20 m from rest to the upper stop), met at a walking pace with full lock commanded and held, takes the wheels into
+// their stroke and their lock together, short of the stops and of the full lock (the run records how far); no wheel touches
+// the chassis in any step of it.
+let RIDGE_HEIGHT: f32 = 0.25
+let RIDGE_LENGTH: f32 = 0.8
+let RIDGE_NEAR: f32   = 3.0
+let SPEED: f32        = 5.0
+let RUN_SECONDS: f32  = 3.0
+
+#alloc fn test_no_wheel_of_the_4x4_touches_its_chassis_over_a_ridge_with_full_lock_commanded() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let config  = step_rate_fixture::config_at(shipped_rate_fixture::shipped_rate(&mut allocator))
+    let world   = #alloc scenario_fixture::create_world(&mut allocator, config)
+    let ridge   = #alloc scenario_fixture::add_ridge(&world, RIDGE_NEAR, RIDGE_LENGTH, RIDGE_HEIGHT, config.ground_friction)
+    let mut scenario = #alloc scenario_fixture::Scenario.stand_on(world, made.vehicle, config, 0.0)
+    #alloc scenario_fixture::roll(&scenario, SPEED)
+    let held  = car::wheel_commands(&scenario.car.spec, command::Command(throttle = 0.0, brake = 0.0, steer = 1.0, handbrake = 0.0))
+    let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, held, RUN_SECONDS)
+    scenario_fixture::destroy(&scenario)
+    let reach = Reach.of(trace)
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    scenario_fixture::check(&mut report, "a wheel meets the ridge", trace.contains_where({ sample =>
+        scenario_fixture::any_wheel_on(sample, ridge)
+    }))
+    scenario_fixture::record("the lowest travel any wheel took, in metres",          reach.lowest)
+    scenario_fixture::record("the highest travel any wheel took, in metres",         reach.highest)
+    scenario_fixture::record("the widest steering angle any wheel took, in radians", reach.widest)
+    scenario_fixture::check(&mut report, "the chassis touches no wheel in any step", not trace.contains_where({ sample =>
+        sample.chassis_on_a_wheel
+    }))
+    scenario_fixture::finish(&report)
+}
+
+// How far the wheels of a run went in their stroke and their lock.
+struct Reach {
+    lowest:  f32,   // metres of travel
+    highest: f32,
+    widest:  f32,   // radians of steering angle, either way
+}
+
+fn Reach.of(trace: Array[scenario_fixture::Sample]) -> Reach {
+    let mut reach = Reach(lowest = trace[0].wheels[0].travel, highest = trace[0].wheels[0].travel, widest = 0.0)
+    for sample in trace {
+        for state in sample.wheels {
+            set reach.lowest  = min(reach.lowest, state.travel)
+            set reach.highest = max(reach.highest, state.travel)
+            set reach.widest  = max(reach.widest, abs(state.steering_angle))
+        }
+    }
+    return reach
+}

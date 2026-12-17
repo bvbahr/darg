@@ -1,17 +1,17 @@
 ---
 phase: execute
-parent: U-OTZ33ADLNWQZB23E
+parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a test compares the estimate's side-to-side load transfer in steady cornering with M a_y h / t on the real 4x4 and states the tolerance and why
+  - the binding exposes the body's contact capacity, and the classic overlap test asserts no contact object between a wheel and the chassis
 ---
 
-# task/cornering-shares
+# task/contact-capacity
 
 ## Purpose
-The suspension estimate's per-wheel shares hold in steady cornering against M a_y h / t
+Let a collision-filter test assert that no contact object exists between two bodies, not only no touching one
 
 ## Scope
 In: TODO
@@ -21,16 +21,16 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-4BKEAF7RXPWUWORZ Validate the suspension estimate's shares in cornering against M a_y h / t
+Promoted from backlog: B-C7Z3UEZNOZGXDOKP Bind b3Body_GetContactCapacity so a filter test can assert no contact object exists
 
 ### Why
-TODO: the need or problem, and who has it.
+A collision-filter test can only assert that no touching contact formed (b3Body_GetContactData, L-ABCGM2IOBQZSJTUD), not that the filter kept the pair out of the broad phase entirely.
 
 ### Done-when
-<!-- Optional. Write one observable outcome per line, starting each with "- ". -->
+- the binding exposes the body's contact capacity, and the classic overlap test asserts no contact object between a wheel and the chassis
 
 ### Notes
-The estimate's shares are checked only at rest and directionally in braking. Compare cornering with M a_y h / t (side transfer) before anything relies on them there.
+From task wheel-overlap (U-RKCDNFYKVR64TCAR).
 
 
 ## Next

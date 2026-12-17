@@ -5,6 +5,7 @@
 // may be (D-VYHUNOROGJHUMLAJ).
 import "std/json"
 import "content/override"
+import "content/reader"
 import "loader/documents"
 
 // The documents a drive is tuned by, as paths under the content folder, which are the override's top-level keys: the
@@ -94,7 +95,13 @@ pub fn Override.read(allocator: *mut mem::Allocator, file: Str) -> Override | Ov
 pub struct Source {
     pub folder: Str,
     pub over:   ?Override,
-    pub taken:  ?json::Value,   // the documents as one read of them left them (`Source.snapshot`), which are then read no more
+    pub taken:  ?Array[Kept],   // the documents as one read of them left them (`Source.snapshot`), which are then read no more
+}
+
+// The text of a tuning document as a source handed it over.
+pub struct Kept {
+    pub document: Str,
+    pub text:     Str,
 }
 
 // The content in `folder` as it is on disk.
@@ -102,13 +109,21 @@ pub fn Source.of(folder: Str) -> Source {
     return Source(folder = folder, over = none, taken = none)
 }
 
-// The content `source` holds, every tuning document read once and kept: what is then read through the result is that one
-// read, whatever the files do after it, so what is checked and what is printed cannot differ. The course's other parts
-// are not kept, and are read where they are.
-// cost: every tuning document's text and parse, and a copy of it, in allocator
+// The content `source` holds, every tuning document read once and kept as the text the source handed over: what is then read
+// through the result is that one read, the same text and not the document encoded again, whatever the files do after it, so
+// what is checked and what is printed cannot differ, and a document is within the limit of a document in both or neither.
+// The course's other parts are not kept, and are read where they are.
+// cost: every tuning document's text and parse, in allocator
 pub fn Source.snapshot(source: *Source, allocator: *mut mem::Allocator) -> Source | SourceError {
-    let all = effective(source, mut allocator) orelse return
-    return Source(folder = source.folder, over = none, taken = some(all))
+    let mut kept = Array[Kept].with_cap(mut allocator, DOCUMENTS.len())
+    for document in DOCUMENTS {
+        let text = source.read(mut allocator, document) orelse return
+        let _ = json::Value.parse(mut allocator, text) orelse err {
+            return NotJson(file = fmt(mut allocator, "${source.folder}/${document}"), at = err.at, why = err.why)
+        }
+        mut kept.push(mut allocator, Kept(document = document, text = text))
+    }
+    return Source(folder = source.folder, over = none, taken = some(kept))
 }
 
 // The content in `folder` with the override in the file `file` laid on it, if there is one.
@@ -124,7 +139,9 @@ pub fn Source.open(allocator: *mut mem::Allocator, folder: Str, file: ?Str) -> S
 // cost: the file's text, and where it is overridden twice its parse and the merged text, in allocator
 pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> Str | SourceError {
     if let kept = source.taken {
-        if let part = json::get(&kept, document) then return fmt(mut allocator, "${part}")
+        for held in kept {
+            if held.document == document then return held.text
+        }
     }
     let path = fmt(mut allocator, "${source.folder}/${document}")
     let base = documents::read_document(mut allocator, path) orelse return
@@ -136,7 +153,16 @@ pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> S
     let merged = override::merge(mut allocator, &tree, &part) orelse err {
         return OverrideRefused(file = over.file, document = document, refused = err)
     }
-    return fmt(mut allocator, "${merged}")
+    return within(fmt(mut allocator, "${merged}"), path)
+}
+
+// The text of a document the override has been merged into, which is held to what any document may be: the override can
+// add to a document, and writing it again can change its length. The one representation is what is in effect, the file's
+// text where there is no override and the merged text where there is, and the loaders and the estimates of their loads
+// (course_files::bytes) rest on its length.
+fn within(text: Str, path: Str) -> Str | documents::TooLong {
+    if text.len() > reader::DOCUMENT_MOST then return documents::TooLong(path = path)
+    return text
 }
 
 // Every tuning document as the drive reads it, after the override, as one JSON object keyed by the documents' paths:

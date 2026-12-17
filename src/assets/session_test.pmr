@@ -2,6 +2,7 @@ import "std/os"
 import "assets/classic_fixture"
 import "assets/game_fixture"
 import "camera_rig/camera_rig"
+import "content/course"
 import "content/reader"
 import "drive/pilot"
 import "drive/session"
@@ -10,6 +11,7 @@ import "input/devices"
 import "loader/content_files"
 import "loader/course_files"
 import "loader/override_fixture"
+import "loader/oversize_fixture"
 import "loader/tuning_source"
 import "sim/car"
 import "sim/course_world"
@@ -264,6 +266,73 @@ enum Spoil {
     course_world::destroy(drive.now.world)
 }
 
+// An override that no loader accepts, whose one key and whose array of values are each as long as a document allows, is
+// refused at start and on a reload, and a reload leaves the drive as it was. The merge walks every value of what it lays on the
+// base, and must not write the path of each: that is 3 GB of paths here (oversize_fixture::hostile).
+#alloc fn test_an_override_with_a_key_and_an_array_as_long_as_a_document_may_be_is_refused_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let hostile = oversize_fixture::hostile(&mut allocator)
+    assert(hostile.len() <= reader::DOCUMENT_MOST, "the override is ${hostile.len()} bytes")
+    let file    = override_fixture::written(&mut allocator, "hostile", "{}")
+    let request = session::Request(folder = "content", over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = held(&drive)
+    override_fixture::rewritten(file, hostile)
+    for pressed in [RESET, RESTART] {
+        let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(before.step_hz))
+        let said  = taken.refusal orelse panic("the hostile override was not refused")
+        assert(said.contains("course/surfaces.json is longer than"), said)
+        assert(not taken.reloaded and same(before, held(&drive)))
+    }
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        assert(fmt(&mut allocator, "${err}").contains("course/surfaces.json is longer than"), "refused at start, naming the document")
+        override_fixture::removed(file)
+        course_world::destroy(drive.now.world)
+        return
+    }
+    panic("the hostile override was opened at start")
+}
+
+// A base that gives an id twice, in a folder of its own, with an override that lays an array of 32000 values on that id, is
+// refused at start and on a reload, naming the repeat, and a reload leaves the drive as it was: the merge must not apply the
+// one entry of the override to each of the 3600 entries of the base (oversize_fixture::repeated_ids).
+#alloc fn test_a_base_that_repeats_an_id_under_an_override_is_refused_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = override_fixture::copied(&mut allocator, "repeated-base")
+    let file    = override_fixture::written(&mut allocator, "repeated-base", "{}")
+    let request = session::Request(folder = folder, over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = held(&drive)
+    let text   = oversize_fixture::repeated_ids(&mut allocator, folder)
+    assert(text.len() <= reader::DOCUMENT_MOST, "the override is ${text.len()} bytes")
+    override_fixture::rewritten(file, text)
+    for pressed in [RESET, RESTART] {
+        let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(before.step_hz))
+        let said  = taken.refusal orelse panic("the base that repeats an id was not refused")
+        assert(said.contains("course/surfaces.json") and said.contains("is given more than once"), said)
+        assert(not taken.reloaded and same(before, held(&drive)))
+    }
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said.contains("course/surfaces.json") and said.contains("is given more than once"), said)
+        override_fixture::removed(file)
+        course_world::destroy(drive.now.world)
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        return
+    }
+    panic("the base that repeats an id was opened at start")
+}
+
 // A reload to a world that steps at another rate takes the frame's steps at the new world's rate, and its stepper
 // interpolates from there: 11 ticks of a 144 Hz clock are 18 steps and a third over at 240 Hz and 4 and 7/12 over at 60 Hz,
 // and the 18 are not taken by the world that steps 60 times a second, whose frame they would advance four times as far.
@@ -343,4 +412,97 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
         panic("${err}")
     }
     assert((2 * session::world_need(&course)) <= session::WORLD_MOST)
+}
+
+// What a course whose load takes more than course_files::LOAD_BYTES does (D-QCF22HR2Z5LSFFAQ). The courses are made of
+// parts the content format allows and the loader reads (loader/oversize_fixture), not assembled as the tests of the world cap
+// do. LOAD_BYTES is what the shipped course takes, measured; a course past it loads in the generation's arena, which keeps
+// course_files::most_bytes() for it.
+
+// A course of two more parts of elements takes more than LOAD_BYTES to load, and it still fits a generation: it opens at start, and
+// a drive on the shipped course, advanced, reloads to it.
+#alloc fn test_a_course_past_load_bytes_opens_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = oversize_fixture::made(&mut allocator, "pastload", oversize_fixture::Kind.Elements, 2)
+    let mut loads  = #alloc mem::Arena.create(256 * mem::MB, name = "course")
+    let mut inside = mut loads.allocator()
+    let _ = course_files::load_course(&mut inside, &tuning_source::Source.of(folder), 85.0) orelse err {
+        panic("${err}")
+    }
+    assert(loads.usage().peak > course_files::LOAD_BYTES, "the course takes ${loads.usage().peak} bytes to load")
+
+    let request = session::Request(folder = folder, over = none, start = some(game_fixture::CRUISE))
+    let opened  = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("a course past LOAD_BYTES was refused at start: ${err}")
+    }
+    assert(opened.now.world.course.elements.len() > (2 * oversize_fixture::ELEMENTS))
+    course_world::destroy(opened.now.world)
+
+    let shipped = override_fixture::copied(&mut allocator, "pastload-reload")
+    let mut drive = #alloc session::Drive.open(&mut allocator, session::Request(folder = shipped, over = none, start = some(game_fixture::CRUISE)), blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    #alloc driven_on(&mut drive, FLY_BY_SECONDS)
+    let before = drive.now.world.course.elements.len()
+    oversize_fixture::add_parts(&mut allocator, shipped, oversize_fixture::Kind.Elements, 2)
+    let refusal = #alloc session::reload(&mut drive)
+    assert(refusal == none, "a course past LOAD_BYTES was refused on a reload: ${refusal orelse ""}")
+    assert(drive.now.world.course.elements.len() == before + (2 * oversize_fixture::ELEMENTS))
+    course_world::destroy(drive.now.world)
+    os::remove_all(&mut allocator, folder)  orelse err { panic("${err}") }
+    os::remove_all(&mut allocator, shipped) orelse err { panic("${err}") }
+}
+
+// A course of `extra` parts of `kind` is refused at start, and on a reload by a drive that has been driven, with `says` in
+// the refusal; the reload leaves everything of the drive as it was (`same`), and the start says what the reload said.
+#alloc fn refused_at_start_and_on_a_reload(kind: oversize_fixture::Kind, extra: int, name: Str, says: []Str) {
+    let mut arena     = #alloc mem::Arena.create(2048 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = override_fixture::copied(&mut allocator, name)
+    let request = session::Request(folder = folder, over = none, start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    #alloc driven_on(&mut drive, FLY_BY_SECONDS)
+    let before = held(&drive)
+    oversize_fixture::add_parts(&mut allocator, folder, kind, extra)
+
+    let taken = #alloc session::reloading(&mut drive, RESET, idle_frame(before.step_hz))
+    let said  = taken.refusal orelse panic("${name} was not refused on a reload")
+    for part in says {
+        assert(said.contains(part), said)
+    }
+    assert(not taken.reloaded and not taken.pressed.reset, name)
+    assert(same(before, held(&drive)), "${name}: the reload changed the drive")
+
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        assert(fmt(&mut allocator, "${err}") == said, "the start says what the reload said")
+        course_world::destroy(drive.now.world)
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        return
+    }
+    panic("${name} was opened at start")
+}
+
+// A sample of 24 parts of 2000 elements each is loaded, and its world asks more than a generation keeps: refused naming the
+// bytes and WORLD_MOST, before anything is built.
+#alloc fn test_a_sample_of_24_parts_of_2000_elements_is_refused_naming_the_world_limit_at_start_and_on_a_reload() {
+    #alloc refused_at_start_and_on_a_reload(oversize_fixture::Kind.Elements, course::PARTS_MOST - oversize_fixture::SHIPPED, "worldcap", [
+        "the course's world and the rig need ",
+        "a limit of the program (session::WORLD_MOST)",
+    ])
+}
+
+// Parts of documents filled with records take the load past what a course may: refused naming LOAD_MOST and the part, at start
+// and on a reload.
+#alloc fn test_a_course_past_what_a_load_may_take_is_refused_naming_the_limit_at_start_and_on_a_reload() {
+    #alloc refused_at_start_and_on_a_reload(oversize_fixture::Kind.Everything, course::PARTS_MOST - oversize_fixture::SHIPPED, "loadmost", [
+        "course: reading big",
+        "(course_files::LOAD_MOST)",
+    ])
 }

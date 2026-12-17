@@ -84,6 +84,31 @@ pub fn bevelled(allocator: *mut mem::Allocator, id: Str, material: Str, z: f32, 
     return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"hull\", \"points\": [${listed}] }, \"position\": [0.0, 0.0, 0.0] }")
 }
 
+// A ramp of `material`, `width` wide about `x`, from its toe at y 0, `run` before the foot of its top edge at `z`, which
+// is `rise` high, over a flat bottom at -1: a kicker as the course's, marked paved or not.
+pub fn kicker(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, width: f32, z: f32, run: f32, rise: f32, paved: bool) -> Str {
+    let mark = if paved then ", \"paved\": true" else ""
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"profile\", \"width\": ${width}, \"points\": [[${-run}, -1.0], [0.0, -1.0], [0.0, ${rise}], [${-run}, 0.0]] }, \"position\": [${x}, 0.0, ${z}]${mark} }")
+}
+
+// The same ramp, 16 m wide, as a hull of its eight corners, listed from the corner `first` of them on: the corners of
+// the ramp in the order a profile gives them, the low x side and then the high, each from the toe's bottom round to its
+// top. Paved whichever corner a hull is listed from.
+pub fn ramp_hull(allocator: *mut mem::Allocator, id: Str, material: Str, x: f32, z: f32, run: f32, rise: f32, first: int) -> Str {
+    let mut corners = Array[Str].with_cap(mut allocator, 8)
+    for side in [f32(-8.0), 8.0] {
+        mut corners.extend_as(mut allocator, [[-1.0, -run], [-1.0, 0.0], [rise, 0.0], [0.0, -run]], { corner =>
+            fmt(mut allocator, "[${side}, ${corner[0]}, ${corner[1]}]")
+        })
+    }
+    let mut turned = Array[Str].with_cap(mut allocator, 8)
+    for i in 0..8 {
+        mut turned.push(mut allocator, corners[(first + i) % 8])
+    }
+    let listed = str::join(turned, mut allocator, ", ")
+    return fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"${material}\", \"shape\": { \"kind\": \"hull\", \"points\": [${listed}] }, \"position\": [${x}, 0.0, ${z}], \"paved\": true }")
+}
+
 // A start at (`x`, `y`, `z`) heading `yaw_deg`, standing still.
 pub fn start(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, yaw_deg: f32) -> Str {
     return fmt(mut allocator, "{ \"id\": \"${id}\", \"note\": \"for a test\", \"position\": [${x}, ${y}, ${z}], \"yaw_deg\": ${yaw_deg}, \"speed\": 0.0 }")

@@ -15,8 +15,8 @@ import "sim/course_world"
 // destroyed, so one made at each reload would be kept for good.
 //
 // The fixtures here are assembled by course_fixture from one generated part, which the document limit of the loader
-// (loader/documents) would refuse as a file. So they show what the guard does with an assembled course, not that content
-// loadable from files reaches it on a reload.
+// (loader/documents) would refuse as a file. So they show what the guard does with an assembled course; that content
+// loadable from files reaches it, at start and on a reload, assets/course_load_test shows.
 
 // A synthetic stress course, not a planned one: 1920 elements, fifteen times the shipped course's, laid as regions of
 // touching slabs in a uniform grid (not the worst the paving may be given), with targets of eight waypoints each.

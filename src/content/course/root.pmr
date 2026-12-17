@@ -6,7 +6,7 @@ import "content/reader"
 let NAME_LONGEST = 40
 
 // How many parts a course may have.
-let PARTS_MOST = 32
+pub let PARTS_MOST = 32
 
 pub let ROOT_FILE = "course.json"
 

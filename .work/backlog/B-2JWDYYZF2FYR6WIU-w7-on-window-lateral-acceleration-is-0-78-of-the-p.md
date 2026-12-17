@@ -1,5 +1,6 @@
 ---
 created: 2026-12-16
+needs: owner
 ---
 
 # B-2JWDYYZF2FYR6WIU W7 on-window lateral acceleration is 0.78 of the patch's limit on the box car, DESIGN asks 0.8
