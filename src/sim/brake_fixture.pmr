@@ -355,8 +355,9 @@ struct Ratios {
     most:     [car::WHEELS]f32,
 }
 
-// The ticks the window holds, counted from the step rate and not from the samples found: the first is the pedal's start and
-// the last its end, both inclusive, as ticks of the trace (the trace's first sample is tick 0).
+// The ticks the window holds, counted from the step rate and not from the samples found: the first is where the observation
+// starts, 0.3 s in (the braking itself starts at tick 0) and the last its end, both inclusive, as ticks of the trace (the
+// trace's first sample is tick 0).
 struct Window {
     first: int,
     last:  int,
