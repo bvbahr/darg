@@ -5,6 +5,7 @@
 // turn is positive heading, nose up is positive pitch. The frame is skelly's: +z forward, +x to the left, +y up.
 module darg::box_car::motion;
 
+import darg::box_car::car;
 import darg::box_car::fenders;
 import darg::box_car::harness;
 import darg::box_car::maths;
@@ -59,8 +60,14 @@ fn bool finite(harness::Sample* sample)
 
 // The relative slack of a timestamp against the step's grid.
 const double CONTIGUOUS_TOLERANCE = 1.0e-9;
-// The time a trace may fall short of the seconds asked, in float rounding.
-const double END_SLACK = 1.0e-3;
+
+// The steps a run of `seconds` at `step_hz` takes, rounded as the scenario rounds them, or -1 for a run no one can ask for: a rate
+// of zero or below, or a duration not finite, negative or too long to count.
+fn long run_ticks(int step_hz, float seconds)
+{
+	if (step_hz <= 0 || !math::is_finite(seconds) || seconds < 0.0f || seconds * (float)step_hz > 1.0e9f) return -1;
+	return (long)(seconds * (float)step_hz + 0.5f);
+}
 
 // Whether `trace` is exactly the run of `seconds` at `step_hz`: a rate above zero and a duration that is finite and not negative,
 // more than the start, every timestamp finite, the first sample at the start, each later one exactly one step after the one
@@ -69,8 +76,8 @@ const double END_SLACK = 1.0e-3;
 // asked has a stretch no gate asked for, and a figure read from none of the run must not pass for a measure.
 fn bool contiguous(harness::Sample[] trace, int step_hz, float seconds)
 {
-	if (step_hz <= 0 || !math::is_finite(seconds) || seconds < 0.0f || seconds * (float)step_hz > 1.0e9f || trace.len < 2) return false;
-	if (trace.len - 1 != (usz)(seconds * (float)step_hz + 0.5f)) return false;
+	long ticks = run_ticks(step_hz, seconds);
+	if (ticks < 0 || trace.len < 2 || (long)trace.len - 1 != ticks) return false;
 	foreach (i, &sample : trace)
 	{
 		if (!math::is_finite(sample.time) || sample.tick != (int)i) return false;
@@ -80,13 +87,13 @@ fn bool contiguous(harness::Sample[] trace, int step_hz, float seconds)
 	return true;
 }
 
-// Whether `trace` is a whole run, by `contiguous`, of at least `seconds`: the prerequisite of a reading that needs a stretch
-// to settle in and does not care how much longer the run is.
+// Whether `trace` is a whole run, by `contiguous` over its own length, of at least `seconds`, counted in steps as `contiguous`
+// counts them: the prerequisite of a reading that needs a stretch to settle in and does not care how much longer the run is.
 fn bool reaches_at_least(harness::Sample[] trace, int step_hz, float seconds)
 {
-	if (trace.len < 2) return false;
-	float last = trace[trace.len - 1].time;
-	return contiguous(trace, step_hz, last) && (double)last >= (double)seconds - END_SLACK;
+	long ticks = run_ticks(step_hz, seconds);
+	if (ticks < 0 || trace.len < 2) return false;
+	return (long)trace.len - 1 >= ticks && contiguous(trace, step_hz, (float)(trace.len - 1) / (float)step_hz);
 }
 
 // A point of the world in the chassis's frame.
@@ -103,18 +110,14 @@ fn float depth_in_tub(spec::Spec* spec, harness::Sample* sample, physics::Vec3 h
 	return fenders::sphere_depth_in_box(spec.tub_position, spec.tub_half, to_chassis(sample.chassis, hub), spec.tyre_radius);
 }
 
-// One of the eight corners (0 to 7) of the box of half extents `half` centred at `centre` in the chassis's frame, in the world.
-fn float[<3>] box_corner(Transform chassis, float[<3>] centre, float[<3>] half, int corner)
-{
-	float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
-	return maths::vector(chassis.p) + maths::rotate(chassis.q, centre + sign * half);
-}
+// A point in the chassis's frame, in the world.
+fn float[<3>] to_world(Transform chassis, float[<3>] local) => maths::vector(chassis.p) + maths::rotate(chassis.q, local);
 
 // The lowest the tub's corners get above level ground at y = 0, as the car pitches and rolls.
 fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 {
 	float lowest = math::FLOAT_MAX;
-	for (int corner = 0; corner < 8; corner++) lowest = math::min(lowest, box_corner(sample.chassis, spec.tub_position, spec.tub_half, corner).y);
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) lowest = math::min(lowest, to_world(sample.chassis, spec.tub_corner(corner)).y);
 	return lowest;
 }
 
@@ -125,7 +128,7 @@ fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 fn float box_front(Transform chassis, float[<3>] centre, float[<3>] half)
 {
 	float front = -math::FLOAT_MAX;
-	for (int corner = 0; corner < 8; corner++) front = math::max(front, box_corner(chassis, centre, half, corner).z);
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) front = math::max(front, to_world(chassis, spec::box_corner(centre, half, corner)).z);
 	return front;
 }
 

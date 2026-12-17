@@ -147,6 +147,9 @@ fn void the_drag_is_over_the_time_the_samples_span() @test
 	List{harness::Sample} trace = coasted(10.0f, 13.5f);
 	float drag;
 	assert(motion::coast_drag(trace.array_view(), HZ, 10.0f, 15.0f, &drag) && near(drag, 0.15f), "the drag read as %g m/s2", drag);
+	// A whole 5 s coast over the same loss reads 0.30: the denominator is the span, not a fixed 10 s.
+	List{harness::Sample} shorter = coasted(5.0f, 13.5f);
+	assert(motion::coast_drag(shorter.array_view(), HZ, 5.0f, 15.0f, &drag) && near(drag, 0.30f), "a 5 s coast read a drag of %g m/s2, not 0.30", drag);
 }
 
 fn void the_vertical_roughness_is_the_mean_square_from_a_time_on() @test
