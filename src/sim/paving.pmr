@@ -176,41 +176,78 @@ pub struct Region {
 
 // Every region of `course`: each two or more slabs that meet, one after another. Which slabs a region holds does not
 // hang on the order the course lists them in; regions come in the order of their first slab.
-// cost: paving_bytes(course) in allocator, with the triangles of every region
+// cost: paving_bytes(course) in allocator, with the triangles of every region; the questions that find what is beside
+// each slab are those paving_estimate counts, so a course that world_fits accepts takes no more than its budget of looks
 pub fn regions_of(course: *course::Course, allocator: *mut mem::Allocator) -> Array[Region] {
+    return regions_counting(course, mut allocator).regions
+}
+
+// What the work of building a course's paving was, in the units its bounds are held in: `looked` the nodes and slabs the
+// index looks at to find what is beside a slab, as paving_estimate counts them, and `tried` the pairs of slabs that are
+// compared for the other ends of a region's work (meeting, joining edges, sharing a point). A scan of every pair is the
+// square of the course's slabs in `tried`; what is done here is a pair for each slab found beside another.
+pub struct Work {
+    pub looked: int,
+    pub tried:  int,
+}
+
+// The regions of a course and what finding them took.
+pub struct Counted {
+    pub regions: Array[Region],
+    pub work:    Work,
+}
+
+// regions_of, with its work.
+pub fn regions_counting(course: *course::Course, allocator: *mut mem::Allocator) -> Counted {
     let count = course.elements.len()
     // each slab names one of its region's slabs, which names the first of them in the end
     let mut joined = Array[int].with_len(mut allocator, count)
     for i in 0..count {
         set joined[i] = i
     }
-    for i, first in course.elements {
-        let a = Plan.of(first) orelse continue
-        for j in (i + 1)..count {
-            let b = Plan.of(course.elements[j]) orelse continue
-            if meet(a, b) {
-                unite(&mut joined, i, j)
-            }
-        }
-    }
+    let slabs = Slabs.of(course, mut allocator)
+    let work  = unite_meeting(&slabs, &mut joined)
     let mut sizes = Array[int].with_len(mut allocator, count)
     for i in 0..count {
-        set sizes[first_of(joined, i)] += 1
+        set sizes[find(&mut joined, i)] += 1
     }
     let mut regions = Array[Region].with_cap(mut allocator, sizes.count_where({ size => size > 1 }))
+    // the place in `regions` of the region whose first slab is the one named, which is where a slab is put in turn
+    let mut place = Array[int].with_len(mut allocator, count)
     for first in 0..count {
         if sizes[first] < 2 {
             continue
         }
-        let mut elements = Array[int].with_cap(mut allocator, sizes[first])
-        for i in first..count {
-            if first_of(joined, i) == first {
-                mut elements.push(mut allocator, i)
+        set place[first] = regions.len()
+        mut regions.push(mut allocator, Region(elements = Array[int].with_cap(mut allocator, sizes[first])))
+    }
+    for i in 0..count {
+        let first = find(&mut joined, i)
+        if sizes[first] >= 2 {
+            mut regions[place[first]].elements.push(mut allocator, i)
+        }
+    }
+    return Counted(regions = regions, work = work)
+}
+
+// Puts in one region the slabs that meet, asking of each the slabs beside it only; the work that took.
+fn unite_meeting(slabs: *Slabs, mut joined: []mut int) -> Work {
+    let mut work = Work(looked = 0, tried = 0)
+    for marked in [false, true] {
+        let asking = slabs.group(marked)
+        for i, plan in asking.plans {
+            for other, j in each_beside(slabs, marked, i, &mut work.looked, box_index::UNLIMITED) {
+                let slab   = asking.elements[i]
+                let beside = other.elements[j]
+                set work.tried += 1
+                // each pair is asked of both its slabs: it is made once
+                if (slab < beside) and meet(plan, other.plans[j]) {
+                    unite(mut joined, slab, beside)
+                }
             }
         }
-        mut regions.push(mut allocator, Region(elements = elements))
     }
-    return regions
+    return work
 }
 
 // The first slab of the region of slab `i`.
@@ -222,16 +259,37 @@ fn first_of(joined: []int, i: int) -> int {
     return at
 }
 
+// The same, shortening the way to it as it goes, so that finding it for many slabs is no longer than their number and
+// the log of it, each.
+fn find(mut joined: []mut int, i: int) -> int {
+    let mut at = i
+    while joined[at] != at {
+        set joined[at] = joined[joined[at]]
+        set at         = joined[at]
+    }
+    return at
+}
+
 // Puts slabs `i` and `j` in one region, named by the first slab of both.
 fn unite(mut joined: []mut int, i: int, j: int) {
-    let a                 = first_of(joined, i)
-    let b                 = first_of(joined, j)
+    let a                 = find(mut joined, i)
+    let b                 = find(mut joined, j)
     set joined[max(a, b)] = min(a, b)
 }
 
-// The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: the two
-// tables of the regions' finding, a region for each two elements with its eleven arrays, and for each slab that could
-// be paved its plan as it is, as lined and as laid, the joins of its level and of its edges on both axes and its laid
+// The bytes regions_of takes from its allocator for a course of `count` elements, at most: the index the slabs beside each
+// are found with, as paving_scratch has it, the three tables of the regions' finding, and for each two elements a region
+// with its slabs.
+pub fn regions_bytes(count: int) -> int {
+    let regions_most = count / 2
+    let tables       = 3 * ((count * #sizeof(int)) + ALIGN_MOST)
+    let regions      = (regions_most * (#sizeof(Region) + ALIGN_MOST)) + ALIGN_MOST + (count * #sizeof(int))
+    return tables + regions + paving_scratch(count)
+}
+
+// The bytes regions_of and the Triangles.of of every region take from their allocator for `course`, at most: what
+// regions_of takes (regions_bytes), and for each two elements the ten arrays of the triangles of a region, and for each
+// slab that could be paved its plan as it is, as lined and as laid, the joins of its level and of its edges on both axes and its laid
 // heights, the triangles of a fan to every point of its outline, each stretch of the outline with a wall whose two
 // upright edges are cut once for each slab beside it, and the ends of those walls.
 // cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with. O(n log n) in the
@@ -288,12 +346,10 @@ pub fn paving_estimate(course: *course::Course, allocator: *mut mem::Allocator) 
 // The same, with `budget` looks to find what is beside the slabs, over all of them: the estimate is made if they take no
 // more, else the course is refused as tangled, having looked at no more than one past the budget.
 pub fn paving_estimate_within(course: *course::Course, budget: int, allocator: *mut mem::Allocator) -> Estimate | Tangled {
-    let count        = course.elements.len()
-    let regions_most = count / 2
-    let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
-    let regions      = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
-    let slabs        = Slabs.of(course, mut allocator)
-    let mut estimate = Estimate(bytes = tables + regions, looked = 0)
+    let count     = course.elements.len()
+    let triangles = (count / 2) * (10 * ALIGN_MOST)
+    let slabs     = Slabs.of(course, mut allocator)
+    let mut estimate = Estimate(bytes = regions_bytes(count) + triangles, looked = 0)
     for marked in [false, true] {
         for i in 0..slabs.group(marked).plans.len() {
             let beside = Beside.of(&slabs, marked, i, &mut estimate.looked, budget)
@@ -321,8 +377,9 @@ struct Slabs {
 }
 
 struct Group {
-    plans: Array[Plan],   // in the course's order
-    index: box_index::Index,
+    plans:    Array[Plan],   // in the course's order
+    elements: Array[int],    // the place of each in the course's elements
+    index:    box_index::Index,
 }
 
 fn Slabs.of(course: *course::Course, allocator: *mut mem::Allocator) -> Slabs {
@@ -342,23 +399,26 @@ fn Group.of(course: *course::Course, marked: bool, allocator: *mut mem::Allocato
             set count += 1
         }
     }
-    let mut plans = Array[Plan].with_cap(mut allocator, count)
-    for element in course.elements {
+    let mut plans    = Array[Plan].with_cap(mut allocator, count)
+    let mut elements = Array[int].with_cap(mut allocator, count)
+    for i, element in course.elements {
         let plan = Plan.of(element) orelse continue
         if pavable(plan) and (plan.marked == marked) {
             mut plans.push(mut allocator, plan)
+            mut elements.push(mut allocator, i)
         }
     }
     let boxes: Array[box_index::Box] = plans.iter().map_into_array(mut allocator, { plan =>
         box_index::Box.on(plan.min, plan.max, plan.top, plan.top)
     })
-    return Group(plans = plans, index = box_index::Index.of(boxes, mut allocator))
+    return Group(plans = plans, elements = elements, index = box_index::Index.of(boxes, mut allocator))
 }
 
 // The bytes paving_estimate takes from its allocator for `course` of `count` elements, at most, whatever it holds: the
-// slabs that could be paved, their boxes and the indexes of them, two groups of them between them.
+// slabs that could be paved, their places in the course and their boxes and the indexes of them, two groups of them
+// between them.
 pub fn paving_scratch(count: int) -> int {
-    return (count * (#sizeof(Plan) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (4 * ALIGN_MOST)
+    return (count * (#sizeof(Plan) + #sizeof(int) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (6 * ALIGN_MOST)
 }
 
 // What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it (a
@@ -379,31 +439,7 @@ let EVERY_HEIGHT: f32 = 1000000.0
 fn Beside.of(slabs: *Slabs, marked: bool, slab: int, looked: *mut int, limit: int) -> Beside {
     let plan = slabs.group(marked).plans[slab]
     let mut beside = Beside(slabs = 0, corners = 0)
-    // a slab is at every height if it is marked paved, and the slabs marked paved are beside it whichever its height
-    gather(&mut beside, &slabs.unmarked, plan, if marked {
-        -1
-    } else {
-        slab
-    }, every = plan.marked, looked = mut looked, limit = limit)
-    if *looked <= limit {
-        gather(&mut beside, &slabs.marked, plan, if marked {
-            slab
-        } else {
-            -1
-        }, every = true, looked = mut looked, limit = limit)
-    }
-    return beside
-}
-
-// Adds to `beside` the slabs of `group` other than slab `itself` of it, which touch the box of `plan`, at its height or
-// at every height if `every`.
-fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bool, looked: *mut int, limit: int) {
-    let low  = if every then -EVERY_HEIGHT else plan.top
-    let high = if every then EVERY_HEIGHT  else plan.top
-    for j in box_index::touching(&group.index, box_index::Box.on(plan.min, plan.max, low, high), LEVEL, mut looked, limit) {
-        if j == itself {
-            continue
-        }
+    for group, j in each_beside(slabs, marked, slab, mut looked, limit) {
         set beside.slabs += 1
         for side_index in 0..SIDES {
             let side = Side.of(plan, side_index)
@@ -414,6 +450,38 @@ fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bo
             }
         }
     }
+    return beside
+}
+
+// Each slab `j` of a group, of the two of `slabs`, other than slab `slab` of group `marked`, that touches its box at its
+// height (every height if it is marked paved, and the slabs marked paved are beside it whichever its height), counting
+// what it looks at in `looked`, which it stops at `limit` and a look: what it gave is then no more than part of what is
+// beside. The one question paving asks of the index, whether it is for the bytes (Beside.of) or for the regions.
+fn each_beside(slabs: *Slabs, marked: bool, slab: int, looked: *mut int, limit: int, body: #block(group: *Group, j: int)) {
+    let plan = slabs.group(marked).plans[slab]
+    // the slab is in one of the groups, and is not beside itself
+    let among_unmarked = if marked then -1   else slab
+    let among_marked   = if marked then slab else -1
+    for j in box_index::touching(&slabs.unmarked.index, asked(plan, every = plan.marked), LEVEL, mut looked, limit) {
+        if j != among_unmarked {
+            body(&slabs.unmarked, j)
+        }
+    }
+    if *looked > limit {
+        return
+    }
+    for j in box_index::touching(&slabs.marked.index, asked(plan, every = true), LEVEL, mut looked, limit) {
+        if j != among_marked {
+            body(&slabs.marked, j)
+        }
+    }
+}
+
+// The box a question of what is beside `plan` is asked with: at its height, or at every height if `every`.
+fn asked(plan: Plan, every: bool) -> box_index::Box {
+    let low  = if every then -EVERY_HEIGHT else plan.top
+    let high = if every then EVERY_HEIGHT  else plan.top
+    return box_index::Box.on(plan.min, plan.max, low, high)
 }
 
 // The slab of `region` at (`x`, `z`), or the nearest to it outside them all.

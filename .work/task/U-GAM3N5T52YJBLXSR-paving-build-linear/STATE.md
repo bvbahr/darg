@@ -13,14 +13,14 @@ success_criteria:
 # task/paving-build-linear
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+Building the course world_fits accepts must not stall: finding the regions of a course of many slabs takes the work world_fits already bounded, not the square of the slabs.
 
 ## Scope
-In: TODO
-Out: TODO
+In: regions_of asks box_index for the slabs beside each slab (the questions paving_estimate counts); its grouping of slabs into regions is linear; a test of the work over the layouts the format allows and a comparison with the scan it replaces; the bytes of the build include what the index takes.
+Out: each_stretch, next_on, faced and the overlap loop of Triangles.of (quadratic in a region, bounded by SLABS_MOST, not named by the unit); marked_all_paved and course_world::paved_at, which scan the regions for each element (bounded by what WORLD_MOST lets through).
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+A region has at most SLABS_MOST (256) slabs, and Triangles.of refuses a larger one before laid_tops, lined and agree run, so each of those is bounded by 256 slabs a slab and linear in the course; regions_of runs on the whole course, before any cap, and was the one that is quadratic in it (the scan of every pair, and the grouping that scanned the elements after each region's first).
 
 ### Origin
 Promoted from backlog: B-SZM7FZ2AROASSWLD Paving's build scans (regions_of, laid_tops, lined, agree) are quadratic in a course's slabs
@@ -43,14 +43,41 @@ From world-fits-linear (U-KYRPHZH3RL4COOIR); see D-NZOV4UG4E3VEQAXK.
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 
+### Claims and what would disprove them (written before the tests were run)
+regions_of (paving::regions_counting counts `looked`, the looks of the index, and `tried`, the pairs it compares):
+- C1: it asks the questions paving_estimate asks, each slab of each group of both groups, so `looked` equals paving_estimate's `looked` and is at most looks_budget(n) = 512 n for a course world_fits decides. Disproved by `looked` differing from the estimate's, or over the budget, on any layout.
+- C2: it compares only slabs the index finds beside a slab, so `tried <= looked` (each found slab is one look) and, on the spaced lattice of 64000, `tried` is 0. A scan of every pair makes `tried` n(n-1)/2, over the budget 512 n for every n above 1025 (that is 2.0e9 against 3.3e7 at 64000). Disproved by `tried > looked`.
+- C3: on strips of L butted slabs, each slab has the one or two slabs of its strip beside it and none of another strip (0.1 m apart, over LEVEL), so `tried` is exactly 2 (L - 1) a strip and the regions are the strips; on pairs, `tried` is the number of slabs. Disproved by any other count or by a region that is not a strip.
+- C4: what it gives is what the scan of every pair gives (same regions, same slabs, same order). Disproved by any difference on the small layouts of paving_test.
+- C5: it takes no more than paving_bytes says from its allocator (its index, its three tables and its regions). Disproved by the peak of the world's arena passing the bytes world_bytes asked.
+- C6: what regions_of takes from its allocator is within regions_bytes(n) on every layout (pairs, strips, spaced, ramps, heaps). Disproved by a peak over regions_bytes.
+Mutation planned for C1 to C3: restore the scan of every pair in regions_counting (counting `tried` for each pair); expected to fail C1 (`looked` 0 against the estimate's) and C2 (`tried` over `looked`), by the assertions of the tests, not the build.
+
+### Derivations
+- Budget: looks_budget(n) = LOOKS_PER_ELEMENT * n = 512 n (paving). `looked` is bound by it because regions_of asks what paving_estimate asks, and world_fits refused a course over it.
+- Strips: a slab of a strip of L butted slabs has its neighbours in the strip beside it, 0.1 m from the next strip (over what meets), so each pair of neighbours is asked of both, 2 (L - 1) a strip; 128 strips of SLABS_MOST. Pairs: one neighbour a slab, n asked.
+- Scan: n (n - 1) / 2 pairs, 2.0e9 for 64000 slabs, against 3.3e7 looks allowed.
+- regions_bytes: the index and plans of paving_scratch, three tables of n ints and a region for each two slabs; the bounds are the arithmetic of what is allocated, not a run.
+
+### Results
+- The regions of the layouts the format allows (spaced lattice 64000, column 3000, tiles 64000, decks), the strips and the pairs: C1 to C3 hold (the test passes in about 2 s in total, debug).
+- Same regions as the scan of every pair, on 17 layouts and a ramp between two slabs (C4): at least 10 regions found.
+- C5: a course of 2121 pairs is built in the bytes asked; C6 holds on five layouts.
+- A course the stress test builds asks 5.76 MB for its world and rig, over a third of WORLD_MOST by 3% (the index regions_of now takes is in the bytes); the bound of that test is two fifths, with the reason in its comment.
+
+### Mutations
+1. All-pairs scan back in regions_counting, counting `tried` per pair: `test_the_regions_of_the_layouts_the_format_allows_...` failed at its assertion "spaced: 64000 elements looked at 0, the estimate at 6074428" (206 s, the stall); `test_the_regions_of_many_regions_are_found_...` failed at "536854528 pairs compared" against 65280. Assertions, not the build.
+2. regions_bytes without paving_scratch: `test_regions_of_takes_no_more_than_regions_bytes` failed "layout 0: 462 elements took 80088 of 35368".
+3. The index asked with `every = false` for the marked slabs (a slab beside a ramp goes missing): `test_regions_of_gives_the_regions_a_scan_of_every_pair_gives` failed, regions [0, 1] against the scan's [0, 1, 2].
+
 ## Harvest
-<!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
-     - [ ] decision: …   → record decision
-     - [ ] learning: …   → record learning
-     - [ ] backlog: …    → record backlog
-     - [ ] process: …    → retrospective (change the process, or drop it)
--->
+- [ ] decision: regions_of asks the index for the slabs beside each, and the world's bytes hold the index it builds (arenas never free), so the stress course's world is 3% over a third of WORLD_MOST; the alternative is a scratch allocator passed to course_build::build (16 call sites)
+- [ ] learning: laid_tops, lined and agree run only on a region of at most SLABS_MOST slabs, so they are linear in a course with a constant of 256; the cost of a 256-slab strip region is about 300 ms in debug, 100 ms of it each_stretch
+- [ ] backlog: each_stretch, next_on, faced and the overlap loop of Triangles.of are quadratic in a region (bounded by SLABS_MOST)
+- [ ] backlog: marked_all_paved and course_world::paved_at scan all regions for each element (bounded by WORLD_MOST)
+- [ ] backlog: layout_fixture::hubs comment says its hubs are a region of SLABS_MOST, but they give no region (slabs do not meet edge to edge)
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 regions_of asks the index and groups linearly; tests and mutations in Evidence

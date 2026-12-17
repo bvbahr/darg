@@ -49,7 +49,8 @@ fn part_text(allocator: *mut mem::Allocator, name: Str, first: bool, rows: []Str
     } else {
         ""
     }
-    let starts = if first then course_fixture::start(mut allocator, "s", 0.0, 1.0, 0.0, 0.0) else ""
+    // at height 0, the ground of the layouts that a world is built of (strips, pairs), where a start is checked against it
+    let starts = if first then course_fixture::start(mut allocator, "s", 0.0, 0.0, 0.0, 0.0) else ""
     let text   = fmt(mut allocator, "{ \"materials\": [${materials}], \"elements\": [${str::join(rows, mut allocator, ", ")}], \"markers\": [], \"starts\": [${starts}], \"targets\": [] }")
     assert(text.len() <= reader::DOCUMENT_MOST, "the part ${name} is ${text.len()} bytes, past the ${reader::DOCUMENT_MOST} a document may be")
     return text
@@ -116,6 +117,46 @@ pub fn lattice(allocator: *mut mem::Allocator, rows: int, columns: int, pitch: f
     for row in 0..rows {
         let at = vecmath::Vec3(first_x, 0.0, (-pitch * f32(rows - 1) / 2.0) + (pitch * f32(row)))
         mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "r${row}"), TILE / 2.0, TILE / 2.0, at, vecmath::Vec3(pitch, 0.0, 0.0), columns, paved))
+    }
+    return records.slice(0, records.len())
+}
+
+// The side of the slabs of `strips`, in metres: wide enough that two that meet are beside each other over a wheel's width
+// (paving::SEAM_WIDTH) with room to spare.
+pub let STRIP_TILE: f32 = 0.4
+
+// `strips` strips of `length` slabs of STRIP_TILE square, each butted to the next along x, so that a strip is one region of
+// `length` slabs, and a hand (0.1 m) from the strip beside it along z, so that no two strips meet. Each is about x = 0, the
+// strips about z = 0, at height 0. A `length` of SLABS_MOST makes the regions the most slabs a mesh holds.
+pub fn strips(allocator: *mut mem::Allocator, strips: int, length: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, strips * ((length / course::REPEAT_MOST) + 1))
+    let pitch = STRIP_TILE + 0.1
+    for strip in 0..strips {
+        let z = (-pitch * f32(strips - 1) / 2.0) + (pitch * f32(strip))
+        // a record repeats up to REPEAT_MOST times, so a longer strip is more records, one after another
+        let mut done = 0
+        while done < length {
+            let copies = min(course::REPEAT_MOST, length - done)
+            let at     = vecmath::Vec3((-STRIP_TILE * f32(length - 1) / 2.0) + (STRIP_TILE * f32(done)), 0.0, z)
+            mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "s${strip}_${done}"), STRIP_TILE / 2.0, STRIP_TILE / 2.0, at, vecmath::Vec3(STRIP_TILE, 0.0, 0.0), copies, paved = false))
+            set done += copies
+        }
+    }
+    return records.slice(0, records.len())
+}
+
+// `rows` rows of `columns` pairs of slabs of STRIP_TILE square, the two of a pair butted along x, so that each pair is a
+// region of two slabs, and a pair is 0.4 m from the next along x and a row 0.1 m from the next along z, so that no two
+// pairs meet: the most regions a course of as many slabs has, of the fewest slabs each.
+pub fn pairs(allocator: *mut mem::Allocator, rows: int, columns: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, rows * columns)
+    let along_x = 3.0 * STRIP_TILE
+    let along_z = STRIP_TILE + 0.1
+    for row in 0..rows {
+        for column in 0..columns {
+            let at = vecmath::Vec3((-along_x * f32(columns - 1) / 2.0) + (along_x * f32(column)), 0.0, (-along_z * f32(rows - 1) / 2.0) + (along_z * f32(row)))
+            mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "p${row}_${column}"), STRIP_TILE / 2.0, STRIP_TILE / 2.0, at, vecmath::Vec3(STRIP_TILE, 0.0, 0.0), 2, paved = false))
+        }
     }
     return records.slice(0, records.len())
 }

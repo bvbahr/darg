@@ -66,17 +66,18 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     return course_fixture::course_with_targets(mut allocator, slabs.slice(0, slabs.len()), starts, routes.slice(0, routes.len()))
 }
 
-// The stress course and the 4x4's rig ask at most a third of what a generation keeps, and the course is built in the
-// bytes asked for (the peak read here leaves out the rig's derivation, which this does not run). Finding what is beside
+// The stress course and the 4x4's rig ask at most two fifths of what a generation keeps (a third until regions_of took
+// the index of the slabs from the world's bytes, as it finds what is beside each slab with it, which is a twentieth more
+// of this course's), and the course is built in the bytes asked for (the peak read here leaves out the rig's derivation, which this does not run). Finding what is beside
 // its slabs asks a quarter of the looks the budget gives at the most: the policy of the budget (paving::LOOKS_PER_ELEMENT)
 // is that it is at least four times what a course the repo has asks, and this is the one that asks the most, 88 an
 // element on average.
-#alloc fn test_the_stress_course_asks_a_third_of_a_generations_world_at_most() {
+#alloc fn test_the_stress_course_asks_two_fifths_of_a_generations_world_at_most() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let course = stress(&mut scratch)
     let needs  = session::world_need(&course, &mut scratch) orelse err { panic("${err}") }
-    assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
+    assert((5 * needs) <= (2 * session::WORLD_MOST), "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
     let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("${err}") }
     let budget   = paving::looks_budget(course.elements.len())
     assert((4 * estimate.looked) <= budget, "the stress course looked at ${estimate.looked} of ${budget}")
@@ -338,4 +339,79 @@ fn crossings_of(course: *course::Course) -> int {
     let err = tangled_of(&groups, &mut allocator)
     assert(err.looked == (paving::looks_budget(ELEMENTS_MOST) + 1), "looked at ${err.looked}")
     assert(arena.usage().peak <= paving::paving_scratch(ELEMENTS_MOST), "the scratch took ${arena.usage().peak} of ${paving::paving_scratch(ELEMENTS_MOST)}")
+}
+
+// What finding the regions of a course asks of the index is what deciding it asked (paving_estimate): the same questions,
+// each slab asking for what is beside it, so the looks are the estimate's and within the budget (512 an element), and a
+// slab is compared only with those found beside it, never with all the others, so the pairs compared are no more than the
+// looks. A scan of every pair of 64000 slabs compares 2.0e9 pairs, where the budget is 3.3e7 looks. The layouts are the
+// most slabs the format allows, spaced (64000 by 0.5 m, and 3000 in a column a hand apart), a tile apart (too narrow to
+// meet: each is beside eight and in no region), and the stacked decks, each read by the loader.
+#alloc fn test_the_regions_of_the_layouts_the_format_allows_are_found_within_the_looks_of_deciding_them() {
+    let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let names   = ["spaced", "column", "tiles", "decks"]
+    let layouts = [
+        layout_fixture::lattice(&mut scratch, 320, 200, 0.5, paved = false),
+        layout_fixture::lattice(&mut scratch, 3000, 1, 0.3, paved = false),
+        layout_fixture::lattice(&mut scratch, 320, 200, layout_fixture::TILE, paved = false),
+        layout_fixture::decks(&mut scratch, 8, 100),
+    ]
+    for k in 0..4 {
+        let course   = #alloc loaded(&mut scratch, layouts[k], "regions")
+        let elements = course.elements.len()
+        let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("${names[k]}: ${err}") }
+        let found    = paving::regions_counting(&course, &mut scratch)
+        let work     = found.work
+        let regions  = found.regions.len()
+        assert(work.looked == estimate.looked, "${names[k]}: ${elements} elements looked at ${work.looked}, the estimate at ${estimate.looked}")
+        assert(work.looked <= paving::looks_budget(elements), "${names[k]}: ${elements} elements looked at ${work.looked}")
+        assert(work.tried <= work.looked, "${names[k]}: ${work.tried} pairs compared for ${work.looked} looks")
+        if names[k] == "spaced" or names[k] == "column" {
+            assert(regions == 0 and work.tried == 0, "${names[k]}: ${regions} regions, ${work.tried} pairs compared, of slabs none of which is beside another")
+        }
+        if names[k] == "tiles" {
+            assert(regions == 0 and work.tried > 0, "${names[k]}: ${regions} regions, ${work.tried} pairs compared")
+        }
+    }
+}
+
+// Many regions: strips of the most slabs a mesh holds, 128 of them (32768 slabs, the most the loader's parts hold of
+// them), and pairs of slabs, the most regions of the slabs there are. A slab of a strip has the one before it and the one after it beside it, and no slab of another
+// strip, which is a hand away; so the pairs compared are two for each slab but the strip's ends, a pair's two slabs have
+// each other beside them and nothing else, and the pairs compared are as many as the slabs. Each is as the loader reads it.
+#alloc fn test_the_regions_of_many_regions_are_found_comparing_only_the_slabs_beside_each() {
+    let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let strips = #alloc loaded(&mut scratch, layout_fixture::strips(&mut scratch, 128, paving::SLABS_MOST), "strips")
+    let found  = paving::regions_counting(&strips, &mut scratch)
+    assert(found.regions.len() == 128, "${found.regions.len()} regions of strips")
+    assert(found.regions.iter().all({ region =>
+        region.elements.len() == paving::SLABS_MOST
+    }), "a strip is not a region")
+    assert(found.work.tried == 128 * 2 * (paving::SLABS_MOST - 1), "${found.work.tried} pairs compared")
+    assert(found.work.looked <= paving::looks_budget(strips.elements.len()), "looked at ${found.work.looked}")
+    let pairs  = #alloc loaded(&mut scratch, layout_fixture::pairs(&mut scratch, 31, 201), "pairs")
+    let paired = paving::regions_counting(&pairs, &mut scratch)
+    assert(paired.regions.len() == 31 * 201, "${paired.regions.len()} regions of pairs")
+    assert(paired.work.tried == pairs.elements.len(), "${paired.work.tried} pairs compared for ${pairs.elements.len()} slabs")
+    assert(paired.work.looked <= paving::looks_budget(pairs.elements.len()), "looked at ${paired.work.looked}")
+}
+
+// A course of many regions that world_fits accepts is built in the bytes world_bytes asked, which hold what finding its
+// regions takes (the index of its slabs and the tables of the finding), and each pair of slabs is a paved body.
+#alloc fn test_a_course_of_many_regions_is_built_in_the_bytes_asked() {
+    let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let course = #alloc loaded(&mut scratch, layout_fixture::pairs(&mut scratch, 21, 101), "built")
+    session::world_fits(&course, &mut scratch) orelse err { panic("${err}") }
+    let asked = course_build::world_bytes(&course, &mut scratch) orelse err { panic("${err}") }
+    let mut world_arena = #alloc mem::Arena.create(asked, name = "world")
+    let mut allocator   = mut world_arena.allocator()
+    let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
+        panic("${err}")
+    }
+    assert(world.paved.len() == 21 * 101, "paved ${world.paved.len()} regions")
+    assert(world_arena.usage().peak <= asked, "the build took ${world_arena.usage().peak} of ${asked}")
+    course_world::destroy(world)
 }
