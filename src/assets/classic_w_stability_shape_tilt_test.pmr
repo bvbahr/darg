@@ -14,9 +14,9 @@ import "assets/classic_fixture"
 
 // The arena that holds the rig of the fetched sources and the vehicle it derives, which every test below builds first. Its peak
 // was 107 428 784 bytes under `mise run test` and under `mise run test -- --release` alike (mem::usage, read in every test
-// here); twice that, 214.9 MB, rounded up to the next power of two is 256 MB, the size classic_rig_test's arena has. The arenas
+// here); 128 MiB, the size the other tasks' arenas have, leaves about 25 % over it. The arenas
 // the fixtures create (16 MB; 64 MB for W9) peaked at 18.7 MB at most (W9's 1 ms cell) and are not resized.
-let VEHICLE_BYTES = 256 * mem::MB
+let VEHICLE_BYTES = 128 * mem::MB
 
 // W9: one test a step length, each against the same fine reference, so that every one stays inside a test's time.
 #alloc fn stable_at(step_hz: int) {
