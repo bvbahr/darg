@@ -262,3 +262,4 @@ Execute: PRs 1, 2, 8, 3, 6, 9 and 4 are merged (#96, #100, #104, #106, #111, #10
   - 2026-12-17 B-FXUNYSXDQU5SM3A2 stays until PR 9 merges, then is dropped with a note naming this unit
 - PR 5:
   - 2026-12-17 Nuklear v4.13.4 (commit f101764) vendored as `vendor/nuklear.c3l`: the pristine header and its licence, a C unit that builds it with the flags of `nuklear_config.h`, and the C3 externs; pinned in `toolchain/vendor.json` (`upstream`, and the tree digest renewed with `pins --record`), shown refusing by `pins-test`
+  - 2026-12-17 the binding's layout held by `src/tests/nuklear_layout_tests.c3` against `src/ui/probe/nuklear_layout.c` (sizes, alignments, field offsets and names, the font handle offset and every constant, as the C compiler computes them); the storage alignment 16 it found padding `Context` past the C struct is 8

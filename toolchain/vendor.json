@@ -4,7 +4,7 @@
   "libraries": {
     "sdl3.c3l": "sha256:67897bee57c59b9c24e44627b96ceda5523c3efdd52b135298790eb947a13354",
     "opengl.c3l": "sha256:701160078add47100b051bc610cb596c59ad051b10ca8b1408112fd691bffe0c",
-    "nuklear.c3l": "sha256:aa857e7403cc66f74cc1b72b78d15c2d1c6089ff58e64dc1801f682e5ef7eb7e"
+    "nuklear.c3l": "sha256:f2609731f6b3236c0ebd088a01be8170467c26304bf3ce5c8c2576bbad94d487"
   },
   "upstream": {
     "nuklear.c3l": {

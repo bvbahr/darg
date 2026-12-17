@@ -8,29 +8,29 @@
 // to a vertex and index buffer. What Nuklear keeps in its big structs is not mirrored: the context and the font atlas are
 // storage of the size the C compiler reports, and the C3 side reaches nothing inside them. The structs that cross the binding
 // whole (rectangles, the draw commands, the convert configuration) are mirrored field for field. src/tests/nuklear_layout_tests.c3
-// holds every figure here against what the C compiler computes from the same header and flags (src/ui/probe/layout.c), so a bump
+// holds every figure here against what the C compiler computes from the same header and flags (src/ui/probe/nuklear_layout.c), so a bump
 // or a changed flag fails there, by name, and not at run time.
 module nuklear;
 
 // The storage of an `nk_context`, `nk_font_atlas` and `nk_buffer`: the sizes the C compiler reports for the flags in
-// nuklear_config.h. The alignment is Nuklear's pointers' and is given a generous one.
+// nuklear_config.h, and the alignment of the pointers they hold (8: a larger one would pad the storage past the struct).
 const usz CONTEXT_SIZE = 18744;
 const usz FONT_ATLAS_SIZE = 400;
 const usz BUFFER_SIZE = 120;
 
 struct Context
 {
-	char[CONTEXT_SIZE] storage @align(16);
+	char[CONTEXT_SIZE] storage @align(8);
 }
 
 struct FontAtlas
 {
-	char[FONT_ATLAS_SIZE] storage @align(16);
+	char[FONT_ATLAS_SIZE] storage @align(8);
 }
 
 struct Buffer
 {
-	char[BUFFER_SIZE] storage @align(16);
+	char[BUFFER_SIZE] storage @align(8);
 }
 
 // `struct nk_font`: only its link and the `nk_user_font` that a context draws text with are reached, and that one by its

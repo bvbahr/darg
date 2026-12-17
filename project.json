@@ -31,8 +31,9 @@
     "tests": {
       "type": "test",
       "sources": [ "src/tests/*", "src/app/files.c3", "src/app/picture.c3", "src/app/reload.c3", "src/scenario/**", "src/sources/**" ],
-      "c-sources": [ "physics/probe/**" ],
-      "c-include-dirs": [ "physics/box3d/include" ]
+      "dependencies": [ "nuklear" ],
+      "c-sources": [ "physics/probe/**", "src/ui/probe/**" ],
+      "c-include-dirs": [ "physics/box3d/include", "vendor/nuklear.c3l" ]
     },
     "teardown-test": {
       "type": "test",
