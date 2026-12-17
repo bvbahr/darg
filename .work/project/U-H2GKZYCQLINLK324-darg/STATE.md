@@ -20,7 +20,9 @@ In: TODO
 Out: TODO
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+Three lines build the same game, so the go/no-go also compares languages. The written evaluation has a preliminary one to start from, at S4: gpc21:/opt/coding/share/darg/language-comparison/report.md.
+
+The owner's weights for it (2026-12-17): two-way calls with C, a fast and informative edit and build loop, and mistakes caught before the program runs. Measure those three most closely. The owner finds pomar nicest to work with, Goose least nice and C3 nicest to read, and worries less about pomar's age than about its closed development (one commit per release).
 
 
 ## Next
