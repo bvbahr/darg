@@ -127,6 +127,14 @@ fn void the_bodies_are_the_courses_records_in_order(String name, fixtures::Cours
 		assert(target.solid.body.index1 > previous, "%s: the target \"%s\" was made before an element", name, scene.course.targets[i].id.str());
 		previous = target.solid.body.index1;
 	}
+	foreach (i, &prop : scene.sim.course.props)
+	{
+		assert(name_of(prop.solid.body) == scene.course.props[i].id.str(), "%s: prop %d is named by its id", name, i);
+		assert(prop.solid.body.index1 > previous, "%s: the prop \"%s\" was made before a target or an element", name, scene.course.props[i].id.str());
+		assert(physics::body_get_type(prop.solid.body) == BodyType.DYNAMIC, "%s: the prop \"%s\" is not dynamic", name, scene.course.props[i].id.str());
+		previous = prop.solid.body.index1;
+	}
+	assert(scene.sim.course.props.len() == scene.course.props.len(), "%s: a body for every prop", name);
 	assert(name_of(scene.sim.stand_in_solid.body) == "stand_in");
 	assert(scene.sim.stand_in_solid.body.index1 > previous, "%s: the stand-in is made after the course's bodies", name);
 }
@@ -193,34 +201,58 @@ fn void every_drawn_hull_corner_is_the_worlds(String name, fixtures::CourseTexts
 	foreach (i, &element : scene.course.elements)
 	{
 		if (paved.region_of[i] != paving::NO_REGION) continue;
-		solid::Solid made = scene.sim.course.elements[i];
-		HullData* hull = physics::shape_get_hull(made.shape);
-		assert(hull != null, "%s: element \"%s\" has no hull", name, element.id.str());
-		physics::Vec3[] hull_corners = physics::hull_points(hull);
-		frame::Vec3[] points = scene.course.points_of(element.shape);
-		// Both sets in the world's frame, in metres: what is drawn (the authored points through the record's transform)
-		// against what collides (the hull's corners through the body's transform in the world). An angle's error shows
-		// as the distance it moves a corner, a degree of 1 m of lever being 17 mm.
-		pose::Transform at = made.transform();
-		frame::Vec3[] drawn = mem::talloc_array(frame::Vec3, points.len);
-		foreach (k, p : points) drawn[k] = element.transform.rotation.rotate_vec3(p) + element.transform.position;
-		frame::Vec3[] collided = mem::talloc_array(frame::Vec3, hull_corners.len);
-		foreach (k, corner : hull_corners) collided[k] = at.rotation.rotate_vec3(solid::vec_from_box3d(corner)) + at.position;
-		foreach (p : drawn)
-		{
-			float nearest = math::FLOAT_MAX;
-			foreach (corner : collided) nearest = math::min(nearest, (corner - p).length());
-			assert(nearest < CORNER_TOLERANCE, "%s: a point of \"%s\" is %g m from the nearest corner", name, element.id.str(), nearest);
-		}
-		foreach (corner : collided)
-		{
-			float nearest = math::FLOAT_MAX;
-			foreach (p : drawn) nearest = math::min(nearest, (corner - p).length());
-			assert(nearest < CORNER_TOLERANCE, "%s: a corner of \"%s\" is %g m from the nearest point", name, element.id.str(), nearest);
-		}
+		every_point_is_a_corner(name, &scene.course, element.id.str(), element.shape, element.transform, scene.sim.course.elements[i]);
 		checked++;
 	}
 	assert(checked > 0, "%s: no hull was checked", name);
+}
+
+// The points of `shape`, authored at `authored`, and the hull `made` stands on in the world, are the same corners: both
+// sets in the world's frame, in metres, what is drawn (the authored points through the record's transform) against what
+// collides (the hull's corners through the body's transform). An angle's error shows as the distance it moves a corner,
+// a degree of 1 m of lever being 17 mm.
+fn void every_point_is_a_corner(String name, course::Course* course, String id, course::Shape shape, pose::Transform authored, solid::Solid made)
+{
+	HullData* hull = physics::shape_get_hull(made.shape);
+	assert(hull != null, "%s: \"%s\" has no hull", name, id);
+	physics::Vec3[] hull_corners = physics::hull_points(hull);
+	frame::Vec3[] points = course.points_of(shape);
+	pose::Transform at = made.transform();
+	frame::Vec3[] drawn = mem::talloc_array(frame::Vec3, points.len);
+	foreach (k, p : points) drawn[k] = authored.rotation.rotate_vec3(p) + authored.position;
+	frame::Vec3[] collided = mem::talloc_array(frame::Vec3, hull_corners.len);
+	foreach (k, corner : hull_corners) collided[k] = at.rotation.rotate_vec3(solid::vec_from_box3d(corner)) + at.position;
+	foreach (p : drawn)
+	{
+		float nearest = math::FLOAT_MAX;
+		foreach (corner : collided) nearest = math::min(nearest, (corner - p).length());
+		assert(nearest < CORNER_TOLERANCE, "%s: a point of \"%s\" is %g m from the nearest corner", name, id, nearest);
+	}
+	foreach (corner : collided)
+	{
+		float nearest = math::FLOAT_MAX;
+		foreach (p : drawn) nearest = math::min(nearest, (corner - p).length());
+		assert(nearest < CORNER_TOLERANCE, "%s: a corner of \"%s\" is %g m from the nearest point", name, id, nearest);
+	}
+}
+
+// A prop is a body of the world as an element is: its authored points are the corners of its hull, where it was put.
+fn void every_prop_point_is_a_corner(String name, fixtures::CourseTexts texts, String start)
+{
+	Scene scene;
+	scene.open(texts, start);
+	defer scene.close();
+	assert(scene.course.props.len() > 0, "%s: the course has no props", name);
+	foreach (i, &prop : scene.course.props)
+	{
+		every_point_is_a_corner(name, &scene.course, prop.id.str(), prop.shape, prop.transform, scene.sim.course.props[i].solid);
+	}
+}
+
+fn void prop_points_are_the_worlds_on_the_fixture_and_the_shipped_course() @test
+{
+	every_prop_point_is_a_corner("fixture", fixtures::fixture_course_texts(), "start");
+	every_prop_point_is_a_corner("shipped", fixtures::shipped_course_texts(), "s5a_standing_runup");
 }
 
 fn void drawn_hull_corners_are_the_worlds_on_the_fixture() @test

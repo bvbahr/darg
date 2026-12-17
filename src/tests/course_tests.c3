@@ -740,6 +740,70 @@ fn void a_prop_that_is_malformed_is_refused() @test
 	refuses("a prop takes an element's id", "ground.json", "\"id\": \"crate\"", "\"id\": \"slab\"", "props[0] \"slab\".id \"slab\" is already defined in ground.json: elements[0] \"slab\"");
 	refuses("a prop takes a target's id", "ground.json", "\"id\": \"crate\"", "\"id\": \"mover\"", "props[0] \"mover\".id \"mover\" is already defined in ground.json: targets[0] \"mover\"");
 	refuses("a prop takes another prop's id", "ground.json", "\"id\": \"cone\"", "\"id\": \"crate\"", "props[1] \"crate\".id \"crate\" is already defined in ground.json: props[0] \"crate\"");
+}
+
+fn void a_prop_with_a_weight_out_of_range_is_refused() @test
+{
+	refuses("a prop that weighs a ship", "ground.json", "\"mass\": 20.0", "\"mass\": 5001.0", "props[0] \"crate\".mass must be from 0.05 to 5000, got 5001");
+	refuses("a prop that weighs under the least", "ground.json", "\"mass\": 20.0", "\"mass\": 0.04", "props[0] \"crate\".mass must be from 0.05 to 5000, got 0.04");
+	refuses("a prop denser than a lump of lead", "ground.json", "\"density\": 400.0", "\"density\": 20001.0", "props[1] \"cone\".density must be from 10 to 20000, got 20001");
+	refuses("a prop's density is not a number", "ground.json", "\"density\": 400.0", "\"density\": true", "props[1] \"cone\".density must be a number");
+}
+
+fn void a_prop_record_that_is_incomplete_or_repeated_badly_is_refused() @test
+{
+	refuses("a prop is no object", "ground.json", "\"props\": [", "\"props\": [7, ", "ground.json: props[0] must be an object");
+	refuses("a prop has no id", "ground.json", "{ \"id\": \"crate\", ", "{ ", "props[0].id is missing");
+	refuses("a prop's id breaks the rule", "ground.json", "\"id\": \"crate\"", "\"id\": \"Crate\"", "props[0].id \"Crate\" must match");
+	refuses("a prop has no material", "ground.json", "\"material\": \"dirt\", \"mass\": 20.0", "\"mass\": 20.0", "props[0] \"crate\".material is missing");
+	refuses(
+		"a prop has no shape",
+		"ground.json",
+		"\"shape\": { \"kind\": \"box\", \"half_extents\": [0.3, 0.3, 0.3] },\n      \"position\": [-12.0, 0.3, 0.0]",
+		"\"position\": [-12.0, 0.3, 0.0]",
+		"props[0] \"crate\".shape is missing"
+	);
+	refuses("a prop has no position", "ground.json", ",\n      \"position\": [-12.0, 0.3, 0.0] }", " }", "props[0] \"crate\".position is missing");
+	refuses("a prop is turned by a word", "ground.json", "\"position\": [-12.0, 0.3, 0.0]", "\"position\": [-12.0, 0.3, 0.0], \"rotation_deg\": \"left\"", "props[0] \"crate\".rotation_deg must");
+	refuses(
+		"a prop's shape is of no kind",
+		"ground.json",
+		"\"kind\": \"box\", \"half_extents\": [0.3, 0.3, 0.3]",
+		"\"kind\": \"ball\", \"half_extents\": [0.3, 0.3, 0.3]",
+		"props[0] \"crate\".shape.kind"
+	);
+	refuses(
+		"a prop repeated once",
+		"ground.json",
+		"\"position\": [-5.0, 0.0, 8.0]",
+		"\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 1, \"step\": [1.0, 0.0, 0.0] }",
+		"props[1] \"cone\".repeat.count must be from 2 to 200, got 1"
+	);
+	refuses(
+		"a prop repeated in place",
+		"ground.json",
+		"\"position\": [-5.0, 0.0, 8.0]",
+		"\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 3, \"step\": [0.0, 0.0, 0.0] }",
+		"props[1] \"cone\".repeat.step must not be zero"
+	);
+	refuses_both(
+		"a prop's instance takes another's id",
+		"ground.json",
+		"\"id\": \"crate\"",
+		"\"id\": \"cone_02\"",
+		"\"position\": [-5.0, 0.0, 8.0]",
+		"\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 3, \"step\": [1.0, 0.0, 0.0] }",
+		"props[1] \"cone\".id \"cone_02\" is already defined in ground.json: props[0] \"cone_02\""
+	);
+	refuses(
+		"a prop repeated off the course",
+		"ground.json",
+		"\"position\": [-5.0, 0.0, 8.0]",
+		"\"position\": [-5.0, 0.0, 8.0], \"repeat\": { \"count\": 3, \"step\": [300.0, 0.0, 0.0] }",
+		"props[1] \"cone\".reaches"
+	);
+	refuses_texts("props is no array", fixtures::fixture_course_texts()
+		.rewritten("ground.json", "{ \"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": [], \"props\": 3 }"), "course: ground.json: props must be an array");
 	refuses_both(
 		"more props than a course holds",
 		"ground.json",

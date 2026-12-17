@@ -165,7 +165,7 @@ pi/8 a step, half Box3D's cap, so its kinematic body keeps up with its path (L-7
 
 ## Dynamic props
 Built after the targets as dynamic bodies, with a mass turned into the density that gives it over the shape's
-volume, so inertia comes from the shape. `sim::reset_props` puts every prop at its authored pose, at zero velocity
+volume, so inertia comes from the shape. `Sim.reset_props` (src/sim/sim.c3) puts every prop at its authored pose, at zero velocity
 and awake, and sets its recorded pose at rest there, so the reset's step is drawn from the authored pose at any
 alpha. The reset is not a command: S4's input calls it (D-YSJDWFH3TAOY6YOA).
 

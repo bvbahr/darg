@@ -11,7 +11,7 @@
 // point at, and destroys the world first and frees the meshes after (mesh_store.c3); the course it was built from stays
 // its loader's, and it holds no reference to it.
 //
-// The bodies are made in a fixed order (D-YSJDWFH3TAOY6YOA): the course's elements, its targets, then what the
+// The bodies are made in a fixed order (D-YSJDWFH3TAOY6YOA): the course's elements, its targets, its props, then what the
 // simulation adds. Static bodies keep no pose. Every moving body keeps a `pose::Pose` beside its record, read from the
 // body after each step and never computed, so what a renderer interpolates is what collided.
 module darg::sim::sim;
@@ -42,7 +42,7 @@ struct Sim
 	world::Settings settings;
 	WorldId world;
 	mesh_store::Store meshes;
-	// The course's bodies, by its indices: elements, then targets.
+	// The course's bodies, by its indices: elements, then targets, then props.
 	course_world::Built course;
 	solid::Solid stand_in_solid;
 	// The stand-in's pose across the latest step. It never turns: its heading is the start's.
@@ -177,8 +177,27 @@ fn void Sim.step(&self, command::Command command)
 	self.push_stand_in(command.clamped(), dt);
 	world::step(self.world, &self.settings);
 	foreach (&t : self.course.targets) t.pose.advance(t.solid.transform());
+	foreach (&p : self.course.props) p.pose.advance(p.solid.transform());
 	self.body.advance(self.stand_in_solid.transform());
 	self.tick++;
+}
+
+// Puts every prop back at its authored pose, at rest and awake, whatever it was doing, asleep included, and records that
+// pose as the one the last step ended at, so the next step is drawn from the authored pose at any alpha. The rest of the
+// world carries on from where it is. It is not a command: the input's reset calls it (D-YSJDWFH3TAOY6YOA).
+fn void Sim.reset_props(&self)
+{
+	foreach (&p : self.course.props)
+	{
+		physics::BodyId body = p.solid.body;
+		physics::Transform authored = solid::to_box3d(p.authored);
+		// Awake first, so the pose and the stillness are set on a body that is simulated and not on a sleeper's.
+		physics::body_set_awake(body, true);
+		physics::body_set_transform(body, authored.p, authored.q);
+		physics::body_set_linear_velocity(body, { 0.0f, 0.0f, 0.0f });
+		physics::body_set_angular_velocity(body, { 0.0f, 0.0f, 0.0f });
+		p.pose = pose::at_rest(p.authored);
+	}
 }
 
 // The command as forces through the stand-in's centre, of the mass it weighs: a push along its heading or across it
