@@ -26,11 +26,9 @@ struct Devices
 // repeat of a key held down is not a press.
 fn void Devices.pressed(&self, SdlKeyboardEvent* key)
 {
-	if (key.repeat) return;
-	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
-	{
-		if (scancode(inspect_devices::Key::from_ordinal(i)) == key.scancode) self.went_down.add(inspect_devices::Key::from_ordinal(i));
-	}
+	uint[inspect_devices::KEY_COUNT] codes;
+	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++) codes[i] = (uint)scancode(inspect_devices::Key::from_ordinal(i));
+	self.went_down.note_event((uint)key.scancode, key.repeat, codes);
 }
 
 // Notes a mouse wheel event, which SDL delivers as an event and not as a state to read.

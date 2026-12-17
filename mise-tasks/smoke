@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
@@ -38,6 +38,7 @@ GRID_RUNS = (2, 40)
 GRID_NEIGHBOURHOOD = 24
 GRID_ROWS = 60  # the bottom rows of the frame that a row is read from
 GRID_COLUMN_ROWS = 240  # and those a column is read from: the lines across are seen further apart than those along
+GRID_SHALLOW = 4  # rows a line across may climb in the 16 pixels between two sampled columns: a slope of a quarter
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -157,19 +158,31 @@ def dominant(color):
     return max(range(3), key=lambda channel: color[channel])
 
 
-def has_thin_dark_runs(light):
-    """Whether a line of pixels (their brightness) holds a few thin runs darker than the pixels around them: their median,
-    over GRID_NEIGHBOURHOOD either side, so that where one material meets another is no line."""
-    runs, run = [], 0
+def thin_dark_runs(light):
+    """The middles of the runs, at most GRID_LINE_WIDTH wide, of a line of pixels (their brightness) that are darker than
+    the pixels around them: their median, over GRID_NEIGHBOURHOOD either side, so that where one material meets another is
+    no line."""
+    middles, run = [], 0
     for i in range(len(light) + 1):
         around = sorted(light[max(0, i - GRID_NEIGHBOURHOOD) : i + GRID_NEIGHBOURHOOD + 1])
         if i < len(light) and light[i] < GRID_DARKER * around[len(around) // 2]:
             run += 1
         elif run:
-            runs.append(run)
+            if run <= GRID_LINE_WIDTH:
+                middles.append(i - run / 2)
             run = 0
-    thin = [run for run in runs if run <= GRID_LINE_WIDTH]
-    return GRID_RUNS[0] <= len(thin) <= GRID_RUNS[1]
+    return middles
+
+
+def has_thin_dark_runs(light):
+    return GRID_RUNS[0] <= len(thin_dark_runs(light)) <= GRID_RUNS[1]
+
+
+def runs_along(columns_runs):
+    """How many columns hold a thin dark run that goes on, within GRID_SHALLOW rows, into the next sampled column: a line
+    that runs across the frame rather than away from the viewer. Lines away climb the frame too steeply to stay within
+    that over a column's spacing, so a floor of those alone has none."""
+    return sum(any(abs(a - b) <= GRID_SHALLOW for a in here for b in next_) for here, next_ in zip(columns_runs, columns_runs[1:]))
 
 
 def grid_problems(image):
@@ -184,9 +197,13 @@ def grid_problems(image):
     if across < len(rows) / 2:
         problems.append(f"the ground's grid lines are not along the bottom rows: {across} of {len(rows)} rows hold a few thin dark runs")
     columns = range(0, width, 16)
-    down = sum(has_thin_dark_runs([sum(image.getpixel((x, y))[:3]) for y in range(height - GRID_COLUMN_ROWS, height)]) for x in columns)
+    seen = [thin_dark_runs([sum(image.getpixel((x, y))[:3]) for y in range(height - GRID_COLUMN_ROWS, height)]) for x in columns]
+    down = sum(GRID_RUNS[0] <= len(runs) <= GRID_RUNS[1] for runs in seen)
     if down < len(columns) / 4:
         problems.append(f"the ground's grid lines are not down the bottom columns: {down} of {len(columns)} columns hold a few thin dark runs")
+    along = runs_along(seen)
+    if along < len(columns) / 4:
+        problems.append(f"the ground's grid has no lines across the frame: {along} of {len(columns)} columns hold a line that goes on, nearly level, into the next")
     return problems
 
 
@@ -215,6 +232,11 @@ def grid_self_check():
     assert grid_problems(speckled), "the grid check accepts speckle"
     assert grid_problems(bars), "the grid check accepts a floor of bars across it only"
     assert grid_problems(stripes), "the grid check accepts a floor of stripes along it only"
+    rays = Image.new("RGB", size, ground)
+    draw = ImageDraw.Draw(rays)
+    for n in (-5, -4, -3, -2, -1, 1, 2, 3, 4, 5):
+        draw.line([(640 + n * (480 - 360) / 2, 480), (640 + n * (719 - 360) / 2, 719)], fill=(50, 50, 50), width=2)
+    assert grid_problems(rays), "the grid check accepts rays from one point with no lines across them"
     assert not grid_problems(grid), f"the grid check refuses a grid: {grid_problems(grid)}"
 
 

@@ -211,18 +211,35 @@ fn void it_switches_back_and_forth() @test
 	assert(Mode.DRIVE.after(2) == Mode.DRIVE && Mode.INSPECT.after(3) == Mode.DRIVE, "each press switches: two return, three switch");
 }
 
-// Several presses of a key between two polls are several: the app adds each key-down event as SDL delivers it and the poll
-// hands over the count, as this does. Two Tabs in a long frame switch twice and so return, and two `]` ask for two starts.
+// The device's code of each key, as the app has SDL's scancodes: here any codes that differ.
+fn uint[inspect_devices::KEY_COUNT] all_codes()
+{
+	uint[inspect_devices::KEY_COUNT] codes;
+	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++) codes[i] = 100 + (uint)i;
+	return codes;
+}
+
+fn uint code(Key key) => 100 + (uint)key.ordinal;
+
+// Several presses of a key between two polls are several: the app notes each key-down event as SDL delivers it
+// (`Devices.pressed` calls `note_event`, which this does with the events of a long frame) and the poll hands over the
+// count. Two Tabs switch twice and so return, two `]` ask for two starts, and a repeat of a held key is no press.
 fn void presses_between_two_polls_are_counted_not_merged() @test
 {
 	inspect_devices::State state;
-	state.went_down.add(Key.TAB);
-	state.went_down.add(Key.RIGHT_BRACKET);
-	state.went_down.add(Key.TAB);
-	state.went_down.add(Key.RIGHT_BRACKET);
-	state.went_down.add(Key.T);
-	state.went_down.add(Key.T);
-	state.went_down.add(Key.T);
+	uint[inspect_devices::KEY_COUNT] codes = all_codes();
+	state.went_down.note_event(code(Key.TAB), false, codes);
+	state.went_down.note_event(code(Key.RIGHT_BRACKET), false, codes);
+	state.went_down.note_event(code(Key.RIGHT_BRACKET), true, codes);
+	state.went_down.note_event(code(Key.TAB), false, codes);
+	state.went_down.note_event(code(Key.RIGHT_BRACKET), false, codes);
+	state.went_down.note_event(code(Key.T), false, codes);
+	state.went_down.note_event(code(Key.T), false, codes);
+	state.went_down.note_event(code(Key.T), false, codes);
+	state.went_down.note_event(code(Key.T), true, codes);
+	state.went_down.note_event(7, false, codes);
+	assert(state.presses(Key.RIGHT_BRACKET) == 2, "two presses and a repeat of ] are %d presses", state.presses(Key.RIGHT_BRACKET));
+	assert(state.presses(Key.W) == 0 && state.presses(Key.HOME) == 0, "a code no key has is nobody's");
 	assert(state.presses(
 		Key.TAB
 	) == 2 && state.presses(

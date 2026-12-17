@@ -56,6 +56,18 @@ struct Presses
 
 fn void Presses.add(&self, Key key) => self.count[key.ordinal]++;
 
+// Notes one key-down event: `code` is the device's code of the key that went down, `codes` the device's code of each key by
+// its ordinal. A repeat of a key held down is not a press, and a code no key has is nobody's. The app calls this with SDL's
+// scancodes for each event it is delivered, so the step from an event to a press is held here, without a device.
+fn void Presses.note_event(&self, uint code, bool repeat, uint[KEY_COUNT] codes)
+{
+	if (repeat) return;
+	for (usz i = 0; i < KEY_COUNT; i++)
+	{
+		if (codes[i] == code) self.add(Key::from_ordinal(i));
+	}
+}
+
 // What the devices held at one frame.
 struct State
 {
