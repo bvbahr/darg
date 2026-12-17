@@ -5,13 +5,13 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a generation's world takes what the course needs, or the 16 MB cap is shown to be enough
+  - a test compares the estimate's side-to-side load transfer in steady cornering with M a_y h / t on the real 4x4 and states the tolerance and why
 ---
 
-# task/world-arenas
+# task/cornering-shares
 
 ## Purpose
-A reload's world takes what its course needs, or the fixed cap is shown enough
+The suspension estimate's per-wheel shares hold in steady cornering against M a_y h / t
 
 ## Scope
 In: TODO
@@ -21,16 +21,16 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-55B2NQVDXTQLYWYR Growable world arenas for a reload
+Promoted from backlog: B-4BKEAF7RXPWUWORZ Validate the suspension estimate's shares in cornering against M a_y h / t
 
 ### Why
-Arenas cannot be destroyed, so each generation is a fixed arena (documents, course and 16 MB for the world); a course over that is refused with restart.
+TODO: the need or problem, and who has it.
 
 ### Done-when
-- a generation's world takes what the course needs, or the 16 MB cap is shown to be enough
+<!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ### Notes
-TODO
+The estimate's shares are checked only at rest and directionally in braking. Compare cornering with M a_y h / t (side transfer) before anything relies on them there.
 
 
 ## Next
