@@ -26,8 +26,12 @@ let PITCH_LIMIT = 85.0
 #alloc fn load_against_estimate(kind: oversize_fixture::Kind, extra: int, name: Str) -> Str {
     let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let folder = oversize_fixture::made(&mut scratch, name, kind, extra)
-    let text   = oversize_fixture::text_bytes(&mut scratch, folder)
+    return #alloc loaded_against_estimate(&mut scratch, oversize_fixture::made(&mut scratch, name, kind, extra), oversize_fixture::SHIPPED + extra + 1, name)
+}
+
+// The same for the course in `folder`, which names `documents` documents with its root.
+#alloc fn loaded_against_estimate(scratch: *mut mem::Allocator, folder: Str, documents: int, name: Str) -> Str {
+    let text = oversize_fixture::text_bytes(mut scratch, folder, SURFACES_PART) + charged_text(SURFACES_PART, 0)
     let mut arena     = #alloc mem::Arena.create(2048 * mem::MB, name = "course")
     let mut allocator = mut arena.allocator()
     let loaded = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
@@ -38,7 +42,7 @@ let PITCH_LIMIT = 85.0
         set waypoints += target.waypoints.len()
     }
     let held = Held(
-        parts     = oversize_fixture::SHIPPED + extra + 1,
+        parts     = documents,
         text      = text,
         materials = loaded.materials.len(),
         elements  = loaded.elements.len(),
@@ -47,22 +51,83 @@ let PITCH_LIMIT = 85.0
         targets   = loaded.targets.len(),
         waypoints = waypoints,
     )
-    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    os::remove_all(mut scratch, folder) orelse err { panic("${err}") }
     let peak = arena.usage().peak
     assert(peak <= bytes(held), "${name}: loading took ${peak} bytes, more than the ${bytes(held)} the estimate says")
-    return fmt(&mut scratch, "${name}: ${loaded.elements.len()} elements, ${loaded.markers.len()} markers, ${held.text} bytes of text, took ${peak} of ${bytes(held)} estimated")
+    return fmt(mut scratch, "${name}:${loaded.elements.len()} elements, ${loaded.markers.len()} markers, ${held.text} bytes of text, took ${peak} of ${bytes(held)} estimated")
 }
 
 #alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_the_format_allows() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.Elements, course::PARTS_MOST - oversize_fixture::SHIPPED, "elements"))
 }
 
+// As many parts of the most elements and markers as the estimate lets the load take: that is 16 of the 24 the root has room
+// for (the test of the refusal below is the rest).
 #alloc fn test_the_estimate_holds_for_a_course_of_the_most_elements_and_markers_the_format_allows() {
-    println(#alloc load_against_estimate(oversize_fixture::Kind.ElementsAndMarkers, course::PARTS_MOST - oversize_fixture::SHIPPED, "markers"))
+    println(#alloc load_against_estimate(oversize_fixture::Kind.ElementsAndMarkers, 16, "markers"))
 }
 
 #alloc fn test_the_estimate_holds_for_a_course_of_documents_filled_with_every_other_kind_of_record() {
     println(#alloc load_against_estimate(oversize_fixture::Kind.Records, 5, "records"))
+}
+
+// What disproved the first estimate, which charged a document by its text: a course of the most parts, each as short as one
+// can be, has under eight kilobytes of text, and takes a buffer of the most a document may be for each document it reads,
+// which is more than 2 MB of the arena.
+#alloc fn test_the_estimate_holds_for_a_course_of_the_most_parts_each_as_short_as_one_can_be() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = oversize_fixture::tiny(&mut scratch, "tiny")
+    assert(oversize_fixture::text_bytes(&mut scratch, folder, "") < 8192)
+    println(#alloc loaded_against_estimate(&mut scratch, folder, course::PARTS_MOST + 1, "tiny"))
+}
+
+// What each term the estimate charges per document, and per course, is: measured on the smallest case that takes it. Each
+// is disproved by a case that takes more than the term says, and each is bounded below by what the source asks of the arena.
+#alloc fn test_reading_a_short_document_takes_the_buffer_of_the_most_a_document_may_be() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = oversize_fixture::tiny(&mut scratch, "reading")
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "read")
+    let mut allocator = mut arena.allocator()
+    let text = read_in(&tuning_source::Source.of(folder), &mut allocator, "start.json") orelse err { panic("${err}") }
+    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    assert(text.len() < 1024)
+    let peak = arena.usage().peak
+    assert(peak > reader::DOCUMENT_MOST, "a read of ${text.len()} bytes took ${peak}: no buffer of the most a document may be")
+    assert(peak <= READ_BYTES, "a read of ${text.len()} bytes took ${peak}, more than the ${READ_BYTES} the estimate says")
+}
+
+#alloc fn test_the_assembly_of_the_shortest_course_takes_no_more_than_it_starts_as() {
+    let mut fixtures = #alloc mem::Arena.create(mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let root = course::Root.parse(&mut scratch, "{\"format\": 1, \"name\": \"t\", \"envelope\": {\"min\": [-1.1, 0.05, -2.6], \"max\": [1.1, 2.0, 2.2]}, \"camera\": {\"position\": [0, 400, -250], \"yaw_deg\": 0.0, \"pitch_deg\": -60.0}, \"parts\": [\"start.json\"]}") orelse err {
+        panic("${err}")
+    }
+    let part = course::Part.parse(&mut scratch, "start.json", "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [{\"id\": \"s\", \"note\": \"a start\", \"position\": [0.0, 5.0, 300.0], \"yaw_deg\": 0.0, \"speed\": 0.0}], \"targets\": []}") orelse err {
+        panic("${err}")
+    }
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "assemble")
+    let mut allocator = mut arena.allocator()
+    let _ = course::Course.assemble(&mut allocator, root, [part]) orelse err { panic("${err}") }
+    let peak = arena.usage().peak
+    assert(peak >= 256 * #sizeof(course::Element), "assembling took ${peak}, less than the arrays it starts as")
+    assert(peak <= ASSEMBLED_BYTES, "assembling took ${peak}, more than the ${ASSEMBLED_BYTES} the estimate says")
+}
+
+#alloc fn test_the_check_of_a_box_takes_no_more_than_its_corners_say() {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let loaded = load_course(&mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
+    let mut corners = #alloc mem::Arena.create(mem::MB, name = "corners")
+    let mut scratch = mut corners.allocator()
+    let points = course::points_of(loaded.elements[0].shape, &mut scratch)
+    assert(points.len() == 8, "the shape of the first element is a box")
+    let peak = corners.usage().peak
+    assert(peak >= 8 * 3 * #sizeof(f32), "the corners of a box took ${peak}, less than eight points")
+    assert(peak <= CORNERS_BYTES, "the corners of a box took ${peak}, more than the ${CORNERS_BYTES} the estimate says")
 }
 
 // A course whose parts take the load past LOAD_MOST is refused at the part that does, naming the limit and the part, and
@@ -71,7 +136,8 @@ let PITCH_LIMIT = 85.0
 #alloc fn test_a_course_that_takes_the_load_past_what_a_course_may_is_refused_naming_the_limit_within_its_arena() {
     let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let folder = oversize_fixture::made(&mut scratch, "toobig", oversize_fixture::Kind.Records, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let folder   = oversize_fixture::made(&mut scratch, "toobig", oversize_fixture::Kind.Records, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let crossing = #alloc crossing_part(&mut scratch, folder)
     let mut arena     = #alloc mem::Arena.create(most_bytes(), name = "course")
     let mut allocator = mut arena.allocator()
     let _ = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
@@ -79,22 +145,142 @@ let PITCH_LIMIT = 85.0
         os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
         assert(err as CourseTooBig, said)
         assert(said.contains("(course_files::LOAD_MOST)") and said.contains(fmt(&mut scratch, "more than the ${LOAD_MOST} a course may take")), said)
-        assert(said.starts_with("course: reading big"), said)
+        assert(said.starts_with(fmt(&mut scratch, "course: reading ${crossing} brings")), said)
         assert(arena.usage().peak <= most_bytes())
         return
     }
     panic("a course of parts of the most text was loaded")
 }
 
-// The arena a generation keeps for the course is what the load may be estimated to take, LOAD_MOST, and one part past it,
-// which the format's limits make as large as they allow. The part is held to an agreed budget of address space, which costs
-// nothing until it is used: a change to the format's limits that makes a part able to take more is a decision, and fails here.
-let PART_ARENA_BUDGET = 96 * mem::MB
+// The first part of the course in `folder` that takes the load past LOAD_MOST, by summing what each part holds, which is
+// counted from the part as the content parses it and not by the load's own guard.
+#alloc fn crossing_part(scratch: *mut mem::Allocator, folder: Str) -> Str {
+    let root_text = Str.from_bytes(os::read_file(mut scratch, fmt(mut scratch, "${folder}/course/${course::ROOT_FILE}")) orelse err {
+        panic("${err}")
+    })
+    let root = course::Root.parse(mut scratch, root_text) orelse err { panic("${err}") }
+    let mut held = Held(parts = 1, text = root_text.len(), materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0)
+    for file in root.parts {
+        let text = Str.from_bytes(os::read_file(mut scratch, fmt(mut scratch, "${folder}/course/${file}")) orelse err {
+            panic("${err}")
+        })
+        let part = course::Part.parse(mut scratch, file, text) orelse err { panic("${err}") }
+        set held = Held.with(held, part, charged_text(file, text.len()))
+        if bytes(held) > LOAD_MOST then return file
+    }
+    panic("no part takes the load past what a course may")
+}
 
-fn test_the_part_that_can_take_the_load_past_its_limit_is_within_its_budget() {
+// The estimate charges the text of a document whatever it says, so a course of documents of nothing but spaces is refused
+// where their text is: this is the smallest text of legal documents the guard refuses, which the test prints.
+#alloc fn test_a_course_of_documents_of_spaces_is_refused_at_the_part_the_estimate_says() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let whole    = oversize_fixture::made(&mut scratch, "spaces", oversize_fixture::Kind.Padded, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let crossing = #alloc crossing_part(&mut scratch, whole)
+    let mut arena     = #alloc mem::Arena.create(most_bytes(), name = "course")
+    let mut allocator = mut arena.allocator()
+    let refused = #alloc refused_as_too_big(&mut allocator, &tuning_source::Source.of(whole))
+    let before  = parse_int(crossing.trim_prefix("big").trim_suffix(".json")) orelse panic(crossing)
+    os::remove_all(&mut scratch, whole) orelse err { panic("${err}") }
+    assert(refused, "documents of spaces up to ${crossing} were loaded")
+    let upto = oversize_fixture::made(&mut scratch, "spaces-upto", oversize_fixture::Kind.Padded, before + 1)
+    println("${crossing}: ${oversize_fixture::text_bytes(&mut scratch, upto, "")} bytes of text of ${oversize_fixture::SHIPPED + before + 2} documents")
+    os::remove_all(&mut scratch, upto) orelse err { panic("${err}") }
+}
+
+// The parts before the one that crosses are accepted: the course that names them and no more loads.
+#alloc fn test_the_parts_before_the_one_that_crosses_are_loaded() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let whole    = oversize_fixture::made(&mut scratch, "prefix-whole", oversize_fixture::Kind.Records, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let crossing = #alloc crossing_part(&mut scratch, whole)
+    os::remove_all(&mut scratch, whole) orelse err { panic("${err}") }
+    let before = parse_int(crossing.trim_prefix("big").trim_suffix(".json")) orelse panic(crossing)
+    assert(before >= 1, "a part crosses after the shipped ones")
+    let folder = oversize_fixture::made(&mut scratch, "prefix", oversize_fixture::Kind.Records, before)
+    let mut arena     = #alloc mem::Arena.create(most_bytes(), name = "course")
+    let mut allocator = mut arena.allocator()
+    let loaded = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        panic("${before} parts of the course before ${crossing}: ${err}")
+    }
+    os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+    assert(loaded.starts.len() > 0)
+}
+
+// The base surfaces and an override of them are each within the most a document may be, and the document the override leaves
+// may not be: it is refused as too long, naming the document, and not read as a document the load does not account for. The
+// base alone, which is the control, loads.
+#alloc fn test_a_document_the_override_leaves_longer_than_a_document_may_be_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = override_fixture::copied(&mut allocator, "crowded")
+    let text   = oversize_fixture::crowded(&mut allocator, folder)
+    let size   = (os::read_file(&mut allocator, fmt(&mut allocator, "${folder}/course/surfaces.json")) orelse err {
+        panic("${err}")
+    }).len()
+    assert(size <= reader::DOCUMENT_MOST and text.len() <= reader::DOCUMENT_MOST, "the base is ${size} bytes, the override ${text.len()}")
+    let _ = load_course(&mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        panic("the base: ${err}")
+    }
+    let file = override_fixture::written(&mut allocator, "crowded", text)
+    let over = tuning_source::Override.read(&mut allocator, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    let source = tuning_source::Source(folder = folder, over = some(over), taken = none)
+    let _ = load_course(&mut allocator, &source, PITCH_LIMIT) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        assert(err as documents::TooLong, said)
+        assert(said == fmt(&mut allocator, "${folder}/course/surfaces.json is longer than ${reader::DOCUMENT_MOST} bytes, the most a content document may be"), said)
+        return
+    }
+    panic("a surfaces document longer than a document may be was read")
+}
+
+// The load of a course is refused for the same parts whether the surfaces are read as they are on disk (a start) or as the
+// source keeps them, compact (`-print-tuning`), however many spaces the file has: at the part before the one that crosses
+// both load, at the one that crosses both refuse.
+#alloc fn test_a_start_and_a_print_of_the_tuning_account_for_the_course_alike_whatever_its_spaces() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let whole    = oversize_fixture::made(&mut scratch, "alike-whole", oversize_fixture::Kind.Records, course::PARTS_MOST - oversize_fixture::SHIPPED)
+    let crossing = #alloc crossing_part(&mut scratch, whole)
+    os::remove_all(&mut scratch, whole) orelse err { panic("${err}") }
+    let before = parse_int(crossing.trim_prefix("big").trim_suffix(".json")) orelse panic(crossing)
+    for extra in [before, before + 1] {
+        let folder = oversize_fixture::made(&mut scratch, "alike", oversize_fixture::Kind.Records, extra)
+        oversize_fixture::padded(&mut scratch, folder)
+        let mut arena     = #alloc mem::Arena.create(most_bytes() + (64 * mem::MB), name = "course")
+        let mut allocator = mut arena.allocator()
+        let source   = tuning_source::Source.of(folder)
+        let taken    = tuning_source::Source.snapshot(&source, &mut allocator) orelse err { panic("${err}") }
+        let at_start = #alloc refused_as_too_big(&mut allocator, &source)
+        let printed  = #alloc refused_as_too_big(&mut allocator, &taken)
+        os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+        assert(at_start == (extra > before), "at start, with ${extra} added parts")
+        assert(printed == (extra > before), "printed, with ${extra} added parts")
+    }
+}
+
+// Whether the load of the course in `source` is refused as taking more than a course may.
+#alloc fn refused_as_too_big(allocator: *mut mem::Allocator, source: *tuning_source::Source) -> bool {
+    let _ = load_course(mut allocator, source, PITCH_LIMIT) orelse err {
+        return err as CourseTooBig
+    }
+    return false
+}
+
+// The arena a generation keeps for the course is what the load may be estimated to take, LOAD_MOST, and one part past it,
+// which the format's limits make as large as they allow. A part that crosses is read whole before the guard sees it, so
+// it must not alone be more than what a load may be estimated to take: the course's share of a generation is then at
+// most twice LOAD_MOST. What this shows is that the part the limits allow fits that; it does not show that each limit
+// matters to it (a part of twice the elements, or of ten times the waypoints, still fits), only that a change which
+// takes a part past it, such as a longer document, is a decision.
+fn test_the_part_that_can_take_the_load_past_its_limit_is_no_more_than_the_load_may_take() {
     let part = bytes(Held.of_most_part())
-    assert(part <= PART_ARENA_BUDGET, "the format's limits let a part take ${part} bytes")
+    assert(part <= LOAD_MOST, "the format's limits let a part take ${part} bytes, more than the ${LOAD_MOST} a load may take")
     assert(most_bytes() == LOAD_MOST + part)
+    println("a part that crosses takes ${part} at most, the course's share of a generation ${most_bytes()}")
 }
 
 // The rubble's rocks are laid so their highest point, as turned, stands 0.05 to 0.20 m above the ground: low

@@ -57,8 +57,27 @@ let ALIGN_MOST = 64
 let ID_BYTES   = 4 * (course::ID_LONGEST + course::COPY_SUFFIX + ALIGN_MOST)
 let NAME_BYTES = 4 * (#sizeof(Str) + #sizeof(course::Origin) + ALIGN_MOST)
 
-// The bytes a document is held in beside the text and its parse: the path it is read under, which fmt grows.
-let PART_BYTES = 4 * 256
+// What reading one document takes beside its text and its parse: the path it is read under, which fmt grows, and the buffer
+// it is read into, which is the most a document may be and a byte, whatever the file's length (documents::read_document
+// asks for that many, and the buffer keeps its capacity).
+let READ_BYTES = (4 * 256) + reader::DOCUMENT_MOST + 1 + ALIGN_MOST
+
+// What the load keeps of the assembly, whatever the parts hold: the arrays of the course it starts as and the maps that
+// check its ids, all of them grown from the capacities assemble gives them (content/course/assemble.pmr), which a part that
+// holds a record of every kind outgrows; held four times as an array is.
+let ASSEMBLED_BYTES = (4 * ((8 * #sizeof(course::Material)) + (256 * #sizeof(course::Element)) + (256 * #sizeof(course::Marker)) + (64 * #sizeof(course::Start)) + (8 * #sizeof(course::Target)))) + ((512 + 16 + 128) * NAME_BYTES)
+
+// What a body's check takes beside it: the corners of its shape, a copy of its points, as an array grown from eight points.
+let CORNERS_BYTES = 4 * ((8 * 3 * #sizeof(f32)) + ALIGN_MOST)
+
+// The text of the document `file` as the load charges it. A document the override rewrites is read and re-encoded by the
+// tuning source, which `-print-tuning` does and a start without an override does not, so the surfaces are charged as a document
+// of the most bytes, as the text, base, merge and merged text of one each: the load of a course is then refused for the same
+// documents whatever way the source holds them.
+fn charged_text(file: Str, text: int) -> int {
+    if file == SURFACES_PART then return reader::DOCUMENT_MOST + 1
+    return text
+}
 
 // What reading the document `text` of a part adds to what is held, and the records of `part` it made.
 fn Held.with(held: Held, part: course::Part, text: int) -> Held {
@@ -78,15 +97,17 @@ fn Held.with(held: Held, part: course::Part, text: int) -> Held {
     )
 }
 
-// At most the bytes loading what is held takes: each document's text, its read through the source with an override (as
-// many as content_files::bytes counts, four of the parse a byte takes at most), and the points of a hull, which a byte
-// of text cannot hold more than one of; and the records, each held GROWTH times with its id and its key.
+// At most the bytes loading what is held takes: the buffer each document is read into, whatever its text; each document's
+// text, its read through the source with an override (as many as content_files::bytes counts, four of the parse a byte
+// takes at most), and the points of a hull, which a byte of text cannot hold more than one of; the records, each held
+// GROWTH times with its id and its key, and the corners of each body's shape; and what the assembly starts as.
 pub fn bytes(held: Held) -> int {
-    let documents = (held.parts * PART_BYTES) + (held.text * (1 + (4 * reader::READ_PER_BYTE) + (3 * #sizeof(f32))))
+    let documents = (held.parts * READ_BYTES) + (held.text * (1 + (4 * reader::READ_PER_BYTE) + (3 * #sizeof(f32))))
     let bodies    = (held.elements * #sizeof(course::Element)) + (held.markers * #sizeof(course::Marker)) + (held.targets * #sizeof(course::Target))
     let kept      = (GROWTH * (bodies + (held.materials * #sizeof(course::Material)) + (held.starts * #sizeof(course::Start))))
     let named = (held.materials + held.elements + held.markers + held.starts + held.targets) * (ID_BYTES + NAME_BYTES)
-    return documents + kept + named + (4 * held.waypoints * #sizeof(course::Waypoint))
+    let corners   = (held.elements + held.markers + held.targets) * CORNERS_BYTES
+    return ASSEMBLED_BYTES + documents + kept + named + corners + (4 * held.waypoints * #sizeof(course::Waypoint))
 }
 
 // What one part may add at most, by the format's own limits: a document of the most bytes, and of every kind of record
@@ -131,11 +152,11 @@ pub fn load_course(allocator: *mut mem::Allocator, source: *tuning_source::Sourc
         return NoSurfaces(parts = named)
     }
     let mut parts = Array[course::Part].with_cap(mut allocator, root.parts.len())
-    let mut held  = Held(parts = 1, text = root_text.len(), materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0)
+    let mut held  = Held(parts = 1, text = charged_text(course::ROOT_FILE, root_text.len()), materials = 0, elements = 0, markers = 0, starts = 0, targets = 0, waypoints = 0)
     for file in root.parts {
         let text = read_in(source, mut allocator, file)          orelse return
         let part = course::Part.parse(mut allocator, file, text) orelse return
-        set held = Held.with(held, part, text.len())
+        set held = Held.with(held, part, charged_text(file, text.len()))
         if bytes(held) > LOAD_MOST {
             return CourseTooBig(part = file, needs = bytes(held), most = LOAD_MOST)
         }

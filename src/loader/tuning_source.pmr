@@ -5,6 +5,7 @@
 // may be (D-VYHUNOROGJHUMLAJ).
 import "std/json"
 import "content/override"
+import "content/reader"
 import "loader/documents"
 
 // The documents a drive is tuned by, as paths under the content folder, which are the override's top-level keys: the
@@ -124,7 +125,9 @@ pub fn Source.open(allocator: *mut mem::Allocator, folder: Str, file: ?Str) -> S
 // cost: the file's text, and where it is overridden twice its parse and the merged text, in allocator
 pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> Str | SourceError {
     if let kept = source.taken {
-        if let part = json::get(&kept, document) then return fmt(mut allocator, "${part}")
+        if let part = json::get(&kept, document) {
+            return within(fmt(mut allocator, "${part}"), fmt(mut allocator, "${source.folder}/${document}"))
+        }
     }
     let path = fmt(mut allocator, "${source.folder}/${document}")
     let base = documents::read_document(mut allocator, path) orelse return
@@ -136,7 +139,15 @@ pub fn read(source: *Source, allocator: *mut mem::Allocator, document: Str) -> S
     let merged = override::merge(mut allocator, &tree, &part) orelse err {
         return OverrideRefused(file = over.file, document = document, refused = err)
     }
-    return fmt(mut allocator, "${merged}")
+    return within(fmt(mut allocator, "${merged}"), path)
+}
+
+// The text of a document as the source hands it over, which is held to what any document may be: the override can add to a
+// document, and re-encoding it can change its length, so a document that was read within it may not be after. The
+// loaders and the estimates of their loads (course_files::bytes) rest on that.
+fn within(text: Str, path: Str) -> Str | documents::TooLong {
+    if text.len() > reader::DOCUMENT_MOST then return documents::TooLong(path = path)
+    return text
 }
 
 // Every tuning document as the drive reads it, after the override, as one JSON object keyed by the documents' paths:

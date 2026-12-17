@@ -19,6 +19,7 @@ pub enum Kind {
     Elements,             // the most elements a part may have, by as few records as repeats allow
     ElementsAndMarkers,   // that and as many markers
     Records,              // a document filled to its limit with starts, materials, targets and hulls
+    Padded,               // a document of no records, as long as a document may be, of spaces
 }
 
 // The elements, or markers, one part of the repeating kinds makes.
@@ -55,6 +56,14 @@ fn part_text(allocator: *mut mem::Allocator, number: int, kind: Kind) -> Str {
     let z = 250 + number
     if kind == Kind.Records {
         return records_text(mut allocator, number)
+    }
+    if kind == Kind.Padded {
+        let head = "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": []}"
+        let mut spaces = " "
+        for _ in 0..16 {
+            set spaces = fmt(mut allocator, "${spaces}${spaces}")
+        }
+        return fmt(mut allocator, "${head}${spaces.slice(0, reader::DOCUMENT_MOST - head.len() - 1)}\n")
     }
     let markers = if kind == Kind.ElementsAndMarkers then repeated(mut allocator, "markers", number, z) else ""
     return fmt(mut allocator, "{\"materials\": [], \"elements\": [${repeated(mut allocator, "elements", number, z)}], \"markers\": [${markers}], \"starts\": [], \"targets\": []}\n")
@@ -103,11 +112,60 @@ pub fn add_parts(allocator: *mut mem::Allocator, folder: Str, kind: Kind, extra:
     override_fixture::spoiled(mut allocator, folder, "course/course.json", "\"arena.json\"]", fmt(mut allocator, "\"arena.json\"${named}]"))
 }
 
-// The bytes of the documents of the course in `folder`, the root and every part, as the loader reads them.
-pub fn text_bytes(allocator: *mut mem::Allocator, folder: Str) -> int {
+// The materials a crowded surfaces document holds beyond the shipped ones, and how much of a document that fills.
+pub let CROWD = 650
+
+// The surfaces of `folder` crowded with materials written without a space, to under the most a document may be, and the
+// text of an override that rewrites the friction of each to a number that takes more bytes to write than the one it has,
+// so that the document the override leaves is longer than the one it is laid on.
+pub fn crowded(allocator: *mut mem::Allocator, folder: Str) -> Str {
+    let mut added = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    let mut over  = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    for k in 0..CROWD {
+        mut added.push_str(mut allocator, fmt(mut allocator, "{\"id\":\"c${k}\",\"friction\":1.0,\"restitution\":0.0,\"rolling_resistance\":0.0,\"color\":[0.45,0.45,0.47]},"))
+        mut over.push_str(mut allocator, fmt(mut allocator, "${if k == 0 then "" else ","}{\"id\":\"c${k}\",\"friction\":0.1234567890123456}"))
+    }
+    override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"materials\": [", fmt(mut allocator, "\"materials\": [${added.as_str()}"))
+    return fmt(mut allocator, "{\"course/surfaces.json\": {\"materials\": [${over.as_str()}]}}")
+}
+
+// The surfaces of `folder` with spaces laid in, so the text of the document is much longer than what it says.
+pub fn padded(allocator: *mut mem::Allocator, folder: Str) {
+    let mut spaces = " "
+    for _ in 0..15 {
+        set spaces = fmt(mut allocator, "${spaces}${spaces}")
+    }
+    override_fixture::spoiled(mut allocator, folder, "course/surfaces.json", "\"materials\": [", fmt(mut allocator, "\"materials\":${spaces}["))
+}
+
+// A folder holding the shipped content whose course names only the most parts its root may, each as short as a part may be:
+// the surfaces, one with a start, and the rest of the five empty arrays alone. The text is under four kilobytes, and every
+// document is read into a buffer of the most a document may be. The caller removes the folder with `os::remove_all`.
+pub fn tiny(allocator: *mut mem::Allocator, name: Str) -> Str {
+    let folder = override_fixture::copied(mut allocator, name)
+    for shipped in ["road.json", "handling.json", "jumps.json", "rough.json", "grades.json", "rollover.json", "arena.json"] {
+        os::remove_file(fmt(mut allocator, "${folder}/course/${shipped}")) orelse err { panic("${err}") }
+    }
+    let empty = "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [], \"targets\": []}\n"
+    let start = "{\"materials\": [], \"elements\": [], \"markers\": [], \"starts\": [{\"id\": \"s\", \"note\": \"a start\", \"position\": [0.0, 5.0, 300.0], \"yaw_deg\": 0.0, \"speed\": 0.0}], \"targets\": []}\n"
+    let mut named = "\"surfaces.json\", \"start.json\""
+    os::write_file(fmt(mut allocator, "${folder}/course/start.json"), start.as_bytes()) orelse err { panic("${err}") }
+    for number in 0..(course::PARTS_MOST - 2) {
+        os::write_file(fmt(mut allocator, "${folder}/course/empty${number}.json"), empty.as_bytes()) orelse err {
+            panic("${err}")
+        }
+        set named = fmt(mut allocator, "${named}, \"empty${number}.json\"")
+    }
+    override_fixture::spoiled(mut allocator, folder, "course/course.json", "\"surfaces.json\", \"road.json\", \"handling.json\", \"jumps.json\", \"rough.json\", \"grades.json\", \"rollover.json\", \"arena.json\"", named)
+    return folder
+}
+
+// The bytes of the documents of the course in `folder`, the root and every part, as the loader reads them, those in
+// `left_out` not counted.
+pub fn text_bytes(allocator: *mut mem::Allocator, folder: Str, left_out: Str) -> int {
     let mut total = 0
     for entry in os::read_dir(mut allocator, fmt(mut allocator, "${folder}/course")) orelse err { panic("${err}") } {
-        if not entry.is_dir {
+        if (not entry.is_dir) and entry.name != left_out {
             set total += (os::read_file(mut allocator, fmt(mut allocator, "${folder}/course/${entry.name}")) orelse err {
                 panic("${err}")
             }).len()
