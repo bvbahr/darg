@@ -68,8 +68,17 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 
 #### T5a
 
+4x4 figures are from a local `-v` run of `mise run test` (DARG_REQUIRE_VEHICLE_SOURCES=1), CI verdict: local pending CI. Box car figures are from the T5a baseline (`mise run test -- -v` on the unchanged branch; baseline.txt lines cited are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM, not durable). Goose figures are what `main` states; the S4 Evidence that held the rest was deleted at finalize (it is in history at af26120^, `.work/slice/U-G5LR22KCG5ZHPFIS-drivable-4x4/STATE.md:98-100`), cited as history, not main.
+
 | row | rate | 4x4 | box car | Goose 4x4 |
 |---|---|---|---|---|
+| W11.1 wall, continuous on: chassis' reach past the far face (must be <= 0), past the near face (<= 0.05) | 60 Hz / 4 | -0.0499 m, +9.7e-05 m; tyres past far -0.4270 m; pass; local pending CI | -0.04998 m, +1.9e-05 m; tyres -0.0450 m; pass (baseline.txt:6817) | main states none (gated "as before", D-2DG5BJ2GEKOAFV5T line 28) |
+| W11.1 control, continuous off: chassis' reach past the far face (must be > 0.1), tyres not past | 60 Hz / 4 | chassis -0.04997 m FAIL, tyres -0.4272 m pass; MISS, local pending CI (Q-O3) | chassis +0.2646 m, tyres -0.0207 m (baseline.txt:6826); the box car's control passed | 1.195 m past the far face against the old 0.5 m ceiling (D-2DG5BJ2GEKOAFV5T:20); tyres -0.059 m, in history only (af26120^ STATE.md:98) |
+| W11.2 strip, share of speed after (recorded) | 60 Hz / 4 | 0.8029; rear wheels 63.49 / 63.49 m past; lean 0.0 degrees; pass; local pending CI | 0.8160; lean 0.0 degrees (baseline.txt:6835) | 0.796 measured at 60 Hz, in history only (af26120^ STATE.md:99) |
+| W11.2 strip, share judged [0.8, 1.05] | 240 Hz / 8 (shipped) | 0.98596; rear wheels 77.61 / 77.62 m past; lean 0.0 degrees; pass; local pending CI | none: no box car run at the shipped rate | 0.963, gated 0.8 to 1.05 (D-2DG5BJ2GEKOAFV5T:29 for the bound; the figure in history only, af26120^ STATE.md:99) |
+| W11.2 strip control, continuous off (recorded) | 60 Hz / 4 | 0.9973; lean 0.2755 degrees; rear wheels 78.49 / 78.48 m | 0.9973; lean 0.0593 degrees (baseline.txt:6842) | main states none |
+| W11.3 step, continuous on: outcome and bounds | 60 Hz / 4 | rebounded; arrived 7.658 m/s; at rest (speed 0.0); front 1.998 m short at the end, furthest +0.592 m; heading 2.205 degrees; thrown back 0.8232 (<= 1.2); rolled back 2.641 m (<= 5.047); lean 0.0; sink 0.0067 m (<= 0.05); run needs 12.745 s of 14; pass; local pending CI | no outcome: neither climbed nor at rest, speed at end 0.9018, front 1.614 m short, furthest +2.860 m, sink 0.0337 (baseline.txt:6851-6857) | rebounded at 60 Hz, reverse 0.113 of 8 m/s, stood 2.51 m short, in history only (af26120^ STATE.md:100); main states none |
+| W11.3 step, continuous off: outcome and bounds | 60 Hz / 4 | rebounded; arrived 7.658 m/s; at rest; front 1.751 m short, furthest +0.601 m; heading 4.007 degrees; thrown back 0.7780; rolled back 2.403 m; lean 0.0; sink 0.0825 (recorded only); pass; local pending CI | climbed, 4 wheels on top, speed at end 0.8956, furthest +12.664 m, sink 0.0829 (baseline.txt:6865-6871) | rebounded, reverse 0.093 of 8 m/s, stood 1.61 m short, in history only (af26120^ STATE.md:100); main states none |
 
 #### T5b
 
