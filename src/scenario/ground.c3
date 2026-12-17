@@ -3,11 +3,11 @@
 
 // What W6 puts on the scenarios' flat ground (Goose's tests/scenario.goose, `add_ridge`; its slab is `Scenario.add_slab`): a ridge,
 // and a run that records the state the car starts in as well as each step's, as Goose's `run` does.
-module darg::box_car::ground;
+module darg::scenario::ground;
 
-import darg::box_car::harness;
 import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::harness;
 import darg::sim::maths;
 import darg::sim::wheel;
 import std::collections::list;

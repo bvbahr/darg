@@ -17,11 +17,11 @@ module darg::sources_tests::tilt_tests;
 
 import darg::box_car::car;
 import darg::box_car::driver;
-import darg::box_car::ground;
-import darg::box_car::harness;
-import darg::box_car::motion;
-import darg::box_car::theory;
-import darg::box_car::tilt;
+import darg::scenario::ground;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
+import darg::scenario::tilt;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sources_tests::box_car_tests;

@@ -7,6 +7,7 @@
 // that no figure of the 4x4 is typed in code (STATE.md, criterion 1).
 module darg::sources_tests::rig_tests;
 
+import darg::scenario::fixture;
 import darg::sim::assembly;
 import darg::sim::content;
 import darg::sim::rig;
@@ -54,6 +55,9 @@ fn void Pinned.open(&self)
 	assert(vehicle_tuning::load(support::shipped_vehicle_tuning_text(), self.pins.commit(), &self.cited, &refusal), "the vehicle tuning: %s", refusal.message());
 	assert(rig::derive(&self.loaded.assembly, &self.driving, &self.cited, &self.game, &self.rig, &refusal), "the rig is refused: %s", refusal.message());
 }
+
+// The 4x4 a scenario runs on, with the rig's own figures.
+fn fixture::Fixture Pinned.fixture(&self) => fixture::four_by_four(&self.rig, &self.loaded.assembly);
 
 fn void Pinned.close(&self)
 {
@@ -347,6 +351,52 @@ fn void the_springs_are_sized_to_their_corners_static_shares_by_hand() @test
 			}
 			assert(spring.droop == 0.5f * articulation && spring.bump == 0.5f * articulation, "corner %d travels %g below and %g above its sag", i, spring.droop, spring.bump);
 		}
+	};
+}
+
+// The rig keeps the ride a scenario predicts from: the gravity it stands in, as a magnitude, and the body's frequency and damping
+// the springs were sized to, each from the document that holds it.
+fn void the_rig_holds_the_ride_it_was_sized_to() @test
+{
+	@pool()
+	{
+		Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		assert(near(pinned.rig.gravity, -pinned.game.gravity.y, 0.0f), "the rig's gravity is %g, the tuning's %g down", pinned.rig.gravity, pinned.game.gravity.y);
+		assert(near(pinned.rig.ride_hertz, pinned.cited.spring_hz, 0.0f), "the rig's ride is %g Hz, the vehicle tuning's %g", pinned.rig.ride_hertz, pinned.cited.spring_hz);
+		assert(near(
+			pinned.rig.ride_damping_ratio,
+			pinned.cited.damping_ratio,
+			0.0f
+		), "the rig's damping ratio is %g, the vehicle tuning's %g", pinned.rig.ride_damping_ratio, pinned.cited.damping_ratio);
+	};
+}
+
+// A scenario reads the 4x4 through a spec in the golden's order (front right, front left, rear right, rear left), where the rig's
+// is front left, front right, rear left, rear right: each place holds the other side's corner, with the rig's own figures, and
+// the whole car weighs the chassis and its four tyres by hand.
+fn void the_scenarios_fixture_describes_the_rig_in_the_goldens_order() @test
+{
+	@pool()
+	{
+		Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		// Golden place -> rig corner, by hand: FR 1, FL 0, RR 3, RL 2.
+		sz[4] expected = { 1, 0, 3, 2 };
+		foreach (place, corner : expected)
+		{
+			assert(fixture.rig.spec.wheels[place].hub == pinned.rig.corners[corner].wheel.site, "place %d does not hold the rig's corner %d", place, corner);
+			assert(fixture.rig.spec.wheels[place].steered == pinned.rig.corners[corner].wheel.steered, "place %d's steering is not corner %d's", place, corner);
+			assert(fixture.rig.spec.wheels[place].pedal == pinned.rig.corners[corner].brake.pedal, "place %d's pedal is not corner %d's", place, corner);
+		}
+		// The right front is the golden's first place and sits at the rig's negative x.
+		assert(fixture.rig.spec.wheels[0].hub.x < 0.0f && fixture.rig.spec.wheels[1].hub.x > 0.0f, "the golden's first place is not on the right");
+		float whole = pinned.rig.chassis.mass + 4.0f * WHEEL_MASS;
+		assert(within(fixture.rig.spec.whole_mass, whole, 0.00001f), "the car weighs %g kg, by hand %g", fixture.rig.spec.whole_mass, whole);
+		assert(near(fixture.standing_height(), pinned.rig.standing_height, 0.0f), "the car stands %g m, the rig's %g", fixture.standing_height(), pinned.rig.standing_height);
 	};
 }
 

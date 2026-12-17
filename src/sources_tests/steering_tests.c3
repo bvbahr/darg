@@ -18,18 +18,16 @@
 // the lateral acceleration is read from per-step velocity changes (W5.2's curvature is read from the path instead).
 module darg::sources_tests::steering_tests;
 
-import darg::box_car::car;
-import darg::box_car::documents;
-import darg::box_car::driver;
-import darg::box_car::harness;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
+import darg::scenario::fixture;
+import darg::scenario::harness;
+import darg::scenario::motion;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sim::wheel;
-import darg::sources_tests::box_car_tests;
 import darg::sources_tests::drive_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -63,18 +61,25 @@ fn List{harness::Sample} trace_from_the_start(harness::Scenario* scenario, wheel
 // driver is held to the mapping without the prediction's formula.
 fn void a_partial_steer_scales_the_lock_tangent() @test
 {
-	spec::Spec spec = documents::the_spec();
-	float[4] commands = { 0.25f, 0.5f, 0.75f, 1.0f };
-	foreach (command : commands)
+	@pool()
 	{
-		float[spec::WHEELS] angles = driver::steering_angles(&spec, -command);
-		float inner_cotangent = 1.0f / math::tan(angles[FRONT_LEFT]);
-		float outer_cotangent = 1.0f / math::tan(angles[FRONT_RIGHT]);
-		float centre_line = 1.0f / (0.5f * (inner_cotangent + outer_cotangent));
-		harness::near(string::tformat("W5 centre-line tangent at a steer of %g", command), centre_line, command * math::tan(spec.steering_lock), 0.0001f);
-		harness::near(string::tformat("W5 inner angle at a steer of %g", command), angles[FRONT_LEFT], theory::inner_wheel_angle(&spec, command), 0.0001f);
-		harness::near(string::tformat("W5 outer angle at a steer of %g", command), angles[FRONT_RIGHT], theory::outer_wheel_angle(&spec, command), 0.0001f);
-	}
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec spec = fixture.rig.spec;
+		float[4] commands = { 0.25f, 0.5f, 0.75f, 1.0f };
+		foreach (command : commands)
+		{
+			float[spec::WHEELS] angles = fixture.steering_angles(-command);
+			float inner_cotangent = 1.0f / math::tan(angles[FRONT_LEFT]);
+			float outer_cotangent = 1.0f / math::tan(angles[FRONT_RIGHT]);
+			float centre_line = 1.0f / (0.5f * (inner_cotangent + outer_cotangent));
+			harness::near(string::tformat("W5 centre-line tangent at a steer of %g", command), centre_line, command * math::tan(spec.steering_lock), 0.0001f);
+			harness::near(string::tformat("W5 inner angle at a steer of %g", command), angles[FRONT_LEFT], theory::inner_wheel_angle(&spec, command), 0.0001f);
+			harness::near(string::tformat("W5 outer angle at a steer of %g", command), angles[FRONT_RIGHT], theory::outer_wheel_angle(&spec, command), 0.0001f);
+		}
+	};
 }
 
 // W5.1: held at full steer on the spot the front wheels reach the angles Ackermann gives them, the inner one within a degree of
@@ -83,15 +88,15 @@ fn void the_wheels_reach_their_angles_at_a_standstill() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
 		harness::check("W5.1 the front pair is the left wheel on +x and the right wheel on -x", spec.wheels[FRONT_LEFT].hub.x > 0.0f && spec.wheels[FRONT_RIGHT].hub.x < 0.0f);
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
-		List{harness::Sample} trace = trace_from_the_start(&scenario, driver::commands(spec, left(1.0f)), 1.0f);
+		List{harness::Sample} trace = trace_from_the_start(&scenario, scenario.commands(left(1.0f)), 1.0f);
 		float target = theory::inner_wheel_angle(spec, 1.0f);
 		float outer = theory::outer_wheel_angle(spec, 1.0f);
 		harness::measure("W5.1 inner steering target in degrees", motion::degrees(target));
@@ -109,12 +114,12 @@ fn void the_wheels_reach_their_angles_at_a_standstill() @test
 
 // The mean curvature of the path in a corner at CORNER_SPEED and CORNER_COMMAND, the Ackermann car's or, as a control, one whose
 // right front wheel is given the left's angle, as parallel steering does. Only the Ackermann car's rear wheels and roll are gated.
-fn float corner_curvature(car::Rig* rig, bool parallel)
+fn float corner_curvature(fixture::Fixture* fixture, bool parallel)
 {
-	harness::Scenario scenario = harness::create(rig, harness::defaults());
+	harness::Scenario scenario = harness::create_on(fixture, harness::defaults());
 	defer scenario.destroy();
 	scenario.roll_at(CORNER_SPEED);
-	wheel::Command[spec::WHEELS] commands = driver::commands(&rig.spec, left(CORNER_COMMAND));
+	wheel::Command[spec::WHEELS] commands = scenario.commands(left(CORNER_COMMAND));
 	if (parallel) commands[FRONT_RIGHT].steer_angle = commands[FRONT_LEFT].steer_angle;
 	List{harness::Sample} trace = scenario.run_held(scenario.steps_for(CORNER_SECONDS), commands);
 	String kind = parallel ? "parallel steering" : "Ackermann";
@@ -133,16 +138,16 @@ fn void the_car_turns_the_kinematic_corner() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		float predicted = theory::bicycle_curvature(&rig.spec, theory::bicycle_tan_steer(&rig.spec, CORNER_COMMAND));
+		fixture::Fixture fixture = pinned.fixture();
+		float predicted = theory::bicycle_curvature(&fixture.rig.spec, theory::bicycle_tan_steer(&fixture.rig.spec, CORNER_COMMAND));
 		harness::measure("W5.2 predicted curvature", predicted);
-		float curvature = corner_curvature(&rig, false);
+		float curvature = corner_curvature(&fixture, false);
 		harness::near("W5.2 curvature of the Ackermann corner", curvature, predicted, 0.08f);
 		harness::measure("W5.2 curvature as a share of the bicycle's", curvature / predicted);
-		float parallel = corner_curvature(&rig, true);
+		float parallel = corner_curvature(&fixture, true);
 		harness::measure("W5.2 control: curvature with parallel steering", parallel);
 		harness::measure("W5.2 control: parallel steering's curvature as a share of the bicycle's", parallel / predicted);
 	};
@@ -189,22 +194,22 @@ fn void the_car_slides_wide_at_the_limit() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		scenario.roll_at(LIMIT_SPEED);
-		List{harness::Sample} trace = trace_from_the_start(&scenario, driver::commands(spec, left(CORNER_COMMAND)), LIMIT_SECONDS);
-		float grip = theory::grip_acceleration(spec, drive_tests::mixed_friction(&rig, &scenario.config));
+		List{harness::Sample} trace = trace_from_the_start(&scenario, scenario.commands(left(CORNER_COMMAND)), LIMIT_SECONDS);
+		float grip = theory::grip_acceleration(spec, drive_tests::mixed_friction(&fixture.rig, &scenario.config));
 		harness::measure("W5.3 predicted limit acceleration, mu g", grip);
 		harness::within("W5.3 largest rear wheel steering angle in the slide, degrees", motion::rear_steering_error(&trace), 0.0f, 0.5f);
 		// What friction limits is the force across the way the car travels; braking along it must not pass for it.
 		motion::Acceleration accel = motion::mean_acceleration(&trace, 1.0f, 2.0f);
 		harness::measure("W5.3 acceleration along the travel, share of mu g", accel.along / grip);
-		float mixed = drive_tests::mixed_friction(&rig, &scenario.config);
+		float mixed = drive_tests::mixed_friction(&fixture.rig, &scenario.config);
 		// Pomar's observable over his window, the first 1.5 s of the standard input: measured, not Goose's, and not gated.
 		int touched;
 		float share = sideways_impulse_share(spec, &trace, mixed, scenario.steps_for(1.5f), &touched);

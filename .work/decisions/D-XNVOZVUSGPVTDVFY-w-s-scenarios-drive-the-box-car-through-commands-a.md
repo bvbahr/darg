@@ -5,8 +5,8 @@ read_if:
   - you add or port a W scenario or its prediction
 refs:
   - src/box_car/driver.c3
-  - src/box_car/theory.c3
-  - src/box_car/harness.c3#Config
+  - src/scenario/theory.c3
+  - src/scenario/harness.c3#Config
   - src/sources_tests/steering_tests.c3#corner_curvature
 ---
 

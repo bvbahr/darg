@@ -18,12 +18,12 @@ module darg::sources_tests::stability_tests;
 
 import darg::box_car::car;
 import darg::box_car::driver;
-import darg::box_car::harness;
-import darg::box_car::keyed;
-import darg::box_car::motion;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::harness;
+import darg::scenario::keyed;
+import darg::scenario::motion;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sources_tests::box_car_tests;

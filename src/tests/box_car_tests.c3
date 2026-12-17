@@ -9,10 +9,10 @@ module darg::tests::box_car_tests;
 
 import darg::box_car::car;
 import darg::box_car::documents;
-import darg::box_car::harness;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::harness;
+import darg::scenario::theory;
 import darg::sim::content;
 import darg::sim::maths;
 import darg::sim::tuning;

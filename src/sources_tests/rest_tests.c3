@@ -12,14 +12,15 @@
 module darg::sources_tests::rest_tests;
 
 import darg::box_car::car;
-import darg::box_car::harness;
 import darg::box_car::spec;
-import darg::box_car::theory;
 import darg::physics;
+import darg::scenario::fixture;
+import darg::scenario::harness;
+import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
 import darg::sim::world;
-import darg::sources_tests::box_car_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -50,12 +51,12 @@ fn void the_car_stands_on_its_springs() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
-		harness::Scenario scenario = harness::create(&rig, harness::defaults());
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(SETTLE_SECONDS));
 		harness::Sample last = trace[trace.len() - 1];
@@ -114,11 +115,12 @@ fn void the_car_at_the_games_step_is_measured() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		harness::Scenario scenario = harness::create(&rig, harness::the_games());
+		fixture::Fixture fixture = pinned.fixture();
+		car::Rig rig = fixture.rig;
+		harness::Scenario scenario = harness::create_on(&fixture, harness::the_games());
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(SETTLE_SECONDS));
 		harness::Sample last = trace[trace.len() - 1];
@@ -146,12 +148,12 @@ fn void the_car_rings_down_at_its_ride() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
-		harness::Scenario scenario = harness::create(&rig, harness::defaults(), RING_OFFSET, RING_OFFSET);
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults(), RING_OFFSET, RING_OFFSET);
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(RING_SECONDS));
 		float low;
@@ -187,13 +189,13 @@ fn void the_car_sleeps_and_wakes() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture fixture = pinned.fixture();
 		harness::Config config = harness::defaults();
 		config.world.enable_sleep = true;
-		harness::Scenario scenario = harness::create(&rig, config);
+		harness::Scenario scenario = harness::create_on(&fixture, config);
 		defer scenario.destroy();
 		scenario.run(scenario.steps_for(SLEEP_SECONDS));
 		harness::check("W1.3: a car left alone falls asleep within 3 s", !physics::body_is_awake(scenario.car.chassis));
@@ -227,14 +229,14 @@ fn void the_handbrake_holds_the_car_on_a_slope() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		spec::Spec* spec = &rig.spec;
+		fixture::Fixture fixture = pinned.fixture();
+		spec::Spec* spec = &fixture.rig.spec;
 		harness::Config config = harness::defaults();
 		config.tilt = SLOPE;
-		harness::Scenario scenario = harness::create(&rig, config);
+		harness::Scenario scenario = harness::create_on(&fixture, config);
 		defer scenario.destroy();
 		harness::Sample start = scenario.sample();
 		command::Command pulled = { .handbrake = 1.0f };
@@ -253,22 +255,22 @@ fn void the_free_wheels_roll_down_a_slope() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		float free = theory::free_roll_distance(&rig.spec, SLOPE, ROLL_SECONDS);
-		harness::near("W1.4 distance rolled down a 15 degree slope", rolled_down_a_slope(&rig), free, 0.05f);
-		rig.tyre_sides = 32;
-		harness::within("W1.4 finding: share of the free roll a 32-sided tyre keeps", rolled_down_a_slope(&rig) / free, 0.6f, 0.9f);
+		fixture::Fixture fixture = pinned.fixture();
+		float free = theory::free_roll_distance(&fixture.rig.spec, SLOPE, ROLL_SECONDS);
+		harness::near("W1.4 distance rolled down a 15 degree slope", rolled_down_a_slope(&fixture), free, 0.05f);
+		fixture::Fixture faceted = fixture.with_tyre_sides(32);
+		harness::within("W1.4 finding: share of the free roll a 32-sided tyre keeps", rolled_down_a_slope(&faceted) / free, 0.6f, 0.9f);
 	};
 }
 
-fn float rolled_down_a_slope(car::Rig* rig)
+fn float rolled_down_a_slope(fixture::Fixture* fixture)
 {
 	harness::Config config = harness::defaults();
 	config.tilt = SLOPE;
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	harness::Sample start = scenario.sample();
 	List{harness::Sample} trace = scenario.run(scenario.steps_for(ROLL_SECONDS));
@@ -277,19 +279,20 @@ fn float rolled_down_a_slope(car::Rig* rig)
 
 // The step's impulse is every point's, whatever its state at the step's end: a point that reads ungrounded (Box3D measures its
 // separation before solving, so it may still touch) and accumulated impulse still counts it. This proves the sum is not
-// filtered by the end state, not that the tyre physically left the ground.
+// filtered by the end state, not that the tyre physically left the ground. The 4x4's 32-sided tyres give no such step at 60 Hz in
+// 4 sub-steps, where the box car's did (measured: none in 3 s), and give them at the game's step, so this runs there: the
+// property is of the seam's reading, not of a rate (S4 PR 8, flagged for the owner).
 fn void a_point_read_as_ungrounded_still_counts_its_impulse() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		rig.tyre_sides = 32;
-		harness::Config config = harness::defaults();
+		fixture::Fixture fixture = pinned.fixture().with_tyre_sides(32);
+		harness::Config config = harness::the_games();
 		config.tilt = SLOPE;
-		harness::Scenario scenario = harness::create(&rig, config);
+		harness::Scenario scenario = harness::create_on(&fixture, config);
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(ROLL_SECONDS));
 		int ungrounded;

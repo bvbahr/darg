@@ -3,13 +3,13 @@
 
 // What a sample says about how the car moves, in the car's own terms (Goose's tests/motion.goose). Angles are radians; a left
 // turn is positive heading, nose up is positive pitch. The frame is skelly's: +z forward, +x to the left, +y up.
-module darg::box_car::motion;
+module darg::scenario::motion;
 
 import darg::box_car::car;
 import darg::box_car::fenders;
-import darg::box_car::harness;
 import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::harness;
 import darg::sim::maths;
 import std::collections::list;
 import std::math;

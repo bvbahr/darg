@@ -3,7 +3,7 @@ date: 2026-12-17
 read_if:
   - you show a scenario's gates can fail
 refs:
-  - src/box_car/harness.c3#check
+  - src/scenario/harness.c3#check
 ---
 
 # L-VVHDSKNIM6VPRDJY A gate behind another is shown failing only with the harness's check made to print
