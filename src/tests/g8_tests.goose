@@ -106,13 +106,15 @@ fn measure_settling(name: const u8[:], s: motion::Settling) {
 }
 
 // The uniform-road bounds (DESIGN): the aid against today's key in the same direction.
+// A reference that is not finite is no baseline: the comparisons below fail on it, and it is not a censored settling.
 fn meets_the_uniform_bounds(name: const u8[:], aided: Held, unaided: Held) {
+    harness::check(str("G8: today's key's reference is finite in every sample, ", name), unaided.finite);
     harness::check(str("G8: front slip within the slip limit, ", name), aided.slip <= SLIP_LIMIT_DEGREES);
-    harness::check(str("G8: steady |a_lat| at least ", ACCELERATION_SHARE, " of today's key, ", name), aided.steady >= ACCELERATION_SHARE * unaided.steady);
-    harness::check(str("G8: |a_lat| at 1 s at least ", ACCELERATION_SHARE, " of today's key, ", name), aided.at_one >= ACCELERATION_SHARE * unaided.at_one);
+    harness::check(str("G8: steady |a_lat| at least ", ACCELERATION_SHARE, " of today's key, ", name), unaided.finite && aided.steady >= ACCELERATION_SHARE * unaided.steady);
+    harness::check(str("G8: |a_lat| at 1 s at least ", ACCELERATION_SHARE, " of today's key, ", name), unaided.finite && aided.at_one >= ACCELERATION_SHARE * unaided.at_one);
     harness::check(str("G8: the aided car settles within the trace, ", name), aided.settle.settled);
     harness::check(str("G8: settling no longer than today's key, which a car that never settles is censored for, ", name),
-                   aided.settle.settled && (!unaided.settle.settled || aided.settle.seconds <= unaided.settle.seconds));
+                   unaided.finite && aided.settle.settled && (!unaided.settle.settled || aided.settle.seconds <= unaided.settle.seconds));
     harness::check(str("G8: every sample finite and the speed held, ", name), aided.finite && aided.speed_error <= motion::HELD_SPEED_TOLERANCE);
 }
 
@@ -228,6 +230,8 @@ fn grip_drop_and_countersteer(r: rig::Rig) {
         var ff: scenario::Frame[>..] = [];
         let unaided = slide_run(r, left, tuning::SteeringAid.Off, false, ff);
         let unaided_slide = largest_sideslip(unaided[..]);
+        let unaided_finite = motion::all_finite(unaided[..]);
+        harness::check(str("G8: grip drop, ", way, ", today's key's reference is finite in every sample"), unaided_finite);
         harness::measure(str("G8: grip drop, ", way, ", today's key's largest side-slip, degrees"), unaided_slide);
         held_to_the_drop(str("grip drop, ", way, ", today's key"), unaided[..], false);
         var cf: scenario::Frame[>..] = [];
@@ -240,7 +244,7 @@ fn grip_drop_and_countersteer(r: rig::Rig) {
             let trace = slide_run(r, left, aid, false, f);
             let slide = largest_sideslip(trace[..]);
             harness::measure(str("G8: grip drop, ", name, ", largest side-slip, degrees"), slide);
-            harness::check(str("G8: grip drop, ", name, ", side-slip at most ", SIDESLIP_SHARE, " of today's key's"), slide <= SIDESLIP_SHARE * unaided_slide);
+            harness::check(str("G8: grip drop, ", name, ", side-slip at most ", SIDESLIP_SHARE, " of today's key's"), unaided_finite && slide <= SIDESLIP_SHARE * unaided_slide);
             harness::check(str("G8: grip drop, ", name, ", every sample finite"), motion::all_finite(trace[..]));
 
             var c: scenario::Frame[>..] = [];
@@ -383,6 +387,7 @@ fn frame_rates(r: rig::Rig) {
                 let aided = read_held(held_key(r, "asphalt_dry", speed, left, aid, hz, g)[..], speed);
                 let name = str("dry at 72 km/h, ", way, ", ", name_of(aid), ", ", hz, " Hz frames");
                 harness::measure(str("G8: today's key's held speed error, ", name), unaided.speed_error);
+                measure_settling(str("G8: today's key's settling, ", name), unaided.settle);
                 if hz == FRAME_RATES[0] { reference = aided.steady; }
                 harness::measure(str("G8: steady |a_lat|, ", name, ", m/s^2"), aided.steady);
                 harness::measure(str("G8: front slip, ", name, ", degrees"), aided.slip);

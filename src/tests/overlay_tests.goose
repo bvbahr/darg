@@ -46,12 +46,13 @@ fn run() {
 // The panel is 360 pixels wide, drawn in a fixed-pitch font, so a line fits by its characters. The aid's two lines are
 // kept apart so that the longest of them, at the tuning's bounds, stays within the longest line the panel already
 // draws (the throttle line, 41 characters). A headless host cannot measure the font itself; the windowed build can.
-let LONGEST_LINE_CHARACTERS = 44;
+let LONGEST_LINE_CHARACTERS = 41;
 
 fn lines_stay_short() {
     for setting in [tuning::SteeringAid.Off, tuning::SteeringAid.Keys, tuning::SteeringAid.Both] {
         var input = shown(setting);
         input.aid_window = tuning::MAX_AID_WINDOW_DEGREES;
+        // 99.9 m/s is a long value to show, not a bound of the tuning, which leaves the aid speed open.
         input.aid_speed = 99.9;
         input.half_lock_speed = 99.9;
         harness::check("overlay: the aid line fits the panel", readout::aid_line(input).len <= LONGEST_LINE_CHARACTERS);
