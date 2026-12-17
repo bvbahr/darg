@@ -52,7 +52,8 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 - Whole group killed: `mise-tasks/smoke-test` (a `check` step) starts xvfb-run with a program that hangs, times out, and scans /proc for the run's process group id (no pattern search): nothing is left. Its control kills the leader alone and finds Xvfb and the child still running. With `end_group` changed to signal the leader only, the test fails with "a timed-out run left processes running: Xvfb, sh, sleep".
 - Frames apart: each run writes to `DARG_OUT/smoke/run-*` (mkdtemp), removed on a pass and kept on a failure; two `mise-tasks/smoke` runs at once both passed, and `smoke-test` holds that two directories differ.
 - Complete status: `read_status` accepts only text ending in a newline over digits; `smoke-test` holds `3`, `4`, empty, `\n`, `x\n` and `3\n4\n` as none.
-- Gates: `mise run check` (fresh) exit 0; `mise run build && mise run smoke` three times, every exit 0; `dp check` exit 0.
+- After review: the group is ended after a normal exit too (xvfb-run can exit 5 before it stops Xvfb), which `smoke-test` shows with a leader that exits and leaves a server behind (removing the call makes it fail); the test ends the groups it starts in a `finally`, waits for the scan, gives the wrapper a TMPDIR of its own and SIGTERMs before SIGKILL; the status is read as bytes and matched as ASCII digits and LF (`3\r` is none).
+- Gates: `mise run check` (fresh) exit 0; `mise run build && mise run smoke` three times, every exit 0; `dp check` exit 0. Rerun after the review fixes: check, two build-and-smoke rounds and `dp check`, all exit 0.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -68,3 +69,4 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 smoke builds first, ends its whole process group on a timeout, keeps each run's frames apart and reads only a complete status; `smoke-test` shows each
+- 2026-12-17 review fixes: the group ends after a normal exit as well, the test cleans up after itself, and a status is read as bytes

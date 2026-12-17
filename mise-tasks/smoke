@@ -31,6 +31,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -82,26 +83,34 @@ def read_status(status_file):
     """The exit status a wrapper recorded, or None while there is none: the file is absent, empty or not yet finished. Only
     a line that ends in its newline counts, so a status read while it is being written (`4` of `42`) is no status."""
     try:
-        text = status_file.read_text()
+        data = status_file.read_bytes()
     except FileNotFoundError:
         return None
-    if text.endswith("\n") and text[:-1].isdigit():
-        return int(text[:-1])
+    # Bytes, as text mode reads a lone carriage return as a newline; and ASCII digits, as str.isdigit takes others.
+    if re.fullmatch(rb"[0-9]+\n", data):
+        return int(data)
     return None
 
 
-def end_group(process, signal_number):
-    """Signals every process of the group `process` leads, which its session made."""
+def end_group(process):
+    """Ends every process of the group `process` leads, which its session made: SIGTERM, so that Xvfb removes its lock
+    and socket, then SIGKILL for what is left after TERM_GRACE_SECONDS. Returns once the group is empty or killed."""
     try:
-        os.killpg(process.pid, signal_number)
+        os.killpg(process.pid, signal.SIGTERM)
+        deadline = time.monotonic() + TERM_GRACE_SECONDS
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+            os.killpg(process.pid, 0)
+        os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
 
 
 def run_in_own_session(command, timeout, env=None):
-    """Runs `command` as the leader of a session of its own and returns what it printed and its exit status. After
-    `timeout` seconds the whole group is ended, not only the leader: SIGTERM, then SIGKILL after TERM_GRACE_SECONDS, so
-    no Xvfb or program that xvfb-run started outlives the run. Raises subprocess.TimeoutExpired, carrying what the group
+    """Runs `command` as the leader of a session of its own and returns what it printed and its exit status. The whole
+    group is ended, not only the leader, when the leader exits as much as after `timeout` seconds: xvfb-run can exit
+    (5, when it cannot remove its temporary directory) before it has stopped Xvfb, which holds none of the pipes. So no
+    Xvfb or program that xvfb-run started outlives the run. Raises subprocess.TimeoutExpired, carrying what the group
     printed, once the group is gone."""
     with subprocess.Popen(
         command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
@@ -109,18 +118,14 @@ def run_in_own_session(command, timeout, env=None):
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            end_group(process, signal.SIGTERM)
-            try:
-                stdout, stderr = process.communicate(timeout=TERM_GRACE_SECONDS)
-            except subprocess.TimeoutExpired:
-                pass
-            end_group(process, signal.SIGKILL)
+            end_group(process)
             try:
                 stdout, stderr = process.communicate(timeout=TERM_GRACE_SECONDS)
             except subprocess.TimeoutExpired:
                 # A process that left the group still holds the pipes: the run is over, and its output is lost.
                 stdout, stderr = "", ""
             raise subprocess.TimeoutExpired(command, timeout, stdout, stderr)
+        end_group(process)
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 

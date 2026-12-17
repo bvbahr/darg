@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 #MISE description="Check that the smoke task ends the whole group of a run that times out, keeps each run's frames apart and trusts only a status that ends in its newline"
 """The smoke task starts Xvfb and a program through xvfb-run. Killing xvfb-run alone leaves both running, so a timeout must
-end the whole group; and the test must be able to see a leftover, or it proves nothing. Three parts:
+end the whole group; and the test must be able to see a leftover, or it proves nothing. Four parts:
 
 1. A control: a run whose leader alone is killed leaves a process in its group (Xvfb among them), which the scan finds.
 2. A run that times out leaves no process in its group, found by the group's id in /proc and not by a name that a pattern
    search could match in its own command line.
-3. A status counts only when it ends in a newline; and two runs get directories that are not shared.
+3. A run whose leader exits normally leaves none either, as xvfb-run can exit before it has stopped Xvfb.
+4. A status counts only when it ends in a newline; and two runs get directories that are not shared.
+
+Whatever the code under test does, each part ends the group it started when it is done.
 """
 import importlib.machinery
 import importlib.util
@@ -31,6 +34,14 @@ read -r _ _ _ _ group _ < /proc/$$/stat
 sleep 300 &
 echo "$group" > "$1"
 wait
+"""
+
+
+# What a program does that exits at once and leaves a server running, as a wrapper that fails before it stops Xvfb.
+LEAVING_PROGRAM = """
+read -r _ _ _ _ group _ < /proc/$$/stat
+sleep 300 > /dev/null 2>&1 &
+echo "$group" > "$1"
 """
 
 
@@ -72,14 +83,40 @@ def command(group_file):
     return ["xvfb-run", "--auto-servernum", "sh", "-c", HANGING_PROGRAM, "sh", str(group_file)]
 
 
+def environment(directory):
+    """The wrapper's temporary files (its auth directory) go to a directory of the test's own, which is removed with it."""
+    temporary = directory / "tmp"
+    temporary.mkdir(exist_ok=True)
+    return {**os.environ, "TMPDIR": str(temporary)}
+
+
 def recorded_group(group_file):
-    return int(group_file.read_text()) if group_file.exists() and group_file.read_text().endswith("\n") else None
+    text = group_file.read_text() if group_file.exists() else ""
+    return int(text) if text.endswith("\n") else None
+
+
+def end_recorded_group(group_file):
+    """Ends the group the stand-in program recorded, whatever the code under test did: SIGTERM, so that Xvfb removes its
+    lock and socket, and SIGKILL for what is left."""
+    group = recorded_group(group_file)
+    if group is None:
+        return
+    for signal_number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(group, signal_number)
+        except ProcessLookupError:
+            return
+        try:
+            wait_for(lambda: not members(group), "the group to end")
+            return
+        except AssertionError:
+            pass
 
 
 def control(directory):
     """A run whose leader alone is killed, as the task's first timeout did, leaves Xvfb and the program's child."""
     group_file = directory / "control-group"
-    process = subprocess.Popen(command(group_file), start_new_session=True)
+    process = subprocess.Popen(command(group_file), env=environment(directory), start_new_session=True)
     try:
         wait_for(lambda: recorded_group(group_file) is not None, "the stand-in program to start")
         group = recorded_group(group_file)
@@ -90,10 +127,7 @@ def control(directory):
         assert left, "the scan found nothing left after the leader alone was killed, so it cannot see a leftover"
         assert "Xvfb" in {name for _, name in left}, f"the leftover has no Xvfb: {left}"
     finally:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        end_recorded_group(group_file)
         process.wait()
     wait_for(lambda: not members(group), "the control's leftovers to end")
 
@@ -102,21 +136,52 @@ def timeout(smoke, directory):
     """A run that times out leaves nothing in its group, Xvfb and the program's child included."""
     group_file = directory / "timeout-group"
     try:
-        smoke.run_in_own_session(command(group_file), timeout=5)
-    except subprocess.TimeoutExpired:
-        pass
-    else:
-        raise AssertionError("a program that waits forever did not time out")
-    group = recorded_group(group_file)
-    assert group is not None, "the stand-in program never started, so the timeout ended nothing"
-    left = members(group)
-    assert not left, f"a timed-out run left processes running: {left}"
+        try:
+            smoke.run_in_own_session(command(group_file), timeout=5, env=environment(directory))
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError("a program that waits forever did not time out")
+        group = recorded_group(group_file)
+        assert group is not None, "the stand-in program never started, so the timeout ended nothing"
+        wait_for(lambda: not members(group), "the timed-out run's processes to end")
+    except AssertionError as failure:
+        left = members(recorded_group(group_file) or 0)
+        raise AssertionError(f"{failure}; still running: {left}") from None
+    finally:
+        end_recorded_group(group_file)
+
+
+def exited(smoke, directory):
+    """A run whose leader exits normally, with a server left behind that holds none of the pipes, leaves nothing: what
+    xvfb-run does when its cleanup fails (exit 5) before it stops Xvfb."""
+    group_file = directory / "exited-group"
+    try:
+        result = smoke.run_in_own_session(["sh", "-c", LEAVING_PROGRAM, "sh", str(group_file)], timeout=20)
+        assert result.returncode == 0, f"the stand-in program exited {result.returncode}"
+        group = recorded_group(group_file)
+        assert group is not None, "the stand-in program never recorded its group"
+        wait_for(lambda: not members(group), "the exited run's processes to end")
+    finally:
+        end_recorded_group(group_file)
 
 
 def statuses(smoke, directory):
     status = directory / "status"
-    for text, wanted in (("3\n", 3), ("0\n", 0), ("3", None), ("4", None), ("", None), ("\n", None), ("x\n", None), ("3\n4\n", None)):
-        status.write_text(text)
+    for text, wanted in (
+        (b"3\n", 3),
+        (b"0\n", 0),
+        (b"3", None),
+        (b"4", None),
+        (b"", None),
+        (b"\n", None),
+        (b"x\n", None),
+        (b"3\n4\n", None),
+        (b"3\r", None),
+        (b"3\r\n", None),
+        ("٣\n".encode(), None),
+    ):
+        status.write_bytes(text)
         got = smoke.read_status(status)
         assert got == wanted, f"a status file holding {text!r} read as {got!r}, not {wanted!r}"
     status.unlink()
@@ -139,6 +204,7 @@ def main():
         directory = Path(made)
         control(directory)
         timeout(smoke, directory)
+        exited(smoke, directory)
         statuses(smoke, directory)
     run_directories(smoke)
     print("smoke-test: a timeout ends the whole group, a partial status is no status, and runs do not share a directory")
