@@ -51,7 +51,7 @@ Each patch and log is in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/mut/ (NAME.patc
 - B-wall-far (wall at z = 220): "the car reaches the wall" fails, reach -118.1 m past the near face.
 - C-near-face (near face read 0.11 m nearer): the near-face check fails, 0.110098 against 0.05.
 - D-far-face (far face read 100 m on): chassis +99.975 and tyres +99.598 both fail.
-- E, F (the control's own assertion, miss): E (on-run with continuous off, chassis -0.04997) and F (control with continuous on, chassis -0.0499) cannot be shown: the control is already red (Q-O3), so a mutation cannot show its chassis check failing for the intended reason. G (far face read 100 m on in the control) passes the chassis check (+99.975) and fails the tyres check (+99.598): the tyres assertion is live.
+- E, F (the control's own assertion, miss): E (on-run with continuous off, chassis -0.04997) and F (control with continuous on, chassis -0.0499) cannot be shown: the control is already red (Q-O3), so a mutation cannot show its chassis check failing for the intended reason. G (the far-face reference moved 100 m nearer, to WALL_AT - 100, in the control, so the reach reads 100 m more) passes the chassis check (+99.975) and fails the tyres check (+99.598): the tyres assertion is live.
 - H-strip-far-edge (far edge +100 m): both rear checks fail, -36.5 m at 60/4, -22.4 m at the shipped rate.
 - I-strip-cut-short (run 0.5 s): both rear checks fail, -8.79 m and -8.75 m.
 - J-strip-lean (lean against AXIS_Z): lean 89.99 and 89.998 degrees fail the 10 degree ceiling.
@@ -62,7 +62,7 @@ Each patch and log is in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/mut/ (NAME.patc
 - O-classifier-low-end (`>= ARREST_BACK`): the -0.5 row classifies arrested, wanted rebounded.
 - P-classifier-high-end (dropped `< ARREST_FORWARD`): the +0.3 row classifies arrested, wanted neither.
 - Q-classifier-rebound-needs-none-on-top (rebound moved outside the none-on-top block): "one front on top, the rest short, the front 3 m short" classifies rebounded, wanted neither.
-- R-outcome-neither (the step's top read 100 m higher, so no wheel is on top and the front reads 98 m): outcome neither on both runs (front +98.00 and +98.25), "the outcome is climbed, hung, arrested or rebounded" fails on both.
+- R-outcome-neither (two changes: the step's top read 100 m higher, so no wheel is on top, and the face reference moved 100 m nearer, to WALL_AT - 100, so the front reads about 98 m past it): outcome neither on both runs (front +98.00 and +98.25), "the outcome is climbed, hung, arrested or rebounded" fails on both.
 - S-at-rest-first-window (window read from the run's first seconds): "at rest" fails on both runs, highest speed 8.001 and 8.0009 m/s against 0.025.
 - T-heading-from-right-axis: heading 92.21 and 94.01 degrees fail the 15 degree bound on both runs.
 - U-thrown-back-sign (`+velocity.z`): fastest backward speed 8.0 against [-100, 1.2] fails on both.
@@ -75,10 +75,16 @@ No bound was changed after a figure was seen.
 ### Arenas (P7)
 Peaks read through `arena.usage().peak`, the same under `mise run test` and `--release`: the wall, strip and control drives 128,008 B at 60/4, the strip at the shipped rate 502,408 B, the step 440,008 B, the 4x4's load 107,428,784 B. The fixture's 16 MB run arena and 32 MB step arena do not fail and were not resized; classic_w_obstacle_test's load arena is 128 MB, 25 % over its measured load peak.
 
+### Review round 1 (astra)
+- The step's two bounds divide by the rolling deceleration, which the box car lacks (resistance 0): they are read only under `Expectation.Specified` (`meet_a_step`'s `specified` argument in obstacle_fixture.pmr); the box car's W11.3 figures are identical to the baseline.
+- Mutation Z (`<` to `<=` on ARREST_FORWARD; patch and log in mut/Z-classifier-forward-inclusive.*): the new row "none on top, the front exactly 0.1 m past the face" classifies arrested, wanted neither, and the table test fails. Derivation: the arrested window is the open interval (ARREST_BACK, ARREST_FORWARD), so a front exactly at +0.1 is Neither; no row tested that boundary before.
+- The comments at the top of obstacle_fixture.pmr and above `stops_at_a_wall` state the hypothesis, not the result: the 4x4's control measures otherwise.
+- The tests are renamed so that no name contains another (strip at 60 Hz: `..._at_sixty_hertz`; step on: `..._with_continuous_collision`), so each is timed alone below.
+
 ### Timing (P3, information)
-Each passing 4x4 test run alone: invocation wall time, less the compile total `--time` reports, less the start-up of a filter matching nothing (0.17 s in debug and release). The raw lines are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/timing-debug.txt and timing-release.txt (scratch, not durable). Information, no bound. The filters for the strip and step tests are substrings of their siblings' names, so those rows are the sums of the sibling tests they match: the strip row runs all three strip tests, the step row both step runs, and the "shipped" and "off" rows each run themselves alone.
-- debug, seconds: wall on 0.95; strip (the three) 2.80, strip at the shipped rate 1.06, strip off 0.87; step (both) 2.59, step off 1.27; classifier table 0.00. The control (a miss) is not timed.
-- release, seconds: wall on 0.50; strip (the three) 1.87, strip shipped 0.69, strip off 0.56; step (both) 1.32, step off 0.64; classifier table 0.00.
+Each passing 4x4 test run alone: invocation wall time, less the compile total `--time` reports, less the start-up of a filter matching nothing (0.16 s in debug and release), each by a filter that matched exactly one test (the tests are named so that no name contains another; every line of the raw files shows "1 passed"). The raw lines are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/timing-debug.txt and timing-release.txt (scratch, not durable). Information, no bound. The control (a miss) is not timed.
+- debug, seconds: wall on 0.96; strip at 60 Hz 0.88; strip at the shipped rate 1.05; strip off 0.87; step on 1.27; step off 1.29; classifier table 0.00.
+- release, seconds: wall on 0.50; strip at 60 Hz 0.49; strip at the shipped rate 0.67; strip off 0.48; step on 0.65; step off 0.65; classifier table 0.00.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
