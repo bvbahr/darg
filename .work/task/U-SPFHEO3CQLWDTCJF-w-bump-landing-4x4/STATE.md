@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -25,8 +26,7 @@ The box car's callers keep their figures (the baseline is /scratch/agent1/darg/U
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held for the owner's answers to Q-O1 (W6.1) and Q-O2 (W8) on sheet pomar-w-misses (/opt/coding/share/darg/pomar-w-misses/pomar-w-misses.ask.json).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
