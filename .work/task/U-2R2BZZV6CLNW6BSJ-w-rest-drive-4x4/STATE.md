@@ -72,6 +72,7 @@ Wall time per test, each passing test run alone as `mise run test -- [--release]
 - accelerates 1.23 / 2.66; spin follows the road 1.76 / 2.79; spin clamp 1.23 / 2.22; traction 60/4 1.13 / 2.21; traction 60 Hz in 1 1.12 / 2.16; in 8 1.15 / 2.38
 - centred drift 60/4 1.24 / 2.39; centred drift shipped 1.64 / 2.64
 `mise run box3d-test`: 118 passed, 0 failed.
+- Astra r2 (01MA1S0PAEMMZ4A4N21VF8G7GN): ready after fixes, done by the lead: 240/4 drift also cites G:113 (4 sub-steps); centred control cites G:132 (60/4); W2.5 at 120 and 240 Hz back to main states none since G:125 states no sub-steps; arena comment's loader claim removed; mise run test-timing alone 1/0 before this commit.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:

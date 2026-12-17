@@ -81,8 +81,8 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 | W2 drift, heading degrees / lateral m (bounds 0.5 / 1) | shipped | 0.26531023 / 0.26998574, pass (step_rate_test); CI pending | none: not run at shipped | 0.223 / 0.214 (G:92) |
 | W2 drift | 60/4 | 5.8360167 / 6.218709, recorded (step_rate_test); CI pending | 0.0037518106 / 0.015659753, pass | 4.90 / 5.28 (G:92) |
 | W2 drift | 120/4 | 2.9977798 / 3.285724, recorded (step_rate_test); CI pending | none: not run at 120/4 | main states none (G:92 gives 1/240, 1/960, 1/1920 s, not 1/480 s) |
-| W2 drift, heading only | 240/4 | 1.1640854 / 1.0619969, recorded (step_rate_test); CI pending | none: not run at 240/4 | 0.96 degrees (G:92, 1/960 s) |
-| W2 drift, centred control | 60/4 | 0.006323765 / 0.017183907, recorded; CI pending | none: no box car run | 0.008 / 0.02 (G:92, rate not stated beyond the 60 Hz figure it follows) |
+| W2 drift, heading only | 240/4 | 1.1640854 / 1.0619969, recorded (step_rate_test); CI pending | none: not run at 240/4 | 0.96 degrees (G:92, 1/960 s; G:113, 4 sub-steps) |
+| W2 drift, centred control | 60/4 | 0.006323765 / 0.017183907, recorded; CI pending | none: no box car run | 0.008 / 0.02 (G:92; G:132, 60/4) |
 | W2 drift, centred control | shipped | 0.009070171 / 0.0065337173, recorded; CI pending | none: no box car run | main states none (G:92 states one rate) |
 | W2 traction share of mu g (band [0.9, 1.02]) | 60/4 | 0.99346274, pass; CI pending | 0.99204206, pass | 0.994 (G:85) |
 | W2 traction pitch (bound 6) | 60/4 | 2.6919942, pass; CI pending | 2.6480684, pass | main states none |
@@ -90,8 +90,8 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 | W2 traction share, pitch | 60 Hz in 8 sub-steps | 0.99793017, 2.0860329, recorded; CI pending | none: not run at 60 Hz in 8 | main states none |
 | W2.5 hub furthest below its place at rest, coasting (bound 0.01) | shipped | 0.0062702894, pass (step_rate_test); CI pending | none: no box car run | 0.0055 (G:101; the game's step) |
 | W2.5 | 60/4 | 0.065930784, measured only (step_rate_test); CI pending | none: no box car run | 0.107 (G:101, G:125) |
-| W2.5 | 120/4 | 0.016002238, recorded (step_rate_test); CI pending | none: no box car run | 0.019 (G:125) |
-| W2.5 | 240/4 | 0.0067351162, recorded (step_rate_test); CI pending | none: no box car run | 0.0075 (G:125) |
+| W2.5 | 120/4 | 0.016002238, recorded (step_rate_test); CI pending | none: no box car run | main states none (G:125 gives 0.019 m at 120 Hz, its sub-steps not stated) |
+| W2.5 | 240/4 | 0.0067351162, recorded (step_rate_test); CI pending | none: no box car run | main states none (G:125 gives 0.0075 m at 240 Hz, its sub-steps not stated) |
 
 #### T2b
 

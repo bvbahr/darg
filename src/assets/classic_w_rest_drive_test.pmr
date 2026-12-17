@@ -19,7 +19,7 @@ import "assets/classic_fixture"
 // The arena of every test here. Loading the 4x4's vehicle and assembly takes 107434088 bytes (102.46 MB, the peak read through
 // `mem::usage(&arena).peak`, equal in debug and release, in a test that goes on to run a scenario in its own arena); a 64 MB
 // arena failed with `BadJson ... does not fit in the allocator`. The cap is that peak with a margin of half again, 153.7 MB,
-// rounded up to 160 MB, so a larger fetched vehicle fails here by name before it fails inside the loader.
+// rounded up to 160 MB.
 let ARENA_BYTES = 160 * mem::MB
 
 fn at_60_hz_in_4() -> scenario_fixture::Config {
