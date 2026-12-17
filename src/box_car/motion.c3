@@ -84,6 +84,38 @@ fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 	return lowest;
 }
 
+// ---- W11: how far ahead the chassis reaches (Goose's tests/motion.goose, `chassis_front`) ----
+
+// The furthest forward, along the world's z, the corners of a box of half extents `half` centred at `centre` in the chassis's frame
+// reach.
+fn float box_front(Transform chassis, float[<3>] centre, float[<3>] half)
+{
+	float front = -math::FLOAT_MAX;
+	for (int corner = 0; corner < 8; corner++)
+	{
+		float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
+		float[<3>] at = maths::vector(chassis.p) + maths::rotate(chassis.q, centre + sign * half);
+		front = math::max(front, at.z);
+	}
+	return front;
+}
+
+// The furthest forward, along the world's z, the chassis's boxes reach: the tub and the fender probes.
+fn float chassis_front(spec::Spec* spec, fenders::Fenders* probes, harness::Sample* sample)
+{
+	float front = box_front(sample.chassis, spec.tub_position, spec.tub_half);
+	for (sz corner = 0; corner < spec::WHEELS; corner++) front = math::max(front, box_front(sample.chassis, probes.centre(spec, corner), probes.half));
+	return front;
+}
+
+// The furthest forward a tyre reaches: a sphere, so its centre and its radius.
+fn float tyre_front(spec::Spec* spec, harness::Sample* sample)
+{
+	float front = -math::FLOAT_MAX;
+	for (sz i = 0; i < spec::WHEELS; i++) front = math::max(front, sample.bodies[i].p.z + spec.tyre_radius);
+	return front;
+}
+
 // Speed along the car's own forward, signed.
 fn float speed(harness::Sample* sample) => maths::dot(maths::vector(sample.velocity), forward(sample));
 
