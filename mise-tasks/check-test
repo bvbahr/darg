@@ -39,10 +39,10 @@ TASKS = Path(__file__).resolve().parent
 ROOT = TASKS.parent
 WORK = Path(os.environ["DARG_OUT"]) / "check-test"
 # A tracer that logs its own file as read (a real trace is never empty, and an empty record is refused), the open $OPENS
-# names, the run $EXECS names, and the failed run $MISSES names, and the file $PUBLISHED, which it shows moved into place and run, if any, and runs the command: what the driver is tested
+# names, the run $EXECS names, and the failed run $MISSES names, and the file $PUBLISHED, which it shows moved into place, in a directory it made, and run, if any, and runs the command: what the driver is tested
 # with, as it cannot run strace where this test is itself run under strace.
 STAND_IN = WORK / "bin" / "strace"
-STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\n[[ -z ${REFUSE:-} ]] || { echo "strace: ptrace: Operation not permitted" >&2; exit 1; }\necho "1 openat(AT_FDCWD, \\"$0\\", O_RDONLY) = 3" > "$log"\n[[ -z ${MISSES:-} ]] || echo "1 execve(\\"$MISSES\\", [\\"x\\"], 0x0 /* 0 vars */) = -1 ENOENT (No such file or directory)" >> "$log"\n[[ -z ${PUBLISHED:-} ]] || { echo "1 rename(\\"$PUBLISHED.tmp\\", \\"$PUBLISHED\\") = 0"; echo "1 execve(\\"$PUBLISHED\\", [\\"x\\"], 0x0 /* 0 vars */) = 0"; } >> "$log"\n[[ -z ${OPENS:-} ]] || echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" >> "$log"\n[[ -z ${EXECS:-} ]] || echo "1 execve(\\"$EXECS\\", [\\"x\\"], 0x0 /* 0 vars */) = 0" >> "$log"\nexec "$@"\n'
+STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\n[[ -z ${REFUSE:-} ]] || { echo "strace: ptrace: Operation not permitted" >&2; exit 1; }\necho "1 openat(AT_FDCWD, \\"$0\\", O_RDONLY) = 3" > "$log"\n[[ -z ${MISSES:-} ]] || echo "1 execve(\\"$MISSES\\", [\\"x\\"], 0x0 /* 0 vars */) = -1 ENOENT (No such file or directory)" >> "$log"\n[[ -z ${PUBLISHED:-} ]] || { echo "1 mkdir(\\"$(dirname "$PUBLISHED")\\", 0777) = 0"; echo "1 rename(\\"$PUBLISHED.tmp\\", \\"$PUBLISHED\\") = 0"; echo "1 execve(\\"$PUBLISHED\\", [\\"x\\"], 0x0 /* 0 vars */) = 0"; } >> "$log"\n[[ -z ${OPENS:-} ]] || echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" >> "$log"\n[[ -z ${EXECS:-} ]] || echo "1 execve(\\"$EXECS\\", [\\"x\\"], 0x0 /* 0 vars */) = 0" >> "$log"\nexec "$@"\n'
 
 # A bytecode file beside the driver would be a file of the tree the steps read.
 sys.dont_write_bytecode = True
@@ -513,13 +513,22 @@ def hook():
     write(work, "early/tool", "#!/bin/sh\n# shadow\n")
     commit("a staged change to content, a new tool in an earlier PATH directory", EVERYTHING, "content/x.json", '{"a": 22}\n')
     del env["MISSES"]
-    # A binary the steps moved into place themselves and ran is an input like any other, and replacing it is a miss.
-    write(work, "published", "one\n")
-    env["PUBLISHED"] = str(work / "published")
-    commit("a staged change to a task, a binary the steps published", EVERYTHING, "mise-tasks/z", "#!/bin/sh\n# 23\n")
+    # A binary the steps moved into place themselves and ran is an input like any other, and replacing it is a miss, also
+    # where they made its directory first (the cold cache of the format step).
+    write(work, "cold/published", "one\n")
+    env["PUBLISHED"] = str(work / "cold" / "published")
+    commit("a staged change to a task, a binary the steps published into a directory they made", EVERYTHING, "mise-tasks/z", "#!/bin/sh\n# 23\n")
     commit("a staged change to content, the published binary the same", ALWAYS | PROJECT, "content/x.json", '{"a": 24}\n')
-    write(work, "published", "two\n")
+    write(work, "cold/published", "two\n")
     commit("a staged change to content, the published binary replaced", EVERYTHING, "content/x.json", '{"a": 25}\n')
+    del env["PUBLISHED"]
+    # A file of the tree that a step looked for and did not find, and that its inputs do not name, is recorded as absent: an
+    # optional configuration added to the staged tree is then a miss, though no key covers it.
+    env["MISSES"] = str(work / "out" / "staged" / "optional.conf")
+    commit("a staged change to a task, an optional file of the tree looked for", EVERYTHING, "mise-tasks/z", "#!/bin/sh\n# 26\n")
+    commit("a staged change to content, the optional file still not there", ALWAYS | PROJECT, "content/x.json", '{"a": 27}\n')
+    commit("a staged optional file that was looked for", EVERYTHING, "optional.conf", "on\n")
+    del env["MISSES"]
 
 
 def flag():
@@ -598,10 +607,12 @@ def reading_of_the_trace():
     # an open with read access or a run; it is the step's own where its first open truncated it or created it (O_EXCL).
     outer = WORK / "outer"
     shutil.rmtree(outer, ignore_errors=True)
-    for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "made-then-read", "moved", "moved-too", "refused"):
+    for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "made-then-read", "moved", "moved-too", "refused", "libx.so.1", "libx.so.2", "cache/key/c3fmt"):
         write(outer, name, name)
+    (outer / "libx.so").symlink_to("libx.so.1")
     (outer / "scratch").mkdir()
     write(outer / "scratch", "inside", "its own output")
+    write(outer / "scratch", "probe", "made after the lookup, by a call the trace does not show")
     (outer / "dir").mkdir()
     (outer / "moved-away").mkdir()
     log = "\n".join([
@@ -645,23 +656,32 @@ def reading_of_the_trace():
         f'40 openat(AT_FDCWD, "{outer}/made-later", O_WRONLY|O_CREAT|O_EXCL, 0666) = 3',
         f'40 execve("{outer}/refused", ["x"], 0x0 /* 3 vars */) = -1 EACCES (Permission denied)',
         f'40 stat("", 0x7ffd) = -1 ENOENT (No such file or directory)',
+        f'40 stat("{outer}/scratch/probe", 0x7ffd) = -1 ENOENT (No such file or directory)',
+        # The kernel's answer for a link is the file at its end; the name the step gave is the link.
+        f'40 openat(AT_FDCWD, "{outer}/libx.so", O_RDONLY|O_CLOEXEC) = 3<{outer}/libx.so.1>',
+        # The cold cache of the format step: a directory made, a build renamed into it, the published binary run.
+        f'40 mkdir("{outer}/cache", 0777) = 0',
+        f'40 mkdir("{outer}/cache/.building", 0700) = 0',
+        f'40 rename("{outer}/cache/.building", "{outer}/cache/key") = 0',
+        f'40 execve("{outer}/cache/key/c3fmt", ["c3fmt"], 0x0 /* 3 vars */) = 0',
     ]) + "\n"
     write(outer, "Főtanús", "an escaped name")
     log += f'40 openat(AT_FDCWD, "{outer}/F\\305\\221tan\\303\\272s", O_RDONLY) = 3\n40 openat(AT_FDCWD<{outer}>, "x\\"y\\\\z", O_RDONLY) = 3\n'
-    reads, made, fresh, absent = set(), set(), set(), set()
-    check.opened(log, Path("/r"), reads, made, absent, fresh)
+    reads, made, absent, asked = set(), set(), set(), set()
+    check.opened(log, Path("/r"), reads, made, absent, asked)
     say(f"{outer}/Főtanús" in reads and f'{outer}/x"y\\z' in reads, "a path strace escaped is read as the bytes it stands for", f"got {sorted(reads)[-4:]}")
-    say(made == {f"{outer}/{name}" for name in ("written", "made-then-read", "scratch", "moved", "moved-too", "vanished", "made-later")}, "a file the step truncated, created, made a directory of or moved into place is its own; a failed mkdir makes nothing", f"got {sorted(made)}")
-    say(fresh == {f"{outer}/scratch"}, "only a directory mkdir made is fresh, not a name rename gave", f"got {sorted(fresh)}")
-    say(absent == {f"{outer}/{name}" for name in ("absent", "shadow/nm", "stat-miss", "rel-miss", "access-miss", "faccess-miss", "link-miss", "open-miss", "scratch/new")}, "a failed run, open, stat, access or readlink that found nothing is a lookup that found nothing; one the step then made, one that found a file, one refused and one with no path are not", f"got {sorted(absent)}")
+    say(made == {f"{outer}/{name}" for name in ("written", "made-then-read", "scratch", "moved", "moved-too", "vanished", "made-later", "cache", "cache/.building", "cache/key")}, "a file the step truncated, created, made a directory of or moved into place is made by it; a failed mkdir makes nothing", f"got {sorted(made)}")
+    say(f"{outer}/libx.so" in asked and f"{outer}/libx.so.1" in reads and f"{outer}/libx.so" not in reads, "the path a step named is kept apart from the file the kernel resolved it to", f"asked {sorted(asked)[:3]}")
+    say(absent == {f"{outer}/{name}" for name in ("absent", "shadow/nm", "stat-miss", "rel-miss", "access-miss", "faccess-miss", "link-miss", "open-miss", "scratch/new", "scratch/probe")}, "a failed run, open, stat, access or readlink that found nothing is a lookup that found nothing; one the step then made, one that found a file, one refused and one with no path are not", f"got {sorted(absent)}")
     say(f"{outer}/refused" in reads, "a run refused for want of permission is a read of the file, whose mode decides", f"got {sorted(reads)}")
     say(f"{outer}/written" not in reads and f"{outer}/appended" not in reads and f"{outer}/state" in reads and f"{outer}/later" in reads, "a file opened only to write is not read, one opened to read and write, or read first, is", f"got {sorted(reads)}")
-    got = check.outside(reads, made, fresh, absent, WORK / "tree")
-    wanted = sorted(f"{outer}/{name}" for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "gone", "Főtanús", 'x"y\\z', "moved", "moved-too", "refused", "made-then-read"))
-    say([path for kind, path in got if kind == "f"] == wanted and all(kind in "fa" for kind, _ in got), "every file read or run outside the tree is keyed (tools, libraries, modules, data, persistent files, what the step moved into place and left), and a gone one too; what the step made and removed, and what lies in a directory it made, is not", f"got {got}")
-    say([path for kind, path in got if kind == "a"] == sorted(f"{outer}/{name}" for name in ("absent", "shadow/nm", "stat-miss", "rel-miss", "access-miss", "faccess-miss", "link-miss", "open-miss")), "each lookup that found nothing outside the tree is recorded as absent, but the ones inside a directory the step made or in the tree", f"got {got}")
-    got = check.outside(reads, made, fresh, absent, outer)
-    say(got == [], "what is inside the tree is left to the key of the tree", f"got {got}")
+    got = check.outside(reads, made, asked, absent, WORK / "tree")
+    wanted = sorted(f"{outer}/{name}" for name in ("nm", "libz.so.1", "mod.py", "data.json", "state", "c3fmt", "later", "gone", "Főtanús", 'x"y\\z', "moved", "moved-too", "refused", "made-then-read", "scratch/inside", "libx.so.1", "cache/key/c3fmt"))
+    say([entry[1] for entry in got if entry[0] == "f"] == wanted and all(entry[0] in "fal" for entry in got), "every file read or run outside the tree is keyed (tools, libraries, modules, data, persistent files, what the step moved into place and left, in a directory it made too), and a gone one too; what the step made and removed is not", f"got {got}")
+    say([entry[1] for entry in got if entry[0] == "a"] == sorted(f"{outer}/{name}" for name in ("absent", "shadow/nm", "stat-miss", "rel-miss", "access-miss", "faccess-miss", "link-miss", "open-miss", "scratch/new")), "each lookup that found nothing is recorded as absent", f"got {got}")
+    say(("l", f"{outer}/libx.so", "libx.so.1") in got, "a symbolic link on the way to a file the step named is recorded with its target", f"got {[entry for entry in got if entry[0] == 'l']}")
+    got = check.outside(reads, made, asked, absent, outer, lambda relative: relative.startswith("shadow/"))
+    say(all(entry[0] == "a" for entry in got) and [entry[1] for entry in got] == sorted(f"{outer}/{name}" for name in ("absent", "stat-miss", "rel-miss", "access-miss", "faccess-miss", "link-miss", "open-miss", "scratch/new")), "what is inside the tree is left to the key of the tree, except a lookup that found nothing where the inputs do not cover the path", f"got {got}")
 
     # A record holds the digest of each; it stops holding when one changes, goes, or is added to, or is no record.
     cache = WORK / "outer-cache"
@@ -682,14 +702,24 @@ def reading_of_the_trace():
     say(not check.holds(cache / "s" / "k", {}), "a record stops holding when only a file's permission bits change")
     (outer / "nm").chmod(mode)
     say(check.holds(cache / "s" / "k", {}), "a record holds again with the bits put back")
+    used_links = [("f", f"{outer}/libx.so.1"), ("l", f"{outer}/libx.so", "libx.so.1")]
+    say(check.record(cache, step, "link", used_links) and check.holds(cache / "s" / "link", {}), "a record with a link holds while the link leads where it led")
+    (outer / "libx.so").unlink()
+    (outer / "libx.so").symlink_to("libx.so.2")
+    say(not check.holds(cache / "s" / "link", {}), "a record stops holding when a link on the way is retargeted, the file it was read through staying as it was")
+    (outer / "libx.so").unlink()
+    say(not check.holds(cache / "s" / "link", {}), "a record stops holding when a link on the way is gone")
+    (outer / "libx.so").symlink_to("libx.so.1")
     (outer / "nm").unlink()
     say(not check.holds(cache / "s" / "k", {}), "a record stops holding when a file it names is gone, and gone reads the same twice")
     say(not check.holds(cache / "s" / "k", {}), "a file that cannot be read never compares equal to one that could not be read")
     write(outer, "nm", "nm")
     say(not check.record(cache, step, "gone", [("f", f"{outer}/gone")]) and not (cache / "s" / "gone").exists(), "a file that cannot be read when the pass is recorded means no record")
     say(not check.record(cache, step, "nul", [("f", f"{outer}/nm\0x")]) and not (cache / "s" / "nul").exists(), "a path with a NUL, which cannot be digested, means no record, and does not crash")
+    say(not check.record(cache, step, "nula", [("f", f"{outer}/nm"), ("a", f"{outer}/never\0x")]) and not (cache / "s" / "nula").exists(), "a lookup of a path with a NUL means no record")
+    say(not check.record(cache, step, "nulink", [("f", f"{outer}/nm"), ("l", f"{outer}/libx.so", "a\0b")]) and not (cache / "s" / "nulink").exists(), "a link with a NUL means no record")
     say(not check.record(cache, step, "nothing", []) and not (cache / "s" / "nothing").exists(), "a trace that saw nothing outside the tree means no record")
-    for what, text in (("a record that is no list", '{"a": 1}'), ("an entry that is no pair", '[["a"]]'), ("an entry of numbers", "[[1, 2]]"), ("a path that is no string", '[[null, "x"]]'), ("text that is not json", "{"), ("an empty record", ""), ("a record of no entry", "[]"), ("an entry of a kind unknown", '[["x", "/etc/hostname"]]'), ("a file entry without its mode", f'[["f", "{outer}/nm", "0"]]'), ("a mode that is no integer", f'[["f", "{outer}/nm", "0", "x"]]'), ("an absent entry of numbers", '[["a", 1]]'), ("a path with a NUL", '[["f", "/etc/\\u0000x", "0", 420]]'), ("a lookup that is no longer absent", f'[["a", "{outer}/nm"]]')):
+    for what, text in (("a record that is no list", '{"a": 1}'), ("an entry that is no pair", '[["a"]]'), ("an entry of numbers", "[[1, 2]]"), ("a path that is no string", '[[null, "x"]]'), ("text that is not json", "{"), ("an empty record", ""), ("a record of no entry", "[]"), ("an entry of a kind unknown", '[["x", "/etc/hostname"]]'), ("a file entry without its mode", f'[["f", "{outer}/nm", "0"]]'), ("a mode that is no integer", f'[["f", "{outer}/nm", "0", "x"]]'), ("an absent entry of numbers", '[["a", 1]]'), ("a path with a NUL", '[["f", "/etc/\\u0000x", "0", 420]]'), ("an absent path with a NUL", '[["a", "/nowhere/\\u0000x"]]'), ("a link with a NUL", '[["l", "/etc/x", "a\\u0000b"]]'), ("a link entry without its target", '[["l", "/etc/x"]]'), ("a lookup that is no longer absent", f'[["a", "{outer}/nm"]]')):
         (cache / "s" / "bad").write_text(text)
         try:
             holding = check.holds(cache / "s" / "bad", {})

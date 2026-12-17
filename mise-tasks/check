@@ -40,18 +40,19 @@ the tools and libraries a step runs (PATH, every LD_*, PYTHON* and PKG_CONFIG_* 
 a miss, not a wrong skip. The record of a pass names, with a content digest, every regular file outside the tree that the
 trace shows the step opening for reading or running (tools, shared libraries, modules, data, configuration), and a pass
 is reused only where every one still has its digest and permission bits. So is a file the step made and left (a binary it
-moved into place); left out are only what it made and removed again, what lies in a directory it made (its own output)
-and what is no file of the host's (/proc, /sys, /dev, a directory). Every failed lookup the trace shows outside the tree
-(a run, an open, a stat, an access or a readlink that found nothing: the earlier PATH directories a tool was not in, the
-loader's search paths, Python's import misses) is recorded as absent, and the pass is reused only where each is still
-absent, so a tool, a library or a module that now shadows the one used is a miss. A file that cannot be read when the
+moved into place, in a directory it made or not); left out are only what it made and removed again and what is no file of
+the host's (/proc, /sys, /dev, a directory). Each symbolic link on the way to one of them, as the step named it, is
+recorded with its target, so a link retargeted to another file is a miss. Every failed lookup the trace shows (a run, an
+open, a stat, an access or a readlink that found nothing: the earlier PATH directories a tool was not in, the loader's
+search paths, Python's import misses) is recorded as absent, in the tree too unless the inputs of the step cover the path
+(the key sees a file added there), and the pass is reused only where each is still absent, so a tool, a library, a
+module or an optional configuration file that now shadows what was used is a miss. A file that cannot be read when the
 pass is recorded means no record; so does a trace that saw nothing outside the tree, which no real step does. One that
 cannot be read when reuse is considered, or a record that is empty or malformed, means no reuse. Without a tracer
 nothing is reused. The mise configuration files the copy holds (see below) are inputs to every step.
 
 What the trace does not see, and so what a step may still read without naming: a file only looked at (stat) and found,
-and a directory only listed; anything outside the tree (the host's tools and configuration are the environment's part);
-a symbolic link that leads into the tree from outside it, which is a path the tree's name does not give; a process
+and a directory only listed; a symbolic link that leads into the tree from outside it, which is a path the tree's name does not give; a process
 that outlives the step; and a process that unshares its directory from the one it cloned with. The
 `.git` of the tree is the one directory a step may open unnamed: the hook's copy has none. So are the files mise
 loads as its own configuration at the top of the tree (`mise.toml`, `.mise.toml`, `mise.local.toml`,
@@ -83,7 +84,7 @@ from pathlib import Path
 TASKS = Path(__file__).resolve().parent
 ROOT = TASKS.parent
 BOX3D = "physics/box3d"
-# Records of passes kept per step; a record is an empty file, so this bounds the directory, not the disk.
+# Records of passes kept per step; a record is a file of a few thousand entries at most, so this bounds the directory.
 KEPT = 64
 # The variables that name where this host keeps things, which no step's result depends on.
 HOST_VARIABLES = {"DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "DARG_CHECK_SNAPSHOT", "DARG_BOX3D_GITLINK"}
@@ -282,33 +283,63 @@ def gone(path: str) -> bool:
         return False
 
 
-def outside(reads: set, made: set, fresh: set, absent: set, root: Path) -> list:
-    """What a step's pass rests on outside the tree, as ("f", path) for each file read or run, and ("a", path) for each
+def links_along(path: str, found: set, depth: int = 0):
+    """Adds to `found` the (link, target) of each symbolic link on the way to `path`, and on the way to where each leads:
+    the kernel's answer names only the file at the end, and a link retargeted to another file with the same name
+    elsewhere would be invisible to a digest of it."""
+    prefix = ""
+    for part in path.split("/")[1:]:
+        prefix += "/" + part
+        try:
+            if not os.path.islink(prefix):
+                continue
+            target = os.readlink(prefix)
+        except (OSError, ValueError):
+            continue
+        if (prefix, target) not in found and depth < 40:
+            found.add((prefix, target))
+            links_along(os.path.normpath(os.path.join(os.path.dirname(prefix), target)), found, depth + 1)
+
+
+def outside(reads: set, made: set, asked: set, absent: set, root: Path, declared=None) -> list:
+    """What a step's pass rests on outside the tree, as ("f", path) for each file read or run, ("l", link, target) for each
+    symbolic link on the way to one (`asked` holds the paths the step named, as it named them), and ("a", path) for each
     lookup that found nothing, which must still find nothing: the tools PATH and the dynamic linker picked, the modules
     and data it imported, the persistent files of the host's it used, and what an earlier PATH directory, a library
-    search path or `sys.path` did not have. Left out are the tree's own (the key holds those), what is no file (a
-    directory, a device, /proc, /sys, /dev), what lies in a directory the step made (`fresh`: its own output, which
-    holds only what it made), and what the step made (`made`) and removed again. What the step made elsewhere and left
-    is keyed like any file: a binary it moved into place can be replaced. Any other file that is gone is kept, so that
-    it cannot be digested and nothing is recorded."""
-    def own(place: Path) -> bool:
-        return any(str(each) in fresh for each in (place, *place.parents))
+    search path or `sys.path` did not have. Left out are what is no file (a directory, a device, /proc, /sys, /dev) and
+    what the step made (`made`, or lies in what it made) and removed again; what it made and left is keyed like any file,
+    in a directory it made too: a binary it moved into place can be replaced. A lookup the step itself answered by making
+    the path is not one (`opened` leaves it out of `absent`, and so is one found there at the end in what the step made,
+    for it can make a file by a call the trace does not show). Any other file that is gone is kept, so that it cannot be
+    digested and nothing is recorded. The tree's own files are left to the key of the tree, and a lookup in the tree that
+    found nothing too where `declared(path)` says the key covers it; otherwise it is recorded as absent."""
+    def skipped(place: Path) -> bool:
+        return any(place.is_relative_to(directory) for directory in PSEUDO)
+
+    def made_here(place: Path) -> bool:
+        return any(str(each) in made for each in (place, *place.parents))
 
     used = []
     for path in sorted(reads):
         place = Path(path)
-        if place.is_relative_to(root) or any(place.is_relative_to(directory) for directory in PSEUDO) or own(place):
+        if place.is_relative_to(root) or skipped(place):
             continue
-        if gone(path) and any(str(each) in made for each in (place, *place.parents)):
+        if gone(path) and made_here(place):
             continue
         if place.is_file() or gone(path):
             used.append(("f", path))
+    links = set()
+    for path in sorted(asked | reads):
+        if not Path(path).is_relative_to(root) and not skipped(Path(path)):
+            links_along(path, links)
+    used.extend(("l", link, target) for link, target in sorted(links) if not Path(link).is_relative_to(root))
     for path in sorted(absent - reads):
         place = Path(path)
-        if place.is_relative_to(root) or any(place.is_relative_to(directory) for directory in PSEUDO) or own(place):
+        if skipped(place) or (made_here(place) and not gone(path)):
+            continue  # the step looked, then made it in what it made, by a call the trace does not show (git's `link`)
+        if place.is_relative_to(root) and declared is not None and declared(str(place.relative_to(root))):
             continue
-        if not any(str(each) in made for each in (place, *place.parents)):
-            used.append(("a", path))
+        used.append(("a", path))
     return used
 
 
@@ -326,8 +357,16 @@ def holds(record: Path, memo: dict) -> bool:
     for entry in used:
         if not (isinstance(entry, list) and entry and isinstance(entry[0], str)):
             return False
+        if any(isinstance(part, str) and "\0" in part for part in entry):
+            return False
         if entry[0] == "a" and len(entry) == 2 and isinstance(entry[1], str):
             if not gone(entry[1]):
+                return False
+        elif entry[0] == "l" and len(entry) == 3 and isinstance(entry[1], str) and isinstance(entry[2], str):
+            try:
+                if os.readlink(entry[1]) != entry[2]:
+                    return False
+            except OSError:
                 return False
         elif entry[0] == "f" and len(entry) == 4 and isinstance(entry[1], str) and isinstance(entry[2], str) and type(entry[3]) is int:
             if digest_of(entry[1], memo) != (entry[2], entry[3]):
@@ -342,9 +381,13 @@ def record(cache: Path, step: dict, wanted: str, used=(), memo=None) -> bool:
     it is; False, and no record, where nothing was seen outside the tree or a file cannot be read."""
     memo = {} if memo is None else memo
     entries = []
-    for kind, path in used:
+    for kind, path, *rest in used:
+        if any("\0" in part for part in (path, *rest)):
+            return False  # no such path exists, and a record of it could not be checked
         if kind == "a":
             entries.append(["a", path])
+        elif kind == "l":
+            entries.append(["l", path, *rest])
         elif digest_of(path, memo) is None:
             return False
         else:
@@ -377,14 +420,15 @@ def unescape(text: str) -> str:
     return os.fsdecode(ESCAPE.sub(one, os.fsencode(text)))
 
 
-def opened(log: str, start: Path, reads=None, made=None, absent=None, fresh=None) -> set:
+def opened(log: str, start: Path, reads=None, made=None, absent=None, asked=None) -> set:
     """The files that strace's log (made with -f and TRACED_CALLS) shows opened or run, as paths: absolute, or relative
     to the directory the process was in: `chdir` and `fchdir` say it, and a child has its parent's, shared where it was
     cloned with CLONE_FS. A directory, a failed call and a path relative to a descriptor that names no path are left
     out of the result. A call another process's line split is taken once it is whole. Into `reads` go the ones run or
     opened with read access (a run that failed for want of permission too: the file is there and what decides is its
     mode), and into `made` what the step made, a file whose first open truncated it or created it (O_TRUNC, or O_CREAT
-    with O_EXCL), a directory made by mkdir, a name given by rename; of these `fresh` holds the directories mkdir made.
+    with O_EXCL), a directory made by mkdir, a name given by rename. Into `asked` go the paths the successful opens and runs named, as the step named them (a link
+    on the way shows only there: `reads` holds what the kernel resolved them to).
     Into `absent` go the paths a failed lookup (an open, a run, a stat, an access, a readlink) found nothing at (ENOENT,
     ENOTDIR), unless the step opened or made the path afterwards."""
     here = {}  # pid to its directory, in a one-item list that processes sharing a directory share
@@ -453,10 +497,12 @@ def opened(log: str, start: Path, reads=None, made=None, absent=None, fresh=None
             # call's two halves cannot change; then the directory the call named, as strace read it; the tracked one last.
             # A link is not followed here: a tree that holds one has no key (see `key`).
             returned = RETURNED.search(rest)
+            full = resolve(pid, descriptor, base, path)
+            if full is not None and asked is not None and name != "chdir":
+                asked.add(full)
             if returned and returned[1].startswith("/"):
                 note(os.path.normpath(unescape(returned[1].removesuffix(" (deleted)"))), argument[4], name in EXECUTING)
                 return
-            full = resolve(pid, descriptor, base, path)
             if full is None:
                 return
             if name == "chdir":
@@ -464,8 +510,8 @@ def opened(log: str, start: Path, reads=None, made=None, absent=None, fresh=None
             else:
                 note(full, argument[4], name in EXECUTING)
         elif name in CREATING and made is not None:
-            # What the call makes is the last path it names (mkdir's, rename's new name). A directory mkdir made holds
-            # only what the step made; a name rename gave is not fresh, whatever it was moved from.
+            # What the call makes is the last path it names (mkdir's, rename's new name). It is exempt only if the step
+            # removes it again: what is there at the end is keyed (see `outside`), a published binary included.
             named = NAMED.findall(rest)
             if named:
                 full = resolve(pid, *named[-1])
@@ -473,8 +519,6 @@ def opened(log: str, start: Path, reads=None, made=None, absent=None, fresh=None
                     made.add(full)
                     if absent is not None:
                         absent.discard(full)
-                    if fresh is not None and name.startswith("mkdir"):
-                        fresh.add(full)
 
     for line in log.splitlines():
         resumed = RESUMED.match(line)
@@ -543,14 +587,20 @@ def run(step: dict, config: dict, root: Path, tasks: Path, strace=None, used=Non
         returncode = subprocess.run(traced, cwd=root, env=env).returncode
         if returncode != 0:
             return returncode
-        reads, made, fresh, absent = set(), set(), set(), set()
-        found = opened(log.read_text(errors="replace"), root, reads, made, absent, fresh)
+        reads, made, absent, asked = set(), set(), set(), set()
+        found = opened(log.read_text(errors="replace"), root, reads, made, absent, asked)
         unnamed = undeclared(found, root, step, config)
     if unnamed:
         print(f"check: {step['name']} opens what its inputs in toolchain/checks.json do not name: {', '.join(unnamed)}", file=sys.stderr)
         return 1
     if used is not None:
-        used.extend(outside(reads, made, fresh, absent, root))
+        named = list(step["inputs"]) + config["global"]
+
+        def declared(relative: str) -> bool:
+            """Whether the key of the tree sees a file of this name: it is hashed if there, so one added changes the key."""
+            return not any(covers(prefix, relative) for prefix in config["excluded"]) and any(covers(prefix, relative) for prefix in named)
+
+        used.extend(outside(reads, made, asked, absent, root, declared))
     return 0
 
 
@@ -597,7 +647,7 @@ def main() -> int:
             print(f"check: {step['name']} failed", file=sys.stderr)
             return 1
         if wanted and traced and not record(cache, step, wanted, used, memo):
-            unread = [path for kind, path in used if kind == "f" and digest_of(path, memo) is None]
+            unread = [path for kind, path, *_ in used if kind == "f" and digest_of(path, memo) is None]
             why = f"read what cannot be read now: {', '.join(unread)}" if unread else "saw nothing outside the tree"
             print(f"check: {step['name']} {why}, so no pass is recorded")
     return 0
