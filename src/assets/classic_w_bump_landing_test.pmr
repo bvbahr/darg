@@ -1,0 +1,140 @@
+import "sim/bump_fixture"
+import "sim/car"
+import "sim/landing_fixture"
+import "sim/scenario_fixture"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
+import "sim/suspension"
+import "assets/classic_fixture"
+
+// W6 and W8 on the 4x4 (DESIGN section 4): the bump and landing fixtures of W, run on W's variant of the rig's 4x4
+// (classic_fixture::w_4x4, rolling resistance 0) at the rates the rows name, 60/4 (W's) and, where the row says so, the shipped
+// one. Where nothing was fetched the tests say so and pass (assets/classic_fixture). W6 run 2 is not run here: it already runs, in
+// step_rate_test, and T3 owns only its comparison.
+
+// The arena a test loads the 4x4 in, which holds what loading the pack takes: before any fixture call it peaked at 107,428,784
+// bytes in the nine tests that load the rig, and at 107,439,280 bytes (102.46 MiB) in the static-load test, which also reads the
+// golden, the same in `mise run test` and in `mise run test -- --release`. 128 MiB (134,217,728 bytes) leaves 26,778,448 bytes,
+// 24.9 % of the largest peak, for the pack growing a little. The fixtures' own arenas (16 to 64 MiB) peaked at under 3.3 MB and are left as they are.
+let LOADING_ARENA = 128 * mem::MB
+
+fn shipped() -> scenario_fixture::Config {
+    return step_rate_fixture::config_at(step_rate::CHOSEN)
+}
+
+// ---- before any physics ------------------------------------------------------------------------------------------------------
+
+// How far the tub's underside stands above the ground at rest: the placement offset and the lowest corner of the chassis' boxes
+// in the chassis' frame. Recorded: W6.1's 0.10 m clearance over the 0.10 m ridge is judged by the run, which reads the tub where
+// it is over the ridge, and a rest clearance under 0.20 m only says that the margin is thin, since the chassis rises as the
+// wheels climb.
+#alloc fn test_the_4x4_s_rest_clearance_under_its_tub_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    let mut lowest: f32 = 1.0e9
+    for box in vehicle.chassis.boxes {
+        set lowest = min(lowest, min(box.min.y, box.max.y))
+    }
+    let clearance = car::placement_offset(&vehicle) + lowest
+    scenario_fixture::record("W6.1 the tub's rest clearance, the placement offset and the lowest chassis box corner, in metres", clearance)
+    scenario_fixture::record("W6.1 that clearance is under the ridge's 0.20 m (1 if so)", if clearance < 0.20 {
+        1.0
+    } else {
+        0.0
+    })
+}
+
+// A wheel's static load is its corner's sprung mass and the tyre's weight, the corner's own share of the chassis': skelly's
+// chassisLoadShare of that wheel, matched to the rig's corners by fitting id (the golden file lists -x first, as classic_rig_test
+// does), times the chassis' mass, and the tyre's mass, which the oracle shares with the rig (the pack allows it 0.1 kg per wheel
+// from golden's). A share is within 1e-5 of golden's (classic_rig_test), over a corner's share near 0.25 that is 4e-5 relative,
+// and the chassis' 0.1 kg over 1580.6 kg is 6.3e-5: 1.1e-4 relative. The centred shares, half of an axle's each, are 3.3 % off.
+let STATIC_LOAD_TOLERANCE: f32 = 1.1e-4
+
+fn golden_share(golden: *classic_fixture::Golden, fitting: Str) -> f32 {
+    let at = golden.wheels.index_of_where({ wheel => wheel.id == fitting }) orelse panic("the golden has no such wheel")
+    return f32(golden.wheels[at].chassisLoadShare)
+}
+
+#alloc fn test_the_4x4_s_static_load_is_the_goldens_share_of_the_chassis_and_the_tyre() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let golden  = classic_fixture::Golden.read(&mut allocator)
+    let made    = classic_fixture::derive(&inputs, &mut allocator) orelse err { panic("${err}") }
+    let vehicle = step_rate_fixture::without_rolling_resistance(made.vehicle)
+    let gravity = -scenario_fixture::settings_of(&mut allocator, scenario_fixture::Config.standard()).gravity.y
+    let mut report = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    for place in suspension::PLACES {
+        let oracle = ((golden_share(&golden, made.fittings[int(place)]) * f32(golden.chassis.massKg)) + vehicle.spec.tyre.mass_kg) * gravity
+        scenario_fixture::near(&mut report, "W6.3 a wheel's static load in newtons, by place", bump_fixture::static_load(&vehicle, place, gravity), oracle, STATIC_LOAD_TOLERANCE)
+    }
+    scenario_fixture::finish(&report)
+}
+
+// ---- W6 -----------------------------------------------------------------------------------------------------------------------
+
+// Run 1 at W's step: W's bounds, and the added ones, the chassis' lean and the share of the matched flat coast.
+#alloc fn test_the_4x4_takes_a_ridge_at_a_walk_within_w_s_bounds_and_the_added_ones_at_60_4() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc bump_fixture::takes_a_ridge_at_a_walk(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard(), bump_fixture::Judged.WsAndAdded)
+}
+
+// Run 1 at the shipped rate: the structure is judged and the rest recorded.
+#alloc fn test_the_4x4_takes_a_ridge_at_a_walk_at_the_shipped_rate_by_its_structure() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc bump_fixture::takes_a_ridge_at_a_walk(vehicle, scenario_fixture::Mode.Judge, shipped(), bump_fixture::Judged.Structure)
+}
+
+// The 0.20 m ridge at 6 m/s at W's step: the structure and the lean, the stop's attainment recorded.
+#alloc fn test_the_4x4_takes_the_ridge_at_6_m_s_within_its_lean_at_60_4() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc bump_fixture::takes_a_ridge_at_a_run(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
+}
+
+// Run 3 at W's step: the other wheels keep a tenth of their load and the chassis tilts under 6 degrees; the 0.15 m step is
+// recorded.
+#alloc fn test_the_4x4_crosses_two_diagonal_steps_keeping_a_share_of_every_wheel_s_load_at_60_4() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc bump_fixture::crosses_two_diagonal_steps(vehicle, scenario_fixture::Mode.Judge)
+}
+
+// ---- W8 -----------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_the_4x4_landing_from_a_tenth_of_a_metre_adds_no_energy_and_rests_on_its_springs() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc landing_fixture::lands_from(vehicle, scenario_fixture::Mode.Judge, landing_fixture::HEIGHTS[0])
+}
+
+#alloc fn test_the_4x4_landing_from_half_a_metre_adds_no_energy_and_rests_on_its_springs() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc landing_fixture::lands_from(vehicle, scenario_fixture::Mode.Judge, landing_fixture::HEIGHTS[1])
+}
+
+#alloc fn test_the_4x4_landing_from_two_metres_adds_no_energy_and_rests_on_its_springs() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc landing_fixture::lands_from(vehicle, scenario_fixture::Mode.Judge, landing_fixture::HEIGHTS[2])
+}
+
+#alloc fn test_the_4x4_s_constraint_hertz_on_a_two_metre_landing_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(LOADING_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc landing_fixture::constraint_hertz_is_recorded(vehicle)
+}

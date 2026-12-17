@@ -7,6 +7,7 @@
 import "std/vecmath"
 import "../../physics/box3d"
 import "content/car_spec"
+import "content/sidecar"
 import "sim/car"
 import "sim/command"
 import "sim/lateral_fixture"
@@ -105,39 +106,43 @@ fn least_rise(trace: Array[scenario_fixture::Sample], reading: Reading, referenc
 
 // ---- what the tub did --------------------------------------------------------------------------------------------------------
 
-// The lowest of a chassis' boxes' corners, in the world, and the z-range they span.
+// The lowest of one chassis box's corners, in the world, and the z-range they span.
 struct Underside {
     lowest: f32,
     from_z: f32,
     to_z:   f32,
 }
 
-fn Underside.of(vehicle: car::Vehicle, sample: scenario_fixture::Sample) -> Underside {
+fn Underside.of(box: sidecar::Box, sample: scenario_fixture::Sample) -> Underside {
     let mut under = Underside(lowest = 1.0e9, from_z = 1.0e9, to_z = -1.0e9)
-    for box in vehicle.chassis.boxes {
-        for corner in 0..8 {
-            let local = vecmath::Vec3(
-                if (corner % 2) == 0 then box.min.x else box.max.x,
-                if ((corner / 2) % 2) == 0 then box.min.y else box.max.y,
-                if (corner / 4) == 0 then box.min.z else box.max.z,
-            )
-            let world        = sample.at + vecmath::rotate(sample.turn, local)
-            set under.lowest = min(under.lowest, world.y)
-            set under.from_z = min(under.from_z, world.z)
-            set under.to_z   = max(under.to_z, world.z)
-        }
+    for corner in 0..8 {
+        let local = vecmath::Vec3(
+            if (corner % 2) == 0 then box.min.x else box.max.x,
+            if ((corner / 2) % 2) == 0 then box.min.y else box.max.y,
+            if (corner / 4) == 0 then box.min.z else box.max.z,
+        )
+        let world        = sample.at + vecmath::rotate(sample.turn, local)
+        set under.lowest = min(under.lowest, world.y)
+        set under.from_z = min(under.from_z, world.z)
+        set under.to_z   = max(under.to_z, world.z)
     }
     return under
 }
 
-// How far the tub's underside is over a ridge of `height` at `near`, the least of the run, taken at the tub's lowest corner
-// whenever the tub's length is over the ridge's: the corner may not be the one that is, so this is under what the tub has.
+// How far the tub's underside is over a ridge of `height` at `near`, the least of the run. A point of the tub is over the ridge
+// when its z is in the ridge's span, so each box of the chassis whose z-range meets the span counts, at its own lowest corner,
+// which is under what that box has over the ridge when the corner lies outside the span or the car is pitched: the reading is as
+// fine as the boxes are. (The tub as one unit read its lowest corner anywhere whenever any of it was over the ridge, which for a
+// tub whose lowest box is not the one over the ridge, as the 4x4's front axle box is not when its rear is, reads under what the
+// tub has by the depth between them.)
 fn least_clearance(vehicle: car::Vehicle, trace: Array[scenario_fixture::Sample], near: f32, height: f32) -> f32 {
     let mut least: f32 = 1.0e9
     for sample in trace {
-        let under = Underside.of(vehicle, sample)
-        if (under.to_z >= near) and (under.from_z <= (near + RIDGE_LENGTH)) {
-            set least = min(least, under.lowest - height)
+        for box in vehicle.chassis.boxes {
+            let under = Underside.of(box, sample)
+            if (under.to_z >= near) and (under.from_z <= (near + RIDGE_LENGTH)) {
+                set least = min(least, under.lowest - height)
+            }
         }
     }
     return least
@@ -203,49 +208,134 @@ let SETTLE_SECONDS: f32  = 2.0
 let SETTLED_HEIGHT: f32  = 0.01
 let SETTLED_RATE: f32    = 0.02
 let SETTLED_CROSSINGS    = 3
+// DESIGN section 4's added gates of the small ridge: the chassis leans from level by at most 30 degrees, and the car's speed
+// when both rear tyres have cleared the ridge is from 0.6 to 1.0 of the speed of the same car coasting as far on flat ground (the bounds are DESIGN's).
+pub let LEAN_MOST: f32 = 30.0
+let COAST_LEAST: f32   = 0.6
+let COAST_MOST: f32    = 1.0
 
-pub #alloc fn takes_a_ridge_at_a_walk(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+// What a caller asks of the small ridge.
+pub enum Judged {
+    WsBounds,     // W's own bounds alone: the box car's
+    WsAndAdded,   // W's and DESIGN section 4's added ones: the lean and the share of the matched flat coast
+    Structure,    // only what holds at any step: the wheels meet the ridge, every state is finite, the chassis touches no wheel, the
+    // hubs are back on their lines, and the ridge run clears and the flat coast matches it; the rest is recorded
+}
+
+// A bound where `judged` asks for it, its figure alone where not.
+fn bounded(report: *mut scenario_fixture::Report, judged: bool, label: Str, value: f32, low: f32, high: f32) {
+    if judged {
+        scenario_fixture::within(mut report, label, value, low, high)
+    } else {
+        scenario_fixture::record(label, value)
+    }
+}
+
+// The first sample at which both rear tyres are past the ridge's far edge: the tyre's rearmost point, its hub's z less the
+// radius, beyond it. None if the car never gets so far.
+fn first_clear_of(trace: Array[scenario_fixture::Sample], radius: f32, far_edge: f32) -> ?int {
+    for index in 0..trace.len() {
+        let left  = trace[index].wheels[int(suspension::Place.RearLeft)].hub.z - radius
+        let right = trace[index].wheels[int(suspension::Place.RearRight)].hub.z - radius
+        if left > far_edge and right > far_edge {
+            return some(index)
+        }
+    }
+    return none
+}
+
+// The first sample of a run whose chassis has gone `distance` along the road from the run's own start. None if it never does.
+fn first_covering(trace: Array[scenario_fixture::Sample], distance: f32) -> ?int {
+    for index in 0..trace.len() {
+        if trace[index].at.z - trace[0].at.z >= distance {
+            return some(index)
+        }
+    }
+    return none
+}
+
+// The small ridge's speed share, against the matched flat coast: the same car, config and start speed on flat ground, run as long as
+// the ridge run (LOW_RUN at LOW_SPEED covers 39 m, the ridge run's chassis about 22 m by the time its rear tyres clear the ridge).
+struct Coast {
+    cleared: bool,   // both rear tyres got past the ridge's far edge in the ridge run
+    matched: bool,   // the flat coast went as far as the ridge run had by then
+    share:   f32,    // the ridge run's speed at the clearing sample over the flat coast's at the sample that matches its distance
+}
+
+#alloc fn Coast.of(allocator: *mut mem::Allocator, vehicle: car::Vehicle, config: scenario_fixture::Config, ridge_trace: Array[scenario_fixture::Sample]) -> Coast {
+    let world = #alloc scenario_fixture::create_world(mut allocator, config)
+    let flat  = #alloc ride(mut allocator, vehicle, world, config, LOW_SPEED, LOW_RUN)
+    let mut coast = Coast(cleared = false, matched = false, share = 0.0)
+    if let cleared = first_clear_of(ridge_trace, vehicle.spec.tyre.radius, LOW_NEAR + RIDGE_LENGTH) {
+        set coast.cleared = true
+        let distance      = ridge_trace[cleared].at.z - ridge_trace[0].at.z
+        if let same = first_covering(flat.trace, distance) {
+            set coast.matched = true
+            set coast.share = scenario_fixture::speed(ridge_trace[cleared]) / scenario_fixture::speed(flat.trace[same])
+        }
+    }
+    scenario_fixture::destroy(&flat.scenario)
+    return coast
+}
+
+// W6 run 1 under `config`, judged as `judged` says.
+pub #alloc fn takes_a_ridge_at_a_walk(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, judged: Judged) {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let config = scenario_fixture::Config.standard()
-    let world  = #alloc scenario_fixture::create_world(&mut allocator, config)
-    let ridge  = #alloc scenario_fixture::add_ridge(&world, LOW_NEAR, RIDGE_LENGTH, LOW_RIDGE, config.ground_friction)
-    let run    = #alloc ride(&mut allocator, vehicle, world, config, LOW_SPEED, LOW_RUN)
-    let trace  = run.trace
+    let world = #alloc scenario_fixture::create_world(&mut allocator, config)
+    let ridge = #alloc scenario_fixture::add_ridge(&world, LOW_NEAR, RIDGE_LENGTH, LOW_RIDGE, config.ground_friction)
+    let run   = #alloc ride(&mut allocator, vehicle, world, config, LOW_SPEED, LOW_RUN)
+    let trace = run.trace
     let mut report = scenario_fixture::Report.begin(mode)
+    let ws_bounds = judged != Judged.Structure
+    let added     = judged == Judged.WsAndAdded
     let reference = scenario_fixture::at_time(trace, SETTLED_BY)
     let crossing  = Crossing.of(trace, ridge)
     scenario_fixture::check(&mut report, "W6.1 the wheels meet the ridge", crossing.found)
 
     let rise_most  = most_rise(trace, Reading.HubHeight, reference)
     let rise_least = least_rise(trace, Reading.HubHeight, reference)
-    scenario_fixture::within(&mut report, "W6.1 the most any hub rose, in metres", rise_most, HUB_RISE_LOW, HUB_RISE_HIGH)
-    scenario_fixture::within(&mut report, "W6.1 the least any hub's peak rise was, in metres", rise_least, HUB_RISE_LOW, HUB_RISE_HIGH)
-    scenario_fixture::within(&mut report, "W6.1 the most any wheel's travel went past its static travel, in metres", most_rise(trace, Reading.Travel, reference), -1.0, HUB_RISE_HIGH)
+    bounded(&mut report, ws_bounds, "W6.1 the most any hub rose, in metres", rise_most, HUB_RISE_LOW, HUB_RISE_HIGH)
+    bounded(&mut report, ws_bounds, "W6.1 the least any hub's peak rise was, in metres", rise_least, HUB_RISE_LOW, HUB_RISE_HIGH)
+    bounded(&mut report, ws_bounds, "W6.1 the most any wheel's travel went past its static travel, in metres", most_rise(trace, Reading.Travel, reference), -1.0, HUB_RISE_HIGH)
     scenario_fixture::record("W6.1 the least any wheel's travel went past its static travel, in metres", least_rise(trace, Reading.Travel, reference))
 
     let left_front  = peak(trace, Reading.Travel, suspension::Place.FrontLeft, 0, trace.len() - 1)
     let right_front = peak(trace, Reading.Travel, suspension::Place.FrontRight, 0, trace.len() - 1)
     let left_rear   = peak(trace, Reading.Travel, suspension::Place.RearLeft, 0, trace.len() - 1)
     let right_rear  = peak(trace, Reading.Travel, suspension::Place.RearRight, 0, trace.len() - 1)
-    scenario_fixture::within(&mut report, "W6.1 the front wheels' peak travels differ by, in metres", abs(left_front - right_front), 0.0, TRAVEL_SIDES)
-    scenario_fixture::within(&mut report, "W6.1 the rear wheels' peak travels differ by, in metres", abs(left_rear - right_rear), 0.0, TRAVEL_SIDES)
-    scenario_fixture::within(&mut report, "W6.1 the rear axle's peak travel differs from the front's by, in metres", abs((0.5 * (left_rear + right_rear)) - (0.5 * (left_front + right_front))), 0.0, TRAVEL_AXLES)
+    bounded(&mut report, ws_bounds, "W6.1 the front wheels' peak travels differ by, in metres", abs(left_front - right_front), 0.0, TRAVEL_SIDES)
+    bounded(&mut report, ws_bounds, "W6.1 the rear wheels' peak travels differ by, in metres", abs(left_rear - right_rear), 0.0, TRAVEL_SIDES)
+    bounded(&mut report, ws_bounds, "W6.1 the rear axle's peak travel differs from the front's by, in metres", abs((0.5 * (left_rear + right_rear)) - (0.5 * (left_front + right_front))), 0.0, TRAVEL_AXLES)
 
     scenario_fixture::check(&mut report, "W6.1 the chassis touches no wheel", not any_chassis_on_a_wheel(trace))
-    scenario_fixture::within(&mut report, "W6.1 the tub's least clearance over the ridge, in metres", least_clearance(vehicle, trace, LOW_NEAR, LOW_RIDGE), CLEARANCE_LEAST, 1.0e9)
-    scenario_fixture::within(&mut report, "W6.1 the chassis' greatest pitch in degrees", scenario_fixture::degrees(worst_pitch(trace, 0, trace.len() - 1)), 0.0, PITCH_MOST)
+    bounded(&mut report, ws_bounds, "W6.1 the tub's least clearance over the ridge, in metres", least_clearance(vehicle, trace, LOW_NEAR, LOW_RIDGE), CLEARANCE_LEAST, 1.0e9)
+    bounded(&mut report, ws_bounds, "W6.1 the chassis' greatest pitch in degrees", scenario_fixture::degrees(worst_pitch(trace, 0, trace.len() - 1)), 0.0, PITCH_MOST)
     let before = scenario_fixture::speed(reference)
     let after  = scenario_fixture::speed(scenario_fixture::last(trace))
     scenario_fixture::record("W6.1 speed lost over the run, in m/s", before - after)
-    scenario_fixture::within(&mut report, "W6.1 the speed at the end over the speed before", after / before, 0.0, SPEED_KEPT)
+    bounded(&mut report, ws_bounds, "W6.1 the speed at the end over the speed before", after / before, 0.0, SPEED_KEPT)
 
     // Recovery: two seconds after the last wheel leaves the ridge the car is at its static height, still, and has not rung.
     let settled = lateral_fixture::index_at(trace, trace[crossing.last].time + SETTLE_SECONDS)
-    scenario_fixture::within(&mut report, "W6.1 the chassis' height off its static, 2 s after the last wheel left, in metres", abs(trace[settled].at.y - reference.at.y), 0.0, SETTLED_HEIGHT)
-    scenario_fixture::within(&mut report, "W6.1 the fastest any wheel's travel moved then, in m/s", travel_rate(trace, settled), 0.0, SETTLED_RATE)
-    scenario_fixture::within(&mut report, "W6.1 the crossings of the static height since the last wheel left", f32(crossings_of(trace, reference.at.y, crossing.last, settled)), 0.0, f32(SETTLED_CROSSINGS))
+    bounded(&mut report, ws_bounds, "W6.1 the chassis' height off its static, 2 s after the last wheel left, in metres", abs(trace[settled].at.y - reference.at.y), 0.0, SETTLED_HEIGHT)
+    bounded(&mut report, ws_bounds, "W6.1 the fastest any wheel's travel moved then, in m/s", travel_rate(trace, settled), 0.0, SETTLED_RATE)
+    bounded(&mut report, ws_bounds, "W6.1 the crossings of the static height since the last wheel left", f32(crossings_of(trace, reference.at.y, crossing.last, settled)), 0.0, f32(SETTLED_CROSSINGS))
     scenario_fixture::record("W6.1 seconds the ridge was under a wheel", trace[crossing.last].time - trace[crossing.first].time)
+
+    if judged != Judged.WsBounds {
+        scenario_fixture::check(&mut report, "W6.1 every dynamic state of every sample is finite", scenario_fixture::all_finite(trace))
+        let mut off_line: f32 = 0.0
+        for place in suspension::PLACES {
+            set off_line = max(off_line, peak(trace, Reading.OffLine, place, settled, trace.len() - 1))
+        }
+        scenario_fixture::within(&mut report, "W6.1 the most any hub was off its line 2 s after the last wheel left, in metres", off_line, 0.0, LINE_HELD)
+        bounded(&mut report, added, "W6.1 the chassis' greatest lean from level, in degrees", greatest_tilt(trace), 0.0, LEAN_MOST)
+        let coast = #alloc Coast.of(&mut allocator, vehicle, config, trace)
+        scenario_fixture::check(&mut report, "W6.1 both rear tyres clear the ridge", coast.cleared)
+        scenario_fixture::check(&mut report, "W6.1 the flat coast goes as far as the ridge run had when they did", coast.matched)
+        bounded(&mut report, added, "W6.1 the speed when both rear tyres clear the ridge over the speed coasting as far on flat ground", coast.share, COAST_LEAST, COAST_MOST)
+    }
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&run.scenario)
 }
@@ -261,28 +351,43 @@ fn any_chassis_on_a_wheel(trace: Array[scenario_fixture::Sample]) -> bool {
 
 // ---- W6 run 2, a ridge at speed ----------------------------------------------------------------------------------------------
 
-let HIGH_RIDGE: f32      = 0.20
-let HIGH_SPEED: f32      = 15.0
-let HIGH_NEAR: f32       = 45.0
-let HIGH_RUN: f32        = 8.0
 let SETTLED_BY_HIGH: f32 = 1.0
 // The stroke's end is reached within 5 mm, and overshot by no more than 3 cm, the stop's give.
 let STOP_REACHED: f32   = 0.005
 let STOP_OVERSHOOT: f32 = 0.03
 let LINE_HELD: f32      = 0.005
 
-// A car over the high ridge at speed, and how far past its stroke's end its wheels' travel went at the most (negative: short
-// of it).
-struct HighRide {
+// A ridge of `height` whose near face is `near` ahead of the car's start, taken at `speed` for `seconds` of running.
+struct Ridge {
+    height:  f32,
+    speed:   f32,
+    near:    f32,
+    seconds: f32,
+}
+
+let HIGH = Ridge(height = 0.20, speed = 15.0, near = 45.0, seconds = 8.0)
+
+// The 0.20 m ridge at 6 m/s (DESIGN section 4's added row). The reference sample is taken at SETTLED_BY_HIGH (1 s), so the
+// front tyre, whose nearest point is the front hub's 1.34 m and the tyre's 0.375 m ahead of the chassis' origin, must reach the
+// ridge later than that: 12 m is 6 m/s for 2.0 s, a first contact at (12 - 1.715) / 6 = 1.71 s, 0.71 s after the reference
+// (one and a half periods of the 2 Hz body mode); a run asserts it. The run lasts the approach, 12 / 6 = 2.0 s, the crossing
+// at the nominal speed, (wheelbase 2.54 + RIDGE_LENGTH 0.8 + two radii 0.75) / 6 = 0.68 s, SETTLE_SECONDS, 2.0 s, and a margin
+// of 1.0 s that covers a ridge that slows the car to half of its speed across the crossing (0.68 s more): 5.68 s, 5.7 s. That
+// the trace reaches SETTLE_SECONDS past the crossing is asserted too: a car slower than that is a harness defect, lengthened
+// only by a new derivation.
+let MID = Ridge(height = 0.20, speed = 6.0, near = 12.0, seconds = 5.7)
+
+// A car over a ridge at speed, and how far past its stroke's end its wheels' travel went at the most (negative: short of it).
+struct RidgeRide {
     run:           scenario_fixture::Run,
     crossing:      Crossing,
     past_the_stop: f32,
 }
 
-#alloc fn ride_the_high_ridge(vehicle: car::Vehicle, config: scenario_fixture::Config, allocator: *mut mem::Allocator) -> HighRide {
+#alloc fn ride_a_ridge(vehicle: car::Vehicle, config: scenario_fixture::Config, scene: Ridge, allocator: *mut mem::Allocator) -> RidgeRide {
     let world = #alloc scenario_fixture::create_world(mut allocator, config)
-    let ridge = #alloc scenario_fixture::add_ridge(&world, HIGH_NEAR, RIDGE_LENGTH, HIGH_RIDGE, config.ground_friction)
-    let run   = #alloc ride(mut allocator, vehicle, world, config, HIGH_SPEED, HIGH_RUN)
+    let ridge = #alloc scenario_fixture::add_ridge(&world, scene.near, RIDGE_LENGTH, scene.height, config.ground_friction)
+    let run   = #alloc ride(mut allocator, vehicle, world, config, scene.speed, scene.seconds)
     let mut upper: f32 = 1.0e9
     let mut most: f32  = -1.0e9
     for place in suspension::PLACES {
@@ -292,13 +397,13 @@ struct HighRide {
     }
     scenario_fixture::record("W6.2 the stroke's end along the suspension, in metres", upper)
     scenario_fixture::record("W6.2 the most any wheel's travel went past the stroke's end, in metres", most)
-    return HighRide(run = run, crossing = Crossing.of(run.trace, ridge), past_the_stop = most)
+    return RidgeRide(run = run, crossing = Crossing.of(run.trace, ridge), past_the_stop = most)
 }
 
 // W6's structure at any rate: the wheels meet the ridge, every state is finite, the hubs are back on their lines, and the
 // chassis' up leans from the world's by at most `lean_most` degrees where one is given (it is recorded where not). How far a
 // stop may be passed is the caller's: W's give (judge_the_give) or a pin's.
-fn judge_the_structure(report: *mut scenario_fixture::Report, ride: HighRide, lean_most: ?f32) {
+fn judge_the_structure(report: *mut scenario_fixture::Report, ride: RidgeRide, lean_most: ?f32) {
     let trace = ride.run.trace
     scenario_fixture::check(mut report, "W6.2 the wheels meet the ridge", ride.crossing.found)
     scenario_fixture::check(mut report, "W6.2 every dynamic state of every sample is finite", scenario_fixture::all_finite(trace))
@@ -356,7 +461,7 @@ pub fn report_of_a_pinned_miss(past_the_stop: f32, miss_most: f32) -> scenario_f
 }
 
 // W6's attainment: the stroke's end is reached within 5 mm, which W holds its own car to at W's step.
-fn judge_the_stop_reached(report: *mut scenario_fixture::Report, ride: HighRide) {
+fn judge_the_stop_reached(report: *mut scenario_fixture::Report, ride: RidgeRide) {
     scenario_fixture::within(mut report, "W6.2 the stroke's end is reached within 5 mm, the most any wheel's travel went past it, in metres", ride.past_the_stop, -STOP_REACHED, 1.0e9)
 }
 
@@ -365,7 +470,7 @@ fn judge_the_stop_reached(report: *mut scenario_fixture::Report, ride: HighRide)
 pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
+    let ride = #alloc ride_a_ridge(vehicle, config, HIGH, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
     judge_the_structure(&mut report, ride, none)
     judge_the_give(&mut report, ride.past_the_stop)
@@ -379,10 +484,28 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
 pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, lean_most: f32) {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
+    let ride = #alloc ride_a_ridge(vehicle, config, HIGH, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
     judge_the_structure(&mut report, ride, some(lean_most))
     judge_the_give(&mut report, ride.past_the_stop)
+    scenario_fixture::finish(&report)
+    scenario_fixture::destroy(&ride.run.scenario)
+}
+
+// The 0.20 m ridge at 6 m/s (DESIGN section 4's added row) under `config`: the structure and the chassis' lean at most
+// LEAN_MOST degrees are judged, whether the stroke's end is reached is recorded (ride_a_ridge prints how far the travel went past
+// it). The run's constants are derived at MID: the car is settled before the first wheel meets the ridge, and the trace reaches
+// SETTLE_SECONDS past the last wheel's crossing, which `lateral_fixture::index_at` would hide by returning the last sample.
+pub #alloc fn takes_a_ridge_at_a_run(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let ride  = #alloc ride_a_ridge(vehicle, config, MID, &mut allocator)
+    let trace = ride.run.trace
+    println("---- W6 0.20 m ridge at 6 m/s: the lines below read W6.2 for the ridge at speed")
+    let mut report = scenario_fixture::Report.begin(mode)
+    scenario_fixture::check(&mut report, "W6 6 m/s: the car is settled before a wheel meets the ridge", ride.crossing.found and trace[ride.crossing.first].time > SETTLED_BY_HIGH)
+    scenario_fixture::check(&mut report, "W6 6 m/s: the run lasts SETTLE_SECONDS past the last wheel's crossing", scenario_fixture::last(trace).time >= trace[ride.crossing.last].time + SETTLE_SECONDS)
+    judge_the_structure(&mut report, ride, some(LEAN_MOST))
     scenario_fixture::finish(&report)
     scenario_fixture::destroy(&ride.run.scenario)
 }
@@ -392,7 +515,7 @@ pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fix
 pub #alloc fn pins_its_miss_of_the_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, miss_most: f32, lean_most: f32) {
     let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
+    let ride = #alloc ride_a_ridge(vehicle, config, HIGH, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
     judge_the_structure(&mut report, ride, some(lean_most))
     judge_the_pinned_miss(&mut report, ride.past_the_stop, miss_most)
@@ -439,10 +562,16 @@ struct Steps {
     )
 }
 
-// A wheel's load as a share of its static load, which is its corner's sprung mass and the tyre's weight.
-fn load_share(vehicle: *car::Vehicle, gravity: f32, place: suspension::Place, load: f32) -> f32 {
+// A wheel's static load, in newtons: its corner's sprung mass and the tyre's weight, the corner's own share of the chassis'
+// (`car::corner` reads the vehicle's mounts, not a centred split).
+pub fn static_load(vehicle: *car::Vehicle, place: suspension::Place, gravity: f32) -> f32 {
     let corner = car::corner(vehicle, place, gravity)
-    return load / ((corner.sprung_kg + vehicle.spec.tyre.mass_kg) * gravity)
+    return (corner.sprung_kg + vehicle.spec.tyre.mass_kg) * gravity
+}
+
+// A wheel's load as a share of its static load.
+fn load_share(vehicle: *car::Vehicle, gravity: f32, place: suspension::Place, load: f32) -> f32 {
+    return load / static_load(vehicle, place, gravity)
 }
 
 fn on_a_step(state: wheel::WheelState, steps: Steps) -> bool {
@@ -554,7 +683,7 @@ fn Shares.of(trace: Array[scenario_fixture::Sample], vehicle: *car::Vehicle, gra
     return shares
 }
 
-// What the shipped step's own run of the crossing did to the contacts: how many samples of the crossing a wheel had no ground
+// What the 60/4 run of the crossing did to the contacts: how many samples of the crossing a wheel had no ground
 // under it, which wheel was off the ground the most, and when it first was. Whether a wheel bears is a contact's and holds at
 // any step, which a load's reading does not.
 struct Contacts {
@@ -617,28 +746,28 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     return lateral_fixture::index_at(trace, SETTLED_BY)
 }
 
-// The crossing of steps `height` high as the reference world of one sub-step reads it and as the shipped world has it, recorded
-// under `label` and judged by `report` if it is the asserted one. The shipped step's contacts are recorded and not judged: a
+// The crossing of steps `height` high as the reference world of one sub-step reads it and as the 60/4 world has it, recorded
+// under `label` and judged by `report` if it is the asserted one. The 60/4 run's contacts are recorded and not judged: a
 // wheel's contact is what it is at any step, but its load is read only where the world ran one sub-step.
 #alloc fn judge_a_crossing(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, vehicle: car::Vehicle, height: f32, asserted: bool) {
     let spec      = vehicle.spec
     let standard  = scenario_fixture::Config.standard()
     let single    = #alloc Crossed.cross(mut allocator, vehicle, height, scenario_fixture::Config.single_sub_step(standard.step_hz))
-    let shipped   = #alloc Crossed.cross(mut allocator, vehicle, height, standard)
+    let stepped   = #alloc Crossed.cross(mut allocator, vehicle, height, standard)
     let gravity   = single.run.scenario.gravity
     let trace     = single.run.trace
     let reference = trace[reference_of(trace)]
     let counted   = Occupancy.of(trace, single.steps, reference_of(trace))
-    let seen      = Occupancy.of(shipped.run.trace, shipped.steps, reference_of(shipped.run.trace))
+    let seen      = Occupancy.of(stepped.run.trace, stepped.steps, reference_of(stepped.run.trace))
     let sag       = car::corner(&vehicle, suspension::Place.FrontRight, gravity).sag
     let shares    = Shares.of(trace, &vehicle, gravity, reference, counted)
-    let contacts  = Contacts.of(shipped.run.trace, seen)
+    let contacts  = Contacts.of(stepped.run.trace, seen)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the reference run is the diagonal crossing (1 if so): a clean reference, both diagonal wheels on their steps at once, the other two on none, the front-right wheel's own step well behind"), if is_clean(counted) {
         1.0
     } else {
         0.0
     })
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the shipped run is the same crossing (1 if so)"), if is_clean(seen) {
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the 60/4 run is the same crossing (1 if so)"), if is_clean(seen) {
         1.0
     } else {
         0.0
@@ -653,21 +782,21 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the front-left hub rose"), shares.lift_front)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the rear-right hub rose"), shares.lift_rear)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, one sub-step"), greatest_tilt(trace))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, shipped step"), greatest_tilt(shipped.run.trace))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the second of the first of them"), contacts.first)
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the samples it was off the ground"), f32(contacts.worst))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, 60/4 step"), greatest_tilt(stepped.run.trace))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the second of the first of them"), contacts.first)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the samples it was off the ground"), f32(contacts.worst))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: one sub-step, the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: one sub-step, the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
     if asserted {
         scenario_fixture::check(mut report, "W6.3 the reference run is the diagonal crossing, on the steps' own contacts", is_clean(counted))
-        scenario_fixture::check(mut report, "W6.3 the shipped run is the same crossing", is_clean(seen))
+        scenario_fixture::check(mut report, "W6.3 the 60/4 run is the same crossing", is_clean(seen))
         scenario_fixture::within(mut report, "W6.3 the least share of its static load any wheel keeps, from the contact loads of one sub-step", shares.least, LOAD_KEPT, 1.0e9)
-        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt at the shipped step in degrees", greatest_tilt(shipped.run.trace), 0.0, TILT_MOST)
+        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt at the 60/4 step in degrees", greatest_tilt(stepped.run.trace), 0.0, TILT_MOST)
     }
     scenario_fixture::destroy(&single.run.scenario)
-    scenario_fixture::destroy(&shipped.run.scenario)
+    scenario_fixture::destroy(&stepped.run.scenario)
 }
 
 // The four wheels' contact loads at a sample over the car's weight: a reference that reads right is one.
