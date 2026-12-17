@@ -90,7 +90,10 @@ checked() {   # checked WHAT MARKER...: the commits dp checked since the last ca
     shift
     got=$(sort "$work/dp.log")
     want=$(printf '%s\n' "$@" | sort)
-    [[ $got == "$want" ]] || fail "$what: checked [${got//$'\n'/ }], wanted [${want//$'\n'/ }]"
+    if [[ $got != "$want" ]]; then
+        fail "$what: checked [${got//$'\n'/ }], wanted [${want//$'\n'/ }]; the push before it said:"
+        cat "$work/out" >&2
+    fi
     : >"$work/dp.log"
 }
 commit() {   # commit NAME: commits the working tree, its marker naming it
@@ -242,9 +245,11 @@ commit before-mise
 git -C "$clone" switch --quiet main
 expect "pushing a commit from before mise" ok git -C "$clone" push --quiet origin before-mise
 checked "a commit from before mise" before-mise
-[[ $(<"$PREMISE_LOG") == "$(printf '%s\n' 'pomar check src --deny-warnings' 'pomar fmt src --check' 'pomar check physics --deny-warnings' \
-    'pomar fmt physics --check' 'reuse --include-submodules lint --quiet' check-imports)" ]] \
-    || fail "a commit from before mise was not checked by its own tools/check: $(<"$PREMISE_LOG")"
+if [[ $(<"$PREMISE_LOG") != "$(printf '%s\n' 'pomar check src --deny-warnings' 'pomar fmt src --check' 'pomar check physics --deny-warnings' \
+    'pomar fmt physics --check' 'reuse --include-submodules lint --quiet' check-imports)" ]]; then
+    fail "a commit from before mise was not checked by its own tools/check; the tools it called were [$(<"$PREMISE_LOG")] and the push said:"
+    cat "$work/out" >&2
+fi
 
 # The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
 # checkout has out. A second clone has a two-revision toy submodule, and a mise-tasks/check that logs the revision it
