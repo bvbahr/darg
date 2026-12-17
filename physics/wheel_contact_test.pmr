@@ -1881,7 +1881,10 @@ struct Passes {
     relax_velocity: f32,   // the speed the relax pass sees: the one the positions moved at
     solve:          f32,   // the accumulated impulse after the solve pass
     end:            f32,   // and after the relax pass, which is what the sub-step applied
-    reach:          f32,   // the sum of the magnitudes of the terms added, for the rounding
+    reach:          f32,   // the sum of the magnitudes of the terms added, for the rounding: impulses + speeds + heights
+    impulses:       f32,   // the magnitudes of the impulses the two passes keep and give
+    speeds:         f32,   // the passes' response (massScale m) times the magnitudes the solve speed is made of
+    heights:        f32,   // and times the magnitudes the travel's rate and the bias are made of (the heights)
 }
 
 fn passes_of(self: Law, before: State, after: Pose) -> Passes {
@@ -1894,8 +1897,10 @@ fn passes_of(self: Law, before: State, after: Pose) -> Passes {
     let response       = self.soft.mass * self.mass
     // The magnitudes the speeds are made of, not their cancelled values: the bias is read at the heights the travel is a
     // difference of, and the passes' sums are of the impulses and of the response to the speeds and the bias.
-    let reach = abs(before.spring) + abs(solve) + abs(end) + (response * (self.solve_reach(before) + self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height))))
-    return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = reach)
+    let impulses = abs(before.spring) + abs(solve) + abs(end)
+    let speeds   = response * self.solve_reach(before)
+    let heights  = response * (self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height)))
+    return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = impulses + speeds + heights, impulses = impulses, speeds = speeds, heights = heights)
 }
 
 // The magnitudes the solve pass's speed is made of: the two bodies' speeds the sub-step began with, the warm starts' (the
@@ -1910,40 +1915,59 @@ fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
     return (before.height + after.height) / self.h
 }
 
-// How far a figure may lie from its exact value, from the number of f32 operations that made it and the sum of the magnitudes
-// `terms` of everything they operate on. One f32 operation is off by at most half an epsilon of its result; a result is no
-// larger than the sum of the magnitudes of what it is made of, and a cancellation leaves the error at the magnitudes' size,
-// not the difference's. So each of the operations is off by at most half an epsilon of `terms`, and the figure by their number
-// times that. The operations are counted in the unit's STATE.md, from the law and from wheel_joint.c's b3SolveWheelJoint, and
-// each of them is a scalar operation on the vertical component (the joint's frames are exact on the axis, the anchor on the
-// wheel is its centre and the chassis does not turn: the angular terms are zero):
+// How far a figure may lie from its exact value. One f32 operation is off by at most half an epsilon (u) of its result; a result
+// is no larger than the sum of the magnitudes of what it is made of, and a cancellation leaves the error at the magnitudes'
+// size, not the difference's. So an operation on magnitudes `m` is off by at most u m, and its effect on the impulse is u m
+// carried through whatever the impulse takes it by. The operations are weighted by the magnitude each acts on, in five scales
+// in impulse units, and counted in the unit's STATE.md from the law and from wheel_joint.c's b3SolveWheelJoint, solver.c's
+// velocity and position integration, each a scalar operation on the vertical component (the joint's frames are exact on the
+// axis, the anchor on the wheel is its centre and the chassis does not turn: the angular terms are zero):
 //
-//   the law's solve speed        5  (relative speed, the spring's warm start by its mass and the contact's by the wheel's)
-//   the law's relax speed        8  (two travels, 3 operations each, then their difference and its division by h)
-//   the law's two passes        14  (7 each: 1 - impulseScale, its product, massScale m, bias x, the sum, the product, the difference)
-//   Box3D's solve speed read    14  (gravity 2 bodies x 3, the joint's warm start 5, the contact's 3: Box3D reaches the speed
-//                                    the law rebuilds from the stored ones through these updates, each rounded)
-//   Box3D's two passes          30  (15 each: bias 1, cdot 8, the impulse 5, the accumulation 1)
-//   the chassis' vertical speed 12  (3 updates a pass and warm start and gravity: 3 each, the chassis' only)
-//   the momentum reading         5  (the speeds' difference, its product with the mass, gravity's two, the difference)
+//   impulses    the accumulated impulses (A): the law's two passes keep, product and difference 3 each, 6; Box3D's two passes
+//               scale by impulseScale, subtract and accumulate 3 each, 6                                          12
+//   response    massScale m times the speed and bias (R = S + H): the law's passes 3 each (massScale m, the sum, the
+//               product), 6; Box3D's 3 each, 6                                                                    12
+//   speeds      what the solve speed is made of (S): the law's solve speed 5 (relative speed, the spring's warm start by its
+//               mass and the contact's by the wheel's); Box3D's route to that speed 14 (gravity into both bodies 3 each, the
+//               joint's warm start 5, the contact's 3); the cdot of its two passes 8 each, 16                         35
+//   heights     what the travel and the bias are made of (H, the bodies' heights): the law's relax speed 8 (two travels of 3
+//               operations, their difference, its division by h) and its bias products 2; Box3D's position integration 4
+//               (two bodies, a product and a sum each, solver.c:716), its bias 2 and its translation 9 a pass (the four
+//               sums of d and the dot, wheel_joint.c:640-649), 18                                                  34
+//   momentum    the chassis' vertical speed as the reading takes it, with the impulses: the updates 3 each for gravity, warm
+//               start and each pass, 12, and the reading 5 (the speeds' difference, its product with the mass, gravity's
+//               two, the difference)                                                                              17
 //
-// 88 in all. An operation set is given to the functions that need only a part of it.
-let OPERATIONS: f32       = 88.0
+// Gravity and the warm starts appear in two paths, as they should: in the speeds, where they decide the speed the solve pass
+// reads (a rounding there changes the impulse the pass gives), and in the momentum, where they are the chassis' own speed
+// change the reading takes (a rounding there is a spurious impulse in the measurement). 110 in all, against the 88 that had
+// every operation weigh the whole sub-step's magnitude: the weights make the allowance tighter than that even with more
+// operations counted.
+let N_IMPULSES: f32       = 12.0
+let N_RESPONSE: f32       = 12.0
+let N_SPEEDS: f32         = 35.0
+let N_HEIGHTS: f32        = 34.0
+let N_MOMENTUM: f32       = 17.0
 let SPEED_OPERATIONS: f32 = 27.0   // the law's solve speed, relax speed and Box3D's solve speed read: what two speeds differ by
 
 fn rounding_of(operations: f32, terms: f32) -> f32 {
     return operations * 0.5 * math32::EPSILON_F32 * terms
 }
 
-fn rounding(terms: f32) -> f32 {
-    return rounding_of(OPERATIONS, terms)
-}
+// The window's own arithmetic, on `terms` its magnitudes: the estimate's read 8 a step, the four passes of its two chains 28,
+// and the closed forms' 12.
+let WINDOW_OPERATIONS: f32 = 48.0
 
-// The magnitudes a sub-step's law is made of, with the measured impulse's own and twice the previous sub-step's: its reading
-// error enters the warm starts, and the pass's gain on the spring's is s^2 - s^2 = 0 (the spring's term in the solve speed is
-// I / m, and the pass takes s^2 m of it), on the contact's below one, so 2 covers it.
-fn sub_step_reach(self: Law, before: State, after: State) -> f32 {
-    return self.passes_of(before, after.pose).reach + after.reach + (2.0 * before.reach)
+// What a sub-step's law may differ from the measured impulse by, from the operations above weighted by their magnitudes. The
+// previous sub-step's impulse, which the warm start reads, carries its own reading error, in the momentum scale; the pass's
+// gain on the spring's is s^2 - s^2 = 0 (the spring's term in the solve speed is I / m, and the pass takes s^2 m of it), on the
+// contact's below one, so twice its momentum scale is added.
+fn sub_step_allowance(self: Law, before: State, after: State) -> f32 {
+    let found    = self.passes_of(before, after.pose)
+    let response = found.speeds + found.heights
+    let momentum = after.reach + found.impulses
+    let previous = before.reach + abs(before.spring)
+    return rounding_of(N_IMPULSES, found.impulses) + rounding_of(N_RESPONSE, response) + rounding_of(N_SPEEDS, found.speeds) + rounding_of(N_HEIGHTS, found.heights) + rounding_of(N_MOMENTUM, momentum + (2.0 * previous))
 }
 
 // What two speeds of a sub-step may differ by when they are the same speed, to the rounding of what they are made of: the
@@ -1987,7 +2011,7 @@ struct Replay {
         let state         = #alloc state_of(rig, steps_before, i32(index))
         set states[index] = State.after(states[index - 1].pose, state.pose, state.lambda, h)
     }
-    let blank = Row(measured = 0.0, passes = Passes(solve_velocity = 0.0, relax_velocity = 0.0, solve = 0.0, end = 0.0, reach = 0.0), mismatch = 0.0, contact = 0.0, travel = 0.0, lambda = 0.0, residual = 0.0, allowance = 0.0, quiet = 0.0)
+    let blank = Row(measured = 0.0, passes = Passes(solve_velocity = 0.0, relax_velocity = 0.0, solve = 0.0, end = 0.0, reach = 0.0, impulses = 0.0, speeds = 0.0, heights = 0.0), mismatch = 0.0, contact = 0.0, travel = 0.0, lambda = 0.0, residual = 0.0, allowance = 0.0, quiet = 0.0)
     let mut rows = [MAX_SUB_STEPS]Row(fill = blank)
     for index in 0..count {
         let before = states[index]
@@ -1997,7 +2021,7 @@ struct Replay {
         // what its contact pass did: the last is what is left of the speeds the sub-step ended with.
         let ended       = after.pose.wheel_vy - after.pose.chassis_vy
         let contact     = ended - found.relax_velocity - ((after.spring - found.solve) / law.mass)
-        set rows[index] = Row(measured = after.spring, passes = found, mismatch = found.solve_velocity - found.relax_velocity, contact = contact, travel = after.pose.travel, lambda = after.lambda, residual = found.end - after.spring, allowance = rounding(law.sub_step_reach(before, after)), quiet = law.velocity_rounding(before, after.pose))
+        set rows[index] = Row(measured = after.spring, passes = found, mismatch = found.solve_velocity - found.relax_velocity, contact = contact, travel = after.pose.travel, lambda = after.lambda, residual = found.end - after.spring, allowance = law.sub_step_allowance(before, after), quiet = law.velocity_rounding(before, after.pose))
     }
     return Replay(rows = rows, count = count)
 }
@@ -2096,7 +2120,8 @@ struct Window {
     change:      f32,   // the travel's change over the window
     carried:     f32,   // `matched`'s accumulated impulse at the window's end less at its start
     separation:  f32,   // `original`'s accumulated impulse at the window's end less `matched`'s
-    terms:       f32,   // the magnitudes of what the sums added, for rounding
+    terms:       f32,   // the magnitudes of what the window's own sums and chains added, for rounding
+    allowances:  f32,   // the sub-steps' allowances, summed
 }
 
 // The window of `steps` steps after the run-up. The counterfactuals are for one sub-step a step only.
@@ -2110,17 +2135,18 @@ struct Window {
     #alloc step(corner)
     let second = pose_of(corner, rig.speed)
     let start  = State.after(first, second, normal_impulse_of(corner.wheel), length)
-    let mut before        = start
-    let mut applied: f64  = 0.0
-    let mut estimate: f64 = 0.0
-    let mut original: f64 = 0.0
-    let mut matched: f64  = 0.0
-    let mut depth: f64    = 0.0
-    let mut turning: f64  = 0.0
-    let mut mismatch: f64 = 0.0
-    let mut terms: f64    = 0.0
-    let mut kept          = start.spring
-    let mut followed      = start.spring
+    let mut before          = start
+    let mut applied: f64    = 0.0
+    let mut estimate: f64   = 0.0
+    let mut original: f64   = 0.0
+    let mut matched: f64    = 0.0
+    let mut depth: f64      = 0.0
+    let mut turning: f64    = 0.0
+    let mut mismatch: f64   = 0.0
+    let mut terms: f64      = 0.0
+    let mut allowances: f64 = 0.0
+    let mut kept            = start.spring
+    let mut followed        = start.spring
     for _ in 0..steps {
         #alloc hold_speed(corner, rig.speed)
         #alloc step(corner)
@@ -2134,19 +2160,20 @@ struct Window {
         set turning  = turning + f64(pose.turn)
         set terms    = terms + f64(abs(read) + abs(after.spring))
         if single {
-            let found     = law.passes_of(before, pose)
-            let solved    = law.pass(kept, before.pose.travel, found.relax_velocity)
-            set kept      = law.pass(solved, pose.travel, found.relax_velocity)
-            let first_end = law.pass(followed, before.pose.travel, found.solve_velocity)
-            set followed  = law.pass(first_end, pose.travel, found.relax_velocity)
-            set matched   = matched - f64(kept)
-            set original  = original - f64(followed)
-            set mismatch  = mismatch + f64(found.solve_velocity - found.relax_velocity)
-            set terms     = terms + f64(law.sub_step_reach(before, after) + abs(solved) + abs(kept) + abs(first_end) + abs(followed))
+            let found      = law.passes_of(before, pose)
+            let solved     = law.pass(kept, before.pose.travel, found.relax_velocity)
+            set kept       = law.pass(solved, pose.travel, found.relax_velocity)
+            let first_end  = law.pass(followed, before.pose.travel, found.solve_velocity)
+            set followed   = law.pass(first_end, pose.travel, found.relax_velocity)
+            set matched    = matched - f64(kept)
+            set original   = original - f64(followed)
+            set mismatch   = mismatch + f64(found.solve_velocity - found.relax_velocity)
+            set terms      = terms + f64(found.reach + abs(solved) + abs(kept) + abs(first_end) + abs(followed))
+            set allowances = allowances + f64(law.sub_step_allowance(before, after))
         }
         set before = after
     }
-    return Window(applied = f32(applied), estimate = f32(estimate), original = f32(original), matched = f32(matched), mean_travel = f32(depth / f64(steps)), mean_turn = f32(turning / f64(steps)), mismatch = f32(mismatch), change = before.pose.travel - start.pose.travel, carried = kept - start.spring, separation = followed - kept, terms = f32(terms))
+    return Window(applied = f32(applied), estimate = f32(estimate), original = f32(original), matched = f32(matched), mean_travel = f32(depth / f64(steps)), mean_turn = f32(turning / f64(steps)), mismatch = f32(mismatch), change = before.pose.travel - start.pose.travel, carried = kept - start.spring, separation = followed - kept, terms = f32(terms), allowances = f32(allowances))
 }
 
 // How far the estimate is over what the spring applied, as a share of it.
@@ -2210,12 +2237,14 @@ fn mismatch_term(law: Law, found: Window) -> f32 {
     return retained * ((law.mass * found.mismatch) + found.separation) / (1.0 - retained)
 }
 
-// How far a window's sum of a recurrence's impulses may lie from the sum of the measured ones: each sub-step's reading is off
-// by at most `rounding` of its reach, and the recurrence carries that error on at s^2 a step, so the error a step leaves is at
-// most its bound over (1 - s^2), and a window's sum the sum of the bounds over (1 - s^2) (`terms` holds the reaches).
+// How far a window's sum of a recurrence's impulses may lie from the sum of the measured ones, GIVEN that each sub-step's law
+// holds within its allowance: the recurrence carries a step's error on at s^2 a step, so the error a step leaves is at most its
+// allowance over (1 - s^2), and a window's sum the sum of the allowances over (1 - s^2), with the window's own arithmetic
+// (`terms`) added. The local allowances are what `_law` asserts, at the sampled steps; a passing window shows the sums agree,
+// not that every step's law holds, since errors of opposite signs may cancel in a sum.
 fn window_rounding(law: Law, found: Window) -> f32 {
     let retained = (1.0 - law.soft.impulse) * (1.0 - law.soft.impulse)
-    return rounding(found.terms) / (1.0 - retained)
+    return (found.allowances + rounding_of(WINDOW_OPERATIONS, found.terms)) / (1.0 - retained)
 }
 
 // The shares the post-relax spin is read in, to tell a rig that holds the spin from one that lets it turn (not to measure the
