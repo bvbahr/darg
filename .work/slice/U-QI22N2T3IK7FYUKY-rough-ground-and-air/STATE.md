@@ -51,7 +51,7 @@ Out:
 - No cornerstone decisions before the milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Next
-Awaiting the owner's answers to DESIGN.md's six questions: 1. low range and the slice's size; 2. the hill hold; 3. J1's landing; 4. washboard w2 and the fast kerbs; 5. the recovery; 6. when the gear hold lands. The design, the plan and the questions go to an independent review first, then to the owner on a dert sheet; the unit moves to execute only when the review is through and every question is answered.
+Awaiting the owner's answers to DESIGN.md's six questions: 1. low range and the slice's size; 2. the hill hold; 3. J1's landing; 4. washboard w2 and the fast kerbs; 5. the recovery; 6. when the gear hold lands. The design passed its independent review (Astra round 6, ready); the questions are on the sheet c3-s5b-design/c3-s5b-design.ask.json on the darg dert shelf. The unit moves to execute once every question is answered.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -77,3 +77,4 @@ Awaiting the owner's answers to DESIGN.md's six questions: 1. low range and the 
 - 2026-12-17 revised on review round 3: depth into a feature tested as S4's spawn check does, by drawn-in proxies on the bound overlap query with its 49.5 to 50 mm band, swept by interpolated poses spaced from speed, step and the thinnest feature, with no new binding; R8.1 and R8.2 run in both interruption modes once it is selectable
 - 2026-12-17 revised on review round 4: depth worked in plain geometry instead (SAT between polytopes, the sphere's closed form, the half-space), interpolated poses counted from the endpoint translation and rotation angle at 0.01 m spacing, that tolerance stated in the gates, no Box3D query for depth
 - 2026-12-17 revised on review round 5: SAT's per-axis depth is the separating translation, with a containment case; the between-sample bound rests on support distances, with the shortest rotation angle and at least one check a step; the 0.01 m tolerance stated beside every depth bound
+- 2026-12-17 review round 6 (Astra): ready; the chassis bounds in R2.2 and R2.3 kept; its one low applied: skipping near-parallel edge axes described as a numerical tolerance
