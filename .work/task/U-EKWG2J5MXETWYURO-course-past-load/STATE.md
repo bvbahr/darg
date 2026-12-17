@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -93,14 +93,16 @@ Not shown by any mutation: the copies, material-id and merge terms (no fixture h
 
 Run: mise run check clean; mise run test 983 passed, 0 failed; fmt run. The vehicle sources were fetched in this run: no "skipped" line was printed, so the integration tests ran. No smoke: nothing drawn or read at start changed.
 - astra review: rounds 1 to 5 ready after fixes (round 4 found the eager merge paths, round 5 the repeated base ids, both now refused with regressions); round 6 ready to merge, its one cosmetic finding (two comments naming oversize_fixture::repeated) fixed by the lead
+- merged as #101 (CI run 49980127132 green, 13m58s)
 
 ## Harvest
-- [ ] backlog: B-A6H54NXFT2Z7OUNJ, world_fits is quadratic in a course's pavable slabs (recorded).
-- [ ] learning: a path written for every value of a document costs the length of a long key a value over (a key of 16000 `\b` is 96 KB quoted, 16000 values 9.8 GB with the writer's growth); the merge keeps a trail of steps and writes the path once, on a refusal. Hold any per-node text to a bound by the input's bytes, not by what a legal document does.
-- [ ] learning: pomar's encoder writes `\b` and `\f` as six-byte `\u` escapes, so a document that is within a document's limit as written can be longer re-encoded; the tuning source hands the text in effect over, never an encoding of it.
-- [ ] learning: loaded in an arena of LOAD_BYTES, a course past it is refused as "json is not JSON: JSON does not fit in the allocator at byte 0", naming no limit, and a fixture arena smaller than the course panics "allocation of N bytes failed: course is full"; the load's own limit now keeps the game out of both (not asserted).
+- [x] backlog: B-A6H54NXFT2Z7OUNJ, world_fits is quadratic in a course's pavable slabs (recorded).
+- [x] learning (L-VN2HIFG5YSKWFQOF): a path written for every value of a document costs the length of a long key a value over (a key of 16000 `\b` is 96 KB quoted, 16000 values 9.8 GB with the writer's growth); the merge keeps a trail of steps and writes the path once, on a refusal. Hold any per-node text to a bound by the input's bytes, not by what a legal document does.
+- [x] learning (L-6DPLDPNDEX3A5GVO): pomar's encoder writes `\b` and `\f` as six-byte `\u` escapes, so a document that is within a document's limit as written can be longer re-encoded; the tuning source hands the text in effect over, never an encoding of it.
+- [x] learning (L-SKMNBQXES3Y27IF2): loaded in an arena of LOAD_BYTES, a course past it is refused as "json is not JSON: JSON does not fit in the allocator at byte 0", naming no limit, and a fixture arena smaller than the course panics "allocation of N bytes failed: course is full"; the load's own limit now keeps the game out of both (not asserted).
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 tests of a course past LOAD_BYTES at start and on a reload; decided a limit of its own (D-QCF22HR2Z5LSFFAQ); LOAD_MOST 1 GiB by the owner's call
+- 2026-12-17 phase execute → finalize
