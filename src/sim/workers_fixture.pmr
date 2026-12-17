@@ -37,6 +37,9 @@ let SECONDS: f32       = 3.0
 let CONTACTS_AT: f32   = 1.0
 // A step is split between four workers when its contacts make four blocks of the 20 the collide pass takes at least.
 let SPLITTABLE: int = 80
+// A car stands where `car_in` put it, at the placement offset, to within 1e-5 m: far above f32's rounding of a height near
+// 1 m (1.2e-7 m) and far below a car built at the ground, which stands low by the offset itself (7 mm for the 4x4).
+let PLACEMENT_TOLERANCE: f32 = 1.0e-5
 // The most contacts a body is asked for.
 let CONTACTS_OF_A_BODY = 32
 
@@ -188,6 +191,12 @@ pub #alloc fn agree_between_workers(vehicle: car::Vehicle, mode: scenario_fixtur
     let config  = scenario_fixture::never_sleeping(scenario_fixture::Config.standard())
     let single  = #alloc drive_crowd(&mut arena, vehicle, scenario_fixture::with_workers(config, 1))
     let several = #alloc drive_crowd(&mut arena, vehicle, scenario_fixture::with_workers(config, WORKERS))
+    let mut off = f32(0.0)
+    for i in 0..4 {
+        set off = max(off, abs(single.placed[i] - car::placement_offset(&vehicle)))
+        set off = max(off, abs(several.placed[i] - car::placement_offset(&vehicle)))
+    }
+    scenario_fixture::within(&mut report, "W9 workers: the furthest a car stood from the placement offset before the first step, in metres", off, 0.0, PLACEMENT_TOLERANCE)
     scenario_fixture::within(&mut report, "W9 workers: touching contacts after a second with one worker, at least", f32(single.touching_after_a_second), f32(CONTACTS_NEEDED), 1.0e9)
     scenario_fixture::within(&mut report, "W9 workers: touching contacts after a second with four, at least", f32(several.touching_after_a_second), f32(CONTACTS_NEEDED), 1.0e9)
     let mut splittable = 0
