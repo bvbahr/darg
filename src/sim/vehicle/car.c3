@@ -3,7 +3,8 @@
 
 // The 4x4 as bodies of Box3D's: one chassis, a body with the assembly's chassis boxes and the rig's mass, centre and inertia
 // set last so that nothing recomputes them (L-6JJLEMEGT4QHZDLX), and four wheels on their joints through the wheel seam
-// (wheel.c3), every figure of them the rig's (rig.c3). The car builds, places and reads; what drives it is not here.
+// (wheel.c3), every figure of them the rig's (rig.c3). The car builds, places, reads and takes controls, which the drivetrain
+// (drivetrain.c3) turns into what each wheel is told.
 //
 // Two offsets are kept apart. The frame is placed at the typed vehicle's standing height, which lifts the export's assembled
 // pose by the 7 mm its wheel centres sit below their rolling radius (L-H2CW5SSIRP6KKUPV): that is the export's geometry. And
@@ -14,6 +15,9 @@ module darg::sim::car;
 import darg::physics;
 import darg::sim::assembly;
 import darg::sim::chassis;
+import darg::sim::controls;
+import darg::sim::drivetrain;
+import darg::sim::frame;
 import darg::sim::mass;
 import darg::sim::maths;
 import darg::sim::rig;
@@ -24,6 +28,7 @@ struct Car
 	rig::Rig rig;
 	BodyId chassis;
 	wheel::Wheel[rig::CORNERS] wheels;
+	int gear; // the drivetrain's: an index into the rig's forward ratios, or drivetrain::REVERSE
 }
 
 // Builds the car of `rig` into `world`, its chassis's boxes from `assembly`, with the vehicle's origin at `origin` turned by
@@ -55,11 +60,26 @@ fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[
 
 faultdef CHASSIS_REFUSED;
 
+// Sets every wheel's motor and steering from `asked` through the drivetrain, which also takes the gear from where the wheels
+// turn now. The car never reverses on the brake: that is the game's conversion of a command (controls.c3).
+fn void Car.apply(&self, controls::Controls asked)
+{
+	float[rig::CORNERS] spins;
+	foreach (corner, &wheel : self.wheels) spins[corner] = wheel.spin();
+	drivetrain::Answer answer = drivetrain::answer(&self.rig, asked, spins);
+	self.gear = answer.gear;
+	foreach (corner, &wheel : self.wheels) wheel.apply(answer.commands[corner]);
+}
+
+// The car's signed speed along its own nose, m/s: positive going forward, negative reversing.
+fn float Car.speed(&self) => maths::dot(maths::vector(physics::body_get_linear_velocity(self.chassis)), maths::rotate(physics::body_get_rotation(self.chassis), frame::FORWARD));
+
 // Puts the car at rest with the vehicle's origin at `origin`, turned by `orientation`: the chassis and every wheel moved, each
-// hub at its site, and every velocity cleared, the wheels' spin with them. A level ground's origin is the rig's
-// `standing_height` above it.
+// hub at its site, and every velocity cleared, the wheels' spin with them, and the gearbox back in first. A level ground's
+// origin is the rig's `standing_height` above it.
 fn void Car.place(&self, float[<3>] origin, Quat orientation)
 {
+	self.gear = 0;
 	physics::body_set_transform(self.chassis, maths::plain(origin), orientation);
 	physics::body_set_linear_velocity(self.chassis, { });
 	physics::body_set_angular_velocity(self.chassis, { });

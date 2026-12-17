@@ -231,6 +231,9 @@ fn void Wheel.apply(&self, Command command)
 	self.held = asked;
 }
 
+// How fast the wheel turns, rad/s, positive rolling forward: the one reading a drive needs, without the contacts' walk.
+fn float Wheel.spin(&self) => physics::wheel_joint_get_spin_speed(self.joint);
+
 // The wheel as the solver last left it. `sub_step` is the length in seconds of one of the step's sub-steps, which the
 // load is the contact impulse of: the solver keeps the last sub-step's, so a wheel rolling over a point may read none while
 // it touches.
@@ -247,7 +250,7 @@ fn State Wheel.read(&self, float sub_step)
 	float travel = maths::dot(offset, axis);
 	State state = {
 		.travel = travel,
-		.spin_speed = physics::wheel_joint_get_spin_speed(self.joint),
+		.spin_speed = self.spin(),
 		.steering_angle = physics::wheel_joint_get_steering_angle(self.joint),
 		.separation = (offset - axis * travel).length(),
 	};
