@@ -3,7 +3,17 @@
   "commit": "bd2c68640b998edeaabfc8f405e1920296311d88",
   "libraries": {
     "sdl3.c3l": "sha256:67897bee57c59b9c24e44627b96ceda5523c3efdd52b135298790eb947a13354",
-    "opengl.c3l": "sha256:701160078add47100b051bc610cb596c59ad051b10ca8b1408112fd691bffe0c"
+    "opengl.c3l": "sha256:701160078add47100b051bc610cb596c59ad051b10ca8b1408112fd691bffe0c",
+    "nuklear.c3l": "sha256:aa857e7403cc66f74cc1b72b78d15c2d1c6089ff58e64dc1801f682e5ef7eb7e"
+  },
+  "upstream": {
+    "nuklear.c3l": {
+      "repository": "https://github.com/Immediate-Mode-UI/Nuklear",
+      "release": "v4.13.4",
+      "commit": "f101764f7a2ec99e0db7895d148069eda96cce2b",
+      "header": "nuklear.h",
+      "sha256": "sha256:96f1383bebb3c0a7eb167a79d3b614c1550dc280f6ba810d3a99f6f9f87409c1"
+    }
   },
   "minimum_sdl3": "3.2.10"
 }

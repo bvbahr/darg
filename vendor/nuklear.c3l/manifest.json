@@ -1,0 +1,13 @@
+{
+	"version": "4.13.4",
+	"provides": "nuklear",
+	"c-sources": [ "nuklear_impl.c" ],
+	"c-include-dirs": [ "." ],
+	"targets": {
+		"linux-x64": {
+			"link-args": [],
+			"dependencies": [],
+			"linked-libraries": []
+		}
+	}
+}

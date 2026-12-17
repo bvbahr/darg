@@ -12,7 +12,7 @@
     "darg": {
       "type": "executable",
       "sources": [ "src/app/**", "src/gl/**", "src/sources/**" ],
-      "dependencies": [ "sdl3", "opengl" ]
+      "dependencies": [ "sdl3", "opengl", "nuklear" ]
     },
     "showroom": {
       "type": "executable",
