@@ -188,6 +188,43 @@ fn float path_curvature(List{harness::Sample}* trace, float from, float to)
 	return turned / distance;
 }
 
+// ---- W10: what a coast says of the wheel's shape (Goose's tests/wheel_shape_tests.goose) ----
+
+// Whether `trace` has run for `seconds` of steps of `step` seconds: it has a sample, and the last is no more than half a step
+// short of the time, so a run that stopped early or recorded nothing reads nothing for a gate.
+fn bool reaches(List{harness::Sample}* trace, float seconds, float step)
+{
+	if (trace.len() == 0) return false;
+	return (*trace)[trace.len() - 1].time >= seconds - 0.5f * step;
+}
+
+// How much of the speed `start` a run lost over the ground by its last sample, as a share of it.
+fn float speed_lost(List{harness::Sample}* trace, float start) => 1.0f - ground_speed(&(*trace)[trace.len() - 1]) / start;
+
+// The vertical acceleration of the chassis from the change of its velocity over each step of `step` seconds, as Goose reads it:
+// the mean of its square over the steps that begin at `from` seconds or later, and how many steps that was.
+struct Roughness
+{
+	float mean_square;
+	int steps;
+}
+
+fn Roughness vertical_roughness(List{harness::Sample}* trace, float from, float step)
+{
+	float sum;
+	int count;
+	for (sz i = 0; i + 1 < trace.len(); i++)
+	{
+		harness::Sample* a = &(*trace)[i];
+		harness::Sample* b = &(*trace)[i + 1];
+		if (a.time < from) continue;
+		float up = (b.velocity.y - a.velocity.y) / step;
+		sum += up * up;
+		count++;
+	}
+	return { .mean_square = count > 0 ? sum / (float)count : 0.0f, .steps = count };
+}
+
 // An angle in radians as degrees.
 fn float degrees(float radians) => radians * 180.0f / (float)math::PI;
 
