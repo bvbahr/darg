@@ -115,3 +115,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: hook-stand-in merged (#114; test-hooks 6m46s to 32s) and closed; lever-allowance in astra round 3; w-on-4x4 plan in its 4th revision
 - 2026-12-17 drive: lever-allowance through 4 astra rounds, PR #116 in CI; w-on-4x4 plan cleared after 6 rounds, T1 w-harness-4x4 coding; world-fits-linear started from B-A6H54NXFT2Z7OUNJ
 - 2026-12-17 drive: lever-allowance merged (#116) and closed; LEVER_SOURCE replaced by a derived bound
+- 2026-12-17 drive: w-harness-4x4 (T1) merged (#118) and closed; W reads the vehicle's own corners and the 4x4 has one way in; T2a, T2b and T4 next
