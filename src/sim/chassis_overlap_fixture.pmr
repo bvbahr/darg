@@ -147,35 +147,23 @@ pub fn hub_in_chassis(road_wheel: *wheel::Wheel, travel: f32) -> vecmath::Vec3 {
 
 // What Box3D kept of a wheel at a pose after a step.
 pub struct Contacts {
-    pub wheel:   int,    // touching contacts of the wheel's body, with anything
-    pub chassis: bool,   // whether the chassis' body touches a wheel's shape
+    pub wheel:   int,   // contact objects the wheel's body is in, touching or not, with anything
+    pub chassis: int,   // contact objects the chassis' body is in, touching or not, with anything
 }
 
-// The most touching contacts read of a body.
-let CONTACT_CAPACITY = 16
-
-// The wheel at `place` of a car that has never stepped, put at `pose` and the world stepped once with the car idle. The
-// contacts Box3D keeps of a pair are made when the pair's proxies are paired, and found touching when the step collides
-// them, at the pose the wheel was put at: the solver has moved nothing by then.
+// The wheel at `place` of a car that has never stepped, put at `pose` and the world stepped once with the car idle. Box3D
+// makes the contact object of a pair when the pair's proxies are paired, at the start of the step, so the step has the pair
+// at the pose the wheel was put at: the solver has moved nothing by then. The world has only the car in it, so a body
+// that is in no contact object is in none with a wheel, and none was made for a pair the collision filter or a joint
+// keeps apart, which the touching contacts of a body cannot tell from a pair that is merely not touching.
 pub #alloc fn put_at(scenario: *mut scenario_fixture::Scenario, place: suspension::Place, pose: Pose) -> Contacts {
     let road    = scenario.car.wheels[int(place)]
     let chassis = #unsafe box3d::body_get_transform(scenario.car.chassis)
     let hub     = chassis.p + vecmath::rotate(chassis.q, hub_in_chassis(&road, pose.travel))
     #alloc #unsafe box3d::body_set_transform(road.body, hub, chassis.q * vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, pose.steer))
     #alloc scenario_fixture::step(mut scenario, car::wheel_commands(&scenario.car.spec, command::IDLE))
-    return Contacts(wheel = touching_contacts(road.body), chassis = car::chassis_touches_a_wheel(&scenario.car))
-}
-
-fn touching_contacts(body: box3d::BodyId) -> int {
-    let null = box3d::ContactData(
-        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
-        shape_id_a     = wheel::NO_SHAPE,
-        shape_id_b     = wheel::NO_SHAPE,
-        manifolds      = none,
-        manifold_count = 0,
+    return Contacts(
+        wheel   = int(#unsafe box3d::body_get_contact_capacity(road.body)),
+        chassis = int(#unsafe box3d::body_get_contact_capacity(scenario.car.chassis)),
     )
-    let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
-    let found = int(#unsafe box3d::body_get_contact_data(body, &mut contacts[0], i32(CONTACT_CAPACITY)))
-    assert(found < CONTACT_CAPACITY, "a body has ${CONTACT_CAPACITY} touching contacts or more: raise CONTACT_CAPACITY")
-    return found
 }

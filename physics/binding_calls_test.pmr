@@ -241,6 +241,41 @@ fn unsupported_sizes() -> [7]f32 {
     #unsafe destroy_world(world)
 }
 
+// What a body's contact capacity says that its contact data does not: a box a little above the ground, nearer than the
+// bounding boxes' margins but farther than the speculative distance (0.02 m, 4 linear slops, in constants.h), is paired with
+// the ground and so is in a contact object, whose manifold has no point and so is not listed; a box a metre above it, past
+// any margin, is in none.
+#alloc fn test_a_body_paired_but_apart_has_a_contact_capacity_and_no_contact_data_and_a_far_one_neither() {
+    let world       = #alloc new_world(vecmath::ZERO3)
+    let shape_def   = #unsafe default_shape_def()
+    let ground      = #alloc new_body(world, BODY_STATIC, vecmath::Vec3(0.0, -1.0, 0.0))
+    let ground_hull = (BoxHull.of_box(50.0, 1.0, 50.0)) orelse panic("the box hull was refused")
+    let _ = #alloc create_hull_shape(ground, &shape_def, &ground_hull.base)
+    let box_hull = (BoxHull.of_box(0.5, 0.5, 0.5)) orelse panic("the box hull was refused")
+    let near     = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(0.0, 0.53, 0.0))
+    let _ = #alloc create_hull_shape(near, &shape_def, &box_hull.base)
+    let far = #alloc new_body(world, BODY_DYNAMIC, vecmath::Vec3(10.0, 1.5, 0.0))
+    let _ = #alloc create_hull_shape(far, &shape_def, &box_hull.base)
+    #alloc run(world, 2)
+
+    let mut contacts = [4]ContactData(fill = ContactData(
+        contact_id     = ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        shape_id_b     = ShapeId(index1 = 0, world0 = 0, generation = 0),
+        manifolds      = none,
+        manifold_count = 0,
+    ))
+    let near_capacity = #unsafe body_get_contact_capacity(near)
+    let near_touching = #unsafe body_get_contact_data(near, &mut contacts[0], 4)
+    println("the box 0.03 m above the ground: ${near_capacity} contact objects, ${near_touching} touching")
+    assert(near_capacity == 1, "the box paired with the ground is in ${near_capacity} contact objects")
+    assert(near_touching == 0, "the box 0.03 m above the ground has ${near_touching} touching contacts")
+    let far_capacity = #unsafe body_get_contact_capacity(far)
+    assert(far_capacity == 0, "the box a metre above the ground is in ${far_capacity} contact objects")
+    assert((#unsafe body_get_contact_capacity(ground)) == 1, "the ground is not in the one contact object of the paired box")
+    #unsafe destroy_world(world)
+}
+
 // ---- tampered hulls -------------------------------------------------------------------------------------------------------
 
 let TAMPERINGS = [

@@ -14,11 +14,11 @@ success_criteria:
 Let a collision-filter test assert that no contact object exists between two bodies, not only no touching one
 
 ## Scope
-In: TODO
-Out: TODO
+In: the binding of b3Body_GetContactCapacity with a binding test; the classic overlap test asserting no contact object of a wheel or the chassis.
+Out: other filter tests, any change to the car.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+Every shape has Box3D's default filter; only the wheel joint's collide_connected keeps the wheels off the chassis (L-ECPY5J4JC3H3C3G5). The overlap test's world holds only the car, so capacity zero is zero with anything.
 
 ### Origin
 Promoted from backlog: B-C7Z3UEZNOZGXDOKP Bind b3Body_GetContactCapacity so a filter test can assert no contact object exists
@@ -39,6 +39,8 @@ From task wheel-overlap (U-RKCDNFYKVR64TCAR).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Claim: a wheel (and the chassis) of the shipped 4x4 is in no contact object, at every stroke and lock pose, in a world of only the car. It would be disproved by b3Body_GetContactCapacity reading above zero for either body at any pose; derived from Box3D (body.c, contact.c): the count rises only when b3CreateContact links a pair, and a pair is made only when proxies' fat AABBs overlap and the filter and joints do not refuse it, so zero means the pair never reached the broad phase's contact creation. Mutation: collide_connected = true in src/sim/wheel.pmr failed the new assertions (48 'Box3D keeps no contact object of the wheel/chassis' FAIL lines across poses), the build intact; reverted, test_no_wheel_of_the_4x4_touches_its_chassis_anywhere_in_its_stroke_and_lock passes.
+- Binding test test_a_body_paired_but_apart_has_a_contact_capacity_and_no_contact_data_and_a_far_one_neither: disproved if a box 0.03 m over the ground (past the 0.02 m speculative distance, inside the margins) lists a touching contact or has capacity 0, or a box 1 m over it has capacity above 0. Mutations: gap 0.01 m failed 'has 1 touching contacts'; the far box put 0.03 m over the ground failed 'is in 1 contact objects'; both reverted. A 0.1 m gap was still paired, so the margins reach beyond my estimate of 0.07 m; the test claims only 0.03 m and 1 m. Runs: mise run check ok, test 979 passed 0 failed, box3d-test 101 passed 0 failed, test-check-imports ok.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -47,7 +49,10 @@ From task wheel-overlap (U-RKCDNFYKVR64TCAR).
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: b3Body_GetContactCapacity returns body->contactCount, every contact object of the body touching or not, with any body (Box3D calls it conservative); zero proves no pair was made, so a filter test in a world of only the car can assert it. refs: physics/box3d.pmr, src/assets/classic_overlap_test.pmr
+- [ ] learning: the broad-phase pairing margin is wider than the shape margin cap (0.05 m) plus the static speculative margin: a box 0.1 m over the ground was still in a contact object. refs: physics/binding_calls_test.pmr
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 binding bound, overlap fixture reads contact capacity of wheel and chassis
