@@ -47,6 +47,7 @@ Finalize: the lead reviews the branch, records the Harvest and integrates.
   - Mutation: the spring term of `suspension_estimate` at 0.85 of its stiffness fails all six bounds (2239.5 N against [2458.8, 3106.8]); at 1.2 of it the total fails the upper bound (3167.2 N against 3106.8 N at steer 0.2).
   - `mise run check` and `mise run fmt` clean; `mise run test`: 954 passed, 0 failed.
 - astra review: round 1 ready after 5 fixes (66ea260); round 2 all resolved, ready after one backlog wording fix (made by the lead)
+- merged as #85 in batch #85+#86; the integration PR #90 ran full CI green on pomar e5f81e3 plus both heads (run 49966237973); merged pomar equals the tested tree outside .work
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
