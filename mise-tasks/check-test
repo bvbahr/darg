@@ -197,13 +197,23 @@ def keys():
         ("a symbolic link in the physics binding", "src/physics/link.c3", "b.c3", EVERYTHING),
         ("a symbolic link among the tasks", "mise-tasks/link", "z", EVERYTHING),
         ("a symbolic link no input names", "alias", "src/view/c.c3", EVERYTHING),
-        ("a symbolic link in a record", ".work/link.md", "records.md", ALWAYS),
+        ("a symbolic link in a record", ".work/link.md", "../src/view/c.c3", EVERYTHING),
+        ("a symbolic link under the pinned Box3D", "physics/box3d/link.c", "../../src/view/c.c3", EVERYTHING),
     ):
+        # The pinned Box3D is not hashed where the commit names its revision, so the link there is the case that counts.
+        revision = "box3d" in path
+        if revision:
+            os.environ["DARG_BOX3D_GITLINK"] = "a" * 40
+            (root / "physics" / "box3d").mkdir(parents=True, exist_ok=True)
         (root / path).symlink_to(target)
         expect(what, runs(root, cache), wanted)
         settle(root, cache)
         expect(f"{what}, after every step that could was marked passed", runs(root, cache), wanted)
         (root / path).unlink()
+        if revision:
+            os.environ.pop("DARG_BOX3D_GITLINK")
+            (root / "physics" / "box3d").rmdir()
+            (root / "physics").rmdir()
     expect("the links removed", runs(root, cache), ALWAYS)
 
     # A link no input names, retargeted: no step has a key, so none is skipped on a record, whatever was marked before.

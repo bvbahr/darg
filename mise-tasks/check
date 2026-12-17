@@ -18,7 +18,8 @@ A step names what it reads and a file it does not name is ignored by it, so a ta
 names it in toolchain/checks.json, or a change to that path passes unseen on this host. CI sets DARG_CHECK_FRESH=1,
 which skips nothing, so it finds such a gap.
 
-A symbolic link anywhere in the copy (not under `excluded` or `.git`, which no key covers), named by an input or not,
+A symbolic link anywhere in the copy (`.git` alone excepted, and under `excluded` or the pinned Box3D too, whose files
+the key does not hash but whose links can lead to files it does), named by an input or not,
 leaves every step with no key: each runs and none records. The trace sees a file opened through a link only as its
 target, so a link no input names could be retargeted unseen; the tree has none, and refusing to key a tree that holds
 one is simpler than keying each link's text and following paths through it. DARG_VEHICLE_SOURCES names a file the fetch's test reads, so its content is keyed. Box3D is the pinned submodule: its key is the revision, from DARG_BOX3D_GITLINK, and its files are
@@ -107,7 +108,7 @@ def box3d_revision():
 
 def digests(root: Path, config: dict) -> dict:
     """Path to the digest of its content and executable bit, for every file a step could name; a symbolic link, whose
-    target is not in the tree, maps to None."""
+    target is not in the tree, maps to None, including one under `excluded` or the pinned Box3D, whose files are not hashed."""
     revision = box3d_revision()
     found = {}
     for directory, names, files in os.walk(root):
@@ -118,11 +119,12 @@ def digests(root: Path, config: dict) -> dict:
         names[:] = [name for name in names if name != ".git"]
         for name in files:
             path = os.path.normpath(os.path.join(relative, name))
-            if any(covers(prefix, path) for prefix in config["excluded"]) or (revision and covers(BOX3D, path)):
-                continue
             file = root / path
             if file.is_symlink():
+                # Whatever the key leaves unhashed, a link there counts: it can lead to a file a step names.
                 found[path] = None
+            elif any(covers(prefix, path) for prefix in config["excluded"]) or (revision and covers(BOX3D, path)):
+                continue
             else:
                 executable = "x" if os.stat(file).st_mode & 0o111 else "-"
                 found[path] = hashlib.sha256(file.read_bytes()).hexdigest() + executable

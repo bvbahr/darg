@@ -22,7 +22,7 @@ Each commit ran all 18 check steps, which took 113 s even for a change to record
   - the libSDL3 that pkg-config names;
   - the `DARG_` overrides, including the content of the vehicle-sources file.
 - Only the hook's staged copy skips or records, and only because the hook marks it with `DARG_CHECK_SNAPSHOT=1`.
-- A symlink anywhere in the tree (outside `.git` and `excluded`, which no key covers) leaves every step with no key: each runs and none records.
+- A symlink anywhere in the tree (`.git` alone excepted; under `excluded` and the pinned Box3D too, since the exclusions decide what is hashed and never whether a link counts) leaves every step with no key: each runs and none records.
 - CI sets `DARG_CHECK_FRESH=1` and runs every step.
 
 ## Why
