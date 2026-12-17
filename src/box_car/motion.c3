@@ -5,6 +5,7 @@
 // turn is positive heading, nose up is positive pitch. The frame is skelly's: +z forward, +x to the left, +y up.
 module darg::box_car::motion;
 
+import darg::box_car::car;
 import darg::box_car::fenders;
 import darg::box_car::harness;
 import darg::box_car::maths;
@@ -109,18 +110,14 @@ fn float depth_in_tub(spec::Spec* spec, harness::Sample* sample, physics::Vec3 h
 	return fenders::sphere_depth_in_box(spec.tub_position, spec.tub_half, to_chassis(sample.chassis, hub), spec.tyre_radius);
 }
 
-// One of the eight corners (0 to 7) of the box of half extents `half` centred at `centre` in the chassis's frame, in the world.
-fn float[<3>] box_corner(Transform chassis, float[<3>] centre, float[<3>] half, int corner)
-{
-	float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
-	return maths::vector(chassis.p) + maths::rotate(chassis.q, centre + sign * half);
-}
+// A point in the chassis's frame, in the world.
+fn float[<3>] to_world(Transform chassis, float[<3>] local) => maths::vector(chassis.p) + maths::rotate(chassis.q, local);
 
 // The lowest the tub's corners get above level ground at y = 0, as the car pitches and rolls.
 fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 {
 	float lowest = math::FLOAT_MAX;
-	for (int corner = 0; corner < 8; corner++) lowest = math::min(lowest, box_corner(sample.chassis, spec.tub_position, spec.tub_half, corner).y);
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) lowest = math::min(lowest, to_world(sample.chassis, spec.tub_corner(corner)).y);
 	return lowest;
 }
 
@@ -131,7 +128,7 @@ fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 fn float box_front(Transform chassis, float[<3>] centre, float[<3>] half)
 {
 	float front = -math::FLOAT_MAX;
-	for (int corner = 0; corner < 8; corner++) front = math::max(front, box_corner(chassis, centre, half, corner).z);
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) front = math::max(front, to_world(chassis, spec::box_corner(centre, half, corner)).z);
 	return front;
 }
 
