@@ -119,6 +119,32 @@ pub fn rear_brake_margin(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
     return (holds / road_torque) - 1.0
 }
 
+// The load, in newtons, that moves from a car's inner side to its outer one in a steady corner of lateral acceleration
+// `acceleration`: the whole car's mass at its centre's height over the track, `M a h / t`. It is the outer side's load over
+// the inner side's, halved, for a car whose weight is shared evenly between its sides: an absolute side imbalance against a
+// centred reference, not the change from the loads the car actually rests on. The 4x4's centre sits inward of its hubs'
+// middle, so its resting loads already carry a side difference (about -256 N of half-difference) that is no part of it.
+pub fn side_load_transfer(spec: *car_spec::CarSpec, acceleration: f32) -> f32 {
+    return total_mass(spec) * acceleration * centre_height(spec) / (2.0 * spec.axles.half_track)
+}
+
+// The share of the springs' roll stiffness, `sum k (t / 2)^2`, that the front axle's two give: how a stiff chassis divides
+// the side transfer between the axles when the springs alone resist its roll.
+pub fn front_roll_stiffness_share(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    let omega = 2.0 * math32::PI * spec.ride.body_hertz
+    let mut front: f32 = 0.0
+    let mut rear: f32  = 0.0
+    for place in suspension::PLACES {
+        let stiffness = suspension::Corner.derive(spec, place, gravity).sprung_kg * omega * omega * spec.axles.half_track * spec.axles.half_track
+        if suspension::is_front(place) {
+            set front = front + stiffness
+        } else {
+            set rear = rear + stiffness
+        }
+    }
+    return front / (front + rear)
+}
+
 // The weight on the front axle of a car decelerating at `deceleration`, in newtons: its static load and the load transferred.
 pub fn front_load_braking(spec: *car_spec::CarSpec, gravity: f32, deceleration: f32) -> f32 {
     return (total_mass(spec) * gravity * front_share(spec)) + (load_transfer_per_acceleration(spec) * deceleration)

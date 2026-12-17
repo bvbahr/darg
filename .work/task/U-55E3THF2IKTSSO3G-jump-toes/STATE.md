@@ -73,3 +73,4 @@ Open the PR
 - 2026-12-17 round 4: pre-touch lag held to the ride alone; the one full-suite failure seen in round 3 was the cost gate of the 4x4 (step_rate_test.pmr judge_cost: 95th percentile 4.574 ms against 1 ms, finished in 9.33 s), not a 10 s timeout, under a host load average of 38 to 68; passes alone, cause not established
 - 2026-12-17 round 3: curb crossings aimed and asserted, lag allowance from the first touch, per-phase flight pins, records trimmed
 - 2026-12-17 owner's calls applied: old-step, accept, note
+- 2026-12-17 merged pomar: stage_test's new Element literal takes paved = false

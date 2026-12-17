@@ -5,13 +5,13 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - the arenas' sizes come from a measure or carry a stated margin, and a test fails before the cap does
+  - a test-only read-back compares mass, centre and inertia to the prediction for each shape kind, without widening the binding's public API
 ---
 
-# task/stage-arenas
+# task/mass-readback
 
 ## Purpose
-The stage's arenas hold a heavier vehicle or course than today's with a stated margin or a measure
+Each attach path's installed mass data is checked against the replay's prediction
 
 ## Scope
 In: TODO
@@ -21,13 +21,13 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-B5HVADBJDAYJSOUK Give the stage's arenas headroom or size them by measure
+Promoted from backlog: B-F4Q3XPNMJDRRUDTG Read back Box3D's installed mass data bitwise against the replay's prediction for every attach path
 
 ### Why
-The stage's kept and meshes arenas are used to 84 and 88 percent of their formulas with the real 4x4 on the real course; a heavier vehicle or course fails at the cap.
+The replay returns only yes or no, so a test cannot check its prediction against what Box3D installs for hull, sphere, capsule and mesh attaches with the update on; a wrong prediction that happens to accept is unseen (L-TZDGHK2MIBRSVCAG).
 
 ### Done-when
-- the arenas' sizes come from a measure or carry a stated margin, and a test fails before the cap does
+- a test-only read-back compares mass, centre and inertia to the prediction for each shape kind, without widening the binding's public API
 
 ### Notes
 TODO

@@ -91,3 +91,10 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: overlay merged (#78) and closed; drive-and-feel waits on w-on-4x4
 - 2026-12-17 drive: opened stage-arenas (U-7W5X3T3JOKENVWUV) and world-arenas (U-YMEUR454W3L6Z5UU) from the backlog
 - 2026-12-17 drive: opened jump-toes (U-55E3THF2IKTSSO3G) from the backlog
+- 2026-12-17 drive: opened rig-slip (U-SOLMUJWCZS46F464) and cornering-shares (U-LHMZP7J4VNCLU7LM); world-arenas in CI (#81), stage-arenas pushing, jump-toes fixing round 1
+- 2026-12-17 drive: merged world-arenas (#81) and closed it; cornering-shares and jump-toes r2 in astra review; stage-arenas #84 in CI
+- 2026-12-17 drive: cornering-shares and rig-slip through astra round 2, PRs #85 and #86 opening; mass-readback (U-54MMDXQAS62FEXBX) started
+- 2026-12-17 drive: stage-arenas merged (#84) and closed
+- 2026-12-17 drive: owner adopted two process changes, reviewed by astra: AGENTS.md asks a disproof and a caught mutation for every measured bound; D-EJZGPXMD3JEAOWHY batches ready PRs behind one CI run on their combined tree
+- 2026-12-17 drive: opened wheel-overlap (U-RKCDNFYKVR64TCAR) from B-HOQXW6MJCAFRV4SW; jump-toes' owner calls applied (D-ZX37Q4KAYLOAVZXA on its branch)
+- 2026-12-17 drive: merged #85 (cornering-shares) and #86 (rig-slip) as the first batch, behind integration PR #90; both units closed
