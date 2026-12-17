@@ -80,11 +80,9 @@ jobs:
       - name: Vehicle-source tests
         run: env -u DISPLAY mise run test-sources
 
-      # Links against libSDL3 3.2.10, so a call to a function it lacks fails here too.
-      - name: Build the windowed program
-        run: mise run build
-
-      # Opens the window on a virtual display, draws frames through Mesa's software renderer and reads one back, so
-      # the GL context, the shaders, the content and the shutdown are proved on every pull request.
-      - name: Draw a few frames headless
+      # Builds the windowed programs first (smoke depends on the build, so a step of its own would build twice), linked
+      # against libSDL3 3.2.10, so a call to a function it lacks fails here too. Then opens the window on a virtual
+      # display, draws frames through Mesa's software renderer and reads one back, so the GL context, the shaders, the
+      # content and the shutdown are proved on every pull request.
+      - name: Build the windowed program and draw a few frames headless
         run: mise run smoke

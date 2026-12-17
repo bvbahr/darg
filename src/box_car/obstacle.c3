@@ -8,12 +8,12 @@ module darg::box_car::obstacle;
 
 import darg::box_car::fenders;
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::motion;
 import darg::box_car::spec;
 import darg::box_car::theory;
-import darg::box_car::wheel;
 import darg::physics;
+import darg::sim::maths;
+import darg::sim::wheel;
 import std::collections::list;
 import std::math;
 

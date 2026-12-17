@@ -5,7 +5,7 @@ read_if:
   - you write the evaluation of C3
 refs:
   - toolchain/sim-boundary.json
-  - src/box_car/wheel.c3
+  - src/sim/vehicle/wheel.c3
   - src/tests/physics_contact_tests.c3
 ---
 

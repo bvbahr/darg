@@ -1,23 +1,91 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The wheel seam: how a scenario builds, drives and reads a wheel, and all it sees of one. A scenario holds the chassis, the
-// commands and these three calls, which is what lets the 4x4 take the box car's place and lets a failed scenario stand as
-// evidence against a cast-based wheel (D-NX224MMW3L42D7YP).
+// The wheel seam: how a car builds, drives and reads a wheel, and all it sees of one. A car holds the chassis, the commands and
+// these three calls, which is what lets a failed scenario stand as evidence against a cast-based wheel (D-NX224MMW3L42D7YP).
+// The seam takes each wheel's figures as plain data, a `Def`, which whatever derives a car's figures fills: the 4x4's rig
+// (rig.c3) is one, and the scenarios' own specs another.
 //
-// A wheel is a sphere body of the tyre's radius on a Box3D wheel joint: the joint slides it on the chassis's up and spins it
-// about its axle, and both frames turn x to up and z to the axle (L-7GPZS5R3EZML2HV3), the third of a turn about (1, 1, 1).
-module darg::box_car::wheel;
+// A wheel is a body of the tyre's radius on a Box3D wheel joint: the joint slides it on the chassis's up and spins it about its
+// axle, and both frames turn x to up and z to the axle (L-7GPZS5R3EZML2HV3), the third of a turn about (1, 1, 1).
+module darg::sim::wheel;
 
-import darg::box_car::maths;
-import darg::box_car::spec;
 import darg::physics;
+import darg::sim::maths;
+import darg::sim::tuning;
 import std::math;
 
 const physics::Quat AXES = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 const float[<3>] SLIDE = { 1.0f, 0.0f, 0.0f }; // frame A's x, which the frames turn to up
 const float[<3>] SPIN = { 0.0f, 0.0f, 1.0f }; // frame B's z, which the frames turn to the axle
 const float[<3>] HANG = { 0.0f, 1.0f, 0.0f }; // the vehicle's up, which a wheel hangs below
+
+// The tyre, as the seam builds it: a body of `mass` at the hub whose inertia is the diagonal about the hub, `axle` about its
+// axle (the body's x) and `diameter` about the other two, a shape of `radius` and `width`, and Box3D's one friction and rolling
+// resistance. `sides` is 0 for a sphere, else the sides of the prism a scenario swaps in (W1.4, W10).
+struct Tyre
+{
+	float mass;
+	float axle_inertia;
+	float diameter_inertia;
+	float radius;
+	float width;
+	float friction;
+	float rolling_resistance;
+	int sides;
+}
+
+// What a wheel joint's spring is asked for at a corner: its sag under the corner's share of the chassis, its hertz and damping
+// ratio in the solver's terms (`spring`), and its travel below and above that sag.
+struct Spring
+{
+	float rest;
+	float hertz;
+	float damping_ratio;
+	float droop;
+	float bump;
+}
+
+// Everything the seam builds one wheel from, as plain data. `site` is where the wheel's centre stands at the loaded rest, in
+// the vehicle's frame; the joint is anchored a spring's `rest` below it, so the hub settles at its site.
+struct Def
+{
+	float[<3>] site;
+	Tyre tyre;
+	Spring spring;
+	bool steered;
+	float steering_limit; // rad the joint's stop is at on a steered wheel
+	tuning::Steering steering;
+	tuning::Hold hold;
+}
+
+// How far a spring of `hertz` is compressed under the weight it carries, the same at every corner: g / w^2.
+fn float sag(float gravity, float hertz)
+{
+	float omega = 2.0f * (float)math::PI * hertz;
+	return gravity / (omega * omega);
+}
+
+// The mass the solver's spring meets at a corner (L-7GPZS5R3EZML2HV3): the chassis, the wheel and the anchor's lever about
+// the chassis's centre, each along the one axis the wheel slides on, which is up. `anchor` is the joint's frame from the
+// chassis's centre of mass, and `inertia` the chassis's about it, on the diagonal.
+fn float reduced_mass(float chassis_mass, float[<3>] inertia, float wheel_mass, float[<3>] anchor)
+{
+	float turning = anchor.z * anchor.z / inertia.x + anchor.x * anchor.x / inertia.z;
+	return 1.0f / (1.0f / chassis_mass + 1.0f / wheel_mass + turning);
+}
+
+// What a corner's spring must be to carry `sprung` kilograms at `body_hertz` and `body_damping_ratio`, in the solver's terms:
+// a stiffness of sprung * w^2 is a frequency of body_hertz over the reduced mass, and a damping ratio of the body's over the
+// same.
+fn Spring spring(float gravity, float body_hertz, float body_damping_ratio, float sprung, float reduced, float droop, float bump)
+{
+	float ratio = math::sqrt(sprung / reduced);
+	return { .rest = sag(gravity, body_hertz), .hertz = body_hertz * ratio, .damping_ratio = body_damping_ratio * ratio, .droop = droop, .bump = bump };
+}
+
+// Where a wheel's joint sits on the chassis, in the vehicle's frame: its spring's free length below the wheel.
+fn float[<3>] Def.anchor(&self) => self.site - HANG * self.spring.rest;
 
 // What a scenario asks of a wheel.
 struct Command
@@ -56,21 +124,22 @@ struct Wheel
 
 // The tyre's shape: a sphere, or for `sides` of 3 to 32 a prism of that many sides along the axle (the body's x), its corners
 // on the tyre's radius as Goose's cylinder hull has them.
-fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, spec::Spec* spec, int sides)
+fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, Tyre* tyre)
 {
+	int sides = tyre.sides;
 	if (sides == 0)
 	{
-		Sphere sphere = { { 0.0f, 0.0f, 0.0f }, spec.tyre_radius };
+		Sphere sphere = { { 0.0f, 0.0f, 0.0f }, tyre.radius };
 		return physics::create_sphere_shape(body, shape_def, &sphere);
 	}
 	assert(sides >= 3 && sides <= 32, "a tyre's prism has 3 to 32 sides");
 	physics::Vec3[64] points;
-	float half = 0.5f * spec.tyre_width;
+	float half = 0.5f * tyre.width;
 	for (int side = 0; side < sides; side++)
 	{
 		float angle = 2.0f * math::PI * (float)side / (float)sides;
-		float y = spec.tyre_radius * math::cos(angle);
-		float z = spec.tyre_radius * math::sin(angle);
+		float y = tyre.radius * math::cos(angle);
+		float z = tyre.radius * math::sin(angle);
 		points[2 * side] = { -half, y, z };
 		points[2 * side + 1] = { half, y, z };
 	}
@@ -80,63 +149,67 @@ fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, spec::Spec* spec, int si
 	return physics::create_hull_shape(body, shape_def, hull);
 }
 
-// Builds corner `corner` of the car: its body at the hub, its sphere with `tyre_friction`, and its joint to `chassis`, whose
-// pose is at `origin` of the vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring
-// stands it. The spring and the steering are the spec's; every wheel has its steering on, an unsteered one held at a zero
-// limit, because the solver warm-starts a wheel's spin impulse twice where steering is off (wheel_joint.c).
-fn Wheel build(WorldId world, BodyId chassis, spec::Spec* spec, sz corner, float[<3>] origin, physics::Quat orientation, float hang, float tyre_friction, int tyre_sides = 0)
+// Where a wheel's body stands for a vehicle frame at `origin` turned by `orientation`, the wheel hanging `hang` metres below
+// where its spring stands it.
+fn float[<3>] Def.hub(&self, float[<3>] origin, physics::Quat orientation, float hang) => origin + maths::rotate(orientation, self.site - HANG * hang);
+
+// Builds the wheel `def` describes: its body at the hub, its tyre, and its joint to `chassis`, whose pose is at `origin` of the
+// vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring stands it. Every wheel has its
+// steering on, an unsteered one held at a zero limit, because the solver warm-starts a wheel's spin impulse twice where
+// steering is off (wheel_joint.c).
+fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, physics::Quat orientation, float hang)
 {
-	float[<3>] hub = origin + maths::rotate(orientation, spec.wheels[corner].hub - HANG * hang);
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
-	body_def.position = maths::plain(hub);
+	body_def.position = maths::plain(wheel.hub(origin, orientation, hang));
 	body_def.rotation = orientation;
 	// A wheel turns faster than Box3D's rotation limit would let it.
 	body_def.allow_fast_rotation = true;
 	BodyId body = physics::create_body(world, &body_def);
 
+	Tyre* tyre = &wheel.tyre;
 	ShapeDef shape_def = physics::default_shape_def();
-	shape_def.base_material.friction = tyre_friction;
-	shape_def.base_material.rolling_resistance = spec.rolling_resistance;
-	ShapeId shape = tyre_shape(body, &shape_def, spec, tyre_sides);
+	shape_def.base_material.friction = tyre.friction;
+	shape_def.base_material.rolling_resistance = tyre.rolling_resistance;
+	ShapeId shape = tyre_shape(body, &shape_def, tyre);
 	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is its model's boxes'.
-	float axle = spec.axle_inertia();
-	float diameter = spec.diameter_inertia();
+	float axle = tyre.axle_inertia;
+	float diameter = tyre.diameter_inertia;
 	physics::body_set_mass_data(
 		body,
 		{
-			spec.tyre_mass,
+			tyre.mass,
 			{ 0.0f, 0.0f, 0.0f },
 			{ { axle, 0.0f, 0.0f }, { 0.0f, diameter, 0.0f }, { 0.0f, 0.0f, diameter } },
 		}
 	);
 
-	float reach = spec.wheels[corner].steered ? spec.steering_limit : 0.0f;
-	float rest = spec.rest();
+	float reach = wheel.steered ? wheel.steering_limit : 0.0f;
+	Spring* spring = &wheel.spring;
 	WheelJointDef def = physics::default_wheel_joint_def();
 	def.base.body_id_a = chassis;
 	def.base.body_id_b = body;
-	def.base.local_frame_a = { maths::plain(spec.anchor(corner)), AXES };
+	def.base.local_frame_a = { maths::plain(wheel.anchor()), AXES };
 	def.base.local_frame_b = { { 0.0f, 0.0f, 0.0f }, AXES };
 	def.base.collide_connected = false;
-	def.base.constraint_hertz = spec.hold.hertz;
-	def.base.constraint_damping_ratio = spec.hold.damping_ratio;
+	def.base.constraint_hertz = wheel.hold.hertz;
+	def.base.constraint_damping_ratio = wheel.hold.damping_ratio;
 	def.enable_suspension_spring = true;
-	def.suspension_hertz = spec.joint_hertz(corner);
-	def.suspension_damping_ratio = spec.joint_damping_ratio(corner);
+	def.suspension_hertz = spring.hertz;
+	def.suspension_damping_ratio = spring.damping_ratio;
 	def.enable_suspension_limit = true;
-	def.lower_suspension_limit = rest - spec.droop;
-	def.upper_suspension_limit = rest + spec.bump;
+	def.lower_suspension_limit = spring.rest - spring.droop;
+	def.upper_suspension_limit = spring.rest + spring.bump;
 	def.enable_spin_motor = true;
 	def.max_spin_torque = 0.0f;
 	def.enable_steering = true;
-	def.steering_hertz = spec.steering.hertz;
-	def.steering_damping_ratio = spec.steering.damping_ratio;
-	def.max_steering_torque = spec.steering.max_torque;
+	def.steering_hertz = wheel.steering.hertz;
+	def.steering_damping_ratio = wheel.steering.damping_ratio;
+	def.max_steering_torque = wheel.steering.max_torque;
 	def.enable_steering_limit = true;
 	def.lower_steering_limit = -reach;
 	def.upper_steering_limit = reach;
-	return { .chassis = chassis, .body = body, .shape = shape, .joint = physics::create_wheel_joint(world, &def), .steered = spec.wheels[corner].steered };
+	return { .chassis = chassis, .body = body, .shape = shape, .joint = physics::create_wheel_joint(world, &def), .steered = wheel.steered };
 }
 
 // Sets the motor's speed and torque and, on a steered wheel, the steering's target. The motor setters do not wake an island
@@ -158,6 +231,9 @@ fn void Wheel.apply(&self, Command command)
 	self.held = asked;
 }
 
+// How fast the wheel turns, rad/s, positive rolling forward: the one reading a drive needs, without the contacts' walk.
+fn float Wheel.spin(&self) => physics::wheel_joint_get_spin_speed(self.joint);
+
 // The wheel as the solver last left it. `sub_step` is the length in seconds of one of the step's sub-steps, which the
 // load is the contact impulse of: the solver keeps the last sub-step's, so a wheel rolling over a point may read none while
 // it touches.
@@ -174,7 +250,7 @@ fn State Wheel.read(&self, float sub_step)
 	float travel = maths::dot(offset, axis);
 	State state = {
 		.travel = travel,
-		.spin_speed = physics::wheel_joint_get_spin_speed(self.joint),
+		.spin_speed = self.spin(),
 		.steering_angle = physics::wheel_joint_get_steering_angle(self.joint),
 		.separation = (offset - axis * travel).length(),
 	};

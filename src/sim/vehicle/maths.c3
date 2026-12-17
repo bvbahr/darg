@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// The vector arithmetic the box car's seam and harness share: the binding's vectors and quaternions are plain structs, so
-// the arithmetic goes through C3's vectors and back.
-module darg::box_car::maths;
+// The vector arithmetic the wheel seam, the car and the scenarios' harness share: the binding's vectors and quaternions are
+// plain structs, so the arithmetic goes through C3's vectors and back.
+module darg::sim::maths;
 
 import darg::physics;
 

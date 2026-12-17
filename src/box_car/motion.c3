@@ -8,9 +8,9 @@ module darg::box_car::motion;
 import darg::box_car::car;
 import darg::box_car::fenders;
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::physics;
+import darg::sim::maths;
 import std::collections::list;
 import std::math;
 

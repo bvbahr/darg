@@ -7,8 +7,8 @@
 module darg::box_car::driver;
 
 import darg::box_car::spec;
-import darg::box_car::wheel;
 import darg::sim::command;
+import darg::sim::wheel;
 import std::math;
 
 // The road speed the constant drive's wheels are driven towards: above any the scenarios reach, and low enough that a wheel

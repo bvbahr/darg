@@ -6,10 +6,10 @@
 module darg::box_car::ground;
 
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::spec;
-import darg::box_car::wheel;
 import darg::physics;
+import darg::sim::maths;
+import darg::sim::wheel;
 import std::collections::list;
 
 // The base of a ridge is sunk this far below the ground, so that it never meets the ground's edge on.
