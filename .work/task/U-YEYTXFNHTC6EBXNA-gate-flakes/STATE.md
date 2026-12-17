@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -54,6 +54,7 @@ Per failure, the branch of the first criterion that applies:
 - check: a file with an unknown licence reference now fails with reuse's report (verified), and passes again once removed.
 - `mise run test-check-imports`, `test-fetch`, `test-env` pass.
 - astra review: four rounds (round 1 not ready; rounds 2 and 3 ready after fixes; round 4 ready to merge, no findings). Reports: /opt/coding/share/darg/agent-herder/darg-pomar.gate-flakes-review.01MA1EAB865WZX50YGFTRYFXQC.6.md and earlier rounds.
+- merged as #112 (0f27e963), CI green in 11m51s
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -62,12 +63,13 @@ Per failure, the branch of the first criterion that applies:
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: a test whose verdict is a time or a thread schedule is named `test_timing_`, is skipped by the suites and run alone by `mise run test-timing` (refs: mise-tasks/test-timing); the suites carry no per-test deadline (refs: mise-tasks/test)
-- [ ] learning: pomar's `pomar test` kills a test at 10 s by default, a wall-clock assertion in every test; 40 busy loops failed 4 right tests by it. Toolchain/development friction.
-- [ ] learning: a quiet flag on a check (`reuse lint --quiet`) turns every finding into a silent exit 1; keep the report and show it on failure
-- [ ] backlog: `mise run headless` (`xvfb-run -a`) picks display numbers by a race between parallel runs; not reproduced in 48 parallel runs, so no change
-- [ ] backlog: diagnose the silent check failure from reuse's report if it recurs
-- [ ] backlog: test-hooks runs the real mise-tasks/check on 13 commits (8 min unloaded, 19 under load); a stand-in check for the cases that only need a push would cut it
+- [x] decision → D-UHUV5DQKHQWUEAN4: a test whose verdict is a time or a thread schedule is named `test_timing_`, is skipped by the suites and run alone by `mise run test-timing`; the suites carry no per-test deadline
+- [x] learning → L-EX7SVOI36S3B65J4: pomar's `pomar test` kills a test at 10 s by default
+- [x] learning → L-DDCV574SKZ5TYEP2: a quiet flag on a check turns every finding into a silent exit 1
+- [x] learning → L-BLCNFWIBLVMUMKQS: a test that can skip its claim needs a marker that prints only after what it vouches for; measurement and assertion get separate markers
+- [x] backlog → dropped: the `xvfb-run -a` display race was not reproduced in 48 parallel runs, and nothing points at it
+- [x] backlog → dropped: the silent check failure needs no item; the check now prints reuse's report when it fails, so a recurrence explains itself
+- [x] backlog → B-JC2BPZOHMWSFKIJY: a stand-in check for the test-hooks cases that only need a push
 
 ## Log
 - 2026-12-17 initialized
@@ -76,3 +78,4 @@ Per failure, the branch of the first criterion that applies:
 - 2026-12-17 timing tests split into `test-timing`; the suites run with no per-test deadline
 - 2026-12-17 round 1 of review: judges print markers that test-timing requires, CI requires the vehicle sources, the suites unset DARG_RUN_TIMING, the first criterion reworded
 - 2026-12-17 round 2 of review: test-hooks prints the push output on a mismatch (and the before-mise tools' log when its own assertion fails); the cost judges print `timing-judged:` only after both assertions, the record-only ones `timing-ran:` after either outcome, and test-timing requires each by name. Observed once, at 60 Hz in 4 the record printed an invalid workload (1673 stray contacts, ended at -0.22, -38.95); no reason for the rate's rejection is drawn from it. Mutation: budget 1 ns fails "over the budget of 1" and test-timing reports 'timing-judged: shipped' missing; the other markers still print.
+- 2026-12-17 phase execute → finalize
