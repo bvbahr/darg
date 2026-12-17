@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - lead + sonnet worker
@@ -64,9 +64,9 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: a timeout that kills only the leader of `subprocess.run` leaves the pipe held by Xvfb, so `communicate()` after the kill blocks forever; end the group first and bound the drain
-- [ ] backlog: why xvfb-run's cleanup fails on CI's runner (L-5H3APEEZHMUS7JLS) is still unknown; the status file only works around it
-- [ ] backlog: `pump()` checks the deadline before `leader_exited()`, so a leader that exits just past the deadline while the runner is descheduled counts as finished, not timed out; the program did finish and its own status still decides, so the lead ruled it low (review round 4, Astra rated it medium)
+- [x] learning (L-MPDY5MXOW3J46LTP): a timeout that kills only the leader of `subprocess.run` leaves the pipe held by Xvfb, so `communicate()` after the kill blocks forever; end the group first and bound the drain
+- [x] backlog (B-Y3QDP64SGEHGGGIQ): why xvfb-run's cleanup fails on CI's runner (L-5H3APEEZHMUS7JLS) is still unknown; the status file only works around it
+- [x] backlog (B-UHJVS3IE3TMSYUFB): `pump()` checks the deadline before `leader_exited()`, so a leader that exits just past the deadline while the runner is descheduled counts as finished, not timed out; the program did finish and its own status still decides, so the lead ruled it low (review round 4, Astra rated it medium)
 
 ## Log
 - 2026-12-17 initialized
@@ -75,3 +75,4 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 - 2026-12-17 review fixes: the group ends after a normal exit as well, the test cleans up after itself, and a status is read as bytes
 - 2026-12-17 second review fixes: the leader is reaped only after its group is ended, and the test's cleanup checks whose group it signals
 - 2026-12-17 third review fixes: the leader's exit is watched while the pipes are read, /proc is read as bytes, the test's guards are raises
+- 2026-12-17 phase execute → finalize
