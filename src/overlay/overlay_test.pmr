@@ -198,3 +198,49 @@ fn test_the_key_toggles_the_panel_and_a_script_has_no_key() {
     assert(reload_text(&mut allocator, again.reload) == "refused: again")
     assert(reload_text(&mut allocator, Standing.after(start, Happened.quiet()).reload) == "none yet", "nothing tried stays untried")
 }
+
+// `bytes` as a text, whatever they are.
+fn text_of(allocator: *mut mem::Allocator, bytes: []u8) -> Str {
+    let mut text = String.with_cap(mut allocator, bytes.len())
+    for byte in bytes {
+        mut text.push(mut allocator, byte)
+    }
+    return text.as_str()
+}
+
+// A text that is not UTF-8 is counted as the renderer counts it, each byte that is no character a replacement character of
+// its own: a run of stray continuation bytes is as many characters as it has bytes, as is a sequence cut short at the end
+// and an overlong lead with what follows it; so the panel's room holds against arguments that carry such bytes.
+#alloc fn test_malformed_bytes_count_one_character_each_as_the_renderer_does() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let run = {
+        let mut stray = String.with_cap(&mut allocator, 70000)
+        for _ in 0..70000 {
+            mut stray.push(&mut allocator, u8(0x80))
+        }
+        stray
+    }
+    let cases = [
+        run.as_str(),
+        text_of(&mut allocator, [u8(0x61), u8(0x62), u8(0xE4), u8(0xB8)]),             // "ab" and a 3-byte sequence cut after two
+        text_of(&mut allocator, [u8(0x61), u8(0xC0), u8(0x80), u8(0x62)]),             // an overlong NUL between "a" and "b"
+        text_of(&mut allocator, [u8(0xF0), u8(0x9F), u8(0x80), u8(0x80), u8(0x80)]),   // a character and a stray byte after it
+    ]
+    for text in cases {
+        let characters = text.chars_count()
+        assert(holds_at_most(text, characters), "the text holds its own ${characters} characters")
+        assert(not holds_at_most(text, characters - 1), "and not one fewer")
+        assert(first(text, 3).chars_count() == min(3, characters), "the first three are three characters")
+    }
+    assert(not holds_at_most(run.as_str(), COLUMNS) and first(run.as_str(), 5).len() == 5)
+    let mut reading = Reading.cruising()
+    set reading.reload = Reload.Refused(said = run.as_str())
+    let mut room   = #alloc mem::Arena.create(lines_bytes(), name = "lines")
+    let mut shared = mut room.allocator()
+    let panel = lines(&mut shared, reading)
+    for line in panel.split_byte(c'\n') {
+        assert(line.chars_count() <= COLUMNS, "a line of ${line.chars_count()} characters")
+    }
+    assert(panel.contains("..."))
+}

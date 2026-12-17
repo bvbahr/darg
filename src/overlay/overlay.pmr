@@ -2,6 +2,7 @@
 // the panel stands in the frame (S4 DESIGN, "Overlay"). It holds only what it is given and draws through the screen
 // layer of the render contract, so a test holds every line and every place with no window and no simulation; reading
 // the simulation into what it is given is reading.pmr, and the panel changes nothing it reads.
+import "std/utf8"
 import "std/vecmath"
 import "content/font"
 import "render/render"
@@ -230,22 +231,16 @@ fn wrapped(allocator: *mut mem::Allocator, text: Str, width: int, indent: Str) -
 }
 
 // The first `count` characters of `text`, or all of it when it is shorter.
-// The walk stops at the cut, so a text of any length costs no more than the count: a character begins at each byte that is
-// not a continuation of one (10xxxxxx), and the cut is before the first byte that begins the character after the count.
+// The walk stops at the cut, so a text of any length costs no more than the count, and it counts as the renderer and
+// chars_count do: by what utf8::decode takes, a stray or truncated byte being one replacement character of its own.
 fn first(text: Str, count: int) -> Str {
-    let bytes = text.as_bytes()
-    let mut seen = 0
-    for at in 0..bytes.len() {
-        if (int(bytes[at]) & CONTINUATION_MASK) != CONTINUATION {
-            if seen == count then return text.slice(0, at)
-            set seen += 1
-        }
+    let mut at = 0
+    for _ in 0..count {
+        if at >= text.len() then return text
+        set at += utf8::decode(text, at).size
     }
-    return text
+    return text.slice(0, at)
 }
-
-let CONTINUATION_MASK = 0xC0
-let CONTINUATION      = 0x80
 
 // Whether `text` is at most `count` characters, which it finds without walking past them.
 fn holds_at_most(text: Str, count: int) -> bool {
