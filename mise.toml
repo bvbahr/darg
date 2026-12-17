@@ -4,10 +4,9 @@
 [settings]
 # mise.lock holds every tool's checksum. With `lockfile` alone, an install records a checksum for a tool that has none
 # and rewrites a stale lock, so the pin would be whatever the download was; `mise install --locked` (CI, and the
-# README's setup, through tools/install-locked) fails instead, so a tool arrives only as the lock names it. A bump is
+# README's setup, through tools/project-mise) fails instead, so a tool arrives only as the lock names it. A bump is
 # `mise lock` run on purpose. (The `locked` setting would do the same for every mise command, but it also refuses the
-# user's own global tools. `locked_scopes` would limit it to the project's, but mise ignores that setting in a
-# project's mise.toml, so the script sets it for its one install.)
+# user's own global tools, which tools/project-mise keeps out. mise ignores `locked_scopes` in a project's mise.toml.)
 lockfile = true
 
 [tools]

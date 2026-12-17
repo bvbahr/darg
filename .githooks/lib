@@ -25,18 +25,18 @@ trap 'rm -rf "$scratch"' EXIT
 # run_checks SNAPSHOT runs the checks of a copy of a commit with the tools that copy pins, not the checkout's: a commit
 # that bumps a pin is checked with the bump, and the commits either side of it with theirs. mise trusts only the
 # configuration it is told to, so the copy is trusted for this run alone, and installs its tools locked, from the
-# cache the checkout shares (a new pin costs one install, and so network access on the first push of it), through
-# tools/install-locked, which keeps the user's own global tools out of the lock's demand. That makes the hook run
-# each checked commit's own mise configuration and check, so it trusts the commits it checks, as running them does.
-# A copy from before mise has the checks as scripts of its own, with their own tools.
+# cache the checkout shares (a new pin costs one install, and so network access on the first push of it). The user's
+# own global tools stay out of it (tools/project-mise): under --locked they would be refused for want of a lock. That
+# makes the hook run each checked commit's own mise configuration and check, so it trusts the commits it checks, as
+# running them does. A copy from before mise has the checks as scripts of its own, with their own tools.
 run_checks() {
-    local snapshot=$1
+    local snapshot=$1 project_mise=$repo/tools/project-mise
     if [[ -x $snapshot/mise-tasks/check ]]; then
         (
             cd "$snapshot"
             export MISE_TRUSTED_CONFIG_PATHS=$snapshot
-            "$repo/tools/install-locked"
-            mise x -- mise-tasks/check
+            "$project_mise" mise install --locked
+            "$project_mise" mise x -- mise-tasks/check
         )
     else
         "$snapshot/tools/check"

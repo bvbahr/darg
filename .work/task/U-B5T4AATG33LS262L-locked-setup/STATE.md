@@ -15,14 +15,15 @@ success_criteria:
 The documented first setup step works on a host with global mise tools, without loosening what the lock checks
 
 ## Scope
-In: one script, tools/install-locked, that the README, AGENTS.md, CI and both hooks run for the locked install.
-Out: the check run's own tool resolution, and mise.lock itself.
+In: one fence of the user's global mise configuration, tools/project-mise, that the README, AGENTS.md, CI and both
+hooks (install and check) run mise through.
+Out: mise.lock itself.
 
 ## Context & constraints
-mise 2026.12.6 has a setting that does this, `locked_scopes`, but ignores it in a project's mise.toml ("for security
-reasons"); only an environment variable or the user's global config sets it. So the project cannot carry it as
-configuration, and a script sets it for its one install. A mise task cannot be the first step, as `mise run` installs
-a missing tool unlocked before it runs anything.
+mise 2026.12.6 has a setting that limits what --locked checks, `locked_scopes`, but ignores it in a project's
+mise.toml, and it limits only what the lock checks: a global tool not yet installed would still be installed unlocked
+by a project's setup. A mise task cannot be the first step, as `mise run` installs a missing tool unlocked before it
+runs anything.
 
 ### Origin
 Promoted from backlog: B-BHJBRNZXU6N4I4XP The setup's locked install fails on a host with global mise tools
@@ -35,9 +36,13 @@ README asks for `mise trust && mise install --locked` before any task, but under
 - CI and the hooks unchanged in what they enforce
 
 ### Notes
-The hooks' empty global config (MISE_GLOBAL_CONFIG_FILE) did not keep the user's global tools out on this host:
-with it set, `mise ls --current` still listed the global tools and `mise install --locked` still failed. The hooks'
-test stand-in checked the variable, not the effect. The hooks now use the same script, and the variable is gone.
+The hooks' empty global config (MISE_GLOBAL_CONFIG_FILE) works in a snapshot outside the user's home, where the hooks
+run it (`mise cfg` lists the empty file and the snapshot's mise.toml only). In a folder under the home it does not:
+mise also finds `~/.config/mise/config.toml` and `conf.d` there, as configuration of an ancestor folder, which the
+variable does not replace. That is what made it look inert when tried in a checkout. MISE_CONFIG_DIR, pointed at an
+empty directory (toolchain/no-global-mise), fences both places, so the README step, which runs in a checkout, and the
+hooks share it. A host-local mise.local.toml that needs a variable the user's global config sets (this host's does)
+fails under the fence; a fresh clone has none.
 
 
 ## Next
@@ -46,12 +51,14 @@ test stand-in checked the variable, not the effect. The hooks now use the same s
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
-- On this host (global gh, npm, node) `mise install --locked` failed with "npm@latest is not in the lockfile";
-  `tools/install-locked` ends "7 already installed", exit 0.
-- A scratch copy whose mise.toml pins uv 0.13.5, which mise.lock does not check: `tools/install-locked` fails with
-  "uv@0.13.5 is not in the lockfile", exit 1.
-- `mise run check`, `mise run test-hooks` and `mise run test-check-imports` exit 0; the hooks' stand-in now asserts
-  the locked install is limited to the project's scope.
+- On a host with global tools (a scratch home whose global config asks for an uninstalled ripgrep, the project
+  copied beside it), plain `mise install --locked` fails; with only `locked_scopes=project` it would install ripgrep
+  unlocked; `tools/project-mise mise install --locked` ends "4/4 · installed 0 tools · 4 already installed", exit 0,
+  and ripgrep is not installed.
+- The same copy with mise.toml pinning uv 0.13.5, which mise.lock does not check: "uv@0.13.5 is not in the
+  lockfile", exit 1.
+- `mise run check`, `mise run test-hooks` and `mise run test-check-imports` exit 0; test-hooks now also runs the
+  real mise through the fence and expects only the fence's file and the project's mise.toml loaded.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -60,16 +67,19 @@ test stand-in checked the variable, not the effect. The hooks now use the same s
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the locked install is a script that sets mise's `locked_scopes` to the project for its one install,
-  over a setting in mise.toml (mise ignores `locked_scopes` there), a mise task (`mise run` installs a missing tool
-  unlocked first) and README wording (a host with global tools would still fail); one script serves README, CI and hooks.
-- [ ] learning: toolchain; development friction. A mise variable that a test stand-in only checks is set can be
-  inert: MISE_GLOBAL_CONFIG_FILE adds to the user's global config on mise 2026.12.6 and does not replace it, so the
-  hooks' empty-global approach never kept the global tools out. Prove a fence by its effect (`mise ls --current`).
-  FFI, correctness, performance and separating pomar from Box3D: not touched.
+- [x] decision: the user's global mise tools are fenced out by one script, tools/project-mise, that points
+  MISE_CONFIG_DIR at an empty tracked directory, for the setup step, CI and the hooks' install and check alike; over
+  `locked_scopes` (ignored in mise.toml, and it lets a missing global tool be installed unlocked), a mise task (`mise
+  run` installs a missing tool unlocked first) and README wording (a host with global tools would still fail).
+- [x] learning: toolchain; development friction. mise 2026.12.6 finds `~/.config/mise` as configuration of an ancestor
+  folder too, so MISE_GLOBAL_CONFIG_FILE fences only a folder outside the home, and a fence tried in a checkout looks
+  inert. MISE_CONFIG_DIR at an empty directory fences both. Prove a fence by what `mise cfg` loads, in the place it
+  runs. FFI, correctness, performance and separating pomar from Box3D: not touched.
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 tools/install-locked is the one locked install: README, AGENTS.md, CI and the hooks run it
 - 2026-12-17 phase execute → finalize
+- 2026-12-17 review: the fence is restored for install and check as tools/project-mise (MISE_CONFIG_DIR at an empty
+  directory); the setup installs the project's tools only

@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Björn Roberg
+# SPDX-License-Identifier: EUPL-1.2
+
+# The mise configuration directory tools/project-mise runs mise under, in place of the user's own: empty, so no global
+# tool or setting of the user's takes part.
