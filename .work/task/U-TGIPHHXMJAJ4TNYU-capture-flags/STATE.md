@@ -48,6 +48,7 @@ TODO
 - Round 2 results: `-help` and `-print-tuning` exit 1 (conversion finds no frames), frames.tsv stays at sha256 92017635... and no temporary file is left; a normal run then replaced it (4155ef86...); `-content=-view` reached darg, which said "cannot read -view/tuning.json". The EXIT trap now precedes the temporary file with an empty guarded path; that one is by reading, not by an interrupt test.
 - No test exists for the capture task (tests cover check-imports, hooks, env, fetch); none added.
 - astra review: round 1 ready after fixes, round 2 ready after fixes; the lead checked round 2's fixes (ba5a460) against each finding
+- merged as #92: CI green on the merged head (run 49973308625, 11m42s)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
