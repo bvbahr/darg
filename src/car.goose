@@ -237,13 +237,6 @@ fn driven_throttle(c: Controls) -> f32 {
     return if c.brake > 0.0 || c.handbrake > 0.0 { 0.0 } else { clamp(c.throttle, -1.0, 1.0) };
 }
 
-// The throttle the gearbox works under: the drive's, but for the reverse the pedal asks for, which the brakes do
-// not take back. Whether the gear is reverse follows the sim's latch (`sim::controls`), which a handbrake
-// pulled while reversing or held with the brake at rest must not undo; only the torque is cut (`driven_throttle`).
-fn gear_throttle(c: Controls) -> f32 {
-    return if c.throttle < 0.0 { clamp(c.throttle, -1.0, 0.0) } else { driven_throttle(c) };
-}
-
 // What the gearbox reads of the wheels and the road at this step. It chooses its gear from the wheels on the
 // ground, as a transmission that detects wheelspin does; with none on the ground it takes every driven wheel's.
 fn road_of(car: Car, spin: f32[rig::CORNERS], free: f32) -> gearbox::Road {
@@ -285,7 +278,9 @@ fn plan(car: Car&, c: Controls, dt: f32) -> wheel::Command[rig::CORNERS] {
     let spin = spins(car);
     let throttle = driven_throttle(c);
     let free = free_inertia(car.rig);
-    gearbox::advance(car.box, car.rig.drive, car.rig.anti_hunting, gear_throttle(c), road_of(car, spin, free), dt);
+    // The gear's direction is the sim's latch (`sim::controls`) and not the drive's throttle, which a handbrake or
+    // brake cuts: pulled while reversing, or held with the brake at rest, it must not turn the gear forward.
+    gearbox::advance_toward(car.box, car.rig.drive, car.rig.anti_hunting, c.throttle < 0.0, throttle, road_of(car, spin, free), dt);
     let drive = driveline(car, shaft_torque(car, gearbox::directed(car.box, throttle), free, dt), dt, spin);
     let left, right = rig::steering_angles(car.rig, c.steer);
     var commands = [wheel::FREE; rig::CORNERS];

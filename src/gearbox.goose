@@ -66,17 +66,24 @@ fn directed(box: Gearbox, throttle: f32) -> f32 {
     return if (box.gear == REVERSE) == (throttle <= 0.0) { throttle } else { 0.0 };
 }
 
-// Takes the box through one step of `dt` seconds under `throttle` (negative for reverse, held to 0 under a
-// brake by the caller): the timers move on, the rule runs where the clutch is closed, and the revs of the step
-// are kept. The precedence when they disagree: an inhibit holds everything, the gear, a shift in progress, the
-// timers and the direction as they were, so only the revs move on (the pedal's while the clutch is open, the wheels' else); a shift in progress finishes first;
-// then the guards veto any downshift they forbid; then the rule moves one gear.
+// Takes the box through one step of `dt` seconds under `throttle` (negative for reverse): `advance_toward` with
+// the reverse the throttle's sign asks for.
 fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle: f32, road: Road, dt: f32) {
+    advance_toward(box, d, hunting, throttle < 0.0, throttle, road, dt);
+}
+
+// Takes the box through one step of `dt` seconds, in reverse where `reversing` and forward else, under the
+// `throttle` the drive works under (0 under a brake, whichever way the pedal is held, which the direction does not
+// follow): the timers move on, the rule runs where the clutch is closed, and the revs of the step are kept. The
+// precedence when they disagree: an inhibit holds everything, the gear, a shift in progress, the timers and the
+// direction as they were, so only the revs move on (the pedal's while the clutch is open, the wheels' else); a shift
+// in progress finishes first; then the guards veto any downshift they forbid; then the rule moves one gear.
+fn advance_toward(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, reversing: bool, throttle: f32, road: Road, dt: f32) {
     guard !box.inhibit else {
         keep_revs(box, d, throttle, road);
         return;
     }
-    if throttle < 0.0 {
+    if reversing {
         box.gear = REVERSE;
         clear(box);
     } else if box.gear == REVERSE {

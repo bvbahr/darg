@@ -349,7 +349,9 @@ fn enters_reverse_on_the_step_under_the_threshold(t: tuning::Tuning, c: const co
     for f in 3..9 {
         if frame == 0 && (entry - 1) % f > 0 && (entry - 1) % f < f - 1 { frame = f; }
     }
+    harness::check("entry: the car enters reverse braking from 3 m/s", entry > 0);
     harness::check("entry: some frame of 3 to 8 steps holds the entry strictly inside it", frame > 0);
+    guard entry > 0 && frame > 0 else { return; }
     let frames = entry / frame + 1;
     var single = create(t, c, start);
     defer sim::destroy(single);
@@ -426,13 +428,20 @@ fn keeps_reverse_under_the_handbrake(t: tuning::Tuning, c: const course::Course&
     sim::step(s, both);
     harness::check("handbrake: the brake and the handbrake at rest select reverse and set the latch", s.reversing && driving_backwards(s));
     harness::check("handbrake: and the handbrake's override cuts the drive to nothing", s.car.delivered.shaft == 0.0);
+    harness::near("handbrake: the engine turns at idle, not at the launch revs the pedal's reverse would ask for", s.car.box.revs, s.car.rig.drive.idle, 0.01);
     var moving = create(t, c, start);
     defer sim::destroy(moving);
     hold(moving, FULL_BRAKE, 3 * t.step_hz / 2);
     harness::check("handbrake: the car is reversing at speed", moving.reversing && car::speed(moving.car) < -t.vehicle.reverse_below);
-    hold(moving, both, t.step_hz / 6);
+    let drive = moving.car.rig.drive;
+    let engine_braking = engine::braking_torque(drive, 0.0, drive.reverse, car::shaft_speed(moving.car));
+    sim::step(moving, both);
     harness::check("handbrake: pulled while reversing, the latch and the reverse gear stay", moving.reversing && driving_backwards(moving));
-    harness::check("handbrake: and the drive is cut, only the engine's braking left, against the way it turns", moving.car.delivered.shaft >= 0.0);
+    harness::near("handbrake: the first step's shaft torque is the zero-throttle engine braking at the shaft speed before it, and no drive",
+                  moving.car.delivered.shaft, engine_braking, 0.01 * abs(engine_braking) + 0.001);
+    harness::check("handbrake: which opposes the way the car rolls", engine_braking > 0.0);
+    hold(moving, both, t.step_hz / 6);
+    harness::check("handbrake: and the latch and the gear stay through the run", moving.reversing && driving_backwards(moving));
 }
 
 // A reset puts the car at rest at its start; with the brake still held it enters reverse on the reset step
