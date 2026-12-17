@@ -95,8 +95,22 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 
 #### T2b
 
+4x4 figures: `DARG_REQUIRE_VEHICLE_SOURCES=1 mise run test -- -v`, /scratch/agent1/darg/U-IK67D4DVUIO4LGVW/after.txt (local). CI verdict on every row: pending, no CI run of this branch yet. Box car: baseline.txt in the same folder, lines 6480-6551. Goose: `af26120^:.work/slice/U-G5LR22KCG5ZHPFIS-drivable-4x4/STATE.md` (the Goose S4 Evidence), line 86 for W3.1 to W3.4 at 60/4 (its "4x4 / box car" pairs), lines 93 and 94 for W3.2's added gates.
+
 | row | rate | 4x4 | box car | Goose 4x4 |
 |---|---|---|---|---|
+| W3.1 stop as a share of v^2/2 mu g, dive | 60/4 | 0.99657, dive -1.208 deg (pass; CI pending) | 0.9966, dive -1.196 deg | 0.997, dive -1.21 deg (line 86) |
+| W3.2 deceleration against predicted | 60/4 | 5.4214 against 5.3634 (pass; CI pending) | 5.4490 against 5.3634 | 5.52 against 5.48 (line 86) |
+| W3.2 rear and front spin lag at the pedal, ordinary run | 60/4 | rear 1.0009 (the locked RL), front 0.1362 (measured only, as the box car's; CI pending) | rear 0.2318, front 0.1223 | main states none |
+| W3.2 rear spin lag and front spin error, ordinary fine run | 240/4 | rear lag 1.0000 (the locked RL), front error 0.0132 against 0.03 (pass; CI pending) | rear lag 0.1037, front error 0.0122 | main states none |
+| W3.2 added: 0.8 pedal, each wheel's lag, bound 0.2 | 60/4 | FL 0.1037, FR 0.0934, RL 0.1321, RR 0.1183 (pass; CI pending) | none: no box car run | fronts 0.087, rears 0.115 (line 93, pass) |
+| W3.2 added: 0.8 pedal, each wheel's lag, bound 0.1 | shipped | FL 0.0074, FR 0.0070, RL 0.0119, RR 0.0132 (pass; CI pending) | none: no box car run | fronts 0.0056, rears 0.011 (line 93, pass) |
+| W3.2 added: full pedal, least signed spin ratio, lighter rear in [-0.05, 0.05], others in [0.75, 1.1] | 60/4 | FL 0.8638, FR 0.8865, RL -0.00089, RR 0.7998 (pass; CI pending) | none: no box car run | FL 0.885, FR 0.903, RL -0.0007, RR 0.807 (line 94) |
+| W3.2 added: full pedal, same | shipped | FL 0.9903, FR 0.9940, RL -0.0000015, RR 0.9492 (pass; CI pending) | none: no box car run | FL 0.992, FR 0.995, RL -0.000005, RR 0.925 (line 94) |
+| W3.2 added: window count 133 per wheel | 60/4 | 133 on every wheel (pass; CI pending) | none: no box car run | main states none |
+| W3.2 added: window count 529 per wheel | shipped | 529 on every wheel (pass; CI pending) | none: no box car run | main states none |
+| W3.3 deceleration against predicted | 60/4 | 3.0836 against 3.1424 (pass; CI pending), heading swing 1.19 deg | 3.0866 against 3.1466, heading 0.298 deg | 3.15 (line 86) |
+| W3.4 patch deceleration, then after the patch | 60/4 | 3.0049 on the patch against 0.31 g, 5.3623 after (pass; CI pending) | 3.0047 on the patch, 5.4422 after | 3.11 on the patch, 5.51 after (line 86) |
 
 #### T3
 
