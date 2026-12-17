@@ -46,6 +46,7 @@ Finalize: the lead reviews the branch, records the Harvest and integrates.
   - The tilted spring is a first-order allowance (every wheel's lateral force acting inward), not an unconditional bound. After round 1: `mise run check`, `fmt` clean, `mise run test` 954 passed, 0 failed.
   - Mutation: the spring term of `suspension_estimate` at 0.85 of its stiffness fails all six bounds (2239.5 N against [2458.8, 3106.8]); at 1.2 of it the total fails the upper bound (3167.2 N against 3106.8 N at steer 0.2).
   - `mise run check` and `mise run fmt` clean; `mise run test`: 954 passed, 0 failed.
+- astra review: round 1 ready after 5 fixes (66ea260); round 2 all resolved, ready after one backlog wording fix (made by the lead)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
