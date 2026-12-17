@@ -173,6 +173,7 @@ git -C "$clone" switch --quiet -c side
 commit side-1
 git -C "$clone" switch --quiet main
 expect "pushing two advanced branches" ok git -C "$clone" push --quiet origin main side
+verdict "two advanced branches, the clean commit the real check passes" side-1 real
 checked "two advanced branches" main-2 side-1
 
 # What the real check refuses is the check's to say, and it takes the hook's copy to say it: a simulation module that
@@ -194,11 +195,14 @@ commit mended-1
 git -C "$clone" switch --quiet main
 expect "pushing another branch than HEAD, broken at its tip" fails git -C "$clone" push --quiet origin broken
 verdict "another branch than HEAD, broken at its tip" broken-1 rejected
+clear_logs
 expect "pushing a branch whose tip is clean but whose parent is broken" fails git -C "$clone" push --quiet origin mended
 verdict "a branch whose tip is clean but whose parent is broken" broken-1 rejected
+clear_logs
 commit main-3
 expect "pushing a clean branch alongside a broken one" fails git -C "$clone" push --quiet origin main broken
 verdict "a clean branch alongside a broken one" broken-1 rejected
+clear_logs
 git init --quiet --bare "$work/fresh-mended.git"
 expect "pushing to a new remote a branch whose parent is broken" fails \
     git -C "$clone" push --quiet "$work/fresh-mended.git" mended
