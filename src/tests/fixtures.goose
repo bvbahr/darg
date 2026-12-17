@@ -119,19 +119,21 @@ fn the_4x4_with_centre(centre: float3) -> rig::Rig {
     return r;
 }
 
-// The shipped course's material `id`'s friction (content/course/surfaces.json). The course is read once;
-// a material it does not have aborts the run, as a test cannot go on without its ground.
-var shipped_course = course::Course { .. };
-var shipped_course_read = false;
+// The shipped course's material `id`'s friction (content/course/surfaces.json). The course is read once and its
+// materials kept; a material it does not have aborts the run, as a test cannot go on without its ground.
+struct Grip { id: u8[], friction: f32 }
+
+var shipped_grips: Grip[>..] = [];
 
 fn material_friction(id: const u8[:]) -> f32 {
-    if !shipped_course_read {
-        let err = course_load::read(SHIPPED_COURSE_PATH, shipped_course);
+    if shipped_grips.len == 0 {
+        var shipped = course::Course { .. };
+        let err = course_load::read(SHIPPED_COURSE_PATH, shipped);
         guard err.len == 0 else { abort(err); }
-        shipped_course_read = true;
+        for m in shipped.materials { shipped_grips.push(Grip { id: str(m.id), friction: m.friction }); }
     }
-    for m in shipped_course.materials {
-        if m.id == id { return m.friction; }
+    for g in shipped_grips {
+        if g.id == id { return g.friction; }
     }
     abort(str("the shipped course has no material ", id));
 }

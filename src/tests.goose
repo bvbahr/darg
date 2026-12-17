@@ -22,6 +22,7 @@ import tests.free_camera_tests;
 import tests.gear_tests;
 import tests.gearbox_tests;
 import tests.g4b_tests;
+import tests.g6_tests;
 import tests.glb_tests;
 import tests.grip_tests;
 import tests.harness;
@@ -86,6 +87,7 @@ fn modules() {
     harness::module("coast_tests", coast_tests::run);
     harness::module("gear_tests", gear_tests::run);
     harness::module("stop_tests", stop_tests::run);
+    harness::module("g6_tests", g6_tests::run);
     harness::module("baseline_tests", baseline_tests::run);
 }
 

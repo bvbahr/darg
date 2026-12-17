@@ -182,6 +182,15 @@ fn mean_acceleration(trace: scenario::Sample[:], from: f32, to: f32) -> Accelera
     return Acceleration { along: sum.along / n, across: sum.across / n, chassis_lateral: sum.chassis_lateral / n, steps: sum.steps };
 }
 
+// The horizontal acceleration across the direction of travel, to the left, over the one step from `a` to `b`: the
+// centripetal part of a left turn, from the change of the world velocity.
+fn across_step(a: scenario::Sample, b: scenario::Sample) -> f32 {
+    let accel = float3 { b.velocity.x - a.velocity.x, 0.0, b.velocity.z - a.velocity.z } / (b.time - a.time);
+    let mean = float3 { a.velocity.x + b.velocity.x, 0.0, a.velocity.z + b.velocity.z };
+    let along = mean / length(mean);
+    return dot(accel, float3 { along.z, 0.0, -along.x });
+}
+
 // The curvature the car travels on over the samples: the heading's turn over the distance covered over
 // the ground, so a slide's real path counts, not what the car points at.
 fn path_curvature(trace: scenario::Sample[:], from: f32, to: f32) -> f32 {

@@ -17,10 +17,10 @@
     {"id": "s5a_standing_runup", "note": "acceleration from rest over the whole 200 m run-up", "position": [0, 0.02, -195], "yaw_deg": 0.0, "speed": 0.0},
     {"id": "s5a_cruise_100", "note": "road speed 2.2 s before the braking line, dry lane", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
     {"id": "s5a_cruise_60", "note": "60 km/h on the dry lane, for corners and braking", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 16.7},
-    {"id": "s5a_brake_dry_100", "note": "100 km/h into the dry lane: stops in 43.7 m at the limit", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
-    {"id": "s5a_brake_wet_100", "note": "100 km/h into the wet lane: stops in 71.5 m at the limit", "position": [-3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
-    {"id": "s5a_brake_loose_100", "note": "100 km/h into the loose lane: stops in 98.3 m at the limit", "position": [3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
-    {"id": "s5a_brake_ice_50", "note": "50 km/h into the ice lane: 81.9 m; from 100 km/h ice needs 327 m", "position": [9, 0.02, -60], "yaw_deg": 0.0, "speed": 13.9}
+    {"id": "s5a_brake_dry_100", "note": "G6: the line is 60 m ahead; the model stops 100 km/h on dry in 68.6 m", "position": [-9, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_wet_100", "note": "G6: the line is 60 m ahead; the model stops 100 km/h on wet in 87.3 m", "position": [-3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_loose_100", "note": "G6: the line is 60 m ahead; the model stops 100 km/h on loose in 117.7 m", "position": [3, 0.02, -60], "yaw_deg": 0.0, "speed": 27.8},
+    {"id": "s5a_brake_ice_50", "note": "G6: the line is 60 m ahead; the model stops 50 km/h on ice in 99.3 m", "position": [9, 0.02, -60], "yaw_deg": 0.0, "speed": 13.9}
   ],
   "targets": [
     {"id": "tgt_pace", "material": "target_orange", "shape": {"kind": "box", "half_extents": [1.05, 0.7, 2.3]}, "mode": "once", "waypoints": [{"position": [-9, 0.72, -190], "speed": 27.8}, {"position": [-9, 0.72, 250], "speed": 27.8}]}

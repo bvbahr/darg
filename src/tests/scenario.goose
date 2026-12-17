@@ -9,6 +9,7 @@ namespace scenario;
 
 import bindings;
 import car;
+import course;
 import engine;
 import frame;
 import math;
@@ -247,18 +248,23 @@ struct Sample {
 }
 
 fn sample(s: Scenario) -> Sample {
+    return sample_of(s.car, time(s), sub_step(s));
+}
+
+// The same of a car whose world something else steps: `time` seconds in, its solver sub-steps `sub_step` long.
+fn sample_of(driven: car::Car, time: f32, sub_step: f32) -> Sample {
     var out = Sample {
-        time:           time(s),
-        at:             physics::transform(s.car.chassis),
-        velocity:       physics::linear_velocity(s.car.chassis),
-        spin:           physics::angular_velocity(s.car.chassis),
-        wheels:         car::read(s.car, sub_step(s)),
+        time:           time,
+        at:             physics::transform(driven.chassis),
+        velocity:       physics::linear_velocity(driven.chassis),
+        spin:           physics::angular_velocity(driven.chassis),
+        wheels:         car::read(driven, sub_step),
         wheel_at:       [default<physics::Transform>(); rig::CORNERS],
         wheel_velocity: [float3_0; rig::CORNERS],
         wheel_spin:     [float3_0; rig::CORNERS],
-        gear:           car::gear(s.car),
+        gear:           car::gear(driven),
     };
-    for w, i in s.car.wheels {
+    for w, i in driven.wheels {
         out.wheel_at[i] = physics::transform(w.body);
         out.wheel_velocity[i] = physics::linear_velocity(w.body);
         out.wheel_spin[i] = physics::angular_velocity(w.body);
@@ -414,4 +420,32 @@ fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold
         }
     }
     return trace;
+}
+
+// The game's sim on the course `c`, its car of rig `r` at the start named `id`, rolling at the start's speed in
+// the gear the box settles in at it, as `rolling` has a car. The course must outlive it.
+fn on_course(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, id: const u8[:]) -> sim::Sim {
+    let start = course::start_named(c, id);
+    guard start != course::NO_START else { abort(str("the course has no start ", id)); }
+    var s = sim::create(t, c, r, fixtures::chassis_boxes(), start);
+    let at = c.starts[start];
+    car::set_velocity(s.car, physics::rotate(course::rotation(at), frame::FORWARD) * at.speed);
+    s.car.box.gear = settled_gear(r, at.speed);
+    return s;
+}
+
+// One step's record of a sim: its tick's time, and the solver sub-steps it takes.
+fn course_sample(s: sim::Sim&) -> Sample {
+    let step = 1.0 / s.tuning.step_hz;
+    return sample_of(s.car, s.tick * step, step / sim::SUB_STEPS);
+}
+
+// One step of a sim under `controls` as `step` takes it of a scenario: the car's own, with no command's reverse latch
+// or reset between, and the course's targets left where they stand.
+fn course_step(s: sim::Sim&, controls: car::Controls) {
+    let step = 1.0 / s.tuning.step_hz;
+    car::apply(s.car, controls, step);
+    physics::step(s.world, step, sim::SUB_STEPS);
+    car::finish(s.car, step);
+    s.tick++;
 }
