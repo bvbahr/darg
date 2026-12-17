@@ -12,14 +12,14 @@ success_criteria:
 # task/gate-flakes
 
 ## Purpose
-TODO: why this unit exists, in one or two sentences.
+The gates must give the same answer however busy the host is: a verdict that load can flip teaches runners to rerun until green.
 
 ## Scope
-In: TODO
-Out: TODO
+In: the causes of the two reported failures; every test of the gates whose verdict is a wall-clock time, a deadline or a thread schedule; the task, CI and docs that run them.
+Out: the content of the checks themselves (what they check), `mise run headless` and `smoke`'s display-number race (not reproduced).
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+pomar kills a test that runs longer than 10 s by default (`pomar test --timeout`); darg's tasks used that default. Three worktrees build at once on this host.
 
 ### Origin
 Promoted from backlog: B-EF33ZKM2EDQXWSMW Find why test-hooks and check each failed once and passed on a rerun
@@ -31,15 +31,23 @@ Promoted from backlog: B-EF33ZKM2EDQXWSMW Find why test-hooks and check each fai
 - the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
 
 ### Notes
-TODO
-
+Causes found from the code, and what was done:
+- test-hooks, "a commit from before mise": the case ran the real scripts of 5898ec1, whose tools/pomar and tools/reuse fetch a pomar archive from GitHub and pip-install reuse from PyPI on a build folder's first run. Seen: a test-hooks run in a fresh DARG_BUILD made `downloads/`, `toolchain/` and `reuse/` inside the push. The gate waited on two networks and a cold cache, and the failure came right after a download. The original failure's own output was not kept, so the exact step that failed was not seen; the dependence is shown, not the instance. Fixed by removing it: the commit keeps its real tools/check, the three tools it calls are stand-ins that log their arguments, and the test asserts the six calls.
+- check, "failed with no output": `reuse lint --quiet` exits 1 and prints nothing on any finding (shown in a probe repo). Every other step of the check prints why it failed. Not reproduced: 12 concurrent runs sharing one DARG_BUILD, and 4 beside each other and tools/fetch calls, all passed (the installs I meant to race failed on this host's own mise config, so an install beside a check was not tried). So the cause of that one failure is not proven; the one place the check could fail silently is closed: the report is kept and shown on a failure.
+- A deadline in every test: pomar's default 10 s per test. With 40 busy loops beside it, `mise run test` failed 4 tests by that timeout alone (shipped-rate gates, 120 and 240 Hz measures, a course-limit test). The suite now sets no deadline; CI's 30 minutes is the hang guard.
+- Wall-clock and scheduling verdicts: the step's cost against its 1 ms budget (95th percentile, `step_rate_test`), and `threads >= 2` of the worker callback (`worker_callback_test`). Both now `test_timing_`, skipped (saying so) by `test` and `box3d-test`, run alone by `test-timing`, in CI in the debug and release build.
+- Not timing-sensitive, left: the hooks' real checks are slow under load but assert no time; `test-env`'s `xvfb-run -a` (the display-number race) did not fail in 48 parallel runs.
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Lead reviews and integrates.
 
 ## Evidence
-<!-- Proof against success_criteria: test runs, commits, measurements. -->
+- `mise run test`, load 13 on 16 cores, before: 1005 passed in 2m21s. With 40 `yes` loops beside it, before: 4 failed by `(timeout 10s)`; after `--timeout 0`: 1009 passed, 0 failed (7m35s).
+- The old cost assertion under the same 40 loops: 95th percentile 8410721 ns against 1000000, failed; unloaded it is about 410000 ns. `mise run test-timing`: 4 + 1 passed in 6 s, alone.
+- The budget (1 ms, a quarter of one core at 240 Hz) and `threads >= 2` are unchanged; the timeout is removed, not set, so nothing is fitted. What would disprove the new split: a `test_timing_` test that runs, unasked, in `mise run test` (it prints "skipped"), or one that is renamed out of the prefix (test-timing fails if a project has none). Mutations, each failing its intended assertion and not the build: `COST_BUDGET_NANOS = 1` fails `judge_cost` ("the 95th percentile of a step is 409139 ns, over the budget of 1"); `threads >= 5` fails "the callback ran on 4 thread"; with no DARG_RUN_TIMING the tests print "skipped" and pass.
+- test-hooks: passes in the new form (19 min with 40 busy loops beside it). Mutation: `run_checks`'s before-mise branch `"$snapshot/tools/check"` replaced by `true` fails only the new assertion, "a commit from before mise was not checked by its own tools/check: " (empty log); the push and the dp log still passed.
+- check: a file with an unknown licence reference now fails with reuse's report (verified), and passes again once removed.
+- `mise run test-check-imports`, `test-fetch`, `test-env` pass.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -48,7 +56,14 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] decision: a test whose verdict is a time or a thread schedule is named `test_timing_`, is skipped by the suites and run alone by `mise run test-timing` (refs: mise-tasks/test-timing); the suites carry no per-test deadline (refs: mise-tasks/test)
+- [ ] learning: pomar's `pomar test` kills a test at 10 s by default, a wall-clock assertion in every test; 40 busy loops failed 4 right tests by it. Toolchain/development friction.
+- [ ] learning: a quiet flag on a check (`reuse lint --quiet`) turns every finding into a silent exit 1; keep the report and show it on failure
+- [ ] backlog: `mise run headless` (`xvfb-run -a`) picks display numbers by a race between parallel runs; not reproduced in 48 parallel runs, so no change
+- [ ] backlog: test-hooks runs the real mise-tasks/check on 13 commits (8 min unloaded, 19 under load); a stand-in check for the cases that only need a push would cut it
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 test-hooks's before-mise case made hermetic; check shows reuse's report on failure
+- 2026-12-17 timing tests split into `test-timing`; the suites run with no per-test deadline

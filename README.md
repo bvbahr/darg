@@ -26,6 +26,7 @@ mise run test-hooks         # install-hooks and the hooks on a throwaway clone
 mise run test-fetch         # the download cache's checks, against files on disk
 mise run box3d-test         # build Box3D at its pinned revision and run the binding's proof against it
 mise run test               # the headless tests: CPU only, no display, no GPU; they link the Box3D this builds
+mise run test-timing        # the tests whose verdict is wall-clock time or thread scheduling, which test and box3d-test skip: run it alone, nothing else of yours running; arguments after -- go to pomar test (--release)
 mise run fmt                # format the sources
 mise run run                # build and run darg from the checkout
 mise run smoke              # build and draw a few frames on a virtual display, as CI does

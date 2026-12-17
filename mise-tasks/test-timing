@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#MISE description="Run the tests whose verdict is wall-clock time or thread scheduling (test_timing_), alone: a step's cost against its budget, the workers' threads"
+# Another process on the host changes what these measure, so `mise run test` and `mise run box3d-test` skip them (they
+# say so and pass) and this runs them with nothing else of this checkout's running. CI runs it as a step of its own and
+# AGENTS.md asks for it before a commit; a host with other builds on it may still see one fail, and it fails the task,
+# not the suite. No deadline for a test, as in mise-tasks/test. Arguments go to pomar test (--release).
+set -euo pipefail
+shopt -s inherit_errexit
+
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+repo=$(dirname "$tasks")
+
+"$tasks/box3d"
+cd "$repo"
+export DARG_RUN_TIMING=1
+# Both projects have such tests; one that a rename took out of the prefix would be skipped by silence.
+for project in src physics; do
+    [[ $(pomar test "$project" --run test_timing_ --list | grep --count 'test_timing_') -gt 0 ]] \
+        || { echo "test-timing: $project has no test_timing_ test" >&2; exit 1; }
+    pomar test "$project" --run test_timing_ --timeout 0 "$@"
+done

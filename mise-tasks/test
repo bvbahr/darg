@@ -8,4 +8,7 @@ tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 
 "$tasks/box3d"
 cd "$(dirname "$tasks")"
-exec pomar test src "$@"
+# pomar kills a test that runs longer than 10 s by default, which a host busy with other builds reaches with a test that
+# is right: no test here asserts a time, so none has a deadline (a hang is the job's, CI's 30 minutes). A caller may
+# pass its own after --.
+exec pomar test src --timeout 0 "$@"
