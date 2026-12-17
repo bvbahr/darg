@@ -215,6 +215,37 @@ fn void a_zero_rate_or_a_bad_duration_is_not_contiguous() @test
 	};
 }
 
+fn void a_run_reaches_only_a_duration_no_one_can_ask_for_never() @test
+{
+	@pool()
+	{
+		float zero = 0.0f;
+		List{harness::Sample} full = still(61, 0.0f, 0.4f, 0.0f);
+		assert(motion::reaches_at_least(full.array_view(), 60, 1.0f), "the control does not reach a second");
+		assert(!motion::reaches_at_least(full.array_view(), 60, -1.0f), "a run reaches -1 s");
+		assert(!motion::reaches_at_least(full.array_view(), 60, -1.0f / zero), "a run reaches minus infinity");
+		assert(!motion::reaches_at_least(full.array_view(), 60, 1.0f / zero), "a run reaches infinity");
+		assert(!motion::reaches_at_least(full.array_view(), 60, zero / zero), "a run reaches NaN seconds");
+		assert(!motion::reaches_at_least(full.array_view(), 0, 1.0f), "a run reaches a second at no rate");
+		assert(!motion::reaches_at_least(full.array_view(), 60, 1.0e30f), "a run reaches 1e30 s");
+	};
+}
+
+fn void a_run_a_whole_tick_short_does_not_reach_the_seconds_even_at_a_high_rate() @test
+{
+	@pool()
+	{
+		// 0 to 999 at 1000 Hz is 0.999 s: a millisecond short of a second, which a fixed slack in seconds would pass.
+		List{harness::Sample} trace;
+		trace.tinit();
+		for (int tick = 0; tick < 1000; tick++) trace.push({ .tick = tick, .time = harness::time_of(tick, 1000) });
+		assert(!motion::reaches_at_least(trace.array_view(), 1000, 1.0f), "a tick short of a second reaches it");
+		assert(motion::reaches_at_least(trace.array_view(), 1000, 0.999f), "0.999 s does not reach 0.999 s");
+		trace.push({ .tick = 1000, .time = harness::time_of(1000, 1000) });
+		assert(motion::reaches_at_least(trace.array_view(), 1000, 1.0f), "a whole second does not reach a second");
+	};
+}
+
 fn void a_trace_longer_than_the_run_asked_is_not_contiguous() @test
 {
 	@pool()
