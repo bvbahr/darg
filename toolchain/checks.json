@@ -1,6 +1,6 @@
 {
   "excluded": [".work"],
-  "global": ["mise.toml", "mise.lock", "toolchain/checks.json", "mise-tasks/check"],
+  "global": ["mise.toml", "mise.lock", ".mise/locks", "toolchain/checks.json", "mise-tasks/check"],
   "steps": [
     {"name": "compile", "command": ["{tasks}/compile"], "inputs": ["."]},
     {"name": "format", "command": ["{tasks}/format", "--check"], "inputs": ["."]},

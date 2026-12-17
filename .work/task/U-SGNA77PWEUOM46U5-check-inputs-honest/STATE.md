@@ -43,13 +43,13 @@ Both review findings were low in round 3 of the faster-precommit task (U-ZEKIULM
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
-- Criterion 1: `mise-tasks/check` runs each step that names its inputs (not `.` and not `always`) under strace and fails one that opens an undeclared file. Chosen over running each step in a tree of its declared inputs, which adds a whole run (over 100 s) where tracing adds a quarter to a half to the long test steps (sim-symbols-test 54 s plain, 69 s traced; vehicle-sources-test 38 s, 55 s; ten test steps 110 s, 160 s) and no run. It found two real gaps at once: sdl3-test reads `project.json` and pins-test reads `physics/box3d`; both are now declared. Shown refusing by `mise-tasks/check-test` section 7, over a stand-in for strace and, where check-test is not itself traced, over the real strace.
+- Criterion 1: `mise-tasks/check` runs each step except `always` ones under strace, where a pass is to be recorded and in every `DARG_CHECK_FRESH=1` run, and fails one that opens a file its inputs do not name (`.` names all but `.work`). Chosen over running each step in a tree of its declared inputs, which adds a whole run (over 100 s) where tracing adds none; with `--seccomp-bpf` the long steps are no slower than untraced (sim-symbols-test 51 s with `-f -y`, 30 s with `--seccomp-bpf`; vehicle-sources-test 45 s, 33 s). It found two real gaps at once: sdl3-test reads `project.json` and pins-test reads `physics/box3d`; both are now declared. Shown refusing by `mise-tasks/check-test` sections 7 and 8, over a stand-in for strace and, where check-test is not itself traced, over the real strace.
 - Criterion 2: the driver runs steps without `DARG_CHECK_SNAPSHOT`; `mise-tasks/check-test` section 4 fails with the removal reverted (a step saw `1`).
-- Criterion 3: the docstring of `mise-tasks/check-test` lists its seven sections, the hook test included.
-- Gates: `DARG_CHECK_FRESH=1 mise run check` passed (3 min 32 s), `mise run check-test` passed.
+- Criterion 3: the docstring of `mise-tasks/check-test` lists its eight sections, the hook test included.
+- Gates: `DARG_CHECK_FRESH=1 mise run check` passed (2 min 58 s), `mise run check-test` passed.
 
 ## Harvest
-- [ ] learning: strace cannot be nested, so a traced step that runs the driver (check-test, hook-test) must run its steps untraced, found by TracerPid in /proc/self/status; a child's first lines in the log can precede its parent's `clone` return (vfork), so a relative path is resolved only once the parent's return gives the child's directory.
+- [ ] learning: strace cannot be nested, so the test of the driver, run as a step of it, runs the driver with a stand-in tracer (DARG_CHECK_STRACE); a child's first lines in the log can precede its parent's `clone` return (vfork), so a relative path is resolved only once the parent's return gives the child's directory.
 - [ ] backlog: strace shows only opens, so a step that only stats a file or lists a directory is not checked against its inputs.
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
