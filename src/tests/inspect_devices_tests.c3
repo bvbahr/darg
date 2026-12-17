@@ -7,6 +7,7 @@
 // tested, so a key moved to another reading is seen.
 module darg::tests::inspect_devices_tests;
 
+import darg::input::bindings;
 import darg::input::free_camera_bindings;
 import darg::input::inspect_devices;
 import darg::input::view_mode;
@@ -20,23 +21,32 @@ import darg::view::look;
 alias Key = inspect_devices::Key;
 alias Mode = view_mode::Mode;
 
-// The state of a frame in which exactly `keys` are held and were held a frame ago too, so that none was just pressed.
+// The state of a frame in which exactly `keys` are held, and none was pressed in it: they were down already.
 fn inspect_devices::State held(Key ...keys)
+{
+	inspect_devices::State state;
+	foreach (key : keys) state.keys.down[key.ordinal] = true;
+	return state;
+}
+
+// The state of a frame in which exactly `keys` went down and are still down at its poll.
+fn inspect_devices::State pressed(Key ...keys)
 {
 	inspect_devices::State state;
 	foreach (key : keys)
 	{
 		state.keys.down[key.ordinal] = true;
-		state.before.down[key.ordinal] = true;
+		state.went_down.down[key.ordinal] = true;
 	}
 	return state;
 }
 
-// The state of a frame in which exactly `keys` went down.
-fn inspect_devices::State pressed(Key ...keys)
+// The state of a frame in which exactly `keys` went down and were let go again before its poll, so that the keyboard's
+// state at the poll holds none of them.
+fn inspect_devices::State tapped(Key ...keys)
 {
 	inspect_devices::State state;
-	foreach (key : keys) state.keys.down[key.ordinal] = true;
+	foreach (key : keys) state.went_down.down[key.ordinal] = true;
 	return state;
 }
 
@@ -114,30 +124,32 @@ fn void every_key_but_tab_is_bound() @test
 	}
 }
 
-// A press is the frame the key goes down: held on, or let go, it is nothing.
-fn void a_press_is_the_frame_the_key_goes_down_only() @test
+// A press is the key going down since the last frame, held or not by the time of the poll: a key held on from before
+// is nothing, and one pressed and let go again inside a long frame still counts, as the keyboard's state at the poll does
+// not hold it.
+fn void a_press_is_the_key_going_down_however_briefly() @test
 {
 	foreach (binding : TABLE)
 	{
 		if (!binding.pressed) continue;
 		inspect_devices::State down = pressed(binding.key);
-		assert(!is_idle(inspect_devices::readings(&down)), "%s down this frame makes no reading", binding.key);
+		assert(same(inspect_devices::readings(&down), binding.reading), "%s down this frame makes no reading", binding.key);
+		inspect_devices::State quick = tapped(binding.key);
+		assert(same(inspect_devices::readings(&quick), binding.reading), "%s pressed and let go within the frame makes no reading", binding.key);
 		inspect_devices::State kept = held(binding.key);
 		assert(is_idle(inspect_devices::readings(&kept)), "%s held on makes its reading again", binding.key);
-		inspect_devices::State let_go = { .before = kept.keys };
-		assert(is_idle(inspect_devices::readings(&let_go)), "%s let go makes a reading", binding.key);
 	}
 }
 
-// Keys that are held are held every frame, so a key that flies is no press.
-fn void a_held_key_flies_every_frame_and_a_pressed_one_too() @test
+// Keys that are held are held every frame, and a key that only went down and up between two polls is not held at the one.
+fn void a_held_key_flies_while_it_is_down_and_no_longer() @test
 {
 	inspect_devices::State just_down = pressed(Key.W);
 	assert(inspect_devices::readings(&just_down).forward, "a key that went down this frame is held");
 	inspect_devices::State kept = held(Key.W);
 	assert(inspect_devices::readings(&kept).forward, "and one that stays down");
-	inspect_devices::State let_go = { .before = kept.keys };
-	assert(!inspect_devices::readings(&let_go).forward, "and not one let go");
+	inspect_devices::State quick = tapped(Key.W);
+	assert(!inspect_devices::readings(&quick).forward, "and not one let go before the poll");
 }
 
 fn void the_mouse_the_wheel_and_the_pad_pass_through() @test
@@ -178,16 +190,15 @@ fn void the_table_flies_the_camera_through_the_bindings() @test
 
 // --- Tab's switch ---------------------------------------------------------------------------------------------------
 
-// Tab pressed, held, let go and pressed again, one state a frame: the mode changes on each press and on no other frame.
+// Tab pressed, held, let go, pressed and let go inside one frame, and pressed again, a state a frame: the mode changes on
+// each press, however short, and on no other frame.
 fn void tab_switches_on_its_press_and_not_while_it_is_held() @test
 {
-	inspect_devices::State[5] frames = { held(), pressed(Key.TAB), held(Key.TAB), held(), pressed(Key.TAB) };
-	Mode[5] after = { Mode.INSPECT, Mode.DRIVE, Mode.DRIVE, Mode.DRIVE, Mode.INSPECT };
+	inspect_devices::State[6] frames = { held(), pressed(Key.TAB), held(Key.TAB), held(), tapped(Key.TAB), pressed(Key.TAB) };
+	Mode[6] after = { Mode.INSPECT, Mode.DRIVE, Mode.DRIVE, Mode.DRIVE, Mode.INSPECT, Mode.DRIVE };
 	Mode mode = Mode.INSPECT;
 	foreach (i, &state : frames)
 	{
-		// A key's `before` is the frame before it: held, let go and held again come from the frames themselves.
-		if (i > 0) state.before = frames[i - 1].keys;
 		mode = mode.after(state.pressed(Key.TAB));
 		assert(mode == after[i], "frame %d: the mode is %s, not %s", i, mode, after[i]);
 	}
@@ -199,14 +210,38 @@ fn void it_switches_back_and_forth() @test
 	assert(Mode.DRIVE.after(false) == Mode.DRIVE && Mode.INSPECT.after(false) == Mode.INSPECT, "no press leaves the mode");
 }
 
+// A steering key held while inspecting flies the camera and does not steer the stand-in: D is held for a second at 60
+// frames a second in inspect mode, let go, and Tab pressed; the first driving frame, with no key held, steers nothing.
+// The driving bindings carry a steer from frame to frame, so it is not enough that the command is thrown away: they must
+// not be run at all.
+fn void a_key_held_while_inspecting_does_not_steer_the_first_driving_frame() @test
+{
+	tuning::Tuning tuning = fixtures::read_tuning();
+	bindings::KeySteer steer;
+	Mode mode = Mode.INSPECT;
+	for (int i = 0; i < 60; i++)
+	{
+		command::Command thrown = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
+		assert(thrown.steer == 0.0f, "inspecting steered the stand-in");
+	}
+	mode = mode.after(true);
+	assert(mode == Mode.DRIVE);
+	command::Command first = mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
+	assert(first.steer == 0.0f && first.throttle == 0.0f && first.brake == 0.0f, "the first driving frame steers %g with no key held", first.steer);
+	// Held while driving, the same key does steer, so the gate has not silenced the bindings.
+	command::Command driving = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
+	assert(driving.steer > 0.0f, "driving with D held does not steer");
+}
+
 // The same keys fly the camera and drive the stand-in, so a key is only one of the two: inspecting leaves the simulation
 // idle, and driving leaves the camera idle.
 fn void a_key_drives_or_flies_and_never_both() @test
 {
-	command::Command full = { .throttle = 1.0f, .brake = 0.5f, .steer = -1.0f, .handbrake = 1.0f };
-	command::Command sent = Mode.DRIVE.simulation_command(full);
-	assert(sent.throttle == 1.0f && sent.brake == 0.5f && sent.steer == -1.0f && sent.handbrake == 1.0f, "driving sends the command as made");
-	command::Command idle = Mode.INSPECT.simulation_command(full);
+	tuning::Tuning tuning = fixtures::read_tuning();
+	bindings::KeySteer steer;
+	command::Command sent = Mode.DRIVE.drive({ .forward = true, .back = true, .right = true }, &tuning.input, &steer, 0.0f, 1.0f);
+	assert(sent.throttle == 1.0f && sent.brake == 1.0f && sent.steer > 0.0f, "driving sends the command the bindings make");
+	command::Command idle = Mode.INSPECT.drive({ .forward = true, .back = true, .right = true }, &tuning.input, &steer, 0.0f, 1.0f);
 	assert(idle.throttle == 0.0f && idle.brake == 0.0f && idle.steer == 0.0f && idle.handbrake == 0.0f, "inspecting sends the simulation nothing");
 
 	free_camera::Command flying = { .move = { 1.0f, 0.0f, -1.0f }, .look = { 0.1f, 0.2f }, .fast = true, .speed_steps = 1.0f, .home = true, .next_start = 1, .follow = 1 };

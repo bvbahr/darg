@@ -15,6 +15,8 @@ import darg::sim::course;
 import darg::sim::frame;
 import darg::sim::paving;
 import darg::sim::pose;
+import darg::sim::solid;
+import std::collections::list;
 import darg::tests::fixtures;
 import darg::tests::sim_scene;
 import darg::view::course_drawing;
@@ -172,7 +174,7 @@ fn void every_corner_of_a_shape_is_drawn_and_nothing_else() @test
 	foreach (&part : drawing.parts)
 	{
 		if (part.follows != course_drawing::Follows.NOTHING || part.gridded) continue;
-		assert(part.colour == line.color, "a part that is not gridded is not the marker's colour");
+		assert(part.colour == linear(line.color), "a part that is not gridded is not the marker's colour");
 		frame::Vec3[] points = scene.course.points_of(line.shape);
 		frame::Vec3[] placed = mem::talloc_array(frame::Vec3, points.len);
 		foreach (k, p : points) placed[k] = line.transform.rotation.rotate_vec3(p) + line.transform.position;
@@ -204,6 +206,7 @@ fn bool drawn_corners_are(course_drawing::Triangles* triangles, frame::Vec3[] co
 fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 {
 	usz paved_anywhere = 0;
+	usz loose_anywhere = 0;
 	foreach (texts : courses())
 	{
 		course::Course course;
@@ -223,7 +226,7 @@ fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 			foreach (t, triangle : paved.triangles_of(*region))
 			{
 				paving_triangles++;
-				frame::Vec3 colour = course.materials[(sz)paved.materials_of(*region)[t]].color;
+				frame::Vec3 colour = linear(course.materials[(sz)paved.materials_of(*region)[t]].color);
 				bool found = false;
 				foreach (&part : drawing.parts)
 				{
@@ -239,21 +242,76 @@ fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 				assert(found, "a paved triangle is not drawn");
 			}
 		}
-		// Every gridded triangle is the paving's or a hull face of an element it did not take in: there are no more than
-		// those, and the elements it took in are not drawn twice.
-		usz paved_elements = 0;
-		foreach (e, &element : course.elements) paved_elements += paved.region_of[e] != paving::NO_REGION ? 1 : 0;
-		usz gridded = 0;
-		foreach (&part : drawing.parts) gridded += part.gridded ? (usz)part.triangles.count() : 0;
-		paved_anywhere += paved_elements;
-		assert(gridded >= paving_triangles, "the drawing holds %d gridded triangles, the paving %d", gridded, paving_triangles);
-		usz loose = 0;
-		foreach (e, &element : course.elements) loose += paved.region_of[e] == paving::NO_REGION ? 1 : 0;
-		assert(gridded <= paving_triangles
-			+ loose * course::MAX_HULL_POINTS * 3, "the drawing holds %d gridded triangles, more than the paving's %d and the loose elements' hulls", gridded, paving_triangles);
+		// Each material's part holds exactly the paving's triangles of that material and the hulls of the elements the paving
+		// did not take in, no more: an element drawn as itself and as a part of its region is drawn twice. Every corner of
+		// those hulls is drawn where the element stands, and no vertex is drawn that is neither a paving vertex nor one.
+		foreach (m, &material : course.materials)
+		{
+			frame::Vec3 shown = linear(material.color);
+			course_drawing::Part* part = null;
+			usz parts;
+			foreach (&candidate : drawing.parts)
+			{
+				if (!candidate.gridded || candidate.colour != shown) continue;
+				part = candidate;
+				parts++;
+			}
+			List{frame::Vec3} allowed;
+			allowed.tinit();
+			usz expected;
+			foreach (&region : paved.regions)
+			{
+				frame::Vec3[] vertices = paved.vertices_of(*region);
+				foreach (t, triangle : paved.triangles_of(*region))
+				{
+					if (paved.materials_of(*region)[t] != (usz)m) continue;
+					expected++;
+					paved_anywhere++;
+					allowed.push(vertices[triangle.x]);
+					allowed.push(vertices[triangle.y]);
+					allowed.push(vertices[triangle.z]);
+				}
+			}
+			foreach (e, &element : course.elements)
+			{
+				if (element.material != (usz)m || paved.region_of[e] != paving::NO_REGION) continue;
+				loose_anywhere++;
+				expected += hull_triangles(&course, element.shape);
+				foreach (point : course.points_of(element.shape)) allowed.push(element.transform.rotation.rotate_vec3(point) + element.transform.position);
+			}
+			if (expected == 0)
+			{
+				assert(parts == 0, "material %d has nothing to draw, and %d parts", m, parts);
+				continue;
+			}
+			assert(parts == 1, "material %d is drawn as %d parts, not one", m, parts);
+			assert((usz)part.triangles.count() == expected, "material %d is drawn as %d triangles, the paving and the hulls give %d", m, part.triangles.count(), expected);
+			assert(drawn_corners_are(&part.triangles, allowed.array_view()), "material %d's part is not drawn at the corners of its paving and its elements", m);
+		}
 	}
-	assert(paved_anywhere > 0, "no course has anything paved, so this holds nothing");
+	assert(paved_anywhere > 0 && loose_anywhere > 0, "no course has both paving and a loose element, so this holds nothing");
 }
+
+// The triangles a hull of the shape's points makes when each face is fanned from its first corner: a face of n corners is
+// n - 2 triangles. Counted here from Box3D's own faces, not from the drawing.
+fn usz hull_triangles(course::Course* course, course::Shape shape)
+{
+	frame::Vec3[] points = course.points_of(shape);
+	physics::Vec3[] corners = mem::talloc_array(physics::Vec3, points.len);
+	foreach (i, p : points) corners[i] = solid::vec_to_box3d(p);
+	physics::HullData* hull = physics::create_hull(corners.ptr, (CInt)corners.len, (CInt)course::MAX_HULL_POINTS);
+	assert(hull != null, "a shape of the course makes no hull");
+	defer physics::destroy_hull(hull);
+	usz count;
+	for (int face = 0; face < hull.face_count; face++) count += physics::hull_face_corners(hull, face).len - 2;
+	return count;
+}
+
+// The linear light of a colour authored on screen, worked out here from the sRGB formula: the 0.04045 break and the 2.4
+// power, which a plain gamma of 2.2 or none at all does not give.
+fn float linear_of(float channel) => channel <= 0.04045f ? channel / 12.92f : math::pow((channel + 0.055f) / 1.055f, 2.4f);
+
+fn frame::Vec3 linear(frame::Vec3 screen) => { linear_of(screen.x), linear_of(screen.y), linear_of(screen.z) };
 
 // The parts of the fixture: a part for each of its materials that has triangles, the marker's, the target's and the
 // three props'; each body's colour is its material's.
@@ -286,8 +344,47 @@ fn void the_parts_are_the_materials_the_markers_the_targets_and_the_props() @tes
 	foreach (i, &prop : scene.course.props)
 	{
 		course_drawing::Part* part = following(&drawing, course_drawing::Follows.PROP, (usz)i);
-		assert(part.colour == scene.course.materials[(sz)prop.material].color && !part.gridded, "prop %d is not its material's colour", i);
+		assert(part.colour == linear(scene.course.materials[(sz)prop.material].color) && !part.gridded, "prop %d is not its material's colour", i);
 	}
+}
+
+// The course authors its colours as they look on screen, and the renderer lights linear light: the shipped dry asphalt,
+// (0.42, 0.42, 0.43) on screen, is about (0.1473, 0.1473, 0.1549) in linear light by the sRGB formula worked out by hand,
+// and that is what is drawn, not the 0.42 the file says.
+fn void the_courses_colours_reach_the_renderer_as_linear_light() @test
+{
+	Scene scene;
+	scene.open(fixtures::shipped_course_texts(), "s5a_standing_runup");
+	defer scene.close();
+	course_drawing::Drawing drawing = drawn(&scene.course);
+	defer drawing.free();
+	usz[] ids = mem::talloc_array(usz, drawing.parts.len());
+	foreach (i, &p : drawing.parts) ids[i] = (usz)i;
+	scene::Draw[] draws = drawing.draws(&scene.sim, 0.5f, ids);
+	usz asphalt;
+	foreach (i, &part : drawing.parts)
+	{
+		if (!part.gridded || math::abs(draws[i].colour.r - 0.1473f) > 1e-3f) continue;
+		assert(math::abs(
+			draws[i].colour.g - 0.1473f
+		) < 1e-3f && math::abs(draws[i].colour.b - 0.1549f) < 1e-3f && draws[i].colour.a == 1.0f, "the dry asphalt is drawn as (%g, %g, %g)", draws[i].colour.r, draws[i].colour.g, draws[i].colour.b);
+		asphalt++;
+	}
+	assert(asphalt == 1, "%d parts are drawn as the dry asphalt, not one", asphalt);
+	// A marker is decoded as the materials are: the fixture's line is a screen 0.95, which is 0.890 in linear light.
+	course::Course fixture;
+	fixtures::read_course(fixtures::fixture_course_texts(), &fixture);
+	defer fixture.free();
+	course_drawing::Drawing lines = drawn(&fixture);
+	defer lines.free();
+	usz found;
+	foreach (&part : lines.parts)
+	{
+		if (part.follows != course_drawing::Follows.NOTHING || part.gridded) continue;
+		assert(math::abs(part.colour.x - 0.890f) < 1e-3f, "the marker is drawn as %g, a screen 0.95 is 0.890 in linear light", part.colour.x);
+		found++;
+	}
+	assert(found == 1);
 }
 
 // --- poses --------------------------------------------------------------------------------------------------------

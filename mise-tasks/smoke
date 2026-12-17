@@ -30,6 +30,12 @@ BODY_PIXELS = 500
 SHOWROOM_REFUSED = 3
 # The frame criterion 7's floor is set for; the display below gives the window exactly this.
 FRAME_SIZE = (1280, 720)
+# A grid line is a thin run of pixels darker than the floor beside it: under this share of the row's median brightness, at
+# most this wide, and a row of the floor crosses between 2 and 40 of them.
+GRID_DARKER = 0.85
+GRID_LINE_WIDTH = 8
+GRID_RUNS = (2, 40)
+GRID_NEIGHBOURHOOD = 24
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -91,6 +97,7 @@ def same_check(program, result, reference):
 
 
 def main():
+    grid_self_check()
     SHOTS.mkdir(parents=True, exist_ok=True)
     bmp = SHOTS / "frame.bmp"
     bmp.unlink(missing_ok=True)
@@ -148,6 +155,49 @@ def dominant(color):
     return max(range(3), key=lambda channel: color[channel])
 
 
+def grid_problems(image):
+    """Whether the bottom rows hold the grid's lines: along a row of the floor, a few thin runs of pixels darker than the
+    pixels around them (their median, over GRID_NEIGHBOURHOOD either side, so that where one material meets another is no
+    line). A flat band, however many colours its pixels take, has none, and a speckled one has runs by the hundred."""
+    width, height = image.size
+    rows = range(height - 60, height, 6)
+    lined = 0
+    for y in rows:
+        light = [sum(image.getpixel((x, y))[:3]) for x in range(width)]
+        runs, run = [], 0
+        for x in range(width + 1):
+            around = sorted(light[max(0, x - GRID_NEIGHBOURHOOD) : x + GRID_NEIGHBOURHOOD + 1])
+            if x < width and light[x] < GRID_DARKER * around[len(around) // 2]:
+                run += 1
+            elif run:
+                runs.append(run)
+                run = 0
+        thin = [run for run in runs if run <= GRID_LINE_WIDTH]
+        if GRID_RUNS[0] <= len(thin) <= GRID_RUNS[1]:
+            lined += 1
+    if lined < len(rows) / 2:
+        return [f"the ground's grid lines are not in the bottom rows: {lined} of {len(rows)} rows hold a few thin dark runs"]
+    return []
+
+
+def grid_self_check():
+    """The grid check must refuse a flat band and a speckled one, and accept stripes, or it proves nothing."""
+    size = (1280, 720)
+    flat = Image.new("RGB", size, (90, 92, 95))
+    bands = Image.new("RGB", size, (90, 92, 95))
+    for y in range(660, 720, 15):
+        bands.paste((60, 60, 60), (0, y, size[0], y + 15))
+    speckled = Image.new("RGB", size, (90, 92, 95))
+    for x in range(0, size[0], 4):
+        speckled.paste((40, 40, 40), (x, 600, x + 1, 720))
+    striped = Image.new("RGB", size, (90, 92, 95))
+    for x in range(100, size[0], 150):
+        striped.paste((50, 50, 50), (x, 600, x + 2, 720))
+    assert grid_problems(flat) and grid_problems(bands), "the grid check accepts a flat band"
+    assert grid_problems(speckled), "the grid check accepts speckle"
+    assert not grid_problems(striped), "the grid check refuses stripes"
+
+
 def frame_problems(image, look):
     """What the frame lacks of the scene: the sky as authored above the horizon, the course below it with its grid lines
     (its colours are its materials', which the look does not know), and a block of the body's hue near the centre."""
@@ -163,8 +213,7 @@ def frame_problems(image, look):
     floor = [image.getpixel((x, y)) for y in range(height - 60, height) for x in range(0, width, 8)]
     if sum(max(abs(pixel[c] - sky[c]) for c in range(3)) > 8 for pixel in floor) < 0.9 * len(floor):
         problems.append("the bottom rows are mostly the sky's colour: no course is drawn there")
-    if len(set(floor)) < 4:
-        problems.append("the ground shows no grid, one flat colour or nearly")
+    problems.extend(grid_problems(image))
 
     near = [image.getpixel((x, y)) for y in range(height // 2 - 150, height // 2 + 150) for x in range(width // 2 - 150, width // 2 + 150)]
     body = dominant(look["stand_in"]["color"])

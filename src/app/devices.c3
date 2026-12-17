@@ -18,8 +18,19 @@ struct Devices
 {
 	SdlGamepad* pad;
 	SdlWindow* window; // whose mouse the free camera captures while the view is turned
-	inspect_devices::Keys before; // the keys at the last poll of the inspect devices
+	inspect_devices::Keys went_down; // the keys pressed since the last poll of the inspect devices
 	float wheel; // notches turned since that poll
+}
+
+// Notes a key's press, which the keyboard's state does not hold once the key is let go again before the next poll. A
+// repeat of a key held down is not a press.
+fn void Devices.pressed(&self, SdlKeyboardEvent* key)
+{
+	if (key.repeat) return;
+	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
+	{
+		if (scancode(inspect_devices::Key::from_ordinal(i)) == key.scancode) self.went_down.down[i] = true;
+	}
 }
 
 // Notes a mouse wheel event, which SDL delivers as an event and not as a state to read.
@@ -102,9 +113,9 @@ fn bindings::Readings Devices.poll(&self)
 fn inspect_devices::State Devices.poll_inspect(&self, bool inspecting)
 {
 	bool* down = sdl3::getKeyboardState(null);
-	inspect_devices::State state = { .before = self.before };
+	inspect_devices::State state = { .went_down = self.went_down };
+	self.went_down = { };
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++) state.keys.down[i] = down[(int)scancode(inspect_devices::Key::from_ordinal(i))];
-	self.before = state.keys;
 	float x, y;
 	SdlMouseButtonFlags buttons = sdl3::getRelativeMouseState(&x, &y);
 	bool looking = inspecting && ((uint)buttons & (uint)SdlMouseButtonFlags.RMASK) != 0;

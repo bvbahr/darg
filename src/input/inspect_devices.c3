@@ -49,8 +49,8 @@ fn bool Keys.either(&self, Key a, Key b) => self.held(a) || self.held(b);
 // What the devices held at one frame.
 struct State
 {
-	Keys keys;
-	Keys before; // the keys one frame earlier, which say what was pressed and not only held
+	Keys keys; // held at the poll, for the actions that last as long as the key
+	Keys went_down; // pressed at any time since the last poll, which a press and a release between two polls leaves up in `keys`
 	bool look_button; // the right mouse button
 	float[<2>] mouse_motion; // pixels moved since the last frame, +x right, +y down the screen
 	float wheel; // notches turned since the last frame, away from the player positive
@@ -62,8 +62,9 @@ struct State
 	float pad_lower; // left trigger
 }
 
-// Whether `key` went down this frame: held now and not a frame ago.
-fn bool State.pressed(&self, Key key) => self.keys.held(key) && !self.before.held(key);
+// Whether `key` went down since the last frame, however briefly it was held: the actions that happen once, as Tab's switch
+// and the jumps to a start or home, read this and not `keys`.
+fn bool State.pressed(&self, Key key) => self.went_down.held(key);
 
 // The readings the free camera's bindings take from `state`.
 fn free_camera_bindings::Readings readings(State* state)

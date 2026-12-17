@@ -114,7 +114,7 @@ fn frame::Vec3 placed(physics::Vec3 point, pose::Transform at) => at.rotation.ro
 struct Part
 {
 	Triangles triangles;
-	frame::Vec3 colour; // linear light
+	frame::Vec3 colour; // linear light: the course authors its colours on screen, and they are decoded once, as built
 	bool gridded;
 	Follows follows;
 	sz index; // of the target or prop the part follows
@@ -156,7 +156,7 @@ fn bool add_all(course::Course* course, paving::Paving* paved, Drawing* drawing,
 	// The static elements and the paving, a mesh to each material.
 	foreach (m, &material : course.materials)
 	{
-		Part part = { .colour = material.color, .gridded = true };
+		Part part = { .colour = colour::vec3_to_linear(material.color), .gridded = true };
 		part.triangles.init();
 		foreach (e, &element : course.elements)
 		{
@@ -184,7 +184,7 @@ fn bool add_all(course::Course* course, paving::Paving* paved, Drawing* drawing,
 		bool first = true;
 		for (sz k = 0; k < i; k++) first = first && course.markers[k].color != marker.color;
 		if (!first) continue;
-		Part part = { .colour = marker.color };
+		Part part = { .colour = colour::vec3_to_linear(marker.color) };
 		part.triangles.init();
 		foreach (&same : course.markers.array_view()[i..])
 		{
@@ -200,7 +200,7 @@ fn bool add_all(course::Course* course, paving::Paving* paved, Drawing* drawing,
 	// The moving bodies, each in its own frame.
 	foreach (i, &target : course.targets)
 	{
-		Part part = { .colour = course.materials[(sz)target.material].color, .follows = TARGET, .index = i };
+		Part part = { .colour = colour::vec3_to_linear(course.materials[(sz)target.material].color), .follows = TARGET, .index = i };
 		part.triangles.init();
 		if (!add_shape(course, target.shape, pose::IDENTITY, &part.triangles))
 		{
@@ -211,7 +211,7 @@ fn bool add_all(course::Course* course, paving::Paving* paved, Drawing* drawing,
 	}
 	foreach (i, &prop : course.props)
 	{
-		Part part = { .colour = course.materials[(sz)prop.material].color, .follows = PROP, .index = i };
+		Part part = { .colour = colour::vec3_to_linear(course.materials[(sz)prop.material].color), .follows = PROP, .index = i };
 		part.triangles.init();
 		if (!add_shape(course, prop.shape, pose::IDENTITY, &part.triangles))
 		{
