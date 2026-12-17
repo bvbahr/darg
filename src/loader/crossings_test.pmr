@@ -789,7 +789,7 @@ fn proposed_budget(verdict: Verdict, period: f32, measured: bool) -> ?Budget {
 // The proposed budgets of the ways off and onto a patch at the control rate, NOT DERIVED. CONTROL_EXIT: the seam is
 // the most the exits measured (6.36 mm) to 40 microns past; launch and flight are RIDES_WITHIN of 1 mm, an allowance:
 // the exits measure 0. CONTROL_ENTRY: seam, launch and flight are the most the 37 entries not held measured (0.120 mm,
-// 49.116 mm, 235.626 mm; the least 0.097, 49.031 and 235.111), a hundredth to a tenth of a millimetre past (the held
+// 49.116 mm, 235.626 mm; the least 0.097, 49.031 and 235.111), 0.010, 0.084 and 0.374 mm past (the held
 // exceptions are apart, in HELD_CONTROL).
 let CONTROL_EXIT  = Budget(seam = 0.00640, launch = RIDES_WITHIN, flight = RIDES_WITHIN)
 let CONTROL_ENTRY = Budget(seam = 0.00013, launch = 0.0492, flight = 0.2360)
