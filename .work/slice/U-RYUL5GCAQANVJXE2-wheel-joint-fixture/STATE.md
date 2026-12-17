@@ -1,11 +1,10 @@
 ---
-phase: execute
+phase: finalize
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - BR
   - claude
 created: 2026-12-16
-awaiting: owner
 success_criteria:
   - A first PR into c3, merged before any scenario, lets src/sim import the Box3D binding and nothing that reaches a device, a renderer, the filesystem, a clock or a thread. The binding may declare only the Box3D functions on one audited, fail-closed list that the source check and the compiled check both read. The clock, timing, sleep, file, recording, profile and dump calls are refused by name, and a list naming one is itself refused by both checks. Foreign declarations are refused in the simulation and allowed in the binding only for listed names, while B's foreign test helpers stay usable from the tests and unreachable from the simulation. No file outside src/physics declares a `darg::physics` module, and S1's syntax refusals still hold in src/physics. Negative tests, compiled cases reached from an exported simulation function, fail both checks in `mise run check` and CI, and the test target still builds with B's helpers
   - Apart from the exceptions this criterion lists, every world darg creates, in the game and in the tests, comes from one constructor that installs the validated world settings and the owner's tyre friction rule (D-G56RCNKVLOCELJNC). A check refuses raw world creation anywhere but the constructor, the binding's declaration and three of B's controls in physics_friction_tests.c3 (the default-mixing world, the post-creation world, and the worker probe whose definition carries its thread-noting rule), and refuses friction-callback replacement anywhere but the binding's declaration, the post-creation control and W3.4's default-mixing control. B's rule-in-the-definition test and ordinary tests, B's physics_world_tests among them, use the constructor, and each prohibition has its own negative test, a raw creation in W3.4's control among them. Invalid sub-step and worker counts are refused with tests, by the content loader. A test shows a world built by the constructor mixes friction as the product
@@ -65,7 +64,7 @@ Gates the box car fails at their thresholds, each kept as Goose has it and with 
 Every other W gate and every structural assertion stays gated as the Goose scenarios state it. A measured figure is run and reported beside its gate, never asserted. A slice that recomputes a figure recomputes the prediction a gate is compared with, never the gate's threshold; a gate the C3 car fails at its threshold goes to the owner with the run, not to a new bound.
 
 ## Next
-Held for the owner: sheet drive-calls/c3-w-finalize.ask.json on the dert shelf asks to accept criterion 9's force-getter deviation, to rule W9's 1/15 s margin (B-WWRWLTCGCXCTTTVN), and to read the findings and five-dimension learnings. The finalize passed review (Astra, four rounds) and is merged into c3. On the answers: apply them, then phase finalize and close.
+Closing: the owner's three calls are applied.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -324,3 +323,5 @@ Held for the owner: sheet drive-calls/c3-w-finalize.ask.json on the dert shelf a
 - 2026-12-17 Re-review of the finalize's records: the five-dimension learning counts only the Goose claims W tested, the command-path decision limits its rule to commanded drives and names free-wheel runs and controls, and the box car's decision names W10 beside W1.4 as a faceted-tyre scenario.
 - 2026-12-17 Second re-review of the finalize's records: the command-path decision gates no control that overrides the driver and names W0's direct seam commands, setup controls and run-against-run gates; every every, only and never in W's records was checked against the code, which corrected the audited list W grew (six names, not ten), the compiled check's C set, the constructor's exceptions, and the worker and wheel-shape claims.
 - 2026-12-17 Third re-review of the finalize's records: the audited-list decision tells a test's own machinery, kept off the list, from pure readbacks listed though only tests call them, and the wheel-joint finding limits the product rule to gated predictions, W3.4's default-mixing control being measured only.
+- 2026-12-17 owner (W close sheet, 2026-12-17): accepted criterion 9's force-getter deviation; kept W9's 0.115 m margin (D-N6DNEWRL4IYMRWNQ, closing B-WWRWLTCGCXCTTTVN); approved the findings and five-dimension learnings as written
+- 2026-12-17 phase execute → finalize
