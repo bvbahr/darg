@@ -438,7 +438,7 @@ fn keeps_reverse_under_the_handbrake(t: tuning::Tuning, c: const course::Course&
     sim::step(moving, both);
     harness::check("handbrake: pulled while reversing, the latch and the reverse gear stay", moving.reversing && driving_backwards(moving));
     harness::near("handbrake: the first step's shaft torque is the zero-throttle engine braking at the shaft speed before it, and no drive",
-                  moving.car.delivered.shaft, engine_braking, 0.01 * abs(engine_braking) + 0.001);
+                  moving.car.delivered.shaft, engine_braking, 0.01);
     harness::check("handbrake: which opposes the way the car rolls", engine_braking > 0.0);
     hold(moving, both, t.step_hz / 6);
     harness::check("handbrake: and the latch and the gear stay through the run", moving.reversing && driving_backwards(moving));
