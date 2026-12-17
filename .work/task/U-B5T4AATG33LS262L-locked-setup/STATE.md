@@ -60,6 +60,7 @@ fails under the fence; a fresh clone has none.
 - `mise run check`, `mise run test-hooks` and `mise run test-check-imports` exit 0; test-hooks now also runs the
   real mise through the fence and expects only the fence's file and the project's mise.toml loaded.
 - astra review: round 1 not ready (the fence removed), round 2 ready after 2 fixes (896cbd3), fixes in ea59a26 checked by the lead against them; pomar merged
+- CI green on 5cc7f5a, its install through tools/project-mise; merged (#77)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
