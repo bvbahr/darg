@@ -13,7 +13,7 @@ pub enum Why {
     UnknownKey,   // a key the base object does not have
     UnknownId,    // an id the base array does not have
     KeyTwice,     // a key given twice in one object, of the override or of a base object that is merged
-    IdTwice,      // an id given twice in one array of the override
+    IdTwice,      // an id given twice in one array of the override, or of a base array that is merged by id
     NotKeyed,     // an element of an array merged by id that is no object with an id
     IdNotText,    // an element of an array merged by id whose id is no string
     TypeChange { base: json::Kind, given: json::Kind },
@@ -104,6 +104,18 @@ fn merge_object(allocator: *mut mem::Allocator, trail: *mut Array[Seg], base: *j
 }
 
 fn merge_array(allocator: *mut mem::Allocator, trail: *mut Array[Seg], base: *json::Value, over: *json::Value) -> json::Value | Refused {
+    // The merge lays the one entry of the override that has an id on each entry of the base that has it, and so on every one of a
+    // base that repeats the id, each time checking what the entry replaces whole: the base's repeats are refused here, as the
+    // override's are, so that each entry of the override is used once (MERGE_BYTES), and the loader never reads the last of a
+    // repeat.
+    let mut held = Array[Str].with_cap(mut allocator, json::len(base))
+    json::items(base, { item =>
+        let id = id_of(&item) orelse panic("is_keyed held every entry to have an id")
+        if held.contains(id) {
+            return Refused(path = path_to(mut allocator, mut trail, Seg.entry(id)), why = Why.IdTwice)
+        }
+        mut held.try_push(id)
+    })
     let mut seen = Array[Str].with_cap(mut allocator, json::len(over))
     for i in 0..json::len(over) {
         let item = json::at(over, i) orelse panic("an index below the length has an element")

@@ -104,8 +104,14 @@ let POINT_TEXT_LEAST    = 8
 //   comes, keeps up to four times it;
 // - the tree it makes, a container to each one of the base's and each one's members grown by doubling, which is no more than
 //   twice a parse of the base and of the override, as the parse is charged by the byte;
-// - the arrays that check a key or an id is not given twice, at most two entries a value (a value takes two bytes of text at
-//   least, so the two documents hold at most as many values as a document has bytes);
+// - the arrays that check a key or an id is not given twice, one entry for each value that is the member of an object or the
+//   entry of an array, of the base and of the override, which is at most one for each two bytes of text (a value takes two
+//   bytes at least), so no more than the two entries a value of the bytes of one document that are charged. That holds because
+//   each value of the override is checked once: its keys and ids are refused if given twice, in the override and in the base
+//   (a repeat in a base array merged by id, or a base object that is merged, is refused before the override is laid on it),
+//   so an entry or a member of the override has at most one counterpart in the base and is laid on it once, and what an
+//   override value replaces whole is walked once, there. Were a repeated id of the base let through, one entry of the override
+//   would be walked once for each of its repeats, as many times as a document holds entries of the base;
 // - the trail of the path it is at, a step to a level of nesting, at most the depth the parser allows;
 // - on a refusal, the path written once: its keys and ids, each as the encoder writes them, held a few times over by the
 //   encoder's text, the step's, and the path's own growth.

@@ -298,6 +298,41 @@ enum Spoil {
     panic("the hostile override was opened at start")
 }
 
+// A base that gives an id twice, in a folder of its own, with an override that lays an array of 32000 values on that id, is
+// refused at start and on a reload, naming the repeat, and a reload leaves the drive as it was: the merge must not apply the
+// one entry of the override to each of the 3600 entries of the base (oversize_fixture::repeated).
+#alloc fn test_a_base_that_repeats_an_id_under_an_override_is_refused_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = override_fixture::copied(&mut allocator, "repeated-base")
+    let file    = override_fixture::written(&mut allocator, "repeated-base", "{}")
+    let request = session::Request(folder = folder, over = some(file), start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = held(&drive)
+    let text   = oversize_fixture::repeated_ids(&mut allocator, folder)
+    assert(text.len() <= reader::DOCUMENT_MOST, "the override is ${text.len()} bytes")
+    override_fixture::rewritten(file, text)
+    for pressed in [RESET, RESTART] {
+        let taken = #alloc session::reloading(&mut drive, pressed, idle_frame(before.step_hz))
+        let said  = taken.refusal orelse panic("the base that repeats an id was not refused")
+        assert(said.contains("course/surfaces.json") and said.contains("is given more than once"), said)
+        assert(not taken.reloaded and same(before, held(&drive)))
+    }
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said.contains("course/surfaces.json") and said.contains("is given more than once"), said)
+        override_fixture::removed(file)
+        course_world::destroy(drive.now.world)
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        return
+    }
+    panic("the base that repeats an id was opened at start")
+}
+
 // A reload to a world that steps at another rate takes the frame's steps at the new world's rate, and its stepper
 // interpolates from there: 11 ticks of a 144 Hz clock are 18 steps and a third over at 240 Hz and 4 and 7/12 over at 60 Hz,
 // and the 18 are not taken by the world that steps 60 times a second, whose frame they would advance four times as far.

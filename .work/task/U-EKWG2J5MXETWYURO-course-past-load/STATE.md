@@ -36,7 +36,7 @@ Found in world-arenas (U-YMEUR454W3L6Z5UU); D-OUFCTJOUZQIQNL2Z is the world's si
 
 
 ## Next
-Review round 5, then finalize.
+Review round 6, then finalize.
 
 ## Evidence
 owner: raise LOAD_MOST (sheet pomar-course-load, 2026-12-17). LOAD_MOST is 1 GiB, the estimate not tightened; the comment on LOAD_MOST says why.
@@ -47,6 +47,8 @@ Round 4, disproofs written before the fixes:
 - The merge allocates only what the input bytes allow: one start whose key is 16000 `\b` escapes and whose value is 16000 zeros fits in a document (64 KB) and, laid on the shipped surfaces, takes more than an arena holds. Disproved for the round 3 merge: test_an_override_with_a_key_and_an_array_as_long_as_a_document_may_be_is_refused_at_start_and_on_a_reload panicked in read_in on the old override.pmr (the arena was full). Written once more as the same defect: with an eager path again, the loader test measured 9849954502 bytes (9.8 GB, the writer's growth included) against 102007348 estimated, over the reviewer's 3 GB.
 - A part's legs are bounded by waypoint text alone: 28 dense box targets of 64 waypoints fit a document and make 3584 legs, over the 2688 the round 3 bound said (the reviewer's 30 targets, 3840, with a looser text). Disproved: test_the_routes_of_documents_of_the_most_bytes_are_within_what_a_part_may_add failed "28 targets make 3584 legs, more than the 2688 a part may".
 - The encoder writes a byte as at most 6 bytes, and the parser nests at most 512: a test over every ASCII byte and json::MAX_DEPTH (test_the_merge_is_charged_for_the_depth_the_parser_allows_and_the_longest_escape).
+
+Round 5 found that the trail fix left the merge walking an override entry once for each repeat of its id in the base: 3600 copies of `{"id":"x","a":[]}` in the base's starts (under 64 KB) and one override entry of 32000 zeros make check_unique allocate 3600 x 32000 x 16 = 1.84 GB. Disproved before the fix: test_a_base_that_repeats_an_id_under_an_override_is_refused_at_start_and_on_a_reload panicked "allocation of 512000 bytes failed: generation 1 is full" (override.pmr:154, check_unique), and test_a_merge_over_a_base_that_repeats_an_id_takes_what_the_estimate_says, with the arena at 16 GB so that room is not what fails, failed its assertion that the refusal is the repeat ("surfaces.json is longer than 65536 bytes" instead, the merge having made a document of 3600 copies of the override's array). Fixed: merge_array refuses a repeated id of the base before it lays anything (Why.IdTwice, as for the override's), so an override entry is laid on at most one entry of the base, and what it replaces whole is walked once; the derivation of MERGE_SEEN says so. Mutation: the same as the disproof, the check taken out; the two tests failed as above, and with it in they pass (the merge over the repeating base took 1372712 of 102007348 estimated). oversize_fixture's Routes and boxes_text are called dense samples, not the most legs a document can make (28 boxes make 3584 of a feasible 3840).
 
 Round 4 changes: override.pmr walks with a trail of steps (a step a level of nesting) and writes a path only on a refusal, once, each step after the last and not onto a copy; so the merge allocates no path per value. MERGE_BYTES is derived from the input bytes: the text at 6 bytes a string byte of both documents, 4 times for fmt; the rebuilt tree at twice a parse of each; the arrays that check keys and ids; the trail at the parser's depth; one path on a refusal. Held.of_most_part bounds the route counters from the waypoint text alone: W = DOCUMENT_MOST / WAYPOINT_TEXT_LEAST waypoints, 2W legs, 2 paths a leg for facing, 3 corner sets a leg, and the swept paths at 2 w p over the targets bounded by w p / (31 w + 8 p) at its greatest, rounded up, which holds for partly filled targets and mixed shapes without a target count.
 
@@ -70,7 +72,7 @@ Measured, estimate against the peak (samples, not guarantees): 24 parts of 2000 
 
 One measured refusal: 24 added parts of documents filled with every kind of record, repeated elements and markers besides (oversize_fixture::Kind.Everything), refused at big22.json: "course: reading big22.json brings the course's parts to 1100227756 bytes of load at most, more than the 1073741824 a course may take (course_files::LOAD_MOST)", and the 22 parts before it load. That is one refusal measured, not a least or a most a course may have: valid parts padded with spaces to the limit, 24 of them, are admitted (929527646).
 
-Sixteen was never the most admitted parts of elements and markers: at 1 GiB the course of 24 added parts is admitted, 437 MB estimated.
+Sixteen was never the most admitted parts of elements and markers: at 1 GiB the course of 24 added parts is admitted, 391 MB estimated.
 
 Arena: the part that can cross takes 241638670 at most (for a folder of 7 bytes, "content"), so the course's share of a generation (most_bytes) is 1315380494 (LOAD_MOST 1073741824 and that), against 4194304 before this task; a generation is 1618946366 bytes (the reviewer's 1659222486 of round 3 less the 40276120 the tighter part bound and merge charge took off), two of them 3237892732, reserved lazily; a large admitted course can take more real memory and load time.
 
@@ -89,7 +91,7 @@ Round 3 (the round 2 term mutations of READ_BYTES, ASSEMBLED_BYTES, CORNERS_BYTE
 - the snapshot re-encoding the text (the round 2 state) is the disproof above, not a separate mutation.
 Not shown by any mutation: the copies, material-id and merge terms (no fixture here takes within a factor of ten of them, so zeroing one fails nothing); and the narrower claim that MAX_ELEMENTS x2 and WAYPOINTS_MOST x10 do not fail the part-bound test, which shows only that the part the limits allow is no more than LOAD_MOST.
 
-Run: mise run check clean; mise run test 981 passed, 0 failed; fmt run. The vehicle sources were fetched in this run: no "skipped" line was printed, so the integration tests ran. No smoke: nothing drawn or read at start changed.
+Run: mise run check clean; mise run test 983 passed, 0 failed; fmt run. The vehicle sources were fetched in this run: no "skipped" line was printed, so the integration tests ran. No smoke: nothing drawn or read at start changed.
 
 ## Harvest
 - [ ] backlog: B-A6H54NXFT2Z7OUNJ, world_fits is quadratic in a course's pavable slabs (recorded).

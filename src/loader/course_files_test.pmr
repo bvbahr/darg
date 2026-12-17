@@ -356,6 +356,40 @@ struct Pair {
     panic("the hostile override was read")
 }
 
+// A base that gives an id twice, with an override of that id, is refused for the repeat in the base, and what the merge took of
+// the arena is within the estimate. A merge that lays the override's entry on each of the base's 3600 checks its 32000 values
+// 3600 times, 1.8 GB at 16 bytes a value (oversize_fixture::repeated), which the arena here (16 GB, reserved lazily) holds so
+// that it is the estimate that is seen to fail, and not the room.
+#alloc fn test_a_merge_over_a_base_that_repeats_an_id_takes_what_the_estimate_says() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let folder = override_fixture::copied(&mut scratch, "repeated")
+    let text   = oversize_fixture::repeated_ids(&mut scratch, folder)
+    let size   = (os::read_file(&mut scratch, fmt(&mut scratch, "${folder}/course/surfaces.json")) orelse err {
+        panic("${err}")
+    }).len()
+    assert(size <= reader::DOCUMENT_MOST and text.len() <= reader::DOCUMENT_MOST, "the base is ${size} bytes, the override ${text.len()}")
+    let file = override_fixture::written(&mut scratch, "repeated-merge", text)
+    let over = tuning_source::Override.read(&mut scratch, file) orelse err { panic("${err}") }
+    override_fixture::removed(file)
+    let source = tuning_source::Source(folder = folder, over = some(over), taken = none)
+    // The base of the course is not a surfaces document, so the estimate is the shipped course's, which the merge adds to by what
+    // it is given.
+    let held = #alloc Held.in_folder(&mut scratch, "content")
+    let mut merging = #alloc mem::Arena.create(16384 * mem::MB, name = "merge")
+    let mut inside  = mut merging.allocator()
+    let _ = load_course(&mut inside, &source, PITCH_LIMIT) orelse err {
+        let said = fmt(&mut scratch, "${err}")
+        os::remove_all(&mut scratch, folder) orelse err { panic("${err}") }
+        assert(said.contains("is given more than once"), said)
+        let peak = merging.usage().peak
+        assert(peak <= bytes(held), "refusing the override took ${peak} bytes, more than the ${bytes(held)} the estimate says")
+        println("the merge over a base that repeats an id took ${peak} of ${bytes(held)} estimated, ${MERGE_BYTES} of it for the merge")
+        return
+    }
+    panic("a base that repeats an id was read")
+}
+
 // The load of a course is refused for the same parts whether the surfaces are read as they are on disk (a start) or as the
 // source keeps them, compact (`-print-tuning`), however many spaces the file has: at the part before the one that crosses
 // both load, at the one that crosses both refuse.

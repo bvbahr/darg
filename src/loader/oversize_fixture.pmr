@@ -16,12 +16,12 @@ pub let SHIPPED = 8
 
 // What an added part holds.
 pub enum Kind {
-    Elements,             // the most elements a part may have, by as few records as repeats allow
+    Elements,             // a sample of 2000 elements, by as few records as repeats allow
     ElementsAndMarkers,   // that and as many markers
     Records,              // a document filled to its limit with starts, materials, targets and hulls
     Padded,               // a document of no records, as long as a document may be, of spaces
     Everything,           // Records, with the repeated elements and markers of the first two besides
-    Routes,               // targets of the most waypoints that collide and go back and forth, as many as a document holds
+    Routes,               // a dense sample: targets of 64 waypoints that collide and go back and forth, as many as a document holds
 }
 
 // The elements, or markers, one part of the repeating kinds makes.
@@ -146,8 +146,8 @@ fn routes_of(allocator: *mut mem::Allocator, number: int, boxes: bool) -> Str {
     return fmt(mut allocator, "{\"materials\":[],\"elements\":[],\"markers\":[],\"starts\":[],\"targets\":[${targets.as_str()}]}\n")
 }
 
-// A document of as many boxes that collide and go back and forth through the most waypoints as it holds, which is the most
-// legs a document of the most bytes can make.
+// A document of as many boxes that collide and go back and forth through 64 waypoints as it holds: a dense sample of legs,
+// not the most a document can make.
 pub fn boxes_text(allocator: *mut mem::Allocator) -> Str {
     return routes_of(mut allocator, 0, boxes = true)
 }
@@ -240,6 +240,26 @@ pub fn hostile(allocator: *mut mem::Allocator) -> Str {
 
 let HOSTILE_KEY_LENGTH = 16000
 let HOSTILE_ZEROS      = 16000
+
+// The surfaces of `folder` replaced by a document that no loader accepts and that fits a document: 3600 starts of one id, each
+// with an empty array, and the text of an override of it that fits a document too: one start of that id, holding an array
+// of 32000 zeros. A merge that lays the override's start on each of the base's 3600 would check the array of zeros 3600 times,
+// 3600 x 32000 x 16 bytes, 1.8 GB, and an arena of a generation does not hold it.
+pub fn repeated_ids(allocator: *mut mem::Allocator, folder: Str) -> Str {
+    let mut starts = String.with_cap(mut allocator, reader::DOCUMENT_MOST)
+    for k in 0..REPEATED_STARTS {
+        mut starts.push_str(mut allocator, if k == 0 then "{\"id\":\"x\",\"a\":[]}" else ",{\"id\":\"x\",\"a\":[]}")
+    }
+    let mut zeros = String.with_cap(mut allocator, 2 * REPEATED_ZEROS)
+    for k in 0..REPEATED_ZEROS {
+        mut zeros.push_str(mut allocator, if k == 0 then "0" else ",0")
+    }
+    override_fixture::rewritten(fmt(mut allocator, "${folder}/course/surfaces.json"), fmt(mut allocator, "{\"starts\":[${starts.as_str()}]}"))
+    return fmt(mut allocator, "{\"course/surfaces.json\":{\"starts\":[{\"id\":\"x\",\"a\":[${zeros.as_str()}]}]}}")
+}
+
+let REPEATED_STARTS = 3600
+let REPEATED_ZEROS  = 32000
 
 // The surfaces of `folder` with spaces laid in, so the text of the document is much longer than what it says.
 pub fn padded(allocator: *mut mem::Allocator, folder: Str) {
