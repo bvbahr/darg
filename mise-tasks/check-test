@@ -6,8 +6,8 @@ trees under DARG_OUT:
 1. the selection, with the real toolchain/checks.json over a tree holding a file for each area: every step is marked
    passed, one kind of change is made, and the steps left to run are those listed here, written out and not derived from
    the file, so that a step added there or an input dropped from it fails this until it is said here;
-2. what else is in a key: the executable bit, a symbolic link (which makes the steps that read its place run and record
-   nothing), the libSDL3 file and the DARG_ overrides, and that a record pruned by another checkout is tolerated;
+2. what else is in a key: the executable bit, a symbolic link anywhere in the tree, named or not, retargeted or not (which
+   leaves every step with no key, so each runs and none records), the libSDL3 file and the DARG_ overrides, and that a record pruned by another checkout is tolerated;
 3. the driver itself over steps that only log: in a copy a pass is recorded and a failure is not, the steps after a
    failure do not run, an always-run step always runs, and DARG_CHECK_FRESH=1 skips nothing;
 4. the flag that marks the hook's copy, which no step inherits;
@@ -189,12 +189,14 @@ def keys():
         (root / path).chmod(mode)
     expect("the modes put back", runs(root, cache), ALWAYS)
 
-    # A link's target is not in the tree, so the steps that read its place run, and none of them is recorded.
+    # A link anywhere in the tree, named by an input or not, leaves every step with no key: the trace sees a file opened
+    # through a link as its target, so a link could be retargeted unseen. Only what the key leaves out (`.work`) is free of it.
     for what, path, target, wanted in (
-        ("a symbolic link to a file in the view", "src/view/link.c3", "c.c3", ALWAYS | PROJECT),
-        ("a symbolic link to a directory in the view", "src/view/linked", "../sim", ALWAYS | PROJECT),
-        ("a symbolic link in the physics binding", "src/physics/link.c3", "b.c3", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}),
+        ("a symbolic link to a file in the view", "src/view/link.c3", "c.c3", EVERYTHING),
+        ("a symbolic link to a directory in the view", "src/view/linked", "../sim", EVERYTHING),
+        ("a symbolic link in the physics binding", "src/physics/link.c3", "b.c3", EVERYTHING),
         ("a symbolic link among the tasks", "mise-tasks/link", "z", EVERYTHING),
+        ("a symbolic link no input names", "alias", "src/view/c.c3", EVERYTHING),
         ("a symbolic link in a record", ".work/link.md", "records.md", ALWAYS),
     ):
         (root / path).symlink_to(target)
@@ -204,12 +206,21 @@ def keys():
         (root / path).unlink()
     expect("the links removed", runs(root, cache), ALWAYS)
 
+    # A link no input names, retargeted: no step has a key, so none is skipped on a record, whatever was marked before.
+    (root / "alias").symlink_to("src/view/c.c3")
+    settle(root, cache)
+    (root / "alias").unlink()
+    (root / "alias").symlink_to("src/sim/a.c3")
+    expect("a symbolic link no input names, retargeted", runs(root, cache), EVERYTHING)
+    (root / "alias").unlink()
+    expect("the retargeted link removed", runs(root, cache), ALWAYS)
+
     # A link above a path a step names: `src` for the input `src/physics`, whose files are then listed under another name.
     (root / "src").rename(root / "real-src")
     (root / "src").symlink_to("real-src")
-    expect("src a symbolic link", runs(root, cache), ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"})
+    expect("src a symbolic link", runs(root, cache), EVERYTHING)
     settle(root, cache)
-    expect("src a symbolic link, after every step that could was marked passed", runs(root, cache), ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"})
+    expect("src a symbolic link, after every step that could was marked passed", runs(root, cache), EVERYTHING)
     (root / "src").unlink()
     (root / "real-src").rename(root / "src")
     expect("src a directory again", runs(root, cache), ALWAYS)
@@ -483,14 +494,6 @@ def reading_of_the_trace():
     got = check.opened("\n".join(interleaved) + "\n", start)
     say(got == wanted, "an open split by another thread's chdir is read from the file it returned, else the directory it named", f"got {sorted(got)}, wanted {sorted(wanted)}")
 
-    # Opened through a link, the name it was given counts as well as the file it led to: the key hashes the link and
-    # not its target, so a link nobody named could be retargeted unseen.
-    through_a_link = ['30 openat(AT_FDCWD</r>, "alias", O_RDONLY) = 3</r/src/a>', '30 openat(AT_FDCWD</r/src>, "a", O_RDONLY) = 3</r/src/a>']
-    got = check.opened("\n".join(through_a_link) + "\n", start)
-    say(got == {"/r/alias", "/r/src/a"}, "an open through a link is read as the name and as the file", f"got {sorted(got)}")
-    named_target = check.undeclared(got, Path("/r"), {"inputs": ["src"]}, {"excluded": [], "global": []})
-    say(named_target == ["alias"], "a link nobody names is refused though its target is named", f"got {named_target}")
-
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
     paths = {"/r/src/x", "/r/mise.toml", "/r/docs/y", "/r/.work/z", "/r/srcx/y", "/r/.git/HEAD", "/r/.mise/locks/l", "/r/.mise/other", "/elsewhere/q"}
@@ -581,13 +584,11 @@ def the_trace():
             {"name": "unnamed", "command": ["{tasks}/read", "docs/d"], "inputs": ["mise-tasks", "src"]},
             {"name": "named-in-a-directory", "command": ["{tasks}/cdread", "docs", "d"], "inputs": ["mise-tasks", "docs"]},
             {"name": "unnamed-in-a-directory", "command": ["{tasks}/cdread", "docs", "d"], "inputs": ["mise-tasks", "src"]},
-            {"name": "through-a-link", "command": ["{tasks}/read", "alias"], "inputs": ["mise-tasks", "src"]},
         ],
     }
     root = stub_tree("real-trace", steps)
-    (root / "alias").symlink_to("src/s")  # a link nobody names, to a file the step names
     config = check.load(root)
-    for step, refused in zip(config["steps"], ("", "docs/d", "", "docs/d", "alias")):
+    for step, refused in zip(config["steps"], ("", "docs/d", "", "docs/d")):
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             code = check.run(step, config, root, root / "mise-tasks", program)

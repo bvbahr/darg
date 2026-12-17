@@ -18,8 +18,10 @@ A step names what it reads and a file it does not name is ignored by it, so a ta
 names it in toolchain/checks.json, or a change to that path passes unseen on this host. CI sets DARG_CHECK_FRESH=1,
 which skips nothing, so it finds such a gap.
 
-A symbolic link in the copy, or as an ancestor of a path a step names, makes that step run and record nothing, since
-what it points at is not in the key. DARG_VEHICLE_SOURCES names a file the fetch's test reads, so its content is keyed. Box3D is the pinned submodule: its key is the revision, from DARG_BOX3D_GITLINK, and its files are
+A symbolic link anywhere in the copy (not under `excluded` or `.git`, which no key covers), named by an input or not,
+leaves every step with no key: each runs and none records. The trace sees a file opened through a link only as its
+target, so a link no input names could be retargeted unseen; the tree has none, and refusing to key a tree that holds
+one is simpler than keying each link's text and following paths through it. DARG_VEHICLE_SOURCES names a file the fetch's test reads, so its content is keyed. Box3D is the pinned submodule: its key is the revision, from DARG_BOX3D_GITLINK, and its files are
 read only where no revision is known. Every DARG_ variable but the paths of the host is part of the key, as the steps
 read some of them (the vehicle sources' pin file, the fault and the hold the fetch's tests inject, the SDL3 minimum).
 
@@ -170,12 +172,12 @@ def environment() -> str:
 
 def key(step: dict, config: dict, files: dict, tools: str):
     """The step's inputs: the files it names (and the global ones), the pinned Box3D if it names the tree, the tools; None
-    where an input is a symbolic link."""
+    where the tree holds a symbolic link."""
     prefixes = list(step["inputs"]) + config["global"]
     read = sorted(path for path in files if any(covers(prefix, path) for prefix in prefixes))
-    links = [path for path, digest in files.items() if digest is None]
-    # A link among the files read, or one that a named path lies under (`src`, for the input `src/physics`).
-    if any(files[path] is None for path in read) or any(covers(link, prefix) for link in links for prefix in prefixes):
+    # Any link, named or not: the trace sees a file opened through a link only as its target, so a link nobody names could
+    # be retargeted unseen. A key that holds no link is one the trace's account of what was opened is complete for.
+    if any(digest is None for digest in files.values()):
         return None
     reads_box3d = any(covers(prefix, BOX3D) for prefix in prefixes)
     mixed = hashlib.sha256()
@@ -252,26 +254,23 @@ def opened(log: str, start: Path) -> set:
             if not argument or (name != "chdir" and "O_DIRECTORY" in argument[4]):
                 return
             descriptor, base, path = argument[1], argument[2], argument[3]
-            # Both what the call opened, as the kernel resolved it (which another thread's `chdir` between the call's two
-            # halves cannot change), and the name it was given, as a link: the key hashes the link and not what it leads
-            # to. The name is resolved against the directory the call named, as strace read it, and against the tracked
-            # one only where the kernel's answer is not shown too.
-            returned = RETURNED.search(rest) if name != "chdir" else None
-            known = returned is not None and returned[1].startswith("/")
-            if known:
+            # What the call opened, as the kernel resolved it, is the one answer another thread's `chdir` between the
+            # call's two halves cannot change; then the directory the call named, as strace read it; the tracked one last.
+            # A link is not followed here: a tree that holds one has no key (see `key`).
+            returned = RETURNED.search(rest)
+            if returned and returned[1].startswith("/"):
                 found.add(os.path.normpath(returned[1].removesuffix(" (deleted)")))
-            named_base = base is not None and base.startswith("/")
-            if descriptor in (None, "AT_FDCWD") and not named_base:
+                return
+            if descriptor in (None, "AT_FDCWD") and not (base and base.startswith("/")):
                 base = str(here[pid][0])
-                named_base = not known
-            elif not named_base:
+            elif base is None or not base.startswith("/"):
                 base = ""  # a pipe, a socket: nothing to resolve a relative path against
             if not path.startswith("/") and not base:
                 return
             full = os.path.normpath(os.path.join(base, path))
             if name == "chdir":
                 here[pid][0] = Path(full)
-            elif named_base or not known or path.startswith("/"):
+            else:
                 found.add(full)
 
     for line in log.splitlines():

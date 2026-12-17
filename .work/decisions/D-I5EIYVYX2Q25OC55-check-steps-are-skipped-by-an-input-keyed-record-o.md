@@ -22,7 +22,7 @@ Each commit ran all 18 check steps, which took 113 s even for a change to record
   - the libSDL3 that pkg-config names;
   - the `DARG_` overrides, including the content of the vehicle-sources file.
 - Only the hook's staged copy skips or records, and only because the hook marks it with `DARG_CHECK_SNAPSHOT=1`.
-- A step whose inputs include a symlink, or that lies under a symlinked directory, always runs and records nothing.
+- A symlink anywhere in the tree (outside `.git` and `excluded`, which no key covers) leaves every step with no key: each runs and none records.
 - CI sets `DARG_CHECK_FRESH=1` and runs every step.
 
 ## Why
@@ -31,7 +31,7 @@ Each commit ran all 18 check steps, which took 113 s even for a change to record
 - A symlink can lead outside what the key hashes.
 - A step that opens a file it does not declare would be skipped wrongly, so the driver runs each step under strace where a pass is to be recorded (a miss in the hook's copy) and in every `DARG_CHECK_FRESH=1` run, and fails one that opens a file its inputs do not name. A working tree's run records nothing and is not traced. That adds no run, where running each step again in a tree of its declared inputs would add over 100 s; with `--seccomp-bpf`, which stops the tracee only at the calls traced, the long test steps are no slower than untraced (sim-symbols-test 51 s with `-f -y`, 30 s with `--seccomp-bpf`).
 - A record says the pass was traced (the key holds it) and only a traced run writes one, so a run with no tracer neither records nor reuses an unverified pass. Without strace, with one that cannot trace here (probed at the start), or where the process is itself traced, the hook's copy runs its steps and records nothing, and a full run stops.
-- A file opened through a link counts under the name it was given as well as the file it led to, since the key hashes a link and not its target: a link in the tree that no input names fails the step, naming it, where a named one makes the step uncached as before.
+- Symlinks are keyed as a whole, not traced: the trace sees a file opened through a link only as its target (and a `..` after a link resolves elsewhere than the path reads), so following links path by path leaves holes, and a link no input names could be retargeted unseen. A tree that holds one is not keyed at all, which is simpler than keying each link's text; the checkout has none.
 - The trace does not see: a file only looked at (stat) and a directory only listed; what lies outside the tree; a symbolic link that leads into the tree from outside it; a process that outlives the step; a process that unshares its directory. `.git` is the one directory a step may open unnamed, as the hook's copy has none; the tracked `.mise/locks` is keyed as a global input.
 - A tracer cannot be traced, so the test of the driver, which runs as a step of the driver, runs the driver with a stand-in `strace` first on its PATH. No variable names a tracer, so none can reach the hook or CI; the tracer is the `strace` on PATH, trusted as the other tools are. The real strace is tested only where the driver's probe finds it can trace.
 
