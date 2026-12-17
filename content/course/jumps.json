@@ -2,12 +2,12 @@
   "materials": [],
   "elements": [
     {"id": "j1_approach", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 72.25]}, "position": [40.0, -0.23, -77.75]},
-    {"id": "j1_kicker", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 1.22], [-5.5, 0.02]]}, "position": [40, 0, 0]},
-    {"id": "j1_table", "material": "concrete", "shape": {"kind": "box", "half_extents": [8.0, 0.86, 5.0]}, "position": [40.0, 0.36, 17.0]},
-    {"id": "j1_downramp", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[0, -0.48], [5.5, -0.48], [5.5, 0.02], [0, 1.22]]}, "position": [40, 0, 22]},
+    {"id": "j1_kicker", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 1.22], [-5.5, 0.02]]}, "position": [40, 0, 0], "paved": true},
+    {"id": "j1_table", "material": "concrete", "shape": {"kind": "box", "half_extents": [8.0, 0.86, 5.0]}, "position": [40.0, 0.36, 17.0], "paved": true},
+    {"id": "j1_downramp", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[0, -0.48], [5.5, -0.48], [5.5, 0.02], [0, 1.22]]}, "position": [40, 0, 22], "paved": true},
     {"id": "j1_landing", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 51.25]}, "position": [40.0, -0.23, 78.75]},
     {"id": "j2_approach", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 72.25]}, "position": [64.0, -0.23, -77.75]},
-    {"id": "j2_kicker", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 2.02], [-5.5, 0.02]]}, "position": [64, 0, 0]},
+    {"id": "j2_kicker", "material": "asphalt_dry", "shape": {"kind": "profile", "width": 16, "points": [[-5.5, -0.48], [0, -0.48], [0, 2.02], [-5.5, 0.02]]}, "position": [64, 0, 0], "paved": true},
     {"id": "j2_landing", "material": "asphalt_dry", "shape": {"kind": "box", "half_extents": [8.0, 0.25, 59.0]}, "position": [64.0, -0.23, 71.0]}
   ],
   "markers": [

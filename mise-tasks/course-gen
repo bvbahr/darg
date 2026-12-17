@@ -31,8 +31,8 @@ def slab(id, mat, x0, x1, z0, z1):
 def prism(id, mat, width, pts, pos, **kw):
     d = dict(id=id, material=mat, shape=dict(kind="profile", width=width, points=[v(*p) for p in pts]), position=v(*pos))
     d.update(kw); return d
-def solid(id, mat, x0, x1, z0, z1, top):   # concrete-like block from -0.5 to top
-    return box(id, mat, ((x1-x0)/2, (top+0.5)/2, (z1-z0)/2), ((x0+x1)/2, (top-0.5)/2, (z0+z1)/2))
+def solid(id, mat, x0, x1, z0, z1, top, **kw):   # concrete-like block from -0.5 to top
+    return box(id, mat, ((x1-x0)/2, (top+0.5)/2, (z1-z0)/2), ((x0+x1)/2, (top-0.5)/2, (z0+z1)/2), **kw)
 def marker(id, half, pos, **kw):
     d = dict(id=id, color=[1.0,1.0,1.0], shape=dict(kind="box", half_extents=v(*half)), position=v(*pos)); d.update(kw); return d
 def start(id, note, pos, speed, yaw=0.0):
@@ -107,13 +107,15 @@ orbit = dict(id="tgt_orbit",material="target_orange",shape=tgt_shape,mode="loop"
 parts["handling"] = part(elements=pad, markers=pad_mk, starts=pad_st, targets=[orbit])
 
 # jumps
+#   The kicker, the table and the downramp are marked paved, so each is one welded mesh with the approach or the landing
+#   it meets: a wheel rolls from the flat onto a toe's slope without a seam's stray (sim/paving).
 def jump(tag, x, rise, kick_run, gap, table, land_z0):
     el=[slab("%s_approach"%tag,"asphalt_dry",x-8,x+8,-150,-kick_run)]
-    el.append(prism("%s_kicker"%tag,"asphalt_dry",16,[(-kick_run,-0.48),(0,-0.48),(0,P+rise),(-kick_run,P)],(x,0,0)))
+    el.append(prism("%s_kicker"%tag,"asphalt_dry",16,[(-kick_run,-0.48),(0,-0.48),(0,P+rise),(-kick_run,P)],(x,0,0),paved=True))
     if table:
         t0=gap; t1=gap+10; top=P+rise
-        el.append(solid("%s_table"%tag,"concrete",x-8,x+8,t0,t1,top))
-        el.append(prism("%s_downramp"%tag,"asphalt_dry",16,[(0,-0.48),(kick_run,-0.48),(kick_run,P),(0,top)],(x,0,t1)))
+        el.append(solid("%s_table"%tag,"concrete",x-8,x+8,t0,t1,top,paved=True))
+        el.append(prism("%s_downramp"%tag,"asphalt_dry",16,[(0,-0.48),(kick_run,-0.48),(kick_run,P),(0,top)],(x,0,t1),paved=True))
     el.append(slab("%s_landing"%tag,"asphalt_dry",x-8,x+8,land_z0,130))
     return el
 jel = jump("j1",40,1.2,5.5,12,True,27.5)+jump("j2",64,2.0,5.5,12,False,12)
