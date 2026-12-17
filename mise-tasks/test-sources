@@ -4,7 +4,8 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 # These tests read the cache the fetch keeps, so they run only after it has verified every pinned source. `mise run test`
-# reads no file and needs no network; this does, which is why it is a target and a task of its own.
+# fetches the same sources for the simulation's 4x4; these are the tests of the sources themselves and of the box car's
+# scenarios, which is why they are a target and a task of their own.
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 "$tasks/vehicle-sources"
 # The simulation's sources link Box3D, which is built from the pinned submodule.

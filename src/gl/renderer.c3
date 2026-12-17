@@ -136,8 +136,6 @@ struct Renderer
 	int u_log_far;
 	List{GpuMesh} meshes;
 	List{mesh::Bounds} bounds;
-	// The unit cube, uploaded at init: the stand-in body is a placement of it.
-	usz cube;
 }
 
 faultdef SHADER_REFUSED, PROGRAM_REFUSED;
@@ -145,6 +143,10 @@ faultdef SHADER_REFUSED, PROGRAM_REFUSED;
 // Builds what the scene draws with. GL must be loaded (`Context.open`).
 fn void? Renderer.init(&self)
 {
+	// The lists are the heap's from the start: a list left empty takes the temporary allocator at its first push, whichever
+	// `@pool` that falls in, and would be freed with it. `free` frees them.
+	self.meshes.init(mem);
+	self.bounds.init(mem);
 	uint vertex = compile(gl::GL_VERTEX_SHADER, VERTEX_SHADER)!;
 	uint fragment = compile(gl::GL_FRAGMENT_SHADER, FRAGMENT_SHADER)!;
 	self.program = gl::createProgram();
@@ -173,8 +175,14 @@ fn void? Renderer.init(&self)
 	gl::enable(gl::GL_DEPTH_TEST);
 	gl::enable(gl::GL_CULL_FACE);
 	gl::blendFunc(gl::GL_SRC_ALPHA, gl::GL_ONE_MINUS_SRC_ALPHA);
-	mesh::Mesh cube = mesh::unit_cube();
-	self.cube = self.upload(&cube);
+}
+
+// Frees what the renderer holds on the host's side: its lists of meshes. The GL objects are the context's, and go when it
+// closes (`Context.close`). Safe on a renderer whose `init` failed.
+fn void Renderer.free(&self)
+{
+	self.meshes.free();
+	self.bounds.free();
 }
 
 fn uint? compile(uint kind, String source)

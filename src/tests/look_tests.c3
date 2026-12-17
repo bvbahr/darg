@@ -44,7 +44,6 @@ fn void the_colours_are_decoded_to_linear_light_once_at_load() @test
 	look::Look loaded = fixtures::read_look();
 	assert(math::abs(loaded.light.sky.z - colour::to_linear(0.82f)) < 0.0001f, "the sky's blue is %g", loaded.light.sky.z);
 	assert(math::abs(loaded.grid.color.x - colour::to_linear(0.22f)) < 0.0001f, "the grid's red is %g", loaded.grid.color.x);
-	assert(math::abs(loaded.stand_in.color.y - colour::to_linear(0.3f)) < 0.0001f, "the stand-in's green is %g", loaded.stand_in.color.y);
 }
 
 // A long direction would overflow its own length to infinity and normalise to zero.
@@ -68,10 +67,8 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the highlight has no power", "\"specular_power\": 32.0", "\"specular_power\": 0.0", "light.specular_power");
 	refuses("the highlight is stronger than the light", "\"specular_strength\": 0.2", "\"specular_strength\": 1.5", "light.specular_strength");
 	refuses("a light key is missing", "    \"specular_power\": 32.0,\n", "", "light.specular_power is missing");
-	refuses("the look has a ground of its own", "\"stand_in\": {", "\"ground\": { \"size\": 300.0 }, \"stand_in\": {", "ground is not a known key");
-	refuses("the stand-in's colour is beyond 1", "\"color\": [0.8, 0.3, 0.2]", "\"color\": [0.8, 3.0, 0.2]", "stand_in.color");
-	refuses("the stand-in section is misnamed", "\"stand_in\": {", "\"stand_out\": {", "stand_out is not a known key");
-	refuses("a stand-in colour is missing", "    \"color\": [0.8, 0.3, 0.2]\n", "", "stand_in.color is missing");
+	refuses("the look has a ground of its own", "\"grid\": {", "\"ground\": { \"size\": 300.0 }, \"grid\": {", "ground is not a known key");
+	refuses("the retired stand-in section is no longer known", "\"grid\": {", "\"stand_in\": { \"color\": [0.8, 0.3, 0.2] }, \"grid\": {", "stand_in is not a known key");
 	refuses("a number is beyond double", "\"ambient\": 0.3", "\"ambient\": 1e1000", "light.ambient is out of range, got 1e1000");
 	refuses("the light has no direction", "\"toward\": [-0.5, 1.0, -0.8]", "\"toward\": [0.0, 0.0, 0.0]", "light.toward must not be zero");
 	refuses("the sky's colour is beyond 1", "\"sky\": [0.55, 0.68, 0.82]", "\"sky\": [0.55, 1.68, 0.82]", "light.sky");

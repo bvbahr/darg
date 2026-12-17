@@ -13,6 +13,7 @@ import darg::sim::course;
 import darg::sim::frame;
 import darg::sim::pose;
 import darg::sim::sim;
+import darg::sim::solid;
 import darg::sim::target;
 import darg::sim::tuning;
 import darg::tests::fixtures;
@@ -102,8 +103,8 @@ fn void the_recorded_poses_are_the_bodies() @test
 		most_turned = math::max(most_turned, angle_between(first.rotation, after.rotation));
 	}
 	assert(most_turned > 1.0f, "the body turned only %g rad, so the rotations were not tested through a turn", most_turned);
-	// The stand-in's records are the body's too.
-	pose::Transform body = sim.stand_in_solid.transform();
+	// The chassis's records are the body's too.
+	pose::Transform body = solid::from_box3d(physics::body_get_transform(sim.car.chassis));
 	assert(same_transform_bits(sim.body.current, body));
 }
 

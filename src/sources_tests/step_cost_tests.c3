@@ -177,8 +177,8 @@ fn void goose_workload_at_the_scenarios_step_and_the_games() @test
 	goose("the game's step", harness::the_games());
 }
 
-// Pomar's workload: the shipped course with its targets moving at the game's step, the stand-in taken out and the 4x4 put in its
-// place at the start, launched along the start's heading.
+// Pomar's workload: the shipped course with its targets moving at the game's step, the game's 4x4 at the start, launched along the
+// start's heading.
 fn void pomar_workload_on_the_shipped_course() @test
 {
 	@pool()
@@ -190,16 +190,14 @@ fn void pomar_workload_on_the_shipped_course() @test
 		scene.open(fixtures::shipped_course_texts(), POMAR_START);
 		defer scene.close();
 		sim::Sim* sim = &scene.sim;
-		// The stand-in is the course's stand-in for the 4x4 and would meet it at the start: it leaves the world.
-		physics::destroy_body(sim.stand_in_solid.body);
 		usz index = scene.course.start_named(POMAR_START)!!;
 		course::Start* start = scene.course.starts.get_ref((sz)index);
 		float[<3>] origin = { start.position.x, start.position.y + pinned.rig.standing_height, start.position.z };
 		physics::Quat heading = solid::to_box3d({ .position = start.position, .rotation = target::heading_rotation((double)start.yaw) }).q;
-		car::Car driven = car::build(sim.world, &pinned.rig, &pinned.loaded.assembly, origin, heading)!!;
+		// The game's own 4x4, which the simulation put at the start, launched at the workload's speed.
+		car::Car* driven = &sim.car;
+		driven.place(origin, heading, POMAR_SPEED);
 		float[<3>] ahead = maths::rotate(heading, { 0.0f, 0.0f, 1.0f });
-		float[<3>] axle = maths::rotate(heading, { 1.0f, 0.0f, 0.0f });
-		launch(&driven, ahead, axle, POMAR_SPEED);
 		float step_hz = sim.tuning.step_hz;
 		float dt = 1.0f / step_hz;
 		int warm_up = (int)(WARM_UP_SECONDS * step_hz + 0.5f);
@@ -248,7 +246,7 @@ fn void pomar_workload_on_the_shipped_course() @test
 			sim.tick++;
 			float took = (float)((double)started.to_now() / 1_000_000.0);
 			if (i >= warm_up) walled.push(took);
-			if (strays(&driven, road) > 0) elsewhere++;
+			if (strays(driven, road) > 0) elsewhere++;
 		}
 		harness::measure("cost: Pomar's workload, poses collected, a sum kept so they are read", sink);
 		// The route, as Pomar accepts it: no chassis contact and no tyre contact outside the run-up at any step, and the car ends

@@ -7,7 +7,12 @@ module darg::app::files;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::course_read;
+import darg::sim::sim;
 import darg::sim::tuning;
+import darg::sim::vehicle_tuning;
+import darg::sources::cache;
+import darg::sources::pins;
+import darg::sources::vehicle_source;
 import darg::view::look;
 import std::io;
 import std::io::file;
@@ -52,6 +57,67 @@ fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look,
 			return false;
 		}
 	};
+	return true;
+}
+
+// The 4x4 the game drives, as it was read: the vehicle `tuning.vehicle.blueprint` names, from the pinned sources the fetch
+// left verified in the cache, and the vehicle tuning that cites their commit. Everything the simulation is given of it
+// is borrowed from here, so this outlives every simulation made of it.
+struct Car
+{
+	pins::Pins pins;
+	cache::Cache sources;
+	vehicle_source::Driven driven;
+	vehicle_tuning::VehicleTuning cited;
+}
+
+// Returns what `load_car` allocated.
+fn void Car.free(&self, Allocator allocator)
+{
+	self.driven.free(allocator);
+	self.sources.free();
+	*self = { };
+}
+
+// What `sim::create` builds the car from.
+fn sim::CarSource Car.source(&self) => { .assembly = &self.driven.loaded.assembly, .vehicle = &self.driven.driving, .tuning = &self.cited };
+
+// Reads the car `tuning` names into `car`, in `allocator`: its sources from the cache (found as the environment says, so the
+// game runs through mise) and its vehicle tuning from `directory`. False, after saying why on stderr, if the cache is not
+// there or verified, or anything is unreadable or refused; `car` is then empty.
+fn bool load_car(String directory, tuning::Tuning* tuning, Allocator allocator, Car* car)
+{
+	content::Refusal refusal;
+	Car got;
+	@pool()
+	{
+		if (!cache::locate(allocator, &got.pins, &got.sources, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			return false;
+		}
+		if (!vehicle_source::load_driven(allocator, &got.sources, tuning.vehicle.blueprint.str(), &got.driven, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			got.sources.free();
+			return false;
+		}
+		String path = string::tformat("%s/vehicle_tuning.json", directory);
+		String? text = read(path);
+		if (catch text)
+		{
+			io::eprintfn("vehicle tuning: cannot read %s", path);
+			got.free(allocator);
+			return false;
+		}
+		if (!vehicle_tuning::load(text, got.pins.commit(), &got.cited, &refusal))
+		{
+			io::eprintfn("%s", refusal.message());
+			got.free(allocator);
+			return false;
+		}
+	};
+	*car = got;
 	return true;
 }
 

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // The designer-facing numbers of the simulation (content/tuning.json), read whole by one loader that knows every
-// key the file holds, as the pillars ask. The vehicle section is typed by shape and range although nothing uses it
-// before the vehicle arrives; what skelly says of the vehicle is read from skelly, and these are darg's own: how
-// its joints hold, how its input feels, and where it starts.
+// key the file holds, as the pillars ask. What skelly says of the vehicle is read from skelly, and these are darg's own:
+// how its joints hold, how its input feels, and where it starts.
 module darg::sim::tuning;
 
 import darg::sim::content;
@@ -69,16 +68,6 @@ struct Input
 	float half_lock_speed; // m/s at which a held key reaches half the lock
 }
 
-// The body the simulation moves until the physics world and the vehicle replace it: a cube resting on the ground
-// plane y = 0. The one `half_extent` is both what it collides with and what the renderer draws.
-struct StandIn
-{
-	float half_extent; // m
-	float spawn_height; // m, of its centre at the start
-	float push; // m/s^2 at full throttle or full steer
-	float brake; // m/s^2 at full brake, on the ground
-	float rolling_drag; // 1/s, how fast it slows on the ground with no pedal
-}
 
 struct Tuning
 {
@@ -88,11 +77,9 @@ struct Tuning
 	int workers; // Box3D's worker threads
 	Vehicle vehicle;
 	Input input;
-	StandIn stand_in;
 }
 
-const String[] KEYS = { "step_hz", "gravity", "sub_steps", "workers", "vehicle", "input", "stand_in" };
-const String[] STAND_IN_KEYS = { "half_extent", "spawn_height", "push", "brake", "rolling_drag" };
+const String[] KEYS = { "step_hz", "gravity", "sub_steps", "workers", "vehicle", "input" };
 const String[] VEHICLE_KEYS = { "blueprint", "start", "chassis_friction", "tyre_sides", "steering", "hold", "reverse_below" };
 const String[] STEERING_KEYS = { "hertz", "damping_ratio", "max_torque" };
 const String[] HOLD_KEYS = { "hertz", "damping_ratio" };
@@ -128,20 +115,6 @@ fn void? parse(content::Reader* reader, String text, Tuning* tuning)
 	tuning.workers = (int)reader.whole(root, "", "workers", 1, MAX_WORKERS)!;
 	parse_vehicle(reader, reader.object(root, "", "vehicle")!, &tuning.vehicle)!;
 	parse_input(reader, reader.object(root, "", "input")!, &tuning.input)!;
-	parse_stand_in(reader, reader.object(root, "", "stand_in")!, &tuning.stand_in)!;
-}
-
-fn void? parse_stand_in(content::Reader* reader, content::Node* node, StandIn* stand_in)
-{
-	String scope = "stand_in.";
-	reader.only_keys(node, scope, STAND_IN_KEYS)!;
-	stand_in.half_extent = reader.positive(node, scope, "half_extent")!;
-	stand_in.spawn_height = reader.positive(node, scope, "spawn_height")!;
-	// Spawning inside the ground would be pushed out on the first step.
-	if (stand_in.spawn_height < stand_in.half_extent) return reader.refuse("stand_in.spawn_height must be at least stand_in.half_extent")~;
-	stand_in.push = reader.positive(node, scope, "push")!;
-	stand_in.brake = reader.positive(node, scope, "brake")!;
-	stand_in.rolling_drag = reader.non_negative(node, scope, "rolling_drag")!;
 }
 
 fn void? parse_vehicle(content::Reader* reader, content::Node* node, Vehicle* vehicle)

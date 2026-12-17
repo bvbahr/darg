@@ -22,12 +22,13 @@ struct World
 	usz[] ids; // the renderer's mesh of each part of the drawing
 }
 
-// Builds `proving_ground` under `tuning` and uploads its drawing to `renderer`; false, after saying why on stderr, if the
-// course is refused. The course outlives the world.
-fn bool World.open(&self, renderer::Renderer* renderer, tuning::Tuning* tuning, course::Course* proving_ground)
+// Builds `proving_ground` under `tuning`, the 4x4 of `car` standing on it, and uploads the course's drawing to `renderer`
+// (the 4x4 is no part of what a check draws); false, after saying why on stderr, if the course is refused. The course and
+// the car outlive the world.
+fn bool World.open(&self, renderer::Renderer* renderer, tuning::Tuning* tuning, course::Course* proving_ground, sim::CarSource* car)
 {
 	content::Refusal refusal;
-	if (!sim::create(tuning, proving_ground, &self.simulation, &refusal))
+	if (!sim::create(tuning, proving_ground, car, &self.simulation, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return false;

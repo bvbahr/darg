@@ -126,6 +126,8 @@ fn Rolled roll(sim::Sim* sim, Path* path)
 	shape_def.density = 1000.0f;
 	shape_def.base_material.friction = 1.0f;
 	shape_def.filter.category_bits = solid::PROP;
+	// The 4x4 stands at the start these rolls begin from, and is no part of what they measure.
+	shape_def.filter.mask_bits = solid::ELEMENT | solid::TARGET | solid::PROP;
 	Sphere sphere = { .center = { 0.0f, 0.0f, 0.0f }, .radius = RADIUS };
 	physics::create_sphere_shape(body, &shape_def, &sphere);
 
