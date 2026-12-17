@@ -1,6 +1,3 @@
-physics/body_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
-physics/body_linux_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
-physics/body_unix_test.pmr: a test file of an imported module: pomar loads it into every test build that reaches the module, so tests of the binding belong in a module of their own
 physics/body.pmr:2: import "std/os": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
 physics/body.pmr:3: import "std/time": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
 physics/body.pmr:5: import "vendor/sdl3": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
@@ -15,5 +12,9 @@ physics/body.pmr:12: #library SDL3: not on physics.txt
 physics/body.pmr:14: #library: a platform override links a library no list names
 physics/body.pmr:16: #library: a platform override links a library no list names
 physics/body.pmr:18: #c_source: a physics module may not bring in foreign code
+physics/body_test.pmr:2: import "std/os": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body_test.pmr:3: #c_source: a physics module may not bring in foreign code
+physics/body_linux_test.pmr:1: import "std/os": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
+physics/body_unix_test.pmr:1: import "std/time": a physics module may import only reviewed std modules and the physics modules the list names, spelled as pomar opens them from the importing file
 physics.txt:3: ../physics/missing: no such module
 physics.txt:7: extern b3Unused: no module on the list declares it

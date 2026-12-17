@@ -1,0 +1,5 @@
+import "../../physics/body"
+
+fn one() -> i32 {
+    return body::made()
+}

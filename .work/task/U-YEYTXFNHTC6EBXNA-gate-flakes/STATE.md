@@ -5,13 +5,14 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a test-only read-back compares mass, centre and inertia to the prediction for each shape kind, without widening the binding's public API
+  - the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
+  - the timing-sensitive tests run apart from the suite (or are bounded so load cannot fail them), as the owner directed on 2026-12-17
 ---
 
-# task/mass-readback
+# task/gate-flakes
 
 ## Purpose
-Each attach path's installed mass data is checked against the replay's prediction
+TODO: why this unit exists, in one or two sentences.
 
 ## Scope
 In: TODO
@@ -21,13 +22,13 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-F4Q3XPNMJDRRUDTG Read back Box3D's installed mass data bitwise against the replay's prediction for every attach path
+Promoted from backlog: B-EF33ZKM2EDQXWSMW Find why test-hooks and check each failed once and passed on a rerun
 
 ### Why
-The replay returns only yes or no, so a test cannot check its prediction against what Box3D installs for hull, sphere, capsule and mesh attaches with the update on; a wrong prediction that happens to accept is unseen (L-TZDGHK2MIBRSVCAG).
+`mise run test-hooks` failed once in backstop-cleanup's gates with "a commit from before mise: checked [], wanted [before-mise]", right after a `tools/fetch` download and an install, and passed on the rerun; `mise run check` failed once with no output just after it, and passed on every rerun. A gate that fails at random teaches its runners to rerun until green, which hides the failure it exists to catch.
 
 ### Done-when
-- a test-only read-back compares mass, centre and inertia to the prediction for each shape kind, without widening the binding's public API
+- the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
 
 ### Notes
 TODO

@@ -1,0 +1,3 @@
+#library("physics/lib/libbody.a")
+
+#link("b3Made") pub extern fn made() -> i32

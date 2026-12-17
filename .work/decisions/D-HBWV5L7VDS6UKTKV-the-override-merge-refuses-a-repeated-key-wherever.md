@@ -6,7 +6,7 @@ read_if:
   - you change how content refusals name a path
 refs:
   - src/content/override.pmr#check_unique
-  - src/content/override.pmr#in_object
+  - src/content/override.pmr#path_of
 ---
 
 # D-HBWV5L7VDS6UKTKV The override merge refuses a repeated key wherever it would lose one, and quotes keys and ids in its paths
