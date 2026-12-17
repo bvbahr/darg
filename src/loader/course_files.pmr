@@ -1,22 +1,49 @@
 // Loading the course from its folder: the root, then each part it names, then the assembly. The content module
-// reads text; this one finds it.
+// reads text; this one finds it, through the tuning source, so a part the override changes (course/surfaces.json) is
+// read as the override leaves it.
 import "content/course"
 import "loader/documents"
+import "loader/tuning_source"
 
-// Why a course could not be loaded: it was refused as content, or a file was too long.
-pub error CourseLoadError = course::CourseError | documents::TooLong
+// Why a course could not be loaded: it was refused as content, a file was too long, or the override could not be laid on
+// a part.
+pub error CourseLoadError = course::CourseError | documents::TooLong | tuning_source::NotJson | tuning_source::OverrideRefused | NoSurfaces
+
+// The part that holds the course's surfaces, which an override names as course/surfaces.json.
+pub let SURFACES_PART = "surfaces.json"
+
+// A course whose parts leave out the surfaces document: an override of it would apply to nothing, and the surface grip
+// would come from a document the tuning does not name.
+pub error NoSurfaces {
+    parts: Str,   // the course's parts, as its root names them
+}
+
+pub #impl(core::fmt) fn format(err: NoSurfaces, w: *mut string::Writer) {
+    write(mut w, "course/course.json: parts [${err.parts}] do not name ${SURFACES_PART}, the document the surfaces are tuned in")
+}
 
 // The bytes loading the shipped course takes, measured, not bounded: what a course's parts assemble to grows with
 // its repeats and its hulls. The shipped course takes 1.3 MB, and its test loads it in these.
 pub let LOAD_BYTES = 4 * mem::MB
 
-// The course in `folder`, which holds course.json and the parts it names, whose home pose the free camera, held to
-// `pitch_limit_deg`, can have. A file that cannot be read is refused naming it, as the content's own refusals do.
-pub fn load_course(allocator: *mut mem::Allocator, folder: Str, pitch_limit_deg: f32) -> course::Course | CourseLoadError {
-    let root = course::Root.parse(mut allocator, read_in(mut allocator, folder, course::ROOT_FILE) orelse return) orelse return
+// The course's folder in the content folder.
+pub let COURSE_FOLDER = "course"
+
+// The course in the content folder of `source`, which holds course/course.json and the parts it names, whose home pose
+// the free camera, held to `pitch_limit_deg`, can have. A file that cannot be read is refused naming it, as the
+// content's own refusals do.
+pub fn load_course(allocator: *mut mem::Allocator, source: *tuning_source::Source, pitch_limit_deg: f32) -> course::Course | CourseLoadError {
+    let root = course::Root.parse(mut allocator, read_in(source, mut allocator, course::ROOT_FILE) orelse return) orelse return
+    if root.parts.index_of_where({ named => named == SURFACES_PART }) == none {
+        let mut named = ""
+        for part in root.parts {
+            set named = fmt(mut allocator, "${named}${if named == "" then "" else ", "}${part}")
+        }
+        return NoSurfaces(parts = named)
+    }
     let mut parts = Array[course::Part].with_cap(mut allocator, root.parts.len())
     for file in root.parts {
-        let part = course::Part.parse(mut allocator, file, read_in(mut allocator, folder, file) orelse return) orelse return
+        let part = course::Part.parse(mut allocator, file, read_in(source, mut allocator, file) orelse return) orelse return
         mut parts.push(mut allocator, part)
     }
     let whole = course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse return
@@ -24,12 +51,14 @@ pub fn load_course(allocator: *mut mem::Allocator, folder: Str, pitch_limit_deg:
     return whole
 }
 
-fn read_in(allocator: *mut mem::Allocator, folder: Str, file: Str) -> Str | course::Unreadable | documents::TooLong {
-    let path = fmt(mut allocator, "${folder}/${file}")
-    return documents::read_document(mut allocator, path) orelse err {
-        if err as documents::ReadError.{
-            TooLong    => return err
-            Unreadable => return course::Unreadable(file = file)
+fn read_in(source: *tuning_source::Source, allocator: *mut mem::Allocator, file: Str) -> Str | course::Unreadable | documents::TooLong | tuning_source::NotJson | tuning_source::OverrideRefused {
+    let document = fmt(mut allocator, "${COURSE_FOLDER}/${file}")
+    return source.read(mut allocator, document) orelse err {
+        if err as tuning_source::SourceError.{
+            Unreadable      => return course::Unreadable(file = file)
+            TooLong         => return err
+            NotJson         => return err
+            OverrideRefused => return err
         }
     }
 }

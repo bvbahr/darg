@@ -4,6 +4,7 @@ import "content/course"
 import "content/free_camera"
 import "loader/camera_files"
 import "loader/course_files"
+import "loader/tuning_source"
 import "render/render"
 import "sim/pose"
 
@@ -257,7 +258,7 @@ fn frames(element: course::Element) -> bool {
     let mut allocator = mut arena.allocator()
     let camera  = camera_files::load_free_camera(&mut allocator, "content") orelse err { panic("${err}") }
     let values  = camera.tuning
-    let shipped = course_files::load_course(&mut allocator, "content/course", values.pitch_limit_deg) orelse err {
+    let shipped = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), values.pitch_limit_deg) orelse err {
         panic("${err}")
     }
     let view   = View.home(shipped, values)

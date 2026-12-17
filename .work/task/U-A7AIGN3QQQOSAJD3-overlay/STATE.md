@@ -3,18 +3,17 @@ phase: execute
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
-created: 2026-12-16
+created: 2026-12-17
 success_criteria:
-  - -tuning-override and -print-tuning over the documents DESIGN §3 names; the surface duplication removed
-  - Override tests through world construction and a measured slide on ice
-  - Reload as a transaction, paired with recovery or launch as Q7 settles; tested on the moving fly-by start for each reloading command, refusals at each stage leaving the drive, its motion and identity untouched
-  - astra's review passes and the five-dimension learning is recorded
+  - F1 and -overlay toggle the panel; its lines (DESIGN §3 Overlay) come from a pure function tested in overlay_test
+  - Text placement and clipping tested as the draw list's; a framebuffer check under smoke shows the panel's pixels where its lines are and none when hidden
+  - The font is content under its own licence line (REUSE); the last reload's result shows on the panel
 ---
 
-# task/tuning-integration
+# task/overlay
 
 ## Purpose
-Overrides and reload on the real documents and world
+What the owner sees while driving and tuning: a panel toggled by F1 or -overlay that reads the sim and changes nothing
 
 ## Scope
 In: TODO
@@ -40,5 +39,5 @@ TODO: what is already true, what must stay true, resources available.
 -->
 
 ## Log
-- 2026-12-16 initialized
-- 2026-12-16 phase initialize → execute
+- 2026-12-17 initialized
+- 2026-12-17 phase initialize → execute

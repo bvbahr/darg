@@ -13,11 +13,14 @@ import "sim/pose"
 
 // The meshes of the scene, held by the GPU, and how to draw them.
 pub own struct Stage {
-    look:   scene::Scene,
-    course: own CourseLook,
-    pieces: Array[own Piece],
-    shown:  Array[PieceAt],
-    centre: vecmath::Vec3,   // the middle of the vehicle as drawn, in the chassis' frame
+    // the scene's visual fields only: its drive strings live in a generation that a reload recycles
+    light:   scene::Light,
+    checker: scene::Checker,
+    sky:     vecmath::Vec3,
+    course:  own CourseLook,
+    pieces:  Array[own Piece],
+    shown:   Array[PieceAt],
+    centre:  vecmath::Vec3,   // the middle of the vehicle as drawn, in the chassis' frame
 }
 
 // The furthest an allocator may start an array past the end of the one before.
@@ -82,11 +85,13 @@ pub #alloc fn Stage.build(
         }
     }
     return Stage(
-        look   = look,
-        course = #alloc CourseLook.upload(mut kept, mut scratch, course),
-        pieces = own pieces,
-        shown  = pieces_at(mut kept, vehicle, wheels),
-        centre = centre_of(vehicle),
+        light   = look.light,
+        checker = look.checker,
+        sky     = look.sky,
+        course  = #alloc CourseLook.upload(mut kept, mut scratch, course),
+        pieces  = own pieces,
+        shown   = pieces_at(mut kept, vehicle, wheels),
+        centre  = centre_of(vehicle),
     )
 }
 
@@ -120,12 +125,11 @@ pub #alloc fn draw(
     targets:  []pose::Pose,
     list:     *mut render::DrawList,
 ) -> Nothing | render::GlError {
-    let look = stage.look
     let view = render::View(
-        sky     = render::Colour.srgb(look.sky),
+        sky     = render::Colour.srgb(stage.sky),
         camera  = camera,
-        light   = render::Light(towards = look.light.towards, ambient = look.light.ambient),
-        checker = render::Checker(cell = look.checker.cell, shade = look.checker.shade),
+        light   = render::Light(towards = stage.light.towards, ambient = stage.light.ambient),
+        checker = render::Checker(cell = stage.checker.cell, shade = stage.checker.shade),
     )
     mut list.clear()
     for piece in &stage.course.grounds {

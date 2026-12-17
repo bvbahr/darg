@@ -2,6 +2,7 @@ import "content/course"
 import "content/world_settings"
 import "loader/course_files"
 import "loader/shipped_rate_fixture"
+import "loader/tuning_source"
 import "sim/crossings"
 import "sim/step_rate"
 
@@ -252,7 +253,9 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
 
 #alloc fn rolls_over_every_crossing(arena: *mut mem::Arena, rate: step_rate::Rate, known: Known) {
     let mut allocator = mut arena.allocator()
-    let course = course_files::load_course(&mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
+    let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
     let settings     = shipped_rate_fixture::settings_at(&mut allocator, rate)
     let disagreement = #alloc crest_disagreement(course, settings, rate.step_hz, &mut allocator)
     let bench        = crossings::Bench(course = course, settings = settings, step_hz = rate.step_hz)

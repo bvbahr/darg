@@ -1,0 +1,71 @@
+// The content documents a drive is made from, each read by its own loader from the tuning source: the file, or the file
+// with `-tuning-override` laid on it, which the loaders cannot tell from a file (D-VYHUNOROGJHUMLAJ).
+import "camera_rig/camera_rig"
+import "content/chase_camera"
+import "content/controls"
+import "content/free_camera"
+import "content/orbit_camera"
+import "content/reader"
+import "content/scene"
+import "content/tuning"
+import "content/vehicle_tuning"
+import "content/world_settings"
+import "loader/tuning_source"
+import "loader/world_files"
+
+// Why the content could not be loaded.
+pub error LoadError = tuning_source::SourceError | reader::LoadError
+
+// The content documents, as read.
+pub struct Content {
+    pub tuning:         tuning::Tuning,
+    pub vehicle_tuning: vehicle_tuning::VehicleTuning,
+    pub scene:          scene::Scene,
+    pub controls:       controls::Controls,
+    pub camera:         free_camera::FreeCamera,
+    pub chase:          chase_camera::ChaseCamera,
+    pub orbit:          orbit_camera::OrbitCamera,
+    pub settings:       world_settings::WorldSettings,
+}
+
+// The documents Content.load reads, by name.
+pub let DOCUMENTS: Array[Str] = [tuning::DOCUMENT, vehicle_tuning::DOCUMENT, scene::DOCUMENT, controls::DOCUMENT, free_camera::DOCUMENT, chase_camera::DOCUMENT, orbit_camera::DOCUMENT, world_settings::DOCUMENT]
+
+pub fn Content.load(allocator: *mut mem::Allocator, source: *tuning_source::Source) -> Content | LoadError {
+    return Content(
+        tuning         = tuning::Tuning.parse(mut allocator, read(source, mut allocator, tuning::DOCUMENT) orelse return) orelse return,
+        vehicle_tuning = vehicle_tuning::VehicleTuning.parse(mut allocator, read(source, mut allocator, vehicle_tuning::DOCUMENT) orelse return) orelse return,
+        scene          = scene::Scene.parse(mut allocator, read(source, mut allocator, scene::DOCUMENT) orelse return) orelse return,
+        controls       = controls::Controls.parse(mut allocator, read(source, mut allocator, controls::DOCUMENT) orelse return) orelse return,
+        camera         = free_camera::FreeCamera.parse(mut allocator, read(source, mut allocator, free_camera::DOCUMENT) orelse return) orelse return,
+        chase          = chase_camera::ChaseCamera.parse(mut allocator, read(source, mut allocator, chase_camera::DOCUMENT) orelse return) orelse return,
+        orbit          = orbit_camera::OrbitCamera.parse(mut allocator, read(source, mut allocator, orbit_camera::DOCUMENT) orelse return) orelse return,
+        settings       = world_files::load_world_settings(mut allocator, source) orelse return,
+    )
+}
+
+// The tuning of the rig's cameras that keep a state.
+pub fn tunings(content: Content) -> camera_rig::Tunings {
+    return camera_rig::Tunings(free = content.camera.tuning, chase = content.chase, orbit = content.orbit)
+}
+
+// The text of content document `document`, a name without its extension.
+fn read(source: *tuning_source::Source, allocator: *mut mem::Allocator, document: Str) -> Str | tuning_source::SourceError {
+    return tuning_source::read(source, mut allocator, fmt(mut allocator, "${document}.json"))
+}
+
+// The furthest an allocator may start an allocation past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes Content.load takes at most from the content folder `folder`, an override on it or none: for each
+// document its path, whose text fmt grows by doubling, so it may take up to four times its length; the text, one byte
+// past the most; its parse; and with an override the parse of the base again, the merged tree and its encoding.
+pub fn bytes(folder: Str) -> int {
+    let mut total = 0
+    for document in DOCUMENTS {
+        let path = 4 * (folder.len() + document.len() + 64)
+        let text = reader::DOCUMENT_MOST + 1 + ALIGN_MOST
+        set total += path + text + (4 * reader::read_bytes())
+    }
+    return total
+}

@@ -6,6 +6,7 @@ import "std/vecmath"
 import "assets/classic_fixture"
 import "loader/course_files"
 import "loader/shipped_rate_fixture"
+import "loader/tuning_source"
 import "sim/car"
 import "sim/command"
 import "sim/course_build"
@@ -42,9 +43,11 @@ pub #alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
 
 // The shipped course built into a world at the shipped rate, with `vehicle` launched at its start `id`.
 pub #alloc fn Game.at(allocator: *mut mem::Allocator, vehicle: car::Vehicle, id: Str) -> Game {
-    let loaded = course_files::load_course(mut allocator, "content/course", PITCH_LIMIT) orelse err { panic("${err}") }
-    let rate   = shipped_rate_fixture::shipped_rate(mut allocator)
-    let start  = loaded.starts[loaded.starts.index_of_where({ each =>
+    let loaded = course_files::load_course(mut allocator, &tuning_source::Source.of("content"), PITCH_LIMIT) orelse err {
+        panic("${err}")
+    }
+    let rate  = shipped_rate_fixture::shipped_rate(mut allocator)
+    let start = loaded.starts[loaded.starts.index_of_where({ each =>
         each.id == id
     }) orelse panic("the course has no start ${id}")]
     let mut world = #alloc course_build::build(mut allocator, shipped_rate_fixture::settings_at(mut allocator, rate), rate.step_hz, loaded) orelse err {

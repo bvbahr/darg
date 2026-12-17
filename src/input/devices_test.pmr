@@ -312,6 +312,31 @@ fn unplug(pad: VirtualPad) {
     assert(i32(bound.pad.look) == sdl3::BUTTON_RIGHT)
 }
 
+// Moving the look binding while the old look button is held lets go of the look: its release would no longer be read, and
+// the pointer would stay held. A binding that stays keeps what is held.
+fn test_rebinding_the_look_button_lets_go_of_a_held_look() {
+    let right  = u8(sdl3::BUTTON_RIGHT)
+    let middle = u8(sdl3::BUTTON_MIDDLE)
+    assert(not looking_after(looking = true, was = right, now = middle), "the old button's release is no longer read")
+    assert(looking_after(looking = true, was = right, now = right), "the same button stays held")
+    assert(not looking_after(looking = false, was = right, now = middle))
+}
+
+// Two resolutions of the same documents bind alike, and a name changed anywhere is told.
+#alloc fn test_bindings_resolved_from_other_names_differ() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let named  = controls::Controls.valid(&mut arena)
+    let camera = free_camera::FreeCamera.valid(&mut arena)
+    let first  = Bound.resolve(&mut allocator, named, camera) orelse err { panic("${err}") }
+    let again  = Bound.resolve(&mut allocator, named, camera) orelse err { panic("${err}") }
+    assert(same_names(first, again))
+    let mut other = camera
+    set other.mouse.look = "middle"
+    let moved            = Bound.resolve(&mut allocator, named, other) orelse err { panic("${err}") }
+    assert(not same_names(first, moved), "the look button moved")
+}
+
 // The camera's names are SDL's as the driving ones are, and a wrong one is refused naming the camera's action.
 #alloc fn test_an_unknown_camera_name_names_its_action() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
