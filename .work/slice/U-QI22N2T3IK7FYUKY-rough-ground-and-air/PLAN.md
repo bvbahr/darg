@@ -12,7 +12,7 @@
 - [ ] S5a merged into c3.
 - [ ] PR 6: slopes on S5a's car (R1), every earlier gate re-measured; R1.8's dirt climb limit reported to the owner and S5a (question 1).
 - [ ] PR 7: the circles (R6.1, R6.2).
-- [ ] PR 8: J1 reconciled (B-FT6UP4XCLR5DH2AK dropped), its measured lip speed added to R5, and the S4 notes that remain taken in.
+- [ ] PR 8: J1 reconciled (B-FT6UP4XCLR5DH2AK dropped), its measured lip speed added to R5, the shipped jump starts recorded against R5's snapshots, and the S4 notes that remain taken in.
 - [ ] The owner's drive of the grades, rough ground, jumps and rollover rig, keyboard and gamepad, on a dert sheet with the build and tuning identity.
 - [ ] Finalize: the learning on the five dimensions, the harvest (R9's learning among it), the backlog items closed.
 
@@ -32,5 +32,6 @@ None: each PR is a step of this slice, tracked here.
 
 ## Risks
 - **S5a is in flight**: PRs 6 to 8 wait on its merge, and PR 5 changes its files; the second to merge rebases, and PR 6 re-derives every bound S5a moves.
-- **The joint may not fail at the envelope here**: PR 1 measures before it asserts.
+- **The joint may not fail at the envelope here**: PR 1 measures before it asserts, and what R9 then pins goes to the owner as question 4's separate departure.
+- **S5a's gearbox state lands after PR 4 or PR 5**: R7 and R8 are extended to it (R8.6) by the S5a PR that adds it, or by PR 6.
 - **Review load**: eight PRs, two in review at once at most beside S5a's and S5c's.
