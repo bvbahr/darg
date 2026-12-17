@@ -89,3 +89,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: opened overlay (U-A7AIGN3QQQOSAJD3)
 - 2026-12-17 drive: locked-setup merged (#77) and closed; overlay in CI (#78)
 - 2026-12-17 drive: overlay merged (#78) and closed; drive-and-feel waits on w-on-4x4
+- 2026-12-17 drive: opened stage-arenas (U-7W5X3T3JOKENVWUV) and world-arenas (U-YMEUR454W3L6Z5UU) from the backlog
