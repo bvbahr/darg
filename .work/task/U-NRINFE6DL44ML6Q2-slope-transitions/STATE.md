@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -36,8 +37,7 @@ Measured: the base onto the humps, causeway ramps and `ledge_05_ramp`, climbing 
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held for the owner's scope calls on drive-calls/pomar-slope-scope.ask.json (washboards, cross slopes, course layout, unverified edges, base-to-mesh throw); the work so far is on task/slope-transitions (6ed4f750)
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
