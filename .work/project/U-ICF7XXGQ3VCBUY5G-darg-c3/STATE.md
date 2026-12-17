@@ -107,3 +107,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: W PRs 11, 12 and 13 reviewed ready (12 carries the shared exact trace check, 11 and 13 build on it); W PR 10 (#76) merged with c3 and in CI; S3 PR 5 fixing a lower-bound regression from its review fixes
 - 2026-12-17 drive: W PR 10 (#76), W PR 12 (#79) and S3 PR 5 (#80) merged into c3, gates green (408+4, 101); W PRs 11 and 13 merging c3 for their PRs; S3 PR 7 (drawing) started
 - 2026-12-17 drive: W PR 11 (#82) merged into c3, gates green (422+4, 103); W PR 13 (#83) re-merging c3; S3 PR 7 in progress
+- 2026-12-17 drive: W PR 13 (#83) merged into c3, so every scenario W0 to W12 is in; W's finalize being prepared; S3 PR 7 fixing its review
