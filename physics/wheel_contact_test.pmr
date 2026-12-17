@@ -1881,13 +1881,15 @@ struct Passes {
     relax_velocity: f32,   // the speed the relax pass sees: the one the positions moved at
     solve:          f32,   // the accumulated impulse after the solve pass
     end:            f32,   // and after the relax pass, which is what the sub-step applied
-    reach:          f32,   // the sum of the magnitudes of the terms added, for the rounding: impulses + speeds + heights
+    reach:          f32,   // the sum of the magnitudes of the terms added, for the rounding: impulses + speeds + relaxes + heights
     impulses:       f32,   // the magnitudes of the impulses the two passes keep and give
     speeds:         f32,   // the passes' response (massScale m) times the magnitudes the solve speed is made of
+    relaxes:        f32,   // and times the magnitudes Box3D's relax cdot is made of (the speeds after the solve passes)
     heights:        f32,   // and times the magnitudes the travel's rate and the bias are made of (the heights)
 }
 
-fn passes_of(self: Law, before: State, after: Pose) -> Passes {
+fn passes_of(self: Law, before: State, later: State) -> Passes {
+    let after    = later.pose
     let relative = before.pose.wheel_vy - before.pose.chassis_vy
     // The warm start applies the joint's accumulated impulse (the wheel up it, the chassis down) and the contact's (the wheel up).
     let solve_velocity = relative + (before.spring / self.mass) + (before.lambda / WHEEL_MASS)
@@ -1899,8 +1901,16 @@ fn passes_of(self: Law, before: State, after: Pose) -> Passes {
     // difference of, and the passes' sums are of the impulses and of the response to the speeds and the bias.
     let impulses = abs(before.spring) + abs(solve) + abs(end)
     let speeds   = response * self.solve_reach(before)
+    let relaxes  = response * self.relax_cdot_reach(before, later, solve)
     let heights  = response * (self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height)))
-    return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = impulses + speeds + heights, impulses = impulses, speeds = speeds, heights = heights)
+    return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = impulses + speeds + relaxes + heights, impulses = impulses, speeds = speeds, relaxes = relaxes, heights = heights)
+}
+
+// The magnitudes Box3D's relax cdot is made of: the speeds the solve pass began with, and what the solve pass's own impulse
+// (on the chassis and the wheel) and the contact's solve impulse (the wheel's, bounded by the contact's before and after) add
+// to them. They need not be bounded by the solve speed's magnitudes alone.
+fn relax_cdot_reach(self: Law, before: State, later: State, solve: f32) -> f32 {
+    return self.solve_reach(before) + (abs(solve) / self.mass) + (abs(later.lambda) / WHEEL_MASS)
 }
 
 // The magnitudes the solve pass's speed is made of: the two bodies' speeds the sub-step began with, the warm starts' (the
@@ -1918,7 +1928,7 @@ fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
 // How far a figure may lie from its exact value. One f32 operation is off by at most half an epsilon (u) of its result; a result
 // is no larger than the sum of the magnitudes of what it is made of, and a cancellation leaves the error at the magnitudes'
 // size, not the difference's. So an operation on magnitudes `m` is off by at most u m, and its effect on the impulse is u m
-// carried through whatever the impulse takes it by. The operations are weighted by the magnitude each acts on, in five scales
+// carried through whatever the impulse takes it by. The operations are weighted by the magnitude each acts on, in six scales
 // in impulse units, and counted in the unit's STATE.md from the law and from wheel_joint.c's b3SolveWheelJoint, solver.c's
 // velocity and position integration, each a scalar operation on the vertical component (the joint's frames are exact on the
 // axis, the anchor on the wheel is its centre and the chassis does not turn: the angular terms are zero):
@@ -1929,24 +1939,27 @@ fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
 //               product), 6; Box3D's 3 each, 6                                                                    12
 //   speeds      what the solve speed is made of (S): the law's solve speed 5 (relative speed, the spring's warm start by its
 //               mass and the contact's by the wheel's); Box3D's route to that speed 14 (gravity into both bodies 3 each, the
-//               joint's warm start 5, the contact's 3); the cdot of its two passes 8 each, 16                         35
+//               joint's warm start 5, the contact's 3); the cdot of its solve pass 8                                  27
+//   relaxes     what Box3D's relax cdot is made of (the speeds after the solve passes, `relax_cdot_reach`): its 8      8
 //   heights     what the travel and the bias are made of (H, the bodies' heights): the law's relax speed 8 (two travels of 3
-//               operations, their difference, its division by h) and its bias products 2; Box3D's position integration 4
-//               (two bodies, a product and a sum each, solver.c:716), its bias 2 and its translation 9 a pass (the four
-//               sums of d and the dot, wheel_joint.c:640-649), 18                                                  34
+//               operations, their difference, its division by h) and its bias products 2; Box3D's displacement accumulated
+//               (solver.c:220, two bodies, a product and a sum each, 4), added to the centres (solver.c:716, 2), the joint's
+//               deltaCenter (wheel_joint.c:448, 1), its bias 2 and its translation 9 a pass (the four sums of d and the dot,
+//               wheel_joint.c:640-649), 18                                                                          37
 //   momentum    the chassis' vertical speed as the reading takes it, with the impulses: the updates 3 each for gravity, warm
 //               start and each pass, 12, and the reading 5 (the speeds' difference, its product with the mass, gravity's
 //               two, the difference)                                                                              17
 //
 // Gravity and the warm starts appear in two paths, as they should: in the speeds, where they decide the speed the solve pass
 // reads (a rounding there changes the impulse the pass gives), and in the momentum, where they are the chassis' own speed
-// change the reading takes (a rounding there is a spurious impulse in the measurement). 110 in all, against the 88 that had
+// change the reading takes (a rounding there is a spurious impulse in the measurement). 113 in all, against the 88 that had
 // every operation weigh the whole sub-step's magnitude: the weights make the allowance tighter than that even with more
 // operations counted.
 let N_IMPULSES: f32       = 12.0
 let N_RESPONSE: f32       = 12.0
-let N_SPEEDS: f32         = 35.0
-let N_HEIGHTS: f32        = 34.0
+let N_SPEEDS: f32         = 27.0
+let N_RELAXES: f32        = 8.0
+let N_HEIGHTS: f32        = 37.0
 let N_MOMENTUM: f32       = 17.0
 let SPEED_OPERATIONS: f32 = 27.0   // the law's solve speed, relax speed and Box3D's solve speed read: what two speeds differ by
 
@@ -1963,11 +1976,11 @@ let WINDOW_OPERATIONS: f32 = 48.0
 // gain on the spring's is s^2 - s^2 = 0 (the spring's term in the solve speed is I / m, and the pass takes s^2 m of it), on the
 // contact's below one, so twice its momentum scale is added.
 fn sub_step_allowance(self: Law, before: State, after: State) -> f32 {
-    let found    = self.passes_of(before, after.pose)
-    let response = found.speeds + found.heights
+    let found    = self.passes_of(before, after)
+    let response = found.speeds + found.relaxes + found.heights
     let momentum = after.reach + found.impulses
     let previous = before.reach + abs(before.spring)
-    return rounding_of(N_IMPULSES, found.impulses) + rounding_of(N_RESPONSE, response) + rounding_of(N_SPEEDS, found.speeds) + rounding_of(N_HEIGHTS, found.heights) + rounding_of(N_MOMENTUM, momentum + (2.0 * previous))
+    return rounding_of(N_IMPULSES, found.impulses) + rounding_of(N_RESPONSE, response) + rounding_of(N_SPEEDS, found.speeds) + rounding_of(N_RELAXES, found.relaxes) + rounding_of(N_HEIGHTS, found.heights) + rounding_of(N_MOMENTUM, momentum + (2.0 * previous))
 }
 
 // What two speeds of a sub-step may differ by when they are the same speed, to the rounding of what they are made of: the
@@ -2011,12 +2024,12 @@ struct Replay {
         let state         = #alloc state_of(rig, steps_before, i32(index))
         set states[index] = State.after(states[index - 1].pose, state.pose, state.lambda, h)
     }
-    let blank = Row(measured = 0.0, passes = Passes(solve_velocity = 0.0, relax_velocity = 0.0, solve = 0.0, end = 0.0, reach = 0.0, impulses = 0.0, speeds = 0.0, heights = 0.0), mismatch = 0.0, contact = 0.0, travel = 0.0, lambda = 0.0, residual = 0.0, allowance = 0.0, quiet = 0.0)
+    let blank = Row(measured = 0.0, passes = Passes(solve_velocity = 0.0, relax_velocity = 0.0, solve = 0.0, end = 0.0, reach = 0.0, impulses = 0.0, speeds = 0.0, relaxes = 0.0, heights = 0.0), mismatch = 0.0, contact = 0.0, travel = 0.0, lambda = 0.0, residual = 0.0, allowance = 0.0, quiet = 0.0)
     let mut rows = [MAX_SUB_STEPS]Row(fill = blank)
     for index in 0..count {
         let before = states[index]
         let after  = states[index + 1]
-        let found  = law.passes_of(before, after.pose)
+        let found  = law.passes_of(before, after)
         // The relax pass left the wheel at the speed the positions moved at, less what the spring's second pass gave it, plus
         // what its contact pass did: the last is what is left of the speeds the sub-step ended with.
         let ended       = after.pose.wheel_vy - after.pose.chassis_vy
@@ -2160,7 +2173,7 @@ struct Window {
         set turning  = turning + f64(pose.turn)
         set terms    = terms + f64(abs(read) + abs(after.spring))
         if single {
-            let found      = law.passes_of(before, pose)
+            let found      = law.passes_of(before, after)
             let solved     = law.pass(kept, before.pose.travel, found.relax_velocity)
             set kept       = law.pass(solved, pose.travel, found.relax_velocity)
             let first_end  = law.pass(followed, before.pose.travel, found.solve_velocity)
