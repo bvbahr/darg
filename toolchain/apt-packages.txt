@@ -37,3 +37,5 @@ cmake
 make
 # Turns a captured BMP into a PNG (SDL 3.2 writes only BMP).
 python3-pil
+# mise-tasks/check runs each step that names its inputs under it and fails one that opens a file they do not name.
+strace
