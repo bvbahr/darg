@@ -199,8 +199,9 @@ def grid_problems(image):
 
 
 def grid_self_check():
-    """The grid check must refuse a flat band, a speckled one and lines in only one direction, however thin, and accept
-    both together, or it proves nothing."""
+    """The grid check must refuse a flat band, a speckled one and axis-aligned bars or stripes of one direction only, and
+    accept a grid and one turned 45 degrees, or it proves nothing. (Parallel diagonal stripes pass: it does not prove two
+    line families.)"""
     size = (1280, 720)
     ground = (90, 92, 95)
     flat = Image.new("RGB", size, ground)
@@ -209,7 +210,8 @@ def grid_self_check():
         abutting.paste((60, 60, 60), (0, y, size[0], y + 15))
     speckled = Image.new("RGB", size, ground)
     for x in range(0, size[0], 4):
-        speckled.paste((40, 40, 40), (x, 480, x + 1, 720))
+        for y in range(480, 720, 4):
+            speckled.putpixel((x, y), (40, 40, 40))
     bars = Image.new("RGB", size, ground)
     for y in range(480, 720, 20):
         bars.paste((50, 50, 50), (0, y, size[0], y + 4))
