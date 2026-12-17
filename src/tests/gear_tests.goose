@@ -131,6 +131,7 @@ fn run() {
     launches_through_the_gears(instant(r), off, "the interruption off");
     opens_the_clutch_for_the_typed_time(r, on, off);
     holds_the_gear_when_inhibited(launch(r, INHIBIT_AT), on, "a launch");
+    freezes_a_shift_in_progress_when_inhibited(r);
     coasts_in_its_gear(r);
     stops_in_a_legal_gear("asphalt_dry");
     stops_in_a_legal_gear("asphalt_wet");
@@ -225,6 +226,36 @@ fn holds_the_gear_when_inhibited(ticks: Tick[:], free: Tick[:], name: const u8[:
     harness::check(str("G2 f: the run without the inhibit shifts after the step it was set on (", name, ")"), due > 0);
     harness::check(str("G2 f: with the inhibit set, the gear and the clutch hold for the rest of ", name), held);
 }
+
+// G2 (f): the inhibit set on the step after a shift opened the clutch freezes that shift as it was, the gear, the
+// time left and the hold, with the clutch open and no torque on the shaft, for as long as it is set.
+fn freezes_a_shift_in_progress_when_inhibited(r: rig::Rig) {
+    var s = scenario::at_rest(r, dry());
+    defer scenario::destroy(s);
+    var ticks: Tick[>..] = [tick(s, 0.0)];
+    var set_at = -1;
+    for _ in (INHIBITED_SHIFT_SECONDS / s.config.step + 0.5) as i64 {
+        if set_at < 0 && car::shift_left(s.car) > 0.0 {
+            car::set_inhibit(s.car, true);
+            set_at = ticks.len - 1;
+        }
+        scenario::step(s, FULL);
+        ticks.push(tick(s, FULL.throttle));
+    }
+    guard set_at >= 0 else { harness::check("G2 f: the launch shifts, so a shift is open to inhibit", false); return; }
+    var frozen = true;
+    var dead = true;
+    for k in set_at..ticks.len {
+        frozen = frozen && ticks[k].gear == ticks[set_at].gear && ticks[k].shift == ticks[set_at].shift && ticks[k].hold == ticks[set_at].hold;
+        dead = dead && (k == set_at || abs(ticks[k].shaft) < 0.001);
+    }
+    harness::measure("G2 f: the seconds the open shift had left when the inhibit was set", ticks[set_at].shift);
+    harness::check("G2 f: an inhibit set in an open shift freezes the gear, the time the clutch has left and the hold", ticks[set_at].shift > 0.0 && frozen);
+    harness::check("G2 f: and the clutch stays open with no torque on the shaft", dead);
+}
+
+// How long a launch runs for its first shift to be held open: the 1st to 2nd upshift is at about 3.5 s.
+let INHIBITED_SHIFT_SECONDS: f32 = 6.0;
 
 // G2 (b'): at throttle 0.3 across 1st to 2nd (around 64 km/h, where engine braking is nonzero in gear), the shaft has
 // no torque on any step the clutch is open.

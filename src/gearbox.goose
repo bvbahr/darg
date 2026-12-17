@@ -58,10 +58,15 @@ fn open(box: Gearbox) -> bool {
 }
 
 // Takes the box through one step of `dt` seconds under `throttle` (negative for reverse, held to 0 under a
-// brake by the caller): the timers move on, the rule runs where the clutch is closed and nothing inhibits it,
-// and the revs of the step are kept. The precedence when they disagree: an inhibit holds the gear; a shift in
-// progress finishes first; then the guards veto any downshift they forbid; then the rule moves one gear.
+// brake by the caller): the timers move on, the rule runs where the clutch is closed, and the revs of the step
+// are kept. The precedence when they disagree: an inhibit holds everything, the gear, a shift in progress, the
+// timers and the direction as they were, so only the revs follow the wheels; a shift in progress finishes first;
+// then the guards veto any downshift they forbid; then the rule moves one gear.
 fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle: f32, road: Road, dt: f32) {
+    guard !box.inhibit else {
+        box.revs = if open(box) { engine::free_revs(d, throttle) } else { engine::coupled_revs(d, ratio_of(d, box.gear), road.shaft, throttle) };
+        return;
+    }
     if throttle < 0.0 {
         box.gear = REVERSE;
         clear(box);

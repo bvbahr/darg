@@ -27,6 +27,7 @@ fn run() {
     scales_engine_braking_by_the_closed_throttle(r);
     shifts_with_the_clutch_open(r);
     holds_its_gear_under_an_inhibit(r);
+    freezes_the_shift_state_under_an_inhibit(r);
     leaves_reverse_in_first(r);
     holds_a_downshift_after_an_upshift(r);
     bounds_the_wheelspin_veto(r);
@@ -85,6 +86,27 @@ fn holds_its_gear_under_an_inhibit(r: rig::Rig) {
     box.inhibit = false;
     gearbox::advance(box, r.drive, r.anti_hunting, 1.0, fast, DT);
     harness::check("G2: the released box shifts", box.gear == 1 && gearbox::open(box));
+}
+
+// An inhibit holds everything (G2 f): set during an open shift it freezes the gear, the time the clutch has left,
+// the hold and the veto timer, and a negative throttle selects no reverse; only the revs follow the wheels.
+fn freezes_the_shift_state_under_an_inhibit(r: rig::Rig) {
+    let at = road(5.0, 5.0);
+    var box = box_in(r, 2);
+    box.shift_left = 0.1;
+    box.downshift_hold = 0.4;
+    box.wheelspin_veto = 0.3;
+    box.inhibit = true;
+    let throttles: f32[3] = [1.0, 0.0, -0.5];
+    for throttle in throttles {
+        for _ in 0..100 { gearbox::advance(box, r.drive, r.anti_hunting, throttle, at, DT); }
+        harness::check(str("G2 f: an inhibit set in an open shift freezes the gear, the clutch and the timers (throttle ", throttle, ")"),
+                       box.gear == 2 && box.shift_left == 0.1 && box.downshift_hold == 0.4 && box.wheelspin_veto == 0.3);
+        harness::near(str("G2 f: and the revs still follow the free engine (throttle ", throttle, ")"), box.revs, engine::free_revs(r.drive, throttle), 0.001);
+    }
+    box.inhibit = false;
+    let steps = steps_until_closed(r, box, 1.0, at);
+    harness::check(str("G2 f: the released box finishes the shift it held, in ", steps, " steps"), steps >= 23 && steps <= 25 && !gearbox::open(box));
 }
 
 // Reverse is taken at once under a negative throttle, and left for 1st with the guards forgotten.
