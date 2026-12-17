@@ -255,6 +255,63 @@ fn float path_curvature(List{harness::Sample}* trace, float from, float to)
 	return turned / distance;
 }
 
+// ---- W10: what a coast says of the wheel's shape (Goose's tests/wheel_shape_tests.goose) ----
+
+// Every reading below is of a whole run of `seconds` at `step_hz` (`contiguous`), and is refused, false, from any other: a run
+// that is short, long, gapped, reordered or empty has no last sample or step that a gate may read as the run's.
+
+// The sample at step `tick` of a whole run of `seconds`, by its index, which is its tick.
+fn bool coast_sample_at(harness::Sample[] trace, int step_hz, float seconds, int tick, harness::Sample** sample)
+{
+	if (!contiguous(trace, step_hz, seconds) || tick < 0 || (usz)tick >= trace.len) return false;
+	*sample = &trace[tick];
+	return true;
+}
+
+// How much of the speed `start` a run of `seconds` lost over the ground by its last sample, as a share of it.
+fn bool coast_speed_lost(harness::Sample[] trace, int step_hz, float seconds, float start, float* lost)
+{
+	if (!contiguous(trace, step_hz, seconds)) return false;
+	*lost = 1.0f - ground_speed(&trace[trace.len - 1]) / start;
+	return true;
+}
+
+// The deceleration a run of `seconds` shows from the speed `start`: what it lost over the ground by its last sample, over the
+// time between its first sample and its last.
+fn bool coast_drag(harness::Sample[] trace, int step_hz, float seconds, float start, float* drag)
+{
+	if (!contiguous(trace, step_hz, seconds)) return false;
+	*drag = (start - ground_speed(&trace[trace.len - 1])) / (trace[trace.len - 1].time - trace[0].time);
+	return true;
+}
+
+// The vertical acceleration of the chassis from the change of its velocity over each step of `step` seconds, as Goose reads it:
+// the mean of its square over the steps that begin at `from` seconds or later, and how many steps that was.
+struct Roughness
+{
+	float mean_square;
+	int steps;
+}
+
+fn bool coast_roughness(harness::Sample[] trace, int step_hz, float seconds, float from, Roughness* ride)
+{
+	if (!contiguous(trace, step_hz, seconds)) return false;
+	float step = 1.0f / (float)step_hz;
+	float sum;
+	int count;
+	for (usz i = 0; i + 1 < trace.len; i++)
+	{
+		harness::Sample* a = &trace[i];
+		harness::Sample* b = &trace[i + 1];
+		if (a.time < from) continue;
+		float up = (b.velocity.y - a.velocity.y) / step;
+		sum += up * up;
+		count++;
+	}
+	*ride = { .mean_square = count > 0 ? sum / (float)count : 0.0f, .steps = count };
+	return true;
+}
+
 // An angle in radians as degrees.
 fn float degrees(float radians) => radians * 180.0f / (float)math::PI;
 

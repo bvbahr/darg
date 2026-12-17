@@ -67,6 +67,10 @@ fn float effective_mass(spec::Spec* spec) => spec.whole_mass + (float)spec::WHEE
 // The drag of the tyres' rolling resistance on level ground: their share of the whole car's weight.
 fn float rolling_drag(spec::Spec* spec) => spec.rolling_resistance * spec.whole_mass * spec.gravity;
 
+// What the tyres' rolling resistance slows a coasting car by on level ground, as Goose forms it (wheel_shape_tests): their share
+// of gravity, the car's mass cancelling.
+fn float rolling_deceleration(spec::Spec* spec) => rolling_drag(spec) / spec.whole_mass;
+
 // How far a car with free wheels rolls from rest down a slope of `slope` radians in `seconds`: gravity along the slope, less the
 // tyres' rolling drag, over the car's mass and what the wheels' spin takes as inertia.
 fn float free_roll_distance(spec::Spec* spec, float slope, float seconds)
