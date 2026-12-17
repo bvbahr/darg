@@ -97,3 +97,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: stage-arenas merged (#84) and closed
 - 2026-12-17 drive: owner adopted two process changes, reviewed by astra: AGENTS.md asks a disproof and a caught mutation for every measured bound; D-EJZGPXMD3JEAOWHY batches ready PRs behind one CI run on their combined tree
 - 2026-12-17 drive: opened wheel-overlap (U-RKCDNFYKVR64TCAR) from B-HOQXW6MJCAFRV4SW; jump-toes' owner calls applied (D-ZX37Q4KAYLOAVZXA on its branch)
+- 2026-12-17 drive: merged #85 (cornering-shares) and #86 (rig-slip) as the first batch, behind integration PR #90; both units closed
