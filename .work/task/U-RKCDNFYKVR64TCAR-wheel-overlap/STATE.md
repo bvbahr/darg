@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -49,6 +49,7 @@ Done and committed on task/wheel-overlap; awaiting the lead's review.
 - Review round 1 results. (a) With front_wheel_far's hub 0.02 m outboard the at-rest test fails on 'front_wheel_far's boxes are not into the brakes' (its axle depth fell to 0.112 from 0.132, the other front wheel unchanged), where the old any-wheel assertion passed; removed, the test passes with the brakes depth 7 mm printed per front wheel. (b) The hypothesis that the ridge run's contacts hide a wheel's was wrong: with the read's capacity at 1 the ridge run still passed, so the chassis has no touching contact at all in that run; the read now asserts that it did not fill its capacity (64), and with capacity 1 and collide_connected true it panics 'the chassis has 1 touching contacts or more' and not pass; the wheel-side read in the fixture asserts the same. (c) Tolerance derived in the test. Full suite on the final tree below.
 - Final tree after review round 1: mise run check clean, mise run test 965 passed, 0 failed.
 - astra review: round 1 ready after fixes, round 2 ready to merge; the lead corrected its two comment findings (the tolerance's rationale, the ridge height against the stroke)
+- merged as #95 with last-impulse (#97) after one integration run, green (run 49976087695, 13m27s)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -57,12 +58,13 @@ Done and committed on task/wheel-overlap; awaiting the lead's review.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: In the shipped 4x4 the tyre and rim boxes never reach Box3D: the wheel shape is a sphere of 0.375 m that is into six to eight chassis fittings at rest and into the chassis at every probed pose, so the wheel joint's collide_connected false is the only thing between the wheels and the chassis, and it holds at the stops, rest and both ends of the lock (refs: src/sim/wheel.pmr, src/assets/classic_overlap_test.pmr, D-VRTCDD5O35MVZPRB, D-LLHROFU57NHCBAB3)
-- [ ] learning: Toolchain: pomar's test runner shows a passing test's println only under -v, and mise run test -- --run takes a substring, not a pattern
-- [ ] learning: FFI/Box3D: b3Body_GetContactData lists touching contacts only (speculative points count), so zero from it says no manifold point formed, not that no contact object exists; the binding has no b3Body_GetContactCapacity to count the non-touching ones
-- [ ] backlog: bind b3Body_GetContactCapacity so a filter test can assert that no contact object exists, not only no touching one
+- [x] learning → L-ECPY5J4JC3H3C3G5: In the shipped 4x4 the tyre and rim boxes never reach Box3D: the wheel shape is a sphere of 0.375 m that is into six to eight chassis fittings at rest and into the chassis at every probed pose, so the wheel joint's collide_connected false is the only thing between the wheels and the chassis, and it holds at the stops, rest and both ends of the lock (refs: src/sim/wheel.pmr, src/assets/classic_overlap_test.pmr, D-VRTCDD5O35MVZPRB, D-LLHROFU57NHCBAB3)
+- [x] learning → L-RAECPHV3BKMYXSPG: Toolchain: pomar's test runner shows a passing test's println only under -v, and mise run test -- --run takes a substring, not a pattern
+- [x] learning → L-ABCGM2IOBQZSJTUD: FFI/Box3D: b3Body_GetContactData lists touching contacts only (speculative points count), so zero from it says no manifold point formed, not that no contact object exists; the binding has no b3Body_GetContactCapacity to count the non-touching ones
+- [x] backlog → B-C7Z3UEZNOZGXDOKP: bind b3Body_GetContactCapacity so a filter test can assert that no contact object exists, not only no touching one
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 executed: fixture, tests and mutation; evidence recorded
+- 2026-12-17 phase execute → finalize
