@@ -26,6 +26,7 @@ session, so no Xvfb or program outlives it (L-5H3APEEZHMUS7JLS holds why the sta
 import json
 import os
 import re
+import selectors
 import shutil
 import signal
 import subprocess
@@ -92,18 +93,56 @@ def read_status(status_file):
     return None
 
 
+def has_live_member(group):
+    """Whether any process of the group is running: a zombie, which only waits to be reaped, is not."""
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            stat = Path("/proc", entry, "stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        state, _parent, process_group = stat[stat.rindex(")") + 2 :].split()[:3]
+        if int(process_group) == group and state != "Z":
+            return True
+    return False
+
+
 def end_group(process):
     """Ends every process of the group `process` leads, which its session made: SIGTERM, so that Xvfb removes its lock
-    and socket, then SIGKILL for what is left after TERM_GRACE_SECONDS. Returns once the group is empty or killed."""
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        deadline = time.monotonic() + TERM_GRACE_SECONDS
-        while time.monotonic() < deadline:
-            time.sleep(0.05)
-            os.killpg(process.pid, 0)
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+    and socket, then SIGKILL for what is left after TERM_GRACE_SECONDS. The leader must not have been reaped, which would
+    free its pid, and with it the group's id, for another group to take."""
+    os.killpg(process.pid, signal.SIGTERM)
+    deadline = time.monotonic() + TERM_GRACE_SECONDS
+    while has_live_member(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    os.killpg(process.pid, signal.SIGKILL)
+
+
+def read_pipes(process, deadline):
+    """What the leader's pipes hold until both are closed or the deadline, as bytes."""
+    chunks = {process.stdout: [], process.stderr: []}
+    with selectors.DefaultSelector() as selector:
+        for pipe in chunks:
+            selector.register(pipe, selectors.EVENT_READ)
+        while selector.get_map() and time.monotonic() < deadline:
+            for key, _ in selector.select(max(0.0, deadline - time.monotonic())):
+                data = os.read(key.fd, 65536)
+                if data:
+                    chunks[key.fileobj].append(data)
+                else:
+                    selector.unregister(key.fileobj)
+    return b"".join(chunks[process.stdout]), b"".join(chunks[process.stderr])
+
+
+def leader_exited(process, deadline):
+    """Whether the leader has exited by the deadline, without reaping it (WNOWAIT): its pid stays its own, and so does
+    the group's id, until the group has been ended."""
+    while os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def run_in_own_session(command, timeout, env=None):
@@ -111,22 +150,29 @@ def run_in_own_session(command, timeout, env=None):
     group is ended, not only the leader, when the leader exits as much as after `timeout` seconds: xvfb-run can exit
     (5, when it cannot remove its temporary directory) before it has stopped Xvfb, which holds none of the pipes. So no
     Xvfb or program that xvfb-run started outlives the run. Raises subprocess.TimeoutExpired, carrying what the group
-    printed, once the group is gone."""
-    with subprocess.Popen(
-        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+    printed, once the group is gone. The leader is reaped last, after the group is ended: until then its zombie keeps the
+    group's id (its own pid) from being given to another group, which a late signal would then hit."""
+    process = subprocess.Popen(
+        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+    )
+    try:
+        deadline = time.monotonic() + timeout
+        stdout, stderr = read_pipes(process, deadline)
+        timed_out = not leader_exited(process, deadline)
+        if timed_out:
             end_group(process)
-            try:
-                stdout, stderr = process.communicate(timeout=TERM_GRACE_SECONDS)
-            except subprocess.TimeoutExpired:
-                # A process that left the group still holds the pipes: the run is over, and its output is lost.
-                stdout, stderr = "", ""
-            raise subprocess.TimeoutExpired(command, timeout, stdout, stderr)
+            # What it printed while it ended; a process that left the group may still hold the pipes, and its output is lost.
+            more_out, more_err = read_pipes(process, time.monotonic() + TERM_GRACE_SECONDS)
+            stdout, stderr = stdout + more_out, stderr + more_err
+    finally:
         end_group(process)
-        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        process.stdout.close()
+        process.stderr.close()
+        process.wait()
+    stdout, stderr = stdout.decode(errors="replace"), stderr.decode(errors="replace")
+    if timed_out:
+        raise subprocess.TimeoutExpired(command, timeout, stdout, stderr)
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def run(frames, program, *arguments):

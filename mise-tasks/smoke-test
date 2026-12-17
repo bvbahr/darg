@@ -95,17 +95,22 @@ def recorded_group(group_file):
     return int(text) if text.endswith("\n") else None
 
 
-def end_recorded_group(group_file):
+def end_recorded_group(group_file, leader=None):
     """Ends the group the stand-in program recorded, whatever the code under test did: SIGTERM, so that Xvfb removes its
-    lock and socket, and SIGKILL for what is left."""
+    lock and socket, and SIGKILL for what is left. Where the test knows the session leader (`leader`, a pid, which is the
+    group's id as the session is its own), that is the group when the program recorded none. It never signals the group
+    of this test's own runner, which a session that was not made would have recorded, nor a group that is not the leader's."""
     group = recorded_group(group_file)
     if group is None:
+        group = leader
+    if group is None:
         return
+    assert group != os.getpgrp(), "the stand-in program is in the test's own process group: no session was made"
+    assert leader is None or group == leader, f"the stand-in program is in group {group}, not its leader's {leader}"
     for signal_number in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(group, signal_number)
-        except ProcessLookupError:
+        if not members(group):
             return
+        os.killpg(group, signal_number)
         try:
             wait_for(lambda: not members(group), "the group to end")
             return
@@ -127,8 +132,11 @@ def control(directory):
         assert left, "the scan found nothing left after the leader alone was killed, so it cannot see a leftover"
         assert "Xvfb" in {name for _, name in left}, f"the leftover has no Xvfb: {left}"
     finally:
-        end_recorded_group(group_file)
-        process.wait()
+        try:
+            end_recorded_group(group_file, process.pid)
+        finally:
+            process.kill()
+            process.wait(timeout=DEADLINE_SECONDS)
     wait_for(lambda: not members(group), "the control's leftovers to end")
 
 
