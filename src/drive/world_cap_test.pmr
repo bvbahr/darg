@@ -8,7 +8,7 @@ import "sim/course_world"
 // bytes of the course's bodies, paths and paved regions: Box3D keeps its own, so the figure is the course's alone.
 //
 // The cap is not a bound of the course format, which lets a part have 2000 targets of 64 waypoints each, and 32 parts. It
-// is enough for today's needs: the shipped course, which the first test of assets/session_test keeps well within it, and
+// is enough for today's needs: the shipped course, which the last test of assets/session_test keeps well within it, and
 // a synthetic stress course, which the test below keeps to a third of it. Nothing plans a course size: when S5c's props
 // or milestone 2's world change the workload, measure again. It costs nothing unused (an arena holds address space until
 // it is used), so growing it is the answer to a larger course, not a world arena sized per course: an arena cannot be
@@ -20,19 +20,19 @@ import "sim/course_world"
 
 // A synthetic stress course, not a planned one: 1920 elements, fifteen times the shipped course's, laid as regions of
 // touching slabs in a uniform grid (not the worst the paving may be given), with targets of eight waypoints each.
-let REGIONS         = 8
-let REGION_SIDE_X   = 15
-let REGION_SIDE_Z   = 16
-let PLANNED_TARGETS = 100
-let WAYPOINTS       = 8
+let REGIONS        = 8
+let REGION_SIDE_X  = 15
+let REGION_SIDE_Z  = 16
+let STRESS_TARGETS = 100
+let WAYPOINTS      = 8
 
 // A slab of the grid is two metres a side, and a region lies forty metres from the next.
 let SLAB   = 2.0
 let REGION = 40
 
 // The stress course.
-fn ceiling(allocator: *mut mem::Allocator) -> course::Course {
-    return course_of_size(mut allocator, REGIONS, PLANNED_TARGETS, WAYPOINTS)
+fn stress(allocator: *mut mem::Allocator) -> course::Course {
+    return course_of_size(mut allocator, REGIONS, STRESS_TARGETS, WAYPOINTS)
 }
 
 // A course of `regions` regions of touching slabs and `targets` targets of `waypoints` waypoints each.
@@ -64,7 +64,7 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
 #alloc fn test_the_stress_course_asks_a_third_of_a_generations_world_at_most() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let course = ceiling(&mut scratch)
+    let course = stress(&mut scratch)
     let needs  = session::world_need(&course)
     assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
     let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
@@ -74,7 +74,7 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     }
     assert(world_arena.usage().peak <= course_build::world_bytes(&course))
     assert(world.paved.len() == REGIONS, "paved ${world.paved.len()} regions")
-    assert(world.bodies.len() + world.targets.len() == (REGIONS * REGION_SIDE_X * REGION_SIDE_Z) + PLANNED_TARGETS)
+    assert(world.bodies.len() + world.targets.len() == (REGIONS * REGION_SIDE_X * REGION_SIDE_Z) + STRESS_TARGETS)
     course_world::destroy(world)
 }
 
