@@ -85,7 +85,7 @@ fn turn_of(shown: Shipped, brought: Brought) -> pilot::Turn {
 
 // A pilot of the car of `game`, its steering keys' wheel at `keys_steer`.
 fn pilot_of(game: *game_fixture::Game, keys_steer: f32) -> pilot::Pilot {
-    return pilot::Pilot(driven = game.driven, keys_steer = keys_steer)
+    return pilot::Pilot(driven = game.driven, keys_steer = keys_steer, told = command::IDLE)
 }
 
 // One frame of `brought` for `subject` in `game`, the viewer it leaves.

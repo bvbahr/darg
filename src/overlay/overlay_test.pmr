@@ -1,0 +1,150 @@
+import "loader/font_files"
+
+// What the panel says of a state and where it stands in a frame. The state is written out by hand, so no simulation
+// stands behind these (reading.pmr's reads of one are src/assets/overlay_reading_test.pmr).
+
+fn Reading.cruising() -> Reading {
+    return Reading(
+        speed  = 16.7,
+        engine = some(Engine(gear = drivetrain::Gear.Forward(index = 1), revs = 3120.4)),
+        told   = command::Command(throttle = 1.0, brake = 0.0, steer = -0.25, handbrake = 0.0),
+        wheels = [
+            WheelReading(grounded = true,  travel_mm = 12.34),
+            WheelReading(grounded = false, travel_mm = -30.04),
+            WheelReading(grounded = true,  travel_mm = 0.02),
+            WheelReading(grounded = true,  travel_mm = -0.04),
+        ],
+        step_hz   = 240,
+        sub_steps = 4,
+        identity  = Identity(start = "s5a_cruise_60", tuning = none),
+        reload    = Reload.Untried,
+    )
+}
+
+// The text of `reading` is these lines, in this order, and no others.
+fn assert_lines(text: Str, want: []Str) {
+    let mut seen = 0
+    for line in text.split_byte(c'\n') {
+        assert(seen < want.len(), "an extra line: ${line}")
+        assert(line == want[seen], "line ${seen} is [${line}], not [${want[seen]}]")
+        set seen += 1
+    }
+    assert(seen == want.len(), "${seen} lines, not ${want.len()}")
+}
+
+#alloc fn test_the_panel_says_speed_gear_revs_command_wheels_rate_start_and_what_is_not_modelled() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    assert_lines(lines(&mut allocator, Reading.cruising()), [
+        "speed           16.7 m/s    60.1 km/h",
+        "gear          2   revs  3120 rpm",
+        "command       throttle  1.00  brake 0.00",
+        "              steer    -0.25  handbrake 0.00",
+        "wheels        travel from rest, + is squeezed",
+        "  front left  ground   12.3 mm",
+        "  front right air     -30.0 mm",
+        "  rear left   ground    0.0 mm",
+        "  rear right  ground    0.0 mm",
+        "step          240 Hz, 4 sub-steps",
+        "start         s5a_cruise_60",
+        "tuning        documents only",
+        "not modelled  low range, clutch and shift time,",
+        "              engine braking and inertia, the",
+        "              slip curve, anti-roll bars, solid",
+        "              axles, air drag, gears chosen by",
+        "              the driver",
+        "reload        none yet",
+    ])
+}
+
+#alloc fn test_a_travel_that_rounds_to_nothing_is_zero_and_never_minus_zero() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut reading   = Reading.cruising()
+    set reading.wheels[3] = WheelReading(grounded = true, travel_mm = -0.049)
+    let text              = lines(&mut allocator, reading)
+    assert(text.contains("  rear right  ground    0.0 mm"), text)
+    assert(not text.contains("-0.0"), text)
+}
+
+#alloc fn test_reverse_is_r_a_car_with_no_train_has_no_engine_and_the_override_is_named() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut reading   = Reading.cruising()
+    set reading.engine   = some(Engine(gear = drivetrain::Gear.Reverse, revs = 900.0))
+    set reading.identity = Identity(start = "s5b_kerbs_slow", tuning = some("ice.json"))
+    let reversing        = lines(&mut allocator, reading)
+    assert(reversing.contains("gear          R   revs   900 rpm"), reversing)
+    assert(reversing.contains("start         s5b_kerbs_slow"), reversing)
+    assert(reversing.contains("tuning        ice.json"), reversing)
+    set reading.engine = none
+    assert(lines(&mut allocator, reading).contains("gear          no engine"))
+}
+
+#alloc fn test_the_last_reload_shows_taken_or_the_refusal_wrapped_under_its_label() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut reading   = Reading.cruising()
+    set reading.reload = Reload.Read
+    assert(lines(&mut allocator, reading).ends_with("reload        read again, taken"))
+    set reading.reload = Reload.Refused(said = "vehicle_tuning: steering.lock_radians is above 1.5, the most it may be")
+    let refused        = lines(&mut allocator, reading)
+    assert(refused.ends_with("reload        refused: vehicle_tuning:\n              steering.lock_radians is above\n              1.5, the most it may be"), refused)
+}
+
+// Every line fits the panel, and the panel's glyphs fit the quads a screen is given for it, whatever a refusal or a
+// path holds: a word as long as a document is broken where a line ends, and a text beyond FIELD_MOST ends in "...".
+#alloc fn test_a_refusal_and_a_path_beyond_the_panel_are_cut_to_the_room_the_screen_has() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut long      = String.with_cap(&mut allocator, 70000)
+    for _ in 0..70000 {
+        mut long.push(&mut allocator, c'x')
+    }
+    let mut spaced = String.with_cap(&mut allocator, 70000)
+    for _ in 0..14000 {
+        mut spaced.push_str(&mut allocator, "word ")
+    }
+    for said in [long.as_str(), spaced.as_str(), "é".repeat(&mut allocator, 5000)] {
+        let mut reading = Reading.cruising()
+        set reading.identity = Identity(start = said, tuning = some(said))
+        set reading.reload   = Reload.Refused(said = said)
+        let text             = lines(&mut allocator, reading)
+        let mut glyphs = 0
+        for line in text.split_byte(c'\n') {
+            assert(line.chars_count() <= COLUMNS, "a line of ${line.chars_count()} characters: ${line}")
+            set glyphs += line.chars_count()
+        }
+        assert(glyphs + 1 <= quads_most(), "${glyphs} glyphs and the backing do not fit ${quads_most()} quads")
+        assert(text.contains("..."), text)
+    }
+}
+
+// The panel stands in the corner at the margin, its text a padding in from it, one pixel of the font to a pixel of
+// the frame until the frame is high enough to take two, and is cut to a frame smaller than it.
+#alloc fn test_the_panel_stands_in_the_frames_corner_and_is_cut_to_a_frame_that_cannot_hold_it() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let font = font_files::load_font(&mut allocator, "content") orelse err { panic("${err}") }
+    assert(font.cell.width == 8 and font.cell.height == 16)
+
+    // two lines of two glyphs: 16 by 32 pixels at scale 1
+    let usual = Panel.of(render::Frame(width = 1280, height = 720), &font, "ab\ncd")
+    assert(usual.scale == 1 and usual.x == 14 and usual.y == 14, "${usual.scale} ${usual.x} ${usual.y}")
+    assert(usual.clip.x == 0 and usual.clip.y == 0 and usual.clip.width == 1280 and usual.clip.height == 720)
+    let back = usual.back orelse panic("no backing")
+    assert(back.x == 8 and back.y == 8 and back.width == 28 and back.height == 44, "${back.x},${back.y} ${back.width}x${back.height}")
+
+    let large = Panel.of(render::Frame(width = 1920, height = 1080), &font, "ab\ncd")
+    assert(large.scale == 2 and large.x == 28 and large.y == 28, "${large.scale} ${large.x} ${large.y}")
+    let enlarged = large.back orelse panic("no backing")
+    assert(enlarged.x == 16 and enlarged.y == 16 and enlarged.width == 56 and enlarged.height == 88, "${enlarged.x},${enlarged.y} ${enlarged.width}x${enlarged.height}")
+
+    let small = Panel.of(render::Frame(width = 40, height = 30), &font, "ab\ncd")
+    let cut   = small.back orelse panic("no backing")
+    assert(cut.x == 8 and cut.y == 8 and cut.width == 28 and cut.height == 22, "${cut.x},${cut.y} ${cut.width}x${cut.height}")
+    assert(small.clip.width == 40 and small.clip.height == 30)
+
+    let tiny = Panel.of(render::Frame(width = 8, height = 8), &font, "ab\ncd")
+    assert(tiny.back == none, "a frame the margin fills holds no backing")
+}

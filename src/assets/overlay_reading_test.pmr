@@ -1,0 +1,122 @@
+import "assets/game_fixture"
+import "overlay/overlay"
+import "sim/car"
+import "sim/command"
+import "sim/course_world"
+import "sim/driven_car"
+import "sim/drivetrain"
+
+// What the overlay reads of the game's car on the real course (overlay/reading): its speed from the chassis, its gear
+// and revs from the train, each wheel's contact and its travel from rest. Where nothing was fetched the tests say so and
+// pass (assets/classic_fixture).
+
+let IDENTITY = overlay::Identity(start = game_fixture::STANDING, tuning = none)
+
+fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Reading {
+    return overlay::Reading.of(&game.driven.car, told, game.step_hz, &game.world.physics.settings, IDENTITY, overlay::Reload.Untried)
+}
+
+// A car standing where it was put has every wheel on the road at the travel it rests at, so that its travel from rest
+// is the settling of a step or two and no more, its gearbox is in first at idle revs, and nothing is told it.
+#alloc fn test_a_car_at_rest_reads_standing_in_first_at_idle_with_every_wheel_at_its_rest_travel() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let game    = {
+        let mut standing = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+        #alloc game_fixture::drive(&mut standing, command::IDLE, standing.step_hz)
+        standing
+    }
+    let reading = reading_of(&game, command::IDLE)
+    assert(abs(reading.speed) < 0.1, "the car stands at ${reading.speed} m/s")
+    let engine = reading.engine orelse panic("the 4x4 has a train")
+    assert(engine.gear == drivetrain::Gear.Forward(index = 0), "the gearbox is not in first")
+    let train = vehicle.train orelse panic("the 4x4 has a train")
+    assert(engine.revs == train.drive.idle_revs, "${engine.revs} revs, not idle's ${train.drive.idle_revs}")
+    for i in 0..car::WHEELS {
+        assert(reading.wheels[i].grounded, "wheel ${i} is not on the road")
+        assert(abs(reading.wheels[i].travel_mm) < 3.0, "wheel ${i} stands ${reading.wheels[i].travel_mm} mm from its rest")
+    }
+    assert(reading.sub_steps == game.world.physics.settings.sub_steps and reading.step_hz == game.step_hz)
+    course_world::destroy(game.world)
+}
+
+// Under full throttle the speed is the chassis' own along its heading, the gear is above first and the engine turns
+// over idle, the car squats on its rear springs, and what the pilot told the car is what shows.
+#alloc fn test_a_car_under_full_throttle_reads_its_chassis_speed_its_gear_and_revs_and_squatting_rear_wheels() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let told    = game_fixture::throttle(1.0, 0.0)
+    let game    = {
+        let mut driving = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+        #alloc game_fixture::drive(&mut driving, told, driving.step_hz)
+        driving
+    }
+    let reading = reading_of(&game, told)
+    assert(reading.speed == driven_car::speed(&game.driven), "the speed is the chassis', not a wheel's")
+    assert(reading.speed > 3.0, "the car goes ${reading.speed} m/s")
+    assert(reading.told == told)
+    let engine = reading.engine orelse panic("the 4x4 has a train")
+    let train  = vehicle.train  orelse panic("the 4x4 has a train")
+    assert(engine.revs > train.drive.idle_revs and engine.revs <= train.drive.redline_revs, "${engine.revs} revs")
+    let front = reading.wheels[0].travel_mm + reading.wheels[1].travel_mm
+    let rear  = reading.wheels[2].travel_mm + reading.wheels[3].travel_mm
+    assert(rear > front, "the rear wheels are squeezed ${rear} mm and the front ${front} mm, summed")
+    course_world::destroy(game.world)
+}
+
+// A car lifted off the road and stepped once reads every wheel in the air.
+#alloc fn test_a_car_lifted_off_the_road_reads_every_wheel_in_the_air() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let game    = {
+        let mut lifted = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+        #alloc game_fixture::drive(&mut lifted, command::IDLE, 10)
+        #alloc car::lift(&lifted.driven.car, 2.0)
+        #alloc game_fixture::drive(&mut lifted, command::IDLE, 1)
+        lifted
+    }
+    let reading = reading_of(&game, command::IDLE)
+    for i in 0..car::WHEELS {
+        assert(not reading.wheels[i].grounded, "wheel ${i} is on the road")
+    }
+    course_world::destroy(game.world)
+}
+
+// A second of steps under `told`, the car read after each of them when `reading` says so.
+#alloc fn drive_reading(game: *mut game_fixture::Game, told: command::Command, reading: bool) {
+    for _ in 0..60 {
+        #alloc game_fixture::drive(mut game, told, 1)
+        if reading {
+            let _ = reading_of(game, told)
+        }
+    }
+}
+
+// Reading changes nothing: the five bodies' motion and the steps after it are what they are without it.
+#alloc fn test_reading_the_car_leaves_it_as_it_was() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let told    = game_fixture::throttle(1.0, 0.3)
+    let read    = {
+        let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+        #alloc drive_reading(&mut game, told, reading = true)
+        game
+    }
+    let other = {
+        let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
+        #alloc drive_reading(&mut game, told, reading = false)
+        game
+    }
+    let seen  = car::motion(&read.driven.car)
+    let alone = car::motion(&other.driven.car)
+    for i in 0..car::BODIES {
+        assert(seen[i].linear == alone[i].linear and seen[i].angular == alone[i].angular, "body ${i} moved differently for being read")
+    }
+    assert(driven_car::poses_at(&read.driven, 1.0).chassis == driven_car::poses_at(&other.driven, 1.0).chassis)
+    course_world::destroy(read.world)
+    course_world::destroy(other.world)
+}

@@ -1,0 +1,253 @@
+// The panel the owner reads while driving and tuning: what the car and the drive are doing, as lines of text, and where
+// the panel stands in the frame (S4 DESIGN, "Overlay"). It holds only what it is given and draws through the screen
+// layer of the render contract, so a test holds every line and every place with no window and no simulation; reading
+// the simulation into what it is given is reading.pmr, and the panel changes nothing it reads.
+import "std/vecmath"
+import "content/font"
+import "render/render"
+import "sim/command"
+import "sim/drivetrain"
+
+// What the drive was started with, as far as darg holds it: the start the car is put at and the file of the tuning
+// override, if there is one. The build and the content's identity join it with drive-and-feel (S4 DESIGN, section 5).
+pub struct Identity {
+    pub start:  Str,
+    pub tuning: ?Str,
+}
+
+// What the last reload of the content came to, which a reset or a restart asks for.
+pub enum Reload {
+    Untried,
+    Read,
+    Refused { said: Str },
+}
+
+// The engine's gear and revs, for a car that has a train.
+pub struct Engine {
+    pub gear: drivetrain::Gear,
+    pub revs: f32,   // revolutions per minute
+}
+
+// One wheel: whether its tyre bears on the ground, and how far its suspension stands from where it rests, positive
+// when it is squeezed more than at rest.
+pub struct WheelReading {
+    pub grounded:  bool,
+    pub travel_mm: f32,
+}
+
+// Everything the panel says, in the order of the car's wheels: front left, front right, rear left, rear right.
+pub struct Reading {
+    pub speed:     f32,   // metres per second along where the chassis heads, negative backwards
+    pub engine:    ?Engine,
+    pub told:      command::Command,
+    pub wheels:    [4]WheelReading,
+    pub step_hz:   int,
+    pub sub_steps: int,
+    pub identity:  Identity,
+    pub reload:    Reload,
+}
+
+// What the car does not model yet: the S5 slices' candidates (S4 DESIGN, "The drivetrain, basic"), said so that a drive
+// is not taken for more than it is.
+let NOT_MODELLED = "low range, clutch and shift time, engine braking and inertia, the slip curve, anti-roll bars, solid axles, air drag, gears chosen by the driver"
+
+let WHEEL_NAMES: [4]Str = ["front left", "front right", "rear left", "rear right"]
+
+let KMH_PER_MS: f32 = 3.6
+let MM_PER_M: f32   = 1000.0
+
+// The panel's lines are at most COLUMNS characters wide: a label of LABEL_WIDTH, then a value that wraps in what is
+// left. A value is at most FIELD_MOST characters, and ends in "..." where it was cut: a refusal quotes the path of a
+// value and the override's file is a path, and neither may take more of the frame than it is given.
+let COLUMNS     = 48
+let LABEL_WIDTH = 14
+let VALUE_WIDTH = COLUMNS - LABEL_WIDTH
+let FIELD_MOST  = 280
+let CUT         = "..."
+
+// Lines of the panel that are one line each, and fields that wrap, which take at most the lines FIELD_MOST characters
+// fill when every word is just over half a line long, so that no two share one.
+let ONE_LINE_ROWS      = 10
+let WRAPPED_FIELDS     = 4
+let WRAPPED_LINES_MOST = ((2 * FIELD_MOST) / VALUE_WIDTH) + 1
+
+// The most quads the panel adds to a screen layer: the backing and a glyph for each character a full panel holds, a
+// line feed adding none.
+pub fn quads_most() -> int {
+    return 1 + ((ONE_LINE_ROWS + (WRAPPED_FIELDS * WRAPPED_LINES_MOST)) * COLUMNS)
+}
+
+// The panel's text for `reading`, a line after another.
+pub fn lines(allocator: *mut mem::Allocator, reading: Reading) -> Str {
+    let told        = reading.told
+    let speed       = reading.speed
+    let rows: []Str = [
+        row(mut allocator, "speed", fmt(mut allocator, "${number(mut allocator, speed, 1, 6)} m/s  ${number(mut allocator, speed * KMH_PER_MS, 1, 6)} km/h")),
+        row(mut allocator, "gear", engine_text(mut allocator, reading.engine)),
+        row(mut allocator, "command", fmt(mut allocator, "throttle ${number(mut allocator, told.throttle, 2, 5)}  brake ${number(mut allocator, told.brake, 2, 4)}")),
+        row(mut allocator, "", fmt(mut allocator, "steer    ${number(mut allocator, told.steer, 2, 5)}  handbrake ${number(mut allocator, told.handbrake, 2, 4)}")),
+        row(mut allocator, "wheels", "travel from rest, + is squeezed"),
+        wheel_text(mut allocator, 0, reading.wheels[0]),
+        wheel_text(mut allocator, 1, reading.wheels[1]),
+        wheel_text(mut allocator, 2, reading.wheels[2]),
+        wheel_text(mut allocator, 3, reading.wheels[3]),
+        row(mut allocator, "step", fmt(mut allocator, "${reading.step_hz} Hz, ${reading.sub_steps} sub-steps")),
+        field(mut allocator, "start",        reading.identity.start),
+        field(mut allocator, "tuning",       tuning_text(reading.identity.tuning)),
+        field(mut allocator, "not modelled", NOT_MODELLED),
+        field(mut allocator, "reload",       reload_text(mut allocator, reading.reload)),
+    ]
+    return str::join(rows, mut allocator, "\n")
+}
+
+fn engine_text(allocator: *mut mem::Allocator, engine: ?Engine) -> Str {
+    let shown = engine orelse return "no engine"
+    let gear  = shown.gear
+    let name  = if gear as drivetrain::Gear.{
+        Reverse => "R"
+        Forward => fmt(mut allocator, "${gear.index + 1}")
+    }
+    return fmt(mut allocator, "${name}   revs ${number(mut allocator, shown.revs, 0, 5)} rpm")
+}
+
+fn wheel_text(allocator: *mut mem::Allocator, place: int, wheel: WheelReading) -> Str {
+    let contact = if wheel.grounded then "ground" else "air   "
+    let travel  = number(mut allocator, wheel.travel_mm, 1, 6)
+    return row(mut allocator, fmt(mut allocator, "  ${WHEEL_NAMES[place]}"), fmt(mut allocator, "${contact} ${travel} mm"))
+}
+
+fn tuning_text(tuning: ?Str) -> Str {
+    return tuning orelse "documents only"
+}
+
+fn reload_text(allocator: *mut mem::Allocator, reload: Reload) -> Str {
+    return if reload as Reload.{
+        Untried => "none yet"
+        Read    => "read again, taken"
+        Refused => fmt(mut allocator, "refused: ${reload.said}")
+    }
+}
+
+// `value` as a number of `digits` decimals, right-aligned in `width`; a value that rounds to nothing is 0 and never -0.
+fn number(allocator: *mut mem::Allocator, value: f32, digits: int, width: int) -> Str {
+    let unit  = pow10(digits)
+    let shown = if abs(value) * unit < 0.5 then 0.0 else value
+    return fmt(mut allocator, "${Fixed.from(f64(shown), digits)}").pad_left(mut allocator, width)
+}
+
+fn pow10(digits: int) -> f32 {
+    let mut unit: f32 = 1.0
+    for _ in 0..digits {
+        set unit = unit * 10.0
+    }
+    return unit
+}
+
+// A line of the panel: `label` in its column, then `value`.
+fn row(allocator: *mut mem::Allocator, label: Str, value: Str) -> Str {
+    return fmt(mut allocator, "${label.pad_right(mut allocator, LABEL_WIDTH)}${value}")
+}
+
+// A row whose value is cut to FIELD_MOST characters and wrapped under itself.
+fn field(allocator: *mut mem::Allocator, label: Str, value: Str) -> Str {
+    let kept = if value.chars_count() > FIELD_MOST {
+        fmt(mut allocator, "${first(value, FIELD_MOST - CUT.len())}${CUT}")
+    } else {
+        value
+    }
+    return row(mut allocator, label, wrapped(mut allocator, kept, VALUE_WIDTH, "".pad_right(mut allocator, LABEL_WIDTH)))
+}
+
+// `text` in lines of at most `width` characters, broken between words, each line after the first starting with `indent`.
+// A word longer than a line is broken where the line ends.
+fn wrapped(allocator: *mut mem::Allocator, text: Str, width: int, indent: Str) -> Str {
+    let mut out    = String.with_cap(mut allocator, text.len() + indent.len())
+    let mut column = 0   // characters on the line so far
+    for word in text.split_whitespace_collect(mut allocator) {
+        let mut rest = word
+        loop {
+            let length = rest.chars_count()
+            let gap    = if column == 0 then 0 else 1
+            if column + gap + length <= width {
+                if gap == 1 {
+                    mut out.push(mut allocator, c' ')
+                }
+                mut out.push_str(mut allocator, rest)
+                set column += gap + length
+                break
+            }
+            if column > 0 {
+                mut out.push(mut allocator, c'\n')
+                mut out.push_str(mut allocator, indent)
+                set column = 0
+                continue
+            }
+            let head = first(rest, width)
+            mut out.push_str(mut allocator, head)
+            mut out.push(mut allocator, c'\n')
+            mut out.push_str(mut allocator, indent)
+            set rest = rest.slice(head.len(), rest.len())
+        }
+    }
+    return out.as_str()
+}
+
+// The first `count` characters of `text`, or all of it when it is shorter.
+fn first(text: Str, count: int) -> Str {
+    let mut end  = text.len()
+    let mut seen = 0
+    text.chars_indexed({ offset, _ =>
+        if seen == count {
+            set end = min(end, offset)
+        }
+        set seen += 1
+    })
+    return text.slice(0, end)
+}
+
+// How big the panel is made, as pixels at scale 1: the gap between it and the frame's corner and between it and its text.
+let MARGIN = 8
+let PAD    = 6
+
+// The frame's height at which the font is drawn one pixel larger: the panel is a share of a frame, whatever it measures.
+let SCALE_HEIGHT = 540
+
+// Where the panel's backing and its text are in a frame.
+pub struct Panel {
+    pub back:  ?render::Rect,   // the backing, cut to the frame; none where none of it is in it
+    pub x:     int,             // where the text's first glyph begins
+    pub y:     int,
+    pub scale: int,             // pixels to a pixel of the font
+    pub clip:  render::Rect,    // the frame, which the text is cut to
+}
+
+// The panel of `text` in `frame`, from the frame's top left corner, drawn in `font`.
+pub fn Panel.of(frame: render::Frame, font: *font::Font, text: Str) -> Panel {
+    let scale  = max(1, frame.height / SCALE_HEIGHT)
+    let size   = render::measure(font, text, scale)
+    let margin = MARGIN * scale
+    let pad    = PAD * scale
+    let clip   = render::Rect(x = 0, y = 0, width = frame.width, height = frame.height)
+    let back   = render::Rect(x = margin, y = margin, width = size.width + (2 * pad), height = size.height + (2 * pad))
+    return Panel(back = render::intersect(back, clip), x = margin + pad, y = margin + pad, scale = scale, clip = clip)
+}
+
+// The backing's alpha: dark enough to read white text over a bright sky, and light enough to see the road through.
+let BACKING_ALPHA: f32 = 0.6
+
+fn backing() -> render::Colour {
+    return render::Colour(linear = vecmath::ZERO3, alpha = BACKING_ALPHA)
+}
+
+fn ink() -> render::Colour {
+    return render::Colour(linear = vecmath::ONE3, alpha = 1.0)
+}
+
+// Adds the backing of `panel` and `text` over it to `screen`, the text cut to the frame.
+// panics: the screen has no room left for quads_most() quads
+pub fn draw(screen: *mut render::Screen, panel: Panel, text: Str) {
+    if let back = panel.back {
+        mut screen.rect(back, backing())
+    }
+    mut screen.text(text, panel.x, panel.y, panel.scale, ink(), clip = panel.clip)
+}

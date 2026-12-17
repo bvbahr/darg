@@ -6,6 +6,17 @@ import "loader/documents"
 // Why the font document could not be loaded.
 pub error FontLoadError = documents::ReadError | reader::LoadError
 
+// The furthest an allocator may start an allocation past the end of the one before.
+let ALIGN_MOST = 64
+
+// The bytes load_font takes at most from the content folder `folder`: the document's path, whose text fmt grows by
+// doubling, so it may take up to four times its length; the text, one byte past the most; its parse; and the glyphs'
+// coverage, a byte of it for a byte of the document at most, grown by doubling.
+pub fn bytes(folder: Str) -> int {
+    let path = 4 * (folder.len() + font::DOCUMENT.len() + 64)
+    return path + reader::DOCUMENT_MOST + 1 + ALIGN_MOST + reader::read_bytes() + (4 * reader::DOCUMENT_MOST)
+}
+
 // The font document in `folder`.
 pub fn load_font(allocator: *mut mem::Allocator, folder: Str) -> font::Font | FontLoadError {
     let text = documents::read_document(mut allocator, fmt(mut allocator, "${folder}/${font::DOCUMENT}.json")) orelse return

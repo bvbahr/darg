@@ -16,11 +16,11 @@ success_criteria:
 What the owner sees while driving and tuning: a panel toggled by F1 or -overlay that reads the sim and changes nothing
 
 ## Scope
-In: TODO
-Out: TODO
+In: the panel's lines as a pure function (src/overlay), the read of the sim into them, the panel's place in a frame, F1 and -overlay in main's loop, the font loaded from content/font.json into the screen layer, the last reload's result, the framebuffer check
+Out: the identity block's build mode, commit, tree and content tree id (drive-and-feel, which extends overlay::Identity); the font's own content and licence line (they exist, D-WFUCFJHPF5PVPCGE); legibility (the owner's, on drive-and-feel's sheet)
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+render-text's screen layer, glyph atlas and font.json are on pomar; overlay uses them and leaves src/render alone. The simulation reads no device (D-F3G7J4PTL2L7V7IN): the panel reads the car through sim's public reads and changes nothing. The font is not a tuning document, so it is loaded once at start and not through the override or a reload.
 
 
 ## Next
@@ -41,3 +41,4 @@ TODO: what is already true, what must stay true, resources available.
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 panel text, its place in a frame and the sim read written and tested; main's loop and the framebuffer check next
