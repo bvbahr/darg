@@ -41,7 +41,8 @@ if [[ -n $box3d_revision ]]; then
 fi
 # A mise shim on PATH (any tool installed on the host makes one) reads the configuration of the directory it runs in,
 # the copy's, which mise refuses as untrusted. It is trusted here because it is the checkout's own, unchanged (above).
-DARG_BOX3D_GITLINK=$box3d_revision MISE_TRUSTED_CONFIG_PATHS=$snapshot \
+# DARG_CHECK_SNAPSHOT lets the check skip a step that passed before: the copy was written just now and nothing edits it.
+DARG_CHECK_SNAPSHOT=1 DARG_BOX3D_GITLINK=$box3d_revision MISE_TRUSTED_CONFIG_PATHS=$snapshot \
     mise x -- bash -c 'cd "$1" && mise-tasks/check' check "$snapshot"
 
 in_commit dp check --staged

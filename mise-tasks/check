@@ -9,16 +9,17 @@ step reads cannot make that step fail and does not pay for it. Most commits touc
 the licence lint, and that step always runs, as does the pin check, which reads the state of the submodule's checkout
 besides the commit.
 
-Only that copy is skipped on and recorded from. It is a tree no one edits while the steps run and holds no file that
-git ignores, so the key is the whole of what the steps see; a working tree can hold an ignored file a step reads, or
-change under a step that is running, so a run there skips nothing and records nothing.
+Only that copy is skipped on and recorded from, and only where the hook says so with DARG_CHECK_SNAPSHOT=1. It is a tree
+no one edits while the steps run and holds no file that git ignores, so the key is the whole of what the steps see; any
+other tree (a working tree, which can hold an ignored file a step reads, an exported copy or an unpacked archive, which
+anyone can edit) skips nothing and records nothing, whether or not it has a `.git`.
 
 A step names what it reads and a file it does not name is ignored by it, so a task that starts to read another path
 names it in toolchain/checks.json, or a change to that path passes unseen on this host. CI sets DARG_CHECK_FRESH=1,
 which skips nothing, so it finds such a gap.
 
-A symbolic link in the copy makes every step that reads its place run and record nothing, since what it points at is
-not in the key. Box3D is the pinned submodule: its key is the revision, from DARG_BOX3D_GITLINK, and its files are
+A symbolic link in the copy, or as an ancestor of a path a step names, makes that step run and record nothing, since
+what it points at is not in the key. DARG_VEHICLE_SOURCES names a file the fetch's test reads, so its content is keyed. Box3D is the pinned submodule: its key is the revision, from DARG_BOX3D_GITLINK, and its files are
 read only where no revision is known. Every DARG_ variable but the paths of the host is part of the key, as the steps
 read some of them (the vehicle sources' pin file, the fault and the hold the fetch's tests inject, the SDL3 minimum).
 
@@ -40,7 +41,9 @@ BOX3D = "physics/box3d"
 # Records of passes kept per step; a record is an empty file, so this bounds the directory, not the disk.
 KEPT = 64
 # The variables that name where this host keeps things, which no step's result depends on.
-HOST_VARIABLES = {"DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "DARG_BOX3D_GITLINK"}
+HOST_VARIABLES = {"DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "DARG_CHECK_SNAPSHOT", "DARG_BOX3D_GITLINK"}
+# The overrides that name a file a step reads, which are keyed by its content: the same path can hold other content.
+FILE_VARIABLES = {"DARG_VEHICLE_SOURCES"}
 
 
 def load(root: Path) -> dict:
@@ -51,9 +54,10 @@ def covers(prefix: str, path: str) -> bool:
     return prefix == "." or path == prefix or path.startswith(prefix + "/")
 
 
-def is_copy(root: Path) -> bool:
-    """Whether root is a copy of what is staged, which holds no repository, and not a working tree."""
-    return not (root / ".git").exists()
+def is_snapshot() -> bool:
+    """Whether the pre-commit hook says this tree is its copy of what is staged. Nothing else enables skipping: a tree
+    with no `.git` may as well be an exported copy that someone edits."""
+    return os.environ.get("DARG_CHECK_SNAPSHOT") == "1"
 
 
 def box3d_revision():
@@ -102,6 +106,16 @@ def sdl3_library() -> str:
         return "absent"
 
 
+def override(name: str, value: str) -> str:
+    """An override's value, or for one that names a file, the file's content with the name."""
+    if name not in FILE_VARIABLES:
+        return value
+    try:
+        return f"{value} {hashlib.sha256(Path(value).read_bytes()).hexdigest()}"
+    except OSError:
+        return f"{value} absent"
+
+
 def environment() -> str:
     """What a step reads that no file of the tree holds: the tools' versions, the host's libSDL3 and the DARG_ overrides."""
     return json.dumps(
@@ -110,7 +124,7 @@ def environment() -> str:
             "reuse": version(["reuse", "--version"]),
             "sdl3": version(["pkg-config", "--modversion", "sdl3"]),
             "sdl3_library": sdl3_library(),
-            "variables": {name: value for name, value in sorted(os.environ.items()) if name.startswith("DARG_") and name not in HOST_VARIABLES},
+            "variables": {name: override(name, value) for name, value in sorted(os.environ.items()) if name.startswith("DARG_") and name not in HOST_VARIABLES},
         },
         sort_keys=True,
     )
@@ -121,7 +135,9 @@ def key(step: dict, config: dict, files: dict, tools: str):
     where an input is a symbolic link."""
     prefixes = list(step["inputs"]) + config["global"]
     read = sorted(path for path in files if any(covers(prefix, path) for prefix in prefixes))
-    if any(files[path] is None for path in read):
+    links = [path for path, digest in files.items() if digest is None]
+    # A link among the files read, or one that a named path lies under (`src`, for the input `src/physics`).
+    if any(files[path] is None for path in read) or any(covers(link, prefix) for link in links for prefix in prefixes):
         return None
     reads_box3d = any(covers(prefix, BOX3D) for prefix in prefixes)
     mixed = hashlib.sha256()
@@ -168,7 +184,7 @@ def record(cache: Path, step: dict, wanted: str):
 
 
 def main() -> int:
-    memo = is_copy(ROOT) and os.environ.get("DARG_CHECK_FRESH") != "1"
+    memo = is_snapshot() and os.environ.get("DARG_CHECK_FRESH") != "1"
     if memo:
         cache = Path(os.environ["DARG_CACHE"]) / "checks"
         planned = plan(ROOT, cache, environment())

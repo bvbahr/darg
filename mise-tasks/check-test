@@ -126,7 +126,7 @@ def selection():
         ("a change to the physics binding", "src/physics/b.c3", "module darg::physics; // changed\n", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}),
         ("a change to the format configuration", ".c3fmt", "use_tabs: false\n", ALWAYS | PROJECT | {"format-test"}),
         ("a change to a vendored binding", "vendor/v.c3", "module v; // changed\n", ALWAYS | PROJECT | {"pins-test", "sdl3-test"}),
-        ("a change to the hook", ".githooks/pre-commit", "#!/bin/sh\nexit 0\n", ALWAYS | PROJECT | {"hook-test"}),
+        ("a change to the hook", ".githooks/pre-commit", "#!/bin/sh\nexit 0\n", ALWAYS | PROJECT | {"hook-test", "check-test"}),
         ("a change to a task", "mise-tasks/z", "#!/bin/sh\nexit 0\n", EVERYTHING),
         ("a change to the driver", "mise-tasks/check", "another driver\n", EVERYTHING),
         ("a change to a pin or a record under toolchain", "toolchain/pins.json", '{"a": 1}\n', EVERYTHING - {"world-routes-test", "unbound-test"}),
@@ -161,7 +161,7 @@ def keys():
     for what, path, wanted in (
         ("a source made executable", "src/view/c.c3", ALWAYS | PROJECT),
         ("a task made executable", "mise-tasks/z", EVERYTHING),
-        ("the hook made executable", ".githooks/pre-commit", ALWAYS | PROJECT | {"hook-test"}),
+        ("the hook made executable", ".githooks/pre-commit", ALWAYS | PROJECT | {"hook-test", "check-test"}),
     ):
         mode = (root / path).stat().st_mode
         (root / path).chmod(mode ^ 0o111)
@@ -184,6 +184,16 @@ def keys():
         (root / path).unlink()
     expect("the links removed", runs(root, cache), ALWAYS)
 
+    # A link above a path a step names: `src` for the input `src/physics`, whose files are then listed under another name.
+    (root / "src").rename(root / "real-src")
+    (root / "src").symlink_to("real-src")
+    expect("src a symbolic link", runs(root, cache), ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"})
+    settle(root, cache)
+    expect("src a symbolic link, after every step that could was marked passed", runs(root, cache), ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"})
+    (root / "src").unlink()
+    (root / "real-src").rename(root / "src")
+    expect("src a directory again", runs(root, cache), ALWAYS)
+
     # The tools' own files: the libSDL3 pkg-config names, by content, and the DARG_ overrides, by name and value.
     library = WORK / "sdl3" / "lib"
     library.mkdir(parents=True)
@@ -203,7 +213,16 @@ def keys():
             say(check.environment() != was, f"{name} is part of the environment")
             del os.environ[name]
         was = check.environment()
-        for name in ("DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH"):
+        # The file DARG_VEHICLE_SOURCES names is read by a step, so another content at the same path is another environment.
+        pins = WORK / "pins.json"
+        pins.write_text("one")
+        os.environ["DARG_VEHICLE_SOURCES"] = str(pins)
+        was = check.environment()
+        pins.write_text("two")
+        say(check.environment() != was, "DARG_VEHICLE_SOURCES with other content at the same path is another environment")
+        del os.environ["DARG_VEHICLE_SOURCES"]
+        was = check.environment()
+        for name in ("DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "DARG_CHECK_SNAPSHOT"):
             held = os.environ.get(name)
             os.environ[name] = "elsewhere"
             say(check.environment() == was, f"{name}, where this host keeps things, is not")
@@ -255,13 +274,17 @@ def stub_tree(name: str) -> Path:
     return root
 
 
-def runner(root: Path, cache: Path):
+def runner(root: Path, cache: Path, snapshot: bool = False):
+    """Runs the tree's driver; `snapshot` is what the pre-commit hook says of its copy."""
     log = WORK / f"{root.name}.log"
 
     def run(what: str, wanted_log: list, wanted_exit: int, **environment):
         log.write_text("")
         env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(cache)}
         env.pop("DARG_CHECK_FRESH", None)
+        env.pop("DARG_CHECK_SNAPSHOT", None)
+        if snapshot:
+            env["DARG_CHECK_SNAPSHOT"] = "1"
         done = subprocess.run([sys.executable, str(root / "mise-tasks" / "check")], env={**env, **environment}, capture_output=True, text=True)
         got = log.read_text().split()
         say(got == wanted_log and done.returncode == wanted_exit, f"{what}: {' '.join(wanted_log) or 'nothing'} ran, exit {wanted_exit}", f"ran {got}, exit {done.returncode}: {done.stderr}")
@@ -281,10 +304,17 @@ def working_tree():
     run("a working tree runs every step again", ["a", "gate", "b", "z"], 0)
     say(not cache.exists(), "a working tree records no pass", f"{cache} exists")
 
+    # A tree with no repository is not the hook's copy for that: it may be an export or an archive someone edits.
+    root, cache = stub_tree("exported"), WORK / "exported-cache"
+    run = runner(root, cache)
+    run("a copy without .git, which the hook did not name, runs every step", ["a", "gate", "b", "z"], 0)
+    run("a copy without .git runs every step again", ["a", "gate", "b", "z"], 0)
+    say(not cache.exists(), "a copy without .git records no pass", f"{cache} exists")
+
 
 def driver():
     root = stub_tree("driver")
-    run = runner(root, WORK / "driver-cache")
+    run = runner(root, WORK / "driver-cache", snapshot=True)
     shutil.rmtree(WORK / "driver-cache", ignore_errors=True)
     run("a failing step stops the run and is not recorded", ["a"], 1, STUB_FAIL="1")
     run("the step that failed runs again, the one that passed does not", ["gate", "b", "z"], 0)
@@ -298,6 +328,64 @@ def driver():
     run("DARG_CHECK_FRESH=1 skips nothing", ["a", "gate", "b", "z"], 0, DARG_CHECK_FRESH="1")
 
 
+def hook():
+    """The real hook, the real driver and the real list of steps, in commits of a throwaway repository: only the steps
+    themselves, mise and dp are stood in, each step by a script that logs its name, so the log says which steps a commit
+    ran. The first commit has no record of a pass and runs every step."""
+    work = WORK / "hook"
+    repo, bin = work / "repo", work / "bin"
+    log = work / "steps.log"
+    build(repo)
+    bin.mkdir(parents=True)
+    shutil.copy2(TASKS / "check", repo / "mise-tasks" / "check")
+    shutil.copy2(ROOT / ".githooks" / "pre-commit", repo / ".githooks" / "pre-commit")
+    for step in check.load(repo)["steps"]:
+        command = step["command"][0]
+        script = repo / "mise-tasks" / command.removeprefix("{tasks}/") if command.startswith("{tasks}/") else bin / command
+        script.write_text(f'#!/usr/bin/env bash\n[[ ${{1:-}} != --version ]] || exit 0\necho {step["name"]} >> "$LOG"\n')
+        script.chmod(0o755)
+    write(work, "bin/mise", '#!/usr/bin/env bash\n[[ $1 == x && $2 == -- ]] || exit 1\nshift 2\nexec "$@"\n')
+    write(work, "bin/dp", "#!/usr/bin/env bash\nexit 0\n")
+    for stand_in in ("mise", "dp"):
+        (bin / stand_in).chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin}:{os.environ['PATH']}",
+        "LOG": str(log),
+        "DARG_OUT": str(work / "out"),
+        "DARG_CACHE": str(work / "cache"),
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
+    for name in ("DARG_CHECK_FRESH", "DARG_CHECK_SNAPSHOT", "DARG_BOX3D_GITLINK"):
+        env.pop(name, None)
+
+    def git(*arguments):
+        return subprocess.run(["git", "-c", "commit.gpgSign=false", "-C", str(repo), *arguments], env=env, capture_output=True, text=True)
+
+    git("init", "--quiet")
+    git("config", "core.hooksPath", str(repo / ".githooks"))
+
+    def commit(what: str, wanted: set, path: str, content: str):
+        write(repo, path, content)
+        log.write_text("")
+        git("add", "--all")
+        done = git("commit", "--quiet", "--message", what)
+        ran = log.read_text().split()
+        say(done.returncode == 0 and set(ran) == wanted and len(ran) == len(wanted), f"the hook, on {what}, runs {named(wanted)}", f"exit {done.returncode}, ran {named(set(ran))}: {done.stdout}{done.stderr}")
+
+    commit("a first commit, with no record of a pass", EVERYTHING, "README.md", "first\n")
+    commit("a staged records-only change", ALWAYS, ".work/records.md", "another record\n")
+    commit("a staged change to the view", ALWAYS | PROJECT, "src/view/c.c3", "module darg::view::c; // changed\n")
+    commit("a staged change to the physics binding", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}, "src/physics/b.c3", "module darg::physics; // changed\n")
+    commit("a staged change to content", ALWAYS | PROJECT, "content/x.json", '{"a": 1}\n')
+    commit("a staged change to a task", EVERYTHING, "mise-tasks/z", "#!/bin/sh\nexit 0\n")
+
+
 def main() -> int:
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
@@ -305,6 +393,7 @@ def main() -> int:
     keys()
     driver()
     working_tree()
+    hook()
     shutil.rmtree(WORK, ignore_errors=True)
     for failure in failures:
         print(f"check-test: {failure}", file=sys.stderr)

@@ -14,7 +14,7 @@
     {"name": "pins", "command": ["{tasks}/pins"], "always": true},
     {"name": "pins-test", "command": ["{tasks}/pins-test"], "inputs": ["mise-tasks", "toolchain", "vendor"]},
     {"name": "hook-test", "command": ["{tasks}/hook-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
-    {"name": "check-test", "command": ["{tasks}/check-test"], "inputs": ["mise-tasks", "toolchain"]},
+    {"name": "check-test", "command": ["{tasks}/check-test"], "inputs": ["mise-tasks", "toolchain", ".githooks"]},
     {"name": "unbound", "command": ["{tasks}/unbound"], "inputs": ["."]},
     {"name": "unbound-test", "command": ["{tasks}/unbound-test"], "inputs": ["mise-tasks", "src/physics"]},
     {"name": "sdl3", "command": ["{tasks}/sdl3"], "inputs": ["."]},
