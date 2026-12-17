@@ -121,3 +121,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged #121 (T2a) and #122 (T2b) as a batch, harvested and closed; T4 misses CI-verified, sheet pomar-w-turn-grip out; T3 r1 ready after fixes (queued); world-fits r3 in
 - 2026-12-17 drive: merged #125 (w-stability-shape-tilt-4x4) and closed it; #127 (world-fits-linear) in CI; T3 and T5a held on sheet pomar-w-misses (Q-O1 to Q-O3)
 - 2026-12-17 drive: merged #127 (world-fits-linear) and closed it
+- 2026-12-17 drive: started paving-build-linear (U-GAM3N5T52YJBLXSR) and fixture-arenas-to-peaks (U-Y7BYPACDBDZWEMHL) from the backlog while the W tasks wait on the owner
