@@ -600,8 +600,8 @@ def backstop_in(parent, project, pomar, allowed, externs, entries, emitted):
 
     handlers = {number: signal.signal(number, interrupted) for number in signals}
     refusals = []
+    inherited = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     try:
-        signal.pthread_sigmask(signal.SIG_BLOCK, signals)
         build = None
         finished = False
         try:
@@ -623,9 +623,13 @@ def backstop_in(parent, project, pomar, allowed, externs, entries, emitted):
                     else:
                         print(stranded, file=sys.stderr)
     finally:
-        for number, handler in handlers.items():
-            signal.signal(number, handler)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+        # The mask first: a signal held back meanwhile is delivered to the handler it was sent to (the folder is
+        # gone by now), not to an inherited SIG_IGN put back before it. A signal the caller blocked stays blocked.
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
     return refusals
 
 

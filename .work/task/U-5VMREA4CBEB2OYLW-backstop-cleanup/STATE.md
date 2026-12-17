@@ -58,3 +58,4 @@ check-imports builds its backstop in a folder keyed by the checkout's path, and 
 - 2026-12-17 removed the per-checkout backstop folder: per-run folder, removed at the end
 - 2026-12-17 phase execute → finalize
 - 2026-12-17 round-1 fixes: signals held over the folder's making and removal, failed removal reported, per-suite test parent
+- 2026-12-17 round-2 fixes: the caller's signal mask restored with SIG_SETMASK before the handlers, the learning's guarantee narrowed
