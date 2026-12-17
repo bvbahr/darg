@@ -54,21 +54,26 @@ uniform vec2 uAmbient;
 uniform vec3 uGridColor;
 uniform vec2 uGrid;
 uniform int uGridded;
+uniform float uLogFar;
 out vec4 fragColor;
 
-// The area under lines of width w centred on every multiple of s, from -s/2 to x.
-float lineArea(float x, float s, float w)
-{
-	float t = x + 0.5 * s;
-	return floor(t / s) * w + clamp(mod(t, s) - 0.5 * s, -0.5 * w, 0.5 * w) + 0.5 * w;
-}
-
-// The share of the pixel's footprint, f wide around p, that the lines cover: the box filter of the line train, exact
-// at any footprint, and the mean w/s once the footprint spans many lines.
+// The share of a pixel covered by lines w wide on every multiple of s, along the coordinate p, over a footprint f of it
+// (D-QA3UJYZJ32ROJGN7). The train is integrated whole over the footprint, neighbouring lines too, so the share's mean is
+// the lines' at any footprint; a line under a footprint wide is drawn a footprint wide and as much fainter, and where
+// lines come under two pixels apart the share eases to the cells' mean.
 float lineCover(float p, float f, float s, float w)
 {
-	f = max(f, 1e-4);
-	return (lineArea(p + 0.5 * f, s, w) - lineArea(p - 0.5 * f, s, w)) / f;
+	float u = p / s;
+	float footprint = max(f / s, 1e-6);
+	float width = w / s;
+	float drawn = min(max(width, footprint), 1.0);
+	// The lines repeat every cell, so u is taken within its cell first: far from the origin a float is too coarse to tell
+	// a footprint's two ends apart.
+	float start = fract(u) + 0.5 * (drawn - footprint);
+	float end = start + footprint;
+	float inside = (floor(end) - floor(start)) * drawn + min(fract(end), drawn) - min(fract(start), drawn);
+	float sampled = inside / footprint * width / drawn;
+	return mix(sampled, width, clamp(2.0 * footprint - 1.0, 0.0, 1.0));
 }
 
 void main()
@@ -77,7 +82,10 @@ void main()
 	vec3 base = uColor.rgb;
 	if (uGridded != 0)
 	{
-		vec2 footprint = abs(dFdx(vWorld.xz)) + abs(dFdy(vWorld.xz));
+		// How far each coordinate changes across one pixel: an isotropic stand-in for the pixel, neither the sum of the
+		// derivatives, which is up to a root two wider on the diagonal, nor the integral over a square pixel turned
+		// against the grid.
+		vec2 footprint = vec2(length(vec2(dFdx(vWorld.x), dFdy(vWorld.x))), length(vec2(dFdx(vWorld.z), dFdy(vWorld.z))));
 		// A face that lies along an axis has no lines of that axis's train on it.
 		float cx = abs(n.x) > 0.99 ? 0.0 : lineCover(vWorld.x, footprint.x, uGrid.x, uGrid.y);
 		float cz = abs(n.z) > 0.99 ? 0.0 : lineCover(vWorld.z, footprint.y, uGrid.x, uGrid.y);
@@ -90,6 +98,12 @@ void main()
 	float specular = pow(max(dot(n, h), 0.0), uSpecular.x) * uSpecular.y;
 	vec3 lit = base * (ambient + (vec3(1.0) - ambient) * diffuse) + vec3(specular);
 	fragColor = vec4(lit, uColor.a);
+	// Logarithmic depth, 0 at the eye and 1 at the far plane: gl_FragCoord.w is 1 over the distance along the view axis.
+	// A perspective depth buffer keeps its resolution near the eye and is some centimetres coarse at the course's
+	// distances, where a marker 5 mm over its ground must still show; this keeps a fixed share of the distance everywhere
+	// (D-3RN6KJZJFU64X2ZT). It is written per pixel, as the interpolated log of a vertex's depth is not the log of the
+	// pixel's on a ground one triangle wide.
+	gl_FragDepth = log2(1.0 / gl_FragCoord.w + 1.0) * uLogFar;
 }
 `;
 
@@ -117,6 +131,7 @@ struct Renderer
 	int u_grid_color;
 	int u_grid;
 	int u_gridded;
+	int u_log_far;
 	List{GpuMesh} meshes;
 	List{mesh::Bounds} bounds;
 	// The unit cube, uploaded at init: the stand-in body is a placement of it.
@@ -150,6 +165,7 @@ fn void? Renderer.init(&self)
 	self.u_grid_color = gl::getUniformLocation(self.program, "uGridColor");
 	self.u_grid = gl::getUniformLocation(self.program, "uGrid");
 	self.u_gridded = gl::getUniformLocation(self.program, "uGridded");
+	self.u_log_far = gl::getUniformLocation(self.program, "uLogFar");
 	// The window's framebuffer is sRGB (`Context.open` verified it): it encodes what is written and blends in linear light.
 	gl::enable(gl::GL_FRAMEBUFFER_SRGB);
 	gl::enable(gl::GL_DEPTH_TEST);
@@ -208,12 +224,13 @@ fn usz Renderer.upload(&self, mesh::Mesh* mesh)
 // is the look's sky, which is linear light like every colour, so the frame's encode returns it as authored.
 fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Draw[] draws, int width, int height)
 {
-	self.draw_from(camera.view_projection((float)width / (float)height), camera.eye, look, draws, width, height);
+	self.draw_from(camera.view_projection((float)width / (float)height), camera.eye, camera.tuning.far, look, draws, width, height);
 }
 
 // As `draw`, through any camera: `view_projection` takes the world to clip space for a surface of this width and height,
-// and `eye` is where the camera stands, which the draw order and the specular light read.
-fn void Renderer.draw_from(&self, Matrix4f view_projection, frame::Vec3 eye, look::Look* look, scene::Draw[] draws, int width, int height)
+// `eye` is where the camera stands, which the draw order and the specular light read, and `far` is the projection's far
+// plane, the distance at which the depth the frame keeps reaches its end.
+fn void Renderer.draw_from(&self, Matrix4f view_projection, frame::Vec3 eye, float far, look::Look* look, scene::Draw[] draws, int width, int height)
 {
 	gl::viewport(0, 0, width, height);
 	frame::Vec3 sky = look.light.sky;
@@ -224,6 +241,7 @@ fn void Renderer.draw_from(&self, Matrix4f view_projection, frame::Vec3 eye, loo
 
 	gl::uniformMatrix4fv(self.u_view_projection, 1, 0, &view_projection.m);
 	gl::uniform3f(self.u_eye, eye.x, eye.y, eye.z);
+	gl::uniform1f(self.u_log_far, 1.0f / math::log2(far + 1.0f));
 	frame::Vec3 toward = look.light.toward;
 	gl::uniform3f(self.u_toward, toward.x, toward.y, toward.z);
 	// The ambient light leans from white towards the sky's colour by the look's tint.
