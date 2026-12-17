@@ -37,7 +37,7 @@ Out: car dynamics and the differential (S5a, U-VZCXZTHN4IJ3PDPF's Wave C); rollo
 
 ## Next
 Held for the owner: questions 1, 2, 3 and 5 in DESIGN.md (how the line carries Box3D's hull-manifold fix, what the prop crossing gate rejects, how the slice is split into pull requests, whether targets that hit and are hit stay in S5c) need answers before execute; question 4 (side hits that roll) is asked after the windowed drive.
-Then the independent review of this design, the answers recorded, S5a's designer told, and the unit moved to execute (PLAN.md).
+The design passed its independent review (Astra round 4, ready). Then the answers recorded, S5a's designer told, and the unit moved to execute (PLAN.md).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -64,3 +64,4 @@ Then the independent review of this design, the answers recorded, S5a's designer
 - 2026-12-17 review round 1 (Astra) answered: Box3D fix before both lanes and Y1's rerun before PR 8; the C8 mutation clears category and mask; C4's hidden-overlap regression, touching and pulse boundaries restored; the probe's P2a fixtures kept in goose-probe/ with the subdivision and witness rules; reset compared by pose; hull tuning refusals; frozen cost baselines; targets made question 5
 - 2026-12-17 review round 2 (Astra) answered: question 5 states the bullet's sweep against kinematic targets; the fix's matching tolerances given with their reasons and its C fixtures kept in goose-probe/; competing load measured apart from the benchmark's; the category-only mutation's reason corrected; no exception to PR 1 going first
 - 2026-12-17 review round 3 (Astra) answered: question 5 names the colliding targets and states the sweep's real reach (the chassis's own motion only) and that a hit's motion may change; every fixture step needs a nonempty cached manifold; the linear slop described as a tolerance, not a deadband; the normal bound's reason limited to the -2 degree regression; the load counters' interval and guest time stated
+- 2026-12-17 review round 4 (Astra): ready; its one low applied: a target striking the stopped car is unswept only on its way in, so unchanged motion after the hit is what PR 3's report tests, not a guarantee
