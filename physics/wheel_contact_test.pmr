@@ -2408,11 +2408,12 @@ struct Carried {
     rising:  f32,   // and up, N s
     spin:    f32,   // the wheel's spin, rad/s
     sink:    f32,   // how far the hub lies below the wheel's radius over the ground, m
+    lever:   f32,   // how far below the hub the loaded contact's anchor lies, m: the lever the solver reads friction at (0 where no point is loaded)
 }
 
 fn carried_of(corner: Corner) -> Carried {
     let held = momentum(corner)
-    return Carried(normal = normal_impulse_of(corner.wheel), tangent = manifold_impulse(corner), along = held.z, rising = held.y, spin = (#unsafe body_get_angular_velocity(corner.wheel)).x, sink = WHEEL_RADIUS - (#unsafe body_get_position(corner.wheel)).y)
+    return Carried(normal = normal_impulse_of(corner.wheel), tangent = manifold_impulse(corner), along = held.z, rising = held.y, spin = (#unsafe body_get_angular_velocity(corner.wheel)).x, sink = WHEEL_RADIUS - (#unsafe body_get_position(corner.wheel)).y, lever = read_contacts(corner, wheel_frame(corner)).down)
 }
 
 // The step as it began, and as each of its first sub-steps left it.
@@ -2455,7 +2456,7 @@ struct Sequence {
 // Every sub-step of the step after the corner arrives: each run rebuilds the corner, which arrives the same way (one worker,
 // so the world is deterministic), and steps its first k sub-steps.
 #alloc fn replay(case: Case) -> Sequence {
-    let blank = Carried(normal = 0.0, tangent = 0.0, along = 0.0, rising = 0.0, spin = 0.0, sink = 0.0)
+    let blank = Carried(normal = 0.0, tangent = 0.0, along = 0.0, rising = 0.0, spin = 0.0, sink = 0.0, lever = 0.0)
     let mut found = Sequence(before = blank, reads = [MAX_SUB_STEPS]Carried(fill = blank), count = int(case.setting.sub_steps))
     for index in 0..found.count {
         let corner = #alloc arrive(case)
@@ -2525,22 +2526,22 @@ let MOMENTUM_ROUNDINGS: f32 = 16.0 * ROUNDING
 
 // The push the drive gives the corner over one step when the wheel rolls without slip on a lever `lever` below its hub, the
 // motor at its torque cap: the motor's torque less what the corner's push takes off it at the lever turns the wheel's spin,
-// tau - F L = I a / L, and F = M a on the corner's mass M, so a = tau / (M L + I / L). The lever is the radius less half
-// the hub's sink (L-DLDEIM7MAO5ODURB).
-fn ideal_push(setting: Setting, sink: f32) -> f32 {
-    let lever = WHEEL_RADIUS - (0.5 * sink)
+// tau - F L = I a / L, and F = M a on the corner's mass M, so a = tau / (M L + I / L). Box3D prepares friction's lever once,
+// from the manifold's anchors at the step's start (contact_solver.c, the constraint's centre), so that is the lever, not the
+// sinks the sub-steps pass through.
+fn ideal_push(setting: Setting, lever: f32) -> f32 {
     let mass  = CHASSIS_MASS + WHEEL_MASS
     let accel = DRIVE_TORQUE / ((mass * lever) + (WHEEL_SPIN_INERTIA / lever))
     return mass * accel / f32(setting.rate)
 }
 
-// What the step must show, by the law of the solver and the rig's geometry alone.
-fn check_traction(case: Case, found: Sequence) {
+// What the step must show, by the law of the solver and the rig's geometry alone. A gathering corner at the drive's torque
+// returns its step's push as a share of the geometry's ideal, others return 0.
+fn check_traction(case: Case, found: Sequence) -> f32 {
     let length = sub_step_length(case.setting)
     let grip   = TYRE_FRICTION * GROUND_FRICTION
     let slides = case.run == Run.Locked or case.torque > DRIVE_TORQUE
-    let mut lifted    = 0
-    let mut sink: f32 = 0.0
+    let mut lifted = 0
     for index in 0..found.count {
         let read   = found.reads[index]
         let before = before_of(found, index)
@@ -2565,7 +2566,6 @@ fn check_traction(case: Case, found: Sequence) {
         if case.run == Run.Steady {
             assert(abs(read.tangent) <= (IDLE_SHARE * DRIVE_TORQUE / WHEEL_RADIUS * length), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the steady corner's sub-step carried ${read.tangent} N s of friction")
         }
-        set sink = sink + read.sink
     }
     // The control and the case: a corner that does not turn, and one that rolls slowly, lift nothing; a drive-torque corner
     // rolling at 15 m/s lifts some sub-steps (L-AVTHOATPZEICXE2S).
@@ -2575,18 +2575,37 @@ fn check_traction(case: Case, found: Sequence) {
         assert(lifted > 0, "${name_of(case.run)} at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: no sub-step lifted")
     }
     // The drive's push: at its torque cap the corner gathers speed at what the geometry gives, lifted sub-steps or none.
+    // The lever is the prepared manifold's, read after the first sub-step (every read of the step shows the same anchors), and
+    // checked against the radius less half the hub's sink at the step's start, which is where L-DLDEIM7MAO5ODURB has it.
+    let mut share: f32 = 0.0
     if case.run == Run.Gathering and case.torque == DRIVE_TORQUE {
-        let ideal  = ideal_push(case.setting, sink / f32(found.count))
+        let lever = found.reads[0].lever
+        assert(abs(lever - (WHEEL_RADIUS - (0.5 * found.before.sink))) <= LEVER_SOURCE, "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the contact's anchor lies ${lever} m below the hub, the sink at the step's start ${found.before.sink} m makes it ${WHEEL_RADIUS - (0.5 * found.before.sink)} m")
+        let ideal  = ideal_push(case.setting, lever)
         let thrust = found.reads[found.count - 1].along - found.before.along
         assert(abs(thrust - ideal) <= (LOAD_SHARE * ideal), "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the step pushed the corner ${thrust} N s, the drive's geometry gives ${ideal} N s")
+        set share = thrust / ideal
     }
+    return share
+}
+
+// The share the lifting corner gets against the slow one's, at one setting: the comparison the disproof names. The slow one
+// lifts no sub-step, so a difference above the budget would be the lift's cost.
+fn check_paired(slow: f32, fast: f32, setting: Setting) {
+    assert(abs(fast - slow) <= LOAD_SHARE, "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the 15 m/s step gets ${fast} of the ideal push, the 1 m/s step ${slow}")
 }
 
 #alloc fn test_wheel_contact_traction() {
     print_traction_header()
-    for case in traction_cases() {
-        let found = #alloc replay(case)
-        print_traction(case, found)
-        check_traction(case, found)
+    let cases = traction_cases()
+    let mut shares = [12]f32(fill = 0.0)
+    for index in 0..cases.len() {
+        let found = #alloc replay(cases[index])
+        print_traction(cases[index], found)
+        set shares[index] = check_traction(cases[index], found)
     }
+    // The rows are laid out slow then fast at each setting's drive-torque gathering: 0 and 1 at 60x4, 6 and 7 at 240x8.
+    check_paired(shares[0], shares[1], cases[1].setting)
+    check_paired(shares[6], shares[7], cases[7].setting)
+    println("shares of the ideal push, 60x4: ${Fixed.from(f64(shares[0]), 4)} at 1 m/s, ${Fixed.from(f64(shares[1]), 4)} at 15; 240x8: ${Fixed.from(f64(shares[6]), 4)} and ${Fixed.from(f64(shares[7]), 4)}")
 }
