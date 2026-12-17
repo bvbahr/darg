@@ -213,7 +213,7 @@ fn Presence presence(List{harness::Sample}* trace, float radius)
 }
 
 // The friction the patch makes with the pinned tyre, by the product rule, as the acceleration it limits the car to.
-fn float patch_limit(rig::Rig* rg) => theory::grip_acceleration(rg, physics::product_friction(theory::tyre_of(rg).friction, 0, PATCH_FRICTION, 0));
+fn float patch_limit(rig::Rig* rg) => theory::grip_acceleration(rg, theory::mixed_friction(theory::tyre_of(rg).friction, PATCH_FRICTION));
 
 // W7.1: a car cornering at 6.5 m/s over a patch of 0.35 is held to the patch's limit while all four wheels are on it, and not to
 // the plain ground's, which would give it more; it does not spin, tip or slide on after the patch.

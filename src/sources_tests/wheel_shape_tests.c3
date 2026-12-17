@@ -19,6 +19,7 @@
 // 0.015 g.
 module darg::sources_tests::wheel_shape_tests;
 
+import darg::physics;
 import darg::scenario::fixture;
 import darg::scenario::ground;
 import darg::scenario::harness;
@@ -137,6 +138,42 @@ fn void a_sphere_rolls_free_and_steers() @test
 		harness::measure("W10 tyre width the hulls are built at, the export's", theory::tyre_of(&fixture.rig).width);
 		rolls_free(&fixture, 0);
 		steers_at_a_standstill(&fixture, 0);
+	};
+}
+
+// The runs named "32-gon" and "16-gon" are on the hulls their names say: a prism of that many sides, two vertices a side, as
+// wide as the export's tyre and as tall as its radius, on every wheel, with the rolling resistance the run asked for.
+fn void the_shaped_tyres_are_the_hulls_their_runs_name() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		wheel::Tyre* tyre = theory::tyre_of(&fixture.rig);
+		int[2] sides = { 32, 16 };
+		foreach (count : sides)
+		{
+			fixture::Fixture shape = shaped(&fixture, count, 0.0f);
+			harness::Scenario scenario = harness::create_on(&shape, harness::defaults());
+			defer scenario.destroy();
+			foreach (i, &held : scenario.car.wheels)
+			{
+				HullData* hull = physics::shape_get_hull(held.shape);
+				assert(hull.vertex_count == 2 * count, "wheel %d's %s has %d vertices, not %d", i, label(count), hull.vertex_count, 2 * count);
+				float wide = hull.aabb.upper_bound.x - hull.aabb.lower_bound.x;
+				float high = hull.aabb.upper_bound.y - hull.aabb.lower_bound.y;
+				float deep = hull.aabb.upper_bound.z - hull.aabb.lower_bound.z;
+				assert(math::abs(wide - tyre.width) <= 0.0001f, "wheel %d's %s is %g m wide, not the export's %g", i, label(count), wide, tyre.width);
+				assert(math::abs(
+					high - 2.0f * tyre.radius
+				) <= 0.0001f && math::abs(deep - 2.0f * tyre.radius) <= 0.0001f, "wheel %d's %s is %g by %g m across, not a diameter of %g", i, label(count), high, deep, 2.0f * tyre.radius);
+				assert(physics::shape_get_surface_material(
+					held.shape
+				).rolling_resistance == 0.0f, "wheel %d's %s rolls against %g, not the none asked", i, label(count), physics::shape_get_surface_material(held.shape).rolling_resistance);
+			}
+		}
 	};
 }
 

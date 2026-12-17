@@ -17,10 +17,13 @@ const float RADIUS = 0.4f;
 const float ROLLING_RESISTANCE = 0.015f;
 const float GRAVITY = 9.81f;
 const float RIDE_HERTZ = 1.5f;
-// Where the wheels' centres stand: half a track either side of the midline and half a wheelbase fore and aft, at their radius.
+// Where the wheels' centres stand: half a track either side of the midline and half a wheelbase fore and aft. The frame stands
+// STANDING_HEIGHT above level ground, so a hub a radius above the ground is a radius less than that above the frame's origin
+// (-0.1 m), which puts every tyre's lowest point on the ground.
 const float HALF_TRACK = 0.8f;
 const float HALF_WHEELBASE = 1.2f;
 const float STANDING_HEIGHT = 0.5f;
+const float HUB_Y = RADIUS - STANDING_HEIGHT;
 
 // The rig: four wheels of one tyre, the front pair steered, the chassis centred.
 fn rig::Rig the_rig()
@@ -34,10 +37,10 @@ fn rig::Rig the_rig()
 		.ride_damping_ratio = 0.7f,
 	};
 	float[<3>][rig::CORNERS] sites;
-	sites[rig::FRONT_LEFT] = { HALF_TRACK, RADIUS, HALF_WHEELBASE };
-	sites[rig::FRONT_RIGHT] = { -HALF_TRACK, RADIUS, HALF_WHEELBASE };
-	sites[rig::REAR_LEFT] = { HALF_TRACK, RADIUS, -HALF_WHEELBASE };
-	sites[rig::REAR_RIGHT] = { -HALF_TRACK, RADIUS, -HALF_WHEELBASE };
+	sites[rig::FRONT_LEFT] = { HALF_TRACK, HUB_Y, HALF_WHEELBASE };
+	sites[rig::FRONT_RIGHT] = { -HALF_TRACK, HUB_Y, HALF_WHEELBASE };
+	sites[rig::REAR_LEFT] = { HALF_TRACK, HUB_Y, -HALF_WHEELBASE };
+	sites[rig::REAR_RIGHT] = { -HALF_TRACK, HUB_Y, -HALF_WHEELBASE };
 	foreach (i, &corner : built.corners)
 	{
 		corner.wheel.site = sites[i];

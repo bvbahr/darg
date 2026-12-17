@@ -11,6 +11,9 @@ import darg::physics;
 import darg::scenario::fixture;
 import darg::scenario::harness;
 import darg::scenario::theory;
+import darg::sim::command;
+import darg::sim::controls;
+import darg::sim::drivetrain;
 import darg::sim::rig;
 import darg::sim::wheel;
 import darg::sources_tests::rig_tests;
@@ -18,6 +21,10 @@ import std::collections::list;
 import std::math;
 
 const float NEAR = 0.0001f;
+// DESIGN's figures for the golden, which its working rounds to the digits it gives.
+const float DESIGN_STANDING_HEIGHT = 0.6478f;
+const float DESIGN_CHASSIS_STANDING_HEIGHT = 0.6662f;
+const float DESIGN_TOLERANCE = 0.00006f;
 // How far off its joint's axis a driven, steered wheel may stand while the joint still holds it: the soft constraint gives a
 // millimetre under the drive's reaction.
 const float SEPARATION_HELD = 0.005f;
@@ -85,16 +92,22 @@ fn void a_joint_holds_as_the_tuning_says() @test
 		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		fixture::Fixture fixture = pinned.fixture().with_hold_hertz(30.0f);
-		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
-		defer scenario.destroy();
-		foreach (i, &wheel : scenario.car.wheels)
+		fixture::Fixture base = pinned.fixture();
+		// The three frequencies W8 holds the joints at, each as asked, with the tuning's damping ratio kept.
+		float[3] asked = { 30.0f, 60.0f, 120.0f };
+		foreach (want : asked)
 		{
-			float hertz;
-			float damping_ratio;
-			physics::joint_get_constraint_tuning(wheel.joint, &hertz, &damping_ratio);
-			float kept = theory::corner_at(&fixture.rig, i).wheel.hold.damping_ratio;
-			assert(hertz == 30.0f && damping_ratio == kept, "wheel %d's joint holds at %g Hz, %g, not 30 Hz, %g", i, hertz, damping_ratio, kept);
+			fixture::Fixture fixture = base.with_hold_hertz(want);
+			harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
+			defer scenario.destroy();
+			foreach (i, &wheel : scenario.car.wheels)
+			{
+				float hertz;
+				float damping_ratio;
+				physics::joint_get_constraint_tuning(wheel.joint, &hertz, &damping_ratio);
+				float kept = theory::corner_at(&base.rig, i).wheel.hold.damping_ratio;
+				assert(hertz == want && damping_ratio == kept, "wheel %d's joint holds at %g Hz, %g, not %g Hz, %g", i, hertz, damping_ratio, want, kept);
+			}
 		}
 	};
 }
@@ -118,6 +131,34 @@ fn void a_tyre_has_the_cited_rolling_resistance_and_the_rigs_friction() @test
 			assert(surface.rolling_resistance == pinned.cited.rolling_resistance, "wheel %d's tyre rolls against %g, not %g", i, surface.rolling_resistance, pinned.cited.rolling_resistance);
 			assert(surface.friction == friction, "wheel %d's tyre grips at %g, not the %g it was given", i, surface.friction, friction);
 		}
+	};
+}
+
+// The height the car stands at, held to DESIGN's own figures for the golden (0.6478 m the whole car's centre, 0.6662 m the
+// chassis's), worked there by hand and not by `theory`, and then to the car the harness builds, whose bodies sit where the whole
+// centre is.
+fn void the_built_car_stands_at_the_height_design_works_out() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		assert(near(
+			theory::standing_height(&fixture.rig),
+			DESIGN_STANDING_HEIGHT,
+			DESIGN_TOLERANCE
+		), "the whole car's centre stands %g m up, not DESIGN's %g", theory::standing_height(&fixture.rig), DESIGN_STANDING_HEIGHT);
+		assert(near(
+			theory::chassis_standing_height(&fixture.rig),
+			DESIGN_CHASSIS_STANDING_HEIGHT,
+			DESIGN_TOLERANCE
+		), "the chassis's centre stands %g m up, not DESIGN's %g", theory::chassis_standing_height(&fixture.rig), DESIGN_CHASSIS_STANDING_HEIGHT);
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
+		defer scenario.destroy();
+		float centre = scenario.car.centre().y;
+		assert(near(centre, DESIGN_STANDING_HEIGHT, DESIGN_TOLERANCE), "the built car's centre is %g m up, not DESIGN's %g", centre, DESIGN_STANDING_HEIGHT);
 	};
 }
 
@@ -223,5 +264,83 @@ fn void read_gives_what_the_wheel_did() @test
 		}
 		assert(last.velocity.z > 0.0f, "the car does not drive forward");
 		assert(last.tick == samples.len(), "the sample counts %d steps of %d", last.tick, samples.len());
+	};
+}
+
+// W6.3's drive reads where the wheels turn now: wheels set turning at four different speeds give the torque the engine has at
+// their mean, which is not the torque it has at rest, and each wheel's command is its own corner's.
+fn void a_driven_command_reads_the_wheels_live_spins() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
+		defer scenario.destroy();
+		command::Command asked = { .throttle = 0.12f };
+		controls::Controls controls = { .throttle = 0.12f };
+		wheel::Command[rig::CORNERS] at_rest = scenario.driven(asked);
+		// A turn about the body's x reads as a positive spin; the golden's places 0 to 3 are FR, FL, RR, RL.
+		float[rig::CORNERS] speeds = { 20.0f, 40.0f, 60.0f, 80.0f };
+		foreach (place, speed : speeds) physics::body_set_angular_velocity(scenario.car.wheels[place].body, { speed, 0.0f, 0.0f });
+		foreach (place, speed : speeds) assert(near(
+			scenario.car.wheels[place].spin(),
+			speed,
+			0.01f * speed
+		), "wheel %d reads %g rad/s, not the %g set", place, scenario.car.wheels[place].spin(), speed);
+		float[rig::CORNERS] spins;
+		spins[rig::FRONT_RIGHT] = 20.0f;
+		spins[rig::FRONT_LEFT] = 40.0f;
+		spins[rig::REAR_RIGHT] = 60.0f;
+		spins[rig::REAR_LEFT] = 80.0f;
+		drivetrain::Answer expected = drivetrain::answer(&fixture.rig, controls, spins);
+		drivetrain::Answer stood = drivetrain::answer(&fixture.rig, controls, { });
+		wheel::Command[rig::CORNERS] driven = scenario.driven(asked);
+		foreach (place, corner : fixture::GOLDEN_ORDER)
+		{
+			wheel::Command want = expected.commands[corner];
+			assert(near(
+				driven[place].spin_torque,
+				want.spin_torque,
+				0.001f * want.spin_torque
+			), "wheel %d is given %g N m, the engine's at these spins %g", place, driven[place].spin_torque, want.spin_torque);
+			assert(near(driven[place].spin_speed, want.spin_speed, 0.001f * want.spin_speed), "wheel %d is driven to %g rad/s, not %g", place, driven[place].spin_speed, want.spin_speed);
+			assert(near(
+				at_rest[place].spin_torque,
+				stood.commands[corner].spin_torque,
+				0.001f * stood.commands[corner].spin_torque
+			), "a car at rest is given %g N m, not %g", at_rest[place].spin_torque, stood.commands[corner].spin_torque);
+			assert(math::abs(
+				driven[place].spin_torque - at_rest[place].spin_torque
+			) > 0.05f * at_rest[place].spin_torque, "wheel %d's torque %g is the one at rest, %g", place, driven[place].spin_torque, at_rest[place].spin_torque);
+		}
+	};
+}
+
+// A step hands each place of the golden's order its own command: four commands, each different, reach the four wheels they name.
+fn void a_step_gives_each_wheel_its_own_command() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		fixture::Fixture fixture = pinned.fixture();
+		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
+		defer scenario.destroy();
+		wheel::Command[rig::CORNERS] each;
+		foreach (place, &command : each) *command = { .spin_speed = 1.0f + (float)place, .spin_torque = 100.0f * (1.0f + (float)place), .steer_angle = 0.0f };
+		scenario.step(each);
+		foreach (place, &held : scenario.car.wheels)
+		{
+			assert(physics::wheel_joint_get_spin_motor_speed(
+				held.joint
+			) == each[place].spin_speed, "place %d's motor is set to %g rad/s, not its own %g", place, physics::wheel_joint_get_spin_motor_speed(held.joint), each[place].spin_speed);
+			assert(physics::wheel_joint_get_max_spin_torque(
+				held.joint
+			) == each[place].spin_torque, "place %d's motor may use %g N m, not its own %g", place, physics::wheel_joint_get_max_spin_torque(held.joint), each[place].spin_torque);
+		}
 	};
 }

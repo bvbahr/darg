@@ -276,20 +276,25 @@ fn void the_first_angle_over_is_the_first_and_none_is_none() @test
 
 fn void a_centred_car_tips_where_half_its_track_over_its_height_says() @test
 {
+	// Worked by hand from the synthetic rig's own figures: the chassis (1500 kg) centres 0.3 m up and four wheels (25 kg each) have
+	// their hubs 0.1 m below the frame's origin, so the whole centre is (1500 * 0.3 - 100 * 0.1) / 1600 = 0.275 m up in the frame
+	// and 0.275 + 0.5 = 0.775 m up on level ground; the right wheels stand 0.8 m from the midline: atan(0.8 / 0.775).
 	rig::Rig centred = scenario_rig::the_rig();
-	float expected = math::atan(centred.half_track() / theory::standing_height(&centred));
+	assert(near(theory::standing_height(&centred), 0.775f), "the whole centre stands %g m up, not 0.775", theory::standing_height(&centred));
 	float tipping = theory::tipping_bank(&centred);
-	assert(near(tipping, expected, 0.001f), "a centred car tips at %g rad, not at atan(t / 2h) = %g", tipping, expected);
+	assert(near(tipping, 0.80127f, 0.0001f), "a centred car tips at %g rad, not atan(0.8 / 0.775) = 0.80127", tipping);
 }
 
 fn void a_centre_further_from_the_tipping_wheels_tips_the_car_later() @test
 {
-	rig::Rig golden = scenario_rig::the_rig();
-	golden.chassis.centre.x = 0.05f;
-	rig::Rig toward_the_left = golden;
+	// The chassis's centre moved 0.1 m moves the whole centre by 1500 * 0.1 / 1600 = 0.09375 m: the tipping wheels are then
+	// 0.89375 m (left) or 0.70625 m (right) from it, at the same 0.775 m up.
+	rig::Rig toward_the_left = scenario_rig::the_rig();
 	toward_the_left.chassis.centre.x += 0.1f;
-	rig::Rig toward_the_right = golden;
+	rig::Rig toward_the_right = scenario_rig::the_rig();
 	toward_the_right.chassis.centre.x -= 0.1f;
-	assert(theory::tipping_bank(&toward_the_left) > theory::tipping_bank(&golden), "a centre moved left, away from the right wheels the car tips about, tips no later");
-	assert(theory::tipping_bank(&toward_the_right) < theory::tipping_bank(&golden), "a centre moved right, towards the right wheels the car tips about, tips no earlier");
+	float left = theory::tipping_bank(&toward_the_left);
+	float right = theory::tipping_bank(&toward_the_right);
+	assert(near(left, 0.85644f, 0.0001f), "a centre moved left tips at %g rad, not atan(0.89375 / 0.775) = 0.85644", left);
+	assert(near(right, 0.73902f, 0.0001f), "a centre moved right tips at %g rad, not atan(0.70625 / 0.775) = 0.73902", right);
 }

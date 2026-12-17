@@ -7,6 +7,7 @@ module darg::sources_tests::car_tests;
 
 import darg::physics;
 import darg::sim::car;
+import darg::sim::frame;
 import darg::sim::maths;
 import darg::sim::rig;
 import darg::sim::wheel;
@@ -97,6 +98,88 @@ fn void the_built_car_holds_the_rigs_masses_frictions_and_joints() @test
 			// The joint hangs from the chassis a spring's sag below the site, and the wheel's end of it is its hub.
 			assert(at(physics::joint_get_local_frame_a(joint).p, def.anchor()), "corner %d's joint is anchored elsewhere", corner);
 			assert(at(physics::joint_get_local_frame_b(joint).p, { }));
+		}
+	};
+}
+
+// The wheel the seam builds, read back from Box3D: its inertia on the three axes the rig gave it, the frames that turn the joint's
+// slide to up and its spin to the axle, and the motor and steering switched on with the motor free.
+fn void a_built_wheel_holds_its_inertia_its_frames_and_its_switches() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		world::Settings world_settings = settings(&pinned);
+		WorldId world = world::create(&world_settings);
+		defer physics::destroy_world(world);
+		car::Car built = car::build(world, &pinned.rig, &pinned.loaded.assembly, { 0.0f, 1.0f, 0.0f })!!;
+		foreach (corner, &held : built.wheels)
+		{
+			wheel::Def* def = &pinned.rig.corners[corner].wheel;
+			MassData mass = physics::body_get_mass_data(held.body);
+			assert(def.tyre.axle_inertia != def.tyre.diameter_inertia, "the pinned tyre's inertias do not tell the axle from the diameter");
+			assert(near(mass.inertia.cx.x, def.tyre.axle_inertia, 0.0001f), "corner %d's wheel turns about its axle with %g, not %g", corner, mass.inertia.cx.x, def.tyre.axle_inertia);
+			assert(near(mass.inertia.cy.y, def.tyre.diameter_inertia, 0.0001f), "corner %d's wheel turns about its y with %g, not %g", corner, mass.inertia.cy.y, def.tyre.diameter_inertia);
+			assert(near(mass.inertia.cz.z, def.tyre.diameter_inertia, 0.0001f), "corner %d's wheel turns about its z with %g, not %g", corner, mass.inertia.cz.z, def.tyre.diameter_inertia);
+
+			JointId joint = held.joint;
+			Transform a = physics::joint_get_local_frame_a(joint);
+			Transform b = physics::joint_get_local_frame_b(joint);
+			assert(near(
+				a.q.s,
+				0.5f,
+				0.00001f
+			) && near(a.q.v.x, 0.5f, 0.00001f) && near(a.q.v.y, 0.5f, 0.00001f) && near(a.q.v.z, 0.5f, 0.00001f), "corner %d's frame A is not the third of a turn about (1, 1, 1)", corner);
+			assert(near(
+				b.q.s,
+				0.5f,
+				0.00001f
+			) && near(b.q.v.x, 0.5f, 0.00001f) && near(b.q.v.y, 0.5f, 0.00001f) && near(b.q.v.z, 0.5f, 0.00001f), "corner %d's frame B is not the third of a turn about (1, 1, 1)", corner);
+			float[<3>] slide = maths::rotate(a.q, wheel::SLIDE);
+			float[<3>] axle = maths::rotate(b.q, wheel::SPIN);
+			assert((slide - frame::UP).length() <= 0.0001f, "corner %d slides along (%g, %g, %g)", corner, slide.x, slide.y, slide.z);
+			assert((axle - frame::LEFT).length() <= 0.0001f, "corner %d spins about (%g, %g, %g)", corner, axle.x, axle.y, axle.z);
+
+			assert(physics::wheel_joint_is_suspension_enabled(joint) && physics::wheel_joint_is_suspension_limit_enabled(joint), "corner %d's spring is not on", corner);
+			assert(physics::wheel_joint_is_spin_motor_enabled(joint), "corner %d's motor is not on", corner);
+			assert(physics::wheel_joint_get_max_spin_torque(joint) == 0.0f && physics::wheel_joint_get_spin_motor_speed(joint) == 0.0f, "corner %d's motor is not free at the start", corner);
+			assert(physics::wheel_joint_is_steering_enabled(joint) && physics::wheel_joint_is_steering_limit_enabled(joint), "corner %d's steering is not on, steered or not", corner);
+		}
+	};
+}
+
+// The tyre's real shape, as a ray meets it: a sphere reaches its radius along the axle at its centre and falls away with the
+// chord beside it, where a prism of the same radius and width would stand flat at half its width.
+fn void the_normal_tyre_is_a_sphere_of_the_rigs_radius() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		world::Settings world_settings = settings(&pinned);
+		WorldId world = world::create(&world_settings);
+		defer physics::destroy_world(world);
+		car::Car built = car::build(world, &pinned.rig, &pinned.loaded.assembly, { 0.0f, 1.0f, 0.0f })!!;
+		foreach (corner, &held : built.wheels)
+		{
+			wheel::Def* def = &pinned.rig.corners[corner].wheel;
+			assert(def.tyre.sides == 0, "corner %d's tyre has %d sides", corner, def.tyre.sides);
+			float[<3>] hub = maths::vector(physics::body_get_transform(held.body).p);
+			float outward = hub.x > 0.0f ? 1.0f : -1.0f;
+			float radius = def.tyre.radius;
+			// From well outside, toward the car, at the hub's height: the first face is the tyre's outer side.
+			RayResult centre = physics::world_cast_ray_closest(world, { hub.x + outward * 5.0f, hub.y, hub.z }, { -outward * 10.0f, 0.0f, 0.0f }, physics::default_query_filter());
+			assert(centre.hit && near(centre.point.x, hub.x + outward * radius, 0.001f), "corner %d's tyre reaches %g m out, not a radius", corner, centre.point.x - hub.x);
+			float chord = math::sqrt(radius * radius - 0.2f * 0.2f);
+			RayResult beside = physics::world_cast_ray_closest(world, { hub.x + outward * 5.0f, hub.y, hub.z + 0.2f }, { -outward * 10.0f, 0.0f, 0.0f }, physics::default_query_filter());
+			assert(beside.hit && near(
+				beside.point.x,
+				hub.x + outward * chord,
+				0.001f
+			), "corner %d's tyre is not a sphere: it reaches %g m out 0.2 m beside its centre", corner, beside.point.x - hub.x);
 		}
 	};
 }

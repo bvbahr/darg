@@ -41,7 +41,7 @@ const float WARM_START_SECONDS = 2.0f;
 const command::Command FULL_THROTTLE = { .throttle = 1.0f };
 
 // The friction the world mixes for the tyre on the scenario's ground, by the product rule.
-fn float mixed_friction(rig::Rig* rig, harness::Config* config) => physics::product_friction(theory::tyre_of(rig).friction, 0, config.ground_friction, 0);
+fn float mixed_friction(rig::Rig* rig, harness::Config* config) => theory::mixed_friction(theory::tyre_of(rig).friction, config.ground_friction);
 
 // The full-throttle run of `seconds`, each wheel given `torque` at full.
 fn List{harness::Sample} throttle_run(harness::Scenario* scenario, float seconds, float torque = fixture::STEADY_TORQUE)

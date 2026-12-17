@@ -3,7 +3,8 @@
 
 // W6, the suspension over a bump (Goose's bump_tests at d4e4fb3): a wheel that climbs a ridge moves up its travel by the ridge's
 // height and no more than its stops allow; the chassis clears; the car recovers; the joint's filter keeps each tyre from its
-// chassis although the tyre's sphere overlaps the chassis's boxes; and on crossed ground every wheel keeps some load.
+// chassis although the tyre's sphere overlaps the chassis's boxes; and on crossed ground the lightest wheel keeps the share of its
+// static load the theory allows (at the 0.15 m lift that share may be none, and the gate's band says so).
 //
 // It runs on the 4x4 the pinned sources build, since the slabs are climbed on the tyre's grip, so it is a test of the pinned
 // sources. The chassis is the assembly's boxes, and the clearance and the overlaps are read against them, as the Goose S4 read

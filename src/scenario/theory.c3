@@ -22,7 +22,15 @@ fn wheel::Tyre* tyre_of(rig::Rig* rig) => &rig.corners[0].wheel.tyre;
 fn float tyre_radius(rig::Rig* rig) => tyre_of(rig).radius;
 
 // How far a spring is compressed at rest, the same at every corner: the body frequency's own, g / w^2.
-fn float rest(rig::Rig* rig) => wheel::sag(rig.gravity, rig.ride_hertz);
+fn float rest(rig::Rig* rig)
+{
+	float omega = 2.0f * (float)math::PI * rig.ride_hertz;
+	return rig.gravity / (omega * omega);
+}
+
+// The friction two surfaces make where they touch: the product of their two coefficients (D-G56RCNKVLOCELJNC, D-TVSIFMAR4FP3YKBI),
+// worked here and not asked of the world's own callback, so a fault in that rule fails the gate that depends on it.
+fn float mixed_friction(float tyre, float ground) => tyre * ground;
 
 // The travel a joint's upper stop leaves above the rest, the same at every corner.
 fn float bump(rig::Rig* rig) => rig.corners[0].wheel.spring.bump;

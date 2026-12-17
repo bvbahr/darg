@@ -417,7 +417,7 @@ fn void a_patch_takes_the_product_of_the_frictions() @test
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
 		float tyre_friction = theory::tyre_of(&fixture.rig).friction;
-		float mu = physics::product_friction(tyre_friction, 0, PATCH_FRICTION, 0);
+		float mu = theory::mixed_friction(tyre_friction, PATCH_FRICTION);
 		float g = fixture.rig.gravity;
 		float pedal = theory::brake_deceleration(&fixture.rig, theory::pedal_torque(&fixture.rig));
 		harness::measure("W3.4 the friction the product rule makes of the patch", mu);
