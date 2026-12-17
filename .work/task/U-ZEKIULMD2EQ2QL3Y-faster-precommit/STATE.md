@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-ICF7XXGQ3VCBUY5G
 owner:
   - claude
@@ -68,11 +68,11 @@ A first run on a host with no record of a pass (3 min 19 s measured), and any ch
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the check skips a step that passed before on the same inputs, only in the hook's copy of what is staged (a working tree neither skips nor records), kept under DARG_CACHE and keyed by the content and executable bit of the files the step names in `toolchain/checks.json`, the libSDL3 file and the DARG_ overrides, over choosing steps by the staged paths: the hook cannot be wrong about a path it does not read, a second run of the same tree costs nothing, and CI (`DARG_CHECK_FRESH=1`) is the backstop for a step that reads a file it did not name
-- [ ] learning: a mise-task that loads another task with importlib writes a `__pycache__` beside it, which is then a file of the tree; set `sys.dont_write_bytecode` first
-- [ ] backlog: the tests of the checks name their inputs by hand (`toolchain/checks.json`); a test that comes to read a path must be added there, and nothing but CI says so
-- [ ] backlog: the driver's steps inherit DARG_CHECK_SNAPSHOT, so a step that one day runs a nested check in another tree would cache there; consume the flag before launching steps (review round 3, low)
-- [ ] process: mise-tasks/check-test's docstring still names three sections and omits the hook integration test (review round 3, low; fix with the next touch)
+- [x] decision (D-I5EIYVYX2Q25OC55): the check skips a step that passed before on the same inputs, only in the hook's copy of what is staged (a working tree neither skips nor records), kept under DARG_CACHE and keyed by the content and executable bit of the files the step names in `toolchain/checks.json`, the libSDL3 file and the DARG_ overrides, over choosing steps by the staged paths: the hook cannot be wrong about a path it does not read, a second run of the same tree costs nothing, and CI (`DARG_CHECK_FRESH=1`) is the backstop for a step that reads a file it did not name
+- [x] learning (L-LZYBCPC5JFDNLZHV): a mise-task that loads another task with importlib writes a `__pycache__` beside it, which is then a file of the tree; set `sys.dont_write_bytecode` first
+- [x] backlog (B-A2WFXVKGMKGHVC44): the tests of the checks name their inputs by hand (`toolchain/checks.json`); a test that comes to read a path must be added there, and nothing but CI says so
+- [x] backlog (B-A2WFXVKGMKGHVC44): the driver's steps inherit DARG_CHECK_SNAPSHOT, so a step that one day runs a nested check in another tree would cache there; consume the flag before launching steps (review round 3, low)
+- [x] process (folded into B-A2WFXVKGMKGHVC44): mise-tasks/check-test's docstring still names three sections and omits the hook integration test (review round 3, low; fix with the next touch)
 
 ## Log
 - 2026-12-17 initialized
@@ -81,3 +81,4 @@ A first run on a host with no record of a pass (3 min 19 s measured), and any ch
 - 2026-12-17 second review of e58f0e4: the hook opts in with DARG_CHECK_SNAPSHOT, the vehicle-sources file's content and a symlinked ancestor are in the key, check-test runs the real hook
 - 2026-12-17 review of 98cb613: modes and symbolic links in the key, passes only from the hook's copy, the libSDL3 file and DARG_ overrides in the environment, a prune race tolerated, the evidence reworded
 - 2026-12-17 2026-12-17 merged into c3 (#94) after three Astra rounds; full gates on the merge: 453+4 and 107
+- 2026-12-17 phase execute → finalize
