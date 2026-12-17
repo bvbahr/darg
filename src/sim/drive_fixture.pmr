@@ -104,7 +104,7 @@ fn judge_drift(report: *mut scenario_fixture::Report, end: scenario_fixture::Sam
 }
 
 // A wheel's spin runs ahead of the road by an amount that follows the size of its turn in a step; at a quarter of the step it
-// follows the road within 3 % through the whole run, and at the shipped step it is recorded.
+// follows the road within 3 % through the whole run, and at 60 Hz in 4 sub-steps, the coarse step, it is recorded.
 pub #alloc fn spin_follows_the_road(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
