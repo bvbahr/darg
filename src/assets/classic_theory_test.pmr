@@ -1,0 +1,267 @@
+import "std/math32"
+import "content/car_spec"
+import "sim/car"
+import "sim/suspension"
+import "sim/theory_fixture"
+import "assets/classic_fixture"
+
+// What W's theory says of the 4x4 (`theory_fixture`), against an oracle worked here from what skelly's own code weighed
+// (tools/skelly-golden): the chassis' mass and centre, and each wheel's share of the chassis' weight, matched to the rig's
+// corners by fitting id as classic_rig_test does. The oracle shares with the code under test only what the rig reads from the
+// sources and the golden file does not give the same figure for: the wheel's mass, spin inertia and radius, the hubs, the
+// placement offset, the friction, the pedals, the body frequency, the wheelbase and gravity. The wheel mass is shared on
+// purpose: the pack's wheel mass is allowed 0.1 kg per wheel from golden's (pack_test), and a golden figure in the oracle would
+// put that allowance into every tolerance below unannounced. Where nothing was fetched the tests say so and pass.
+//
+// Each tolerance is propagated from the rig's agreement with golden, which is what the oracle and the code differ by: each
+// share within 1e-5 (classic_rig_test), each chassis centre coordinate within 1 mm and the chassis mass within 0.1 kg
+// (classic_fixture::is_golden). Through the whole-car formulas a chassis coordinate's 1 mm reaches the whole car's height and
+// lateral centre scaled by M_c / M = 0.93693, and the chassis mass's 0.1 kg moves them by 1.09e-6 m and 9.2e-8 m: at most
+// 0.9381 mm and 0.9371 mm at the nominal inputs. Every bound is a first-order propagation at those inputs (the rig's wheel mass
+// of 26.6 kg), set over the outward-rounded bound and never over a figure the run happened to give.
+
+let GRAVITY: f32 = 9.81
+
+// The 4x4's whole-car figures from the golden file: the mass, the height of its centre and its lateral place, and each
+// corner's spring stiffness and sprung mass, worked from the golden's chassis alone.
+struct Oracle {
+    vehicle:   car::Vehicle,
+    mass:      f32,      // M = M_c + 4 m_w
+    height:    f32,      // h, the whole car's centre above the ground
+    lateral:   f32,      // the whole car's centre along x, positive to the left
+    sprung:    [4]f32,   // share_i M_c, by place
+    stiffness: [4]f32,   // share_i M_c w^2, by place
+}
+
+// The golden's share of the road wheel `fitting`, which skelly's own code gave for the chassis' centre.
+fn golden_share(golden: *classic_fixture::Golden, fitting: Str) -> f32 {
+    let at = golden.wheels.index_of_where({ wheel => wheel.id == fitting }) orelse panic("the golden has no such wheel")
+    return f32(golden.wheels[at].chassisLoadShare)
+}
+
+#alloc fn Oracle.read(allocator: *mut mem::Allocator) -> ?Oracle {
+    let fetched = classic_fixture::fetched(mut allocator) orelse return none
+    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
+    let golden  = classic_fixture::Golden.read(mut allocator)
+    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
+    let spec    = made.vehicle.spec
+    let chassis = f32(golden.chassis.massKg)
+    let omega   = 2.0 * math32::PI * spec.ride.body_hertz
+    let mut sprung    = [4]f32(fill = 0.0)
+    let mut stiffness = [4]f32(fill = 0.0)
+    let mut hubs: f32 = 0.0
+    for place in suspension::PLACES {
+        let share                 = golden_share(&golden, made.fittings[int(place)])
+        set sprung[int(place)]    = share * chassis
+        set stiffness[int(place)] = share * chassis * omega * omega
+        set hubs                  = hubs + made.vehicle.mounts[int(place)].hub.x
+    }
+    let mass   = chassis + (4.0 * spec.tyre.mass_kg)
+    let offset = car::placement_offset(&made.vehicle)
+    return some(Oracle(
+        vehicle   = made.vehicle,
+        mass      = mass,
+        height    = ((chassis * (f32(golden.chassis.centreOfMass[1]) + offset)) + (4.0 * spec.tyre.mass_kg * spec.tyre.radius)) / mass,
+        lateral   = ((chassis * f32(golden.chassis.centreOfMass[0])) + (spec.tyre.mass_kg * hubs)) / mass,
+        sprung    = sprung,
+        stiffness = stiffness,
+    ))
+}
+
+fn wheelbase(oracle: *Oracle) -> f32 {
+    return oracle.vehicle.spec.axles.front.z - oracle.vehicle.spec.axles.rear.z
+}
+
+// An axle's two springs' stiffness together.
+fn axle_stiffness(oracle: *Oracle, front: bool) -> f32 {
+    return if front {
+        oracle.stiffness[int(suspension::Place.FrontLeft)] + oracle.stiffness[int(suspension::Place.FrontRight)]
+    } else {
+        oracle.stiffness[int(suspension::Place.RearLeft)] + oracle.stiffness[int(suspension::Place.RearRight)]
+    }
+}
+
+// The load a pitch moves onto one spring, as a share of its axle's: the stiffness of the two, equal displacement.
+fn axle_share(oracle: *Oracle, place: suspension::Place) -> f32 {
+    return oracle.stiffness[int(place)] / axle_stiffness(oracle, suspension::is_front(place))
+}
+
+// How far the springs' roll stiffness, the sum of k d^2 with d each hub's distance from the hubs' middle, is the front's.
+fn front_roll_share(oracle: *Oracle) -> f32 {
+    let hubs  = oracle.vehicle.mounts
+    let mid   = (hubs[0].hub.x + hubs[1].hub.x + hubs[2].hub.x + hubs[3].hub.x) / 4.0
+    let front = (oracle.stiffness[0] * (hubs[0].hub.x - mid) * (hubs[0].hub.x - mid)) + (oracle.stiffness[1] * (hubs[1].hub.x - mid) * (hubs[1].hub.x - mid))
+    let rear  = (oracle.stiffness[2] * (hubs[2].hub.x - mid) * (hubs[2].hub.x - mid)) + (oracle.stiffness[3] * (hubs[3].hub.x - mid) * (hubs[3].hub.x - mid))
+    return front / (front + rear)
+}
+
+// What a rolling car's rear wheel at `place` bears while the pedal is at `pedal`: the car's deceleration and the wheel's
+// load, its static load less its spring's share of the transfer M h a / L.
+struct Rolling {
+    deceleration: f32,
+    load:         f32,
+}
+
+fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling {
+    let spec     = &oracle.vehicle.spec
+    let radius   = spec.tyre.radius
+    let slowing  = pedal * 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm) / (radius * (oracle.mass + (4.0 * spec.tyre.spin_inertia / (radius * radius))))
+    let static_n = (oracle.sprung[int(place)] + spec.tyre.mass_kg) * GRAVITY
+    return Rolling(deceleration = slowing, load = static_n - (axle_share(oracle, place) * oracle.mass * oracle.height * slowing / wheelbase(oracle)))
+}
+
+// ---- the whole car's centre ------------------------------------------------------------------------------------------------
+
+// The centre's height: within 0.9381 mm of the oracle's, which is 1 mm of the golden chassis' centre weighted by M_c / M and
+// 0.1 kg of its mass. Disproved by a figure outside it, as one that forgets the frame's 7 mm placement offset (6.6 mm).
+#alloc fn test_the_4x4s_whole_centre_stands_at_the_height_golden_and_the_placement_give() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    let found  = theory_fixture::centre_height(&oracle.vehicle)
+    println("the whole car's centre height: ${found} m against the oracle's ${oracle.height} m")
+    assert(abs(found - oracle.height) < 0.001, "the centre stands ${found} m high, the oracle's is ${oracle.height} m")
+}
+
+// The centre's place along x: within 0.9371 mm of the oracle's, likewise. Disproved by one that takes it to be the hubs'
+// middle, which is 23 mm from it.
+#alloc fn test_the_4x4s_whole_centre_lies_where_golden_puts_the_chassis_and_the_wheels_balance_it() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    let found  = theory_fixture::centre_lateral(&oracle.vehicle)
+    println("the whole car's centre along x: ${found} m against the oracle's ${oracle.lateral} m")
+    assert(abs(found - oracle.lateral) < 0.001, "the centre lies at x = ${found} m, the oracle's is ${oracle.lateral} m")
+}
+
+// Each side's tipping bank: within 1.4e-3 rad of atan(l / h) for l the distance from the oracle's centre to that side's
+// hubs. The angle moves by at most (h dl + l dh) / (h^2 + l^2) with dl <= 0.9371 mm and dh <= 0.9381 mm, which is <= 1.368e-3
+// rad on the -x side (l about 0.720 m) and <= 1.318e-3 on the +x side (l about 0.766 m). Disproved by a figure outside it, or
+// by the two sides' angles being equal: the whole centre is off the hubs' middle, so they differ by 1.76 degrees.
+#alloc fn test_the_4x4_tips_toward_each_side_at_the_angle_its_own_distance_to_the_centre_gives() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle       = #alloc Oracle.read(&mut allocator) orelse return
+    let hubs         = oracle.vehicle.mounts
+    let left         = atan(abs(((hubs[0].hub.x + hubs[2].hub.x) / 2.0) - oracle.lateral) / oracle.height)
+    let right        = atan(abs(((hubs[1].hub.x + hubs[3].hub.x) / 2.0) - oracle.lateral) / oracle.height)
+    let toward_left  = theory_fixture::tipping_bank(&oracle.vehicle, left = true)
+    let toward_right = theory_fixture::tipping_bank(&oracle.vehicle, left = false)
+    println("the tipping banks: ${math32::rad_to_deg(toward_left)} degrees toward +x, ${math32::rad_to_deg(toward_right)} toward -x; the oracle's ${math32::rad_to_deg(left)} and ${math32::rad_to_deg(right)}")
+    assert(abs(toward_left - left) < 0.0014, "toward +x: ${toward_left} rad, the oracle's ${left}")
+    assert(abs(toward_right - right) < 0.0014, "toward -x: ${toward_right} rad, the oracle's ${right}")
+    assert(abs(toward_left - toward_right) > 0.01, "the sides tip at the same angle, ${toward_left} and ${toward_right} rad")
+}
+
+// ---- the springs -----------------------------------------------------------------------------------------------------------
+
+// Each axle's two springs' stiffness together: within 1.1e-4 of the oracle's, as a share of it. Two shares' 2e-5 over a sum of
+// 0.495 is 4.0e-5, the chassis mass's 0.1 kg over 1580.6 kg is 6.3e-5; the body frequency is shared. Disproved by doubling
+// the left spring, as a car of centred mounts has it: the front is 0.2444 against 0.5053 of the chassis' weight, 3.3 % off.
+#alloc fn test_the_4x4s_axles_are_as_stiff_as_golden_s_shares_of_the_chassis_weight() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    for front in [true, false] {
+        let found = theory_fixture::axle_stiffness(&oracle.vehicle, GRAVITY, front = front)
+        let want  = axle_stiffness(&oracle, front)
+        println("the stiffness of the front axle (${front}): ${found} N/m against the oracle's ${want} N/m")
+        assert(abs(found - want) < 0.00011 * want, "the stiffness is ${found} N/m, the oracle's ${want} N/m")
+    }
+}
+
+// The front's share of the roll stiffness: within 2e-5 of the oracle's (0.5053). With the hubs' lateral distances shared the
+// share is F / (F + R) of the axles' share sums, the chassis mass and the body frequency cancel, and each sum moving by at most
+// 2e-5 moves the ratio by at most 2e-5 (F + R) / (F + R)^2, which is about 2e-5 for sums that add to one. Disproved by doubling
+// the left spring: 0.50550 against 0.50532.
+#alloc fn test_the_4x4s_front_axle_gives_its_springs_share_of_the_roll_stiffness() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    let found  = theory_fixture::front_roll_stiffness_share(&oracle.vehicle, GRAVITY)
+    let want   = front_roll_share(&oracle)
+    println("the front axle's share of the roll stiffness: ${found} against the oracle's ${want}")
+    assert(abs(found - want) < 0.00002, "the front gives ${found}, the oracle's is ${want}")
+}
+
+// The squat of an acceleration: within 1.6e-3 of the oracle's, as a share of it. The height's 0.9381 mm over 0.6478 m is
+// <= 1.449e-3, the stiffnesses <= 4.1e-5 and the chassis mass <= 6.4e-5 (the wheel's mass is shared): together <= 1.554e-3.
+// Disproved by doubling each left spring, which is 3.4 % off.
+#alloc fn test_the_4x4_squats_as_much_as_its_springs_and_golden_s_centre_say() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle            = #alloc Oracle.read(&mut allocator) orelse return
+    let acceleration: f32 = 3.0
+    let transfer          = oracle.mass * oracle.height * acceleration / wheelbase(&oracle)
+    let want              = ((transfer / axle_stiffness(&oracle, front = true)) + (transfer / axle_stiffness(&oracle, front = false))) / wheelbase(&oracle)
+    let found             = theory_fixture::squat(&oracle.vehicle, acceleration, GRAVITY)
+    println("the squat at ${acceleration} m/s^2: ${found} rad against the oracle's ${want} rad")
+    assert(abs(found - want) < 0.0016 * want, "the squat is ${found} rad, the oracle's is ${want} rad")
+}
+
+// ---- the rear wheels under the brake -------------------------------------------------------------------------------------------
+
+// Each rear wheel's margin under what its tyre holds at the full pedal and at 0.8 of it: within 1e-3 of the oracle's. Each term
+// alone, at the worst corner and pedal, perturbed in its closed form: the height by 1 mm moves it about 6.5e-4 (through the
+// transfer M h a / L), the chassis mass by 0.1 kg about 1.1e-4, every share by 1e-5 in the adverse direction about 6.9e-5; the
+// wheel's mass, spin inertia, radius, friction and the pedals are shared. All together about 8.3e-4, at most 8.5e-4. Disproved
+// by splitting the rear's transfer evenly between its wheels, which moves it by 0.0136.
+#alloc fn test_each_rear_wheels_margin_under_its_grip_is_the_oracles_at_both_pedals() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle         = #alloc Oracle.read(&mut allocator) orelse return
+    let spec           = &oracle.vehicle.spec
+    let pedals: [2]f32 = [1.0, 0.8]
+    for pedal in pedals {
+        for place in [suspension::Place.RearLeft, suspension::Place.RearRight] {
+            let rolled = rolling_at(&oracle, place, pedal)
+            let want   = (car_spec::tyre_friction(spec) * rolled.load * spec.tyre.radius / ((pedal * spec.axles.rear.pedal_brake_nm) - (spec.tyre.spin_inertia * rolled.deceleration / spec.tyre.radius))) - 1.0
+            let found  = theory_fixture::rear_brake_margin(&oracle.vehicle, place, pedal, GRAVITY)
+            println("the rear margin of wheel ${int(place)} at pedal ${pedal}: ${found} against the oracle's ${want}")
+            assert(abs(found - want) < 0.001, "pedal ${pedal}, wheel ${int(place)}: margin ${found}, the oracle's ${want}")
+        }
+    }
+}
+
+// The torque each rear tyre can hold at 0.8 of the pedal, mu N R: within 1 N m of the oracle's. The same perturbations move it
+// by about 0.43 N m through the height, 0.072 through the chassis mass and 0.045 through the shares: about 0.55 together, at
+// most 0.56. Disproved by the wheel's load without its share of the transfer: RL 1153 against 893.9 N m.
+#alloc fn test_each_rear_tyres_grip_torque_at_four_fifths_of_the_pedal_is_the_oracles() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    let spec   = &oracle.vehicle.spec
+    for place in [suspension::Place.RearLeft, suspension::Place.RearRight] {
+        let want  = car_spec::tyre_friction(spec) * rolling_at(&oracle, place, 0.8).load * spec.tyre.radius
+        let found = theory_fixture::rear_grip_torque(&oracle.vehicle, place, 0.8, GRAVITY)
+        println("the grip torque of wheel ${int(place)} at pedal 0.8: ${found} N m against the oracle's ${want} N m")
+        assert(abs(found - want) < 1.0, "wheel ${int(place)}: ${found} N m, the oracle's ${want} N m")
+    }
+}
+
+// How far the pedal's torque at a rear wheel is over what its tyre holds once that wheel alone is locked, at the full pedal:
+// within 1 N m of the oracle's, solved for each wheel as the only one locked. The deceleration is linear, (M + 3 I / R^2 + mu f
+// M h / L) a = sum over the three rolling wheels of the pedal torque / R + mu N0, with the locked wheel's load N0 - f M h a / L.
+// Propagated as above: the height by 1 mm about 0.494 N m, the chassis mass by 0.1 kg about 0.065, the shares by 1e-5 about
+// 0.041: about 0.600 together, at most 0.61. Disproved by the locked wheel's load without its transfer (RL -303.2 against +21.4,
+// RR -377.6 against -25.9) and by solving RR's with RL's deceleration, which moves RR's by about 4.7 N m.
+#alloc fn test_each_rear_wheel_locked_alone_holds_by_the_oracles_figure_at_the_full_pedal() {
+    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let oracle = #alloc Oracle.read(&mut allocator) orelse return
+    let spec   = &oracle.vehicle.spec
+    let mu     = car_spec::tyre_friction(spec)
+    let radius = spec.tyre.radius
+    let lever  = oracle.mass * oracle.height / wheelbase(&oracle)
+    for place in [suspension::Place.RearLeft, suspension::Place.RearRight] {
+        let share    = axle_share(&oracle, place)
+        let static_n = (oracle.sprung[int(place)] + spec.tyre.mass_kg) * GRAVITY
+        let rolling  = (2.0 * spec.axles.front.pedal_brake_nm) + spec.axles.rear.pedal_brake_nm
+        let a        = ((rolling / radius) + (mu * static_n)) / (oracle.mass + (3.0 * spec.tyre.spin_inertia / (radius * radius)) + (mu * share * lever))
+        let locked   = static_n - (share * lever * a)
+        let want     = spec.axles.rear.pedal_brake_nm - (mu * locked * radius)
+        let found    = theory_fixture::rear_lock_hold(&oracle.vehicle, place, 1.0, GRAVITY)
+        println("the lock hold of wheel ${int(place)} at the full pedal: ${found} N m against the oracle's ${want} N m, locked alone at ${a} m/s^2 under ${locked} N")
+        assert(abs(found - want) < 1.0, "wheel ${int(place)}: ${found} N m, the oracle's ${want} N m")
+    }
+}

@@ -1,15 +1,17 @@
 ---
 phase: execute
-parent: U-OTZ33ADLNWQZB23E
+parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - the attribution check's lever bound is derived the same way, or uses the trail's bound, and the 1 mm constant is gone
-  - a mutation of the measured anchor fails it
+  - W11.1 to W11.3 run on the 4x4 in src/assets/classic_w_obstacle_test.pmr (W11.3 on classic_fixture::the_4x4, W11.1 and W11.2 on w_4x4) with every added and replaced gate W-ON-4X4.md's T5a brief sets, at the rates it sets
+  - W11.3's outcome classifier is a pure function with the brief's table test, and the run's outcome is not none and holds every outcome bound on both runs
+  - B-ZSNZBLLVKFOF54B7 is restated with the 4x4's result and the slice's comparison table under T5a is filled
+  - every added or changed bound has its disproof written before measuring and a mutation that fails it, in Evidence
 ---
 
-# task/lever-allowance
+# task/w-obstacle-4x4
 
 ## Purpose
 TODO: why this unit exists, in one or two sentences.
@@ -20,19 +22,6 @@ Out: TODO
 
 ## Context & constraints
 TODO: what is already true, what must stay true, resources available.
-
-### Origin
-Promoted from backlog: B-XUPRSQJ23BCJQVIF Derive the slip attribution's 1 mm lever allowance, or replace it with the anchor trail's bound
-
-### Why
-LEVER_SOURCE (1 mm) in physics/wheel_contact_test.pmr, used by the slip attribution's check (rig-slip, U-SOLMUJWCZS46F464), was never derived. AGENTS.md asks for every bound to be derived. The traction check derives its own from Box3D's anchor recycle distance and the sink's drift over it (ANCHOR_ROUNDING, Trail, drift_of).
-
-### Done-when
-- the attribution check's lever bound is derived the same way, or uses the trail's bound, and the 1 mm constant is gone
-- a mutation of the measured anchor fails it
-
-### Notes
-From anchor-traction (U-OXZ3Z4TPPZOLRQUF), astra round 3.
 
 
 ## Next

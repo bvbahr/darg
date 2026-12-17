@@ -1,24 +1,66 @@
-// What the scenarios predict, worked from a car's spec and the world's gravity, so that a prediction moves with the content
-// and is never a number typed into a test (W, DESIGN.md "Scenarios", the notation). The whole car is the chassis and the four
+// What the scenarios predict, worked from a car and the world's gravity, so that a prediction moves with the content and is
+// never a number typed into a test (W, DESIGN.md "Scenarios", the notation). The whole car is the chassis and the four
 // wheels; its centre is their mean, the wheels' at the tyre's radius.
+//
+// What the spec alone says is worked from the spec. What the car's source places is worked from the vehicle: the frame
+// stands `car::placement_offset` above the ground, each spring carries the share of the chassis' weight its mount says, and
+// the hubs, not the spec's half track, are where the levers are.
 import "std/math32"
 import "content/car_spec"
+import "sim/car"
 import "sim/suspension"
 
 pub fn total_mass(spec: *car_spec::CarSpec) -> f32 {
     return car_spec::total_mass(spec)
 }
 
-// How high the whole car's centre of mass is above the ground: M h = chassis mass times the chassis' centre height plus
-// the wheels' mass at the radius.
-pub fn centre_height(spec: *car_spec::CarSpec) -> f32 {
-    return ((spec.chassis.mass_kg * spec.chassis.centre.y) + (4.0 * spec.tyre.mass_kg * spec.tyre.radius)) / total_mass(spec)
+// How high the whole car's centre of mass is above the ground: M h = the chassis' mass times its centre's height plus the
+// wheels' mass at the radius. The chassis' centre is in its frame, which stands `placement_offset` above the ground; the
+// wheels stand on it at the radius whatever the frame's offset is.
+pub fn centre_height(vehicle: *car::Vehicle) -> f32 {
+    let spec = &vehicle.spec
+    return ((spec.chassis.mass_kg * (spec.chassis.centre.y + car::placement_offset(vehicle))) + (4.0 * spec.tyre.mass_kg * spec.tyre.radius)) / total_mass(spec)
 }
 
-// The bank at which a car on tyres that cannot slide tips over: its weight's line leaves the outer tyres' contacts when the
-// tangent of the bank is the half track over the centre's height, with no tyre model and no spring in it.
-pub fn tipping_bank(spec: *car_spec::CarSpec) -> f32 {
-    return atan(spec.axles.half_track / centre_height(spec))
+// How far the whole car's centre is from the hubs' middle sideways, positive to the left (+x): M c = the chassis' mass times
+// its centre's x plus the wheels' mass at their hubs'.
+pub fn centre_lateral(vehicle: *car::Vehicle) -> f32 {
+    let spec = &vehicle.spec
+    let mut hubs: f32 = 0.0
+    for mount in vehicle.mounts {
+        set hubs = hubs + mount.hub.x
+    }
+    return ((spec.chassis.mass_kg * spec.chassis.centre.x) + (spec.tyre.mass_kg * hubs)) / total_mass(spec)
+}
+
+// The mean x of one side's two hubs, the left (+x) side's or the right's.
+fn side_hub_x(vehicle: *car::Vehicle, left: bool) -> f32 {
+    let mut sum: f32 = 0.0
+    for place in suspension::PLACES {
+        if suspension::is_left(place) == left {
+            set sum = sum + vehicle.mounts[int(place)].hub.x
+        }
+    }
+    return sum / 2.0
+}
+
+// Half the distance between the two sides' hubs.
+fn half_track(vehicle: *car::Vehicle) -> f32 {
+    return (side_hub_x(vehicle, left = true) - side_hub_x(vehicle, left = false)) / 2.0
+}
+
+// How far a hub is sideways from the hubs' middle, which is the lever its spring turns the car about its length by.
+fn roll_arm(vehicle: *car::Vehicle, place: suspension::Place) -> f32 {
+    let middle = 0.5 * (side_hub_x(vehicle, left = true) + side_hub_x(vehicle, left = false))
+    return abs(vehicle.mounts[int(place)].hub.x - middle)
+}
+
+// The bank at which a car on tyres that cannot slide tips over toward its left (+x) side or its right: its weight's line
+// leaves the outer tyres' contacts when the tangent of the bank is the distance from the whole car's centre to that side's
+// hubs over the centre's height, with no tyre model and no spring in it. A car whose centre is off its hubs' middle tips at
+// one angle one way and another the other.
+pub fn tipping_bank(vehicle: *car::Vehicle, left: bool) -> f32 {
+    return atan(abs(side_hub_x(vehicle, left) - centre_lateral(vehicle)) / centre_height(vehicle))
 }
 
 // How far the whole car's centre is ahead of the rear axle.
@@ -40,8 +82,8 @@ pub fn effective_mass(spec: *car_spec::CarSpec) -> f32 {
 
 // The load, in newtons, that moves from the front axle to the rear for each m/s^2 of acceleration: the whole car's mass at
 // its centre's height over the wheelbase, `M h / L`.
-pub fn load_transfer_per_acceleration(spec: *car_spec::CarSpec) -> f32 {
-    return total_mass(spec) * centre_height(spec) / car_spec::wheelbase(spec)
+pub fn load_transfer_per_acceleration(vehicle: *car::Vehicle) -> f32 {
+    return total_mass(&vehicle.spec) * centre_height(vehicle) / car_spec::wheelbase(&vehicle.spec)
 }
 
 // The acceleration a torque of `torque` at each of the four wheels gives, grip permitting.
@@ -54,16 +96,36 @@ pub fn grip_acceleration(spec: *car_spec::CarSpec, gravity: f32, surface: f32) -
     return car_spec::tyre_friction(spec) * surface * gravity
 }
 
+// A spring's stiffness against the chassis, in newtons per metre: the mass it carries at the stated body frequency, `m w^2`.
+pub fn corner_stiffness(vehicle: *car::Vehicle, place: suspension::Place, gravity: f32) -> f32 {
+    let omega = 2.0 * math32::PI * vehicle.spec.ride.body_hertz
+    return car::corner(vehicle, place, gravity).sprung_kg * omega * omega
+}
+
+// The stiffness of an axle's two springs together: the pitch turns both by the same displacement.
+pub fn axle_stiffness(vehicle: *car::Vehicle, gravity: f32, front: bool) -> f32 {
+    let mut sum: f32 = 0.0
+    for place in suspension::PLACES {
+        if suspension::is_front(place) == front {
+            set sum = sum + corner_stiffness(vehicle, place, gravity)
+        }
+    }
+    return sum
+}
+
+// The share of its axle's transfer a spring takes: equal displacement across the axle loads each spring by its own
+// stiffness, `k_i / (k_left + k_right)`.
+fn axle_stiffness_share(vehicle: *car::Vehicle, place: suspension::Place, gravity: f32) -> f32 {
+    return corner_stiffness(vehicle, place, gravity) / axle_stiffness(vehicle, gravity, front = suspension::is_front(place))
+}
+
 // The steady pitch, nose up in radians, of a car accelerating at `acceleration`: the drive's reaction moves load
-// `M h a / L` from the front axle to the rear, and each axle's springs give by their share.
-pub fn squat(spec: *car_spec::CarSpec, acceleration: f32, gravity: f32) -> f32 {
-    let transfer   = load_transfer_per_acceleration(spec) * acceleration
-    let front      = suspension::Corner.derive(spec, suspension::Place.FrontLeft, gravity)
-    let rear       = suspension::Corner.derive(spec, suspension::Place.RearLeft, gravity)
-    let omega      = 2.0 * math32::PI * spec.ride.body_hertz
-    let front_rate = 2.0 * front.sprung_kg * omega * omega
-    let rear_rate  = 2.0 * rear.sprung_kg * omega * omega
-    return ((transfer / front_rate) + (transfer / rear_rate)) / car_spec::wheelbase(spec)
+// `M h a / L` from the front axle to the rear, and each axle's springs, which give by their stiffnesses together, give by it.
+pub fn squat(vehicle: *car::Vehicle, acceleration: f32, gravity: f32) -> f32 {
+    let transfer   = load_transfer_per_acceleration(vehicle) * acceleration
+    let front_rate = axle_stiffness(vehicle, gravity, front = true)
+    let rear_rate  = axle_stiffness(vehicle, gravity, front = false)
+    return ((transfer / front_rate) + (transfer / rear_rate)) / car_spec::wheelbase(&vehicle.spec)
 }
 
 // The deceleration `total` of brake torque, over all four wheels, gives a rolling car, grip permitting.
@@ -73,10 +135,11 @@ pub fn brake_deceleration(spec: *car_spec::CarSpec, total: f32) -> f32 {
 
 // The deceleration of a car whose rear wheels alone slide, with load moving off them as it slows, the whole car's:
 // `a = mu (rear static load - (M h / L) a) / M`.
-pub fn rear_lock_deceleration(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+pub fn rear_lock_deceleration(vehicle: *car::Vehicle, gravity: f32) -> f32 {
+    let spec       = &vehicle.spec
     let mu         = car_spec::tyre_friction(spec)
     let rear_share = 1.0 - front_share(spec)
-    return mu * rear_share * gravity / (1.0 + (mu * centre_height(spec) / car_spec::wheelbase(spec)))
+    return mu * rear_share * gravity / (1.0 + (mu * centre_height(vehicle) / car_spec::wheelbase(spec)))
 }
 
 // The path's curvature, per metre, of the kinematic bicycle at a steer command, which the spec's lock scales: `cos(beta) tan(delta) /
@@ -87,16 +150,20 @@ pub fn bicycle_curvature(spec: *car_spec::CarSpec, tangent_of_steer: f32) -> f32
     return cos(slip) * tangent_of_steer / wheelbase
 }
 
-// How much the springs, which act as a roll spring of `sum k (t / 2)^2` about the car's length, turn a car that pulls
+// What one spring gives of the roll stiffness about the car's length, `k d^2`, d the hub's distance from the hubs' middle.
+fn roll_term(vehicle: *car::Vehicle, place: suspension::Place, gravity: f32) -> f32 {
+    let arm = roll_arm(vehicle, place)
+    return corner_stiffness(vehicle, place, gravity) * arm * arm
+}
+
+// How much the springs, which act as a roll spring of `sum k d^2` about the car's length, turn a car that pulls
 // `acceleration` sideways at its centre's height: `M a h` over that stiffness, in radians.
-pub fn roll_in_a_corner(spec: *car_spec::CarSpec, acceleration: f32, gravity: f32) -> f32 {
-    let omega = 2.0 * math32::PI * spec.ride.body_hertz
+pub fn roll_in_a_corner(vehicle: *car::Vehicle, acceleration: f32, gravity: f32) -> f32 {
     let mut stiffness: f32 = 0.0
     for place in suspension::PLACES {
-        let corner    = suspension::Corner.derive(spec, place, gravity)
-        set stiffness = stiffness + (corner.sprung_kg * omega * omega * spec.axles.half_track * spec.axles.half_track)
+        set stiffness = stiffness + roll_term(vehicle, place, gravity)
     }
-    return total_mass(spec) * acceleration * centre_height(spec) / stiffness
+    return total_mass(&vehicle.spec) * acceleration * centre_height(vehicle) / stiffness
 }
 
 // The share of its static load a wheel keeps when two diagonal wheels are lifted by `lift` and the rest of the car is a
@@ -105,47 +172,90 @@ pub fn diagonal_lift_load_share(sag: f32, lift: f32) -> f32 {
     return 1.0 - (lift / (2.0 * sag))
 }
 
-// How far the torque the road must supply at a rear wheel is under what its tyre can hold while the car brakes at its pedal's
-// deceleration, as a share of that torque. The road supplies the pedal's torque less what turning the wheel down takes, its
-// spin inertia over the radius times the deceleration; the tyre holds the rear's static load less the load that moved
-// forward, at the tyre's friction and radius. Near zero, the rear wheel is about to lock, and slips by a share of the road's
-// speed however fine the step.
-pub fn rear_brake_margin(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
-    let total       = 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)
-    let slowing     = brake_deceleration(spec, total)
-    let rear_kg     = (total_mass(spec) * (1.0 - front_share(spec))) - (load_transfer_per_acceleration(spec) * slowing / gravity)
-    let holds       = car_spec::tyre_friction(spec) * rear_kg * gravity * 0.5 * spec.tyre.radius
-    let road_torque = spec.axles.rear.pedal_brake_nm - (spec.tyre.spin_inertia * slowing / spec.tyre.radius)
+// The load on a rolling wheel's tyre while the car brakes at `pedal` of its pedal torques, in newtons, and the deceleration
+// that gives: the corner's static load, the sprung mass its spring carries and the wheel's own, less its spring's share of
+// the axle's transfer, `M h a / L`, which the pedal's deceleration `a` moves from the rear axle to the front: braking unloads
+// the rear wheels. The wheel is a rear one, whose load the figures below ask for.
+struct Rolling {
+    deceleration: f32,
+    load:         f32,
+}
+
+fn rolling(vehicle: *car::Vehicle, place: suspension::Place, pedal: f32, gravity: f32) -> Rolling {
+    let spec     = &vehicle.spec
+    let slowing  = brake_deceleration(spec, pedal * 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm))
+    let static_n = (car::corner(vehicle, place, gravity).sprung_kg + spec.tyre.mass_kg) * gravity
+    let moved    = axle_stiffness_share(vehicle, place, gravity) * load_transfer_per_acceleration(vehicle) * slowing
+    return Rolling(deceleration = slowing, load = static_n - moved)
+}
+
+// How far the torque the road must supply at a rear wheel is under what its tyre can hold while the car brakes at `pedal` of
+// its pedal torques, as a share of that torque. The road supplies the pedal's torque less what turning the wheel down takes,
+// its spin inertia over the radius times the deceleration, both of which scale with the pedal; the tyre holds the wheel's
+// load, with its share of the transfer taken off, at the tyre's friction and radius. Near zero, the rear wheel is about to
+// lock, and slips by a share of the road's speed however fine the step.
+pub fn rear_brake_margin(vehicle: *car::Vehicle, place: suspension::Place, pedal: f32, gravity: f32) -> f32 {
+    let spec        = &vehicle.spec
+    let rolled      = rolling(vehicle, place, pedal, gravity)
+    let holds       = car_spec::tyre_friction(spec) * rolled.load * spec.tyre.radius
+    let road_torque = (pedal * spec.axles.rear.pedal_brake_nm) - (spec.tyre.spin_inertia * rolled.deceleration / spec.tyre.radius)
     return (holds / road_torque) - 1.0
 }
 
-// The load, in newtons, that moves from a car's inner side to its outer one in a steady corner of lateral acceleration
-// `acceleration`: the whole car's mass at its centre's height over the track, `M a h / t`. It is the outer side's load over
-// the inner side's, halved, for a car whose weight is shared evenly between its sides: an absolute side imbalance against a
-// centred reference, not the change from the loads the car actually rests on. The 4x4's centre sits inward of its hubs'
-// middle, so its resting loads already carry a side difference (about -256 N of half-difference) that is no part of it.
-pub fn side_load_transfer(spec: *car_spec::CarSpec, acceleration: f32) -> f32 {
-    return total_mass(spec) * acceleration * centre_height(spec) / (2.0 * spec.axles.half_track)
+// The torque, in newtons times metres, a rear tyre can hold at `place` while the car brakes at `pedal`, `mu N R` of the load
+// in `rear_brake_margin`: what the pedal's own torque is held against.
+pub fn rear_grip_torque(vehicle: *car::Vehicle, place: suspension::Place, pedal: f32, gravity: f32) -> f32 {
+    let spec = &vehicle.spec
+    return car_spec::tyre_friction(spec) * rolling(vehicle, place, pedal, gravity).load * spec.tyre.radius
 }
 
-// The share of the springs' roll stiffness, `sum k (t / 2)^2`, that the front axle's two give: how a stiff chassis divides
-// the side transfer between the axles when the springs alone resist its roll.
-pub fn front_roll_stiffness_share(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
-    let omega = 2.0 * math32::PI * spec.ride.body_hertz
+// How far the pedal's torque at the rear wheel at `place` is over what its tyre holds once that wheel alone is locked and
+// the other three roll, in newtons times metres: positive, a wheel once locked stays locked. The locked wheel slides at the
+// tyre's friction of its load, which falls as the car slows by its spring's share `f` of the transfer. The car's deceleration
+// is linear in it, `(M + 3 I / R^2 + mu f M h / L) a = sum over the rolling wheels of pedal torque / R + mu N0`, N0 the
+// wheel's static load, and the load is `N0 - f M h a / L`. It is solved for the wheel asked for, never carried over from
+// another's: each rear wheel has its own share and its own load.
+pub fn rear_lock_hold(vehicle: *car::Vehicle, place: suspension::Place, pedal: f32, gravity: f32) -> f32 {
+    assert(not suspension::is_front(place), "a rear wheel's lock is solved here: its transfer is the rear's")
+    let spec     = &vehicle.spec
+    let mu       = car_spec::tyre_friction(spec)
+    let radius   = spec.tyre.radius
+    let share    = axle_stiffness_share(vehicle, place, gravity)
+    let transfer = load_transfer_per_acceleration(vehicle)
+    let static_n = (car::corner(vehicle, place, gravity).sprung_kg + spec.tyre.mass_kg) * gravity
+    let own_nm   = spec.axles.rear.pedal_brake_nm
+    // Of the four wheels' pedal torques, the three that roll: both fronts' and the rear's other wheel.
+    let rolling_nm = (pedal * 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)) - (pedal * own_nm)
+    let a          = ((rolling_nm / radius) + (mu * static_n)) / (total_mass(spec) + (3.0 * spec.tyre.spin_inertia / (radius * radius)) + (mu * share * transfer))
+    let locked_n   = static_n - (share * transfer * a)
+    return (pedal * own_nm) - (mu * locked_n * radius)
+}
+
+// The load, in newtons, that moves from a car's inner side to its outer one in a steady corner of lateral acceleration
+// `acceleration`: the whole car's mass at its centre's height over the track, `M a h / t`, t the distance between the sides'
+// hubs. It is the outer side's load over the inner side's, halved, for a car whose weight is shared evenly between its sides,
+// not the change from the loads the car actually rests on: the 4x4's centre sits off its hubs' middle, so its springs already
+// rest with a side difference (about -256 N of half-difference) that is no part of this.
+pub fn side_load_transfer(vehicle: *car::Vehicle, acceleration: f32) -> f32 {
+    return total_mass(&vehicle.spec) * acceleration * centre_height(vehicle) / (2.0 * half_track(vehicle))
+}
+
+// The share of the springs' roll stiffness, `sum k d^2`, that the front axle's two give: how a stiff chassis divides the
+// side transfer between the axles when the springs alone resist its roll.
+pub fn front_roll_stiffness_share(vehicle: *car::Vehicle, gravity: f32) -> f32 {
     let mut front: f32 = 0.0
     let mut rear: f32  = 0.0
     for place in suspension::PLACES {
-        let stiffness = suspension::Corner.derive(spec, place, gravity).sprung_kg * omega * omega * spec.axles.half_track * spec.axles.half_track
         if suspension::is_front(place) {
-            set front = front + stiffness
+            set front = front + roll_term(vehicle, place, gravity)
         } else {
-            set rear = rear + stiffness
+            set rear = rear + roll_term(vehicle, place, gravity)
         }
     }
     return front / (front + rear)
 }
 
 // The weight on the front axle of a car decelerating at `deceleration`, in newtons: its static load and the load transferred.
-pub fn front_load_braking(spec: *car_spec::CarSpec, gravity: f32, deceleration: f32) -> f32 {
-    return (total_mass(spec) * gravity * front_share(spec)) + (load_transfer_per_acceleration(spec) * deceleration)
+pub fn front_load_braking(vehicle: *car::Vehicle, gravity: f32, deceleration: f32) -> f32 {
+    return (total_mass(&vehicle.spec) * gravity * front_share(&vehicle.spec)) + (load_transfer_per_acceleration(vehicle) * deceleration)
 }

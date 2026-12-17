@@ -3,7 +3,6 @@
 // (assets/classic_fixture).
 import "std/math32"
 import "std/vecmath"
-import "assets/classic_fixture"
 import "loader/course_files"
 import "loader/shipped_rate_fixture"
 import "loader/tuning_source"
@@ -31,14 +30,6 @@ pub struct Game {
     pub world:   course_world::CourseWorld,
     pub driven:  driven_car::DrivenCar,
     pub step_hz: int,
-}
-
-// The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
-pub #alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
-    let fetched = classic_fixture::fetched(mut allocator) orelse return none
-    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
-    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
-    return some(made.vehicle)
 }
 
 // The shipped course built into a world at the shipped rate, with `vehicle` launched at its start `id`.

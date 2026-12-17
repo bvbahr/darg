@@ -4,7 +4,6 @@ read_if:
   - you write the evaluation of pomar
   - you plan a slice that drives Box3D wheel joints from pomar
 refs:
-  - src/sim/goose_parity_test.pmr
   - src/sim/wheel_overlap_test.pmr
   - physics/worker_callback_test.pmr
 ---

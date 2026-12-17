@@ -1,5 +1,41 @@
+import "std/math32"
+import "content/materials"
+
 fn level() -> vecmath::Vec3 {
     return vecmath::Vec3(0.0, 1.0, 0.0)
+}
+
+// A spec built in code: what steering reads of it is the axles' places and the lock, and the rest is a placeholder.
+fn spec_locking(lock_radians: f32, lock_at: car_spec::LockAt) -> car_spec::CarSpec {
+    return car_spec::CarSpec(
+        chassis = car_spec::Chassis(mass_kg = 1600.0, centre = vecmath::Vec3(0.0, 0.65, 0.0), inertia = vecmath::Vec3(3000.0, 3000.0, 600.0), friction = 0.5, cites = "a test's"),
+        tyre    = car_spec::Tyre(mass_kg = 26.0, spin_inertia = 2.0, transverse_inertia = 1.0, radius = 0.375, width = 0.19, grip = materials::Tyre(lateral = 0.8, longitudinal = 0.8), rolling_resistance = 0.0, cites = "a test's"),
+        axles   = car_spec::Axles(
+            half_track = 0.743,
+            front      = car_spec::Axle(z = 1.34, pedal_brake_nm = 900.0, handbrake_nm = 0.0),
+            rear       = car_spec::Axle(z = -1.2, pedal_brake_nm = 850.0, handbrake_nm = 1700.0),
+            cites      = "a test's",
+        ),
+        ride     = car_spec::Ride(body_hertz = 2.0, damping_ratio = 0.7, droop = 0.1, bump = 0.1, cites = "a test's"),
+        steering = car_spec::Steering(hertz = 10.0, damping_ratio = 1.0, max_torque = 1000.0, limit_radians = 0.7, lock_radians = lock_radians, lock_at = lock_at, cites = "a test's"),
+        drive    = car_spec::Drive(torque_per_wheel = 500.0, traction_torque_per_wheel = 1500.0, target_speed = 100.0, cites = "a test's"),
+    )
+}
+
+// The spec's lock names the angle of the wheel on the inside of the turn when it says so: at full command that wheel turns
+// by exactly it (the Goose line's box car locked 35 degrees on its inner wheel, the one car that did). The inner wheel of a
+// right turn is the right one, and a lock at the centreline is the bicycle's, so the inner wheel turns more than it. By how
+// much follows from the geometry alone: with t = tan(35 degrees) = 0.7002, wheelbase L = 2.54 m and half track h = 0.743 m,
+// the inner wheel turns atan(L t / (L - h t)) = 0.7220 rad against the lock's 0.6109, 0.1111 rad more. The centreline's
+// allowance of 0.01 rad is under a ninth of that and over the f32 arithmetic's 1e-6 by four orders, so it separates the two
+// readings without leaning on the figure found.
+fn test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock() {
+    let lock   = 35.0 * math32::PI / 180.0
+    let inner  = spec_locking(lock, car_spec::LockAt.InnerWheel)
+    let angles = car::steering_angles(&inner, 1.0)
+    assert(abs(-angles.right - lock) <= 0.000001, "the inner wheel turns ${-angles.right} rad, the lock is ${lock}")
+    let centred = spec_locking(lock, car_spec::LockAt.Centreline)
+    assert(-car::steering_angles(&centred, 1.0).right > lock + 0.01, "a lock at the centreline turns the inner wheel past it")
 }
 
 fn test_a_force_along_the_roads_normal_is_the_load_and_the_rest_the_friction() {

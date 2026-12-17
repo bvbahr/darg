@@ -78,7 +78,7 @@ struct Landing {
         set clearance = min(clearance, scenario_fixture::lowest_point(vehicle.chassis.boxes, sample))
         for place in suspension::PLACES {
             let state      = sample.wheels[int(place)]
-            let corner     = suspension::Corner.derive(&spec, place, scenario.gravity)
+            let corner     = car::corner(&vehicle, place, scenario.gravity)
             set lowest_hub = min(lowest_hub, state.hub.y)
             set over       = max(over, state.travel - corner.upper)
             set peak_line  = max(peak_line, state.off_line)

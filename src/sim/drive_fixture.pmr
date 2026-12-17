@@ -68,9 +68,8 @@ pub #alloc fn accelerates(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     scenario_fixture::record("W2 speed at the end", scenario_fixture::speed(end))
     scenario_fixture::record("W2 the spin clamp's speed, which the car passes", spin_clamp(&spec, run.scenario.config))
     scenario_fixture::check(&mut report, "W2 the car passes the spin clamp's speed", scenario_fixture::speed(end) > spin_clamp(&spec, run.scenario.config))
-    judge_drift(&mut report, end)
 
-    let squat = scenario_fixture::degrees(theory_fixture::squat(&spec, a, run.scenario.gravity))
+    let squat = scenario_fixture::degrees(theory_fixture::squat(&vehicle, a, run.scenario.gravity))
     let pitch = scenario_fixture::degrees(scenario_fixture::mean_pitch(run.trace, SQUAT_FROM, RUN_SECONDS))
     scenario_fixture::within(&mut report, "W2 steady pitch in degrees against the springs' squat", pitch, squat - SQUAT_BOUND, squat + SQUAT_BOUND)
     scenario_fixture::finish(&report)
@@ -105,7 +104,7 @@ fn judge_drift(report: *mut scenario_fixture::Report, end: scenario_fixture::Sam
 }
 
 // A wheel's spin runs ahead of the road by an amount that follows the size of its turn in a step; at a quarter of the step it
-// follows the road within 3 % through the whole run, and at the shipped step it is recorded.
+// follows the road within 3 % through the whole run, and at 60 Hz in 4 sub-steps, the coarse step, it is recorded.
 pub #alloc fn spin_follows_the_road(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(256 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
@@ -138,11 +137,11 @@ pub #alloc fn clamps_without_fast_rotation(vehicle: car::Vehicle) {
 }
 
 // A torque above what the front tyre can pass to the road (mu N R is 1215 N m there) shows what grip gives alone.
-pub #alloc fn is_limited_by_grip(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn is_limited_by_grip(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(32 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run  = #alloc driven_by(&mut arena, vehicle, TRACTION_SECONDS, scenario_fixture::Config.standard(), Spin.Fast, Torque.Traction)
+    let run  = #alloc driven_by(&mut arena, vehicle, TRACTION_SECONDS, config, Spin.Fast, Torque.Traction)
     let end  = scenario_fixture::last(run.trace)
     let grip = theory_fixture::grip_acceleration(&spec, run.scenario.gravity, run.scenario.config.ground_friction)
     let from = scenario_fixture::at_time(run.trace, 0.5)

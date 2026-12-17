@@ -1,0 +1,252 @@
+import "std/os"
+import "content/vehicle_tuning"
+import "sim/car"
+import "sim/drive_fixture"
+import "sim/axes_fixture"
+import "sim/rest_fixture"
+import "sim/scenario_fixture"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
+import "sim/suspension"
+import "assets/classic_fixture"
+
+// W0, W1 and W2 on the 4x4 (W-ON-4X4 T2a): the scenarios of axes_fixture, rest_fixture and drive_fixture on W's variant of the
+// rig's 4x4 (`classic_fixture::w_4x4`, rolling resistance 0), each at the rate DESIGN section 4 gives it: judged at 60/4,
+// 60 Hz in 4 sub-steps, and where the row says so judged or recorded at the rate the game ships at. The bounds are W's and
+// are not changed here: each is worked from the vehicle's own theory (D-M2X3COGVGUWEQ44E). Where nothing was fetched the tests
+// say so and pass (assets/classic_fixture).
+
+// The arena of every test here. Loading the 4x4's vehicle and assembly takes 107434088 bytes (102.46 MB, the peak read through
+// `mem::usage(&arena).peak`, equal in debug and release, in a test that goes on to run a scenario in its own arena); a 64 MB
+// arena failed with `BadJson ... does not fit in the allocator`. The cap is that peak with a margin of half again, 153.7 MB,
+// rounded up to 160 MB.
+let ARENA_BYTES = 160 * mem::MB
+
+fn at_60_hz_in_4() -> scenario_fixture::Config {
+    return scenario_fixture::Config.standard()
+}
+
+fn shipped() -> scenario_fixture::Config {
+    return step_rate_fixture::config_at(step_rate::CHOSEN)
+}
+
+// ---- W0 ---------------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_the_4x4_steers_towards_minus_x_by_a_positive_command() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc axes_fixture::steers_towards_minus_x_by_a_positive_command(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_rolls_towards_plus_z_by_a_throttle() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc axes_fixture::rolls_towards_plus_z_by_a_throttle(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_steered_motor_delivers_its_torque_once() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc axes_fixture::steered_motor_delivers_its_torque_once(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_unsteered_motor_delivery_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc axes_fixture::unsteered_motor_delivery_is_recorded(vehicle)
+}
+
+// ---- W1 ---------------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_the_4x4_settles_at_rest_at_60_hz_in_4_sub_steps() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::settles_at_rest(vehicle, scenario_fixture::Mode.Judge, at_60_hz_in_4())
+}
+
+#alloc fn test_the_4x4_settles_at_rest_at_the_shipped_rate() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::settles_at_rest(vehicle, scenario_fixture::Mode.Judge, shipped())
+}
+
+// A diagnostic, recorded: the tyre's sink at rest in a world that never sleeps.
+#alloc fn test_the_4x4_sinks_with_sleep_off_is_recorded() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::sinks_with_sleep_off(vehicle)
+}
+
+#alloc fn test_the_4x4_loads_and_frictions_add_up_to_the_change_of_its_momentum() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::load_matches_the_momentum(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_let_drop_rings_down_at_the_springs_frequency_and_damping_at_60_hz_in_4_sub_steps() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::rings_down(vehicle, scenario_fixture::Mode.Judge, at_60_hz_in_4())
+}
+
+// Measured only at the shipped rate: DESIGN judges the ring-down at 60/4.
+#alloc fn test_the_4x4_ring_down_at_the_shipped_rate_is_measured() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::rings_down(vehicle, scenario_fixture::Mode.Record, shipped())
+}
+
+#alloc fn test_the_4x4_sleeps_and_a_throttle_wakes_it_at_60_hz_in_4_sub_steps() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::sleeps_and_wakes(vehicle, scenario_fixture::Mode.Judge, at_60_hz_in_4())
+}
+
+// Measured only at the shipped rate; its unwoken-motor control is recorded with it.
+#alloc fn test_the_4x4_sleep_and_wake_at_the_shipped_rate_is_measured() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::sleeps_and_wakes(vehicle, scenario_fixture::Mode.Record, shipped())
+}
+
+#alloc fn test_the_handbrake_holds_the_4x4_on_a_slope() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::holds_on_a_slope(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_a_free_4x4_rolls_down_a_slope_at_the_pull_over_its_effective_mass() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc rest_fixture::rolls_down_a_slope(vehicle, scenario_fixture::Mode.Judge)
+}
+
+// ---- W2 ---------------------------------------------------------------------------------------------------------------------------
+
+#alloc fn test_full_throttle_accelerates_the_4x4_by_the_motors_torque_over_the_effective_mass() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::accelerates(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_wheels_spin_follows_the_road_at_a_quarter_of_the_step() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::spin_follows_the_road(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_without_fast_rotation_is_capped_by_the_spin_clamp() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::clamps_without_fast_rotation(vehicle)
+}
+
+#alloc fn test_a_torque_past_grips_limit_gives_the_4x4_grips_limit_and_no_more_at_60_hz_in_4_sub_steps() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::is_limited_by_grip(vehicle, scenario_fixture::Mode.Judge, at_60_hz_in_4())
+}
+
+// Measured only: 60 Hz in 1 and in 8 sub-steps.
+#alloc fn test_the_4x4_traction_at_60_hz_in_1_sub_step_is_measured() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::is_limited_by_grip(vehicle, scenario_fixture::Mode.Record, scenario_fixture::sub_stepped(at_60_hz_in_4(), 1))
+}
+
+#alloc fn test_the_4x4_traction_at_60_hz_in_8_sub_steps_is_measured() {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc drive_fixture::is_limited_by_grip(vehicle, scenario_fixture::Mode.Record, scenario_fixture::sub_stepped(at_60_hz_in_4(), 8))
+}
+
+// ---- W2's drift, and the control that centres the car ----------------------------------------------------------------------------------
+
+// The shares sum to one to what four f32 shares and three additions near one round to, 2.4e-7 at most, bounded by 1e-6.
+let SHARES_SUM_BOUND: f32 = 0.000001
+// The shares balance on the moved centre to 2e-6 m. With no share at the minimum, load_shares' raw shares sum to one and
+// leave Σ r_i (x_i - m_x) = (c_x - m_x) + λ_z C, with C = Σ (x_i - m_x)(z_i - m_z). The moved centre is c_x = m_x, so the
+// residual is λ_z C. λ_z = (c_z - m_z) / Σ (z_i - m_z)² = (0.0835 - 0.07) / 6.45 = 2.1e-3 per metre, and the rig refuses hubs
+// whose sides differ by more than LIKE = 1e-4 m in |x|, or whose axle's two differ by more in z (rig.pmr), so
+// |C| <= 4 (1e-4 × 1.27 + 0.743 × 1e-4) = 8.0e-4 m². That is 1.7e-6 m, and the f32 rounding of four products near
+// 0.25 × 0.743 and their sum adds about 1e-7 m: 1.8e-6, bounded by 2e-6. A share at the minimum breaks the balance.
+let BALANCE_BOUND: f32 = 0.000002
+
+// The same car with its chassis' centre moved to the hubs' mean x, so that it is centred between its sides, its inertia kept,
+// and its shares reworked by the rig's own lever rule (`suspension::load_shares`) from the real hubs and the tuning's minimum,
+// the hubs kept. The one difference from the 4x4 is where the mass stands across the car: what its drift is owed to, if it is
+// owed to that.
+fn centred(vehicle: car::Vehicle, minimum: f32) -> car::Vehicle {
+    let hubs = [vehicle.mounts[0].hub, vehicle.mounts[1].hub, vehicle.mounts[2].hub, vehicle.mounts[3].hub]
+    let mean = (hubs[0].x + hubs[1].x + hubs[2].x + hubs[3].x) / 4.0
+    let mut moved = vehicle
+    set moved.chassis.centre.x      = mean
+    set moved.spec.chassis.centre.x = mean
+    let shares                      = suspension::load_shares(hubs, moved.chassis.centre, minimum)
+    for i in 0..suspension::CORNERS {
+        set moved.mounts[i] = suspension::Mount(hub = hubs[i], share = shares[i])
+    }
+    return moved
+}
+
+// The tuning's smallest share a corner carries, read as the rig reads it.
+#alloc fn minimum_share(allocator: *mut mem::Allocator) -> f32 {
+    let tuned = vehicle_tuning::VehicleTuning.parse(mut allocator, os::read_text(mut allocator, "content/vehicle_tuning.json") orelse err {
+        panic("${err}")
+    }) orelse err { panic("${err}") }
+    return tuned.load_shares.minimum
+}
+
+// The control's precondition: its shares sum to one and balance on the moved centre, within the bounds above.
+fn judge_the_shares(vehicle: *car::Vehicle) {
+    let mut report      = scenario_fixture::Report.begin(scenario_fixture::Mode.Judge)
+    let mut sum: f32    = 0.0
+    let mut moment: f32 = 0.0
+    for i in 0..suspension::CORNERS {
+        set sum    = sum + vehicle.mounts[i].share
+        set moment = moment + (vehicle.mounts[i].share * vehicle.mounts[i].hub.x)
+    }
+    scenario_fixture::within(&mut report, "W2 centred control: the shares' sum less one", sum - 1.0, -SHARES_SUM_BOUND, SHARES_SUM_BOUND)
+    scenario_fixture::within(&mut report, "W2 centred control: the shares' moment about the hubs' x less the centre's x", moment - vehicle.chassis.centre.x, -BALANCE_BOUND, BALANCE_BOUND)
+    scenario_fixture::finish(&report)
+}
+
+// The 4x4 centred as above, driven straight at full throttle: its heading and its line, recorded, no bound, to set beside the
+// 4x4's own (assets/step_rate_test records it at 60/4 and judges it at the shipped rate).
+#alloc fn drift_of_the_centred_4x4(config: scenario_fixture::Config) {
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    let control = centred(vehicle, #alloc minimum_share(&mut allocator))
+    judge_the_shares(&control)
+    let report = #alloc drive_fixture::straight_drive_report(control, scenario_fixture::Mode.Record, config)
+    scenario_fixture::finish(&report)
+}
+
+#alloc fn test_the_centred_4x4_drift_at_60_hz_in_4_sub_steps_is_measured() {
+    #alloc drift_of_the_centred_4x4(at_60_hz_in_4())
+}
+
+#alloc fn test_the_centred_4x4_drift_at_the_shipped_rate_is_measured() {
+    #alloc drift_of_the_centred_4x4(shipped())
+}

@@ -74,14 +74,15 @@ fn roll_rate(sample: scenario_fixture::Sample) -> f32 {
 }
 
 // The window of `steps` steps after the sample at `first` of a right turn, whose outer side is the left.
-fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first: int, steps: int, gravity: f32) -> Reading {
+fn read(vehicle: *car::Vehicle, trace: Array[scenario_fixture::Sample], first: int, steps: int, gravity: f32) -> Reading {
+    let spec    = &vehicle.spec
     let mass    = theory_fixture::total_mass(spec)
     let whole   = lateral_fixture::Window.over(trace, spec, first, steps)
     let half    = steps / 2
     let early   = lateral_fixture::inward_acceleration(lateral_fixture::Window.over(trace, spec, first, half), mass)
     let late = lateral_fixture::inward_acceleration(lateral_fixture::Window.over(trace, spec, first + half, half), mass)
     let accel   = lateral_fixture::inward_acceleration(whole, mass)
-    let nominal = theory_fixture::centre_height(spec)
+    let nominal = theory_fixture::centre_height(vehicle)
     let mut outer: f32      = 0.0
     let mut front: f32      = 0.0
     let mut rear: f32       = 0.0
@@ -160,16 +161,16 @@ fn read(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample], first:
     let turn      = command::Command(throttle = 0.0, brake = 0.0, steer = steer, handbrake = 0.0)
     let start     = scenario_fixture::Start(hang = 0.0, speed = CORNER_SPEED)
     let run       = #alloc scenario_fixture::Run.held(mut allocator, vehicle, config, start, car::wheel_commands(spec, turn), CORNER_RUN)
-    let found     = read(spec, run.trace, lateral_fixture::index_at(run.trace, WINDOW_FROM), lateral_fixture::steps_in(WINDOW_SECONDS, config.step_hz), run.scenario.gravity)
-    let want      = theory_fixture::side_load_transfer(spec, found.accel)
+    let found     = read(&vehicle, run.trace, lateral_fixture::index_at(run.trace, WINDOW_FROM), lateral_fixture::steps_in(WINDOW_SECONDS, config.step_hz), run.scenario.gravity)
+    let want      = theory_fixture::side_load_transfer(&vehicle, found.accel)
     let tolerance = total_of(found.omitted)
-    let front     = theory_fixture::front_roll_stiffness_share(spec, run.scenario.gravity)
+    let front     = theory_fixture::front_roll_stiffness_share(&vehicle, run.scenario.gravity)
     let label     = fmt(mut allocator, "steer ${steer}")
     scenario_fixture::check(mut report, fmt(mut allocator, "${label}: every step of the window has valid estimates"), found.valid == found.steps)
     scenario_fixture::check(mut report, fmt(mut allocator, "${label}: every step of the window has the ground's force, which the lateral acceleration is read from"), found.readable)
     scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the roll has settled, its angle's range over the window as a share of its mean"), found.roll_spread, 0.0, ROLL_SETTLED_SHARE)
     scenario_fixture::record(fmt(mut allocator, "${label}: the centre's offset to the outer side of the hubs' middle in metres, signed"), found.shift)
-    scenario_fixture::record(fmt(mut allocator, "${label}: the offset's signed contribution to the estimates' miss, g c / (a h), as a share of M a h / t"), run.scenario.gravity * found.shift / (found.accel * theory_fixture::centre_height(spec)))
+    scenario_fixture::record(fmt(mut allocator, "${label}: the offset's signed contribution to the estimates' miss, g c / (a h), as a share of M a h / t"), run.scenario.gravity * found.shift / (found.accel * theory_fixture::centre_height(&vehicle)))
     scenario_fixture::within(mut report, fmt(mut allocator, "${label}: the window is steady, its halves' lateral accelerations' difference as a share"), found.steady, 0.0, STEADY_SHARE)
     scenario_fixture::record(fmt(mut allocator, "${label}: lateral acceleration in m/s^2"), found.accel)
     scenario_fixture::record(fmt(mut allocator, "${label}: M a h / t in newtons"), want)
