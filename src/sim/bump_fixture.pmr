@@ -209,8 +209,7 @@ let SETTLED_HEIGHT: f32  = 0.01
 let SETTLED_RATE: f32    = 0.02
 let SETTLED_CROSSINGS    = 3
 // DESIGN section 4's added gates of the small ridge: the chassis leans from level by at most 30 degrees, and the car's speed
-// when both rear tyres have cleared the ridge is from 0.6 to 1.0 of the speed of the same car coasting as far on flat ground.
-// No more than 1.0: at rolling resistance 0 a ridge can only take speed from a rolling car, never give it.
+// when both rear tyres have cleared the ridge is from 0.6 to 1.0 of the speed of the same car coasting as far on flat ground (the bounds are DESIGN's).
 pub let LEAN_MOST: f32 = 30.0
 let COAST_LEAST: f32   = 0.6
 let COAST_MOST: f32    = 1.0
@@ -684,7 +683,7 @@ fn Shares.of(trace: Array[scenario_fixture::Sample], vehicle: *car::Vehicle, gra
     return shares
 }
 
-// What the shipped step's own run of the crossing did to the contacts: how many samples of the crossing a wheel had no ground
+// What the 60/4 run of the crossing did to the contacts: how many samples of the crossing a wheel had no ground
 // under it, which wheel was off the ground the most, and when it first was. Whether a wheel bears is a contact's and holds at
 // any step, which a load's reading does not.
 struct Contacts {
@@ -747,28 +746,28 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     return lateral_fixture::index_at(trace, SETTLED_BY)
 }
 
-// The crossing of steps `height` high as the reference world of one sub-step reads it and as the shipped world has it, recorded
-// under `label` and judged by `report` if it is the asserted one. The shipped step's contacts are recorded and not judged: a
+// The crossing of steps `height` high as the reference world of one sub-step reads it and as the 60/4 world has it, recorded
+// under `label` and judged by `report` if it is the asserted one. The 60/4 run's contacts are recorded and not judged: a
 // wheel's contact is what it is at any step, but its load is read only where the world ran one sub-step.
 #alloc fn judge_a_crossing(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, vehicle: car::Vehicle, height: f32, asserted: bool) {
     let spec      = vehicle.spec
     let standard  = scenario_fixture::Config.standard()
     let single    = #alloc Crossed.cross(mut allocator, vehicle, height, scenario_fixture::Config.single_sub_step(standard.step_hz))
-    let shipped   = #alloc Crossed.cross(mut allocator, vehicle, height, standard)
+    let stepped   = #alloc Crossed.cross(mut allocator, vehicle, height, standard)
     let gravity   = single.run.scenario.gravity
     let trace     = single.run.trace
     let reference = trace[reference_of(trace)]
     let counted   = Occupancy.of(trace, single.steps, reference_of(trace))
-    let seen      = Occupancy.of(shipped.run.trace, shipped.steps, reference_of(shipped.run.trace))
+    let seen      = Occupancy.of(stepped.run.trace, stepped.steps, reference_of(stepped.run.trace))
     let sag       = car::corner(&vehicle, suspension::Place.FrontRight, gravity).sag
     let shares    = Shares.of(trace, &vehicle, gravity, reference, counted)
-    let contacts  = Contacts.of(shipped.run.trace, seen)
+    let contacts  = Contacts.of(stepped.run.trace, seen)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the reference run is the diagonal crossing (1 if so): a clean reference, both diagonal wheels on their steps at once, the other two on none, the front-right wheel's own step well behind"), if is_clean(counted) {
         1.0
     } else {
         0.0
     })
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the shipped run is the same crossing (1 if so)"), if is_clean(seen) {
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the 60/4 run is the same crossing (1 if so)"), if is_clean(seen) {
         1.0
     } else {
         0.0
@@ -783,21 +782,21 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the front-left hub rose"), shares.lift_front)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the most the rear-right hub rose"), shares.lift_rear)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, one sub-step"), greatest_tilt(trace))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, shipped step"), greatest_tilt(shipped.run.trace))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the second of the first of them"), contacts.first)
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: shipped step, the samples it was off the ground"), f32(contacts.worst))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' greatest tilt in degrees, 60/4 step"), greatest_tilt(stepped.run.trace))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, samples of the crossing in which a wheel bore on nothing"), f32(contacts.samples))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the second of the first of them"), contacts.first)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the samples it was off the ground"), f32(contacts.worst))
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
     if asserted {
         scenario_fixture::check(mut report, "W6.3 the reference run is the diagonal crossing, on the steps' own contacts", is_clean(counted))
-        scenario_fixture::check(mut report, "W6.3 the shipped run is the same crossing", is_clean(seen))
+        scenario_fixture::check(mut report, "W6.3 the 60/4 run is the same crossing", is_clean(seen))
         scenario_fixture::within(mut report, "W6.3 the least share of its static load any wheel keeps, from the contact loads of one sub-step", shares.least, LOAD_KEPT, 1.0e9)
-        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt at the shipped step in degrees", greatest_tilt(shipped.run.trace), 0.0, TILT_MOST)
+        scenario_fixture::within(mut report, "W6.3 the chassis' greatest tilt at the 60/4 step in degrees", greatest_tilt(stepped.run.trace), 0.0, TILT_MOST)
     }
     scenario_fixture::destroy(&single.run.scenario)
-    scenario_fixture::destroy(&shipped.run.scenario)
+    scenario_fixture::destroy(&stepped.run.scenario)
 }
 
 // The four wheels' contact loads at a sample over the car's weight: a reference that reads right is one.
