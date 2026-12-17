@@ -77,6 +77,13 @@ pub fn quads_most() -> int {
     return 1 + ((ONE_LINE_ROWS + (WRAPPED_FIELDS * WRAPPED_LINES_MOST)) * COLUMNS)
 }
 
+// The bytes `lines` takes at most from its allocator, whatever it is given: no value it copies is longer than FIELD_MOST
+// characters, so a refusal of any length takes what one of that length does, and what fmt and the wrapping leave behind
+// as they grow are a few times the text. The test holds `lines` to it on texts a document long.
+pub fn lines_bytes() -> int {
+    return 256 * mem::KB
+}
+
 // The panel's text for `reading`, a line after another.
 pub fn lines(allocator: *mut mem::Allocator, reading: Reading) -> Str {
     let told        = reading.told
@@ -124,7 +131,7 @@ fn reload_text(allocator: *mut mem::Allocator, reload: Reload) -> Str {
     return if reload as Reload.{
         Untried => "none yet"
         Read    => "read again, taken"
-        Refused => fmt(mut allocator, "refused: ${reload.said}")
+        Refused => fmt(mut allocator, "refused: ${first(reload.said, FIELD_MOST)}")
     }
 }
 

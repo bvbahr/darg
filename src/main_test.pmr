@@ -123,6 +123,17 @@ struct Dense {
             if refusal != case.refusal[loader] then panic("loader ${loader}: ${refusal}")
             set densest = max(densest, arena.usage().peak)
         }
+        // the font document has its first key, name, before anything else: it is the one missing, or a key twice
+        let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "font")
+        let mut allocator = mut arena.allocator()
+        let refusal = refusal_of(&mut allocator, &mut scratch, FONT, case.text)
+        let want    = if case.refusal[0].ends_with("appears more than once") {
+            "font:  appears more than once"
+        } else {
+            "font: name is missing"
+        }
+        if refusal != want then panic("font: ${refusal}")
+        set densest = max(densest, arena.usage().peak)
     }
     // When this fails, the parser takes less than it did: lower READ_PER_BYTE to what the densest now takes.
     assert(densest > (reader::read_bytes() / 2))
@@ -139,6 +150,9 @@ let TOP_MISSING: [8]Str = [
     "orbit_camera: yaw_deg is missing",
     "vehicle_tuning: steering is missing",
 ]
+
+// The number of the font's loader, after the eight whose refusals each case lists.
+let FONT = 8
 
 // What loader number `loader` refuses text with, written in `words`; empty when it loads.
 fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader: int, text: Str) -> Str {
@@ -165,6 +179,9 @@ fn refusal_of(allocator: *mut mem::Allocator, words: *mut mem::Allocator, loader
         }
         6 => {
             let _ = orbit_camera::OrbitCamera.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
+        }
+        FONT => {
+            let _ = font::Font.parse(mut allocator, text) orelse err { return fmt(mut words, "${err}") }
         }
         else => {
             let _ = vehicle_tuning::VehicleTuning.parse(mut allocator, text) orelse err {
@@ -258,6 +275,8 @@ fn test_the_default_view_is_the_chase_camera() {
         panic(err.said)
     }
     assert(tuned.tuning_override == some("tune.json") and tuned.print_tuning)
+    let overlaid = Options.read(&mut allocator, ["-overlay"]) orelse err { panic(err.said) }
+    assert(overlaid.overlay and not plain.overlay, "the panel opens shown only when asked")
     let asked = Options.read(&mut allocator, ["-start", "s5b_kerbs_slow", "-frames", "3", "-throttle", "1", "-handbrake", "1"]) orelse err {
         panic(err.said)
     }

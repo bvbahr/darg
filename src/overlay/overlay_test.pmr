@@ -109,7 +109,10 @@ fn assert_lines(text: Str, want: []Str) {
         let mut reading = Reading.cruising()
         set reading.identity = Identity(start = said, tuning = some(said))
         set reading.reload   = Reload.Refused(said = said)
-        let text             = lines(&mut allocator, reading)
+        // in the room `lines_bytes` says and no more, which an arena that is full would refuse
+        let mut room   = #alloc mem::Arena.create(lines_bytes(), name = "lines")
+        let mut shared = mut room.allocator()
+        let text = lines(&mut shared, reading)
         let mut glyphs = 0
         for line in text.split_byte(c'\n') {
             assert(line.chars_count() <= COLUMNS, "a line of ${line.chars_count()} characters: ${line}")

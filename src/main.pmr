@@ -10,6 +10,9 @@
 //                                           (-throttle, -brake, -steer, -handbrake) and seen from -view, every 8th
 //                                           frame written to out/ as PPM and its step, blend, pose and speed printed,
 //                                           so a run can be checked headless
+//   darg -overlay                           play with the overlay panel shown: the car's speed, gear, revs, command and
+//                                           wheels, the step rate, the start and override, what the car does not model
+//                                           and the last reload's result (F1 shows and hides it; a script has no key)
 import "std/flag"
 import "std/os"
 import "std/time"
@@ -21,6 +24,7 @@ import "content/assembly"
 import "content/chase_camera"
 import "content/controls"
 import "content/course"
+import "content/font"
 import "content/free_camera"
 import "content/orbit_camera"
 import "content/reader"
@@ -33,7 +37,9 @@ import "input/bindings"
 import "input/devices"
 import "loader/content_files"
 import "loader/course_files"
+import "loader/font_files"
 import "loader/tuning_source"
+import "overlay/overlay"
 import "render/render"
 import "sim/body_pose"
 import "sim/car"
@@ -46,7 +52,7 @@ import "sim/stepper"
 import "stage/stage"
 
 // Why the program could not start or had to stop.
-pub error StartError = os::IoError | os::FsError | session::Refused | UnknownView | vehicle_load::Refused | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
+pub error StartError = os::IoError | os::FsError | session::Refused | UnknownView | vehicle_load::Refused | font_files::FontLoadError | sdl3::OpenFailed | gl::ShaderFailed | render::GlError | render::TooLarge
 
 // A -view that names a start or a target the course does not have.
 pub error UnknownView {
@@ -78,6 +84,7 @@ struct Options {
     start:           ?Str,      // the -start that places the 4x4; none: where the scene puts it
     tuning_override: ?Str,      // the file of the -tuning-override laid on the tuning documents, read again at each reset or restart
     print_tuning:    bool,      // -print-tuning: print the tuning the documents and the override come to, and stop
+    overlay:         bool,      // -overlay: open with the overlay panel shown
 }
 
 // A run of a set number of frames, each 1 / `frame_hz` seconds long whatever the real time, under one command. The frame
@@ -155,6 +162,14 @@ struct Read {
     source: Str,
 }
 
+// What the overlay panel is drawn with: the font it measures in, the screen layer it adds its quads to each frame it is
+// shown in, and the room its text is made in.
+struct Layer {
+    font:   *font::Font,
+    screen: *mut render::Screen,
+    words:  *mut mem::Arena,
+}
+
 // Opens the devices, the renderer and the stage in the window's context, draws the world of `drive` and runs the loop,
 // then closes them again. The stage is drawn once, from the first course and the assembly of the vehicle, which the
 // program keeps; a reload keeps the stage, and so refuses a course with other targets than it drew (drive/session).
@@ -172,6 +187,21 @@ struct Read {
         devices::close(own inputs)
         return err
     }
+    // The font is read once from the content folder and kept: it is no tuning, and a reload does not read it again.
+    let mut font_arena = #alloc mem::Arena.create(font_files::bytes(options.content) + render::screen_bytes(overlay::quads_most()), name = "font")
+    let mut font_room  = mut font_arena.allocator()
+    let font = font_files::load_font(&mut font_room, options.content) orelse err {
+        render::close(own renderer)
+        devices::close(own inputs)
+        return err
+    }
+    let own atlas = {
+        let mut sheet_arena = #alloc mem::Arena.create(font.sheet_size().width * font.sheet_size().height, name = "sheet")
+        let mut sheet_room  = mut sheet_arena.allocator()
+        #alloc render::GlyphAtlas.upload(&mut sheet_room, font)
+    }
+    let mut screen = render::Screen.with_cap(&mut font_room, &atlas, overlay::quads_most())
+    let mut words  = #alloc mem::Arena.create(overlay::lines_bytes(), name = "overlay")
     let course = &drive.now.world.course
     let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
     let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
@@ -183,8 +213,10 @@ struct Read {
     let mut list = render::DrawList.with_cap(&mut kept, stage::draws_most(vehicle, course))
     mut mesh_arena.free_all()   // the GPU holds the meshes now
     let mut poses = Array[pose::Pose].with_len(mut setup, drive.now.world.targets.len())
-    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, mut drive, &mut poses, opened, options)
+    let mut layer = Layer(font = &font, screen = &mut screen, words = &mut words)
+    let ran = #alloc run(mut capture_arena, view, &mut inputs, &mut renderer, &shown, &mut list, mut drive, &mut poses, &mut layer, opened, options)
     stage::close(own shown)
+    render::close(own atlas)
     render::close(own renderer)
     devices::close(own inputs)
     return ran
@@ -204,6 +236,7 @@ struct Read {
     list:          *mut render::DrawList,
     drive:         *mut session::Drive,   // the world, its course and the car in it, read again by a reset or a restart
     mut poses:     []mut pose::Pose,      // where each target is drawn this frame, in the course's order
+    layer:         *mut Layer,            // what the overlay panel is drawn with
     opened:        camera_rig::Viewer,
     options:       Options,
 ) -> Nothing | StartError {
@@ -213,6 +246,8 @@ struct Read {
     let mut drawn   = 0
     let mut stepped = 0
     let scripted = if let script = options.script then some(script.command) else none
+    let mut panel_shown = options.overlay
+    let mut reload      = overlay::Reload.Untried   // the last reload's result, which the panel says
     if options.capture != none {
         println("frame\tticks\talpha\tx\ty\tz\tyaw\tspeed")
     }
@@ -242,6 +277,13 @@ struct Read {
         }
         if let said = taken.refusal {
             eprintln("darg: the content was not read again: ", said)
+            set reload = overlay::Reload.Refused(said = said)
+        } else if taken.reloaded {
+            set reload = overlay::Reload.Read
+        }
+        // a script takes no key, so its panel is as -overlay left it
+        if options.script == none and inputs.overlay_pressed() {
+            set panel_shown = not panel_shown
         }
         let content = drive.now.content
         let turn    = pilot::Turn(
@@ -268,7 +310,16 @@ struct Read {
         set viewer = viewer.followed(chase_view, bodies.chassis, f32(seconds), content.tunings())
         let size   = sdl3::drawable_size(view)
         let frame  = render::Frame(width = size.w, height = size.h)
-        #alloc shown.draw(mut renderer, frame, camera_of(viewer, shown, content, bodies.chassis, frame), bodies, poses, mut list) orelse return
+        mut layer.screen.clear()
+        if panel_shown {
+            mut layer.words.free_all()
+            let reading = overlay::Reading.of(&drive.pilot.driven.car, drive.pilot.told, content.tuning.step_hz, &content.settings, overlay::Identity.of(drive, options.tuning_override), reload)
+            let mut room = mut layer.words.allocator()
+            let text = overlay::lines(&mut room, reading)
+            overlay::draw(mut layer.screen, overlay::Panel.of(frame, layer.font, text), text)
+        }
+        let screen = if panel_shown then some(layer.screen) else none
+        #alloc shown.draw(mut renderer, frame, camera_of(viewer, shown, content, bodies.chassis, frame), bodies, poses, mut list, screen = screen) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {
                 let mut scratch = mut capture_arena.allocator()
@@ -392,6 +443,7 @@ fn Options.read(allocator: *mut mem::Allocator, args: []Str) -> Options | Declin
     let capture   = mut flags.add_str(mut allocator, "capture", "", "write frames as PPM into this folder, and print each one's step, blend, pose and speed")
     let override  = mut flags.add_str(mut allocator, "tuning-override", "", "a JSON file of changes to the tuning documents, keyed by document path under the content folder, laid on them at start and at each reset or restart")
     let printing  = mut flags.add_bool(mut allocator, "print-tuning", default = false, usage = "print the tuning the documents and the override come to, as an override file, and stop")
+    let overlay   = mut flags.add_bool(mut allocator, "overlay", default = false, usage = "open with the overlay panel shown (F1 shows and hides it)")
     let every     = mut flags.add_int(mut allocator, "every", 1, "with -capture, write every nth frame")
     let view      = mut flags.add_str(mut allocator, "view", DEFAULT_VIEW, "the camera to open with: chase, home, start:<id>, follow:<target id>, orbit or orbit:<yaw>,<pitch>")
     mut flags.parse(mut allocator, args) orelse err {
@@ -426,6 +478,7 @@ fn Options.read(allocator: *mut mem::Allocator, args: []Str) -> Options | Declin
         start           = if start.get(&flags) != "" then some(start.get(&flags)) else none,
         tuning_override = if override.get(&flags) != "" then some(override.get(&flags)) else none,
         print_tuning    = printing.get(&flags),
+        overlay         = overlay.get(&flags),
     )
 }
 
