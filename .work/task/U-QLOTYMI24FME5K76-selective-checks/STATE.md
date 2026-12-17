@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-H2GKZYCQLINLK324
 owner:
   - lead (Opus 5.5)
@@ -39,6 +39,7 @@ Re-review of the fixes to the first review (astra FIX); then lead pushes and mer
 - review round: deletion-only push (stub mise that fails, never called) exits 0 without touching the toolchain; a tag of a tree is reported and skipped
 - review round: concurrent pushes to two bare remotes, one clean tip and one with a format break: the clean one pushed, the broken one blocked naming its commit, no pushed.* directory left under DARG_OUT
 - review round: mise run test -- drive_tests nope exits 2 in 2.8 s with the known names and no test run; full suite 28 of 28 modules passes, 27 s
+- astra review round 3: APPROVE (/opt/coding/share/darg/agent-herder/darg.selective-checks-review3.01MA0ZSTTAN7DAQP1WT60Q51F2.6.md)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -47,9 +48,9 @@ Re-review of the fixes to the first review (astra FIX); then lead pushes and mer
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: checks split by cost - commit runs dp check --staged only, push checks the tip, CI is the full gate; only the tip of a pushed ref is checked because CI gates a pull request on its tip alone and per-commit checks multiply the cost by the branch length
-- [ ] learning: core.hooksPath is shared config pointing at the main checkout's .githooks, so a worktree's hook edits only run with git -c core.hooksPath=$PWD/.githooks
-- [ ] learning: Goose cannot store function values or take explicit type arguments for them; a list of modules is a sequence of calls passing the function as a generic argument
+- [x] decision: (D-H53B5GCD4IJBTFJM) checks split by cost - commit runs dp check --staged only, push checks the tip, CI is the full gate; only the tip of a pushed ref is checked because CI gates a pull request on its tip alone and per-commit checks multiply the cost by the branch length
+- [x] learning: (L-P26KKUUKGMRHZTSH) core.hooksPath is shared config pointing at the main checkout's .githooks, so a worktree's hook edits only run with git -c core.hooksPath=$PWD/.githooks
+- [x] learning: (L-7XEDQ6FGVK2LC553) Goose cannot store function values or take explicit type arguments for them; a list of modules is a sequence of calls passing the function as a generic argument
 
 ## Log
 - 2026-12-17 initialized
@@ -62,3 +63,4 @@ Re-review of the fixes to the first review (astra FIX); then lead pushes and mer
 - 2026-12-17 decision D-H53B5GCD4IJBTFJM supersedes D-VYHUNOROGJHUMLAJ: checks per push and pull request
 - 2026-12-17 pre-push: quiet peel of non-commit tags
 - 2026-12-17 round 2: D-H53B5GCD4IJBTFJM regains the superseded decision's rationale and read_if cues; setup says what the hooks do
+- 2026-12-17 phase execute → finalize
