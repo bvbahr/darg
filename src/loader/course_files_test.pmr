@@ -358,7 +358,7 @@ struct Pair {
 
 // A base that gives an id twice, with an override of that id, is refused for the repeat in the base, and what the merge took of
 // the arena is within the estimate. A merge that lays the override's entry on each of the base's 3600 checks its 32000 values
-// 3600 times, 1.8 GB at 16 bytes a value (oversize_fixture::repeated), which the arena here (16 GB, reserved lazily) holds so
+// 3600 times, 1.8 GB at 16 bytes a value (oversize_fixture::repeated_ids), which the arena here (16 GB, reserved lazily) holds so
 // that it is the estimate that is seen to fail, and not the room.
 #alloc fn test_a_merge_over_a_base_that_repeats_an_id_takes_what_the_estimate_says() {
     let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")

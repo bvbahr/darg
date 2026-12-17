@@ -92,6 +92,7 @@ Round 3 (the round 2 term mutations of READ_BYTES, ASSEMBLED_BYTES, CORNERS_BYTE
 Not shown by any mutation: the copies, material-id and merge terms (no fixture here takes within a factor of ten of them, so zeroing one fails nothing); and the narrower claim that MAX_ELEMENTS x2 and WAYPOINTS_MOST x10 do not fail the part-bound test, which shows only that the part the limits allow is no more than LOAD_MOST.
 
 Run: mise run check clean; mise run test 983 passed, 0 failed; fmt run. The vehicle sources were fetched in this run: no "skipped" line was printed, so the integration tests ran. No smoke: nothing drawn or read at start changed.
+- astra review: rounds 1 to 5 ready after fixes (round 4 found the eager merge paths, round 5 the repeated base ids, both now refused with regressions); round 6 ready to merge, its one cosmetic finding (two comments naming oversize_fixture::repeated) fixed by the lead
 
 ## Harvest
 - [ ] backlog: B-A6H54NXFT2Z7OUNJ, world_fits is quadratic in a course's pavable slabs (recorded).

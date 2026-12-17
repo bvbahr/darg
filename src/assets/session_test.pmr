@@ -300,7 +300,7 @@ enum Spoil {
 
 // A base that gives an id twice, in a folder of its own, with an override that lays an array of 32000 values on that id, is
 // refused at start and on a reload, naming the repeat, and a reload leaves the drive as it was: the merge must not apply the
-// one entry of the override to each of the 3600 entries of the base (oversize_fixture::repeated).
+// one entry of the override to each of the 3600 entries of the base (oversize_fixture::repeated_ids).
 #alloc fn test_a_base_that_repeats_an_id_under_an_override_is_refused_at_start_and_on_a_reload() {
     let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
