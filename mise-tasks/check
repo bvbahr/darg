@@ -20,7 +20,7 @@ done
 goose format --check src
 reuse lint --quiet
 workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
-# Named explicitly: with no paths actionlint finds the project through git, which the staged copy is not.
+# Named explicitly: with no paths actionlint finds the project through git, which a copy of a commit is not.
 if ((${#workflows[@]})); then actionlint "${workflows[@]}"; fi
 "$tasks/pins"
 "$tasks/pins-test"
