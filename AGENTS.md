@@ -17,7 +17,7 @@ Commit often and coherently, each commit describing the final state of the chang
 
 ## Checks
 
-`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. CI (`.github/workflows/c3.yml`) runs the same `mise run check`, the headless tests and the windowed build on every pull request into `c3`; it cannot run `dp check`, as dev-proc is not on GitHub's runners. [PILLARS.md](PILLARS.md) lists what each check enforces. Fix what a check reports instead of bypassing it.
+`mise run setup` enables `.githooks/pre-commit`, which runs `mise run check` on a copy of what is staged, then `dp check --staged`, and blocks the commit if either fails; an unstaged edit therefore neither hides nor causes a failure. A step that passed before on the same inputs is skipped there (`toolchain/checks.json` names each step's inputs; a commit of only `.work/` records runs two steps), and `DARG_CHECK_FRESH=1` runs them all. CI (`.github/workflows/c3.yml`) runs the same `mise run check` with that set, the headless tests and the windowed build on every pull request into `c3`; it cannot run `dp check`, as dev-proc is not on GitHub's runners. [PILLARS.md](PILLARS.md) lists what each check enforces. Fix what a check reports instead of bypassing it.
 
 Run a C3 command through the tasks (`mise run test`, `mise run build`) or with `--build-dir` and `--output-dir` under `DARG_OUT`: `c3c` without them writes `out/` into the checkout.
 

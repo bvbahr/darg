@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+#MISE description="Check that each kind of change (records, a source, a test, content, a task, a pin, the toolchain) runs the checks it can fail and skips the rest, and that only a pass is recorded"
+"""The pre-commit hook runs `mise run check`, which skips a step that passed on the inputs it has now. Three parts, in
+trees under DARG_OUT:
+
+1. the selection, with the real toolchain/checks.json over a tree holding a file for each area: every step is marked
+   passed, one kind of change is made, and the steps left to run are those listed here, written out and not derived from
+   the file, so that a step added there or an input dropped from it fails this until it is said here;
+2. the file listing, in a repository: an untracked file is read by the steps that read its place, an ignored one is not;
+3. the driver itself over steps that only log: a pass is recorded and a failure is not, the steps after a failure do not
+   run, an always-run step always runs, and DARG_CHECK_FRESH=1 skips nothing.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+TASKS = Path(__file__).resolve().parent
+ROOT = TASKS.parent
+WORK = Path(os.environ["DARG_OUT"]) / "check-test"
+
+# A bytecode file beside the driver would be a file of the tree the steps read.
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("check", str(TASKS / "check"))
+check = importlib.util.module_from_spec(importlib.util.spec_from_loader("check", loader))
+loader.exec_module(check)
+
+# What a hook or a rebase running this has exported would make every git command here act on that repository.
+for name in [name for name in os.environ if name.startswith("GIT_")]:
+    del os.environ[name]
+os.environ.pop("DARG_BOX3D_GITLINK", None)
+
+# Steps that run for any change but a record, because they read the state of the checkout or the licence of every file.
+ALWAYS = {"pins", "reuse"}
+# The checks of the project: any file but a record could make one fail.
+PROJECT = {"compile", "format", "boundary", "sim-symbols", "world-routes", "unbound", "sdl3"}
+# The tests of the checks: each runs a tool on sources of its own, and reads from the project only what is named below.
+TOOLS = {"format-test", "boundary-test", "sim-symbols-test", "world-routes-test", "pins-test", "hook-test", "check-test", "unbound-test", "sdl3-test", "vehicle-sources-test"}
+EVERYTHING = ALWAYS | PROJECT | TOOLS
+
+BASE = {
+    ".work/records.md": "a record\n",
+    "README.md": "a document\n",
+    "project.json": "{}\n",
+    ".c3fmt": "use_tabs: true\n",
+    "mise.toml": "[tools]\n",
+    "mise.lock": "lock\n",
+    "src/sim/a.c3": "module darg::sim::a;\n",
+    "src/physics/b.c3": "module darg::physics;\n",
+    "src/view/c.c3": "module darg::view::c;\n",
+    "src/tests/t.c3": "module darg::tests::t;\n",
+    "content/x.json": "{}\n",
+    "mise-tasks/z": "#!/bin/sh\n",
+    "toolchain/pins.json": "{}\n",
+    "vendor/v.c3": "module v;\n",
+    ".githooks/pre-commit": "#!/bin/sh\n",
+}
+
+failures = []
+
+
+def say(ok: bool, what: str, detail: str = ""):
+    if ok:
+        print(what)
+    else:
+        failures.append(f"{what}{': ' + detail if detail else ''}")
+
+
+def write(root: Path, path: str, content: str):
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_text(content)
+
+
+def build(root: Path):
+    shutil.rmtree(root, ignore_errors=True)
+    for path, content in BASE.items():
+        write(root, path, content)
+    shutil.copy2(ROOT / "toolchain" / "checks.json", root / "toolchain" / "checks.json")
+    write(root, "mise-tasks/check", "the driver\n")
+
+
+def settle(root: Path, cache: Path, tools: str = "tools"):
+    """Marks every step that is not always run as passed on what the tree holds now."""
+    for step, wanted, _ in check.plan(root, cache, tools):
+        if wanted:
+            check.record(cache, step, wanted)
+
+
+def runs(root: Path, cache: Path, tools: str = "tools", fresh: bool = False) -> set:
+    return {step["name"] for step, _, skipped in check.plan(root, cache, tools, fresh) if not skipped}
+
+
+def named(names: set) -> str:
+    return ", ".join(sorted(names)) or "nothing"
+
+
+def expect(what: str, got: set, wanted: set):
+    say(got == wanted, f"{what} runs {named(wanted)}" if got == wanted else what, f"ran {named(got)}, wanted {named(wanted)}")
+
+
+def selection():
+    root, cache = WORK / "tree", WORK / "cache"
+    shutil.rmtree(cache, ignore_errors=True)
+    build(root)
+    listed = {step["name"] for step in check.load(root)["steps"]}
+    say(listed == EVERYTHING, "the steps of toolchain/checks.json are the ones this test names", f"{named(listed ^ EVERYTHING)} differ")
+    settle(root, cache)
+    expect("a tree no change touched", runs(root, cache), ALWAYS)
+
+    changes = (
+        ("a change to a record", ".work/records.md", "another record\n", ALWAYS),
+        ("a new record", ".work/new.md", "new\n", ALWAYS),
+        ("a change to a document", "README.md", "another document\n", ALWAYS | PROJECT),
+        ("a change to the simulation", "src/sim/a.c3", "module darg::sim::a; // changed\n", ALWAYS | PROJECT),
+        ("a change to the view", "src/view/c.c3", "module darg::view::c; // changed\n", ALWAYS | PROJECT),
+        ("a change to a test", "src/tests/t.c3", "module darg::tests::t; // changed\n", ALWAYS | PROJECT),
+        ("a new source", "src/view/new.c3", "module darg::view::new;\n", ALWAYS | PROJECT),
+        ("a change to content", "content/x.json", '{"a": 1}\n', ALWAYS | PROJECT),
+        ("a change to the target list", "project.json", '{"targets": {}}\n', ALWAYS | PROJECT),
+        ("a change to the physics binding", "src/physics/b.c3", "module darg::physics; // changed\n", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}),
+        ("a change to the format configuration", ".c3fmt", "use_tabs: false\n", ALWAYS | PROJECT | {"format-test"}),
+        ("a change to a vendored binding", "vendor/v.c3", "module v; // changed\n", ALWAYS | PROJECT | {"pins-test", "sdl3-test"}),
+        ("a change to the hook", ".githooks/pre-commit", "#!/bin/sh\nexit 0\n", ALWAYS | PROJECT | {"hook-test"}),
+        ("a change to a task", "mise-tasks/z", "#!/bin/sh\nexit 0\n", EVERYTHING),
+        ("a change to the driver", "mise-tasks/check", "another driver\n", EVERYTHING),
+        ("a change to a pin or a record under toolchain", "toolchain/pins.json", '{"a": 1}\n', EVERYTHING - {"world-routes-test", "unbound-test"}),
+        ("a change to the list of steps", "toolchain/checks.json", (root / "toolchain" / "checks.json").read_text() + "\n", EVERYTHING),
+        ("a change to the tools mise installs", "mise.toml", "[tools]\nc3c = 1\n", EVERYTHING),
+        ("a change to the lock of those tools", "mise.lock", "another lock\n", EVERYTHING),
+    )
+    for what, path, content, wanted in changes:
+        before = (root / path).read_text() if (root / path).exists() else None
+        write(root, path, content)
+        expect(what, runs(root, cache), wanted)
+        if before is None:
+            (root / path).unlink()
+        else:
+            write(root, path, before)
+    expect("the tree put back", runs(root, cache), ALWAYS)
+
+    expect("another version of the tools", runs(root, cache, tools="other tools"), EVERYTHING)
+    expect("DARG_CHECK_FRESH", runs(root, cache, fresh=True), EVERYTHING)
+    os.environ["DARG_BOX3D_GITLINK"] = "a" * 40
+    expect("another revision of Box3D", runs(root, cache), ALWAYS | PROJECT)
+    os.environ.pop("DARG_BOX3D_GITLINK")
+
+
+def listing():
+    root, cache = WORK / "repository", WORK / "repository-cache"
+    shutil.rmtree(cache, ignore_errors=True)
+    build(root)
+    write(root, ".gitignore", "ignored/\n")
+    for command in (["init", "--quiet"], ["add", "--all"]):
+        subprocess.run(["git", "-C", str(root), *command], check=True)
+    settle(root, cache)
+    write(root, "src/view/untracked.c3", "module darg::view::untracked;\n")
+    expect("a file git does not track yet", runs(root, cache), ALWAYS | PROJECT)
+    os.unlink(root / "src/view/untracked.c3")
+    write(root, "ignored/x.c3", "module ignored;\n")
+    expect("a file git ignores", runs(root, cache), ALWAYS)
+
+
+STUBS = {
+    "count": '#!/usr/bin/env bash\necho "$1" >> "$LOG"\n',
+    "gate": '#!/usr/bin/env bash\n[[ -z ${STUB_FAIL:-} ]] || exit 1\necho gate >> "$LOG"\n',
+}
+STEPS = {
+    "excluded": [".work"],
+    "global": ["toolchain/checks.json", "mise-tasks/check"],
+    "steps": [
+        {"name": "a", "command": ["{tasks}/count", "a"], "inputs": ["src"]},
+        {"name": "gate", "command": ["{tasks}/gate"], "inputs": ["src"]},
+        {"name": "b", "command": ["{tasks}/count", "b"], "inputs": ["docs"]},
+        {"name": "z", "command": ["{tasks}/count", "z"], "always": True},
+    ],
+}
+
+
+def driver():
+    root = WORK / "driver"
+    shutil.rmtree(root, ignore_errors=True)
+    (root / "mise-tasks").mkdir(parents=True)
+    shutil.copy2(TASKS / "check", root / "mise-tasks" / "check")
+    for name, script in STUBS.items():
+        write(root, f"mise-tasks/{name}", script)
+        (root / "mise-tasks" / name).chmod(0o755)
+    write(root, "toolchain/checks.json", json.dumps(STEPS))
+    write(root, "src/s", "s\n")
+    write(root, "docs/d", "d\n")
+    log = WORK / "driver.log"
+
+    def run(what: str, wanted_log: list, wanted_exit: int, **environment):
+        log.write_text("")
+        env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(WORK / "driver-cache")}
+        env.pop("DARG_CHECK_FRESH", None)
+        done = subprocess.run([sys.executable, str(root / "mise-tasks" / "check")], env={**env, **environment}, capture_output=True, text=True)
+        got = log.read_text().split()
+        say(got == wanted_log and done.returncode == wanted_exit, f"{what}: {' '.join(wanted_log) or 'nothing'} ran, exit {wanted_exit}", f"ran {got}, exit {done.returncode}: {done.stderr}")
+
+    shutil.rmtree(WORK / "driver-cache", ignore_errors=True)
+    run("a failing step stops the run and is not recorded", ["a"], 1, STUB_FAIL="1")
+    run("the step that failed runs again, the one that passed does not", ["gate", "b", "z"], 0)
+    run("nothing changed, so only the always-run step runs", ["z"], 0)
+    write(root, "docs/d", "another document\n")
+    run("a change to a document runs the step that reads documents", ["b", "z"], 0)
+    write(root, "src/s", "another source\n")
+    run("a change to a source runs the steps that read sources", ["a", "gate", "z"], 0)
+    run("DARG_CHECK_FRESH=1 skips nothing", ["a", "gate", "b", "z"], 0, DARG_CHECK_FRESH="1")
+
+
+def main() -> int:
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    selection()
+    listing()
+    driver()
+    shutil.rmtree(WORK, ignore_errors=True)
+    for failure in failures:
+        print(f"check-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+sys.exit(main())

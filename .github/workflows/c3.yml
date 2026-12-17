@@ -66,7 +66,10 @@ jobs:
       - name: Install the pinned tools
         run: mise trust && mise install
 
+      # The local hook skips a check that passed on the same inputs (mise-tasks/check); a pull request skips nothing.
       - name: Checks
+        env:
+          DARG_CHECK_FRESH: "1"
         run: mise run check
 
       # Builds Box3D from the submodule (single precision, static, contraction off) and links the tests against it.

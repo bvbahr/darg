@@ -1,28 +1,160 @@
-#!/usr/bin/env bash
+#!/usr/bin/env python3
 #MISE description="Typecheck every target, check the format, the boundary (scanned and compiled), the routes to a world, SDL3, pins and the physics callbacks left unbound, lint the licences and test the vehicle-sources fetch; what the pre-commit hook runs on a copy of what is staged and CI runs"
-set -euo pipefail
-shopt -s inherit_errexit
+"""Runs the steps toolchain/checks.json lists, in order, and stops at the first that fails.
 
-# Run from wherever the checks' inputs are (the checkout, or the pre-commit hook's copy of what is staged),
-# so the other checks are this task's siblings, not whatever task the current directory's mise finds.
-tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+A step that passed on exactly the inputs it has now is skipped: each pass is recorded under DARG_CACHE/checks by a key
+of the step's inputs (the content of the files it reads, which the step names in `inputs`), the tools' versions and
+the step itself, so a change that touches nothing a step reads cannot make that step fail and does not pay for it.
+Most commits touch only `.work/`, which no step reads but the licence lint, and that step always runs, as does the
+pin check, which reads the state of the submodule's checkout besides the commit.
 
-"$tasks/compile"
-"$tasks/format" --check
-"$tasks/format-test"
-"$tasks/boundary"
-"$tasks/boundary-test"
-"$tasks/sim-symbols"
-"$tasks/sim-symbols-test"
-"$tasks/world-routes"
-"$tasks/world-routes-test"
-"$tasks/pins"
-"$tasks/pins-test"
-"$tasks/hook-test"
-"$tasks/unbound"
-"$tasks/unbound-test"
-"$tasks/sdl3"
-"$tasks/sdl3-test"
-# Box3D is a submodule, which plain `reuse lint` does not read (L-7JWBUJDEGFTN7F4J on the pomar line).
-reuse --include-submodules lint --quiet
-"$tasks/vehicle-sources-test"
+A step names what it reads and a file it does not name is ignored by it, so a task that starts to read another path
+names it in toolchain/checks.json, or a change to that path passes unseen on this host. CI has no record to skip on and
+sets DARG_CHECK_FRESH=1, which skips nothing, so it finds such a gap.
+
+The keys are computed before the first step runs, from the checkout (tracked and unignored files) or, where this
+task sits in a copy that has no repository (the pre-commit hook's), from every file there. Box3D is the pinned
+submodule: its key is the revision, from DARG_BOX3D_GITLINK or the checkout's gitlink, and its files are read only
+where no revision is known.
+
+Run from wherever the checks' inputs are (the checkout, or the pre-commit hook's copy of what is staged), so the other
+checks are this task's siblings, not whatever task the current directory's mise finds.
+
+Usage: check   (DARG_CHECK_FRESH=1 runs every step)
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+TASKS = Path(__file__).resolve().parent
+ROOT = TASKS.parent
+BOX3D = "physics/box3d"
+# Records of passes kept per step; a record is an empty file, so this bounds the directory, not the disk.
+KEPT = 64
+
+
+def load(root: Path) -> dict:
+    return json.loads((root / "toolchain" / "checks.json").read_text())
+
+
+def covers(prefix: str, path: str) -> bool:
+    return prefix == "." or path == prefix or path.startswith(prefix + "/")
+
+
+def box3d_revision(root: Path):
+    """The revision the commit's gitlink names, or None where nothing says."""
+    named = os.environ.get("DARG_BOX3D_GITLINK")
+    if named:
+        return named
+    if not (root / ".git").exists():
+        return None
+    staged = subprocess.run(["git", "-C", str(root), "ls-files", "--stage", BOX3D], capture_output=True, text=True).stdout.split()
+    return staged[1] if len(staged) > 1 and staged[0] == "160000" else None
+
+
+def listing(root: Path) -> list:
+    """Every file the checks could read, relative to root: the checkout's tracked and unignored files, or all of a copy."""
+    if (root / ".git").exists():
+        listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, check=True).stdout
+        return sorted(set(listed.decode().split("\0")) - {""})
+    found = []
+    for directory, names, files in os.walk(root):
+        names[:] = [name for name in names if name != ".git"]
+        found += [os.path.relpath(os.path.join(directory, name), root) for name in files]
+    return sorted(found)
+
+
+def digests(root: Path, config: dict) -> dict:
+    """Path to the digest of its content, for every file a step could name."""
+    revision = box3d_revision(root)
+    found = {}
+    for path in listing(root):
+        if any(covers(prefix, path) for prefix in config["excluded"]) or (revision and covers(BOX3D, path)):
+            continue
+        file = root / path
+        if file.is_symlink():
+            found[path] = "link " + os.readlink(file)
+        elif file.is_file():
+            found[path] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return found
+
+
+def version(command: list) -> str:
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return "absent"
+    return (done.stdout + done.stderr).strip() if done.returncode == 0 else "absent"
+
+
+def environment() -> str:
+    """What a step reads that no file of the tree holds: the tools' versions, the host's libSDL3 and the CI switch."""
+    return json.dumps(
+        {
+            "c3c": version(["c3c", "--version"]),
+            "reuse": version(["reuse", "--version"]),
+            "sdl3": version(["pkg-config", "--modversion", "sdl3"]),
+            "require_minimum_sdl3": os.environ.get("DARG_REQUIRE_MINIMUM_SDL3", ""),
+        },
+        sort_keys=True,
+    )
+
+
+def key(step: dict, config: dict, files: dict, revision, tools: str) -> str:
+    """The step's inputs: the files it names (and the global ones), the pinned Box3D if it names the tree, the tools."""
+    prefixes = list(step["inputs"]) + config["global"]
+    read = sorted(path for path in files if any(covers(prefix, path) for prefix in prefixes))
+    reads_box3d = any(covers(prefix, BOX3D) for prefix in prefixes)
+    mixed = hashlib.sha256()
+    mixed.update(json.dumps([step, tools, revision if reads_box3d else None]).encode())
+    for path in read:
+        mixed.update(f"\0{path}\0{files[path]}".encode())
+    return mixed.hexdigest()
+
+
+def plan(root: Path, cache: Path, tools: str, fresh: bool = False) -> list:
+    """(step, key or None, skipped) for each step, in order; a step with no key is one that always runs."""
+    config = load(root)
+    files = digests(root, config)
+    revision = box3d_revision(root)
+    planned = []
+    for step in config["steps"]:
+        if step.get("always"):
+            planned.append((step, None, False))
+            continue
+        wanted = key(step, config, files, revision, tools)
+        planned.append((step, wanted, not fresh and (cache / step["name"] / wanted).is_file()))
+    return planned
+
+
+def record(cache: Path, step: dict, wanted: str):
+    """Notes that the step passed on the inputs `wanted` names; the newest records stay."""
+    directory = cache / step["name"]
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / wanted).touch()
+    kept = sorted(directory.iterdir(), key=lambda path: path.stat().st_mtime, reverse=True)
+    for old in kept[KEPT:]:
+        old.unlink(missing_ok=True)
+
+
+def main() -> int:
+    cache = Path(os.environ["DARG_CACHE"]) / "checks"
+    fresh = os.environ.get("DARG_CHECK_FRESH") == "1"
+    for step, wanted, skipped in plan(ROOT, cache, environment(), fresh):
+        if skipped:
+            print(f"check: {step['name']}: passed before on the same inputs")
+            continue
+        print(f"check: {step['name']}", flush=True)
+        if subprocess.run([part.replace("{tasks}", str(TASKS)) for part in step["command"]]).returncode != 0:
+            print(f"check: {step['name']} failed", file=sys.stderr)
+            return 1
+        if wanted:
+            record(cache, step, wanted)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
