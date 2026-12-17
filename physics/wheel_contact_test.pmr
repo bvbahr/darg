@@ -774,7 +774,12 @@ fn print_attribution(allocator: *mut mem::Allocator, setting: Setting, speed: f3
 // is the wheel's radius less half the sink, to LEVER_SOURCE metres (the anchors are the step's own and may be older). The road
 // speed is the lever's: the spin over it is the wheel's radius over the lever, to this much. At one sub-step the spin balance
 // closes to this share of the torque impulse the motor gave.
-let IDLE_SHARE: f32      = 0.01
+let IDLE_SHARE: f32 = 0.01
+// LEVER_SOURCE is an allowance, not a derived bound: geometry makes the lever exactly the radius less half the sink (the contact
+// point lies midway in the overlap of a sphere and a plane), so the difference is only the anchors' age and float rounding
+// (an ulp near the hub's 0.4 m is 3e-8 m). The 1 mm (0.27 % of the radius) came from the slip attribution (task
+// U-SOLMUJWCZS46F464, commit 78e84a5) and is kept for the traction task's lever check. It tells the sink's half (11.5 mm at 60 Hz) from the radius, but at 240 Hz
+// (1.6 mm) it is loose, and the share check carries the claim there.
 let LEVER_SOURCE: f32    = 0.001
 let LEVER_TOLERANCE: f32 = 0.005
 let CLOSURE_SHARE: f32   = 0.005
