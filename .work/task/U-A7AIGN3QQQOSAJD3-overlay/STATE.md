@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -55,3 +55,4 @@ render-text's screen layer, glyph atlas and font.json are on pomar; overlay uses
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 panel text, its place in a frame and the sim read written and tested; main's loop and the framebuffer check next
 - 2026-12-17 panel wired into main (F1, -overlay, last reload), font arena sized from font_files::bytes and screen_bytes, framebuffer tests under smoke; check, fmt, test 949/0 and smoke clean; ready to finalize
+- 2026-12-17 phase execute → finalize
