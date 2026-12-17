@@ -13,6 +13,11 @@ import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
 import "sim/wheel"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 627208 bytes.
+let ARENA_BYTES = arena_fixture::room_over(627208)
 
 let REST_SECONDS: f32 = 5.0
 
@@ -64,7 +69,7 @@ fn worst_of(sample: scenario_fixture::Sample, radius: f32) -> Worst {
 // A diagnostic, recorded: the tyre's sink at rest in a world that never sleeps, the setting the Goose run's world had, to set
 // beside the sink of the shipped one before the difference from its figure is put down to anything else.
 pub #alloc fn sinks_with_sleep_off(vehicle: car::Vehicle) {
-    let mut arena = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let run   = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.never_sleeping(), 0.0, REST_SECONDS)
     let worst = worst_of(scenario_fixture::last(run.trace), vehicle.spec.tyre.radius)
     scenario_fixture::record("W1 rest, sleep off: the tyre furthest from the ground, hub height less radius", worst.separation)
@@ -73,7 +78,7 @@ pub #alloc fn sinks_with_sleep_off(vehicle: car::Vehicle) {
 
 pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run     = #alloc held(&mut arena, vehicle, command::IDLE, config, 0.0, REST_SECONDS)
     let gravity = run.scenario.gravity
@@ -230,7 +235,7 @@ fn settled_front_share(trace: Array[scenario_fixture::Sample]) -> f32 {
 
 pub #alloc fn load_matches_the_momentum(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report    = scenario_fixture::Report.begin(mode)
     let mut allocator = mut arena.allocator()
     let start   = scenario_fixture::Start(hang = MOMENTUM_FROM_HEIGHT, speed = ROLLING_SPEED)
@@ -291,7 +296,7 @@ fn first_undershoot(trace: Array[scenario_fixture::Sample], rest: f32) -> Unders
 // decrement, and the time to it the frequency, as a half period of the damped ring.
 pub #alloc fn rings_down(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run   = #alloc held(&mut arena, vehicle, command::IDLE, config, RING_FROM, REST_SECONDS)
     let end   = scenario_fixture::last(run.trace)
@@ -333,7 +338,7 @@ fn asleep(car: *car::Car) -> bool {
 // wakes the bodies itself.
 pub #alloc fn sleeps_and_wakes(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report    = scenario_fixture::Report.begin(mode)
     let mut allocator = mut arena.allocator()
     let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
@@ -378,7 +383,7 @@ fn on_a_slope() -> scenario_fixture::Config {
 // The handbrake's rear torque holds the car on 15 degrees: the grip of its two wheels is far more than the slope's pull.
 pub #alloc fn holds_on_a_slope(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run = #alloc held(&mut arena, vehicle, command::Command(throttle = 0.0, brake = 0.0, steer = 0.0, handbrake = 1.0), on_a_slope(), 0.0, SLOPE_SECONDS)
     let end = scenario_fixture::last(run.trace)
@@ -426,7 +431,7 @@ fn slope_window(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec
 // Free, the car rolls down at the slope's pull over its effective mass, the wheels' spin taken as inertia: g sin(slope) M / M_eff.
 pub #alloc fn rolls_down_a_slope(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run          = #alloc held(&mut arena, vehicle, command::IDLE, on_a_slope(), 0.0, FREE_ROLL_SECONDS)
     let end          = scenario_fixture::last(run.trace)

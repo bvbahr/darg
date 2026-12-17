@@ -12,6 +12,14 @@ import "sim/command"
 import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
+import "sim/arena_fixture"
+
+// The arenas of the three scenarios here, each from its own peak, read through `mem::usage(&arena).peak` over the scenarios on
+// the box car and the 4x4, in a debug and a release build alike: the cells of one step length held 4508216 bytes, the 1 ms
+// cell 18734216 and the repeated drive 3404200. They differ by five times, so each has its own.
+let CELLS_BYTES     = arena_fixture::room_over(4508216)
+let FINE_STEP_BYTES = arena_fixture::room_over(18734216)
+let REPEAT_BYTES    = arena_fixture::room_over(3404200)
 
 pub let STEP_HZS: [5]int  = [15, 30, 60, 120, 240]
 pub let SUB_STEPS: [3]int = [1, 4, 8]
@@ -183,7 +191,7 @@ fn judge_cell(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Rep
 
 // The cells at one step length, every sub-step count, against the reference: the fine step at 4 sub-steps.
 pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step_hz: int, expected_miss: ?Cell) {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(CELLS_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let reference = #alloc readout_at(&mut arena, vehicle, cell_config(REFERENCE_HZ, REFERENCE_SUB))
@@ -197,7 +205,7 @@ pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step
 
 // The finest step, 1/1000 s at one sub-step, is a cell like the rest, and the car at rest after the settle does not creep.
 pub #alloc fn fine_step_cell(vehicle: car::Vehicle, mode: scenario_fixture::Mode, expected_miss: ?Cell) {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(FINE_STEP_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let reference = #alloc readout_at(&mut arena, vehicle, cell_config(REFERENCE_HZ, REFERENCE_SUB))
@@ -233,7 +241,7 @@ fn same_drive(a: Drive, b: Drive) -> bool {
 
 // The same drive twice, and with 4 workers, agrees to the bit.
 pub #alloc fn repeats_to_the_bit(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(REPEAT_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let config = scenario_fixture::Config.standard()
     let once   = #alloc drive(&mut arena, vehicle, config)

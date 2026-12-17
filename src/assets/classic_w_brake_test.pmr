@@ -17,7 +17,7 @@ fn shipped() -> scenario_fixture::Config {
 
 // W3.1: a locked wheel slides at the tyre's friction.
 #alloc fn test_the_4x4s_locked_wheels_stop_it_in_the_distance_grip_gives_and_hold_it() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::locks_and_slides(vehicle, scenario_fixture::Mode.Judge)
@@ -25,7 +25,7 @@ fn shipped() -> scenario_fixture::Config {
 
 // W3.2, W's: the pedal's deceleration within 8 % of the torque's, and which wheel locks, recorded.
 #alloc fn test_the_4x4s_pedal_slows_it_by_its_torque_over_the_effective_mass() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_by_the_pedal(vehicle, scenario_fixture::Mode.Judge)
@@ -34,14 +34,14 @@ fn shipped() -> scenario_fixture::Config {
 // W3.2, added: at 0.8 of the spec's pedal, which each rear tyre holds, no wheel lags the road by over 0.2 at the coarse step
 // and 0.1 at the shipped one.
 #alloc fn test_the_4x4s_pedal_at_eight_tenths_lets_every_wheel_roll_at_60_hz() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_at_eight_tenths(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard(), 0.2)
 }
 
 #alloc fn test_the_4x4s_pedal_at_eight_tenths_lets_every_wheel_roll_at_the_shipped_rate() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_at_eight_tenths(vehicle, scenario_fixture::Mode.Judge, shipped(), 0.1)
@@ -49,14 +49,14 @@ fn shipped() -> scenario_fixture::Config {
 
 // W3.2, added: at the full pedal the lighter rear locks and the other three wheels roll, at either rate.
 #alloc fn test_the_4x4s_full_pedal_locks_the_lighter_rear_alone_at_60_hz() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_at_full_pedal(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_4x4s_full_pedal_locks_the_lighter_rear_alone_at_the_shipped_rate() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_at_full_pedal(vehicle, scenario_fixture::Mode.Judge, shipped())
@@ -64,7 +64,7 @@ fn shipped() -> scenario_fixture::Config {
 
 // W3.3: the handbrake locks the rear alone.
 #alloc fn test_the_4x4s_handbrake_locks_the_rear_alone_and_slows_it_by_what_the_rear_holds() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_by_the_handbrake(vehicle, scenario_fixture::Mode.Judge)
@@ -72,7 +72,7 @@ fn shipped() -> scenario_fixture::Config {
 
 // W3.4: a patch of lesser grip gives the friction the product rule makes of it; Box3D's default mixing is the control.
 #alloc fn test_the_4x4s_patch_gives_the_friction_the_product_rule_makes_of_it() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     #alloc brake_fixture::brakes_on_a_patch(vehicle, scenario_fixture::Mode.Judge)

@@ -15,6 +15,11 @@ import "sim/command"
 import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 713320 bytes.
+let ARENA_BYTES = arena_fixture::room_over(713320)
 
 let ROLL_SPEED: f32  = 15.0
 let PATCH_SPEED: f32 = 10.0
@@ -54,7 +59,7 @@ let HOLD_BOUND: f32    = 0.02
 
 pub #alloc fn locks_and_slides(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena   = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena   = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report  = scenario_fixture::Report.begin(mode)
     let mut locking = vehicle
     set locking.spec.axles.front.pedal_brake_nm = LOCKING_TORQUE
@@ -286,7 +291,7 @@ fn reference_of(vehicle: *car::Vehicle, trace: Array[scenario_fixture::Sample], 
 
 pub #alloc fn brakes_by_the_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run = #alloc rolling(&mut arena, vehicle, FULL_PEDAL, scenario_fixture::Config.standard(), ROLL_SPEED, PEDAL_TO)
     let fine   = #alloc rolling(&mut arena, vehicle, FULL_PEDAL, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), ROLL_SPEED, PEDAL_TO)
@@ -444,7 +449,7 @@ let EIGHT_TENTHS: f32 = 0.8
 
 pub #alloc fn brakes_at_eight_tenths(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, lag: f32) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let gravity   = -scenario_fixture::settings_of(&mut allocator, config).gravity.y
@@ -482,7 +487,7 @@ let ROLLING_HIGH: f32 = 1.1
 
 pub #alloc fn brakes_at_full_pedal(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
-    let mut arena     = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let gravity      = -scenario_fixture::settings_of(&mut allocator, config).gravity.y
@@ -524,7 +529,7 @@ let SWING_BOUND: f32     = 15.0
 // The handbrake holds the rear wheels and leaves the front rolling.
 pub #alloc fn brakes_by_the_handbrake(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(128 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let run    = #alloc rolling(&mut arena, vehicle, HANDBRAKE, scenario_fixture::Config.standard(), ROLL_SPEED, HANDBRAKE_TO)
     let fine   = #alloc rolling(&mut arena, vehicle, HANDBRAKE, scenario_fixture::Config.stepped_at(FINE_STEP_HZ), ROLL_SPEED, HANDBRAKE_TO)
@@ -693,7 +698,7 @@ fn mixed_steps(trace: Array[scenario_fixture::Sample]) -> f32 {
 
 pub #alloc fn brakes_on_a_patch(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let spec = vehicle.spec
-    let mut arena  = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let crossed  = #alloc crossing(&mut arena, vehicle, scenario_fixture::Mixing.Product)
     let control  = #alloc crossing(&mut arena, vehicle, scenario_fixture::Mixing.Default)

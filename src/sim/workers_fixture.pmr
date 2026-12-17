@@ -18,6 +18,11 @@ import "sim/car"
 import "sim/command"
 import "sim/physics_world"
 import "sim/scenario_fixture"
+import "sim/arena_fixture"
+
+// The arena of the scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenario on the box car and the 4x4,
+// in a debug and a release build alike, was 41376 bytes.
+let ARENA_BYTES = arena_fixture::room_over(41376)
 
 let PILE_WIDTH  = 10
 let PILE_DEPTH  = 10
@@ -186,7 +191,7 @@ pub fn same_crowd(a: Outcome, b: Outcome) -> bool {
 
 // The crowd with one worker and with four: contacts enough to split, more tasks with four, and the same bits.
 pub #alloc fn agree_between_workers(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let config  = scenario_fixture::never_sleeping(scenario_fixture::Config.standard())
     let single  = #alloc drive_crowd(&mut arena, vehicle, scenario_fixture::with_workers(config, 1))

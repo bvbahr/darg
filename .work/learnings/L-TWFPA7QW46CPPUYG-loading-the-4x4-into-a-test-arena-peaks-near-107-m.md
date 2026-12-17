@@ -3,7 +3,7 @@ date: 2026-12-17
 read_if:
   - you size a test arena that loads the 4x4
 refs:
-  - src/assets/classic_w_rest_drive_test.pmr#ARENA_BYTES
+  - src/assets/classic_fixture.pmr#W_4X4_BYTES
 ---
 
 # L-TWFPA7QW46CPPUYG Loading the 4x4 into a test arena peaks near 107 MB

@@ -4,7 +4,7 @@ import "sim/scenario_fixture"
 import "sim/workers_fixture"
 
 #alloc fn test_a_crowd_of_a_thousand_contacts_agrees_between_one_worker_and_four_to_the_bit() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc workers_fixture::agree_between_workers(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
 }

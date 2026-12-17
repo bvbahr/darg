@@ -7,13 +7,13 @@ import "sim/shape_fixture"
 let BOX_CAR_ROLLING_RESISTANCE: f32 = 0.015
 
 #alloc fn test_the_box_car_sphere_coasts_without_loss_or_shake() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc shape_fixture::coasts(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
 }
 
 #alloc fn test_the_box_car_sphere_slows_by_its_rolling_resistance() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut vehicle   = #alloc box_car_fixture::vehicle(&mut allocator)
     set vehicle.spec.tyre.rolling_resistance = BOX_CAR_ROLLING_RESISTANCE
@@ -21,7 +21,7 @@ let BOX_CAR_ROLLING_RESISTANCE: f32 = 0.015
 }
 
 #alloc fn test_the_box_car_steering_standing_still_is_recorded_per_wheel_shape() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc shape_fixture::steers_standing_still(#alloc box_car_fixture::vehicle(&mut allocator))
 }

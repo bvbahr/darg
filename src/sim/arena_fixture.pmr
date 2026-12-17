@@ -1,0 +1,15 @@
+// The size of a fixture's or a test's arena: its peak, read through `mem::usage(&arena).peak`, and a quarter over it, rounded up
+// to a page (W-ON-4X4 P7; the quarter is the one D-E6FINCXVTIV2VRQN gives the stage). The runs are deterministic and the peak
+// is the same in a debug and a release build, so the quarter is room for what a change to the code or the assets adds on
+// purpose, not for noise: a change that grows a run by more than a quarter fails on its arena, and its author reads the new
+// peak and writes it where the old one stood. A cap far over the peak could not tell.
+//
+// Each arena names its peak where it is made, through `room_over`, and nowhere states the rule again.
+
+let PAGE = 4096
+
+// The cap for an arena that holds at most `peak` bytes.
+pub fn room_over(peak: int) -> int {
+    let wanted = peak + (peak / 4)
+    return ((wanted + PAGE - 1) / PAGE) * PAGE
+}

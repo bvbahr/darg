@@ -15,6 +15,11 @@ import "sim/rig"
 import "sim/scenario_fixture"
 import "sim/step_rate"
 import "sim/suspension"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 752008 bytes.
+let ARENA_BYTES = arena_fixture::room_over(752008)
 
 // The standard scenario world stepped at `rate`.
 pub fn config_at(rate: step_rate::Rate) -> scenario_fixture::Config {
@@ -37,7 +42,7 @@ let ROAD_SECONDS: f32 = 6.0
 let ROAD_DROP: f32    = 0.010
 
 pub #alloc fn rides_the_road_unsunk(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
     let _ = #alloc rig::launch(&mut scenario.car, vecmath::ZERO3, 0.0, ROAD_SPEED)
@@ -98,7 +103,7 @@ pub #alloc fn Launched.of(allocator: *mut mem::Allocator, vehicle: car::Vehicle,
 
 // The furthest any spring of the production `vehicle` launched so moves in its first ten steps, at `config`.
 pub #alloc fn launch_travel_moved(vehicle: car::Vehicle, config: scenario_fixture::Config) -> f32 {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut launch    = #alloc Launched.of(&mut allocator, vehicle, config)
     let moved = #alloc scenario_fixture::travel_moved(&mut launch.scenario, LAUNCH_STEPS, car::wheel_commands(&vehicle.spec, command::IDLE))

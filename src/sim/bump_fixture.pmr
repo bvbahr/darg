@@ -15,6 +15,11 @@ import "sim/scenario_fixture"
 import "sim/suspension"
 import "sim/theory_fixture"
 import "sim/wheel"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 1267700 bytes.
+let ARENA_BYTES = arena_fixture::room_over(1267700)
 
 // A ridge is as long along the road as a wheel needs to be over it.
 let RIDGE_LENGTH: f32 = 0.8
@@ -205,7 +210,7 @@ let SETTLED_RATE: f32    = 0.02
 let SETTLED_CROSSINGS    = 3
 
 pub #alloc fn takes_a_ridge_at_a_walk(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let config = scenario_fixture::Config.standard()
     let world  = #alloc scenario_fixture::create_world(&mut allocator, config)
@@ -363,7 +368,7 @@ fn judge_the_stop_reached(report: *mut scenario_fixture::Report, ride: HighRide)
 // W's own ridge at speed: the structure and the stop's attainment, under `config` (W's step): the whole of W's bound on the
 // stroke's end, from 5 mm short to the stop's 30 mm give.
 pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
@@ -377,7 +382,7 @@ pub #alloc fn meets_its_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixt
 // The ridge at speed under `config` judged by W's structure and the chassis' lean at most `lean_most` degrees, and not by the
 // stop's attainment, which is asked at W's step (meets_its_stop_at_speed, or its pin).
 pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, lean_most: f32) {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
@@ -390,7 +395,7 @@ pub #alloc fn holds_the_ridge_at_speed(vehicle: car::Vehicle, mode: scenario_fix
 // W's ridge at speed for a car that misses W's bound on the stroke's end by overshooting the give, which is not loosened: the
 // miss is pinned as a known failure (judge_the_pinned_miss), held while every other structural bound holds.
 pub #alloc fn pins_its_miss_of_the_stop_at_speed(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, miss_most: f32, lean_most: f32) {
-    let mut arena     = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let ride = #alloc ride_the_high_ridge(vehicle, config, &mut allocator)
     let mut report = scenario_fixture::Report.begin(mode)
@@ -682,7 +687,7 @@ fn reference_weight_share(spec: *car_spec::CarSpec, gravity: f32, sample: scenar
 // The step of 0.15 m is recorded and no more: what it does is not a bound's. It is higher than the car's coasting wheel climbs,
 // so what is recorded is how far it got.
 pub #alloc fn crosses_two_diagonal_steps(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     #alloc judge_a_crossing(&mut allocator, &mut report, vehicle, STEP_RECORDED, asserted = false)

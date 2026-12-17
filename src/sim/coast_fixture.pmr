@@ -4,6 +4,11 @@
 import "sim/car"
 import "sim/command"
 import "sim/scenario_fixture"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 193624 bytes.
+let ARENA_BYTES = arena_fixture::room_over(193624)
 
 let COAST_SECONDS: f32 = 3.0
 let COAST_SPEED: f32   = 15.0
@@ -24,7 +29,7 @@ let RESISTANCE_SHARE: f32 = 0.3
 // The vehicle as given is the resisting run, its own rolling resistance r (a caller sets one on a car whose spec has none); the
 // control is the same car with none.
 pub #alloc fn slows_by_the_rolling_resistance(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let resistance = vehicle.spec.tyre.rolling_resistance
     assert(resistance > 0.0, "W10 coast needs a tyre with a rolling resistance: the vehicle's is ${resistance}")

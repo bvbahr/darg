@@ -115,7 +115,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // The centre's height: within 0.9381 mm of the oracle's, which is 1 mm of the golden chassis' centre weighted by M_c / M and
 // 0.1 kg of its mass. Disproved by a figure outside it, as one that forgets the frame's 7 mm placement offset (6.6 mm).
 #alloc fn test_the_4x4s_whole_centre_stands_at_the_height_golden_and_the_placement_give() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     let found  = theory_fixture::centre_height(&oracle.vehicle)
@@ -126,7 +126,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // The centre's place along x: within 0.9371 mm of the oracle's, likewise. Disproved by one that takes it to be the hubs'
 // middle, which is 23 mm from it.
 #alloc fn test_the_4x4s_whole_centre_lies_where_golden_puts_the_chassis_and_the_wheels_balance_it() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     let found  = theory_fixture::centre_lateral(&oracle.vehicle)
@@ -139,7 +139,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // rad on the -x side (l about 0.720 m) and <= 1.318e-3 on the +x side (l about 0.766 m). Disproved by a figure outside it, or
 // by the two sides' angles being equal: the whole centre is off the hubs' middle, so they differ by 1.76 degrees.
 #alloc fn test_the_4x4_tips_toward_each_side_at_the_angle_its_own_distance_to_the_centre_gives() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle       = #alloc Oracle.read(&mut allocator) orelse return
     let hubs         = oracle.vehicle.mounts
@@ -159,7 +159,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // 0.495 is 4.0e-5, the chassis mass's 0.1 kg over 1580.6 kg is 6.3e-5; the body frequency is shared. Disproved by doubling
 // the left spring, as a car of centred mounts has it: the front is 0.2444 against 0.5053 of the chassis' weight, 3.3 % off.
 #alloc fn test_the_4x4s_axles_are_as_stiff_as_golden_s_shares_of_the_chassis_weight() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     for front in [true, false] {
@@ -175,7 +175,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // 2e-5 moves the ratio by at most 2e-5 (F + R) / (F + R)^2, which is about 2e-5 for sums that add to one. Disproved by doubling
 // the left spring: 0.50550 against 0.50532.
 #alloc fn test_the_4x4s_front_axle_gives_its_springs_share_of_the_roll_stiffness() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     let found  = theory_fixture::front_roll_stiffness_share(&oracle.vehicle, GRAVITY)
@@ -188,7 +188,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // <= 1.449e-3, the stiffnesses <= 4.1e-5 and the chassis mass <= 6.4e-5 (the wheel's mass is shared): together <= 1.554e-3.
 // Disproved by doubling each left spring, which is 3.4 % off.
 #alloc fn test_the_4x4_squats_as_much_as_its_springs_and_golden_s_centre_say() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle            = #alloc Oracle.read(&mut allocator) orelse return
     let acceleration: f32 = 3.0
@@ -207,7 +207,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // wheel's mass, spin inertia, radius, friction and the pedals are shared. All together about 8.3e-4, at most 8.5e-4. Disproved
 // by splitting the rear's transfer evenly between its wheels, which moves it by 0.0136.
 #alloc fn test_each_rear_wheels_margin_under_its_grip_is_the_oracles_at_both_pedals() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle         = #alloc Oracle.read(&mut allocator) orelse return
     let spec           = &oracle.vehicle.spec
@@ -227,7 +227,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // by about 0.43 N m through the height, 0.072 through the chassis mass and 0.045 through the shares: about 0.55 together, at
 // most 0.56. Disproved by the wheel's load without its share of the transfer: RL 1153 against 893.9 N m.
 #alloc fn test_each_rear_tyres_grip_torque_at_four_fifths_of_the_pedal_is_the_oracles() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     let spec   = &oracle.vehicle.spec
@@ -246,7 +246,7 @@ fn rolling_at(oracle: *Oracle, place: suspension::Place, pedal: f32) -> Rolling 
 // 0.041: about 0.600 together, at most 0.61. Disproved by the locked wheel's load without its transfer (RL -303.2 against +21.4,
 // RR -377.6 against -25.9) and by solving RR's with RL's deceleration, which moves RR's by about 4.7 N m.
 #alloc fn test_each_rear_wheel_locked_alone_holds_by_the_oracles_figure_at_the_full_pedal() {
-    let mut arena     = #alloc mem::Arena.create(256 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(classic_fixture::W_4X4_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let oracle = #alloc Oracle.read(&mut allocator) orelse return
     let spec   = &oracle.vehicle.spec

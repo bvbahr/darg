@@ -9,6 +9,11 @@ import "../../physics/box3d"
 import "sim/physics_world"
 import "sim/scenario_fixture"
 import "sim/wheel"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios, in a debug and a
+// release build alike, was 2688 bytes.
+let ARENA_BYTES = arena_fixture::room_over(2688)
 
 // The sphere and the box, the 4x4's tyre and tub side: figures of the fixture, not of any car.
 let RADIUS: f32  = 0.375
@@ -114,7 +119,7 @@ fn touching_the_box(rig: *Rig) -> bool {
 
 // With the filter on, nothing happens: the overlap is where it was put, Box3D reports no contact, and the sphere never moves.
 pub #alloc fn filters_a_wheel_from_its_chassis(mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let rig = #alloc build(&mut arena, collide_connected = false)
     scenario_fixture::within(&mut report, "W6.0 the overlap before the run", overlap_of(rig.sphere), OVERLAP - HOLDS_TO, OVERLAP + HOLDS_TO)
@@ -129,7 +134,7 @@ pub #alloc fn filters_a_wheel_from_its_chassis(mode: scenario_fixture::Mode) {
 
 // The control: with the joint's `collide_connected` true a contact is made and pushes the sphere out of the box.
 pub #alloc fn collides_when_the_joint_lets_it(mode: scenario_fixture::Mode) {
-    let mut arena  = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let rig  = #alloc build(&mut arena, collide_connected = true)
     let seen = #alloc run(&rig)

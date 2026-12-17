@@ -1,0 +1,17 @@
+import "sim/arena_fixture"
+
+// A quarter over the peak, to the page: 6472 and a quarter is 8090, which the 4096-byte page takes to 8192.
+fn test_the_room_is_a_quarter_over_the_peak_rounded_up_to_a_page() {
+    assert(arena_fixture::room_over(6472) == 8192, "6472 bytes get ${arena_fixture::room_over(6472)}")
+    assert(arena_fixture::room_over(16384) == 20480, "16384 bytes get ${arena_fixture::room_over(16384)}")
+}
+
+// Never under the peak, and never a quarter and a page or more over it.
+fn test_the_room_always_holds_the_peak_and_at_most_a_page_more_than_a_quarter() {
+    for peak in [1, 4095, 4096, 107434088, 18734216] {
+        let room = arena_fixture::room_over(peak)
+        assert(room >= peak + (peak / 4), "${peak} bytes get ${room}")
+        assert(room < peak + (peak / 4) + 4096, "${peak} bytes get ${room}")
+        assert(room % 4096 == 0, "${peak} bytes get ${room}, not a page")
+    }
+}

@@ -5,37 +5,37 @@ import "sim/obstacle_fixture"
 import "sim/scenario_fixture"
 
 #alloc fn test_the_box_car_at_25_metres_a_second_does_not_pass_a_wall_of_five_centimetres() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::stops_at_a_wall(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_box_car_at_25_metres_a_second_goes_through_a_wall_of_five_centimetres_without_continuous_collision() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::stops_at_a_wall(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Record, scenario_fixture::without_continuous(scenario_fixture::Config.standard()))
 }
 
 #alloc fn test_the_box_car_at_25_metres_a_second_crosses_a_strip_of_two_centimetres() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::crosses_a_strip(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_box_car_at_25_metres_a_second_crosses_a_strip_of_two_centimetres_without_continuous_collision() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::crosses_a_strip(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Record, scenario_fixture::without_continuous(scenario_fixture::Config.standard()))
 }
 
 #alloc fn test_the_box_car_at_8_metres_a_second_neither_climbs_a_step_of_a_quarter_metre_nor_stops_at_it_as_a_known_failure() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::meets_a_step(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_box_car_meets_a_step_of_a_quarter_metre_without_continuous_collision() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(box_car_fixture::VEHICLE_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     #alloc obstacle_fixture::meets_a_step(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Record, scenario_fixture::without_continuous(scenario_fixture::Config.standard()))
 }

@@ -3,6 +3,7 @@
 import "std/math32"
 import "std/vecmath"
 import "content/car_spec"
+import "sim/arena_fixture"
 import "sim/box_car_fixture"
 import "sim/car"
 import "sim/physics_world"
@@ -12,12 +13,16 @@ import "sim/wheel"
 
 let GRAVITY: f32 = 9.81
 
+// The arena of each test here. The spec's refusals spoil its text and read it again, which takes the most: its peak, read
+// through `mem::usage(&arena).peak` in a debug and a release build alike, was 33776 bytes.
+let ARENA_BYTES = arena_fixture::room_over(33776)
+
 fn is_near(value: f32, expected: f32, tolerance: f32) -> bool {
     return abs(value - expected) <= tolerance
 }
 
 #alloc fn test_the_box_car_weighs_1687_kilograms_on_a_wheelbase_of_2_54_metres() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let spec = #alloc box_car_fixture::spec(&mut allocator)
     assert(is_near(car_spec::total_mass(&spec), 1687.0, 0.05), "the car weighs ${car_spec::total_mass(&spec)} kg")
@@ -28,7 +33,7 @@ fn is_near(value: f32, expected: f32, tolerance: f32) -> bool {
 // DESIGN's suspension table: the sprung mass over a front and a rear wheel, the static sag and the reduced mass, joint hertz
 // and damping the joint is told.
 #alloc fn test_the_suspension_derives_the_designs_figures_for_each_axle() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let spec  = #alloc box_car_fixture::spec(&mut allocator)
     let front = suspension::Corner.derive(&spec, suspension::Place.FrontLeft, GRAVITY)
@@ -48,7 +53,7 @@ fn is_near(value: f32, expected: f32, tolerance: f32) -> bool {
 // DESIGN's steering table: full lock turns the bicycle's wheel by 0.5 rad, a turn about the rear axle of 4.65 m, the inner
 // wheel by 33.0 degrees and the outer by 25.2.
 #alloc fn test_full_lock_gives_the_designs_ackermann_angles() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let spec  = #alloc box_car_fixture::spec(&mut allocator)
     let right = car::steering_angles(&spec, 1.0)
@@ -71,7 +76,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 // A spec is read whole or refused, each group citing where its figures come from, the axles ahead of one another and the
 // centre of mass between them.
 #alloc fn test_a_spec_that_breaks_a_rule_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     assert(refusal(&mut arena, "\"cites\": \"skelly's raycast model (RAYCAST_TUNING) 2 Hz and 0.7; travel is the 4x4's articulation of 0.4 m as 0.2 m each way from static\"", "\"cites\": \"\"") == "car: ride.cites must say where the figures come from")
     assert(refusal(&mut arena, "\"droop\": 0.2,", "\"droop\": 0.2, \"mass\": 1,") == "car: ride.mass is not a key this document has")
     assert(refusal(&mut arena, "\"lock_at\": \"centreline\"", "\"lock_at\": \"outer\"") == "car: steering.lock_at must be centreline or inner_wheel")
@@ -80,7 +85,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 // The suspension divides by the chassis' pitch and roll inertia, so a spec with none about an axis is refused at load.
 #alloc fn test_a_chassis_of_no_inertia_about_an_axis_is_refused() {
-    let mut arena = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     println(refusal(&mut arena, "\"inertia\": [2879.0, 2972.0, 582.0]", "\"inertia\": [0.0, 2972.0, 582.0]"))
     println(refusal(&mut arena, "\"inertia\": [2879.0, 2972.0, 582.0]", "\"inertia\": [2879.0, 2972.0, 0.0]"))
     assert(refusal(&mut arena, "\"inertia\": [2879.0, 2972.0, 582.0]", "\"inertia\": [0.0, 2972.0, 582.0]").len() > 0, "refused with a message")
@@ -88,7 +93,7 @@ fn refusal(arena: *mut mem::Arena, from: Str, to: Str) -> String {
 
 // A tub with no extent along an axis is not a box Box3D takes, and building the car says so.
 #alloc fn test_a_tub_of_no_extent_is_refused_when_the_car_is_built() {
-    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let spec    = #alloc box_car_fixture::spec(&mut allocator)
     let flat    = box_car_fixture::Tub(half = vecmath::Vec3(0.3, 0.0, 2.2), at = box_car_fixture::TUB.at)

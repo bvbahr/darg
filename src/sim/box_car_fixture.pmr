@@ -8,6 +8,12 @@ import "content/mass"
 import "content/sidecar"
 import "sim/car"
 import "sim/wheel"
+import "sim/arena_fixture"
+
+// The arena a test gives the box car's vehicle, which it loads and which every scenario then runs in an arena of its own. The
+// vehicle's peak, read through `mem::usage(&arena).peak` in a debug and a release build alike, was 6472 bytes; a test that
+// builds two takes twice this.
+pub let VEHICLE_BYTES = arena_fixture::room_over(6472)
 
 pub let TEXT = """
 {

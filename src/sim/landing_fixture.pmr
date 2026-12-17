@@ -13,6 +13,11 @@ import "sim/car"
 import "sim/command"
 import "sim/scenario_fixture"
 import "sim/suspension"
+import "sim/arena_fixture"
+
+// The arena of each scenario here. Its peak, read through `mem::usage(&arena).peak` over the scenarios on the box car and the
+// 4x4, in a debug and a release build alike, was 503906 bytes.
+let ARENA_BYTES = arena_fixture::room_over(503906)
 
 pub let HEIGHTS: [3]f32 = [0.1, 0.5, 2.0]
 let SUB_STEPS: [3]int   = [2, 4, 8]
@@ -149,7 +154,7 @@ fn show(allocator: *mut mem::Allocator, label: Str, landing: Landing) {
 // The car from `height` at 2, 4 and 8 sub-steps, every run judged by the bounds worked from its spec. At 8, the control, the
 // tyre's sink is the one bound that is not judged: it is the figure the design records as the reason the world kept 4 sub-steps at 60 Hz.
 pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32) {
-    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     for sub_steps in SUB_STEPS {
@@ -170,7 +175,7 @@ pub #alloc fn lands_from(vehicle: car::Vehicle, mode: scenario_fixture::Mode, he
 // tub's and the stops', the tyre's sink among them at every height, the 2 m drop's too (the owner's answer, 2026-12-16: the
 // shipped rate holds 50 mm of sink there; it is 6.9 mm).
 pub #alloc fn lands_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, height: f32, config: scenario_fixture::Config) {
-    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let landing = #alloc land(&mut arena, vehicle, config, height)
@@ -213,7 +218,7 @@ pub fn report_of_a_landing_that_sank(allocator: *mut mem::Allocator, config: sce
 
 // The constraint hertz of the joints, 30, 60 and 120, at 4 sub-steps from 2 m: recorded, the Goose run found it moved nothing.
 pub #alloc fn constraint_hertz_is_recorded(vehicle: car::Vehicle) {
-    let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena     = #alloc mem::Arena.create(ARENA_BYTES, name = "test")
     let mut allocator = mut arena.allocator()
     for hertz in CONSTRAINT_HERTZ {
         let config  = scenario_fixture::with_joint_hertz(scenario_fixture::sub_stepped(scenario_fixture::Config.standard(), 4), hertz)
