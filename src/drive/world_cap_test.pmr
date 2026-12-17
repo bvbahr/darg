@@ -1,8 +1,11 @@
 import "content/course"
+import "std/vecmath"
 import "drive/session"
 import "sim/course_build"
 import "sim/course_fixture"
 import "sim/course_world"
+import "sim/box_index"
+import "sim/paving"
 
 // What a generation keeps for the world (session::WORLD_MOST) against what a course asks of it. The arena holds only the
 // bytes of the course's bodies, paths and paved regions: Box3D keeps its own, so the figure is the course's alone.
@@ -65,14 +68,14 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let course = stress(&mut scratch)
-    let needs  = session::world_need(&course)
+    let needs  = session::world_need(&course, &mut scratch)
     assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
-    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
+    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course, &mut scratch), name = "world")
     let mut allocator   = mut world_arena.allocator()
     let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
-    assert(world_arena.usage().peak <= course_build::world_bytes(&course))
+    assert(world_arena.usage().peak <= course_build::world_bytes(&course, &mut scratch))
     assert(world.paved.len() == REGIONS, "paved ${world.paved.len()} regions")
     assert(world.bodies.len() + world.targets.len() == (REGIONS * REGION_SIDE_X * REGION_SIDE_Z) + STRESS_TARGETS)
     course_world::destroy(world)
@@ -84,13 +87,98 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let big   = course_of_size(&mut scratch, 1, 700, 64)
-    let needs = session::world_need(&big)
+    let needs = session::world_need(&big, &mut scratch)
     assert(needs > session::WORLD_MOST, "the course needs ${needs} bytes")
-    session::world_fits(&big) orelse err {
+    session::world_fits(&big, &mut scratch) orelse err {
         let said = fmt(&mut scratch, "${err}")
         assert(said.contains(fmt(&mut scratch, "the course's world and the rig need ${needs} bytes")), said)
         assert(said.contains(fmt(&mut scratch, "more than the ${session::WORLD_MOST}")), said)
         return
     }
     panic("a course over the cap was let through")
+}
+
+// The most elements a course the loader reads has: a part of MAX_ELEMENTS, and PARTS_MOST parts.
+let ELEMENTS_MOST = course::MAX_ELEMENTS * course::PARTS_MOST
+
+// The side of the slabs below, the thinnest the format allows (course::MIN_ELEMENT_SIZE), in metres.
+let TILE = 0.2
+
+// A course of `count` slabs, each TILE square with its top at 0, a row of `columns` of them after another every `pitch`
+// metres along x, and the rows every `pitch` along z; marked paved if `paved`. Assembled from one slab of a fixture
+// course, as the tests above, as the loader would not read so many from one document.
+fn slabs_course(allocator: *mut mem::Allocator, count: int, columns: int, pitch: f32, paved: bool) -> course::Course {
+    let base = course_fixture::course_of(mut allocator, [course_fixture::slab(mut allocator, "base", "asphalt", 0.0, 0.0, 1.0, 1.0)], [course_fixture::start(mut allocator, "s", 0.0, 1.0, 0.0, 0.0)])
+    let mut slabs = Array[course::Element].with_cap(mut allocator, count)
+    for at in 0..count {
+        mut slabs.push(mut allocator, course::Element(
+            id           = "slab",
+            origin       = course::Origin(file = "made.json", at = "elements"),
+            material     = "asphalt",
+            shape        = course::Shape.Box(half_extents = vecmath::Vec3(TILE / 2.0, 0.5, TILE / 2.0)),
+            position = vecmath::Vec3(-499.9 + (f32(at % columns) * pitch), -0.5, -499.9 + (f32(at / columns) * pitch)),
+            rotation_deg = vecmath::ZERO3,
+            paved        = paved,
+        ))
+    }
+    return course::Course(name = base.name, envelope = base.envelope, camera = base.camera, materials = base.materials, elements = slabs, markers = base.markers, starts = base.starts, targets = base.targets)
+}
+
+// How many nodes of one level of the tree the box of a slab can touch, at most, where the slabs lie on a lattice, spaced
+// or touching: the nodes of a level are runs of the curve through the lattice, whose boxes share a row or a column of
+// it with the next run's, so two across and two down.
+let SPREAD = 4
+
+// What looking for the slabs beside a slab takes at most, in nodes and slabs looked at: the root, then the FAN nodes
+// under each node of a level that the slab touches, SPREAD of each level, and the LEAF slabs of each leaf it touches.
+fn looks_most(count: int) -> int {
+    return SPREAD * (1 + (box_index::FAN * (box_index::levels(count) - 1)) + box_index::LEAF)
+}
+
+// What looking for the slabs beside a slab takes at most where so many are on top of each other that the look stops at
+// the SLABS_MOST less one it counts (paving::Beside): a slab looked at for each of them and itself, each of the leaves
+// they are in with the node above it, and the FAN nodes of each level the way down.
+fn looks_most_stacked(count: int) -> int {
+    return paving::SLABS_MOST + 1 + (2 * ((paving::SLABS_MOST / box_index::LEAF) + 1)) + (box_index::FAN * box_index::levels(count))
+}
+
+// A course of the most slabs the format allows, laid in every way a slab and its neighbours can lie, is looked over by a
+// bounded number of looks for each slab, not by one for each slab for each: so the work of deciding whether it fits
+// is linear in its slabs, where scanning every slab for each of them is 4 000 000 000 looks for 64 000.
+// Slabs a little apart in a square, in a row of 4000 and in 16 columns of 4000 (the course is 1000 metres across at most);
+// touching in a square, so that each has eight beside it; and on top of each other, each beside all the rest.
+#alloc fn test_the_slabs_beside_each_of_the_most_slabs_a_course_has_are_found_in_a_bounded_look_for_each() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let spaced = [[256, 25], [4000, 25], [16, 25]]
+    for lattice in spaced {
+        let course   = slabs_course(&mut scratch, ELEMENTS_MOST, lattice[0], f32(lattice[1]) / 100.0, paved = false)
+        let estimate = paving::paving_estimate(&course, &mut scratch)
+        assert(estimate.looked <= (ELEMENTS_MOST * looks_most(ELEMENTS_MOST)), "${lattice[0]} columns: looked ${estimate.looked}, at most ${ELEMENTS_MOST * looks_most(ELEMENTS_MOST)}")
+    }
+    let touching = slabs_course(&mut scratch, ELEMENTS_MOST, 256, TILE, paved = false)
+    let tiled    = paving::paving_estimate(&touching, &mut scratch)
+    assert(tiled.looked <= (ELEMENTS_MOST * looks_most(ELEMENTS_MOST)), "touching: looked ${tiled.looked}, at most ${ELEMENTS_MOST * looks_most(ELEMENTS_MOST)}")
+    for paved in [false, true] {
+        let heap    = slabs_course(&mut scratch, ELEMENTS_MOST, 1, 0.0, paved = paved)
+        let stacked = paving::paving_estimate(&heap, &mut scratch)
+        assert(stacked.looked <= (ELEMENTS_MOST * looks_most_stacked(ELEMENTS_MOST)), "stacked, paved ${paved}: looked ${stacked.looked}, at most ${ELEMENTS_MOST * looks_most_stacked(ELEMENTS_MOST)}")
+    }
+}
+
+// The decision itself, on those courses: the most slabs a course has, spaced, is refused for the bytes it needs, and the
+// bytes are the course's alone, which the same slabs on top of each other bring far past the cap; a few thousand fit.
+#alloc fn test_a_course_of_the_most_slabs_is_refused_and_one_of_a_few_thousand_fits() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    for lattice in [[256, 25], [1, 0]] {
+        let course = slabs_course(&mut scratch, ELEMENTS_MOST, lattice[0], f32(lattice[1]) / 100.0, paved = false)
+        session::world_fits(&course, &mut scratch) orelse err {
+            assert(fmt(&mut scratch, "${err}").contains(fmt(&mut scratch, "more than the ${session::WORLD_MOST}")))
+            continue
+        }
+        panic("a course of ${ELEMENTS_MOST} slabs, ${lattice[0]} columns, was let through")
+    }
+    let few = slabs_course(&mut scratch, 4000, 64, 0.25, paved = false)
+    session::world_fits(&few, &mut scratch) orelse err { panic("${err}") }
 }

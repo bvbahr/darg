@@ -204,7 +204,7 @@ fn cpu_model(allocator: *mut mem::Allocator) -> Str {
     let runup = loaded.elements.index_of_where({ each =>
         each.id == RUNUP
     }) orelse panic("the course has no element ${RUNUP}")
-    let mut world_arena     = #alloc mem::Arena.create(course_build::world_bytes(&loaded), name = "world")
+    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&loaded, mut allocator), name = "world")
     let mut world_allocator = mut world_arena.allocator()
     let mut world = #alloc course_build::build(&mut world_allocator, settings, rate.step_hz, loaded) orelse err {
         panic("${err}")

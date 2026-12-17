@@ -17,6 +17,7 @@
 // within LEVEL of each other's are laid on one line, so the corners that meet are one point.
 import "std/vecmath"
 import "content/course"
+import "sim/box_index"
 
 // Two heights this close are one, and two edges this close are one, in metres.
 pub let LEVEL: f32 = 0.001
@@ -233,53 +234,91 @@ fn unite(mut joined: []mut int, i: int, j: int) {
 // be paved its plan as it is, as lined and as laid, the joins of its level and of its edges on both axes and its laid
 // heights, the triangles of a fan to every point of its outline, each stretch of the outline with a wall whose two
 // upright edges are cut once for each slab beside it, and the ends of those walls.
-pub fn paving_bytes(course: *course::Course) -> int {
-    let count        = course.elements.len()
-    let regions_most = count / 2
-    let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
-    let regions      = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
-    let mut bytes = tables + regions
-    for i, element in course.elements {
-        let plan = Plan.of(element) orelse continue
-        if not pavable(plan) {
-            continue
-        }
-        let beside  = Beside.of(course, i, plan)
+// cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with
+pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> int {
+    return paving_estimate(course, mut allocator).bytes
+}
+
+// What paving_bytes found, and what it took to: `looked` is the nodes and slabs the index looked at to find what is
+// beside each slab, which grows with the course's slabs and with how many are beside each, where a scan of every slab
+// for each is the square of their number whatever lies beside.
+pub struct Estimate {
+    pub bytes:  int,
+    pub looked: int,
+}
+
+pub fn paving_estimate(course: *course::Course, allocator: *mut mem::Allocator) -> Estimate {
+    let count                        = course.elements.len()
+    let regions_most                 = count / 2
+    let tables                       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
+    let regions = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
+    let slabs                        = pavable_plans(course, mut allocator)
+    let boxes: Array[box_index::Box] = slabs.iter().map_into_array(mut allocator, { plan =>
+        box_index::Box(min = plan.min, max = plan.max)
+    })
+    let index = box_index::Index.of(boxes, mut allocator)
+    let mut estimate = Estimate(bytes = tables + regions, looked = 0)
+    for i in 0..slabs.len() {
+        let beside  = Beside.of(&index, slabs, i, &mut estimate.looked)
         let outline = SIDES + beside.corners
         let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
-        set bytes += (3 * #sizeof(Plan)) + (5 * #sizeof(int)) + (2 * #sizeof(f32))
-        set bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
-        set bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
-        set bytes += 2 * outline * #sizeof(End)
+        set estimate.bytes += (3 * #sizeof(Plan)) + (5 * #sizeof(int)) + (2 * #sizeof(f32))
+        set estimate.bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
+        set estimate.bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
+        set estimate.bytes += 2 * outline * #sizeof(End)
     }
-    return bytes
+    return estimate
+}
+
+// The plans of the slabs of `course` that could be paved, in its order.
+fn pavable_plans(course: *course::Course, allocator: *mut mem::Allocator) -> Array[Plan] {
+    let mut slabs = Array[Plan].with_cap(mut allocator, course.elements.len())
+    for element in course.elements {
+        let plan = Plan.of(element) orelse continue
+        if pavable(plan) {
+            mut slabs.push(mut allocator, plan)
+        }
+    }
+    return slabs
+}
+
+// The bytes paving_estimate takes from its allocator for `course`, at most, whatever it holds: the slabs that could be
+// paved, their boxes and the index of them.
+pub fn paving_scratch(count: int) -> int {
+    return (count * (#sizeof(Plan) + #sizeof(box_index::Box))) + box_index::bytes(count) + (2 * ALIGN_MOST)
 }
 
 // What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it (a
 // slab the course marks paved is counted whatever its height: a ramp is not at one), and how many of their corners are
 // on its sides, short of its own corners. A region holds no more of either, as its slabs meet at one height
-// (Triangles.of).
+// (Triangles.of), and no more slabs than SLABS_MOST less its own: a region with more is refused before its triangles
+// are made, so what is beside a slab past that many takes no more than that many do, and is not looked for.
 struct Beside {
     slabs:   int,
     corners: int,
 }
 
-fn Beside.of(course: *course::Course, slab: int, plan: Plan) -> Beside {
+// What is beside slab `slab` of `slabs`, which `index` was made of, counting what it looked at in `looked`.
+fn Beside.of(index: *box_index::Index, slabs: []Plan, slab: int, looked: *mut int) -> Beside {
+    let plan = slabs[slab]
     let mut beside = Beside(slabs = 0, corners = 0)
-    for j, element in course.elements {
-        let other = Plan.of(element) orelse continue
+    for j in box_index::touching(index, box_index::Box(min = plan.min, max = plan.max), LEVEL, mut looked) {
+        let other = slabs[j]
         let apart = abs(other.top - plan.top) > LEVEL and not (plan.marked or other.marked)
-        if (j == slab) or not pavable(other) or apart or not touch(plan, other) {
+        if (j == slab) or apart {
             continue
         }
         set beside.slabs += 1
-        for index in 0..SIDES {
-            let side = Side.of(plan, index)
+        for side_index in 0..SIDES {
+            let side = Side.of(plan, side_index)
             for corner in corners_of(other) {
                 if along_side(side, corner) != none {
                     set beside.corners += 1
                 }
             }
+        }
+        if beside.slabs == (SLABS_MOST - 1) {
+            break
         }
     }
     return beside

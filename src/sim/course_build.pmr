@@ -27,12 +27,13 @@ let HULL_MOST = 128
 // The bytes `build` takes from its allocator for `course`, whatever the course holds, a refusal included: the bodies
 // of its elements and of its targets, each array past an alignment, the targets' paths, the paved regions with their
 // triangles and surfaces, and the text of the one refusal that ends a build (the longest, a start's, is a few hundred
-// bytes with the id of the record it names). A build that succeeds writes no text.
-pub fn world_bytes(course: *course::Course) -> int {
+// bytes with the id of the record it names). A build that succeeds writes no text. Finding it takes
+// paving::paving_scratch(the course's elements) bytes of `scratch`, which the world does not keep.
+pub fn world_bytes(course: *course::Course, scratch: *mut mem::Allocator) -> int {
     let bodies       = (course.elements.len() + course.targets.len()) * #sizeof(course_world::Body)
     let regions_most = course.elements.len() / 2
     let paved        = (regions_most * (#sizeof(course_world::Paved) + ALIGN_MOST)) + (course.elements.len() * #sizeof(box3d::SurfaceMaterial))
-    return bodies + (3 * ALIGN_MOST) + targets::targets_bytes(course) + paving::paving_bytes(course) + paved + REFUSAL_BYTES
+    return bodies + (3 * ALIGN_MOST) + targets::targets_bytes(course) + paving::paving_bytes(course, mut scratch) + paved + REFUSAL_BYTES
 }
 
 // The furthest an allocator may start an array past the end of the one before.

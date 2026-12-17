@@ -1,0 +1,92 @@
+// `count` boxes scattered over the ground and overlapping each other here and there, the same each time: sides from half a
+// metre to two and a half, at places that wrap round at 97 and 89 metres, which are coprime to the steps.
+fn scattered(allocator: *mut mem::Allocator, count: int) -> Array[Box] {
+    let mut boxes = Array[Box].with_cap(mut allocator, count)
+    for at in 0..count {
+        let x    = f32((at * 37) % 97)
+        let z    = f32((at * 53) % 89)
+        let wide = 0.5 + f32(at % 5)
+        let deep = 0.5 + f32((at / 5) % 5)
+        mut boxes.push(mut allocator, Box(min = [x, z], max = [x + wide, z + deep]))
+    }
+    return boxes
+}
+
+// Whether the boxes of `index` that touch `query`, as far apart as `gap`, are the ones of `boxes` that touch it, each given once.
+fn finds_as_a_scan_does(index: *Index, boxes: []Box, query: Box, gap: f32, allocator: *mut mem::Allocator) -> bool {
+    let mut given  = Array[int].with_len(mut allocator, boxes.len())
+    let mut looked = 0
+    for at in touching(index, query, gap, &mut looked) {
+        set given[at] += 1
+    }
+    for at, box in boxes {
+        if given[at] != (if touch(box, query, gap) then 1 else 0) {
+            return false
+        }
+    }
+    return true
+}
+
+#alloc fn test_the_index_finds_the_boxes_a_scan_finds_whatever_their_number() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    for count in [0, 1, 2, 7, 8, 9, 64, 65, 500, 2000] {
+        let boxes = scattered(&mut allocator, count)
+        let index = Index.of(boxes, &mut allocator)
+        for gap in [f32(0.001), 0.5] {
+            for query in scattered(&mut allocator, 40) {
+                assert(finds_as_a_scan_does(&index, boxes, query, gap, &mut allocator), "${count} boxes, gap ${gap}")
+            }
+            // a box far from all of them, and one that holds them all, are each a question too
+            assert(finds_as_a_scan_does(&index, boxes, Box(min = [500.0, 500.0], max = [501.0, 501.0]), gap, &mut allocator))
+            assert(finds_as_a_scan_does(&index, boxes, Box(min = [-1.0, -1.0], max = [200.0, 200.0]), gap, &mut allocator))
+        }
+    }
+}
+
+// An index of `count` boxes is made in the bytes bytes(count) says, of an allocator that has no more.
+#alloc fn test_an_index_is_made_in_the_bytes_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    for count in [0, 1, 9, 1000, 64000] {
+        let boxes = scattered(&mut scratch, count)
+        let mut arena     = #alloc mem::Arena.create(bytes(count), name = "index")
+        let mut allocator = mut arena.allocator()
+        let index = Index.of(boxes, &mut allocator)
+        assert(arena.usage().peak <= bytes(count), "${count} boxes took ${arena.usage().peak} of ${bytes(count)}")
+        assert(index.order.len() == count)
+    }
+}
+
+// Boxes in a line with a gap between each and the next: a box touches itself alone, and the nodes of each level are runs
+// of the line, apart from each other. A question then looks at the root, at the FAN nodes under each node of the path
+// down to the box's leaf, and at the LEAF boxes of that leaf: the most it looks at, however many boxes there are. A scan
+// would look at every box for each, which is count times that.
+#alloc fn test_a_question_over_boxes_in_a_line_looks_at_one_path_of_the_tree() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let count = 64000
+    for along in [0, 1] {
+        let mut boxes = Array[Box].with_cap(&mut allocator, count)
+        for at in 0..count {
+            let start = 3.0 * f32(at)
+            mut boxes.push(&mut allocator, if along == 0 {
+                Box(min = [start, 0.0], max = [start + 1.0, 1.0])
+            } else {
+                Box(min = [0.0, start], max = [1.0, start + 1.0])
+            })
+        }
+        let index = Index.of(boxes, &mut allocator)
+        let most  = 1 + (FAN * (levels(count) - 1)) + LEAF
+        let mut looked = 0
+        for at, box in boxes {
+            let mut found = 0
+            for other in touching(&index, box, 0.001, &mut looked) {
+                assert(other == at)
+                set found += 1
+            }
+            assert(found == 1)
+        }
+        assert(looked <= (count * most), "looked at ${looked} for ${count} boxes, at most ${count * most}")
+    }
+}

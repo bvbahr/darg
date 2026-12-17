@@ -411,7 +411,7 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), 85.0) orelse err {
         panic("${err}")
     }
-    assert((2 * session::world_need(&course)) <= session::WORLD_MOST)
+    assert((2 * session::world_need(&course, &mut allocator)) <= session::WORLD_MOST)
 }
 
 // What a course whose load takes more than course_files::LOAD_BYTES does (D-QCF22HR2Z5LSFFAQ). The courses are made of
