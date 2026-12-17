@@ -630,23 +630,40 @@ fn travel(corner: Corner) -> f32 {
 // anchors' possible age, plus rounding. An anchor, the hub's height and the radius less half the sink are f32 values of
 // 0.25 to 0.5 m, each rounded to at most half an ulp (2^-26 m); eight such roundings are allowed (the anchor, the sink, its
 // half, the difference and the manifold's own construction): an engineering allowance, which is 1.2e-7 m. The traction check
-// has this budget; the slip attribution's is `LEVER_ROUNDING`.
+// has this budget; the slip attribution's is `lever_rounding`.
 let ANCHOR_ROUNDING: f32 = 8.0 * 1.4901161e-8
 // The slip attribution's lever is read from the manifold of a capsule or a sphere against the ground box, whose origin is at
 // y = -1 (`build_ground`), so Box3D builds the anchors from ground-frame heights of up to 1.375 m before it takes the hub's
-// away (contact.c:575-577). An operation's error is at most u times its result, u = 2^-24. In Box3D, the y of the point:
-//   - the end of the axis in the ground frame: the transform's last sum, 1.375 u; its rotation's products and sums, at 0.1 m,
-//     4 x 0.1 u: 1.775 u;
-//   - the distance to the face (a difference of numbers within a factor of 2: exact), and the midpoint depth (d + R) / 2: 0.75 u;
-//   - the point, the end less the depth along the normal (0, 1, 0), at about 1 m: 1 u;
-//   - the ground's rotation is the identity, its matrix product exact; the offset of the two origins `xfA.p - xfB.p`, 1.375 u;
-//   - anchorB, the sum of the two, 0.375 u (the lever); the wheel's centre of mass is its origin: no further term;
-//   total 5.275 u. In `read_contacts`: the impulse times the offset, the sum, the reciprocal of the weight and the product
-//   with it, four roundings relative to a lever of 0.375 m: 1.5 u. In the model and the window: the means are f64 sums of f32
-//   values; the sink R - y is exact (a difference within a factor of 2); the lift `sink + ends * tilt` 0.05 u, R less half of it
-//   0.375 u, and the f32 of the mean lever 0.375 u and of the mean lift 0.05 u: 0.9 u. The sum, 7.675 u, is taken as 8 u,
-//   which is 4.8e-7 m.
-let LEVER_ROUNDING: f32   = 8.0 * 5.9604645e-8
+// away (contact.c:575-577). An operation's error is at most u times its result, u = 2^-24 m, e = 2^-24 relative. The ground's
+// rotation is the identity (its products and the relative rotation exact), its face at y = 1, the hub at 1.37, the box 10 m by
+// 700 m (`GROUND_HALF_LENGTH`), the sink under 0.075 m. In Box3D, the y of the point, for both shapes:
+//   - the relative transform's translation `(float)(B.p - A.p)` (math_functions.h:732-738), at 1.37 m: 1.375 u;
+//   - `xfA.p - xfB.p` 1.375 u, anchorB the sum of the two, 0.375 u (the lever): 1.75 u; the wheel's centre of mass is its
+//     origin: no further term;
+//   - `read_contacts`: the impulse times the offset, the sum, the sum of the weights, its reciprocal and the product with it,
+//     five roundings relative to a lever of 0.375 m: 1.875 u;
+//   - the model and the window: the means are f64 sums of f32 values; the sink R - y is exact (a difference within a factor
+//     of 2); the lift `sink + ends * tilt` 0.05 u, R less half of it 0.375 u, and the f32 of the mean lever 0.375 u and of the
+//     mean lift 0.05 u: 0.9 u.
+// The capsule (convex_manifold.c:894-941; both ends inside the face, unclipped; the face's normal (0, 1, 0), its offset 1: the
+// separation exact): the end, the translation 1.375 u, the rotation's four operations at 0.1 m 0.4 u, the sum 1.375 u: 3.15 u;
+// the depth (d + R) / 2 0.75 u; the point, the end less the depth along the normal, 1 u. With the above, 9.425 u: 10 u.
+let LEVER_ROUNDING_CAPSULE: f32 = 10.0 * 5.9604645e-8
+// The sphere (convex_manifold.c:553-570) is the midpoint of the projection of its centre on the face and its deepest point,
+// from the normalised GJK witness pair. The witness `pointA.y` is the sum of the triangle's weights (distance.c
+// b3SolveSimplex3): N_i Y / Y^2, N_i = b.z c.x - b.x c.z of the centre less the corners (10 m by 700 m: products of up to
+// 7000 m^2, errors 28000 e), Y = twice the area, 7000 m^2, (0, Y, 0) the cross of the edges exactly. A weight has at most 13 e
+// of error (N_i 4, Y 6, the quotient 3) and they sum to 1 + eta, |eta| <= 21 e. So `cA.y`: eta and two adds, 23 u; the witness
+// points' horizontal gap h <= 31500 e = 1.9e-3 m (the weights' errors at 700 m, the w's rounding, the sums at 350 m), over a
+// distance of at least 0.3 m: the normal's tilt <= 6.3e-3, whose product with the sum's error at 350 m (5.4e-4 m) is 57 u in
+// `cA.y`, the evaluation of the projection 5.5 u, a first-order remainder 1 u: 86.5 u. `cB.y = c.y - R n.y`: the centre 1.4 u,
+// R x tilt^2 / 2 = 126 u, the normalisation and the subtraction 3.1 u: 130.5 u. The midpoint, half of each and its own
+// rounding: 109.5 u; with the above 4.5 u, 114 u. It is a worst case of a 700 m box's conditioning, not what a run reads.
+let LEVER_ROUNDING_SPHERE: f32 = 114.0 * 5.9604645e-8
+
+fn lever_rounding(shape: WheelShape) -> f32 {
+    return if shape == WheelShape.Capsule then LEVER_ROUNDING_CAPSULE else LEVER_ROUNDING_SPHERE
+}
 let RECYCLE_DISTANCE: f32 = 10.0 * 0.005   // B3_CONTACT_RECYCLE_DISTANCE, the world's default, at B3_LINEAR_SLOP of 0.005 m
 let TRAIL: int            = 64
 
@@ -669,7 +686,7 @@ fn record(trail: *mut Trail, corner: Corner) {
     set trail.taken                     = trail.taken + 1
 }
 
-// A capsule's contact point is its axis end less the midpoint depth along the vertical (convex_manifold.c:790-796). The end
+// A capsule's contact point is its axis end less the midpoint depth along the vertical (convex_manifold.c:894-941). The end
 // is `x` along the axle from the hub, so at `x * tilt` above it (the tilt the axle's height per metre along it), and the
 // depth is half the end's height and the radius: the point's lever below the hub is the radius less half of the sink and of
 // `x * tilt`, exactly, to rounding. That sum is the pose's lift; a sphere's point is on the vertical through the hub, its `x`
@@ -882,7 +899,7 @@ let IDLE_SHARE: f32      = 0.01
 let LEVER_TOLERANCE: f32 = 0.005
 let CLOSURE_SHARE: f32   = 0.005
 
-fn check_attribution(setting: Setting, speed: f32, measured: Measured) {
+fn check_attribution(shape: WheelShape, setting: Setting, speed: f32, measured: Measured) {
     let b = measured.balance
     assert(b.radius_steps == measured.steps, "${measured.steps - b.radius_steps} of ${measured.steps} steps had no contact point to read the lever from")
     assert(abs(b.implied) <= (IDLE_SHARE * DRIVE_TORQUE), "the motor's implied mean torque is ${b.implied} N m at ${speed} m/s, ${setting.rate} Hz")
@@ -894,7 +911,7 @@ fn check_attribution(setting: Setting, speed: f32, measured: Measured) {
     // possible age away (`gap_of`): the window's mean lever and mean lift differ by at most the largest per-step gap, halved.
     // The means are summed in f64: thousands of near-equal f32 addends round the same way and drift by up to 2^-24 times
     // their sum, 1e-4 m over a window.
-    let allowed = (0.5 * measured.anchor_gap) + LEVER_ROUNDING
+    let allowed = (0.5 * measured.anchor_gap) + lever_rounding(shape)
     assert(abs(lever - from_sink) <= allowed, "the contact's anchors put the lever ${lever} m below the hub, the sink ${sink} m and the axle's rise make it ${from_sink} m, allowed ${allowed} m, at ${speed} m/s, ${setting.rate} Hz")
     let predicted = WHEEL_RADIUS / lever
     assert(abs(measured.spin_road - predicted) <= LEVER_TOLERANCE, "the spin leads the road by ${measured.spin_road}, the lever makes it ${predicted}, at ${speed} m/s, ${setting.rate} Hz")
@@ -914,7 +931,7 @@ fn check_attribution(setting: Setting, speed: f32, measured: Measured) {
     // The faceted hull's motor reading differs from the round wheels' (its rows are in the table), and attributing its slip is
     // deferred: its rows are recorded, not judged.
     if shape != WheelShape.Cylinder {
-        check_attribution(setting, speed, measured)
+        check_attribution(shape, setting, speed, measured)
     }
     return measured
 }
