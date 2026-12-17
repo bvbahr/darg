@@ -31,6 +31,12 @@ Brief: W-ON-4X4.md, P1 to P10 and "Brief: w-obstacle-4x4 (T5a)". Records: D-M2X3
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
 
+### W11.1's control: a miss, local pending CI (P9, Q-O3)
+`test_the_4x4_at_25_metres_a_second_goes_through_a_wall_of_five_centimetres_without_continuous_collision` fails in Judge mode with the sources fetched (DARG_REQUIRE_VEHICLE_SOURCES=1), debug and release: with continuous collision off the chassis' furthest reach past the far face is -0.049972534 m, not over 0.1 m (the tyres' -0.4271679 m do not pass it, as asked). The on-run (continuous on) reads -0.049901962 m. Nothing was changed after seeing it: no bound, window, run length or scenario.
+- Harness checked: the car reaches 25.000013 m/s (fastest sample of the run), the chassis reaches the wall (reach past the near face 9.7e-5 m on the on-run), the window is the box car's (4 s), the wall is the box car's. The box car's same run reads +0.2646 m past the far face (baseline.txt:6826).
+- Diagnosis beside it (recorded, not judged), chassis' furthest reach past the far face with continuous off: shipped rate (240 Hz in 8) -0.0189 m; 240 Hz in 4 -0.0191 m; 60 Hz in 2 sub-steps -0.0490 m; 60 Hz in 1 sub-step (0.42 m a step) -0.0485 m. No cause is claimed.
+- Not yet shown in CI; the test is committed as written (red), in its own commit, for the lead to take to the owner (Q-O3: change the scenario, or drop the control).
+
 ### Disproofs, written before any 4x4 figure was measured
 Each bound is the brief's (W-ON-4X4.md T5a), derived from DESIGN section 4, Goose's tolerances or the specification, not from a run:
 - W11.1 control (continuous off): disproved by the chassis' furthest reach past the far face of 0.1 m or less (a sub-step at 25 m/s is 0.10 m, twice the wall), or by a tyre past the far face.
@@ -50,3 +56,4 @@ Each bound is the brief's (W-ON-4X4.md T5a), derived from DESIGN section 4, Goos
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 the step classifier and its table test pass
+- 2026-12-17 W11.1 and W11.2 pass (W11.1's control is a verified local miss, committed separately); W11.3 passes on both runs
