@@ -138,7 +138,7 @@ struct Renderer
 	List{mesh::Bounds} bounds;
 }
 
-faultdef SHADER_REFUSED, PROGRAM_REFUSED;
+faultdef SHADER_REFUSED, PROGRAM_REFUSED, UPLOAD_REFUSED;
 
 // Builds what the scene draws with. GL must be loaded (`Context.open`).
 fn void? Renderer.init(&self)
@@ -204,9 +204,18 @@ fn uint? compile(uint kind, String source)
 	return shader;
 }
 
-// Uploads `mesh` once and returns its index, which a `scene::Draw` names.
-fn usz Renderer.upload(&self, mesh::Mesh* mesh)
+// Uploads `mesh` once and returns its index, which a `scene::Draw` names. For what is uploaded as the program starts, where a
+// mesh the GL refuses leaves nothing to do but stop; a mesh that may be refused with a drive to keep is `try_upload`'s.
+fn usz Renderer.upload(&self, mesh::Mesh* mesh) => self.try_upload(mesh)!!;
+
+// Uploads `mesh` once and returns its index, which a `scene::Draw` names; or, if the GL reports an error of its own for it
+// (it cannot hold it), UPLOAD_REFUSED, with the mesh's objects deleted and the renderer as it was.
+fn usz? Renderer.try_upload(&self, mesh::Mesh* mesh)
 {
+	// What an earlier call left in the error flag is not this upload's.
+	while (gl::getError() != gl::GL_NO_ERROR)
+	{
+	}
 	GpuMesh gpu = { .index_count = (int)mesh.indices.len };
 	uint[1] vao, vbo, ebo;
 	gl::genVertexArrays(1, &vao);
@@ -225,9 +234,47 @@ fn usz Renderer.upload(&self, mesh::Mesh* mesh)
 	gl::enableVertexAttribArray(0);
 	gl::vertexAttribPointer(1, 3, gl::GL_FLOAT, 0, stride, (void*)(uptr)(3 * BYTES_PER_FLOAT));
 	gl::enableVertexAttribArray(1);
+	if (gl::getError() != gl::GL_NO_ERROR)
+	{
+		delete_objects(&gpu);
+		return UPLOAD_REFUSED~;
+	}
 	self.meshes.push(gpu);
 	self.bounds.push(mesh.bounds);
 	return (usz)(self.meshes.len() - 1);
+}
+
+// Deletes mesh `id`'s objects from the GPU and gives its index up: no draw may name it again, and no other upload takes
+// it. A mesh at the end of the list takes with it the given-up ones before it, so that the uploads of a failed batch,
+// released in turn, leave the renderer as it was.
+fn void Renderer.release(&self, usz id)
+{
+	delete_objects(&self.meshes[(sz)id]);
+	self.meshes[(sz)id] = { };
+	self.bounds[(sz)id] = { };
+	while (self.meshes.len() > 0 && self.meshes[self.meshes.len() - 1].vao == 0)
+	{
+		self.meshes.pop()!!;
+		self.bounds.pop()!!;
+	}
+}
+
+// How many meshes the renderer holds, the given-up ones not counted.
+fn usz Renderer.live(&self)
+{
+	usz count;
+	foreach (&mesh : self.meshes) count += mesh.vao != 0 ? 1 : 0;
+	return count;
+}
+
+fn void delete_objects(GpuMesh* gpu)
+{
+	uint[1] vao = { gpu.vao };
+	uint[1] vbo = { gpu.vbo };
+	uint[1] ebo = { gpu.ebo };
+	gl::deleteVertexArrays(1, &vao);
+	gl::deleteBuffers(1, &vbo);
+	gl::deleteBuffers(1, &ebo);
 }
 
 // Draws `draws` as `camera` sees them, lit by `look`'s light, into a surface `width` by `height` pixels. The clear colour

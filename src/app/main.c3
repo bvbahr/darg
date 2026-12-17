@@ -10,6 +10,9 @@ module darg::app::main;
 
 import darg::app::devices;
 import darg::app::files;
+import darg::app::gpu;
+import darg::app::picture;
+import darg::app::reload;
 import darg::gl::context;
 import darg::gl::renderer;
 import darg::input::bindings;
@@ -19,24 +22,17 @@ import darg::input::inspect_devices;
 import darg::input::view_mode;
 import darg::loop::carry;
 import darg::loop::stepper;
-import darg::model::glb;
 import darg::sim::command;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::pose;
-import darg::sim::rig;
 import darg::sim::sim;
 import darg::sim::tuning;
 import darg::sim::frame;
 import darg::view::camera;
-import darg::view::car_drawing;
-import darg::view::course_drawing;
 import darg::view::free_camera;
 import darg::view::look;
-import darg::view::mesh;
-import darg::view::model_mesh;
 import darg::view::scene;
-import darg::view::subject;
 import sdl3;
 import std::io;
 import std::math;
@@ -45,11 +41,13 @@ const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
-const String USAGE = "usage: darg [--content DIR] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
+const String USAGE = "usage: darg [--content DIR] [--tuning-override FILE] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
 
 struct Options
 {
 	String content;
+	// A partial tuning laid over the content's, read again at each reload; empty for none.
+	String tuning_override;
 	// 0 runs until the window is closed.
 	uint frames;
 	// Set by --screenshot, whose path is never empty: a requested capture that does not happen fails the run.
@@ -75,6 +73,10 @@ fn int main(String[] args)
 		if (args[i] == "--content" && more)
 		{
 			options.content = args[++i];
+		}
+		else if (args[i] == "--tuning-override" && more && args[i + 1].len > 0)
+		{
+			options.tuning_override = args[++i];
 		}
 		else if (args[i] == "--frames" && more)
 		{
@@ -116,31 +118,27 @@ fn int main(String[] args)
 		io::eprintfn("--bare needs --screenshot\n%s", USAGE);
 		return 2;
 	}
-	tuning::Tuning tuning;
-	look::Look look;
-	course::Course proving_ground;
-	defer proving_ground.free();
-	if (!files::load_content(options.content, &tuning, &look, &proving_ground)) return 1;
-	// Read before the window opens, as the course is: sources the cache lacks stop the game with the task that fetches them.
-	files::Car car;
-	if (!files::load_car(options.content, &tuning, mem, &car)) return 1;
-	defer car.free(mem);
-	return play(&options, &tuning, &look, &proving_ground, &car);
-}
-
-fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground, files::Car* car)
-{
-	// Built before the window opens: a course the world refuses (a start off the ground, a hull that is no solid) or a car
-	// that does not stand on its start stops the game as a bad tuning does.
+	// Everything but the picture is read and built before the window opens: sources the cache lacks stop the game with the task
+	// that fetches them, and a course the world refuses (a start off the ground, a hull that is no solid) or a car that does not
+	// stand on its start stops it as a bad tuning does.
+	reload::Drive drive;
 	content::Refusal refusal;
-	sim::Sim sim;
-	sim::CarSource source = car.source();
-	if (!sim::create(tuning, proving_ground, &source, &sim, &refusal))
+	if (!reload::stage(&drive, options.content, options.tuning_override, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return 1;
 	}
-	defer sim.destroy();
+	defer drive.free_staged();
+	return play(&options, &drive);
+}
+
+fn int play(Options* options, reload::Drive* drive)
+{
+	content::Refusal refusal;
+	tuning::Tuning* tuning = &drive.tuning;
+	look::Look* look = &drive.look;
+	course::Course* proving_ground = &drive.course;
+	sim::Sim* sim = &drive.sim;
 	context::Context context;
 	defer context.close();
 	if (catch err = context.open("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .gamepad = true }))
@@ -158,42 +156,14 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		return 1;
 	}
 
-	// What the course looks like, uploaded once: the static parts are in the world's frame, and a target's or a prop's is
-	// placed each frame.
-	course_drawing::Drawing drawing;
-	if (!course_drawing::build(proving_ground, &drawing, &refusal))
+	// What the course and the 4x4 look like, uploaded once and again at each reload (picture.c3).
+	picture::Uploader uploader = gpu::uploader(&renderer);
+	if (!drive.draw(&uploader, &refusal))
 	{
 		io::eprintfn("%s", refusal.message());
 		return 1;
 	}
-	defer drawing.free();
-	usz[] mesh_ids = mem::new_array(usz, drawing.parts.len());
-	defer free(mesh_ids);
-	foreach (i, &part : drawing.parts)
-	{
-		mesh::Mesh uploaded = part.triangles.mesh();
-		mesh_ids[i] = renderer.upload(&uploaded);
-	}
-
-	// What the 4x4 looks like, uploaded once: every primitive of every model, which a part and its twin on the far side share.
-	usz[] first_primitive = mem::new_array(usz, car.driven.loaded.meshes.len);
-	defer free(first_primitive);
-	foreach (i, &model : car.driven.loaded.meshes)
-	{
-		foreach (j, &primitive : model.primitives)
-		{
-			@pool()
-			{
-				mesh::Mesh uploaded = model_mesh::of(primitive);
-				usz at = renderer.upload(&uploaded);
-				if (j == 0) first_primitive[i] = at;
-			};
-		}
-	}
-	subject::Subject subject = subject::of(mem, &car.driven.loaded.assembly);
-	defer subject.free(mem);
-	car_drawing::Mounted[] mounted = car_drawing::mounted(mem, &subject, &sim.car.rig);
-	defer free(mounted.ptr);
+	defer drive.picture.free(&uploader);
 
 	devices::Devices devices = { .window = window };
 	devices.rescan();
@@ -251,6 +221,26 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
+		if (inspected.reload_pressed())
+		{
+			if (reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal))
+			{
+				// The drive starts again as a new one: its rate, its launch, the course and the cameras are the new documents'. What
+				// the reload took is not a frame of the drive's time.
+				io::eprintfn("reload: the drive restarts at \"%s\"", tuning.vehicle.start.str());
+				stepper = stepper::create(tuning.step_hz);
+				carried = { };
+				key_steer = { };
+				camera = camera::create(&look.camera, sim.body.current);
+				free = free_camera::create(&look.free_camera, proving_ground);
+			}
+			else
+			{
+				io::eprintfn("reload refused: %s", refusal.message());
+			}
+			frame_seconds = 0.0;
+			last = sdl3::getTicksNS();
+		}
 		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
 		readings.handbrake = readings.handbrake || inspected.handbrake_held();
 		readings.reset = inspected.reset_pressed();
@@ -272,7 +262,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 			foreach (i, &target : sim.course.targets) targets[i] = target.pose.between(alpha);
 			free_camera::Command flying = free_camera_bindings::to_command(inspect_devices::readings(&inspected), &look.free_camera, &tuning.input, (float)frame_seconds);
 			free.advance(mode.camera_command(flying), (float)frame_seconds, proving_ground, targets);
-			scene::Draw[] draws = scene_draws(&drawing, mesh_ids, &sim, alpha, mounted, car.driven.loaded.meshes, first_primitive);
+			scene::Draw[] draws = drive.picture.draws(sim, alpha);
 			float aspect = (float)width / (float)height;
 			bool inspecting = mode == view_mode::Mode.INSPECT;
 			Matrix4f view_projection = inspecting ? free.view_projection(aspect) : camera.view_projection(aspect);
@@ -290,7 +280,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 				if (options.bare.len > 0)
 				{
 					// The same frame from the same camera and the same course, the 4x4 left out.
-					scene::Draw[] bare = scene_draws(&drawing, mesh_ids, &sim, alpha, mounted, car.driven.loaded.meshes, first_primitive, false);
+					scene::Draw[] bare = drive.picture.draws(sim, alpha, false);
 					renderer.draw_from(view_projection, frame_eye, far, look, bare, width, height);
 					if (!renderer::save_bmp(options.bare, width, height))
 					{
@@ -315,28 +305,4 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 		return 1;
 	}
 	return 0;
-}
-
-// The frame's draws, in the temporary allocator: the course's parts and then the 4x4's, each piece of it at the pose of the
-// body that carries it, `alpha` of the way between the simulation's last two steps; the course's alone without the car.
-fn scene::Draw[] scene_draws(
-	course_drawing::Drawing* drawing,
-	usz[] mesh_ids,
-	sim::Sim* sim,
-	float alpha,
-	car_drawing::Mounted[] mounted,
-	glb::Model[] models,
-	usz[] first_primitive,
-	bool with_car = true
-)
-{
-	scene::Draw[] course = drawing.draws(sim, alpha, mesh_ids);
-	if (!with_car) return course;
-	pose::Transform[rig::CORNERS] wheels;
-	foreach (i, &wheel : sim.wheels) wheels[i] = wheel.between(alpha);
-	scene::Draw[] car = car_drawing::draws(mounted, models, first_primitive, sim.body.between(alpha), wheels);
-	scene::Draw[] draws = mem::talloc_array(scene::Draw, course.len + car.len);
-	draws[:course.len] = course[..];
-	draws[course.len:car.len] = car[..];
-	return draws;
 }

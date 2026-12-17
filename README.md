@@ -24,6 +24,9 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 | Zoom the follow camera | mouse wheel | right stick, up and down |
 | Put the follow camera back behind | C | right stick's click |
 | Fly the free camera, and back | Tab | |
+| Read the tuning with its override, the look, the course and the vehicle again and restart the drive, keeping the old one if any is refused | F5 | |
+
+`--tuning-override FILE` lays a partial tuning over `content/tuning.json` (the scripts' `content/scripts/*.tuning.json` are such files); F5 reads it again.
 
 ## Set up, build, run, test
 

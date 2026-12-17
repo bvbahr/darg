@@ -16,7 +16,9 @@ import std::math;
 faultdef REFUSED;
 
 const usz MESSAGE_CAPACITY = 512;
-// A key read from a document is cut to this before it enters a message, so a long one cannot overflow it.
+const String ELLIPSIS = "...";
+// The longest a name (an id, a vehicle, a part's file) may be, and what `shorten` cuts a key to where it is named in a
+// message that has other things to say.
 const usz KEY_CAPACITY = 64;
 // Nesting deeper than any document here needs; a deeper one is refused instead of overflowing the stack.
 const usz MAX_DEPTH = 16;
@@ -33,9 +35,28 @@ struct Refusal
 fn String Refusal.message(&self) => (String)self.buffer[:self.len];
 
 // Records why the document is refused, and returns the fault that unwinds the reading.
+// A message longer than the buffer is cut and ends in "...": `bformat` aborts on a message that does not fit, and a key
+// is the document's to make as long as it likes.
 fn fault Refusal.refuse(&self, String format, args...)
 {
-	self.len = string::bformat(&self.buffer, format, ...args).len;
+	@pool()
+	{
+		String text = string::tformat(format, ...args);
+		if (text.len <= MESSAGE_CAPACITY)
+		{
+			self.buffer[:text.len] = text[..];
+			self.len = text.len;
+		}
+		else
+		{
+			usz kept = MESSAGE_CAPACITY - ELLIPSIS.len;
+			// Not in the middle of a character: a byte of the form 10xxxxxx continues the one before it.
+			while (kept > 0 && (text[kept] & 0xC0) == 0x80) kept--;
+			self.buffer[:kept] = text[:kept];
+			self.buffer[kept:ELLIPSIS.len] = ELLIPSIS[..];
+			self.len = kept + ELLIPSIS.len;
+		}
+	};
 	return REFUSED;
 }
 
@@ -78,9 +99,10 @@ struct Reader
 
 fn fault Reader.refuse(&self, String format, args...)
 {
-	char[MESSAGE_CAPACITY] message;
-	String text = string::bformat(&message, format, ...args);
-	return self.refusal.refuse("%s: %s", self.document, text);
+	@pool()
+	{
+		return self.refusal.refuse("%s: %s", self.document, string::tformat(format, ...args));
+	};
 }
 
 // Parses `text` as JSON. Strings take no escapes and a number is a double, which is all content holds.
@@ -287,7 +309,7 @@ fn void? Reader.only_keys(&self, Node* object, String scope, String[] allowed)
 	{
 		bool known = false;
 		foreach (name : allowed) known = known || name == member.key;
-		if (!known) return self.refuse("%s%s is not a known key", scope, shorten(member.key))~;
+		if (!known) return self.refuse("%s%s is not a known key", scope, member.key)~;
 	}
 	self.unique_keys(object, scope)!;
 }
@@ -300,7 +322,46 @@ fn void? Reader.unique_keys(&self, Node* object, String scope)
 	{
 		usz given = 0;
 		foreach (other : object.members) given += other.key == member.key ? 1 : 0;
-		if (given > 1) return self.refuse("%s%s is given %d times", scope, shorten(member.key), given)~;
+		if (given > 1) return self.refuse("%s%s is given %d times", scope, member.key, given)~;
+	}
+}
+
+// Lays the members of `over` onto `base`, both objects, member by member, so that what `over` does not name stays as the
+// base has it: an object it names is merged in turn, and any other value (an array too) replaces the base's whole. It
+// refuses, naming the key's full path from `scope`, a key the base lacks, a key `over` gives twice, and a value where the
+// base holds an object or an object where the base holds a value. What the merged tree holds is then checked by the base's
+// own loader, so a bad value is refused as that loader refuses it, and no key is known here.
+fn void? Reader.merge(&self, Node* base, Node* over, String scope)
+{
+	self.unique_keys(over, scope)!;
+	foreach (&given : over.members)
+	{
+		Member* held = null;
+		foreach (&member : base.members)
+		{
+			if (member.key == given.key)
+			{
+				held = member;
+				break;
+			}
+		}
+		// The path in full: the refusal's own buffer bounds what a message holds.
+		String path = string::tformat("%s%s", scope, given.key);
+		if (!held) return self.refuse("%s is not a key of the base", path)~;
+		bool object_given = given.value.kind == OBJECT;
+		bool object_held = held.value.kind == OBJECT;
+		if (object_given != object_held)
+		{
+			return self.refuse("%s is %s, where the base holds %s", path, object_given ? "an object" : "a value", object_held ? "an object" : "a value")~;
+		}
+		if (object_given)
+		{
+			self.merge(held.value, given.value, string::tformat("%s.", path))!;
+		}
+		else
+		{
+			held.value = given.value;
+		}
 	}
 }
 

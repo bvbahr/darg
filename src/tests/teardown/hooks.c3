@@ -21,6 +21,9 @@ alias Watcher = fn void(void* context, void* memory);
 int allocations;
 int frees;
 Watcher watcher;
+// Told of each block as Box3D allocates it: an address freed once and handed out again is another block, which a
+// watcher of frees by address must not take for the first.
+Watcher alloc_watcher;
 void* watcher_context;
 bool installed;
 
@@ -30,7 +33,9 @@ fn void* counting_alloc(int size, int alignment)
 	// aligned_alloc wants a size that is a multiple of the alignment.
 	usz alignment_bytes = (usz)alignment;
 	usz rounded = ((usz)size + alignment_bytes - 1) / alignment_bytes * alignment_bytes;
-	return darg_aligned_alloc(alignment_bytes, rounded);
+	void* memory = darg_aligned_alloc(alignment_bytes, rounded);
+	if (alloc_watcher && memory) alloc_watcher(watcher_context, memory);
+	return memory;
 }
 
 fn void counting_free(void* memory)

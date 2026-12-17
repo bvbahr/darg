@@ -110,13 +110,14 @@ fn void each_key_makes_its_own_reading_and_no_other() @test
 }
 
 // A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view,
-// R, which resets the car, and C, which recentres the chase camera; none is a reading of the free camera.
-fn void every_key_but_tab_r_and_c_is_bound() @test
+// R, which resets the car, F5, which reloads the drive, and C, which recentres the chase camera; none is a reading of the
+// free camera.
+fn void every_key_but_tab_r_f5_and_c_is_bound() @test
 {
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
 	{
 		Key key = Key::from_ordinal(i);
-		bool unbound = key == Key.TAB || key == Key.R || key == Key.C;
+		bool unbound = key == Key.TAB || key == Key.R || key == Key.F5 || key == Key.C;
 		bool listed = false;
 		foreach (binding : TABLE) listed = listed || binding.key == key;
 		assert(listed != unbound, "%s is %s in the table", key, listed ? "listed" : "missing");
@@ -138,6 +139,20 @@ fn void a_reset_is_the_press_of_r_or_the_pads_top_button() @test
 	assert(!kept.reset_pressed(), "R held on from before resets again");
 	inspect_devices::State pad = { .pad_reset = true };
 	assert(pad.reset_pressed(), "the pad's top face button resets");
+}
+
+// A reload is the press of F5 alone, once a press: not held on from before, and no other key asks for it.
+fn void a_reload_is_the_press_of_f5() @test
+{
+	inspect_devices::State others = pressed(Key.R, Key.TAB, Key.W);
+	assert(!others.reload_pressed(), "keys that are not F5 reload");
+	inspect_devices::State down = pressed(Key.F5);
+	assert(down.reload_pressed(), "F5 going down reloads");
+	inspect_devices::State quick = tapped(Key.F5);
+	assert(quick.reload_pressed(), "F5 pressed and let go within the frame still reloads");
+	inspect_devices::State kept = held(Key.F5);
+	assert(!kept.reload_pressed(), "F5 held on from before reloads again");
+	assert(!down.reset_pressed(), "F5 resets");
 }
 
 // The top face button of a second pad is not the reset: the game reads one pad, and only that one's button is the press.

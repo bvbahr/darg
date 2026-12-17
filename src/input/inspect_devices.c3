@@ -36,6 +36,7 @@ enum Key
 	T,
 	TAB,
 	R,
+	F5,
 	C,
 }
 
@@ -125,6 +126,9 @@ fn bool State.recentre_pressed(&self) => self.pressed(C) || self.pad_recentre;
 // and not of another pad that is plugged in, whose axes and held buttons are not read either. `from` is the id of the pad
 // the event came from.
 fn bool counts_as_pad_press(bool wanted, uint from, uint selected) => wanted && selected != 0 && from == selected;
+
+// Whether the drive is to be rebuilt from the files: F5 went down since the last frame (D-D27DHMNKZT2EEBU4).
+fn bool State.reload_pressed(&self) => self.pressed(F5);
 
 // The driving handbrake is held: Space, which the free camera rises with, or the pad's bottom face button.
 fn bool State.handbrake_held(&self) => self.keys.held(SPACE) || self.pad_handbrake;
