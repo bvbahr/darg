@@ -167,19 +167,10 @@ fn front_share_of_load(trace: Array[scenario_fixture::Sample], begin: scenario_f
     return Share(steps = steps, used = used, share = front / all)
 }
 
-// The whole car's centre of mass: the chassis' and the four wheels', each at its mass's place.
-fn centre_of(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> vecmath::Vec3 {
-    let mut sum = (sample.at + vecmath::rotate(sample.turn, spec.chassis.centre)) * spec.chassis.mass_kg
-    for state in sample.wheels {
-        set sum = sum + (state.hub * spec.tyre.mass_kg)
-    }
-    return sum / theory_fixture::total_mass(spec)
-}
-
 // The angular momentum of the bodies' motion about the whole car's centre along the wheels' axle (x), their own spins
 // apart: the sum of m (r x (v - v_centre)).x.
 fn relative_momentum(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> f32 {
-    let centre  = centre_of(spec, sample)
+    let centre  = scenario_fixture::centre_of_mass(sample, spec)
     let speed   = scenario_fixture::momentum(sample, spec) / theory_fixture::total_mass(spec)
     let chassis = vecmath::cross(sample.at + vecmath::rotate(sample.turn, spec.chassis.centre) - centre, sample.velocity - speed).x * spec.chassis.mass_kg
     let mut sum = chassis
@@ -204,7 +195,7 @@ fn spin_change(spec: *car_spec::CarSpec, begin: scenario_fixture::Sample, ending
 // projected on the road (the axles' distance along z), both as they are at that step.
 fn lever_off(spec: *car_spec::CarSpec, sample: scenario_fixture::Sample) -> f32 {
     let base = axle_z(sample, front = true) - axle_z(sample, front = false)
-    return abs((centre_of(spec, sample).y / base) - (theory_fixture::centre_height(spec) / car_spec::wheelbase(spec)))
+    return abs((scenario_fixture::centre_of_mass(sample, spec).y / base) - (theory_fixture::centre_height(spec) / car_spec::wheelbase(spec)))
 }
 
 // The transfer's lever error as a share of the weight over the window: the sum over its steps of the step's absolute
@@ -266,7 +257,7 @@ fn reference_of(spec: *car_spec::CarSpec, trace: Array[scenario_fixture::Sample]
                     set front = front + load
                 }
             }
-            let centre = centre_of(spec, sample)
+            let centre = scenario_fixture::centre_of_mass(sample, spec)
             let rear   = axle_z(sample, front = false)
             set shift  = max(shift, abs(((centre.z - rear) / (axle_z(sample, front = true) - rear)) - nominal_share))
         }
