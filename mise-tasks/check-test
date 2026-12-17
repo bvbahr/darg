@@ -41,7 +41,7 @@ WORK = Path(os.environ["DARG_OUT"]) / "check-test"
 # A tracer that logs the open $OPENS names, if any, and runs the command: what the driver is tested with, as it cannot
 # run strace where this test is itself run under strace.
 STAND_IN = WORK / "bin" / "strace"
-STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\nif [[ -n ${OPENS:-} ]]; then echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" > "$log"; else : > "$log"; fi\nexec "$@"\n'
+STAND_IN_BODY = '#!/usr/bin/env bash\nwhile [[ $1 != -- ]]; do [[ $1 == -o ]] && log=$2; shift; done\nshift\n: > "$log"\n[[ -z ${OPENS:-} ]] || echo "1 openat(AT_FDCWD, \\"$OPENS\\", O_RDONLY) = 3" >> "$log"\n[[ -z ${EXECS:-} ]] || echo "1 execve(\\"$EXECS\\", [\\"x\\"], 0x0 /* 0 vars */) = 0" >> "$log"\nexec "$@"\n'
 
 # A bytecode file beside the driver would be a file of the tree the steps read.
 sys.dont_write_bytecode = True
@@ -153,6 +153,8 @@ def selection():
         ("a change to the tools mise installs", "mise.toml", "[tools]\nc3c = 1\n", EVERYTHING),
         ("a change to the lock of those tools", "mise.lock", "another lock\n", EVERYTHING),
         ("a change to the locks of the tools' own dependencies", ".mise/locks/uv.lock", "another tool lock\n", EVERYTHING),
+        ("a new .mise.toml, which the shims read", ".mise.toml", "[env]\nA = 1\n", EVERYTHING),
+        ("a new mise.local.toml in the tree", "mise.local.toml", "# local\n", EVERYTHING),
     )
     for what, path, content, wanted in changes:
         before = (root / path).read_text() if (root / path).exists() else None
@@ -382,6 +384,9 @@ def hook():
     log = work / "steps.log"
     build(repo)
     bin.mkdir(parents=True)
+    (work / "tmp").mkdir()
+    write(work, "bin/tool", "#!/bin/sh\n# one\n")
+    (bin / "tool").chmod(0o755)
     shutil.copy2(TASKS / "check", repo / "mise-tasks" / "check")
     shutil.copy2(ROOT / ".githooks" / "pre-commit", repo / ".githooks" / "pre-commit")
     for step in check.load(repo)["steps"]:
@@ -399,7 +404,11 @@ def hook():
         "PATH": f"{bin}:{os.environ['PATH']}",
         "LOG": str(log),
         "DARG_OUT": str(work / "out"),
+        "DARG_BUILD": str(work / "build"),
         "DARG_CACHE": str(work / "cache"),
+        "TMPDIR": str(work / "tmp"),
+        # The stand-in strace shows every step running this tool, which lies outside what the host builds into.
+        "EXECS": str(bin / "tool"),
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_AUTHOR_NAME": "t",
@@ -445,6 +454,16 @@ def hook():
     commit("a staged change to content, the checkout without mise.local.toml", EVERYTHING, "content/x.json", '{"a": 6}\n', {"mise.local.toml": None})
     # With none left the environment is one a pass was recorded for (the first commits'), so only the content's steps run.
     commit("a staged change to content, the checkout without any", ALWAYS | PROJECT, "content/x.json", '{"a": 7}\n', {"mise.dev.local.toml": None})
+    # A staged .mise.toml is read by the shims whatever the checkout's copy says, so it is an input to every step.
+    commit("a new staged .mise.toml", EVERYTHING, ".mise.toml", "[env]\nA = 1\n")
+    commit("a staged .mise.toml that changes", EVERYTHING, ".mise.toml", "[env]\nA = 2\n")
+    commit("a staged change to content, the .mise.toml the same", ALWAYS | PROJECT, "content/x.json", '{"a": 8}\n')
+    # The tool every step is shown running, which PATH picked: its content is part of what a pass was on.
+    write(work, "bin/tool", "#!/bin/sh\n# two\n")
+    commit("a staged change to content, a tool the steps run changed", EVERYTHING, "content/x.json", '{"a": 9}\n')
+    commit("a staged change to content, the tool the same", ALWAYS | PROJECT, "content/x.json", '{"a": 10}\n')
+    (bin / "tool").unlink()
+    commit("a staged change to content, the tool gone", EVERYTHING, "content/x.json", '{"a": 11}\n')
 
 
 def flag():
@@ -518,6 +537,29 @@ def reading_of_the_trace():
     wanted = {"/r/a/x", "/r/c/y", "/r/d/w"}
     got = check.opened("\n".join(interleaved) + "\n", start)
     say(got == wanted, "an open split by another thread's chdir is read from the file it returned, else the directory it named", f"got {sorted(got)}, wanted {sorted(wanted)}")
+
+    # What ran is told from what was only opened, and only a file outside the tree that ran, or a shared library, is a tool.
+    tools = WORK / "tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    for name in ("nm", "libz.so.1", "data.json", "mine"):
+        write(tools, name, name)
+    ran = set()
+    log = "\n".join([
+        f'40 execve("{tools}/nm", ["nm"], 0x0 /* 3 vars */) = 0',
+        f'40 execve("{tools}/absent", ["x"], 0x0 /* 3 vars */) = -1 ENOENT (No such file or directory)',
+        f'40 openat(AT_FDCWD, "{tools}/libz.so.1", O_RDONLY|O_CLOEXEC) = 3',
+        f'40 openat(AT_FDCWD, "{tools}/data.json", O_RDONLY) = 3',
+        f'40 execve("{tools}/mine", ["mine"], 0x0 /* 3 vars */) = 0',
+    ]) + "\n"
+    seen = check.opened(log, Path("/r"), ran)
+    say(ran == {f"{tools}/nm", f"{tools}/mine"}, "a file strace shows run is told from one it shows opened", f"got {sorted(ran)}")
+    got = check.outside(seen, ran, WORK / "tree", host=[])
+    wanted = sorted(f"{tools}/{name}" for name in ("nm", "libz.so.1", "mine"))
+    say(got == wanted, "the tools a step used are what ran and the shared libraries, outside the tree", f"got {got}")
+    got = check.outside(seen, ran, tools)
+    say(got == [], "what is inside the tree, or built into by the host, is not a tool", f"got {got}")
+    got = check.outside(seen, ran, WORK / "tree", host=[tools])
+    say(got == [], "what the host builds into is not a tool", f"got {got}")
 
     config = {"excluded": [".work"], "global": ["mise.toml", ".mise/locks"]}
     root = Path("/r")
