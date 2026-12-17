@@ -1912,8 +1912,8 @@ fn passes_of(self: Law, before: State, later: State) -> Passes {
 // biased solve may push beyond what the unbiased relax leaves). The displacement as the states show it is the position's
 // difference, so the rounding of the integration and the positions (`N_HEIGHTS` operations at the heights) is added to the size.
 // The bound is CONDITIONAL: the poses it reads come from separately finalised prefix runs, which are not exact replays of the
-// continuous run. `test_wheel_contact_spring_force_prefix` checks only that the whole-step prefix equals the continuous run
-// exactly (a consistency check of the harness: both share the finalisation, so it cannot show a continuous-collision
+// continuous run. `test_wheel_contact_spring_force_prefix` checks only that the whole-step prefix's travel and two vertical
+// speeds equal the continuous run's exactly (a consistency check of the harness: both share the finalisation, so it cannot show a continuous-collision
 // correction, and a shorter prefix cannot be compared). The bound ASSUMES, unproven, that a shorter prefix's poses are the
 // continuous run's sub-steps' and that no continuous-collision correction acts on these rigs; the factor covers arithmetic only.
 fn relax_cdot_reach(self: Law, before: Pose, after: Pose) -> f32 {
@@ -2106,7 +2106,8 @@ let READ_STEPS: [3]int = [11, 17, 29]
 // runs, which are not exact replays: the finalisation (continuous collision, restitution, the angular cap) runs for the
 // prefix's own shorter step. This is a deterministic consistency check of the replay harness, not a measure of that divergence:
 // a prefix of every sub-step is the whole step (count / (rate count) and 1 / rate are the same step time, and `hold_speed`
-// keeps the vertical velocity), so its pose must EQUAL the continuous run's, exactly. Both go through the same finalisation, so
+// keeps the vertical velocity), so its travel and its wheel's and chassis' vertical speeds must EQUAL the continuous run's,
+// exactly (height and turn are not compared). Both go through the same finalisation, so
 // a continuous-collision correction would not show here, and a shorter prefix cannot be compared at all. The height bound
 // therefore ASSUMES, unproven, that a shorter prefix's poses are as the continuous run's sub-steps would be and that no
 // continuous-collision correction acts on these rigs; the 37u factor covers arithmetic rounding only.
