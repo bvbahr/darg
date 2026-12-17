@@ -1,7 +1,7 @@
 // W11, obstacles thinner than a step's travel (W, DESIGN.md "W11 Obstacles thinner than a step"): that continuous collision
 // keeps a fast car from passing through what it should hit, and does not stop it on what it should cross. At 25 m/s a
-// 1/240 s sub-step is 0.10 m, twice a 0.05 m wall, so a car stays on the near side only if the solver sweeps its shapes. Each
-// scenario is run again with continuous collision off, as a recorded control that shows what it was for.
+// 1/240 s sub-step is 0.10 m, twice a 0.05 m wall, so the hypothesis is that a car stays on the near side only if the solver
+// sweeps its shapes. Each scenario is run again with continuous collision off, as a control that tests that hypothesis.
 import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
@@ -122,8 +122,8 @@ fn sphere_depth_in(obstacle: Obstacle, centre: vecmath::Vec3, radius: f32) -> f3
     return max(0.0, radius - vecmath::length(centre - nearest))
 }
 
-// The wall: with continuous collision nothing gets past its far face, and the car is stopped at its near; without, the chassis
-// goes through, which is what is recorded.
+// The wall: with continuous collision nothing gets past its far face, and the car is stopped at its near; without, the
+// hypothesis is that the chassis goes through, which the control checks (the box car's does, the 4x4's measures otherwise).
 pub #alloc fn stops_at_a_wall(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let mut arena  = #alloc mem::Arena.create(RUN_ARENA, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
@@ -391,7 +391,7 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
     return sink
 }
 
-#alloc fn meet_a_step(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config) -> StepEnd {
+#alloc fn meet_a_step(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config, specified: bool) -> StepEnd {
     let ledge    = Obstacle.step()
     let driven   = #alloc drive(mut arena, vehicle, config, ledge, STEP_SPEED, STEP_SECONDS)
     let trace    = driven.trace
@@ -401,6 +401,18 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
     let furthest = furthest_front(vehicle, trace)
     let fastest  = fastest_in_last(trace, STOP_WINDOW)
     let arriving = before_contact(trace, radius)
+    // The bounds divide by the rolling deceleration, which a car without rolling resistance has none of: only the specified
+    // expectation reads them.
+    let needed: f32 = if specified {
+        seconds_to_see(arriving.time, rolling_deceleration(&vehicle.spec, driven.gravity))
+    } else {
+        0.0
+    }
+    let most: f32 = if specified {
+        rolled_back_most(&vehicle.spec, driven.gravity)
+    } else {
+        0.0
+    }
     let mut climbed = false
     let mut touched = false
     for sample in trace {
@@ -431,8 +443,8 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
         thrown_back      = fastest_back(trace),
         rolled_back      = furthest_rolled_back(trace),
         lean             = scenario_fixture::degrees(scenario_fixture::lean_from(end, vecmath::AXIS_Y)),
-        seconds_needed   = seconds_to_see(arriving.time, rolling_deceleration(&vehicle.spec, driven.gravity)),
-        rolled_back_most = rolled_back_most(&vehicle.spec, driven.gravity),
+        seconds_needed   = needed,
+        rolled_back_most = most,
     )
 }
 
@@ -454,7 +466,7 @@ fn rolled_back_most(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
 pub #alloc fn meets_a_step(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, expectation: Expectation) {
     let mut arena  = #alloc mem::Arena.create(STEP_ARENA, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let met = #alloc meet_a_step(&mut arena, vehicle, config)
+    let met = #alloc meet_a_step(&mut arena, vehicle, config, expectation == Expectation.Specified)
     scenario_fixture::note("W11.3 step: the car climbed it at some step of the run", met.climbed)
     scenario_fixture::record("W11.3 step: the speed it arrived at, just before a tyre reached the face", met.arriving_speed)
     scenario_fixture::record("W11.3 step: how far from the step's centre line it arrived", met.arriving_offset)
