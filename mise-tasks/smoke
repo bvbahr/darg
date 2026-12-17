@@ -6,7 +6,8 @@ frames (`--demo`: nobody can hold a key there; the game reads the pinned vehicle
 saves the last frame as a BMP and turns it into a PNG under a directory of the run's own in DARG_OUT/smoke, which a
 passing run removes and a failing one keeps. The frame must show the sky as the look authors it above the horizon, the
 course with its grid below, and the 4x4 at the middle (a share of it that differs from the floor, within bounds), so a
-blank, black or missing window or car fails. Then runs render-check on the same
+blank, black or missing window or car fails. Then plays the corner's script for a few frames with its override and a build identity it is told, and reads what the game
+printed: the block of the identity (commit, tree, content tree, override, start, tuning) once, naming what it was given. Then runs render-check on the same
 content, which draws its own frames from fixed poses, reads them back and must pass: the blend, the depth of a marker
 over its ground, the grid's moire, share and two line directions, and a thrown prop where the simulation has it. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
 its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
@@ -43,6 +44,13 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = Path(os.environ["DARG_OUT"])
 SHOTS = OUT / "smoke"
 FRAMES = "240"
+# The scripted run: the corner's script and override, a few frames of it, and the build facts it is told (not git's).
+SCRIPT = ROOT / "content" / "scripts" / "corner.json"
+SCRIPT_OVERRIDE = ROOT / "content" / "scripts" / "corner.tuning.json"
+SCRIPT_START = "s5a_skidpad_r15"
+SCRIPTED_FRAMES = "30"
+SMOKE_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+SMOKE_CONTENT_TREE = "fedcba9876543210fedcba9876543210fedcba98"
 # The middle of the frame, CAR_BLOCK pixels each way from its centre, holds the 4x4 the camera follows. A pixel there is the
 # car's when a channel is more than CAR_DIFFERS (8-bit steps) from the same pixel of the frame drawn without it; the share of
 # the block that is must lie within CAR_SHARE. (Measured at 1280x720: 0.205, the car's two hundred pixels in a thousand; the frame without the car is the game's own, from
@@ -240,6 +248,31 @@ def start_problem(program, result, exits=0):
     return None
 
 
+def identity_problem(program, result):
+    """Why what a run printed is not the identity of the drive it was asked for: the block must name the build it was given,
+    the override and the start that override selects, and the tuning in force as JSON that carries that start. (A script
+    run is judged by this and not by its picture.)"""
+    wanted = (
+        f"  commit        {SMOKE_COMMIT}\n",
+        "  tree          dirty\n",
+        f"  content tree  {SMOKE_CONTENT_TREE}\n",
+        f"  override      {SCRIPT_OVERRIDE}\n",
+        f"  start         {SCRIPT_START}\n",
+    )
+    block = result.stderr
+    for line in wanted:
+        if line not in block:
+            return f"{program} did not print {line.strip()!r} in its identity"
+    if block.count("darg identity\n") != 1:
+        return f"{program} printed its identity {block.count('darg identity' + chr(10))} times, not once"
+    tuning = re.search(r"^  tuning        (\{.*\})$", block, re.MULTILINE)
+    if not tuning:
+        return f"{program} printed no tuning in its identity"
+    if json.loads(tuning.group(1))["vehicle"]["start"] != SCRIPT_START:
+        return f"{program}'s tuning in force does not start on {SCRIPT_START}"
+    return None
+
+
 CHECK_LINE = re.compile(r"^showroom check, .*?: (\d+\.\d+) of the (\d+)x(\d+) frame changed", re.MULTILINE)
 
 
@@ -289,6 +322,14 @@ def judge(frames):
     game = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp), "--bare", str(bare_bmp))
     overlay_bmp = frames / "overlay.bmp"
     shown = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--overlay", "--frames", "30", "--screenshot", str(overlay_bmp))
+    # A scripted run, as the owner's first drive is: the corner's script and its override, with the identity the build task
+    # would give. Its picture is not judged (the script guarantees the simulation, not the picture, D-ZAA42NSQAI672DDV);
+    # what it printed is.
+    scripted_bmp = frames / "scripted.bmp"
+    scripted = run(
+        frames, "darg", "--content", str(ROOT / "content"), "--script", str(SCRIPT), "--tuning-override", str(SCRIPT_OVERRIDE),
+        "--commit", SMOKE_COMMIT, "--tree", "dirty", "--content-tree", SMOKE_CONTENT_TREE, "--frames", SCRIPTED_FRAMES, "--screenshot", str(scripted_bmp),
+    )
     check = run(frames, "render-check", "--content", str(ROOT / "content"))
     showroom = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
@@ -303,6 +344,8 @@ def judge(frames):
         for problem in (
             start_problem("darg", game),
             start_problem("darg with the overlay", shown),
+            start_problem("darg playing a script", scripted),
+            identity_problem("darg playing a script", scripted),
             start_problem("render-check", check),
             check_problem("showroom", showroom, 0),
             check_problem("showroom with only the road wheels", wheels, SHOWROOM_REFUSED),
@@ -335,7 +378,7 @@ def judge(frames):
         return 1
     print(
         f"smoke: drew {FRAMES} frames; the sky and the course are as the look authors them, the 4x4 is at the middle, render-check passed, "
-        "the overlay is in the frame of --overlay and not in the other, and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
+        "the overlay is in the frame of --overlay and not in the other, a scripted run prints the identity it was given, and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
     )
     return 0
 

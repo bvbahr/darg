@@ -18,6 +18,8 @@ import darg::sim::command;
 import darg::sim::content;
 import darg::sim::frame;
 import darg::sim::pose;
+import darg::view::identity;
+import darg::view::overlay;
 import darg::tests::content_dir;
 import darg::tests::fake_gpu;
 import darg::tests::fixtures;
@@ -34,6 +36,9 @@ fn fixtures::CourseTexts course_texts()
 	String crate = "\"props\": [\n    { \"id\": \"inside\", \"material\": \"dirt\", \"mass\": 20.0, \"shape\": { \"kind\": \"box\", \"half_extents\": [0.3, 0.3, 0.3] }, \"position\": [-5.0, 0.8, 5.0] },";
 	return fixtures::fixture_course_texts().mutated("ground.json", "\"starts\": [", starts).mutated("ground.json", "\"props\": [", crate);
 }
+
+// What the game was built from, as the build task would give it: carried through every reload, whatever it does to the rest.
+identity::Build built = { .commit = "89abcdef0123456789abcdef0123456789abcdef", .tree = identity::Tree.DIRTY, .content_tree = "76543210fedcba9876543210fedcba9876543210" };
 
 // The override of a drive that starts at `start`, the course's first.
 const String FIRST = "{ \"vehicle\": { \"start\": \"start\" } }";
@@ -194,8 +199,19 @@ fn void refuses_with(Run* run, String name, String file, String mentions)
 	Snapshot before = run.snapshot();
 	usz asked = run.gpu.attempts;
 	content::Refusal refusal;
+	// The identity the drive prints is kept as a copy, as a refusal that freed or changed what it was made of would change it.
+	String identity_before = run.drive.identity_block(&built).copy(mem);
+	defer free(identity_before.ptr);
 	assert(!reload::reload(&run.drive, run.dir.root, file, &run.uploader, &refusal), "%s: the reload was taken", name);
 	assert(refusal.message().contains(mentions), "%s: refused with '%s', which does not mention '%s'", name, refusal.message(), mentions);
+	// A refused reload prints only the refusal, and leaves the identity as it was.
+	@pool()
+	{
+		reload::Announcement announced = reload::announce(&run.drive, &built, false, &refusal);
+		assert(announced.printed == overlay::refused(refusal.message()) && announced.said == announced.printed, "%s: a refusal printed '%s'", name, announced.printed);
+		assert(!announced.printed.contains("identity") && !announced.printed.contains("commit"), "%s: a refusal printed an identity: '%s'", name, announced.printed);
+		assert(run.drive.identity_block(&built) == identity_before, "%s: the refusal changed the identity to\n%s", name, run.drive.identity_block(&built));
+	};
 	Snapshot after = run.snapshot();
 	assert_same(name, &before, &after);
 	assert(run.gpu.attempts == asked, "%s: a refusal before the picture's uploads had one asked of the GPU", name);
@@ -274,6 +290,37 @@ fn void a_good_reload_restarts_the_drive_on_the_new_tuning() @test
 	// And it drives.
 	for (int i = 0; i < 20; i++) drive.sim.step({ .throttle = 1.0f });
 	assert(drive.sim.tick == 20, "the new simulation does not step");
+}
+
+// What a reload taken prints: its line, then the identity of the drive it made, which is the block of that drive, with the
+// override and start it was made with, the tuning in force as JSON and the build the game carries. The overlay's line is the
+// first of it.
+fn void a_good_reload_prints_the_new_drives_identity_with_its_line() @test
+{
+	Run run;
+	run.open("identity");
+	defer run.close();
+	@pool()
+	{
+		String first = run.drive.identity_block(&built);
+		assert(first.contains(
+			string::tformat("commit        %s\n", built.commit)
+		) && first.contains("tree          dirty\n") && first.contains(string::tformat("content tree  %s\n", built.content_tree)), "the first block lacks the build:\n%s", first);
+		assert(first.contains("override      ") && first.contains("first.json\n") && first.contains("start         start\n"), "the first block lacks its override and start:\n%s", first);
+		assert(first.contains("\"sub_steps\":8,") && !first.contains("\"hertz\":4.0"), "the first block's tuning is not the first drive's:\n%s", first);
+		String file = run.dir.write("second.json", "{ \"vehicle\": { \"start\": \"second\", \"steering\": { \"hertz\": 4.0 } }, \"sub_steps\": 12 }");
+		content::Refusal refusal;
+		assert(reload::reload(&run.drive, run.dir.root, file, &run.uploader, &refusal), "the reload: %s", refusal.message());
+		reload::Announcement announced = reload::announce(&run.drive, &built, true, &refusal);
+		String second = run.drive.identity_block(&built);
+		assert(announced.said == overlay::reloaded("second"), "the line is '%s'", announced.said);
+		assert(announced.printed == string::tformat("%s\n%s", announced.said, second), "the reload printed '%s'", announced.printed);
+		assert(second != first && second.contains("second.json\n") && second.contains("start         second\n"), "the second block is not the second drive's:\n%s", second);
+		assert(second.contains(
+			"\"sub_steps\":12,"
+		) && second.contains("\"steering\":{\"hertz\":4.0,") && !second.contains("\"sub_steps\":8,"), "the second block's tuning is not the override's laid on the base:\n%s", second);
+		assert(second.contains(string::tformat("commit        %s\n", built.commit)), "the build is not carried across the reload:\n%s", second);
+	};
 }
 
 // The course is read again, with the tuning (DESIGN: a course edit needs no restart): the start moved, the target's first

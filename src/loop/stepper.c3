@@ -49,3 +49,34 @@ fn int Stepper.advance(&self, double frame_seconds)
 // How far the frame sits from the last step towards the next, from 0 up to 1: the interpolation weight between a
 // pose's previous and current values.
 fn float Stepper.alpha(&self) => (float)(self.pending / self.step_seconds);
+
+// Whole frames of `1 / frame_hz` seconds, for a run that must step the same on every machine (a script, D-ZAA42NSQAI672DDV): the
+// steps that end by the end of each frame are counted in integers, so no sum of durations drifts, and none is dropped however
+// long the frame took to draw, since the simulation must never be behind the script that drives it.
+struct Paced
+{
+	int step_hz;
+	int frame_hz;
+	// The frames ended so far.
+	long frame;
+}
+
+fn Paced paced(int step_hz, int frame_hz) => { .step_hz = step_hz, .frame_hz = frame_hz, .frame = 0 };
+
+// The steps that end by the end of the first `frames` frames.
+fn long Paced.steps_by(&self, long frames) => frames * self.step_hz / self.frame_hz;
+
+// Ends the current frame and returns how many steps to run for it.
+fn int Paced.advance(&self)
+{
+	long before = self.steps_by(self.frame);
+	self.frame++;
+	return (int)(self.steps_by(self.frame) - before);
+}
+
+// As `Stepper.alpha`: how far the end of the last frame sits from the last step towards the next.
+fn float Paced.alpha(&self)
+{
+	long left = self.frame * self.step_hz - self.steps_by(self.frame) * self.frame_hz;
+	return (float)((double)left / self.frame_hz);
+}

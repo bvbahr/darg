@@ -20,6 +20,7 @@ import darg::input::bindings;
 import darg::input::chase_bindings;
 import darg::input::free_camera_bindings;
 import darg::input::inspect_devices;
+import darg::input::script;
 import darg::input::view_mode;
 import darg::loop::carry;
 import darg::loop::stepper;
@@ -33,6 +34,7 @@ import darg::sim::frame;
 import darg::ui::panel;
 import darg::view::camera;
 import darg::view::free_camera;
+import darg::view::identity;
 import darg::view::look;
 import darg::view::overlay;
 import darg::view::scene;
@@ -45,7 +47,8 @@ const int WINDOW_WIDTH = 1280;
 const int WINDOW_HEIGHT = 720;
 const double NANOSECONDS = 1.0e9;
 const uint IDLE_MILLISECONDS = 16;
-const String USAGE = "usage: darg [--content DIR] [--tuning-override FILE] [--overlay] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]";
+const String USAGE = "usage: darg [--content DIR] [--tuning-override FILE] [--script FILE] [--overlay] [--frames N] [--screenshot FILE.bmp [--bare FILE.bmp]] [--demo]\n"
+	"            [--commit ID] [--tree clean|dirty] [--content-tree ID]";
 
 struct Options
 {
@@ -65,6 +68,11 @@ struct Options
 	// Drives by itself, as a pressed key would, for a run where nobody holds a key (a capture under Xvfb, which has no
 	// way to press one here).
 	bool demo;
+	// Drives by the commands of a script (content/scripts), played in whole frames in place of the devices; empty for none.
+	String script;
+	// What the game was built from, which `mise run drive` asks git and gives (--commit, --tree, --content-tree); a fact not
+	// given reads `unknown` in the identity.
+	identity::Build build;
 }
 
 // What the demo holds down at `frame`: throttle, and the right key from a third of the way through the run.
@@ -98,6 +106,22 @@ fn int main(String[] args)
 		{
 			options.demo = true;
 		}
+		else if (args[i] == "--script" && more && args[i + 1].len > 0)
+		{
+			options.script = args[++i];
+		}
+		else if (args[i] == "--commit" && more && identity::is_id(args[i + 1]))
+		{
+			options.build.commit = args[++i];
+		}
+		else if (args[i] == "--content-tree" && more && identity::is_id(args[i + 1]))
+		{
+			options.build.content_tree = args[++i];
+		}
+		else if (args[i] == "--tree" && more && !@catch(identity::tree_named(args[i + 1])))
+		{
+			options.build.tree = identity::tree_named(args[++i])!!;
+		}
 		else if (args[i] == "--overlay")
 		{
 			options.overlay = true;
@@ -128,6 +152,12 @@ fn int main(String[] args)
 		io::eprintfn("--bare needs --screenshot\n%s", USAGE);
 		return 2;
 	}
+	// Two sources of commands would fight over every frame.
+	if (options.demo && options.script.len > 0)
+	{
+		io::eprintfn("--demo and --script both give the commands\n%s", USAGE);
+		return 2;
+	}
 	// Everything but the picture is read and built before the window opens: sources the cache lacks stop the game with the task
 	// that fetches them, and a course the world refuses (a start off the ground, a hull that is no solid) or a car that does not
 	// stand on its start stops it as a bad tuning does.
@@ -139,7 +169,13 @@ fn int main(String[] args)
 		return 1;
 	}
 	defer drive.free_staged();
-	return play(&options, &drive);
+	script::Script played;
+	if (options.script.len > 0 && !files::read_script(options.script, &played, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return 1;
+	}
+	return play(&options, &drive, &played);
 }
 
 // Draws the overlay over the frame just drawn: the lines the simulation and `facts` give, laid out and drawn in the corner. True
@@ -160,7 +196,7 @@ fn bool draw_overlay(panel::Panel* panel, screen_layer::ScreenLayer* layer, sim:
 	};
 }
 
-fn int play(Options* options, reload::Drive* drive)
+fn int play(Options* options, reload::Drive* drive, script::Script* played)
 {
 	content::Refusal refusal;
 	tuning::Tuning* tuning = &drive.tuning;
@@ -219,12 +255,21 @@ fn int play(Options* options, reload::Drive* drive)
 		return 1;
 	}
 	defer drive.picture.free(&uploader);
+	@pool()
+	{
+		io::eprintfn("%s", drive.identity_block(&options.build));
+	};
 
 	devices::Devices devices = { .window = window };
 	devices.rescan();
 	defer devices.close();
 
+	// A script is the only source of commands (D-ZAA42NSQAI672DDV): it gives every one the simulation gets, in whole frames of
+	// its own length that the wall clock does not touch, and the reset, the reload and the driving devices do nothing. The view's
+	// own controls stay live, as they change nothing simulated.
+	bool scripted = options.script.len > 0;
 	stepper::Stepper stepper = stepper::create(tuning.step_hz);
+	stepper::Paced paced = stepper::paced(tuning.step_hz, scripted ? played.frame_hz : 1);
 	carry::Carry carried;
 	bindings::KeySteer key_steer;
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);
@@ -270,55 +315,57 @@ fn int play(Options* options, reload::Drive* drive)
 		}
 
 		ulong now = sdl3::getTicksNS();
-		double frame_seconds = (double)(now - last) / NANOSECONDS;
+		// A scripted frame is its own length, whatever the wall clock says, so that the view's easing repeats with the run.
+		double frame_seconds = scripted ? 1.0 / played.frame_hz : (double)(now - last) / NANOSECONDS;
 		last = now;
 
 		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
 		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		if (inspected.overlay_pressed()) overlay_shown = !overlay_shown;
-		if (inspected.reload_pressed())
+		if (inspected.reload_pressed() && !scripted)
 		{
-			if (reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal))
+			bool taken = reload::reload(drive, options.content, options.tuning_override, &uploader, &refusal);
+			// A reload taken prints the new drive's identity with its line; one refused prints only the refusal, and the identity
+			// is the running drive's, as it was.
+			@pool()
+			{
+				reload::Announcement announced = reload::announce(drive, &options.build, taken, &refusal);
+				io::eprintfn("%s", announced.printed);
+				reload_said.clear();
+				reload_said.append(announced.said);
+			};
+			if (taken)
 			{
 				// The drive starts again as a new one: its rate, its launch, the course and the cameras are the new documents'. What
 				// the reload took is not a frame of the drive's time.
-				@pool()
-				{
-					String said = overlay::reloaded(tuning.vehicle.start.str());
-					io::eprintfn("%s", said);
-					reload_said.clear();
-					reload_said.append(said);
-				};
 				stepper = stepper::create(tuning.step_hz);
 				carried = { };
 				key_steer = { };
 				camera = camera::create(&look.camera, sim.body.current);
 				free = free_camera::create(&look.free_camera, proving_ground);
 			}
-			else
-			{
-				@pool()
-				{
-					String said = overlay::refused(refusal.message());
-					io::eprintfn("%s", said);
-					reload_said.clear();
-					reload_said.append(said);
-				};
-			}
 			frame_seconds = 0.0;
 			last = sdl3::getTicksNS();
 		}
-		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
-		readings.handbrake = readings.handbrake || inspected.handbrake_held();
-		readings.reset = inspected.reset_pressed();
-		command::Command command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
+		command::Command command;
+		if (scripted)
+		{
+			command = played.command_at(paced.frame);
+		}
+		else
+		{
+			bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
+			readings.handbrake = readings.handbrake || inspected.handbrake_held();
+			readings.reset = inspected.reset_pressed();
+			command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
+		}
 		// A press waits here for a step if this frame has none, and reaches exactly one.
 		carried.note(command);
-		int steps = stepper.advance(frame_seconds);
+		int steps = scripted ? paced.advance() : stepper.advance(frame_seconds);
 		for (int i = 0; i < steps; i++) sim.step(carried.for_step(command, i));
 
-		float alpha = stepper.alpha();
+		float alpha = scripted ? paced.alpha() : stepper.alpha();
 		pose::Transform shown = sim.body.between(alpha);
 		// The follow camera keeps easing behind the 4x4 whichever mode it is in, so that switching back finds it in place.
 		camera.steer(mode.chase_command(chase_bindings::to_command(inspect_devices::chase_readings(&inspected), &look.camera, tuning.input.stick_deadzone, (float)frame_seconds)));
@@ -337,7 +384,7 @@ fn int play(Options* options, reload::Drive* drive)
 			float far = inspecting ? free.tuning.far : camera.tuning.far;
 			frame::Vec3 frame_eye = inspecting ? free.position : camera.eye;
 			renderer.draw_from(view_projection, frame_eye, far, look, draws, width, height);
-			overlay::Facts facts = { .command = command, .content = options.content, .tuning_override = options.tuning_override, .reload = reload_said.str_view() };
+			overlay::Facts facts = { .command = command, .content = options.content, .tuning_override = options.tuning_override, .reload = reload_said.str_view(), .build = options.build };
 			if (overlay_shown) overlay_shown = draw_overlay(&overlay_panel, &overlay_layer, sim, &facts, &look.overlay, width, height);
 			if (last_frame && options.capture)
 			{

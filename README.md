@@ -29,12 +29,35 @@ A window with a GL context shows the classic 4x4 on the proving ground behind a 
 
 `--tuning-override FILE` lays a partial tuning over `content/tuning.json` (the scripts' `content/scripts/*.tuning.json` are such files); F5 reads it again. `--overlay` starts with the overlay shown.
 
+`--script FILE` plays a driving script (`content/scripts/corner.json` and `jump.json` ship, each with a `.tuning.json` override that starts the car where it belongs: `--script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json`). The script is then the only source of commands: the keys, the gamepad, R and F5 do nothing, and the camera, Tab, F1 and Escape still work. It plays in whole frames of its own `frame_hz`, each segment ending on the frame nearest its time from the start, and runs every step of a frame however many that is. The simulation of a script is the same on every machine; the picture is not promised to be.
+
+### Options
+
+| Option | What it does |
+| --- | --- |
+| `--content DIR` | Reads the content from `DIR`, not the checkout's `content/`. |
+| `--tuning-override FILE` | Lays a partial tuning over `tuning.json`. |
+| `--script FILE` | Plays the driving script, as above; not with `--demo`. |
+| `--overlay` | Starts with the overlay shown. |
+| `--demo` | Drives by itself, for a capture where nobody can hold a key. |
+| `--frames N` | Draws `N` frames, then exits. |
+| `--screenshot FILE.bmp` | Saves the last frame, which needs `--frames`; `--bare FILE.bmp` also saves it without the car. |
+| `--commit ID`, `--tree clean\|dirty`, `--content-tree ID` | The build's identity: what it was built from, as git said it. A fact not given reads `unknown`. `mise run drive` gives them. |
+
+### Which build, which tuning
+
+The game prints the identity of the drive it runs, to standard error, at its start and after each reload that is taken: the commit, whether the tree was clean, content's git tree id, the override's path (`none` for none), the start the drive stands on, and the tuning in force as JSON (the base with the override laid over it). The overlay shows the commit, the tree's state, the content tree and the start. A reload that is refused prints the refusal alone, and the identity stays what it was. A feel note names the commit and the tree, and the tuning that was in force is in that block.
+
+`mise run drive` is how the first drive is made: it asks git for the commit, whether the tracked files and `content/` differ from it and content's tree id, builds the game, and runs it with those and `--overlay`, so that what the drive was made from is printed. What follows `--` goes to the game:
+
+    mise run drive -- --script content/scripts/corner.json --tuning-override content/scripts/corner.tuning.json
+
 ## Set up, build, run, test
 
 Debian 13 or alike, with [mise](https://mise.jdx.dev).
 
 - `mise trust` once in a fresh checkout, then `mise run setup` installs the pinned tools (the C3 compiler among them) and enables the pre-commit hook. `mise run install-packages` installs the system packages the window and the checks need (libSDL3 3.2.10, libGL, Mesa, Xvfb; `toolchain/apt-packages.txt`); it refuses to run as anyone but root and prints the `sudo` command to run instead.
-- `mise run build` builds the game, `mise run run` builds and runs it (`-- --frames N --screenshot FILE.bmp --demo` for a capture), and `mise run smoke` builds, then draws frames on a virtual display and judges the frame.
+- `mise run build` builds the game, `mise run run` builds and runs it (`-- --frames N --screenshot FILE.bmp --demo` for a capture), `mise run drive` builds and runs it with the build's identity (see Options), and `mise run smoke` builds, then draws frames on a virtual display and judges the frame.
 - `mise run format` formats `src/` with the pinned c3fmt, which the first run builds (about a minute, needs cmake); `mise run check` runs it in check mode.
 - `mise run box3d` builds Box3D from the submodule `physics/box3d` (clone with `--recurse-submodules`, or run `git submodule update --init`); `mise run test` runs it first, then the headless tests: no window, no input, no GPU.
 - `mise run check` is what the hook and CI run: typecheck, the format, the boundary, SDL3 and pin checks and the check that Box3D's contact filter and pre-solve callback stay unbound, with their negative tests, the licence lint and the vehicle-sources test.

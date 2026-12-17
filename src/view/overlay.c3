@@ -14,6 +14,7 @@ import darg::sim::drivetrain;
 import darg::sim::rig;
 import darg::sim::sim;
 import darg::sim::wheel;
+import darg::view::identity;
 import std::collections::list;
 import std::math;
 
@@ -25,6 +26,7 @@ struct Facts
 	String content; // the content directory
 	String tuning_override; // the override's path, empty for none
 	String reload; // what the last reload said, empty before there has been one
+	identity::Build build; // what the game was built from, as the build task gave it
 }
 
 const double KILOMETRES_PER_HOUR = 3.6;
@@ -56,6 +58,8 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 		say(string::tformat("%s  %s  %s mm", padded(rig::CORNER_NAMES[corner], 11), state.grounded ? "ground" : "air   ", millimetres(from_rest)), columns, &out);
 	}
 	say(string::tformat("start   \"%s\"", sim.tuning.vehicle.start.str()), columns, &out);
+	say(string::tformat("build   %s  tree %s", identity::short_id(facts.build.commit), facts.build.tree.word()), columns, &out);
+	say(string::tformat("content tree %s", identity::short_id(facts.build.content_tree)), columns, &out);
 	wrap("content  ", "         ", facts.content, columns, &out);
 	wrap("override ", "         ", facts.tuning_override.len == 0 ? "none" : facts.tuning_override, columns, &out);
 	int sides = sim.tuning.vehicle.tyre_sides;

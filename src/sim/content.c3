@@ -90,6 +90,36 @@ struct Node
 	List{Member} members;
 }
 
+// The value as compact JSON appended to `out`: every member in order, a number as its text was written (so an override's
+// figure and the base's each read as their document gave them), a string as it was read, which holds no escape.
+fn void Node.write_json(&self, DString* out)
+{
+	switch (self.kind)
+	{
+		case NUMBER:  out.append(self.text);
+		case TEXT:    out.appendf("\"%s\"", self.text);
+		case FLAG:    out.append(self.text);
+		case NOTHING: out.append("null");
+		case ARRAY:
+			out.append_char('[');
+			foreach (i, item : self.items)
+			{
+				if (i > 0) out.append_char(',');
+				item.write_json(out);
+			}
+			out.append_char(']');
+		case OBJECT:
+			out.append_char('{');
+			foreach (i, member : self.members)
+			{
+				if (i > 0) out.append_char(',');
+				out.appendf("\"%s\":", member.key);
+				member.value.write_json(out);
+			}
+			out.append_char('}');
+	}
+}
+
 // A document being read: its name for the messages, and where a refusal goes.
 struct Reader
 {
