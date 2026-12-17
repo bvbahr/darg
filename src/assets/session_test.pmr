@@ -397,7 +397,7 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     let fetched = classic_fixture::fetched(&mut allocator) orelse return
     let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
     let request = session::Request(folder = "content", over = none, start = none)
-    let refused = #alloc session::Built.build(&mut allocator, request, blueprint_of(&inputs), some(2)) orelse err {
+    let refused = #alloc session::Built.build(&mut arena, request, blueprint_of(&inputs), some(2)) orelse err {
         assert(fmt(&mut allocator, "${err}") == "the course now has 3 targets, the stage drew 2: restart to draw it")
         return
     }

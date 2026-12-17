@@ -107,14 +107,14 @@ pub let WORLD_MOST = 16 * mem::MB
 let BOUND_MOST = mem::MB
 
 // The bytes finding what the world of a course takes (world_need) takes of a generation at most, for the most elements
-// a course may have: it keeps them, as an arena frees nothing, so they are reserved with the rest. Building the world
-// finds its regions with as much again (course_build::build), so a generation reserves it twice.
+// a course may have: an arena grows by what is taken from it, so they are reserved with the rest. Deciding gives them
+// back (Built.build), and building the world takes as much again for finding its regions, so one is reserved.
 let SCRATCH_MOST = paving::paving_scratch(course::MAX_ELEMENTS * course::PARTS_MOST)
 
 // The bytes a generation takes at most from the content folder `folder`: the documents, the override and the course
 // laid on them, the names, and the world.
 pub fn generation_bytes(folder: Str) -> int {
-    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST + (2 * SCRATCH_MOST)
+    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST + SCRATCH_MOST
 }
 
 // The bytes the world of `course` and the rig take of a generation, at most. Finding them takes
@@ -141,23 +141,29 @@ pub fn start_of(course: *course::Course, named: ?Str, drive: scene::Drive) -> ?i
     return course.starts.index_of_where({ start => start.id == id })
 }
 
-// The generation `request` asks for, built into `allocator`, and the car in its world at the start. `stage` is how many
+// The generation `request` asks for, built into `arena`, and the car in its world at the start. `stage` is how many
 // targets the stage that is drawn has, when there is one. A refusal leaves nothing built: the world is destroyed.
-pub #alloc fn Built.build(allocator: *mut mem::Allocator, request: Request, blueprint: Blueprint, stage: ?int) -> Built | Refused {
-    let source  = tuning_source::Source.open(mut allocator, request.folder, request.over) orelse return
-    let content = content_files::Content.load(mut allocator, &source) orelse return
+// The paving scratch (SCRATCH_MOST) is taken twice from the arena, deciding and building, and given back between: what
+// deciding took is freed (mem::temp_end) before the rig and the world take their bytes, so the arena holds one.
+pub #alloc fn Built.build(arena: *mut mem::Arena, request: Request, blueprint: Blueprint, stage: ?int) -> Built | Refused {
+    let mut allocator = mut arena.allocator()
+    let source  = tuning_source::Source.open(&mut allocator, request.folder, request.over) orelse return
+    let content = content_files::Content.load(&mut allocator, &source) orelse return
     if content.scene.drive.vehicle != blueprint.name {
         return VehicleChanged(was = blueprint.name, now = content.scene.drive.vehicle)
     }
-    let bound   = devices::Bound.resolve(mut allocator, content.controls, content.camera) orelse return
-    let course  = course_files::load_course(mut allocator, &source, content.camera.tuning.pitch_limit_deg) orelse return
-    let started = start_of(&course, request.start, content.scene.drive) orelse return UnknownStart(start = request.start orelse content.scene.drive.start)
+    let bound   = devices::Bound.resolve(&mut allocator, content.controls, content.camera)                 orelse return
+    let course = course_files::load_course(&mut allocator, &source, content.camera.tuning.pitch_limit_deg) orelse return
+    let started = start_of(&course, request.start, content.scene.drive)                                    orelse return UnknownStart(start = request.start orelse content.scene.drive.start)
     if let drawn = stage {
         if drawn != course.targets.len() then return StageChanged(was = drawn, now = course.targets.len())
     }
-    world_fits(&course, mut allocator) orelse return
-    let made = rig::Rig.derive(mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
-    let mut world = #alloc course_build::build(mut allocator, mut allocator, content.settings, content.tuning.step_hz, course) orelse return
+    let own deciding = mut arena.temp_begin()
+    let fits = world_fits(&course, &mut allocator)
+    mem::temp_end(own deciding)
+    fits orelse return
+    let made = rig::Rig.derive(&mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
+    let mut world = #alloc course_build::build(&mut allocator, &mut allocator, content.settings, content.tuning.step_hz, course) orelse return
     let driven = #alloc driven_car::DrivenCar.launched(&mut world, made.vehicle, course.starts[started]) orelse err {
         course_world::destroy(world)
         return err
@@ -196,8 +202,7 @@ pub #alloc fn Drive.open(setup: *mut mem::Allocator, request: Request, blueprint
     let mut arenas = Array[mem::Arena].with_cap(mut setup, 2)
     mut arenas.push(mut setup, #alloc mem::Arena.create(generation_bytes(request.folder), name = "generation 0"))
     mut arenas.push(mut setup, #alloc mem::Arena.create(generation_bytes(request.folder), name = "generation 1"))
-    let mut first = mut arenas[0].allocator()
-    let built = #alloc Built.build(&mut first, request, blueprint, none) orelse return
+    let built = #alloc Built.build(&mut arenas[0], request, blueprint, none) orelse return
     return Drive(
         now       = built.generation,
         pilot     = pilot::Pilot(driven = built.driven, keys_steer = 0.0, told = command::IDLE),
@@ -217,8 +222,7 @@ pub #alloc fn Drive.open(setup: *mut mem::Allocator, request: Request, blueprint
 pub #alloc fn reload(drive: *mut Drive) -> ?Str {
     let next = 1 - drive.live
     mut drive.arenas[next].free_all()
-    let mut allocator = mut drive.arenas[next].allocator()
-    let built = #alloc Built.build(&mut allocator, drive.request, drive.blueprint, some(drive.stage)) orelse err {
+    let built = #alloc Built.build(&mut drive.arenas[next], drive.request, drive.blueprint, some(drive.stage)) orelse err {
         mut drive.words.free_all()
         let mut words = mut drive.words.allocator()
         let said = fmt(&mut words, "${err}")

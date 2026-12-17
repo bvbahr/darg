@@ -371,6 +371,7 @@ fn crossings_of(course: *course::Course) -> int {
         assert(work.looked == estimate.looked, "${names[k]}: ${elements} elements looked at ${work.looked}, the estimate at ${estimate.looked}")
         assert(work.looked <= paving::looks_budget(elements), "${names[k]}: ${elements} elements looked at ${work.looked}")
         assert(work.tried <= work.looked, "${names[k]}: ${work.tried} pairs compared for ${work.looked} looks")
+        assert(work.grouped == paving::GROUPING_PASSES * elements, "${names[k]}: ${work.grouped} slabs visited to group ${elements}")
         if names[k] == "spaced" or names[k] == "column" {
             assert(regions == 0 and work.tried == 0, "${names[k]}: ${regions} regions, ${work.tried} pairs compared, of slabs none of which is beside another")
         }
@@ -395,11 +396,13 @@ fn crossings_of(course: *course::Course) -> int {
     }), "a strip is not a region")
     assert(found.work.tried == 128 * 2 * (paving::SLABS_MOST - 1), "${found.work.tried} pairs compared")
     assert(found.work.looked <= paving::looks_budget(strips.elements.len()), "looked at ${found.work.looked}")
+    assert(found.work.grouped == paving::GROUPING_PASSES * strips.elements.len(), "${found.work.grouped} slabs visited to group ${strips.elements.len()}")
     let pairs  = #alloc loaded(&mut scratch, layout_fixture::pairs(&mut scratch, 31, 201), "pairs")
     let paired = paving::regions_counting(&pairs, &mut scratch, &mut scratch)
     assert(paired.regions.len() == 31 * 201, "${paired.regions.len()} regions of pairs")
     assert(paired.work.tried == pairs.elements.len(), "${paired.work.tried} pairs compared for ${pairs.elements.len()} slabs")
     assert(paired.work.looked <= paving::looks_budget(pairs.elements.len()), "looked at ${paired.work.looked}")
+    assert(paired.work.grouped == paving::GROUPING_PASSES * pairs.elements.len(), "${paired.work.grouped} slabs visited to group ${pairs.elements.len()}")
 }
 
 // A course of many regions that world_fits accepts is built in the bytes world_bytes asked, finding its regions (the
@@ -414,12 +417,21 @@ fn crossings_of(course: *course::Course) -> int {
     let mut world_arena = #alloc mem::Arena.create(asked, name = "world")
     let mut allocator   = mut world_arena.allocator()
     let most = paving::paving_scratch(course.elements.len())
-    let mut finding = #alloc mem::Arena.create(most, name = "finding")
+    // twice what is allowed, so that a scratch that takes more shows as a peak past `most` and not as an arena that ran out
+    let mut finding = #alloc mem::Arena.create(2 * most, name = "finding")
     let mut finder  = mut finding.allocator()
-    let world = #alloc course_build::build(&mut allocator, &mut finder, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
+    let built = #alloc course_build::Counted.build(&mut allocator, &mut finder, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
+    let world    = built.world
+    let work     = built.work
+    let elements = course.elements.len()
     assert(world.paved.len() == 21 * 101, "paved ${world.paved.len()} regions")
+    // the slabs visited to find where each is: one pass over the elements and one over the slabs of the regions, which
+    // are all of them (a region for each pair), and the same of the slabs to group them
+    assert(work.placed == 2 * elements, "${work.placed} slabs visited to place ${elements}")
+    assert(work.grouped == paving::GROUPING_PASSES * elements, "${work.grouped} slabs visited to group ${elements}")
+    assert(work.tried == elements and work.looked <= paving::looks_budget(elements), "${work.tried} pairs compared, ${work.looked} looks for ${elements}")
     assert(world_arena.usage().peak <= asked, "the build took ${world_arena.usage().peak} of ${asked}")
     assert(finding.usage().peak <= most, "finding the regions took ${finding.usage().peak} of ${most}")
     assert(finding.usage().peak > 0, "the regions were found without the scratch")

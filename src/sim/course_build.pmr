@@ -49,6 +49,18 @@ let REFUSAL_BYTES = 1024
 // and every start checked. The caller destroys it. Finding the regions takes paving::paving_scratch(the course's
 // elements) bytes of `scratch`, which the world does not keep, as finding world_bytes does.
 pub #alloc fn build(allocator: *mut mem::Allocator, scratch: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> course_world::CourseWorld | course::Refused {
+    let counted = #alloc Counted.build(mut allocator, mut scratch, settings, step_hz, course) orelse return
+    return counted.world
+}
+
+// What a build made, and the work of finding what it is paved in (paving::Work).
+pub struct Counted {
+    pub world: course_world::CourseWorld,
+    pub work:  paving::Work,
+}
+
+// The same, with the work of finding the regions and each element's place among them. A build refused has no world.
+pub #alloc fn Counted.build(allocator: *mut mem::Allocator, scratch: *mut mem::Allocator, settings: world_settings::WorldSettings, step_hz: int, course: course::Course) -> Counted | course::Refused {
     let paths = targets::Targets.of(mut allocator, &course, step_hz)
     check_reach(&course, &paths, settings, step_hz, mut allocator) orelse return
     let mut world = course_world::CourseWorld(
@@ -60,7 +72,7 @@ pub #alloc fn build(allocator: *mut mem::Allocator, scratch: *mut mem::Allocator
         paths   = paths,
         ticks   = 0,
     )
-    #alloc populate(&mut world, mut scratch, mut allocator) orelse err {
+    let work = #alloc populate(&mut world, mut scratch, mut allocator) orelse err {
         course_world::destroy(world)
         return err
     }
@@ -68,7 +80,7 @@ pub #alloc fn build(allocator: *mut mem::Allocator, scratch: *mut mem::Allocator
         course_world::destroy(world)
         return err
     }
-    return world
+    return Counted(world = world, work = work)
 }
 
 // Refuses a collidable target the world could not carry along its path. Box3D clamps a body's linear speed to the
@@ -91,17 +103,23 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
     }
 }
 
-#alloc fn populate(world: *mut course_world::CourseWorld, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
-    let regions     = paving::regions_in(&world.course, mut scratch, mut allocator)
+// The bodies of the elements and the targets, the paved slabs of a region as the one body of it. The work is that of
+// finding the regions (paving::regions_counting) and where each element is among them (paving::Placed.of), once for the
+// course, so that no element is looked for among the regions.
+#alloc fn populate(world: *mut course_world::CourseWorld, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> paving::Work | course::Refused {
+    let found       = paving::regions_counting(&world.course, mut scratch, mut allocator)
+    let regions     = found.regions
+    let placed      = paving::Placed.of(world.course.elements.len(), regions.slice(0, regions.len()), mut scratch)
+    let places      = placed.places
     set world.paved = Array[course_world::Paved].with_cap(mut allocator, regions.len())
-    paving::marked_all_paved(&world.course, regions, mut allocator) orelse return
+    paving::marked_all_paved(&world.course, places.slice(0, places.len()), mut allocator) orelse return
     for region in regions {
         let paved = #alloc pave(world, region, mut allocator) orelse return
         mut world.paved.push(mut allocator, paved)
     }
     for i, element in world.course.elements {
-        if let slab = course_world::paved_at(world, i) {
-            let paved = world.paved[slab.region]
+        if places[i].region >= 0 {
+            let paved = world.paved[places[i].region]
             mut world.bodies.push(mut allocator, course_world::Body.at_rest(paved.body, paved.shape))
             continue
         }
@@ -133,6 +151,7 @@ fn check_reach(course: *course::Course, paths: *targets::Targets, settings: worl
         let body = #alloc add_body(world, making, mut allocator) orelse return
         mut world.targets.push(mut allocator, body)
     }
+    return paving::Work(looked = found.work.looked, tried = found.work.tried, grouped = found.work.grouped, placed = placed.visited)
 }
 
 // The mesh of `region` on a static body of its own at the origin, with a surface for each of its slabs, made of the

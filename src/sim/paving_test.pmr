@@ -423,8 +423,8 @@ struct Splayed {
         ])
         let regions = regions_of(&course, &mut allocator)
         assert(regions.len() == 1, "a ramp listed from corner ${first} is paved")
-        marked_all_paved(&course, regions.slice(0, regions.len()), &mut allocator) orelse err { panic("${err}") }
-        let made = Triangles.of(&course, &regions[0], &mut allocator)              orelse err { panic("${err}") }
+        marks_kept(&course, regions, &mut allocator) orelse err { panic("${err}") }
+        let made = Triangles.of(&course, &regions[0], &mut allocator) orelse err { panic("${err}") }
         assert(has_point(made, 1, vecmath::Vec3(8.0, 1.0, 0.0)), "a ramp listed from corner ${first} is as high as it rises")
     }
 }
@@ -494,10 +494,16 @@ fn marked(allocator: *mut mem::Allocator, id: Str, shape: Str, more: Str) -> Str
 // What `course` says of its marks, which it is refused for.
 fn unkept(allocator: *mut mem::Allocator, course: *course::Course) -> Str {
     let regions = regions_of(course, mut allocator)
-    marked_all_paved(course, regions.slice(0, regions.len()), mut allocator) orelse err {
+    marks_kept(course, regions, mut allocator) orelse err {
         return fmt(mut allocator, "${err}")
     }
     panic("every mark was kept")
+}
+
+// Whether `regions` keep every mark of `course`, with the places the build finds the regions of its elements by.
+fn marks_kept(course: *course::Course, regions: Array[Region], allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    let placed = Placed.of(course.elements.len(), regions.slice(0, regions.len()), mut allocator)
+    marked_all_paved(course, placed.places.slice(0, placed.places.len()), mut allocator) orelse return
 }
 
 // What is beside slab `slab` of `slabs`, found by looking at every one of them in turn, as paving did before it had an
@@ -643,6 +649,26 @@ fn row_of(allocator: *mut mem::Allocator, count: int) -> course::Course {
     assert(paving.usage().peak <= bytes_of(&course, &mut allocator), "paving took ${paving.usage().peak} of ${bytes_of(&course, &mut allocator)}")
 }
 
+// The perimeter of a region of more slabs than a mesh holds is refused, as its triangles are, before laying and lining it,
+// which are bounded by that count: the refusal is the same, and a region of as many as a mesh holds has its perimeter.
+#alloc fn test_the_perimeter_of_a_region_of_more_slabs_than_a_mesh_holds_is_refused() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course  = row_of(&mut allocator, SLABS_MOST + 1)
+    let regions = regions_of(&course, &mut allocator)
+    assert((regions.len() == 1) and (regions[0].elements.len() == (SLABS_MOST + 1)))
+    let fits = row_of(&mut allocator, SLABS_MOST)
+    let held = regions_of(&fits, &mut allocator)
+    let _ = perimeter(&fits, &held[0], &mut allocator) orelse err { panic("${err}") }
+    let said = refusal(&mut allocator, &course, &regions[0])
+    let _ = perimeter(&course, &regions[0], &mut allocator) orelse err {
+        assert(fmt(&mut allocator, "${err}") == said)
+        assert(said.contains(fmt(&mut allocator, "over the ${SLABS_MOST} one mesh may hold")), said)
+        return
+    }
+    panic("the perimeter of a region over what a mesh holds was found")
+}
+
 // A region of more slabs than a mesh holds is refused before its triangles are made, and paving takes no more than
 // paving_bytes counts: which holds the count above to what paving can take.
 #alloc fn test_a_region_of_more_slabs_than_a_mesh_holds_is_refused_within_paving_bytes() {
@@ -709,15 +735,18 @@ fn regions_by_scan(course: *course::Course, allocator: *mut mem::Allocator) -> A
         layout_fixture::tower(&mut scratch, 40),
         layout_fixture::two_groups(&mut scratch, 20),
         layout_fixture::crossed(&mut scratch, 20, 5),
-        layout_fixture::pairs(&mut scratch, 5, 7),
-        layout_fixture::strips(&mut scratch, 4, 30),
         layout_fixture::lattice(&mut scratch, 6, 7, layout_fixture::STRIP_TILE, paved = false),
         layout_fixture::lattice(&mut scratch, 6, 7, layout_fixture::STRIP_TILE, paved = true),
     ]
-    let mut regions = 0
     for k, records in layouts {
-        set regions += assert_regions_as_a_scan(&layout_fixture::course_of(&mut scratch, records), k, &mut scratch)
+        let _ = assert_regions_as_a_scan(&layout_fixture::course_of(&mut scratch, records), k, &mut scratch)
     }
+    // the layouts whose regions the geometry gives: a region for each of 5 rows of 7 pairs, whose two slabs are butted and
+    // which are a hand from the next pair (35), and one for each of 4 strips of butted slabs a hand apart (4)
+    let pairs  = layout_fixture::course_of(&mut scratch, layout_fixture::pairs(&mut scratch, 5, 7))
+    let strips = layout_fixture::course_of(&mut scratch, layout_fixture::strips(&mut scratch, 4, 30))
+    assert(assert_regions_as_a_scan(&pairs, 100, &mut scratch) == 5 * 7, "a pair is not a region")
+    assert(assert_regions_as_a_scan(&strips, 101, &mut scratch) == 4, "a strip is not a region")
     // a ramp with a lower slab at its toe and a higher one at its top, which are not marked paved and are not at the
     // ramp's height at both ends: the ramp is beside each at one of its ends only
     let between = course_of(&mut scratch, [
@@ -725,9 +754,7 @@ fn regions_by_scan(course: *course::Course, allocator: *mut mem::Allocator) -> A
         course_fixture::slab(&mut scratch, "low", "asphalt", 0.0, -6.0, 8.0, 2.0),
         course_fixture::slab_at(&mut scratch, "high", "asphalt", 0.0, 2.0, 8.0, 2.0, 0.08),
     ])
-    assert(assert_regions_as_a_scan(&between, 100, &mut scratch) == 1, "the ramp and the slabs at its ends are not one region")
-    set regions += 1
-    assert(regions > 10, "the layouts made ${regions} regions, too few to tell a scan from the index")
+    assert(assert_regions_as_a_scan(&between, 102, &mut scratch) == 1, "the ramp and the slabs at its ends are not one region")
 }
 
 // The regions of `course` are those of regions_by_scan, the same slabs in the same order, and how many there are, for

@@ -192,11 +192,49 @@ pub fn regions_in(course: *course::Course, scratch: *mut mem::Allocator, allocat
 
 // What the work of building a course's paving was, in the units its bounds are held in: `looked` the nodes and slabs the
 // index looks at to find what is beside a slab, as paving_estimate counts them, and `tried` the pairs of slabs that are
-// compared for the other ends of a region's work (meeting, joining edges, sharing a point). A scan of every pair is the
-// square of the course's slabs in `tried`; what is done here is a pair for each slab found beside another.
+// compared to see whether they meet. A scan of every pair is the square of the course's slabs in `tried`; what is done
+// here is a pair for each slab found beside another. `grouped` is the slabs visited to put them in their regions, the
+// fixed GROUPING_PASSES passes over all the slabs and no more, and `placed` the slabs visited to say which region and
+// surface each is (Placed.of): a pass over all the slabs and one over those of the regions.
 pub struct Work {
-    pub looked: int,
-    pub tried:  int,
+    pub looked:  int,
+    pub tried:   int,
+    pub grouped: int,
+    pub placed:  int,
+}
+
+// The passes over all of a course's slabs that grouping them in regions makes: counting the slabs of each region, the
+// regions, making them, and filling them.
+pub let GROUPING_PASSES = 4
+
+// Where each element of a course is among the paved: the index of its region and its surface in it, or a region of -1.
+pub struct Place {
+    pub region:  int,
+    pub surface: int,
+}
+
+// What Placed.of made and the slabs it visited.
+pub struct Placed {
+    pub places:  Array[Place],
+    pub visited: int,
+}
+
+// The place of each of `count` elements, in `allocator`, found with a pass over them and one over the slabs of the
+// regions, so that asking where an element is takes no search of the regions. The visits are those of both passes.
+pub fn Placed.of(count: int, regions: []Region, allocator: *mut mem::Allocator) -> Placed {
+    let mut places  = Array[Place].with_cap(mut allocator, count)
+    let mut visited = 0
+    for _ in 0..count {
+        mut places.push(mut allocator, Place(region = -1, surface = 0))
+        set visited += 1
+    }
+    for r, region in regions {
+        for s, slab in region.elements {
+            set places[slab] = Place(region = r, surface = s)
+            set visited += 1
+        }
+    }
+    return Placed(places = places, visited = visited)
 }
 
 // The regions of a course and what finding them took.
@@ -213,16 +251,36 @@ pub fn regions_counting(course: *course::Course, scratch: *mut mem::Allocator, a
     for i in 0..count {
         set joined[i] = i
     }
-    let slabs = Slabs.of(course, mut scratch)
-    let work  = unite_meeting(&slabs, &mut joined)
-    let mut sizes = Array[int].with_len(mut scratch, count)
-    for i in 0..count {
-        set sizes[find(&mut joined, i)] += 1
+    let slabs    = Slabs.of(course, mut scratch)
+    let work     = unite_meeting(&slabs, &mut joined)
+    let gathered = gather(&mut joined, mut scratch, mut allocator)
+    return Counted(regions = gathered.regions, work = Work(looked = work.looked, tried = work.tried, grouped = gathered.visited, placed = 0))
+}
+
+// The slabs of `joined`, each region's together, and the slabs visited to do it.
+struct Gathered {
+    regions: Array[Region],
+    visited: int,
+}
+
+// The regions of what `joined` names, in the order of their first slab, each with its slabs in the order of the course:
+// GROUPING_PASSES passes over all the slabs, whatever the regions.
+fn gather(mut joined: []mut int, scratch: *mut mem::Allocator, allocator: *mut mem::Allocator) -> Gathered {
+    let count = joined.len()
+    let mut visited = 0
+    let sizes = sizes_of(mut joined, &mut visited, mut scratch)
+    let mut most = 0
+    for size in sizes {
+        if size > 1 {
+            set most += 1
+        }
+        set visited += 1
     }
-    let mut regions = Array[Region].with_cap(mut allocator, sizes.count_where({ size => size > 1 }))
+    let mut regions = Array[Region].with_cap(mut allocator, most)
     // the place in `regions` of the region whose first slab is the one named, which is where a slab is put in turn
     let mut place = Array[int].with_len(mut scratch, count)
     for first in 0..count {
+        set visited += 1
         if sizes[first] < 2 {
             continue
         }
@@ -230,17 +288,29 @@ pub fn regions_counting(course: *course::Course, scratch: *mut mem::Allocator, a
         mut regions.push(mut allocator, Region(elements = Array[int].with_cap(mut allocator, sizes[first])))
     }
     for i in 0..count {
-        let first = find(&mut joined, i)
+        set visited += 1
+        let first = find(mut joined, i)
         if sizes[first] >= 2 {
             mut regions[place[first]].elements.push(mut allocator, i)
         }
     }
-    return Counted(regions = regions, work = work)
+    return Gathered(regions = regions, visited = visited)
+}
+
+// How many slabs each slab names as the first of its region, which is those of the region at the first of them, adding the
+// slabs visited to `visited`.
+fn sizes_of(mut joined: []mut int, visited: *mut int, allocator: *mut mem::Allocator) -> Array[int] {
+    let mut sizes = Array[int].with_len(mut allocator, joined.len())
+    for i in 0..joined.len() {
+        set sizes[find(mut joined, i)] += 1
+        set *visited += 1
+    }
+    return sizes
 }
 
 // Puts in one region the slabs that meet, asking of each the slabs beside it only; the work that took.
 fn unite_meeting(slabs: *Slabs, mut joined: []mut int) -> Work {
-    let mut work = Work(looked = 0, tried = 0)
+    let mut work = Work(looked = 0, tried = 0, grouped = 0, placed = 0)
     for marked in [false, true] {
         let asking = slabs.group(marked)
         for i, plan in asking.plans {
@@ -422,9 +492,10 @@ fn Group.of(course: *course::Course, marked: bool, allocator: *mut mem::Allocato
 
 // The bytes paving_estimate, and regions_in finding the regions, take from their allocators for a course of `count`
 // elements, at most, whatever it holds: the slabs that could be paved, their places in the course and their boxes and
-// the indexes of them, two groups of them between them, and the three tables of the regions' finding.
+// the indexes of them, two groups of them between them, the three tables of the regions' finding, and the place of each
+// element among the regions (Placed.of), which a build takes after finding them.
 pub fn paving_scratch(count: int) -> int {
-    let tables = 3 * ((count * #sizeof(int)) + ALIGN_MOST)
+    let tables = (3 * ((count * #sizeof(int)) + ALIGN_MOST)) + ((count * #sizeof(Place)) + ALIGN_MOST)
     return (count * (#sizeof(Plan) + #sizeof(int) + #sizeof(box_index::Box))) + box_index::bytes(count, 2) + (6 * ALIGN_MOST) + tables
 }
 
@@ -609,16 +680,24 @@ fn faced(plans: []Plan, slab: int, side: Side, from: f32, to: f32) -> bool {
     return false
 }
 
+// Whether `region` has no more slabs than one mesh holds (SLABS_MOST), or else the refusal. What is done for a region
+// (laid_tops, lined and the rest) is bounded by that: lined repeats its scan of the edge pairs until no more join, at most
+// once for each of the 4 SLABS_MOST edges there are, each scan the square of them, so a constant of the format and not of
+// the course, which has a region for each two of its slabs at the most. Everything that takes a region asks first.
+fn mesh_holds(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+    if region.elements.len() > SLABS_MOST {
+        let first = course.elements[region.elements[0]]
+        return refuse(first.origin, fmt(mut allocator, "is paved in one region with ${region.elements.len() - 1} other slabs, over the ${SLABS_MOST} one mesh may hold; split the region"))
+    }
+}
+
 // The triangles of `region`, or why it cannot be one mesh: its slabs' tops are further apart than LEVEL, which one
 // height would lay some of them lower or higher than they are drawn; edges of its slabs run on into each other over
 // more than LEVEL (lined); two of its slabs overlap, which would lay two surfaces at one height (census); or it has
 // more slabs than a triangle can name.
 // cost: within paving_bytes(course) in allocator
 pub fn Triangles.of(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Triangles | course::Refused {
-    let first = course.elements[region.elements[0]]
-    if region.elements.len() > SLABS_MOST {
-        return refuse(first.origin, fmt(mut allocator, "is paved in one region with ${region.elements.len() - 1} other slabs, over the ${SLABS_MOST} one mesh may hold; split the region"))
-    }
+    mesh_holds(course, region, mut allocator)            orelse refused { return refused }
     let laid  = laid_tops(course, region, mut allocator) orelse refused { return refused }
     let plans = lined(course, region, mut allocator)     orelse refused { return refused }
     for i, plan in plans {
@@ -960,11 +1039,11 @@ fn agree(course: *course::Course, region: *Region, plans: []Plan, laid: [][2]f32
     }
 }
 
-// Whether every element the course marks paved is in one of `regions`, or else why not: a mark that is not kept would
-// leave the element's own collision with its seams, which the mark is there to take away.
-pub fn marked_all_paved(course: *course::Course, regions: []Region, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
+// Whether every element the course marks paved is in a region, as `places` (Placed.of) has it, or else why not: a mark
+// that is not kept would leave the element's own collision with its seams, which the mark is there to take away.
+pub fn marked_all_paved(course: *course::Course, places: []Place, allocator: *mut mem::Allocator) -> Nothing | course::Refused {
     for i, element in course.elements {
-        if not element.paved or regions.contains_where({ region => region.elements.contains(i) }) {
+        if not element.paved or places[i].region >= 0 {
             continue
         }
         let why = if element.rotation_deg != vecmath::ZERO3 {
@@ -1002,6 +1081,7 @@ pub struct Open {
 // Every open stretch of the outline of `region`, as laid: the edges where its mesh meets whatever is beside it.
 // cost: the plans, their joins and laid heights, and the stretches, in allocator
 pub fn perimeter(course: *course::Course, region: *Region, allocator: *mut mem::Allocator) -> Array[Open] | course::Refused {
+    mesh_holds(course, region, mut allocator)            orelse refused { return refused }
     let laid  = laid_tops(course, region, mut allocator) orelse refused { return refused }
     let plans = lined(course, region, mut allocator)     orelse refused { return refused }
     let top   = Top(plans = plans, laid = laid)
