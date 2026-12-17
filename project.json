@@ -21,7 +21,7 @@
     },
     "render-check": {
       "type": "executable",
-      "sources": [ "src/render_check/**", "src/gl/**" ],
+      "sources": [ "src/render_check/**", "src/gl/**", "src/app/files.c3" ],
       "dependencies": [ "sdl3", "opengl" ]
     },
     "sources-tests": {
