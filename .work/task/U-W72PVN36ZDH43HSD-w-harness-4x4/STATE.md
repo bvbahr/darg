@@ -777,7 +777,7 @@ W7 variant: the grip the six steps after the switch used, as a share of the new 
 W7 variant: the lateral acceleration 0.2 s to 1.0 s after the switch as a share of the new limit = 0.85516566   [0.8, 1.2] recorded
 W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 ```
-
+- astra review: round 1 (01MA1NF21P…) ready after fixes: per-assertion mutations, P3/P7 measurements, W3.2 exception, braking comment and rear-only lock hold, two Evidence corrections; round 2 (01MA1P2AEE…) resolved all but the P3 per-test figures and car_test timing end, fixed in ee0c9846 and checked by the lead against logs H, I and J2
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
