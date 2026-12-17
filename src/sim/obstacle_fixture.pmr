@@ -1,21 +1,25 @@
 // W11, obstacles thinner than a step's travel (W, DESIGN.md "W11 Obstacles thinner than a step"): that continuous collision
 // keeps a fast car from passing through what it should hit, and does not stop it on what it should cross. At 25 m/s a
-// 1/240 s sub-step is 0.10 m, twice a 0.05 m wall, so a car stays on the near side only if the solver sweeps its shapes. Each
-// scenario is run again with continuous collision off, as a recorded control that shows what it was for.
+// 1/240 s sub-step is 0.10 m, twice a 0.05 m wall, so the hypothesis is that a car stays on the near side only if the solver
+// sweeps its shapes. Each scenario is run again with continuous collision off, as a control that tests that hypothesis.
+import "std/math32"
 import "std/vecmath"
 import "../../physics/box3d"
+import "content/car_spec"
 import "sim/car"
 import "sim/command"
 import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/theory_fixture"
 import "sim/wheel"
 
 let WALL_SPEED: f32       = 25.0
-let WALL_AT: f32          = 20.0
+pub let WALL_AT: f32      = 20.0
 let WALL_HALF: f32        = 0.025
 let STRIP_HEIGHT: f32     = 0.02
 let STRIP_HALF_DEPTH: f32 = 0.05
 let STEP_SPEED: f32       = 8.0
-let STEP_HEIGHT: f32      = 0.25
+pub let STEP_HEIGHT: f32  = 0.25
 let STEP_DEPTH: f32       = 20.0
 let SECONDS: f32          = 4.0
 // A step is climbed slowly, or the car is thrown back and coasts to rest: the run lasts long enough to see either.
@@ -33,6 +37,19 @@ let NEAR_FACE_SLACK: f32 = 0.05
 // over that window, so its speed stays under that slack over that time. A car thrown back and still rolling is not stopped.
 let STOP_WINDOW: f32 = 2.0
 let STOP_SPEED: f32  = NEAR_FACE_SLACK / STOP_WINDOW
+
+// What the chassis' furthest reach past the far face of the wall must exceed, with continuous collision off, for the control
+// to have shown the failure it guards against: a sub-step at 25 m/s is 0.10 m, twice the wall, and a chassis that reaches a
+// further 0.1 m has been carried through it and not merely pressed into its softness (the contact's slack, 0.05 m).
+let CONTROL_PASSES_BY: f32 = 0.1
+
+// DESIGN's W11.2 band for the speed after the strip over the speed before it, along the car's forward.
+let SPEED_KEPT_LEAST: f32 = 0.8
+let SPEED_KEPT_MOST: f32  = 1.05
+
+// The arenas of a run into an obstacle: its trace and its world. The step's lasts 14 s, the others 4 s.
+let RUN_ARENA  = 16 * mem::MB
+let STEP_ARENA = 32 * mem::MB
 
 // A box in the way: where it is and how big, in the world.
 struct Obstacle {
@@ -52,10 +69,12 @@ fn Obstacle.step() -> Obstacle {
     return Obstacle(centre = vecmath::Vec3(0.0, 0.5 * STEP_HEIGHT, WALL_AT + STEP_DEPTH), half = vecmath::Vec3(WIDTH_HALF, 0.5 * STEP_HEIGHT, STEP_DEPTH))
 }
 
-// A run into an obstacle: the trace, and the shape the obstacle is, which the wheels' ground contacts name when they bear on it.
+// A run into an obstacle: the trace, the shape the obstacle is, which the wheels' ground contacts name when they bear on it,
+// and the world's gravity.
 struct Driven {
     trace:    Array[scenario_fixture::Sample],
     obstacle: box3d::ShapeId,
+    gravity:  f32,
 }
 
 // A car rolling at `speed` along +z into `obstacle`, for `seconds` of coasting, with continuous collision as the shipped
@@ -68,7 +87,7 @@ struct Driven {
     #alloc scenario_fixture::roll(&scenario, speed)
     let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, car::wheel_commands(&vehicle.spec, command::IDLE), seconds)
     scenario_fixture::destroy(&scenario)
-    return Driven(trace = trace, obstacle = shape)
+    return Driven(trace = trace, obstacle = shape, gravity = scenario.gravity)
 }
 
 // How far forward a tyre reaches: a sphere, so its centre and its radius.
@@ -103,10 +122,10 @@ fn sphere_depth_in(obstacle: Obstacle, centre: vecmath::Vec3, radius: f32) -> f3
     return max(0.0, radius - vecmath::length(centre - nearest))
 }
 
-// The wall: with continuous collision nothing gets past its far face, and the car is stopped at its near; without, the chassis
-// goes through, which is what is recorded.
+// The wall: with continuous collision nothing gets past its far face, and the car is stopped at its near; without, the
+// hypothesis is that the chassis goes through, which the control checks (the box car's does, the 4x4's measures otherwise).
 pub #alloc fn stops_at_a_wall(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+    let mut arena  = #alloc mem::Arena.create(RUN_ARENA, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let standing = Obstacle.wall()
     let near     = standing.centre.z - WALL_HALF
@@ -123,9 +142,34 @@ pub #alloc fn stops_at_a_wall(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     scenario_fixture::finish(&report)
 }
 
-// The strip: the car crosses it at speed and comes out finite and upright.
-pub #alloc fn crosses_a_strip(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
+// The wall's control, `config` with continuous collision off: a control must show the failure it guards against. The chassis
+// goes through the wall, its furthest reach past the far face strictly over CONTROL_PASSES_BY, and the tyres, which are
+// spheres that a sub-step of 0.10 m does not skip past a face of the wall's own thickness, do not pass it. Both reaches are
+// recorded.
+pub #alloc fn passes_a_wall_without_continuous_collision(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
+    let mut arena  = #alloc mem::Arena.create(RUN_ARENA, name = "test")
+    let mut report = scenario_fixture::Report.begin(mode)
+    let standing = Obstacle.wall()
+    let far      = standing.centre.z + WALL_HALF
+    let trace    = (#alloc drive(&mut arena, vehicle, config, standing, WALL_SPEED, SECONDS)).trace
+    let reach    = reach_of(vehicle, trace)
+    scenario_fixture::check(&mut report, "W11.1 control: every state is finite", scenario_fixture::all_finite(trace))
+    scenario_fixture::record("W11.1 control: the chassis' furthest reach past the far face", reach.chassis - far)
+    scenario_fixture::check(&mut report, "W11.1 control: the chassis passes the far face by more than 0.1 m", reach.chassis - far > CONTROL_PASSES_BY)
+    scenario_fixture::record("W11.1 control: the tyres' furthest reach past the far face", reach.tyres - far)
+    scenario_fixture::check(&mut report, "W11.1 control: the tyres do not pass the far face", reach.tyres - far <= 0.0)
+    scenario_fixture::finish(&report)
+}
+
+// Whether a strip's speed share is only recorded or judged.
+pub enum Share {
+    Recorded,
+    Judged,
+}
+
+// The strip: the car crosses it at speed and comes out finite and upright, keeping its speed where `share` judges it.
+pub #alloc fn crosses_a_strip(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, share: Share) {
+    let mut arena  = #alloc mem::Arena.create(RUN_ARENA, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
     let lying = Obstacle.strip()
     let trace = (#alloc drive(&mut arena, vehicle, config, lying, WALL_SPEED, SECONDS)).trace
@@ -134,25 +178,158 @@ pub #alloc fn crosses_a_strip(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     let far = lying.centre.z + lying.half.z
     scenario_fixture::within(&mut report, "W11.2 strip: the left rear wheel's distance past the strip's far edge, at the end", end.wheels[2].hub.z - far, CLEAR_BY, 1000.0)
     scenario_fixture::within(&mut report, "W11.2 strip: the right rear wheel's distance past the strip's far edge, at the end", end.wheels[3].hub.z - far, CLEAR_BY, 1000.0)
-    scenario_fixture::record("W11.2 strip: the forward speed after, as a share of before", scenario_fixture::speed(end) / WALL_SPEED)
+    let kept = scenario_fixture::speed(end) / WALL_SPEED
+    if share == {
+        Share.Recorded => scenario_fixture::record("W11.2 strip: the forward speed after, as a share of before", kept)
+        Share.Judged   => scenario_fixture::within(&mut report, "W11.2 strip: the forward speed after, as a share of before", kept, SPEED_KEPT_LEAST, SPEED_KEPT_MOST)
+    }
     scenario_fixture::within(&mut report, "W11.2 strip: lean at the end in degrees", scenario_fixture::degrees(scenario_fixture::lean_from(end, vecmath::AXIS_Y)), 0.0, 10.0)
     scenario_fixture::finish(&report)
 }
 
 // What a car meeting a step ended as.
 struct StepEnd {
-    sink:            f32,    // how deep a tyre ever went into the step
-    reached:         bool,   // the chassis' front came within the contact's softness of the step's face, or beyond
-    climbed:         bool,   // all four wheels were on top of it at some step of the run, not only at the end
-    stopped:         bool,   // the car was at rest over the last STOP_WINDOW
-    arriving_speed:  f32,    // the chassis' speed along the road at the last step before a tyre reaches the step's face
-    arriving_offset: f32,    // and how far it is from the step's centre line sideways then
-    finite:          bool,
-    on_top:          int,    // how many wheels are on top of it at the end
-    furthest:        f32,    // how far past the step's face the chassis' front ever got
-    front:           f32,    // how far the chassis' front is past the step's face at the end
-    speed:           f32,    // over the ground at the end
-    fastest:         f32,    // the highest speed in the last STOP_WINDOW
+    sink:             f32,    // how deep a tyre ever went into the step
+    reached:          bool,   // the chassis' front came within the contact's softness of the step's face, or beyond
+    climbed:          bool,   // all four wheels were on top of it at some step of the run, not only at the end
+    stopped:          bool,   // the car was at rest over the last STOP_WINDOW
+    arriving_speed:   f32,    // the chassis' speed along the road at the last step before a tyre reaches the step's face
+    arriving_offset:  f32,    // and how far it is from the step's centre line sideways then
+    finite:           bool,
+    on_top:           int,    // how many wheels are on top of it at the end
+    furthest:         f32,    // how far past the step's face the chassis' front ever got
+    front:            f32,    // how far the chassis' front is past the step's face at the end
+    speed:            f32,    // over the ground at the end
+    fastest:          f32,    // the highest speed in the last STOP_WINDOW
+    touched:          bool,   // some wheel bore on the step at some step of the run
+    outcome:          Outcome,
+    heading:          f32,    // the chassis' at the end, in degrees
+    thrown_back:      f32,    // the fastest backward speed of the run
+    rolled_back:      f32,    // the furthest the chassis rolled back from the furthest it had been, over the run
+    lean:             f32,    // of the chassis' up from the world's at the end, in degrees
+    seconds_needed:   f32,    // what the run must last to see the car stop: see `seconds_to_see`
+    rolled_back_most: f32,    // what it may roll back: see `rolled_back_most`
+}
+
+// What a car meeting the step ended as, by the last sample of the run.
+pub enum Outcome {
+    Climbed,     // all four wheels on top of it
+    Hung,        // both fronts on top of it, both rears short of its face
+    Arrested,    // none on top of it, the chassis' front within ARREST_BAND of its face
+    Rebounded,   // none on top of it, the chassis' front well back from its face
+    Neither,     // anything else: a car that is none of the above is not what DESIGN accepts
+}
+
+pub fn outcome_name(outcome: Outcome) -> Str {
+    return if outcome == {
+        Outcome.Climbed   => "climbed"
+        Outcome.Hung      => "hung"
+        Outcome.Arrested  => "arrested"
+        Outcome.Rebounded => "rebounded"
+        Outcome.Neither   => "neither"
+    }
+}
+
+// DESIGN's "stands within 0.5 m of the face": the chassis' front stops from 0.5 m short of the face (exclusive) to 0.1 m past
+// it; at 0.5 m short or further back the car has rebounded.
+let ARREST_BACK: f32    = -0.5
+let ARREST_FORWARD: f32 = 0.1
+// The most DESIGN lets the car be thrown back off the step, as a share of its approach speed.
+pub let THROWN_BACK_SHARE: f32 = 0.15
+// The chassis' lean at the end, from the world's up, at most.
+let LEAN_MOST: f32 = 30.0
+// The heading at the end differs from the road's by less than this, in degrees (Goose's HEADING_TOLERANCE).
+let HEADING_UNDER: f32 = 15.0
+
+// What a classification reads of the car's last sample: each wheel's hub, in the wheels' order, and how far past the step's
+// face the chassis' front is.
+pub struct StepPose {
+    pub hubs:  [car::WHEELS]vecmath::Vec3,
+    pub front: f32,
+}
+
+// Whether a wheel of `radius` with its hub at `hub` is on the step: its hub over the step's top (at 0.9 R above it, as Goose's
+// is), within its width and past its near face and short of its far. Without the near-face term a wheel lifted short of the
+// step would count as on top.
+fn is_on_top(hub: vecmath::Vec3, radius: f32) -> bool {
+    let ledge  = Obstacle.step()
+    let over   = hub.y > (STEP_HEIGHT + (0.9 * radius))
+    let inside = abs(hub.x - ledge.centre.x) < ledge.half.x
+    let far    = ledge.centre.z + ledge.half.z
+    let past   = hub.z > WALL_AT and hub.z < far
+    return over and inside and past
+}
+
+// The outcome of a car in `pose`, the first of these that holds: climbed, hung, arrested, rebounded, and else neither.
+// Rebound excludes arrest by construction: the front is on one side of -0.5 or the other.
+pub fn classify(pose: StepPose, radius: f32) -> Outcome {
+    let mut fronts_on   = 0
+    let mut rears_on    = 0
+    let mut rears_short = 0
+    for place in suspension::PLACES {
+        let hub         = pose.hubs[int(place)]
+        let on_the_step = is_on_top(hub, radius)
+        if suspension::is_front(place) {
+            if on_the_step {
+                set fronts_on = fronts_on + 1
+            }
+        } else {
+            if on_the_step {
+                set rears_on = rears_on + 1
+            }
+            if hub.z < WALL_AT {
+                set rears_short = rears_short + 1
+            }
+        }
+    }
+    if fronts_on == 2 and rears_on == 2 then return Outcome.Climbed
+    if fronts_on == 2 and rears_short == 2 then return Outcome.Hung
+    if fronts_on + rears_on == 0 {
+        if pose.front > ARREST_BACK and pose.front < ARREST_FORWARD then return Outcome.Arrested
+        if pose.front <= ARREST_BACK then return Outcome.Rebounded
+    }
+    return Outcome.Neither
+}
+
+fn pose_of(vehicle: car::Vehicle, sample: scenario_fixture::Sample) -> StepPose {
+    let mut hubs = [car::WHEELS]vecmath::Vec3(fill = vecmath::ZERO3)
+    for place in suspension::PLACES {
+        set hubs[int(place)] = sample.wheels[int(place)].hub
+    }
+    return StepPose(hubs = hubs, front = scenario_fixture::extent_along(vehicle.chassis.boxes, sample, vecmath::AXIS_Z) - WALL_AT)
+}
+
+// The deceleration of a car coasting on its tyres' rolling resistance: the resistance is a share of the load, whose total is
+// the weight, so a = r g M / M_eff, M_eff being the mass a push along the road feels.
+fn rolling_deceleration(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    return spec.tyre.rolling_resistance * gravity * theory_fixture::total_mass(spec) / theory_fixture::effective_mass(spec)
+}
+
+// The least a run must last to see a car thrown back at THROWN_BACK_SHARE of its approach speed roll to a stop, and then be at
+// rest for STOP_WINDOW: it arrives at `arrival`, and at that speed rolling back the run of `0.15 v / a` is the longest it can
+// last.
+fn seconds_to_see(arrival: f32, deceleration: f32) -> f32 {
+    return arrival + (THROWN_BACK_SHARE * STEP_SPEED / deceleration) + STOP_WINDOW
+}
+
+// The fastest the car goes backward over the trace, negative if it never does.
+fn fastest_back(trace: Array[scenario_fixture::Sample]) -> f32 {
+    let mut fastest = -math32::INF
+    for sample in trace {
+        set fastest = max(fastest, -sample.velocity.z)
+    }
+    return fastest
+}
+
+// The furthest the chassis rolled back from the furthest forward it had been, over the trace.
+fn furthest_rolled_back(trace: Array[scenario_fixture::Sample]) -> f32 {
+    let mut ahead     = -math32::INF
+    let mut back: f32 = 0.0
+    for sample in trace {
+        set ahead = max(ahead, sample.at.z)
+        set back  = max(back, ahead - sample.at.z)
+    }
+    return back
 }
 
 // Whether the wheel's ground contacts include `shape`.
@@ -214,7 +391,7 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
     return sink
 }
 
-#alloc fn meet_a_step(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config) -> StepEnd {
+#alloc fn meet_a_step(arena: *mut mem::Arena, vehicle: car::Vehicle, config: scenario_fixture::Config, specified: bool) -> StepEnd {
     let ledge    = Obstacle.step()
     let driven   = #alloc drive(mut arena, vehicle, config, ledge, STEP_SPEED, STEP_SECONDS)
     let trace    = driven.trace
@@ -224,33 +401,72 @@ fn deepest_into(obstacle: Obstacle, trace: Array[scenario_fixture::Sample], radi
     let furthest = furthest_front(vehicle, trace)
     let fastest  = fastest_in_last(trace, STOP_WINDOW)
     let arriving = before_contact(trace, radius)
+    // The bounds divide by the rolling deceleration, which a car without rolling resistance has none of: only the specified
+    // expectation reads them.
+    let needed: f32 = if specified {
+        seconds_to_see(arriving.time, rolling_deceleration(&vehicle.spec, driven.gravity))
+    } else {
+        0.0
+    }
+    let most: f32 = if specified {
+        rolled_back_most(&vehicle.spec, driven.gravity)
+    } else {
+        0.0
+    }
     let mut climbed = false
+    let mut touched = false
     for sample in trace {
         if wheels_on_top(sample, top, driven.obstacle) == car::WHEELS {
             set climbed = true
         }
+        if scenario_fixture::any_wheel_on(sample, driven.obstacle) {
+            set touched = true
+        }
     }
+    let pose = pose_of(vehicle, end)
     return StepEnd(
-        sink            = deepest_into(ledge, trace, radius),
-        reached         = furthest > -NEAR_FACE_SLACK,
-        climbed         = climbed,
-        arriving_speed  = arriving.velocity.z,
-        arriving_offset = arriving.at.x,
-        on_top          = wheels_on_top(end, top, driven.obstacle),
-        stopped         = fastest < STOP_SPEED,
-        finite          = scenario_fixture::all_finite(trace),
-        furthest        = furthest,
-        front           = scenario_fixture::extent_along(vehicle.chassis.boxes, end, vecmath::AXIS_Z) - WALL_AT,
-        speed           = vecmath::length(end.velocity),
-        fastest         = fastest,
+        sink             = deepest_into(ledge, trace, radius),
+        reached          = furthest > -NEAR_FACE_SLACK,
+        climbed          = climbed,
+        arriving_speed   = arriving.velocity.z,
+        arriving_offset  = arriving.at.x,
+        on_top           = wheels_on_top(end, top, driven.obstacle),
+        stopped          = fastest < STOP_SPEED,
+        finite           = scenario_fixture::all_finite(trace),
+        furthest         = furthest,
+        front            = pose.front,
+        speed            = vecmath::length(end.velocity),
+        fastest          = fastest,
+        touched          = touched,
+        outcome          = classify(pose, radius),
+        heading          = abs(scenario_fixture::degrees(scenario_fixture::heading(end))),
+        thrown_back      = fastest_back(trace),
+        rolled_back      = furthest_rolled_back(trace),
+        lean             = scenario_fixture::degrees(scenario_fixture::lean_from(end, vecmath::AXIS_Y)),
+        seconds_needed   = needed,
+        rolled_back_most = most,
     )
 }
 
-// The step: the car climbs it or is stopped by it, and no tyre goes more than 5 cm into it.
-pub #alloc fn meets_a_step(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
-    let mut arena  = #alloc mem::Arena.create(32 * mem::MB, name = "test")
+// What a run into the step is expected to come to.
+pub enum Expectation {
+    NeitherClimbedNorStopped,   // the box car's known failure (B-ZSNZBLLVKFOF54B7)
+    Specified,                  // DESIGN's: it ends as one of the outcomes, at rest, facing forward, within the bounds
+}
+
+// The farthest the car may roll back after being thrown back at THROWN_BACK_SHARE of its approach speed `v`: it stops in
+// v_back^2 / (2 a) on its rolling resistance's deceleration `a`.
+fn rolled_back_most(spec: *car_spec::CarSpec, gravity: f32) -> f32 {
+    let v = THROWN_BACK_SHARE * STEP_SPEED
+    return (v * v) / (2.0 * rolling_deceleration(spec, gravity))
+}
+
+// The step, judged by `expectation`. A tyre goes no more than 5 cm into it where the solver sweeps the shapes; with continuous
+// collision off, under the Specified expectation, the deepest sink is recorded only.
+pub #alloc fn meets_a_step(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config, expectation: Expectation) {
+    let mut arena  = #alloc mem::Arena.create(STEP_ARENA, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let met = #alloc meet_a_step(&mut arena, vehicle, config)
+    let met = #alloc meet_a_step(&mut arena, vehicle, config, expectation == Expectation.Specified)
     scenario_fixture::note("W11.3 step: the car climbed it at some step of the run", met.climbed)
     scenario_fixture::record("W11.3 step: the speed it arrived at, just before a tyre reached the face", met.arriving_speed)
     scenario_fixture::record("W11.3 step: how far from the step's centre line it arrived", met.arriving_offset)
@@ -261,10 +477,36 @@ pub #alloc fn meets_a_step(vehicle: car::Vehicle, mode: scenario_fixture::Mode, 
     scenario_fixture::record("W11.3 step: how far past the step's face the chassis' front ever got", met.furthest)
     scenario_fixture::check(&mut report, "W11.3 step 0.25 m at 8 m/s: every state is finite", met.finite)
     scenario_fixture::check(&mut report, "W11.3 step: the car reached the step", met.reached)
-    // A known failure of the shipped car (the owner judges it): it runs 2.9 m up the step, rolls back off it and is still
-    // moving at 0.9 m/s at 14 s, so it neither climbed nor stopped. DESIGN's "climbed or stopped" stays as it is; this test
-    // expects the failure, and fails when the car starts to climb or to stop. The control without continuous collision climbs.
-    scenario_fixture::check(&mut report, "W11.3 step: known failure, the car neither climbed it nor was at rest over the last two seconds", not (met.climbed or met.stopped))
-    scenario_fixture::within(&mut report, "W11.3 step: the deepest a tyre went into it", met.sink, 0.0, STEP_SINK_BOUND)
+    if expectation == {
+        Expectation.NeitherClimbedNorStopped => {
+            // A known failure of the shipped car (the owner judges it): it runs 2.9 m up the step, rolls back off it and is
+            // still moving at 0.9 m/s at 14 s, so it neither climbed nor stopped. DESIGN's "climbed or stopped" stays as it
+            // is; this test expects the failure, and fails when the car starts to climb or to stop. The control without
+            // continuous collision climbs.
+            scenario_fixture::check(&mut report, "W11.3 step: known failure, the car neither climbed it nor was at rest over the last two seconds", not (met.climbed or met.stopped))
+        }
+        Expectation.Specified => judge_the_outcome(&mut report, met)
+    }
+    if expectation == Expectation.Specified and config.continuous == scenario_fixture::Continuous.Off {
+        scenario_fixture::record("W11.3 step: the deepest a tyre went into it", met.sink)
+    } else {
+        scenario_fixture::within(&mut report, "W11.3 step: the deepest a tyre went into it", met.sink, 0.0, STEP_SINK_BOUND)
+    }
     scenario_fixture::finish(&report)
+}
+
+// DESIGN's W11.3 outcome: the preconditions, then the outcome and each bound every outcome holds. Each bound is judged
+// whatever the outcome, and the outcome itself is not `Neither`.
+fn judge_the_outcome(report: *mut scenario_fixture::Report, met: StepEnd) {
+    scenario_fixture::check(mut report, "W11.3 step: a wheel bore on the step", met.touched)
+    scenario_fixture::record("W11.3 step: the seconds the run needs to see the car stop", met.seconds_needed)
+    scenario_fixture::check(mut report, "W11.3 step: the run lasts as long as the car needs to be seen to stop", met.seconds_needed <= STEP_SECONDS)
+    println("W11.3 step: the outcome = ${outcome_name(met.outcome)}")
+    scenario_fixture::check(mut report, "W11.3 step: the outcome is climbed, hung, arrested or rebounded", met.outcome != Outcome.Neither)
+    scenario_fixture::check(mut report, "W11.3 step: at rest, the highest speed in the last two seconds under the stop speed", met.stopped)
+    scenario_fixture::record("W11.3 step: the heading at the end, in degrees", met.heading)
+    scenario_fixture::check(mut report, "W11.3 step: facing forward, the heading under 15 degrees", met.heading < HEADING_UNDER)
+    scenario_fixture::within(mut report, "W11.3 step: the fastest backward speed", met.thrown_back, -100.0, THROWN_BACK_SHARE * STEP_SPEED)
+    scenario_fixture::within(mut report, "W11.3 step: the furthest rolled back", met.rolled_back, 0.0, met.rolled_back_most)
+    scenario_fixture::within(mut report, "W11.3 step: the chassis' lean at the end, in degrees", met.lean, 0.0, LEAN_MOST)
 }

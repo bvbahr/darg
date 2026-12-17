@@ -1,0 +1,124 @@
+// W11 on the 4x4 (W, DESIGN.md "W11 Obstacles thinner than a step"): the scenarios of `obstacle_fixture`, the 4x4 through the
+// rig, judged by DESIGN section 4's W11 rows. W11.1 and W11.2 run the W variant (no rolling resistance), W11.3 the 4x4 as the
+// game drives it, rolling resistance and all, because its rolled-back bound is a rolling resistance's. Where nothing was fetched
+// they say so and pass (assets/classic_fixture).
+import "std/vecmath"
+import "sim/car"
+import "sim/obstacle_fixture"
+import "sim/scenario_fixture"
+import "sim/step_rate"
+import "sim/step_rate_fixture"
+import "assets/classic_fixture"
+
+// The arena that reads the fetched sources and derives the car. Reading the 4x4 takes 107,428,784 bytes at its peak, in debug
+// and in release; 128 MB is 25 % over that, room for the pack to grow a little before this test says so.
+let LOAD_ARENA = 128 * mem::MB
+
+// ---- W11.1 ---------------------------------------------------------------------------------------------------------------
+
+// With continuous collision no body of the car gets past the far face of a wall of 5 cm at 25 m/s.
+#alloc fn test_the_4x4_at_25_metres_a_second_does_not_pass_a_wall_of_five_centimetres() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::stops_at_a_wall(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
+}
+
+// The control: with continuous collision off the chassis goes through it, by more than 0.1 m, and the tyres do not.
+#alloc fn test_the_4x4_at_25_metres_a_second_goes_through_a_wall_of_five_centimetres_without_continuous_collision() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::passes_a_wall_without_continuous_collision(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::without_continuous(scenario_fixture::Config.standard()))
+}
+
+// ---- W11.2 ---------------------------------------------------------------------------------------------------------------
+
+// The strip of 2 cm at 25 m/s is crossed and the car comes out finite and upright, at 60 Hz in 4 sub-steps. Its speed share
+// is recorded there and judged at the rate the game ships at.
+#alloc fn test_the_4x4_at_25_metres_a_second_crosses_a_strip_of_two_centimetres_at_sixty_hertz() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::crosses_a_strip(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard(), obstacle_fixture::Share.Recorded)
+}
+
+#alloc fn test_the_4x4_at_25_metres_a_second_crosses_a_strip_of_two_centimetres_at_the_shipped_rate() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::crosses_a_strip(vehicle, scenario_fixture::Mode.Judge, step_rate_fixture::config_at(step_rate::CHOSEN), obstacle_fixture::Share.Judged)
+}
+
+#alloc fn test_the_4x4_at_25_metres_a_second_crosses_a_strip_of_two_centimetres_without_continuous_collision() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::crosses_a_strip(vehicle, scenario_fixture::Mode.Record, scenario_fixture::without_continuous(scenario_fixture::Config.standard()), obstacle_fixture::Share.Recorded)
+}
+
+// ---- W11.3 ---------------------------------------------------------------------------------------------------------------
+
+// The 4x4 of the game at 8 m/s into a step of 0.25 m ends as one of DESIGN's outcomes, at 60 Hz in 4 sub-steps, with
+// continuous collision on and off.
+#alloc fn test_the_4x4_at_8_metres_a_second_ends_as_an_outcome_on_a_step_of_a_quarter_metre_with_continuous_collision() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::meets_a_step(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::Config.standard(), obstacle_fixture::Expectation.Specified)
+}
+
+#alloc fn test_the_4x4_at_8_metres_a_second_ends_as_an_outcome_on_a_step_of_a_quarter_metre_without_continuous_collision() {
+    let mut arena     = #alloc mem::Arena.create(LOAD_ARENA, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
+    #alloc obstacle_fixture::meets_a_step(vehicle, scenario_fixture::Mode.Judge, scenario_fixture::without_continuous(scenario_fixture::Config.standard()), obstacle_fixture::Expectation.Specified)
+}
+
+// ---- the classifier ------------------------------------------------------------------------------------------------------
+
+// The 4x4's tyre radius, which the classifier reads for how high a hub is on the step.
+let RADIUS: f32 = 0.375
+
+// A hub on the step: above its top by a tyre's radius, inside its width, `past` its near face.
+fn on_top(past: f32) -> vecmath::Vec3 {
+    return vecmath::Vec3(0.7, obstacle_fixture::STEP_HEIGHT + RADIUS, obstacle_fixture::WALL_AT + past)
+}
+
+// A hub on the road, `short` of the step's near face.
+fn on_the_road(short: f32) -> vecmath::Vec3 {
+    return vecmath::Vec3(0.7, RADIUS, obstacle_fixture::WALL_AT - short)
+}
+
+// Whether the pose is classified as `want`, saying what it was classified as.
+fn classifies(label: Str, hubs: [car::WHEELS]vecmath::Vec3, front: f32, want: obstacle_fixture::Outcome) -> bool {
+    let got = obstacle_fixture::classify(obstacle_fixture::StepPose(hubs = hubs, front = front), RADIUS)
+    println("${label}: ${obstacle_fixture::outcome_name(got)}, wanted ${obstacle_fixture::outcome_name(want)}")
+    return got == want
+}
+
+// The outcome of a car on hand-built poses, one per rule of the classifier and one for each boundary: the hubs are in the
+// wheels' order, front left, front right, rear left, rear right, and `front` is the chassis' front past the face. Every row is
+// printed before the test judges them, so that one wrong row does not hide the rest.
+fn test_the_step_classifier_tells_each_outcome_from_the_rest_by_its_rule() {
+    let road = [on_the_road(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)]
+    let mut wrong = 0
+    let rows = [
+        classifies("four hubs on top", [on_top(1.0), on_top(1.0), on_top(0.5), on_top(0.5)], 3.0, obstacle_fixture::Outcome.Climbed),
+        classifies("both fronts on top, both rears short of the face", [on_top(1.0), on_top(1.0), on_the_road(1.0), on_the_road(1.0)], 0.3, obstacle_fixture::Outcome.Hung),
+        // A front hub above the height and inside the width but short of the near face is not on top.
+        classifies("fronts lifted short of the near face", [on_top(-0.1), on_top(-0.1), on_the_road(2.0), on_the_road(2.0)], -0.2, obstacle_fixture::Outcome.Arrested),
+        classifies("none on top, the front 0.2 m short of the face", road, -0.2, obstacle_fixture::Outcome.Arrested),
+        classifies("none on top, the front exactly 0.5 m short", road, -0.5, obstacle_fixture::Outcome.Rebounded),
+        classifies("none on top, the front 3 m short", road, -3.0, obstacle_fixture::Outcome.Rebounded),
+        classifies("none on top, the front 0.3 m past the face", road, 0.3, obstacle_fixture::Outcome.Neither),
+        classifies("none on top, the front exactly 0.1 m past the face", road, 0.1, obstacle_fixture::Outcome.Neither),
+        classifies("one front on top, the rest short, the front 3 m short", [on_top(1.0), on_the_road(1.0), on_the_road(3.0), on_the_road(3.0)], -3.0, obstacle_fixture::Outcome.Neither),
+    ]
+    for right in rows {
+        if not right {
+            set wrong = wrong + 1
+        }
+    }
+    assert(wrong == 0, "${wrong} poses were classified wrongly: the lines above say which")
+}
