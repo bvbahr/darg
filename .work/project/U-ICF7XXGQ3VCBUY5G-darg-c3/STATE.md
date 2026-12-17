@@ -4,6 +4,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - darg's milestone 1 (physics and vehicles) runs in C3 on Linux
   - A written evaluation of C3, drawn from this project's learnings and set against the Goose and pomar lines', is in the owner's hands
@@ -26,6 +27,14 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+On hold since 2026-12-17: the owner set darg aside on all three lines ("we're abandoning darg for now - might revisit later"). No new work starts until the owner lifts the hold. Units, branches and PRs are kept, so the line can resume where it stopped. On resuming, each open unit's next step is:
+- S4 drivable-4x4 (U-GLOLTXYW43PZPTQS): all nine PRs are merged. Apply the first-drive sheet (c3-s4-first-drive on the darg dert shelf), then finalize.
+- S3 proving-ground (U-EWI4WEZB7PIR5NTB): apply the pictures sheet (c3-s3-pictures), then finalize.
+- S5b rough-ground-and-air (U-QI22N2T3IK7FYUKY): the design is reviewed and merged (#119). Apply the answers to its six questions (sheet c3-s5b-design), then execute PLAN.md.
+- S5c moving-contact (U-VZM2PKIOJS2QNDIW): the design is reviewed and merged (#120). Apply the answers to questions 1, 2, 3 and 5 (sheet c3-s5c-design), then execute PLAN.md.
+- S5a: not designed yet. It waits on the S4 drive notes.
+- check-inputs-honest (U-SGNA77PWEUOM46U5): PR #102 is open on branch c3-check-inputs-honest at 20f2f5e. Run review round 12 once the scope sheet (c3-check-inputs) is answered, then merge.
+- Branch c3-manifest-parse (72ddf3e) is pushed and kept as it stands.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -126,3 +135,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: S4 code complete and held for the owner's first-drive sheet; wave C's S5b and S5c initialize started (designs, held for owner questions); S5a waits on the drive notes
 - 2026-12-17 drive: S5c design (#120) merged after Astra round 4 ready; its questions 1, 2, 3 and 5 on the sheet c3-s5c-design
 - 2026-12-17 drive: S5b design (#119) merged after Astra round 6 ready; its six questions on the sheet c3-s5b-design
+- 2026-12-17 drive: darg on hold (owner, 2026-12-17); C3 work paused, units, branches and PRs kept
