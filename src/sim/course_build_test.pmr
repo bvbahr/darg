@@ -203,3 +203,13 @@ fn block(allocator: *mut mem::Allocator, id: Str, x: f32, y: f32, z: f32, half: 
     }
     course_world::destroy(world)
 }
+
+// A ramp the course marks paved with no slab to rise from is refused when the world is built, naming the element and the
+// key, not built as a shape of its own with the seam a mark is there to remove.
+#alloc fn test_a_paved_mark_with_nothing_to_pave_with_refuses_the_build() {
+    let mut arena     = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let ramp = course_fixture::kicker(&mut allocator, "lone", "asphalt", 40.0, 16.0, 0.0, 4.0, 1.0, paved = true)
+    let said = #alloc refusal(&mut allocator, [ground(&mut allocator), ramp], [start_at(&mut allocator, 0.0, 0.0, 0.0, 0.0)])
+    assert(said.contains("elements[1] \"lone\"") and said.contains("\"paved\": true"), said)
+}

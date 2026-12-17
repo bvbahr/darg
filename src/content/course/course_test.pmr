@@ -134,6 +134,7 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
     assert(course.materials.len() == 2)
     assert(course.materials[1].friction == 0.839)
     assert(course.elements.len() == 7)
+    assert(not course.elements[0].paved)
     assert(course.markers.len() == 1)
     assert(course.starts.len() == 2)
     assert(course.starts[1].yaw_deg == 90.0)
@@ -588,6 +589,12 @@ fn assembly_refusal(arena: *mut mem::Arena, surfaces: Str, extra: Str) -> String
     }
     let message = refusal(&mut arena, "extra.json", EXTRA, PACE_WAYPOINTS, fmt(&mut allocator, "[${points.as_str()}]"))
     assert(message.starts_with("course: extra.json: targets[0] \"pace\".waypoints must take at most 86400.0 s to go once round at their speeds, it takes "))
+}
+
+// An element is marked paved with true, and with nothing else.
+#alloc fn test_a_paved_element_must_say_so_as_a_boolean() {
+    let mut arena = #alloc mem::Arena.create(4 * mem::MB, name = "test")
+    assert(part_refusal(&mut arena, "\"position\": [0.0, -0.48, 0.0] }", "\"position\": [0.0, -0.48, 0.0], \"paved\": 1 }") == "course: surfaces.json: elements[0] \"slab\".paved must be true or false")
 }
 
 #alloc fn test_a_target_that_collides_must_say_so_as_a_boolean() {
