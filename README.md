@@ -15,7 +15,7 @@ You need `git`, `mise`, a C and C++ compiler, and `make`.
 
 ```sh
 git clone --recurse-submodules <this repository>
-mise run setup     # pinned tools, the Goose submodule, the pre-commit hook; lists missing system packages
+mise run setup     # pinned tools, the Goose submodule, the git hooks; lists missing system packages
 mise run test      # the headless tests: CPU only, no display, no GPU
 mise run check     # typecheck, format check, licence lint, pins: what a pull request must pass
 mise run run       # build and drive the 4x4; its options are below

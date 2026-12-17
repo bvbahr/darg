@@ -33,7 +33,7 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 ## Static analysis gates every commit
 
-A defect found before a test or a player costs least. `mise-tasks/check` typechecks every entry point, checks the formatting, lints the licences and checks the pins; `.githooks/pre-commit` blocks a commit that fails it, and `.github/workflows/ci.yml` blocks a pull request.
+A defect found before a test or a player costs least. `mise-tasks/check` typechecks every entry point, checks the formatting, lints the licences and checks the pins; `.githooks/pre-push` blocks a push that fails it, and `.github/workflows/ci.yml` blocks a pull request.
 
 ## Typed moddability: a mod states only what it changes
 

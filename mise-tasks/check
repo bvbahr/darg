@@ -4,10 +4,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-# The checks read their inputs from DARG_CHECK_TREE, which is the checkout unless the pre-commit hook names
-# its copy of what is staged. The task itself, the tools and the environment always come from the checkout:
-# mise trusts no other configuration. The other checks are taken from the tree too, so a staged edit to one
-# is what runs.
+# The checks read their inputs from DARG_CHECK_TREE, which is the checkout unless the pre-push hook names
+# its copy of the commit being pushed. The task itself, the tools and the environment always come from the checkout:
+# mise trusts no other configuration. The other checks are taken from the tree too, so an edit to one in the
+# commit is what runs.
 tree=${DARG_CHECK_TREE:-.}
 cd "$tree"
 tasks=$PWD/mise-tasks

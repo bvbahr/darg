@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Install the pinned tools, fetch the Goose submodule and enable the pre-commit hook"
+#MISE description="Install the pinned tools, fetch the Goose submodule and enable the git hooks: pre-commit keeps history coherent, pre-push runs check"
 set -euo pipefail
 shopt -s inherit_errexit
 
