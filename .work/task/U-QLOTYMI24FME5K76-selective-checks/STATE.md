@@ -56,3 +56,4 @@ A Sonnet coder implements the brief /opt/coding/share/darg/s5/selective-checks-b
 - 2026-12-17 pre-commit keeps dp check --staged; pre-push runs mise run check on each pushed tip
 - 2026-12-17 review fixes: names validated before any test runs
 - 2026-12-17 pre-push: deletions skip the toolchain, snapshot per push, tags peeled, mise.lock guarded
+- 2026-12-17 decision D-H53B5GCD4IJBTFJM supersedes D-VYHUNOROGJHUMLAJ: checks per push and pull request

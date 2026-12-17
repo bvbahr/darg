@@ -13,7 +13,7 @@ SPDX-License-Identifier: EUPL-1.2
 
 # Pillars
 
-darg adopts five of its siblings' pillars. Each states why and cues the file that holds it, so the rule cannot drift from what enforces it (D-VYHUNOROGJHUMLAJ).
+darg adopts five of its siblings' pillars. Each states why and cues the file that holds it, so the rule cannot drift from what enforces it (D-VYHUNOROGJHUMLAJ, its checks revised by D-H53B5GCD4IJBTFJM).
 
 ## Content holds values, code holds mechanisms
 
@@ -31,9 +31,9 @@ The same goes for facts: the package pins are declared in each entry point becau
 
 Tech debt compounds, so the proper design now is cheaper than the shortcut and its interest. Where a trade-off is made, its reason is recorded in a decision (`.work/decisions/`), which `dp check` keeps well formed in the pre-commit hook (`.githooks/pre-commit`).
 
-## Static analysis gates every commit
+## Static analysis gates every push and pull request
 
-A defect found before a test or a player costs least. `mise-tasks/check` typechecks every entry point, checks the formatting, lints the licences and checks the pins; `.githooks/pre-push` blocks a push that fails it, and `.github/workflows/ci.yml` blocks a pull request.
+A defect found before a test or a player costs least. `mise-tasks/check` typechecks every entry point, checks the formatting, lints the licences and checks the pins; `.githooks/pre-push` blocks a push whose tip fails it, and `.github/workflows/ci.yml` blocks a pull request; a commit between is cheap and not checked (D-H53B5GCD4IJBTFJM).
 
 ## Typed moddability: a mod states only what it changes
 
