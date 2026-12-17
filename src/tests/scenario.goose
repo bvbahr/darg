@@ -427,10 +427,16 @@ fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold
 fn on_course(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, id: const u8[:]) -> sim::Sim {
     let start = course::start_named(c, id);
     guard start != course::NO_START else { abort(str("the course has no start ", id)); }
+    return on_course_at(t, c, r, id, c.starts[start].speed);
+}
+
+// The same, rolling at `speed` along the start's heading rather than the start's own.
+fn on_course_at(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, id: const u8[:], speed: f32) -> sim::Sim {
+    let start = course::start_named(c, id);
+    guard start != course::NO_START else { abort(str("the course has no start ", id)); }
     var s = sim::create(t, c, r, fixtures::chassis_boxes(), start);
-    let at = c.starts[start];
-    car::set_velocity(s.car, physics::rotate(course::rotation(at), frame::FORWARD) * at.speed);
-    s.car.box.gear = settled_gear(r, at.speed);
+    car::set_velocity(s.car, physics::rotate(course::rotation(c.starts[start]), frame::FORWARD) * speed);
+    s.car.box.gear = settled_gear(r, speed);
     return s;
 }
 
