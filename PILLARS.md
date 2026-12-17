@@ -35,6 +35,8 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by `.github/workflows/c3.yml`, which runs the same task. Each check has a task that shows it refusing, since a check never seen to fail may check nothing.
 
+A commit that touches only records would otherwise pay minutes for checks that cannot fail on it, and an agent's tool call times out first. So `mise-tasks/check` skips, in the hook's copy of what is staged only (a working tree can hold an ignored file the key does not see), a step that passed before on the same inputs, which `toolchain/checks.json` names for each step, and an input a step reads but does not name would pass unseen, so a pull request skips nothing (`DARG_CHECK_FRESH`) and finds it.
+
 | What is held | What enforces it |
 |---|---|
 | Every target compiles | `mise-tasks/compile`, `c3c -C build` over each target in `project.json` |
@@ -43,6 +45,7 @@ A defect found before a test or a player costs least. `mise-tasks/check` holds t
 | Every world comes from `darg::sim::world::create`, which installs the validated settings and the product friction rule | `mise-tasks/world-routes` refuses raw world creation and rule replacement outside the constructor, the binding and the controls of `physics_friction_tests.c3`, shown by `mise-tasks/world-routes-test`; a setting outside its range (sub-steps 1 to 1000, workers 1 to 32) is the tuning loader's refusal, held by `tuning_tests.c3` |
 | The minimum SDL3 | `mise-tasks/sdl3`, the objects' undefined `SDL_` symbols against `toolchain/sdl3-<version>-symbols.txt`, shown by `mise-tasks/sdl3-test`; CI links against that version |
 | Pins, and that the manifest lists every binding | `mise-tasks/pins`, shown by `mise-tasks/pins-test` |
+| A step runs for each change that could make it fail, and a pass is recorded only on the inputs it was run on | `mise-tasks/check` over `toolchain/checks.json`, shown by `mise-tasks/check-test` for records, a source, a test, content, a task, a pin and the toolchain |
 | The pre-commit hook checks Box3D at the commit's gitlink, whatever the checkout has out | `.githooks/pre-commit`, shown by `mise-tasks/hook-test` in real commits of a throwaway repository |
 | Box3D's contact filter and pre-solve callback stay unbound (D-PV3AU6XJN4FGTJT5) | `mise-tasks/unbound`, shown by `mise-tasks/unbound-test` |
 | Licences | `reuse --include-submodules lint` |

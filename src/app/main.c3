@@ -102,49 +102,8 @@ fn int main(String[] args)
 	look::Look look;
 	course::Course proving_ground;
 	defer proving_ground.free();
-	if (!load_content(options.content, &tuning, &look, &proving_ground)) return 1;
+	if (!files::load_content(options.content, &tuning, &look, &proving_ground)) return 1;
 	return play(&options, &tuning, &look, &proving_ground);
-}
-
-// Reads the tuning, the look and the course from `directory`; false, after saying why, if any is unreadable or refused.
-// The course is the caller's to free, whatever this returns.
-fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
-{
-	content::Refusal refusal;
-	@pool()
-	{
-		String tuning_path = string::tformat("%s/tuning.json", directory);
-		String? tuning_text = files::read(tuning_path);
-		if (catch tuning_text)
-		{
-			io::eprintfn("tuning: cannot read %s", tuning_path);
-			return false;
-		}
-		if (!tuning::load(tuning_text, tuning, &refusal))
-		{
-			io::eprintfn("%s", refusal.message());
-			return false;
-		}
-		String look_path = string::tformat("%s/look.json", directory);
-		String? look_text = files::read(look_path);
-		if (catch look_text)
-		{
-			io::eprintfn("look: cannot read %s", look_path);
-			return false;
-		}
-		if (!look::load(look_text, look, &refusal))
-		{
-			io::eprintfn("%s", refusal.message());
-			return false;
-		}
-		// A course the loader refuses stops the game as a bad tuning does.
-		if (!files::read_course(string::tformat("%s/course", directory), proving_ground, &refusal))
-		{
-			io::eprintfn("%s", refusal.message());
-			return false;
-		}
-	};
-	return true;
 }
 
 fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
@@ -264,7 +223,8 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 			float aspect = (float)width / (float)height;
 			bool inspecting = mode == view_mode::Mode.INSPECT;
 			Matrix4f view_projection = inspecting ? free.view_projection(aspect) : camera.view_projection(aspect);
-			renderer.draw_from(view_projection, inspecting ? free.position : camera.eye, look, draws, width, height);
+			float far = inspecting ? free.tuning.far : camera.tuning.far;
+			renderer.draw_from(view_projection, inspecting ? free.position : camera.eye, far, look, draws, width, height);
 		};
 		frame++;
 		bool last_frame = options.frames > 0 && frame >= options.frames;

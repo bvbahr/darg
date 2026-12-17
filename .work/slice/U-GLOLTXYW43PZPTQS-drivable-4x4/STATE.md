@@ -53,7 +53,7 @@ Out:
 - No cornerstone decisions before the milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Next
-Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) leads, and the game lane follows from PR 3.
+Execute: PR 1 is merged (#96, two Astra rounds). PR 2 (the drivetrain and W2.4) is coding; then 8 and 3 can run as two lanes.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -61,7 +61,7 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
 ### PR 1
 - Criterion 1 (the part the rig reaches: every figure but the engine's torque path, which PR 2 reads): `src/sim/vehicle/rig.c3` derives each from S2's assembly, the typed vehicle and the two tunings, with no figure typed. `rig_tests` compares each with the golden or a hand working: chassis 1580.6 kg, centre and inertia; whole 1687 kg; per corner the site, rolling radius, width, mass, steered, the grip as the mean of the typed pair, brakes 900/0 front and 850/1700 rear, drive share 0.25 and final drive 3.5, the share by the lever rule; the tyre inertia from the wheel model's boxes by hand; the spring's sag g/w^2, hertz and damping ratio through the reduced mass and the travel 0.2 and 0.2 by hand; the lock's inner angle by Ackermann on a wheelbase of 2.54 m and a half track of 0.743 m, both signs, partial and clamped commands; the curve, gears, reverse, idle and redline; standing height 0.007 m. Changing a document moves its figure (spring_hz, damping_ratio, rolling_resistance, steering_lock, chassis_friction, tyre_sides, steering, hold, gravity; brake, grip, mass, final drive, reverse, redline, curve, ratio, articulation of the typed vehicle). The fittings taken in reverse order give the same corners. Each refusal (a fitting out of range, without a body, not spinning, twice, a spinning fitting no road wheel rolls, three or five wheels, a second wheel at a corner, no steered front or a steered rear, no suspension, too long a curve, a wheel not round, a lock inside the track, a sideways gravity, a staggered axle beyond a centimetre, a drive leg the vehicle lacks, more gears than the rig holds) names their fitting or figure.
 - Criterion 4 (built and placed, settling on flat ground at 60 Hz in 4 sub-steps for 4 s, `car_tests`): the chassis has 742 shapes and the rig's mass, centre, inertia and friction; each joint holds the rig's hertz, damping ratio, limits, steering stop and anchor; placed at an origin with a yaw, every body is at origin + R * site, with no velocity or spin left; the car set down at the standing height settled with its frame 1.1 mm below it, lean 0.00075 degrees, the worst spring 0.027 mm off its sag of 62.1 mm, and the worst hub 1.1 mm off its tyre radius, every wheel grounded and none touching the chassis.
-- The seam moved to `src/sim/vehicle/wheel.c3` taking each wheel's figures as plain data (`wheel::Def`); the box car's spec produces them and W runs on it unchanged: `mise run test` 453 + 4 teardown passed, `mise run test-sources` 121 passed (109 before this PR, 12 new), `mise run check` clean, `dp check` clean.
+- The seam moved to `src/sim/vehicle/wheel.c3` taking each wheel's figures as plain data (`wheel::Def`); the box car's spec produces them and W runs on it unchanged: `mise run test` 453 + 4 teardown passed, `mise run test-sources` 123 passed (109 before this PR, 14 new), `mise run check` clean, `dp check` clean.
 - Ablations, each made by hand and reverted: a share taken from the next wheel failed `rig_tests` corners and reverse order; the inner Ackermann angle's `length - half * turn` flipped to `+` failed the steering test and the changed-document test; the joint's anchor moved above the site (`+ HANG * rest`) failed the settle test (frame 125 mm low) and the box car's rest test.
 
 ### PR 2
@@ -83,6 +83,7 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
 - [ ] decision: the controls (throttle -1 to 1, brake, handbrake, steer left positive) are the car's and the drivetrain is pure over the rig and the wheels' spins; only `controls::from_command` reverses on the brake and negates a command's right-positive steer, so scenarios hand the car controls below it (DESIGN's rule)
 - [ ] decision: the drivetrain keeps Goose's low range unread (the car always runs in high range), as D-FPHPJDPBSYO2GXX2 says; the first backlog line below stays open for S5a
 - [ ] backlog: the golden's lowRange and the engine's brakingNm are read by no rig figure yet; PR 2 and S5a decide whether they are
+- [ ] backlog: the staggered-axle test moves a wheel 5 mm and 50 mm, not just either side of the 1 cm bound it documents, so a 2 cm bound would also pass (PR 1 review round 2, low)
 
 ## Log
 - 2026-12-17 initialized

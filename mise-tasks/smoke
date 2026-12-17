@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its grid check finds thin dark lines along rows and down columns of the floor, not two distinct line families"
+#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its own grid check finds thin dark lines along rows and down columns of the floor at whatever bearing the demo has, and the render check holds the grid, the depth and the props where it can fix the pose"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
 DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
-below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check, which
-reads its own frame and must pass. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
+below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check on the same
+content, which draws its own frames from fixed poses, reads them back and must pass: the blend, the depth of a marker
+over its ground, the grid's moire, share and two line directions, and a thrown prop where the simulation has it. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
 its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
 (src/view/coverage.c3); the same judgement is run on the frame with only the four road wheels and on the frame with no
 part, and it must refuse both, or it proves nothing. Each program must print its start line, naming GL_VERSION (Mesa
 gives a newer context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are
-never uploaded (D-P4AFTHHRZTOZCRY4). What the grid check does not prove: two distinct line families (a floor of rays from
-one point passes), as the demo's bearing turns on the wall clock; that is criterion 11's render check, at a fixed pose.
+never uploaded (D-P4AFTHHRZTOZCRY4). What this script's grid check does not prove: two distinct line families (a floor of
+rays from one point passes), as the demo's bearing turns on the wall clock; render-check proves it at a fixed pose
+(src/render_check/grid.c3).
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -45,17 +48,44 @@ GRID_COLUMN_ROWS = 240  # and those a column is read from: lines that run nearly
 START_LINE = re.compile(r"^GL_VERSION (.+); framebuffer encoding (\w+)$", re.MULTILINE)
 
 
+# Runs its arguments and writes their exit status to the file named first. xvfb-run's EXIT trap replaces the program's exit
+# status with 5 when it cannot remove its temporary directory (seen on CI, which failed "exited 5, not 3"), so the status
+# is read from the file and not from xvfb-run.
+STATUS_WRAPPER = '''status="$1"; shift; "$@"; echo "$?" > "$status"'''
+
+
 def run(program, *arguments):
-    """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned."""
-    result = subprocess.run(
-        ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", str(OUT / "bin" / program), *arguments],
-        env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned, with the
+    program's own exit status as the return code, whatever xvfb-run exits with. When the program never recorded one (Xvfb
+    did not start), xvfb-run's own failure stands, and a zero from it is no success."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SHOTS) as scratch:
+        status_file = Path(scratch) / "status"
+        result = subprocess.run(
+            [
+                "xvfb-run",
+                "--auto-servernum",
+                "--server-args=-screen 0 1280x720x24",
+                "sh",
+                "-c",
+                STATUS_WRAPPER,
+                "sh",
+                str(status_file),
+                str(OUT / "bin" / program),
+                *arguments,
+            ],
+            env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        recorded = status_file.read_text().strip() if status_file.exists() else ""
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
+    if recorded.isdigit():
+        result.returncode = int(recorded)
+    elif result.returncode == 0:
+        result.returncode = 1
     return result
 
 
@@ -107,7 +137,7 @@ def main():
     showroom_bmp = SHOTS / "showroom.bmp"
     showroom_bmp.unlink(missing_ok=True)
     game = run("darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
-    check = run("render-check")
+    check = run("render-check", "--content", str(ROOT / "content"))
     # The showroom reads the pinned sources, which the fetch has verified before anything runs.
     subprocess.run([str(ROOT / "mise-tasks" / "vehicle-sources")], check=True)
     showroom = run("showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
