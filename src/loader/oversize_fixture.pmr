@@ -1,0 +1,54 @@
+// A copy of the shipped content whose course names more parts, which the content format allows and the loader reads, and
+// which are large once loaded: each is a few kilobytes of text and 2000 elements, the most a part may make, by repeats. It
+// reads nothing of the loader, so the tests of the loader modules and of a reload may use it. The caller removes the
+// folder with `os::remove_all`.
+//
+// The boxes are tall, so that no slab is paved and the world stays cheap to ask the bytes of, and they lie out of the way
+// of every start of the shipped course.
+import "std/os"
+import "loader/override_fixture"
+
+// The records of a part and the copies each makes, which together are the part limit of 2000 elements, repeats counted.
+let RECORDS = 10
+let COPIES  = 200
+
+// The most parts a course names, of which the shipped course names eight.
+pub let PARTS_MOST = 32
+pub let SHIPPED    = 8
+
+// The elements one part makes.
+pub let ELEMENTS = RECORDS * COPIES
+
+// The part `number` as a document: ten boxes, each repeated 200 times along a line, the line of the part.
+fn part_text(allocator: *mut mem::Allocator, number: int) -> Str {
+    let mut text = String.with_cap(mut allocator, 4096)
+    mut text.push_str(mut allocator, "{\"materials\": [], \"elements\": [\n")
+    for record in 0..RECORDS {
+        let separator = if record + 1 < RECORDS then "," else ""
+        mut text.push_str(mut allocator, fmt(mut allocator, "{\"id\": \"p${number}r${record}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"box\", \"half_extents\": [0.5, 0.5, 0.5]}, \"position\": [-250.0, 5.0, ${250 + number}.0], \"repeat\": {\"count\": ${COPIES}, \"step\": [2.0, 0.0, 0.0]}}${separator}\n"))
+    }
+    mut text.push_str(mut allocator, "], \"markers\": [], \"starts\": [], \"targets\": []}\n")
+    return text.as_str()
+}
+
+// A folder holding the shipped content, its course naming `extra` more parts of ELEMENTS elements each, up to the room the
+// root has for parts.
+pub fn made(allocator: *mut mem::Allocator, name: Str, extra: int) -> Str {
+    let folder = override_fixture::copied(mut allocator, name)
+    add_parts(mut allocator, folder, extra)
+    return folder
+}
+
+// The course of `folder` made to name `extra` more parts: the folder as `made` leaves it, for a folder that was shipped
+// content before.
+pub fn add_parts(allocator: *mut mem::Allocator, folder: Str, extra: int) {
+    assert(extra >= 1 and (extra <= (PARTS_MOST - SHIPPED)), "the course has room for ${PARTS_MOST - SHIPPED} more parts")
+    let mut named = ""
+    for number in 0..extra {
+        os::write_file(fmt(mut allocator, "${folder}/course/big${number}.json"), part_text(mut allocator, number).as_bytes()) orelse err {
+            panic("${err}")
+        }
+        set named = fmt(mut allocator, "${named}, \"big${number}.json\"")
+    }
+    override_fixture::spoiled(mut allocator, folder, "course/course.json", "\"arena.json\"]", fmt(mut allocator, "\"arena.json\"${named}]"))
+}

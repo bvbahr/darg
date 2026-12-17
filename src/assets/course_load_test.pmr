@@ -1,0 +1,125 @@
+import "std/os"
+import "assets/classic_fixture"
+import "assets/game_fixture"
+import "drive/session"
+import "loader/course_files"
+import "loader/oversize_fixture"
+import "loader/override_fixture"
+import "loader/tuning_source"
+import "sim/car"
+import "sim/course_world"
+import "sim/driven_car"
+
+// What a course that loads past course_files::LOAD_BYTES does, at start and on a reload (D-QCF22HR2Z5LSFFAQ). The courses
+// are made of parts the content format allows and the loader reads (loader/oversize_fixture), not assembled as the tests
+// of the world cap do. LOAD_BYTES is what the shipped course needs, measured: a course loads in the generation's arena,
+// whose size is far above it, so a course past it takes room the generation has to spare, and nothing fails.
+
+// Parts that make a course load past LOAD_BYTES and still fit the world a generation keeps, and parts that make the most
+// the format allows, whose world is refused.
+let PAST_LOAD  = 2
+let MOST_PARTS = oversize_fixture::PARTS_MOST - oversize_fixture::SHIPPED
+
+fn blueprint_of(inputs: *classic_fixture::RigInputs) -> session::Blueprint {
+    return session::Blueprint(name = classic_fixture::BLUEPRINT, typed = &inputs.typed, assembled = &inputs.assembled, source = inputs.source)
+}
+
+// What of a drive a refused reload must leave as it was: its world's course and age, and where the car is.
+struct Held {
+    elements: int,
+    ticks:    int,
+    poses:    car::Poses,
+}
+
+fn Held.of(drive: *session::Drive) -> Held {
+    return Held(elements = drive.now.world.course.elements.len(), ticks = drive.now.world.ticks, poses = driven_car::poses_at(&drive.pilot.driven, 1.0))
+}
+
+fn left_as_it_was(drive: *session::Drive, before: Held) -> bool {
+    let now = Held.of(drive)
+    return now.elements == before.elements and (now.ticks == before.ticks) and (now.poses.chassis == before.poses.chassis)
+}
+
+// The bytes loading the course of `folder` takes of an arena that has room for any.
+#alloc fn load_peak(folder: Str) -> int {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "course")
+    let mut allocator = mut arena.allocator()
+    let _ = course_files::load_course(&mut allocator, &tuning_source::Source.of(folder), 85.0) orelse err {
+        panic("${err}")
+    }
+    return arena.usage().peak
+}
+
+// A course of PAST_LOAD more parts needs more than LOAD_BYTES to load, and it still fits a generation: it opens at start,
+// and a drive on the shipped course reloads to it.
+#alloc fn test_a_course_past_load_bytes_opens_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = oversize_fixture::made(&mut allocator, "pastload", PAST_LOAD)
+    let peak    = #alloc load_peak(folder)
+    assert(peak > course_files::LOAD_BYTES, "the course takes ${peak} bytes to load, not more than ${course_files::LOAD_BYTES}")
+
+    let request = session::Request(folder = folder, over = none, start = some(game_fixture::CRUISE))
+    let opened  = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("a course past LOAD_BYTES was refused at start: ${err}")
+    }
+    assert(opened.now.world.course.elements.len() > (PAST_LOAD * oversize_fixture::ELEMENTS))
+    course_world::destroy(opened.now.world)
+
+    let shipped = override_fixture::copied(&mut allocator, "pastload-reload")
+    let mut drive = #alloc session::Drive.open(&mut allocator, session::Request(folder = shipped, over = none, start = some(game_fixture::CRUISE)), blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = drive.now.world.course.elements.len()
+    oversize_fixture::add_parts(&mut allocator, shipped, PAST_LOAD)
+    let refusal = #alloc session::reload(&mut drive)
+    assert(refusal == none, "a course past LOAD_BYTES was refused on a reload: ${refusal orelse ""}")
+    assert(drive.now.world.course.elements.len() == before + (PAST_LOAD * oversize_fixture::ELEMENTS))
+    course_world::destroy(drive.now.world)
+    os::remove_all(&mut allocator, folder)  orelse err { panic("${err}") }
+    os::remove_all(&mut allocator, shipped) orelse err { panic("${err}") }
+}
+
+// The most parts the format lets a course name load in a quarter of what a generation holds: the course format bounds the
+// load, so that no course loads past what its generation's arena has, and the load needs no limit of its own.
+#alloc fn test_the_largest_course_the_format_allows_loads_in_a_quarter_of_a_generation() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let folder = oversize_fixture::made(&mut allocator, "mostparts", MOST_PARTS)
+    let peak   = #alloc load_peak(folder)
+    let held   = session::generation_bytes(folder)
+    assert((4 * peak) <= held, "the largest course takes ${peak} bytes to load of the ${held} a generation holds")
+    os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+}
+
+// That course asks more of the world than a generation keeps: it is refused at start and on a reload, naming the bytes and
+// the limit, before anything is built, and the drive a reload leaves is the one that was there.
+#alloc fn test_the_largest_course_is_refused_naming_the_world_limit_and_a_reload_leaves_the_drive() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = override_fixture::copied(&mut allocator, "mostparts-reload")
+    let request = session::Request(folder = folder, over = none, start = some(game_fixture::CRUISE))
+    let mut drive = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        panic("${err}")
+    }
+    let before = Held.of(&drive)
+    oversize_fixture::add_parts(&mut allocator, folder, MOST_PARTS)
+
+    let refusal = #alloc session::reload(&mut drive) orelse panic("a course the world cannot hold was reloaded")
+    assert(refusal.contains("the course's world and the rig need "), refusal)
+    assert(refusal.contains(fmt(&mut allocator, "more than the ${session::WORLD_MOST} the program keeps for a generation's world, a limit of the program (session::WORLD_MOST)")), refusal)
+    assert(left_as_it_was(&drive, before), "the live world and the car are the ones that were there")
+
+    let refused = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        assert(fmt(&mut allocator, "${err}") == refusal, "the start says what the reload said")
+        course_world::destroy(drive.now.world)
+        os::remove_all(&mut allocator, folder) orelse err { panic("${err}") }
+        return
+    }
+    course_world::destroy(refused.now.world)
+    panic("a course the world cannot hold was opened")
+}

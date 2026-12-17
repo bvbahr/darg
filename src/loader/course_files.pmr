@@ -23,7 +23,9 @@ pub #impl(core::fmt) fn format(err: NoSurfaces, w: *mut string::Writer) {
 }
 
 // The bytes loading the shipped course takes, measured, not bounded: what a course's parts assemble to grows with
-// its repeats and its hulls. The shipped course takes 1.3 MB, and its test loads it in these.
+// its repeats and its hulls. The shipped course takes 1.3 MB, and its test loads it in these. A course past it loads all
+// the same, in the generation's arena, which the course format bounds well within: the load has no limit of its own
+// (D-QCF22HR2Z5LSFFAQ).
 pub let LOAD_BYTES = 4 * mem::MB
 
 // The course's folder in the content folder.
