@@ -535,8 +535,8 @@ let CURB = paving::DRIVABLE
 // recorded for both builds and held to the spot meant (CROSS_WITHIN): a ramp's side falls across the wheel's way, so
 // the wheel is put down uphill of the spot (aimed) for it to cross there. The only difference known beforehand is that
 // a wheel rides RIDES_HIGHER higher on the mesh, so each difference is bounded by what that alone does to a wheel
-// falling off the step (Bounds.of), the two lags besides by the measured drift of the start (drift_of), which is kept
-// apart from them and printed, and none by what the rolls measured of the difference. The paved curb is as the box's
+// falling off the step (Bounds.of), the lag after the first touch besides by the measured drift of the start (drift_of),
+// which is kept apart from it and printed, and none by what the rolls measured of the difference. The paved curb is as the box's
 // edge if every difference is within its bound.
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
@@ -865,24 +865,27 @@ fn add_gap(gaps: *mut Gaps, loose: probes::Rolled, paved: probes::Rolled, period
 fn gaps_within(gaps: Gaps, bounds: Bounds) -> bool {
     let ride     = (abs(gaps.ride_least - bounds.ride) <= bounds.ride_within) and (abs(gaps.ride_most - bounds.ride) <= bounds.ride_within)
     let crossing = (gaps.cross_off <= bounds.cross) and (gaps.cross_apart <= bounds.cross) and (gaps.side_apart <= bounds.side)
-    let path     = (gaps.height <= bounds.height) and (gaps.lag <= lag_limit(gaps, bounds)) and (gaps.climb <= bounds.climb) and (gaps.along <= bounds.along)
+    let path     = (gaps.height <= bounds.height) and (gaps.lag <= lag_limit(bounds)) and (gaps.climb <= bounds.climb) and (gaps.along <= bounds.along)
     let left     = (gaps.leave_steps <= bounds.leave_steps) and (gaps.leave_climb <= bounds.leave_climb)
     let down     = (gaps.land_steps <= bounds.land_steps) and (gaps.land_lag <= land_lag_limit(gaps, bounds)) and (gaps.land_climb <= bounds.land_climb) and (gaps.land_along <= bounds.along)
     return crossing and ride and path and left and down
 }
 
-// How far a lag may be, on top of what is derived (Bounds), for the speed the mesh's wheel is the faster by 4 m before the
-// curb, which is not the curb's: the drift its speed alone makes over the CURB_FELT metres watched, which is measured,
-// not derived. The lag is taken less that drift, from the speed at the first step, which landing relaxes, so what is
-// left of it is off by no more than that speed difference over the metres watched.
+// How far a lag may be after the first touch, on top of what is derived (Bounds), for the speed the mesh's wheel is the
+// faster by 4 m before the curb, which is not the curb's: the drift its speed alone makes over the CURB_FELT metres
+// watched, which is measured, not derived. Landing relaxes that speed difference, so the drift taken off the lag from
+// the speed at the first step is off by up to that much after the touch. Before it nothing relaxes it, and the lag, which
+// already has the start's distance and the drift taken off, is held to the ride alone.
 fn drift_of(gaps: Gaps) -> f32 {
     return gaps.first_along * CURB_FELT / probes::WHEEL_SPEED
 }
 
-// The lag asserted before the first landing, and from it on: the derived bound and the measured drift.
-fn lag_limit(gaps: Gaps, bounds: Bounds) -> f32 {
-    return bounds.lag + drift_of(gaps)
+// The lag asserted before the first touch: the ride, and nothing measured.
+fn lag_limit(bounds: Bounds) -> f32 {
+    return bounds.lag
 }
+
+// The lag asserted from the first touch on: the derived bound and the measured drift.
 
 fn land_lag_limit(gaps: Gaps, bounds: Bounds) -> f32 {
     return bounds.land_lag + drift_of(gaps)
@@ -892,8 +895,8 @@ fn land_lag_limit(gaps: Gaps, bounds: Bounds) -> f32 {
 // measured drift.
 fn tell_gaps(gaps: Gaps, bounds: Bounds) {
     println("      crossing off the spot ${gaps.cross_off * 1000.0} mm, between the builds ${gaps.cross_apart * 1000.0} mm (${bounds.cross * 1000.0}), their speeds across ${gaps.side_apart} apart (${bounds.side}) m/s")
-    println("      ride ${gaps.ride_least * 1000.0} to ${gaps.ride_most * 1000.0} mm (${bounds.ride * 1000.0} +- ${bounds.ride_within * 1000.0}); steps: height ${gaps.height * 1000.0} (${bounds.height * 1000.0}) mm, lag before the first landing ${gaps.lag * 1000.0} (${bounds.lag * 1000.0} + drift ${drift_of(gaps) * 1000.0} = ${lag_limit(gaps, bounds) * 1000.0}) mm, climb ${gaps.climb} (${bounds.climb}) m/s, speed ${gaps.along} (${bounds.along}) m/s")
-    println("      leaving: ${gaps.leave_steps} (${bounds.leave_steps}) steps, climb ${gaps.leave_climb} (${bounds.leave_climb}) m/s; landing: ${gaps.land_steps} (${bounds.land_steps}) steps, lag from the first landing on ${gaps.land_lag * 1000.0} (${bounds.land_lag * 1000.0} + drift ${drift_of(gaps) * 1000.0} = ${land_lag_limit(gaps, bounds) * 1000.0}) mm, climb ${gaps.land_climb} (${bounds.land_climb}) m/s, speed ${gaps.land_along} (${bounds.along}) m/s")
+    println("      ride ${gaps.ride_least * 1000.0} to ${gaps.ride_most * 1000.0} mm (${bounds.ride * 1000.0} +- ${bounds.ride_within * 1000.0}); steps: height ${gaps.height * 1000.0} (${bounds.height * 1000.0}) mm, lag before the first touch ${gaps.lag * 1000.0} (${lag_limit(bounds) * 1000.0}) mm, climb ${gaps.climb} (${bounds.climb}) m/s, speed ${gaps.along} (${bounds.along}) m/s")
+    println("      leaving: ${gaps.leave_steps} (${bounds.leave_steps}) steps, climb ${gaps.leave_climb} (${bounds.leave_climb}) m/s; landing: ${gaps.land_steps} (${bounds.land_steps}) steps, lag from the first touch on ${gaps.land_lag * 1000.0} (${bounds.land_lag * 1000.0} + drift ${drift_of(gaps) * 1000.0} = ${land_lag_limit(gaps, bounds) * 1000.0}) mm, climb ${gaps.land_climb} (${bounds.land_climb}) m/s, speed ${gaps.land_along} (${bounds.along}) m/s")
     println("      lands with a climb of ${gaps.box_least} to ${gaps.box_most} m/s over the boxes, ${gaps.mesh_least} to ${gaps.mesh_most} over the mesh")
 }
 
@@ -1062,7 +1065,7 @@ let JUMPS: [2]Jump = [
 // How far a figure may be from its pin, in the unit of the figure: the solver is deterministic, so a phase does what it
 // did, and the tolerance is only the float noise a rebuild of one toolchain carries: a millimetre for the crest, a
 // centimetre a second for the climb, 5 mm for the apex and 2 cm for the landing, which is below the 2.5 cm that the
-// three table-end landings of j1 are apart and a thirtieth of a step's travel (0.58 m) at the control rate.
+// three table-end landings of j1 are apart and a thirtieth of a step's travel (0.393 m at j1's 23.6 m/s, 0.463 m at j2's 27.8 m/s) at the control rate.
 let CREST_PIN: f32   = 0.001
 let CLIMB_PIN: f32   = 0.01
 let APEX_PIN: f32    = 0.005
