@@ -42,9 +42,10 @@ let KNOWN_SEAM: []Str = [
     "cross_g30>base@-88.0-",
     // the washboards, with no ground of their own, are in KNOWN_COMPOUND; the edges of the ground each slope is paved
     // with are below, each way over them. A wheel rides RIDES_HIGHER (5.1 mm, L-SJEBDN3QFM4VTTGN) higher on a mesh than
-    // on a box, so rolling from the base onto the ground it is thrown at the edge by that (a launch step of 9.6 mm at
-    // 240 Hz, a flight of 0.16 m), and rolling off it onto the base it drops that far (a flight of 4.7 mm, a seam of
-    // 5 mm): neither is a step in the surface. derived_limits holds each to what that alone does
+    // on a box, so rolling from the base onto the ground it is thrown at the edge (a launch step of 9.7 to 10.9 mm at
+    // 240 Hz, a flight of 0.16 to 0.17 m), and rolling off it onto the base it drops (a flight of 4.7 mm, the seam
+    // 0.02 mm or less): neither is a step in the surface. They are Seam only as the wheel is thrown. proposed_budget
+    // is what is proposed for each, for the owner to accept or set
     "base>hump_fore@-66.0+",
     "base>hump_fore@-54.0-",
     "base>hump_fore@-192.0+",
@@ -205,8 +206,8 @@ struct Known {
     fixed:    []Str,    // the known seams the rate does not feel
     compound: []Str,
     flight:   []Str,
-    held:     []Held,   // the seams a derived bound does not hold, as measured at this rate
-    measured: bool,     // the bound of a patch's edge is the class's measure (CONTROL_ENTRY, CONTROL_EXIT), not derived
+    held:     []Held,   // the seams the proposed budget does not hold, as measured at this rate
+    measured: bool,     // the budget of a patch's edge is the class's measure (CONTROL_ENTRY, CONTROL_EXIT), not derived
     gap:      int,
     bent:     int,
     uneven:   int,
@@ -232,12 +233,15 @@ let FIXED_BY_THE_FINER_STEP: []Str = [
 
 let KNOWN_SHIPPED = Known(seam = KNOWN_SEAM, fixed = FIXED_BY_THE_FINER_STEP, compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, held = HELD_SHIPPED, measured = false, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
 
-// The seams that no derived bound holds, as each rate measured them in millimetres: the cross slopes and the
-// ramp toes, where nothing has a derivation yet, and the ways onto or off a patch whose lead holds another patch's
-// edge, where the baseline is taken over that mesh. A bound of these is NOT DERIVED: it is the measure.
-// The cross slopes' ways are the owner's scope (turned slopes are not paved); the others are the ways in at the edges
-// whose lead (9.233 m) holds the edge of a neighbouring patch (columns 4 or 5 m apart, 2 x 9.233 m wanted) or a column's
-// own far edge: the baseline of 5 to 7 m before is then taken over the other mesh, so the seam reads the ride, 5 mm.
+// The ways that the proposed budget does not hold, as each rate measured them in millimetres. Each is held to its own
+// measure plus HELD_MARGIN: a regression margin, NOT DERIVED, for the owner to set. The classes:
+//  - the three cross slopes at the shipped rate (turned hulls on the base, the owner's scope: not paved): seam 3.2 to
+//    4.3 mm, launch and flight 0;
+//  - the 22 ways in over a patch whose lead (9.233 m) holds the edge of a neighbouring patch or a column's own far edge
+//    (columns 4 or 5 m apart, 2 x 9.233 m wanted): seam 5.0 to 6.6 mm, launch 9.68 to 10.93 mm, flight 156.95 to 173.89
+//    mm, over the 9.6 to 9.7 mm and 162 to 164 mm of the entries whose lead holds only the base. That the neighbouring
+//    mesh edge is the cause is likely (the baseline of 5 to 7 m before the edge is then taken over the other mesh, and
+//    the figures sit about a ride higher), not proven.
 let HELD_SHIPPED: []Held = [
     Held(name = "cross_g20>base@-64.0-",       seam = 3.2153428, launch = 0.0,       flight = 0.0),
     Held(name = "base>cross_g30@-88.0+",       seam = 3.8018773, launch = 0.0,       flight = 0.0),
@@ -265,7 +269,9 @@ let HELD_SHIPPED: []Held = [
     Held(name = "base>hill_g100_fore@-132.0-", seam = 4.9962063, launch = 9.730458,  flight = 168.90622),
     Held(name = "base>hill_g100_aft@-132.0-",  seam = 4.9706945, launch = 9.739518,  flight = 167.90904),
 ]
-// At the control rate the ramp toes, whose base box stays under their patch, are held as well.
+// At the control rate the same 22 patch ways (seam 5.2 to 6.6 mm, launch 47.1 to 51.2 mm, flight 207.9 to 252.1 mm) and
+// the four cross slopes (seam 20 to 46 mm) are held, and the eight ramp toes besides, whose base box stays under their
+// patch (seam 5.9 to 26.6 mm): not neighbouring-column cases.
 let HELD_CONTROL: []Held = [
     Held(name = "ledge_20_ramp>ledge_20_fore@-147.5-", seam = 26.590519, launch = 0.0,       flight = 0.0),
     Held(name = "ledge_40_ramp>ledge_40_fore@-117.5-", seam = 26.593716, launch = 0.0,       flight = 0.0),
@@ -538,7 +544,7 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     set off += differences("compound", compound, known.compound, [])
     set off += differences("flight", flight, known.flight, [])
     set off += limits_off(verdicts, known, 1.0 / f32(rate.step_hz))
-    set off += inventory_off(course, found, verdicts, &mut allocator)
+    set off += inventory_off(course, found, verdicts, crossings::lead_of(&bench), &mut allocator)
     assert(off == 0, "${off} ways are not as they are known to be")
     assert(gap == known.gap)
     assert(bent == known.bent)
@@ -590,18 +596,51 @@ fn expected_edges(course: course::Course, allocator: *mut mem::Allocator) -> Arr
 
 // The ways onto a patch from the base that have no line, each with what the wheel's run of crossings::lead_of metres
 // before the edge has in it. They are the ways in at the 8 of the 67 edges whose approach another shape is on; their
-// ways off the patch onto the base, which a wheel rolls with the patch under its lead, are measured. Each is told with
-// its reason and held by identity: a way that gains a line, or another that loses it, fails.
-let NO_LINE_BOUNDARY: []Str = [
-    "base>hump_aft@-128.0-",        // bent: the washboard w1's ridges start 8 m before it (z -120)
-    "base>hump_aft@-54.0-",         // uneven: the 19 cm kerb (x -48 to -36, z -137 to -131) is 6 m from the edge
-    "base>hump_fill_2@-66.0+",      // uneven: the rubble field (x -84 to -72) has rock 3 at x -75.1
-    "base>cause_aft@-102.0+",       // uneven: the 40 m ledge's ramp (x -121 to -107, from z -117.5) is in the lead
-    "base>ledge_10_fore@-107.0-",   // uneven: the causeway's banks (x -102 to -90, 0.6 m) are 5 m beyond it
-    "base>ledge_20_fore@-107.0-",   // uneven: the same banks
-    "base>hill_g20_aft@-68.0-",     // uneven: hill g10 (x -64 to -52), 4 m from it, is rising there
-    "base>hill_g30_aft@-84.0-",     // uneven: hill g20 (x -74 to -62), 4 m from it, is rising there
+// ways off the patch onto the base, which a wheel rolls with the patch under its lead, are measured. Each is held by
+// identity, with its reason: the kind of its missing line (a bend in the run, or an uneven stretch) and the shape that
+// is in its lead, which is asserted to be (blocked_by): a way that gains a line, or loses its reason, fails.
+struct NoLine {
+    name:    Str,
+    kind:    Kind,
+    blocker: Str,   // the element in the lead
+}
+
+let NO_LINE_BOUNDARY: []NoLine = [
+    // the washboard w1's first ridge starts 8 m before the edge (z -120)
+    NoLine(name = "base>hump_aft@-128.0-", kind = Kind.Bent, blocker = "w1_ridge_01"),
+    // the 19 cm kerb (x -48 to -36, z -137 to -131) is in the lead
+    NoLine(name = "base>hump_aft@-54.0-", kind = Kind.Uneven, blocker = "kerb_h19"),
+    // the rubble field (x -84 to -72) has rock 3 at x -75.1, z -150.06
+    NoLine(name = "base>hump_fill_2@-66.0+", kind = Kind.Uneven, blocker = "rubble_03"),
+    // the line is at z -129.35, beside the 20 m ledge's top (x -121 to -107, z -137.5 to -123.5)
+    NoLine(name = "base>cause_aft@-102.0+", kind = Kind.Uneven, blocker = "ledge_20_top"),
+    // the causeway's banks (x -102 to -90, 0.6 m): the line at z -175.5 meets the second, at z -150.5 the fourth
+    NoLine(name = "base>ledge_10_fore@-107.0-", kind = Kind.Uneven, blocker = "cause_bank_2"),
+    NoLine(name = "base>ledge_20_fore@-107.0-", kind = Kind.Uneven, blocker = "cause_bank_4"),
+    // the next column's ramp, 4 m away: hill g10 (x -64 to -52) falls from its top over z 26 to 46, and hill g20
+    // (x -80 to -68) falls from its top over z 16 to 26, at the lines of z 31 and z 25
+    NoLine(name = "base>hill_g20_aft@-68.0-", kind = Kind.Uneven, blocker = "hill_g10_down"),
+    NoLine(name = "base>hill_g30_aft@-84.0-", kind = Kind.Uneven, blocker = "hill_g20_down"),
 ]
+
+// Whether `blocker` is in the lead of the way `direction` over `crossing`: its extent along the crossing's axis meets
+// the `lead` metres before the edge, and across it the line. A shape that is turned or is not paved (no plan) is
+// placed by where its position is, to a metre either side of the lead (the rock and the ridge are no more than that
+// from it) and within 7 m of the line.
+fn blocked_by(course: course::Course, crossing: crossings::Crossing, direction: f32, lead: f32, blocker: Str) -> bool {
+    let found = course.elements.index_of_where({ element => element.id == blocker })
+    let index = found orelse return false
+    let first = if direction > 0.0 then crossing.at - lead else crossing.at
+    let last  = first + lead
+    let along = crossing.axis
+    let other = 1 - crossing.axis
+    if let plan = paving::Plan.of(course.elements[index]) {
+        return plan.max[along] >= first and plan.min[along] <= last and plan.max[other] >= crossing.across and plan.min[other] <= crossing.across
+    }
+    let at    = course.elements[index].position
+    let place = [at.x, at.z]
+    return (place[along] >= (first - 1.0)) and (place[along] <= (last + 1.0)) and abs(place[other] - crossing.across) <= 7.0
+}
 
 // The index in `found` of the crossing at each of `edges` (the patch's slab first, the base second), for those that
 // are found.
@@ -642,19 +681,45 @@ fn edges_off(course: course::Course, found: Array[crossings::Crossing], allocato
 
 // How many of the ways over the edges are not as meant: each is measured, or named in NO_LINE_BOUNDARY, and that list
 // has no way that is measured or that is not over an edge. (The edges themselves are edges_off's.)
-fn inventory_off(course: course::Course, found: Array[crossings::Crossing], verdicts: Array[Verdict], allocator: *mut mem::Allocator) -> int {
-    let matched = matched_edges(course, found, expected_edges(course, mut allocator), mut allocator)
+// Each way without a line is also of the kind its reason says, and has its blocker in its lead.
+fn inventory_off(course: course::Course, found: Array[crossings::Crossing], verdicts: Array[Verdict], lead: f32, allocator: *mut mem::Allocator) -> int {
+    let matched     = matched_edges(course, found, expected_edges(course, mut allocator), mut allocator)
+    let ways: []f32 = [1.0, -1.0]
     let mut off     = 0
     let mut unlined = Array[Str].with_cap(mut allocator, 8)
     for index in matched {
-        for way in 0..2 {
+        for way, direction in ways {
             let verdict = verdicts[(2 * index) + way]
-            if has_no_line(verdict.kind) {
-                mut unlined.push(mut allocator, verdict.name)
+            if not has_no_line(verdict.kind) {
+                continue
+            }
+            mut unlined.push(mut allocator, verdict.name)
+            let stated = NO_LINE_BOUNDARY.index_of_where({ one => one.name == verdict.name })
+            if let at = stated {
+                let one = NO_LINE_BOUNDARY[at]
+                if one.kind != verdict.kind {
+                    println("REASON ${verdict.name}: ${kind_name(verdict.kind)}, stated ${kind_name(one.kind)}")
+                    set off += 1
+                }
+                if not blocked_by(course, found[index], direction, lead, one.blocker) {
+                    println("REASON ${verdict.name}: ${one.blocker} is not in its lead")
+                    set off += 1
+                }
             }
         }
     }
-    set off += differences("unmeasured boundary", unlined, NO_LINE_BOUNDARY, [])
+    for name in unlined {
+        if not NO_LINE_BOUNDARY.contains_where({ one => one.name == name }) {
+            println("NEW unmeasured boundary: ${name}")
+            set off += 1
+        }
+    }
+    for one in NO_LINE_BOUNDARY {
+        if not unlined.contains(one.name) {
+            println("GONE unmeasured boundary: ${one.name}")
+            set off += 1
+        }
+    }
     return off
 }
 
@@ -666,49 +731,56 @@ let RIDES_HIGHER: f32 = 0.0051
 let RIDES_WITHIN: f32 = 0.001
 let GRAVITY: f32      = 9.81
 
-// What each of the three measures of a known way may show, in metres.
-struct Limits {
+// What each of the three measures of a way may show, in metres: a budget.
+struct Budget {
     seam:   f32,
     launch: f32,
     flight: f32,
 }
 
-// The bounds of a wheel rolling over the edge of a patch and the base, from the ride alone, and none for any other way.
-//  - off the patch onto the base (the wheel lands on the box, RIDES_HIGHER lower, never rises): the seam within
-//    FELT_WITHIN, the launch no more than the ride's own noise RIDES_WITHIN, and the flight stray the ride's drop,
-//    RIDES_HIGHER and its noise;
-//  - from the base onto the patch (the wheel climbs RIDES_HIGHER within a step, as it would a step of that height): a
-//    wheel of radius R at speed v that climbs a step s on a corner, in the most it could, leaves at a climb of
-//    v * sqrt(2 s / R), rises by that in a step of the world's `period`, and flies to that climb's apex,
-//    climb^2 / 2 g, with s the ride and its noise. The seam within FELT_WITHIN as well.
+// The PROPOSED budget of a wheel rolling over the edge of a patch and the base, and none for any other way. It is a
+// proposal for the owner to accept or set, not a bound the physics establishes: L-SJEBDN3QFM4VTTGN gives a settled
+// height difference (5.1 mm) between a wheel on a mesh and on a box, not a bound on the collision impulse of the step
+// between them, and `compare` measures a wheel's separation from the seamless twin, not its height over its take-off.
+// The assumptions of each:
+//  - off the patch onto the base: the wheel only ever drops the ride, and does not rise. Seam within FELT_WITHIN (the
+//    yardstick, DESIGN section 4), launch within RIDES_WITHIN (the 1 mm a ride is held to, a tolerance, not a step),
+//    flight within the ride and that tolerance;
+//  - from the base onto the patch: the wheel meets the ride as a step on a corner of height s = RIDES_HIGHER +
+//    RIDES_WITHIN (assumed, as its largest) and is thrown as an ideal ball of radius R at speed v climbing it, at
+//    v * sqrt(2 s / R), with no loss to the impact; the launch step is that climb in one step of the world's `period`,
+//    the flight its apex, climb^2 / 2 g, the seam within FELT_WITHIN. This assumes the step reads as the ride, that the
+//    climb is not more than an ideal corner's, and that a measured launch step and flight stray map to the climb and
+//    its apex, none of which is shown.
 //
 // At the control rate (`measured`) the ride is not RIDES_HIGHER: a wheel stepped at 60 Hz drops 6.3 mm off a mesh and
 // climbs onto it by 49 mm in a step, over the 42 mm the 5.1 mm gives, and nothing derives the ride at that rate. The two
-// classes are held to what they measured instead (CONTROL_ENTRY, CONTROL_EXIT), NOT DERIVED.
-fn derived_limits(verdict: Verdict, period: f32, measured: bool) -> ?Limits {
+// classes are given the measure instead (CONTROL_ENTRY, CONTROL_EXIT), a proposal as well, NOT DERIVED.
+fn proposed_budget(verdict: Verdict, period: f32, measured: bool) -> ?Budget {
     let leaving  = is_patch(verdict.from) and verdict.onto == "base"
     let entering = verdict.from == "base" and is_patch(verdict.onto)
     if measured {
         return if leaving then some(CONTROL_EXIT) else if entering then some(CONTROL_ENTRY) else none
     }
     if leaving {
-        return some(Limits(seam = FELT_WITHIN, launch = RIDES_WITHIN, flight = RIDES_HIGHER + RIDES_WITHIN))
+        return some(Budget(seam = FELT_WITHIN, launch = RIDES_WITHIN, flight = RIDES_HIGHER + RIDES_WITHIN))
     }
     if entering {
         let step  = RIDES_HIGHER + RIDES_WITHIN
         let climb = probes::WHEEL_SPEED * sqrt(2.0 * step / probes::WHEEL_RADIUS)
-        return some(Limits(seam = FELT_WITHIN, launch = climb * period, flight = (climb * climb) / (2.0 * GRAVITY)))
+        return some(Budget(seam = FELT_WITHIN, launch = climb * period, flight = (climb * climb) / (2.0 * GRAVITY)))
     }
     return none
 }
 
-// The most the ways off and onto a patch measured at the control rate, to a hundredth of a millimetre past: NOT DERIVED.
-let CONTROL_EXIT  = Limits(seam = 0.00640, launch = RIDES_WITHIN, flight = RIDES_WITHIN)
-let CONTROL_ENTRY = Limits(seam = 0.00013, launch = 0.0492, flight = 0.2360)
+// The proposed budgets of the ways off and onto a patch at the control rate: the most each class measured, to a hundredth
+// of a millimetre past (the entries' to a tenth). NOT DERIVED.
+let CONTROL_EXIT  = Budget(seam = 0.00640, launch = RIDES_WITHIN, flight = RIDES_WITHIN)
+let CONTROL_ENTRY = Budget(seam = 0.00013, launch = 0.0492, flight = 0.2360)
 
-// A listed way whose figures a derived bound does not hold, or that has none: what it measured, in millimetres, held
-// as a bound of its own, NOT DERIVED from anything but that measure. It is a regression bound: a way that grows past
-// it fails, and nothing says it is right.
+// A listed way that the proposed budget does not hold, or that has none: what it measured, in millimetres, kept as a
+// regression bound of its own with HELD_MARGIN past it. NOT DERIVED from anything but that measure: a way that grows
+// past it fails, and nothing says it is right.
 struct Held {
     name:   Str,
     seam:   f32,
@@ -716,12 +788,15 @@ struct Held {
     flight: f32,
 }
 
-// How much past its held figure a way may measure, as a share: the solver is deterministic, so this is float noise.
-let HELD_WITHIN: f32 = 0.02
+// The regression margin of a held way: it may measure this much of its held figure past it, per figure. It is 2 % of
+// the figure (a 5 mm seam may grow 0.1 mm, a 170 mm flight 3.4 mm) and a figure held at 0 may not grow at all. It is
+// not derived from anything and not argued for: the owner is to set it.
+let HELD_MARGIN: f32 = 0.02
 
-// Tells and counts the listed ways of kind Seam that are not within their bounds: the derived bound where there is one
-// and it holds, or the held one; a way that exceeds the derived bound and is not held, or is held and is within the
-// derived bound, is off, and so is a way with neither. A held figure is told as NOT DERIVED.
+// Tells and counts the listed ways of kind Seam that are not within their budgets: the proposed budget where there is one
+// and it holds, or the held one; a way that exceeds the proposed budget and is not held, or is held and is within it, is
+// off, and so is a way with neither. Each figure that is over is told by name, so that a failure shows which of seam,
+// launch and flight it was.
 fn limits_off(verdicts: Array[Verdict], known: Known, period: f32) -> int {
     let held = known.held
     let mut off = 0
@@ -729,22 +804,45 @@ fn limits_off(verdicts: Array[Verdict], known: Known, period: f32) -> int {
         if verdict.kind != Kind.Seam {
             continue
         }
-        let derived = derived_limits(verdict, period, known.measured)
+        let proposed = proposed_budget(verdict, period, known.measured)
         let mut within = false
-        if let limits = derived {
-            set within = verdict.seam <= limits.seam and verdict.launch <= limits.launch and verdict.flight <= limits.flight
+        if let budget = proposed {
+            set within = verdict.seam <= budget.seam and verdict.launch <= budget.launch and verdict.flight <= budget.flight
         }
         let kept = held.index_of_where({ one => one.name == verdict.name })
         if let index = kept {
             let one   = held[index]
-            let bound = Limits(seam = one.seam / 1000.0 * (1.0 + HELD_WITHIN), launch = one.launch / 1000.0 * (1.0 + HELD_WITHIN), flight = one.flight / 1000.0 * (1.0 + HELD_WITHIN))
-            println("HELD ${verdict.name}: seam ${verdict.seam * 1000.0}, launch ${verdict.launch * 1000.0}, flight ${verdict.flight * 1000.0} mm, held to ${one.seam}, ${one.launch}, ${one.flight} mm, NOT DERIVED${if within then ", and within the derived bound, so it need not be held" else ""}")
-            if within or verdict.seam > bound.seam or verdict.launch > bound.launch or verdict.flight > bound.flight {
-                println("OFF ${verdict.name}")
+            let bound = Budget(seam = one.seam / 1000.0 * (1.0 + HELD_MARGIN), launch = one.launch / 1000.0 * (1.0 + HELD_MARGIN), flight = one.flight / 1000.0 * (1.0 + HELD_MARGIN))
+            println("HELD ${verdict.name}: seam ${verdict.seam * 1000.0}, launch ${verdict.launch * 1000.0}, flight ${verdict.flight * 1000.0} mm, held to ${one.seam}, ${one.launch}, ${one.flight} mm, NOT DERIVED${if within then ", and within the proposed budget, so it need not be held" else ""}")
+            if within {
+                println("OFF ${verdict.name}: held, and within the proposed budget")
+                set off += 1
+            }
+            if verdict.seam > bound.seam {
+                println("OFF ${verdict.name}: seam over its held figure")
+                set off += 1
+            }
+            if verdict.launch > bound.launch {
+                println("OFF ${verdict.name}: launch over its held figure")
+                set off += 1
+            }
+            if verdict.flight > bound.flight {
+                println("OFF ${verdict.name}: flight over its held figure")
                 set off += 1
             }
         } else if not within {
             println("NO BOUND ${verdict.name}: seam ${verdict.seam * 1000.0}, launch ${verdict.launch * 1000.0}, flight ${verdict.flight * 1000.0} mm")
+            if let budget = proposed {
+                if verdict.seam > budget.seam {
+                    println("OFF ${verdict.name}: seam over the proposed budget")
+                }
+                if verdict.launch > budget.launch {
+                    println("OFF ${verdict.name}: launch over the proposed budget")
+                }
+                if verdict.flight > budget.flight {
+                    println("OFF ${verdict.name}: flight over the proposed budget")
+                }
+            }
             set off += 1
         }
     }

@@ -583,14 +583,16 @@ let CURB = paving::DRIVABLE
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
-    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = true, family = "", expected = CURB_COUNT)
+    let rate  = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = true, family = "")
+    assert(curbs.len() == CURB_COUNT, "${curbs.len()} curbs, ${CURB_COUNT} derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before_at_the_control_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = true, family = "", expected = CURB_COUNT)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = true, family = "")
+    assert(curbs.len() == CURB_COUNT, "${curbs.len()} curbs, ${CURB_COUNT} derived")
 }
 
 // The same for the slopes' meshes (the hills, humps, causeway and ledges), each side of a ramp or a top, up to CURB over
@@ -601,53 +603,117 @@ let CURB = paving::DRIVABLE
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_hills_meshes_as_it_did_before() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
-    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hill_", expected = HILL_CURBS)
+    let rate  = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hill_")
+    assert(curbs_off(curbs, HILL_CURBS) == 0, "the hills' curbs are not the ones derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_hills_meshes_as_it_did_before_at_the_control_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hill_", expected = HILL_CURBS)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hill_")
+    assert(curbs_off(curbs, HILL_CURBS) == 0, "the hills' curbs are not the ones derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_humps_meshes_as_it_did_before() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
-    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hump_", expected = HUMP_CURBS)
+    let rate  = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hump_")
+    assert(curbs_off(curbs, HUMP_CURBS) == 0, "the humps' curbs are not the ones derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_humps_meshes_as_it_did_before_at_the_control_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hump_", expected = HUMP_CURBS)
+    let curbs = #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hump_")
+    assert(curbs_off(curbs, HUMP_CURBS) == 0, "the humps' curbs are not the ones derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_causeway_and_ledges_meshes_as_it_did_before() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
-    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "cause_", expected = CAUSEWAY_CURBS)
-    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "ledge_", expected = LEDGE_CURBS)
+    let rate     = shipped_rate_fixture::shipped_rate(&mut allocator)
+    let causeway = #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "cause_")
+    assert(curbs_off(causeway, CAUSEWAY_CURBS) == 0, "the causeway's curbs are not the ones derived")
+    let ledges = #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "ledge_")
+    assert(curbs_off(ledges, LEDGE_CURBS) == 0, "the ledges' curbs are not the ones derived")
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_causeway_and_ledges_meshes_as_it_did_before_at_the_control_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "cause_", expected = CAUSEWAY_CURBS)
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "ledge_", expected = LEDGE_CURBS)
+    let causeway = #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "cause_")
+    assert(curbs_off(causeway, CAUSEWAY_CURBS) == 0, "the causeway's curbs are not the ones derived")
+    let ledges = #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "ledge_")
+    assert(curbs_off(ledges, LEDGE_CURBS) == 0, "the ledges' curbs are not the ones derived")
 }
 
-// The curbs of the slopes' meshes, by their sides, each a ramp's low first stretch or a top lower than CURB: the seven
-// hills' two ramps (4 each, 28), the humps' 0.05 m and 0.10 m crests, each ramp, top and ramp (6 each, 12) and the
-// 0.15 m crest's two ramps (4: 16), the causeway's two ramps (4) and the four ledges' ramps (8).
-let HILL_CURBS     = 28
-let HUMP_CURBS     = 16
-let CAUSEWAY_CURBS = 4
-let LEDGE_CURBS    = 8
+// The curbs of the slopes' meshes, each named by its slab and the x of the side it is on ("slab@x"), and each a ramp's low
+// first stretch, or a top lower than CURB, on one of its two sides, which are the x of the slope's edges (its centre
+// 6 m either way; the humps' 6 m, the causeway's 6 m, the ledges' 7 m): a ramp is up, then its top if it is under CURB,
+// then down.
+//  - the seven hills, centres x -42, -58, -74, -90, -106, -122, -138 (g05 to g100), up and down, two sides each: 28;
+//  - the humps (centre x -60): h05 and h10 are under CURB at their tops, so up, top and down: 12; h15 is not, so up and
+//    down: 4: 16;
+//  - the causeway (centre x -96): up and down: 4;
+//  - the four ledges (centre x -114): the ramp of each, whose tops are far over CURB: 8.
+// The shortest of the stretches is the hill g100's, 0.10 m, where its 100 % slope rises CURB (g45's 0.22 m and g60's
+// 0.17 m are over it).
+let HILL_CURBS: []Str = [
+    "hill_g05_up@-48.0",   "hill_g05_up@-36.0",   "hill_g05_down@-48.0",   "hill_g05_down@-36.0",
+    "hill_g10_up@-64.0",   "hill_g10_up@-52.0",   "hill_g10_down@-64.0",   "hill_g10_down@-52.0",
+    "hill_g20_up@-80.0",   "hill_g20_up@-68.0",   "hill_g20_down@-80.0",   "hill_g20_down@-68.0",
+    "hill_g30_up@-96.0",   "hill_g30_up@-84.0",   "hill_g30_down@-96.0",   "hill_g30_down@-84.0",
+    "hill_g45_up@-112.0",  "hill_g45_up@-100.0",  "hill_g45_down@-112.0",  "hill_g45_down@-100.0",
+    "hill_g60_up@-128.0",  "hill_g60_up@-116.0",  "hill_g60_down@-128.0",  "hill_g60_down@-116.0",
+    "hill_g100_up@-144.0", "hill_g100_up@-132.0", "hill_g100_down@-144.0", "hill_g100_down@-132.0",
+]
+let HUMP_CURBS: []Str = [
+    "hump_h05_up@-66.0", "hump_h05_up@-54.0", "hump_h05_top@-66.0",  "hump_h05_top@-54.0",  "hump_h05_down@-66.0", "hump_h05_down@-54.0",
+    "hump_h10_up@-66.0", "hump_h10_up@-54.0", "hump_h10_top@-66.0",  "hump_h10_top@-54.0",  "hump_h10_down@-66.0", "hump_h10_down@-54.0",
+    "hump_h15_up@-66.0", "hump_h15_up@-54.0", "hump_h15_down@-66.0", "hump_h15_down@-54.0",
+]
+let CAUSEWAY_CURBS: []Str = [
+    "cause_up@-102.0",
+    "cause_up@-90.0",
+    "cause_down@-102.0",
+    "cause_down@-90.0",
+]
+let LEDGE_CURBS: []Str = [
+    "ledge_05_ramp@-121.0", "ledge_05_ramp@-107.0", "ledge_10_ramp@-121.0", "ledge_10_ramp@-107.0",
+    "ledge_20_ramp@-121.0", "ledge_20_ramp@-107.0", "ledge_40_ramp@-121.0", "ledge_40_ramp@-107.0",
+]
 
-#alloc fn curbs_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate, jumps: bool, family: Str, expected: int) {
+// How many of the `found` curbs are not among the `expected`, and of the expected are not found, each told.
+fn curbs_off(found: Array[Str], expected: []Str) -> int {
+    let mut off = 0
+    for name in found {
+        if not expected.contains(name) {
+            println("NEW curb: ${name}")
+            set off += 1
+        }
+    }
+    for name in expected {
+        if not found.contains(name) {
+            println("GONE curb: ${name}")
+            set off += 1
+        }
+    }
+    if found.len() != expected.len() {
+        println("${found.len()} curbs, ${expected.len()} derived")
+        set off += 1
+    }
+    return off
+}
+
+// Compares, for each curb of the family (the sides of the slab named for it, up to CURB over the base), the wheel's roll
+// off it over the course as it was and as it is, and returns the curbs by name. What is covered: the OUTWARD drop of a
+// wheel off the mesh onto the base at 14 m/s, at two spots on each curb (the middle and a metre in from the end nearest
+// a toe, or a quarter and three quarters along a stretch under 3 m) and four phases of the step; not a wheel climbing
+// onto the mesh from the base (the crossings'), nor the stretches' ends, nor the whole length of each curb, nor any other
+// speed or angle. A wheel crosses within CROSS_WITHIN of its spot.
+#alloc fn curbs_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate, jumps: bool, family: Str) -> Array[Str] {
     let course = shipped(mut allocator)
     let before = if jumps {
         unmarked(mut allocator, course)
@@ -661,7 +727,7 @@ let LEDGE_CURBS    = 8
         region.elements.contains_where({ i => course.elements[i].id.starts_with(family) })
     })
     let toes = toes_of(mut allocator, course)
-    let mut curbs = 0
+    let mut curbs = Array[Str].with_cap(mut allocator, 32)
     let period = 1.0 / f32(rate.step_hz)
     let felt   = if jumps then CURB_FELT else SLOPE_FELT
     for region in regions {
@@ -676,7 +742,7 @@ let LEDGE_CURBS    = 8
                 if not curb or (not jumps and max(steps[0], steps[1]) <= paving::LEVEL) {
                     continue
                 }
-                set curbs += 1
+                mut curbs.push(mut allocator, fmt(mut allocator, "${course.elements[edge.slab].id}@${edge.near[side_axis(edge)]}"))
                 for spot in spots_of(edge, toes) {
                     // a ramp's side falls across the wheel's way, so a wheel put down at the spot runs downhill before it
                     // reaches the edge: it is put down where it crosses at the spot (aimed, for each phase, as how long
@@ -708,8 +774,8 @@ let LEDGE_CURBS    = 8
             }
         }
     }
-    println("${curbs} curbs")
-    assert(curbs == expected, "${curbs} curbs, ${expected} derived")
+    println("${curbs.len()} curbs")
+    return curbs
 }
 
 // The curbs of the jumps' meshes: the two sides and the far end of each approach and of the first jump's landing, and the
@@ -824,7 +890,9 @@ fn Bounds.of(step: f32, period: f32, fall_in: f32, felt: f32) -> Bounds {
 }
 
 // How far from the spot it was aimed at the wheel may cross a curb's edge, and its two builds' crossings be apart, in
-// metres: the width of a ramp side's low part (0.22 m, the shortest) is the scale of what it has to cross, so a tenth.
+// metres: the width of a ramp side's low part is the scale of what it has to cross. The jumps' shortest is 0.22 m (a
+// tenth); the slopes' is the hill g100's, 0.10 m (a fifth: a crossing may be 5 mm from the stretch's end, its spot being
+// 25 mm in from it).
 let CROSS_WITHIN: f32 = 0.02
 
 // How many times a wheel's start is moved across a ramp's side to put its crossing where it is aimed.
@@ -1049,7 +1117,7 @@ fn distance_from(edge: paving::Open, toes: Array[[2]f32]) -> f32 {
 }
 
 // Where along an open stretch a wheel is rolled off it: its middle, and a metre in from its end nearest a toe, or, on
-// a stretch too short for that (a ramp side's low part, 0.22 to 0.37 m), a quarter and three quarters of the way along it.
+// a stretch too short for that (a ramp side's low part: the jumps' 0.22 to 0.37 m, the slopes' 0.10 to 2 m), a quarter and three quarters of the way along it.
 fn spots_of(edge: paving::Open, toes: Array[[2]f32]) -> [2]f32 {
     let along = 1 - side_axis(edge)
     let first = edge.near[along]
