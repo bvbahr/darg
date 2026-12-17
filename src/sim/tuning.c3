@@ -86,6 +86,8 @@ const String[] HOLD_KEYS = { "hertz", "damping_ratio" };
 const String[] INPUT_KEYS = { "stick_deadzone", "trigger_deadzone", "steer_seconds", "centre_seconds", "half_lock_speed" };
 
 const String DOCUMENT = "tuning";
+// What a refusal of the override names, as the document's name names the base.
+const String OVERRIDE_DOCUMENT = "tuning override";
 
 // Validates `text` as the tuning document into `tuning`. False, with the reason in `refusal`, if any key is unknown,
 // missing, given twice or out of range; `tuning` is then not to be used.
@@ -100,9 +102,38 @@ fn bool load(String text, Tuning* tuning, content::Refusal* refusal)
 	return true;
 }
 
+// Validates `base` laid over by `over`, a partial tuning (D-XNEH4PPE6B2WOPZU), as the tuning document into `tuning`: `over`
+// names members of the base and gives each a new value, and the tree they make is read by the loader above, so a value
+// that is out of range is refused as the document's own would be. False, with the reason in `refusal`, if either text is
+// not JSON, `over` names a key the base lacks or twice, or the merged document is refused; `tuning` is then not to be used.
+fn bool load_over(String base, String over, Tuning* tuning, content::Refusal* refusal)
+{
+	content::Reader reader = { .document = DOCUMENT, .refusal = refusal };
+	content::Reader overriding = { .document = OVERRIDE_DOCUMENT, .refusal = refusal };
+	refusal.len = 0;
+	@pool()
+	{
+		content::Node*? root = reader.parse(base);
+		if (catch root) return false;
+		content::Node*? partial = overriding.parse(over);
+		if (catch partial) return false;
+		if (catch reader.require_object(root)) return false;
+		if (catch overriding.require_object(partial)) return false;
+		if (catch overriding.merge(root, partial, "")) return false;
+		if (catch read(&reader, root, tuning)) return false;
+	};
+	return true;
+}
+
 fn void? parse(content::Reader* reader, String text, Tuning* tuning)
 {
 	content::Node* root = reader.parse(text)!;
+	read(reader, root, tuning)!;
+}
+
+// Reads the tuning from the parsed document `root`.
+fn void? read(content::Reader* reader, content::Node* root, Tuning* tuning)
+{
 	reader.require_object(root)!;
 	reader.only_keys(root, "", KEYS)!;
 	long step_hz = reader.integer(root, "", "step_hz")!;

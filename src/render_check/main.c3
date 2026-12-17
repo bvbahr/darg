@@ -21,7 +21,9 @@ import darg::render_check::grid;
 import darg::render_check::props;
 import darg::render_check::readback;
 import darg::render_check::shots;
+import darg::render_check::upload;
 import darg::render_check::world;
+import darg::sim::content;
 import darg::sim::course;
 import darg::sim::frame;
 import darg::sim::pose;
@@ -93,9 +95,14 @@ fn int main(String[] args)
 	look::Look look;
 	course::Course proving_ground;
 	defer proving_ground.free();
-	if (!files::load_content(content, &tuning, &look, &proving_ground)) return 1;
+	if (!files::load_content(content, "", &tuning, &look, &proving_ground)) return 1;
 	files::Car car;
-	if (!files::load_car(content, &tuning, mem, &car)) return 1;
+	content::Refusal refusal;
+	if (!files::load_car(content, &tuning, mem, &car, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return 1;
+	}
 	defer car.free(mem);
 	sim::CarSource source = car.source();
 
@@ -133,6 +140,7 @@ fn int main(String[] args)
 	if (!built.open(&renderer, &tuning, &proving_ground, &source)) return 1;
 	defer built.close();
 	passed &= props::check(&renderer, &built, &tuning, &look, width, height);
+	passed &= upload::check(&renderer, &proving_ground, &car, &built.simulation);
 	if (!passed) io::eprintfn("render-check: the frame is not what the render contract gives");
 	return passed ? 0 : 1;
 }

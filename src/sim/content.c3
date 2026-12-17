@@ -304,6 +304,44 @@ fn void? Reader.unique_keys(&self, Node* object, String scope)
 	}
 }
 
+// Lays the members of `over` onto `base`, both objects, member by member, so that what `over` does not name stays as the
+// base has it: an object it names is merged in turn, and any other value (an array too) replaces the base's whole. It
+// refuses, naming the key's full path from `scope`, a key the base lacks, a key `over` gives twice, and a value where the
+// base holds an object or an object where the base holds a value. What the merged tree holds is then checked by the base's
+// own loader, so a bad value is refused as that loader refuses it, and no key is known here.
+fn void? Reader.merge(&self, Node* base, Node* over, String scope)
+{
+	self.unique_keys(over, scope)!;
+	foreach (&given : over.members)
+	{
+		Member* held = null;
+		foreach (&member : base.members)
+		{
+			if (member.key == given.key)
+			{
+				held = member;
+				break;
+			}
+		}
+		String path = string::tformat("%s%s", scope, shorten(given.key));
+		if (!held) return self.refuse("%s is not a key of the base", path)~;
+		bool object_given = given.value.kind == OBJECT;
+		bool object_held = held.value.kind == OBJECT;
+		if (object_given != object_held)
+		{
+			return self.refuse("%s is %s, where the base holds %s", path, object_given ? "an object" : "a value", object_held ? "an object" : "a value")~;
+		}
+		if (object_given)
+		{
+			self.merge(held.value, given.value, string::tformat("%s.", path))!;
+		}
+		else
+		{
+			held.value = given.value;
+		}
+	}
+}
+
 // The member `key` of `parent`, or null where it has none: for a key that may be left out.
 fn Node* Reader.optional(&self, Node* parent, String key)
 {

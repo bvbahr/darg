@@ -19,25 +19,35 @@ import std::io::file;
 
 faultdef UNREADABLE;
 
-// Reads the tuning, the look and the course from `directory`; false, after saying why on stderr, if any is unreadable or
-// refused. The course is the caller's to free, whatever this returns.
-fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
+// Reads the tuning of `directory`, `override_path` laid over it when that is not empty (D-XNEH4PPE6B2WOPZU), into `tuning`.
+// False, with the reason in `refusal`, if either file is unreadable or refused; `tuning` is then not to be used.
+fn bool read_tuning(String directory, String override_path, tuning::Tuning* tuning, content::Refusal* refusal)
 {
-	content::Refusal refusal;
 	@pool()
 	{
-		String tuning_path = string::tformat("%s/tuning.json", directory);
-		String? tuning_text = read(tuning_path);
-		if (catch tuning_text)
-		{
-			io::eprintfn("tuning: cannot read %s", tuning_path);
-			return false;
-		}
-		if (!tuning::load(tuning_text, tuning, &refusal))
-		{
-			io::eprintfn("%s", refusal.message());
-			return false;
-		}
+		String path = string::tformat("%s/tuning.json", directory);
+		String? text = read(path);
+		if (catch text) return refuse_unreadable("tuning", path, refusal);
+		if (override_path.len == 0) return tuning::load(text, tuning, refusal);
+		String? partial = read(override_path);
+		if (catch partial) return refuse_unreadable(tuning::OVERRIDE_DOCUMENT, override_path, refusal);
+		return tuning::load_over(text, partial, tuning, refusal);
+	};
+}
+
+// Reads the tuning (with the override at `override_path` laid over it, unless that is empty), the look and the course from
+// `directory`; false, after saying why on stderr, if any is unreadable or refused. The course is the caller's to free,
+// whatever this returns.
+fn bool load_content(String directory, String override_path, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
+{
+	content::Refusal refusal;
+	if (!read_tuning(directory, override_path, tuning, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return false;
+	}
+	@pool()
+	{
 		String look_path = string::tformat("%s/look.json", directory);
 		String? look_text = read(look_path);
 		if (catch look_text)
@@ -83,22 +93,16 @@ fn void Car.free(&self, Allocator allocator)
 fn sim::CarSource Car.source(&self) => { .assembly = &self.driven.loaded.assembly, .vehicle = &self.driven.driving, .tuning = &self.cited };
 
 // Reads the car `tuning` names into `car`, in `allocator`: its sources from the cache (found as the environment says, so the
-// game runs through mise) and its vehicle tuning from `directory`. False, after saying why on stderr, if the cache is not
-// there or verified, or anything is unreadable or refused; `car` is then empty.
-fn bool load_car(String directory, tuning::Tuning* tuning, Allocator allocator, Car* car)
+// game runs through mise) and its vehicle tuning from `directory`. False, with the reason in `refusal`, if the cache is not
+// there or verified, or anything is unreadable or refused; `car` is then as it was and nothing is left allocated.
+fn bool load_car(String directory, tuning::Tuning* tuning, Allocator allocator, Car* car, content::Refusal* refusal)
 {
-	content::Refusal refusal;
 	Car got;
 	@pool()
 	{
-		if (!cache::locate(allocator, &got.pins, &got.sources, &refusal))
+		if (!cache::locate(allocator, &got.pins, &got.sources, refusal)) return false;
+		if (!vehicle_source::load_driven(allocator, &got.sources, tuning.vehicle.blueprint.str(), &got.driven, refusal))
 		{
-			io::eprintfn("%s", refusal.message());
-			return false;
-		}
-		if (!vehicle_source::load_driven(allocator, &got.sources, tuning.vehicle.blueprint.str(), &got.driven, &refusal))
-		{
-			io::eprintfn("%s", refusal.message());
 			got.sources.free();
 			return false;
 		}
@@ -106,19 +110,23 @@ fn bool load_car(String directory, tuning::Tuning* tuning, Allocator allocator, 
 		String? text = read(path);
 		if (catch text)
 		{
-			io::eprintfn("vehicle tuning: cannot read %s", path);
 			got.free(allocator);
-			return false;
+			return refuse_unreadable("vehicle tuning", path, refusal);
 		}
-		if (!vehicle_tuning::load(text, got.pins.commit(), &got.cited, &refusal))
+		if (!vehicle_tuning::load(text, got.pins.commit(), &got.cited, refusal))
 		{
-			io::eprintfn("%s", refusal.message());
 			got.free(allocator);
 			return false;
 		}
 	};
 	*car = got;
 	return true;
+}
+
+fn bool refuse_unreadable(String document, String path, content::Refusal* refusal)
+{
+	(void)refusal.refuse("%s: cannot read %s", document, path);
+	return false;
 }
 
 // Reads the course in `directory`: its root document, then each part that names, beside it. False, with the reason in
@@ -128,7 +136,7 @@ fn bool read_course(String directory, course::Course* loaded, content::Refusal* 
 {
 	String root_path = string::tformat("%s/%s", directory, course_read::ROOT_FILE);
 	String? root_text = read(root_path);
-	if (catch root_text) return unreadable(root_path, refusal);
+	if (catch root_text) return refuse_unreadable("course", root_path, refusal);
 	course::Manifest manifest;
 	if (!course_read::read_manifest(root_text, &manifest, refusal)) return false;
 	course_read::PartText[] parts = mem::talloc_array(course_read::PartText, (sz)manifest.part_count);
@@ -138,16 +146,10 @@ fn bool read_course(String directory, course::Course* loaded, content::Refusal* 
 		String name = manifest.parts[i].str();
 		String part_path = string::tformat("%s/%s", directory, name);
 		String? part_text = read(part_path);
-		if (catch part_text) return unreadable(part_path, refusal);
+		if (catch part_text) return refuse_unreadable("course", part_path, refusal);
 		parts[i] = { .name = name, .text = part_text };
 	}
 	return course_read::load(root_text, parts, loaded, refusal);
-}
-
-fn bool unreadable(String path, content::Refusal* refusal)
-{
-	(void)refusal.refuse("course: cannot read %s", path);
-	return false;
 }
 
 // The whole file at `path`, in the temporary allocator, so the caller reads it inside its `@pool`.
