@@ -323,7 +323,8 @@ fn void? Reader.merge(&self, Node* base, Node* over, String scope)
 				break;
 			}
 		}
-		String path = string::tformat("%s%s", scope, shorten(given.key));
+		// The path in full: the refusal's own buffer bounds what a message holds.
+		String path = string::tformat("%s%s", scope, given.key);
 		if (!held) return self.refuse("%s is not a key of the base", path)~;
 		bool object_given = given.value.kind == OBJECT;
 		bool object_held = held.value.kind == OBJECT;

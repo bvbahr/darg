@@ -72,6 +72,19 @@ fn void a_key_the_base_lacks_is_refused_by_its_path() @test
 	refused("an input key beside a good one", "{ \"input\": { \"steer_seconds\": 0.4, \"dead_zone\": 0.2 } }", "tuning override: input.dead_zone is not a key of the base");
 }
 
+// A key is named in full however long it is, as far as the message holds (a 200 byte key, not cut at 64).
+fn void a_long_key_is_named_in_full() @test
+{
+	@pool()
+	{
+		DString key;
+		key.tinit();
+		for (int i = 0; i < 200; i++) key.append_char((char)('a' + i % 26));
+		String path = string::tformat("vehicle.%s", key.str_view());
+		refused("a long key", string::tformat("{ \"vehicle\": { \"%s\": 1 } }", key.str_view()), string::tformat("tuning override: %s is not a key of the base", path));
+	};
+}
+
 fn void a_key_given_twice_is_refused_by_its_path() @test
 {
 	refused("a top-level key", "{ \"step_hz\": 30, \"step_hz\": 120 }", "tuning override: step_hz is given 2 times");
