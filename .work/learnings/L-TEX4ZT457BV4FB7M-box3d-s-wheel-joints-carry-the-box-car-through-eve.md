@@ -15,7 +15,7 @@ refs:
 ## Observation
 Through C3's own binding, Box3D's wheel joints carried the golden-mass box car through every Goose W gate carried, W0 to W12, at its threshold and the rate the gate matrix fixes; W2.4 is S4's by the owner's ruling. No gate the box car fails at its threshold went to the owner unresolved: two brake gates failed on a uniform disc's wheel inertia and pass on the reference's fitted boxes, and W6.3's 0.15 m crossing failed at the box car's own throttle and passes at the torque the owner ruled.
 
-What works: the joint's spring on its reduced mass, its spin motor and its zero-limit steering give the car Goose's rest, ring-down, drive, braking, steering, landings, tilt and obstacle behaviour, and every prediction that reads the tyre's friction is worked under the product rule and holds its gate.
+What works: the joint's spring on its reduced mass, its spin motor and its zero-limit steering give the car Goose's rest, ring-down, drive, braking, steering, landings, tilt and obstacle behaviour, and every gated prediction that reads the tyre's friction is worked under the product rule and holds its gate (W3.4's control alone predicts Box3D's default mixing, and is measured only).
 
 What misbehaves, each with its workaround: the spin warm-start is doubled with steering off (steer every wheel, hold the unsteered at zero); the constraint-force getter is faulty (read loads from the manifolds); a rolling wheel's last sub-step reads no load (count contact from the step's points); spin clamps at pi/4 a step without fast rotation; a spinning wheel sinks at road speed by the step; a ridge pulls a wheel off its joint line by the step.
 
