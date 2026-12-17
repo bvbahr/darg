@@ -36,7 +36,7 @@ fn inspect_devices::State pressed(Key ...keys)
 	foreach (key : keys)
 	{
 		state.keys.down[key.ordinal] = true;
-		state.went_down.down[key.ordinal] = true;
+		state.went_down.add(key);
 	}
 	return state;
 }
@@ -46,7 +46,7 @@ fn inspect_devices::State pressed(Key ...keys)
 fn inspect_devices::State tapped(Key ...keys)
 {
 	inspect_devices::State state;
-	foreach (key : keys) state.went_down.down[key.ordinal] = true;
+	foreach (key : keys) state.went_down.add(key);
 	return state;
 }
 
@@ -94,9 +94,9 @@ const Binding[*] TABLE = {
 	{ { .down = true }, Q, false }, { { .down = true }, LEFT_CTRL, false },
 	{ { .fast = true }, LEFT_SHIFT, false },
 	{ { .home = true }, HOME, true },
-	{ { .previous_start = true }, LEFT_BRACKET, true },
-	{ { .next_start = true }, RIGHT_BRACKET, true },
-	{ { .follow = true }, T, true },
+	{ { .previous_start = 1 }, LEFT_BRACKET, true },
+	{ { .next_start = 1 }, RIGHT_BRACKET, true },
+	{ { .follow = 1 }, T, true },
 };
 // c3fmt on
 
@@ -199,15 +199,41 @@ fn void tab_switches_on_its_press_and_not_while_it_is_held() @test
 	Mode mode = Mode.INSPECT;
 	foreach (i, &state : frames)
 	{
-		mode = mode.after(state.pressed(Key.TAB));
+		mode = mode.after(state.presses(Key.TAB));
 		assert(mode == after[i], "frame %d: the mode is %s, not %s", i, mode, after[i]);
 	}
 }
 
 fn void it_switches_back_and_forth() @test
 {
-	assert(Mode.DRIVE.after(true) == Mode.INSPECT && Mode.INSPECT.after(true) == Mode.DRIVE, "a press switches, each way");
-	assert(Mode.DRIVE.after(false) == Mode.DRIVE && Mode.INSPECT.after(false) == Mode.INSPECT, "no press leaves the mode");
+	assert(Mode.DRIVE.after(1) == Mode.INSPECT && Mode.INSPECT.after(1) == Mode.DRIVE, "a press switches, each way");
+	assert(Mode.DRIVE.after(0) == Mode.DRIVE && Mode.INSPECT.after(0) == Mode.INSPECT, "no press leaves the mode");
+	assert(Mode.DRIVE.after(2) == Mode.DRIVE && Mode.INSPECT.after(3) == Mode.DRIVE, "each press switches: two return, three switch");
+}
+
+// Several presses of a key between two polls are several: the app adds each key-down event as SDL delivers it and the poll
+// hands over the count, as this does. Two Tabs in a long frame switch twice and so return, and two `]` ask for two starts.
+fn void presses_between_two_polls_are_counted_not_merged() @test
+{
+	inspect_devices::State state;
+	state.went_down.add(Key.TAB);
+	state.went_down.add(Key.RIGHT_BRACKET);
+	state.went_down.add(Key.TAB);
+	state.went_down.add(Key.RIGHT_BRACKET);
+	state.went_down.add(Key.T);
+	state.went_down.add(Key.T);
+	state.went_down.add(Key.T);
+	assert(state.presses(
+		Key.TAB
+	) == 2 && state.presses(
+		Key.RIGHT_BRACKET
+	) == 2 && state.presses(Key.T) == 3 && state.presses(Key.HOME) == 0, "the presses are %d Tab, %d ], %d T", state.presses(Key.TAB), state.presses(Key.RIGHT_BRACKET), state.presses(Key.T));
+	assert(Mode.DRIVE.after(state.presses(Key.TAB)) == Mode.DRIVE, "two Tabs in one frame switch twice");
+	look::Look look = fixtures::read_look();
+	tuning::Tuning tuning = fixtures::read_tuning();
+	free_camera::Command command = free_camera_bindings::to_command(inspect_devices::readings(&state), &look.free_camera, &tuning.input, 0.5f);
+	assert(command.next_start == 2, "two presses of ] ask for %d starts along", command.next_start);
+	assert(command.follow == 3, "three presses of T ask for %d targets along", command.follow);
 }
 
 // A steering key held while inspecting flies the camera and does not steer the stand-in: D is held for a second at 60
@@ -224,13 +250,31 @@ fn void a_key_held_while_inspecting_does_not_steer_the_first_driving_frame() @te
 		command::Command thrown = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
 		assert(thrown.steer == 0.0f, "inspecting steered the stand-in");
 	}
-	mode = mode.after(true);
+	mode = mode.after(1);
 	assert(mode == Mode.DRIVE);
 	command::Command first = mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
 	assert(first.steer == 0.0f && first.throttle == 0.0f && first.brake == 0.0f, "the first driving frame steers %g with no key held", first.steer);
 	// Held while driving, the same key does steer, so the gate has not silenced the bindings.
 	command::Command driving = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
 	assert(driving.steer > 0.0f, "driving with D held does not steer");
+}
+
+// The whole round: full right lock driving, Tab to inspect, D let go and five seconds of looking round, Tab back: the
+// steer the bindings had reached before the switch is not frozen and sent again on the first frame back with no key held.
+fn void steering_does_not_survive_an_inspection() @test
+{
+	tuning::Tuning tuning = fixtures::read_tuning();
+	bindings::KeySteer steer;
+	Mode mode = Mode.DRIVE;
+	command::Command locked;
+	for (int i = 0; i < 120; i++) locked = mode.drive({ .right = true }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
+	assert(locked.steer > 0.9f, "driving with D held reaches %g, not nearly full lock", locked.steer);
+	mode = mode.after(1);
+	assert(mode == Mode.INSPECT);
+	for (int i = 0; i < 300; i++) assert(mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f).steer == 0.0f, "inspecting steered the stand-in");
+	mode = mode.after(1);
+	command::Command back = mode.drive({ }, &tuning.input, &steer, 0.0f, 1.0f / 60.0f);
+	assert(back.steer == 0.0f, "the first driving frame after an inspection steers %g with no key held", back.steer);
 }
 
 // The same keys fly the camera and drive the stand-in, so a key is only one of the two: inspecting leaves the simulation

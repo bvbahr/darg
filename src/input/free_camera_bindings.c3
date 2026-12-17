@@ -15,7 +15,7 @@ import std::math;
 
 // What the devices held at one frame. Sticks run -1 to 1 and triggers 0 to 1, both undeadened; the mouse's motion is in
 // pixels, its wheel in notches; the buttons `home`, `previous_start`, `next_start` and `follow` are this frame's
-// presses only.
+// presses only, and all but `home` count them.
 struct Readings
 {
 	bool forward;
@@ -29,9 +29,9 @@ struct Readings
 	float[<2>] mouse_motion; // pixels, +x right, +y down the screen
 	float wheel;
 	bool home;
-	bool previous_start;
-	bool next_start;
-	bool follow;
+	int previous_start; // presses since the last frame, not whether there was one: two presses go two starts
+	int next_start;
+	int follow;
 	float[<2>] move_stick; // +x right, +y down, as gamepads report
 	float[<2>] look_stick;
 	float raise;
@@ -58,7 +58,7 @@ fn free_camera::Command to_command(Readings readings, look::FreeCameraTuning* tu
 		.fast = readings.fast,
 		.speed_steps = readings.wheel,
 		.home = readings.home,
-		.next_start = (readings.next_start ? 1 : 0) - (readings.previous_start ? 1 : 0),
-		.follow = readings.follow ? 1 : 0,
+		.next_start = readings.next_start - readings.previous_start,
+		.follow = readings.follow,
 	};
 }

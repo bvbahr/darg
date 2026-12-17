@@ -258,14 +258,15 @@ fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 			}
 			List{frame::Vec3} allowed;
 			allowed.tinit();
-			usz expected;
+			List{Tri} wanted;
+			wanted.tinit();
 			foreach (&region : paved.regions)
 			{
 				frame::Vec3[] vertices = paved.vertices_of(*region);
 				foreach (t, triangle : paved.triangles_of(*region))
 				{
 					if (paved.materials_of(*region)[t] != (usz)m) continue;
-					expected++;
+					wanted.push({ vertices[triangle.x], vertices[triangle.y], vertices[triangle.z] });
 					paved_anywhere++;
 					allowed.push(vertices[triangle.x]);
 					allowed.push(vertices[triangle.y]);
@@ -276,9 +277,10 @@ fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 			{
 				if (element.material != (usz)m || paved.region_of[e] != paving::NO_REGION) continue;
 				loose_anywhere++;
-				expected += hull_triangles(&course, element.shape);
+				add_hull_triangles(&course, element, &wanted);
 				foreach (point : course.points_of(element.shape)) allowed.push(element.transform.rotation.rotate_vec3(point) + element.transform.position);
 			}
+			usz expected = (usz)wanted.len();
 			if (expected == 0)
 			{
 				assert(parts == 0, "material %d has nothing to draw, and %d parts", m, parts);
@@ -287,24 +289,78 @@ fn void the_paving_is_drawn_as_the_triangles_it_collides_as() @test
 			assert(parts == 1, "material %d is drawn as %d parts, not one", m, parts);
 			assert((usz)part.triangles.count() == expected, "material %d is drawn as %d triangles, the paving and the hulls give %d", m, part.triangles.count(), expected);
 			assert(drawn_corners_are(&part.triangles, allowed.array_view()), "material %d's part is not drawn at the corners of its paving and its elements", m);
+			// And they are the very triangles, each once: a face drawn twice and another left out has the right count and the
+			// right corners, and a hole.
+			assert(same_triangles(&part.triangles, wanted.array_view()), "material %d is not drawn as the triangles of its paving and its hulls' faces", m);
 		}
 	}
 	assert(paved_anywhere > 0 && loose_anywhere > 0, "no course has both paving and a loose element, so this holds nothing");
 }
 
-// The triangles a hull of the shape's points makes when each face is fanned from its first corner: a face of n corners is
-// n - 2 triangles. Counted here from Box3D's own faces, not from the drawing.
-fn usz hull_triangles(course::Course* course, course::Shape shape)
+struct Tri
 {
-	frame::Vec3[] points = course.points_of(shape);
+	frame::Vec3 a, b, c;
+}
+
+// Appends the triangles of the element's hull as its faces make them: each face fanned from its first corner and wound
+// to face along the plane's normal, placed where the element stands. Worked from Box3D's own faces, not the drawing.
+fn void add_hull_triangles(course::Course* course, course::Element* element, List{Tri}* out)
+{
+	frame::Vec3[] points = course.points_of(element.shape);
 	physics::Vec3[] corners = mem::talloc_array(physics::Vec3, points.len);
 	foreach (i, p : points) corners[i] = solid::vec_to_box3d(p);
 	physics::HullData* hull = physics::create_hull(corners.ptr, (CInt)corners.len, (CInt)course::MAX_HULL_POINTS);
 	assert(hull != null, "a shape of the course makes no hull");
 	defer physics::destroy_hull(hull);
-	usz count;
-	for (int face = 0; face < hull.face_count; face++) count += physics::hull_face_corners(hull, face).len - 2;
-	return count;
+	physics::Vec3[] vertices = physics::hull_points(hull);
+	for (int face = 0; face < hull.face_count; face++)
+	{
+		int[] ring = physics::hull_face_corners(hull, face);
+		frame::Vec3 normal = element.transform.rotation.rotate_vec3(solid::vec_from_box3d(physics::hull_face_plane(hull, face).normal));
+		for (usz i = 1; i + 1 < ring.len; i++)
+		{
+			frame::Vec3 a = element.transform.rotation.rotate_vec3(solid::vec_from_box3d(vertices[ring[0]])) + element.transform.position;
+			frame::Vec3 b = element.transform.rotation.rotate_vec3(solid::vec_from_box3d(vertices[ring[i]])) + element.transform.position;
+			frame::Vec3 c = element.transform.rotation.rotate_vec3(solid::vec_from_box3d(vertices[ring[i + 1]])) + element.transform.position;
+			bool against = (b - a).cross(c - a).dot(normal) < 0.0f;
+			out.push(against ? (Tri) { a, c, b } : (Tri) { a, b, c });
+		}
+	}
+}
+
+// Whether `triangle` is the triangle at drawn index `t`, from any of its three corners round, in the same winding.
+fn bool is_drawn_triangle(course_drawing::Triangles* triangles, usz t, Tri wanted)
+{
+	frame::Vec3[3] drawn = { corner(triangles, t * 3), corner(triangles, t * 3 + 1), corner(triangles, t * 3 + 2) };
+	frame::Vec3[3] want = { wanted.a, wanted.b, wanted.c };
+	for (usz turn = 0; turn < 3; turn++)
+	{
+		bool same = true;
+		for (usz k = 0; k < 3; k++) same = same && (drawn[k] - want[(k + turn) % 3]).length() < CORNER_TOLERANCE * 10.0f;
+		if (same) return true;
+	}
+	return false;
+}
+
+// Whether the drawn triangles are `wanted`, each exactly once and in any order.
+fn bool same_triangles(course_drawing::Triangles* triangles, Tri[] wanted)
+{
+	usz count = (usz)triangles.count();
+	if (count != wanted.len) return false;
+	bool[] taken = mem::talloc_array(bool, (sz)count);
+	foreach (&flag : taken) *flag = false;
+	foreach (&tri : wanted)
+	{
+		bool found = false;
+		for (usz t = 0; t < count && !found; t++)
+		{
+			if (taken[t] || !is_drawn_triangle(triangles, t, *tri)) continue;
+			taken[t] = true;
+			found = true;
+		}
+		if (!found) return false;
+	}
+	return true;
 }
 
 // The linear light of a colour authored on screen, worked out here from the sRGB formula: the 0.04045 break and the 2.4

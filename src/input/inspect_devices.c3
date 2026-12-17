@@ -46,11 +46,21 @@ fn bool Keys.held(&self, Key key) => self.down[key.ordinal];
 // Whether either of two keys is held: every action has a letter and a second key beside it.
 fn bool Keys.either(&self, Key a, Key b) => self.held(a) || self.held(b);
 
+// How many times each key went down since the last poll, which the keyboard's state at the poll cannot say: a key pressed
+// and let go between two polls is up at the second, and two presses are one down. The app adds each key-down event as SDL
+// delivers it and hands the count over at the poll.
+struct Presses
+{
+	uint[KEY_COUNT] count;
+}
+
+fn void Presses.add(&self, Key key) => self.count[key.ordinal]++;
+
 // What the devices held at one frame.
 struct State
 {
 	Keys keys; // held at the poll, for the actions that last as long as the key
-	Keys went_down; // pressed at any time since the last poll, which a press and a release between two polls leaves up in `keys`
+	Presses went_down; // the presses since the last poll, for the actions that happen once a press
 	bool look_button; // the right mouse button
 	float[<2>] mouse_motion; // pixels moved since the last frame, +x right, +y down the screen
 	float wheel; // notches turned since the last frame, away from the player positive
@@ -62,9 +72,11 @@ struct State
 	float pad_lower; // left trigger
 }
 
-// Whether `key` went down since the last frame, however briefly it was held: the actions that happen once, as Tab's switch
-// and the jumps to a start or home, read this and not `keys`.
-fn bool State.pressed(&self, Key key) => self.went_down.held(key);
+// How many times `key` went down since the last frame, however briefly each was held: the actions that happen once a
+// press, as Tab's switch and the jumps to a start or home, read this and not `keys`.
+fn uint State.presses(&self, Key key) => self.went_down.count[key.ordinal];
+
+fn bool State.pressed(&self, Key key) => self.presses(key) > 0;
 
 // The readings the free camera's bindings take from `state`.
 fn free_camera_bindings::Readings readings(State* state)
@@ -82,9 +94,9 @@ fn free_camera_bindings::Readings readings(State* state)
 		.mouse_motion = state.mouse_motion,
 		.wheel = state.wheel,
 		.home = state.pressed(HOME),
-		.previous_start = state.pressed(LEFT_BRACKET),
-		.next_start = state.pressed(RIGHT_BRACKET),
-		.follow = state.pressed(T),
+		.previous_start = (int)state.presses(LEFT_BRACKET),
+		.next_start = (int)state.presses(RIGHT_BRACKET),
+		.follow = (int)state.presses(T),
 		.move_stick = state.pad_move,
 		.look_stick = state.pad_look,
 		.raise = state.pad_raise,

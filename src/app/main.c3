@@ -244,7 +244,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 
 		// The devices are polled every frame, so that what was pressed since the last one is known in either mode.
 		inspect_devices::State inspected = devices.poll_inspect(mode == view_mode::Mode.INSPECT);
-		mode = mode.after(inspected.pressed(inspect_devices::Key.TAB));
+		mode = mode.after(inspected.presses(inspect_devices::Key.TAB));
 		bindings::Readings readings = options.demo ? demo_readings(frame, options.frames) : devices.poll();
 		command::Command command = mode.drive(readings, &tuning.input, &key_steer, sim.speed(), (float)frame_seconds);
 		int steps = stepper.advance(frame_seconds);

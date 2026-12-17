@@ -18,7 +18,7 @@ struct Devices
 {
 	SdlGamepad* pad;
 	SdlWindow* window; // whose mouse the free camera captures while the view is turned
-	inspect_devices::Keys went_down; // the keys pressed since the last poll of the inspect devices
+	inspect_devices::Presses went_down; // the presses since the last poll of the inspect devices
 	float wheel; // notches turned since that poll
 }
 
@@ -29,7 +29,7 @@ fn void Devices.pressed(&self, SdlKeyboardEvent* key)
 	if (key.repeat) return;
 	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
 	{
-		if (scancode(inspect_devices::Key::from_ordinal(i)) == key.scancode) self.went_down.down[i] = true;
+		if (scancode(inspect_devices::Key::from_ordinal(i)) == key.scancode) self.went_down.add(inspect_devices::Key::from_ordinal(i));
 	}
 }
 

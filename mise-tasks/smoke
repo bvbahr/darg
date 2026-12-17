@@ -36,6 +36,8 @@ GRID_DARKER = 0.85
 GRID_LINE_WIDTH = 8
 GRID_RUNS = (2, 40)
 GRID_NEIGHBOURHOOD = 24
+GRID_ROWS = 60  # the bottom rows of the frame that a row is read from
+GRID_COLUMN_ROWS = 240  # and those a column is read from: the lines across are seen further apart than those along
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -155,47 +157,65 @@ def dominant(color):
     return max(range(3), key=lambda channel: color[channel])
 
 
+def has_thin_dark_runs(light):
+    """Whether a line of pixels (their brightness) holds a few thin runs darker than the pixels around them: their median,
+    over GRID_NEIGHBOURHOOD either side, so that where one material meets another is no line."""
+    runs, run = [], 0
+    for i in range(len(light) + 1):
+        around = sorted(light[max(0, i - GRID_NEIGHBOURHOOD) : i + GRID_NEIGHBOURHOOD + 1])
+        if i < len(light) and light[i] < GRID_DARKER * around[len(around) // 2]:
+            run += 1
+        elif run:
+            runs.append(run)
+            run = 0
+    thin = [run for run in runs if run <= GRID_LINE_WIDTH]
+    return GRID_RUNS[0] <= len(thin) <= GRID_RUNS[1]
+
+
 def grid_problems(image):
-    """Whether the bottom rows hold the grid's lines: along a row of the floor, a few thin runs of pixels darker than the
-    pixels around them (their median, over GRID_NEIGHBOURHOOD either side, so that where one material meets another is no
-    line). A flat band, however many colours its pixels take, has none, and a speckled one has runs by the hundred."""
+    """Whether the bottom of the frame holds the grid's lines in both directions: along a row of the floor, a few thin
+    dark runs (the lines that run away from the camera), and down a column of it, a few more (the ones across). A flat
+    band, however many colours its pixels take, has none, bars or stripes of one direction only have the other's, and
+    a speckled one has runs by the hundred."""
     width, height = image.size
-    rows = range(height - 60, height, 6)
-    lined = 0
-    for y in rows:
-        light = [sum(image.getpixel((x, y))[:3]) for x in range(width)]
-        runs, run = [], 0
-        for x in range(width + 1):
-            around = sorted(light[max(0, x - GRID_NEIGHBOURHOOD) : x + GRID_NEIGHBOURHOOD + 1])
-            if x < width and light[x] < GRID_DARKER * around[len(around) // 2]:
-                run += 1
-            elif run:
-                runs.append(run)
-                run = 0
-        thin = [run for run in runs if run <= GRID_LINE_WIDTH]
-        if GRID_RUNS[0] <= len(thin) <= GRID_RUNS[1]:
-            lined += 1
-    if lined < len(rows) / 2:
-        return [f"the ground's grid lines are not in the bottom rows: {lined} of {len(rows)} rows hold a few thin dark runs"]
-    return []
+    problems = []
+    rows = range(height - GRID_ROWS, height, 6)
+    across = sum(has_thin_dark_runs([sum(image.getpixel((x, y))[:3]) for x in range(width)]) for y in rows)
+    if across < len(rows) / 2:
+        problems.append(f"the ground's grid lines are not along the bottom rows: {across} of {len(rows)} rows hold a few thin dark runs")
+    columns = range(0, width, 16)
+    down = sum(has_thin_dark_runs([sum(image.getpixel((x, y))[:3]) for y in range(height - GRID_COLUMN_ROWS, height)]) for x in columns)
+    if down < len(columns) / 4:
+        problems.append(f"the ground's grid lines are not down the bottom columns: {down} of {len(columns)} columns hold a few thin dark runs")
+    return problems
 
 
 def grid_self_check():
-    """The grid check must refuse a flat band and a speckled one, and accept stripes, or it proves nothing."""
+    """The grid check must refuse a flat band, a speckled one and lines in only one direction, however thin, and accept
+    both together, or it proves nothing."""
     size = (1280, 720)
-    flat = Image.new("RGB", size, (90, 92, 95))
-    bands = Image.new("RGB", size, (90, 92, 95))
+    ground = (90, 92, 95)
+    flat = Image.new("RGB", size, ground)
+    abutting = Image.new("RGB", size, ground)
     for y in range(660, 720, 15):
-        bands.paste((60, 60, 60), (0, y, size[0], y + 15))
-    speckled = Image.new("RGB", size, (90, 92, 95))
+        abutting.paste((60, 60, 60), (0, y, size[0], y + 15))
+    speckled = Image.new("RGB", size, ground)
     for x in range(0, size[0], 4):
-        speckled.paste((40, 40, 40), (x, 600, x + 1, 720))
-    striped = Image.new("RGB", size, (90, 92, 95))
+        speckled.paste((40, 40, 40), (x, 480, x + 1, 720))
+    bars = Image.new("RGB", size, ground)
+    for y in range(480, 720, 20):
+        bars.paste((50, 50, 50), (0, y, size[0], y + 4))
+    stripes = Image.new("RGB", size, ground)
     for x in range(100, size[0], 150):
-        striped.paste((50, 50, 50), (x, 600, x + 2, 720))
-    assert grid_problems(flat) and grid_problems(bands), "the grid check accepts a flat band"
+        stripes.paste((50, 50, 50), (x, 480, x + 2, 720))
+    grid = bars.copy()
+    for x in range(100, size[0], 150):
+        grid.paste((50, 50, 50), (x, 480, x + 2, 720))
+    assert grid_problems(flat) and grid_problems(abutting), "the grid check accepts a flat band"
     assert grid_problems(speckled), "the grid check accepts speckle"
-    assert not grid_problems(striped), "the grid check refuses stripes"
+    assert grid_problems(bars), "the grid check accepts a floor of bars across it only"
+    assert grid_problems(stripes), "the grid check accepts a floor of stripes along it only"
+    assert not grid_problems(grid), f"the grid check refuses a grid: {grid_problems(grid)}"
 
 
 def frame_problems(image, look):

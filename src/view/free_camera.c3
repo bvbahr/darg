@@ -27,8 +27,8 @@ struct Command
 	bool fast;
 	float speed_steps; // notches: +1 a step faster, -1 a step slower
 	bool home; // back to the course's camera pose
-	int next_start; // -1, 0 or +1: to the previous or next start
-	int follow; // +1: ride with the next target, after the last none
+	int next_start; // presses of next less presses of previous: that many starts along, wrapping
+	int follow; // presses: that many targets along to ride with, after the last none
 }
 
 const Command IDLE = { };
@@ -68,7 +68,7 @@ fn void Camera.advance(&self, Command command, float seconds, course::Course* co
 	{
 		self.go_to_start(course, command.next_start);
 	}
-	if (command.follow != 0) self.ride_next(targets);
+	for (int i = 0; i < command.follow; i++) self.ride_next(targets);
 	if (self.following != NONE) self.ride(targets[self.following]);
 
 	self.speed = math::clamp(self.speed * math::pow(tuning.speed_step, command.speed_steps), tuning.speed_min, tuning.speed_max);
@@ -128,11 +128,13 @@ fn void Camera.go_home(&self, course::Course* course)
 	self.following = NONE;
 }
 
-// To the start `step` places along from the last one, wrapping round; from none, the first or last.
+// To the start `step` places along from the last one, wrapping round; from none, as far along from before the first (or after
+// the last): the first for one step forward, the last for one back.
 fn void Camera.go_to_start(&self, course::Course* course, int step)
 {
 	sz count = course.starts.len();
-	self.start = self.start == NONE ? (step > 0 ? 0 : count - 1) : ((self.start + step) % count + count) % count;
+	sz from = self.start != NONE ? self.start : (step > 0 ? -1 : count);
+	self.start = ((from + step) % count + count) % count;
 	course::Start start = course.starts[self.start];
 	self.position = start.position + turned(start.yaw).rotate_vec3(self.tuning.start_offset);
 	// Looking along the start's heading, down at where the vehicle stands.
