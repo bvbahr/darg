@@ -111,3 +111,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: W finalize under re-review; S3 PR 7 on its third round of fixes (smoke narrowed, xvfb-run exit-5 flake to backlog); S4 initialize started
 - 2026-12-17 drive: merged W finalize (held for owner sheet c3-w-finalize) and S3 PR 7 (#87); S4 design review returned 4 high findings, worker fixing; started S3 PR 8
 - 2026-12-17 drive: closed slice W on the owner's rulings (D-N6DNEWRL4IYMRWNQ); applied the prop-spawn ruling to S3; S4 design in review round 3
+- 2026-12-17 drive: S4 (U-GLOLTXYW43PZPTQS) initialized, its design passed review in three rounds, merged into c3 and held for the owner's seven questions (sheet c3-s4-questions)
