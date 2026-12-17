@@ -5,6 +5,9 @@ import "sim/chassis_overlap_fixture"
 
 // The arithmetic of `chassis_overlap_fixture`, on boxes whose overlaps are worked out by hand.
 
+// f32 spacing near 1 is 1.2e-7 and each case takes under ten operations with at most one cosine, so rounding is a few
+// spacings; 1e-5 is about 80 of them. The nearest wrong answer of any case (a missed rotation, another axis taken) is 0.1 m
+// or more away, ten thousand times the tolerance, so it cannot pass.
 let TOLERANCE: f32 = 0.00001
 
 fn cube() -> sidecar::Box {

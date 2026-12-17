@@ -83,7 +83,6 @@ fn axle_of(typed: *vehicle::Vehicle, fitting: Str) -> Str {
     let owners  = box_owners(&mut allocator, &inputs.typed, &inputs.assembled)
     let boxes   = inputs.assembled.chassis.boxes
     let radius  = made.vehicle.spec.tyre.radius
-    let mut any_brakes = false
     for place in suspension::PLACES {
         let fitting = made.fittings[int(place)]
         let hub     = made.vehicle.mounts[int(place)].hub
@@ -97,9 +96,24 @@ fn axle_of(typed: *vehicle::Vehicle, fitting: Str) -> Str {
         for part in met {
             assert(shape.contains(part), "${fitting}'s boxes are into ${part}, which its collision sphere is not")
         }
-        set any_brakes = any_brakes or (suspension::is_front(place) and met.contains(BRAKES))
+        for part in met {
+            println("${fitting}: its tyre and rim boxes are into ${part} by ${deepest_into(parts, owners, part)} m")
+        }
+        if suspension::is_front(place) {
+            assert(met.contains(BRAKES), "${fitting}'s boxes are not into the ${BRAKES}")
+        }
     }
-    assert(any_brakes, "no front wheel's boxes are into the ${BRAKES}")
+}
+
+// The deepest any of a wheel's boxes is into a box of the chassis fitting `fitting`.
+fn deepest_into(parts: Array[chassis_overlap_fixture::BoxOverlap], owners: Array[Str], fitting: Str) -> f32 {
+    let mut most: f32 = 0.0
+    for part in parts {
+        if owners[part.box] == fitting {
+            set most = max(most, part.depth)
+        }
+    }
+    return most
 }
 
 // ---- Box3D's contacts over the stroke and the lock -------------------------------------------------------------------------
@@ -160,15 +174,16 @@ fn axle_of(typed: *vehicle::Vehicle, fitting: Str) -> Str {
 
 // ---- the car as it drives ---------------------------------------------------------------------------------------------------
 
-// A ridge as high as the stroke above rest, met at a walking pace with the steering held at full lock, takes the wheels well
-// into their stroke and their lock together; no wheel touches the chassis in any step of it.
+// A ridge as high as the stroke above rest, met at a walking pace with full lock commanded and held, takes the wheels into
+// their stroke and their lock together, short of the stops and of the full lock (the run records how far); no wheel touches
+// the chassis in any step of it.
 let RIDGE_HEIGHT: f32 = 0.25
 let RIDGE_LENGTH: f32 = 0.8
 let RIDGE_NEAR: f32   = 3.0
 let SPEED: f32        = 5.0
 let RUN_SECONDS: f32  = 3.0
 
-#alloc fn test_no_wheel_of_the_4x4_touches_its_chassis_over_a_ridge_at_full_lock() {
+#alloc fn test_no_wheel_of_the_4x4_touches_its_chassis_over_a_ridge_with_full_lock_commanded() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let fetched = classic_fixture::fetched(&mut allocator) orelse return

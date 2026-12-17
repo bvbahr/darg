@@ -175,5 +175,7 @@ fn touching_contacts(body: box3d::BodyId) -> int {
         manifold_count = 0,
     )
     let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
-    return int(#unsafe box3d::body_get_contact_data(body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    let found = int(#unsafe box3d::body_get_contact_data(body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    assert(found < CONTACT_CAPACITY, "a body has ${CONTACT_CAPACITY} touching contacts or more: raise CONTACT_CAPACITY")
+    return found
 }
