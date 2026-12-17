@@ -53,6 +53,30 @@ pub struct Corner {
     pub upper:               f32,
 }
 
+// How many corners a car has: the length of `PLACES`. The car's own count is `car::WHEELS`, which this module cannot name.
+pub let CORNERS = 4
+
+// skelly's lever rule (`staticLoadShares`, vehicleWeight.ts): each wheel's share of the weight is a quarter, tilted along each
+// ground axis until the shares balance on `centre`, so that a spring is as stiff as the load it carries; none is less than
+// `minimum`, and the shares add up to one.
+pub fn load_shares(hubs: [CORNERS]vecmath::Vec3, centre: vecmath::Vec3, minimum: f32) -> [CORNERS]f32 {
+    let count = f32(CORNERS)
+    let mean  = (hubs[0] + hubs[1] + hubs[2] + hubs[3]) / count
+    let mut spread = vecmath::ZERO3
+    for hub in hubs {
+        set spread = spread + vecmath::mul(hub - mean, hub - mean)
+    }
+    let lever_x = if spread.x > 0.0 then (centre.x - mean.x) / spread.x else 0.0
+    let lever_z = if spread.z > 0.0 then (centre.z - mean.z) / spread.z else 0.0
+    let mut raw      = [CORNERS]f32(fill = 0.0)
+    let mut sum: f32 = 0.0
+    for i in 0..CORNERS {
+        set raw[i] = max(minimum, (1.0 / count) + (lever_x * (hubs[i].x - mean.x)) + (lever_z * (hubs[i].z - mean.z)))
+        set sum    = sum + raw[i]
+    }
+    return [raw[0] / sum, raw[1] / sum, raw[2] / sum, raw[3] / sum]
+}
+
 // The share of the chassis' weight an axle carries: the moment about the other axle.
 pub fn axle_share(spec: *car_spec::CarSpec, front: bool) -> f32 {
     let centre = spec.chassis.centre.z

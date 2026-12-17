@@ -30,20 +30,12 @@ import "assets/classic_fixture"
 
 let PITCH_LIMIT = 85.0
 
-// The 4x4 of the fetched sources through the rig, or none where nothing was fetched.
-#alloc fn the_4x4(allocator: *mut mem::Allocator) -> ?car::Vehicle {
-    let fetched = classic_fixture::fetched(mut allocator) orelse return none
-    let inputs  = classic_fixture::RigInputs.read(mut allocator, &fetched)
-    let made    = classic_fixture::derive(&inputs, mut allocator) orelse err { panic("${err}") }
-    return some(made.vehicle)
-}
-
 // What a rate comes to against the gates of the scenarios and the launch's travel, judged under `mode`. The step's cost is
 // measured by the test_timing_ tests below.
 #alloc fn measure(rate: step_rate::Rate, mode: scenario_fixture::Mode) {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
     let config = step_rate_fixture::config_at(rate)
     #alloc step_rate_fixture::holds_every_gate(vehicle, mode, config)
@@ -59,7 +51,7 @@ let PITCH_LIMIT = 85.0
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     if not (#alloc timing_asked(&mut allocator)) then return
-    let vehicle = #alloc the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
     #alloc judge_cost(&mut allocator, label, vehicle, rate, mode)
 }
@@ -305,8 +297,7 @@ fn is_within_budget(cost: *Cost) -> bool {
 #alloc fn test_a_car_without_drive_torque_fails_the_drift_gate_by_going_nowhere() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc the_4x4(&mut allocator) orelse return
-    let mut dead = step_rate_fixture::without_rolling_resistance(vehicle)
+    let mut dead      = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     set dead.spec.drive.torque_per_wheel = 0.0
     let report = #alloc drive_fixture::straight_drive_report(dead, scenario_fixture::Mode.Judge, step_rate_fixture::config_at(step_rate::CHOSEN))
     assert(report.failures == 1, "${report.failures} bounds failed, the precondition alone should")
@@ -341,8 +332,7 @@ fn is_within_budget(cost: *Cost) -> bool {
 #alloc fn test_the_4x4_misses_the_stroke_s_end_bound_over_the_ridge_at_the_control_rate_by_the_pinned_figure() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc the_4x4(&mut allocator) orelse return
-    let free    = step_rate_fixture::without_rolling_resistance(vehicle)
+    let free    = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
     let control = step_rate_fixture::config_at(step_rate::CONTROL)
     #alloc bump_fixture::pins_its_miss_of_the_stop_at_speed(free, scenario_fixture::Mode.Judge, control, CONTROL_RIDGE_MISS_MOST, step_rate_fixture::RIDGE_LEAN_MOST)
 }

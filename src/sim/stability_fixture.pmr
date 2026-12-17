@@ -90,7 +90,7 @@ struct Drive {
     }
 }
 
-fn read_out(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gravity: f32) -> Readout {
+fn read_out(trace: Array[scenario_fixture::Sample], vehicle: *car::Vehicle, gravity: f32) -> Readout {
     let up = vecmath::AXIS_Y
     let mut out = Readout(finite = scenario_fixture::all_finite(trace), speed = 0.0, spin = 0.0, below = -100.0, above = -100.0, lean = 0.0, pitch_at_end = 0.0, roll_at_end = 0.0, settled_height = 0.0, settled_speed = 0.0, throttle_speed = 0.0)
     for sample in trace {
@@ -98,7 +98,7 @@ fn read_out(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gr
         set out.spin  = max(out.spin, vecmath::length(sample.spin))
         set out.lean  = max(out.lean, scenario_fixture::degrees(scenario_fixture::lean_from(sample, up)))
         for place in suspension::PLACES {
-            let corner    = suspension::Corner.derive(spec, place, gravity)
+            let corner    = car::corner(vehicle, place, gravity)
             let travel    = sample.wheels[int(place)].travel
             set out.below = max(out.below, corner.lower - travel)
             set out.above = max(out.above, travel - corner.upper)
@@ -117,7 +117,7 @@ fn read_out(trace: Array[scenario_fixture::Sample], spec: *car_spec::CarSpec, gr
     let mut allocator = mut arena.allocator()
     let gravity = vecmath::length(scenario_fixture::settings_of(&mut allocator, config).gravity)
     let driven  = #alloc drive(mut arena, vehicle, config)
-    let out     = read_out(driven.trace, &vehicle.spec, gravity)
+    let out     = read_out(driven.trace, &vehicle, gravity)
     mut arena.free_all()
     return out
 }
@@ -197,19 +197,6 @@ pub #alloc fn fine_step_cell(vehicle: car::Vehicle, mode: scenario_fixture::Mode
     scenario_fixture::finish(&report)
 }
 
-// Whether two floats are the same bit for bit: `==` takes +0 and -0 for one number and a NaN for none.
-fn same_bits(a: f32, b: f32) -> bool {
-    return #bitcast(u32, a) == #bitcast(u32, b)
-}
-
-fn same_vector(a: vecmath::Vec3, b: vecmath::Vec3) -> bool {
-    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z)
-}
-
-fn same_turn(a: vecmath::Quat, b: vecmath::Quat) -> bool {
-    return same_bits(a.x, b.x) and same_bits(a.y, b.y) and same_bits(a.z, b.z) and same_bits(a.w, b.w)
-}
-
 // Whether two drives agree at every step, in every component of the chassis' transform and each wheel's hub, and at the end
 // in every component of every body's transform, the wheels' turns included.
 fn same_drive(a: Drive, b: Drive) -> bool {
@@ -217,17 +204,17 @@ fn same_drive(a: Drive, b: Drive) -> bool {
         return false
     }
     for i in 0..a.trace.len() {
-        if not (same_vector(a.trace[i].at, b.trace[i].at) and same_turn(a.trace[i].turn, b.trace[i].turn)) {
+        if not (scenario_fixture::same_vector(a.trace[i].at, b.trace[i].at) and scenario_fixture::same_turn(a.trace[i].turn, b.trace[i].turn)) {
             return false
         }
         for place in suspension::PLACES {
-            if not same_vector(a.trace[i].wheels[int(place)].hub, b.trace[i].wheels[int(place)].hub) {
+            if not scenario_fixture::same_vector(a.trace[i].wheels[int(place)].hub, b.trace[i].wheels[int(place)].hub) {
                 return false
             }
         }
     }
     for body in 0..scenario_fixture::CAR_BODIES {
-        if not (same_vector(a.bodies[body].p, b.bodies[body].p) and same_turn(a.bodies[body].q, b.bodies[body].q)) {
+        if not (scenario_fixture::same_vector(a.bodies[body].p, b.bodies[body].p) and scenario_fixture::same_turn(a.bodies[body].q, b.bodies[body].q)) {
             return false
         }
     }
@@ -241,7 +228,7 @@ pub #alloc fn repeats_to_the_bit(vehicle: car::Vehicle, mode: scenario_fixture::
     let config = scenario_fixture::Config.standard()
     let once   = #alloc drive(&mut arena, vehicle, config)
     let twice  = #alloc drive(&mut arena, vehicle, config)
-    scenario_fixture::check(&mut report, "W9 the comparison sees +0 and -0 as different", not same_bits(0.0, -0.0) and 0.0 == -0.0 and same_bits(1.5, 1.5))
+    scenario_fixture::check(&mut report, "W9 the comparison sees +0 and -0 as different", not scenario_fixture::same_bits(0.0, -0.0) and 0.0 == -0.0 and scenario_fixture::same_bits(1.5, 1.5))
     scenario_fixture::check(&mut report, "W9 the same drive twice agrees in every component of every transform", same_drive(once, twice))
     let threaded = #alloc drive(&mut arena, vehicle, scenario_fixture::with_workers(config, 4))
     scenario_fixture::check(&mut report, "W9 finding: this drive agrees between 1 worker and 4", same_drive(once, threaded))

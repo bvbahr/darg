@@ -152,7 +152,7 @@ pub #alloc fn slides_at_the_limit(vehicle: car::Vehicle, mode: scenario_fixture:
     scenario_fixture::known_to_miss(&mut report, "W5.3 the sideways impulse over the first 1.5 s as a share of mu times the normal impulses", reach.inward / (grip * reach.normal), REACH_LOW, GRIP_SLACK)
 
     // The roll the sideways force at the limit gives, outward and short of a roll-over.
-    let rolled = theory_fixture::roll_in_a_corner(&spec, grip * gravity, gravity)
+    let rolled = theory_fixture::roll_in_a_corner(&vehicle, grip * gravity, gravity)
     let roll   = lateral_fixture::mean_of(trace, lateral_fixture::Reading.OutwardRoll, ROLL_FROM, REACH_SECONDS).value
     scenario_fixture::record("W5.3 the springs' roll at the tyres' limit in degrees", scenario_fixture::degrees(rolled))
     scenario_fixture::near(&mut report, "W5.3 the outward roll over [0.5, 1.5] s in degrees", scenario_fixture::degrees(roll), scenario_fixture::degrees(rolled), ROLL_SHARE)

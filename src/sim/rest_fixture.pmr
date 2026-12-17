@@ -88,7 +88,7 @@ pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mod
     scenario_fixture::within(&mut report, "W1 rest: the hub furthest off its suspension line", worst.off_line, 0.0, OFF_LINE_BOUND)
     for place in suspension::PLACES {
         let state  = end.wheels[int(place)]
-        let corner = suspension::Corner.derive(&spec, place, gravity)
+        let corner = car::corner(&vehicle, place, gravity)
         scenario_fixture::near(&mut report, "W1 rest: travel of a wheel against its sag", state.travel, corner.sag, TRAVEL_SHARE)
         let carried = (corner.sprung_kg + spec.tyre.mass_kg) * gravity
         scenario_fixture::record("W1 rest, provisional: a wheel's suspension load over its corner's sprung weight and its own, less one", (state.load_estimate / carried) - 1.0)

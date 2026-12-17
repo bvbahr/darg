@@ -1,4 +1,5 @@
 import "std/vecmath"
+import "assets/classic_fixture"
 import "assets/game_fixture"
 import "camera_rig/camera_rig"
 import "content/chase_camera"
@@ -143,7 +144,7 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
 #alloc fn test_a_script_moves_the_car_in_the_orbit_view_and_the_devices_do_not() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut by_script = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
     let mut by_hand   = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
@@ -167,7 +168,7 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
 #alloc fn test_a_physical_press_cannot_change_a_scripted_run() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut pressed = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
     let mut quiet   = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
@@ -196,7 +197,7 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
 #alloc fn test_a_placement_tells_the_frame_of_the_car_where_it_was_put() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
     let chase     = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
@@ -238,7 +239,7 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
 #alloc fn test_a_press_is_taken_once_by_the_first_step_and_a_restart_wins_a_tie() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
     let chase = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
@@ -278,7 +279,7 @@ fn taken_by_a_frame_of(pending: *mut bindings::Presses, steps: int) -> bindings:
 #alloc fn test_a_pending_press_waits_through_a_frame_of_no_step_and_is_taken_by_the_next_step() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::STANDING)
     let chase = viewer_showing(camera_rig::Shown.Chase, &game.world.course, shown.tunings)
@@ -308,7 +309,7 @@ fn taken_by_a_frame_of(pending: *mut bindings::Presses, steps: int) -> bindings:
 #alloc fn test_a_placement_snaps_the_chase_camera_behind_the_car_from_a_turned_view() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    let vehicle = #alloc game_fixture::the_4x4(&mut allocator) orelse return
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
     let shown   = Shipped.read(&mut allocator)
     let mut game = #alloc game_fixture::Game.at(&mut allocator, vehicle, game_fixture::CRUISE)
     let opened  = viewer_showing(camera_rig::Shown.Orbit, &game.world.course, shown.tunings)

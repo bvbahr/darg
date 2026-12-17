@@ -148,7 +148,7 @@ pub fn Rig.derive(allocator: *mut mem::Allocator, typed: *vehicle::Vehicle, asse
     let places = corners_of(mut allocator, typed, seats)   orelse return
     let hubs   = [places[0].wheel.at, places[1].wheel.at, places[2].wheel.at, places[3].wheel.at]
     check_alike(places) orelse return
-    let shares   = load_shares(hubs, assembled.chassis.centre, tuned.load_shares.minimum)
+    let shares   = suspension::load_shares(hubs, assembled.chassis.centre, tuned.load_shares.minimum)
     let torque   = reference_torques(typed, places, tuned.reference_drive.gear, low_range = false)         orelse return
     let traction = reference_torques(typed, places, tuned.reference_drive.traction_gear, low_range = true) orelse return
     let spec     = car_spec::CarSpec(
@@ -321,27 +321,6 @@ fn check_alike(places: [car::WHEELS]Seat) -> Nothing | Refused {
             return Uneven(fitting = seat.wheel.fitting, with = mate.wheel.fitting, what = "axle's place along the car")
         }
     }
-}
-
-// skelly's lever rule (`staticLoadShares`, vehicleWeight.ts): each wheel's share of the weight is a quarter, tilted along each
-// ground axis until the shares balance on `centre`, so that a spring is as stiff as the load it carries; none is less than
-// `minimum`, and the shares add up to one.
-fn load_shares(hubs: [car::WHEELS]vecmath::Vec3, centre: vecmath::Vec3, minimum: f32) -> [car::WHEELS]f32 {
-    let count = f32(car::WHEELS)
-    let mean  = (hubs[0] + hubs[1] + hubs[2] + hubs[3]) / count
-    let mut spread = vecmath::ZERO3
-    for hub in hubs {
-        set spread = spread + vecmath::mul(hub - mean, hub - mean)
-    }
-    let lever_x = if spread.x > 0.0 then (centre.x - mean.x) / spread.x else 0.0
-    let lever_z = if spread.z > 0.0 then (centre.z - mean.z) / spread.z else 0.0
-    let mut raw      = [car::WHEELS]f32(fill = 0.0)
-    let mut sum: f32 = 0.0
-    for i in 0..car::WHEELS {
-        set raw[i] = max(minimum, (1.0 / count) + (lever_x * (hubs[i].x - mean.x)) + (lever_z * (hubs[i].z - mean.z)))
-        set sum    = sum + raw[i]
-    }
-    return [raw[0] / sum, raw[1] / sum, raw[2] / sum, raw[3] / sum]
 }
 
 // The constant torque the engine's peak gives each wheel in gear `gear` (1 for the lowest), in the transfer case's low range or
