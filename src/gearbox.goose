@@ -69,7 +69,7 @@ fn directed(box: Gearbox, throttle: f32) -> f32 {
 // Takes the box through one step of `dt` seconds under `throttle` (negative for reverse, held to 0 under a
 // brake by the caller): the timers move on, the rule runs where the clutch is closed, and the revs of the step
 // are kept. The precedence when they disagree: an inhibit holds everything, the gear, a shift in progress, the
-// timers and the direction as they were, so only the revs follow the wheels; a shift in progress finishes first;
+// timers and the direction as they were, so only the revs move on (the pedal's while the clutch is open, the wheels' else); a shift in progress finishes first;
 // then the guards veto any downshift they forbid; then the rule moves one gear.
 fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle: f32, road: Road, dt: f32) {
     guard !box.inhibit else {

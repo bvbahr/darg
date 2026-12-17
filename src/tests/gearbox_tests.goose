@@ -112,7 +112,7 @@ fn drives_no_way_against_its_gear(r: rig::Rig) {
 }
 
 // An inhibit holds everything (G2 f): set during an open shift it freezes the gear, the time the clutch has left,
-// the hold and the veto timer, and a negative throttle selects no reverse; only the revs follow the wheels.
+// the hold and the veto timer, and a negative throttle selects no reverse; only the revs move on: the pedal's while the clutch is open.
 fn freezes_the_shift_state_under_an_inhibit(r: rig::Rig) {
     let at = road(5.0, 5.0);
     var box = box_in(r, 2);

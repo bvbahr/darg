@@ -377,7 +377,7 @@ fn has_spun_up(trace: scenario::Sample[:], from: f32, to: f32) -> bool {
 //    wheel's drive turns the car towards the zero grip.
 //  - Calibration (the owner's answer of 2026-12-17, sheet question zero-grip-window, approve-window): with the rolling
 //    resistance, open, the car's acceleration over 4 to 5 s is under 0.05 m/s² once the box is in its top gear and the
-//    free wheel has finished spinning up (both checked, and the spin-up not true at 3 s). The box selects 5th by 2.3 s
+//    free wheel has finished spinning up (both checked, and the spin-up not true at 3 s, which shows the earlier window was unsettled). The box selects 5th by 2.3 s
 //    and its clutch closes about 2.53 s; the shift interruption delays the free wheel's spin-up until the limiter takes
 //    it at 3.4 s, so a 3 to 5 s window holds the end of the wind-up (0.0999 m/s² with the interruption on, −0.0075 with
 //    it off, launch revs or idle alike). From 4 s the figure is −0.0075: the engine is on its limiter and the wheel that
@@ -405,7 +405,7 @@ fn on_zero_grip_on_one_side(r: rig::Rig) {
     harness::check("G4b b: the box is in its top gear by 4 s and holds it", box_in_top_gear(run_rolling.trace, r, 4.0, 5.0));
     harness::check("G4b b: the free wheel has finished spinning up by 4 s: its speed is within 0.5 % of its last on every sample to 5 s",
                    has_spun_up(run_rolling.trace, 4.0, 5.0));
-    harness::check("G4b b: and had not by 3 s, so the check tells the two windows apart", !has_spun_up(run_rolling.trace, 3.0, 5.0));
+    harness::check("G4b b: and had not by 3 s, so the earlier window was unsettled and the check tells the two apart", !has_spun_up(run_rolling.trace, 3.0, 5.0));
     let a = motion::speed(motion::at_time(run_rolling.trace, 5.0)) - motion::speed(motion::at_time(run_rolling.trace, 4.0));
     harness::within("G4b b: acceleration over 4 to 5 s, open, m/s²", a, -100.0, ZERO_GRIP_BOUND);
     harness::measure("G4b b: open distance at 5 s, m", motion::at_time(run_rolling.trace, 5.0).at.p.z);
@@ -647,19 +647,18 @@ fn front_rear_scenario(r: rig::Rig, config: scenario::Config, front: f32) -> sce
 //      0.03 shifting; at 60 Hz 0.17 and 0.42 held in first), except the 60 Hz shifting run, below;
 //    - the coupling's net energy is at most 0.01 J (it only dissipates: -27 to -669 J) and no step's estimated work
 //      exceeds 0.01 J.
-//  - Quarantine, waiting on the owner (sheet question fr-shifting-end, /opt/coding/share/darg/s5a-shift-end): the 60 Hz
-//    end difference of the shifting drivetrain is 3.69 and 2.54 rad/s against 2, the first shift's clutch reapplying
-//    inside the strict window's last steps. It is expected over 2 and at most its pin (`harness::quarantined`), so it
-//    fails the day it passes the bound or grows.
+//  - End, the 60 Hz shifting run (the owner's answer of 2026-12-17, sheet question fr-shifting-end, approve-4): the 60 Hz
+//    end difference of the shifting drivetrain is 3.69 and 2.54 rad/s, under 4: the first upshift's clutch re-engages
+//    inside the strict window's last steps, a transient the held-first runs and the 240 Hz runs do not have (2 rad/s).
 // The same run with the coupling bypassed fails these bounds (the isolated mutation), which is checked here too.
 fn splits_the_grip_front_and_rear(r: rig::Rig, hz: i64) {
     splits_the_grip(one_gear(r, r.drive.ratios[0]), "held in 1st", false, hz);
     splits_the_grip(r, "shifting", true, hz);
 }
 
-// The most the shifting drivetrain's 60 Hz end difference may measure while it waits on the owner, rad/s, with front
-// grip 0.12 and 0.0: 3.69 and 2.54 with a small margin.
-let FR_SHIFTING_END_PIN: f64[2] = [3.75, 2.6];
+// The owner's bound of 2026-12-17 (sheet question fr-shifting-end, approve-4) on the 60 Hz end difference of the shifting
+// drivetrain, rad/s: the first upshift's re-engagement transient.
+let SHIFTING_END_60: f64 = 4.0;
 
 // The owner's bound of 2026-12-17 (sheet question fr-peak-36, approve-36) on the 60 Hz peak with no front grip, rad/s.
 let NO_FRONT_GRIP_REACH_60: f32 = 36.0;
@@ -667,7 +666,7 @@ let NO_FRONT_GRIP_REACH_60: f32 = 36.0;
 fn splits_the_grip(first: rig::Rig, drivetrain: const u8[:], shifting: bool, hz: i64) {
     let grips: f32[2] = [0.12, 0.0];
     let reach: f32    = if hz == 240 { 15.0 } else { 35.0 };
-    for front, k in grips {
+    for front in grips {
         var s = front_rear_scenario(first, at_rate(hz), front);
         defer scenario::destroy(s);
         let w = window_run(s, FULL_THROTTLE, 1.5);
@@ -679,12 +678,8 @@ fn splits_the_grip(first: rig::Rig, drivetrain: const u8[:], shifting: bool, hz:
         harness::within(str("G4b d: the largest prop shaft speed difference, rad/s, ", label), w.watch.max_dw[watch::CENTRE], 0.0,
                         if no_front_grip_at_60 { NO_FRONT_GRIP_REACH_60 } else { reach });
         let end = w.watch.end_dw[watch::CENTRE];
-        let end_name = str("G4b d: the prop shaft speed difference at the end, rad/s, ", label);
-        if hz == 60 && shifting {
-            harness::quarantined(end_name, "fr-shifting-end", end, 2.0, FR_SHIFTING_END_PIN[k]);
-        } else {
-            harness::within(end_name, end, 0.0, 2.0);
-        }
+        harness::within(str("G4b d: the prop shaft speed difference at the end, rad/s, ", label), end, 0.0,
+                        if hz == 60 && shifting { SHIFTING_END_60 } else { 2.0 });
         harness::within(str("G4b d: the centre coupling's net energy, J, ", label), w.e_net[watch::CENTRE], -1.0e6, 0.01);
         harness::within(str("G4b d: the centre coupling's largest step's estimated work, J, ", label), w.watch.max_step_e[watch::CENTRE], -1.0e6, 0.01);
         harness::measure(str("G4b d: speed at the window's end, km/h, ", label), w.speed * 3.6);
