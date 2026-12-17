@@ -4,7 +4,7 @@
 // What a reload (src/app/reload.c3) leaves of Box3D's memory: a refused reload gives back every byte its new world took, a
 // good one leaves the bytes of one world, and the two worlds that stand together while it swaps are measured, with the time
 // of the swap, for the record. A process of its own (`mise run teardown-test`), as the hooks are the process's.
-module darg::tests::teardown::swap_teardown_tests;
+module darg::tests::teardown::reload_teardown_tests;
 
 import darg::app::picture;
 import darg::app::reload;

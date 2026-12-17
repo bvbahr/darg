@@ -28,6 +28,8 @@ struct Registered
 	int frees;
 	// Whether the world was still valid at any of this mesh's frees.
 	bool freed_under_a_live_world;
+	// Set when its address was handed out again after its free: later frees there are another block's.
+	bool address_reused;
 }
 
 Registered[MAX_MESHES] registered;
@@ -40,11 +42,20 @@ fn void register_mesh(void* context, WorldId world, MeshData* mesh)
 	registered_count++;
 }
 
+// A block handed out at a registered mesh's address means the mesh's own block was given back, and that this is another.
+fn void on_alloc(void* context, void* memory)
+{
+	for (usz i = 0; i < registered_count; i++)
+	{
+		if ((void*)registered[i].mesh == memory) registered[i].address_reused = true;
+	}
+}
+
 fn void on_free(void* context, void* memory)
 {
 	for (usz i = 0; i < registered_count; i++)
 	{
-		if ((void*)registered[i].mesh != memory) continue;
+		if ((void*)registered[i].mesh != memory || registered[i].address_reused) continue;
 		registered[i].frees++;
 		if (physics::world_is_valid(registered[i].world)) registered[i].freed_under_a_live_world = true;
 	}
@@ -55,12 +66,14 @@ fn void begin()
 	hooks::install();
 	registered_count = 0;
 	hooks::watcher = &on_free;
+	hooks::alloc_watcher = &on_alloc;
 	hooks::watcher_context = null;
 }
 
 fn void end()
 {
 	hooks::watcher = null;
+	hooks::alloc_watcher = null;
 }
 
 // Every mesh made since `begin` was freed once and not under its world, and Box3D holds `bytes` again.
