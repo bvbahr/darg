@@ -1797,7 +1797,7 @@ struct Pose {
     chassis_vy: f32,
     wheel_vy:   f32,
     height:     f32,   // the magnitudes of the two bodies' heights, which the travel is the difference of: what its rounding is of
-    turn:       f32,   // the wheel's surface speed along the road as a share of the road speed: its angular speed (the flat corner's axis is x) times its radius, over the speed
+    turn:       f32,   // the wheel's spin at the step's end, after its relax: its angular speed (the flat corner's axis is x) times its radius, over the road speed. It is not the orientation's change, which the positions' integration makes before the relax (solver.c): a rig that holds the spin at zero and one that turns are told apart by it, and no more
 }
 
 fn pose_of(corner: Corner, speed: f32) -> Pose {
@@ -1892,35 +1892,64 @@ fn passes_of(self: Law, before: State, after: Pose) -> Passes {
     let solve          = self.pass(before.spring, before.pose.travel, solve_velocity)
     let end            = self.pass(solve, after.travel, relax_velocity)
     let response       = self.soft.mass * self.mass
-    // The rate is a difference of two travels, each rounded at the heights it is a difference of.
-    let rate_reach = (before.pose.height + after.height) / self.h
-    let reach      = abs(before.spring) + abs(solve) + abs(end) + (response * (abs(solve_velocity) + abs(relax_velocity) + rate_reach + (self.soft.bias * (before.pose.height + after.height))))
+    // The magnitudes the speeds are made of, not their cancelled values: the bias is read at the heights the travel is a
+    // difference of, and the passes' sums are of the impulses and of the response to the speeds and the bias.
+    let reach = abs(before.spring) + abs(solve) + abs(end) + (response * (self.solve_reach(before) + self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height))))
     return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = reach)
 }
 
-// How far a figure of f32 terms of the magnitudes `terms` may lie from its exact value. One f32 operation is off by at most
-// half an epsilon of its result, so of the magnitudes it is made of (a cancellation leaves the error at the terms', not the
-// difference's: the budget is on the magnitudes). Counted per sub-step, in the unit's STATE.md: the solve pass's speed 5
-// operations, the relax pass's 8 (the travel is a difference of two heights, twice, over h), the law's two passes 16, Box3D's
-// own two passes 16 (the same sums, in f32), and the chassis' momentum reading 5.
-let OPERATIONS: f32 = 52.0
+// The magnitudes the solve pass's speed is made of: the two bodies' speeds the sub-step began with, the warm starts' (the
+// spring's, the contact's), and what gravity integrates in before the warm start.
+fn solve_reach(self: Law, before: State) -> f32 {
+    return abs(before.pose.wheel_vy) + abs(before.pose.chassis_vy) + (abs(before.spring) / self.mass) + (abs(before.lambda) / WHEEL_MASS) + (2.0 * abs(GRAVITY) * self.h)
+}
+
+// The magnitudes the relax pass's speed is made of: it is the travel's rate, a difference of two travels, each a difference of
+// two heights.
+fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
+    return (before.height + after.height) / self.h
+}
+
+// How far a figure may lie from its exact value, from the number of f32 operations that made it and the sum of the magnitudes
+// `terms` of everything they operate on. One f32 operation is off by at most half an epsilon of its result; a result is no
+// larger than the sum of the magnitudes of what it is made of, and a cancellation leaves the error at the magnitudes' size,
+// not the difference's. So each of the operations is off by at most half an epsilon of `terms`, and the figure by their number
+// times that. The operations are counted in the unit's STATE.md, from the law and from wheel_joint.c's b3SolveWheelJoint, and
+// each of them is a scalar operation on the vertical component (the joint's frames are exact on the axis, the anchor on the
+// wheel is its centre and the chassis does not turn: the angular terms are zero):
+//
+//   the law's solve speed        5  (relative speed, the spring's warm start by its mass and the contact's by the wheel's)
+//   the law's relax speed        8  (two travels, 3 operations each, then their difference and its division by h)
+//   the law's two passes        14  (7 each: 1 - impulseScale, its product, massScale m, bias x, the sum, the product, the difference)
+//   Box3D's solve speed read    14  (gravity 2 bodies x 3, the joint's warm start 5, the contact's 3: Box3D reaches the speed
+//                                    the law rebuilds from the stored ones through these updates, each rounded)
+//   Box3D's two passes          30  (15 each: bias 1, cdot 8, the impulse 5, the accumulation 1)
+//   the chassis' vertical speed 12  (3 updates a pass and warm start and gravity: 3 each, the chassis' only)
+//   the momentum reading         5  (the speeds' difference, its product with the mass, gravity's two, the difference)
+//
+// 88 in all. An operation set is given to the functions that need only a part of it.
+let OPERATIONS: f32       = 88.0
+let SPEED_OPERATIONS: f32 = 27.0   // the law's solve speed, relax speed and Box3D's solve speed read: what two speeds differ by
+
+fn rounding_of(operations: f32, terms: f32) -> f32 {
+    return operations * 0.5 * math32::EPSILON_F32 * terms
+}
 
 fn rounding(terms: f32) -> f32 {
-    return OPERATIONS * 0.5 * math32::EPSILON_F32 * terms
+    return rounding_of(OPERATIONS, terms)
 }
 
 // The magnitudes a sub-step's law is made of, with the measured impulse's own and twice the previous sub-step's: its reading
-// error enters the warm starts, of which the spring's gain is s^2 - s^2 = 0 (the spring's term in the solve speed is I / m, and
-// the pass takes s^2 m of it) and the contact's below one.
+// error enters the warm starts, and the pass's gain on the spring's is s^2 - s^2 = 0 (the spring's term in the solve speed is
+// I / m, and the pass takes s^2 m of it), on the contact's below one, so 2 covers it.
 fn sub_step_reach(self: Law, before: State, after: State) -> f32 {
     return self.passes_of(before, after.pose).reach + after.reach + (2.0 * before.reach)
 }
 
-// The speeds a solve pass's reads are made of: the previous sub-step's end, the warm start's two, and the travel's rate over
-// two travels' roundings. The most they can be told apart by.
+// What two speeds of a sub-step may differ by when they are the same speed, to the rounding of what they are made of: the
+// solve pass's and the relax pass's.
 fn velocity_rounding(self: Law, before: State, after: Pose) -> f32 {
-    let relative = abs(before.pose.wheel_vy - before.pose.chassis_vy)
-    return rounding(relative + (abs(before.spring) / self.mass) + (abs(before.lambda) / WHEEL_MASS) + ((before.pose.height + after.height) / self.h))
+    return rounding_of(SPEED_OPERATIONS, self.solve_reach(before) + self.relax_reach(before.pose, after))
 }
 
 // What a step of the replay learns of sub-step `index` (from 1): the figures a table row and the checks take.
@@ -2062,7 +2091,7 @@ struct Window {
     original:    f32,   // the law's on the measured states, summed: it must be `applied`
     matched:     f32,   // the law's with the solve pass seeing the relax pass's speed (no more than for one sub-step a step)
     mean_travel: f32,
-    mean_turn:   f32,   // the wheel's surface speed over the road's, over the window
+    mean_turn:   f32,   // the wheel's spin at the steps' ends (after the relax), as its surface speed over the road's, over the window
     mismatch:    f32,   // the sum of the solve pass's speed less the relax pass's
     change:      f32,   // the travel's change over the window
     carried:     f32,   // `matched`'s accumulated impulse at the window's end less at its start
@@ -2141,16 +2170,16 @@ fn car_over_read(found: Window) -> f32 {
 }
 
 fn print_window_header() {
-    println("| m/s | rate | sub-steps | body Hz | rig | turn % | travel mm | applied N | spring over % | as the car reads it over % | law on the measured states over applied % | matched law, estimate over % | mismatch term % of applied |")
-    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    println("| m/s | rate | sub-steps | body Hz | rig | post-relax spin % | travel mm | applied N | spring over % | as the car reads it over % | law on the measured states over applied % | estimate over the matched twin % | mismatch term % of applied | excess the term leaves % of applied |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 }
 
 fn print_window(rig: Rig, found: Window) {
     if rig.setting.sub_steps == 1 {
         let law = Law.of(rig.body_hertz, sub_step_length(rig.setting))
-        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | ${percent(over_read(found.original, found.applied))} | ${percent(over_read(found.estimate, found.matched))} | ${percent(law.mismatch_term(found) / found.applied)} |")
+        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | ${percent(over_read(found.original, found.applied))} | ${percent(over_read(found.estimate, found.matched))} | ${percent(law.mismatch_term(found) / found.applied)} | ${percent(((found.estimate - found.applied) + law.mismatch_term(found)) / found.applied)} |")
     } else {
-        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | - | - | - |")
+        println("| ${Fixed.from(f64(rig.speed), 0)} | ${rig.setting.rate} | ${rig.setting.sub_steps} | ${Fixed.from(f64(rig.body_hertz), 1)} | ${name_of(rig)} | ${percent(found.mean_turn)} | ${millimetres(found.mean_travel)} | ${Fixed.from(f64(found.applied / WINDOW_SECONDS), 1)} | ${percent(over_read(found.estimate, found.applied))} | ${percent(car_over_read(found))} | - | - | - | - |")
     }
 }
 
@@ -2189,8 +2218,8 @@ fn window_rounding(law: Law, found: Window) -> f32 {
     return rounding(found.terms) / (1.0 - retained)
 }
 
-// The shares the turn is read in: a wheel whose spin is held turns at under 2 % of the road's speed (DESIGN's budget, no
-// more), and one that turns, over half of it.
+// The shares the post-relax spin is read in, to tell a rig that holds the spin from one that lets it turn (not to measure the
+// turn's size): a held wheel's is under 2 % of the road's speed (DESIGN's budget, no more), and a turning one's over half of it.
 let HELD_TURN: f32    = 0.02
 let TURNING_TURN: f32 = 0.5
 
@@ -2199,7 +2228,8 @@ let TURNING_TURN: f32 = 0.5
 // over-read, and the over-read of the one that does is the mismatch term's, the law's recurrence on the measured states, run
 // offline over the window, reproducing the applied impulse and differing from its matched twin by that term and nothing else.
 // Four rigs, to tell the turn from the friction the held wheel slides with: rolling and held, with and without the road's
-// friction.
+// friction. On these rigs the over-read needs a wheel that turns and not the road's friction; that says nothing of the friction
+// impulses L-AVTHOATPZEICXE2S reads, which are a separate matter.
 #alloc fn test_wheel_contact_spring_force_sweep() {
     print_window_header()
     for hertz in SWEEP_HERTZ {
