@@ -234,35 +234,71 @@ fn unite(mut joined: []mut int, i: int, j: int) {
 // be paved its plan as it is, as lined and as laid, the joins of its level and of its edges on both axes and its laid
 // heights, the triangles of a fan to every point of its outline, each stretch of the outline with a wall whose two
 // upright edges are cut once for each slab beside it, and the ends of those walls.
-// cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with
-pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> int {
-    return paving_estimate(course, mut allocator).bytes
+// cost: paving_scratch(course) in `allocator`, for the index the slabs beside each are found with. O(n log n) in the
+// course's elements: the index is made by a heapsort, and the questions are linear in all, as they are stopped at a
+// budget (LOOKS_PER_ELEMENT), a course that takes more being refused (Tangled).
+pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> int | Tangled {
+    let estimate = paving_estimate(course, mut allocator) orelse return
+    return estimate.bytes
+}
+
+// How many nodes and slabs the indexes may look at for each element of a course, over all the questions it asks, to find
+// what is beside each of its slabs. A course that takes more is too tangled to check, and is refused
+// (a bounded refusal in place of an exact general bound: the unit's Harvest has the decision).
+// Why this number: the most any course the repo has asks is 88 looks for an element on average (the stress course of
+// drive/world_cap_test; the shipped course asks 6), and the budget is the smallest power of two that is four times that
+// (352) and lets through every layout of the acceptance set of drive/world_cap_test, which asks at most 267 (stacked
+// decks), while the largest course, 64000 elements, is decided within 2^27 looks, which is 2048 for each element at
+// most: about 0.7 s in a debug build at 5 ns a look. Past it, a course that would otherwise be paved is refused: a loss
+// of fit that only a course that asks more than the budget has, which no course the program ships nears.
+pub let LOOKS_PER_ELEMENT = 512
+
+// What a course of `elements` elements may take in looks.
+pub fn looks_budget(elements: int) -> int {
+    return LOOKS_PER_ELEMENT * elements
+}
+
+// What the questions that find what is beside the slabs of a course looked at, more than the budget of looks the
+// course has: it is too tangled to check.
+pub error Tangled {
+    elements: int,
+    budget:   int,
+    looked:   int,   // what had been looked at when it stopped: one past the budget
+}
+
+pub #impl(core::fmt) fn format(err: Tangled, w: *mut string::Writer) {
+    write(mut w, "the course is too tangled to check: finding which of its slabs touch took more than ${err.budget} looks for its ${err.elements} elements, far more than any course the program ships needs, because so many of its slabs lie on top of or against each other; a limit of the program (paving::LOOKS_PER_ELEMENT for each element) and not of the content folder")
 }
 
 // What paving_bytes found, and what it took to: `looked` is the nodes and slabs the indexes looked at to find what is
-// beside each slab, and `worst` what it looked at for the one slab that took most. They grow with the course's slabs
-// and with how many are beside each, where a scan of every slab for each is the square of their number whatever lies
-// beside.
+// beside each slab, which grows with the course's slabs and with how many are beside each, where a scan of every slab
+// for each is the square of their number whatever lies beside.
 pub struct Estimate {
     pub bytes:  int,
     pub looked: int,
-    pub worst:  int,
 }
 
-pub fn paving_estimate(course: *course::Course, allocator: *mut mem::Allocator) -> Estimate {
+pub fn paving_estimate(course: *course::Course, allocator: *mut mem::Allocator) -> Estimate | Tangled {
+    return paving_estimate_within(course, looks_budget(course.elements.len()), mut allocator)
+}
+
+// The same, with `budget` looks to find what is beside the slabs, over all of them: the estimate is made if they take no
+// more, else the course is refused as tangled, having looked at no more than one past the budget.
+pub fn paving_estimate_within(course: *course::Course, budget: int, allocator: *mut mem::Allocator) -> Estimate | Tangled {
     let count        = course.elements.len()
     let regions_most = count / 2
     let tables       = 2 * ((count * #sizeof(int)) + ALIGN_MOST)
     let regions      = (regions_most * (#sizeof(Region) + (11 * ALIGN_MOST))) + ALIGN_MOST + (count * #sizeof(int))
     let slabs        = Slabs.of(course, mut allocator)
-    let mut estimate = Estimate(bytes = tables + regions, looked = 0, worst = 0)
+    let mut estimate = Estimate(bytes = tables + regions, looked = 0)
     for marked in [false, true] {
         for i in 0..slabs.group(marked).plans.len() {
-            let before         = estimate.looked
-            let beside         = Beside.of(&slabs, marked, i, &mut estimate.looked)
-            let outline        = SIDES + beside.corners
-            let wall           = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
-            set estimate.worst = max(estimate.worst, estimate.looked - before)
+            let beside = Beside.of(&slabs, marked, i, &mut estimate.looked, budget)
+            if estimate.looked > budget {
+                return Tangled(elements = count, budget = budget, looked = estimate.looked)
+            }
+            let outline = SIDES + beside.corners
+            let wall    = 2 + (2 * beside.slabs)   // the triangles of one wall, and its points less 2
             set estimate.bytes += (3 * #sizeof(Plan)) + (5 * #sizeof(int)) + (2 * #sizeof(f32))
             set estimate.bytes += (1 + (outline * (3 + wall))) * #sizeof(vecmath::Vec3)
             set estimate.bytes += (outline * (1 + wall)) * ((3 * #sizeof(i32)) + 1)
@@ -324,57 +360,44 @@ pub fn paving_scratch(count: int) -> int {
 
 // What is beside a slab that could be paved: the slabs that could be paved with it, which touch it, level with it (a
 // slab the course marks paved is counted whatever its height: a ramp is not at one), and how many of their corners are
-// on its sides, short of its own corners. A region holds no more of either, as its slabs meet at one height
-// (Triangles.of), and no more slabs than SLABS_MOST less its own: a region with more is refused before its triangles
-// are made, so what is beside a slab past that many takes no more than that many do, and is not looked for.
-//
-// What is not looked for is not counted, so a slab with that many beside it is given the most corners a slab of a
-// region has on its sides, whichever of the slabs it looked at were all it would have found: the slabs a region
-// holds beside a slab are not those that touch it, but those that meet it or meet the ones that do, and the ones
-// the look stopped at may be of the first kind (with no corner on the sides) while those it did not reach are of the
-// second (Meeting needs a seam of SEAM_WIDTH, a touch does not). A slab of a region of SLABS_MOST at most has at
-// most SLABS_MOST less its own beside it, and a corner of one is on at most one of its sides (along_side leaves out
-// those within LEVEL of an end of one), so four of each at most, CORNERS_MOST. A slab that no region of that many
-// holds takes no triangles at all, which is less.
+// on its sides, short of its own corners. All of them are counted, as many as there are: a slab with more beside it than
+// a region holds is in a region that is refused before its triangles are made (Triangles.of), but the bytes are what
+// they would be, and a course is refused on them or, if finding them takes more than its budget of looks, as tangled.
 struct Beside {
     slabs:   int,
     corners: int,
 }
 
-let CORNERS_MOST = 4 * (SLABS_MOST - 1)
-
 // How high a question of every height reaches, up and down, in metres: further than any course does.
 let EVERY_HEIGHT: f32 = 1000000.0
 
-// What is beside slab `slab` of group `marked` of `slabs`, counting what it looked at in `looked`.
-fn Beside.of(slabs: *Slabs, marked: bool, slab: int, looked: *mut int) -> Beside {
+// What is beside slab `slab` of group `marked` of `slabs`, counting what it looks at in `looked`, which it stops at
+// `limit` and a look: what it found is then no more than part of what is beside.
+fn Beside.of(slabs: *Slabs, marked: bool, slab: int, looked: *mut int, limit: int) -> Beside {
     let plan = slabs.group(marked).plans[slab]
     let mut beside = Beside(slabs = 0, corners = 0)
     // a slab is at every height if it is marked paved, and the slabs marked paved are beside it whichever its height
-    let mut full = gather(&mut beside, &slabs.unmarked, plan, if marked {
+    gather(&mut beside, &slabs.unmarked, plan, if marked {
         -1
     } else {
         slab
-    }, every = plan.marked, looked = mut looked)
-    if not full {
-        set full = gather(&mut beside, &slabs.marked, plan, if marked {
+    }, every = plan.marked, looked = mut looked, limit = limit)
+    if *looked <= limit {
+        gather(&mut beside, &slabs.marked, plan, if marked {
             slab
         } else {
             -1
-        }, every = true, looked = mut looked)
-    }
-    if full {
-        set beside.corners = CORNERS_MOST
+        }, every = true, looked = mut looked, limit = limit)
     }
     return beside
 }
 
 // Adds to `beside` the slabs of `group` other than slab `itself` of it, which touch the box of `plan`, at its height or
-// at every height if `every`: and says whether it holds as many as a region may beside one slab, which is where it stops.
-fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bool, looked: *mut int) -> bool {
+// at every height if `every`.
+fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bool, looked: *mut int, limit: int) {
     let low  = if every then -EVERY_HEIGHT else plan.top
     let high = if every then EVERY_HEIGHT  else plan.top
-    for j in box_index::touching(&group.index, box_index::Box.on(plan.min, plan.max, low, high), LEVEL, mut looked) {
+    for j in box_index::touching(&group.index, box_index::Box.on(plan.min, plan.max, low, high), LEVEL, mut looked, limit) {
         if j == itself {
             continue
         }
@@ -387,11 +410,7 @@ fn gather(beside: *mut Beside, group: *Group, plan: Plan, itself: int, every: bo
                 }
             }
         }
-        if beside.slabs == (SLABS_MOST - 1) {
-            return true
-        }
     }
-    return false
 }
 
 // The slab of `region` at (`x`, `z`), or the nearest to it outside them all.

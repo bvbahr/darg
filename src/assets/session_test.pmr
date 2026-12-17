@@ -16,6 +16,7 @@ import "loader/tuning_source"
 import "sim/car"
 import "sim/course_world"
 import "sim/driven_car"
+import "sim/paving"
 
 // The reload of the content under a drive, on the real course and the 4x4 (drive/session): a reset or a restart reads the
 // documents and the override again, and only a drive that read them whole is let go of the one that was driving. Where
@@ -411,7 +412,52 @@ fn assert_at_the_new_rate(drive: *session::Drive, taken: session::Taken) {
     let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), 85.0) orelse err {
         panic("${err}")
     }
-    assert((2 * session::world_need(&course, &mut allocator)) <= session::WORLD_MOST)
+    let needs = session::world_need(&course, &mut allocator) orelse err { panic("${err}") }
+    assert((2 * needs) <= session::WORLD_MOST)
+}
+
+// The shipped course is decided in a quarter of the looks the budget of paving::LOOKS_PER_ELEMENT gives its elements, at
+// the most: the policy of the budget is that it is at least four times what the courses the repo has ask. (The stress
+// course of drive/world_cap_test is held to the same.) It asks 800 looks for its 132 elements, six for each.
+#alloc fn test_the_shipped_course_asks_a_quarter_of_the_looks_budget_at_most() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = course_files::load_course(&mut allocator, &tuning_source::Source.of("content"), 85.0) orelse err {
+        panic("${err}")
+    }
+    let estimate = paving::paving_estimate(&course, &mut allocator) orelse err { panic("${err}") }
+    let budget   = paving::looks_budget(course.elements.len())
+    assert((4 * estimate.looked) <= budget, "the shipped course looked at ${estimate.looked} of ${budget}")
+}
+
+// A course too tangled to check (a few parts of slabs on top of each other, paved) is refused at start and on a reload,
+// before anything is built for it, saying so, and a reload leaves the drive as it was: it is not given a number of bytes
+// for the world that would let it through.
+#alloc fn test_a_course_too_tangled_to_check_is_refused_at_start_and_on_a_reload() {
+    let mut arena     = #alloc mem::Arena.create(1024 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let fetched = classic_fixture::fetched(&mut allocator) orelse return
+    let inputs  = classic_fixture::RigInputs.read(&mut allocator, &fetched)
+    let folder  = oversize_fixture::made(&mut allocator, "tangled", oversize_fixture::Kind.Heap, 2)
+    let request = session::Request(folder = folder, over = none, start = some(game_fixture::CRUISE))
+    let _ = #alloc session::Drive.open(&mut allocator, request, blueprint_of(&inputs)) orelse err {
+        let said = fmt(&mut allocator, "${err}")
+        assert(said.contains("the course is too tangled to check"), said)
+        let shipped = override_fixture::copied(&mut allocator, "tangled-reload")
+        let mut drive = #alloc session::Drive.open(&mut allocator, session::Request(folder = shipped, over = none, start = some(game_fixture::CRUISE)), blueprint_of(&inputs)) orelse err {
+            panic("${err}")
+        }
+        let before = held(&drive)
+        oversize_fixture::add_parts(&mut allocator, shipped, oversize_fixture::Kind.Heap, 2)
+        let refusal = #alloc session::reload(&mut drive) orelse panic("a course too tangled to check was let through on a reload")
+        assert(refusal.contains("the course is too tangled to check"), refusal)
+        assert(same(before, held(&drive)))
+        course_world::destroy(drive.now.world)
+        os::remove_all(&mut allocator, folder)  orelse err { panic("${err}") }
+        os::remove_all(&mut allocator, shipped) orelse err { panic("${err}") }
+        return
+    }
+    panic("a course too tangled to check was let through at start")
 }
 
 // What a course whose load takes more than course_files::LOAD_BYTES does (D-QCF22HR2Z5LSFFAQ). The courses are made of

@@ -22,6 +22,7 @@ pub enum Kind {
     Padded,               // a document of no records, as long as a document may be, of spaces
     Everything,           // Records, with the repeated elements and markers of the first two besides
     Routes,               // a dense sample: targets of 64 waypoints that collide and go back and forth, as many as a document holds
+    Heap,                 // 2000 slabs on top of each other, low enough to be paved: too tangled to check, with a few such parts
 }
 
 // The elements, or markers, one part of the repeating kinds makes.
@@ -61,7 +62,19 @@ fn part_text(allocator: *mut mem::Allocator, number: int, kind: Kind) -> Str {
         Everything         => records_text(mut allocator, number, EVERYTHING_REPEATS)
         Routes             => routes_text(mut allocator, number)
         Padded             => padded_text(mut allocator)
+        Heap               => heap_text(mut allocator, number)
     }
+}
+
+// A document of the most elements, by as few records as repeats allow, each a slab of the same ground as the others, a hair
+// apart along x and with its top level with theirs, at a height that is paved. The shipped paving looks for what is beside
+// each of them among all of them, so a few such parts are more than its budget of looks (paving::LOOKS_PER_ELEMENT).
+fn heap_text(allocator: *mut mem::Allocator, number: int) -> Str {
+    let mut text = ""
+    for record in 0..(course::MAX_ELEMENTS / course::REPEAT_MOST) {
+        set text = fmt(mut allocator, "${text}${if record == 0 then "" else ","}{\"id\": \"p${number}r${record}\", \"material\": \"concrete\", \"shape\": {\"kind\": \"box\", \"half_extents\": [0.1, 0.5, 0.1]}, \"position\": [0.0, -0.5, -400.0], \"repeat\": {\"count\": ${course::REPEAT_MOST}, \"step\": [0.0001, 0.0, 0.0]}}\n")
+    }
+    return fmt(mut allocator, "{\"materials\": [], \"elements\": [${text}], \"markers\": [], \"starts\": [], \"targets\": []}\n")
 }
 
 // A document of valid records of nothing, as long as a document may be, the rest of spaces.

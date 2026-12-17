@@ -85,7 +85,7 @@ pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
 }
 
 // Why a load was refused.
-pub error Refused = content_files::LoadError | tuning_source::OverrideError | course_files::CourseLoadError | devices::UnknownName | UnknownStart | VehicleChanged | StageChanged | TooBig | rig::Refused | course::Refused | car::Refused
+pub error Refused = content_files::LoadError | tuning_source::OverrideError | course_files::CourseLoadError | devices::UnknownName | UnknownStart | VehicleChanged | StageChanged | TooBig | paving::Tangled | rig::Refused | course::Refused | car::Refused
 
 // What one read of the content holds: the documents, the names they bind, the world the course is built into and the rig
 // the car is derived from, and which of the course's starts the car is put at. All of it is in the arena of its own.
@@ -117,16 +117,19 @@ pub fn generation_bytes(folder: Str) -> int {
 }
 
 // The bytes the world of `course` and the rig take of a generation, at most. Finding them takes
-// paving::paving_scratch(the course's elements) of `scratch`.
-pub fn world_need(course: *course::Course, scratch: *mut mem::Allocator) -> int {
-    return course_build::world_bytes(course, mut scratch) + rig::DERIVE_BYTES
+// paving::paving_scratch(the course's elements) of `scratch`. A course too tangled to find them for is refused
+// (paving::Tangled), not given a number.
+pub fn world_need(course: *course::Course, scratch: *mut mem::Allocator) -> int | paving::Tangled {
+    let bytes = course_build::world_bytes(course, mut scratch) orelse return
+    return bytes + rig::DERIVE_BYTES
 }
 
-// Whether the world of `course` and the rig fit in what a generation keeps for them: a course that does not is refused
-// before anything is built, as it would fill the arena. Deciding takes time and `scratch` in proportion to the
-// course's slabs, not their square (sim/box_index).
-pub fn world_fits(course: *course::Course, scratch: *mut mem::Allocator) -> Nothing | TooBig {
-    let needs = world_need(course, mut scratch)
+// Whether the world of `course` and the rig fit in what a generation keeps for them: a course that does not, or that is
+// too tangled to find what its world takes for (paving::Tangled), is refused before anything is built, as it would
+// fill the arena. Deciding takes `scratch` in proportion to the course's slabs and time in O(n log n) in them, not
+// their square: the questions are held to a budget of looks for each element (sim/box_index, sim/paving).
+pub fn world_fits(course: *course::Course, scratch: *mut mem::Allocator) -> Nothing | TooBig | paving::Tangled {
+    let needs = world_need(course, mut scratch) orelse return
     if needs > WORLD_MOST then return TooBig(what = "the course's world and the rig", needs = needs, have = WORLD_MOST)
 }
 

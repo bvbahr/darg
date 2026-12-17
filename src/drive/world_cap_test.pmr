@@ -1,10 +1,10 @@
 import "content/course"
-import "std/vecmath"
 import "drive/session"
 import "sim/course_build"
 import "sim/course_fixture"
 import "sim/course_world"
 import "sim/box_index"
+import "sim/layout_fixture"
 import "sim/paving"
 
 // What a generation keeps for the world (session::WORLD_MOST) against what a course asks of it. The arena holds only the
@@ -19,7 +19,8 @@ import "sim/paving"
 //
 // The fixtures here are assembled by course_fixture from one generated part, which the document limit of the loader
 // (loader/documents) would refuse as a file. So they show what the guard does with an assembled course; that content
-// loadable from files reaches it, at start and on a reload, assets/course_load_test shows.
+// loadable from files reaches it, at start and on a reload, assets/course_load_test shows. The layouts of many slabs
+// (sim/layout_fixture) are made the way the loader makes a course, in parts of the format's size.
 
 // A synthetic stress course, not a planned one: 1920 elements, fifteen times the shipped course's, laid as regions of
 // touching slabs in a uniform grid (not the worst the paving may be given), with targets of eight waypoints each.
@@ -63,19 +64,26 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
 }
 
 // The stress course and the 4x4's rig ask at most a third of what a generation keeps, and the course is built in the
-// bytes asked for (the peak read here leaves out the rig's derivation, which this does not run).
+// bytes asked for (the peak read here leaves out the rig's derivation, which this does not run). Finding what is beside
+// its slabs asks a quarter of the looks the budget gives at the most: the policy of the budget (paving::LOOKS_PER_ELEMENT)
+// is that it is at least four times what a course the repo has asks, and this is the one that asks the most, 88 an
+// element on average.
 #alloc fn test_the_stress_course_asks_a_third_of_a_generations_world_at_most() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let course = stress(&mut scratch)
-    let needs  = session::world_need(&course, &mut scratch)
+    let needs  = session::world_need(&course, &mut scratch) orelse err { panic("${err}") }
     assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
-    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course, &mut scratch), name = "world")
+    let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("${err}") }
+    let budget   = paving::looks_budget(course.elements.len())
+    assert((4 * estimate.looked) <= budget, "the stress course looked at ${estimate.looked} of ${budget}")
+    let asked = course_build::world_bytes(&course, &mut scratch) orelse err { panic("${err}") }
+    let mut world_arena = #alloc mem::Arena.create(asked, name = "world")
     let mut allocator   = mut world_arena.allocator()
     let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
         panic("${err}")
     }
-    assert(world_arena.usage().peak <= course_build::world_bytes(&course, &mut scratch))
+    assert(world_arena.usage().peak <= asked)
     assert(world.paved.len() == REGIONS, "paved ${world.paved.len()} regions")
     assert(world.bodies.len() + world.targets.len() == (REGIONS * REGION_SIDE_X * REGION_SIDE_Z) + STRESS_TARGETS)
     course_world::destroy(world)
@@ -87,7 +95,7 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let big   = course_of_size(&mut scratch, 1, 700, 64)
-    let needs = session::world_need(&big, &mut scratch)
+    let needs = session::world_need(&big, &mut scratch) orelse err { panic("${err}") }
     assert(needs > session::WORLD_MOST, "the course needs ${needs} bytes")
     session::world_fits(&big, &mut scratch) orelse err {
         let said = fmt(&mut scratch, "${err}")
@@ -101,151 +109,159 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
 // The most elements a course the loader reads has: a part of MAX_ELEMENTS, and PARTS_MOST parts.
 let ELEMENTS_MOST = course::MAX_ELEMENTS * course::PARTS_MOST
 
-// The side of the slabs below, the thinnest the format allows (course::MIN_ELEMENT_SIZE), in metres.
-let TILE = 0.2
-
-// How the slabs of a layout lie: `rows` rows of `columns` slabs of TILE square, a slab `along` from the one before it
-// in a row, and a row `down` from the one before it, the first at `first`; marked paved if `paved`. The metres of
-// `first` are those of a slab's top.
-struct Layout {
-    rows:    int,
-    columns: int,
-    first:   vecmath::Vec3,
-    along:   vecmath::Vec3,
-    down:    vecmath::Vec3,
-    paved:   bool,
+// What finding the bytes of `course` is refused with, as too tangled to check: the error itself, so what it counted shows.
+fn tangled_of(course: *course::Course, allocator: *mut mem::Allocator) -> paving::Tangled {
+    let _ = paving::paving_estimate(course, mut allocator) orelse err { return err }
+    panic("the course was decided, not refused as too tangled to check")
 }
 
-// The course the loader makes of `layout`: its documents read and assembled as files would be, so it is a course the
-// format allows, ids, extent and all. A row is one record of the part it is in, `columns` copies of a slab, when it has
-// more than one, and a part has at most course::MAX_ELEMENTS elements, so as many rows as that fit in it.
-fn layout_course(allocator: *mut mem::Allocator, layout: Layout) -> course::Course {
-    let rows_a_part = course::MAX_ELEMENTS / layout.columns
-    let parts       = (layout.rows + rows_a_part - 1) / rows_a_part
-    let mut names = Array[Str].with_cap(mut allocator, parts)
-    let mut texts = Array[course::Part].with_cap(mut allocator, parts)
-    for part in 0..parts {
-        let name      = fmt(mut allocator, "part${part}.json")
-        let first_row = part * rows_a_part
-        let rows_here = min(rows_a_part, layout.rows - first_row)
-        let mut rows = Array[Str].with_cap(mut allocator, rows_here)
-        for row in first_row..(first_row + rows_here) {
-            let at     = layout.first + (layout.down * f32(row))
-            let repeat = if layout.columns > 1 {
-                fmt(mut allocator, ", \"repeat\": { \"count\": ${layout.columns}, \"step\": [${layout.along.x}, ${layout.along.y}, ${layout.along.z}] }")
-            } else {
-                ""
-            }
-            let mark = if layout.paved then ", \"paved\": true" else ""
-            mut rows.push(mut allocator, fmt(mut allocator, "{ \"id\": \"r${row}\", \"material\": \"asphalt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [${TILE / 2.0}, 0.5, ${TILE / 2.0}] }, \"position\": [${at.x}, ${at.y - 0.5}, ${at.z}]${repeat}${mark} }"))
+// What world_fits says of `course`, which it refuses.
+fn said_of(course: *course::Course, allocator: *mut mem::Allocator) -> Str {
+    session::world_fits(course, mut allocator) orelse err { return fmt(mut allocator, "${err}") }
+    panic("the course was let through")
+}
+
+// What a layout is refused with, as too tangled to check, and that it stopped: through each step from the estimate to the
+// decision of whether the course fits, the same refusal comes out, not a number of bytes that lets the course through.
+fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
+    let budget = paving::looks_budget(course.elements.len())
+    let err    = tangled_of(course, mut allocator)
+    assert(err.elements == course.elements.len() and err.budget == budget, "refused with a budget of ${err.budget} for ${err.elements}")
+    assert(err.looked == (budget + 1), "looked at ${err.looked} of ${budget}")
+    course_build::world_bytes(course, mut allocator) orelse err {
+        assert(fmt(mut allocator, "${err}").contains("the course is too tangled to check"))
+        session::world_need(course, mut allocator) orelse err {
+            assert(fmt(mut allocator, "${err}").contains("the course is too tangled to check"))
+            let said = said_of(course, mut allocator)
+            assert(said.contains("the course is too tangled to check") and not said.contains("more than the"), said)
+            return
         }
-        let materials = if part == 0 {
-            "{ \"id\": \"asphalt\", \"friction\": 1.0, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }"
-        } else {
-            ""
-        }
-        let starts = if part == 0 then course_fixture::start(mut allocator, "s", 0.0, 1.0, 0.0, 0.0) else ""
-        let text   = fmt(mut allocator, "{ \"materials\": [${materials}], \"elements\": [${str::join(rows.slice(0, rows.len()), mut allocator, ", ")}], \"markers\": [], \"starts\": [${starts}], \"targets\": [] }")
-        mut names.push(mut allocator, fmt(mut allocator, "\"${name}\""))
-        mut texts.push(mut allocator, course::Part.parse(mut allocator, name, text) orelse err { panic("${err}") })
+        panic("world_need gave bytes for a course too tangled to check")
     }
-    let root = course::Root.parse(mut allocator, course_fixture::ROOT.replace(mut allocator, "\"slabs.json\"", str::join(names.slice(0, names.len()), mut allocator, ", "))) orelse err {
-        panic("${err}")
-    }
-    let made = course::Course.assemble(mut allocator, root, texts.slice(0, texts.len())) orelse err { panic("${err}") }
-    assert(made.elements.len() == layout.rows * layout.columns)
-    return made
+    panic("world_bytes gave bytes for a course too tangled to check")
 }
 
-// `rows` of `columns` slabs `pitch` apart both ways, about the origin, at height 0.
-fn Layout.lattice(rows: int, columns: int, pitch: f32, paved: bool) -> Layout {
-    return Layout(rows = rows, columns = columns, first = vecmath::Vec3(-pitch * f32(columns - 1) / 2.0, 0.0, -pitch * f32(rows - 1) / 2.0), along = vecmath::Vec3(pitch, 0.0, 0.0), down = vecmath::Vec3(0.0, 0.0, pitch), paved = paved)
-}
-
-// `count` slabs on the same ground, each HEIGHT_STEP higher than the one before it, from `count` steps below 0: no two
-// within LEVEL of one height, so none is beside another that paving could lay with it. A row of 200 is the most one
-// record repeats.
-let HEIGHT_STEP: f32 = 0.002
-fn Layout.tower(count: int) -> Layout {
-    let columns = min(count, course::REPEAT_MOST)
-    return Layout(rows = count / columns, columns = columns, first = vecmath::Vec3(0.0, -HEIGHT_STEP * f32(count), 0.0), along = vecmath::Vec3(0.0, HEIGHT_STEP, 0.0), down = vecmath::Vec3(0.0, HEIGHT_STEP * f32(columns), 0.0), paved = false)
-}
-
-// What looking for the slabs beside a slab may take in nodes and slabs looked at, for each slab, on the layouts of a
-// lattice or a line: a budget the index is held to, not a count it must meet on every layout (none holds, see
-// box_index). The tree has `levels` levels and a question looks at the FAN nodes under each node of a level that
-// touches it, and at the LEAF slabs of each leaf. A question touches at most 4 nodes of a level for the squares of the
-// lattice round the slab, and one for each boundary of the curve it may lie on the strip of: a run that crosses a
-// boundary has a strip for a box, and there is at most one such run at each level to a boundary, `levels` of them to a
-// level. So (4 + 2 levels) nodes of a level at most, of `levels` levels, for the FAN nodes looked at under each of
-// those, and (4 + 2 levels) leaves of LEAF slabs. A scan looks at all `count`; this is a few hundred or thousand.
-fn looks_budget(count: int) -> int {
-    let levels = box_index::levels(count)
-    return 1 + ((4 + (2 * levels)) * ((box_index::FAN * levels) + box_index::LEAF))
-}
-
-// What looking for the slabs beside a slab takes at most in a tower, whose slabs are on the same ground, each HEIGHT_STEP
-// above the one before: more than the reach of a question (LEVEL), so a slab's box is touched by its own height alone.
-// The slabs are in the curve's order by height, so each node of a level is a run of them in height and its box is a range
-// of heights, apart from the next run's, except where two slabs share a cell of the curve and fall either side of a
-// boundary between runs. So a question touches 2 nodes of a level at most, looks at the FAN nodes under each, and at the
-// LEAF slabs of 2 leaves, and at the root.
-fn looks_most_tower(count: int) -> int {
-    return 1 + (2 * box_index::FAN * (box_index::levels(count) - 1)) + (2 * box_index::LEAF)
-}
-
-// What looking for the slabs beside a slab takes at most where so many are on top of each other that the look stops at
-// the SLABS_MOST less one it counts (paving::Beside): a slab looked at for each of them and itself, each of the leaves
-// they are in with the node above it, and the FAN nodes of each level the way down.
-fn looks_most_stacked(count: int) -> int {
-    return paving::SLABS_MOST + 1 + (2 * ((paving::SLABS_MOST / box_index::LEAF) + 1)) + (box_index::FAN * box_index::levels(count))
-}
-
-// The work of deciding whether a course fits is a bounded number of looks for each slab, not one for each slab for each:
-// linear in its slabs, where scanning every slab for each of them is 64 000 looks for each slab of 64 000, and 8000 for
-// each of 8000. Courses of 8000 slabs, as the loader reads them, laid in every way a slab and what is beside it can lie:
-// a little apart and touching, in a square and in 200 columns, in a column (the course is 1000 metres across at most),
-// on top of each other all at one height and marked paved or not, and on top of each other at heights further apart than
-// what is level (a tower), where a scan that looks at every slab on the ground and sets the height aside after has all
-// of them to set aside for each. Each slab is held to a bound of its own, not the course to a sum.
-#alloc fn test_the_slabs_beside_each_slab_of_8000_are_found_in_a_bounded_look_for_each() {
+// A course whose slabs lie on top of each other is too tangled to check, and the work of finding it is held to the budget
+// and a look, whatever the number of slabs: they are on top of each other at one height, in a heap, with the course's
+// slabs marked paved or not (the whole of a marked slab is beside the whole of the others), and in two groups, marked and
+// not, the marked ones in a heap too. What a scan takes of 2000 slabs in a heap is 4 million looks, and the budget of 2000
+// is a million; of the 1600 and 1600 of the two groups, 2.6 million of the marked ones alone, and the budget of 3200 is
+// 1.6 million. A look finds a slab, and takes the time of its corners, so the most such a course takes is the budget of looks
+// at that, not of looks at nothing.
+#alloc fn test_a_course_that_lies_on_top_of_itself_is_refused_as_too_tangled_within_the_budget() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let count = 8000
-    for layout in [Layout.lattice(40, 200, 0.25, paved = false), Layout.lattice(40, 200, TILE, paved = false), Layout.lattice(3000, 1, 0.3, paved = false)] {
-        let course   = layout_course(&mut scratch, layout)
-        let estimate = paving::paving_estimate(&course, &mut scratch)
-        assert(estimate.worst <= looks_budget(count), "${layout.rows} rows of ${layout.columns}: looked at ${estimate.worst} for a slab, at most ${looks_budget(count)}")
-    }
-    let heights = layout_course(&mut scratch, Layout.tower(count))
-    let high    = paving::paving_estimate(&heights, &mut scratch)
-    assert(high.worst <= looks_most_tower(count), "a tower: looked at ${high.worst} for a slab, at most ${looks_most_tower(count)}")
-    for paved in [false, true] {
-        let heap    = Layout(rows = count, columns = 1, first = vecmath::ZERO3, along = vecmath::ZERO3, down = vecmath::ZERO3, paved = paved)
-        let course  = layout_course(&mut scratch, heap)
-        let stacked = paving::paving_estimate(&course, &mut scratch)
-        assert(stacked.worst <= looks_most_stacked(count), "stacked, paved ${paved}: looked at ${stacked.worst} for a slab, at most ${looks_most_stacked(count)}")
+    for records in [layout_fixture::heap(&mut scratch, 2000, paved = false), layout_fixture::heap(&mut scratch, 2000, paved = true), layout_fixture::two_groups(&mut scratch, 1600)] {
+        let course = layout_fixture::course_of(&mut scratch, records)
+        assert_tangled(&course, &mut scratch)
     }
 }
 
-// The most slabs the format allows, on top of each other at heights a little further apart than what is level: every
-// one of them has the same ground and no other beside it. It is a legal course (the loader made it), the decision about
-// it is made in time linear in its slabs and in the scratch paving_scratch says, and it is refused for the bytes it
-// would take, which are the course's alone. A few thousand slabs that fit are let through.
-#alloc fn test_a_course_of_the_most_slabs_is_decided_in_a_bounded_look_for_each_and_refused_and_one_of_a_few_thousand_fits() {
-    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+// What a course takes is counted in everything the questions look at, the slabs that do not touch the one asked of as
+// well as those that do. In 3200 unmarked slabs and a lattice of 57 by 57 marked slabs (3249, none beside another), each
+// marked slab asks at every leaf of the unmarked tower, whose boxes cover the lattice, and finds nothing: 3249 questions
+// of the tree's 457 nodes and 3200 slabs make 12.4 million looks (what a count with no limit gives), over the budget of
+// 3.3 million (512 for each of 6449), while those at nodes alone, the way a count that leaves out the slabs it did not find
+// has it, are about 1.5 million, under it.
+#alloc fn test_the_looks_that_find_nothing_count_towards_the_budget() {
+    let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let course = layout_course(&mut scratch, Layout.tower(ELEMENTS_MOST))
-    let mut arena     = #alloc mem::Arena.create(paving::paving_scratch(ELEMENTS_MOST), name = "paving scratch")
-    let mut allocator = mut arena.allocator()
-    let estimate = paving::paving_estimate(&course, &mut allocator)
-    assert(arena.usage().peak <= paving::paving_scratch(ELEMENTS_MOST), "the scratch took ${arena.usage().peak} of ${paving::paving_scratch(ELEMENTS_MOST)}")
-    assert(estimate.worst <= looks_most_tower(ELEMENTS_MOST), "looked at ${estimate.worst} for a slab, at most ${looks_most_tower(ELEMENTS_MOST)}")
-    session::world_fits(&course, &mut scratch) orelse err {
-        assert(fmt(&mut scratch, "${err}").contains(fmt(&mut scratch, "more than the ${session::WORLD_MOST}")))
-        let few = layout_course(&mut scratch, Layout.lattice(20, 200, 0.25, paved = false))
-        session::world_fits(&few, &mut scratch) orelse err { panic("${err}") }
+    let course = layout_fixture::course_of(&mut scratch, layout_fixture::crossed(&mut scratch, 3200, 57))
+    assert(course.elements.len() == 6449)
+    let err = tangled_of(&course, &mut scratch)
+    assert(err.looked == (paving::looks_budget(6449) + 1), "looked at ${err.looked}")
+}
+
+// A course that takes just the budget is decided, and one that takes a look more is refused as too tangled to check, having
+// looked at that one past it and no more.
+#alloc fn test_a_course_that_takes_the_budget_is_decided_and_one_that_takes_a_look_more_is_refused() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let course = layout_fixture::course_of(&mut scratch, layout_fixture::lattice(&mut scratch, 20, 50, 0.25, paved = false))
+    let whole  = paving::paving_estimate_within(&course, box_index::UNLIMITED, &mut scratch) orelse err {
+        panic("${err}")
+    }
+    let same = paving::paving_estimate_within(&course, whole.looked, &mut scratch) orelse err { panic("${err}") }
+    assert(same.looked == whole.looked and same.bytes == whole.bytes)
+    let _ = paving::paving_estimate_within(&course, whole.looked - 1, &mut scratch) orelse err {
+        assert(err.looked == whole.looked and (err.budget == (whole.looked - 1)), "looked at ${err.looked}, of ${err.budget}")
         return
     }
-    panic("a course of ${ELEMENTS_MOST} slabs was let through")
+    panic("a course that took a look more than the budget was decided")
+}
+
+// The layouts a course may have that are paved with what is beside each slab as it is, and were decided in the bytes they
+// asked before the budget: stacked decks of several levels, a dense area of ramps and marked slabs, long thin slabs that
+// cross, slabs in a column and in a lattice (the one of the most slabs the format allows, 64000, among them) are decided,
+// not refused as too tangled to check, at the most these ask: 267 looks for each element of the decks, which the budget of
+// 512 gives. The budget is a loss of fit for a course that needs more of them than it gives; none of these does.
+#alloc fn test_the_layouts_a_course_may_have_are_decided_within_the_budget() {
+    let mut fixtures = #alloc mem::Arena.create(2048 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    for records in [
+        layout_fixture::hubs(&mut scratch, 2),
+        layout_fixture::decks(&mut scratch, 8, 100),
+        layout_fixture::ramps(&mut scratch, 8, 100),
+        layout_fixture::crossing(&mut scratch, 200),
+        layout_fixture::lattice(&mut scratch, 3000,   1, 0.3,                  paved = false),
+        layout_fixture::lattice(&mut scratch,   40, 200, 0.25,                 paved = false),
+        layout_fixture::lattice(&mut scratch,  320, 200, layout_fixture::TILE, paved = false),
+    ] {
+        let course   = layout_fixture::course_of(&mut scratch, records)
+        let elements = course.elements.len()
+        let estimate = paving::paving_estimate(&course, &mut scratch) orelse err {
+            panic("${elements} elements: ${err}")
+        }
+        assert(estimate.looked <= paving::looks_budget(elements), "${elements} elements looked at ${estimate.looked}")
+    }
+}
+
+// Two hubs, each a long slab with 255 slabs a little apart inside it at its height (512 elements, two regions of
+// SLABS_MOST), fit what a generation keeps: the slabs inside a hub are beside it with no corner on its sides, so each
+// is a few corners that paving makes triangles of, and not the most a region may have, which is 13 MB for each hub and
+// more than a generation keeps for the two.
+#alloc fn test_two_hubs_of_255_spaced_slabs_each_fit_what_a_generation_keeps() {
+    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let course = layout_fixture::course_of(&mut scratch, layout_fixture::hubs(&mut scratch, 2))
+    assert(course.elements.len() == 512)
+    session::world_fits(&course, &mut scratch) orelse err { panic("${err}") }
+}
+
+// The most elements a course has, in the two layouts that are the worst of the two ways it is refused; the arenas for
+// the scratch are twice what paving_scratch asks, so that a formula that says too little shows as the peak past it, not
+// as an arena that ran out.
+//
+// Slabs on top of each other at heights further apart than what is level, a tower, have no more than their own ground
+// beside each: the decision is made in the looks the budget gives and the scratch asked for, and the course is refused for
+// the bytes it would take, which are the course's alone, not as too tangled to check. A few thousand slabs of a lattice fit.
+#alloc fn test_a_tower_of_the_most_slabs_is_decided_in_the_scratch_asked_for_and_refused_for_its_bytes() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let tower = layout_fixture::course_of(&mut scratch, layout_fixture::tower(&mut scratch, ELEMENTS_MOST))
+    assert(tower.elements.len() == ELEMENTS_MOST)
+    let mut arena     = #alloc mem::Arena.create(2 * paving::paving_scratch(ELEMENTS_MOST), name = "paving scratch")
+    let mut allocator = mut arena.allocator()
+    let estimate = paving::paving_estimate(&tower, &mut allocator) orelse err { panic("${err}") }
+    assert(arena.usage().peak <= paving::paving_scratch(ELEMENTS_MOST), "the scratch took ${arena.usage().peak} of ${paving::paving_scratch(ELEMENTS_MOST)}")
+    assert(estimate.looked <= paving::looks_budget(ELEMENTS_MOST), "looked at ${estimate.looked}")
+    let said = said_of(&tower, &mut scratch)
+    assert(said.contains(fmt(&mut scratch, "more than the ${session::WORLD_MOST}")) and not said.contains("too tangled"), said)
+    let few = layout_fixture::course_of(&mut scratch, layout_fixture::lattice(&mut scratch, 20, 200, 0.25, paved = false))
+    session::world_fits(&few, &mut scratch) orelse err { panic("${err}") }
+}
+
+// Two groups of 32000 slabs, one marked paved and one not, with marked slabs all in the one place and a box for each leaf of
+// the unmarked ones that covers it: refused as too tangled at the budget and a look, in the scratch asked for with two
+// indexes between all the course's slabs. The refusal comes out of deciding whether a course fits, by the test above.
+#alloc fn test_two_groups_of_the_most_slabs_are_refused_as_too_tangled_in_the_scratch_asked_for() {
+    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut scratch  = mut fixtures.allocator()
+    let groups = layout_fixture::course_of(&mut scratch, layout_fixture::two_groups(&mut scratch, ELEMENTS_MOST / 2))
+    assert(groups.elements.len() == ELEMENTS_MOST)
+    let mut arena     = #alloc mem::Arena.create(2 * paving::paving_scratch(ELEMENTS_MOST), name = "paving scratch")
+    let mut allocator = mut arena.allocator()
+    let err = tangled_of(&groups, &mut allocator)
+    assert(err.looked == (paving::looks_budget(ELEMENTS_MOST) + 1), "looked at ${err.looked}")
+    assert(arena.usage().peak <= paving::paving_scratch(ELEMENTS_MOST), "the scratch took ${arena.usage().peak} of ${paving::paving_scratch(ELEMENTS_MOST)}")
 }

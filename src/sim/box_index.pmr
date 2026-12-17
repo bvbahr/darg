@@ -34,6 +34,9 @@ let ALIGN_MOST = 64
 // The axes of a box: across and along the ground, and up. A question that has no use for height puts every box at one.
 pub let AXES = 3
 
+// A limit no question reaches.
+pub let UNLIMITED = 4611686018427387904
+
 // A box of the ground, from its least x and z to its greatest, and from its least height to its greatest.
 pub struct Box {
     pub min: [3]f32,
@@ -180,8 +183,10 @@ pub fn touch(a: Box, b: Box, gap: f32) -> bool {
 }
 
 // Every box of the index that touches `query`, as far apart as `gap`, by its place in the list the index was made of,
-// in no order. `looked` gains one for each node and each box the question looks at.
-pub fn touching(index: *Index, query: Box, gap: f32, looked: *mut int, body: #block(box: int)) {
+// in no order. `looked` gains one for each node and each box the question looks at, the ones that do not touch too, and
+// the question stops, as it counts the one past `limit`, so that what it looks at never goes further past `limit` than
+// that one, whatever the boxes are: the caller sees `*looked > limit` and knows the answer is cut short.
+pub fn touching(index: *Index, query: Box, gap: f32, looked: *mut int, limit: int, body: #block(box: int)) {
     if index.nodes.len() == 0 {
         return
     }
@@ -192,12 +197,18 @@ pub fn touching(index: *Index, query: Box, gap: f32, looked: *mut int, body: #bl
         set depth -= 1
         let node = index.nodes[stack[depth]]
         set *looked += 1
+        if *looked > limit {
+            return
+        }
         if not touch(node.box, query, gap) {
             continue
         }
         if node.leaf {
             for at in node.first..(node.first + node.count) {
                 set *looked += 1
+                if *looked > limit {
+                    return
+                }
                 if touch(index.placed[at], query, gap) {
                     body(index.order[at])
                 }
