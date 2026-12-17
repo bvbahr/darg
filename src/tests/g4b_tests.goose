@@ -762,7 +762,7 @@ fn all_grounded(sample: scenario::Sample) -> bool {
 //    work of an impact that reverses a wheel's vertical speed inside one step, which is not a coupling that gives
 //    energy. No step of the settling window is in it. A step whose two ends are both at the near edge (the front left hub
 //    from 4.0 to 4.5 m): the one evidenced event, the centre coupling at 60 Hz, at most one such step over 0.01 J and
-//    that under 0.05 J (it is 0.043 J, from hub z 4.104 to 4.333 m; the step before it, 3.875 to 4.104 m, is 3e-11 J
+//    that at most 0.05 J (it is 0.043 J, from hub z 4.104 to 4.333 m; the step before it, 3.875 to 4.104 m, is 3e-11 J
 //    and has no allowance); every other coupling and rate keeps the ordinary bound. Everywhere else: at most 0.01 J, as in every other scenario.
 fn crosses_a_pit(r: rig::Rig, hz: i64) {
     var c = scenario::uniform(at_rate(hz), "asphalt_dry");
