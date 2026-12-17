@@ -5,13 +5,13 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a test compares the estimate's side-to-side load transfer in steady cornering with M a_y h / t on the real 4x4 and states the tolerance and why
+  - S4 checks the real wheel, axle and brake boxes of the imported 4x4 against the collision filtering it uses, and the finding is recorded
 ---
 
-# task/cornering-shares
+# task/wheel-overlap
 
 ## Purpose
-The suspension estimate's per-wheel shares hold in steady cornering against M a_y h / t
+Show whether the imported 4x4's wheel, axle and brake boxes collide with the chassis under the collision filtering the car uses
 
 ## Scope
 In: TODO
@@ -21,16 +21,16 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-4BKEAF7RXPWUWORZ Validate the suspension estimate's shares in cornering against M a_y h / t
+Promoted from backlog: B-HOQXW6MJCAFRV4SW Verify the axle and brake boxes against the imported wheel geometry
 
 ### Why
-TODO: the need or problem, and who has it.
+Tyre and rim boxes overlap the axle and brake boxes in skelly-assets' export by design (D-VRTCDD5O35MVZPRB), so the wheel bodies must not collide with the chassis. W's wheel-joint fixture tests an artificial overlap, not the imported geometry, so nothing yet shows the real overlap is harmless once S4 builds the bodies.
 
 ### Done-when
-<!-- Optional. Write one observable outcome per line, starting each with "- ". -->
+- S4 checks the real wheel, axle and brake boxes of the imported 4x4 against the collision filtering it uses, and the finding is recorded
 
 ### Notes
-The estimate's shares are checked only at rest and directionally in braking. Compare cornering with M a_y h / t (side transfer) before anything relies on them there.
+TODO
 
 
 ## Next

@@ -83,8 +83,9 @@ let STOP_MARGIN: f32 = 0.001
 // rolling car it reads over the force the ground applies, by 28 % in total at 15 m/s and 14 % at 5 m/s (a one sub-step
 // control reads 49 % over at 15 m/s, while each wheel's contact impulse over the sub-step is its static load): the travel is
 // deeper (0.081 m against 0.062 m at rest) with the car's momentum steady, so the spring's applied force is not
-// stiffness times travel there, and why is a hypothesis (STATE.md). Its shares between the wheels are checked only at rest
-// and in steady straight braking (W3.2), as a test that load moves the right way, and nowhere else: not in a corner.
+// stiffness times travel there, and why is a hypothesis (STATE.md). Its shares between the wheels are checked at rest, in
+// steady straight braking (W3.2) as a test that load moves the right way, and in a steady corner on the 4x4, where the side
+// transfer reads about 5 % under M a h / t (assets/classic_cornering_test); nowhere else.
 pub fn suspension_estimate(spring: Spring, travel: f32, rate: f32, gravity: f32) -> f32 {
     return ((spring.stiffness * travel) + (spring.damping * rate)) + (spring.mass_kg * gravity)
 }
