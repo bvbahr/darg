@@ -108,3 +108,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: W PR 10 (#76), W PR 12 (#79) and S3 PR 5 (#80) merged into c3, gates green (408+4, 101); W PRs 11 and 13 merging c3 for their PRs; S3 PR 7 (drawing) started
 - 2026-12-17 drive: W PR 11 (#82) merged into c3, gates green (422+4, 103); W PR 13 (#83) re-merging c3; S3 PR 7 in progress
 - 2026-12-17 drive: W PR 13 (#83) merged into c3, so every scenario W0 to W12 is in; W's finalize being prepared; S3 PR 7 fixing its review
+- 2026-12-17 drive: W finalize under re-review; S3 PR 7 on its third round of fixes (smoke narrowed, xvfb-run exit-5 flake to backlog); S4 initialize started
