@@ -342,26 +342,30 @@ fn spin_momentum(s: scenario::Scenario, i: i64) -> f32 {
 // The open car's acceleration on zero grip under which it counts as no longer driving off its one wheel, m/s².
 let ZERO_GRIP_BOUND: f64 = 0.05;
 
-// Whether the box is in the rig's top gear on every sample from `from` to `to` seconds.
+// Whether the box is in the rig's top gear on every sample from `from` to `to` seconds, and there is one.
 fn box_in_top_gear(trace: scenario::Sample[:], r: rig::Rig, from: f32, to: f32) -> bool {
     var held = true;
+    var samples = 0;
     for sample in trace {
         guard sample.time >= from - 1.0e-4 && sample.time <= to + 1.0e-4 else { continue; }
+        samples++;
         held = held && sample.gear == r.drive.ratios.len - 1;
     }
-    return held;
+    return held && samples > 0;
 }
 
 // Whether the wheel with nothing under it has finished spinning up on every sample from `from` to `to` seconds: its spin
-// is within half a percent of what it is at the end of the trace, the engine being on its limiter.
+// is within half a percent of what it is at the end of the trace, the engine being on its limiter, and there is one.
 fn has_spun_up(trace: scenario::Sample[:], from: f32, to: f32) -> bool {
     let end = trace[trace.len - 1].wheels[rig::FRONT_LEFT].spin_speed;
     var settled = true;
+    var samples = 0;
     for sample in trace {
         guard sample.time >= from - 1.0e-4 && sample.time <= to + 1.0e-4 else { continue; }
+        samples++;
         settled = settled && abs(sample.wheels[rig::FRONT_LEFT].spin_speed - end) <= 0.005 * abs(end);
     }
-    return settled;
+    return settled && samples > 0;
 }
 
 // G4b (b): nothing under the left wheels (friction 0.0), dry on the right, full throttle from rest for 5 s.
@@ -373,11 +377,11 @@ fn has_spun_up(trace: scenario::Sample[:], from: f32, to: f32) -> bool {
 //    wheel's drive turns the car towards the zero grip.
 //  - Calibration (the owner's answer of 2026-12-17, sheet question zero-grip-window, approve-window): with the rolling
 //    resistance, open, the car's acceleration over 4 to 5 s is under 0.05 m/s² once the box is in its top gear and the
-//    free wheel has finished spinning up (both checked, and the spin-up not true at 3 s). With step 5's launch revs the
-//    box is in 5th by 2.3 s and the wheel with nothing under it winds up against the engine's 400 N m (where idle's
-//    curve gave 280) until the limiter takes it at 3.4 s, so DESIGN's former 3 to 5 s holds the end of the wind-up
-//    (0.0999 m/s², −0.0034 before step 5). From 4 s the figure is −0.0075: the engine is on its limiter and the wheel
-//    that grips has its half of the torque and the axle's limit.
+//    free wheel has finished spinning up (both checked, and the spin-up not true at 3 s). The box selects 5th by 2.3 s
+//    and its clutch closes about 2.53 s; the shift interruption delays the free wheel's spin-up until the limiter takes
+//    it at 3.4 s, so a 3 to 5 s window holds the end of the wind-up (0.0999 m/s² with the interruption on, −0.0075 with
+//    it off, launch revs or idle alike). From 4 s the figure is −0.0075: the engine is on its limiter and the wheel that
+//    grips has its half of the torque and the axle's limit.
 fn on_zero_grip_on_one_side(r: rig::Rig) {
     let bare = without_rolling_resistance(r);
     var free = split_scenario(bare, 0.0, 0.9);
@@ -634,18 +638,19 @@ fn front_rear_scenario(r: rig::Rig, config: scenario::Config, front: f32) -> sce
 // shifting drivetrain, whose first shift's clutch closes inside the 60 Hz window and so adds its own transient.
 //  - Calibration (Coulomb tyre): with the coupling the gripping rear axle takes over 70 % of the shaft's torque
 //    (probe 91.1 and 92.2 % at 240 Hz, 89.0 and 88.5 % at 60 Hz, against 50.0 % bypassed).
-//  - Numerical envelope: the prop shafts' speed difference stays under 15 rad/s at 240 Hz (probe 6.19 and 7.23) and
-//    35 rad/s at 60 Hz (25.89 and 31.23 before step 5's launch revs, 32.93 and 35.69 with them), ending under 2 rad/s
-//    (0.75 and 1.10 before them; at 240 Hz 0.01 and 0.01 held in first and 0.08 and 0.03 shifting; at 60 Hz 0.17 and
-//    0.42 held in first); the coupling's net energy is at most 0.01 J (it only dissipates: -27 to -669 J) and no
-//    step's estimated work exceeds 0.01 J.
-//  - The owner's answer of 2026-12-17 (sheet question fr-peak-36, approve-36): the 60 Hz peak with no front grip is
-//    bounded by 36 rad/s, that case alone; it is 35.685 rad/s, held in first and shifting alike, with the engine
-//    braking at nothing (full throttle): the launch revs' 1015 N m at the wheels in first gear exceeds the 35.
-//  - Quarantine, waiting on the owner: the 60 Hz end difference of the shifting drivetrain is 3.69 and 2.54 rad/s
-//    against 2, the first shift's clutch closing in the window's last steps (no sheet question: `fr-shifting-end`). It
-//    is expected over its bound and at most its pin (`harness::quarantined`), so it fails the day it passes the bound
-//    or grows.
+//  - Numerical envelope, the prop shafts' speed difference:
+//    - peak: under 15 rad/s at 240 Hz (probe 6.19 and 7.23); at 60 Hz under 35 rad/s (25.89 and 31.23 before step 5's
+//      launch revs, 32.93 with them on ice), and under 36 with no front grip, 35.685 held in first and shifting alike
+//      (the owner's answer of 2026-12-17, sheet question fr-peak-36, approve-36: the launch revs' 1015 N m at the
+//      wheels in first gear exceeds the 35);
+//    - end: under 2 rad/s (0.75 and 1.10 before the launch revs; at 240 Hz 0.01 and 0.01 held in first and 0.08 and
+//      0.03 shifting; at 60 Hz 0.17 and 0.42 held in first), except the 60 Hz shifting run, below;
+//    - the coupling's net energy is at most 0.01 J (it only dissipates: -27 to -669 J) and no step's estimated work
+//      exceeds 0.01 J.
+//  - Quarantine, waiting on the owner (sheet question fr-shifting-end, /opt/coding/share/darg/s5a-shift-end): the 60 Hz
+//    end difference of the shifting drivetrain is 3.69 and 2.54 rad/s against 2, the first shift's clutch reapplying
+//    inside the strict window's last steps. It is expected over 2 and at most its pin (`harness::quarantined`), so it
+//    fails the day it passes the bound or grows.
 // The same run with the coupling bypassed fails these bounds (the isolated mutation), which is checked here too.
 fn splits_the_grip_front_and_rear(r: rig::Rig, hz: i64) {
     splits_the_grip(one_gear(r, r.drive.ratios[0]), "held in 1st", false, hz);

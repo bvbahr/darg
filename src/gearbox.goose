@@ -73,7 +73,7 @@ fn directed(box: Gearbox, throttle: f32) -> f32 {
 // then the guards veto any downshift they forbid; then the rule moves one gear.
 fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle: f32, road: Road, dt: f32) {
     guard !box.inhibit else {
-        keep_revs(box, d, directed(box, throttle), road);
+        keep_revs(box, d, throttle, road);
         return;
     }
     if throttle < 0.0 {
@@ -92,9 +92,10 @@ fn advance(box: Gearbox&, d: rig::Drive, hunting: tuning::AntiHunting, throttle:
     keep_revs(box, d, throttle, road);
 }
 
-// Keeps the engine's revs for the display: free while the clutch is open, the wheels' through the gear otherwise.
+// Keeps the engine's revs for the display: free while the clutch is open, whichever way the throttle points, the wheels'
+// through the gear otherwise, where a throttle against the held gear's way opens nothing (`directed`).
 fn keep_revs(box: Gearbox&, d: rig::Drive, throttle: f32, road: Road) {
-    box.revs = if open(box) { engine::free_revs(d, throttle) } else { engine::coupled_revs(d, ratio_of(d, box.gear), road.shaft, throttle) };
+    box.revs = if open(box) { engine::free_revs(d, throttle) } else { engine::coupled_revs(d, ratio_of(d, box.gear), road.shaft, directed(box, throttle)) };
 }
 
 // Ends a shift and forgets what the guards held: the drive's direction has changed, not its gear.

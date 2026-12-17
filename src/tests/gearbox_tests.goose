@@ -108,7 +108,7 @@ fn drives_no_way_against_its_gear(r: rig::Rig) {
     gearbox::advance(forward, r.drive, r.anti_hunting, -0.7, road(0.0, 0.0), DT);
     gearbox::advance(reverse, r.drive, r.anti_hunting, 0.7, road(0.0, 0.0), DT);
     harness::check("G2 f: an inhibit keeps each gear against the opposite throttle", forward.gear == 2 && reverse.gear == gearbox::REVERSE);
-    harness::near("G2 f: and its revs idle where the throttle drives nothing", forward.revs, r.drive.idle, 0.001);
+    harness::near("G2 f: and its coupled revs idle where the throttle drives nothing", forward.revs, r.drive.idle, 0.001);
 }
 
 // An inhibit holds everything (G2 f): set during an open shift it freezes the gear, the time the clutch has left,
@@ -125,7 +125,7 @@ fn freezes_the_shift_state_under_an_inhibit(r: rig::Rig) {
         for _ in 0..100 { gearbox::advance(box, r.drive, r.anti_hunting, throttle, at, DT); }
         harness::check(str("G2 f: an inhibit set in an open shift freezes the gear, the clutch and the timers (throttle ", throttle, ")"),
                        box.gear == 2 && box.shift_left == 0.1 && box.downshift_hold == 0.4 && box.wheelspin_veto == 0.3);
-        harness::near(str("G2 f: and the revs still follow the free engine (throttle ", throttle, ")"), box.revs, engine::free_revs(r.drive, gearbox::directed(box, throttle)), 0.001);
+        harness::near(str("G2 f: and the revs still follow the free engine (throttle ", throttle, ")"), box.revs, engine::free_revs(r.drive, throttle), 0.001);
     }
     box.inhibit = false;
     let steps = steps_until_closed(r, box, 1.0, at);
