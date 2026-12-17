@@ -61,7 +61,9 @@ The owner's first drive of the 4x4 (sheet s4-feel), verbatim:
 
 
 ## Next
-Held for the owner: eight gate calls on two dert sheets. Step 7 (approved by astra) has five, in /opt/coding/share/darg/s5a-step7/s5a-step7.ask.json: g9-anti-roll, g6-datum, g7-filter, g7-ice-held-speed and g7-circle-tolerance. Step 8 (approved by astra apart from these) has three, in /opt/coding/share/darg/s5a-step8/s5a-step8.ask.json: g8-ice-reference, g8-grip-drop-window and g8-reference-held-speed; G8 stays red on eight checks until they are answered. Then fold the answers into DESIGN, apply them, rerun G8 if cornering changed, and go on to step 9.
+Held since 2026-12-17: the owner set darg aside, all three lines ("might revisit later"). This is a pause, not a scrap: the unit and its branch stay, and the owner sheets below stay open and are not chased. The work stops after PLAN step 8.
+
+To resume, once the owner takes darg up again: get the eight gate calls that the two dert sheets ask for. Step 7 (approved by astra) has five, in /opt/coding/share/darg/s5a-step7/s5a-step7.ask.json: g9-anti-roll, g6-datum, g7-filter, g7-ice-held-speed and g7-circle-tolerance. Step 8 (approved by astra apart from these) has three, in /opt/coding/share/darg/s5a-step8/s5a-step8.ask.json: g8-ice-reference, g8-grip-drop-window and g8-reference-held-speed; G8 stays red on eight checks until they are answered. Then fold the answers into DESIGN, apply them, rerun G8 if cornering changed, and go on to step 9.
 
 ## Evidence
 `src/tests/baseline_tests.goose` reproduces the failings the decisions rest on, and runs in `mise run test` (the full suite's test task takes 37â€“42 s on this host, 85 s on astra's). Game step, ground 0.9:
@@ -506,3 +508,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz Ã
 - 2026-12-17 Step 8 test files formatted (goose format); the pre-push check had refused them
 - 2026-12-17 step 8 review FIX: the air memory held by the sim and cleared by the reset (a zero-step frame included), the fixed-target convergence deadline tested across centre, settling censored for the references, steady spans counted, held speed asserted on every aided trace and recorded elsewhere, reload coverage for the window and the aid speed, the overlay's aid line split
 - 2026-12-17 step 8 review round 2: the unaided references asserted finite and no baseline when not (a NaN injected into them fails 36 uniform-road checks per quantity), the frame-rate reference's settling recorded, the overlay constant agreeing with its comment
+- 2026-12-17 held: the owner set darg aside, relayed by the meta lead; the step 7 and step 8 sheets stay unanswered
