@@ -242,21 +242,28 @@ fn shifts_an_automatic_box_at_its_own_margin(r: rig::Rig) {
     runs_an_automatic_box(r, automatic);
 }
 
-// A car whose box is the typed automatic one (its margin, no shift time) changes gear in a launch at the speed theory's
-// rule gives for that margin, 1st to 2nd later than the bench's, and with the clutch never open.
+// A car whose box is the typed automatic one (its margin, no shift time) changes gear at the speed theory's rule gives
+// for that margin, and the clutch is never open. It runs at throttle 0.3 from 60 km/h in 1st, where the margin moves the
+// shift by 5 %, more than the 2 % bound: the bench's margin would shift at 17.8 m/s and the automatic one's at 18.8, so
+// the observed speed tells the two apart, which a launch at full throttle (19.68 against 19.73) cannot.
 fn runs_an_automatic_box(r: rig::Rig, automatic: rig::Drive) {
+    let throttle: f32 = 0.3;
     var typed = r;
     typed.drive.margin = automatic.margin;
     typed.drive.shift_seconds = automatic.shift_seconds;
-    let ticks = gear_tests::launch(typed, -1.0);
+    var s = scenario::rolling_in_gear(typed, gear_tests::dry(), 60.0 / 3.6, 0);
+    defer scenario::destroy(s);
+    let controls = car::Controls { throttle: throttle, brake: 0.0, handbrake: 0.0, steer: 0.0 };
+    let ticks = gear_tests::record(s, [scenario::Key { at: 0.0, controls: controls }], 8.0, -1.0);
     let made = gear_tests::changes(ticks);
-    guard made.len >= 1 else { harness::check("G2: the automatic box shifts in a launch", false); return; }
-    let expected = gear_tests::upshift_speed(typed, 0, 1.0);
+    guard made.len >= 1 else { harness::check("G2: the automatic box shifts in partial throttle", false); return; }
+    let own = gear_tests::upshift_speed(typed, 0, throttle);
+    let bench = gear_tests::upshift_speed(r, 0, throttle);
     harness::check("G2: the automatic box upshifts 1 to 2", made[0].from == 0 && made[0].to == 1);
-    harness::measure("G2: the bench margin's 1 to 2 speed, m/s", gear_tests::upshift_speed(r, 0, 1.0));
-    harness::measure("G2: the automatic margin's 1 to 2 speed, m/s", expected);
-    harness::near("G2: and at theory's speed for its own margin, m/s", made[0].rolled, expected, gear_tests::UPSHIFT_TOLERANCE);
-    harness::check("G2: which is later than the bench margin's", expected > gear_tests::upshift_speed(r, 0, 1.0));
+    harness::measure("G2: the bench margin's 1 to 2 speed at throttle 0.3, m/s", bench);
+    harness::measure("G2: the automatic margin's 1 to 2 speed at throttle 0.3, m/s", own);
+    harness::near("G2: the automatic box shifts at theory's speed for its own margin, m/s", made[0].rolled, own, gear_tests::UPSHIFT_TOLERANCE);
+    harness::check("G2: and not within the bound of the bench margin's", abs(made[0].rolled - bench) > bench * gear_tests::UPSHIFT_TOLERANCE);
     var open = 0;
     for t in ticks { if t.shift > 0.0 { open++; } }
     harness::check("G2: and the clutch is never open", open == 0);
