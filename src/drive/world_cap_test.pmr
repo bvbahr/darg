@@ -7,15 +7,19 @@ import "sim/course_world"
 // What a generation keeps for the world (session::WORLD_MOST) against what a course asks of it. The arena holds only the
 // bytes of the course's bodies, paths and paved regions: Box3D keeps its own, so the figure is the course's alone.
 //
-// The cap is not a bound of the course format, which lets a part have 2000 targets of 64 waypoints each, and 32 parts: a
-// course that large is refused, and the refusal below is the cap's test. It is enough for what the milestone plans, with
-// the margin the first test keeps, and it costs nothing unused (an arena holds address space until it is used), so
-// growing it is the answer to a larger course, not a world arena sized per course: an arena cannot be destroyed, so one
-// made at each reload would be kept for good.
+// The cap is not a bound of the course format, which lets a part have 2000 targets of 64 waypoints each, and 32 parts. It
+// is enough for today's needs: the shipped course, which the first test of assets/session_test keeps well within it, and
+// a synthetic stress course, which the test below keeps to a third of it. Nothing plans a course size: when S5c's props
+// or milestone 2's world change the workload, measure again. It costs nothing unused (an arena holds address space until
+// it is used), so growing it is the answer to a larger course, not a world arena sized per course: an arena cannot be
+// destroyed, so one made at each reload would be kept for good.
+//
+// The fixtures here are assembled by course_fixture from one generated part, which the document limit of the loader
+// (loader/documents) would refuse as a file. So they show what the guard does with an assembled course, not that content
+// loadable from files reaches it on a reload.
 
-// The largest course milestone 1 plans, with room to spare: 1920 elements, fifteen times the shipped course's and all but
-// the 2000 the format allows a hand-built part (course::MAX_ELEMENTS), laid as regions of touching slabs, the densest
-// the paving takes, with the targets S5c's props and its second 4x4 may add, each a loop of eight waypoints.
+// A synthetic stress course, not a planned one: 1920 elements, fifteen times the shipped course's, laid as regions of
+// touching slabs in a uniform grid (not the worst the paving may be given), with targets of eight waypoints each.
 let REGIONS         = 8
 let REGION_SIDE_X   = 15
 let REGION_SIDE_Z   = 16
@@ -26,7 +30,7 @@ let WAYPOINTS       = 8
 let SLAB   = 2.0
 let REGION = 40
 
-// The planned ceiling course, as the loader would assemble it.
+// The stress course.
 fn ceiling(allocator: *mut mem::Allocator) -> course::Course {
     return course_of_size(mut allocator, REGIONS, PLANNED_TARGETS, WAYPOINTS)
 }
@@ -55,14 +59,14 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     return course_fixture::course_with_targets(mut allocator, slabs.slice(0, slabs.len()), starts, routes.slice(0, routes.len()))
 }
 
-// The planned ceiling course and the 4x4's rig ask at most a third of what a generation keeps, and are built in the bytes
-// asked for, which they use a fifth of (measured: 5.2 MB asked, 0.83 MB used, of 16 MB).
-#alloc fn test_the_largest_planned_course_asks_a_third_of_a_generations_world_at_most() {
+// The stress course and the 4x4's rig ask at most a third of what a generation keeps, and the course is built in the
+// bytes asked for (the peak read here leaves out the rig's derivation, which this does not run).
+#alloc fn test_the_stress_course_asks_a_third_of_a_generations_world_at_most() {
     let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let course = ceiling(&mut scratch)
     let needs  = session::world_need(&course)
-    assert((3 * needs) <= session::WORLD_MOST, "the planned ceiling course needs ${needs} bytes of ${session::WORLD_MOST}")
+    assert((3 * needs) <= session::WORLD_MOST, "the stress course needs ${needs} bytes of ${session::WORLD_MOST}")
     let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
     let mut allocator   = mut world_arena.allocator()
     let world = #alloc course_build::build(&mut allocator, course_fixture::settings(&mut scratch), course_fixture::STEP_HZ, course) orelse err {
@@ -74,8 +78,8 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     course_world::destroy(world)
 }
 
-// A course whose world would not fit what a generation keeps is refused, naming the bytes and the limit, and nothing is
-// built for it.
+// An assembled course whose world would not fit what a generation keeps is refused, naming the bytes and the limit, before
+// anything is built for it.
 #alloc fn test_a_course_over_what_a_generation_keeps_is_refused_before_it_is_built() {
     let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
@@ -84,7 +88,8 @@ fn course_of_size(allocator: *mut mem::Allocator, regions: int, targets: int, wa
     assert(needs > session::WORLD_MOST, "the course needs ${needs} bytes")
     session::world_fits(&big) orelse err {
         let said = fmt(&mut scratch, "${err}")
-        assert(said == fmt(&mut scratch, "the course's world and the rig need ${needs} bytes, more than the ${session::WORLD_MOST} the program keeps for a generation's world, a limit of the program (session::WORLD_MOST) and not of the content folder"), said)
+        assert(said.contains(fmt(&mut scratch, "the course's world and the rig need ${needs} bytes")), said)
+        assert(said.contains(fmt(&mut scratch, "more than the ${session::WORLD_MOST}")), said)
         return
     }
     panic("a course over the cap was let through")

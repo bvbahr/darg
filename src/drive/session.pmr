@@ -98,8 +98,8 @@ pub struct Generation {
 
 // The bytes the course's world and the rig may ask for in a generation. An arena cannot be destroyed or grown, so this is
 // reserved for each of the two, as address space that costs nothing until it is used, and a course asking for more is
-// refused (world_fits). The shipped course asks for 0.13 MB and the largest planned for 5.2 MB, a third of this
-// (drive/world_cap_test).
+// refused (world_fits). It is enough for today's course and a stress course (drive/world_cap_test), and no course size is
+// planned: measure again when the workload changes.
 pub let WORLD_MOST = 16 * mem::MB
 
 // The bytes the names the content binds take at most.
