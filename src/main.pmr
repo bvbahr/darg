@@ -203,8 +203,8 @@ struct Layer {
     let mut screen = render::Screen.with_cap(&mut font_room, &atlas, overlay::quads_most())
     let mut words  = #alloc mem::Arena.create(overlay::lines_bytes(), name = "overlay")
     let course = &drive.now.world.course
-    let mut stage_arena = #alloc mem::Arena.create(stage::kept_bytes(vehicle, course), name = "stage")
-    let mut mesh_arena  = #alloc mem::Arena.create(stage::build_bytes(vehicle, course), name = "meshes")
+    let mut stage_arena = #alloc mem::Arena.create(stage::room_for(stage::kept_bytes(vehicle, course)), name = "stage")
+    let mut mesh_arena = #alloc mem::Arena.create(stage::room_for(stage::build_bytes(vehicle, course)), name = "meshes")
     let mut kept        = mut stage_arena.allocator()
     let own shown       = {
         let mut meshes = mut mesh_arena.allocator()
