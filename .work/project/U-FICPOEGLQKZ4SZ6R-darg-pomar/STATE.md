@@ -93,3 +93,5 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: opened jump-toes (U-55E3THF2IKTSSO3G) from the backlog
 - 2026-12-17 drive: opened rig-slip (U-SOLMUJWCZS46F464) and cornering-shares (U-LHMZP7J4VNCLU7LM); world-arenas in CI (#81), stage-arenas pushing, jump-toes fixing round 1
 - 2026-12-17 drive: merged world-arenas (#81) and closed it; cornering-shares and jump-toes r2 in astra review; stage-arenas #84 in CI
+- 2026-12-17 drive: cornering-shares and rig-slip through astra round 2, PRs #85 and #86 opening; mass-readback (U-54MMDXQAS62FEXBX) started
+- 2026-12-17 drive: stage-arenas merged (#84) and closed
