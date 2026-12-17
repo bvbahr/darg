@@ -73,7 +73,7 @@ fn holds_a_speed(r: rig::Rig) {
 }
 
 fn finds_rest_and_path(r: rig::Rig) {
-    var s = scenario::rolling(r, scenario::the_games(), 10.0);
+    var s = scenario::rolling(scenario::without_engine_braking(r), scenario::the_games(), 10.0);
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, car::COASTING, 2.0);
     harness::check("helpers: a rolling car has no rest in 2 s", motion::rest_time(trace) < 0.0);

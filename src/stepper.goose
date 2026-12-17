@@ -59,3 +59,28 @@ fn steps_by(p: Paced&, frames: i64) -> i64 {
 fn paced_alpha(p: Paced&) -> f32 {
     return ((p.frame * p.step_hz - steps_by(p, p.frame) * p.frame_hz) as f64 / p.frame_hz) as f32;
 }
+
+// A frame as the host counts it: the seconds the clock and the input smoothing are given, and whether the host
+// stands still for it, its window unfocused.
+struct Frame { seconds: f64, paused: bool }
+
+// Whether the host is coming back from a pause: `gfx::delta_time()` is the previous frame's duration, so the first
+// focused frame after an unfocused stretch carries all of it.
+struct Pause { resuming: bool }
+
+// The frame whose duration the frame clock reports as `seconds`, with the window `focused` or not. An unfocused
+// frame is paused and counts for nothing, and neither does the first focused one after it, so regaining focus
+// runs no burst of steps to catch up and jumps no smoothing. A scripted run (`scripted`) is the script's alone
+// and ignores focus: its `seconds` is its own frame's.
+fn frame(p: Pause&, scripted: bool, focused: bool, seconds: f64) -> Frame {
+    guard !scripted else { return Frame { seconds: seconds, paused: false }; }
+    guard focused else {
+        p.resuming = true;
+        return Frame { seconds: 0.0, paused: true };
+    }
+    guard !p.resuming else {
+        p.resuming = false;
+        return Frame { seconds: 0.0, paused: false };
+    }
+    return Frame { seconds: seconds, paused: false };
+}

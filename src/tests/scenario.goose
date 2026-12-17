@@ -9,6 +9,7 @@ namespace scenario;
 
 import bindings;
 import car;
+import engine;
 import frame;
 import math;
 import physics;
@@ -99,11 +100,25 @@ fn at_rest(r: rig::Rig, config: Config) -> Scenario {
     return create(r, config, float3_0, 0.0);
 }
 
-// The car at rest with every wheel turning to match `speed` forward, so no slip has to settle first.
+// The car at rest with every wheel turning to match `speed` forward, so no slip has to settle first, in the gear
+// its box settles in at full throttle at that speed (`settled_gear`), so the run does not begin with the box
+// shifting through the gears to find its place.
 fn rolling(r: rig::Rig, config: Config, speed: f32) -> Scenario {
-    let s = at_rest(r, config);
+    var s = at_rest(r, config);
     car::set_velocity(s.car, physics::rotate(ground_frame(config), frame::FORWARD) * speed);
+    s.car.box.gear = settled_gear(r, speed);
     return s;
+}
+
+// The gear the automatic rule comes to from 1st at full throttle at road `speed`, one gear at a time.
+fn settled_gear(r: rig::Rig, speed: f32) -> i64 {
+    var gear = 0;
+    for _ in r.drive.ratios.len {
+        let next = theory::next_gear(r, r.drive.braking, r.drive.margin, gear, 1.0, speed);
+        guard next != gear else { break; }
+        gear = next;
+    }
+    return gear;
 }
 
 // The road speed the constant drive's wheels are driven towards: above any the scenarios reach, and low
@@ -126,12 +141,14 @@ fn constant_drive(r: rig::Rig, torque: f32) -> rig::Rig {
     var out = r;
     let final_drive = r.corners[rig::FRONT_LEFT].final_drive;
     let share = 1.0 / rig::CORNERS as f32;
-    out.drive.redline = final_drive * CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * car::RPM_PER_RADIAN_PER_SECOND;
+    out.drive.redline = final_drive * CONSTANT_DRIVE_TOP_SPEED / r.corners[rig::FRONT_LEFT].tyre.radius * engine::RPM_PER_RADIAN_PER_SECOND;
     out.drive.curve.clear();
     out.drive.curve.push(float2 { r.drive.idle, torque / (share * final_drive) });
     out.drive.ratios.clear();
     out.drive.ratios.push(1.0);
     out.drive.reverse = 1.0;
+    out.drive.braking = 0.0;
+    out.drive.shift_seconds = 0.0;
     for i in rig::CORNERS { out.corners[i].drive_share = share; }
     return out;
 }
@@ -218,7 +235,7 @@ fn sample(s: Scenario) -> Sample {
         wheel_at:       [default<physics::Transform>(); rig::CORNERS],
         wheel_velocity: [float3_0; rig::CORNERS],
         wheel_spin:     [float3_0; rig::CORNERS],
-        gear:           s.car.gear,
+        gear:           car::gear(s.car),
     };
     for w, i in s.car.wheels {
         out.wheel_at[i] = physics::transform(w.body);
@@ -280,6 +297,14 @@ fn without_air(r: rig::Rig) -> rig::Rig {
     return out;
 }
 
+// The rig without the engine's braking, for a test of the chassis, tyres or ground that coasts at speed and
+// would else be slowed by the driveline it does not look at. A gate on the car's road behaviour keeps it.
+fn without_engine_braking(r: rig::Rig) -> rig::Rig {
+    var out = r;
+    out.drive.braking = 0.0;
+    return out;
+}
+
 // The rig with its centre coupling taken out: the front and rear shafts turn independently, as the independent
 // wheel motors the driveline had before the transfer case did. The reproductions of what the coupling cured
 // (the 900/850 spin, the gearbox dropping to 1st as the rear wheels lag) run on it, as PLAN's mutation does.
@@ -318,7 +343,7 @@ fn rolling_in_gear(r: rig::Rig, config: Config, speed: f32, gear: i64) -> Scenar
         abort(str("gear ", gear, " is not legal at ", speed, " m/s: its revs are ", theory::gear_revs(r, gear, speed)));
     }
     var s = rolling(r, config, speed);
-    s.car.gear = gear;
+    s.car.box.gear = gear;
     return s;
 }
 

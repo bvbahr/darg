@@ -142,7 +142,10 @@ fn refuses_a_huge_scale(valid: u8[:], axle: const u8[:], over: const u8[:]) {
     harness::check(str("W3.5 the refused ", axle, " rig has no corners"), rebuilt.corners[0].tyre.radius == 0.0);
 }
 
-fn brakes_by_the_pedal(r: rig::Rig, label: const u8[:], coupled: bool) {
+// The pedal's own stop: the engine's braking adds to the rear shaft's and so locks a wheel the pedal alone leaves
+// rolling, which G5 holds the stop to with it, so the rig here has none.
+fn brakes_by_the_pedal(pedal_only: rig::Rig, label: const u8[:], coupled: bool) {
+    let r = scenario::without_engine_braking(pedal_only);
     var s = scenario::rolling(r, scenario::Config {}, ROLL_SPEED);
     defer scenario::destroy(s);
     let a = theory::brake_deceleration(r, theory::pedal_torque(r), s.config.gravity);

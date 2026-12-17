@@ -168,6 +168,10 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
     var inspecting = false;
     var steer = bindings::KeySteer { value: 0.0 };
     var resetting = false;
+    var pause = stepper::Pause { resuming: false };
+    // The last command a step ran under, which the overlay shows while paused: the window's losing focus
+    // releases every held key, so the devices would show nothing.
+    var last_stepped_cmd = command::IDLE;
     while gfx::frame() {
         if gfx::key_pressed("Escape") { return Ending.Quit; }
         if gfx::key_pressed(SWITCH_KEY) {
@@ -181,9 +185,12 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
             if refusal.len == 0 { return Ending.Reload { tuning: next }; }
             session.reload = said(refusal);
         }
-        let seconds = if scripted { 1.0 / session.script.frame_hz } else { gfx::delta_time() };
+        let frame = stepper::frame(pause, scripted, gfx::focused(), if scripted { 1.0 / session.script.frame_hz } else { gfx::delta_time() });
+        let seconds = frame.seconds;
         let cmd = if scripted {
             script::command_at(session.script, pace.frame)
+        } else if frame.paused {
+            last_stepped_cmd
         } else if inspecting {
             command::IDLE
         } else {
@@ -201,16 +208,18 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         };
         // A press is one frame's; a frame too short for a step keeps it for the next step.
         resetting = resetting || cmd.reset;
-        let steps = if scripted { stepper::advance_paced(pace) } else { stepper::advance(clock, seconds) };
+        let steps = if scripted { stepper::advance_paced(pace) } else if frame.paused { 0 } else { stepper::advance(clock, seconds) };
         for _ in steps {
             var stepped = cmd;
             stepped.reset = resetting;
             sim::step(world, stepped);
+            last_stepped_cmd = cmd;
+            last_stepped_cmd.reset = false;
             resetting = false;
         }
         let alpha = if scripted { stepper::paced_alpha(pace) } else { stepper::alpha(clock) };
         view::draw(scene, world, alpha, seconds as f32, inspecting, look_cmd, chase_cmd);
-        overlay::draw(session.shown, world, cmd, files(options), session.reload);
+        overlay::draw(session.shown, world, cmd, frame.paused, files(options), session.reload);
         session.drawn++;
         if session.drawn == options.frames { return Ending.Quit; }
     }

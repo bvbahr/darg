@@ -34,8 +34,9 @@ let CROSS_GENTLE:     f32 = 0.08;
 let SMOOTH = 12;
 let CROSS_AT:      f32 = 8.0;
 let CROSS_SECONDS: f32 = 7.0;
-// A free-rolling car at a walk stops at a 0.15 m slab; a light throttle keeps it going (finding).
-let CROSS_THROTTLE: f32 = 0.12;
+// A free-rolling car at a walk stops at a 0.15 m slab; a light throttle keeps it going (finding). The engine pulls
+// 400 N m at a walk now, where it was 280 at idle's revs, so the throttle is the 0.12 that pulled the same, scaled.
+let CROSS_THROTTLE: f32 = 0.084;
 let REST_SECONDS:   f32 = 1.0;
 // How far past its stop a wheel's travel may go, and how far a tyre may sink into the ground (the design's).
 let STOP_OVERSHOOT: f32 = 0.03;
@@ -87,7 +88,7 @@ fn peak_travel(trace: scenario::Sample[:]) -> f32[rig::CORNERS] {
 }
 
 fn ridge_run(r: rig::Rig, config: scenario::Config, height: f32, speed: f32, seconds: f32) -> scenario::Sample[>..] {
-    var s = scenario::rolling(r, config, speed);
+    var s = scenario::rolling(scenario::without_engine_braking(r), config, speed);
     defer scenario::destroy(s);
     let _ = scenario::add_ridge(s, RIDGE_AT, RIDGE_LENGTH, height, RIDGE_HALF_WIDTH);
     return scenario::run_held(s, car::COASTING, seconds);
@@ -306,7 +307,7 @@ fn over_slab(hub: float3, x: f32, z: f32) -> bool {
 }
 
 fn cross(r: rig::Rig, rest: scenario::Sample, height: f32, name: const u8[:]) -> f32 {
-    var s = scenario::rolling(r, scenario::Config {}, CROSS_SPEED);
+    var s = scenario::rolling(scenario::without_engine_braking(r), scenario::Config {}, CROSS_SPEED);
     defer scenario::destroy(s);
     // A slab is a box sunk to the ground's level, its top `height` above it.
     let sunk = 0.5 * height;

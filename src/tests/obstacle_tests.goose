@@ -115,7 +115,7 @@ fn hits_a_wall(r: rig::Rig, continuous: bool) {
     // The air takes 0.3 m/s off the 25 m/s run-up, which moves the tyres' closest approach to the wall's face
     // by 0.1 m (-0.026 m with none, -0.126 m with it) though the wall is stopped either way; the test is of
     // the collision, so the wall is met in still air.
-    var s = scenario::rolling(scenario::without_air(r), config_of(continuous), WALL_SPEED);
+    var s = scenario::rolling(scenario::without_engine_braking(scenario::without_air(r)), config_of(continuous), WALL_SPEED);
     defer scenario::destroy(s);
     let wall = scenario::add_slab(s, float3 { 0.0, 1.5, WALL_AT }, float3 { 5.0, 1.5, WALL_HALF }, 1.0, physics::quat_identity);
     let run = drive(s, wall, SECONDS);

@@ -50,7 +50,7 @@ fn left(amount: f32) -> car::Controls {
 // A run of the corner on the plain ground, over the patch, or with the ground's own friction switched
 // at `SWITCH_AT`.
 fn cornering(r: rig::Rig, patch: bool, switch: bool) -> scenario::Sample[>..] {
-    var s = scenario::rolling(r, scenario::Config {}, SPEED);
+    var s = scenario::rolling(scenario::without_engine_braking(r), scenario::Config {}, SPEED);
     defer scenario::destroy(s);
     if patch {
         let _ = scenario::add_slab(s, float3 { 0.5 * (PATCH_X_END + PATCH_X_START), -0.5 + PATCH_RAISE, PATCH_Z + 0.5 * PATCH_LENGTH },

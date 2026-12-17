@@ -9,7 +9,9 @@
 namespace car;
 
 import coupling;
+import engine;
 import frame;
+import gearbox;
 import mass;
 import math;
 import physics;
@@ -28,9 +30,6 @@ let COASTING = Controls { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0 
 // Where a car starts: the vehicle frame's origin and rotation, and how far below the loaded rest the
 // wheels hang (0 is the loaded rest; the spring-free hub is `rest_travel` below it; negative presses them in).
 struct Spawn { position: float3, rotation: physics::Quat, hang: f32 }
-
-// The gear the drive is in: an index into the rig's forward ratios, or REVERSE.
-let REVERSE = -1;
 
 // The two axles a differential joins: the front wheels, then the rear.
 let AXLES = 2;
@@ -53,7 +52,7 @@ struct Car {
     corners: suspension::Corner[rig::CORNERS],
     chassis: physics::Body,
     wheels:  wheel::Wheel[rig::CORNERS],
-    gear:    i64,
+    box:     gearbox::Gearbox,
     // The typed couplings' and the axle locks' states: engaged whatever the pedals do, cleared by `place`.
     links:     coupling::Coupling[rig::MAX_LINKS],
     locks:     coupling::Coupling[AXLES],
@@ -83,7 +82,7 @@ fn create(world: physics::World, r: rig::Rig, boxes: const mass::Box[:], spawn: 
         corners[i] = suspension::corner(r, i, gravity);
         wheels[i] = wheel::build(world, chassis, wheel_def(r, corners[i], i), spawn.hang);
     }
-    return Car { rig: r, corners: corners, chassis: chassis, wheels: wheels, gear: 0,
+    return Car { rig: r, corners: corners, chassis: chassis, wheels: wheels, box: gearbox::start(r.drive),
                  links: [coupling::IDLE; rig::MAX_LINKS], locks: [coupling::IDLE; AXLES], delivered: default<Delivered>() };
 }
 
@@ -113,61 +112,6 @@ fn wheel_def(r: rig::Rig, corner: suspension::Corner, i: i64) -> wheel::Def {
 
 // --- the drive -----------------------------------------------------------------------------------
 
-let RPM_PER_RADIAN_PER_SECOND: f32 = 60.0 / (2.0 * PI as f32);
-
-// The engine's torque at `rpm`, along its curve, held at the curve's ends past them.
-fn engine_torque(d: rig::Drive, rpm: f32) -> f32 {
-    let first = d.curve[0];
-    if rpm <= first.x { return first.y; }
-    for i in 1..d.curve.len {
-        let a = d.curve[i - 1];
-        let b = d.curve[i];
-        if rpm <= b.x { return a.y + (b.y - a.y) * (rpm - a.x) / (b.x - a.x); }
-    }
-    return d.curve[d.curve.len - 1].y;
-}
-
-// The engine's revs at gear `ratio` with the gearbox's output at `shaft` rad/s, held at idle below it,
-// as a slipping clutch holds it.
-fn revs(d: rig::Drive, ratio: f32, shaft: f32) -> f32 {
-    return max(d.idle, abs(shaft) * ratio * RPM_PER_RADIAN_PER_SECOND);
-}
-
-// The gearbox's output speed at which gear `ratio` has the engine at its redline.
-fn redline_speed(d: rig::Drive, ratio: f32) -> f32 {
-    return if ratio > 0.0 { d.redline / RPM_PER_RADIAN_PER_SECOND / ratio } else { 0.0 };
-}
-
-// The share of the throttle's drive that keeps the engine at or under its redline at the end of the step.
-// `raw` is the drive torque at the gearbox's output, `headroom` the output speed left under the redline's in
-// the direction of drive, and `free` the inertia the driven wheels give the shaft when nothing holds them
-// (the drive is cut as the shaft reaches the headroom within a step). With nothing to drive, no headroom, no
-// inertia to push or no step, there is nothing to share, so the share is 0 and no division is made.
-fn limiter_share(raw: f32, headroom: f32, free: f32, dt: f32) -> f32 {
-    guard raw > 0.0 && headroom > 0.0 && free > 0.0 && dt > 0.0 else { return 0.0; }
-    return clamp(headroom * free / (raw * dt), 0.0, 1.0);
-}
-
-// The forward gear for the gearbox's output at `shaft` rad/s: of the gears that keep the engine below its
-// redline, the one that pulls most at the output, its torque scaled by the redline limiter's share (the
-// drive the wheels' inertia `free` lets the engine put into the step `dt`); the top gear if none does.
-fn best_gear(d: rig::Drive, shaft: f32, free: f32, dt: f32) -> i64 {
-    var best = d.ratios.len - 1;
-    var most: f32 = -1.0;
-    for ratio, i in d.ratios {
-        let rpm = revs(d, ratio, shaft);
-        if rpm > d.redline { continue; }
-        let torque = engine_torque(d, rpm) * ratio;
-        let pull = torque * limiter_share(torque, redline_speed(d, ratio) - abs(shaft), free, dt);
-        if pull > most { most = pull; best = i; }
-    }
-    return best;
-}
-
-fn ratio_of(d: rig::Drive, gear: i64) -> f32 {
-    return if gear == REVERSE { d.reverse } else { d.ratios[gear] };
-}
-
 // The gearbox's output speed the wheels show: each driven wheel's spin through its final drive, weighted by
 // its share of the output, which for the 4x4 is the mean of its four wheels' through their final drives.
 fn shaft_speed(car: Car) -> f32 {
@@ -190,18 +134,19 @@ fn free_inertia(r: rig::Rig) -> f32 {
     return shaft_inertia(r, output);
 }
 
-// The gearbox's one signed output torque for the controls `c`: the throttle's share of the engine's torque
-// at its revs, through the gear, directed by the throttle's sign and cut by the redline limiter. A brake
-// beats the throttle.
-fn shaft_torque(car: Car, c: Controls, dt: f32) -> f32 {
-    let throttle = if c.brake > 0.0 || c.handbrake > 0.0 { 0.0 } else { clamp(c.throttle, -1.0, 1.0) };
+// The gearbox's one signed output torque under `throttle` (negative for reverse), `free` the inertia the free
+// driven wheels give it: the throttle's share of the engine's drive through the gear, directed by the
+// throttle's sign and cut by the redline limiter, with the engine's braking against the output's rotation.
+// With the clutch open, in a shift, there is neither.
+fn shaft_torque(car: Car, throttle: f32, free: f32, dt: f32) -> f32 {
+    guard !gearbox::open(car.box) else { return 0.0; }
     let d = car.rig.drive;
     let shaft = shaft_speed(car);
-    let ratio = ratio_of(d, car.gear);
+    let ratio = gearbox::ratio_of(d, car.box.gear);
     let dir = if throttle > 0.0 { 1.0 } else if throttle < 0.0 { -1.0 } else { 0.0 };
-    let raw = abs(throttle) * engine_torque(d, revs(d, ratio, shaft)) * ratio;
-    let share = limiter_share(raw, redline_speed(d, ratio) - dir * shaft, free_inertia(car.rig), dt);
-    return dir * raw * share;
+    let raw = abs(throttle) * engine::drive_torque(d, ratio, shaft);
+    let share = engine::limiter_share(raw, engine::redline_speed(d, ratio) - dir * shaft, free, dt);
+    return dir * raw * share + engine::braking_torque(d, abs(throttle), ratio, shaft);
 }
 
 // The wheels' spin speeds, rad/s.
@@ -244,8 +189,8 @@ fn axle_inertia(r: rig::Rig, a: i64) -> f32 {
     return coupling::reduced(r.corners[AXLE_LEFT[a]].tyre.inertia.x, r.corners[AXLE_RIGHT[a]].tyre.inertia.x);
 }
 
-// The torque each wheel's driveline puts on it for the controls `c` over a step of `dt` seconds, from the
-// wheels' speeds `spin`, and what each coupling and lock does to it:
+// The torque each wheel's driveline puts on it for the gearbox's output torque `output` over a step of `dt`
+// seconds, from the wheels' speeds `spin`, and what each coupling and lock does to it:
 //   - the gearbox's output torque goes to each wheel by its share of the output and its final drive;
 //   - each typed coupling passes `τ` from the shaft that runs ahead to the one that lags, on its first shaft's
 //     wheels by their gains and the opposite on its second's, so the two shafts' torques sum to what they
@@ -253,10 +198,9 @@ fn axle_inertia(r: rig::Rig, a: i64) -> f32 {
 //   - each driven axle's differential then divides the axle's torque, in halves if open, or in halves with a
 //     lock's `τ` between its wheels if locked.
 // The couplings' states move (`coupling::begin`), and the torques are kept in `car.delivered`.
-fn driveline(car: Car&, c: Controls, dt: f32, spin: f32[rig::CORNERS]) -> f32[rig::CORNERS] {
+fn driveline(car: Car&, output: f32, dt: f32, spin: f32[rig::CORNERS]) -> f32[rig::CORNERS] {
     let r = car.rig;
     let dl = r.driveline;
-    let output = shaft_torque(car, c, dt);
     var torque = [default<f32>(); rig::CORNERS];
     for i in rig::CORNERS { torque[i] = output * r.corners[i].drive_share * r.corners[i].final_drive; }
     var delivered = Delivered { shaft: output, links: [default<f32>(); rig::MAX_LINKS], locks: [default<f32>(); AXLES], wheels: [default<f32>(); rig::CORNERS] };
@@ -288,13 +232,55 @@ fn driveline(car: Car&, c: Controls, dt: f32, spin: f32[rig::CORNERS]) -> f32[ri
     return torque;
 }
 
-// What every wheel is told for the controls `c` over a step of `dt` seconds, the gear chosen first from where
-// the wheels turn now. Each wheel's brake is its axle's pedal torque and its handbrake's; its drive is the
-// driveline's (`driveline`).
+// The throttle the drive works under for the controls `c`: a brake beats the throttle.
+fn driven_throttle(c: Controls) -> f32 {
+    return if c.brake > 0.0 || c.handbrake > 0.0 { 0.0 } else { clamp(c.throttle, -1.0, 1.0) };
+}
+
+// What the gearbox reads of the wheels and the road at this step. It chooses its gear from the wheels on the
+// ground, as a transmission that detects wheelspin does; with none on the ground it takes every driven wheel's.
+fn road_of(car: Car, spin: f32[rig::CORNERS], free: f32) -> gearbox::Road {
+    let r = car.rig;
+    var all:          f32 = 0.0;
+    var all_share:    f32 = 0.0;
+    var ground:       f32 = 0.0;
+    var ground_share: f32 = 0.0;
+    var rolling:      f32 = 0.0;
+    var tread:        f32 = 0.0;
+    var driven:       f32 = 0.0;
+    for c, i in r.corners {
+        guard c.drive_share > 0.0 && c.final_drive > 0.0 else { continue; }
+        let turned = c.drive_share * c.final_drive * spin[i];
+        all += turned;
+        all_share += c.drive_share;
+        if wheel::read(car.wheels[i], 1.0).grounded {
+            ground += turned;
+            ground_share += c.drive_share;
+        }
+        rolling += c.drive_share * c.final_drive / c.tyre.radius;
+        tread += spin[i] * c.tyre.radius;
+        driven += 1.0;
+    }
+    let v = physics::linear_velocity(car.chassis);
+    return gearbox::Road {
+        output:  if ground_share > 0.0 { ground / ground_share } else if all_share > 0.0 { all / all_share } else { 0.0 },
+        shaft:   shaft_speed(car),
+        planar:  length(float3 { v.x, 0.0, v.z }),
+        rolling: rolling,
+        tread:   if driven > 0.0 { tread / driven } else { 0.0 },
+        free:    free,
+    };
+}
+
+// What every wheel is told for the controls `c` over a step of `dt` seconds, the gearbox taken through the
+// step first from where the wheels turn now. Each wheel's brake is its axle's pedal torque and its handbrake's;
+// its drive is the driveline's (`driveline`).
 fn plan(car: Car&, c: Controls, dt: f32) -> wheel::Command[rig::CORNERS] {
     let spin = spins(car);
-    car.gear = if c.throttle < 0.0 { REVERSE } else { best_gear(car.rig.drive, shaft_speed(car), free_inertia(car.rig), dt) };
-    let drive = driveline(car, c, dt, spin);
+    let throttle = driven_throttle(c);
+    let free = free_inertia(car.rig);
+    gearbox::advance(car.box, car.rig.drive, car.rig.anti_hunting, throttle, road_of(car, spin, free), dt);
+    let drive = driveline(car, shaft_torque(car, throttle, free, dt), dt, spin);
     let left, right = rig::steering_angles(car.rig, c.steer);
     var commands = [wheel::FREE; rig::CORNERS];
     for i in rig::CORNERS {
@@ -341,6 +327,27 @@ fn apply(car: Car&, c: Controls, dt: f32) {
     for i in rig::CORNERS { wheel::apply(car.wheels[i], commands[i]); }
 }
 
+// --- the gearbox's interface -----------------------------------------------------------------------
+
+// The gear held: an index into the rig's forward ratios, or gearbox::REVERSE.
+fn gear(car: Car) -> i64 {
+    return car.box.gear;
+}
+
+// The seconds the clutch stays open for the shift in progress, 0 with the clutch closed.
+fn shift_left(car: Car) -> f32 {
+    return car.box.shift_left;
+}
+
+fn inhibited(car: Car) -> bool {
+    return car.box.inhibit;
+}
+
+// While set the gear is held and no shift starts; a reset clears it.
+fn set_inhibit(car: Car&, inhibit: bool) {
+    car.box.inhibit = inhibit;
+}
+
 // --- placing and reading -------------------------------------------------------------------------
 
 // Gives the whole car this velocity with every wheel rolling along with it.
@@ -352,6 +359,7 @@ fn set_velocity(car: Car, velocity: float3) {
 // Puts the car at `position` and `rotation` at its loaded rest, still: its chassis and every wheel
 // moved and their velocities cleared, as a reset needs.
 fn place(car: Car&, position: float3, rotation: physics::Quat) {
+    car.box = gearbox::start(car.rig.drive);
     car.links = [coupling::IDLE; rig::MAX_LINKS];
     car.locks = [coupling::IDLE; AXLES];
     let at = physics::Transform { p: position, q: rotation };

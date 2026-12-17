@@ -3,7 +3,7 @@
 
 // S5a's baselines: today's 4x4 failing as the owner's first drive found it, reproduced at the game's step
 // on dry asphalt, so the slice's design rests on tests and not on a removed probe. Each S5a step that fixes
-// one turns its reproduction into the gate that replaces it (the unit's PLAN.md). The coupled driveline
+// one turns its reproduction into the gate that replaces it (the "1st at 88/99 km/h" reproductions became G2 (d)) (the unit's PLAN.md). The coupled driveline
 // (step 4) cured the 900/850 spin and the drift: their reproductions run on the rig with its centre coupling
 // bypassed, the independent shafts the owner drove, and the coupled car's figures are G4's and G5's.
 
@@ -26,14 +26,12 @@ import vec;
 let DRY_ASPHALT: f32 = 0.9; // content/course/surfaces.json, asphalt_dry
 let ROAD_SPEED:  f32 = 100.0 / 3.6;
 let FULL_PEDAL = car::Controls { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0 };
-let HANDBRAKE = car::Controls { throttle: 0.0, brake: 0.0, handbrake: 1.0, steer: 0.0 };
 let FULL_THROTTLE = car::Controls { throttle: 1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 };
 let STOP_TIMEOUT: f32 = 8.0;
 
 fn run() {
     let r = fixtures::the_4x4();
     let independent = scenario::uncoupled(r);
-    drops_to_first_as_the_brakes_slow_the_wheels(independent);
     spins_in_a_full_stop(independent);
     drifts_under_full_throttle(independent);
     scrubs_the_front_at_half_lock(r);
@@ -44,38 +42,6 @@ fn dry() -> scenario::Config {
     var c = scenario::the_games();
     c.ground_friction = DRY_ASPHALT;
     return c;
-}
-
-// The gearbox takes its gear from the driven wheels' spin, so wheels the brakes slow put it in first at
-// road speed: the owner's "80 km/h in 1st", one way to see it. First comes before any wheel locks.
-fn drops_to_first_as_the_brakes_slow_the_wheels(r: rig::Rig) {
-    let pedal = first_gear_shown(r, FULL_PEDAL);
-    harness::within("S5a baseline: road speed when first is first shown in a full-pedal stop from 100 km/h, km/h",
-                    pedal.speed * 3.6, 80.0, 95.0);
-    harness::within("S5a baseline: the slowest wheel's tread speed then, as a share of the road speed",
-                    pedal.slowest, 0.2, 0.9);
-    let handbrake = first_gear_shown(r, HANDBRAKE);
-    harness::within("S5a baseline: road speed when first is first shown under the handbrake from 100 km/h, km/h",
-                    handbrake.speed * 3.6, 90.0, 99.5);
-}
-
-struct FirstShown { speed: f32, slowest: f32 }
-
-fn first_gear_shown(r: rig::Rig, c: car::Controls) -> FirstShown {
-    var s = scenario::rolling(r, dry(), ROAD_SPEED);
-    defer scenario::destroy(s);
-    let forward = motion::forward_spins(scenario::sample(s));
-    // A new car's gear is first until its first step chooses one (car.goose's create), so count from a
-    // gear above first.
-    var above = false;
-    for sample in scenario::run_held(s, c, 2.0) {
-        if sample.gear > 0 { above = true; }
-        guard above && sample.gear == 0 else { continue; }
-        var slowest: f32 = 1.0;
-        for i in rig::CORNERS { slowest = min(slowest, motion::tread_share(r, sample, i, forward[i])); }
-        return FirstShown { speed: motion::ground_speed(sample), slowest: slowest };
-    }
-    return FirstShown { speed: 0.0, slowest: 1.0 };
 }
 
 // Skelly's 900/850 N m locks a rear wheel first in a full stop from 100 km/h, while the car is nearly
@@ -145,8 +111,8 @@ fn full_stop(r: rig::Rig) -> Stop {
 // shafts: the coupled driveline's drift is G4's (driveline_tests).
 fn drifts_under_full_throttle(r: rig::Rig) {
     let full = drive_end(r, FULL_THROTTLE);
-    harness::within("S5a baseline: heading after 9 s at full throttle, left positive, degrees", motion::degrees(motion::heading(full.at)), -1.2, -0.75);
-    harness::within("S5a baseline: sideways after 9 s at full throttle, left positive, m", full.at.p.x, -2.7, -1.8);
+    harness::within("S5a baseline: heading after 9 s at full throttle, left positive, degrees", motion::degrees(motion::heading(full.at)), -1.9, -1.3);
+    harness::within("S5a baseline: sideways after 9 s at full throttle, left positive, m", full.at.p.x, -4.5, -3.3);
     let constant = drive_end(scenario::constant_drive(r, 490.0), FULL_THROTTLE);
     harness::within("S5a baseline: heading after 9 s of W2.1's constant drive, degrees", motion::degrees(motion::heading(constant.at)), -0.3, -0.15);
     let part = drive_end(r, car::Controls { throttle: 0.3, brake: 0.0, handbrake: 0.0, steer: 0.0 });

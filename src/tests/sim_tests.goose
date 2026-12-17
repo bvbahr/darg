@@ -12,6 +12,7 @@ import course_load;
 import frame;
 import math;
 import physics;
+import readout;
 import rig;
 import sim;
 import target;
@@ -59,6 +60,7 @@ fn run() {
     same_commands_give_the_same_world(t, c, start);
     poses_follow_steps(t, c, start);
     resets_to_its_start(t, c, start);
+    reads_its_acceleration(t, c, start);
     target_follows_its_path(t, c, start);
     target_turns_with_its_path(t);
     targets_and_cubes_replay_exactly(t, c, start);
@@ -70,6 +72,31 @@ fn create(t: tuning::Tuning, c: const course::Course&, start: i64) -> sim::Sim {
 
 fn hold(s: sim::Sim&, cmd: command::Command, steps: i64) {
     for _ in steps { sim::step(s, cmd); }
+}
+
+// The acceleration `sim::acceleration` reads is the mean of the steps' over the latest tenth of a second, from
+// the fixed steps alone: nothing before a step, nothing left by a reset, and under full throttle from rest a
+// positive forward acceleration that the speed gained over that tenth confirms.
+fn reads_its_acceleration(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    harness::check("acceleration: none before the first step", sim::acceleration(s) == 0.0);
+    harness::check("readout: a car at rest reads 1st at idle", readout::gear_line(s.car) == str("gear 1   ", readout::fixed(s.car.rig.drive.idle, 0), " rpm"));
+    harness::check("readout: and no acceleration", readout::accel_line(s) == "accel 0.00 m/s2 (0.00 g)");
+    let window = (sim::ACCELERATION_SECONDS * t.step_hz + 0.5) as i64;
+    hold(s, FULL_THROTTLE, t.step_hz);
+    let before = car::speed(s.car);
+    hold(s, FULL_THROTTLE, window);
+    let gained = (car::speed(s.car) - before) / sim::ACCELERATION_SECONDS;
+    harness::measure("acceleration: the speed gained over the latest tenth of a second, per second", gained);
+    harness::measure("acceleration: the readout, m/s2", sim::acceleration(s));
+    harness::near("acceleration: it is the speed gained over the latest tenth, per second", sim::acceleration(s), gained, 0.001);
+    harness::check("acceleration: it is forward under full throttle", sim::acceleration(s) > 0.0);
+    harness::check("readout: the gear line names the gear held", readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm")
+                   || readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm   shifting ", readout::fixed(car::shift_left(s.car) * 1000.0, 0), " ms"));
+    sim::step(s, RESET);
+    harness::check("acceleration: a reset empties it", abs(sim::acceleration(s)) < 1.0);
+    harness::check("acceleration: and the steps after it start from the reset's own speed", abs(s.last_speed) < 0.5);
 }
 
 fn ticks_advance_time_exactly(t: tuning::Tuning, c: const course::Course&, start: i64) {

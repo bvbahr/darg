@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// G5, the dry stop, in the provisional form PLAN steps 3 and 4 give it: the 4x4 on uniform dry asphalt at 100 km/h
-// under the full pedal, the reference brakes (1000 and 600 N m a wheel, the brake scale that skelly's 900 and 850
-// become) and skelly's own 900/850, drag on and, until the gearbox exists, engine braking left out of the run and
-// of `theory`'s integral. The front and rear shafts are coupled by the transfer case, which is in the integral
-// (`centre_force`, the most force the coupling moves between the axles). The 900/850 balance, which locks a rear
-// wheel and spins the car with the shafts independent (baseline_tests), stops straight with them coupled; that
-// is the parity regression, and the coupling bypassed under it is G5's mutation. Step 5 reruns G5 with engine
-// braking.
+// G5, the dry stop: the 4x4 on uniform dry asphalt at 100 km/h under the full pedal, the reference brakes (1000 and
+// 600 N m a wheel, the brake scale that skelly's 900 and 850 become) and skelly's own 900/850, drag and engine
+// braking on, in the gear the box has the car in at that speed, which `theory`'s integral holds. The front and rear
+// shafts are coupled by the transfer case, which is in the integral (`centre_force`, the most force the coupling
+// moves between the axles). The 900/850 balance, which locks a rear wheel and spins the car with the shafts
+// independent (baseline_tests), stops straight with them coupled; that is the parity regression, and the coupling
+// bypassed under it is G5's mutation.
 
 namespace stop_tests;
 
@@ -98,9 +97,10 @@ struct Gate { rest: f32, path: f32, heading: f32, lateral: f32, locked: bool, sh
 fn stops_straight(r: rig::Rig, name: const u8[:]) {
     let g = measured(r, name);
     let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
-    // Provisional: no engine braking; the centre coupling at its physical limit.
+    // The centre coupling at its physical limit, engine braking in the gear the run starts in.
     let stopping = theory::Stopping { mu: dry, front_pedal: 2.0 * r.corners[rig::FRONT_LEFT].brake.pedal,
-                                      rear_pedal: 2.0 * r.corners[rig::REAR_LEFT].brake.pedal, braking: 0.0, gear: 0,
+                                      rear_pedal: 2.0 * r.corners[rig::REAR_LEFT].brake.pedal, braking: r.drive.braking,
+                                      gear:       scenario::settled_gear(r, ROAD_SPEED),
                                       air: r.air, centre_force: theory::centre_force_cap(r) };
     let model = theory::stop(r, GRAVITY, stopping, ROAD_SPEED);
     harness::measure(str("G5: the model's path to rest, ", name, ", m"), model.distance);

@@ -27,6 +27,7 @@ fn run() {
     steps_follow_the_frame_clock();
     a_stall_is_capped();
     paced_frames_step_their_time();
+    an_unfocused_host_stands_still();
     bindings_merge_devices();
     chase_bindings_turn_and_zoom();
     scripts_give_their_commands();
@@ -39,6 +40,56 @@ let SHIPPED_SCRIPTS = ["content/scripts/corner", "content/scripts/jump"];
 let CORNER_FRAME_HZ = 60;
 // The shipped corner's run-up, in seconds: its first segment.
 let CORNER_RUN_UP: f64 = 3.0;
+
+// The host's frame loop with its focus: a frame of the length the clock reports, focused or not, as `drive` takes it
+// (darg.goose). The steps counted are what `sim::step` would be run for, the steer what a key held through it
+// would have reached.
+struct Host { clock: stepper::Stepper, pause: stepper::Pause, steer: bindings::KeySteer, steps: i64 }
+
+fn host_frame(h: Host&, scripted: bool, focused: bool, reported: f64, input: tuning::Input) -> stepper::Frame {
+    let frame = stepper::frame(h.pause, scripted, focused, reported);
+    if !frame.paused {
+        let keys = bindings::Readings { forward: false, back: false, left: false, right: true, handbrake: false, reset: false,
+                                        stick_x: 0.0, accelerate: 0.0, brake: 0.0 };
+        let _ = bindings::to_command(keys, input, h.steer, 0.0, frame.seconds as f32);
+        h.steps += stepper::advance(h.clock, frame.seconds);
+    }
+    return frame;
+}
+
+// Losing focus stops the steps and the smoothing: a minute unfocused runs none, and the first focused frame after
+// it, which the frame clock reports as the whole minute, runs none either and leaves the key steer where it was,
+// so regaining focus is no burst of catch-up steps and no jump. The frames after it are the clock's again; a
+// scripted run takes its own frames whether the window is focused or not.
+fn an_unfocused_host_stands_still() {
+    let input = fixtures::read_tuning().input;
+    var h = Host { clock: stepper::create(STEP_HZ), pause: stepper::Pause { resuming: false }, steer: bindings::KeySteer { value: 0.0 }, steps: 0 };
+    let frame_seconds = 1.0 / 30.0;
+    for _ in 6 { host_frame(h, false, true, frame_seconds, input); }
+    harness::check("pause: focused frames of 1/30 s at 60 Hz run two steps each", h.steps == 12);
+    let steer = h.steer.value;
+    harness::check("pause: a key held steers", steer > 0.0);
+    for _ in 120 {
+        let frame = host_frame(h, false, false, 0.5, input);
+        harness::check("pause: an unfocused frame is paused and counts for nothing", frame.paused && frame.seconds == 0.0);
+    }
+    harness::check("pause: a minute unfocused runs no steps", h.steps == 12);
+    harness::check("pause: and moves no steer", h.steer.value == steer);
+    let resumed = host_frame(h, false, true, 60.0, input);
+    harness::check("pause: the first focused frame is not paused and counts for nothing", !resumed.paused && resumed.seconds == 0.0);
+    harness::check("pause: it runs no catch-up steps", h.steps == 12);
+    harness::check("pause: it leaves the steer where it was", h.steer.value == steer);
+    let after = host_frame(h, false, true, frame_seconds, input);
+    harness::check("pause: the frame after it is the clock's own", after.seconds == frame_seconds && h.steps == 14);
+    var script_steps = 0;
+    var p = stepper::Pause { resuming: false };
+    for _ in 5 {
+        let frame = stepper::frame(p, true, false, 0.25);
+        harness::check("pause: a scripted run ignores the focus it has lost", !frame.paused && frame.seconds == 0.25);
+        script_steps++;
+    }
+    harness::check("pause: a scripted run's unfocused frames leave nothing to resume from", !p.resuming && script_steps == 5);
+}
 
 // A script holds each segment's command for its frames, then gives none; the shipped ones and their
 // tuning overrides load.

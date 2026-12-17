@@ -79,7 +79,7 @@ fn drag_and_rolling(r: rig::Rig) {
     let dragging = theory::coast_deceleration(r, GRAVITY, AIR, ROAD_SPEED, 0.0);
     harness::near("theory: coast deceleration with drag, less rolling's, m/s2", dragging - rolling, 814.6 / 1749.0, 0.005);
     // A coast over 5 s with constant deceleration would lose 5 * 0.608; the loss falls as the speed does.
-    let lost = theory::coast_speed_lost(r, GRAVITY, AIR, ROAD_SPEED, 5.0);
+    let lost = theory::coast_speed_lost(r, GRAVITY, AIR, ROAD_SPEED, 5.0, 0, 0.0);
     harness::within("theory: the speed a 5 s coast from 100 km/h loses, m/s", lost, 2.8, 3.04);
 }
 

@@ -9,6 +9,8 @@
 namespace drive_tests;
 
 import car;
+import engine;
+import gearbox;
 import math;
 import physics;
 import rig;
@@ -32,14 +34,16 @@ let PULL_AWAY_SECONDS: f32 = 0.4;
 let ROAD_SPEED:        f32 = 25.0;
 let ROAD_SECONDS:      f32 = 3.0;
 // Skelly's numbers for the 4x4's drive (classic_4x4_golden.json), worked by hand rather than read through
-// the rig: the curve's torque at idle, first's and reverse's ratios, the final drive and each wheel's share.
-let IDLE_TORQUE:   f32 = 280.0;
+// the rig: the curve's peak torque, at 3000 rpm, which an automatic box's launch holds the engine at least at;
+// first's and reverse's ratios, the final drive and each wheel's share.
+let LAUNCH_TORQUE: f32 = 400.0;
+let LAUNCH_REVS:   f32 = 3000.0;
 let FIRST_RATIO:   f32 = 2.9;
 let REVERSE_RATIO: f32 = 2.6;
 let FINAL_DRIVE:   f32 = 3.5;
 let WHEEL_SHARE:   f32 = 0.25;
-// The gear rule's own change points are the torque's, so they are asked of a shaft nothing limits: an inertia
-// so large that the redline limiter gives the whole drive until the redline itself.
+// The gear rule's own change points are the gears' pull, so they are asked of a shaft nothing limits: an
+// inertia so large that the redline limiter gives the whole drive until the redline itself.
 let UNLIMITED: f32 = 1.0e9;
 let STEP:      f32 = 1.0 / 60.0;
 
@@ -197,7 +201,7 @@ fn explains_the_open_launch(r: rig::Rig) {
     var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let asked = r.drive.curve[0].y;
-    let limit = r.drive.redline / car::RPM_PER_RADIAN_PER_SECOND / r.drive.ratios[0] / r.corners[rig::FRONT_LEFT].final_drive;
+    let limit = r.drive.redline / engine::RPM_PER_RADIAN_PER_SECOND / r.drive.ratios[0] / r.corners[rig::FRONT_LEFT].final_drive;
     var given:   f32 = 0.0;
     var mean:    f32 = 0.0;
     var fastest: f32 = 0.0;
@@ -246,43 +250,53 @@ fn drives_by_its_numbers(r: rig::Rig) {
     let curve_points = [float2 { 500.0, 280.0 }, float2 { 1250.0, 320.0 }, float2 { 2400.0, 380.0 }, float2 { 3600.0, 385.0 },
                         float2 { 4700.0, 330.0 }, float2 { 6000.0, 290.0 }];
     var on_curve = true;
-    for p in curve_points { on_curve = on_curve && abs(car::engine_torque(d, p.x) - p.y) < 0.01; }
+    for p in curve_points { on_curve = on_curve && abs(engine::torque(d, p.x) - p.y) < 0.01; }
     harness::check("W2.4 the engine's torque between and past the curve's points is skelly's, worked by hand", on_curve);
-    // The gearbox takes the gear that gives the most torque at its output below the redline. First to
-    // fourth each hold to the redline, as the next gear's torque there is less (for 2nd to 3rd, 290 x 1.9
-    // = 551 against 379 x 1.4 = 531 N m); fourth gives way to fifth at 5093.75 rpm, where 706 - 0.08 rpm
-    // in fourth meets 0.8 (380 - 0.016 rpm) in fifth. The output's speed at each change, rad/s:
-    let changes: f32[4] = [5200.0 / 2.9, 5200.0 / 1.9, 5200.0 / 1.4, 5093.75 / 1.0];
+    // The gearbox weighs each gear by the net torque it would put on the wheels (skelly's pullIn, the engine's
+    // torque at the launch revs at least) and moves up where the next gear pulls 5 % (the bench's margin) more.
+    // First to fourth each hold to the redline: the next gear's pull there, worked by hand, is under 1.05 times
+    // the held one's (2nd to 3rd: 379.2 x 1.4 = 531 N m against 1.05 x 290 x 1.9 = 578; 4th to 5th would need
+    // 5313 rpm, past the redline), so each gives way as the limiter closes on it. The output's speed at each
+    // change, rad/s:
+    let changes: f32[4] = [5200.0 / 2.9, 5200.0 / 1.9, 5200.0 / 1.4, 5200.0 / 1.0];
     var shifts = true;
     for at, gear in changes {
-        let shaft = at / car::RPM_PER_RADIAN_PER_SECOND;
-        shifts = shifts && car::best_gear(d, shaft * 0.999, UNLIMITED, STEP) == gear && car::best_gear(d, shaft * 1.001, UNLIMITED, STEP) == gear + 1;
+        let shaft = at / engine::RPM_PER_RADIAN_PER_SECOND;
+        shifts = shifts && asks_for(d, gear, shaft * 0.999) == gear && asks_for(d, gear, shaft * 1.001) == gear + 1;
     }
-    harness::check("W2.4 the gearbox changes up where the curve says, worked by hand", shifts);
-    harness::check("W2.4 past fifth's redline the gearbox holds fifth", car::best_gear(d, 2.0 * 5200.0 / 0.8 / car::RPM_PER_RADIAN_PER_SECOND, UNLIMITED, STEP) == 4);
-    // Reverse: the wheels driven backwards towards the redline through 2.6 and 3.5, at idle torque from
-    // a standstill, a quarter of it at each wheel.
+    harness::check("W2.4 the gearbox changes up where the pull says, worked by hand", shifts);
+    harness::check("W2.4 past fifth's redline the gearbox holds fifth", asks_for(d, 4, 2.0 * 5200.0 / 0.8 / engine::RPM_PER_RADIAN_PER_SECOND) == 4);
+    harness::near("W2.4 the launch revs are the curve's peak, rpm", engine::launch_revs(d), LAUNCH_REVS, 0.0001);
+    // Reverse: the wheels driven backwards towards the redline through 2.6 and 3.5, at the launch revs' torque
+    // from a standstill, a quarter of it at each wheel.
     var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let back = car::Controls { throttle: -1.0, brake: 0.0, handbrake: 0.0, steer: 0.0 };
     let command = car::plan(s.car, back, STEP)[rig::REAR_LEFT];
-    harness::check("W2.4 a reversing throttle puts the gearbox in reverse", s.car.gear == car::REVERSE);
+    harness::check("W2.4 a reversing throttle puts the gearbox in reverse", car::gear(s.car) == gearbox::REVERSE);
     harness::near("W2.4 reverse's torque at the wheel from a standstill, backwards, N m", command.drive_torque,
-                  -IDLE_TORQUE * REVERSE_RATIO * FINAL_DRIVE * WHEEL_SHARE, 0.001);
+                  -LAUNCH_TORQUE * REVERSE_RATIO * FINAL_DRIVE * WHEEL_SHARE, 0.001);
 }
 
-// The 4x4's engine from a standstill: first gear, the clutch holding the engine at idle, so each wheel
-// gets idle torque through first and its leg; then, as the revs rise, the gearbox changes up and never
-// down while the throttle is held.
+// The gear the automatic rule asks for from forward gear `gear` at full throttle with the output at `shaft` rad/s,
+// of a shaft nothing limits.
+fn asks_for(d: rig::Drive, gear: i64, shaft: f32) -> i64 {
+    let road = gearbox::Road { output: shaft, shaft: shaft, planar: 0.0, rolling: 0.0, tread: 0.0, free: UNLIMITED };
+    return gearbox::wanted(gear, d, 1.0, road, STEP);
+}
+
+// The 4x4's engine from a standstill: first gear, the engine held at its launch revs, so each wheel gets the
+// peak torque through first and its leg; then, as the revs rise, the gearbox changes up and never down while
+// the throttle is held.
 fn pulls_away_in_first(r: rig::Rig) {
     var s = scenario::at_rest(r, scenario::Config {});
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, FULL_THROTTLE, RUN_SECONDS);
     let d = r.drive;
-    let torque = IDLE_TORQUE * FIRST_RATIO * FINAL_DRIVE * WHEEL_SHARE;
+    let torque = LAUNCH_TORQUE * FIRST_RATIO * FINAL_DRIVE * WHEEL_SHARE;
     let a = theory::drive_acceleration(r, torque, s.config.gravity);
     let measured = motion::speed(motion::at_time(trace, PULL_AWAY_SECONDS)) / PULL_AWAY_SECONDS;
-    harness::measure("W2.4 predicted acceleration in first at idle torque", a);
+    harness::measure("W2.4 predicted acceleration in first at the launch revs' torque", a);
     harness::within("W2.4 acceleration pulling away, as a share of the prediction", measured / a, 0.9, 1.05);
     harness::check("W2.4: pulls away in first", motion::at_time(trace, PULL_AWAY_SECONDS).gear == 0);
     // A change that skips a gear is one change.

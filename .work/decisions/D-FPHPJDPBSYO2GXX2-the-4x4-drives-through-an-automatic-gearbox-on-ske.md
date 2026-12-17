@@ -5,7 +5,7 @@ read_if:
   - changing the drivetrain, the gearbox or the pedals
 refs:
   - src/car.goose#apply
-  - src/car.goose#best_gear
+  - src/gearbox.goose#wanted
   - src/sim.goose#controls
 ---
 

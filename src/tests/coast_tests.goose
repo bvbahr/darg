@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// G1, coast, in the provisional form PLAN step 2 gives it: the car rolls at 100 km/h on dry asphalt with the
-// throttle shut. The gearbox state and engine braking do not exist yet, so the runs seed no gear and set no
-// inhibit (today's car picks its gear every step, and at throttle 0 with no engine braking the gear transmits
-// nothing), and the contributions isolated are rolling resistance and the air's drag. Step 5 reruns G1 in
-// full. The drag-limited top speed is held here too, against `theory`'s derived gear and speed.
+// G1, coast: the car rolls at 100 km/h on dry asphalt with the throttle shut, in a seeded gear with the
+// inhibit set so the gear cannot change, and each contribution to its slowing is isolated: rolling resistance,
+// the air's drag, and engine braking in 3rd and in 2nd. The drag-limited top speed is held here too, against
+// `theory`'s derived gear and speed.
 
 namespace coast_tests;
 
@@ -35,9 +34,8 @@ let TOP_SPEED_START:   f32 = 150.0 / 3.6;
 let TOP_SPEED_SECONDS: f32 = 70.0;
 let TOP_SPEED_GROUND:  f32 = 8000.0;
 let TOP_SPEED_SHARE:   f32 = 0.05;
-// The margin skelly's bench gives a manual box (spikeWorld.ts:69–80), which the gear rule's prediction uses
-// until PLAN step 5 reads it from the vehicle tuning.
-let BENCH_SHIFT_MARGIN: f32 = 0.05;
+// The gears the engine braking is isolated in, 3rd and 2nd (0 is first).
+let HELD_GEARS = [2, 1];
 
 fn run() {
     let r = fixtures::the_4x4();
@@ -61,13 +59,15 @@ fn has_skellys_air(r: rig::Rig) {
 // from SETTLE, and the planar speed at the middle of the window and at SETTLE, which the predictions start from.
 struct Coast { deceleration: f32, lost: f32, window_speed: f32, start_speed: f32 }
 
-fn coast(r: rig::Rig) -> Coast {
-    var s = scenario::rolling(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), ROAD_SPEED);
+fn coast(r: rig::Rig, gear: i64) -> Coast {
+    var s = scenario::rolling_in_gear(r, scenario::uniform(scenario::the_games(), "asphalt_dry"), ROAD_SPEED, gear);
+    car::set_inhibit(s.car, true);
     defer scenario::destroy(s);
     let trace = scenario::run_held(s, car::COASTING, SETTLE + LOSS_SECONDS);
     let from = motion::at_time(trace, SETTLE);
     let to = motion::at_time(trace, WINDOW_END);
     let end = motion::at_time(trace, SETTLE + LOSS_SECONDS);
+    harness::check(str("G1: the gear holds at ", gear + 1, " through the coast"), from.gear == gear && end.gear == gear);
     return Coast {
         deceleration: (motion::ground_speed(from) - motion::ground_speed(to)) / (to.time - from.time),
         lost:         motion::ground_speed(from) - motion::ground_speed(end),
@@ -76,24 +76,44 @@ fn coast(r: rig::Rig) -> Coast {
     };
 }
 
-// Rolling resistance alone, then the air's drag as the difference of the run with it from the run without,
-// each within CONTRIBUTION_SHARE of the prediction of its own, over the mass a push along the road feels.
+// Rolling resistance alone, the air's drag as the difference of the run with it from the run without, and engine
+// braking as the difference of the run with it from the run without, in the same held gear so that only it
+// differs: each within CONTRIBUTION_SHARE of the prediction of its own, over the mass a push along the road feels.
 fn coasts(r: rig::Rig) {
-    let still = coast(scenario::without_air(r));
-    let windy = coast(r);
+    let bare = scenario::without_engine_braking(r);
+    let still = coast(scenario::without_air(bare), HELD_GEARS[0]);
+    let windy = coast(bare, HELD_GEARS[0]);
     let m = theory::effective_mass(r);
     let rolling_predicted = theory::coast_deceleration(r, GRAVITY, theory::NO_AIR, still.window_speed, 0.0);
     harness::measure("G1: rolling alone, predicted deceleration, m/s2", rolling_predicted);
     harness::near("G1: rolling alone, deceleration over 0.5 to 1.0 s, m/s2", still.deceleration, rolling_predicted, CONTRIBUTION_SHARE);
-    let rolling_lost = theory::coast_speed_lost(r, GRAVITY, theory::NO_AIR, still.start_speed, LOSS_SECONDS);
+    let rolling_lost = theory::coast_speed_lost(r, GRAVITY, theory::NO_AIR, still.start_speed, LOSS_SECONDS, 0, 0.0);
     harness::near("G1: rolling alone, speed lost over 5 s, m/s", still.lost, rolling_lost, CONTRIBUTION_SHARE);
     let drag_predicted = theory::drag_force(r.air, windy.window_speed) / m;
     harness::measure("G1: drag, predicted deceleration, m/s2", drag_predicted);
     harness::near("G1: drag, deceleration over 0.5 to 1.0 s less rolling alone's, m/s2", windy.deceleration - still.deceleration,
                   drag_predicted, CONTRIBUTION_SHARE);
-    let both_lost = theory::coast_speed_lost(r, GRAVITY, r.air, windy.start_speed, LOSS_SECONDS);
-    let drag_lost = both_lost - theory::coast_speed_lost(r, GRAVITY, theory::NO_AIR, windy.start_speed, LOSS_SECONDS);
+    let both_lost = theory::coast_speed_lost(r, GRAVITY, r.air, windy.start_speed, LOSS_SECONDS, 0, 0.0);
+    let drag_lost = both_lost - theory::coast_speed_lost(r, GRAVITY, theory::NO_AIR, windy.start_speed, LOSS_SECONDS, 0, 0.0);
     harness::near("G1: drag, speed lost over 5 s less rolling alone's, m/s", windy.lost - still.lost, drag_lost, CONTRIBUTION_SHARE);
+    for gear in HELD_GEARS { brakes_with_the_engine(r, gear); }
+}
+
+// Engine braking in held `gear`: the run with it less the run without, both with the air, against the prediction
+// at the throttle's 0 from the typed braking torque, the revs in that gear and the gear's ratio.
+fn brakes_with_the_engine(r: rig::Rig, gear: i64) {
+    let name = str("G1: engine braking in ", gear + 1, if gear == 1 { "nd" } else { "rd" }, ", ");
+    let without = coast(scenario::without_engine_braking(r), gear);
+    let with = coast(r, gear);
+    let m = theory::effective_mass(r);
+    let torque = theory::engine_braking_torque(r, r.drive.braking, gear, 0.0, without.window_speed);
+    let predicted = torque / theory::tyre(r).radius / m;
+    harness::measure(str(name, "predicted deceleration, m/s2"), predicted);
+    harness::near(str(name, "deceleration over 0.5 to 1.0 s less the run without it, m/s2"), with.deceleration - without.deceleration,
+                  predicted, CONTRIBUTION_SHARE);
+    let lost = theory::coast_speed_lost(r, GRAVITY, r.air, with.start_speed, LOSS_SECONDS, gear, r.drive.braking)
+             - theory::coast_speed_lost(r, GRAVITY, r.air, with.start_speed, LOSS_SECONDS, gear, 0.0);
+    harness::near(str(name, "speed lost over 5 s less the run without it, m/s"), with.lost - without.lost, lost, CONTRIBUTION_SHARE);
 }
 
 // The air's pull is against the whole velocity, vertical too, and holds with no wheel on the ground. A car
@@ -124,7 +144,7 @@ fn drags_in_the_air(r: rig::Rig) {
 // for drag against the pull: 4th, about 186 km/h, with 5th pulling less there (DESIGN, Risks).
 fn reaches_its_top_speed(r: rig::Rig) {
     let dry = theory::tyre(r).friction * fixtures::material_friction("asphalt_dry");
-    let top = theory::top_speed(r, GRAVITY, r.air, dry, BENCH_SHIFT_MARGIN);
+    let top = theory::top_speed(r, GRAVITY, r.air, dry, r.drive.margin);
     harness::measure("G1: theory's drag-limited top speed, km/h", top.speed * 3.6);
     harness::check("G1: theory holds the top speed in 4th", top.gear == 3);
     var config = scenario::uniform(scenario::the_games(), "asphalt_dry");

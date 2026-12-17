@@ -48,7 +48,7 @@ fn label(sides: i64) -> u8[] {
 }
 
 fn coast(r: rig::Rig) -> scenario::Sample[>..] {
-    var s = scenario::rolling(r, scenario::Config {}, COAST_SPEED);
+    var s = scenario::rolling(scenario::without_engine_braking(r), scenario::Config {}, COAST_SPEED);
     defer scenario::destroy(s);
     return scenario::run_held(s, car::COASTING, COAST_SECONDS);
 }

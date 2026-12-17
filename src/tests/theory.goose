@@ -8,6 +8,7 @@
 namespace theory;
 
 import car;
+import engine;
 import mass;
 import math;
 import rig;
@@ -209,12 +210,12 @@ fn driven_gain(r: rig::Rig) -> f32 {
 
 // The engine's revs in forward gear `gear` with the wheels rolling at road `speed`, no slip: unclamped.
 fn gear_revs(r: rig::Rig, gear: i64, speed: f32) -> f32 {
-    return speed / tyre(r).radius * final_drive(r) * r.drive.ratios[gear] * car::RPM_PER_RADIAN_PER_SECOND;
+    return speed / tyre(r).radius * final_drive(r) * r.drive.ratios[gear] * engine::RPM_PER_RADIAN_PER_SECOND;
 }
 
 // The road speed at which forward gear `gear` reaches the redline.
 fn redline_speed(r: rig::Rig, gear: i64) -> f32 {
-    return r.drive.redline / car::RPM_PER_RADIAN_PER_SECOND / (final_drive(r) * r.drive.ratios[gear]) * tyre(r).radius;
+    return r.drive.redline / engine::RPM_PER_RADIAN_PER_SECOND / (final_drive(r) * r.drive.ratios[gear]) * tyre(r).radius;
 }
 
 // A gear is legal at a road speed when its revs there lie between idle and redline.
@@ -236,7 +237,7 @@ fn launch_revs(d: rig::Drive) -> f32 {
 fn drive_torque(r: rig::Rig, gear: i64, throttle: f32, speed: f32) -> f32 {
     let revs = gear_revs(r, gear, speed);
     guard revs <= r.drive.redline else { return 0.0; }
-    return throttle * car::engine_torque(r.drive, max(revs, launch_revs(r.drive))) * r.drive.ratios[gear] * driven_gain(r);
+    return throttle * engine::torque(r.drive, max(revs, launch_revs(r.drive))) * r.drive.ratios[gear] * driven_gain(r);
 }
 
 // What engine braking holds the driven wheels back with, together, in `gear` at road `speed` (skelly's
@@ -254,10 +255,13 @@ fn coast_deceleration(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, brak
     return (rolling_drag(r, gravity) + drag_force(air, speed) + braking_torque / tyre(r).radius) / effective_mass(r);
 }
 
-// The speed a coast from `speed` has lost after `seconds`.
-fn coast_speed_lost(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, seconds: f32) -> f32 {
+// The speed a coast from `speed` has lost after `seconds`, in held `gear` with engine braking of `braking` N m
+// at full revs (none if 0), which falls as the revs do.
+fn coast_speed_lost(r: rig::Rig, gravity: f32, air: rig::Air, speed: f32, seconds: f32, gear: i64, braking: f32) -> f32 {
     var v = speed;
-    for _ in (seconds / STEP + 0.5) as i64 { v -= coast_deceleration(r, gravity, air, v, 0.0) * STEP; }
+    for _ in (seconds / STEP + 0.5) as i64 {
+        v -= coast_deceleration(r, gravity, air, v, engine_braking_torque(r, braking, gear, 0.0, v)) * STEP;
+    }
     return speed - v;
 }
 

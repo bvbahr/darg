@@ -8,16 +8,147 @@
 namespace gearbox_tests;
 
 import assembly;
+import exception;
+import engine;
+import gearbox;
 import glb;
 import mass;
 import rig;
+import sources;
 import tests.fixtures;
 import tests.harness;
 import tuning;
 import vehicle;
+import vehicle_tuning;
 
 fn run() {
-    carries_the_tuning_through_the_rig(fixtures::the_4x4());
+    let r = fixtures::the_4x4();
+    carries_the_tuning_through_the_rig(r);
+    scales_engine_braking_by_the_closed_throttle(r);
+    shifts_with_the_clutch_open(r);
+    holds_its_gear_under_an_inhibit(r);
+    leaves_reverse_in_first(r);
+    holds_a_downshift_after_an_upshift(r);
+    bounds_the_wheelspin_veto(r);
+    refuses_a_downshift_into_an_over_rev(r);
+    shifts_an_automatic_box_at_its_own_margin(r);
+}
+
+let DT: f32 = 1.0 / 240.0;
+// The output speed, rad/s, at which the wheels roll at 1 m/s: a 0.35 m tyre behind a final drive of 3.5.
+let ROLLING: f32 = 10.0;
+// The inertia the free driven wheels give the output, kg m²: what the redline limiter shares the drive by.
+let FREE_INERTIA: f32 = 10.0;
+
+// What the rule reads where the driven wheels roll at `planar` m/s, or turn at `tread` m/s.
+fn road(planar: f32, tread: f32) -> gearbox::Road {
+    return gearbox::Road { output: planar * ROLLING, shaft: planar * ROLLING, planar: planar, rolling: ROLLING, tread: tread, free: FREE_INERTIA };
+}
+
+// A box in `gear` with nothing pending.
+fn box_in(r: rig::Rig, gear: i64) -> gearbox::Gearbox {
+    var box = gearbox::start(r.drive);
+    box.gear = gear;
+    return box;
+}
+
+fn steps_until_closed(r: rig::Rig, box: gearbox::Gearbox&, throttle: f32, at: gearbox::Road) -> i64 {
+    var n = 0;
+    while gearbox::open(box) && n < 1000 {
+        gearbox::advance(box, r.drive, r.anti_hunting, throttle, at, DT);
+        n += 1;
+    }
+    return n;
+}
+
+// A shift opens the clutch for the rig's shift time, with the engine at its free revs, and ends in the next gear.
+fn shifts_with_the_clutch_open(r: rig::Rig) {
+    // Above 1st's redline at full throttle: its pull is nothing, 2nd's is not.
+    let fast = road(engine::redline_speed(r.drive, r.drive.ratios[0]) / ROLLING * 1.02, 0.0);
+    var box = box_in(r, 0);
+    gearbox::advance(box, r.drive, r.anti_hunting, 1.0, fast, DT);
+    harness::check("G2: the rule asks for 2nd above 1st's redline", box.gear == 1);
+    harness::check("G2: and the clutch opens with the shift", gearbox::open(box));
+    harness::near("G2: the engine runs free while it is open", box.revs, engine::free_revs(r.drive, 1.0), 0.001);
+    let steps = steps_until_closed(r, box, 1.0, fast);
+    harness::check(str("G2: the clutch closes after the rig's shift time, in ", steps, " steps"), steps >= 59 && steps <= 61);
+    harness::check("G2: in the gear the rule chose", box.gear == 1 && box.shift_left == 0.0);
+}
+
+// An inhibit holds the gear whatever the rule asks, and its release lets the shift happen.
+fn holds_its_gear_under_an_inhibit(r: rig::Rig) {
+    let fast = road(engine::redline_speed(r.drive, r.drive.ratios[0]) / ROLLING * 1.02, 0.0);
+    var box = box_in(r, 0);
+    box.inhibit = true;
+    for _ in 0..100 { gearbox::advance(box, r.drive, r.anti_hunting, 1.0, fast, DT); }
+    harness::check("G2: an inhibited box holds its gear and starts no shift", box.gear == 0 && !gearbox::open(box));
+    box.inhibit = false;
+    gearbox::advance(box, r.drive, r.anti_hunting, 1.0, fast, DT);
+    harness::check("G2: the released box shifts", box.gear == 1 && gearbox::open(box));
+}
+
+// Reverse is taken at once under a negative throttle, and left for 1st with the guards forgotten.
+fn leaves_reverse_in_first(r: rig::Rig) {
+    var box = box_in(r, 2);
+    box.shift_left = 0.1;
+    box.downshift_hold = 0.4;
+    gearbox::advance(box, r.drive, r.anti_hunting, -0.5, road(0.0, 0.0), DT);
+    harness::check("G2: a negative throttle selects reverse and ends a shift", box.gear == gearbox::REVERSE && !gearbox::open(box));
+    gearbox::advance(box, r.drive, r.anti_hunting, 0.5, road(0.0, 0.0), DT);
+    harness::check("G2: a positive one leaves it for 1st, with no shift pending", box.gear == 0 && !gearbox::open(box) && box.downshift_hold == 0.0);
+}
+
+// Full throttle at a speed where 2nd pulls harder than 3rd: the downshift waits out the hold after an upshift.
+fn holds_a_downshift_after_an_upshift(r: rig::Rig) {
+    let slow = road(5.0, 5.0);
+    var box = box_in(r, 2);
+    box.downshift_hold = r.anti_hunting.post_upshift_hold_s;
+    var held = true;
+    var steps = 0;
+    while box.downshift_hold > 0.0 {
+        gearbox::advance(box, r.drive, r.anti_hunting, 1.0, slow, DT);
+        held = held && (box.gear == 2 || box.downshift_hold <= 0.0);
+        steps += 1;
+    }
+    harness::check("G2: no downshift while the hold runs", held && steps >= 119 && steps <= 121);
+    gearbox::advance(box, r.drive, r.anti_hunting, 1.0, slow, DT);
+    harness::check("G2: and the first step after it downshifts", box.gear == 1);
+}
+
+// Tyres that spin hold a downshift off, for at most the tuning's seconds in a row.
+fn bounds_the_wheelspin_veto(r: rig::Rig) {
+    let spinning = road(5.0, 5.0 * r.anti_hunting.wheelspin_ratio + r.anti_hunting.wheelspin_margin_ms + 1.0);
+    var box = box_in(r, 2);
+    var seconds: f32 = 0.0;
+    while box.gear == 2 && seconds < 10.0 {
+        gearbox::advance(box, r.drive, r.anti_hunting, 1.0, spinning, DT);
+        seconds += DT;
+    }
+    harness::near("G2: spinning wheels hold the downshift for the tuning's longest", seconds, r.anti_hunting.wheelspin_inhibit_max_s, 0.02);
+}
+
+// Off the throttle a downshift whose gear redlines under the road speed is refused, even when the revs ask for it:
+// the output reads as slow (a wheel that has locked) where the car still travels at 1st's redline and over.
+fn refuses_a_downshift_into_an_over_rev(r: rig::Rig) {
+    var at = road(engine::redline_speed(r.drive, r.drive.ratios[0]) / ROLLING * 1.01, 0.0);
+    at.output = 1.0;
+    harness::check("the premise: the rule asks for 1st", gearbox::wanted(1, r.drive, 0.0, at, DT) == 0);
+    var box = box_in(r, 1);
+    gearbox::advance(box, r.drive, r.anti_hunting, 0.0, at, DT);
+    harness::check("G2: the guard keeps 2nd", box.gear == 1 && !gearbox::open(box));
+}
+
+// G1's throttle scaling, a unit test of the command and not a run, as a run at throttle 0.3 also drives: the
+// engine's braking at throttle 0.3 is 0.7 of that at 0 at the same revs and gear, against the output's rotation,
+// and none with the throttle fully open.
+fn scales_engine_braking_by_the_closed_throttle(r: rig::Rig) {
+    let ratio = r.drive.ratios[2];
+    let shaft: f32 = 100.0;
+    let closed = engine::braking_torque(r.drive, 0.0, ratio, shaft);
+    harness::check("G1: engine braking works against the output's rotation", closed < 0.0);
+    harness::near("G1: engine braking at throttle 0.3 is 0.7 of that at 0", engine::braking_torque(r.drive, 0.3, ratio, shaft) / closed, 0.7, 0.0001);
+    harness::check("G1: engine braking at full throttle is none", engine::braking_torque(r.drive, 1.0, ratio, shaft) == 0.0);
+    harness::near("G1: and the other way when the output turns backwards", engine::braking_torque(r.drive, 0.0, ratio, -shaft), -closed, 0.0001);
 }
 
 // The typed engine's braking, the shipped margin of the bench (the 4x4's box is manual and has none of its own), the
@@ -43,4 +174,31 @@ fn carries_the_tuning_through_the_rig(r: rig::Rig) {
     harness::near("G2: the override's wheelspin ratio is the rig's", instant.anti_hunting.wheelspin_ratio, 1.3, 0.0001);
     harness::near("G2: the rest of the anti-hunting stays", instant.anti_hunting.post_upshift_hold_s, 0.5, 0.0001);
     harness::near("G2: the engine's braking is the same", instant.drive.braking, 70.0, 0.0001);
+}
+
+// A typed automatic box keeps its own margin and shifts at once, with or without the tuning's interruption; a
+// manual box takes the bench's margin and its shift time only with the interruption on.
+fn shifts_an_automatic_box_at_its_own_margin(r: rig::Rig) {
+    var s = sources::Sources { .. };
+    fn locate() { sources::locate(s); }
+    exception::try<u8[]>(locate) { message => abort(message); };
+    let vt, err = vehicle_tuning::read(vehicle_tuning::PATH, s.skelly_commit);
+    harness::check(str("G2: the vehicle tuning loads: ", err), err.len == 0);
+    var v = vehicle::Vehicle { .. };
+    v.gearbox.shift = vehicle::Shift.Automatic { margin: 0.2 };
+    let automatic = drive_of(v, vt, true);
+    harness::near("G2: a typed automatic box keeps its own margin", automatic.margin, 0.2, 0.0001);
+    harness::check("G2: and shifts at once", automatic.shift_seconds == 0.0);
+    v.gearbox.shift = vehicle::Shift.Manual { shift_seconds: 0.3, slip_seconds: 1.0 };
+    let manual = drive_of(v, vt, true);
+    harness::near("G2: a manual box takes the bench's margin", manual.margin, vt.bench_shift_margin, 0.0001);
+    harness::near("G2: and its own shift time with the interruption on", manual.shift_seconds, 0.3, 0.0001);
+    harness::check("G2: and none with it off", drive_of(v, vt, false).shift_seconds == 0.0);
+}
+
+fn drive_of(v: vehicle::Vehicle&, vt: vehicle_tuning::VehicleTuning, interrupts: bool) -> rig::Drive {
+    var d = default<rig::Drive>();
+    fn derive() { d = rig::drive(v, vt, interrupts); }
+    exception::try<u8[]>(derive) { message => abort(message); };
+    return d;
 }

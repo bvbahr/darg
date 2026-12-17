@@ -29,6 +29,13 @@ import vec;
 // solver, costs most of a step, so the 8 cost next to nothing more.
 let SUB_STEPS = 8;
 
+// The span the displayed acceleration is the mean over: short enough to follow the car, long enough that a
+// wheel's contact jitter does not flicker the readout.
+let ACCELERATION_SECONDS: f32 = 0.1;
+
+// Room for that span at the fastest step the tuning accepts (tuning::MAX_STEP_HZ, 1000 Hz, is 100 steps).
+let MAX_ACCELERATIONS = 128;
+
 struct Sim {
     tuning: tuning::Tuning,
     course: const course::Course&,
@@ -40,6 +47,11 @@ struct Sim {
     wheel_poses:  pose::Pose[rig::CORNERS],
     prop_poses:   pose::Pose[..course::MAX_PROPS],
     tick:         i64,
+    // The forward speed the last step ended at and the steps' accelerations over the latest ACCELERATION_SECONDS,
+    // a ring written at `accelerated`, which a reset empties.
+    last_speed:    f32,
+    accelerations: f32[..MAX_ACCELERATIONS],
+    accelerated:   i64,
     // The course's bodies: each element's, then one per target, then one per prop, in the course's
     // order. The elements of a paved region share its body (course_world::build).
     bodies: physics::Body[>..],
@@ -52,16 +64,19 @@ fn create(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, boxes: const
     let at = c.starts[start];
     let spawn = car::Spawn { position: spawn_position(at, r), rotation: course::rotation(at), hang: 0.0 };
     var s = Sim {
-        tuning:       t,
-        course:       c,
-        world:        world,
-        car:          car::create(world, r, boxes, spawn),
-        start:        at,
-        chassis_pose: default<pose::Pose>(),
-        wheel_poses:  [default<pose::Pose>(); rig::CORNERS],
-        prop_poses:   [],
-        tick:         0,
-        bodies:       [],
+        tuning:        t,
+        course:        c,
+        world:         world,
+        car:           car::create(world, r, boxes, spawn),
+        start:         at,
+        chassis_pose:  default<pose::Pose>(),
+        wheel_poses:   [default<pose::Pose>(); rig::CORNERS],
+        prop_poses:    [],
+        tick:          0,
+        last_speed:    0.0,
+        accelerations: [],
+        accelerated:   0,
+        bodies:        [],
     };
     let err = course_world::build(world, c, s.bodies);
     // course_load builds the same course into a world of its own before it hands it over.
@@ -101,14 +116,43 @@ fn step(s: Sim&, cmd: command::Command) {
         car::place(s.car, spawn_position(s.start, s.car.rig), course::rotation(s.start));
         reset_props(s);
         settle_poses(s);
+        s.last_speed = car::speed(s.car);
+        s.accelerations.clear();
+        s.accelerated = 0;
     }
     car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below), seconds);
     physics::step(s.world, seconds, SUB_STEPS);
     car::finish(s.car, seconds);
+    record_acceleration(s, seconds);
     pose::advance(s.chassis_pose, physics::transform(s.car.chassis));
     for w, i in s.car.wheels { pose::advance(s.wheel_poses[i], physics::transform(w.body)); }
     for i in s.prop_poses.len { pose::advance(s.prop_poses[i], physics::transform(prop_body(s, i))); }
     s.tick++;
+}
+
+// Notes the forward acceleration the step just taken came to, from the forward speed it began at to the one it
+// ended at over `seconds`, in the ring of the latest ACCELERATION_SECONDS of them.
+fn record_acceleration(s: Sim&, seconds: f32) {
+    let speed = car::speed(s.car);
+    let a = (speed - s.last_speed) / seconds;
+    s.last_speed = speed;
+    let kept = clamp((ACCELERATION_SECONDS / seconds + 0.5) as i64, 1, MAX_ACCELERATIONS);
+    if s.accelerations.len < kept {
+        s.accelerations.push(a);
+    } else {
+        s.accelerations[s.accelerated % kept] = a;
+    }
+    s.accelerated++;
+}
+
+// The car's forward acceleration, m/s², the mean of its steps' over the latest ACCELERATION_SECONDS; 0 before
+// the first step. The steps' own are as jumpy as the contacts, which the mean smooths for the readout. Fixed steps
+// make it, never the frame clock.
+fn acceleration(s: Sim&) -> f32 {
+    guard s.accelerations.len > 0 else { return 0.0; }
+    var sum: f32 = 0.0;
+    for a in s.accelerations { sum += a; }
+    return sum / s.accelerations.len;
 }
 
 // What the car's driver does for `cmd` at forward speed `speed`: the commands, each held to its range,
