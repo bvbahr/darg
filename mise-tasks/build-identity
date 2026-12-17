@@ -12,8 +12,11 @@ root=${1:-$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")}
 
 commit=$(git -C "$root" rev-parse HEAD)
 content_tree=$(git -C "$root" rev-parse HEAD:content)
+# Taken on its own line so that a git that fails stops the task: inside a test, its empty output would read as a clean tree.
+# Taken on its own line so that a git that fails stops the task: inside a test, its empty output would read as a clean tree.
+status=$(git -C "$root" status --porcelain --untracked-files=normal)
 tree=clean
-if [[ -n "$(git -C "$root" status --porcelain --untracked-files=normal)" ]]; then
+if [[ -n "$status" ]]; then
 	tree=dirty
 fi
 printf 'commit %s\ntree %s\ncontent-tree %s\n' "$commit" "$tree" "$content_tree"
