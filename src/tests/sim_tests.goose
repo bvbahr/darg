@@ -9,6 +9,7 @@ import car;
 import command;
 import course;
 import course_load;
+import engine;
 import frame;
 import math;
 import physics;
@@ -38,6 +39,11 @@ let STRUCK_DISTANCE: f32 = 1.0;
 // How far a still car moves in the one step after a reset: it starts at rest at its loaded height.
 let RESET_STEP_TOLERANCE: f32 = 0.002;
 
+// The most steps a launch at full throttle takes to its first shift, at 60 Hz: ten seconds.
+let SHIFT_SEARCH_STEPS = 600;
+// The acceleration the one step after a reset may read: it settles on its springs from rest (0.0006 measured).
+let RESET_ACCELERATION_BOUND: f32 = 0.01;
+
 let FULL_THROTTLE = command::Command { throttle: 1.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: false };
 let FULL_BRAKE = command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: false };
 let RESET = command::Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: true };
@@ -61,6 +67,8 @@ fn run() {
     poses_follow_steps(t, c, start);
     resets_to_its_start(t, c, start);
     reads_its_acceleration(t, c, start);
+    reads_a_known_acceleration(t, c, start);
+    reads_a_shift_in_the_gear_line(t, c, start);
     resets_the_gearbox(t, c, start);
     target_follows_its_path(t, c, start);
     target_turns_with_its_path(t);
@@ -93,11 +101,55 @@ fn reads_its_acceleration(t: tuning::Tuning, c: const course::Course&, start: i6
     harness::measure("acceleration: the readout, m/s2", sim::acceleration(s));
     harness::near("acceleration: it is the speed gained over the latest tenth, per second", sim::acceleration(s), gained, 0.001);
     harness::check("acceleration: it is forward under full throttle", sim::acceleration(s) > 0.0);
-    harness::check("readout: the gear line names the gear held", readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm")
-                   || readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm   shifting ", readout::fixed(car::shift_left(s.car) * 1000.0, 0), " ms"));
     sim::step(s, RESET);
-    harness::check("acceleration: a reset empties it", abs(sim::acceleration(s)) < 1.0);
+    harness::measure("acceleration: the step after a reset, m/s2", sim::acceleration(s));
+    harness::within("acceleration: a reset empties it, the step after it starting from rest, m/s2", abs(sim::acceleration(s)), 0.0, RESET_ACCELERATION_BOUND);
     harness::check("acceleration: and the steps after it start from the reset's own speed", abs(s.last_speed) < 0.5);
+    harness::check("readout: the gear line after a reset is 1st at exactly idle's revs",
+                   readout::gear_line(s.car) == str("gear 1   ", readout::fixed(s.car.rig.drive.idle, 0), " rpm"));
+}
+
+// A car whose speed is set to `a` m/s² times each step's time reads exactly `a`, the readout in m/s² and in g.
+fn reads_a_known_acceleration(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    let seconds = 1.0 / t.step_hz;
+    let a: f32 = 3.0;
+    let forward = physics::rotate(physics::transform(s.car.chassis).q, frame::FORWARD);
+    for k in 2 * t.step_hz {
+        physics::set_linear_velocity(s.car.chassis, forward * (a * seconds * (k + 1)));
+        sim::record_acceleration(s, seconds);
+    }
+    harness::near("acceleration: a speed rising 3 m/s each second reads 3 m/s2", sim::acceleration(s), a, 0.001);
+    let g = length(t.gravity);
+    harness::check("readout: and the line says it in m/s2 and g",
+                   readout::accel_line(s) == str("accel ", readout::fixed(a, 2), " m/s2 (", readout::fixed(a / g, 2), " g)"));
+    var weightless = t;
+    weightless.gravity = float3_0;
+    var w = create(weightless, c, start);
+    defer sim::destroy(w);
+    harness::check("readout: with no gravity the line is in m/s2 alone and does not divide by it", readout::accel_line(w) == "accel 0.00 m/s2");
+}
+
+// Through a shift the clutch is open: the revs read are the free ones of the throttle held, the gear line says the
+// shift's time left in milliseconds, and once it closes the line has no shift in it.
+fn reads_a_shift_in_the_gear_line(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    var shifting = false;
+    for _ in SHIFT_SEARCH_STEPS {
+        sim::step(s, FULL_THROTTLE);
+        if car::shift_left(s.car) > 0.0 { shifting = true; break; }
+    }
+    harness::check("readout: a launch at full throttle reaches its first shift", shifting);
+    guard shifting else { return; }
+    harness::check("readout: it is the 1st to 2nd", car::gear(s.car) == 1);
+    harness::near("readout: the revs through the shift are the free revs of the throttle, rpm", s.car.box.revs, engine::free_revs(s.car.rig.drive, 1.0), 0.001);
+    harness::check("readout: the gear line names the gear, the free revs and the shift's time left",
+                   readout::gear_line(s.car) == str("gear 2   ", readout::fixed(s.car.box.revs, 0), " rpm   shifting ", readout::fixed(car::shift_left(s.car) * 1000.0, 0), " ms"));
+    for _ in (s.car.rig.drive.shift_seconds * t.step_hz) as i64 + 2 { sim::step(s, FULL_THROTTLE); }
+    harness::check("readout: the shift over, the line has the gear and the revs alone",
+                   readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm"));
 }
 
 // A reset in the middle of a shift, with the gear, the inhibit and the anti-hunting timers all set, leaves the box in

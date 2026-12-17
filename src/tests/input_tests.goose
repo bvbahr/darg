@@ -8,10 +8,14 @@ namespace input_tests;
 
 import bindings;
 import chase_bindings;
+import car;
 import command;
+import course;
+import host;
 import look;
 import math;
 import script;
+import sim;
 import tests.fixtures;
 import tests.harness;
 import stepper;
@@ -28,6 +32,7 @@ fn run() {
     a_stall_is_capped();
     paced_frames_step_their_time();
     an_unfocused_host_stands_still();
+    a_paused_host_keeps_the_command_it_last_stepped();
     bindings_merge_devices();
     chase_bindings_turn_and_zoom();
     scripts_give_their_commands();
@@ -41,19 +46,40 @@ let CORNER_FRAME_HZ = 60;
 // The shipped corner's run-up, in seconds: its first segment.
 let CORNER_RUN_UP: f64 = 3.0;
 
-// The host's frame loop with its focus: a frame of the length the clock reports, focused or not, as `drive` takes it
-// (darg.goose). The steps counted are what `sim::step` would be run for, the steer what a key held through it
-// would have reached.
-struct Host { clock: stepper::Stepper, pause: stepper::Pause, steer: bindings::KeySteer, steps: i64 }
+// A host frame as the window's loop takes it (darg.goose), through the shared `host` functions: a frame of the length
+// the clock reports, focused or not, the devices read for it only when they are its source.
+struct Host {
+    clock: stepper::Stepper,
+    pace:  stepper::Paced,
+    pause: stepper::Pause,
+    steer: bindings::KeySteer,
+    held:  host::Held,
+    input: tuning::Input,
+    steps: i64,
+    // What the last frame ran under.
+    last:  command::Command,
+    world: sim::Sim,
+}
 
-fn host_frame(h: Host&, scripted: bool, focused: bool, reported: f64, input: tuning::Input) -> stepper::Frame {
+// The keys down in a frame: throttle, steer right and the handbrake, or none.
+fn keys(down: bool) -> bindings::Readings {
+    return bindings::Readings { forward: down, back: false, left: false, right: down, handbrake: down, reset: false,
+                                stick_x: 0.0, accelerate: 0.0, brake: 0.0 };
+}
+
+fn host_frame(h: Host&, scripted: bool, focused: bool, reported: f64, down: bool) -> stepper::Frame {
     let frame = stepper::frame(h.pause, scripted, focused, reported);
-    if !frame.paused {
-        let keys = bindings::Readings { forward: false, back: false, left: false, right: true, handbrake: false, reset: false,
-                                        stick_x: 0.0, accelerate: 0.0, brake: 0.0 };
-        let _ = bindings::to_command(keys, input, h.steer, 0.0, frame.seconds as f32);
-        h.steps += stepper::advance(h.clock, frame.seconds);
-    }
+    let source = host::source(scripted, frame, false);
+    let devices = if source == host::Source.Devices {
+        bindings::to_command(keys(down), h.input, h.steer, car::speed(h.world.car), frame.seconds as f32)
+    } else {
+        command::IDLE
+    };
+    let cmd = host::command_of(source, h.held, command::IDLE, devices);
+    let steps = host::steps_of(scripted, frame, h.pace, h.clock);
+    host::run(h.world, h.held, cmd, steps);
+    h.steps += steps;
+    h.last = cmd;
     return frame;
 }
 
@@ -62,24 +88,28 @@ fn host_frame(h: Host&, scripted: bool, focused: bool, reported: f64, input: tun
 // so regaining focus is no burst of catch-up steps and no jump. The frames after it are the clock's again; a
 // scripted run takes its own frames whether the window is focused or not.
 fn an_unfocused_host_stands_still() {
-    let input = fixtures::read_tuning().input;
-    var h = Host { clock: stepper::create(STEP_HZ), pause: stepper::Pause { resuming: false }, steer: bindings::KeySteer { value: 0.0 }, steps: 0 };
+    var c = course::Course { .. };
+    let err = fixtures::read_course(c);
+    harness::check(str("the fixture course loads: ", err), err.len == 0);
+    let t = fixtures::read_tuning();
+    var h = a_host(t, c, course::start_named(c, t.vehicle.start));
+    defer sim::destroy(h.world);
     let frame_seconds = 1.0 / 30.0;
-    for _ in 6 { host_frame(h, false, true, frame_seconds, input); }
+    for _ in 6 { host_frame(h, false, true, frame_seconds, true); }
     harness::check("pause: focused frames of 1/30 s at 60 Hz run two steps each", h.steps == 12);
     let steer = h.steer.value;
     harness::check("pause: a key held steers", steer > 0.0);
     for _ in 120 {
-        let frame = host_frame(h, false, false, 0.5, input);
+        let frame = host_frame(h, false, false, 0.5, false);
         harness::check("pause: an unfocused frame is paused and counts for nothing", frame.paused && frame.seconds == 0.0);
     }
     harness::check("pause: a minute unfocused runs no steps", h.steps == 12);
     harness::check("pause: and moves no steer", h.steer.value == steer);
-    let resumed = host_frame(h, false, true, 60.0, input);
+    let resumed = host_frame(h, false, true, 60.0, false);
     harness::check("pause: the first focused frame is not paused and counts for nothing", !resumed.paused && resumed.seconds == 0.0);
     harness::check("pause: it runs no catch-up steps", h.steps == 12);
     harness::check("pause: it leaves the steer where it was", h.steer.value == steer);
-    let after = host_frame(h, false, true, frame_seconds, input);
+    let after = host_frame(h, false, true, frame_seconds, false);
     harness::check("pause: the frame after it is the clock's own", after.seconds == frame_seconds && h.steps == 14);
     var script_steps = 0;
     var p = stepper::Pause { resuming: false };
@@ -89,6 +119,50 @@ fn an_unfocused_host_stands_still() {
         script_steps++;
     }
     harness::check("pause: a scripted run's unfocused frames leave nothing to resume from", !p.resuming && script_steps == 5);
+}
+
+// The overlay shows, through a pause, what the last step ran under: a throttle, steer and handbrake held, then the
+// keys let go and the window unfocused, stay as the last step took them (the devices would read none), and are not
+// replaced by the command of a frame that ran no step: a frame too short for one, just before the focus is lost.
+fn a_paused_host_keeps_the_command_it_last_stepped() {
+    var c = course::Course { .. };
+    let err = fixtures::read_course(c);
+    harness::check(str("the fixture course loads: ", err), err.len == 0);
+    let t = fixtures::read_tuning();
+    var h = a_host(t, c, course::start_named(c, t.vehicle.start));
+    defer sim::destroy(h.world);
+    let frame_seconds = 1.0 / 30.0;
+    for _ in 30 { host_frame(h, false, true, frame_seconds, true); }
+    let held = h.held.stepped;
+    harness::check("frozen: the keys held ran their throttle, steer and handbrake", held.throttle > 0.0 && held.steer > 0.0 && held.handbrake > 0.0);
+    // The keys are let go in a frame too short for a step: its command is the devices', and no step ran under it.
+    let steps = h.steps;
+    let released = host_frame(h, false, true, 0.1 / STEP_HZ, false);
+    harness::check("frozen: the frame too short for a step runs none", h.steps == steps && !released.paused);
+    harness::check("frozen: and its command, the keys let go, is not the one the steps ran under", h.last.throttle == 0.0 && h.held.stepped == held);
+    let paused = host_frame(h, false, false, 0.5, false);
+    harness::check("frozen: the unfocused frame is paused", paused.paused);
+    harness::check("frozen: it holds the throttle, the steer and the handbrake the last step ran under", h.last == held);
+    for _ in 60 { host_frame(h, false, false, 0.5, false); }
+    harness::check("frozen: and so does every frame of the minute after it", h.last == held && h.held.stepped == held);
+    let steps_paused = h.steps;
+    let resumed = host_frame(h, false, true, 60.0, false);
+    harness::check("frozen: the first focused frame runs no step and leaves what the last one ran under",
+                   !resumed.paused && resumed.seconds == 0.0 && h.steps == steps_paused && h.held.stepped == held);
+    host_frame(h, false, true, frame_seconds, false);
+    harness::check("frozen: then the keys let go are the steps' own", h.held.stepped.throttle == 0.0 && h.held.stepped.handbrake == 0.0);
+    // A reset pressed in a frame too short for a step is kept for the next step, which takes it alone.
+    host::run(h.world, h.held, command::Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.0, reset: true }, 0);
+    harness::check("reset: a press in a frame with no step is kept", h.held.resetting);
+    host::run(h.world, h.held, command::IDLE, 2);
+    harness::check("reset: the next step takes it, and the one after has none", !h.held.resetting && !h.held.stepped.reset);
+}
+
+fn a_host(t: tuning::Tuning, c: const course::Course&, start: i64) -> Host {
+    return Host { clock: stepper::create(STEP_HZ),
+                  pace:  stepper::paced(STEP_HZ, 60), pause: stepper::Pause { resuming: false },
+                  steer: bindings::KeySteer { value: 0.0 }, held: host::held(), input: t.input, steps: 0, last: command::IDLE,
+                  world: sim::create(t, c, fixtures::the_4x4(), fixtures::chassis_boxes(), start) };
 }
 
 // A script holds each segment's command for its frames, then gives none; the shipped ones and their

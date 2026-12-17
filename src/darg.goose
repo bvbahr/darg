@@ -30,6 +30,7 @@ import exception;
 import free_camera;
 import free_camera_bindings;
 import glb;
+import host;
 import look;
 import mass;
 import os;
@@ -167,11 +168,8 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
     // camera and the 4x4 is left idle.
     var inspecting = false;
     var steer = bindings::KeySteer { value: 0.0 };
-    var resetting = false;
     var pause = stepper::Pause { resuming: false };
-    // The last command a step ran under, which the overlay shows while paused: the window's losing focus
-    // releases every held key, so the devices would show nothing.
-    var last_stepped_cmd = command::IDLE;
+    var held = host::held();
     while gfx::frame() {
         if gfx::key_pressed("Escape") { return Ending.Quit; }
         if gfx::key_pressed(SWITCH_KEY) {
@@ -187,15 +185,14 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         }
         let frame = stepper::frame(pause, scripted, gfx::focused(), if scripted { 1.0 / session.script.frame_hz } else { gfx::delta_time() });
         let seconds = frame.seconds;
-        let cmd = if scripted {
-            script::command_at(session.script, pace.frame)
-        } else if frame.paused {
-            last_stepped_cmd
-        } else if inspecting {
-            command::IDLE
-        } else {
+        let source = host::source(scripted, frame, inspecting);
+        let scripted_cmd = if source == host::Source.Script { script::command_at(session.script, pace.frame) } else { command::IDLE };
+        let devices_cmd = if source == host::Source.Devices {
             bindings::to_command(devices::poll(), t.input, steer, car::speed(world.car), seconds as f32)
+        } else {
+            command::IDLE
         };
+        let cmd = host::command_of(source, held, scripted_cmd, devices_cmd);
         let look_cmd = if inspecting {
             free_camera_bindings::to_command(devices::poll_free_camera(), session.look.free_camera, t.input, seconds as f32)
         } else {
@@ -206,17 +203,8 @@ fn drive(session: Session&, t: tuning::Tuning, c: const course::Course&) -> Endi
         } else {
             chase_bindings::to_command(devices::poll_chase(), session.look.camera, t.input.stick_deadzone, seconds as f32)
         };
-        // A press is one frame's; a frame too short for a step keeps it for the next step.
-        resetting = resetting || cmd.reset;
-        let steps = if scripted { stepper::advance_paced(pace) } else if frame.paused { 0 } else { stepper::advance(clock, seconds) };
-        for _ in steps {
-            var stepped = cmd;
-            stepped.reset = resetting;
-            sim::step(world, stepped);
-            last_stepped_cmd = cmd;
-            last_stepped_cmd.reset = false;
-            resetting = false;
-        }
+        let steps = host::steps_of(scripted, frame, pace, clock);
+        host::run(world, held, cmd, steps);
         let alpha = if scripted { stepper::paced_alpha(pace) } else { stepper::alpha(clock) };
         view::draw(scene, world, alpha, seconds as f32, inspecting, look_cmd, chase_cmd);
         overlay::draw(session.shown, world, cmd, frame.paused, files(options), session.reload);

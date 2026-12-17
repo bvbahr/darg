@@ -25,10 +25,13 @@ fn speed_line(s: sim::Sim&) -> u8[] {
     return str("speed ", fixed(speed * KMH_PER_MS, 1), " km/h (", fixed(speed, 2), " m/s)");
 }
 
-// The fixed-step forward acceleration, smoothed (`sim::acceleration`), in m/s² and in g.
+// The fixed-step forward acceleration, smoothed (`sim::acceleration`), in m/s² and in g; with no gravity to
+// measure it against, in m/s² alone.
 fn accel_line(s: sim::Sim&) -> u8[] {
     let accel = sim::acceleration(s);
-    return str("accel ", fixed(accel, 2), " m/s2 (", fixed(accel / length(s.tuning.gravity), 2), " g)");
+    let g = length(s.tuning.gravity);
+    guard g > 0.0 else { return str("accel ", fixed(accel, 2), " m/s2"); }
+    return str("accel ", fixed(accel, 2), " m/s2 (", fixed(accel / g, 2), " g)");
 }
 
 // The gear held, the revs the gearbox has the engine at (free ones while the clutch is open), and the shift's time left.
