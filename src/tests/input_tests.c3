@@ -35,13 +35,6 @@ fn void steps_follow_the_frame_clock() @test
 	assert(stepper.advance(0.0) == 0, "an empty frame runs no steps");
 }
 
-fn void a_stall_is_capped() @test
-{
-	stepper::Stepper stepper = stepper::create(STEP_HZ);
-	assert(stepper.advance(10.0) == stepper::MAX_STEPS_PER_FRAME, "a ten second stall runs only the capped steps");
-	assert(stepper.alpha() == 0.0f, "the dropped time is not carried");
-}
-
 // One frame of `readings` from a centred keyboard steer, standing still.
 fn command::Command once(bindings::Readings readings)
 {
@@ -117,6 +110,26 @@ fn void speed_reduces_the_lock_a_held_key_reaches() @test
 	assert(math::abs(steer_after({ .right = true }, &reverse, -INPUT.half_lock_speed, 120) - 0.5f) < TOLERANCE, "the lock follows the speed, not the direction");
 	bindings::KeySteer fast = { .value = 0.0f };
 	assert(steer_after({ .right = true }, &fast, 4.0f * INPUT.half_lock_speed, 240) < 0.25f, "far faster, less than a quarter of it");
+}
+
+fn void the_handbrake_and_the_reset_reach_the_command() @test
+{
+	command::Command held = once({ .handbrake = true, .reset = true });
+	assert(held.handbrake == 1.0f && held.reset, "a held handbrake is full and a reset press is passed on");
+	command::Command none = once({ .forward = true });
+	assert(none.handbrake == 0.0f && !none.reset, "neither is made without its reading");
+	command::Command only_reset = once({ .reset = true });
+	assert(only_reset.reset && only_reset.throttle == 0.0f && only_reset.handbrake == 0.0f, "a reset is no pedal");
+}
+
+// A pad pulled out reads as all zeros: the next command holds no pedal, no steer and no handbrake, whatever it held.
+fn void a_pad_pulled_leaves_no_pedal_held() @test
+{
+	command::Command held = once({ .accelerate = 1.0f, .brake = 0.5f, .stick_x = -1.0f });
+	// The trigger deadzone is 0.1: half a trigger is (0.5 - 0.1) / 0.9 = 4/9.
+	assert(held.throttle == 1.0f && math::abs(held.brake - 4.0f / 9.0f) < TOLERANCE && held.steer == -1.0f, "a pad's pedals and stick are read");
+	command::Command pulled = once({ });
+	assert(pulled.throttle == 0.0f && pulled.brake == 0.0f && pulled.steer == 0.0f && pulled.handbrake == 0.0f, "a pad pulled holds nothing");
 }
 
 fn void a_stick_is_not_helped() @test

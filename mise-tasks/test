@@ -3,12 +3,15 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-# The tests read no file at run time but the shipped course, once, through the app's own file reading (run from the
-# checkout, where `content` is), and link no SDL or GL, but they link Box3D, built from the pinned submodule.
-"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
+# The tests read the shipped course, once, through the app's own file reading (run from the checkout, where `content` is),
+# and the 4x4 the simulation drives from the cache the fetch keeps, so the fetch runs first and verifies every pinned source
+# (a warm cache needs no network). They link no SDL or GL, but they link Box3D, built from the pinned submodule.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+"$tasks/vehicle-sources"
+"$tasks/box3d"
 mkdir -p "$DARG_OUT/c3" "$DARG_OUT/bin"
 # A passing test's output is captured: arguments after `--` reach the runner, `--test-show-output` among them, which prints the
 # figures a scenario measures beside its gates.
 c3c test tests --build-dir "$DARG_OUT/c3" --output-dir "$DARG_OUT/bin" -L "$DARG_OUT/lib" "$@"
 # The tests that install Box3D's allocation hooks run in a process of their own, after the others.
-"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/teardown-test"
+"$tasks/teardown-test"

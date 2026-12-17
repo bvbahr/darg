@@ -15,13 +15,15 @@ import darg::sim::tuning;
 import std::math;
 
 // What the devices held at one frame. Triggers run 0 to 1, the stick -1 to 1, both undeadened; a gamepad that is not
-// connected reads as all zeros.
+// connected reads as all zeros. The handbrake is held, and the reset is this frame's press and not a state.
 struct Readings
 {
 	bool forward;
 	bool back;
 	bool left;
 	bool right;
+	bool handbrake;
+	bool reset;
 	float stick_x;
 	float accelerate;
 	float brake;
@@ -42,6 +44,8 @@ fn command::Command to_command(Readings readings, tuning::Input* input, KeySteer
 		.throttle = math::clamp(key_value(readings.forward) + deadzone(readings.accelerate, input.trigger_deadzone), 0.0f, 1.0f),
 		.brake = math::clamp(key_value(readings.back) + deadzone(readings.brake, input.trigger_deadzone), 0.0f, 1.0f),
 		.steer = math::clamp(held.value + deadzone(readings.stick_x, input.stick_deadzone), -1.0f, 1.0f),
+		.handbrake = key_value(readings.handbrake),
+		.reset = readings.reset,
 	};
 }
 

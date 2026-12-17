@@ -118,3 +118,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: S4 PR 2 merged (#100); S4 PRs 8 and 3 started as two lanes; check-inputs (#102) and smoke-owns-its-run (#103) in re-review
 - 2026-12-17 drive: smoke-owns-its-run merged (#103, four Astra rounds) and closed; check-inputs (#102) in round 6
 - 2026-12-17 drive: S4 PR 8 (#104) merged after three Astra rounds; PR 3 and check-inputs in review fixes
+- 2026-12-17 drive: S4 PR 3 (#106, the game drives the 4x4) merged after five Astra rounds; check-inputs scope put to the owner on a sheet

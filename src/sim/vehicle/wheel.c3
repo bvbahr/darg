@@ -18,7 +18,10 @@ import std::math;
 const physics::Quat AXES = { { 0.5f, 0.5f, 0.5f }, 0.5f };
 const float[<3>] SLIDE = { 1.0f, 0.0f, 0.0f }; // frame A's x, which the frames turn to up
 const float[<3>] SPIN = { 0.0f, 0.0f, 1.0f }; // frame B's z, which the frames turn to the axle
+const float[<3>] AXLE = { 1.0f, 0.0f, 0.0f }; // the wheel body's x, which a wheel rolling forward turns about, positive
 const float[<3>] HANG = { 0.0f, 1.0f, 0.0f }; // the vehicle's up, which a wheel hangs below
+// The category Box3D gives a shape that is given none: what a scenario's car is, where no query tells a car from the ground.
+const ulong BOX3D_CATEGORY = 0x1;
 
 // The tyre, as the seam builds it: a body of `mass` at the hub whose inertia is the diagonal about the hub, `axle` about its
 // axle (the body's x) and `diameter` about the other two, a shape of `radius` and `width`, and Box3D's one friction and rolling
@@ -132,21 +135,35 @@ fn ShapeId tyre_shape(BodyId body, ShapeDef* shape_def, Tyre* tyre)
 		Sphere sphere = { { 0.0f, 0.0f, 0.0f }, tyre.radius };
 		return physics::create_sphere_shape(body, shape_def, &sphere);
 	}
-	assert(sides >= 3 && sides <= 32, "a tyre's prism has 3 to 32 sides");
-	physics::Vec3[64] points;
-	float half = 0.5f * tyre.width;
-	for (int side = 0; side < sides; side++)
-	{
-		float angle = 2.0f * math::PI * (float)side / (float)sides;
-		float y = tyre.radius * math::cos(angle);
-		float z = tyre.radius * math::sin(angle);
-		points[2 * side] = { -half, y, z };
-		points[2 * side + 1] = { half, y, z };
-	}
-	HullData* hull = physics::create_hull(&points, 2 * sides, 2 * sides);
+	physics::Vec3[MAX_PRISM_POINTS] points;
+	int count = prism_points(tyre, 0.0f, &points);
+	HullData* hull = physics::create_hull(&points, count, count);
 	assert(hull != null, "a tyre's prism made no hull");
 	defer physics::destroy_hull(hull);
 	return physics::create_hull_shape(body, shape_def, hull);
+}
+
+const int MAX_PRISM_POINTS = 64;
+
+// The corners of a tyre's prism (`tyre.sides` of 3 to 32), in the body's frame: the tyre itself at 0, and for `inset` the
+// prism with each face moved `inset` in, which holds exactly the points further than `inset` from the tyre's surface. Each
+// end is `inset` in from its width, and each flat's distance from the axle (the radius times cos(pi / sides)) is `inset`
+// less, which puts its corners on a radius less by `inset` / cos(pi / sides). Returns how many.
+fn int prism_points(Tyre* tyre, float inset, physics::Vec3[MAX_PRISM_POINTS]* points)
+{
+	int sides = tyre.sides;
+	assert(sides >= 3 && sides <= 32, "a tyre's prism has 3 to 32 sides");
+	float half = 0.5f * tyre.width - inset;
+	float radius = tyre.radius - inset / (float)math::cos(math::PI / (double)sides);
+	for (int side = 0; side < sides; side++)
+	{
+		float angle = 2.0f * math::PI * (float)side / (float)sides;
+		float y = radius * math::cos(angle);
+		float z = radius * math::sin(angle);
+		(*points)[2 * side] = { -half, y, z };
+		(*points)[2 * side + 1] = { half, y, z };
+	}
+	return 2 * sides;
 }
 
 // Where a wheel's body stands for a vehicle frame at `origin` turned by `orientation`, the wheel hanging `hang` metres below
@@ -156,8 +173,8 @@ fn float[<3>] Def.hub(&self, float[<3>] origin, physics::Quat orientation, float
 // Builds the wheel `def` describes: its body at the hub, its tyre, and its joint to `chassis`, whose pose is at `origin` of the
 // vehicle's frame, turned by `orientation`. The wheel hangs `hang` metres below where its spring stands it. Every wheel has its
 // steering on, an unsteered one held at a zero limit, because the solver warm-starts a wheel's spin impulse twice where
-// steering is off (wheel_joint.c).
-fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, physics::Quat orientation, float hang)
+// steering is off (wheel_joint.c). The tyre's shape is of `category`, which is what a query's mask names it by.
+fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, physics::Quat orientation, float hang, ulong category = BOX3D_CATEGORY)
 {
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
@@ -171,6 +188,7 @@ fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, phy
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = tyre.friction;
 	shape_def.base_material.rolling_resistance = tyre.rolling_resistance;
+	shape_def.filter.category_bits = category;
 	ShapeId shape = tyre_shape(body, &shape_def, tyre);
 	// The mass is set after the shape: the shape's own would be a solid sphere's, and a tyre's inertia is its model's boxes'.
 	float axle = tyre.axle_inertia;
@@ -184,6 +202,13 @@ fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, phy
 		}
 	);
 
+	return { .chassis = chassis, .body = body, .shape = shape, .joint = join(world, chassis, body, wheel), .steered = wheel.steered };
+}
+
+// The joint of `wheel` between `chassis` and `body`, which hold the poses they are in: its frames are local to them, so it
+// does not depend on where they stand, and a joint made new has no impulse in it that a solver would warm-start from.
+fn JointId join(WorldId world, BodyId chassis, BodyId body, Def* wheel)
+{
 	float reach = wheel.steered ? wheel.steering_limit : 0.0f;
 	Spring* spring = &wheel.spring;
 	WheelJointDef def = physics::default_wheel_joint_def();
@@ -209,7 +234,17 @@ fn Wheel build(WorldId world, BodyId chassis, Def* wheel, float[<3>] origin, phy
 	def.enable_steering_limit = true;
 	def.lower_steering_limit = -reach;
 	def.upper_steering_limit = reach;
-	return { .chassis = chassis, .body = body, .shape = shape, .joint = physics::create_wheel_joint(world, &def), .steered = wheel.steered };
+	return physics::create_wheel_joint(world, &def);
+}
+
+// Makes the wheel's joint anew, of the figures `wheel` is built of, with nothing asked of it. Box3D keeps the impulses a joint
+// last applied, to start the next step from (wheel_joint.c), and gives no call to clear the whole set: a joint that outlives a
+// placement would carry the last drive's into the next. The commands held are the new joint's own, none.
+fn void Wheel.rejoin(&self, WorldId world, Def* wheel)
+{
+	physics::destroy_joint(self.joint, false);
+	self.joint = join(world, self.chassis, self.body, wheel);
+	self.held = { };
 }
 
 // Sets the motor's speed and torque and, on a steered wheel, the steering's target. The motor setters do not wake an island

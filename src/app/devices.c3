@@ -20,6 +20,16 @@ struct Devices
 	SdlWindow* window; // whose mouse the free camera captures while the view is turned
 	inspect_devices::Presses went_down; // the presses since the last poll of the inspect devices
 	float wheel; // notches turned since that poll
+	bool pad_reset; // the pad's reset button went down since that poll
+}
+
+// Notes a gamepad button's press, which like a key's is gone from the state by the next poll if it was let go. Only the pad
+// the game reads counts: a second pad's button is nothing the car is told of.
+fn void Devices.pad_pressed(&self, SdlGamepadButtonEvent* button)
+{
+	if (!self.pad) return;
+	uint selected = (uint)sdl3::getGamepadID(self.pad);
+	if (inspect_devices::counts_as_pad_reset(button.button == (char)SdlGamepadButton.NORTH, (uint)button.which, selected)) self.pad_reset = true;
 }
 
 // Notes a key's press, which the keyboard's state does not hold once the key is let go again before the next poll. A
@@ -57,6 +67,7 @@ fn SdlScancode scancode(inspect_devices::Key key)
 		case RIGHT_BRACKET: return SdlScancode.RIGHTBRACKET;
 		case T:             return SdlScancode.T;
 		case TAB:           return SdlScancode.TAB;
+		case R:             return SdlScancode.R;
 	}
 }
 
@@ -122,9 +133,12 @@ fn inspect_devices::State Devices.poll_inspect(&self, bool inspecting)
 	state.mouse_motion = { x, y };
 	state.wheel = self.wheel;
 	self.wheel = 0.0f;
+	state.pad_reset = self.pad_reset;
+	self.pad_reset = false;
 	if (self.pad)
 	{
 		state.pad_fast = sdl3::getGamepadButton(self.pad, SdlGamepadButton.RIGHT_SHOULDER);
+		state.pad_handbrake = sdl3::getGamepadButton(self.pad, SdlGamepadButton.SOUTH);
 		state.pad_move = { axis(self.pad, SdlGamepadAxis.LEFTX), axis(self.pad, SdlGamepadAxis.LEFTY) };
 		state.pad_look = { axis(self.pad, SdlGamepadAxis.RIGHTX), axis(self.pad, SdlGamepadAxis.RIGHTY) };
 		state.pad_raise = axis(self.pad, SdlGamepadAxis.RIGHT_TRIGGER);

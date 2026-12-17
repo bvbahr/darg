@@ -15,6 +15,7 @@ import darg::sim::course;
 import darg::sim::sim;
 import darg::sim::tuning;
 import darg::tests::fixtures;
+import darg::tests::pinned_car;
 import darg::tests::sim_scene;
 import darg::tests::teardown::hooks;
 
@@ -78,7 +79,7 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 {
 	sim::Sim made;
 	content::Refusal refusal;
-	assert(sim::create(tuning, course, &made, &refusal, { .observe = &register_mesh, .context = null }), "%s", refusal.message());
+	assert(sim::create(tuning, course, pinned_car::source(), &made, &refusal, { .observe = &register_mesh, .context = null }), "%s", refusal.message());
 	return made;
 }
 
@@ -109,7 +110,7 @@ fn void a_build_refused_after_its_meshes_frees_them() @test
 	tuning::Tuning tuning = sim_scene::game_tuning_at("run_up");
 	sim::Sim refused;
 	content::Refusal refusal;
-	assert(!sim::create(&tuning, &lanes, &refused, &refusal, { .observe = &register_mesh, .context = null }));
+	assert(!sim::create(&tuning, &lanes, pinned_car::source(), &refused, &refusal, { .observe = &register_mesh, .context = null }));
 	assert(refusal.message().contains("course: lanes.json: starts[0] \"run_up\": the ground at (0, -5) is"), "refused with '%s'", refusal.message());
 	lanes.free();
 	assert_torn_down("a refused build", bytes, 1);

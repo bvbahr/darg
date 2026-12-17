@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // A mesh as the render contract draws it: positions and flat normals interleaved, u32 indices, and the bounds the draw
-// order places. The vehicle's models and the stand-in cube come to this one type, so the course and the vehicle draw
+// order places. The vehicle's models and the course's solids come to this one type, so the course and the vehicle draw
 // through one path. Pure data, so the order and the placement are tested without a window.
 module darg::view::mesh;
 

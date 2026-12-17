@@ -3,6 +3,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-"$(dirname "$(realpath "${BASH_SOURCE[0]}")")/box3d"
+# The simulations it builds drive the 4x4 of the pinned sources, which the fetch verifies first.
+tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+"$tasks/vehicle-sources"
+"$tasks/box3d"
 mkdir -p "$DARG_OUT/c3-teardown" "$DARG_OUT/bin-teardown"
 c3c test teardown-test --build-dir "$DARG_OUT/c3-teardown" --output-dir "$DARG_OUT/bin-teardown" -L "$DARG_OUT/lib"

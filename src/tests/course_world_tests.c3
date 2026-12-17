@@ -116,8 +116,13 @@ fn void the_bodies_are_the_courses_records_in_order(String name, fixtures::Cours
 		previous = prop.solid.body.index1;
 	}
 	assert(scene.sim.course.props.len() == scene.course.props.len(), "%s: a body for every prop", name);
-	assert(name_of(scene.sim.stand_in_solid.body) == "stand_in");
-	assert(scene.sim.stand_in_solid.body.index1 > previous, "%s: the stand-in is made after the course's bodies", name);
+	assert(scene.sim.car.chassis.index1 > previous, "%s: the car is made after the course's bodies", name);
+	previous = scene.sim.car.chassis.index1;
+	foreach (i, &tyre : scene.sim.car.wheels)
+	{
+		assert(tyre.body.index1 > previous, "%s: wheel %d was made before the chassis or an earlier wheel", name, i);
+		previous = tyre.body.index1;
+	}
 }
 
 fn void bodies_are_its_records_on_the_fixture() @test

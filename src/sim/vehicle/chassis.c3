@@ -37,21 +37,30 @@ fn usz? add_boxes(BodyId body, assembly::Assembly* car, ShapeDef* shape_def = nu
 	usz count;
 	@pool()
 	{
-		List{mass::Body} bodies;
-		bodies.tinit();
-		car.collect(false, &bodies);
-		foreach (part : bodies)
+		foreach (box : boxes(car))
 		{
-			for (usz i = 0; i < part.count; i++)
-			{
-				BoxHull hull = box_hull(car.boxes[(sz)(part.first + i)]);
-				ShapeId shape = physics::create_hull_shape(body, &def, &hull.base);
-				if (shape.index1 == 0) return SHAPE_REFUSED~;
-				count++;
-			}
+			BoxHull hull = box_hull(box);
+			ShapeId shape = physics::create_hull_shape(body, &def, &hull.base);
+			if (shape.index1 == 0) return SHAPE_REFUSED~;
+			count++;
 		}
 	};
 	return count;
+}
+
+// The boxes `add_boxes` attaches, in the order it does, in the temporary allocator: what a query of the car's volume is made of.
+fn mass::Box[] boxes(assembly::Assembly* car)
+{
+	List{mass::Body} bodies;
+	bodies.tinit();
+	car.collect(false, &bodies);
+	List{mass::Box} chosen;
+	chosen.tinit();
+	foreach (part : bodies)
+	{
+		for (usz i = 0; i < part.count; i++) chosen.push(car.boxes[(sz)(part.first + i)]);
+	}
+	return chosen.array_view();
 }
 
 // `attach`'s second half: the chassis' own figures as the body's mass data, replacing whatever the shapes gave it.

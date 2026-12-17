@@ -26,6 +26,7 @@ import darg::sim::wheel;
 struct Car
 {
 	rig::Rig rig;
+	WorldId world;
 	BodyId chassis;
 	wheel::Wheel[rig::CORNERS] wheels;
 	int gear; // the drivetrain's: an index into the rig's forward ratios, or drivetrain::REVERSE
@@ -34,8 +35,8 @@ struct Car
 // Builds the car of `rig` into `world`, its chassis's boxes from `assembly`, with the vehicle's origin at `origin` turned by
 // `orientation` and every wheel hanging `hang` metres below where its spring stands it (0 puts each hub at its site). The
 // fault CHASSIS_REFUSED, with nothing left in the world, where Box3D makes no shape for a box: the world is locked or holds
-// its most shapes.
-fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[<3>] origin, Quat orientation = maths::NO_TURN, float hang = 0.0f)
+// its most shapes. Every shape of the car, chassis and tyres, is of `category`.
+fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[<3>] origin, Quat orientation = maths::NO_TURN, float hang = 0.0f, ulong category = wheel::BOX3D_CATEGORY)
 {
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = BodyType.DYNAMIC;
@@ -44,6 +45,7 @@ fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[
 	BodyId body = physics::create_body(world, &body_def);
 	ShapeDef shape_def = physics::default_shape_def();
 	shape_def.base_material.friction = rig.chassis.friction;
+	shape_def.filter.category_bits = category;
 	if (catch chassis::add_boxes(body, assembly, &shape_def))
 	{
 		physics::destroy_body(body);
@@ -53,8 +55,8 @@ fn Car? build(WorldId world, rig::Rig* rig, assembly::Assembly* assembly, float[
 	// centre, so the body must turn about it.
 	mass::Properties held = { .mass = rig.chassis.mass, .centre = (mass::Vec3)rig.chassis.centre, .inertia = (mass::Vec3)rig.chassis.inertia };
 	physics::body_set_mass_data(body, chassis::mass_data(held));
-	Car car = { .rig = *rig, .chassis = body };
-	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, body, &rig.corners[corner].wheel, origin, orientation, hang);
+	Car car = { .rig = *rig, .world = world, .chassis = body };
+	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, body, &rig.corners[corner].wheel, origin, orientation, hang, category);
 	return car;
 }
 
@@ -74,20 +76,25 @@ fn void Car.apply(&self, controls::Controls asked)
 // The car's signed speed along its own nose, m/s: positive going forward, negative reversing.
 fn float Car.speed(&self) => maths::dot(maths::vector(physics::body_get_linear_velocity(self.chassis)), maths::rotate(physics::body_get_rotation(self.chassis), frame::FORWARD));
 
-// Puts the car at rest with the vehicle's origin at `origin`, turned by `orientation`: the chassis and every wheel moved, each
-// hub at its site, and every velocity cleared, the wheels' spin with them, and the gearbox back in first. A level ground's
-// origin is the rig's `standing_height` above it.
-fn void Car.place(&self, float[<3>] origin, Quat orientation)
+// Puts the car with the vehicle's origin at `origin`, turned by `orientation`, going `speed` m/s along its nose, as if rolling
+// on its tyres (`speed` 0 is at rest): the chassis and every wheel moved, each hub at its site, every body given the speed,
+// each wheel spinning at speed over its radius about its axle (the wheel body's x, which positive speed turns forward),
+// and nothing turning but them, the joints made new (Wheel.rejoin), and the gearbox back in first. A level ground's origin is the rig's `standing_height` above it.
+fn void Car.place(&self, float[<3>] origin, Quat orientation, float speed = 0.0f)
 {
 	self.gear = 0;
+	float[<3>] going = maths::rotate(orientation, frame::FORWARD) * speed;
 	physics::body_set_transform(self.chassis, maths::plain(origin), orientation);
-	physics::body_set_linear_velocity(self.chassis, { });
+	physics::body_set_linear_velocity(self.chassis, maths::plain(going));
 	physics::body_set_angular_velocity(self.chassis, { });
 	foreach (corner, &wheel : self.wheels)
 	{
-		physics::body_set_transform(wheel.body, maths::plain(self.rig.corners[corner].wheel.hub(origin, orientation, 0.0f)), orientation);
-		physics::body_set_linear_velocity(wheel.body, { });
-		physics::body_set_angular_velocity(wheel.body, { });
+		wheel::Def* def = &self.rig.corners[corner].wheel;
+		physics::body_set_transform(wheel.body, maths::plain(def.hub(origin, orientation, 0.0f)), orientation);
+		physics::body_set_linear_velocity(wheel.body, maths::plain(going));
+		physics::body_set_angular_velocity(wheel.body, maths::plain(maths::rotate(orientation, wheel::AXLE) * (speed / def.tyre.radius)));
+		// The joint is made new, so no impulse of the drive before is left in it to start the next step from.
+		wheel.rejoin(self.world, def);
 	}
 	physics::body_set_awake(self.chassis, true);
 }
