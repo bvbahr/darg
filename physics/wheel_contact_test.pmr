@@ -1901,16 +1901,18 @@ fn passes_of(self: Law, before: State, later: State) -> Passes {
     // difference of, and the passes' sums are of the impulses and of the response to the speeds and the bias.
     let impulses = abs(before.spring) + abs(solve) + abs(end)
     let speeds   = response * self.solve_reach(before)
-    let relaxes  = response * self.relax_cdot_reach(before, later, solve)
+    let relaxes  = response * self.relax_cdot_reach(before.pose, after)
     let heights  = response * (self.relax_reach(before.pose, after) + (self.soft.bias * (before.pose.height + after.height)))
     return Passes(solve_velocity = solve_velocity, relax_velocity = relax_velocity, solve = solve, end = end, reach = impulses + speeds + relaxes + heights, impulses = impulses, speeds = speeds, relaxes = relaxes, heights = heights)
 }
 
-// The magnitudes Box3D's relax cdot is made of: the speeds the solve pass began with, and what the solve pass's own impulse
-// (on the chassis and the wheel) and the contact's solve impulse (the wheel's, bounded by the contact's before and after) add
-// to them. They need not be bounded by the solve speed's magnitudes alone.
-fn relax_cdot_reach(self: Law, before: State, later: State, solve: f32) -> f32 {
-    return self.solve_reach(before) + (abs(solve) / self.mass) + (abs(later.lambda) / WHEEL_MASS)
+// The magnitudes Box3D's relax cdot is made of: the bodies' speeds after the solve passes, which the positions integrate with
+// (solver.c, before the relax). They are the bodies' displacements over h, so the magnitudes of the heights over h bound them;
+// no bound on the contact's impulse between the endpoints is needed (the contact clamps the accumulated impulse, which the
+// biased solve may push beyond what the unbiased relax leaves). The displacement as the states show it is the position's
+// difference, so the rounding of the integration and the positions (`N_HEIGHTS` operations at the heights) is added to the size.
+fn relax_cdot_reach(self: Law, before: Pose, after: Pose) -> f32 {
+    return self.relax_reach(before, after) * (1.0 + (N_HEIGHTS * 0.5 * math32::EPSILON_F32))
 }
 
 // The magnitudes the solve pass's speed is made of: the two bodies' speeds the sub-step began with, the warm starts' (the
@@ -1935,7 +1937,7 @@ fn relax_reach(self: Law, before: Pose, after: Pose) -> f32 {
 //
 //   impulses    the accumulated impulses (A): the law's two passes keep, product and difference 3 each, 6; Box3D's two passes
 //               scale by impulseScale, subtract and accumulate 3 each, 6                                          12
-//   response    massScale m times the speed and bias (R = S + H): the law's passes 3 each (massScale m, the sum, the
+//   response    massScale m times the speed and bias (R = S + X + H, X the relaxes below): the law's passes 3 each (massScale m, the sum, the
 //               product), 6; Box3D's 3 each, 6                                                                    12
 //   speeds      what the solve speed is made of (S): the law's solve speed 5 (relative speed, the spring's warm start by its
 //               mass and the contact's by the wheel's); Box3D's route to that speed 14 (gravity into both bodies 3 each, the
