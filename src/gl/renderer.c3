@@ -119,7 +119,7 @@ struct Renderer
 	int u_gridded;
 	List{GpuMesh} meshes;
 	List{mesh::Bounds} bounds;
-	// The unit cube, uploaded at init: the course's slabs and a stand-in body are placements of it.
+	// The unit cube, uploaded at init: the stand-in body is a placement of it.
 	usz cube;
 }
 
@@ -208,6 +208,13 @@ fn usz Renderer.upload(&self, mesh::Mesh* mesh)
 // is the look's sky, which is linear light like every colour, so the frame's encode returns it as authored.
 fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Draw[] draws, int width, int height)
 {
+	self.draw_from(camera.view_projection((float)width / (float)height), camera.eye, look, draws, width, height);
+}
+
+// As `draw`, through any camera: `view_projection` takes the world to clip space for a surface of this width and height,
+// and `eye` is where the camera stands, which the draw order and the specular light read.
+fn void Renderer.draw_from(&self, Matrix4f view_projection, frame::Vec3 eye, look::Look* look, scene::Draw[] draws, int width, int height)
+{
 	gl::viewport(0, 0, width, height);
 	frame::Vec3 sky = look.light.sky;
 	gl::depthMask(gl::GL_TRUE);
@@ -215,9 +222,8 @@ fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Dr
 	gl::clear(gl::GL_COLOR_BUFFER_BIT | gl::GL_DEPTH_BUFFER_BIT);
 	gl::useProgram(self.program);
 
-	Matrix4f view_projection = camera.view_projection((float)width / (float)height);
 	gl::uniformMatrix4fv(self.u_view_projection, 1, 0, &view_projection.m);
-	gl::uniform3f(self.u_eye, camera.eye.x, camera.eye.y, camera.eye.z);
+	gl::uniform3f(self.u_eye, eye.x, eye.y, eye.z);
 	frame::Vec3 toward = look.light.toward;
 	gl::uniform3f(self.u_toward, toward.x, toward.y, toward.z);
 	// The ambient light leans from white towards the sky's colour by the look's tint.
@@ -230,7 +236,7 @@ fn void Renderer.draw(&self, camera::Camera* camera, look::Look* look, scene::Dr
 
 	@pool()
 	{
-		usz[] order = scene::order(draws, self.bounds.array_view(), camera.eye);
+		usz[] order = scene::order(draws, self.bounds.array_view(), eye);
 		bool blending;
 		foreach (index : order)
 		{

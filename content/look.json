@@ -40,10 +40,6 @@
     "spacing": 1.0,
     "line_width": 0.02
   },
-  "ground": {
-    "color": [0.35, 0.55, 0.35],
-    "size": 400.0
-  },
   "stand_in": {
     "color": [0.85, 0.35, 0.2]
   }

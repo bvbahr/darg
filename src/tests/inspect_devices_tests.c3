@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: Björn Roberg
+// SPDX-License-Identifier: EUPL-1.2
+
+// Which keys, buttons and sticks make each reading of the free camera (src/input/inspect_devices.c3), and Tab's switch
+// between driving the stand-in and flying the free camera (src/input/view_mode.c3), without a window: the app reads the
+// devices into a `State`, and what is made of it is held here. A key is named by what it does and nothing else of it is
+// tested, so a key moved to another reading is seen.
+module darg::tests::inspect_devices_tests;
+
+import darg::input::free_camera_bindings;
+import darg::input::inspect_devices;
+import darg::input::view_mode;
+import darg::sim::command;
+import darg::sim::frame;
+import darg::sim::tuning;
+import darg::tests::fixtures;
+import darg::view::free_camera;
+import darg::view::look;
+
+alias Key = inspect_devices::Key;
+alias Mode = view_mode::Mode;
+
+// The state of a frame in which exactly `keys` are held and were held a frame ago too, so that none was just pressed.
+fn inspect_devices::State held(Key ...keys)
+{
+	inspect_devices::State state;
+	foreach (key : keys)
+	{
+		state.keys.down[key.ordinal] = true;
+		state.before.down[key.ordinal] = true;
+	}
+	return state;
+}
+
+// The state of a frame in which exactly `keys` went down.
+fn inspect_devices::State pressed(Key ...keys)
+{
+	inspect_devices::State state;
+	foreach (key : keys) state.keys.down[key.ordinal] = true;
+	return state;
+}
+
+// Whether a reading asks for nothing.
+fn bool is_idle(free_camera_bindings::Readings r)
+{
+	return !(r.forward || r.back || r.left || r.right || r.up || r.down || r.fast || r.looking || r.home || r.previous_start || r.next_start || r.follow) && r.mouse_motion == (float[<2>]) { }
+		&& r.wheel == 0.0f
+		&& r.move_stick == (float[<2>]) { }
+		&& r.look_stick == (float[<2>]) { }
+		&& r.raise == 0.0f
+		&& r.lower == 0.0f;
+}
+
+// Whether two readings are the same, field by field.
+fn bool same(free_camera_bindings::Readings a, free_camera_bindings::Readings b)
+{
+	return a.forward == b.forward && a.back == b.back && a.left == b.left && a.right == b.right && a.up == b.up && a.down == b.down && a.fast == b.fast && a.looking == b.looking && a.home == b.home
+		&& a.previous_start == b.previous_start
+		&& a.next_start == b.next_start
+		&& a.follow == b.follow
+		&& a.mouse_motion == b.mouse_motion
+		&& a.wheel == b.wheel
+		&& a.move_stick == b.move_stick
+		&& a.look_stick == b.look_stick
+		&& a.raise == b.raise
+		&& a.lower == b.lower;
+}
+
+struct Binding
+{
+	free_camera_bindings::Readings reading; // what the key alone makes
+	Key key;
+	bool pressed; // the reading is the frame the key goes down and not every frame it is held
+}
+
+// Every key and the one reading it makes: a letter and an arrow or another key beside it for the same action.
+// c3fmt off
+const Binding[*] TABLE = {
+	{ { .forward = true }, W, false }, { { .forward = true }, UP, false },
+	{ { .back = true }, S, false }, { { .back = true }, DOWN, false },
+	{ { .left = true }, A, false }, { { .left = true }, LEFT, false },
+	{ { .right = true }, D, false }, { { .right = true }, RIGHT, false },
+	{ { .up = true }, E, false }, { { .up = true }, SPACE, false },
+	{ { .down = true }, Q, false }, { { .down = true }, LEFT_CTRL, false },
+	{ { .fast = true }, LEFT_SHIFT, false },
+	{ { .home = true }, HOME, true },
+	{ { .previous_start = true }, LEFT_BRACKET, true },
+	{ { .next_start = true }, RIGHT_BRACKET, true },
+	{ { .follow = true }, T, true },
+};
+// c3fmt on
+
+fn void each_key_makes_its_own_reading_and_no_other() @test
+{
+	foreach (binding : TABLE)
+	{
+		inspect_devices::State state = binding.pressed ? pressed(binding.key) : held(binding.key);
+		assert(same(inspect_devices::readings(&state), binding.reading), "%s makes more or less than the reading it is bound to", binding.key);
+	}
+}
+
+// A key that makes no reading is a binding the table lost: every key is in the table, but Tab, which switches the view
+// and is no reading of the camera.
+fn void every_key_but_tab_is_bound() @test
+{
+	for (usz i = 0; i < inspect_devices::KEY_COUNT; i++)
+	{
+		Key key = Key::from_ordinal(i);
+		bool listed = false;
+		foreach (binding : TABLE) listed = listed || binding.key == key;
+		assert(listed != (key == Key.TAB), "%s is %s in the table", key, listed ? "listed" : "missing");
+		inspect_devices::State state = pressed(key);
+		assert(is_idle(inspect_devices::readings(&state)) == (key == Key.TAB), "%s makes %s", key, is_idle(inspect_devices::readings(&state)) ? "no reading" : "a reading");
+	}
+}
+
+// A press is the frame the key goes down: held on, or let go, it is nothing.
+fn void a_press_is_the_frame_the_key_goes_down_only() @test
+{
+	foreach (binding : TABLE)
+	{
+		if (!binding.pressed) continue;
+		inspect_devices::State down = pressed(binding.key);
+		assert(!is_idle(inspect_devices::readings(&down)), "%s down this frame makes no reading", binding.key);
+		inspect_devices::State kept = held(binding.key);
+		assert(is_idle(inspect_devices::readings(&kept)), "%s held on makes its reading again", binding.key);
+		inspect_devices::State let_go = { .before = kept.keys };
+		assert(is_idle(inspect_devices::readings(&let_go)), "%s let go makes a reading", binding.key);
+	}
+}
+
+// Keys that are held are held every frame, so a key that flies is no press.
+fn void a_held_key_flies_every_frame_and_a_pressed_one_too() @test
+{
+	inspect_devices::State just_down = pressed(Key.W);
+	assert(inspect_devices::readings(&just_down).forward, "a key that went down this frame is held");
+	inspect_devices::State kept = held(Key.W);
+	assert(inspect_devices::readings(&kept).forward, "and one that stays down");
+	inspect_devices::State let_go = { .before = kept.keys };
+	assert(!inspect_devices::readings(&let_go).forward, "and not one let go");
+}
+
+fn void the_mouse_the_wheel_and_the_pad_pass_through() @test
+{
+	inspect_devices::State state = {
+		.look_button = true,
+		.mouse_motion = { 3.0f, -4.0f },
+		.wheel = 2.0f,
+		.pad_move = { 0.25f, -0.5f },
+		.pad_look = { -0.75f, 0.125f },
+		.pad_raise = 0.5f,
+		.pad_lower = 0.25f,
+	};
+	free_camera_bindings::Readings r = inspect_devices::readings(&state);
+	assert(r.looking, "the mouse button held turns the view");
+	assert(r.mouse_motion == (float[<2>]) { 3.0f, -4.0f } && r.wheel == 2.0f, "its motion and the wheel's notches are the readings'");
+	assert(r.move_stick == (float[<2>]) { 0.25f, -0.5f } && r.look_stick == (float[<2>]) { -0.75f, 0.125f }, "the left stick flies and the right stick looks");
+	assert(r.raise == 0.5f && r.lower == 0.25f, "the right trigger raises and the left lowers");
+	assert(!r.fast, "and nothing is fast");
+	inspect_devices::State shoulder = { .pad_fast = true };
+	assert(inspect_devices::readings(&shoulder).fast, "the pad's right shoulder is fast, as Left Shift is");
+	assert(!inspect_devices::readings(&shoulder).looking, "and the mouse button not held does not turn the view");
+}
+
+// What the readings make of a command: the keys, through the bindings, as the game's loop sends them.
+fn void the_table_flies_the_camera_through_the_bindings() @test
+{
+	look::Look look = fixtures::read_look();
+	tuning::Tuning tuning = fixtures::read_tuning();
+	inspect_devices::State state = held(Key.W, Key.D, Key.E, Key.LEFT_SHIFT);
+	free_camera::Command command = free_camera_bindings::to_command(inspect_devices::readings(&state), &look.free_camera, &tuning.input, 0.5f);
+	assert(command.move == (frame::Vec3) { 1.0f, 1.0f, 1.0f } && command.fast, "W, D and E fly forward, right and up, fast under Shift");
+	inspect_devices::State next = pressed(Key.RIGHT_BRACKET);
+	assert(free_camera_bindings::to_command(inspect_devices::readings(&next), &look.free_camera, &tuning.input, 0.5f).next_start == 1, "] asks for the next start");
+	inspect_devices::State previous = pressed(Key.LEFT_BRACKET);
+	assert(free_camera_bindings::to_command(inspect_devices::readings(&previous), &look.free_camera, &tuning.input, 0.5f).next_start == -1, "[ asks for the previous one");
+}
+
+// --- Tab's switch ---------------------------------------------------------------------------------------------------
+
+// Tab pressed, held, let go and pressed again, one state a frame: the mode changes on each press and on no other frame.
+fn void tab_switches_on_its_press_and_not_while_it_is_held() @test
+{
+	inspect_devices::State[5] frames = { held(), pressed(Key.TAB), held(Key.TAB), held(), pressed(Key.TAB) };
+	Mode[5] after = { Mode.INSPECT, Mode.DRIVE, Mode.DRIVE, Mode.DRIVE, Mode.INSPECT };
+	Mode mode = Mode.INSPECT;
+	foreach (i, &state : frames)
+	{
+		// A key's `before` is the frame before it: held, let go and held again come from the frames themselves.
+		if (i > 0) state.before = frames[i - 1].keys;
+		mode = mode.after(state.pressed(Key.TAB));
+		assert(mode == after[i], "frame %d: the mode is %s, not %s", i, mode, after[i]);
+	}
+}
+
+fn void it_switches_back_and_forth() @test
+{
+	assert(Mode.DRIVE.after(true) == Mode.INSPECT && Mode.INSPECT.after(true) == Mode.DRIVE, "a press switches, each way");
+	assert(Mode.DRIVE.after(false) == Mode.DRIVE && Mode.INSPECT.after(false) == Mode.INSPECT, "no press leaves the mode");
+}
+
+// The same keys fly the camera and drive the stand-in, so a key is only one of the two: inspecting leaves the simulation
+// idle, and driving leaves the camera idle.
+fn void a_key_drives_or_flies_and_never_both() @test
+{
+	command::Command full = { .throttle = 1.0f, .brake = 0.5f, .steer = -1.0f, .handbrake = 1.0f };
+	command::Command sent = Mode.DRIVE.simulation_command(full);
+	assert(sent.throttle == 1.0f && sent.brake == 0.5f && sent.steer == -1.0f && sent.handbrake == 1.0f, "driving sends the command as made");
+	command::Command idle = Mode.INSPECT.simulation_command(full);
+	assert(idle.throttle == 0.0f && idle.brake == 0.0f && idle.steer == 0.0f && idle.handbrake == 0.0f, "inspecting sends the simulation nothing");
+
+	free_camera::Command flying = { .move = { 1.0f, 0.0f, -1.0f }, .look = { 0.1f, 0.2f }, .fast = true, .speed_steps = 1.0f, .home = true, .next_start = 1, .follow = 1 };
+	free_camera::Command moved = Mode.INSPECT.camera_command(flying);
+	assert(moved.move == flying.move && moved.look == flying.look && moved.fast && moved.speed_steps == 1.0f && moved.home && moved.next_start == 1
+		&& moved.follow == 1, "inspecting sends the camera the command as made");
+	free_camera::Command still = Mode.DRIVE.camera_command(flying);
+	assert(still.move == (frame::Vec3) { } && still.look == (float[<2>]) { } && !still.fast && still.speed_steps == 0.0f && !still.home && still.next_start == 0
+		&& still.follow == 0, "driving sends the camera nothing");
+}

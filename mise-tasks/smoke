@@ -2,7 +2,7 @@
 #MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
-DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the ground's hue with its grid
+DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
 below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check, which
 reads its own frame and must pass. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
 its own frame at its start view, which must change enough of the ground and sky alone and no more than its parts could
@@ -137,7 +137,7 @@ def main():
             print(f"  {problem}")
         return 1
     print(
-        f"smoke: drew {FRAMES} frames; the sky, the ground and the body are as the look authors them, render-check passed, "
+        f"smoke: drew {FRAMES} frames; the sky, the course and the body are as the look authors them, render-check passed, "
         "and the showroom's frame shows its vehicle where one of road wheels only and one of nothing do not"
     )
     return 0
@@ -149,8 +149,8 @@ def dominant(color):
 
 
 def frame_problems(image, look):
-    """What the frame lacks of the scene: the sky as authored above the horizon, a ground of the authored hue below
-    it with its grid lines, and a block of the body's hue near the centre."""
+    """What the frame lacks of the scene: the sky as authored above the horizon, the course below it with its grid lines
+    (its colours are its materials', which the look does not know), and a block of the body's hue near the centre."""
     width, height = image.size
     problems = []
 
@@ -161,8 +161,8 @@ def frame_problems(image, look):
         problems.append(f"the top rows are not the sky {sky}: {len(wrong)} of {len(top)} pixels differ, first {wrong[0]}")
 
     floor = [image.getpixel((x, y)) for y in range(height - 60, height) for x in range(0, width, 8)]
-    if sum(pixel[dominant(look["ground"]["color"])] == max(pixel) for pixel in floor) < 0.9 * len(floor):
-        problems.append("the bottom rows are not mostly of the ground's hue")
+    if sum(max(abs(pixel[c] - sky[c]) for c in range(3)) > 8 for pixel in floor) < 0.9 * len(floor):
+        problems.append("the bottom rows are mostly the sky's colour: no course is drawn there")
     if len(set(floor)) < 4:
         problems.append("the ground shows no grid, one flat colour or nearly")
 

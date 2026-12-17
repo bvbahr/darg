@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 // How the world is shown (content/look.json): the camera, the light and the colours, read whole by one loader as
-// tuning.c3 reads the tuning. None of it reaches the simulation. The free camera's section is typed by shape and range
-// although nothing draws with it yet. The document's colours are picked on screen (sRGB) and are decoded to linear light
+// tuning.c3 reads the tuning. None of it reaches the simulation. The course's own materials colour the ground, so the
+// look holds none. The document's colours are picked on screen (sRGB) and are decoded to linear light
 // once, here, so everything after the load holds and draws linear values (D-YWWE2DED6BWR7HIY).
 module darg::view::look;
 
@@ -62,13 +62,6 @@ struct Grid
 	float line_width;
 }
 
-// The ground plane y = 0, a square `size` metres on a side centred on the origin.
-struct Ground
-{
-	frame::Vec3 color;
-	float size;
-}
-
 // What the stand-in body looks like; its size is the tuning's `stand_in.half_extent`.
 struct StandInLook
 {
@@ -81,13 +74,11 @@ struct Look
 	FreeCameraTuning free_camera;
 	Light light;
 	Grid grid;
-	Ground ground;
 	StandInLook stand_in;
 }
 
 const String DOCUMENT = "look";
-const String[] KEYS = { "camera", "free_camera", "light", "grid", "ground", "stand_in" };
-const String[] GROUND_KEYS = { "color", "size" };
+const String[] KEYS = { "camera", "free_camera", "light", "grid", "stand_in" };
 const String[] STAND_IN_KEYS = { "color" };
 const String[] CAMERA_KEYS = {
 	"distance", "min_distance", "max_distance", "height", "fov_degrees", "smoothing", "near", "far",
@@ -137,11 +128,6 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	look.grid.line_width = reader.positive(grid, "grid.", "line_width")!;
 	// Lines as wide as the spacing would cover every surface whole.
 	if (look.grid.line_width >= look.grid.spacing) return reader.refuse("grid.line_width must be under grid.spacing")~;
-
-	content::Node* ground = reader.object(root, "", "ground")!;
-	reader.only_keys(ground, "ground.", GROUND_KEYS)!;
-	look.ground.color = colour::vec3_to_linear(reader.color(ground, "ground.", "color")!);
-	look.ground.size = reader.positive(ground, "ground.", "size")!;
 
 	content::Node* stand_in = reader.object(root, "", "stand_in")!;
 	reader.only_keys(stand_in, "stand_in.", STAND_IN_KEYS)!;
