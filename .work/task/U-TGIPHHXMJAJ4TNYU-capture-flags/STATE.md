@@ -42,6 +42,8 @@ TODO
 - Form: `mise run capture -- DIR [VIEW...] [-DARG_FLAG [VALUE]...]`; arguments from the first dash-led one on go to darg after the fixed flags. `mise run capture -- DIR` is unchanged (chase).
 - Prediction, before looking: flags not passed means the -overlay frames hash the same as the plain ones; a bad flag means a zero exit.
 - Result: frame-00000.png, -00145 and -00290 differ by hash between /scratch/agent1/darg/U-TGIPHHXMJAJ4TNYU/plain/chase and .../overlay/chase. `-nosuchflag` fails the capture (exit 2) with darg's "error: unknown flag: -nosuchflag" and usage.
+- Review round 1. Disproofs written before measuring: a refusal claim fails if `-view home`, `--view=home`, `-frames=3`, `--every 2`, `-frame-hz=60` or `-capture x` exits 0, does not name its flag, or creates the folder; the allowed claim fails if `-overlay -steer -0.35` is refused; the failed-run claim fails if `-nosuchflag` on a reused folder changes the earlier frames.tsv hash or leaves a `.frames.tsv.*`; the `--` claim fails if a dash-led DIR errors in realpath.
+- Round 1 results: all six overrides exit 2 naming the flag (the parser's spelling, `--view` stays `--view`), no folder created; `-overlay -steer -0.35` exits 0 and its frames.tsv differs from the plain one (the steer took); `-nosuchflag` over the earlier overlay capture left frames.tsv at the same sha256 (92017635...) and no temporary file; `mise run capture -- -dash` captured into ./-dash (removed after). -throttle and -steer stay overridable on purpose, as driving.
 - No test exists for the capture task (tests cover check-imports, hooks, env, fetch); none added.
 
 ## Harvest
