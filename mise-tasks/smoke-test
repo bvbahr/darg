@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+#MISE description="Check that the smoke task ends the whole group of a run that times out, keeps each run's frames apart and trusts only a status that ends in its newline"
+"""The smoke task starts Xvfb and a program through xvfb-run. Killing xvfb-run alone leaves both running, so a timeout must
+end the whole group; and the test must be able to see a leftover, or it proves nothing. Three parts:
+
+1. A control: a run whose leader alone is killed leaves a process in its group (Xvfb among them), which the scan finds.
+2. A run that times out leaves no process in its group, found by the group's id in /proc and not by a name that a pattern
+   search could match in its own command line.
+3. A status counts only when it ends in a newline; and two runs get directories that are not shared.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+TASKS = Path(__file__).resolve().parent
+# Loading the task must not leave bytecode among the tasks, where git would take it for a file of the line.
+sys.dont_write_bytecode = True
+# How long the test waits for something it started to show or to go; it fails, and never hangs, past it.
+DEADLINE_SECONDS = 20
+
+# What the stand-in program does under xvfb-run: records the group it is in, starts a child of its own and waits for
+# it, as a program that hangs does. The group's id is read from /proc, as `ps` is not installed everywhere.
+HANGING_PROGRAM = """
+read -r _ _ _ _ group _ < /proc/$$/stat
+sleep 300 &
+echo "$group" > "$1"
+wait
+"""
+
+
+def load_smoke():
+    loader = importlib.machinery.SourceFileLoader("smoke", str(TASKS / "smoke"))
+    spec = importlib.util.spec_from_loader("smoke", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def members(group):
+    """The (pid, name) of every live process whose process group is `group`, read from /proc; a zombie is gone as far as
+    anything running is concerned."""
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            stat = Path("/proc", entry, "stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        name = stat[stat.index("(") + 1 : stat.rindex(")")]
+        state, _parent, process_group = stat[stat.rindex(")") + 2 :].split()[:3]
+        if int(process_group) == group and state != "Z":
+            found.append((int(entry), name))
+    return found
+
+
+def wait_for(condition, what):
+    deadline = time.monotonic() + DEADLINE_SECONDS
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"timed out after {DEADLINE_SECONDS} s waiting for {what}")
+        time.sleep(0.1)
+
+
+def command(group_file):
+    return ["xvfb-run", "--auto-servernum", "sh", "-c", HANGING_PROGRAM, "sh", str(group_file)]
+
+
+def recorded_group(group_file):
+    return int(group_file.read_text()) if group_file.exists() and group_file.read_text().endswith("\n") else None
+
+
+def control(directory):
+    """A run whose leader alone is killed, as the task's first timeout did, leaves Xvfb and the program's child."""
+    group_file = directory / "control-group"
+    process = subprocess.Popen(command(group_file), start_new_session=True)
+    try:
+        wait_for(lambda: recorded_group(group_file) is not None, "the stand-in program to start")
+        group = recorded_group(group_file)
+        wait_for(lambda: {"Xvfb", "sleep"} <= {name for _, name in members(group)}, "Xvfb and the child to run")
+        process.kill()
+        process.wait()
+        left = members(group)
+        assert left, "the scan found nothing left after the leader alone was killed, so it cannot see a leftover"
+        assert "Xvfb" in {name for _, name in left}, f"the leftover has no Xvfb: {left}"
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+    wait_for(lambda: not members(group), "the control's leftovers to end")
+
+
+def timeout(smoke, directory):
+    """A run that times out leaves nothing in its group, Xvfb and the program's child included."""
+    group_file = directory / "timeout-group"
+    try:
+        smoke.run_in_own_session(command(group_file), timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("a program that waits forever did not time out")
+    group = recorded_group(group_file)
+    assert group is not None, "the stand-in program never started, so the timeout ended nothing"
+    left = members(group)
+    assert not left, f"a timed-out run left processes running: {left}"
+
+
+def statuses(smoke, directory):
+    status = directory / "status"
+    for text, wanted in (("3\n", 3), ("0\n", 0), ("3", None), ("4", None), ("", None), ("\n", None), ("x\n", None), ("3\n4\n", None)):
+        status.write_text(text)
+        got = smoke.read_status(status)
+        assert got == wanted, f"a status file holding {text!r} read as {got!r}, not {wanted!r}"
+    status.unlink()
+    assert smoke.read_status(status) is None, "an absent status file read as a status"
+
+
+def run_directories(smoke):
+    first, second = smoke.new_run_directory(), smoke.new_run_directory()
+    try:
+        assert first != second and first.is_dir() and second.is_dir(), "two runs were given one directory"
+    finally:
+        for made in (first, second):
+            made.rmdir()
+
+
+def main():
+    smoke = load_smoke()
+    smoke.OUT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=smoke.OUT) as made:
+        directory = Path(made)
+        control(directory)
+        timeout(smoke, directory)
+        statuses(smoke, directory)
+    run_directories(smoke)
+    print("smoke-test: a timeout ends the whole group, a partial status is no status, and runs do not share a directory")
+    return 0
+
+
+sys.exit(main())

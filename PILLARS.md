@@ -50,6 +50,7 @@ A commit that touches only records would otherwise pay minutes for checks that c
 | Box3D's contact filter and pre-solve callback stay unbound (D-PV3AU6XJN4FGTJT5) | `mise-tasks/unbound`, shown by `mise-tasks/unbound-test` |
 | Licences | `reuse --include-submodules lint` |
 | The vehicle sources | `mise-tasks/vehicle-sources-test` |
+| A smoke run that times out ends its whole process group, reads only a status that ends in its newline and keeps its frames to itself | `mise-tasks/smoke-test`, which first shows that killing the leader alone leaves Xvfb running |
 | Bad content is an error at load | the loaders' refusal tests in `src/tests` |
 | Format | `mise-tasks/format --check`, lmichaudel/c3fmt pinned in `toolchain/c3fmt.json` and configured by `.c3fmt`; `mise run format` formats |
 

@@ -48,6 +48,11 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- Build first: `mise-tasks/smoke` carries `depends=["build"]`; its log starts with the `[build]` task. A depends was chosen over a refusal because "older than the sources" has no complete rule (compiler, submodules, content and bindings all feed the binaries) while the build knows. A cold build took 14 s; CI's separate build step is folded into the smoke step, so its time does not double.
+- Whole group killed: `mise-tasks/smoke-test` (a `check` step) starts xvfb-run with a program that hangs, times out, and scans /proc for the run's process group id (no pattern search): nothing is left. Its control kills the leader alone and finds Xvfb and the child still running. With `end_group` changed to signal the leader only, the test fails with "a timed-out run left processes running: Xvfb, sh, sleep".
+- Frames apart: each run writes to `DARG_OUT/smoke/run-*` (mkdtemp), removed on a pass and kept on a failure; two `mise-tasks/smoke` runs at once both passed, and `smoke-test` holds that two directories differ.
+- Complete status: `read_status` accepts only text ending in a newline over digits; `smoke-test` holds `3`, `4`, empty, `\n`, `x\n` and `3\n4\n` as none.
+- Gates: `mise run check` (fresh) exit 0; `mise run build && mise run smoke` three times, every exit 0; `dp check` exit 0.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -56,7 +61,10 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: a timeout that kills only the leader of `subprocess.run` leaves the pipe held by Xvfb, so `communicate()` after the kill blocks forever; end the group first and bound the drain
+- [ ] backlog: why xvfb-run's cleanup fails on CI's runner (L-5H3APEEZHMUS7JLS) is still unknown; the status file only works around it
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 smoke builds first, ends its whole process group on a timeout, keeps each run's frames apart and reads only a complete status; `smoke-test` shows each

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its own grid check finds thin dark lines along rows and down columns of the floor at whatever bearing the demo has, and the render check holds the grid, the depth and the props where it can fix the pose"
+#MISE depends=["build"]
+#MISE description="Build, then run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its own grid check finds thin dark lines along rows and down columns of the floor at whatever bearing the demo has, and the render check holds the grid, the depth and the props where it can fix the pose"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
-DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
+a directory of the run's own in DARG_OUT/smoke, which a passing run removes and a failing one keeps. The frame must show the sky as the look authors it above the horizon, the course with its grid
 below, and the body's hue near the centre, so a blank, black or missing window fails. Then runs render-check on the same
 content, which draws its own frames from fixed poses, reads them back and must pass: the blend, the depth of a marker
 over its ground, the grid's moire, share and two line directions, and a thrown prop where the simulation has it. Then the showroom (on the pinned vehicle sources, fetched and verified first) judges
@@ -13,10 +14,20 @@ gives a newer context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's enco
 never uploaded (D-P4AFTHHRZTOZCRY4). What this script's grid check does not prove: two distinct line families (a floor of
 rays from one point passes), as the demo's bearing turns on the wall clock; render-check proves it at a fixed pose
 (src/render_check/grid.c3).
+
+It depends on the build, so it cannot judge binaries that predate the sources. A refusal of stale binaries would need a
+rule for "older than their sources" (the compiler, the submodules, the content and the vendored bindings all feed them)
+that could itself be wrong, where the build knows; the build costs seconds (c3c rebuilds each time), and CI no longer
+builds in a step of its own.
+
+A run owns what it starts: it and everything under it run in a session of their own, and a timeout ends that whole
+session, so no Xvfb or program outlives it (L-5H3APEEZHMUS7JLS holds why the status is read from a file).
 """
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -54,36 +65,94 @@ START_LINE = re.compile(r"^GL_VERSION (.+); framebuffer encoding (\w+)$", re.MUL
 STATUS_WRAPPER = '''status="$1"; shift; "$@"; echo "$?" > "$status"'''
 
 
-def run(program, *arguments):
+# What a run is given before its whole group is killed, and what the group is given to end on SIGTERM (xvfb-run's EXIT trap
+# removes its temporary directory then) before SIGKILL.
+TIMEOUT_SECONDS = 120
+TERM_GRACE_SECONDS = 5
+
+
+def new_run_directory():
+    """A directory no other run shares, which two runs at once (a local one beside CI's, two agents) would otherwise
+    write their frames and statuses into together."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="run-", dir=SHOTS))
+
+
+def read_status(status_file):
+    """The exit status a wrapper recorded, or None while there is none: the file is absent, empty or not yet finished. Only
+    a line that ends in its newline counts, so a status read while it is being written (`4` of `42`) is no status."""
+    try:
+        text = status_file.read_text()
+    except FileNotFoundError:
+        return None
+    if text.endswith("\n") and text[:-1].isdigit():
+        return int(text[:-1])
+    return None
+
+
+def end_group(process, signal_number):
+    """Signals every process of the group `process` leads, which its session made."""
+    try:
+        os.killpg(process.pid, signal_number)
+    except ProcessLookupError:
+        pass
+
+
+def run_in_own_session(command, timeout, env=None):
+    """Runs `command` as the leader of a session of its own and returns what it printed and its exit status. After
+    `timeout` seconds the whole group is ended, not only the leader: SIGTERM, then SIGKILL after TERM_GRACE_SECONDS, so
+    no Xvfb or program that xvfb-run started outlives the run. Raises subprocess.TimeoutExpired, carrying what the group
+    printed, once the group is gone."""
+    with subprocess.Popen(
+        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            end_group(process, signal.SIGTERM)
+            try:
+                stdout, stderr = process.communicate(timeout=TERM_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass
+            end_group(process, signal.SIGKILL)
+            try:
+                stdout, stderr = process.communicate(timeout=TERM_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                # A process that left the group still holds the pipes: the run is over, and its output is lost.
+                stdout, stderr = "", ""
+            raise subprocess.TimeoutExpired(command, timeout, stdout, stderr)
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def run(frames, program, *arguments):
     """Runs a windowed program under Xvfb, where Mesa draws in software; its output is shown and returned, with the
     program's own exit status as the return code, whatever xvfb-run exits with. When the program never recorded one (Xvfb
-    did not start), xvfb-run's own failure stands, and a zero from it is no success."""
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=SHOTS) as scratch:
-        status_file = Path(scratch) / "status"
-        result = subprocess.run(
-            [
-                "xvfb-run",
-                "--auto-servernum",
-                "--server-args=-screen 0 1280x720x24",
-                "sh",
-                "-c",
-                STATUS_WRAPPER,
-                "sh",
-                str(status_file),
-                str(OUT / "bin" / program),
-                *arguments,
-            ],
-            env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"},
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        recorded = status_file.read_text().strip() if status_file.exists() else ""
-    print(result.stdout, end="")
-    print(result.stderr, end="", file=sys.stderr)
-    if recorded.isdigit():
-        result.returncode = int(recorded)
+    did not start, or the run timed out), xvfb-run's own failure stands, and a zero from it is no success."""
+    status_file = frames / f"status-{program}"
+    status_file.unlink(missing_ok=True)
+    command = [
+        "xvfb-run",
+        "--auto-servernum",
+        "--server-args=-screen 0 1280x720x24",
+        "sh",
+        "-c",
+        STATUS_WRAPPER,
+        "sh",
+        str(status_file),
+        str(OUT / "bin" / program),
+        *arguments,
+    ]
+    try:
+        result = run_in_own_session(command, TIMEOUT_SECONDS, {**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1"})
+    except subprocess.TimeoutExpired as expired:
+        print(f"smoke: {program} ran over {TIMEOUT_SECONDS} s; its processes were ended")
+        result = subprocess.CompletedProcess(command, 1, expired.stdout, expired.stderr)
+        status_file.unlink(missing_ok=True)
+    print(result.stdout or "", end="")
+    print(result.stderr or "", end="", file=sys.stderr)
+    recorded = read_status(status_file)
+    if recorded is not None:
+        result.returncode = recorded
     elif result.returncode == 0:
         result.returncode = 1
     return result
@@ -130,24 +199,33 @@ def same_check(program, result, reference):
 
 
 def main():
+    """Judges one run in a directory of its own, which a pass removes: its frames are regenerable, and the directories of
+    failed runs are what is left to look at."""
     grid_self_check()
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    bmp = SHOTS / "frame.bmp"
-    bmp.unlink(missing_ok=True)
-    showroom_bmp = SHOTS / "showroom.bmp"
-    showroom_bmp.unlink(missing_ok=True)
-    game = run("darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
-    check = run("render-check", "--content", str(ROOT / "content"))
+    frames = new_run_directory()
+    status = judge(frames)
+    if status == 0:
+        shutil.rmtree(frames)
+    else:
+        print(f"smoke: the run's frames are kept in {frames}")
+    return status
+
+
+def judge(frames):
+    bmp = frames / "frame.bmp"
+    showroom_bmp = frames / "showroom.bmp"
+    game = run(frames, "darg", "--content", str(ROOT / "content"), "--demo", "--frames", FRAMES, "--screenshot", str(bmp))
+    check = run(frames, "render-check", "--content", str(ROOT / "content"))
     # The showroom reads the pinned sources, which the fetch has verified before anything runs.
     subprocess.run([str(ROOT / "mise-tasks" / "vehicle-sources")], check=True)
-    showroom = run("showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
+    showroom = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--screenshot", str(showroom_bmp))
     # The same judgement of a frame that lacks the vehicle must refuse it: with only the road wheels, and with no part.
-    wheels = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "wheels")
-    nothing = run("showroom", "--content", str(ROOT / "content"), "--check", "--subject", "none")
+    wheels = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--subject", "wheels")
+    nothing = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--subject", "none")
     # Giving the start view's own yaw, or its own pitch, alone must change nothing: each angle is the document's until given.
     start = json.loads((ROOT / "content" / "showroom.json").read_text())["orbit"]
-    yawed = run("showroom", "--content", str(ROOT / "content"), "--check", "--yaw", str(start["yaw_degrees"]))
-    pitched = run("showroom", "--content", str(ROOT / "content"), "--check", "--pitch", str(start["pitch_degrees"]))
+    yawed = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--yaw", str(start["yaw_degrees"]))
+    pitched = run(frames, "showroom", "--content", str(ROOT / "content"), "--check", "--pitch", str(start["pitch_degrees"]))
     failures = [
         problem
         for problem in (
@@ -167,12 +245,12 @@ def main():
         for failure in failures:
             print(f"smoke: {failure}")
         return 1
-    Image.open(showroom_bmp).convert("RGB").save(SHOTS / "showroom.png")
+    Image.open(showroom_bmp).convert("RGB").save(frames / "showroom.png")
     image = Image.open(bmp).convert("RGB")
-    image.save(SHOTS / "frame.png")
+    image.save(frames / "frame.png")
     problems = frame_problems(image, json.loads((ROOT / "content" / "look.json").read_text()))
     if problems:
-        print(f"smoke: the frame is wrong (see {SHOTS / 'frame.png'}):")
+        print(f"smoke: the frame is wrong (see {frames / 'frame.png'}):")
         for problem in problems:
             print(f"  {problem}")
         return 1
@@ -289,4 +367,5 @@ def frame_problems(image, look):
     return problems
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
