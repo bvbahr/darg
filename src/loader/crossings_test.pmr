@@ -4,6 +4,8 @@ import "loader/course_files"
 import "loader/shipped_rate_fixture"
 import "loader/tuning_source"
 import "sim/crossings"
+import "sim/paving"
+import "sim/probes"
 import "sim/step_rate"
 
 let PITCH_LIMIT = 85.0
@@ -39,9 +41,10 @@ let KNOWN_SEAM: []Str = [
     "base>cross_g30@-88.0+",
     "cross_g30>base@-88.0-",
     // the washboards, with no ground of their own, are in KNOWN_COMPOUND; the edges of the ground each slope is paved
-    // with are below, and each is one where a wheel rolls from the base onto that ground, never off it: a wheel rides
-    // RIDES_HIGHER (5.1 mm, L-SJEBDN3QFM4VTTGN) higher on a mesh than on a box, so it is thrown at the edge by that,
-    // 5 to 10 mm at the edge, not by a step in the surface
+    // with are below, each way over them. A wheel rides RIDES_HIGHER (5.1 mm, L-SJEBDN3QFM4VTTGN) higher on a mesh than
+    // on a box, so rolling from the base onto the ground it is thrown at the edge by that (a launch step of 9.6 mm at
+    // 240 Hz, a flight of 0.16 m), and rolling off it onto the base it drops that far (a flight of 4.7 mm, a seam of
+    // 5 mm): neither is a step in the surface. derived_limits holds each to what that alone does
     "base>hump_fore@-66.0+",
     "base>hump_fore@-54.0-",
     "base>hump_fore@-192.0+",
@@ -101,6 +104,75 @@ let KNOWN_SEAM: []Str = [
     "base>hill_g100_aft@-144.0+",
     "base>hill_g100_aft@22.0-",
     "base>hill_g100_aft@-132.0-",
+    // and each one where a wheel rolls off that ground onto the base: it lands RIDES_HIGHER lower and does not rise, but
+    // it leaves the mesh's surface for the box's and the world reports it airborne in a step
+    "hump_fore>base@-66.0-",
+    "hump_fore>base@-54.0+",
+    "hump_fore>base@-192.0-",
+    "hump_fill_1>base@-66.0-",
+    "hump_fill_1>base@-54.0+",
+    "hump_fill_2>base@-66.0-",
+    "hump_fill_2>base@-54.0+",
+    "hump_aft>base@-66.0-",
+    "hump_aft>base@-128.0+",
+    "hump_aft>base@-54.0+",
+    "cause_fore>base@-102.0-",
+    "cause_fore>base@-90.0+",
+    "cause_fore>base@-200.0-",
+    "cause_aft>base@-102.0-",
+    "cause_aft>base@-124.350006+",
+    "cause_aft>base@-90.0+",
+    "ledge_05_fore>base@-121.0-",
+    "ledge_05_fore>base@-107.0+",
+    "ledge_05_fore>base@-205.0-",
+    "ledge_10_fore>base@-121.0-",
+    "ledge_10_fore>base@-107.0+",
+    "ledge_20_fore>base@-121.0-",
+    "ledge_20_fore>base@-107.0+",
+    "ledge_40_fore>base@-121.0-",
+    "ledge_40_fore>base@-107.0+",
+    "hill_g05_fore>base@-48.0-",
+    "hill_g05_fore>base@-36.0+",
+    "hill_g05_fore>base@-10.0-",
+    "hill_g05_aft>base@-48.0-",
+    "hill_g05_aft>base@56.0+",
+    "hill_g05_aft>base@-36.0+",
+    "hill_g10_fore>base@-64.0-",
+    "hill_g10_fore>base@-52.0+",
+    "hill_g10_fore>base@-10.0-",
+    "hill_g10_aft>base@-64.0-",
+    "hill_g10_aft>base@56.0+",
+    "hill_g10_aft>base@-52.0+",
+    "hill_g20_fore>base@-80.0-",
+    "hill_g20_fore>base@-68.0+",
+    "hill_g20_fore>base@-10.0-",
+    "hill_g20_aft>base@-80.0-",
+    "hill_g20_aft>base@36.0+",
+    "hill_g20_aft>base@-68.0+",
+    "hill_g30_fore>base@-96.0-",
+    "hill_g30_fore>base@-84.0+",
+    "hill_g30_fore>base@-10.0-",
+    "hill_g30_aft>base@-96.0-",
+    "hill_g30_aft>base@30.0+",
+    "hill_g30_aft>base@-84.0+",
+    "hill_g45_fore>base@-112.0-",
+    "hill_g45_fore>base@-100.0+",
+    "hill_g45_fore>base@-10.0-",
+    "hill_g45_aft>base@-112.0-",
+    "hill_g45_aft>base@26.0+",
+    "hill_g45_aft>base@-100.0+",
+    "hill_g60_fore>base@-128.0-",
+    "hill_g60_fore>base@-116.0+",
+    "hill_g60_fore>base@-10.0-",
+    "hill_g60_aft>base@-128.0-",
+    "hill_g60_aft>base@26.0+",
+    "hill_g60_aft>base@-116.0+",
+    "hill_g100_fore>base@-144.0-",
+    "hill_g100_fore>base@-132.0+",
+    "hill_g100_fore>base@-10.0-",
+    "hill_g100_aft>base@-144.0-",
+    "hill_g100_aft>base@22.0+",
+    "hill_g100_aft>base@-132.0+",
     // the ramps' toes on the ground they are paved with, which the 60 Hz step feels where the 240 Hz one does not
     // (FIXED_BY_THE_FINER_STEP)
     "ledge_20_ramp>ledge_20_fore@-147.5-",
@@ -130,15 +202,17 @@ let KNOWN_FLIGHT: []Str = []
 // (a known failure is a measurement of that step).
 struct Known {
     seam:     []Str,
-    fixed:    []Str,   // the known seams the rate does not feel
+    fixed:    []Str,    // the known seams the rate does not feel
     compound: []Str,
     flight:   []Str,
+    held:     []Held,   // the seams a derived bound does not hold, as measured at this rate
+    measured: bool,     // the bound of a patch's edge is the class's measure (CONTROL_ENTRY, CONTROL_EXIT), not derived
     gap:      int,
     bent:     int,
     uneven:   int,
 }
 
-let KNOWN_CONTROL = Known(seam = KNOWN_SEAM, fixed = [], compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
+let KNOWN_CONTROL = Known(seam = KNOWN_SEAM, fixed = [], compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, held = HELD_CONTROL, measured = true, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
 
 // The seams the finer step no longer feels: the cross slope's gentlest foot, which strayed 3.2 mm at 60 Hz and strays
 // 1.9 mm at 240 Hz in 8 sub-steps, within the yardstick, not a fix of the geometry; and the toes of the ramps paved with
@@ -156,7 +230,78 @@ let FIXED_BY_THE_FINER_STEP: []Str = [
     "hill_g20_down>hill_g20_aft@26.0+",
 ]
 
-let KNOWN_SHIPPED = Known(seam = KNOWN_SEAM, fixed = FIXED_BY_THE_FINER_STEP, compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
+let KNOWN_SHIPPED = Known(seam = KNOWN_SEAM, fixed = FIXED_BY_THE_FINER_STEP, compound = KNOWN_COMPOUND, flight = KNOWN_FLIGHT, held = HELD_SHIPPED, measured = false, gap = UNREACHED_GAP, bent = UNREACHED_BENT, uneven = UNREACHED_UNEVEN)
+
+// The seams that no derived bound holds, as each rate measured them in millimetres: the cross slopes and the
+// ramp toes, where nothing has a derivation yet, and the ways onto or off a patch whose lead holds another patch's
+// edge, where the baseline is taken over that mesh. A bound of these is NOT DERIVED: it is the measure.
+// The cross slopes' ways are the owner's scope (turned slopes are not paved); the others are the ways in at the edges
+// whose lead (9.233 m) holds the edge of a neighbouring patch (columns 4 or 5 m apart, 2 x 9.233 m wanted) or a column's
+// own far edge: the baseline of 5 to 7 m before is then taken over the other mesh, so the seam reads the ride, 5 mm.
+let HELD_SHIPPED: []Held = [
+    Held(name = "cross_g20>base@-64.0-",       seam = 3.2153428, launch = 0.0,       flight = 0.0),
+    Held(name = "base>cross_g30@-88.0+",       seam = 3.8018773, launch = 0.0,       flight = 0.0),
+    Held(name = "cross_g30>base@-88.0-",       seam = 4.3396378, launch = 0.0,       flight = 0.0),
+    Held(name = "base>cause_fore@-102.0+",     seam = 6.559779,  launch = 10.595709, flight = 166.45125),
+    Held(name = "base>ledge_05_fore@-107.0-",  seam = 5.0029945, launch = 9.67744,   flight = 156.95216),
+    Held(name = "base>hill_g05_fore@-48.0+",   seam = 4.9639273, launch = 9.704947,  flight = 168.30113),
+    Held(name = "base>hill_g05_aft@-48.0+",    seam = 4.981482,  launch = 9.711594,  flight = 168.49013),
+    Held(name = "base>hill_g10_fore@-64.0+",   seam = 4.9662695, launch = 10.868162, flight = 172.73505),
+    Held(name = "base>hill_g10_fore@-52.0-",   seam = 4.9934587, launch = 9.733498,  flight = 168.75319),
+    Held(name = "base>hill_g10_aft@-52.0-",    seam = 4.9772987, launch = 9.719074,  flight = 168.19905),
+    Held(name = "base>hill_g20_fore@-80.0+",   seam = 4.9686966, launch = 9.717613,  flight = 168.32574),
+    Held(name = "base>hill_g20_fore@-68.0-",   seam = 4.9945154, launch = 10.884553, flight = 173.06143),
+    Held(name = "base>hill_g30_fore@-96.0+",   seam = 4.9664555, launch = 9.707719,  flight = 168.56046),
+    Held(name = "base>hill_g30_fore@-84.0-",   seam = 4.996546,  launch = 10.882407, flight = 173.01321),
+    Held(name = "base>hill_g30_aft@-96.0+",    seam = 4.992158,  launch = 10.884464, flight = 173.04672),
+    Held(name = "base>hill_g45_fore@-112.0+",  seam = 4.969573,  launch = 9.711534,  flight = 168.27089),
+    Held(name = "base>hill_g45_fore@-100.0-",  seam = 5.002804,  launch = 10.869026, flight = 172.75566),
+    Held(name = "base>hill_g45_aft@-112.0+",   seam = 4.985458,  launch = 10.928541, flight = 173.88771),
+    Held(name = "base>hill_g45_aft@-100.0-",   seam = 4.984031,  launch = 10.883898, flight = 173.04045),
+    Held(name = "base>hill_g60_fore@-128.0+",  seam = 4.9711556, launch = 10.854185, flight = 172.49998),
+    Held(name = "base>hill_g60_fore@-116.0-",  seam = 4.994463,  launch = 10.870159, flight = 172.7937),
+    Held(name = "base>hill_g60_aft@-128.0+",   seam = 4.97575,   launch = 10.852247, flight = 172.46089),
+    Held(name = "base>hill_g60_aft@-116.0-",   seam = 4.982063,  launch = 10.896355, flight = 173.2725),
+    Held(name = "base>hill_g100_fore@-132.0-", seam = 4.9962063, launch = 9.730458,  flight = 168.90622),
+    Held(name = "base>hill_g100_aft@-132.0-",  seam = 4.9706945, launch = 9.739518,  flight = 167.90904),
+]
+// At the control rate the ramp toes, whose base box stays under their patch, are held as well.
+let HELD_CONTROL: []Held = [
+    Held(name = "ledge_20_ramp>ledge_20_fore@-147.5-", seam = 26.590519, launch = 0.0,       flight = 0.0),
+    Held(name = "ledge_40_ramp>ledge_40_fore@-117.5-", seam = 26.593716, launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g05_up>hill_g05_fore@0.0-",      seam = 5.936533,  launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g05_down>hill_g05_aft@46.0+",    seam = 5.939849,  launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g10_up>hill_g10_fore@0.0-",      seam = 16.665392, launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g10_down>hill_g10_aft@46.0+",    seam = 16.66414,  launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g20_up>hill_g20_fore@0.0-",      seam = 26.592575, launch = 0.0,       flight = 0.0),
+    Held(name = "hill_g20_down>hill_g20_aft@26.0+",    seam = 26.59603,  launch = 0.0,       flight = 0.0),
+    Held(name = "cross_g10>base@-40.0-",               seam = 20.42833,  launch = 0.0,       flight = 0.0),
+    Held(name = "cross_g20>base@-64.0-",               seam = 29.923546, launch = 0.0,       flight = 0.0),
+    Held(name = "base>cross_g30@-88.0+",               seam = 41.415295, launch = 0.0,       flight = 0.0),
+    Held(name = "cross_g30>base@-88.0-",               seam = 46.27371,  launch = 0.0,       flight = 0.0),
+    Held(name = "base>cause_fore@-102.0+",             seam = 6.6429443, launch = 51.161022, flight = 252.05653),
+    Held(name = "base>ledge_05_fore@-107.0-",          seam = 5.167706,  launch = 47.48392,  flight = 212.10112),
+    Held(name = "base>hill_g05_fore@-48.0+",           seam = 5.210597,  launch = 47.083767, flight = 207.93423),
+    Held(name = "base>hill_g05_aft@-48.0+",            seam = 5.2174964, launch = 47.10406,  flight = 207.94461),
+    Held(name = "base>hill_g10_fore@-64.0+",           seam = 5.217012,  launch = 47.07706,  flight = 207.90833),
+    Held(name = "base>hill_g10_fore@-52.0-",           seam = 5.232375,  launch = 47.115803, flight = 207.97662),
+    Held(name = "base>hill_g10_aft@-52.0-",            seam = 5.2278748, launch = 47.09458,  flight = 207.95969),
+    Held(name = "base>hill_g20_fore@-80.0+",           seam = 5.198933,  launch = 47.08466,  flight = 207.94519),
+    Held(name = "base>hill_g20_fore@-68.0-",           seam = 5.2408876, launch = 47.103226, flight = 207.94608),
+    Held(name = "base>hill_g30_fore@-96.0+",           seam = 5.2086115, launch = 47.090263, flight = 207.96808),
+    Held(name = "base>hill_g30_fore@-84.0-",           seam = 5.2367153, launch = 47.10135,  flight = 207.9536),
+    Held(name = "base>hill_g30_aft@-96.0+",            seam = 5.2289925, launch = 47.120987, flight = 207.95273),
+    Held(name = "base>hill_g45_fore@-112.0+",          seam = 5.210083,  launch = 47.07423,  flight = 207.85179),
+    Held(name = "base>hill_g45_fore@-100.0-",          seam = 5.226728,  launch = 47.118813, flight = 208.02248),
+    Held(name = "base>hill_g45_aft@-112.0+",           seam = 5.214771,  launch = 47.097206, flight = 207.9748),
+    Held(name = "base>hill_g45_aft@-100.0-",           seam = 5.223628,  launch = 47.091545, flight = 208.0023),
+    Held(name = "base>hill_g60_fore@-128.0+",          seam = 5.2194967, launch = 47.092525, flight = 207.96425),
+    Held(name = "base>hill_g60_fore@-116.0-",          seam = 5.230501,  launch = 47.106266, flight = 207.98325),
+    Held(name = "base>hill_g60_aft@-128.0+",           seam = 5.220547,  launch = 47.11223,  flight = 208.0268),
+    Held(name = "base>hill_g60_aft@-116.0-",           seam = 5.2107053, launch = 47.112286, flight = 208.0246),
+    Held(name = "base>hill_g100_fore@-132.0-",         seam = 5.242642,  launch = 47.117085, flight = 207.98701),
+    Held(name = "base>hill_g100_aft@-132.0-",          seam = 5.2082205, launch = 47.08749,  flight = 208.01366),
+]
 
 // The slopes of the control crests (crossings::control_of), in rise over run: the ledges' ramps and the steepest crest
 // of the course, the kickers' 2 m over 5.5 m.
@@ -181,9 +326,43 @@ fn kind_of(reason: crossings::Reason) -> Kind {
     }
 }
 
+fn has_no_line(kind: Kind) -> bool {
+    return if kind as Kind.{
+        Seam     => false
+        Compound => false
+        Flight   => false
+        Passed   => false
+        Gap      => true
+        Bent     => true
+        Uneven   => true
+    }
+}
+
+fn kind_name(kind: Kind) -> Str {
+    return if kind as Kind.{
+        Seam     => "seam"
+        Compound => "compound"
+        Flight   => "flight"
+        Passed   => "passed"
+        Gap      => "gap"
+        Bent     => "bent"
+        Uneven   => "uneven"
+    }
+}
+
 struct Verdict {
-    name: Str,
-    kind: Kind,
+    name:    Str,
+    from:    Str,    // the element the wheel rolls from and the one it rolls onto
+    onto:    Str,
+    kind:    Kind,
+    seam:    f32,    // what the worst phase measured, in metres: none of the three for a way with no line
+    launch:  f32,
+    flight:  f32,
+    shipped: bool,   // measured over a world that holds the course's own regions at the crossing (crossings::keeps_the_course_as_shipped)
+}
+
+fn Verdict.unmeasured(name: Str, from: Str, onto: Str, kind: Kind) -> Verdict {
+    return Verdict(name = name, from = from, onto = onto, kind = kind, seam = 0.0, launch = 0.0, flight = 0.0, shipped = true)
 }
 
 // The names of the ways that came to `kind`.
@@ -303,6 +482,8 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     let disagreement = #alloc crest_disagreement(course, settings, rate.step_hz, &mut allocator)
     let bench        = crossings::Bench(course = course, settings = settings, step_hz = rate.step_hz)
     let found        = crossings::crossings(course, &mut allocator)
+    let lost         = edges_off(course, found, &mut allocator)
+    assert(lost == 0, "${lost} of the ${EDGES_EXPECTED} edges of the patches the layout gives are not found as crossings, or are not expected")
     assert(found.len() == CROSSING_COUNT, "${found.len()} crossings found, ${CROSSING_COUNT} known")
     let ways: []f32 = [1.0, -1.0]
     let verdicts    = {
@@ -312,8 +493,13 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
                 let passage = crossings::passage(course, crossing, way, &mut allocator)
                 let name    = fmt(&mut allocator, "${course.elements[passage.from].id}>${course.elements[passage.onto].id}@${crossing.at}${the_way(way)}")
                 let line    = #alloc crossings::line_over(&bench, crossing, way, &mut allocator) orelse err {
-                    mut made.push(&mut allocator, Verdict(name = name, kind = kind_of(err.reason)))
+                    println("${name}: no line, ${kind_name(kind_of(err.reason))}")
+                    mut made.push(&mut allocator, Verdict.unmeasured(name, course.elements[passage.from].id, course.elements[passage.onto].id, kind_of(err.reason)))
                     continue
+                }
+                let as_shipped = crossings::keeps_the_course_as_shipped(course, line, &mut allocator)
+                if not as_shipped {
+                    println("NOT THE COURSE'S OWN: ${name} is measured over a world that does not hold the course's own regions at the crossing")
                 }
                 let worst = #alloc crossings::worst_of(&bench, line, &mut allocator)
                 let alone = not crossings::compound(found, crossing)
@@ -334,7 +520,7 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
                 } else {
                     Kind.Passed
                 }
-                mut made.push(&mut allocator, Verdict(name = name, kind = kind))
+                mut made.push(&mut allocator, Verdict(name = name, from = course.elements[passage.from].id, onto = course.elements[passage.onto].id, kind = kind, seam = worst.seam.value, launch = worst.launch.value, flight = worst.flight.value, shipped = as_shipped))
             }
         }
         made
@@ -347,14 +533,228 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     let uneven   = count_of(verdicts, Kind.Uneven)
     println("no line: ${gap} for no ground, ${bent} for a bend in the run, ${uneven} for an uneven stretch; the control crest's disagreement ${disagreement * 1000.0} mm")
     // Every way that is not as known is told before the first is asserted, so that a list is re-baselined in one run.
-    let mut off = 0
+    let mut off = verdicts.iter().filter_into_array(&mut allocator, { verdict => not verdict.shipped }).len()
     set off += differences("seam", seam, known.seam, known.fixed)
     set off += differences("compound", compound, known.compound, [])
     set off += differences("flight", flight, known.flight, [])
+    set off += limits_off(verdicts, known, 1.0 / f32(rate.step_hz))
+    set off += inventory_off(course, found, verdicts, &mut allocator)
     assert(off == 0, "${off} ways are not as they are known to be")
     assert(gap == known.gap)
     assert(bent == known.bent)
     assert(uneven == known.uneven)
+}
+
+// ---- the edges of the ground a slope is paved with -----------------------------------------------------------------
+
+// The ground a slope is paved with, a box of the base's height at the slope's end or between two humps: its id ends in
+// _fore or _aft, or holds _fill_.
+fn is_patch(id: Str) -> bool {
+    return id.ends_with("_fore") or id.ends_with("_aft") or id.contains("_fill_")
+}
+
+// A side of a patch that is open to the base: where it is along an axis.
+struct Edge {
+    slab: Str,
+    axis: int,
+    at:   f32,
+}
+
+// The 67 open edges the course's own layout gives, read off the boxes of the patches and not off what the finder
+// found: each patch has its two sides along z, west and east; a fore patch has its far end, south, open too, and an aft
+// patch its north end; the others' ends meet the slope's ramps. The exception is the ledges: those after the first
+// stand 6 m after the end of the one before, whose top, 0.5 to 2 m high, is a cliff and not an edge.
+// So: 7 hills of 6 (42), the humps' fore, aft and two fills of 3 + 3 + 2 + 2 (10), the causeway's 3 + 3 (6) and the
+// ledges' 3 + 2 + 2 + 2 (9).
+let EDGES_EXPECTED = 67
+
+fn expected_edges(course: course::Course, allocator: *mut mem::Allocator) -> Array[Edge] {
+    let mut edges = Array[Edge].with_cap(mut allocator, EDGES_EXPECTED)
+    for element in course.elements {
+        if not is_patch(element.id) {
+            continue
+        }
+        let plan = paving::Plan.of(element) orelse panic("${element.id} is a patch and not a box")
+        mut edges.push(mut allocator, Edge(slab = element.id, axis = paving::AXIS_X, at = plan.min[0]))
+        mut edges.push(mut allocator, Edge(slab = element.id, axis = paving::AXIS_X, at = plan.max[0]))
+        let after_a_top = element.id.starts_with("ledge_") and element.id != "ledge_05_fore"
+        if element.id.ends_with("_fore") and not after_a_top {
+            mut edges.push(mut allocator, Edge(slab = element.id, axis = paving::AXIS_Z, at = plan.min[1]))
+        }
+        if element.id.ends_with("_aft") {
+            mut edges.push(mut allocator, Edge(slab = element.id, axis = paving::AXIS_Z, at = plan.max[1]))
+        }
+    }
+    return edges
+}
+
+// The ways onto a patch from the base that have no line, each with what the wheel's run of crossings::lead_of metres
+// before the edge has in it. They are the ways in at the 8 of the 67 edges whose approach another shape is on; their
+// ways off the patch onto the base, which a wheel rolls with the patch under its lead, are measured. Each is told with
+// its reason and held by identity: a way that gains a line, or another that loses it, fails.
+let NO_LINE_BOUNDARY: []Str = [
+    "base>hump_aft@-128.0-",        // bent: the washboard w1's ridges start 8 m before it (z -120)
+    "base>hump_aft@-54.0-",         // uneven: the 19 cm kerb (x -48 to -36, z -137 to -131) is 6 m from the edge
+    "base>hump_fill_2@-66.0+",      // uneven: the rubble field (x -84 to -72) has rock 3 at x -75.1
+    "base>cause_aft@-102.0+",       // uneven: the 40 m ledge's ramp (x -121 to -107, from z -117.5) is in the lead
+    "base>ledge_10_fore@-107.0-",   // uneven: the causeway's banks (x -102 to -90, 0.6 m) are 5 m beyond it
+    "base>ledge_20_fore@-107.0-",   // uneven: the same banks
+    "base>hill_g20_aft@-68.0-",     // uneven: hill g10 (x -64 to -52), 4 m from it, is rising there
+    "base>hill_g30_aft@-84.0-",     // uneven: hill g20 (x -74 to -62), 4 m from it, is rising there
+]
+
+// The index in `found` of the crossing at each of `edges` (the patch's slab first, the base second), for those that
+// are found.
+fn matched_edges(course: course::Course, found: Array[crossings::Crossing], edges: Array[Edge], allocator: *mut mem::Allocator) -> Array[int] {
+    let mut matched = Array[int].with_cap(mut allocator, edges.len())
+    for edge in edges {
+        let at = found.index_of_where({ crossing =>
+            crossing.axis == edge.axis and abs(crossing.at - edge.at) <= paving::LEVEL and course.elements[crossing.first].id == edge.slab and course.elements[crossing.second].id == "base"
+        })
+        if let index = at {
+            mut matched.push(mut allocator, index)
+        } else {
+            println("NOT FOUND edge ${edge.slab} at ${edge.at} along axis ${edge.axis}")
+        }
+    }
+    return matched
+}
+
+// How many of the EDGES_EXPECTED edges are not a crossing the finder found between the patch and the base, and how many
+// crossings between a patch and the base are none of them: identity, not a count, so that one lost and another gained
+// is two.
+fn edges_off(course: course::Course, found: Array[crossings::Crossing], allocator: *mut mem::Allocator) -> int {
+    let edges   = expected_edges(course, mut allocator)
+    let matched = matched_edges(course, found, edges, mut allocator)
+    let mut off = edges.len() - matched.len()
+    if edges.len() != EDGES_EXPECTED {
+        println("the layout has ${edges.len()} open edges, ${EDGES_EXPECTED} derived")
+        set off += 1
+    }
+    for index, crossing in found {
+        if is_patch(course.elements[crossing.first].id) and course.elements[crossing.second].id == "base" and not matched.contains(index) {
+            println("UNEXPECTED edge ${course.elements[crossing.first].id} at ${crossing.at} along axis ${crossing.axis}")
+            set off += 1
+        }
+    }
+    return off
+}
+
+// How many of the ways over the edges are not as meant: each is measured, or named in NO_LINE_BOUNDARY, and that list
+// has no way that is measured or that is not over an edge. (The edges themselves are edges_off's.)
+fn inventory_off(course: course::Course, found: Array[crossings::Crossing], verdicts: Array[Verdict], allocator: *mut mem::Allocator) -> int {
+    let matched = matched_edges(course, found, expected_edges(course, mut allocator), mut allocator)
+    let mut off     = 0
+    let mut unlined = Array[Str].with_cap(mut allocator, 8)
+    for index in matched {
+        for way in 0..2 {
+            let verdict = verdicts[(2 * index) + way]
+            if has_no_line(verdict.kind) {
+                mut unlined.push(mut allocator, verdict.name)
+            }
+        }
+    }
+    set off += differences("unmeasured boundary", unlined, NO_LINE_BOUNDARY, [])
+    return off
+}
+
+// ---- what a known seam may show ------------------------------------------------------------------------------------
+
+// How much higher a wheel rides on a mesh than on a box, and how far a measure of it may be from that, in metres:
+// L-SJEBDN3QFM4VTTGN's 5.1 mm, held to a millimetre (loader/world_files_test has the same two).
+let RIDES_HIGHER: f32 = 0.0051
+let RIDES_WITHIN: f32 = 0.001
+let GRAVITY: f32      = 9.81
+
+// What each of the three measures of a known way may show, in metres.
+struct Limits {
+    seam:   f32,
+    launch: f32,
+    flight: f32,
+}
+
+// The bounds of a wheel rolling over the edge of a patch and the base, from the ride alone, and none for any other way.
+//  - off the patch onto the base (the wheel lands on the box, RIDES_HIGHER lower, never rises): the seam within
+//    FELT_WITHIN, the launch no more than the ride's own noise RIDES_WITHIN, and the flight stray the ride's drop,
+//    RIDES_HIGHER and its noise;
+//  - from the base onto the patch (the wheel climbs RIDES_HIGHER within a step, as it would a step of that height): a
+//    wheel of radius R at speed v that climbs a step s on a corner, in the most it could, leaves at a climb of
+//    v * sqrt(2 s / R), rises by that in a step of the world's `period`, and flies to that climb's apex,
+//    climb^2 / 2 g, with s the ride and its noise. The seam within FELT_WITHIN as well.
+//
+// At the control rate (`measured`) the ride is not RIDES_HIGHER: a wheel stepped at 60 Hz drops 6.3 mm off a mesh and
+// climbs onto it by 49 mm in a step, over the 42 mm the 5.1 mm gives, and nothing derives the ride at that rate. The two
+// classes are held to what they measured instead (CONTROL_ENTRY, CONTROL_EXIT), NOT DERIVED.
+fn derived_limits(verdict: Verdict, period: f32, measured: bool) -> ?Limits {
+    let leaving  = is_patch(verdict.from) and verdict.onto == "base"
+    let entering = verdict.from == "base" and is_patch(verdict.onto)
+    if measured {
+        return if leaving then some(CONTROL_EXIT) else if entering then some(CONTROL_ENTRY) else none
+    }
+    if leaving {
+        return some(Limits(seam = FELT_WITHIN, launch = RIDES_WITHIN, flight = RIDES_HIGHER + RIDES_WITHIN))
+    }
+    if entering {
+        let step  = RIDES_HIGHER + RIDES_WITHIN
+        let climb = probes::WHEEL_SPEED * sqrt(2.0 * step / probes::WHEEL_RADIUS)
+        return some(Limits(seam = FELT_WITHIN, launch = climb * period, flight = (climb * climb) / (2.0 * GRAVITY)))
+    }
+    return none
+}
+
+// The most the ways off and onto a patch measured at the control rate, to a hundredth of a millimetre past: NOT DERIVED.
+let CONTROL_EXIT  = Limits(seam = 0.00640, launch = RIDES_WITHIN, flight = RIDES_WITHIN)
+let CONTROL_ENTRY = Limits(seam = 0.00013, launch = 0.0492, flight = 0.2360)
+
+// A listed way whose figures a derived bound does not hold, or that has none: what it measured, in millimetres, held
+// as a bound of its own, NOT DERIVED from anything but that measure. It is a regression bound: a way that grows past
+// it fails, and nothing says it is right.
+struct Held {
+    name:   Str,
+    seam:   f32,
+    launch: f32,
+    flight: f32,
+}
+
+// How much past its held figure a way may measure, as a share: the solver is deterministic, so this is float noise.
+let HELD_WITHIN: f32 = 0.02
+
+// Tells and counts the listed ways of kind Seam that are not within their bounds: the derived bound where there is one
+// and it holds, or the held one; a way that exceeds the derived bound and is not held, or is held and is within the
+// derived bound, is off, and so is a way with neither. A held figure is told as NOT DERIVED.
+fn limits_off(verdicts: Array[Verdict], known: Known, period: f32) -> int {
+    let held = known.held
+    let mut off = 0
+    for verdict in verdicts {
+        if verdict.kind != Kind.Seam {
+            continue
+        }
+        let derived = derived_limits(verdict, period, known.measured)
+        let mut within = false
+        if let limits = derived {
+            set within = verdict.seam <= limits.seam and verdict.launch <= limits.launch and verdict.flight <= limits.flight
+        }
+        let kept = held.index_of_where({ one => one.name == verdict.name })
+        if let index = kept {
+            let one   = held[index]
+            let bound = Limits(seam = one.seam / 1000.0 * (1.0 + HELD_WITHIN), launch = one.launch / 1000.0 * (1.0 + HELD_WITHIN), flight = one.flight / 1000.0 * (1.0 + HELD_WITHIN))
+            println("HELD ${verdict.name}: seam ${verdict.seam * 1000.0}, launch ${verdict.launch * 1000.0}, flight ${verdict.flight * 1000.0} mm, held to ${one.seam}, ${one.launch}, ${one.flight} mm, NOT DERIVED${if within then ", and within the derived bound, so it need not be held" else ""}")
+            if within or verdict.seam > bound.seam or verdict.launch > bound.launch or verdict.flight > bound.flight {
+                println("OFF ${verdict.name}")
+                set off += 1
+            }
+        } else if not within {
+            println("NO BOUND ${verdict.name}: seam ${verdict.seam * 1000.0}, launch ${verdict.launch * 1000.0}, flight ${verdict.flight * 1000.0} mm")
+            set off += 1
+        }
+    }
+    for one in held {
+        if not verdicts.contains_where({ verdict => verdict.name == one.name and verdict.kind == Kind.Seam }) {
+            println("GONE held ${one.name}")
+            set off += 1
+        }
+    }
+    return off
 }
 
 // The shipped comparison fails if any of the five seams the finer step no longer feels is felt again, and passes as the

@@ -345,10 +345,11 @@ fn reaching(course: course::Course, crossing: Crossing, direction: f32, lead: f3
         let reach     = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
         set wanted[i] = under and reach
     }
-    // a shape the course marks paved is built with the slabs it is paved with, or the world refuses it: they are kept
-    // whole, beyond the line's reach, as the course has them
+    // a region of slabs is one mesh (sim/paving), and is built whole or it is another surface: when any slab of it
+    // reaches the line, whether the course marks it paved or paves it by being low (the ground a slope is paved with
+    // is no marked slab), all are kept, beyond the line's reach, as the course has them
     for region in paving::regions_of(&course, mut allocator) {
-        if region.elements.contains_where({ i => wanted[i] and course.elements[i].paved }) {
+        if region.elements.contains_where({ i => wanted[i] }) {
             for i in region.elements {
                 set wanted[i] = true
             }
@@ -366,6 +367,51 @@ fn reaching(course: course::Course, crossing: Crossing, direction: f32, lead: f3
     set ground.starts   = []
     set ground.targets  = []
     return ground
+}
+
+// Whether the world `line` is rolled in holds what the course has at the crossing as the shipped course holds it: both
+// shapes of the crossing are in it, and each region of slabs of the course with a slab in it is in it whole, as one
+// region of the same slabs, so that the mesh a wheel rolls on is the mesh of the course and not a box.
+// cost: the regions of the course and of the line's ground, twice, in allocator
+pub fn keeps_the_course_as_shipped(course: course::Course, line: Line, allocator: *mut mem::Allocator) -> bool {
+    let ground = line.ground
+    if not holds(ground, course.elements[line.crossing.first].id) or not holds(ground, course.elements[line.crossing.second].id) {
+        return false
+    }
+    let kept = paving::regions_of(&ground, mut allocator)
+    for region in paving::regions_of(&course, mut allocator) {
+        let mut present = 0
+        for i in region.elements {
+            if holds(ground, course.elements[i].id) {
+                set present += 1
+            }
+        }
+        if present == 0 {
+            continue
+        }
+        if present != region.elements.len() {
+            return false
+        }
+        let mut same = false
+        for other in kept {
+            let mut alike = other.elements.len() == region.elements.len()
+            for i in other.elements {
+                set alike = alike and region.elements.contains_where({ j =>
+                    course.elements[j].id == ground.elements[i].id
+                })
+            }
+            set same = same or alike
+        }
+        if not same {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether `course` has an element named `id`.
+fn holds(course: course::Course, id: Str) -> bool {
+    return course.elements.contains_where({ element => element.id == id })
 }
 
 fn least_along(points: []vecmath::Vec3, axis: int) -> f32 {

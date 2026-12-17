@@ -470,6 +470,16 @@ fn unmarked(allocator: *mut mem::Allocator, course: course::Course) -> course::C
     return loose
 }
 
+// `course` without the ground the slopes are paved with (the boxes at the base's height whose ids end _fore or _aft or
+// hold _fill_), so the slopes' shapes stand on the base alone, as they did before they were paved.
+fn unpatched(allocator: *mut mem::Allocator, course: course::Course) -> course::Course {
+    let mut bare = course
+    set bare.elements = course.elements.iter().filter_into_array(mut allocator, { element =>
+        not (element.id.ends_with("_fore") or element.id.ends_with("_aft") or element.id.contains("_fill_"))
+    })
+    return bare
+}
+
 // The element named `id`.
 fn element_named(course: course::Course, id: Str) -> int {
     for i, element in course.elements {
@@ -480,13 +490,16 @@ fn element_named(course: course::Course, id: Str) -> int {
     panic("the course has no element ${id}")
 }
 
-// The regions of `course` that hold a shape of a jump (the ids of content/course/jumps.json begin with j) the course
-// marks paved: the jumps' meshes, whose edge with the base is a curb. The slopes' meshes lie at the base's height, and
-// are measured at crossings_test.
-fn marked_regions(allocator: *mut mem::Allocator, course: *course::Course) -> Array[paving::Region] {
+// The regions of `course` that hold a shape the course marks paved that is of a jump (the ids of content/course/jumps.json
+// begin with j) if `jumps`, or of a slope (a hill, hump, causeway or ledge) if not. The jumps' meshes stand 20 mm over the
+// base, so each edge of them is a curb; the slopes' lie at the base's height, so the edges of the ground they are paved
+// with are crossings (crossings_test) and only the sides of their ramps and tops, which rise from the base, are curbs.
+fn marked_regions(allocator: *mut mem::Allocator, course: *course::Course, jumps: bool) -> Array[paving::Region] {
     let all = paving::regions_of(course, mut allocator)
     return all.iter().filter_into_array(mut allocator, { region =>
-        region.elements.contains_where({ i => course.elements[i].paved and course.elements[i].id.starts_with("j") })
+        region.elements.contains_where({ i =>
+            course.elements[i].paved and (course.elements[i].id.starts_with("j") == jumps)
+        })
     })
 }
 
@@ -496,7 +509,7 @@ fn marked_regions(allocator: *mut mem::Allocator, course: *course::Course) -> Ar
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let course  = shipped(&mut allocator)
-    let regions = marked_regions(&mut allocator, &course)
+    let regions = marked_regions(&mut allocator, &course, jumps = true)
     assert(regions.len() == 3)
     for region in regions {
         for slab in region.elements {
@@ -533,6 +546,18 @@ let FALLING: f32 = 0.2
 // as on a box (put down 9 m before, the first of the drop's rebound is still in it).
 let RUN_BACK: f32 = 5.0
 
+// The same for the slopes' meshes, which are 12 m across from their sides: a wheel put down 14 m from a side would start
+// on the base beyond the mesh's far edge and cross that edge, a base-onto-mesh crossing (crossings_test measures it, the
+// owner's call) that the two builds do not share, as the mesh did not exist before. APPROACH plus this puts it down 6.5 m
+// from the side, on the mesh, as the jumps' wheels are: the baseline is taken 5 to 7 m from the side, and the wheel is
+// put down at its settled height (DROP, 1 mm).
+let SLOPE_RUN_BACK: f32 = -2.5
+
+// How far past a slope's side a wheel is watched: the hills' columns are 4 m apart, and a wheel 0.375 m from the next
+// column's side (a 25 mm to 0.1 m wall at the ramps) is 3.6 m from this one, so a wheel watched for 4 m is watched
+// hitting a wall that is not the one compared. The longest fall off a side is the ramp's 0.1 m, 0.14 s and 2.0 m at 14 m/s.
+let SLOPE_FELT: f32 = 3.0
+
 // How far past a curb a wheel is watched, in metres: it falls the curb's 20 mm in 64 ms, 0.9 m at 14 m/s, so the
 // metre a seam is watched for (probes::FELT) ends as it lands, and what it reads depends on the step it ends on.
 let CURB_FELT: f32 = 4.0
@@ -559,24 +584,86 @@ let CURB = paving::DRIVABLE
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
-    #alloc curbs_are_as_they_were(&mut allocator, rate)
+    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = true, family = "", expected = CURB_COUNT)
 }
 
 #alloc fn test_a_wheel_rolls_off_each_curb_of_the_jumps_meshes_as_it_did_before_at_the_control_rate() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL)
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = true, family = "", expected = CURB_COUNT)
 }
 
-#alloc fn curbs_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate) {
-    let course  = shipped(mut allocator)
-    let before  = unmarked(mut allocator, course)
+// The same for the slopes' meshes (the hills, humps, causeway and ledges), each side of a ramp or a top, up to CURB over
+// the base, as it was before they were paved: the slope's shapes alone on the base, each a body of its own, the ground
+// they are paved with laid under them. The edges of that ground at the base's own height are not curbs (the wheel does
+// not fall at them) and are rolled at crossings_test.
+// Each family is a test of its own, as the whole of them is over the 10 s a test has.
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_hills_meshes_as_it_did_before() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hill_", expected = HILL_CURBS)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_hills_meshes_as_it_did_before_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hill_", expected = HILL_CURBS)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_humps_meshes_as_it_did_before() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "hump_", expected = HUMP_CURBS)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_humps_meshes_as_it_did_before_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "hump_", expected = HUMP_CURBS)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_causeway_and_ledges_meshes_as_it_did_before() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let rate = shipped_rate_fixture::shipped_rate(&mut allocator)
+    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "cause_", expected = CAUSEWAY_CURBS)
+    #alloc curbs_are_as_they_were(&mut allocator, rate, jumps = false, family = "ledge_", expected = LEDGE_CURBS)
+}
+
+#alloc fn test_a_wheel_rolls_off_each_curb_of_the_causeway_and_ledges_meshes_as_it_did_before_at_the_control_rate() {
+    let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "cause_", expected = CAUSEWAY_CURBS)
+    #alloc curbs_are_as_they_were(&mut allocator, step_rate::CONTROL, jumps = false, family = "ledge_", expected = LEDGE_CURBS)
+}
+
+// The curbs of the slopes' meshes, by their sides, each a ramp's low first stretch or a top lower than CURB: the seven
+// hills' two ramps (4 each, 28), the humps' 0.05 m and 0.10 m crests, each ramp, top and ramp (6 each, 12) and the
+// 0.15 m crest's two ramps (4: 16), the causeway's two ramps (4) and the four ledges' ramps (8).
+let HILL_CURBS     = 28
+let HUMP_CURBS     = 16
+let CAUSEWAY_CURBS = 4
+let LEDGE_CURBS    = 8
+
+#alloc fn curbs_are_as_they_were(allocator: *mut mem::Allocator, rate: step_rate::Rate, jumps: bool, family: Str, expected: int) {
+    let course = shipped(mut allocator)
+    let before = if jumps {
+        unmarked(mut allocator, course)
+    } else {
+        unpatched(mut allocator, unmarked(mut allocator, course))
+    }
     let base    = element_named(course, "base")
     let ground  = (paving::Plan.of(course.elements[base]) orelse panic("the base is a box")).top
-    let regions = marked_regions(mut allocator, &course)
-    let toes    = toes_of(mut allocator, course)
+    let marked  = marked_regions(mut allocator, &course, jumps)
+    let regions = marked.iter().filter_into_array(mut allocator, { region =>
+        region.elements.contains_where({ i => course.elements[i].id.starts_with(family) })
+    })
+    let toes = toes_of(mut allocator, course)
     let mut curbs = 0
     let period = 1.0 / f32(rate.step_hz)
+    let felt   = if jumps then CURB_FELT else SLOPE_FELT
     for region in regions {
         let found = paving::perimeter(&course, &region, mut allocator) orelse err { panic("${err}") }
         for whole in found {
@@ -585,7 +672,8 @@ let CURB = paving::DRIVABLE
                 let curb  = is_curb(edge, ground)
                 let reach = distance_from(edge, toes)
                 println("${course.elements[edge.slab].id} ${if curb then "curb" else "wall"} (${edge.near[0]}, ${edge.near[1]}) to (${edge.far[0]}, ${edge.far[1]}), ${steps[0] * 1000.0} to ${steps[1] * 1000.0} mm over the base, ${reach} m from the nearest toe or crest")
-                if not curb {
+                // a stretch of the base's own height is no step to fall off (crossings_test rolls it)
+                if not curb or (not jumps and max(steps[0], steps[1]) <= paving::LEVEL) {
                     continue
                 }
                 set curbs += 1
@@ -600,15 +688,19 @@ let CURB = paving::DRIVABLE
                     let mut gaps  = Gaps.zero()
                     let mut start = spot
                     for quarter in 0..4 {
-                        let phase = RUN_BACK + ((f32(quarter) / 4.0) * (probes::WHEEL_SPEED * period))
-                        set start = #alloc aimed(mut allocator, before, whole, base, spot, phase, rate)
+                        let phase = (if jumps {
+                            RUN_BACK
+                        } else {
+                            SLOPE_RUN_BACK
+                        }) + ((f32(quarter) / 4.0) * (probes::WHEEL_SPEED * period))
+                        set start = #alloc aimed(mut allocator, before, whole, base, spot, phase, felt, rate)
                         let seam  = curb_seam(whole, base, start)
-                        let loose = #alloc rolled_off(mut allocator, before, seam, phase, rate)
-                        let paved = #alloc rolled_off(mut allocator, course, seam, phase, rate)
+                        let loose = #alloc rolled_off(mut allocator, before, seam, phase, felt, rate)
+                        let paved = #alloc rolled_off(mut allocator, course, seam, phase, felt, rate)
                         add_gap(&mut gaps, loose, paved, period, spot, ground + probes::WHEEL_RADIUS)
                     }
                     // a wheel running down a ramp's side is falling as it leaves it
-                    let bounds = Bounds.of(step, period, gaps.sideways * slope_of(whole))
+                    let bounds = Bounds.of(step, period, gaps.sideways * slope_of(whole), felt)
                     println("    rolled at ${spot}, put down at ${start} (last phase), crossing at ${gaps.sideways} m/s across, falling in at ${gaps.sideways * slope_of(whole)} m/s:")
                     tell_gaps(gaps, bounds)
                     assert(gaps_within(gaps, bounds), "${course.elements[edge.slab].id} curb at ${spot}")
@@ -617,7 +709,7 @@ let CURB = paving::DRIVABLE
         }
     }
     println("${curbs} curbs")
-    assert(curbs == CURB_COUNT)
+    assert(curbs == expected, "${curbs} curbs, ${expected} derived")
 }
 
 // The curbs of the jumps' meshes: the two sides and the far end of each approach and of the first jump's landing, and the
@@ -689,11 +781,12 @@ struct Bounds {
     land_climb:  f32,
     cross:       f32,   // where it crosses the edge, off the spot aimed at and between the builds
     side:        f32,   // the speed across it there, between the builds
+    felt:        f32,   // how far past the edge it is logged
 }
 
 // `fall_in` is how fast the wheel is already falling as it crosses the edge, in m/s: on a ramp's side, which falls across
 // its way, it is the speed it runs downhill at (the crossing's speed across it) times the side's slope.
-fn Bounds.of(step: f32, period: f32, fall_in: f32) -> Bounds {
+fn Bounds.of(step: f32, period: f32, fall_in: f32, felt: f32) -> Bounds {
     // The paved wheel falls from RIDES_HIGHER higher, so it lands `late` later, and is falling that much faster than the
     // box's wheel when that one lands.
     let gravity: f32 = GRAVITY
@@ -704,7 +797,9 @@ fn Bounds.of(step: f32, period: f32, fall_in: f32) -> Bounds {
     return Bounds(
         ride        = RIDES_HIGHER,
         ride_within = RIDES_WITHIN + (fall_in * period),
-        height      = RIDES_HIGHER + ((fall_in + (gravity * box_fall)) * late) + RIDES_WITHIN,
+        // and, as a wheel already falling in at a ramp's side is read a step apart from the other by what it falls in a step
+        // (the same as ride_within), at the matched steps
+        height = RIDES_HIGHER + ((fall_in + (gravity * box_fall)) * late) + RIDES_WITHIN + (fall_in * period),
         // before either wheel lands the two are no more than the ride apart along the way
         lag = RIDES_HIGHER,
         // a step may be a landing for one wheel and the fall for the other: the speed the later one lands at, and a step
@@ -712,7 +807,7 @@ fn Bounds.of(step: f32, period: f32, fall_in: f32) -> Bounds {
         climb = paved_speed + (gravity * period),
         // before the first landing; the speed a wheel lands with is held apart (land_along), as a landing's friction is
         // in the step a wheel lands in, which the two wheels do not share
-        along       = RIDES_HIGHER * probes::WHEEL_SPEED / CURB_FELT,
+        along       = RIDES_HIGHER * probes::WHEEL_SPEED / felt,
         leave_steps = 1,
         leave_climb = gravity * period,
         land_steps  = int(ceil(late / period)) + 1,
@@ -724,6 +819,7 @@ fn Bounds.of(step: f32, period: f32, fall_in: f32) -> Bounds {
         land_climb = gravity * (late + period),
         cross      = CROSS_WITHIN,
         side       = gravity * period,
+        felt       = felt,
     )
 }
 
@@ -893,8 +989,8 @@ fn gaps_within(gaps: Gaps, bounds: Bounds) -> bool {
 // watched, which is measured, not derived. Landing relaxes that speed difference, so the drift taken off the lag from
 // the speed at the first step is off by up to that much after the touch. Before it nothing relaxes it, and the lag, which
 // already has the start's distance and the drift taken off, is held to the ride alone.
-fn drift_of(gaps: Gaps) -> f32 {
-    return gaps.first_along * CURB_FELT / probes::WHEEL_SPEED
+fn drift_of(gaps: Gaps, bounds: Bounds) -> f32 {
+    return gaps.first_along * bounds.felt / probes::WHEEL_SPEED
 }
 
 // The lag asserted before the first touch: the ride, and nothing measured.
@@ -905,7 +1001,7 @@ fn lag_limit(bounds: Bounds) -> f32 {
 // The lag asserted from the first touch on: the derived bound and the measured drift.
 
 fn land_lag_limit(gaps: Gaps, bounds: Bounds) -> f32 {
-    return bounds.land_lag + drift_of(gaps)
+    return bounds.land_lag + drift_of(gaps, bounds)
 }
 
 // Each figure of `gaps` with the limit it is asserted against after it, in brackets, the lags as derived plus the
@@ -913,7 +1009,7 @@ fn land_lag_limit(gaps: Gaps, bounds: Bounds) -> f32 {
 fn tell_gaps(gaps: Gaps, bounds: Bounds) {
     println("      crossing off the spot ${gaps.cross_off * 1000.0} mm, between the builds ${gaps.cross_apart * 1000.0} mm (${bounds.cross * 1000.0}), their speeds across ${gaps.side_apart} apart (${bounds.side}) m/s")
     println("      ride ${gaps.ride_least * 1000.0} to ${gaps.ride_most * 1000.0} mm (${bounds.ride * 1000.0} +- ${bounds.ride_within * 1000.0}); steps: height ${gaps.height * 1000.0} (${bounds.height * 1000.0}) mm, lag before the first touch ${gaps.lag * 1000.0} (${lag_limit(bounds) * 1000.0}) mm, climb ${gaps.climb} (${bounds.climb}) m/s, speed ${gaps.along} (${bounds.along}) m/s")
-    println("      leaving: ${gaps.leave_steps} (${bounds.leave_steps}) steps, climb ${gaps.leave_climb} (${bounds.leave_climb}) m/s; landing: ${gaps.land_steps} (${bounds.land_steps}) steps, lag from the first touch on ${gaps.land_lag * 1000.0} (${bounds.land_lag * 1000.0} + drift ${drift_of(gaps) * 1000.0} = ${land_lag_limit(gaps, bounds) * 1000.0}) mm, climb ${gaps.land_climb} (${bounds.land_climb}) m/s, speed ${gaps.land_along} (${bounds.along}) m/s")
+    println("      leaving: ${gaps.leave_steps} (${bounds.leave_steps}) steps, climb ${gaps.leave_climb} (${bounds.leave_climb}) m/s; landing: ${gaps.land_steps} (${bounds.land_steps}) steps, lag from the first touch on ${gaps.land_lag * 1000.0} (${bounds.land_lag * 1000.0} + drift ${drift_of(gaps, bounds) * 1000.0} = ${land_lag_limit(gaps, bounds) * 1000.0}) mm, climb ${gaps.land_climb} (${bounds.land_climb}) m/s, speed ${gaps.land_along} (${bounds.along}) m/s")
     println("      lands with a climb of ${gaps.box_least} to ${gaps.box_most} m/s over the boxes, ${gaps.mesh_least} to ${gaps.mesh_most} over the mesh")
 }
 
@@ -997,21 +1093,21 @@ fn curb_seam(edge: paving::Open, base: int, spot: f32) -> probes::Seam {
 // Where along `whole` (the side a curb is part of) a wheel is put down for it to cross the edge at `spot`: for a flat
 // stretch, at `spot`, and for a sloped one, from where the rolls over `course` cross it, moved by what they miss `spot`
 // by, AIMS times.
-#alloc fn aimed(allocator: *mut mem::Allocator, course: course::Course, whole: paving::Open, base: int, spot: f32, phase: f32, rate: step_rate::Rate) -> f32 {
+#alloc fn aimed(allocator: *mut mem::Allocator, course: course::Course, whole: paving::Open, base: int, spot: f32, phase: f32, felt: f32, rate: step_rate::Rate) -> f32 {
     if whole.near_top == whole.far_top {
         return spot
     }
     let mut start = spot
     for _ in 0..AIMS {
-        let rolled = #alloc rolled_off(mut allocator, course, curb_seam(whole, base, start), phase, rate)
+        let rolled = #alloc rolled_off(mut allocator, course, curb_seam(whole, base, start), phase, felt, rate)
         set start += spot - crossed(rolled)[0]
     }
     return start
 }
 
-#alloc fn rolled_off(allocator: *mut mem::Allocator, course: course::Course, seam: probes::Seam, phase: f32, rate: step_rate::Rate) -> probes::Rolled {
+#alloc fn rolled_off(allocator: *mut mem::Allocator, course: course::Course, seam: probes::Seam, phase: f32, felt: f32, rate: step_rate::Rate) -> probes::Rolled {
     let mut world = #alloc built_of(mut allocator, course, rate)
-    let rolled = #alloc probes::roll_felt(&mut world, seam, probes::Wheel.Ball, phase, CURB_FELT, mut allocator)
+    let rolled = #alloc probes::roll_felt(&mut world, seam, probes::Wheel.Ball, phase, felt, mut allocator)
     course_world::destroy(world)
     return rolled
 }
