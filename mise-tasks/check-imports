@@ -10,6 +10,6 @@ repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 # The pinned pomar's install folder, whose std the lists are checked against: mise puts its bin/ on PATH.
 pomar_home=$(dirname "$(dirname "$(realpath "$(command -v pomar)")")")
 
-mkdir -p "$DARG_BUILD"
 cd "$repo"   # so the refusals name files from the top of the checkout
-exec python3 -I tools/check-imports.py --pomar "$pomar_home" --allow toolchain/sim-std.txt --physics toolchain/sim-physics.txt --build "$DARG_BUILD/imports-backstop-$(printf %s "$repo" | cksum | cut -d' ' -f1)" src
+# The backstop builds in a folder the check makes under $DARG_BUILD for the run alone and removes when it ends.
+exec python3 -I tools/check-imports.py --pomar "$pomar_home" --allow toolchain/sim-std.txt --physics toolchain/sim-physics.txt --build "$DARG_BUILD/imports-backstop" src

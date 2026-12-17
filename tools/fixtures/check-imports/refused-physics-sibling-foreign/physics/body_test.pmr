@@ -1,0 +1,4 @@
+// Even a function the list names, and a library it names, are the module's to declare and link, not a test file's.
+#library("physics/lib/libbody.a")
+
+#link("b3Made") extern fn again() -> i32

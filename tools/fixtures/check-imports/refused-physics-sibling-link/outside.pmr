@@ -1,0 +1,3 @@
+// A test file of the binding that is not in the binding's folder.
+fn test_outside() {
+}

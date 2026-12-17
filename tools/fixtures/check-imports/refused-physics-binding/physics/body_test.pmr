@@ -1,3 +1,3 @@
-// A test file of the binding: pomar loads it into every test build that imports the binding.
+// A test file of the binding is read as the binding is: pomar loads it into every test build that imports the binding.
 import "std/os"
 #c_source("clock.c")

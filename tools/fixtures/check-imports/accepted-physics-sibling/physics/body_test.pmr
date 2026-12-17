@@ -1,0 +1,4 @@
+// A test sibling of the binding reads its private declaration, and declares none of its own.
+fn test_it_reads_the_private_extern() {
+    assert(#unsafe raw_made() == made())
+}
