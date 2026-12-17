@@ -52,9 +52,9 @@ Finalize: the lead reviews the branch, records the Harvest and integrates.
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: the suspension estimate's side transfer in a steady corner on the 4x4 reads 5 % under M a h / t, with the axles' split equal to the springs' roll stiffness' (0.505); the formula itself overstates by the weight's moment about the centre's 9 to 14 mm inward offset, g c / (a h), so only the sum of that and the stated terms is a tolerance (correctness; refs src/assets/classic_cornering_test.pmr)
-- [ ] backlog: the estimate's side transfer at one sub-step reads 14 to 17 % under M a h / t, against 5 % at the shipped 8: its rolling bias depends on the sub-step count, so a use of the shares outside the shipped count needs its own check (refs src/sim/wheel.pmr#suspension_estimate)
-- [ ] backlog: the tolerance is the sum of unsigned terms, ten percent either way; a signed correction (centre offset, height) would hold the estimate to about 2.5 % of the corrected formula and sharpen the judge
+- [x] learning → L-6S7MUTY6ML7IRGVC: the suspension estimate's side transfer in a steady corner on the 4x4 reads 5 % under M a h / t, with the axles' split equal to the springs' roll stiffness' (0.505); the formula itself overstates by the weight's moment about the centre's 9 to 14 mm inward offset, g c / (a h), so only the sum of that and the stated terms is a tolerance (correctness; refs src/assets/classic_cornering_test.pmr)
+- [x] backlog → B-CDUUZSGC3RKP5JJM: the estimate's side transfer at one sub-step reads 14 to 17 % under M a h / t, against 5 % at the shipped 8: its rolling bias depends on the sub-step count, so a use of the shares outside the shipped count needs its own check (refs src/sim/wheel.pmr#suspension_estimate)
+- [x] backlog → B-M4APZ7B74QQIENOB: the tolerance is the sum of unsigned terms, ten percent either way; a signed correction (centre offset, height) would hold the estimate to about 2.5 % of the corrected formula and sharpen the judge
 
 ## Log
 - 2026-12-17 initialized
