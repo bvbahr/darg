@@ -199,21 +199,32 @@ fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
 #alloc fn loaded(allocator: *mut mem::Allocator, records: []layout_fixture::Record, name: Str) -> course::Course {
     let layout = layout_fixture::Layout.of(mut allocator, records)
     let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
-    os::make_dir_all(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}")) orelse err { panic("${err}") }
+    os::make_dir_all(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}")) orelse err {
+        panic(abandoned(mut allocator, folder, fmt(mut allocator, "${err}")))
+    }
     os::write_file(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}/${course::ROOT_FILE}"), layout.root.as_bytes()) orelse err {
-        panic("${err}")
+        panic(abandoned(mut allocator, folder, fmt(mut allocator, "${err}")))
     }
     for k in 0..layout.names.len() {
         os::write_file(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}/${layout.names[k]}"), layout.texts[k].as_bytes()) orelse err {
-            panic("${err}")
+            panic(abandoned(mut allocator, folder, fmt(mut allocator, "${err}")))
         }
     }
     let made = course_files::load_course(mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
-        panic("the loader refuses the layout ${name}: ${err}")
+        panic(abandoned(mut allocator, folder, fmt(mut allocator, "the loader refuses the layout ${name}: ${err}")))
     }
     os::remove_all(mut allocator, folder) orelse err { panic("${err}") }
     assert(made.elements.len() == records.iter().fold(0, { sum, record => sum + record.copies }))
     return made
+}
+
+// `why` a layout failed, once `folder` is removed, for the panic that follows: a layout the loader cannot read leaves
+// nothing behind.
+fn abandoned(allocator: *mut mem::Allocator, folder: Str, why: Str) -> Str {
+    os::remove_all(mut allocator, folder) orelse err {
+        return fmt(mut allocator, "${why}; the folder was not removed: ${err}")
+    }
+    return why
 }
 
 // The free camera's own limit, which the fixtures' home has to be inside.

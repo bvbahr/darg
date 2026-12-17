@@ -247,8 +247,8 @@ pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> 
 // (a bounded refusal in place of an exact general bound: the unit's Harvest has the decision).
 // Why this number: the most any course the repo has asks is 88 looks for an element on average (the stress course of
 // drive/world_cap_test; the shipped course asks 6), and the budget is the smallest power of two that is four times that
-// (352) and lets through every layout of the acceptance set of drive/world_cap_test, which asks at most 267 (stacked
-// decks, ramps and crossings that world_fits accepts), and the largest course, 64000 elements, is held to 2^27 looks, which
+// (352) and lets through every layout of the acceptance set of drive/world_cap_test, which asks at most 166 (hubs,
+// stacked decks, ramps and crossings that world_fits accepts; the crossings ask the most), and the largest course, 64000 elements, is held to 2^27 looks, which
 // is 2048 for each element at most. The budget bounds the work, in looks, and not the time: a look that finds a slab takes
 // its corners too, about 190 to 360 ns in a debug build, against about 5 ns for one that finds nothing, so the largest
 // course that is refused takes some seconds there. Past the budget, a course that would otherwise be paved is refused: a
