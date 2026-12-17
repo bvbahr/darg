@@ -3,9 +3,10 @@
 #
 # Only the tip of each pushed ref is checked, not every commit under it. Commits are cheap by design
 # (pre-commit keeps only what makes each one coherent), so a branch's middle commits may be red where a
-# later one fixes them, so intermediate commits are not guaranteed to build or bisect; what must be green is
-# what is pushed, and CI gates a pull request on its tip alone. Checking each commit would cost a full check per commit, which a push of a branch of ten
-# would pay ten times. A new branch is a ref like any other, so its tip is checked; a deletion has no tip.
+# later one fixes them: intermediate commits are not guaranteed to build or bisect. What must be green is
+# what is pushed, and CI gates a pull request on its tip alone. Checking each commit would cost a full
+# check per commit, which a push of a branch of ten would pay ten times. A new branch is a ref like any
+# other, so its tip is checked; a deletion has no tip.
 set -euo pipefail
 shopt -s inherit_errexit
 

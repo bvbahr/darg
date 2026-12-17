@@ -61,3 +61,4 @@ Re-review of the fixes to the first review (astra FIX); then lead pushes and mer
 - 2026-12-17 pre-push: deletions skip the toolchain, snapshot per push, tags peeled, mise.lock guarded
 - 2026-12-17 decision D-H53B5GCD4IJBTFJM supersedes D-VYHUNOROGJHUMLAJ: checks per push and pull request
 - 2026-12-17 pre-push: quiet peel of non-commit tags
+- 2026-12-17 round 2: D-H53B5GCD4IJBTFJM regains the superseded decision's rationale and read_if cues; setup says what the hooks do
