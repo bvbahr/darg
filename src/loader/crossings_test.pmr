@@ -544,7 +544,7 @@ fn trace_all(name: Str, worst: crossings::Worst, allocator: *mut mem::Allocator)
     set off += differences("compound", compound, known.compound, [])
     set off += differences("flight", flight, known.flight, [])
     set off += limits_off(verdicts, known, 1.0 / f32(rate.step_hz))
-    set off += inventory_off(course, found, verdicts, crossings::lead_of(&bench), &mut allocator)
+    set off += #alloc inventory_off(&bench, found, verdicts, &mut allocator)
     assert(off == 0, "${off} ways are not as they are known to be")
     assert(gap == known.gap)
     assert(bent == known.bent)
@@ -598,16 +598,17 @@ fn expected_edges(course: course::Course, allocator: *mut mem::Allocator) -> Arr
 // before the edge has in it. They are the ways in at the 8 of the 67 edges whose approach another shape is on; their
 // ways off the patch onto the base, which a wheel rolls with the patch under its lead, are measured. Each is held by
 // identity, with its reason: the kind of its missing line (a bend in the run, or an uneven stretch) and the shape that
-// is in its lead, which is asserted to be (blocked_by): a way that gains a line, or loses its reason, fails.
+// stops it, which is asserted to (clears_without): the way has a line over the course without it. A way that gains a
+// line, or loses its reason, fails.
 struct NoLine {
     name:    Str,
     kind:    Kind,
-    blocker: Str,   // the element in the lead
+    blocker: Str,   // the id of the element, or the start of the ids of the elements, that stop the line
 }
 
 let NO_LINE_BOUNDARY: []NoLine = [
-    // the washboard w1's first ridge starts 8 m before the edge (z -120)
-    NoLine(name = "base>hump_aft@-128.0-", kind = Kind.Bent, blocker = "w1_ridge_01"),
+    // the washboard w1's first ridge starts 8 m before the edge (z -120): the washboard is one blocker, all its ridges
+    NoLine(name = "base>hump_aft@-128.0-", kind = Kind.Bent, blocker = "w1_ridge_"),
     // the 19 cm kerb (x -48 to -36, z -137 to -131) is in the lead
     NoLine(name = "base>hump_aft@-54.0-", kind = Kind.Uneven, blocker = "kerb_h19"),
     // the rubble field (x -84 to -72) has rock 3 at x -75.1, z -150.06
@@ -623,23 +624,34 @@ let NO_LINE_BOUNDARY: []NoLine = [
     NoLine(name = "base>hill_g30_aft@-84.0-", kind = Kind.Uneven, blocker = "hill_g20_down"),
 ]
 
-// Whether `blocker` is in the lead of the way `direction` over `crossing`: its extent along the crossing's axis meets
-// the `lead` metres before the edge, and across it the line. A shape that is turned or is not paved (no plan) is
-// placed by where its position is, to a metre either side of the lead (the rock and the ridge are no more than that
-// from it) and within 7 m of the line.
-fn blocked_by(course: course::Course, crossing: crossings::Crossing, direction: f32, lead: f32, blocker: Str) -> bool {
-    let found = course.elements.index_of_where({ element => element.id == blocker })
-    let index = found orelse return false
-    let first = if direction > 0.0 then crossing.at - lead else crossing.at
-    let last  = first + lead
-    let along = crossing.axis
-    let other = 1 - crossing.axis
-    if let plan = paving::Plan.of(course.elements[index]) {
-        return plan.max[along] >= first and plan.min[along] <= last and plan.max[other] >= crossing.across and plan.min[other] <= crossing.across
+// Whether `blocker` is what stops the way `direction` over `crossing` having a line: the same way over the course
+// without that one element has one. That is obstruction, and not nearness: a shape that is near the lead but does not
+// disturb the wheel's run, or one that is the crossing's own (the base), leaves the way as it was, or loses the
+// crossing, and so is not the reason. The crossing is found again in the course without the element, by the ids of its
+// two shapes, as the indexes move.
+#alloc fn clears_without(bench: *crossings::Bench, crossing: crossings::Crossing, direction: f32, blocker: Str, allocator: *mut mem::Allocator) -> bool {
+    let course = bench.course
+    let less   = {
+        let mut rest = Array[course::Element].with_cap(mut allocator, course.elements.len())
+        for element in course.elements {
+            if not element.id.starts_with(blocker) {
+                mut rest.push(mut allocator, element)
+            }
+        }
+        let mut made = course
+        set made.elements = rest
+        made
     }
-    let at    = course.elements[index].position
-    let place = [at.x, at.z]
-    return (place[along] >= (first - 1.0)) and (place[along] <= (last + 1.0)) and abs(place[other] - crossing.across) <= 7.0
+    let first  = course.elements[crossing.first].id
+    let second = course.elements[crossing.second].id
+    let found  = crossings::crossings(less, mut allocator)
+    let again  = found.index_of_where({ one =>
+        one.axis == crossing.axis and abs(one.at - crossing.at) <= paving::LEVEL and abs(one.across - crossing.across) <= 0.01 and less.elements[one.first].id == first and less.elements[one.second].id == second
+    })
+    let at   = again orelse return false
+    let free = crossings::Bench(course = less, settings = bench.settings, step_hz = bench.step_hz)
+    let line = #alloc crossings::line_over(&free, found[at], direction, mut allocator) orelse return false
+    return line.crossing.at == crossing.at
 }
 
 // The index in `found` of the crossing at each of `edges` (the patch's slab first, the base second), for those that
@@ -682,7 +694,8 @@ fn edges_off(course: course::Course, found: Array[crossings::Crossing], allocato
 // How many of the ways over the edges are not as meant: each is measured, or named in NO_LINE_BOUNDARY, and that list
 // has no way that is measured or that is not over an edge. (The edges themselves are edges_off's.)
 // Each way without a line is also of the kind its reason says, and has its blocker in its lead.
-fn inventory_off(course: course::Course, found: Array[crossings::Crossing], verdicts: Array[Verdict], lead: f32, allocator: *mut mem::Allocator) -> int {
+#alloc fn inventory_off(bench: *crossings::Bench, found: Array[crossings::Crossing], verdicts: Array[Verdict], allocator: *mut mem::Allocator) -> int {
+    let course      = bench.course
     let matched     = matched_edges(course, found, expected_edges(course, mut allocator), mut allocator)
     let ways: []f32 = [1.0, -1.0]
     let mut off     = 0
@@ -701,8 +714,8 @@ fn inventory_off(course: course::Course, found: Array[crossings::Crossing], verd
                     println("REASON ${verdict.name}: ${kind_name(verdict.kind)}, stated ${kind_name(one.kind)}")
                     set off += 1
                 }
-                if not blocked_by(course, found[index], direction, lead, one.blocker) {
-                    println("REASON ${verdict.name}: ${one.blocker} is not in its lead")
+                if not #alloc clears_without(bench, found[index], direction, one.blocker, mut allocator) {
+                    println("REASON ${verdict.name}: the way has no line without ${one.blocker} either")
                     set off += 1
                 }
             }
@@ -773,8 +786,10 @@ fn proposed_budget(verdict: Verdict, period: f32, measured: bool) -> ?Budget {
     return none
 }
 
-// The proposed budgets of the ways off and onto a patch at the control rate: the most each class measured, to a hundredth
-// of a millimetre past (the entries' to a tenth). NOT DERIVED.
+// The proposed budgets of the ways off and onto a patch at the control rate, NOT DERIVED. CONTROL_EXIT: the seam is
+// the most the exits measured (6.36 mm) to 40 microns past; launch and flight are RIDES_WITHIN of 1 mm, an allowance:
+// the exits measure 0. CONTROL_ENTRY: seam, launch and flight are the most the entries not held measured, to a
+// hundredth or a tenth of a millimetre past (the entries' held exceptions are held apart, in HELD_CONTROL).
 let CONTROL_EXIT  = Budget(seam = 0.00640, launch = RIDES_WITHIN, flight = RIDES_WITHIN)
 let CONTROL_ENTRY = Budget(seam = 0.00013, launch = 0.0492, flight = 0.2360)
 

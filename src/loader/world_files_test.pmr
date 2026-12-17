@@ -835,7 +835,7 @@ fn top_at(edge: paving::Open, spot: f32) -> f32 {
 // a step, and how far a read of it may be off by a step: the largest of each difference the two rolls are held to.
 struct Bounds {
     ride:        f32,   // the height a wheel on the mesh is higher at the edge
-    ride_within: f32,   // how far a read of it may be off: RIDES_WITHIN, and the height a wheel falling in loses in a step
+    ride_within: f32,   // how far a read of it may be off: RIDES_WITHIN, and a PROPOSED allowance of fall_in * period
     height:      f32,   // at any step in the flight
     lag:         f32,   // how far apart along the way, at any step
     climb:       f32,   // vertical speed, at any step
@@ -863,8 +863,10 @@ fn Bounds.of(step: f32, period: f32, fall_in: f32, felt: f32) -> Bounds {
     return Bounds(
         ride        = RIDES_HIGHER,
         ride_within = RIDES_WITHIN + (fall_in * period),
-        // and, as a wheel already falling in at a ramp's side is read a step apart from the other by what it falls in a step
-        // (the same as ride_within), at the matched steps
+        // and the same PROPOSED allowance of fall_in * period as ride_within has, NOT DERIVED: the two wheels' samples are
+        // taken at the same steps, so no one-step offset of the reading is shown to be in them; the allowance is what a
+        // wheel falling in at a ramp's side falls in one step, and is for the owner to accept or set. Without it the
+        // control rate's hill_g30_up curb is 0.3 mm over its bound (11.445 mm against 11.137)
         height = RIDES_HIGHER + ((fall_in + (gravity * box_fall)) * late) + RIDES_WITHIN + (fall_in * period),
         // before either wheel lands the two are no more than the ride apart along the way
         lag = RIDES_HIGHER,
