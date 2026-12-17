@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 #MISE description="Check that the smoke task ends the whole group of a run that times out, keeps each run's frames apart and trusts only a status that ends in its newline"
 """The smoke task starts Xvfb and a program through xvfb-run. Killing xvfb-run alone leaves both running, so a timeout must
-end the whole group; and the test must be able to see a leftover, or it proves nothing. Four parts:
+end the whole group; and the test must be able to see a leftover, or it proves nothing. Five parts:
 
 1. A control: a run whose leader alone is killed leaves a process in its group (Xvfb among them), which the scan finds.
 2. A run that times out leaves no process in its group, found by the group's id in /proc and not by a name that a pattern
    search could match in its own command line.
 3. A run whose leader exits normally leaves none either, as xvfb-run can exit before it has stopped Xvfb.
-4. A status counts only when it ends in a newline; and two runs get directories that are not shared.
+4. A leader that exits while a child holds the pipes ends the run at its exit and not at the timeout, and a leader still
+   running at the deadline is a timeout.
+5. A status counts only when it ends in a newline; and two runs get directories that are not shared.
 
 Whatever the code under test does, each part ends the group it started when it is done.
 """
@@ -45,6 +47,16 @@ echo "$group" > "$1"
 """
 
 
+# A leader that leaves a child holding its stdout and stderr, and runs for $2 more seconds, as a wrapper that exits while
+# the server it started still has the pipes.
+HOLDING_PROGRAM = """
+read -r _ _ _ _ group _ < /proc/$$/stat
+sleep 300 &
+echo "$group" > "$1"
+sleep "$2"
+"""
+
+
 def load_smoke():
     loader = importlib.machinery.SourceFileLoader("smoke", str(TASKS / "smoke"))
     spec = importlib.util.spec_from_loader("smoke", loader)
@@ -61,12 +73,13 @@ def members(group):
         if not entry.isdigit():
             continue
         try:
-            stat = Path("/proc", entry, "stat").read_text()
+            stat = Path("/proc", entry, "stat").read_bytes()
         except (FileNotFoundError, ProcessLookupError):
             continue
-        name = stat[stat.index("(") + 1 : stat.rindex(")")]
-        state, _parent, process_group = stat[stat.rindex(")") + 2 :].split()[:3]
-        if int(process_group) == group and state != "Z":
+        # The name is any bytes, between the first "(" and the last ")".
+        name = stat[stat.index(b"(") + 1 : stat.rindex(b")")].decode(errors="replace")
+        state, _parent, process_group = stat[stat.rindex(b")") + 2 :].split()[:3]
+        if int(process_group) == group and state != b"Z":
             found.append((int(entry), name))
     return found
 
@@ -105,8 +118,11 @@ def end_recorded_group(group_file, leader=None):
         group = leader
     if group is None:
         return
-    assert group != os.getpgrp(), "the stand-in program is in the test's own process group: no session was made"
-    assert leader is None or group == leader, f"the stand-in program is in group {group}, not its leader's {leader}"
+    # Explicit raises, which `python -O` leaves in: these guard what the cleanup may signal.
+    if group == os.getpgrp():
+        raise AssertionError("the stand-in program is in the test's own process group: no session was made")
+    if leader is not None and group != leader:
+        raise AssertionError(f"the stand-in program is in group {group}, not its leader's {leader}")
     for signal_number in (signal.SIGTERM, signal.SIGKILL):
         if not members(group):
             return
@@ -174,6 +190,38 @@ def exited(smoke, directory):
         end_recorded_group(group_file)
 
 
+def holding(smoke, directory):
+    """A leader that exits while a child it left holds the pipes open ends the run at its exit, not at the timeout; and a
+    leader that is still running at the deadline is a timeout, even if it exits just after, whatever holds the pipes."""
+    group_file = directory / "holding-group"
+    try:
+        started = time.monotonic()
+        result = smoke.run_in_own_session(["sh", "-c", HOLDING_PROGRAM, "sh", str(group_file), "0"], timeout=20)
+        elapsed = time.monotonic() - started
+        if result.returncode != 0 or elapsed > 15:
+            raise AssertionError(f"a leader that exited at once ended the run with {result.returncode} after {elapsed:.1f} s")
+        group = recorded_group(group_file)
+        if group is None:
+            raise AssertionError("the stand-in program never recorded its group")
+        wait_for(lambda: not members(group), "the child that held the pipes to end")
+    finally:
+        end_recorded_group(group_file)
+    late_file = directory / "late-group"
+    try:
+        try:
+            smoke.run_in_own_session(["sh", "-c", HOLDING_PROGRAM, "sh", str(late_file), "4"], timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError("a leader still running at the deadline, which exited after it, passed")
+        group = recorded_group(late_file)
+        if group is None:
+            raise AssertionError("the stand-in program never recorded its group")
+        wait_for(lambda: not members(group), "the late run's processes to end")
+    finally:
+        end_recorded_group(late_file)
+
+
 def statuses(smoke, directory):
     status = directory / "status"
     for text, wanted in (
@@ -213,6 +261,7 @@ def main():
         control(directory)
         timeout(smoke, directory)
         exited(smoke, directory)
+        holding(smoke, directory)
         statuses(smoke, directory)
     run_directories(smoke)
     print("smoke-test: a timeout ends the whole group, a partial status is no status, and runs do not share a directory")

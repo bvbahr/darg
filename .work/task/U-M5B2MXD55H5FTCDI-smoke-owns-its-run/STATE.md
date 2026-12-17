@@ -54,6 +54,7 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 - Complete status: `read_status` accepts only text ending in a newline over digits; `smoke-test` holds `3`, `4`, empty, `\n`, `x\n` and `3\n4\n` as none.
 - After review: the group is ended after a normal exit too (xvfb-run can exit 5 before it stops Xvfb), which `smoke-test` shows with a leader that exits and leaves a server behind (removing the call makes it fail); the test ends the groups it starts in a `finally`, waits for the scan, gives the wrapper a TMPDIR of its own and SIGTERMs before SIGKILL; the status is read as bytes and matched as ASCII digits and LF (`3\r` is none).
 - After the second review: the leader stays unreaped (the pipes are read with a selector, `waitid` with WNOWAIT waits for its exit, the group is ended, then `process.wait()` reaps), so its zombie keeps the group id from being reused; the test's cleanup refuses its own runner's group and a group that is not the leader's, and falls back to the leader's pid with a bounded wait.
+- After the third review: the leader's exit is checked on every turn of the pipe reading, so a child that holds the pipes cannot use up the timeout, and a deadline reached before the leader exits is always a timeout (`smoke-test` holds both); `/proc` is parsed as bytes and the SIGKILL and the reap sit in `finally` blocks; the test's guards are explicit raises.
 - Gates: `mise run check` (fresh) exit 0; `mise run build && mise run smoke` three times, every exit 0; `dp check` exit 0. Rerun after each round of review fixes: check, two build-and-smoke rounds and `dp check`, all exit 0.
 
 ## Harvest
@@ -72,3 +73,4 @@ The review of #99 (U-3IWJYFYCWN7YPXPP) found the last three, each rated low.
 - 2026-12-17 smoke builds first, ends its whole process group on a timeout, keeps each run's frames apart and reads only a complete status; `smoke-test` shows each
 - 2026-12-17 review fixes: the group ends after a normal exit as well, the test cleans up after itself, and a status is read as bytes
 - 2026-12-17 second review fixes: the leader is reaped only after its group is ended, and the test's cleanup checks whose group it signals
+- 2026-12-17 third review fixes: the leader's exit is watched while the pipes are read, /proc is read as bytes, the test's guards are raises
