@@ -91,3 +91,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: overlay merged (#78) and closed; drive-and-feel waits on w-on-4x4
 - 2026-12-17 drive: opened stage-arenas (U-7W5X3T3JOKENVWUV) and world-arenas (U-YMEUR454W3L6Z5UU) from the backlog
 - 2026-12-17 drive: opened jump-toes (U-55E3THF2IKTSSO3G) from the backlog
+- 2026-12-17 drive: opened rig-slip (U-SOLMUJWCZS46F464) and cornering-shares (U-LHMZP7J4VNCLU7LM); world-arenas in CI (#81), stage-arenas pushing, jump-toes fixing round 1
