@@ -105,3 +105,4 @@ Out: a browser build and other platforms (D-73CFM6YJXEGNM6FO); anything past the
 - 2026-12-17 drive: W PR 9 (#75) merged into c3 after c3 was merged into it and CI passed; W PRs 8 and 10 rebased on c3 for CI; W PRs 11 to 13 and S3 PR 5 in review fixes; c3-s3-prop-spawn asked of the owner
 - 2026-12-17 drive: W PR 8 (#74) merged into c3, gates green (365+4, 94); W PR 12's shared trace check (motion::contiguous) in its third review; W PRs 11 and 13 and S3 PR 5 fixing review findings
 - 2026-12-17 drive: W PRs 11, 12 and 13 reviewed ready (12 carries the shared exact trace check, 11 and 13 build on it); W PR 10 (#76) merged with c3 and in CI; S3 PR 5 fixing a lower-bound regression from its review fixes
+- 2026-12-17 drive: W PR 10 (#76), W PR 12 (#79) and S3 PR 5 (#80) merged into c3, gates green (408+4, 101); W PRs 11 and 13 merging c3 for their PRs; S3 PR 7 (drawing) started
