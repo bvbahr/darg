@@ -20,12 +20,11 @@ const float INSET = 2.0f + 4.0f;
 
 fn look::Overlay shipped() => fixtures::read_look().overlay;
 
-fn panel::Panel make()
+// Makes the panel in `into`, the caller's own storage: a panel must not move once it is made.
+fn void make(panel::Panel* into)
 {
-	panel::Panel made;
 	look::Overlay look = shipped();
-	assert(!@catch(made.init(fixtures::shipped_font(), look.font_pixels)), "the shipped font did not bake");
-	return made;
+	assert(!@catch(into.init(fixtures::shipped_font(), look.font_pixels)), "the shipped font did not bake");
 }
 
 // The box round the vertices drawn from the font (`glyphs`) or from the window's own shapes.
@@ -81,7 +80,8 @@ fn void the_vertex_layout_is_the_screen_contracts_vertex() @test
 
 fn void the_font_bakes_to_an_image_with_ink_in_it() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	@pool()
 	{
@@ -96,7 +96,8 @@ fn void the_font_bakes_to_an_image_with_ink_in_it() @test
 
 fn void a_panel_is_triangles_that_index_what_they_hold() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	@pool()
 	{
@@ -113,7 +114,8 @@ fn void a_panel_is_triangles_that_index_what_they_hold() @test
 
 fn void the_window_stands_at_the_margin_and_the_width_of_the_look() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	look::Overlay look = shipped();
 	@pool()
@@ -147,7 +149,8 @@ fn void the_window_stands_at_the_margin_and_the_width_of_the_look() @test
 // too short for its rows would show fewer of them.
 fn void the_last_row_is_drawn_in_its_place_and_not_cut() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	look::Overlay look = shipped();
 	@pool()
@@ -166,7 +169,8 @@ fn void the_last_row_is_drawn_in_its_place_and_not_cut() @test
 
 fn void a_line_of_the_looks_columns_fits_the_panel() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	look::Overlay look = shipped();
 	@pool()
@@ -178,6 +182,11 @@ fn void a_line_of_the_looks_columns_fits_the_panel() @test
 		Extent text = extent(&panel, &full, true);
 		float edge = look.margin_pixels + look.width_pixels - INSET;
 		assert(text.right <= edge, "a line of %d columns reaches %g, past the panel's inner edge %g", look.columns, text.right, edge);
+		// What the look's width rule assumes of this font and of the panel's chrome (look::OVERLAY_ADVANCE_PER_PIXEL, _CHROME_PIXELS).
+		float advance = (text.right - text.left) / (float)look.columns;
+		assert(advance <= look.font_pixels
+			* look::OVERLAY_ADVANCE_PER_PIXEL, "the font's widest advance is %g of a %g pixel font, past the look's rule of %g", advance, look.font_pixels, look::OVERLAY_ADVANCE_PER_PIXEL);
+		assert(look::OVERLAY_CHROME_PIXELS == 2.0f * INSET, "the look takes %g pixels of chrome, the panel's is %g", look::OVERLAY_CHROME_PIXELS, 2.0f * INSET);
 		// The look's columns are not a loose bound: a few more would not fit.
 		DString wider;
 		wider.tinit();
@@ -189,7 +198,8 @@ fn void a_line_of_the_looks_columns_fits_the_panel() @test
 
 fn void a_panel_too_large_for_its_memory_is_refused_and_the_next_one_is_made() @test
 {
-	panel::Panel panel = make();
+	panel::Panel panel;
+	make(&panel);
 	defer panel.free();
 	look::Overlay look = shipped();
 	@pool()

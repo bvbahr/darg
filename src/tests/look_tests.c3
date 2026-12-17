@@ -83,6 +83,9 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the overlay's lines are a whole screen wide", "\"columns\": 52", "\"columns\": 121", "overlay.columns");
 	refuses("the overlay's margin is behind the window", "\"margin_pixels\": 10.0", "\"margin_pixels\": -1.0", "overlay.margin_pixels");
 	refuses("the overlay key is unknown", "\"columns\": 52", "\"columns\": 52, \"opacity\": 1.0", "overlay.opacity is not a known key");
+	refuses("the overlay's lines are shorter than its longest fixed line", "\"columns\": 52", "\"columns\": 44", "overlay.columns");
+	refuses("the overlay's panel is too narrow for its columns", "\"width_pixels\": 380.0", "\"width_pixels\": 370.0", "overlay.width_pixels is 370");
+	refuses("the overlay's font is too large for its width", "\"font_pixels\": 13.0", "\"font_pixels\": 16.0", "overlay.width_pixels is 380");
 	refuses("an overlay key is missing", "    \"width_pixels\": 380.0,\n", "", "overlay.width_pixels is missing");
 	refuses("a top-level key is unknown", "\"light\": {", "\"lamp\": {", "lamp is not a known key");
 }

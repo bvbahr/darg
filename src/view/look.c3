@@ -138,8 +138,15 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	parse_overlay(reader, reader.object(root, "", "overlay")!, &look.overlay)!;
 }
 
-const int OVERLAY_LEAST_COLUMNS = 16;
+// The fewest columns a look may give: the longest line of the overlay's own words at its widest values (the command at its
+// extremes, `src/tests/overlay_tests.c3` holds it), so that a valid look never wraps a figure the overlay shows.
+const int OVERLAY_LEAST_COLUMNS = 45;
 const int OVERLAY_MOST_COLUMNS = 120;
+// The widest a character of the overlay's font is, as a share of the font's size (Proggy Clean at 13 pixels advances 7, or
+// 0.54 of it; `src/tests/panel_tests.c3` holds the font against this), and what a panel takes of its width besides its text:
+// two borders of 2 pixels and two paddings of 4. A look whose width cannot hold its columns of that font is refused.
+const float OVERLAY_ADVANCE_PER_PIXEL = 0.54f;
+const float OVERLAY_CHROME_PIXELS = 12.0f;
 
 fn void? parse_overlay(content::Reader* reader, content::Node* node, Overlay* overlay)
 {
@@ -150,6 +157,14 @@ fn void? parse_overlay(content::Reader* reader, content::Node* node, Overlay* ov
 	overlay.margin_pixels = reader.non_negative(node, scope, "margin_pixels")!;
 	overlay.width_pixels = reader.positive(node, scope, "width_pixels")!;
 	overlay.columns = (int)reader.whole(node, scope, "columns", OVERLAY_LEAST_COLUMNS, OVERLAY_MOST_COLUMNS)!;
+	float needed = (float)overlay.columns * overlay.font_pixels * OVERLAY_ADVANCE_PER_PIXEL + OVERLAY_CHROME_PIXELS;
+	if (overlay.width_pixels < needed) return reader.refuse(
+		"overlay.width_pixels is %g, short of the %g that overlay.columns %d of a %g pixel font take",
+		overlay.width_pixels,
+		needed,
+		overlay.columns,
+		overlay.font_pixels
+	)~;
 	// A row shorter than its text would draw the text over the row above.
 	if (overlay.row_pixels < overlay.font_pixels) return reader.refuse("overlay.row_pixels must not be short of overlay.font_pixels")~;
 }

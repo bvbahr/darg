@@ -41,30 +41,39 @@ fn String[] lines(sim::Sim* sim, Facts* facts, usz columns)
 	List{String} out;
 	out.tinit();
 	float speed = sim.speed();
-	out.push(string::tformat("speed  %.1f km/h  (%.1f m/s)", speed * KILOMETRES_PER_HOUR, speed));
+	say(string::tformat("speed  %.1f km/h  (%.1f m/s)", speed * KILOMETRES_PER_HOUR, speed), columns, &out);
 	rig::Rig* rig = &sim.car.rig;
 	float sub_step = (float)sim.step_seconds() / (float)sim.tuning.sub_steps;
 	wheel::State[rig::CORNERS] states = sim.car.read(sub_step);
-	out.push(string::tformat("gear   %s  revs %d rpm", gear_name(sim.car.gear), (int)revs(sim, &states)));
+	say(string::tformat("gear   %s  revs %d rpm", gear_name(sim.car.gear), (int)revs(sim, &states)), columns, &out);
 	command::Command held = facts.command.clamped();
-	out.push(string::tformat("throttle %.2f  brake %.2f  handbrake %.2f", held.throttle, held.brake, held.handbrake));
-	out.push(string::tformat("steer    %s", lean(held.steer)));
-	out.push("wheel         contact  travel from rest");
+	say(string::tformat("throttle %.2f  brake %.2f  handbrake %.2f", held.throttle, held.brake, held.handbrake), columns, &out);
+	say(string::tformat("steer    %s  reset %s", lean(held.steer), held.reset ? "yes" : "no"), columns, &out);
+	say("wheel         contact  travel from rest", columns, &out);
 	foreach (corner, &state : states)
 	{
 		float from_rest = state.travel - rig.corners[corner].wheel.spring.rest;
-		out.push(string::tformat("%s  %s  %s mm", padded(rig::CORNER_NAMES[corner], 11), state.grounded ? "ground" : "air   ", millimetres(from_rest)));
+		say(string::tformat("%s  %s  %s mm", padded(rig::CORNER_NAMES[corner], 11), state.grounded ? "ground" : "air   ", millimetres(from_rest)), columns, &out);
 	}
-	out.push(string::tformat("start   \"%s\"", sim.tuning.vehicle.start.str()));
+	say(string::tformat("start   \"%s\"", sim.tuning.vehicle.start.str()), columns, &out);
 	wrap("content  ", "         ", facts.content, columns, &out);
 	wrap("override ", "         ", facts.tuning_override.len == 0 ? "none" : facts.tuning_override, columns, &out);
 	int sides = sim.tuning.vehicle.tyre_sides;
-	out.push(string::tformat("step %d Hz x %d sub-steps, tyre %s", sim.tuning.step_hz, sim.tuning.sub_steps, sides == 0 ? "sphere" : string::tformat("%d sides", sides)));
-	out.push(string::tformat("steering %.0f Hz, damping %.2f, %.0f N m", sim.tuning.vehicle.steering.hertz, sim.tuning.vehicle.steering.damping_ratio, sim.tuning.vehicle.steering.max_torque));
-	out.push(string::tformat("deadzones stick %.2f, trigger %.2f", sim.tuning.input.stick_deadzone, sim.tuning.input.trigger_deadzone));
-	wrap("", "  ", facts.reload.len == 0 ? NO_RELOAD : facts.reload, columns, &out);
+	say(string::tformat("step %d Hz x %d sub-steps, tyre %s", sim.tuning.step_hz, sim.tuning.sub_steps, sides == 0 ? "sphere" : string::tformat("%d sides", sides)), columns, &out);
+	say(
+		string::tformat("steering %.0f Hz, damping %.2f, %.0f N m", sim.tuning.vehicle.steering.hertz, sim.tuning.vehicle.steering.damping_ratio, sim.tuning.vehicle.steering.max_torque),
+		columns,
+		&out
+	);
+	say(string::tformat("deadzones stick %.2f, trigger %.2f", sim.tuning.input.stick_deadzone, sim.tuning.input.trigger_deadzone), columns, &out);
+	say(facts.reload.len == 0 ? NO_RELOAD : facts.reload, columns, &out);
 	return out.array_view();
 }
+
+// A line of the overlay's own words, wrapped to `columns` at its spaces, where it must be, so that a figure past the edge of
+// the panel moves to the next row and is never cut off. (The look refuses fewer columns than the longest of these lines takes
+// at its widest, so a wrap is rare: it is for the numbers that grow past what is shown.)
+fn void say(String line, usz columns, List{String}* out) => wrap("", "  ", line, columns, out);
 
 // "R" for reverse, else the forward gears counted from 1.
 fn String gear_name(int gear) => gear == drivetrain::REVERSE ? "R" : string::tformat("%d", gear + 1);

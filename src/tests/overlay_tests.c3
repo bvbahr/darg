@@ -10,11 +10,15 @@ import darg::sim::command;
 import darg::sim::solid;
 import darg::sim::drivetrain;
 import darg::sim::frame;
+import darg::sim::pose;
 import darg::sim::rig;
 import darg::sim::sim;
+import darg::sim::wheel;
 import darg::tests::fixtures;
 import darg::tests::sim_scene;
+import darg::view::look;
 import darg::view::overlay;
+import std::collections::list;
 import std::math;
 
 const usz COLUMNS = 52;
@@ -98,15 +102,37 @@ fn void the_command_in_force_is_shown_held_to_its_range() @test
 		sim_scene::Scene scene;
 		scene.open(fixtures::fixture_course_texts());
 		defer scene.close();
-		overlay::Facts facts = { .command = { .throttle = 0.75f, .brake = 0.25f, .steer = -0.5f, .handbrake = 1.0f } };
+		overlay::Facts facts = { .command = { .throttle = 0.75f, .brake = 0.25f, .steer = -0.5f, .handbrake = 1.0f, .reset = true } };
 		String[] lines = overlay::lines(&scene.sim, &facts, COLUMNS);
+		assert(line_with(lines, "steer    -0.50  reset yes").len > 0, "the reset is not shown: %s", lines[3]);
 		assert(line_with(lines, "throttle 0.75  brake 0.25  handbrake 1.00").len > 0, "the pedals are not shown: %s", lines[2]);
 		assert(line_with(lines, "steer    -0.50").len > 0, "the steer is not shown: %s", lines[3]);
 		// The simulation obeys the command held to its range, and so is shown that.
 		facts.command = { .throttle = 3.0f, .brake = -1.0f, .steer = 2.0f };
 		lines = overlay::lines(&scene.sim, &facts, COLUMNS);
 		assert(line_with(lines, "throttle 1.00  brake 0.00  handbrake 0.00").len > 0, "a pedal beyond its range is shown as asked: %s", lines[2]);
-		assert(line_with(lines, "steer    +1.00").len > 0, "a steer beyond its range is shown as asked: %s", lines[3]);
+		assert(line_with(lines, "steer    +1.00  reset no").len > 0, "a steer beyond its range, with no reset, is shown as asked: %s", lines[3]);
+	};
+}
+
+// The shortest line the look may give (`look::OVERLAY_LEAST_COLUMNS`) is the longest line of the overlay's own words, at the
+// widest values it takes: at that length no row of it is wrapped, and one column less wraps one, so the figure is held both ways.
+fn void the_least_columns_a_look_may_give_is_the_longest_fixed_line() @test
+{
+	@pool()
+	{
+		sim_scene::Scene scene;
+		scene.open(fixtures::fixture_course_texts());
+		defer scene.close();
+		lift(&scene.sim, 27.7f);
+		scene.sim.car.gear = drivetrain::REVERSE;
+		overlay::Facts widest = { .command = { .throttle = 1.0f, .brake = 1.0f, .steer = -1.0f, .handbrake = 1.0f, .reset = true } };
+		usz unwrapped = overlay::lines(&scene.sim, &widest, 200).len;
+		usz least = (usz)look::OVERLAY_LEAST_COLUMNS;
+		String[] at_least = overlay::lines(&scene.sim, &widest, least);
+		assert(at_least.len == unwrapped, "at the least columns, %d, the overlay wraps: %d rows for %d", least, at_least.len, unwrapped);
+		usz one_short = overlay::lines(&scene.sim, &widest, least - 1).len;
+		assert(one_short > unwrapped, "at %d columns the overlay still fits in %d rows: the least is not the longest line", least - 1, one_short);
 	};
 }
 
@@ -147,6 +173,102 @@ fn void a_car_standing_on_the_ground_has_every_wheel_on_it() @test
 			float travel = number_after({ line }, "ground");
 			assert(math::abs(travel) < 15.0f, "the %s wheel stands %g mm from its spring's rest after settling", name, travel);
 		}
+	};
+}
+
+// Everything of a simulation the overlay reads, as the bits of its numbers: the tick, the gear, each wheel's held command, the
+// poses of the chassis and the wheels, what each wheel says of itself (`car.read`, the drivetrain's state with it), and the
+// pose and the velocities of every body Box3D holds for it: the chassis, the wheels, every target and every prop.
+alias Words = List{uint};
+
+fn void put_floats(Words* words, float ...values)
+{
+	foreach (value : values) words.push(bitcast(value, uint));
+}
+
+fn void put_vec(Words* words, frame::Vec3 value) => put_floats(words, value.x, value.y, value.z);
+
+fn void put_transform(Words* words, pose::Transform at)
+{
+	put_vec(words, at.position);
+	foreach (part : at.rotation.v) put_floats(words, part);
+}
+
+fn void put_pose(Words* words, pose::Pose* held)
+{
+	put_transform(words, held.previous);
+	put_transform(words, held.current);
+}
+
+fn void put_body(Words* words, BodyId body)
+{
+	physics::Pos position = physics::body_get_position(body);
+	physics::Quat rotation = physics::body_get_rotation(body);
+	physics::Vec3 linear = physics::body_get_linear_velocity(body);
+	physics::Vec3 angular = physics::body_get_angular_velocity(body);
+	put_floats(words, position.x, position.y, position.z, rotation.v.x, rotation.v.y, rotation.v.z, rotation.s);
+	put_floats(words, linear.x, linear.y, linear.z, angular.x, angular.y, angular.z);
+}
+
+fn Words seen(sim::Sim* sim)
+{
+	Words words;
+	words.tinit();
+	words.push((uint)sim.tick);
+	words.push((uint)sim.car.gear);
+	put_pose(&words, &sim.body);
+	foreach (&held : sim.wheels) put_pose(&words, held);
+	put_body(&words, sim.car.chassis);
+	foreach (&wheel : sim.car.wheels)
+	{
+		put_body(&words, wheel.body);
+		put_floats(&words, wheel.held.spin_speed, wheel.held.spin_torque, wheel.held.steer_angle);
+	}
+	wheel::State[rig::CORNERS] states = sim.car.read((float)sim.step_seconds() / (float)sim.tuning.sub_steps);
+	foreach (&state : states)
+	{
+		put_floats(&words, state.travel, state.spin_speed, state.steering_angle, state.load, state.separation, state.angular_separation, state.step_impulse);
+		put_vec(&words, state.friction_force);
+		words.push(state.grounded ? 1u : 0u);
+		words.push(state.touches_chassis ? 1u : 0u);
+	}
+	foreach (&target : sim.course.targets)
+	{
+		put_pose(&words, &target.pose);
+		put_body(&words, target.solid.body);
+	}
+	foreach (&prop : sim.course.props)
+	{
+		put_pose(&words, &prop.pose);
+		put_body(&words, prop.solid.body);
+	}
+	return words;
+}
+
+// The first word two snapshots differ in, or their length when they are the same.
+fn usz first_difference(Words* a, Words* b)
+{
+	if (a.len() != b.len()) return (usz)math::min(a.len(), b.len());
+	foreach (i, word : a) if (word != (*b)[i]) return (usz)i;
+	return (usz)a.len();
+}
+
+// What the overlay reads it leaves as it found it, in a car that is moving, in gear, with a command given and a reload said.
+fn void the_overlay_leaves_every_figure_of_the_simulation_as_it_found_it() @test
+{
+	@pool()
+	{
+		sim_scene::Scene scene;
+		scene.open(fixtures::fixture_course_texts());
+		defer scene.close();
+		for (int i = 0; i < 90; i++) scene.sim.step({ .throttle = 1.0f, .steer = 0.3f });
+		scene.sim.car.gear = 1;
+		overlay::Facts facts = { .command = { .throttle = 0.5f, .reset = true }, .content = "content", .reload = overlay::refused("a reason") };
+		Words before = seen(&scene.sim);
+		overlay::lines(&scene.sim, &facts, COLUMNS);
+		Words after = seen(&scene.sim);
+		usz at = first_difference(&before, &after);
+		assert(at == (usz)before.len() && before.len() == after.len(), "the overlay changed the simulation: word %d of %d is not as it was", at, before.len());
 	};
 }
 
