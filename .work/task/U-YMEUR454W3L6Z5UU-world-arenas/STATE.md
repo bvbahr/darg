@@ -49,9 +49,9 @@ TODO
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: a reload generation keeps its fixed 16 MB world cap, shown enough for today's needs (the shipped course, and a synthetic stress course at a 3x margin on asked bytes), not for a planned size, as none is planned; a world arena sized per course would be kept for good, as arenas cannot be destroyed. Revisit when S5c's props or milestone 2 change the workload. refs: src/drive/session.pmr#WORLD_MOST, src/drive/world_cap_test.pmr
-- [ ] learning (performance, correctness): the arena holds only pomar-side bytes, Box3D its own; world_bytes is a bound 6x over use (5.2 MB asked, 0.83 MB used), and the course format's element limits alone do not bound it: 2000 targets of 64 waypoints ask 28 KB each, and the paving bound grows with a slab's neighbours. Whether loadable content (parts under the 65,536-byte document limit) reaches TooBig on a reload is untested: the fixtures bypass that limit. read if: you size a world arena or raise a course limit
-- [ ] backlog: course_files::LOAD_BYTES (4 MB, measured not bounded) is the same kind of fixed cap for the course's load; what a course that loads past it does is untested here
+- [x] decision → D-OUFCTJOUZQIQNL2Z: a reload generation keeps its fixed 16 MB world cap, shown enough for today's needs (the shipped course, and a synthetic stress course at a 3x margin on asked bytes), not for a planned size, as none is planned; a world arena sized per course would be kept for good, as arenas cannot be destroyed. Revisit when S5c's props or milestone 2 change the workload. refs: src/drive/session.pmr#WORLD_MOST, src/drive/world_cap_test.pmr
+- [x] learning → L-OSN3SEHLNTW26FSB (performance, correctness): the arena holds only pomar-side bytes, Box3D its own; world_bytes is a bound 6x over use (5.2 MB asked, 0.83 MB used), and the course format's element limits alone do not bound it: 2000 targets of 64 waypoints ask 28 KB each, and the paving bound grows with a slab's neighbours. Whether loadable content (parts under the 65,536-byte document limit) reaches TooBig on a reload is untested: the fixtures bypass that limit. read if: you size a world arena or raise a course limit
+- [x] backlog → B-OL3AAF6HXNKQNZLY: course_files::LOAD_BYTES (4 MB, measured not bounded) is the same kind of fixed cap for the course's load; what a course that loads past it does is untested here
 
 ## Log
 - 2026-12-17 initialized
