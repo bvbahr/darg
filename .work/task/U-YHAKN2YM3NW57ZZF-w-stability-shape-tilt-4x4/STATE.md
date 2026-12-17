@@ -5,13 +5,13 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - W3.1, W3.3, W3.4 and W3.2 (W's) run on the 4x4 (classic_fixture::w_4x4) in src/assets/classic_w_brake_test.pmr with W's bounds at 60/4, which wheel locks recorded
-  - W3.2's added runs at 60/4 and shipped hold their preconditions and bounds as W-ON-4X4.md's T2b brief sets, with exact window counts (133 and 529 per wheel)
-  - the slice's comparison table under T2b is filled for W3.1-W3.4
+  - W9 (every 4x4 cell judged, 15/1 included, with fine_step_cell and repeats_to_the_bit), the workers' agreement and placed height, W10.1, W10.2 and W12 run on the 4x4 in src/assets/classic_w_stability_shape_tilt_test.pmr with every gate W-ON-4X4.md's T5b brief sets
+  - resists_by_the_spec and slows_by_the_rolling_resistance take the vehicle's own rolling resistance with a precondition that it is over 0, and the box car's figures are unchanged
+  - B-MQZM3AZ76IWF3Y2H is restated with the 4x4's 15/1 figure and the slice's comparison table under T5b is filled
   - every added or changed bound has its disproof written before measuring and a mutation that fails it, in Evidence
 ---
 
-# task/w-brake-4x4
+# task/w-stability-shape-tilt-4x4
 
 ## Purpose
 TODO: why this unit exists, in one or two sentences.

@@ -71,11 +71,11 @@ pub #alloc fn sinks_with_sleep_off(vehicle: car::Vehicle) {
     scenario_fixture::destroy(&run.scenario)
 }
 
-pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn settles_at_rest(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.standard(), 0.0, REST_SECONDS)
+    let run     = #alloc held(&mut arena, vehicle, command::IDLE, config, 0.0, REST_SECONDS)
     let gravity = run.scenario.gravity
     let first   = run.trace[0]
     let end     = scenario_fixture::last(run.trace)
@@ -289,11 +289,11 @@ fn first_undershoot(trace: Array[scenario_fixture::Sample], rest: f32) -> Unders
 
 // The chassis let drop 5 cm onto its springs: the first undershoot below the rest height gives the damping by its log
 // decrement, and the time to it the frequency, as a half period of the damped ring.
-pub #alloc fn rings_down(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn rings_down(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run   = #alloc held(&mut arena, vehicle, command::IDLE, scenario_fixture::Config.standard(), RING_FROM, REST_SECONDS)
+    let run   = #alloc held(&mut arena, vehicle, command::IDLE, config, RING_FROM, REST_SECONDS)
     let end   = scenario_fixture::last(run.trace)
     let rest  = end.at.y
     let start = run.trace[0].at.y - rest
@@ -331,12 +331,12 @@ fn asleep(car: *car::Car) -> bool {
 // A resting car goes to sleep within three seconds, and a throttle on it, through the seam, wakes it and moves it. A motor
 // set straight on the joint does not wake the sleeping island; the control records that this is so, which is why the seam
 // wakes the bodies itself.
-pub #alloc fn sleeps_and_wakes(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn sleeps_and_wakes(vehicle: car::Vehicle, mode: scenario_fixture::Mode, config: scenario_fixture::Config) {
     let spec = vehicle.spec
     let mut arena     = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report    = scenario_fixture::Report.begin(mode)
     let mut allocator = mut arena.allocator()
-    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, scenario_fixture::Config.standard(), 0.0)
+    let mut scenario  = #alloc scenario_fixture::Scenario.build(&mut allocator, vehicle, config, 0.0)
     let idle  = car::wheel_commands(&spec, command::IDLE)
     let trace = #alloc scenario_fixture::run(&mut allocator, &mut scenario, idle, SLEEPS_WITHIN)
     scenario_fixture::check(&mut report, "W1 sleep: a resting car sleeps within three seconds", asleep(&scenario.car))

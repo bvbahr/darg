@@ -117,3 +117,5 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: lever-allowance merged (#116) and closed; LEVER_SOURCE replaced by a derived bound
 - 2026-12-17 drive: w-harness-4x4 (T1) merged (#118) and closed; W reads the vehicle's own corners and the 4x4 has one way in; T2a, T2b and T4 next
 - 2026-12-17 drive: T2b, T3 started; T2a and T4 reviewed (fixes); world-fits pivots to a bounded-cost refusal after astra r2 and a reviewed pivot
+- 2026-12-17 drive: T2a #121 and T2b #122 open after astra r2; T4 draft #123 for CI to confirm its misses (P9); T5a started
+- 2026-12-17 drive: merged #121 (T2a) and #122 (T2b) as a batch, harvested and closed; T4 misses CI-verified, sheet pomar-w-turn-grip out; T3 r1 ready after fixes (queued); world-fits r3 in
