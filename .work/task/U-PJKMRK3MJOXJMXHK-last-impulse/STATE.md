@@ -5,13 +5,15 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a test compares the estimate's side-to-side load transfer in steady cornering with M a_y h / t on the real 4x4 and states the tolerance and why
+  - a probe on the rig records each sub-step's separation and normal impulse for a rolling wheel's contact points, at one and at four sub-steps
+  - the cause of the zero last-sub-step impulse is shown by a test that fails when the cause is removed, or the candidate cause is ruled out with the figures that rule it out
+  - L-AVTHOATPZEICXE2S is confirmed or corrected to match
 ---
 
-# task/cornering-shares
+# task/last-impulse
 
 ## Purpose
-The suspension estimate's per-wheel shares hold in steady cornering against M a_y h / t
+Show why a rolling wheel's contact point reads a zero normal impulse in the last sub-step, on the driven rig
 
 ## Scope
 In: TODO
@@ -21,7 +23,7 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-4BKEAF7RXPWUWORZ Validate the suspension estimate's shares in cornering against M a_y h / t
+Promoted from backlog: B-GYIACCRNDLHBVBPU Why the last sub-step impulse of a rolling wheel is zero
 
 ### Why
 TODO: the need or problem, and who has it.
@@ -30,7 +32,7 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ### Notes
-The estimate's shares are checked only at rest and directionally in braking. Compare cornering with M a_y h / t (side transfer) before anything relies on them there.
+Candidate, untested: the anchor turns with the wheel for the separation but not for the impulse. A probe of the manifold's separation per sub-step on the rig would settle it.
 
 
 ## Next
