@@ -64,6 +64,12 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
 - The seam moved to `src/sim/vehicle/wheel.c3` taking each wheel's figures as plain data (`wheel::Def`); the box car's spec produces them and W runs on it unchanged: `mise run test` 453 + 4 teardown passed, `mise run test-sources` 121 passed (109 before this PR, 12 new), `mise run check` clean, `dp check` clean.
 - Ablations, each made by hand and reverted: a share taken from the next wheel failed `rig_tests` corners and reverse order; the inner Ackermann angle's `length - half * turn` flipped to `+` failed the steering test and the changed-document test; the joint's anchor moved above the site (`+ HANG * rest`) failed the settle test (frame 125 mm low) and the box car's rest test.
 
+### PR 2
+- Criterion 4 (the drivetrain, the conversion): `src/sim/vehicle/drivetrain.c3` (pure: engine curve, gearbox, final drive, drive share, brakes, Ackermann steering, every figure the rig's), `controls.c3` (`Controls` and `from_command`, the only place a brake reverses), and `Car.apply`, `Car.speed`, `Car.gear` in `car.c3`; `Wheel.spin` in the seam. `controls_tests` (headless): the brake reverses with the throttle off just under reverse_below and not at it or above, a car already reversing (signed speed -0.5, -3, -40) keeps reversing, the throttle on keeps the brake, ranges held, a command's right steer is the car's negative.
+- Criterion 5 (W2.4 on the 4x4, `drivetrain_tests`, its own 60 Hz, 4-sub-step fixture on the course's dry asphalt): the curve at 500, 1250, 2400, 3600, 4700 and 6000 rpm under 0.01 N m from the hand values; each change up at 0.999 and 1.001 of its hand-worked speed; fifth held past its redline; a reversing throttle selects reverse and each wheel's target spin (-59.84 rad/s) and torque (from 280 N m, 2.6, 3.5, a quarter) are within 0.1 %; pulling away: predicted 4.1905 m/s^2 against measured 4.1955 at 0.4 s, 1.0012 of the prediction (band 0.9 to 1.05), in first; 2 changes up and none down in 9 s (band 2 to 4, so on its lower edge), 34.3 m/s and third gear at 9 s. Also held: brake beats throttle, handbrake torque added, steering by Ackermann left positive with the rear straight, gear back to first on `place`, `Car.speed` signed along the nose.
+- Counts: `mise run test` 457 + 4 teardown, `mise run test-sources` 130 (7 new, `drivetrain_tests`), before merging c3.
+- Ablations, each made by hand and reverted: reverse's spin sign dropped failed the reverse test (+59.84 against -59.84); reverse through first's ratio failed it (-53.65 against -59.84); a shift at 0.98 of the redline failed the gearbox test (at 1793 rpm); the conversion's steer sign dropped failed `controls_tests`.
+
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
@@ -74,6 +80,8 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
 - [ ] backlog: B-FXUNYSXDQU5SM3A2 is this unit's scope; drop it once PR 9 merges, with a note naming this unit
 - [ ] decision: the rig's load shares balance on the chassis's centre, as Goose's rig and the box car do (the springs carry the chassis); skelly's `staticLoadShares` balance the whole build's, so the rig differs from the golden by up to 0.00035 of a share (front_wheel_far 0.244403 against 0.244756), which the rig test holds under 0.001; the 1e-5 check against skelly's holds for `vehicle::static_load_shares` on the whole centre (driving_tests), which DESIGN.md now says, and the rig is held to a hand-worked lever rule on the chassis centre
 - [ ] learning: `maths` (vector, plain, compose, rotate) moved to src/sim/vehicle because the seam in src/sim cannot import the test-only box_car root; the box car's spring sag, reduced mass and joint figures are now `wheel::sag`, `wheel::reduced_mass` and `wheel::spring`, one place for the rig and the spec
+- [ ] decision: the controls (throttle -1 to 1, brake, handbrake, steer left positive) are the car's and the drivetrain is pure over the rig and the wheels' spins; only `controls::from_command` reverses on the brake and negates a command's right-positive steer, so scenarios hand the car controls below it (DESIGN's rule)
+- [ ] decision: the drivetrain keeps Goose's low range unread (the car always runs in high range), as D-FPHPJDPBSYO2GXX2 says; the first backlog line below stays open for S5a
 - [ ] backlog: the golden's lowRange and the engine's brakingNm are read by no rig figure yet; PR 2 and S5a decide whether they are
 
 ## Log
@@ -87,3 +95,5 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
   - 2026-12-17 the wheel seam and maths moved to src/sim/vehicle and take each wheel's figures as `wheel::Def`; the box car's spec produces them, W unchanged; the four learnings' refs moved with the seam
   - 2026-12-17 review of f8a3418: staggered axles refused; the car sets the rig's mass, centre and inertia, not the assembly's; the final-drive and hanger tests assert each wheel's own leg and hanger; DESIGN's share line corrected; the drive-leg and gear-list refusals tested
   - 2026-12-17 rig.c3 derives the 4x4 from the assembly, the typed vehicle and the two tunings; car.c3 builds, places and reads it; rig_tests and car_tests added, evidence above
+- PR 2:
+  - 2026-12-17 drivetrain.c3, controls.c3 and the car's controls added; W2.4 and the conversion's tests written; evidence above
