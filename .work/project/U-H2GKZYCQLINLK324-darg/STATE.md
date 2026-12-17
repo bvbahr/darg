@@ -4,6 +4,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - Slice road-and-surfaces is delivered, after which the Goose line pauses (D-2KI4ZHH34JFLZM2U)
   - A written evaluation of Goose, drawn from the project's learnings up to the pause, is in the owner's hands for the go/no-go on a game
@@ -32,6 +33,7 @@ How much memory safety weighs depends on the code, in the owner's view (2026-12-
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held: darg is set aside in all three lines (D-E5E3UPSPKABPTCNF); only the owner's word resumes it. On resuming, first ask the owner which line continues and whether the success criteria still fit. Goose then picks up at slice/road-and-surfaces, on its branch, whose sheets s5a-step7 and s5a-step8 wait on the owner.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -77,3 +79,4 @@ How much memory safety weighs depends on the code, in the owner's view (2026-12-
 - 2026-12-17 drive: S5a step 7 (G6 G7 G9 G10) approved by astra after four rounds; five gate calls wait on the owner (sheet s5a-step7)
 - 2026-12-17 drive: S5a step 8 (steering aid) approved by astra after two rounds, apart from three G8 design calls (sheet s5a-step8); S5a held on the owner
 - 2026-12-17 owner: the Goose line pauses after S5a (D-2KI4ZHH34JFLZM2U); the first criterion is now that slice, not the milestone
+- 2026-12-17 owner: darg is set aside in all three lines, perhaps to be revisited (D-E5E3UPSPKABPTCNF); S5a stops unfinished
