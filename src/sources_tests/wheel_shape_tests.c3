@@ -62,14 +62,15 @@ fn List{harness::Sample} coast(car::Rig* rig)
 	return ground::run_from_start(&scenario, scenario.steps_for(COAST_SECONDS), free);
 }
 
-// The run has its seconds: a gate reads a run's last sample, which an early end or an empty run would leave a starting value.
-fn void reads_a_run(List{harness::Sample}* trace, float seconds, String name)
-{
-	harness::check(string::tformat("%sthe run reaches %g s", name, seconds), motion::reaches(trace, seconds, step()));
-}
+// The steps a second of these runs holds.
+fn int rate() => harness::defaults().world.step_hz;
 
-// The length of a step of these runs, which Goose's vertical acceleration divides by.
-fn float step() => 1.0f / (float)harness::defaults().world.step_hz;
+// The run is the whole one asked, by `contiguous`, which the motion readings below refuse otherwise: a gate reads a run's last
+// sample and steps, which a short, long, gapped or empty run would leave a starting value or another run's.
+fn void is_the_run_asked(List{harness::Sample}* trace, float seconds, String name)
+{
+	harness::check(string::tformat("%sthe run is the %g s asked, contiguous from its start", name, seconds), motion::contiguous(trace.array_view(), rate(), seconds));
+}
 
 // ---- the wheel's shape ----
 
@@ -79,12 +80,14 @@ fn void rolls_free(car::Rig* rig, int sides)
 	car::Rig shape = shaped(*rig, sides, 0.0f);
 	String name = string::tformat("W10.1 %s coasting at %g m/s for %g s: ", label(sides), COAST_SPEED, COAST_SECONDS);
 	List{harness::Sample} trace = coast(&shape);
-	reads_a_run(&trace, COAST_SECONDS, name);
-	motion::Roughness ride = motion::vertical_roughness(&trace, SETTLED, step());
+	is_the_run_asked(&trace, COAST_SECONDS, name);
+	motion::Roughness ride;
+	harness::check(string::tformat("%sthe ride is read from the run", name), motion::coast_roughness(trace.array_view(), rate(), COAST_SECONDS, SETTLED, &ride));
 	harness::check(string::tformat("%sthe window after the first second holds steps", name), ride.steps > 0);
 	float rms = math::sqrt(ride.mean_square);
 	harness::Sample* last = &trace[trace.len() - 1];
-	float lost = motion::speed_lost(&trace, COAST_SPEED);
+	float lost;
+	harness::check(string::tformat("%sthe speed lost is read from the run", name), motion::coast_speed_lost(trace.array_view(), rate(), COAST_SECONDS, COAST_SPEED, &lost));
 	float heading = motion::degrees(motion::heading(last));
 	harness::measure(string::tformat("%spredicted speed lost, with the tyres' drag (none here) over the speed, share", name), theory::coast_deceleration(&shape.spec) * COAST_SECONDS / COAST_SPEED);
 	harness::measure(string::tformat("%sspeed lost over the ground, share", name), lost);
@@ -107,9 +110,13 @@ fn void steers_at_a_standstill(car::Rig* rig, int sides)
 	defer scenario.destroy();
 	List{harness::Sample} trace = ground::run_from_start(&scenario, scenario.steps_for(STEER_SECONDS), driver::commands(&shape.spec, FULL_LEFT));
 	String name = string::tformat("W10.2 %s at a standstill, steering error in degrees", label(sides));
-	harness::check(string::tformat("%s: the run reaches %g s", name, STEER_READ_AT), motion::reaches(&trace, STEER_READ_AT, step()));
+	is_the_run_asked(&trace, STEER_SECONDS, string::tformat("%s: ", name));
 	float target = theory::inner_wheel_angle(&shape.spec, 1.0f);
-	harness::Sample* there = motion::at_time(&trace, STEER_READ_AT);
+	harness::Sample* there;
+	harness::check(
+		string::tformat("%s: the sample at %g s is read from the run by its tick", name, STEER_READ_AT),
+		motion::coast_sample_at(trace.array_view(), rate(), STEER_SECONDS, scenario.steps_for(STEER_READ_AT), &there)
+	);
 	float error = math::abs(motion::degrees(there.wheels[FRONT_LEFT].steering_angle - target));
 	harness::measure(string::tformat("W10.2 %s at a standstill, steering target in degrees", label(sides)), motion::degrees(target));
 	if (sides == 0)
@@ -164,12 +171,14 @@ fn void a_16_sided_hull_rolls_free_and_steers_measured() @test
 
 // ---- the tyre's rolling resistance ----
 
-// The deceleration a coast of `rig` shows, from the speed it has lost at its end over its seconds.
+// The deceleration a coast of `rig` shows, from the speed it has lost at its end over the time its samples span.
 fn float coast_deceleration(car::Rig* rig, String name)
 {
 	List{harness::Sample} trace = coast(rig);
-	reads_a_run(&trace, COAST_SECONDS, string::tformat("%s: ", name));
-	return (COAST_SPEED - motion::ground_speed(&trace[trace.len() - 1])) / COAST_SECONDS;
+	is_the_run_asked(&trace, COAST_SECONDS, string::tformat("%s: ", name));
+	float drag;
+	harness::check(string::tformat("%s: the drag is read from the run", name), motion::coast_drag(trace.array_view(), rate(), COAST_SECONDS, COAST_SPEED, &drag));
+	return drag;
 }
 
 // W10.3: the tyre's rolling resistance, skelly's, slows a coasting sphere as its share of gravity, whatever the car's mass.
