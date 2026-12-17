@@ -9,6 +9,7 @@ module darg::input::view_mode;
 import darg::input::bindings;
 import darg::sim::command;
 import darg::sim::tuning;
+import darg::view::camera;
 import darg::view::free_camera;
 
 enum Mode
@@ -38,3 +39,7 @@ fn command::Command Mode.drive(self, bindings::Readings readings, tuning::Input*
 // What the free camera is told this frame: `flying`, the command its bindings make, in inspect mode and nothing in drive
 // mode.
 fn free_camera::Command Mode.camera_command(self, free_camera::Command flying) => self == INSPECT ? flying : free_camera::IDLE;
+
+// What the chase camera is told this frame: `viewing`, the command its bindings make, in drive mode and nothing in inspect
+// mode, where the wheel, the right stick and the left button are the free camera's and not the chase camera's.
+fn camera::Command Mode.chase_command(self, camera::Command viewing) => self == DRIVE ? viewing : camera::IDLE;

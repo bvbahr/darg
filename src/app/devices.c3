@@ -21,15 +21,18 @@ struct Devices
 	inspect_devices::Presses went_down; // the presses since the last poll of the inspect devices
 	float wheel; // notches turned since that poll
 	bool pad_reset; // the pad's reset button went down since that poll
+	bool pad_recentre; // the pad's right stick was clicked since that poll
 }
 
 // Notes a gamepad button's press, which like a key's is gone from the state by the next poll if it was let go. Only the pad
-// the game reads counts: a second pad's button is nothing the car is told of.
+// the game reads counts: a second pad's button is nothing the car or the camera is told of.
 fn void Devices.pad_pressed(&self, SdlGamepadButtonEvent* button)
 {
 	if (!self.pad) return;
 	uint selected = (uint)sdl3::getGamepadID(self.pad);
-	if (inspect_devices::counts_as_pad_reset(button.button == (char)SdlGamepadButton.NORTH, (uint)button.which, selected)) self.pad_reset = true;
+	uint from = (uint)button.which;
+	if (inspect_devices::counts_as_pad_press(button.button == (char)SdlGamepadButton.NORTH, from, selected)) self.pad_reset = true;
+	if (inspect_devices::counts_as_pad_press(button.button == (char)SdlGamepadButton.RIGHT_STICK, from, selected)) self.pad_recentre = true;
 }
 
 // Notes a key's press, which the keyboard's state does not hold once the key is let go again before the next poll. A
@@ -68,6 +71,7 @@ fn SdlScancode scancode(inspect_devices::Key key)
 		case T:             return SdlScancode.T;
 		case TAB:           return SdlScancode.TAB;
 		case R:             return SdlScancode.R;
+		case C:             return SdlScancode.C;
 	}
 }
 
@@ -130,11 +134,14 @@ fn inspect_devices::State Devices.poll_inspect(&self, bool inspecting)
 	bool looking = inspecting && ((uint)buttons & (uint)SdlMouseButtonFlags.RMASK) != 0;
 	if (looking != sdl3::getWindowRelativeMouseMode(self.window)) (void)sdl3::setWindowRelativeMouseMode(self.window, looking);
 	state.look_button = looking;
+	state.drag_button = ((uint)buttons & (uint)SdlMouseButtonFlags.LMASK) != 0;
 	state.mouse_motion = { x, y };
 	state.wheel = self.wheel;
 	self.wheel = 0.0f;
 	state.pad_reset = self.pad_reset;
 	self.pad_reset = false;
+	state.pad_recentre = self.pad_recentre;
+	self.pad_recentre = false;
 	if (self.pad)
 	{
 		state.pad_fast = sdl3::getGamepadButton(self.pad, SdlGamepadButton.RIGHT_SHOULDER);
