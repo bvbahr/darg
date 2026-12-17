@@ -22,7 +22,7 @@ declare -A seen=()
 commits=()
 while read -r local_ref local_sha _remote_ref _remote_sha; do
     [[ $local_sha == "$null_sha" ]] && continue
-    if ! commit=$(git rev-parse --verify --quiet "$local_sha^{commit}"); then
+    if ! commit=$(git rev-parse --verify --quiet "$local_sha^{commit}" 2> /dev/null); then
         echo "pre-push: $local_ref is not a commit, so it is not checked" >&2
         continue
     fi
