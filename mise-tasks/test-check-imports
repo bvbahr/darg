@@ -13,9 +13,12 @@ repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 # The pinned pomar's install folder, whose std the fixtures import: mise puts its bin/ on PATH.
 pomar_home=$(dirname "$(dirname "$(realpath "$(command -v pomar)")")")
 
-# Where the backstop fixtures build: a folder of this task's own, which must be empty once every fixture has run.
-builds=$DARG_BUILD/check-imports-tests
-mkdir -p "$builds"
+# Where the backstop fixtures build: a folder of this run's own, so that no other suite's live build, and no leftover
+# of an interrupted one, is taken for a leak. It must be empty once every fixture has run, and goes with the run;
+# rmdir leaves a folder that is not empty, which is the evidence.
+mkdir -p "$DARG_BUILD"
+builds=$(mktemp -d "$DARG_BUILD/check-imports-tests.XXXXXX")
+trap 'rmdir "$builds" 2>/dev/null || true' EXIT
 
 failed=0
 for fixture in "$repo"/tools/fixtures/check-imports/*/; do

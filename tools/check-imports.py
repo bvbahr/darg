@@ -587,16 +587,46 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted):
 
 def backstop_in(parent, project, pomar, allowed, externs, entries, emitted):
     """The backstop built in a folder of its own under parent, which no other run shares and which is gone when the
-    run ends, whether it passes, fails or is interrupted (a SIGTERM raises like a Ctrl-C does). The build is
-    staged afresh every run, so nothing a folder held would serve the next."""
+    run ends, whether it passes, fails or is interrupted by a SIGINT or SIGTERM (which exit 128 plus the signal).
+    The signals are held back while the folder is made and while it is removed, and let in only for the build,
+    so none lands between the two. A folder that cannot be removed is a refusal, or a line on stderr when an
+    interruption or an error is already on its way out. The build is staged afresh every run, so nothing a folder
+    held would serve the next."""
     os.makedirs(parent, exist_ok=True)
-    build = tempfile.mkdtemp(prefix="backstop-", dir=parent)
-    previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    signals = {signal.SIGINT, signal.SIGTERM}
+
+    def interrupted(number, frame):
+        sys.exit(128 + number)
+
+    handlers = {number: signal.signal(number, interrupted) for number in signals}
+    refusals = []
     try:
-        return backstop(project, build, pomar, allowed, externs, entries, emitted)
+        signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        build = None
+        finished = False
+        try:
+            build = tempfile.mkdtemp(prefix="backstop-", dir=parent)
+            try:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+                refusals = backstop(project, build, pomar, allowed, externs, entries, emitted)
+                finished = True
+            finally:
+                signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        finally:
+            if build:
+                try:
+                    shutil.rmtree(build)
+                except OSError as error:
+                    stranded = f"the backstop's folder {build} cannot be removed: {error}"
+                    if finished:
+                        refusals.append(stranded)
+                    else:
+                        print(stranded, file=sys.stderr)
     finally:
-        signal.signal(signal.SIGTERM, previous)
-        shutil.rmtree(build, ignore_errors=True)
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+    return refusals
 
 
 def fixture_verdict(imported, importer, project):

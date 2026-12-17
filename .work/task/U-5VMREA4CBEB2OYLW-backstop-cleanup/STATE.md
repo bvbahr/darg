@@ -15,11 +15,11 @@ success_criteria:
 mise run check stops leaving a build folder behind for every checkout it ran in
 
 ## Scope
-In: TODO
-Out: TODO
+In: the life of the import check's backstop folder (tools/check-imports.py, mise-tasks/check-imports, its test task).
+Out: what the backstop builds, and the other checks' build folders.
 
 ## Context & constraints
-TODO: what is already true, what must stay true, resources available.
+The folder is staged afresh every run, so it is no cache. Concurrent checks must not share a folder, and a folder must go on a pass, a refusal, an error and a SIGINT or SIGTERM.
 
 ### Origin
 Promoted from backlog: B-DATZJ62AIO6KCF4V check-imports leaves a backstop build folder for every checkout it ever ran in
@@ -30,9 +30,6 @@ check-imports builds its backstop in a folder keyed by the checkout's path, and 
 ### Done-when
 - a check leaves no per-checkout backstop folder behind once it ends (pass or fail), or the folders are bounded without anyone removing them by hand
 - two checks running at once in different worktrees still do not share or clobber a folder
-
-### Notes
-TODO
 
 
 ## Next
@@ -60,3 +57,4 @@ TODO
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 removed the per-checkout backstop folder: per-run folder, removed at the end
 - 2026-12-17 phase execute → finalize
+- 2026-12-17 round-1 fixes: signals held over the folder's making and removal, failed removal reported, per-suite test parent
