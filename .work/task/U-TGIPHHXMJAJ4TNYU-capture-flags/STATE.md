@@ -47,6 +47,7 @@ TODO
 - Review round 2. Disproofs written before measuring: `-help` or `-print-tuning` over a reused folder fails the claim if it exits 0, changes the earlier frames.tsv hash or leaves a `.frames.tsv.*`; a normal run fails it if frames.tsv is not replaced; `-content=-view` fails the claim if the task refuses it as fixed instead of passing it to darg. For the value question, std/flag.pmr takes the argument after any non-bool flag as its value unconditionally (a bool takes only -name or -name=value), so a check that told values from flags would need darg's flag table; the inline form is the correct documented path and is what the check lets through.
 - Round 2 results: `-help` and `-print-tuning` exit 1 (conversion finds no frames), frames.tsv stays at sha256 92017635... and no temporary file is left; a normal run then replaced it (4155ef86...); `-content=-view` reached darg, which said "cannot read -view/tuning.json". The EXIT trap now precedes the temporary file with an empty guarded path; that one is by reading, not by an interrupt test.
 - No test exists for the capture task (tests cover check-imports, hooks, env, fetch); none added.
+- astra review: round 1 ready after fixes, round 2 ready after fixes; the lead checked round 2's fixes (ba5a460) against each finding
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
