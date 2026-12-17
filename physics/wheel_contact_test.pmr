@@ -1409,10 +1409,11 @@ fn check_scene(shape: WheelShape, scene: Scene, probe: Probe) {
 // ground has its contact in the later graph colours, so it is the last constraint the relax pass solves.
 // The sub-steps of a step are not exposed between them, so a step is run with only its first k sub-steps, at the length they
 // have in the whole step. That is a numerical reconstruction, not an exact replay: Box3D's inverse sub-step length is the
-// sub-step count times the step's inverse, which rounds apart from the whole step's by about 1e-7 relative, and the step's
-// finalisation (the angular caps, restitution, continuous collision) runs for the prefix's own shorter step, not the whole
-// step's. Here they are negligible for the fixture's reasons (fast rotation is allowed, the materials have no restitution,
-// the wheel moves less than its radius in a step), which are not measured. `test_wheel_contact_last_impulse_replay` shows
+// sub-step count times the step's inverse, which rounds apart from the whole step's by about 1e-7 relative; the angular cap
+// (applied as positions integrate, by the step's inverse length), restitution and continuous collision (both at the step's
+// finalisation) run for the prefix's own shorter step, not the whole step's. Here they are taken as negligible for the
+// fixture's reasons (fast rotation is allowed, the materials have no restitution), which are not measured; continuous
+// collision is not ruled out by the wheel's travel, which exceeds its radius at 30 m/s and 60 Hz. `test_wheel_contact_last_impulse_replay` shows
 // the reconstruction's local sensitivity to the step's time, not a bound on its error. Each run rolls the
 // same corner the same way from the same settle (one worker, so the world is deterministic), which `trace` checks.
 
