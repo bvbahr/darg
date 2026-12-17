@@ -1409,9 +1409,11 @@ fn check_scene(shape: WheelShape, scene: Scene, probe: Probe) {
 // ground has its contact in the later graph colours, so it is the last constraint the relax pass solves.
 // The sub-steps of a step are not exposed between them, so a step is run with only its first k sub-steps, at the length they
 // have in the whole step. That is a numerical reconstruction, not an exact replay: Box3D's inverse sub-step length is the
-// sub-step count times the step's inverse, which rounds apart from the whole step's by about 1e-7 relative, and the
-// whole-step caps on rotation, restitution and continuous collision are not run (the wheel allows fast rotation and the
-// materials have no restitution). `test_wheel_contact_last_impulse_replay` bounds the rounding's effect. Each run rolls the
+// sub-step count times the step's inverse, which rounds apart from the whole step's by about 1e-7 relative, and the step's
+// finalisation (the angular caps, restitution, continuous collision) runs for the prefix's own shorter step, not the whole
+// step's. Here they are negligible for the fixture's reasons (fast rotation is allowed, the materials have no restitution,
+// the wheel moves less than its radius in a step), which are not measured. `test_wheel_contact_last_impulse_replay` shows
+// the reconstruction's local sensitivity to the step's time, not a bound on its error. Each run rolls the
 // same corner the same way from the same settle (one worker, so the world is deterministic), which `trace` checks.
 
 // The most sub-steps a step of the probe has.
@@ -1583,14 +1585,22 @@ fn print_trace_header() {
     println("|---|---|---|---|---|---|---|---|---|---|---|")
 }
 
-// The solve pass's impulse in a sub-step is what the pass left of the point's accumulated impulse, from the sums of the two
-// passes' impulses over the sub-steps: the sum of both passes in sub-step k less the relax pass's, which is what it ended with.
+// The solve pass's impulse in sub-step `index` (from 0) is what the pass left of the point's accumulated impulse, from the sums
+// of the two passes' impulses over the sub-steps: the sum of both passes in sub-step k less the relax pass's, which is what it
+// ended with.
+fn solve_pass(trace: Trace, index: int) -> f32 {
+    let before: f32 = if index == 0 {
+        0.0
+    } else {
+        trace.reads[index - 1].total
+    }
+    return trace.reads[index].total - before - trace.reads[index].impulse
+}
+
 fn print_trace(setting: Setting, speed: f32, trace: Trace) {
-    let mut before: f32 = 0.0
     for index in 0..trace.count {
         let read = trace.reads[index]
-        println("| ${Fixed.from(f64(speed), 0)} | ${setting.rate} | ${setting.sub_steps} | ${index + 1} | ${Fixed.from(f64(read.impulse), 3)} | ${Fixed.from(f64(read.total - before - read.impulse), 3)} | ${millimetres(read.solver)} | ${millimetres(read.truth)} | ${millimetres(read.solver - read.truth)} | ${Fixed.from(f64(-read.approach), 3)} | ${Fixed.from(f64(allowed_approach(read, setting)), 3)} |")
-        set before = read.total
+        println("| ${Fixed.from(f64(speed), 0)} | ${setting.rate} | ${setting.sub_steps} | ${index + 1} | ${Fixed.from(f64(read.impulse), 3)} | ${Fixed.from(f64(solve_pass(trace, index)), 3)} | ${millimetres(read.solver)} | ${millimetres(read.truth)} | ${millimetres(read.solver - read.truth)} | ${Fixed.from(f64(-read.approach), 3)} | ${Fixed.from(f64(allowed_approach(read, setting)), 3)} |")
     }
 }
 
@@ -1668,9 +1678,11 @@ fn last_impulse_settings() -> [3]Setting {
     }
 }
 
-// The reconstruction against a nudge of the prefix's time step, ten times the rounding that sets it apart from the whole step:
-// no impulse moves by more than the load budget or turns from zero to loaded or back, and no separation by more than the
-// law's resolution.
+// The reconstruction against a nudge of the prefix's time step. The nudge, 1e-6 relative, is a stress magnitude chosen at
+// about 15 times the inverse sub-step length's rounding the review found (6e-8), not a bound derived on the reconstruction's
+// error; it moves the sub-step length and its inverse together, so it shows local sensitivity only. The sub-step's impulse and
+// its derived solve pass impulse move by no more than the load budget, no zero turns loaded or the reverse, and no separation
+// moves by more than the law's resolution.
 #alloc fn test_wheel_contact_last_impulse_replay() {
     let nudge: f32 = 1.000001
     for speed in [LAST_IMPULSE_SPEEDS[0], LIFTING_SPEED] {
@@ -1683,6 +1695,7 @@ fn last_impulse_settings() -> [3]Setting {
                 let at = Where(what = "the nudged replay", speed = speed, setting = setting, sub_step = index + 1)
                 assert((a.impulse == 0.0) == (b.impulse == 0.0), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the impulse is ${a.impulse} N s and ${b.impulse} N s")
                 assert(abs(a.impulse - b.impulse) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the impulse moved from ${a.impulse} to ${b.impulse} N s")
+                assert(abs(solve_pass(plain, index) - solve_pass(nudged, index)) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the solve pass moved from ${solve_pass(plain, index)} to ${solve_pass(nudged, index)} N s")
                 assert(abs(a.solver - b.solver) <= SEPARATION_RESOLUTION, "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the separation moved from ${a.solver} to ${b.solver} m")
             }
         }
