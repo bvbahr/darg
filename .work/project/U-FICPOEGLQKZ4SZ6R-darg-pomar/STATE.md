@@ -99,3 +99,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: opened wheel-overlap (U-RKCDNFYKVR64TCAR) from B-HOQXW6MJCAFRV4SW; jump-toes' owner calls applied (D-ZX37Q4KAYLOAVZXA on its branch)
 - 2026-12-17 drive: merged #85 (cornering-shares) and #86 (rig-slip) as the first batch, behind integration PR #90; both units closed
 - 2026-12-17 drive: opened last-impulse (U-PJKMRK3MJOXJMXHK) from B-GYIACCRNDLHBVBPU
+- 2026-12-17 drive: gated B-2JWDYYZF2FYR6WIU on the owner (tyre or W7 bound); wheel-overlap reviewed ready, PR pending its test run; course-load sheet answered (raise LOAD_MOST to 1 GiB), passed to the coder; transitions item B-ARKDJTATGNF7ZSHR waits for jump-toes to merge, since both touch the crossings
