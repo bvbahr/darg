@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-OTZ33ADLNWQZB23E
 owner:
   - claude
@@ -44,9 +44,10 @@ Review of the coder's round-1 fixes, then finalize.
 - Temporary mutations of the replay against the moved tests (`--run replay_predicted`, the ten prediction comparisons), each reverted. What would disprove each claim, written before running: dropping the Steiner shift moves the tensor by a large amount, so it must fail all ten; the mass times 1.0000002 moves every mass by 1-3 ulp, so it must fail all ten; the centre as `weighted / mass` is at most one ulp and may be invisible on some paths, so it must fail at least one. Results: Steiner shift dropped, 10 of 10 failed (e.g. hull inertia xx predicted 243.1, installed 482.0; the capsule paths because the binding refused the shape); mass times 1.0000002, 10 of 10 failed; centre by division, 2 of 10 failed (the two ordinary-capsule tests), 8 passed because those paths round alike. The last shows the comparison can fail, not that every one-ulp change is caught.
 - `mise run box3d-test`: 103 passed (92 before). The one full `mise run test` run before the move had 954 passed and 1 failed: `test_the_4x4_holds_every_gate_at_the_shipped_rate` timed out at 10 s with the host's load average near 110, and it passed alone on rerun.
 - astra review: round 1 not ready, round 2 ready after fixes; the lead checked the fixes (423d0ac) and the same stem rule carried into module_of (1fe7175)
+- merged as #105 (ee3314e): local gate check ok, test 1005 passed 0 failed; CI run 49986602404 green in 15m56s
 
 ## Harvest
-- [ ] decision: a physics module may have a test sibling that brings nothing foreign (reviewed imports, no extern, library or C source, no symlink), so a test reads the binding's private names without a public one (L-7PLFZZXXJPJN5KR3 updated)
+- [x] decision → D-GAV56FW7GCVFGKDM: a physics module may have a test sibling that brings nothing foreign (reviewed imports, no extern, library or C source, no symlink), so a test reads the binding's private names without a public one (L-7PLFZZXXJPJN5KR3 updated)
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
      - [ ] decision: …   → record decision
      - [ ] learning: …   → record learning
@@ -59,3 +60,4 @@ Review of the coder's round-1 fixes, then finalize.
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 the replay returns its mass data (`replayed_mass`), and a test reads it back against Box3D's installed mass for every attach path
 - 2026-12-17 round 1: `replayed_mass` private again, the tests moved into the box3d_test.pmr sibling that check-imports now admits
+- 2026-12-17 phase execute → finalize
