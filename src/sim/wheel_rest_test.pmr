@@ -7,7 +7,7 @@ import "sim/scenario_fixture"
 #alloc fn test_the_box_car_settles_at_rest_on_the_springs_and_loads_its_spec_works_out() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc rest_fixture::settles_at_rest(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+    #alloc rest_fixture::settles_at_rest(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_loads_and_frictions_a_rolling_car_reports_add_up_to_the_change_of_its_momentum() {
@@ -19,13 +19,13 @@ import "sim/scenario_fixture"
 #alloc fn test_the_chassis_let_drop_rings_down_at_the_springs_frequency_and_damping() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc rest_fixture::rings_down(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+    #alloc rest_fixture::rings_down(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_a_resting_car_sleeps_and_a_throttle_through_the_seam_wakes_it() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc rest_fixture::sleeps_and_wakes(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge)
+    #alloc rest_fixture::sleeps_and_wakes(#alloc box_car_fixture::vehicle(&mut allocator), scenario_fixture::Mode.Judge, scenario_fixture::Config.standard())
 }
 
 #alloc fn test_the_handbrake_holds_the_car_on_a_slope() {

@@ -48,13 +48,69 @@ Filled by each row task under its own heading only (cells per the plan's P6). T6
 
 #### T2a
 
+4x4 column: the local `mise run test -- -v` figures (debug and release print the same) with the verdict they printed; CI's verdict is filled once the branch is pushed (this worker does not push). Box car column: the 997-test baseline at 01fd0d60. Goose column: figures cited as `G:N`, line N of `git -C /home/agent1/devel/darg show af26120^:.work/slice/U-G5LR22KCG5ZHPFIS-drivable-4x4/STATE.md` (4x4 figure of its "4x4 / box car" pairs; line 84 and 85 are at 60 Hz with 4 sub-steps, line 92 states its rates as the solver's sub-step, 60/4 being 1/240 s, 240/4 1/960 s, 240/8 1/1920 s). "main states none" means that file and D-2DG5BJ2GEKOAFV5T (checked on main) give no figure for that row at that rate; the file's lines 92 and 125 were checked rate by rate.
+
 | row | rate | 4x4 | box car | Goose 4x4 |
 |---|---|---|---|---|
+| W0 front left angle (band [-0.4622, -0.4182]) | 60/4 | -0.4402144, pass; CI pending | -0.4402146, pass | main states none |
+| W0 front right angle (band [-0.6053, -0.5477]) | 60/4 | -0.57653236, pass; CI pending | -0.57653266, pass | main states none |
+| W0 speed after the throttle | 60/4 | 3.008, recorded; CI pending | 3.008349, recorded | main states none |
+| W0 steered motor torque delivered, share (within 5 %) | 60/4 | 0.99999976, pass; CI pending | 1.0000004, pass | main states none |
+| W1.1 chassis height drift (bound 0.005) | 60/4 | -0.0010810196, pass; CI pending | -0.0010809898, pass | 0.0011 (G:84) |
+| W1.1 chassis height drift | shipped | -0.0010941923, pass; CI pending | none: not run at shipped | main states none |
+| W1.1 tyre furthest from ground (bound 0.005) | 60/4 | 0.0011386871, pass; CI pending | 0.0011052489, pass | main states none |
+| W1.1 loads sum (band [16218.5, 16880.5]) | 60/4 | 16546.39, pass; CI pending | 16546.395, pass | main states none |
+| W1.1 loads sum | shipped | 16549.686, pass; CI pending | none: not run at shipped | main states none |
+| W1.1 front share (4x4 band [0.49499, 0.51499]) | 60/4 | 0.504987, pass; CI pending | 0.5051629, pass | 0.505 (G:84) |
+| W1.1 front share | shipped | 0.5049879, pass; CI pending | none: not run at shipped | main states none |
+| W1.1 resultant closure (bound 1e-5) | 60/4 | 7.376e-08, pass; CI pending | 7.376085e-08, pass | main states none |
+| W1.1 closure, rolling (bound 1e-5) | 60/4 | 7.376e-08, pass; CI pending | 1.4752199e-07, pass | main states none |
+| W1.1 rest with sleep off, sink | 60/4 | 0.0011475384, recorded; CI pending | none: no box car run | main states none |
+| W1.2 ring-down frequency (band [1.6, 2.4]) | 60/4 | 1.9617088, pass; CI pending | 1.9616237, pass | main states none |
+| W1.2 ring-down damping (band [0.55, 0.85]) | 60/4 | 0.71888715, pass; CI pending | 0.71885794, pass | main states none |
+| W1.2 frequency, damping | shipped | 1.9771872, 0.69134265, recorded; CI pending | none: not run at shipped | main states none |
+| W1.3 sleeps, throttle wakes it (speed, at least 0.5) | 60/4 | sleeps, 1.503621, pass; CI pending | sleeps, 1.503676, pass | main states none |
+| W1.3 throttle speed | shipped | 1.5036366, recorded; CI pending | none: not run at shipped | main states none |
+| W1.4 handbrake slip (bound 0.05) | 60/4 | 0.007838599, pass; CI pending | 0.0078060552, pass | main states none |
+| W1.4 free roll in 3 s (band [8.861, 13.292]) | 60/4 | 11.088336, pass; CI pending | 11.088243, pass | 10.41 (G:84) |
+| W2 launch speed error (bound 0.08) | 60/4 | 0.031502813, pass; CI pending | 0.032010615, pass | 0.028 (G:85) |
+| W2 steady pitch (4x4 band [0.2172, 0.7172]) | 60/4 | 0.68435866, pass; CI pending | 0.6763707, pass | main states none |
+| W2 spin error vs road (bound 0.03) | 240 Hz | 0.018205047, pass; CI pending | 0.01816082, pass | main states none |
+| W2 spin ahead of the road | 60 Hz | 0.18354023, recorded; CI pending | 0.18357146, recorded | 0.091 (G:85) |
+| W2 spin clamp control, share of the clamp | 60/4 | 0.9587247, recorded; CI pending | 0.9587331, recorded | main states none |
+| W2 drift, heading degrees / lateral m (bounds 0.5 / 1) | shipped | 0.26531023 / 0.26998574, pass (step_rate_test); CI pending | none: not run at shipped | 0.223 / 0.214 (G:92) |
+| W2 drift | 60/4 | 5.8360167 / 6.218709, recorded (step_rate_test); CI pending | 0.0037518106 / 0.015659753, pass | 4.90 / 5.28 (G:92) |
+| W2 drift | 120/4 | 2.9977798 / 3.285724, recorded (step_rate_test); CI pending | none: not run at 120/4 | main states none (G:92 gives 1/240, 1/960, 1/1920 s, not 1/480 s) |
+| W2 drift, heading only | 240/4 | 1.1640854 / 1.0619969, recorded (step_rate_test); CI pending | none: not run at 240/4 | 0.96 degrees (G:92, 1/960 s; G:113, 4 sub-steps) |
+| W2 drift, centred control | 60/4 | 0.006323765 / 0.017183907, recorded; CI pending | none: no box car run | 0.008 / 0.02 (G:92; G:132, 60/4) |
+| W2 drift, centred control | shipped | 0.009070171 / 0.0065337173, recorded; CI pending | none: no box car run | main states none (G:92 states one rate) |
+| W2 traction share of mu g (band [0.9, 1.02]) | 60/4 | 0.99346274, pass; CI pending | 0.99204206, pass | 0.994 (G:85) |
+| W2 traction pitch (bound 6) | 60/4 | 2.6919942, pass; CI pending | 2.6480684, pass | main states none |
+| W2 traction share | 60 Hz in 1 sub-step | 7.778e-05, recorded; CI pending | none: not run at 60 Hz in 1 | main states none |
+| W2 traction share, pitch | 60 Hz in 8 sub-steps | 0.99793017, 2.0860329, recorded; CI pending | none: not run at 60 Hz in 8 | main states none |
+| W2.5 hub furthest below its place at rest, coasting (bound 0.01) | shipped | 0.0062702894, pass (step_rate_test); CI pending | none: no box car run | 0.0055 (G:101; the game's step) |
+| W2.5 | 60/4 | 0.065930784, measured only (step_rate_test); CI pending | none: no box car run | 0.107 (G:101, G:125) |
+| W2.5 | 120/4 | 0.016002238, recorded (step_rate_test); CI pending | none: no box car run | main states none (G:125 gives 0.019 m at 120 Hz, its sub-steps not stated) |
+| W2.5 | 240/4 | 0.0067351162, recorded (step_rate_test); CI pending | none: no box car run | main states none (G:125 gives 0.0075 m at 240 Hz, its sub-steps not stated) |
 
 #### T2b
 
+4x4 figures: `DARG_REQUIRE_VEHICLE_SOURCES=1 mise run test -- -v`, /scratch/agent1/darg/U-IK67D4DVUIO4LGVW/after.txt (local). CI verdict on every row: pending, no CI run of this branch yet. Box car: baseline.txt in the same folder, lines 6480-6551. Goose: `af26120^:.work/slice/U-G5LR22KCG5ZHPFIS-drivable-4x4/STATE.md` (the Goose S4 Evidence), line 86 for W3.1 to W3.4 at 60/4 (its "4x4 / box car" pairs), lines 93 and 94 for W3.2's added gates.
+
 | row | rate | 4x4 | box car | Goose 4x4 |
 |---|---|---|---|---|
+| W3.1 stop as a share of v^2/2 mu g, dive | 60/4 | 0.99657, dive -1.208 deg (pass; CI pending) | 0.9966, dive -1.196 deg | 0.997, dive -1.21 deg (line 86) |
+| W3.2 deceleration against predicted | 60/4 | 5.4214 against 5.3634 (pass; CI pending) | 5.4490 against 5.3634 | 5.52 against 5.48 (line 86) |
+| W3.2 rear and front spin lag at the pedal, ordinary run | 60/4 | rear 1.0009 (the locked RL), front 0.1362 (measured only, as the box car's; CI pending) | rear 0.2318, front 0.1223 | main states none |
+| W3.2 rear spin lag and front spin error, ordinary fine run | 240/4 | rear lag 1.0000 (the locked RL), front error 0.0132 against 0.03 (pass; CI pending) | rear lag 0.1037, front error 0.0122 | main states none |
+| W3.2 added: 0.8 pedal, each wheel's lag, bound 0.2 | 60/4 | FL 0.1037, FR 0.0934, RL 0.1321, RR 0.1183 (pass; CI pending) | none: no box car run | fronts 0.087, rears 0.115 (line 93, pass) |
+| W3.2 added: 0.8 pedal, each wheel's lag, bound 0.1 | shipped | FL 0.0074, FR 0.0070, RL 0.0119, RR 0.0132 (pass; CI pending) | none: no box car run | fronts 0.0056, rears 0.011 (line 93, pass) |
+| W3.2 added: full pedal, least signed spin ratio, lighter rear in [-0.05, 0.05], others in [0.75, 1.1] | 60/4 | FL 0.8638, FR 0.8865, RL -0.00089, RR 0.7998 (pass; CI pending) | none: no box car run | FL 0.885, FR 0.903, RL -0.0007, RR 0.807 (line 94) |
+| W3.2 added: full pedal, same | shipped | FL 0.9903, FR 0.9940, RL -0.0000015, RR 0.9492 (pass; CI pending) | none: no box car run | FL 0.992, FR 0.995, RL -0.000005, RR 0.925 (line 94) |
+| W3.2 added: window count 133 per wheel | 60/4 | 133 on every wheel (pass; CI pending) | none: no box car run | main states none |
+| W3.2 added: window count 529 per wheel | shipped | 529 on every wheel (pass; CI pending) | none: no box car run | main states none |
+| W3.3 deceleration against predicted | 60/4 | 3.0836 against 3.1424 (pass; CI pending), heading swing 1.19 deg | 3.0866 against 3.1466, heading 0.298 deg | 3.15 (line 86) |
+| W3.4 patch deceleration, then after the patch | 60/4 | 3.0049 on the patch against 0.31 g, 5.3623 after (pass; CI pending) | 3.0047 on the patch, 5.4422 after | 3.11 on the patch, 5.51 after (line 86) |
 
 #### T3
 
