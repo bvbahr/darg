@@ -58,6 +58,44 @@ fn bool finite(harness::Sample* sample)
 	return ok;
 }
 
+// The relative slack of a timestamp against the step's grid.
+const double CONTIGUOUS_TOLERANCE = 1.0e-9;
+
+// The steps a run of `seconds` at `step_hz` takes, rounded as the scenario rounds them, or -1 for a run no one can ask for: a rate
+// of zero or below, or a duration not finite, negative or too long to count.
+fn long run_ticks(int step_hz, float seconds)
+{
+	if (step_hz <= 0 || !math::is_finite(seconds) || seconds < 0.0f || seconds * (float)step_hz > 1.0e9f) return -1;
+	return (long)(seconds * (float)step_hz + 0.5f);
+}
+
+// Whether `trace` is exactly the run of `seconds` at `step_hz`: a rate above zero and a duration that is finite and not negative,
+// more than the start, every timestamp finite, the first sample at the start, each later one exactly one step after the one
+// before it (so none missing, repeated or out of order), and the last the run's own, tick round(seconds x step_hz), neither
+// short of it nor past it. A reading that picks samples by their time would skip one a gap or a NaN hides, a run longer than
+// asked has a stretch no gate asked for, and a figure read from none of the run must not pass for a measure.
+fn bool contiguous(harness::Sample[] trace, int step_hz, float seconds)
+{
+	long ticks = run_ticks(step_hz, seconds);
+	if (ticks < 0 || trace.len < 2 || (long)trace.len - 1 != ticks) return false;
+	foreach (i, &sample : trace)
+	{
+		if (!math::is_finite(sample.time) || sample.tick != (int)i) return false;
+		double expected = (double)harness::time_of((int)i, step_hz);
+		if (math::abs((double)sample.time - expected) > CONTIGUOUS_TOLERANCE * math::max(1.0, math::abs(expected))) return false;
+	}
+	return true;
+}
+
+// Whether `trace` is a whole run, by `contiguous` over its own length, of at least `seconds`, counted in steps as `contiguous`
+// counts them: the prerequisite of a reading that needs a stretch to settle in and does not care how much longer the run is.
+fn bool reaches_at_least(harness::Sample[] trace, int step_hz, float seconds)
+{
+	long ticks = run_ticks(step_hz, seconds);
+	if (ticks < 0 || trace.len < 2) return false;
+	return (long)trace.len - 1 >= ticks && contiguous(trace, step_hz, (float)(trace.len - 1) / (float)step_hz);
+}
+
 // A point of the world in the chassis's frame.
 fn float[<3>] to_chassis(Transform chassis, physics::Vec3 point)
 {
@@ -72,16 +110,42 @@ fn float depth_in_tub(spec::Spec* spec, harness::Sample* sample, physics::Vec3 h
 	return fenders::sphere_depth_in_box(spec.tub_position, spec.tub_half, to_chassis(sample.chassis, hub), spec.tyre_radius);
 }
 
+// A point in the chassis's frame, in the world.
+fn float[<3>] to_world(Transform chassis, float[<3>] local) => maths::vector(chassis.p) + maths::rotate(chassis.q, local);
+
 // The lowest the tub's corners get above level ground at y = 0, as the car pitches and rolls.
 fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 {
 	float lowest = math::FLOAT_MAX;
-	for (int corner = 0; corner < car::TUB_CORNERS; corner++)
-	{
-		float[<3>] at = maths::vector(sample.chassis.p) + maths::rotate(sample.chassis.q, spec.tub_corner(corner));
-		lowest = math::min(lowest, at.y);
-	}
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) lowest = math::min(lowest, to_world(sample.chassis, spec.tub_corner(corner)).y);
 	return lowest;
+}
+
+// ---- W11: how far ahead the chassis reaches (Goose's tests/motion.goose, `chassis_front`) ----
+
+// The furthest forward, along the world's z, the corners of a box of half extents `half` centred at `centre` in the chassis's frame
+// reach.
+fn float box_front(Transform chassis, float[<3>] centre, float[<3>] half)
+{
+	float front = -math::FLOAT_MAX;
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++) front = math::max(front, to_world(chassis, spec::box_corner(centre, half, corner)).z);
+	return front;
+}
+
+// The furthest forward, along the world's z, the chassis's boxes reach: the tub and the fender probes.
+fn float chassis_front(spec::Spec* spec, fenders::Fenders* probes, harness::Sample* sample)
+{
+	float front = box_front(sample.chassis, spec.tub_position, spec.tub_half);
+	for (sz corner = 0; corner < spec::WHEELS; corner++) front = math::max(front, box_front(sample.chassis, probes.centre(spec, corner), probes.half));
+	return front;
+}
+
+// The furthest forward a tyre reaches: a sphere, so its centre and its radius.
+fn float tyre_front(spec::Spec* spec, harness::Sample* sample)
+{
+	float front = -math::FLOAT_MAX;
+	for (sz i = 0; i < spec::WHEELS; i++) front = math::max(front, sample.bodies[i].p.z + spec.tyre_radius);
+	return front;
 }
 
 // Speed along the car's own forward, signed.
