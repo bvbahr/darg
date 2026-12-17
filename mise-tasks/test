@@ -11,4 +11,6 @@ cd "$(dirname "$tasks")"
 # pomar kills a test that runs longer than 10 s by default, which a host busy with other builds reaches with a test that
 # is right: no test here asserts a time, so none has a deadline (a hang is the job's, CI's 30 minutes). A caller may
 # pass its own after --.
+# The timing tests run only where mise run test-timing asks for them, whatever the caller's environment holds.
+unset DARG_RUN_TIMING
 exec pomar test src --timeout 0 "$@"

@@ -119,6 +119,8 @@ jobs:
       # The tests whose verdict is wall-clock time or thread scheduling, which the two test steps above skip, run
       # alone: no other step is running beside them, in the debug and the release build as the two test steps are.
       - name: Timing tests
+        env:
+          DARG_REQUIRE_VEHICLE_SOURCES: "1"
         run: |
           mise run test-timing
           mise run test-timing -- --release

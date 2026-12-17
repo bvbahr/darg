@@ -4,18 +4,36 @@
 # say so and pass) and this runs them with nothing else of this checkout's running. CI runs it as a step of its own and
 # AGENTS.md asks for it before a commit; a host with other builds on it may still see one fail, and it fails the task,
 # not the suite. No deadline for a test, as in mise-tasks/test. Arguments go to pomar test (--release).
+#
+# A skip, a misspelt prefix and a test that returned early all pass, so each judge ends by printing `timing-judged:
+# LABEL` once it has asserted, and the task fails unless every label below was printed. The labels are listed here, and
+# only here: a new judge is added to its project's list.
 set -euo pipefail
 shopt -s inherit_errexit
 
 tasks=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 repo=$(dirname "$tasks")
 
+judges_src=("shipped" "60 Hz in 4" "120 Hz in 4" "240 Hz in 4")
+judges_physics=("worker threads")
+
 "$tasks/box3d"
 cd "$repo"
 export DARG_RUN_TIMING=1
-# Both projects have such tests; one that a rename took out of the prefix would be skipped by silence.
+mkdir -p "$TMPDIR"
+output=$(mktemp "$TMPDIR/test-timing.XXXXXX")
+trap 'rm -f "$output"' EXIT
+
+failed=0
 for project in src physics; do
-    [[ $(pomar test "$project" --run test_timing_ --list | grep --count 'test_timing_') -gt 0 ]] \
-        || { echo "test-timing: $project has no test_timing_ test" >&2; exit 1; }
-    pomar test "$project" --run test_timing_ --timeout 0 "$@"
+    judges="judges_$project[@]"
+    status=0
+    # -v shows what a passing test printed.
+    pomar test "$project" --run test_timing_ --timeout 0 -v "$@" | tee "$output" || status=${PIPESTATUS[0]}
+    ((status == 0)) || failed=1
+    for label in "${!judges}"; do
+        grep --quiet --fixed-strings --line-regexp --regexp "timing-judged: $label" <(sed 's/^ *//' "$output") \
+            || { echo "test-timing: the $project judge '$label' did not run to its end" >&2; failed=1; }
+    done
 done
+exit "$failed"

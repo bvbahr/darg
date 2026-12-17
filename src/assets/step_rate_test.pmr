@@ -53,14 +53,16 @@ let PITCH_LIMIT = 85.0
     scenario_fixture::finish(&report)
 }
 
-// What a rate costs a step, judged under `mode`, where the tests of wall-clock time are asked for (timing_asked).
-#alloc fn measure_cost(rate: step_rate::Rate, mode: scenario_fixture::Mode) {
+// What a rate costs a step, judged under `mode`, where the tests of wall-clock time are asked for (timing_asked). It ends by
+// printing `timing-judged: label`, which mise run test-timing looks for: a judge that was skipped, or never found, prints none.
+#alloc fn measure_cost(label: Str, rate: step_rate::Rate, mode: scenario_fixture::Mode) {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     if not (#alloc timing_asked(&mut allocator)) then return
     let vehicle = #alloc the_4x4(&mut allocator) orelse return
     println("---- ${rate.step_hz} Hz in ${rate.sub_steps} sub-steps")
     #alloc judge_cost(&mut allocator, vehicle, rate, mode)
+    println("timing-judged: ${label}")
 }
 
 // The rate the game ships at holds every gate, each by its bound.
@@ -96,7 +98,8 @@ let PITCH_LIMIT = 85.0
 
 // The step's cost is a wall-clock verdict, which another process on the host can change: a run beside other builds is slower
 // for no fault of the step. So its tests are named test_timing_, which `mise run test` skips, saying so, and `mise run
-// test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set so that a skip there is a failure of the task.
+// test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set. A skip passes, so the task fails unless each judge
+// printed its `timing-judged:` marker, which it lists by name.
 let TIMING_VARIABLE = "DARG_RUN_TIMING"
 
 // Whether the tests of wall-clock time were asked for, saying so when not.
@@ -112,21 +115,21 @@ let TIMING_VARIABLE = "DARG_RUN_TIMING"
 #alloc fn test_timing_the_4x4_step_cost_at_the_shipped_rate_is_within_budget() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
-    #alloc measure_cost(shipped_rate_fixture::shipped_rate(&mut allocator), scenario_fixture::Mode.Judge)
+    #alloc measure_cost("shipped", shipped_rate_fixture::shipped_rate(&mut allocator), scenario_fixture::Mode.Judge)
 }
 
 // The candidates not shipped, on the record with their costs.
 
 #alloc fn test_timing_the_4x4_step_cost_at_60_hz_in_4_sub_steps_is_measured() {
-    #alloc measure_cost(step_rate::CANDIDATES[0], scenario_fixture::Mode.Record)
+    #alloc measure_cost("60 Hz in 4", step_rate::CANDIDATES[0], scenario_fixture::Mode.Record)
 }
 
 #alloc fn test_timing_the_4x4_step_cost_at_120_hz_in_4_sub_steps_is_measured() {
-    #alloc measure_cost(step_rate::CANDIDATES[1], scenario_fixture::Mode.Record)
+    #alloc measure_cost("120 Hz in 4", step_rate::CANDIDATES[1], scenario_fixture::Mode.Record)
 }
 
 #alloc fn test_timing_the_4x4_step_cost_at_240_hz_in_4_sub_steps_is_measured() {
-    #alloc measure_cost(step_rate::CANDIDATES[2], scenario_fixture::Mode.Record)
+    #alloc measure_cost("240 Hz in 4", step_rate::CANDIDATES[2], scenario_fixture::Mode.Record)
 }
 
 // The workload DESIGN names: the shipped course with its targets moving as authored from the first step, and the 4x4 with

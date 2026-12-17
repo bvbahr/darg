@@ -154,8 +154,8 @@ struct Crowd {
 
 // Which threads Box3D's scheduler hands a step's tasks is up to the operating system: a host busy with other builds may run
 // them all on one, for no fault of the binding. So this test is named test_timing_, which `mise run box3d-test` skips,
-// saying so, and `mise run test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set so that a skip there is a
-// failure of the task.
+// saying so, and `mise run test-timing` runs alone and by that prefix, with DARG_RUN_TIMING set. A skip passes, so the task
+// fails unless this printed its `timing-judged:` marker, which it lists by name.
 #alloc fn test_timing_the_friction_callback_on_four_workers_runs_on_more_than_one_thread() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -165,4 +165,5 @@ struct Crowd {
     }
     let crowd = #alloc Crowd.run()
     assert(crowd.threads >= 2, "the callback ran on ${crowd.threads} thread")
+    println("timing-judged: worker threads")
 }

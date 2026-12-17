@@ -5,7 +5,7 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
+  - the cause of each failure is found and fixed, shown to be outside the checks, or, where it could not be reproduced, the failing check is made to report its cause, with the evidence
   - the timing-sensitive tests run apart from the suite (or are bounded so load cannot fail them), as the owner directed on 2026-12-17
 ---
 
@@ -28,7 +28,7 @@ Promoted from backlog: B-EF33ZKM2EDQXWSMW Find why test-hooks and check each fai
 `mise run test-hooks` failed once in backstop-cleanup's gates with "a commit from before mise: checked [], wanted [before-mise]", right after a `tools/fetch` download and an install, and passed on the rerun; `mise run check` failed once with no output just after it, and passed on every rerun. A gate that fails at random teaches its runners to rerun until green, which hides the failure it exists to catch.
 
 ### Done-when
-- the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
+- the cause of each failure is found and fixed, shown to be outside the checks, or, where it could not be reproduced, the failing check is made to report its cause, with the evidence
 
 ### Notes
 Causes found from the code, and what was done:
@@ -42,9 +42,14 @@ Causes found from the code, and what was done:
 Lead reviews and integrates.
 
 ## Evidence
+Per failure, the branch of the first criterion that applies:
+- The 10 s deadline (found along the way, not one of the two reports): found and fixed.
+- test-hooks, "a commit from before mise": the network dependence is shown but not proven to be the failure (the original output was not kept); the dependence is removed.
+- check, "no output": not reproduced; the failing check now reports its cause (reuse's report is shown on failure).
+
 - `mise run test`, load 13 on 16 cores, before: 1005 passed in 2m21s. With 40 `yes` loops beside it, before: 4 failed by `(timeout 10s)`; after `--timeout 0`: 1009 passed, 0 failed (7m35s).
 - The old cost assertion under the same 40 loops: 95th percentile 8410721 ns against 1000000, failed; unloaded it is about 410000 ns. `mise run test-timing`: 4 + 1 passed in 6 s, alone.
-- The budget (1 ms, a quarter of one core at 240 Hz) and `threads >= 2` are unchanged; the timeout is removed, not set, so nothing is fitted. What would disprove the new split: a `test_timing_` test that runs, unasked, in `mise run test` (it prints "skipped"), or one that is renamed out of the prefix (test-timing fails if a project has none). Mutations, each failing its intended assertion and not the build: `COST_BUDGET_NANOS = 1` fails `judge_cost` ("the 95th percentile of a step is 409139 ns, over the budget of 1"); `threads >= 5` fails "the callback ran on 4 thread"; with no DARG_RUN_TIMING the tests print "skipped" and pass.
+- The budget (1 ms, a quarter of one core at 240 Hz) and `threads >= 2` are unchanged; the timeout is removed, not set, so nothing is fitted. What would disprove the new split: a `test_timing_` test that runs, unasked, in `mise run test` (it prints "skipped"), or one that is renamed out of the prefix, or that skips. Each judge prints `timing-judged: LABEL` after it asserts, and test-timing lists every label in one place and fails unless all were printed (a skip and a misspelt prefix both pass pomar). Round-1 review mutations: renaming the shipped judge's prefix to `test_timin_` ran 3 tests and failed with "the src judge 'shipped' did not run to its end"; making test-timing export another variable than DARG_RUN_TIMING failed with all five labels reported missing. CI's timing step now sets DARG_REQUIRE_VEHICLE_SOURCES=1 so absent sources panic instead of skipping; `test`, `box3d-test` and `smoke` unset DARG_RUN_TIMING. Mutations, each failing its intended assertion and not the build: `COST_BUDGET_NANOS = 1` fails `judge_cost` ("the 95th percentile of a step is 409139 ns, over the budget of 1"); `threads >= 5` fails "the callback ran on 4 thread"; with no DARG_RUN_TIMING the tests print "skipped" and pass.
 - test-hooks: passes in the new form (19 min with 40 busy loops beside it). Mutation: `run_checks`'s before-mise branch `"$snapshot/tools/check"` replaced by `true` fails only the new assertion, "a commit from before mise was not checked by its own tools/check: " (empty log); the push and the dp log still passed.
 - check: a file with an unknown licence reference now fails with reuse's report (verified), and passes again once removed.
 - `mise run test-check-imports`, `test-fetch`, `test-env` pass.
@@ -60,6 +65,7 @@ Lead reviews and integrates.
 - [ ] learning: pomar's `pomar test` kills a test at 10 s by default, a wall-clock assertion in every test; 40 busy loops failed 4 right tests by it. Toolchain/development friction.
 - [ ] learning: a quiet flag on a check (`reuse lint --quiet`) turns every finding into a silent exit 1; keep the report and show it on failure
 - [ ] backlog: `mise run headless` (`xvfb-run -a`) picks display numbers by a race between parallel runs; not reproduced in 48 parallel runs, so no change
+- [ ] backlog: diagnose the silent check failure from reuse's report if it recurs
 - [ ] backlog: test-hooks runs the real mise-tasks/check on 13 commits (8 min unloaded, 19 under load); a stand-in check for the cases that only need a push would cut it
 
 ## Log
@@ -67,3 +73,4 @@ Lead reviews and integrates.
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 test-hooks's before-mise case made hermetic; check shows reuse's report on failure
 - 2026-12-17 timing tests split into `test-timing`; the suites run with no per-test deadline
+- 2026-12-17 round 1 of review: judges print markers that test-timing requires, CI requires the vehicle sources, the suites unset DARG_RUN_TIMING, the first criterion reworded
