@@ -400,7 +400,7 @@ fn fixtures::CourseTexts mover_through_the_start()
 
 // A target keeps no timeline across a reset: the course is put back as it was made, so the car returns to a start no target
 // is across. The mover is 3 s along its path from 40 m behind the start, so its box (1 m deep each way) lies on the start
-// (z = -40 + 10 * 3 = -10) at 3 s, which at 240 Hz is step 720; a reset taken there puts the mover back at -40 and the car at
+// (z = -40 + 10 * 3 = -10) at 3 s, which is 3 * step_hz steps; a reset taken there puts the mover back at -40 and the car at
 // the start, clear of it, where a mover that went on would have been inside the car's chassis (z -12.5 to -7.9).
 fn void a_reset_at_the_moment_a_target_crosses_the_start_puts_the_course_back() @test
 {
@@ -415,11 +415,12 @@ fn void a_reset_at_the_moment_a_target_crosses_the_start_puts_the_course_back() 
 	float crossing = sim.course.targets[0].pose.current.position.z;
 	assert(math::abs(crossing - -10.0f) < 0.1f, "the mover is at z %g at 3 s, not on the start", crossing);
 	sim.step({ .reset = true });
-	// One step on its path from -40: 10 m/s over 1/240 s is 0.041667 m.
+	// One step on its path from -40: 10 m/s over a step (1/step_hz s).
 	float back = sim.course.targets[0].pose.current.position.z;
-	assert(math::abs(back - (-40.0f + 10.0f / 240.0f)) < 0.001f, "the mover is at z %g after the reset, not one step from -40", back);
-	assert(sim.course.targets[0].pose.previous.position.z < -39.99f, "the mover's previous pose was not put back with it");
-	assert(math::abs(sim.elapsed() - 1.0 / 240.0) < 1e-9, "the clock reads %g s after the reset step, not one step", sim.elapsed());
+	float one_step = (float)(10.0 * sim.step_seconds());
+	assert(math::abs(back - (-40.0f + one_step)) < 0.001f, "the mover is at z %g after the reset, not one step (%g m) from -40", back, one_step);
+	assert(sim.course.targets[0].pose.previous.position.z < -40.0f + 0.5f * one_step, "the mover's previous pose was not put back with it");
+	assert(math::abs(sim.elapsed() - sim.step_seconds()) < 1e-9, "the clock reads %g s after the reset step, not one step", sim.elapsed());
 	assert(distance(
 		sim.body.current.position,
 		placed.position
@@ -448,7 +449,7 @@ fn void a_car_put_back_carries_no_joint_impulse_of_the_drive_before() @test
 }
 
 // A car put back after a hard drive steps within a millimetre of one just made: the contacts it stood in are warm-started
-// too, and leave 0.02 mm at the chassis and 0.3 mm at a wheel after a second (measured), which Box3D's contact tolerances
+// too, and leave 0.019 mm at the chassis and 0.27 mm at the worst wheel (the rear left) after a second (measured), which Box3D's contact tolerances
 // are far over. This is the whole car's closeness; that the joints are clear is the test before it.
 fn void a_car_put_back_steps_as_one_just_made_does() @test
 {
@@ -462,8 +463,9 @@ fn void a_car_put_back_steps_as_one_just_made_does() @test
 	defer driven.destroy();
 	run(&driven, { .throttle = 1.0f, .steer = 0.7f }, 3 * tuning.step_hz);
 	driven.step({ .reset = true });
-	run(&fresh, command::IDLE, 60);
-	run(&driven, command::IDLE, 59);
+	// A second of steps in all, the reset step being the driven car's first.
+	run(&fresh, command::IDLE, tuning.step_hz);
+	run(&driven, command::IDLE, tuning.step_hz - 1);
 	float apart = distance(fresh.body.current.position, driven.body.current.position);
 	assert(apart < 0.001f, "the chassis is %g m from where a car just made is after the same steps", apart);
 	foreach (i, &wheel : fresh.wheels) assert(distance(

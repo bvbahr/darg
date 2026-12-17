@@ -13,8 +13,10 @@ import darg::sim::command;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::frame;
+import darg::sim::rig;
 import darg::sim::sim;
 import darg::sim::tuning;
+import darg::sim::wheel;
 import darg::tests::fixtures;
 import darg::tests::pinned_car;
 import darg::tests::sim_scene;
@@ -194,6 +196,45 @@ fn void a_prism_tyre_standing_on_a_corner_is_refused_by_the_same_touch() @test
 	course::Course loaded;
 	defer loaded.free();
 	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"elements\": [", kerb_to(0.001f)), &loaded);
+	sim::Sim sim = sim_scene::make(&tuning, &loaded);
+	sim.destroy();
+}
+
+// A crate whose lower inner corner stands `into` metres inside the front left tyre's outer rim along both the axle and the
+// radius, at the bottom of a twelve-sided tyre (a corner at 180 degrees, so the rim's corner is straight down at the ground).
+// The corner's depth along the rim's diagonal is `into` times sqrt(2). The check draws the rim's corner in by 2.5 mm along that
+// diagonal (1.77 mm each way): a crate in by 1 mm each way (1.4 mm) is clear, and one in by 2 mm each way (2.8 mm, which
+// drawing the rim in by 2.5 mm each way, 3.5 mm along the diagonal, would pass) is refused.
+fn String crate_at_the_rim(float into)
+{
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	tuning.vehicle.tyre_sides = 12;
+	rig::Rig rig;
+	content::Refusal refusal;
+	sim::CarSource* car = pinned_car::source();
+	assert(rig::derive(car.assembly, car.vehicle, car.tuning, &tuning, &rig, &refusal), "the rig: %s", refusal.message());
+	wheel::Def* front = &rig.corners[rig::FRONT_LEFT].wheel;
+	// The start is (0, 0, -10) turned to face +z, the ground at 0, the hub a radius up.
+	float x = front.site.x + 0.5f * front.tyre.width - into + 0.3f;
+	float y = into - 0.3f;
+	float z = -10.0f + front.site.z;
+	return string::tformat(
+		"\"props\": [\n    { \"id\": \"rim\", \"material\": \"dirt\", \"mass\": 20.0, \"shape\": { \"kind\": \"box\", \"half_extents\": [0.3, 0.3, 0.3] }, \"position\": [%g, %g, %g] },",
+		x,
+		y,
+		z
+	);
+}
+
+fn void a_prop_at_the_rims_diagonal_is_refused_by_the_touch_along_it() @test
+{
+	tuning::Tuning tuning = sim_scene::game_tuning_at("start");
+	tuning.vehicle.tyre_sides = 12;
+	refuses_with("a crate in by 2 mm each way at the rim", tuning, fixtures::fixture_course_texts()
+		.mutated("ground.json", "\"props\": [", crate_at_the_rim(0.002f)), "the front left wheel of the 4x4, where it spawns, overlaps \"rim\"");
+	course::Course loaded;
+	defer loaded.free();
+	fixtures::read_course(fixtures::fixture_course_texts().mutated("ground.json", "\"props\": [", crate_at_the_rim(0.001f)), &loaded);
 	sim::Sim sim = sim_scene::make(&tuning, &loaded);
 	sim.destroy();
 }
