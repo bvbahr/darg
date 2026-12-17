@@ -310,7 +310,7 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz Ã
 
 ### Step 5, fix round 4 (review 4, APPROVED; the owner's answer to fr-shifting-end)
 - **The shifting end is a gate.** The owner answered `fr-shifting-end` with approve-4 on 2026-12-17: the 60 Hz shifting drivetrain's end difference is bounded by 4 rad/s, the first upshift's re-engagement transient (`g4b_tests::splits_the_grip`, `SHIFTING_END_60`); held-first and both 240 Hz runs keep 2 rad/s. Figures: 3.691 (front 0.12) and 2.540 (no front grip) rad/s. `harness::quarantined` had no other user and is removed.
-- **Mutation.** The shift time scaled by 1.15 (`box.shift_left = d.shift_seconds * 1.15`, put back) puts the 60 Hz shifting ends at 4.671 and 4.704 rad/s and fails exactly those two checks (held-first and 240 Hz unchanged: 0.52 and 0.007 at 240 Hz); at 1.3 they are 7.15 and 5.81, at 1.6 13.2 and 13.7.
+- **Mutation.** The shift time scaled by 1.15 (`box.shift_left = d.shift_seconds * 1.15`, put back) puts the 60 Hz shifting ends at 4.671 and 4.704 rad/s and fails exactly those two checks (the held-first and 240 Hz checks still passed, at 0.52 and 0.007 rad/s at 240 Hz); at 1.3 they are 7.15 and 5.81, at 1.6 13.2 and 13.7.
 - **Nits.** The gearbox's revs wording says the pedal drives them while the clutch is open; the negative-control wording says the earlier window was unsettled; `## Next` is cleared.
 - **Suite:** `mise run test` passes, 0 FAIL, in 278.7 s wall (4 min 39 s).
 
