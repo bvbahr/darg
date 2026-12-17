@@ -22,17 +22,16 @@
 // the next step (W7.2).
 module darg::sources_tests::grip_tests;
 
-import darg::box_car::car;
-import darg::box_car::driver;
-import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::fixture;
 import darg::scenario::ground;
 import darg::scenario::harness;
 import darg::scenario::motion;
 import darg::scenario::theory;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::wheel;
-import darg::sources_tests::box_car_tests;
+import darg::sources_tests::rig_tests;
 import darg::sources_tests::steering_tests;
 import std::collections::list;
 import std::math;
@@ -70,13 +69,13 @@ fn BodyId add_patch(harness::Scenario* scenario)
 
 // A run of the corner on the plain ground, over the patch, or with the ground's own friction switched to the patch's at
 // SWITCH_AT. The samples are in the temporary allocator, the starting state first.
-fn List{harness::Sample} cornering(car::Rig* rig, bool patch, bool switch_ground)
+fn List{harness::Sample} cornering(fixture::Fixture* fixture, bool patch, bool switch_ground)
 {
-	harness::Scenario scenario = harness::create(rig, harness::defaults());
+	harness::Scenario scenario = harness::create_on(fixture, harness::defaults());
 	defer scenario.destroy();
 	scenario.roll_at(SPEED);
 	if (patch) add_patch(&scenario);
-	wheel::Command[spec::WHEELS] commands = driver::commands(&rig.spec, steering_tests::left(COMMAND));
+	wheel::Command[rig::CORNERS] commands = scenario.commands(steering_tests::left(COMMAND));
 	if (!switch_ground) return ground::run_from_start(&scenario, run_ticks(), commands);
 	List{harness::Sample} trace = ground::run_from_start(&scenario, switch_tick(), commands);
 	set_ground_friction(&scenario, PATCH_FRICTION);
@@ -94,13 +93,13 @@ struct Occupancy
 
 // The occupancy at each sample of the corner over the patch, the start first, from a run of its own that is the same run: the
 // samples of `cornering` cannot carry contacts, which are read between steps.
-fn List{Occupancy} patch_occupancy(car::Rig* rig)
+fn List{Occupancy} patch_occupancy(fixture::Fixture* fixture)
 {
-	harness::Scenario scenario = harness::create(rig, harness::defaults());
+	harness::Scenario scenario = harness::create_on(fixture, harness::defaults());
 	defer scenario.destroy();
 	scenario.roll_at(SPEED);
 	BodyId patch = add_patch(&scenario);
-	wheel::Command[spec::WHEELS] commands = driver::commands(&rig.spec, steering_tests::left(COMMAND));
+	wheel::Command[rig::CORNERS] commands = scenario.commands(steering_tests::left(COMMAND));
 	List{Occupancy} seen;
 	seen.tinit();
 	seen.push({ });
@@ -133,7 +132,7 @@ fn void print_occupancy(List{harness::Sample}* trace, List{Occupancy}* seen, Str
 		on_patch += (*seen)[i].on_patch;
 		on_ground += (*seen)[i].on_ground;
 	}
-	harness::measure(string::tformat("W7.1 %s window: wheel-steps touching the patch, of %d between its samples", name, steps * spec::WHEELS), (float)on_patch);
+	harness::measure(string::tformat("W7.1 %s window: wheel-steps touching the patch, of %d between its samples", name, steps * rig::CORNERS), (float)on_patch);
 	harness::measure(string::tformat("W7.1 %s window: wheel-steps touching the ground", name), (float)on_ground);
 }
 
@@ -200,7 +199,7 @@ fn Presence presence(List{harness::Sample}* trace, float radius)
 			}
 			p.any_to = sample.time;
 		}
-		if (on == spec::WHEELS)
+		if (on == rig::CORNERS)
 		{
 			if (!p.all_seen)
 			{
@@ -214,7 +213,7 @@ fn Presence presence(List{harness::Sample}* trace, float radius)
 }
 
 // The friction the patch makes with the pinned tyre, by the product rule, as the acceleration it limits the car to.
-fn float patch_limit(car::Rig* rig) => theory::grip_acceleration(&rig.spec, physics::product_friction(rig.tyre_friction, 0, PATCH_FRICTION, 0));
+fn float patch_limit(rig::Rig* rg) => theory::grip_acceleration(rg, physics::product_friction(theory::tyre_of(rg).friction, 0, PATCH_FRICTION, 0));
 
 // W7.1: a car cornering at 6.5 m/s over a patch of 0.35 is held to the patch's limit while all four wheels are on it, and not to
 // the plain ground's, which would give it more; it does not spin, tip or slide on after the patch.
@@ -222,18 +221,19 @@ fn void a_patch_holds_the_corner_to_its_limit() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		List{harness::Sample} clear = cornering(&rig, false, false);
-		List{harness::Sample} trace = cornering(&rig, true, false);
+		fixture::Fixture fixture = pinned.fixture();
+		rig::Rig* rg = &fixture.rig;
+		List{harness::Sample} clear = cornering(&fixture, false, false);
+		List{harness::Sample} trace = cornering(&fixture, true, false);
 		lasts(&clear, "W7.1 plain ground");
 		lasts(&trace, "W7.1 patch");
-		float limit = patch_limit(&rig);
-		float curvature = theory::bicycle_curvature(&rig.spec, theory::bicycle_tan_steer(&rig.spec, COMMAND));
+		float limit = patch_limit(rg);
+		float curvature = theory::bicycle_curvature(rg, theory::bicycle_tan_steer(rg, COMMAND));
 		harness::measure("W7.1 the patch's limit, tyre x patch x g", limit);
-		Presence there = presence(&trace, rig.spec.tyre_radius);
+		Presence there = presence(&trace, theory::tyre_radius(rg));
 		// Before the patch: the lateral acceleration the bicycle's curvature asks at the speed the car then has.
 		harness::check("W7.1 the pre-patch window ends before any wheel is on the patch", there.seen && there.any_from > BEFORE_TO);
 		float before = across(&trace, "W7.1 before the patch", BEFORE_FROM, BEFORE_TO);
@@ -252,7 +252,7 @@ fn void a_patch_holds_the_corner_to_its_limit() @test
 		float from = there.all_from + SETTLING;
 		// What the tyres touched in the windows, from the same run read between its steps: measured beside the figures, since the
 		// patch is raised only 2 mm and a wheel off it may touch it.
-		List{Occupancy} seen = patch_occupancy(&rig);
+		List{Occupancy} seen = patch_occupancy(&fixture);
 		harness::check("W7.1 the contacts are read over the same run as the samples", seen.len() == trace.len());
 		print_occupancy(&trace, &seen, "on-patch", from, there.all_to);
 		print_occupancy(&trace, &seen, "approach", BEFORE_FROM, BEFORE_TO);
@@ -300,15 +300,15 @@ fn void switching_the_ground_takes_the_corner_to_the_new_limit() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
-		List{harness::Sample} held = cornering(&rig, false, false);
-		List{harness::Sample} switched = cornering(&rig, false, true);
+		fixture::Fixture fixture = pinned.fixture();
+		List{harness::Sample} held = cornering(&fixture, false, false);
+		List{harness::Sample} switched = cornering(&fixture, false, true);
 		lasts(&held, "W7.2 held");
 		lasts(&switched, "W7.2 switched");
-		float limit = patch_limit(&rig);
+		float limit = patch_limit(&fixture.rig);
 		sz at = (sz)switch_tick();
 		harness::measure("W7.2 the new friction's limit", limit);
 		// Sample `at` is the state the switch is applied to, so the two agree through it, and the velocity parts at the next.

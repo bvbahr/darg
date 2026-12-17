@@ -11,14 +11,13 @@
 // Box3D's getter for it is faulty at the pin (STATE.md).
 module darg::sources_tests::rest_tests;
 
-import darg::box_car::car;
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::fixture;
 import darg::scenario::harness;
 import darg::scenario::theory;
 import darg::sim::command;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::world;
 import darg::sources_tests::rig_tests;
 import std::collections::list;
@@ -55,16 +54,18 @@ fn void the_car_stands_on_its_springs() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		spec::Spec* spec = &fixture.rig.spec;
+		rig::Rig* rg = &fixture.rig;
 		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults());
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(SETTLE_SECONDS));
 		harness::Sample last = trace[trace.len() - 1];
 
-		harness::within("W1.1 chassis height drift", math::abs(last.chassis.p.y - spec.lift()), 0.0f, 0.005f);
+		harness::within("W1.1 chassis height drift", math::abs(last.chassis.p.y - rg.standing_height), 0.0f, 0.005f);
 		harness::within("W1.1 settled lean from the showroom's level pose, degrees", lean_degrees(last.chassis.q), 0.0f, 0.02f);
 
-		float[spec::WHEELS] static_loads = theory::static_loads(spec);
+		float[rig::CORNERS] static_loads = theory::static_loads(rg);
+		float rest = theory::rest(rg);
+		float radius = theory::tyre_radius(rg);
 		float load;
 		float front;
 		float worst_separation;
@@ -78,12 +79,12 @@ fn void the_car_stands_on_its_springs() @test
 			if (i < 2) front += state.load;
 			worst_separation = math::max(worst_separation, state.separation);
 			worst_angle = math::max(worst_angle, state.angular_separation);
-			worst_travel = math::max(worst_travel, math::abs(state.travel - spec.rest()) / spec.rest());
-			worst_penetration = math::max(worst_penetration, math::abs(last.bodies[i].p.y - spec.tyre_radius));
+			worst_travel = math::max(worst_travel, math::abs(state.travel - rest) / rest);
+			worst_penetration = math::max(worst_penetration, math::abs(last.bodies[i].p.y - radius));
 			worst_share = math::max(worst_share, math::abs(state.load / static_loads[i] - 1.0f));
 		}
-		float weight = theory::weight(spec);
-		float front_share = 1.0f - theory::rear_share(spec);
+		float weight = theory::weight(rg);
+		float front_share = 1.0f - theory::rear_share(rg);
 		harness::within("W1.1 largest travel error against the spring theory, as a share", worst_travel, 0.0f, 0.2f);
 		harness::within("W1.1 largest tyre penetration", worst_penetration, 0.0f, 0.005f);
 		harness::near("W1.1 wheel loads sum to the car's weight", load, weight, 0.02f);
@@ -119,7 +120,7 @@ fn void the_car_at_the_games_step_is_measured() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		car::Rig rig = fixture.rig;
+		rig::Rig* rg = &fixture.rig;
 		harness::Scenario scenario = harness::create_on(&fixture, harness::the_games());
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(SETTLE_SECONDS));
@@ -129,12 +130,12 @@ fn void the_car_at_the_games_step_is_measured() @test
 		foreach (state : last.wheels)
 		{
 			load += state.load;
-			worst_travel = math::max(worst_travel, math::abs(state.travel - rig.spec.rest()) / rig.spec.rest());
+			worst_travel = math::max(worst_travel, math::abs(state.travel - theory::rest(rg)) / theory::rest(rg));
 		}
-		harness::measure("W1.1 at the game's step: wheel loads as a share of the weight", load / theory::weight(&rig.spec));
-		harness::measure("W1.1 at the game's step: chassis height drift", math::abs(last.chassis.p.y - rig.spec.lift()));
+		harness::measure("W1.1 at the game's step: wheel loads as a share of the weight", load / theory::weight(rg));
+		harness::measure("W1.1 at the game's step: chassis height drift", math::abs(last.chassis.p.y - rg.standing_height));
 		harness::measure("W1.1 at the game's step: largest travel error as a share", worst_travel);
-		the_step_impulse(&scenario, &last, theory::weight(&rig.spec));
+		the_step_impulse(&scenario, &last, theory::weight(rg));
 	};
 }
 
@@ -152,7 +153,9 @@ fn void the_car_rings_down_at_its_ride() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		spec::Spec* spec = &fixture.rig.spec;
+		rig::Rig* rg = &fixture.rig;
+		float body_hertz = rg.ride_hertz;
+		float body_damping_ratio = rg.ride_damping_ratio;
 		harness::Scenario scenario = harness::create_on(&fixture, harness::defaults(), RING_OFFSET, RING_OFFSET);
 		defer scenario.destroy();
 		List{harness::Sample} trace = scenario.run(scenario.steps_for(RING_SECONDS));
@@ -160,7 +163,7 @@ fn void the_car_rings_down_at_its_ride() @test
 		float low_time;
 		foreach (&sample : trace)
 		{
-			float height = sample.chassis.p.y - spec.lift();
+			float height = sample.chassis.p.y - rg.standing_height;
 			if (height < low)
 			{
 				low = height;
@@ -171,15 +174,15 @@ fn void the_car_rings_down_at_its_ride() @test
 		float decrement = math::ln(1.0f / math::max(undershoot, 0.0001f));
 		float damping = decrement / math::sqrt((float)(math::PI * math::PI) + decrement * decrement);
 		float hertz = 1.0f / (2.0f * low_time * math::sqrt(1.0f - damping * damping));
-		harness::measure("W1.2 asked ride, hertz", spec.body_hertz);
-		harness::measure("W1.2 asked ride, damping ratio", spec.body_damping_ratio);
-		harness::measure("W1.2 predicted first undershoot as a share of the release height", theory::undershoot(spec.body_damping_ratio));
+		harness::measure("W1.2 asked ride, hertz", body_hertz);
+		harness::measure("W1.2 asked ride, damping ratio", body_damping_ratio);
+		harness::measure("W1.2 predicted first undershoot as a share of the release height", theory::undershoot(body_damping_ratio));
 		harness::measure("W1.2 first undershoot as a share of the release height", undershoot);
-		harness::measure("W1.2 predicted time of the first minimum", theory::first_minimum_time(spec.body_hertz, spec.body_damping_ratio));
+		harness::measure("W1.2 predicted time of the first minimum", theory::first_minimum_time(body_hertz, body_damping_ratio));
 		harness::measure("W1.2 time of the first minimum", low_time);
-		harness::near("W1.2 body damping ratio", damping, spec.body_damping_ratio, 0.15f / spec.body_damping_ratio);
-		harness::near("W1.2 body frequency", hertz, spec.body_hertz, 0.2f);
-		harness::within("W1.2 height 3 s after release", trace[trace.len() - 1].chassis.p.y - spec.lift(), -0.005f, 0.005f);
+		harness::near("W1.2 body damping ratio", damping, body_damping_ratio, 0.15f / body_damping_ratio);
+		harness::near("W1.2 body frequency", hertz, body_hertz, 0.2f);
+		harness::within("W1.2 height 3 s after release", trace[trace.len() - 1].chassis.p.y - rg.standing_height, -0.005f, 0.005f);
 	};
 }
 
@@ -233,7 +236,7 @@ fn void the_handbrake_holds_the_car_on_a_slope() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		spec::Spec* spec = &fixture.rig.spec;
+		rig::Rig* rg = &fixture.rig;
 		harness::Config config = harness::defaults();
 		config.tilt = SLOPE;
 		harness::Scenario scenario = harness::create_on(&fixture, config);
@@ -242,8 +245,8 @@ fn void the_handbrake_holds_the_car_on_a_slope() @test
 		command::Command pulled = { .handbrake = 1.0f };
 		List{harness::Sample} trace = scenario.drive(pulled, scenario.steps_for(HOLD_SECONDS));
 		float moved = (maths::vector(trace[trace.len() - 1].chassis.p) - maths::vector(start.chassis.p)).length();
-		harness::measure("W1.4 torque the slope pulls the wheels with, N m", theory::slope_torque(spec, SLOPE));
-		harness::measure("W1.4 torque the handbrake holds with, N m", theory::handbrake_torque(spec));
+		harness::measure("W1.4 torque the slope pulls the wheels with, N m", theory::slope_torque(rg, SLOPE));
+		harness::measure("W1.4 torque the handbrake holds with, N m", theory::handbrake_torque(rg));
 		harness::within("W1.4 distance moved on a 15 degree slope with the handbrake", moved, 0.0f, 0.05f);
 	};
 }
@@ -259,7 +262,7 @@ fn void the_free_wheels_roll_down_a_slope() @test
 		pinned.open();
 		defer pinned.close();
 		fixture::Fixture fixture = pinned.fixture();
-		float free = theory::free_roll_distance(&fixture.rig.spec, SLOPE, ROLL_SECONDS);
+		float free = theory::free_roll_distance(&fixture.rig, SLOPE, ROLL_SECONDS);
 		harness::near("W1.4 distance rolled down a 15 degree slope", rolled_down_a_slope(&fixture), free, 0.05f);
 		fixture::Fixture faceted = fixture.with_tyre_sides(32);
 		harness::within("W1.4 finding: share of the free roll a 32-sided tyre keeps", rolled_down_a_slope(&faceted) / free, 0.6f, 0.9f);

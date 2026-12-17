@@ -4,15 +4,15 @@
 // What W11 reads of a car that meets a wall, a strip or a step (Goose's tests/obstacle_tests.goose): whether anything pressed on
 // the obstacle, how far the chassis and the tyres reached, and how the car ended against a step. Each reading is a function of
 // the trace, so a trace made by hand can try it.
-module darg::box_car::obstacle;
+module darg::scenario::obstacle;
 
-import darg::box_car::fenders;
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::harness;
 import darg::scenario::motion;
 import darg::scenario::theory;
+import darg::sim::mass;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::wheel;
 import std::collections::list;
 import std::math;
@@ -69,7 +69,7 @@ fn Run drive(harness::Scenario* scenario, BodyId obstacle, float seconds)
 {
 	Run run;
 	run.trace.tinit();
-	wheel::Command[spec::WHEELS] free;
+	wheel::Command[rig::CORNERS] free;
 	run.trace.push(scenario.sample());
 	int steps = scenario.steps_for(seconds);
 	for (int i = 0; i < steps; i++)
@@ -101,28 +101,29 @@ struct Reach
 	float tyre_end;
 }
 
-fn Reach reach_of(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace)
+fn Reach reach_of(rig::Rig* rig, mass::Box[] boxes, harness::Sample[] trace)
 {
 	assert(trace.len > 0, "a reach is read from a trace with no sample");
+	float radius = theory::tyre_radius(rig);
 	Reach out = { .chassis_max = -math::FLOAT_MAX, .tyre_max = -math::FLOAT_MAX };
 	foreach (&sample : trace)
 	{
-		out.chassis_max = math::max(out.chassis_max, motion::chassis_front(spec, probes, sample));
-		out.tyre_max = math::max(out.tyre_max, motion::tyre_front(spec, sample));
+		out.chassis_max = math::max(out.chassis_max, motion::chassis_front(boxes, sample));
+		out.tyre_max = math::max(out.tyre_max, motion::tyre_front(radius, sample));
 	}
 	harness::Sample* last = &trace[trace.len - 1];
-	out.chassis_end = motion::chassis_front(spec, probes, last);
-	out.tyre_end = motion::tyre_front(spec, last);
+	out.chassis_end = motion::chassis_front(boxes, last);
+	out.tyre_end = motion::tyre_front(radius, last);
 	return out;
 }
 
-// The deepest a tyre's sphere gets into the box of half extents `half` centred at `centre`, over a trace.
-fn float deepest_in_box(spec::Spec* spec, harness::Sample[] trace, float[<3>] centre, float[<3>] half)
+// The deepest a tyre's sphere of `radius` gets into the box of half extents `half` centred at `centre`, over a trace.
+fn float deepest_in_box(float radius, harness::Sample[] trace, float[<3>] centre, float[<3>] half)
 {
 	float deepest = -math::FLOAT_MAX;
 	foreach (&sample : trace)
 	{
-		for (sz i = 0; i < spec::WHEELS; i++) deepest = math::max(deepest, fenders::sphere_depth_in_box(centre, half, maths::vector(sample.bodies[i].p), spec.tyre_radius));
+		for (sz i = 0; i < rig::CORNERS; i++) deepest = math::max(deepest, motion::sphere_depth_in_box(centre, half, maths::vector(sample.bodies[i].p), radius));
 	}
 	return deepest;
 }
@@ -147,7 +148,7 @@ fn float largest_slide_forward(harness::Sample[] trace)
 	float largest = -math::FLOAT_MAX;
 	foreach (&sample : trace)
 	{
-		for (sz i = 0; i < spec::WHEELS; i++)
+		for (sz i = 0; i < rig::CORNERS; i++)
 		{
 			float shift = motion::to_chassis(sample.chassis, sample.bodies[i].p).z - motion::to_chassis(trace[0].chassis, trace[0].bodies[i].p).z;
 			largest = math::max(largest, shift);
@@ -210,7 +211,7 @@ fn float Step.face(&self) => self.centre.z - self.half.z;
 // or lying sideways is none of them.
 struct Ending
 {
-	bool[spec::WHEELS] on_top;
+	bool[rig::CORNERS] on_top;
 	bool standing;
 	bool climbed;
 	bool hung;
@@ -223,7 +224,7 @@ struct Ending
 	float rollback; // the furthest a rebound at MAX_REBOUND may roll back
 }
 
-fn Ending ending(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] trace, int step_hz, Step* step, float approach)
+fn Ending ending(rig::Rig* rig, mass::Box[] boxes, harness::Sample[] trace, int step_hz, Step* step, float approach)
 {
 	assert(motion::reaches_at_least(trace, step_hz, SETTLE_SECONDS), "an ending is read from a run with a gap, or too short to settle in");
 	harness::Sample* last = &trace[trace.len - 1];
@@ -231,21 +232,21 @@ fn Ending ending(spec::Spec* spec, fenders::Fenders* probes, harness::Sample[] t
 	bool all_on_top = true;
 	bool none_on_top = true;
 	bool hung = true;
-	for (sz i = 0; i < spec::WHEELS; i++)
+	for (sz i = 0; i < rig::CORNERS; i++)
 	{
 		physics::Vec3 hub = last.bodies[i].p;
-		float top = step.height() + UP_ON * spec.tyre_radius;
+		float top = step.height() + UP_ON * theory::tyre_radius(rig);
 		end.on_top[i] = hub.y > top && math::abs(hub.x - step.centre.x) < step.half.x && math::abs(hub.z - step.centre.z) < step.half.z;
 		all_on_top = all_on_top && end.on_top[i];
 		none_on_top = none_on_top && !end.on_top[i];
-		hung = hung && (spec.wheels[i].steered ? end.on_top[i] : (hub.z < step.face() && !end.on_top[i]));
+		hung = hung && (theory::corner_at(rig, i).wheel.steered ? end.on_top[i] : (hub.z < step.face() && !end.on_top[i]));
 	}
-	end.front = motion::chassis_front(spec, probes, last) - step.face();
+	end.front = motion::chassis_front(boxes, last) - step.face();
 	bool facing = math::abs(motion::degrees(motion::heading(last))) < HEADING_TOLERANCE;
 	end.settle = settle_speed(trace);
 	end.rebound = peak_rebound(trace);
 	end.rolled_back = peak_rollback(trace);
-	end.rollback = theory::coast_distance(spec, MAX_REBOUND * approach);
+	end.rollback = theory::coast_distance(rig, MAX_REBOUND * approach);
 	end.standing = end.settle < SETTLED_SPEED && facing && end.rebound <= MAX_REBOUND * approach && end.rolled_back <= end.rollback;
 	end.climbed = all_on_top && end.standing;
 	end.hung = hung && end.standing;

@@ -4,7 +4,8 @@ date: 2026-12-17
 read_if:
   - you add or port a W scenario or its prediction
 refs:
-  - src/box_car/driver.c3
+  - src/scenario/fixture.c3#Fixture.commands
+  - src/sim/vehicle/car.c3
   - src/scenario/theory.c3
   - src/scenario/harness.c3#Config
   - src/sources_tests/steering_tests.c3#corner_curvature

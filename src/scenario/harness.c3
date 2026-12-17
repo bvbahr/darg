@@ -1,25 +1,58 @@
 // SPDX-FileCopyrightText: Björn Roberg
 // SPDX-License-Identifier: EUPL-1.2
 
-// What a scenario of the box car is run in: a world from the constructor (D-G56RCNKVLOCELJNC), flat ground at y = 0, the car
+// What a scenario of the 4x4 is run in: a world from the constructor (D-G56RCNKVLOCELJNC), flat ground at y = 0, the car
 // standing on it, a step that gives each wheel its command, and a sample of everything a gate reads after each step. A
-// scenario sees the chassis, the commands and the wheel seam only, so the 4x4 can take the box car's place.
+// scenario sees the chassis, the commands and the wheel seam only.
 module darg::scenario::harness;
 
-import darg::box_car::car;
-import darg::box_car::documents;
-import darg::box_car::driver;
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::fixture;
 import darg::sim::command;
+import darg::sim::content;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::tuning;
 import darg::sim::wheel;
 import darg::sim::world;
 import std::collections::list;
 import std::io;
 import std::math;
+
+// The surface of the ground the scenarios stand on unless one says otherwise: the course's dry asphalt.
+const String GROUND_SURFACE = "asphalt_dry";
+
+// The game's own content is read as shipped, embedded so that a test needs no working directory and no file access, and so that
+// no scenario holds a copy of a figure of it.
+fn String game_tuning_text() => (String)$embed("../../content/tuning.json");
+
+fn String surfaces_text() => (String)$embed("../../content/course/surfaces.json");
+
+// The game's tuning as shipped.
+fn tuning::Tuning game_tuning()
+{
+	tuning::Tuning loaded;
+	content::Refusal refusal;
+	assert(tuning::load(game_tuning_text(), &loaded, &refusal), "the shipped tuning: %s", refusal.message());
+	return loaded;
+}
+
+// The friction of the surface a scenario's ground has by default, as the course's materials give it.
+fn float ground_friction()
+{
+	content::Refusal refusal;
+	content::Reader reader = { .document = "surfaces.json", .refusal = &refusal };
+	@pool()
+	{
+		content::Node* root = reader.parse(surfaces_text())!!;
+		content::Node* materials = reader.array(root, "", "materials", 1, 64)!!;
+		foreach (material : materials.items)
+		{
+			if (reader.name(material, "materials.", "id")!! == GROUND_SURFACE) return reader.number(material, GROUND_SURFACE, "friction")!!;
+		}
+	};
+	unreachable("the course's surfaces have no %s", GROUND_SURFACE);
+}
 
 // The step rate and the solver's sub-steps a scenario runs at unless it says otherwise: the Goose scenarios', which parity
 // holds the gates of. The game's own are `the_games`.
@@ -44,8 +77,8 @@ struct Config
 // that wants to see the car sleep says so. Every rate has the same defaults beside it.
 fn Config defaults()
 {
-	tuning::Tuning game = documents::game_tuning();
-	Config config = { .world = world::settings(&game), .ground_friction = documents::ground_friction() };
+	tuning::Tuning game = game_tuning();
+	Config config = { .world = world::settings(&game), .ground_friction = ground_friction() };
 	config.world.step_hz = SCENARIO_HZ;
 	config.world.sub_steps = SCENARIO_SUB_STEPS;
 	config.world.workers = 1;
@@ -56,7 +89,7 @@ fn Config defaults()
 // The game's rate and sub-steps as shipped, and nothing else of the scenarios' defaults changed.
 fn Config the_games()
 {
-	tuning::Tuning game = documents::game_tuning();
+	tuning::Tuning game = game_tuning();
 	Config config = defaults();
 	config.world.step_hz = game.step_hz;
 	config.world.sub_steps = game.sub_steps;
@@ -73,20 +106,20 @@ struct Sample
 	physics::Vec3 velocity;
 	physics::Vec3 angular_velocity;
 	bool chassis_touched; // whether the chassis touches anything but its own wheels: a tub on the road
-	wheel::State[spec::WHEELS] wheels;
-	Transform[spec::WHEELS] bodies;
-	physics::Vec3[spec::WHEELS] body_velocities;
-	physics::Vec3[spec::WHEELS] body_angular_velocities;
+	wheel::State[rig::CORNERS] wheels;
+	Transform[rig::CORNERS] bodies;
+	physics::Vec3[rig::CORNERS] body_velocities;
+	physics::Vec3[rig::CORNERS] body_angular_velocities;
 }
 
 struct Scenario
 {
 	Config config;
-	fixture::Fixture fixture; // the car's kind
-	car::Rig rig; // what a prediction reads of it: the fixture's
+	fixture::Fixture fixture; // the car's
+	rig::Rig rig; // what a prediction reads of it: the fixture's
 	WorldId world;
 	BodyId ground;
-	car::Car car;
+	fixture::Car car;
 	int tick;
 }
 
@@ -107,16 +140,9 @@ fn physics::Quat ground_frame(Config* config)
 // A world of the config with its ground and the car standing level on it, at rest: the vehicle's origin is the lift above the
 // ground, which stands the car on its lowest wheel. The car may start `raise` metres above that with its wheels hanging
 // `hang` below where their springs stand them, as a car released from a height.
-fn Scenario create(car::Rig* rig, Config config, float raise = 0.0f, float hang = 0.0f)
+fn Scenario create_on(fixture::Fixture* given, Config config, float raise = 0.0f, float hang = 0.0f)
 {
-	fixture::Fixture box = fixture::box(rig);
-	return create_on(&box, config, raise, hang);
-}
-
-// The same on the car of `chosen`: the box car, or the 4x4.
-fn Scenario create_on(fixture::Fixture* chosen, Config config, float raise = 0.0f, float hang = 0.0f)
-{
-	Scenario scenario = { .config = config, .fixture = *chosen, .rig = chosen.rig };
+	Scenario scenario = { .config = config, .fixture = *given, .rig = given.rig };
 	scenario.world = world::create(&scenario.config.world);
 	physics::Quat at = ground_frame(&config);
 
@@ -130,7 +156,7 @@ fn Scenario create_on(fixture::Fixture* chosen, Config config, float raise = 0.0
 	BoxHull hull = physics::make_box_hull(GROUND_HALF.x, GROUND_HALF.y, GROUND_HALF.z);
 	physics::create_hull_shape(scenario.ground, &ground_shape, &hull.base);
 
-	float[<3>] origin = maths::rotate(at, { 0.0f, chosen.standing_height() + raise, 0.0f });
+	float[<3>] origin = maths::rotate(at, { 0.0f, given.standing_height() + raise, 0.0f });
 	scenario.car = scenario.fixture.build(scenario.world, origin, at, hang);
 	return scenario;
 }
@@ -144,7 +170,7 @@ fn void Scenario.destroy(&self)
 fn float Scenario.sub_step(&self) => 1.0f / (float)(self.config.world.step_hz * self.config.world.sub_steps);
 
 // One step, with each wheel given its command first.
-fn Sample Scenario.step(&self, wheel::Command[spec::WHEELS] commands)
+fn Sample Scenario.step(&self, wheel::Command[rig::CORNERS] commands)
 {
 	foreach (i, &wheel : self.car.wheels) wheel.apply(commands[i]);
 	world::step(self.world, &self.config.world);
@@ -153,7 +179,7 @@ fn Sample Scenario.step(&self, wheel::Command[spec::WHEELS] commands)
 }
 
 // The wheels held to one command each step, for `steps` steps. The samples are in the temporary allocator.
-fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[spec::WHEELS] commands)
+fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[rig::CORNERS] commands)
 {
 	List{Sample} samples;
 	samples.tinit();
@@ -162,10 +188,13 @@ fn List{Sample} Scenario.run_held(&self, int steps, wheel::Command[spec::WHEELS]
 }
 
 // What each wheel is asked for under `asked`, the throttle giving each wheel `drive_torque` at full (Fixture.commands).
-fn wheel::Command[spec::WHEELS] Scenario.commands(&self, command::Command asked, float drive_torque = driver::STEADY_TORQUE) => self.fixture.commands(asked, drive_torque);
+fn wheel::Command[rig::CORNERS] Scenario.commands(&self, command::Command asked, float drive_torque = fixture::STEADY_TORQUE) => self.fixture.commands(asked, drive_torque);
+
+// What each wheel is asked for under `asked` by the 4x4's own engine and gearbox, from where its wheels turn now (Fixture.driven).
+fn wheel::Command[rig::CORNERS] Scenario.driven(&self, command::Command asked) => self.fixture.driven(asked, &self.car);
 
 // The car held to one command for `steps` steps.
-fn List{Sample} Scenario.drive(&self, command::Command asked, int steps, float drive_torque = driver::STEADY_TORQUE)
+fn List{Sample} Scenario.drive(&self, command::Command asked, int steps, float drive_torque = fixture::STEADY_TORQUE)
 {
 	return self.run_held(steps, self.commands(asked, drive_torque));
 }
@@ -224,14 +253,14 @@ fn void Scenario.roll_at(&self, float speed)
 	foreach (&wheel : self.car.wheels)
 	{
 		physics::body_set_linear_velocity(wheel.body, maths::plain(ahead * speed));
-		physics::body_set_angular_velocity(wheel.body, maths::plain(axle * (speed / self.rig.spec.tyre_radius)));
+		physics::body_set_angular_velocity(wheel.body, maths::plain(axle * (speed / self.rig.corners[0].wheel.tyre.radius)));
 	}
 }
 
 // The wheels free, no motor and no steering, for `steps` steps.
 fn List{Sample} Scenario.run(&self, int steps)
 {
-	wheel::Command[spec::WHEELS] free;
+	wheel::Command[rig::CORNERS] free;
 	return self.run_held(steps, free);
 }
 

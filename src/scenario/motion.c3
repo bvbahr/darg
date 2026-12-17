@@ -5,12 +5,11 @@
 // turn is positive heading, nose up is positive pitch. The frame is skelly's: +z forward, +x to the left, +y up.
 module darg::scenario::motion;
 
-import darg::box_car::car;
-import darg::box_car::fenders;
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::harness;
+import darg::sim::mass;
 import darg::sim::maths;
+import darg::sim::rig;
 import std::collections::list;
 import std::math;
 
@@ -106,48 +105,73 @@ fn float[<3>] to_chassis(Transform chassis, physics::Vec3 point)
 	return maths::rotate(back, maths::vector(point) - maths::vector(chassis.p));
 }
 
-// The deepest a tyre's sphere centred at `hub` (the world's) is inside the tub, positive when it overlaps it, which only the
-// joint's filter keeps from being a contact.
-fn float depth_in_tub(spec::Spec* spec, harness::Sample* sample, physics::Vec3 hub)
+const int BOX_CORNERS = 8;
+
+// Corner `corner` (0 to 7) of the box of half extents `half` centred at `centre`: bit 0 of the index picks the high x, bit 1 the
+// high y and bit 2 the high z.
+fn float[<3>] box_corner(float[<3>] centre, float[<3>] half, int corner)
 {
-	return fenders::sphere_depth_in_box(spec.tub_position, spec.tub_half, to_chassis(sample.chassis, hub), spec.tyre_radius);
+	float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
+	return centre + sign * half;
+}
+
+// How far a sphere of `radius` centred at `point` is inside the box of half extents `half` centred at `centre`: positive when
+// its surface is, and the centre's depth when the centre is inside.
+fn float sphere_depth_in_box(float[<3>] centre, float[<3>] half, float[<3>] point, float radius)
+{
+	float[<3>] off = { math::abs(point.x - centre.x) - half.x, math::abs(point.y - centre.y) - half.y, math::abs(point.z - centre.z) - half.z };
+	float[<3>] outside = { math::max(off.x, 0.0f), math::max(off.y, 0.0f), math::max(off.z, 0.0f) };
+	float inside = math::min(math::max(off.x, math::max(off.y, off.z)), 0.0f);
+	return radius - (outside.length() + inside);
+}
+
+// A box of the build as the centre and half extents Box3D holds it by, in floats.
+fn float[<3>] box_centre(mass::Box box) => (float[<3>])((box.min + box.max) * 0.5);
+
+fn float[<3>] box_half(mass::Box box) => (float[<3>])((box.max - box.min) * 0.5);
+
+// The deepest a tyre's sphere of `radius` centred at `hub` (the world's) is inside any of the chassis's boxes, positive when it
+// overlaps one, which only the joint's filter keeps from being a contact.
+fn float depth_in_chassis(mass::Box[] boxes, harness::Sample* sample, physics::Vec3 hub, float radius)
+{
+	float[<3>] local = to_chassis(sample.chassis, hub);
+	float deepest = -math::FLOAT_MAX;
+	foreach (box : boxes) deepest = math::max(deepest, sphere_depth_in_box(box_centre(box), box_half(box), local, radius));
+	return deepest;
 }
 
 // A point in the chassis's frame, in the world.
 fn float[<3>] to_world(Transform chassis, float[<3>] local) => maths::vector(chassis.p) + maths::rotate(chassis.q, local);
 
-// The lowest the tub's corners get above level ground at y = 0, as the car pitches and rolls.
-fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
+// The lowest the chassis's boxes' corners get above level ground at y = 0, as the car pitches and rolls.
+fn float chassis_clearance(mass::Box[] boxes, harness::Sample* sample)
 {
 	float lowest = math::FLOAT_MAX;
-	for (int corner = 0; corner < car::TUB_CORNERS; corner++) lowest = math::min(lowest, to_world(sample.chassis, spec.tub_corner(corner)).y);
+	foreach (box : boxes)
+	{
+		for (int corner = 0; corner < BOX_CORNERS; corner++) lowest = math::min(lowest, to_world(sample.chassis, box_corner(box_centre(box), box_half(box), corner)).y);
+	}
 	return lowest;
 }
 
 // ---- W11: how far ahead the chassis reaches (Goose's tests/motion.goose, `chassis_front`) ----
 
-// The furthest forward, along the world's z, the corners of a box of half extents `half` centred at `centre` in the chassis's frame
-// reach.
-fn float box_front(Transform chassis, float[<3>] centre, float[<3>] half)
+// The furthest forward, along the world's z, the chassis's boxes reach.
+fn float chassis_front(mass::Box[] boxes, harness::Sample* sample)
 {
 	float front = -math::FLOAT_MAX;
-	for (int corner = 0; corner < car::TUB_CORNERS; corner++) front = math::max(front, to_world(chassis, spec::box_corner(centre, half, corner)).z);
+	foreach (box : boxes)
+	{
+		for (int corner = 0; corner < BOX_CORNERS; corner++) front = math::max(front, to_world(sample.chassis, box_corner(box_centre(box), box_half(box), corner)).z);
+	}
 	return front;
 }
 
-// The furthest forward, along the world's z, the chassis's boxes reach: the tub and the fender probes.
-fn float chassis_front(spec::Spec* spec, fenders::Fenders* probes, harness::Sample* sample)
-{
-	float front = box_front(sample.chassis, spec.tub_position, spec.tub_half);
-	for (sz corner = 0; corner < spec::WHEELS; corner++) front = math::max(front, box_front(sample.chassis, probes.centre(spec, corner), probes.half));
-	return front;
-}
-
-// The furthest forward a tyre reaches: a sphere, so its centre and its radius.
-fn float tyre_front(spec::Spec* spec, harness::Sample* sample)
+// The furthest forward a tyre of `radius` reaches: a sphere, so its centre and its radius.
+fn float tyre_front(float radius, harness::Sample* sample)
 {
 	float front = -math::FLOAT_MAX;
-	for (sz i = 0; i < spec::WHEELS; i++) front = math::max(front, sample.bodies[i].p.z + spec.tyre_radius);
+	for (sz i = 0; i < rig::CORNERS; i++) front = math::max(front, sample.bodies[i].p.z + radius);
 	return front;
 }
 
