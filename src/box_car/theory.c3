@@ -39,6 +39,13 @@ fn float upper_travel(spec::Spec* spec) => spec.rest() + spec.bump;
 // keeps load until that reaches the spring's sag: statically `1 - lift / (2 sag)`, whose zero is a lift of twice the sag.
 fn float crossed_lightest_share(spec::Spec* spec, float lift) => 1.0f - 0.5f * lift / spec.rest();
 
+// The torque at each of `wheels` wheels that Goose's 4x4 gives at `throttle` pulling away in first gear: the engine's torque
+// at idle (`idle_torque`), through the first ratio and the final drive, shared by the wheels (owner's ruling on W6.3, match-torque).
+fn float reference_wheel_torque(float throttle, float idle_torque, float first_ratio, float final_drive, int wheels) => throttle * idle_torque * first_ratio * final_drive / (float)wheels;
+
+// The throttle on the box car's constant drive, which gives `steady` N m a wheel at full throttle, that gives each wheel `torque`.
+fn float matching_throttle(float torque, float steady) => torque / steady;
+
 // The share of the whole car's weight the rear axle carries at rest, from the whole car's centre.
 fn float rear_share(spec::Spec* spec) => (spec.wheels[0].hub.z - spec.whole_centre.z) / spec.wheelbase();
 

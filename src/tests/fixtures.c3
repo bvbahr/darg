@@ -124,6 +124,15 @@ fn CourseTexts lanes_course_texts()
 	};
 }
 
+// The slide fixture: a slab of dirt with a 50 degree ramp and a 20 degree one, for what holds a cube and what lets it go.
+fn CourseTexts slide_course_texts()
+{
+	return {
+		.root = (String)$embed("../../fixtures/slide/course.json"),
+		.parts = part_list({ "ground.json", (String)$embed("../../fixtures/slide/ground.json") }),
+	};
+}
+
 // The turns fixture, a target turning at its waypoints.
 fn CourseTexts turns_course_texts()
 {
