@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle"
+#MISE description="Run the windowed programs on a virtual display and read their frames back; fails on a blank or black window, a framebuffer that is not sRGB, a render check that fails, or a showroom that does not show its vehicle; its grid check finds thin dark lines along rows and down columns of the floor, not two distinct line families"
 """Opens darg's window under Xvfb, where Mesa draws in software, drives the stand-in by itself for a few hundred
 frames (`--demo`: nobody can hold a key there), saves the last frame as a BMP and turns it into a PNG under
 DARG_OUT/smoke. The frame must show the sky as the look authors it above the horizon, the course with its grid
@@ -9,7 +9,8 @@ its own frame at its start view, which must change enough of the ground and sky 
 (src/view/coverage.c3); the same judgement is run on the frame with only the four road wheels and on the frame with no
 part, and it must refuse both, or it proves nothing. Each program must print its start line, naming GL_VERSION (Mesa
 gives a newer context than asked, L-TT4KOVHUOS4ALAVL) and the framebuffer's encoding, which must be sRGB. The frames are
-never uploaded (D-P4AFTHHRZTOZCRY4).
+never uploaded (D-P4AFTHHRZTOZCRY4). What the grid check does not prove: two distinct line families (a floor of rays from
+one point passes), as the demo's bearing turns on the wall clock; that is criterion 11's render check, at a fixed pose.
 """
 import json
 import os
@@ -37,8 +38,7 @@ GRID_LINE_WIDTH = 8
 GRID_RUNS = (2, 40)
 GRID_NEIGHBOURHOOD = 24
 GRID_ROWS = 60  # the bottom rows of the frame that a row is read from
-GRID_COLUMN_ROWS = 240  # and those a column is read from: the lines across are seen further apart than those along
-GRID_SHALLOW = 4  # rows a line across may climb in the 16 pixels between two sampled columns: a slope of a quarter
+GRID_COLUMN_ROWS = 240  # and those a column is read from: lines that run nearly level are seen further apart down a column
 
 
 # What every windowed program prints once its window and context are up (src/gl/context.c3, verify_encoding).
@@ -178,18 +178,12 @@ def has_thin_dark_runs(light):
     return GRID_RUNS[0] <= len(thin_dark_runs(light)) <= GRID_RUNS[1]
 
 
-def runs_along(columns_runs):
-    """How many columns hold a thin dark run that goes on, within GRID_SHALLOW rows, into the next sampled column: a line
-    that runs across the frame rather than away from the viewer. Lines away climb the frame too steeply to stay within
-    that over a column's spacing, so a floor of those alone has none."""
-    return sum(any(abs(a - b) <= GRID_SHALLOW for a in here for b in next_) for here, next_ in zip(columns_runs, columns_runs[1:]))
-
-
 def grid_problems(image):
-    """Whether the bottom of the frame holds the grid's lines in both directions: along a row of the floor, a few thin
-    dark runs (the lines that run away from the camera), and down a column of it, a few more (the ones across). A flat
-    band, however many colours its pixels take, has none, bars or stripes of one direction only have the other's, and
-    a speckled one has runs by the hundred."""
+    """Whether the bottom of the frame holds thin dark lines both along a row of the floor and down a column of it, which
+    holds at any bearing of the grid: the demo turns on the wall clock, so the frame has none fixed. A flat band, however
+    many colours its pixels take, has none, bars or stripes in one direction only lack the other's, and a speckled band
+    has runs by the hundred. It does not prove two distinct line families (a family of rays alone passes): that is the
+    render check's, which has a fixed capture pose."""
     width, height = image.size
     problems = []
     rows = range(height - GRID_ROWS, height, 6)
@@ -201,9 +195,6 @@ def grid_problems(image):
     down = sum(GRID_RUNS[0] <= len(runs) <= GRID_RUNS[1] for runs in seen)
     if down < len(columns) / 4:
         problems.append(f"the ground's grid lines are not down the bottom columns: {down} of {len(columns)} columns hold a few thin dark runs")
-    along = runs_along(seen)
-    if along < len(columns) / 4:
-        problems.append(f"the ground's grid has no lines across the frame: {along} of {len(columns)} columns hold a line that goes on, nearly level, into the next")
     return problems
 
 
@@ -232,12 +223,13 @@ def grid_self_check():
     assert grid_problems(speckled), "the grid check accepts speckle"
     assert grid_problems(bars), "the grid check accepts a floor of bars across it only"
     assert grid_problems(stripes), "the grid check accepts a floor of stripes along it only"
-    rays = Image.new("RGB", size, ground)
-    draw = ImageDraw.Draw(rays)
-    for n in (-5, -4, -3, -2, -1, 1, 2, 3, 4, 5):
-        draw.line([(640 + n * (480 - 360) / 2, 480), (640 + n * (719 - 360) / 2, 719)], fill=(50, 50, 50), width=2)
-    assert grid_problems(rays), "the grid check accepts rays from one point with no lines across them"
+    turned = Image.new("RGB", size, ground)
+    draw = ImageDraw.Draw(turned)
+    for c in range(-256, size[0] + 720, 128):
+        draw.line([(c - 480, 480), (c - 719, 719)], fill=(50, 50, 50), width=2)
+        draw.line([(c + 480, 480), (c + 719, 719)], fill=(50, 50, 50), width=2)
     assert not grid_problems(grid), f"the grid check refuses a grid: {grid_problems(grid)}"
+    assert not grid_problems(turned), f"the grid check refuses a grid turned 45 degrees: {grid_problems(turned)}"
 
 
 def frame_problems(image, look):
