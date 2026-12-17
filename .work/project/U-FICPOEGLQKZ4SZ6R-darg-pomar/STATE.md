@@ -87,3 +87,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: opened locked-setup (U-B5T4AATG33LS262L) from B-BHJBRNZXU6N4I4XP
 - 2026-12-17 drive: tuning-integration merged (#72) and closed; overlay unblocked
 - 2026-12-17 drive: opened overlay (U-A7AIGN3QQQOSAJD3)
+- 2026-12-17 drive: locked-setup merged (#77) and closed; overlay in CI (#78)
