@@ -108,7 +108,7 @@ fn count_down(changes: Change[:]) -> i64 {
 fn engaged_share(ticks: Tick[:]) -> f32 {
     var closed = 0;
     for k in 1..ticks.len { if ticks[k].shift == 0.0 { closed++; } }
-    return closed / (ticks.len - 1);
+    return closed as f32 / (ticks.len - 1);
 }
 
 fn dry() -> scenario::Config {
