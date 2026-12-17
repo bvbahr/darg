@@ -1,0 +1,3 @@
+// Pomar needs a stem before `_test`, so this is no test file: it is built into production, and the simulation's
+// rules hold for it, which refuse a fixture.
+import "sim/world_fixture"

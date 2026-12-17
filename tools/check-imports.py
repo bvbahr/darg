@@ -508,7 +508,7 @@ def module_of(relative, project):
     pomar loads those with the module they test. A file of a folder module (folder/folder.pmr) belongs to the
     folder, which is the module an import names."""
     stem = os.path.splitext(relative)[0]
-    if stem.endswith("_test"):
+    if is_test_file(os.path.basename(relative)):
         return None
     folder = os.path.dirname(relative)
     if folder and os.path.isfile(os.path.join(project, folder, os.path.basename(folder) + ".pmr")):
