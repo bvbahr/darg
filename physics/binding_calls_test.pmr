@@ -241,10 +241,12 @@ fn unsupported_sizes() -> [7]f32 {
     #unsafe destroy_world(world)
 }
 
-// What a body's contact capacity says that its contact data does not: a box a little above the ground, nearer than the
-// bounding boxes' margins but farther than the speculative distance (0.02 m, 4 linear slops, in constants.h), is paired with
-// the ground and so is in a contact object, whose manifold has no point and so is not listed; a box a metre above it, past
-// any margin, is in none.
+// What a body's contact capacity says that its contact data does not: a box 0.03 m above the ground is paired with it and
+// so is in a contact object, whose manifold has no point and so is not listed; a box a metre above it is in none.
+// The gaps follow from Box3D (shape.c b3UpdateShapeAABBs, constants.h): a manifold has points only within the speculative
+// distance, 4 linear slops = 0.02 m; each shape's box is fattened by that distance and then by a margin, 0.02 m for static
+// ground and for this box min(0.05 m, 0.125 of its 0.87 m reach) = 0.05 m, so the pair is made within 0.02 + 0.02 + 0.02 +
+// 0.05 = 0.11 m. So 0.02 < 0.03 < 0.11 < 1. The capacity counts the contact objects there are now, not the pairs that were made.
 #alloc fn test_a_body_paired_but_apart_has_a_contact_capacity_and_no_contact_data_and_a_far_one_neither() {
     let world       = #alloc new_world(vecmath::ZERO3)
     let shape_def   = #unsafe default_shape_def()
