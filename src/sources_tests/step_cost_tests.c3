@@ -6,8 +6,8 @@
 //
 // Goose's: the scenario harness's world, flat ground, the car coasting at 25 m/s, read from Box3D's own profile of the step, at
 // the scenarios' 60 Hz in 4 sub-steps and at the game's step. Pomar's: the shipped course's world with its targets moving, the car
-// at s5a_standing_runup launched at 15 m/s and coasting, one worker, the wall time of each step, its 95th percentile over 10 s after
-// 1 s of warm-up. The figures belong to the build and the host they were read on, so each is printed with neither assumed.
+// at s5a_standing_runup launched at 15 m/s and coasting, one worker, the wall time of each step as Pomar takes it (the wheels'
+// application and the course world's step, targets and poses included), its 95th percentile over 10 s after 1 s of warm-up. The figures belong to the build and the host they were read on, so each is printed with neither assumed.
 module darg::sources_tests::step_cost_tests;
 
 import darg::physics;
@@ -37,10 +37,12 @@ const float GOOSE_SECONDS = 3.0f;
 const float POMAR_SPEED = 15.0f;
 const float POMAR_SECONDS = 10.0f;
 const String POMAR_START = "s5a_standing_runup";
-// The run-up is 200 m long and the car coasts at 15 m/s for 11 s: it has to have gone this far down it, and to be upright and on
-// its wheels, for the steps to have been steps of a car on the road.
-const float POMAR_LEAST_DISTANCE = 100.0f;
-const float POMAR_MOST_DRIFT = 5.0f;
+const String POMAR_RUNUP = "runup";
+// Pomar's own bounds on the route (step_rate_test.pmr): the car ends within a metre of the run-up's centre line and short of the
+// lane seam at z 0 (it covers 156 m and ends near z -39), with the run-up's surface the only thing a tyre bears on and the chassis
+// touching nothing at any step, so that the cost is of the same contacts the other line's was.
+const float POMAR_CENTRE_LINE_WITHIN = 1.0f;
+const float POMAR_ENDS_BEFORE = -20.0f;
 
 // Box3D's own profile of the step it last took, in milliseconds (b3Profile: the whole step first, then 22 phases). The simulation
 // may not read it (the boundary refuses the clock's timings), so it is declared here, in a test, and nowhere the simulation links.
@@ -75,6 +77,62 @@ fn float mean(List{float}* samples)
 	double sum;
 	foreach (sample : *samples) sum += sample;
 	return (float)(sum / (double)samples.len());
+}
+
+// Whether a point of a contact presses: it is closed or it pushed in the step.
+fn bool presses(ManifoldPoint* point) => point.separation < 0.0f || point.normal_impulse > 0.0f || point.total_normal_impulse > 0.0f;
+
+// How many of the car's bodies touch something they should not at this step, as Pomar counts them: a tyre pressing on anything
+// but `road`, and the chassis touching anything but its own wheels (the chassis touching a tyre is the tyre's own, which is
+// not counted).
+fn int strays(car::Car* driven, BodyId road)
+{
+	int found;
+	foreach (&wheel : driven.wheels)
+	{
+		CInt capacity = physics::body_get_contact_capacity(wheel.body);
+		if (capacity <= 0) continue;
+		@pool()
+		{
+			ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+			CInt count = physics::body_get_contact_data(wheel.body, contacts.ptr, capacity);
+			bool elsewhere;
+			for (int c = 0; c < count; c++)
+			{
+				bool wheel_is_a = wheel::same_body(physics::shape_get_body(contacts[c].shape_id_a), wheel.body);
+				BodyId partner = physics::shape_get_body(wheel_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
+				if (wheel::same_body(partner, road) || wheel::same_body(partner, driven.chassis)) continue;
+				for (int m = 0; m < contacts[c].manifold_count; m++)
+				{
+					for (int p = 0; p < contacts[c].manifolds[m].point_count; p++)
+					{
+						if (presses(&contacts[c].manifolds[m].points[p])) elsewhere = true;
+					}
+				}
+			}
+			if (elsewhere) found++;
+		};
+	}
+	CInt capacity = physics::body_get_contact_capacity(driven.chassis);
+	if (capacity <= 0) return found;
+	@pool()
+	{
+		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+		CInt count = physics::body_get_contact_data(driven.chassis, contacts.ptr, capacity);
+		for (int c = 0; c < count; c++)
+		{
+			bool chassis_is_a = wheel::same_body(physics::shape_get_body(contacts[c].shape_id_a), driven.chassis);
+			BodyId partner = physics::shape_get_body(chassis_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
+			bool own;
+			foreach (&wheel : driven.wheels) own = own || wheel::same_body(partner, wheel.body);
+			if (!own)
+			{
+				found++;
+				break;
+			}
+		}
+	};
+	return found;
 }
 
 // Turning the car and its wheels at `speed` along `ahead`, so that no slip has to settle first.
@@ -159,30 +217,42 @@ fn void pomar_workload_on_the_shipped_course() @test
 		List{float} walled;
 		walled.tinit();
 		controls::Controls coasting;
+		usz runup;
+		foreach (i, &element : scene.course.elements)
+		{
+			if (element.id.str() == POMAR_RUNUP) runup = (usz)i;
+		}
+		BodyId road = sim.course.elements[(sz)runup].body;
+		int elsewhere;
 		for (int i = 0; i < warm_up + measured; i++)
 		{
+			// Pomar times the wheels' application and the course world's step, which sets each target, steps and collects the
+			// poses; the contacts are read outside it.
+			Clock started = clock::now();
+			driven.apply(coasting);
 			foreach (&t : sim.course.targets)
 			{
 				pose::Transform next = target::pose_at(&t.path, sim.tick + 1, sim.tuning.step_hz);
 				physics::body_set_target_transform(t.solid.body, solid::to_box3d(next), dt, true);
 			}
-			driven.apply(coasting);
-			Clock started = clock::now();
 			world::step(sim.world, &sim.settings);
-			float took = (float)((double)started.to_now() / 1_000_000.0);
+			foreach (&t : sim.course.targets) t.pose.advance(t.solid.transform());
+			foreach (&p : sim.course.props) p.pose.advance(p.solid.transform());
 			sim.tick++;
+			float took = (float)((double)started.to_now() / 1_000_000.0);
 			if (i >= warm_up) walled.push(took);
+			elsewhere += strays(&driven, road);
 		}
-		// The route: the car went the length of the run-up its speed gives, along the start's heading, upright on its wheels.
+		// The route, as Pomar accepts it: no chassis contact and no tyre contact outside the run-up at any step, and the car ends
+		// within a metre of the centre line and short of the seam.
 		float[<3>] at = maths::vector(physics::body_get_position(driven.chassis));
-		float travelled = maths::dot(at - origin, ahead);
-		float drift = math::abs(maths::dot(at - origin, axle));
-		float up = maths::dot(maths::rotate(physics::body_get_rotation(driven.chassis), { 0.0f, 1.0f, 0.0f }), { 0.0f, 1.0f, 0.0f });
-		harness::measure("cost: Pomar's workload, distance along the run-up, m", travelled);
-		harness::measure("cost: Pomar's workload, drift across it, m", drift);
-		assert(travelled > POMAR_LEAST_DISTANCE, "the car travelled %g m along the run-up in %g s", travelled, WARM_UP_SECONDS + POMAR_SECONDS);
-		assert(drift < POMAR_MOST_DRIFT, "the car drifted %g m off the run-up's line", drift);
-		assert(up > 0.9f, "the car is not upright: its up leans %g from the world's", up);
+		harness::measure("cost: Pomar's workload, distance along the run-up, m", maths::dot(at - origin, ahead));
+		harness::measure("cost: Pomar's workload, steps with a stray contact", (float)elsewhere);
+		harness::measure("cost: Pomar's workload, ended at x", at.x);
+		harness::measure("cost: Pomar's workload, ended at z", at.z);
+		assert(elsewhere == 0, "the workload left the run-up: %d stray contacts, ended at %g, %g", elsewhere, at.x, at.z);
+		assert(math::abs(at.x) < POMAR_CENTRE_LINE_WITHIN, "the car ended %g m from the run-up's centre line", at.x);
+		assert(at.z < POMAR_ENDS_BEFORE, "the car ended at z %g, past the end of its route", at.z);
 		harness::measure("cost: Pomar's workload, wall time of the step, p95 ms", percentile_95(&walled));
 		harness::measure("cost: Pomar's workload, wall time of the step, mean ms", mean(&walled));
 		harness::measure("cost: Pomar's workload, steps read", (float)walled.len());
