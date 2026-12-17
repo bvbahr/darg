@@ -5,13 +5,13 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - W3.1, W3.3, W3.4 and W3.2 (W's) run on the 4x4 (classic_fixture::w_4x4) in src/assets/classic_w_brake_test.pmr with W's bounds at 60/4, which wheel locks recorded
-  - W3.2's added runs at 60/4 and shipped hold their preconditions and bounds as W-ON-4X4.md's T2b brief sets, with exact window counts (133 and 529 per wheel)
-  - the slice's comparison table under T2b is filled for W3.1-W3.4
+  - W11.1 to W11.3 run on the 4x4 in src/assets/classic_w_obstacle_test.pmr (W11.3 on classic_fixture::the_4x4, W11.1 and W11.2 on w_4x4) with every added and replaced gate W-ON-4X4.md's T5a brief sets, at the rates it sets
+  - W11.3's outcome classifier is a pure function with the brief's table test, and the run's outcome is not none and holds every outcome bound on both runs
+  - B-ZSNZBLLVKFOF54B7 is restated with the 4x4's result and the slice's comparison table under T5a is filled
   - every added or changed bound has its disproof written before measuring and a mutation that fails it, in Evidence
 ---
 
-# task/w-brake-4x4
+# task/w-obstacle-4x4
 
 ## Purpose
 TODO: why this unit exists, in one or two sentences.
