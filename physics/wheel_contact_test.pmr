@@ -671,7 +671,7 @@ let LEVER_ROUNDING_CAPSULE: f32 = 10.0 * 5.9604645e-8
 // 4.5 e, `b3Normalize`'s squared length, root, reciprocal and product; twice, as the dot's and the product's; the dot's five
 // roundings, the product) 6.6 u, a first-order remainder 1 u: 87.6 u. `cB.y = c.y - R n.y`: the centre 1.4 u, R x tilt^2 / 2 =
 // 125 u, the normalisation and the subtraction 3.1 u: 129.5 u, taken as 130.5 u. The midpoint, half of each and its own
-// rounding: 110.05 u; with the above 4.5 u, 114.55 u, taken as 115 u. It is a worst case of a 700 m box's conditioning, not
+// rounding: 110.05 u; with the above 4.525 u, 114.575 u, taken as 115 u. It is a worst case of a 700 m box's conditioning, not
 // what a run reads.
 let LEVER_ROUNDING_SPHERE: f32 = 115.0 * 5.9604645e-8
 // The preconditions of the budgets, asserted by `check_attribution` over the window and the trail's poses: the sink the

@@ -142,6 +142,7 @@ Re-run in round 3 with the budgets 115 u (sphere) and 10 u (capsule), the same r
 Full: `mise run box3d-test`, `mise run test`, `mise run check`, `mise run fmt`: see the commit's report. (The wheel-contact tests are in `physics/`, so `mise run box3d-test` runs them; `mise run test` runs `src`.)
 
 Capsule and sphere share the model's 0.9 u and the anchor's 1.75 u; the capsule's budget before this round, 8 u, omitted the translation (1.375 u) and the weight sum (0.375 u): 9.425 u.
+- astra review over four rounds: r1 exact capsule geometry, rounding over Box3D's real operations, sink-only traction; r2 sphere path budget; r3 GJK simplex assumption made an asserted precondition (tilt, sink, axle ceilings), normalisation count; r4 ready to merge (comment total aligned by the lead)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -155,6 +156,7 @@ Capsule and sphere share the model's 0.9 u and the anchor's 1.75 u; the capsule'
 - [ ] backlog: `Balance.implied` and `Balance.thrust`, the two with idle-share assertions (the torque and the manifold's push are only printed), are f32 sums over the window too: a cancellation-aware audit of them, no regression shown.
 - [ ] backlog: the traction check's `ANCHOR_ROUNDING` (8 half-ulps at 0.25 to 0.5 m, #113's) omits the ground-frame operations (origin at y = -1, heights to 1.375 m) that `LEVER_ROUNDING` counts; derive it the same way (the traction task's bound, left unchanged here).
 - [ ] process: a panic stops a test at its first row; to see every row against a bound, list the rows non-failing first (an error to a println) and only then make the assert.
+- [ ] backlog: the sphere's lever rounding budget (115 u, 6.8 um) is set by the rig's 700 m ground box conditioning GJK's barycentric weights and the normal's tilt; a shorter ground box in wheel_contact_test would tighten it roughly quadratically (the +3 um mutation now fails only the capsule)
 
 ## Log
 - 2026-12-17 initialized
