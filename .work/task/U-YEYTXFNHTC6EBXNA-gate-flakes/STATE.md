@@ -53,6 +53,7 @@ Per failure, the branch of the first criterion that applies:
 - test-hooks: passes in the new form (19 min with 40 busy loops beside it). Mutation: `run_checks`'s before-mise branch `"$snapshot/tools/check"` replaced by `true` fails only the new assertion, "a commit from before mise was not checked by its own tools/check: " (empty log); the push and the dp log still passed.
 - check: a file with an unknown licence reference now fails with reuse's report (verified), and passes again once removed.
 - `mise run test-check-imports`, `test-fetch`, `test-env` pass.
+- astra review: four rounds (round 1 not ready; rounds 2 and 3 ready after fixes; round 4 ready to merge, no findings). Reports: /opt/coding/share/darg/agent-herder/darg-pomar.gate-flakes-review.01MA1EAB865WZX50YGFTRYFXQC.6.md and earlier rounds.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
