@@ -5,14 +5,14 @@ owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a check leaves no per-checkout backstop folder behind once it ends (pass or fail), or the folders are bounded without anyone removing them by hand
-  - two checks running at once in different worktrees still do not share or clobber a folder
+  - the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
+  - the timing-sensitive tests run apart from the suite (or are bounded so load cannot fail them), as the owner directed on 2026-12-17
 ---
 
-# task/backstop-cleanup
+# task/gate-flakes
 
 ## Purpose
-mise run check stops leaving a build folder behind for every checkout it ran in
+TODO: why this unit exists, in one or two sentences.
 
 ## Scope
 In: TODO
@@ -22,14 +22,13 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-DATZJ62AIO6KCF4V check-imports leaves a backstop build folder for every checkout it ever ran in
+Promoted from backlog: B-EF33ZKM2EDQXWSMW Find why test-hooks and check each failed once and passed on a rerun
 
 ### Why
-check-imports builds its backstop in a folder keyed by the checkout's path, and nothing removes it: every worktree a drive makes leaves one behind. On 2026-12-17 the build root held 285 of them, 19 GB, about 67 MB each; the lead removed the 203 older than three hours by hand.
+`mise run test-hooks` failed once in backstop-cleanup's gates with "a commit from before mise: checked [], wanted [before-mise]", right after a `tools/fetch` download and an install, and passed on the rerun; `mise run check` failed once with no output just after it, and passed on every rerun. A gate that fails at random teaches its runners to rerun until green, which hides the failure it exists to catch.
 
 ### Done-when
-- a check leaves no per-checkout backstop folder behind once it ends (pass or fail), or the folders are bounded without anyone removing them by hand
-- two checks running at once in different worktrees still do not share or clobber a folder
+- the cause of each failure is found and fixed, or shown to be outside the checks, with the evidence
 
 ### Notes
 TODO

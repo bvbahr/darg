@@ -6,8 +6,8 @@ import "content/reader"
 
 // The most points a hull may have, and the most a profile may have (a profile has two hull points for each).
 // Box3D's hulls take 128 vertices (B3_MAX_HULL_VERTICES).
-let HULL_POINTS_MOST    = 128
-let PROFILE_POINTS_MOST = 32
+pub let HULL_POINTS_MOST = 128
+let PROFILE_POINTS_MOST  = 32
 
 // The bound on a coordinate in a document, wide enough that the rules, not the reader's range, refuse a far one.
 pub let COORDINATE_MOST = 10000.0

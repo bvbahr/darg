@@ -13,7 +13,12 @@ repo=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 # The pinned pomar's install folder, whose std the fixtures import: mise puts its bin/ on PATH.
 pomar_home=$(dirname "$(dirname "$(realpath "$(command -v pomar)")")")
 
+# Where the backstop fixtures build: a folder of this run's own, so that no other suite's live build, and no leftover
+# of an interrupted one, is taken for a leak. It must be empty once every fixture has run, and goes with the run;
+# rmdir leaves a folder that is not empty, which is the evidence.
 mkdir -p "$DARG_BUILD"
+builds=$(mktemp -d "$DARG_BUILD/check-imports-tests.XXXXXX")
+trap 'rmdir "$builds" 2>/dev/null || true' EXIT
 
 failed=0
 for fixture in "$repo"/tools/fixtures/check-imports/*/; do
@@ -22,7 +27,7 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
     physics=()
     [[ -f $fixture/physics.txt ]] && physics=(--physics physics.txt)
     build=()
-    [[ -f $fixture/backstop ]] && build=(--build "$DARG_BUILD/check-imports-$(printf %s "$repo" | cksum | cut -d' ' -f1)-$(basename "$fixture")")
+    [[ -f $fixture/backstop ]] && build=(--build "$builds")
     run=(python3 -I "$repo/tools/check-imports.py")
     [[ -f $fixture/blind ]] && run=(python3 -I "$repo/tools/fixtures/blind-check-imports.py" "$(<"$fixture/blind")" --)
     pomar=pomar
@@ -37,4 +42,10 @@ for fixture in "$repo"/tools/fixtures/check-imports/*/; do
         failed=1
     fi
 done
+# Passing, refusing or failing to build, a backstop leaves nothing behind.
+if [[ -n $(ls -A "$builds") ]]; then
+    echo "test-check-imports: a check left its build folder behind in $builds:" >&2
+    ls -A "$builds" >&2
+    failed=1
+fi
 exit "$failed"

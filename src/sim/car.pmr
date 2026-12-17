@@ -413,6 +413,8 @@ pub fn chassis_touches_a_wheel(car: *Car) -> bool {
     )
     let mut contacts = [CHASSIS_CONTACTS]box3d::ContactData(fill = null)
     let found = int(#unsafe box3d::body_get_contact_data(car.chassis, &mut contacts[0], i32(CHASSIS_CONTACTS)))
+    // A read that filled its capacity may have left a wheel's contact unread behind the ground's or a ridge's.
+    assert(found < CHASSIS_CONTACTS, "the chassis has ${CHASSIS_CONTACTS} touching contacts or more: raise CHASSIS_CONTACTS")
     for i in 0..found {
         for road_wheel in car.wheels {
             if wheel::same_shape(contacts[i].shape_id_a, road_wheel.shape) or wheel::same_shape(contacts[i].shape_id_b, road_wheel.shape) {
@@ -423,4 +425,4 @@ pub fn chassis_touches_a_wheel(car: *Car) -> bool {
     return false
 }
 
-let CHASSIS_CONTACTS = 16
+let CHASSIS_CONTACTS = 64

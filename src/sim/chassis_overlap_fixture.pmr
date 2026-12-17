@@ -1,0 +1,181 @@
+// What a built car's road wheels overlap of its chassis, and whether Box3D lets the overlap touch (the wheel-overlap task,
+// D-VRTCDD5O35MVZPRB): an export's tyre and rim boxes overlap the axle and brake boxes by design, so the wheel bodies are
+// kept from the chassis by the filtering the car builds with, which is the wheel joint's `collide_connected` being false
+// (sim/wheel) and nothing else: every shape of the car has Box3D's default filter.
+//
+// The geometry is arithmetic over boxes, so that a pose can say what it overlaps; the proof that nothing touches is
+// Box3D's: a wheel is put at a pose of its stroke and steering lock in a world of the car alone, the world steps once, and
+// the contacts Box3D keeps of the wheel's body and of the chassis' are read.
+import "std/vecmath"
+import "../../physics/box3d"
+import "content/sidecar"
+import "sim/car"
+import "sim/command"
+import "sim/scenario_fixture"
+import "sim/suspension"
+import "sim/wheel"
+
+// How far a wheel's shape is into a chassis box, and which box.
+pub struct Overlap {
+    pub box:   int,   // index into the chassis' boxes
+    pub depth: f32,   // metres
+}
+
+// How far a wheel's own box is into a chassis box.
+pub struct BoxOverlap {
+    pub box:   int,   // index into the chassis' boxes
+    pub wheel: int,   // index into the wheel's boxes
+    pub depth: f32,
+}
+
+// The chassis boxes that the sphere of `radius` about `hub` is into, `hub` in the chassis' frame.
+pub fn sphere_overlaps(allocator: *mut mem::Allocator, boxes: Array[sidecar::Box], hub: vecmath::Vec3, radius: f32) -> Array[Overlap] {
+    let mut found = Array[Overlap].with_cap(mut allocator, boxes.len())
+    for index, box in boxes {
+        let depth = sphere_depth(hub, radius, box)
+        if depth > 0.0 {
+            mut found.push(mut allocator, Overlap(box = index, depth = depth))
+        }
+    }
+    return found
+}
+
+// How far the sphere is into the box: its radius less its centre's distance to the box, and where the centre is inside it,
+// the radius and the centre's distance to the nearest face.
+pub fn sphere_depth(centre: vecmath::Vec3, radius: f32, box: sidecar::Box) -> f32 {
+    let nearest = vecmath::Vec3(clamp(centre.x, box.min.x, box.max.x), clamp(centre.y, box.min.y, box.max.y), clamp(centre.z, box.min.z, box.max.z))
+    let apart   = vecmath::length(centre - nearest)
+    if apart > 0.0 {
+        return radius - apart
+    }
+    let to_face = min(min(min(centre.x - box.min.x, box.max.x - centre.x), min(centre.y - box.min.y, box.max.y - centre.y)), min(centre.z - box.min.z, box.max.z - centre.z))
+    return radius + to_face
+}
+
+// The chassis boxes that any of the wheel's boxes, put about `hub` and turned about the chassis' up by `steer`, are into.
+pub fn box_overlaps(allocator: *mut mem::Allocator, boxes: Array[sidecar::Box], wheel_boxes: Array[sidecar::Box], hub: vecmath::Vec3, steer: f32) -> Array[BoxOverlap] {
+    let mut found = Array[BoxOverlap].with_cap(mut allocator, boxes.len())
+    for index, box in boxes {
+        for with, part in wheel_boxes {
+            let depth = box_depth(hub, steer, part, box)
+            if depth > 0.0 {
+                mut found.push(mut allocator, BoxOverlap(box = index, wheel = with, depth = depth))
+            }
+        }
+    }
+    return found
+}
+
+// The deepest of `found`, nothing for none.
+pub fn deepest(found: Array[Overlap]) -> f32 {
+    let mut most: f32 = 0.0
+    for hit in found {
+        set most = max(most, hit.depth)
+    }
+    return most
+}
+
+pub fn deepest_box(found: Array[BoxOverlap]) -> f32 {
+    let mut most: f32 = 0.0
+    for hit in found {
+        set most = max(most, hit.depth)
+    }
+    return most
+}
+
+struct Span {
+    low:  f32,
+    high: f32,
+}
+
+fn span_of(corners: [8]vecmath::Vec3, axis: vecmath::Vec3) -> Span {
+    let first = vecmath::dot(corners[0], axis)
+    let mut low  = first
+    let mut high = first
+    for corner in corners {
+        let along = vecmath::dot(corner, axis)
+        set low   = min(low, along)
+        set high  = max(high, along)
+    }
+    return Span(low = low, high = high)
+}
+
+fn corners_of(low: vecmath::Vec3, high: vecmath::Vec3) -> [8]vecmath::Vec3 {
+    return [
+        vecmath::Vec3(low.x, low.y,  low.z), vecmath::Vec3( high.x, low.y,  low.z),
+        vecmath::Vec3(low.x, high.y, low.z), vecmath::Vec3( high.x, high.y, low.z),
+        vecmath::Vec3(low.x, low.y,  high.z), vecmath::Vec3(high.x, low.y,  high.z),
+        vecmath::Vec3(low.x, high.y, high.z), vecmath::Vec3(high.x, high.y, high.z),
+    ]
+}
+
+// How far a box of a wheel, about `hub` and turned about up by `steer`, is into an upright box: the smallest overlap along
+// the axes that can separate them, which for two boxes that share their up are up and the horizontal edges of each. Zero or
+// negative when they are apart.
+pub fn box_depth(hub: vecmath::Vec3, steer: f32, wheel_box: sidecar::Box, box: sidecar::Box) -> f32 {
+    let turn  = vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, steer)
+    let local = corners_of(wheel_box.min, wheel_box.max)
+    let mut mine = [8]vecmath::Vec3(fill = vecmath::ZERO3)
+    for i in 0..8 {
+        set mine[i] = hub + vecmath::rotate(turn, local[i])
+    }
+    let theirs = corners_of(box.min, box.max)
+    let axes   = [vecmath::AXIS_X, vecmath::AXIS_Y, vecmath::AXIS_Z, vecmath::rotate(turn, vecmath::AXIS_X), vecmath::rotate(turn, vecmath::AXIS_Z)]
+    let mut depth = overlap_along(mine, theirs, axes[0])
+    for axis in axes {
+        set depth = min(depth, overlap_along(mine, theirs, axis))
+    }
+    return depth
+}
+
+fn overlap_along(mine: [8]vecmath::Vec3, theirs: [8]vecmath::Vec3, axis: vecmath::Vec3) -> f32 {
+    let a = span_of(mine, axis)
+    let b = span_of(theirs, axis)
+    return min(a.high - b.low, b.high - a.low)
+}
+
+// A pose of a wheel in its stroke and steering lock.
+pub struct Pose {
+    pub travel: f32,   // along the suspension from where the spring is free, as `WheelState.travel`
+    pub steer:  f32,   // radians about the chassis' up
+}
+
+// Where the hub is at `travel`, in the chassis' frame: the suspension runs up the chassis' y from the joint's anchor.
+pub fn hub_in_chassis(road_wheel: *wheel::Wheel, travel: f32) -> vecmath::Vec3 {
+    return road_wheel.frame_a.p + vecmath::Vec3(0.0, travel, 0.0)
+}
+
+// What Box3D kept of a wheel at a pose after a step.
+pub struct Contacts {
+    pub wheel:   int,    // touching contacts of the wheel's body, with anything
+    pub chassis: bool,   // whether the chassis' body touches a wheel's shape
+}
+
+// The most touching contacts read of a body.
+let CONTACT_CAPACITY = 16
+
+// The wheel at `place` of a car that has never stepped, put at `pose` and the world stepped once with the car idle. The
+// contacts Box3D keeps of a pair are made when the pair's proxies are paired, and found touching when the step collides
+// them, at the pose the wheel was put at: the solver has moved nothing by then.
+pub #alloc fn put_at(scenario: *mut scenario_fixture::Scenario, place: suspension::Place, pose: Pose) -> Contacts {
+    let road    = scenario.car.wheels[int(place)]
+    let chassis = #unsafe box3d::body_get_transform(scenario.car.chassis)
+    let hub     = chassis.p + vecmath::rotate(chassis.q, hub_in_chassis(&road, pose.travel))
+    #alloc #unsafe box3d::body_set_transform(road.body, hub, chassis.q * vecmath::Quat.from_axis_angle(vecmath::AXIS_Y, pose.steer))
+    #alloc scenario_fixture::step(mut scenario, car::wheel_commands(&scenario.car.spec, command::IDLE))
+    return Contacts(wheel = touching_contacts(road.body), chassis = car::chassis_touches_a_wheel(&scenario.car))
+}
+
+fn touching_contacts(body: box3d::BodyId) -> int {
+    let null = box3d::ContactData(
+        contact_id     = box3d::ContactId(index1 = 0, world0 = 0, padding = 0, generation = 0),
+        shape_id_a     = wheel::NO_SHAPE,
+        shape_id_b     = wheel::NO_SHAPE,
+        manifolds      = none,
+        manifold_count = 0,
+    )
+    let mut contacts = [CONTACT_CAPACITY]box3d::ContactData(fill = null)
+    let found = int(#unsafe box3d::body_get_contact_data(body, &mut contacts[0], i32(CONTACT_CAPACITY)))
+    assert(found < CONTACT_CAPACITY, "a body has ${CONTACT_CAPACITY} touching contacts or more: raise CONTACT_CAPACITY")
+    return found
+}

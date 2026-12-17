@@ -1,0 +1,61 @@
+import "std/math32"
+import "std/vecmath"
+import "content/sidecar"
+import "sim/chassis_overlap_fixture"
+
+// The arithmetic of `chassis_overlap_fixture`, on boxes whose overlaps are worked out by hand.
+
+// f32 spacing near 1 is 1.2e-7. The fixture's quaternion rotations and projections take a few tens of f32 operations on
+// values near 1, so their rounding is tens of spacings at most; 1e-5 is about 80. The hand-worked expectations are exact. The nearest wrong answer of any case (a missed rotation, another axis taken) is 0.1 m
+// or more away, ten thousand times the tolerance, so it cannot pass.
+let TOLERANCE: f32 = 0.00001
+
+fn cube() -> sidecar::Box {
+    return sidecar::Box(min = vecmath::Vec3(-1.0, -1.0, -1.0), max = vecmath::Vec3(1.0, 1.0, 1.0))
+}
+
+// A tyre-like slab: 0.2 thick along x and 1 by 1 across.
+fn slab() -> sidecar::Box {
+    return sidecar::Box(min = vecmath::Vec3(-0.1, -0.5, -0.5), max = vecmath::Vec3(0.1, 0.5, 0.5))
+}
+
+fn is(value: f32, want: f32) -> bool {
+    return abs(value - want) < TOLERANCE
+}
+
+fn test_a_sphere_outside_a_box_is_into_it_by_its_radius_less_the_distance() {
+    // the nearest point of the cube is (1, 0, 0), 0.2 from the centre
+    let depth = chassis_overlap_fixture::sphere_depth(vecmath::Vec3(1.2, 0.0, 0.0), 0.5, cube())
+    assert(is(depth, 0.3), "the depth is ${depth}")
+    let clear = chassis_overlap_fixture::sphere_depth(vecmath::Vec3(1.7, 0.0, 0.0), 0.5, cube())
+    assert(clear < 0.0, "a sphere 0.2 clear of the box is into it by ${clear}")
+}
+
+fn test_a_sphere_with_its_centre_inside_a_box_is_into_it_by_its_radius_and_the_nearest_face() {
+    // 0.5 from the face at z = 1
+    let depth = chassis_overlap_fixture::sphere_depth(vecmath::Vec3(0.0, 0.0, 0.5), 0.5, cube())
+    assert(is(depth, 1.0), "the depth is ${depth}")
+}
+
+fn test_a_slab_is_into_a_box_by_the_smallest_overlap_along_the_axes_that_could_part_them() {
+    // x runs 0.95 to 1.15 against the cube's -1 to 1: 0.05, the least of the axes
+    let depth = chassis_overlap_fixture::box_depth(vecmath::Vec3(1.05, 0.0, 0.0), 0.0, slab(), cube())
+    assert(is(depth, 0.05), "the depth is ${depth}")
+    let apart = chassis_overlap_fixture::box_depth(vecmath::Vec3(1.3, 0.0, 0.0), 0.0, slab(), cube())
+    assert(apart <= 0.0, "a slab 0.2 clear of the box is into it by ${apart}")
+}
+
+fn test_turning_a_slab_about_up_turns_its_extent_along_the_axes() {
+    // a quarter turn puts the slab's 1 m along x: 0.55 to 1.55 against the cube's edge at 1
+    let depth = chassis_overlap_fixture::box_depth(vecmath::Vec3(1.05, 0.0, 0.0), 0.5 * math32::PI, slab(), cube())
+    assert(is(depth, 0.45), "the depth is ${depth}")
+}
+
+fn test_a_slab_turned_an_eighth_is_into_a_box_by_the_reach_of_its_corner_along_x() {
+    // turned 45 degrees the slab's corners reach (0.1 + 0.5) * cos 45 along x, so from a hub 0.3 m inside the cube's face at
+    // x = 1 the overlap along x is 0.3 plus that, which the other axes (the slab's own, up, z) all exceed
+    let turn  = 0.25 * math32::PI
+    let reach = (0.1 + 0.5) * cos(turn)
+    let depth = chassis_overlap_fixture::box_depth(vecmath::Vec3(1.0 - 0.3, 0.0, 0.0), turn, slab(), cube())
+    assert(is(depth, 0.3 + reach), "the depth is ${depth}, where ${0.3 + reach} was worked out")
+}

@@ -1,17 +1,18 @@
 ---
 phase: execute
-parent: U-OTZ33ADLNWQZB23E
+parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - a test compares the estimate's side-to-side load transfer in steady cornering with M a_y h / t on the real 4x4 and states the tolerance and why
+  - a test reads the spring's per-step contribution against the momentum on a rolling car across the joint's hertz and the wheel's spin, and the over-read's cause is either shown or the hypothesis of a second spring application in relax is refuted
+  - L-RMADK4UZQE2FMWVR is corrected or extended with the finding
 ---
 
-# task/cornering-shares
+# task/spring-force
 
 ## Purpose
-The suspension estimate's per-wheel shares hold in steady cornering against M a_y h / t
+Find what applies a rolling car's wheel-joint spring force beyond the momentum, so a rolling wheel's suspension load can be read or its limits stated
 
 ## Scope
 In: TODO
@@ -21,7 +22,7 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-4BKEAF7RXPWUWORZ Validate the suspension estimate's shares in cornering against M a_y h / t
+Promoted from backlog: B-DWPES4RXZPP3XLWA Settle what applies the wheel joint's spring force on a rolling car
 
 ### Why
 TODO: the need or problem, and who has it.
@@ -30,7 +31,7 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ### Notes
-The estimate's shares are checked only at rest and directionally in braking. Compare cornering with M a_y h / t (side transfer) before anything relies on them there.
+Vary the joint's hertz and the wheel's spin with the one sub-step control kept as a diagnostic, and read the per-step travel against the relaxed impulse. Tests the hypothesis of a second spring application in relax.
 
 
 ## Next

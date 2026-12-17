@@ -101,8 +101,8 @@ fn closed_once_each_way(triangles: [][3]int) -> bool {
 // what Box3D built for that element where its body stands. An element with a hull of its own is drawn a triangle for
 // each of the hull's 2V - 4, each on the hull's surface and facing out of it, every corner one of the hull's vertices
 // and every vertex drawn, and the hull's surface closed and wound one way, each edge drawn exactly once as wound and
-// once the other way. A paved slab is drawn as its box, and every triangle of it in its region's mesh lies on the
-// drawn box's surface and faces out of it, its top covered whole.
+// once the other way. A paved slab is drawn as its box or ramp, and every triangle of it in its region's mesh lies on
+// the drawn shape's surface and faces out of it, its top covered whole.
 #alloc fn test_each_material_is_drawn_closed_as_the_shapes_the_world_built() {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -177,25 +177,26 @@ fn drawn_as_hull(allocator: *mut mem::Allocator, drawn: Drawn, hull: Array[vecma
     return triangles
 }
 
-// A box is drawn as twelve triangles, two to a face.
-let BOX_TRIANGLES = 12
+// A slab, a box or a ramp, has eight corners, and is drawn as twelve triangles.
+let SLAB_TRIANGLES = 12
 
-// Checks a paved slab is drawn as a box whose surface holds `built`, its triangles in its region's mesh, each facing
-// out of it, with the box's top covered by them whole, and gives the triangles it is drawn with.
+// Checks a paved slab is drawn as the box or ramp whose surface holds `built`, its triangles in its region's mesh, each
+// facing out of it, with the top covered by them whole, and gives the triangles it is drawn with.
 fn drawn_as_paved(allocator: *mut mem::Allocator, drawn: Drawn, built: Array[[3]vecmath::Vec3]) -> int {
-    assert(holds(drawn, BOX_TRIANGLES), "${drawn.label} draws fewer triangles than a paved slab's box has")
-    let mut box_corners = Array[vecmath::Vec3].with_cap(mut allocator, 3 * BOX_TRIANGLES)
+    assert(holds(drawn, SLAB_TRIANGLES), "${drawn.label} draws fewer triangles than a paved slab has")
+    let mut box_corners = Array[vecmath::Vec3].with_cap(mut allocator, 3 * SLAB_TRIANGLES)
     let top_drawn = {
         let mut area: f32 = 0.0
-        for triangle in 0..BOX_TRIANGLES {
+        for triangle in 0..SLAB_TRIANGLES {
             let at = drawn_triangle(drawn, triangle)
             mut box_corners.extend(mut allocator, at)
             set area += top_area(at)
         }
         area
     }
-    // a paved slab is not turned, so its box is the bounds of its corners; a corner within them with every corner of
-    // the box behind the triangle's plane is on the box's surface, and the triangle on the face of that plane
+    // a paved slab is not turned, so its bounds are those of its corners; a corner within them with every corner of the
+    // slab behind the triangle's plane is on the slab's surface, and the triangle on the face of that plane (of a ramp,
+    // the bounds hold a little more than the face of its low end, which no triangle of the mesh is on)
     let low = box_corners.iter().fold(box_corners[0], { least, vertex =>
         vecmath::Vec3(min(least.x, vertex.x), min(least.y, vertex.y), min(least.z, vertex.z))
     })
@@ -215,14 +216,16 @@ fn drawn_as_paved(allocator: *mut mem::Allocator, drawn: Drawn, built: Array[[3]
     }
     assert(top_drawn > 0.0)
     assert(abs(top_built - top_drawn) <= (0.0001 * top_drawn), "${drawn.label} is paved with a top of ${top_built} m2, drawn ${top_drawn} m2")
-    return BOX_TRIANGLES
+    return SLAB_TRIANGLES
 }
 
-// The area of `triangle` if it faces straight up, else 0.
+// The area of `triangle` if it faces up, as a box's top does and a ramp's slope, else 0: a wall faces up by no more
+// than what placing rounds.
 fn top_area(triangle: [3]vecmath::Vec3) -> f32 {
     let normal = vecmath::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
-    return if (normal.y > 0.0) and ((abs(normal.x) + abs(normal.z)) <= (PLACED_WITHIN * normal.y)) {
-        normal.y / 2.0
+    let area   = vecmath::length(normal)
+    return if normal.y > (PLACED_WITHIN * area) {
+        area / 2.0
     } else {
         0.0
     }

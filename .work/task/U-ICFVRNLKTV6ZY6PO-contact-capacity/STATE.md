@@ -1,17 +1,17 @@
 ---
 phase: execute
-parent: U-OTZ33ADLNWQZB23E
+parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
 created: 2026-12-17
 success_criteria:
-  - the arenas' sizes come from a measure or carry a stated margin, and a test fails before the cap does
+  - the binding exposes the body's contact capacity, and the classic overlap test asserts no contact object between a wheel and the chassis
 ---
 
-# task/stage-arenas
+# task/contact-capacity
 
 ## Purpose
-The stage's arenas hold a heavier vehicle or course than today's with a stated margin or a measure
+Let a collision-filter test assert that no contact object exists between two bodies, not only no touching one
 
 ## Scope
 In: TODO
@@ -21,16 +21,16 @@ Out: TODO
 TODO: what is already true, what must stay true, resources available.
 
 ### Origin
-Promoted from backlog: B-B5HVADBJDAYJSOUK Give the stage's arenas headroom or size them by measure
+Promoted from backlog: B-C7Z3UEZNOZGXDOKP Bind b3Body_GetContactCapacity so a filter test can assert no contact object exists
 
 ### Why
-The stage's kept and meshes arenas are used to 84 and 88 percent of their formulas with the real 4x4 on the real course; a heavier vehicle or course fails at the cap.
+A collision-filter test can only assert that no touching contact formed (b3Body_GetContactData, L-ABCGM2IOBQZSJTUD), not that the filter kept the pair out of the broad phase entirely.
 
 ### Done-when
-- the arenas' sizes come from a measure or carry a stated margin, and a test fails before the cap does
+- the binding exposes the body's contact capacity, and the classic overlap test asserts no contact object between a wheel and the chassis
 
 ### Notes
-TODO
+From task wheel-overlap (U-RKCDNFYKVR64TCAR).
 
 
 ## Next

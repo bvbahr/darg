@@ -31,10 +31,11 @@ pub struct Crossing {
     pub second: int,   // the element it meets
 }
 
-// Every crossing of `course` that is not in a paved region: a vertex on the top of a shape, at the height of the top
-// of another shape it touches, which is either a box not turned, whose top is flat, or a vertex of its own. A shape
-// that lies along an axis (a profile, turned by a quarter turn or not) gives the line, so two boxes give none: the
-// only ones at one height that touch are walls, whose tops are not driven.
+// Every crossing of `course` but those between a paved slab and a shape of its own (the abutments of sim/probes): a
+// vertex on the top of a shape, at the height of the top of another shape it touches, which is either a box not turned,
+// whose top is flat, or a vertex of its own. A shape that lies along an axis (a profile, turned by a quarter turn or
+// not) gives the line, so two boxes give none: the only ones at one height that touch are walls, whose tops are not
+// driven. A ramp paved with the slab it rises from is a crossing too, which its mesh is to carry.
 // cost: the points of every element, twice, and the crossings, in allocator
 pub fn crossings(course: course::Course, allocator: *mut mem::Allocator) -> Array[Crossing] {
     let regions = paving::regions_of(&course, mut allocator)
@@ -44,11 +45,9 @@ pub fn crossings(course: course::Course, allocator: *mut mem::Allocator) -> Arra
     })
     let mut found = Array[Crossing].with_cap(mut allocator, 128)
     for first in 0..count {
-        if paved(regions, first) {
-            continue
-        }
         for second in 0..count {
-            if (second == first) or paved(regions, second) {
+            let on_paving = paved(regions, first) or paved(regions, second)
+            if (second == first) or (on_paving and not welded(regions, first, second)) {
                 continue
             }
             let lying = lies(course, first, second)     orelse continue
@@ -69,6 +68,11 @@ pub fn crossings(course: course::Course, allocator: *mut mem::Allocator) -> Arra
 
 fn paved(regions: []paving::Region, element: int) -> bool {
     return regions.contains_where({ region => region.elements.contains(element) })
+}
+
+// Whether `a` and `b` are slabs of one paved region.
+fn welded(regions: []paving::Region, a: int, b: int) -> bool {
+    return regions.contains_where({ region => region.elements.contains(a) and region.elements.contains(b) })
 }
 
 // The one of `a` and `b` that lies along an axis, `a` if both do.
@@ -174,6 +178,7 @@ pub fn control_of(course: course::Course, slope: f32, allocator: *mut mem::Alloc
         shape        = course::Shape.Hull(points = points),
         position     = vecmath::ZERO3,
         rotation_deg = vecmath::ZERO3,
+        paved        = false,
     )
     let mut alone = course
     set alone.elements = [hull].iter().into_array(mut allocator)
@@ -284,12 +289,25 @@ pub fn crest(line: Line) -> bool {
 fn reaching(course: course::Course, crossing: Crossing, direction: f32, lead: f32, allocator: *mut mem::Allocator) -> course::Course {
     let ends = [crossing.at - (direction * (lead + MARGIN)), crossing.at + (direction * (LANDS_WITHIN + MARGIN))]
     let side = 1 - crossing.axis
+    let mut wanted = Array[bool].with_len(mut allocator, course.elements.len())
+    for i, element in course.elements {
+        let points    = probes::placed_points(element, mut allocator)
+        let under = (least_along(points, side) <= crossing.across) and (greatest_along(points, side) >= crossing.across)
+        let reach     = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
+        set wanted[i] = under and reach
+    }
+    // a shape the course marks paved is built with the slabs it is paved with, or the world refuses it: they are kept
+    // whole, beyond the line's reach, as the course has them
+    for region in paving::regions_of(&course, mut allocator) {
+        if region.elements.contains_where({ i => wanted[i] and course.elements[i].paved }) {
+            for i in region.elements {
+                set wanted[i] = true
+            }
+        }
+    }
     let mut kept = Array[course::Element].with_cap(mut allocator, 16)
-    for element in course.elements {
-        let points = probes::placed_points(element, mut allocator)
-        let on = (least_along(points, side) <= crossing.across) and (greatest_along(points, side) >= crossing.across)
-        let reach  = (least_along(points, crossing.axis) <= max(ends[0], ends[1])) and (greatest_along(points, crossing.axis) >= min(ends[0], ends[1]))
-        if on and reach {
+    for i, element in course.elements {
+        if wanted[i] {
             mut kept.push(mut allocator, element)
         }
     }

@@ -41,8 +41,10 @@ import glob
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 
 PROTECTED = ("sim", "content")
 # An import path is read the way pomar's lexer reads a plain string: no escape, no raw, triple-quoted or
@@ -595,6 +597,54 @@ def backstop(project, build, pomar, allowed, externs, entries, emitted):
     return refusals
 
 
+def backstop_in(parent, project, pomar, allowed, externs, entries, emitted):
+    """The backstop built in a folder of its own under parent, which no other run shares and which is gone when the
+    run ends, whether it passes, fails or is interrupted by a SIGINT or SIGTERM (which exit 128 plus the signal).
+    The signals are held back while the folder is made and while it is removed, and let in only for the build,
+    so none lands between the two. A folder that cannot be removed is a refusal, or a line on stderr when an
+    interruption or an error is already on its way out. The build is staged afresh every run, so nothing a folder
+    held would serve the next."""
+    os.makedirs(parent, exist_ok=True)
+    signals = {signal.SIGINT, signal.SIGTERM}
+
+    def interrupted(number, frame):
+        sys.exit(128 + number)
+
+    handlers = {number: signal.signal(number, interrupted) for number in signals}
+    refusals = []
+    inherited = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    try:
+        build = None
+        finished = False
+        try:
+            build = tempfile.mkdtemp(prefix="backstop-", dir=parent)
+            try:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+                refusals = backstop(project, build, pomar, allowed, externs, entries, emitted)
+                finished = True
+            finally:
+                signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        finally:
+            if build:
+                try:
+                    shutil.rmtree(build)
+                except OSError as error:
+                    stranded = f"the backstop's folder {build} cannot be removed: {error}"
+                    if finished:
+                        refusals.append(stranded)
+                    else:
+                        print(stranded, file=sys.stderr)
+    finally:
+        # The mask first: a signal held back meanwhile is delivered to the handler it was sent to (the folder is
+        # gone by now), not to an inherited SIG_IGN put back before it. A signal the caller blocked stays blocked.
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, inherited)
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+    return refusals
+
+
 def fixture_verdict(imported, importer, project):
     """Why importer may not import a fixture, or None. A fixture module (`*_fixture`) builds what a test needs, such
     as a world, and is nothing the shipped program may reach, so only a test or a fixture module imports one. A file
@@ -692,7 +742,7 @@ def main():
     parser.add_argument("--pomar", required=True, help="the pinned pomar's folder, holding std/ and src/")
     parser.add_argument("--allow", required=True, help="the reviewed std modules and extern functions")
     parser.add_argument("--physics", help="the physics binding the simulation may reach; none when it may reach none")
-    parser.add_argument("--build", help="a folder of its own, emptied first, to build the simulation as pomar reads it once the check has passed")
+    parser.add_argument("--build", help="a folder to make the build's own folder in, removed when the check ends, to build the simulation as pomar reads it once the check has passed")
     parser.add_argument("project", help="the pomar project folder (src)")
     args = parser.parse_args()
 
@@ -731,8 +781,8 @@ def main():
             if kind in ("word", "directive") and value in FOREIGN:
                 refusals.append(f"{path}:{line}: {value}: a simulation module may not reach foreign code")
     if args.build and not refusals:
-        refusals += backstop(
-            args.project, args.build, args.pomar, allowed, externs,
+        refusals += backstop_in(
+            args.build, args.project, args.pomar, allowed, externs,
             physics_entries, emitted,
         )
     for refusal in dict.fromkeys(refusals):   # a module's files may repeat one another's refusal
