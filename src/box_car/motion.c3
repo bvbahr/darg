@@ -5,6 +5,7 @@
 // turn is positive heading, nose up is positive pitch. The frame is skelly's: +z forward, +x to the left, +y up.
 module darg::box_car::motion;
 
+import darg::box_car::car;
 import darg::box_car::fenders;
 import darg::box_car::harness;
 import darg::box_car::maths;
@@ -75,10 +76,9 @@ fn float depth_in_tub(spec::Spec* spec, harness::Sample* sample, physics::Vec3 h
 fn float tub_clearance(spec::Spec* spec, harness::Sample* sample)
 {
 	float lowest = math::FLOAT_MAX;
-	for (int corner = 0; corner < 8; corner++)
+	for (int corner = 0; corner < car::TUB_CORNERS; corner++)
 	{
-		float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
-		float[<3>] at = maths::vector(sample.chassis.p) + maths::rotate(sample.chassis.q, spec.tub_position + sign * spec.tub_half);
+		float[<3>] at = maths::vector(sample.chassis.p) + maths::rotate(sample.chassis.q, spec.tub_corner(corner));
 		lowest = math::min(lowest, at.y);
 	}
 	return lowest;

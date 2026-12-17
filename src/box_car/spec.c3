@@ -240,6 +240,14 @@ fn float Spec.lift(&self)
 	return -lowest;
 }
 
+// Corner `corner` (0 to 7) of the tub in the vehicle's frame: bit 0 of the index picks the high x, bit 1 the high y and bit 2 the
+// high z. The car's hull is these eight points, and a scenario that asks where the tub is reads them the same way.
+fn float[<3>] Spec.tub_corner(&self, int corner)
+{
+	float[<3>] sign = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 1.0f : -1.0f, corner & 4 ? 1.0f : -1.0f };
+	return self.tub_position + sign * self.tub_half;
+}
+
 // Each wheel's share of the chassis's weight on level ground by the lever rule: even, then tilted along x and along z until
 // the shares balance on the chassis's centre (skelly's `staticLoadShares`, with the chassis's centre).
 fn float[WHEELS] Spec.corner_shares(&self)

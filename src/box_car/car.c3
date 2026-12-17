@@ -41,11 +41,7 @@ fn Car build(WorldId world, Rig* rig, float[<3>] origin, Quat orientation = math
 
 	// The tub is a hull of its corners: a box is centred on its body, and the tub is not.
 	Vec3[TUB_CORNERS] corners;
-	for (int i = 0; i < TUB_CORNERS; i++)
-	{
-		float[<3>] sign = { i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f };
-		corners[i] = maths::plain(spec.tub_position + sign * spec.tub_half);
-	}
+	for (int i = 0; i < TUB_CORNERS; i++) corners[i] = maths::plain(spec.tub_corner(i));
 	HullData* hull = physics::create_hull(&corners, TUB_CORNERS, TUB_CORNERS);
 	assert(hull, "the tub's corners make no hull");
 	defer physics::destroy_hull(hull);
