@@ -46,6 +46,7 @@ Open the PR
 - review fixes: highest_at starts from the requested z (ramp hulls in any corner order); touching ramps of different rises are refused, naming both; a marked element that cannot be paved is refused at build, naming the element and the key (documented in course.pmr's Element); mutations each fail a test: highest_at taking the first point, agree removed, marked_all_paved removed. 966 tests pass, check, fmt, smoke pass
 - astra review: rounds 1 to 5; round 5 ready after fixes (made in c63643b) and the owner's decisions; the owner sheet was reviewed by astra and revised to its wording
 - owner (2026-12-17, sheet pomar-jump-toes): the curbs keep their old steps, the criterion counting new crossing places (D-ZX37Q4KAYLOAVZXA); j1's changed phase-0 flight is accepted as the regression baseline; the 60 Hz post-touch difference is recorded as unexplained and bounded, not holding the shipped rate, with no backlog item
+- merged as #93 (36a7648): CI green (run 49969879449, 15m30s); local test 971/0 on the merged tree
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
