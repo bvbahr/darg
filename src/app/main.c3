@@ -223,6 +223,7 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::
 				case SdlEventType.GAMEPAD_ADDED:
 				case SdlEventType.GAMEPAD_REMOVED:     devices.rescan();
 				case SdlEventType.MOUSE_WHEEL:         devices.turned(&event.wheel);
+				case SdlEventType.MOUSE_MOTION:        devices.moved(&event.motion);
 				case SdlEventType.GAMEPAD_BUTTON_DOWN: devices.pad_pressed(&event.gbutton);
 				case SdlEventType.KEY_DOWN:
 					devices.pressed(&event.key);

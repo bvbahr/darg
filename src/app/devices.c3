@@ -20,6 +20,7 @@ struct Devices
 	SdlWindow* window; // whose mouse the free camera captures while the view is turned
 	inspect_devices::Presses went_down; // the presses since the last poll of the inspect devices
 	float wheel; // notches turned since that poll
+	inspect_devices::Drag dragged; // the motion made with the left button down since that poll
 	bool pad_reset; // the pad's reset button went down since that poll
 	bool pad_recentre; // the pad's right stick was clicked since that poll
 }
@@ -46,6 +47,12 @@ fn void Devices.pressed(&self, SdlKeyboardEvent* key)
 
 // Notes a mouse wheel event, which SDL delivers as an event and not as a state to read.
 fn void Devices.turned(&self, SdlMouseWheelEvent* wheel) => self.wheel += wheel.y;
+
+// Notes a mouse motion event: it drags the chase camera if the left button was down as it was made.
+fn void Devices.moved(&self, SdlMouseMotionEvent* motion)
+{
+	self.dragged.note({ motion.xrel, motion.yrel }, (motion.state & SdlMouseButtonFlags.LMASK) != (SdlMouseButtonFlags)0);
+}
 
 // The scancode of each key the inspect devices name.
 fn SdlScancode scancode(inspect_devices::Key key)
@@ -134,7 +141,8 @@ fn inspect_devices::State Devices.poll_inspect(&self, bool inspecting)
 	bool looking = inspecting && ((uint)buttons & (uint)SdlMouseButtonFlags.RMASK) != 0;
 	if (looking != sdl3::getWindowRelativeMouseMode(self.window)) (void)sdl3::setWindowRelativeMouseMode(self.window, looking);
 	state.look_button = looking;
-	state.drag_button = ((uint)buttons & (uint)SdlMouseButtonFlags.LMASK) != 0;
+	state.drag = self.dragged.pixels;
+	self.dragged = { };
 	state.mouse_motion = { x, y };
 	state.wheel = self.wheel;
 	self.wheel = 0.0f;

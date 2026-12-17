@@ -173,6 +173,36 @@ fn void recentring_restores_the_turn_and_the_zoom() @test
 	assert((camera.place() - camera::create(&look.camera, pose::IDENTITY).eye).length() < TOLERANCE, "recentring rests the camera behind at its distance");
 }
 
+// The angle in degrees, about up, between where two eyes stand from the target.
+fn float swung(camera::Camera* camera, frame::Vec3 from, frame::Vec3 to)
+{
+	frame::Vec3 a = from - camera.target;
+	frame::Vec3 b = to - camera.target;
+	a = (a - frame::UP * a.dot(frame::UP)).normalize();
+	b = (b - frame::UP * b.dot(frame::UP)).normalize();
+	return math::rad_to_deg(math::acos(math::clamp(a.dot(b), -1.0f, 1.0f)));
+}
+
+// A turn across the half turn (from +179 to -179 degrees and back) is two degrees round the front, and the first eased
+// step goes that way and not the long way round through the sides and behind.
+fn void following_crosses_the_half_turn_the_short_way() @test
+{
+	look::Look look = fixtures::read_look();
+	float[2] from = { 179.0f, -179.0f };
+	float[2] to = { -179.0f, 179.0f };
+	for (int i = 0; i < 2; i++)
+	{
+		camera::Camera camera = camera::create(&look.camera, pose::IDENTITY);
+		camera.steer(turn_by(from[i]));
+		for (int j = 0; j < 40; j++) camera.follow(pose::IDENTITY, look.camera.smoothing);
+		frame::Vec3 before = camera.eye;
+		camera.steer(turn_by(to[i] - from[i]));
+		camera.follow(pose::IDENTITY, look.camera.smoothing / 10.0f);
+		float step = swung(&camera, before, camera.eye);
+		assert(step > 0.0f && step < 2.0f, "from %g to %g degrees the first step swings %g degrees, not the short two", from[i], to[i], step);
+	}
+}
+
 fn void following_eases_the_camera_round_to_its_turned_place() @test
 {
 	look::Look look = fixtures::read_look();

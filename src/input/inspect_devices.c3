@@ -73,13 +73,27 @@ fn void Presses.note_event(&self, uint code, bool repeat, uint[KEY_COUNT] codes)
 	}
 }
 
+// The mouse's drag since the last poll: the motion of each event delivered with the left button down, as the showroom's
+// orbit takes it. The button's state at the poll would count a move made before the press and lose a drag pressed and let
+// go within one frame. The app notes each motion event as SDL delivers it and hands the sum over at the poll.
+struct Drag
+{
+	float[<2>] pixels; // +x right, +y down the screen
+}
+
+// Notes one motion event of `motion` pixels, made while the left button was `left_down`.
+fn void Drag.note(&self, float[<2>] motion, bool left_down)
+{
+	if (left_down) self.pixels += motion;
+}
+
 // What the devices held at one frame.
 struct State
 {
 	Keys keys; // held at the poll, for the actions that last as long as the key
 	Presses went_down; // the presses since the last poll, for the actions that happen once a press
 	bool look_button; // the right mouse button
-	bool drag_button; // the left mouse button, held
+	float[<2>] drag; // pixels the mouse moved with its left button held, summed by `Drag`
 	float[<2>] mouse_motion; // pixels moved since the last frame, +x right, +y down the screen
 	float wheel; // notches turned since the last frame, away from the player positive
 	// The first pad, as sticks and triggers read, undeadened.
@@ -146,7 +160,7 @@ fn free_camera_bindings::Readings readings(State* state)
 fn chase_bindings::Readings chase_readings(State* state)
 {
 	return {
-		.drag = state.drag_button ? state.mouse_motion : (float[<2>]) { },
+		.drag = state.drag,
 		.wheel = state.wheel,
 		.stick = state.pad_look,
 		.recentre = state.recentre_pressed(),

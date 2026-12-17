@@ -76,14 +76,30 @@ fn void inspecting_sends_the_chase_camera_nothing() @test
 
 // --- What the devices make of the readings ---------------------------------------------------------------------------
 
-fn void the_mouse_drags_only_with_the_left_button_held() @test
+fn void the_drag_is_the_motion_made_with_the_left_button_down() @test
 {
-	inspect_devices::State moved = { .mouse_motion = { 12.0f, -3.0f }, .wheel = 2.0f };
-	chase_bindings::Readings loose = inspect_devices::chase_readings(&moved);
-	assert(loose.drag == (float[<2>]) { } && loose.wheel == 2.0f, "a mouse moved with no button held drags nothing, and its wheel still zooms");
-	moved.drag_button = true;
-	chase_bindings::Readings dragged = inspect_devices::chase_readings(&moved);
-	assert(dragged.drag == (float[<2>]) { 12.0f, -3.0f }, "with the left button held its motion is the drag");
+	// A frame's events: a move before the press, then the press's own move and two more with the button down.
+	inspect_devices::Drag drag;
+	drag.note({ 40.0f, 9.0f }, false);
+	drag.note({ 5.0f, 1.0f }, true);
+	drag.note({ 7.0f, -4.0f }, true);
+	assert(drag.pixels == (float[<2>]) { 12.0f, -3.0f }, "only the motion made with the button down is the drag, got %g, %g", drag.pixels.x, drag.pixels.y);
+	inspect_devices::State moved = { .mouse_motion = { 52.0f, 6.0f }, .drag = drag.pixels, .wheel = 2.0f };
+	chase_bindings::Readings readings = inspect_devices::chase_readings(&moved);
+	assert(readings.drag == (float[<2>]) { 12.0f, -3.0f } && readings.wheel == 2.0f, "the drag is not the mouse's whole motion, and the wheel still zooms");
+}
+
+fn void a_drag_pressed_and_let_go_within_a_frame_still_counts() @test
+{
+	// Both events are made with the button down; it is up again at the poll, which is where the state would be read.
+	inspect_devices::Drag drag;
+	drag.note({ 10.0f, 0.0f }, true);
+	drag.note({ 6.0f, 2.0f }, true);
+	inspect_devices::State moved = { .drag = drag.pixels };
+	assert(inspect_devices::chase_readings(&moved).drag == (float[<2>]) { 16.0f, 2.0f }, "a quick drag turns the camera");
+	inspect_devices::Drag none;
+	none.note({ 30.0f, 30.0f }, false);
+	assert(none.pixels == (float[<2>]) { }, "a mouse moved with no button down drags nothing");
 }
 
 fn void the_right_stick_is_the_cameras() @test
@@ -98,6 +114,7 @@ fn void c_or_the_sticks_click_recentres() @test
 	assert(!inspect_devices::chase_readings(&none).recentre, "nothing pressed does not");
 	inspect_devices::State key = { };
 	key.went_down.add(inspect_devices::Key.C);
+	key.keys.down[inspect_devices::Key.C.ordinal] = true;
 	assert(inspect_devices::chase_readings(&key).recentre, "C going down does");
 	inspect_devices::State quick = { };
 	quick.went_down.add(inspect_devices::Key.C);
