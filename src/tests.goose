@@ -39,34 +39,42 @@ import tests.wheel_axis_tests;
 import tests.wheel_motor_tests;
 import tests.wheel_shape_tests;
 
+// Every module, once: a pass that finds them, then a pass that runs the ones asked for.
+fn modules() {
+    harness::module("tuning_tests", tuning_tests::run);
+    harness::module("look_tests", look_tests::run);
+    harness::module("course_tests", course_tests::run);
+    harness::module("paving_tests", paving_tests::run);
+    harness::module("course_world_tests", course_world_tests::run);
+    harness::module("sim_tests", sim_tests::run);
+    harness::module("pose_tests", pose_tests::run);
+    harness::module("prop_tests", prop_tests::run);
+    harness::module("input_tests", input_tests::run);
+    harness::module("free_camera_tests", free_camera_tests::run);
+    harness::module("target_tests", target_tests::run);
+    harness::module("glb_tests", glb_tests::run);
+    harness::module("assembly_tests", assembly_tests::run);
+    harness::module("vehicle_tests", vehicle_tests::run);
+    harness::module("showroom_tests", showroom_tests::run);
+    harness::module("wheel_axis_tests", wheel_axis_tests::run);
+    harness::module("wheel_motor_tests", wheel_motor_tests::run);
+    harness::module("rest_tests", rest_tests::run);
+    harness::module("drive_tests", drive_tests::run);
+    harness::module("brake_tests", brake_tests::run);
+    harness::module("steering_tests", steering_tests::run);
+    harness::module("bump_tests", bump_tests::run);
+    harness::module("grip_tests", grip_tests::run);
+    harness::module("landing_tests", landing_tests::run);
+    harness::module("stability_tests", stability_tests::run);
+    harness::module("wheel_shape_tests", wheel_shape_tests::run);
+    harness::module("obstacle_tests", obstacle_tests::run);
+    harness::module("tilt_tests", tilt_tests::run);
+}
+
 fn main() {
-    tuning_tests::run();
-    look_tests::run();
-    course_tests::run();
-    paving_tests::run();
-    course_world_tests::run();
-    sim_tests::run();
-    pose_tests::run();
-    prop_tests::run();
-    input_tests::run();
-    free_camera_tests::run();
-    target_tests::run();
-    glb_tests::run();
-    assembly_tests::run();
-    vehicle_tests::run();
-    showroom_tests::run();
-    wheel_axis_tests::run();
-    wheel_motor_tests::run();
-    rest_tests::run();
-    drive_tests::run();
-    brake_tests::run();
-    steering_tests::run();
-    bump_tests::run();
-    grip_tests::run();
-    landing_tests::run();
-    stability_tests::run();
-    wheel_shape_tests::run();
-    obstacle_tests::run();
-    tilt_tests::run();
+    harness::discover();
+    modules();
+    harness::validate();
+    modules();
     harness::finish();
 }

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-#MISE description="Install the pinned tools, fetch the Goose submodule and enable the pre-commit hook"
+#MISE description="Install the pinned tools, fetch the Goose submodule and enable the git hooks: pre-commit keeps history coherent, pre-push runs check"
 set -euo pipefail
 shopt -s inherit_errexit
 
 mise install
 git submodule update --init
 git config core.hooksPath .githooks
+echo "Git hooks enabled: pre-commit runs dp check --staged and takes seconds; pre-push runs mise run check on the tip it pushes."
 
 # The windowed entry point builds SDL, which needs these; the headless tests and the checks do not.
 mapfile -t wanted < <(grep -v '^#' toolchain/apt-packages.txt)

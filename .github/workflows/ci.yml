@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: Björn Roberg
 # SPDX-License-Identifier: EUPL-1.2
 
-# Every pull request is checked: the pinned Goose is built, then the same `mise run check` the
-# pre-commit hook runs (less dev-proc, which is not on GitHub's runners), the headless tests, a build of
-# the windowed entry points, and a render smoke test that runs them on Mesa's software Vulkan driver
-# (lavapipe) with gfx's headless device, which needs no display. A push to main is not gated.
+# Every pull request is checked: the pinned Goose is built, then the same `mise run check` the pre-push
+# hook runs, the full headless suite, a build of the windowed entry points, and a render smoke test that
+# runs them on Mesa's software Vulkan driver (lavapipe) with gfx's headless device, which needs no
+# display. A push to main is not gated.
 name: CI
 
 on:
