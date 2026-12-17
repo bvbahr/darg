@@ -102,3 +102,5 @@ Execute: PRs 1 and 2 are merged (#96, #100, two Astra rounds each). PR 8 (harnes
 - PR 2:
   - 2026-12-17 drivetrain.c3, controls.c3 and the car's controls added; W2.4 and the conversion's tests written; evidence above
   - 2026-12-17 review of a14cea5: tests for an uneven car through `Car.apply` and for partial throttle off idle added
+- PR 3:
+  - 2026-12-17 `Command.reset`, the stepper's catch-up as a time budget of 8/60 s (question 3) and the carry of a reset press across a frame with no step

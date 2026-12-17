@@ -35,13 +35,6 @@ fn void steps_follow_the_frame_clock() @test
 	assert(stepper.advance(0.0) == 0, "an empty frame runs no steps");
 }
 
-fn void a_stall_is_capped() @test
-{
-	stepper::Stepper stepper = stepper::create(STEP_HZ);
-	assert(stepper.advance(10.0) == stepper::MAX_STEPS_PER_FRAME, "a ten second stall runs only the capped steps");
-	assert(stepper.alpha() == 0.0f, "the dropped time is not carried");
-}
-
 // One frame of `readings` from a centred keyboard steer, standing still.
 fn command::Command once(bindings::Readings readings)
 {
