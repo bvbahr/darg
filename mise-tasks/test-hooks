@@ -4,7 +4,8 @@
 # `dp check` inside a copy the hook made, and logs the marker it finds there, so the log says which commits were
 # checked, each as committed. CI has no dev-proc. mise is a stand-in too: the throwaway clone's configuration is
 # not trusted, so it runs its command as given, with the tools this run already has, and asserts how a hook resolves
-# the tools of a copy (see its body) and logs what it was given, which the pin-bump test reads.
+# the tools of a copy (see its body) and logs what it was given, which the pin-bump test reads. It also stands in for the
+# check itself in all but two commits, as the real one is minutes on each (see CHECK_STAND_IN).
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -47,16 +48,35 @@ fi
 if [[ $* == "x -- mise-tasks/check" ]]; then
     in_copy
     echo "check $(<marker) $PWD" >>"$STUB_LOG"
+    # While CHECK_STAND_IN is set, the check of a commit is a verdict this stand-in gives, logged for the test to read:
+    # real for the commits the test names (REAL_CHECK_FOR), which run the real check; rejected for those it names
+    # (REJECTED); a pass for every other.
+    if [[ -n ${CHECK_STAND_IN:-} ]]; then
+        marker=$(<marker)
+        kind=stand-in
+        [[ " $REAL_CHECK_FOR " == *" $marker "* ]] && kind=real
+        [[ " $REJECTED " == *" $marker "* ]] && kind=rejected
+        echo "$marker $kind" >>"$VERDICT_LOG"
+        [[ $kind != rejected ]] || { echo "check stand-in: rejects $marker" >&2; exit 1; }
+        [[ $kind != stand-in ]] || exit 0
+    fi
 fi
 [[ $1 == x && $2 == -- ]] || { echo "mise stand-in: called as mise $*" >&2; exit 1; }
 shift 2
 exec "$@"
 EOF
 export STUB_LOG=$work/mise.log
+# What the real check finds is the check's own to test, and takes minutes of a run's time on every commit pushed; most
+# cases here only need the hook to call it, so the stand-in gives their commits the verdict. Two commits, side-1 (clean)
+# and import-std-os (a simulation module reading the OS), run the real check, the one that proves it passes a clean copy
+# of a commit and refuses a broken one the way the hooks run it. broken-1 is a commit the stand-in rejects, for the
+# cases of which commits the hook sends. Each case reads the verdict log, so it cannot pass without the verdict it
+# vouches for.
+export CHECK_STAND_IN=1 REAL_CHECK_FOR="side-1 import-std-os" REJECTED=broken-1 VERDICT_LOG=$work/verdict.log
 chmod +x "$work/bin/dp" "$work/bin/mise"
 real_mise=$(command -v mise)
 export PATH=$work/bin:$PATH
-touch "$work/dp.log"
+touch "$work/dp.log" "$VERDICT_LOG"
 
 failed=0
 fail() {
@@ -85,7 +105,7 @@ wanted=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MIS
 [[ $wanted == *ripgrep* ]] || fail "mise does not list the tool of the caller's global config, so the check below proves nothing"
 kept=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MISE_TRUSTED_CONFIG_PATHS=$PWD "$repo/tools/project-mise" "$real_mise" ls --current 2>&1 || true)
 [[ $kept != *ripgrep* ]] || fail "project-mise let a global config file of the caller's through: ripgrep is listed"
-checked() {   # checked WHAT MARKER...: the commits dp checked since the last call are those named, in any order
+dp_checked() {   # dp_checked WHAT MARKER...: the commits dp checked since the last call are those named, in any order
     local what=$1 got want
     shift
     got=$(sort "$work/dp.log")
@@ -96,6 +116,18 @@ checked() {   # checked WHAT MARKER...: the commits dp checked since the last ca
     fi
     : >"$work/dp.log"
 }
+checked() {   # checked WHAT MARKER...: dp_checked, and the check was asked for each of those commits, no other
+    local what=$1 got want
+    got=$(cut -d' ' -f1 "$VERDICT_LOG" | sort)
+    want=$(printf '%s\n' "${@:2}" | sort)
+    [[ $got == "$want" ]] || fail "$what: the check was asked for [${got//$'\n'/ }], wanted [${want//$'\n'/ }]"
+    : >"$VERDICT_LOG"
+    dp_checked "$@"
+}
+verdict() {   # verdict WHAT MARKER KIND: the check's verdict on that commit since the last clearing was of that kind
+    grep --quiet --line-regexp "$2 $3" "$VERDICT_LOG" || fail "$1: no $3 verdict on $2; the log has [$(tr '\n' ',' <"$VERDICT_LOG")]"
+}
+clear_logs() { : >"$work/dp.log"; : >"$VERDICT_LOG"; }
 commit() {   # commit NAME: commits the working tree, its marker naming it
     echo "$1" >"$clone/marker"
     git -C "$clone" add --all
@@ -141,23 +173,41 @@ git -C "$clone" switch --quiet -c side
 commit side-1
 git -C "$clone" switch --quiet main
 expect "pushing two advanced branches" ok git -C "$clone" push --quiet origin main side
+verdict "two advanced branches, the clean commit the real check passes" side-1 real
 checked "two advanced branches" main-2 side-1
 
-git -C "$clone" switch --quiet -c broken
+# What the real check refuses is the check's to say, and it takes the hook's copy to say it: a simulation module that
+# reads the OS is refused, the stand-in having let every other commit through.
+git -C "$clone" switch --quiet -c real-broken
 echo 'import "std/os"' >>"$clone/src/sim/frame.pmr"
+commit import-std-os
+git -C "$clone" switch --quiet main
+expect "pushing a commit the real check refuses" fails git -C "$clone" push --quiet origin real-broken
+verdict "a commit the real check refuses" import-std-os real
+grep --quiet 'src/sim/frame.pmr' "$work/out" || fail "the real check's refusal was not shown: $(<"$work/out")"
+clear_logs
+
+# Which commits the hook sends, and that one the check refuses stops the push, use the stand-in's rejection of broken-1.
+git -C "$clone" switch --quiet -c broken
 commit broken-1
 git -C "$clone" switch --quiet -c mended
-git -C "$clone" checkout --quiet main -- src/sim/frame.pmr
 commit mended-1
 git -C "$clone" switch --quiet main
 expect "pushing another branch than HEAD, broken at its tip" fails git -C "$clone" push --quiet origin broken
+verdict "another branch than HEAD, broken at its tip" broken-1 rejected
+clear_logs
 expect "pushing a branch whose tip is clean but whose parent is broken" fails git -C "$clone" push --quiet origin mended
+verdict "a branch whose tip is clean but whose parent is broken" broken-1 rejected
+clear_logs
 commit main-3
 expect "pushing a clean branch alongside a broken one" fails git -C "$clone" push --quiet origin main broken
+verdict "a clean branch alongside a broken one" broken-1 rejected
+clear_logs
 git init --quiet --bare "$work/fresh-mended.git"
 expect "pushing to a new remote a branch whose parent is broken" fails \
     git -C "$clone" push --quiet "$work/fresh-mended.git" mended
-: >"$work/dp.log"
+verdict "a new remote, a branch whose parent is broken" broken-1 rejected
+clear_logs
 
 # A remote whose pushurl parts from its url is asked what the push location holds, not the fetch one.
 git -C "$clone" push --quiet --no-verify "$remote" mended:fetched-only
@@ -166,8 +216,9 @@ git -C "$clone" push --quiet --no-verify "$work/push-only.git" main~1:refs/heads
 git -C "$clone" remote add split "$remote"
 git -C "$clone" remote set-url --push split "$work/push-only.git"
 expect "pushing to a pushurl that lacks a broken parent the url holds" fails git -C "$clone" push --quiet split mended
+verdict "a pushurl that lacks a broken parent" broken-1 rejected
 git --git-dir="$remote" update-ref -d refs/heads/fetched-only
-: >"$work/dp.log"
+clear_logs
 
 # A branch deleted on the remote by someone else stays in this clone's remote-tracking refs; its commits are not
 # the remote's any more, so they are checked again: here the broken parent of a clean tip.
@@ -176,7 +227,8 @@ git -C "$clone" fetch --quiet origin
 git --git-dir="$remote" update-ref -d refs/heads/gone
 expect "pushing a parent only a stale tracking ref knows" fails git -C "$clone" push --quiet origin mended:again
 grep --quiet 'checking .* broken-1$' "$work/out" || fail "the parent only a stale tracking ref knows was not checked"
-: >"$work/dp.log"
+verdict "a parent only a stale tracking ref knows" broken-1 rejected
+clear_logs
 
 # A push by URL has no tracking refs at all: what the remote holds is still not checked again.
 expect "pushing by URL" ok git -C "$clone" push --quiet "$remote" main
@@ -223,7 +275,7 @@ for marker in before-the-bump the-bump after-the-bump; do
     [[ $(grep --only-matching "^check $marker .*" "$work/mise.log" || true) == "check $marker $copy" ]] \
         || fail "$marker was not checked in the copy it was installed in, $copy"
 done
-: >"$work/dp.log"
+clear_logs
 
 # A commit from before mise has the checks as scripts of its own, which the hook runs as that commit has them: its own
 # tools/check, the real one of the last commit before the move, pushed from a checkout at main so that its own hooks are
@@ -244,7 +296,7 @@ export PREMISE_LOG=$work/premise.log
 commit before-mise
 git -C "$clone" switch --quiet main
 expect "pushing a commit from before mise" ok git -C "$clone" push --quiet origin before-mise
-checked "a commit from before mise" before-mise
+dp_checked "a commit from before mise" before-mise
 if [[ $(<"$PREMISE_LOG") != "$(printf '%s\n' 'pomar check src --deny-warnings' 'pomar fmt src --check' 'pomar check physics --deny-warnings' \
     'pomar fmt physics --check' 'reuse --include-submodules lint --quiet' check-imports)" ]]; then
     fail "a commit from before mise was not checked by its own tools/check; the tools it called were [$(<"$PREMISE_LOG")] and the push said:"
@@ -254,6 +306,8 @@ fi
 # The hooks give each snapshot the submodule's files at the revision the snapshot's own gitlink names, whatever the
 # checkout has out. A second clone has a two-revision toy submodule, and a mise-tasks/check that logs the revision it
 # finds in the snapshot; the checkout is kept at the other revision, so a hook that read the checkout would log it.
+# That check is the clone's own and is run as it is, so the stand-in gives no verdict here.
+unset CHECK_STAND_IN
 sub=$work/sub
 git init --quiet --initial-branch=main "$sub"
 for name in one two; do
