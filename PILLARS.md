@@ -35,7 +35,7 @@ Tech debt compounds, so the proper design now is cheaper than the shortcut and i
 
 A defect found before a test or a player costs least. `mise-tasks/check` holds the checks every commit must pass, and `.githooks/pre-commit` blocks a commit that fails it; a pull request is blocked the same way by `.github/workflows/c3.yml`, which runs the same task. Each check has a task that shows it refusing, since a check never seen to fail may check nothing.
 
-A commit that touches only records would otherwise pay minutes for checks that cannot fail on it, and an agent's tool call times out first. So `mise-tasks/check` skips a step that passed before on the same inputs, which `toolchain/checks.json` names for each step, and an input a step reads but does not name would pass unseen, so a pull request skips nothing (`DARG_CHECK_FRESH`) and finds it.
+A commit that touches only records would otherwise pay minutes for checks that cannot fail on it, and an agent's tool call times out first. So `mise-tasks/check` skips, in the hook's copy of what is staged only (a working tree can hold an ignored file the key does not see), a step that passed before on the same inputs, which `toolchain/checks.json` names for each step, and an input a step reads but does not name would pass unseen, so a pull request skips nothing (`DARG_CHECK_FRESH`) and finds it.
 
 | What is held | What enforces it |
 |---|---|

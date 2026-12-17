@@ -6,9 +6,11 @@ trees under DARG_OUT:
 1. the selection, with the real toolchain/checks.json over a tree holding a file for each area: every step is marked
    passed, one kind of change is made, and the steps left to run are those listed here, written out and not derived from
    the file, so that a step added there or an input dropped from it fails this until it is said here;
-2. the file listing, in a repository: an untracked file is read by the steps that read its place, an ignored one is not;
-3. the driver itself over steps that only log: a pass is recorded and a failure is not, the steps after a failure do not
-   run, an always-run step always runs, and DARG_CHECK_FRESH=1 skips nothing.
+2. what else is in a key: the executable bit, a symbolic link (which makes the steps that read its place run and record
+   nothing), the libSDL3 file and the DARG_ overrides, and that a record pruned by another checkout is tolerated;
+3. the driver itself over steps that only log: in a copy a pass is recorded and a failure is not, the steps after a
+   failure do not run, an always-run step always runs, and DARG_CHECK_FRESH=1 skips nothing; in a working tree nothing
+   is skipped and nothing is recorded, as it can hold an ignored file the key does not see or change under a step.
 """
 import importlib.machinery
 import importlib.util
@@ -149,19 +151,78 @@ def selection():
     os.environ.pop("DARG_BOX3D_GITLINK")
 
 
-def listing():
-    root, cache = WORK / "repository", WORK / "repository-cache"
+def keys():
+    root, cache = WORK / "keys", WORK / "keys-cache"
     shutil.rmtree(cache, ignore_errors=True)
     build(root)
-    write(root, ".gitignore", "ignored/\n")
-    for command in (["init", "--quiet"], ["add", "--all"]):
-        subprocess.run(["git", "-C", str(root), *command], check=True)
     settle(root, cache)
-    write(root, "src/view/untracked.c3", "module darg::view::untracked;\n")
-    expect("a file git does not track yet", runs(root, cache), ALWAYS | PROJECT)
-    os.unlink(root / "src/view/untracked.c3")
-    write(root, "ignored/x.c3", "module ignored;\n")
-    expect("a file git ignores", runs(root, cache), ALWAYS)
+
+    # Only the executable bit differs: the file's content is the same.
+    for what, path, wanted in (
+        ("a source made executable", "src/view/c.c3", ALWAYS | PROJECT),
+        ("a task made executable", "mise-tasks/z", EVERYTHING),
+        ("the hook made executable", ".githooks/pre-commit", ALWAYS | PROJECT | {"hook-test"}),
+    ):
+        mode = (root / path).stat().st_mode
+        (root / path).chmod(mode ^ 0o111)
+        expect(what, runs(root, cache), wanted)
+        (root / path).chmod(mode)
+    expect("the modes put back", runs(root, cache), ALWAYS)
+
+    # A link's target is not in the tree, so the steps that read its place run, and none of them is recorded.
+    for what, path, target, wanted in (
+        ("a symbolic link to a file in the view", "src/view/link.c3", "c.c3", ALWAYS | PROJECT),
+        ("a symbolic link to a directory in the view", "src/view/linked", "../sim", ALWAYS | PROJECT),
+        ("a symbolic link in the physics binding", "src/physics/link.c3", "b.c3", ALWAYS | PROJECT | {"sim-symbols-test", "unbound-test"}),
+        ("a symbolic link among the tasks", "mise-tasks/link", "z", EVERYTHING),
+        ("a symbolic link in a record", ".work/link.md", "records.md", ALWAYS),
+    ):
+        (root / path).symlink_to(target)
+        expect(what, runs(root, cache), wanted)
+        settle(root, cache)
+        expect(f"{what}, after every step that could was marked passed", runs(root, cache), wanted)
+        (root / path).unlink()
+    expect("the links removed", runs(root, cache), ALWAYS)
+
+    # The tools' own files: the libSDL3 pkg-config names, by content, and the DARG_ overrides, by name and value.
+    library = WORK / "sdl3" / "lib"
+    library.mkdir(parents=True)
+    (library / "libSDL3.so").write_bytes(b"one")
+    program = WORK / "sdl3" / "bin" / "pkg-config"
+    write(WORK / "sdl3", "bin/pkg-config", f'#!/usr/bin/env bash\nif [[ $1 == --modversion ]]; then echo 3.2.10; else echo "{library}"; fi\n')
+    program.chmod(0o755)
+    path = os.environ["PATH"]
+    os.environ["PATH"] = f"{program.parent}:{path}"
+    try:
+        before = check.environment()
+        (library / "libSDL3.so").write_bytes(b"two")
+        say(check.environment() != before, "libSDL3 with the same version and other content is another environment")
+        for name in ("DARG_VEHICLE_SOURCES", "DARG_VEHICLE_SOURCES_FAULT", "DARG_VEHICLE_SOURCES_HOLD", "DARG_REQUIRE_MINIMUM_SDL3", "DARG_ANY_OVERRIDE"):
+            was = check.environment()
+            os.environ[name] = "x"
+            say(check.environment() != was, f"{name} is part of the environment")
+            del os.environ[name]
+        was = check.environment()
+        for name in ("DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH"):
+            held = os.environ.get(name)
+            os.environ[name] = "elsewhere"
+            say(check.environment() == was, f"{name}, where this host keeps things, is not")
+            if held is None:
+                del os.environ[name]
+            else:
+                os.environ[name] = held
+    finally:
+        os.environ["PATH"] = path
+
+    # Another checkout prunes a record between this one's listing of the directory and its look at the record.
+    records = WORK / "records"
+    records.mkdir()
+    (records / "kept").touch()
+    try:
+        check.prune(records, [records / "kept", records / "gone"])
+        say((records / "kept").exists(), "a record another checkout pruned meanwhile is tolerated")
+    except FileNotFoundError as error:
+        say(False, "a record another checkout pruned meanwhile is tolerated", str(error))
 
 
 STUBS = {
@@ -180,27 +241,50 @@ STEPS = {
 }
 
 
-def driver():
-    root = WORK / "driver"
+def stub_tree(name: str) -> Path:
+    root = WORK / name
     shutil.rmtree(root, ignore_errors=True)
     (root / "mise-tasks").mkdir(parents=True)
     shutil.copy2(TASKS / "check", root / "mise-tasks" / "check")
-    for name, script in STUBS.items():
-        write(root, f"mise-tasks/{name}", script)
-        (root / "mise-tasks" / name).chmod(0o755)
+    for script, body in STUBS.items():
+        write(root, f"mise-tasks/{script}", body)
+        (root / "mise-tasks" / script).chmod(0o755)
     write(root, "toolchain/checks.json", json.dumps(STEPS))
     write(root, "src/s", "s\n")
     write(root, "docs/d", "d\n")
-    log = WORK / "driver.log"
+    return root
+
+
+def runner(root: Path, cache: Path):
+    log = WORK / f"{root.name}.log"
 
     def run(what: str, wanted_log: list, wanted_exit: int, **environment):
         log.write_text("")
-        env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(WORK / "driver-cache")}
+        env = {**os.environ, "LOG": str(log), "DARG_CACHE": str(cache)}
         env.pop("DARG_CHECK_FRESH", None)
         done = subprocess.run([sys.executable, str(root / "mise-tasks" / "check")], env={**env, **environment}, capture_output=True, text=True)
         got = log.read_text().split()
         say(got == wanted_log and done.returncode == wanted_exit, f"{what}: {' '.join(wanted_log) or 'nothing'} ran, exit {wanted_exit}", f"ran {got}, exit {done.returncode}: {done.stderr}")
 
+    return run
+
+
+def working_tree():
+    """A tree with a repository can hold an ignored file the key does not see, and change under a running step: nothing is
+    skipped, nothing is recorded, and so a pass there cannot be reused by a copy that lacks the file."""
+    root, cache = stub_tree("working-tree"), WORK / "working-tree-cache"
+    for command in (["init", "--quiet"], ["add", "--all"]):
+        subprocess.run(["git", "-C", str(root), *command], check=True)
+    run = runner(root, cache)
+    shutil.rmtree(cache, ignore_errors=True)
+    run("a working tree runs every step", ["a", "gate", "b", "z"], 0)
+    run("a working tree runs every step again", ["a", "gate", "b", "z"], 0)
+    say(not cache.exists(), "a working tree records no pass", f"{cache} exists")
+
+
+def driver():
+    root = stub_tree("driver")
+    run = runner(root, WORK / "driver-cache")
     shutil.rmtree(WORK / "driver-cache", ignore_errors=True)
     run("a failing step stops the run and is not recorded", ["a"], 1, STUB_FAIL="1")
     run("the step that failed runs again, the one that passed does not", ["gate", "b", "z"], 0)
@@ -209,6 +293,8 @@ def driver():
     run("a change to a document runs the step that reads documents", ["b", "z"], 0)
     write(root, "src/s", "another source\n")
     run("a change to a source runs the steps that read sources", ["a", "gate", "z"], 0)
+    (root / "docs" / "d").chmod(0o755)
+    run("a change of only a mode runs the step that reads the file", ["b", "z"], 0)
     run("DARG_CHECK_FRESH=1 skips nothing", ["a", "gate", "b", "z"], 0, DARG_CHECK_FRESH="1")
 
 
@@ -216,8 +302,9 @@ def main() -> int:
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     selection()
-    listing()
+    keys()
     driver()
+    working_tree()
     shutil.rmtree(WORK, ignore_errors=True)
     for failure in failures:
         print(f"check-test: {failure}", file=sys.stderr)

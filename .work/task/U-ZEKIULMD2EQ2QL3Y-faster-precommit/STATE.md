@@ -48,17 +48,18 @@ the rest under 2 s each.
 
 | Staged change | Hook before | Hook after | Steps that ran |
 |---|---|---|---|
-| records only (`.work/`) | 113 s | 2.3 s | pins, reuse, `dp check` |
-| `src/view` | 113 s | 23 s | the project's checks (compile, format, boundary, sim-symbols, world-routes, unbound, sdl3), pins, reuse |
+| records only (`.work/`) | 113 s | 3 s | pins, reuse, `dp check` |
+| `src/view` | 113 s | 23 to 41 s (host load) | the project's checks (compile, format, boundary, sim-symbols, world-routes, unbound, sdl3), pins, reuse |
 | `src/physics` | 113 s | 69 s | those, plus sim-symbols-test and unbound-test |
-| a task, `toolchain/`, `mise.toml`, `mise.lock` | 113 s | about 2 min (every step) | all, as a record of a pass is keyed by them |
+| a task, `mise.toml`, `mise.lock` | 113 s | 2 to 3 min | every step |
+| `toolchain/` | 113 s | 2 to 3 min | every step but world-routes-test and unbound-test, which read nothing there |
 
-A first run on a host with no record of a pass, and any change to a task, is the 2 min that was the cost of every commit.
+A first run on a host with no record of a pass (3 min 19 s measured), and any change to a task, is the cost every commit had. Only the hook's copy of what is staged skips and records: `mise run check` in a working tree runs every step, as an ignored file or an edit during the run would make a recorded pass untrue of the commit.
 
-- Criterion 1: a records-only change runs pins (reads the submodule checkout's state), reuse (reads every file, `.work/` included) and `dp check`; no other step reads `.work/` (`toolchain/checks.json` excludes it), so none could fail on it. 2.3 s against 113 s.
-- Criterion 2: `mise-tasks/check-test` states, for records, a document, the simulation, the view, a test, a new source, content, the target list, the physics binding, the format configuration, a vendored binding, the hook, a task, the driver, a pin, the step list, `mise.toml`, `mise.lock`, the tools' versions, Box3D's revision and an untracked or ignored file, the steps that run, and the driver's own skip, record-only-a-pass, stop-at-failure and fresh behaviour. A change to src, content or a test runs every check of the project; the tests of the checks run when something they read changes (a task, `toolchain/`, the physics binding for the two that copy it, `vendor/` for the two that compile against it), which is what "any check that could fail on a change" asks and less than the whole of `mise run check`.
-- Criterion 3: CI's step sets `DARG_CHECK_FRESH=1`, which makes every step run; the steps and their commands are those the old `mise-tasks/check` ran, in the same order (`toolchain/checks.json`).
-- `mise run check` on a warm record: 1.5 s; cold: 2 min 38 s, passing.
+- Criterion 1: a records-only change runs pins (reads the submodule checkout's state), reuse (reads every file, `.work/` included) and `dp check`; no other step reads `.work/` (`toolchain/checks.json` excludes it), so none could fail on it. 3 s against 113 s.
+- Criterion 2: `mise-tasks/check-test` proves the selection `toolchain/checks.json` makes, with the expected steps written out: for records, a document, the simulation, the view, a test, a new source, content, the target list, the physics binding, the format configuration, a vendored binding, the hook, a task, the driver, a pin under `toolchain/`, the step list, `mise.toml`, `mise.lock`, the tools' versions, Box3D's revision, a mode alone, and a symbolic link (the steps that read its place run and record nothing). It proves too that the key holds the libSDL3 file and every DARG_ override but the host's paths, that a record pruned by another checkout is tolerated, and the driver's own behaviour: skip, record only a pass, stop at a failure, fresh, and no skip or record in a working tree. A change to src, content or a test runs every check of the project and, of the tests of the checks, those that read what changed; that is "any check that could fail on a change", and less than all of `mise run check`.
+- Criterion 3: the steps of `toolchain/checks.json` are the 18 commands the old `mise-tasks/check` ran, in its order, plus `check-test`, which is new; CI's step sets `DARG_CHECK_FRESH=1`, which makes every step run. `DARG_CHECK_FRESH=1 mise run check` ran all 19 and passed.
+
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -67,7 +68,7 @@ A first run on a host with no record of a pass, and any change to a task, is the
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] decision: the check skips a step that passed before on the same inputs, kept under DARG_CACHE and keyed by the content of the files the step names in `toolchain/checks.json`, over choosing steps by the staged paths: the hook cannot be wrong about a path it does not read, a second run of the same tree costs nothing, and CI (`DARG_CHECK_FRESH=1`) is the backstop for a step that reads a file it did not name
+- [ ] decision: the check skips a step that passed before on the same inputs, only in the hook's copy of what is staged (a working tree neither skips nor records), kept under DARG_CACHE and keyed by the content and executable bit of the files the step names in `toolchain/checks.json`, the libSDL3 file and the DARG_ overrides, over choosing steps by the staged paths: the hook cannot be wrong about a path it does not read, a second run of the same tree costs nothing, and CI (`DARG_CHECK_FRESH=1`) is the backstop for a step that reads a file it did not name
 - [ ] learning: a mise-task that loads another task with importlib writes a `__pycache__` beside it, which is then a file of the tree; set `sys.dont_write_bytecode` first
 - [ ] backlog: the tests of the checks name their inputs by hand (`toolchain/checks.json`); a test that comes to read a path must be added there, and nothing but CI says so
 
@@ -75,3 +76,4 @@ A first run on a host with no record of a pass, and any change to a task, is the
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 measured the hook (113 s for any change); `mise-tasks/check` skips a step that passed on the same inputs, `check-test` shows the selection
+- 2026-12-17 review of 98cb613: modes and symbolic links in the key, passes only from the hook's copy, the libSDL3 file and DARG_ overrides in the environment, a prune race tolerated, the evidence reworded
