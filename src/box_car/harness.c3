@@ -74,6 +74,7 @@ struct Sample
 	wheel::State[spec::WHEELS] wheels;
 	Transform[spec::WHEELS] bodies;
 	physics::Vec3[spec::WHEELS] body_velocities;
+	physics::Vec3[spec::WHEELS] body_angular_velocities;
 }
 
 struct Scenario
@@ -220,12 +221,20 @@ fn List{Sample} Scenario.run(&self, int steps)
 // The steps that make `seconds`, at this scenario's rate.
 fn int Scenario.steps_for(&self, float seconds) => (int)(seconds * (float)self.config.world.step_hz + 0.5f);
 
+// The time of step `tick` at `step_hz`: whole steps over their length, as Goose has it (the tick times the step's length,
+// itself rounded to a float), so that a gate that compares two times rounds as Goose's does.
+fn float time_of(int tick, int step_hz)
+{
+	float step = 1.0f / (float)step_hz;
+	return (float)tick * step;
+}
+
 // What the world holds now.
 fn Sample Scenario.sample(&self)
 {
 	Sample sample = {
 		.tick = self.tick,
-		.time = (float)self.tick / (float)self.config.world.step_hz,
+		.time = time_of(self.tick, self.config.world.step_hz),
 		.chassis = physics::body_get_transform(self.car.chassis),
 		.velocity = physics::body_get_linear_velocity(self.car.chassis),
 		.angular_velocity = physics::body_get_angular_velocity(self.car.chassis),
@@ -236,6 +245,7 @@ fn Sample Scenario.sample(&self)
 		sample.wheels[i] = wheel.read(self.sub_step());
 		sample.bodies[i] = physics::body_get_transform(wheel.body);
 		sample.body_velocities[i] = physics::body_get_linear_velocity(wheel.body);
+		sample.body_angular_velocities[i] = physics::body_get_angular_velocity(wheel.body);
 	}
 	return sample;
 }

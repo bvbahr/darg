@@ -24,6 +24,7 @@ module darg::sources_tests::grip_tests;
 
 import darg::box_car::car;
 import darg::box_car::driver;
+import darg::box_car::ground;
 import darg::box_car::harness;
 import darg::box_car::maths;
 import darg::box_car::motion;
@@ -53,6 +54,20 @@ const float MIN_ON_PATCH = 0.5f;
 const float BEFORE_FROM = 0.4f;
 const float BEFORE_TO = 0.65f;
 
+// The step the ground's friction is switched at, by Goose's arithmetic: the switch's time over the step's length, rounded.
+fn int switch_tick() => (int)(SWITCH_AT / harness::time_of(1, harness::SCENARIO_HZ) + 0.5f);
+
+// The steps of the whole run, by the same arithmetic.
+fn int run_ticks() => (int)(SECONDS / harness::time_of(1, harness::SCENARIO_HZ) + 0.5f);
+
+// The patch's slab in `scenario`'s world, a little above the ground.
+fn BodyId add_patch(harness::Scenario* scenario)
+{
+	float[<3>] centre = { 0.5f * (PATCH_X_END + PATCH_X_START), -0.5f + PATCH_RAISE, PATCH_Z + 0.5f * PATCH_LENGTH };
+	float[<3>] half = { 0.5f * (PATCH_X_END - PATCH_X_START), 0.5f, 0.5f * PATCH_LENGTH };
+	return scenario.add_slab(centre, half, PATCH_FRICTION);
+}
+
 // A run of the corner on the plain ground, over the patch, or with the ground's own friction switched to the patch's at
 // SWITCH_AT. The samples are in the temporary allocator, the starting state first.
 fn List{harness::Sample} cornering(car::Rig* rig, bool patch, bool switch_ground)
@@ -60,24 +75,66 @@ fn List{harness::Sample} cornering(car::Rig* rig, bool patch, bool switch_ground
 	harness::Scenario scenario = harness::create(rig, harness::defaults());
 	defer scenario.destroy();
 	scenario.roll_at(SPEED);
-	if (patch)
-	{
-		float[<3>] centre = { 0.5f * (PATCH_X_END + PATCH_X_START), -0.5f + PATCH_RAISE, PATCH_Z + 0.5f * PATCH_LENGTH };
-		float[<3>] half = { 0.5f * (PATCH_X_END - PATCH_X_START), 0.5f, 0.5f * PATCH_LENGTH };
-		scenario.add_slab(centre, half, PATCH_FRICTION);
-	}
-	List{harness::Sample} trace;
-	trace.tinit();
-	trace.push(scenario.sample());
+	if (patch) add_patch(&scenario);
 	wheel::Command[spec::WHEELS] commands = driver::commands(&rig.spec, steering_tests::left(COMMAND));
-	int before_switch = switch_ground ? scenario.steps_for(SWITCH_AT) : scenario.steps_for(SECONDS);
-	foreach (&sample : scenario.run_held(before_switch, commands)) trace.push(*sample);
-	if (switch_ground)
-	{
-		set_ground_friction(&scenario, PATCH_FRICTION);
-		foreach (&sample : scenario.run_held(scenario.steps_for(SECONDS) - before_switch, commands)) trace.push(*sample);
-	}
+	if (!switch_ground) return ground::run_from_start(&scenario, run_ticks(), commands);
+	List{harness::Sample} trace = ground::run_from_start(&scenario, switch_tick(), commands);
+	set_ground_friction(&scenario, PATCH_FRICTION);
+	foreach (&sample : scenario.run_held(run_ticks() - switch_tick(), commands)) trace.push(*sample);
 	return trace;
+}
+
+// Where the tyres stood after a step: wheels touching the patch and wheels touching the ground. The start has no step before
+// it and no contacts to count.
+struct Occupancy
+{
+	int on_patch;
+	int on_ground;
+}
+
+// The occupancy at each sample of the corner over the patch, the start first, from a run of its own that is the same run: the
+// samples of `cornering` cannot carry contacts, which are read between steps.
+fn List{Occupancy} patch_occupancy(car::Rig* rig)
+{
+	harness::Scenario scenario = harness::create(rig, harness::defaults());
+	defer scenario.destroy();
+	scenario.roll_at(SPEED);
+	BodyId patch = add_patch(&scenario);
+	wheel::Command[spec::WHEELS] commands = driver::commands(&rig.spec, steering_tests::left(COMMAND));
+	List{Occupancy} seen;
+	seen.tinit();
+	seen.push({ });
+	for (int i = 0; i < run_ticks(); i++)
+	{
+		scenario.step(commands);
+		Occupancy here;
+		foreach (&wheel : scenario.car.wheels)
+		{
+			if (scenario.touches(wheel.body, patch)) here.on_patch++;
+			if (scenario.touches(wheel.body, scenario.ground)) here.on_ground++;
+		}
+		seen.push(here);
+	}
+	return seen;
+}
+
+// Prints what the tyres stood on over the steps between the samples from `from` to `to` seconds, as W3.4 does: a 2 mm raise is
+// inside the solver's slop, so a wheel off the patch may touch it. Measured, never gated.
+fn void print_occupancy(List{harness::Sample}* trace, List{Occupancy}* seen, String name, float from, float to)
+{
+	int steps;
+	int on_patch;
+	int on_ground;
+	foreach (i, &sample : *trace)
+	{
+		// The step that ends at the window's first sample lies before it.
+		if (i == 0 || (*trace)[i - 1].time < from - 1.0e-4f || sample.time > to + 1.0e-4f) continue;
+		steps++;
+		on_patch += (*seen)[i].on_patch;
+		on_ground += (*seen)[i].on_ground;
+	}
+	harness::measure(string::tformat("W7.1 %s window: wheel-steps touching the patch, of %d between its samples", name, steps * spec::WHEELS), (float)on_patch);
+	harness::measure(string::tformat("W7.1 %s window: wheel-steps touching the ground", name), (float)on_ground);
 }
 
 // Gives every shape of the ground the friction `friction`, which the next step's contacts read.
@@ -156,38 +213,6 @@ fn Presence presence(List{harness::Sample}* trace, float radius)
 	return p;
 }
 
-fn bool finite3(physics::Vec3 v) => math::is_finite(v.x) && math::is_finite(v.y) && math::is_finite(v.z);
-
-fn bool finite_at(Transform at) => finite3(at.p) && finite3(at.q.v) && math::is_finite(at.q.s);
-
-// Whether every number a sample holds is finite, the chassis's and each wheel's: a world that has blown up fails this.
-fn bool finite(harness::Sample* sample)
-{
-	bool ok = finite_at(sample.chassis) && finite3(sample.velocity) && finite3(sample.angular_velocity);
-	foreach (i, &wheel : sample.wheels)
-	{
-		ok = ok && finite_at(
-			sample.bodies[i]
-		) && finite3(
-			sample.body_velocities[i]
-		) && math::is_finite(
-			wheel.travel
-		) && math::is_finite(
-			wheel.spin_speed
-		) && math::is_finite(
-			wheel.steering_angle
-		) && math::is_finite(wheel.load) && math::is_finite(wheel.separation) && math::is_finite(wheel.angular_separation) && math::is_finite(wheel.step_impulse);
-	}
-	return ok;
-}
-
-// The angle in degrees between the chassis's up and the world's, so an upside-down car reads 180.
-fn float lean_degrees(harness::Sample* sample)
-{
-	float up = maths::rotate(sample.chassis.q, { 0.0f, 1.0f, 0.0f }).y;
-	return motion::degrees(math::acos(math::clamp(up, -1.0f, 1.0f)));
-}
-
 // The friction the patch makes with the pinned tyre, by the product rule, as the acceleration it limits the car to.
 fn float patch_limit(car::Rig* rig) => theory::grip_acceleration(&rig.spec, physics::product_friction(rig.tyre_friction, 0, PATCH_FRICTION, 0));
 
@@ -225,6 +250,12 @@ fn void a_patch_holds_the_corner_to_its_limit() @test
 		harness::measure("W7.1 seconds with all four wheels on the patch", seconds_on);
 		harness::check(string::tformat("W7.1 seconds with all four wheels on the patch is at least %g", MIN_ON_PATCH), seconds_on >= MIN_ON_PATCH);
 		float from = there.all_from + SETTLING;
+		// What the tyres touched in the windows, from the same run read between its steps: measured beside the figures, since the
+		// patch is raised only 2 mm and a wheel off it may touch it.
+		List{Occupancy} seen = patch_occupancy(&rig);
+		harness::check("W7.1 the contacts are read over the same run as the samples", seen.len() == trace.len());
+		print_occupancy(&trace, &seen, "on-patch", from, there.all_to);
+		print_occupancy(&trace, &seen, "approach", BEFORE_FROM, BEFORE_TO);
 		float on = across(&trace, "W7.1 on the patch", from, there.all_to);
 		float control = across(&clear, "W7.1 control on plain ground", from, there.all_to);
 		harness::measure("W7.1 control: lateral acceleration on plain ground, same window", control);
@@ -242,8 +273,8 @@ fn void a_patch_holds_the_corner_to_its_limit() @test
 			yaw = math::max(yaw, math::abs(sample.angular_velocity.y));
 			roll = math::max(roll, math::abs(motion::degrees(motion::roll(sample))));
 			spin = math::max(spin, maths::vector(sample.angular_velocity).length());
-			lean = math::max(lean, lean_degrees(sample));
-			all_finite = all_finite && finite(sample);
+			lean = math::max(lean, motion::lean_degrees(sample.chassis));
+			all_finite = all_finite && motion::finite(sample);
 		}
 		float steady = math::abs(motion::at_time(&trace, BEFORE_TO).angular_velocity.y);
 		harness::check("W7.1: every state stays finite", all_finite);
@@ -256,14 +287,15 @@ fn void a_patch_holds_the_corner_to_its_limit() @test
 	};
 }
 
-// Whether two samples hold the same chassis position and velocity, bit for bit.
-fn bool same_state(harness::Sample* a, harness::Sample* b)
-{
-	return maths::vector(a.velocity) == maths::vector(b.velocity) && maths::vector(a.chassis.p) == maths::vector(b.chassis.p);
-}
+// Whether two samples hold equal chassis velocities.
+fn bool same_velocity(harness::Sample* a, harness::Sample* b) => maths::vector(a.velocity) == maths::vector(b.velocity);
 
-// W7.2: the friction of the ground's own shape changed in the middle of the corner. The run is the same as one with no switch up
-// to the switch, bit for bit, so the difference after it is the switch's, and it shows from the next step.
+// Whether two samples hold equal chassis positions and velocities.
+fn bool same_state(harness::Sample* a, harness::Sample* b) => same_velocity(a, b) && maths::vector(a.chassis.p) == maths::vector(b.chassis.p);
+
+// W7.2: the friction of the ground's own shape changed in the middle of the corner. The chassis's positions and velocities are
+// equal to those of a run with no switch up to the switch, so the difference after it is the switch's, and it shows in the
+// velocity from the next step.
 fn void switching_the_ground_takes_the_corner_to_the_new_limit() @test
 {
 	@pool()
@@ -277,18 +309,17 @@ fn void switching_the_ground_takes_the_corner_to_the_new_limit() @test
 		lasts(&held, "W7.2 held");
 		lasts(&switched, "W7.2 switched");
 		float limit = patch_limit(&rig);
-		float step = 1.0f / (float)harness::SCENARIO_HZ;
-		sz at = (sz)(SWITCH_AT / step + 0.5f);
+		sz at = (sz)switch_tick();
 		harness::measure("W7.2 the new friction's limit", limit);
-		// Sample `at` is the state the switch is applied to, so the two agree through it and part at the next.
+		// Sample `at` is the state the switch is applied to, so the two agree through it, and the velocity parts at the next.
 		bool same = true;
 		for (sz i = 0; i <= at; i++) same = same && same_state(&held[i], &switched[i]);
-		harness::check("W7.2 the two runs are the same up to and including the switch's sample", same);
+		harness::check("W7.2 the two runs have equal chassis positions and velocities up to and including the switch's sample", same);
 		float first = across(&switched, "W7.2 switched, just after the switch", SWITCH_AT, SWITCH_AT + 0.1f);
 		float first_held = across(&held, "W7.2 held, just after the switch", SWITCH_AT, SWITCH_AT + 0.1f);
 		harness::measure("W7.2 lateral acceleration in the 0.1 s after the switch", first);
 		harness::measure("W7.2 control: the same with no switch", first_held);
-		harness::check("W7.2 the next step already differs from the control", !same_state(&held[at + 1], &switched[at + 1]));
+		harness::check("W7.2 the next step's chassis velocity already differs from the control's", !same_velocity(&held[at + 1], &switched[at + 1]));
 		harness::within("W7.2 lateral acceleration in the 0.1 s after the switch, as a share of the control's", first / first_held, 0.4f, 0.85f);
 		float held_later = across(&held, "W7.2 held, once settled", SWITCH_AT + SETTLING, SWITCH_AT + 1.5f);
 		harness::measure("W7.2 control: lateral acceleration once settled, as a share of the new limit", held_later / limit);
