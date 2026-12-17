@@ -232,6 +232,98 @@ fn void pulling_away_in_first_holds_the_idle_torques_acceleration_and_the_gearbo
 	};
 }
 
+// At half throttle, with the wheels turning unequally and the revs well off idle, the drivetrain is worked by hand: the driven
+// wheels turn at 40, 50, 60 and 70 rad/s through a final drive of 3.5, so the shaft turns at 55 x 3.5 = 192.5 rad/s, which is
+// 192.5 x 60 / 2 pi = 1838.2 rpm a unit of ratio. First would be 5330 rpm, over the redline; second is 3492.6 rpm, where the
+// curve (3000, 400) to (4200, 370) gives 387.7 N m for 736.6 N m at the output; third is 2573.6 rpm, 385.8 N m for 540 N m. So
+// second it is, and each wheel is driven towards the redline through 1.9 x 3.5 with half the throttle's share of 387.7 N m,
+// times its gearing and a quarter.
+fn void partial_throttle_off_idle_drives_each_wheel_by_the_curve_at_the_present_revs() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		rig::Rig* rig = &pinned.rig;
+		float[rig::CORNERS] spins = { 40.0f, 50.0f, 60.0f, 70.0f };
+		float shaft = 55.0f * FINAL_DRIVE;
+		assert(relative(drivetrain::shaft_speed(rig, spins), shaft, 0.00001f), "the shaft turns at %g rad/s", drivetrain::shaft_speed(rig, spins));
+		float rpm = shaft * 60.0f / (2.0f * 3.14159265f) * 1.9f;
+		float curve = 400.0f - 30.0f * (rpm - 3000.0f) / 1200.0f;
+		drivetrain::Answer answer = drivetrain::answer(rig, { .throttle = 0.5f }, spins);
+		assert(answer.gear == 1, "the gearbox takes gear %d, by hand second", answer.gear);
+		float target = REDLINE * RAD_PER_RPM / (1.9f * FINAL_DRIVE);
+		float torque = 0.5f * curve * 1.9f * FINAL_DRIVE * WHEEL_SHARE;
+		foreach (corner, command : answer.commands)
+		{
+			assert(relative(command.spin_speed, target, REVERSE_TOLERANCE), "corner %d is driven to %g rad/s, by hand %g", corner, command.spin_speed, target);
+			assert(relative(command.spin_torque, torque, REVERSE_TOLERANCE), "corner %d drives with %g N m, by hand %g", corner, command.spin_torque, torque);
+		}
+		// A quarter of the throttle gives a quarter of that torque, a third of it a third: the torque follows the pedal.
+		drivetrain::Answer light = drivetrain::answer(rig, { .throttle = 0.25f }, spins);
+		assert(relative(light.commands[rig::REAR_RIGHT].spin_torque, 0.5f * torque, REVERSE_TOLERANCE), "a quarter throttle drives with %g N m", light.commands[rig::REAR_RIGHT].spin_torque);
+	};
+}
+
+// A car whose corners differ in everything the drivetrain tells them by (their drive shares, final drives and brakes), driven
+// through `Car.apply`, holds each wheel to its own command: a corner given another's would be told the wrong torque.
+fn void each_wheel_of_an_uneven_car_holds_its_own_command_through_apply() @test
+{
+	@pool()
+	{
+		rig_tests::Pinned pinned;
+		pinned.open();
+		defer pinned.close();
+		rig::Rig uneven = pinned.rig;
+		float[rig::CORNERS] shares = { 0.1f, 0.2f, 0.3f, 0.4f };
+		float[rig::CORNERS] finals = { 3.0f, 3.5f, 4.0f, 4.5f };
+		float[rig::CORNERS] pedals = { 100.0f, 200.0f, 300.0f, 400.0f };
+		float[rig::CORNERS] levers = { 0.0f, 50.0f, 0.0f, 150.0f };
+		foreach (corner, &held : uneven.corners)
+		{
+			held.drive_share = shares[corner];
+			held.final_drive = finals[corner];
+			held.brake = { .pedal = pedals[corner], .handbrake = levers[corner] };
+		}
+		world::Settings settings = settings_of(&pinned);
+		WorldId world = world::create(&settings);
+		defer physics::destroy_world(world);
+		car::Car built = car::build(world, &uneven, &pinned.loaded.assembly, { 0.0f, uneven.standing_height, 0.0f })!!;
+
+		// From a standstill in first, at three quarters of the throttle: idle torque 280 N m through 2.9 and the corner's own leg.
+		built.apply({ .throttle = 0.75f, .steer = 0.4f });
+		assert(built.gear == 0);
+		rig::Angles angles = uneven.steering_angles(0.4f);
+		float[rig::CORNERS] steered = { angles.left, angles.right, 0.0f, 0.0f };
+		foreach (corner, &held : built.wheels)
+		{
+			float gearing = FIRST_RATIO * finals[corner];
+			float target = REDLINE * RAD_PER_RPM / gearing;
+			float expected = 0.75f * IDLE_TORQUE * gearing * shares[corner];
+			assert(relative(held.held.spin_speed, target, REVERSE_TOLERANCE), "corner %d is driven to %g rad/s, by hand %g", corner, held.held.spin_speed, target);
+			assert(relative(held.held.spin_torque, expected, REVERSE_TOLERANCE), "corner %d drives with %g N m, by hand %g", corner, held.held.spin_torque, expected);
+			assert(relative(
+				held.held.steer_angle,
+				steered[corner],
+				REVERSE_TOLERANCE
+			) || (steered[corner] == 0.0f && held.held.steer_angle == 0.0f), "corner %d steers to %g rad", corner, held.held.steer_angle);
+		}
+
+		// Braking, a half pedal and a quarter of the lever: each wheel is held at a stop by its own torque.
+		built.apply({ .throttle = 1.0f, .brake = 0.5f, .handbrake = 0.25f });
+		foreach (corner, &held : built.wheels)
+		{
+			float expected = 0.5f * pedals[corner] + 0.25f * levers[corner];
+			assert(held.held.spin_speed == 0.0f && relative(
+				held.held.spin_torque,
+				expected,
+				REVERSE_TOLERANCE
+			), "corner %d is held with %g N m at %g rad/s, by hand %g", corner, held.held.spin_torque, held.held.spin_speed, expected);
+		}
+	};
+}
+
 fn void a_brake_beats_the_throttle_and_the_handbrake_adds_its_torque() @test
 {
 	@pool()
