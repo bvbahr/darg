@@ -63,7 +63,7 @@ Each claim is disproved by its figure falling outside its tolerance, the toleran
 | grip torque RL, RR at pedal 0.8 | 893.9099, 950.4308 N m | 893.9099, 950.4307 |
 | lock hold RL, RR at the full pedal | 21.41272, -25.877075 N m | same |
 
-The theory and the oracle agree far inside every propagated bound, because both are fed the same golden shares; the bounds carry what the rig's agreement with golden allows, so they stay as derived. RR's lock hold is negative: a locked RR gives way at the full pedal, which the box car's single figure hid.
+The theory and the oracle agree far inside every propagated bound. They are not fed the same shares: the theory reads the rig's, which the rig derives independently through `suspension::load_shares` from the hubs and the centre, and the oracle reads golden's by fitting id. Their agreement is the rig's agreement with golden. The bounds carry what that agreement allows, so they stay as derived. RR's lock hold is negative: a locked RR gives way at the full pedal, which the box car's one figure for both rear wheels cannot show.
 
 ### Mutations (each applied alone, the named assertion failed, then reverted; git status clean of them)
 
@@ -82,7 +82,40 @@ The theory and the oracle agree far inside every propagated bound, because both 
 | bank's sign ignored in bank_at | the same check on the -x side | FAIL |
 | InnerWheel treated as Centreline in full_lock_tangent | `test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock` | 0.722 rad against the lock 0.611 |
 
-The two sides' equal tipping angles are disproved by the tipping test's own `> 0.01 rad` apart assertion (they are 0.0307 rad apart), held by the c_x and tipping-bank mutations above.
+The assertions of a test run in order, so a mutation proves only the first assertion it reaches. The table above is therefore completed by targeted mutations, one per assertion or loop cell, each with its log under `/scratch/agent1/darg/U-W72PVN36ZDH43HSD/mut/` (review round 1). Each was applied alone and reverted, and `git status` was clean after each.
+
+| log | defect | the failure line |
+|---|---|---|
+| A_tipping_minus_x.log | the -x side's bank without c_x, the +x side right | `classic_theory_test.pmr:152: toward -x: 0.8537459 rad, the oracle's 0.8381408` (0.0156 rad against 1.4e-3) |
+| B_tipping_separation.log | both banks `atan(half track / h)`, the two oracle assertions taken out of the test for this run | `classic_theory_test.pmr:151: the sides tip at the same angle, 0.8537459 and 0.8537459 rad`. The separation assertion cannot fail alone with the oracle's two held: each is within 0.0014 of values 0.0307 apart, so the two together keep the sides over 0.0279 apart. It is a stated redundancy, shown by this run |
+| C1_axle_front.log | the front axle's left spring doubled | `:169: the stiffness is 187130.72 N/m, the oracle's 126128.1 N/m` (front iteration) |
+| C2_axle_rear.log | the rear axle's left spring doubled | `:169: the stiffness is 183143.97 N/m, the oracle's 123470.266 N/m` (rear iteration; the front line passed before it) |
+| D1 to D4 `_margin_*.log` | the transfer split evenly (0.5) in one cell | D1 pedal 1.0 RL: `:221: margin -0.006512761, the oracle's 0.007087946`. D2 pedal 1.0 RR: `0.08390427` against `0.07030332`. D3 pedal 0.8 RL: `0.34368694` against `0.35728776`. D4 pedal 0.8 RR: `0.4567082` against `0.44310737`. Each miss is over 0.0136 against 1e-3 |
+| E1_grip_RL.log, E2_grip_RR.log | one wheel's load without the transfer | E1 `:238: wheel 2: 1153.2081 N m, the oracle's 893.9099`; E2 `wheel 3: 1227.644 N m, the oracle's 950.4307` (the line for wheel 2 passed before it) |
+| F1_lock_RL.log, F2_lock_RR.log | one locked wheel without its transfer | F1 `:265: wheel 2: -303.20813 N m, the oracle's 21.41272`; F2 `wheel 3: -377.64404 N m, the oracle's -25.877075` |
+| G_centreline.log | Centreline read as the inner-wheel formula | `car_test.pmr:38: a lock at the centreline turns the inner wheel past it` |
+
+The Centreline allowance of 0.01 rad is derived from the geometry, not fitted to the result: with t = tan 35 degrees = 0.7002, wheelbase 2.54 m and half track 0.743 m the inner wheel turns atan(L t / (L - h t)) = 0.7220 rad against the lock's 0.6109, which is 0.1111 rad more (the test's comment carries it). The allowance sits over the f32 arithmetic's 1e-6 and under a ninth of the geometric excess, so it reads the two readings apart.
+
+### Box car exception to P5: W3.2 (approved by the lead, review round 1)
+
+P5 asks every box car figure to equal the baseline. The lead approves one exception: W3.2 "the rear brake's margin under what its tyre holds" may differ by at most 2^-22 = 2.384e-7 absolute. No other baseline figure may differ, and none does (the diff in the Runs section).
+- Before: the margin of the whole rear axle, `((0.5 g)(M (1 - front share) - M h a / (L g)) R mu / (pedal torque - I a / R)) - 1`, which is half of `[M (1 - front_share) - M h a / (L g)] g` held at mu and R over the road's torque.
+- After: the same for one wheel, `((M_c rear_axle_share / 2 + m_w) g - f M h a / L) mu R / (pedal torque - I a / R) - 1` with f = 1/2 for the centred car's equal springs. They are algebraically equal; only the order of the f32 operations differs. Astra traced both paths.
+- The bound: the ratio holds / road torque is about 1.0424, where an f32 step is 2^-23 = 1.19e-7, and the margin takes 1 off it exactly. A different order of the operations may move the ratio by two steps, 2^-22 = 2.384e-7. Observed 0.0423913 to 0.04239154, a difference of 2.4e-7 at the printed digits, which is within it.
+
+### P3 and P7 (review round 1)
+
+New tests' wall times, as information. They are the time to the end of the oracle's read, which stops the test in a run with an `assert(false)` after it (the rest of a test is a few float operations); logs `H_peak_debug.log` and `I_peak_release.log`.
+- The nine `classic_theory_test` tests: 0.80 to 0.83 s in debug, 0.42 s in release, each.
+- `test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock`: 0.00 s in debug and in release (`J_cartest_release.log`).
+
+Arena peaks: every one of the nine tests makes one 256 MB arena (268435456 bytes) and the oracle's read, which builds the 4x4's vehicle from the fetched sources, peaks at 107436584 bytes (40 %) in debug and in release alike. No arena fails, so none is resized. `car_test` makes no arena.
+
+### P8 exceptions (approved by the lead, review round 1)
+
+- The caller migration in `pilot_test`, `game_test` and `overlay_reading_test` from `game_fixture::the_4x4` to `classic_fixture::the_4x4`, which removing the private copy needs.
+- The removed ref to `src/sim/goose_parity_test.pmr` in learning L-3RRV7OLTU6OIWGXX, which the hook refused to leave dangling.
 
 ### The Goose box car's parity at Box3D f555ee4 (historical baseline)
 
@@ -748,7 +781,7 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 - [ ] decision: W's theory takes the vehicle, not the spec, wherever a mount, the placement offset or the mass's place matters; spec-only functions stay for the centred car's whole-car figures (mass, wheelbase, front share, bicycle). Read if: adding a theory function or reading a corner in a fixture.
 - [ ] decision: the 4x4's tipping is one bank per side (a signed bank, the side the car goes over toward checked); its static angle is atan(distance from the whole car's centre to that side's hubs / centre height), 49.78 degrees toward +x and 48.02 toward -x. Read if: judging W12 on the 4x4.
 - [ ] decision: `classic_fixture::the_4x4` and `w_4x4` are the one way every row task gets the 4x4; game_fixture and step_rate_test no longer keep their own.
-- [ ] learning: the 4x4's rear brake is nearly at its lock at the full pedal on one side: lock hold +21.4 N m for RL but -25.9 N m for RR, and the margin at pedal 1.0 is 0.0071 for RL and 0.0703 for RR. A box car's single figure averaged the two. Read if: W3.2 or the lock rows on the 4x4.
+- [ ] learning: the 4x4's rear brake is nearly at its lock at the full pedal on one side: lock hold +21.4 N m for RL but -25.9 N m for RR, and the margin at pedal 1.0 is 0.0071 for RL and 0.0703 for RR. The centred box car has one margin for both rear wheels, so it cannot show that the two sides differ. Read if: W3.2 or the lock rows on the 4x4.
 - [ ] learning: five dimensions. Correctness: the oracle for off-centre theory has to come from golden's chassis and shares, not from the code under test, or the check is a tautology; the bounds then come from the rig's agreement with golden. Development friction: a fixture that reads the corner from the vehicle (`car::corner`) cannot be given a centred one by accident, which the 12 `Corner.derive` sites in the fixtures invited. Toolchain: pomar's checks caught every slip here (f64 literals into f32, bare bool arguments, unused lets). Performance, FFI and the Box3D separation: none touched; the Box3D tests (118) pass unchanged.
 - [ ] learning: a theory reformulated per corner instead of per axle moves a ratio-minus-one figure in its last digits (W3.2 box car 0.0423913 to 0.04239154, two ulps of the ratio). A "figure equals baseline" criterion on such a figure needs a tolerance of a few ulps, or the old arithmetic kept for the centred car.
 - [ ] backlog: `suspension::Corner.derive` (centred mounts) now only stays for T6; remove it with the box car's own expectations.
@@ -762,3 +795,4 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 - 2026-12-17 fixtures moved off Corner.derive, theory takes the vehicle; classic_theory_test passes (9 tests)
 - 2026-12-17 mutations done (12 defects, each fails its intended assertion, all reverted); full run 997 passed, box car figures equal baseline but W3.2's last digits
 - 2026-12-17 review round 1: braking comment direction fixed, rear_lock_hold rejects a front place, centreline allowance derived
+- 2026-12-17 review round 1: per-assertion mutations, P3/P7 measured in debug and release, W3.2 exception and P8 exceptions recorded
