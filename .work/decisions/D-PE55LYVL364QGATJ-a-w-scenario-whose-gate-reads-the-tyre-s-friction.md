@@ -5,7 +5,7 @@ read_if:
   - you place a W scenario in a test target
 refs:
   - src/sources_tests/support.c3
-  - src/box_car/tyre.c3#friction
+  - src/scenario/theory.c3#tyre_of
 ---
 
 # D-PE55LYVL364QGATJ A W scenario whose gate reads the tyre's friction runs among the sources' tests on the pinned tyre

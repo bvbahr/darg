@@ -5,10 +5,10 @@
 // and a run that records the state the car starts in as well as each step's, as Goose's `run` does.
 module darg::scenario::ground;
 
-import darg::box_car::spec;
 import darg::physics;
 import darg::scenario::harness;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::wheel;
 import std::collections::list;
 
@@ -41,7 +41,7 @@ fn BodyId add_ridge(harness::Scenario* scenario, float z, float length, float he
 
 // The state the scenario is in now and then each of `steps` steps with the wheels held to `commands`, so that the first sample
 // is the start, as Goose's `run` has it. The samples are in the temporary allocator.
-fn List{harness::Sample} run_from_start(harness::Scenario* scenario, int steps, wheel::Command[spec::WHEELS] commands)
+fn List{harness::Sample} run_from_start(harness::Scenario* scenario, int steps, wheel::Command[rig::CORNERS] commands)
 {
 	List{harness::Sample} samples;
 	samples.tinit();

@@ -14,16 +14,16 @@
 // never asserted), and that the hub's distance off its joint line is the joint's error (gated as Goose gates the joint's separation).
 module darg::sources_tests::landing_tests;
 
-import darg::box_car::car;
-import darg::box_car::spec;
 import darg::physics;
+import darg::scenario::fixture;
 import darg::scenario::ground;
 import darg::scenario::harness;
 import darg::scenario::motion;
 import darg::scenario::theory;
 import darg::sim::maths;
+import darg::sim::rig;
 import darg::sim::wheel;
-import darg::sources_tests::box_car_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -73,14 +73,14 @@ struct Landing
 
 // The car of `rig` dropped from `height` under `config`: its wheels hang at the spring's free length, `free_hang` below where
 // the loaded car presses them, and the car is released `height` above where its tyres touch.
-fn Landing land(car::Rig* rig, harness::Config config, float height)
+fn Landing land(fixture::Fixture* fixture, harness::Config config, float height)
 {
-	float hang = theory::free_hang(&rig.spec);
-	harness::Scenario scenario = harness::create(rig, config, height + hang, hang);
+	rig::Rig* rg = &fixture.rig;
+	float hang = theory::free_hang(rg);
+	harness::Scenario scenario = harness::create_on(fixture, config, height + hang, hang);
 	defer scenario.destroy();
-	spec::Spec* spec = &scenario.rig.spec;
 	int steps = scenario.steps_for(SECONDS);
-	wheel::Command[spec::WHEELS] free;
+	wheel::Command[rig::CORNERS] free;
 	List{harness::Sample} trace = ground::run_from_start(&scenario, steps, free);
 	// A trace that is empty or short of a sample would pass every gate of a maximum taken over it, and `last` would read past it.
 	harness::check(
@@ -95,9 +95,9 @@ fn Landing land(car::Rig* rig, harness::Config config, float height)
 		(int)trace.len() == steps + 1
 	);
 
-	float upper = theory::upper_travel(spec);
+	float upper = theory::upper_travel(rg);
 
-	Landing landing = { .finite = true, .fall = theory::fall_speed(spec, height) };
+	Landing landing = { .finite = true, .fall = theory::fall_speed(rg, height) };
 	float lowest_hub = math::FLOAT_MAX;
 	float clearance = math::FLOAT_MAX;
 	float travel;
@@ -106,7 +106,7 @@ fn Landing land(car::Rig* rig, harness::Config config, float height)
 		landing.finite = landing.finite && motion::finite(sample);
 		landing.lean = math::max(landing.lean, motion::lean_degrees(sample.chassis));
 		landing.rise = math::max(landing.rise, sample.velocity.y);
-		clearance = math::min(clearance, motion::tub_clearance(spec, sample));
+		clearance = math::min(clearance, motion::chassis_clearance(fixture.boxes.array_view(), sample));
 		foreach (i, &state : sample.wheels)
 		{
 			lowest_hub = math::min(lowest_hub, sample.bodies[i].p.y);
@@ -116,10 +116,10 @@ fn Landing land(car::Rig* rig, harness::Config config, float height)
 		}
 	}
 	harness::Sample* last = &trace[trace.len() - 1];
-	landing.sink = spec.tyre_radius - lowest_hub;
+	landing.sink = theory::tyre_radius(rg) - lowest_hub;
 	landing.clearance = clearance;
 	landing.over_upper = travel - upper;
-	landing.height_error = math::abs(last.chassis.p.y - spec.lift());
+	landing.height_error = math::abs(last.chassis.p.y - rg.standing_height);
 	landing.speed = maths::vector(last.velocity).length();
 	landing.pitch = math::abs(motion::degrees(motion::pitch(last)));
 	landing.roll = math::abs(motion::degrees(motion::roll(last)));
@@ -169,16 +169,15 @@ fn void land_from(float height)
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture base = pinned.fixture();
 		foreach (hertz : HOLD_HERTZ)
 		{
 			foreach (sub_steps : SUB_STEPS)
 			{
-				car::Rig soft = rig;
-				soft.spec.hold.hertz = hertz;
+				fixture::Fixture soft = base.with_hold_hertz(hertz);
 				harness::Config config = harness::defaults();
 				config.world.sub_steps = sub_steps;
 				Landing landing = land(&soft, config, height);
@@ -200,12 +199,12 @@ fn void the_finest_step_survives_the_tallest_drop() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture fixture = pinned.fixture();
 		harness::Config config = harness::the_games();
-		Landing landing = land(&rig, config, HEIGHTS[2]);
+		Landing landing = land(&fixture, config, HEIGHTS[2]);
 		String name = string::tformat("W8 structural: %g m at the game's step (%d Hz, %d sub-steps): ", HEIGHTS[2], config.world.step_hz, config.world.sub_steps);
 		harness::check(string::tformat("%severy state stays finite", name), landing.finite);
 		harness::within(string::tformat("%sthe tyre sinks into the ground by", name), landing.sink, -BOUND, MAX_SINK);
@@ -225,10 +224,10 @@ fn void the_hold_hertz_and_the_step_are_measured() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture base = pinned.fixture();
 		float widest_sink;
 		float widest_rise;
 		float widest_separation;
@@ -243,8 +242,7 @@ fn void the_hold_hertz_and_the_step_are_measured() @test
 				float[2] settled = { math::FLOAT_MAX, 0.0f };
 				foreach (hertz : HOLD_HERTZ)
 				{
-					car::Rig soft = rig;
-					soft.spec.hold.hertz = hertz;
+					fixture::Fixture soft = base.with_hold_hertz(hertz);
 					harness::Config config = harness::defaults();
 					config.world.sub_steps = sub_steps;
 					Landing landing = land(&soft, config, height);
@@ -272,11 +270,11 @@ fn void the_hold_hertz_and_the_step_are_measured() @test
 		{
 			harness::Config config = harness::defaults();
 			config.world.sub_steps = sub_steps;
-			Landing landing = land(&rig, config, HEIGHTS[2]);
+			Landing landing = land(&base, config, HEIGHTS[2]);
 			harness::measure(string::tformat("W8 claim: the tyre's sink from %g m at 1/60 s in %d sub-steps, m", HEIGHTS[2], sub_steps), landing.sink);
 		}
 		harness::Config games = harness::the_games();
-		Landing fine = land(&rig, games, HEIGHTS[2]);
+		Landing fine = land(&base, games, HEIGHTS[2]);
 		harness::measure(string::tformat("W8 claim: the tyre's sink from %g m at the game's step (1/%d s in %d sub-steps), m", HEIGHTS[2], games.world.step_hz, games.world.sub_steps), fine.sink);
 	};
 }

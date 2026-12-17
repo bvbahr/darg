@@ -6,15 +6,13 @@
 // these, so a mistake in one would be a mistake in a gate).
 module darg::tests::obstacle_helper_tests;
 
-import darg::box_car::car;
-import darg::box_car::documents;
-import darg::box_car::fenders;
-import darg::box_car::obstacle;
-import darg::box_car::spec;
-import darg::physics;
 import darg::scenario::harness;
 import darg::scenario::motion;
+import darg::scenario::obstacle;
 import darg::scenario::theory;
+import darg::sim::mass;
+import darg::sim::rig;
+import darg::tests::scenario_rig;
 import std::collections::list;
 import std::math;
 
@@ -33,40 +31,38 @@ fn void a_sub_step_carries_the_car_as_far_as_its_speed_and_rate_say() @test
 	assert(theory::sub_step_travel(25.0f, 60, 4) > 2.0f * 0.025f, "a wall of 0.05 m is not thinner than a sub-step at 60 Hz");
 }
 
-// The shipped box car, worked by hand: the tub's front stands at -0.2 + 2.2 m, the front tyres' at their hub and 0.375 m.
-fn void the_tub_leads_the_front_tyres_by_what_the_spec_says() @test
+// The test's rig, worked by hand: the nose's front stands 2 m ahead of the origin, the front tyres' at their hub (1.2 m) and the
+// radius 0.4 m.
+fn void the_chassis_leads_the_front_tyres_by_what_the_rig_and_boxes_say() @test
 {
-	spec::Spec spec = documents::the_spec();
-	assert(near(theory::chassis_front(&spec), 2.0f), "the tub's front is %g ahead of the origin, not 2", theory::chassis_front(&spec));
-	float front_hub = math::max(spec.wheels[0].hub.z, spec.wheels[1].hub.z);
-	assert(near(theory::tyre_front(&spec), front_hub + 0.375f), "the tyres' front is %g, not the front hub's %g and the radius", theory::tyre_front(&spec), front_hub);
-	assert(near(theory::tub_lead(&spec), 2.0f - theory::tyre_front(&spec)), "the tub leads by %g", theory::tub_lead(&spec));
-	assert(theory::tub_lead(&spec) > 0.0f, "the tub does not lead the tyres, so the chassis does not meet a wall first");
-	// The fender probes stand inside the tub's front, so the chassis's front is the tub's.
-	fenders::Fenders probes = documents::the_fenders();
-	for (sz corner = 0; corner < spec::WHEELS; corner++)
-	{
-		float front = probes.centre(&spec, corner).z + probes.half.z;
-		assert(front < theory::chassis_front(&spec), "corner %d's probe reaches %g, past the tub's front", (int)corner, front);
-	}
+	rig::Rig rg = scenario_rig::the_rig();
+	mass::Box[2] boxes = scenario_rig::the_boxes();
+	assert(near(theory::chassis_front(&boxes), 2.0f), "the chassis's front is %g ahead of the origin, not 2", theory::chassis_front(&boxes));
+	assert(near(theory::tyre_front(&rg), 1.6f), "the tyres' front is %g, not the front hub's 1.2 and the radius", theory::tyre_front(&rg));
+	assert(near(theory::chassis_lead(&rg, &boxes), 0.4f), "the chassis leads by %g, not 0.4", theory::chassis_lead(&rg, &boxes));
+	// The front hub is the further of the pair, whichever of them is moved forward.
+	rg.corners[rig::FRONT_RIGHT].wheel.site.z = 1.5f;
+	assert(near(theory::tyre_front(&rg), 1.9f), "the tyres' front is %g with the right hub moved to 1.5", theory::tyre_front(&rg));
 }
 
-fn void the_tub_hangs_over_the_ground_and_the_step_is_lower() @test
+fn void the_chassis_hangs_over_the_ground_and_the_step_is_lower() @test
 {
-	spec::Spec spec = documents::the_spec();
-	assert(near(theory::tub_height(&spec), spec.lift() + 0.62f - 0.3f), "the tub's underside is %g up", theory::tub_height(&spec));
-	assert(theory::tub_height(&spec) > 0.25f, "a step of 0.25 m is not lower than the tub's underside at %g", theory::tub_height(&spec));
+	rig::Rig rg = scenario_rig::the_rig();
+	mass::Box[2] boxes = scenario_rig::the_boxes();
+	assert(near(theory::chassis_height(&rg, &boxes), scenario_rig::STANDING_HEIGHT + 0.3f), "the chassis's underside is %g up", theory::chassis_height(&rg, &boxes));
+	assert(theory::chassis_height(&rg, &boxes) > 0.25f, "a step of 0.25 m is not lower than the chassis's underside at %g", theory::chassis_height(&rg, &boxes));
 }
 
+// By hand: the drag is 0.015 of 1600 kg's weight, over what a push feels, 1600 kg and four wheels of 1 kg m2 at 0.4 m.
 fn void a_coasting_car_loses_its_speed_to_the_tyres_rolling_drag() @test
 {
-	spec::Spec spec = documents::the_spec();
-	float decel = theory::coast_deceleration(&spec);
-	assert(near(decel, spec.rolling_resistance * spec.whole_mass * spec.gravity / theory::effective_mass(&spec)), "the deceleration is %g", decel);
-	assert(near(decel, 0.1419f, 0.0005f), "the deceleration is %g, not the hand's 0.1419", decel);
-	assert(near(theory::coast_share(&spec, 25.0f, 4.0f), 1.0f - decel * 4.0f / 25.0f), "the share after 4 s is %g", theory::coast_share(&spec, 25.0f, 4.0f));
-	assert(near(theory::coast_distance(&spec, 1.2f), 1.2f * 1.2f / (2.0f * decel)), "the distance is %g", theory::coast_distance(&spec, 1.2f));
-	assert(near(theory::coast_distance(&spec, 2.4f), 4.0f * theory::coast_distance(&spec, 1.2f)), "twice the speed does not coast four times as far");
+	rig::Rig rg = scenario_rig::the_rig();
+	float decel = theory::coast_deceleration(&rg);
+	assert(near(decel, 0.015f * 1600.0f * 9.81f / 1625.0f), "the deceleration is %g", decel);
+	assert(near(decel, 0.14488f, 0.00005f), "the deceleration is %g, not the hand's 0.14488", decel);
+	assert(near(theory::coast_share(&rg, 25.0f, 4.0f), 1.0f - decel * 4.0f / 25.0f), "the share after 4 s is %g", theory::coast_share(&rg, 25.0f, 4.0f));
+	assert(near(theory::coast_distance(&rg, 1.2f), 1.2f * 1.2f / (2.0f * decel)), "the distance is %g", theory::coast_distance(&rg, 1.2f));
+	assert(near(theory::coast_distance(&rg, 2.4f), 4.0f * theory::coast_distance(&rg, 1.2f)), "twice the speed does not coast four times as far");
 }
 
 fn void lifting_a_car_over_a_step_takes_its_height_in_energy() @test
@@ -77,23 +73,21 @@ fn void lifting_a_car_over_a_step_takes_its_height_in_energy() @test
 
 // ---- the reach ----
 
-fn void the_chassis_reaches_as_far_as_its_tub_and_probes_do_in_its_own_frame() @test
+fn void the_chassis_reaches_as_far_as_its_boxes_do_in_its_own_frame() @test
 {
-	spec::Spec spec = documents::the_spec();
-	fenders::Fenders probes = documents::the_fenders();
+	mass::Box[2] boxes = scenario_rig::the_boxes();
 	harness::Sample level = { .chassis = { .p = { 0.0f, 1.0f, 10.0f }, .q = { { 0.0f, 0.0f, 0.0f }, 1.0f } } };
-	assert(near(motion::chassis_front(&spec, &probes, &level), 12.0f), "a level chassis at z 10 reaches %g, not 12", motion::chassis_front(&spec, &probes, &level));
-	// Turned a quarter about up, the chassis's x is the world's -z: the probes' outer faces, 0.74 + 0.12 out, lead the tub's 0.6.
+	assert(near(motion::chassis_front(&boxes, &level), 12.0f), "a level chassis at z 10 reaches %g, not 12", motion::chassis_front(&boxes, &level));
+	// Turned a quarter about up, the chassis's x is the world's -z: the tub's side at x -0.7 leads the nose's -0.5.
 	harness::Sample turned = { .chassis = { .p = { 0.0f, 1.0f, 10.0f }, .q = { { 0.0f, SIDE, 0.0f }, SIDE } } };
-	assert(near(motion::chassis_front(&spec, &probes, &turned), 10.86f), "a turned chassis at z 10 reaches %g, not 10.86", motion::chassis_front(&spec, &probes, &turned));
+	assert(near(motion::chassis_front(&boxes, &turned), 10.7f), "a turned chassis at z 10 reaches %g, not 10.7", motion::chassis_front(&boxes, &turned));
 }
 
 fn void the_tyres_reach_as_far_as_the_furthest_hub_and_the_radius() @test
 {
-	spec::Spec spec = documents::the_spec();
 	harness::Sample sample;
 	foreach (i, &body : sample.bodies) body.p.z = 5.0f + (float)i;
-	assert(near(motion::tyre_front(&spec, &sample), 8.0f + spec.tyre_radius), "the tyres reach %g, not the last hub's and the radius", motion::tyre_front(&spec, &sample));
+	assert(near(motion::tyre_front(0.4f, &sample), 8.4f), "the tyres reach %g, not the last hub's and the radius", motion::tyre_front(0.4f, &sample));
 }
 
 // `count` samples at 60 Hz, the chassis level at `at`, still, with every hub at (0, `hub_y`, `hub_z`).
@@ -119,19 +113,19 @@ fn void a_reach_is_the_furthest_over_the_trace_and_the_last_at_its_end() @test
 {
 	@pool()
 	{
-		spec::Spec spec = documents::the_spec();
-		fenders::Fenders probes = documents::the_fenders();
+		rig::Rig rg = scenario_rig::the_rig();
+		mass::Box[2] boxes = scenario_rig::the_boxes();
 		List{harness::Sample} trace = still(5, 0.0f, 0.4f, 0.0f);
 		trace[1].chassis.p.z = 3.0f;
 		trace[2].chassis.p.z = 1.0f;
 		trace[4].chassis.p.z = 2.0f;
 		trace[1].bodies[2].p.z = 4.0f;
 		trace[3].bodies[0].p.z = 2.0f;
-		obstacle::Reach reach = obstacle::reach_of(&spec, &probes, trace.array_view());
+		obstacle::Reach reach = obstacle::reach_of(&rg, &boxes, trace.array_view());
 		assert(near(reach.chassis_max, 5.0f), "the chassis reached %g, not 5", reach.chassis_max);
 		assert(near(reach.chassis_end, 4.0f), "the chassis ended at %g, not 4", reach.chassis_end);
-		assert(near(reach.tyre_max, 4.0f + spec.tyre_radius), "the tyres reached %g, not 4 and the radius", reach.tyre_max);
-		assert(near(reach.tyre_end, spec.tyre_radius), "the tyres ended at %g, not the radius", reach.tyre_end);
+		assert(near(reach.tyre_max, 4.0f + scenario_rig::RADIUS), "the tyres reached %g, not 4 and the radius", reach.tyre_max);
+		assert(near(reach.tyre_end, scenario_rig::RADIUS), "the tyres ended at %g, not the radius", reach.tyre_end);
 	};
 }
 
@@ -139,15 +133,14 @@ fn void a_tyre_is_as_deep_in_a_box_as_its_sphere_is() @test
 {
 	@pool()
 	{
-		spec::Spec spec = documents::the_spec();
 		List{harness::Sample} trace = still(3, 0.0f, 5.0f, 5.0f);
 		trace[1].bodies[3].p = { 0.0f, 0.5f, 0.0f };
 		float[<3>] half = { 1.0f, 0.5f, 1.0f };
 		float[<3>] centre = { 0.0f, 0.5f, 0.0f };
 		assert(near(
-			obstacle::deepest_in_box(&spec, trace.array_view(), centre, half),
-			spec.tyre_radius + 0.5f
-		), "the deepest is %g", obstacle::deepest_in_box(&spec, trace.array_view(), centre, half));
+			obstacle::deepest_in_box(scenario_rig::RADIUS, trace.array_view(), centre, half),
+			scenario_rig::RADIUS + 0.5f
+		), "the deepest is %g", obstacle::deepest_in_box(scenario_rig::RADIUS, trace.array_view(), centre, half));
 	};
 }
 
@@ -355,10 +348,10 @@ fn List{harness::Sample} ended(float at, float front_y, float front_z, float rea
 
 fn obstacle::Ending end_of(List{harness::Sample}* trace)
 {
-	spec::Spec spec = documents::the_spec();
-	fenders::Fenders probes = documents::the_fenders();
+	rig::Rig rg = scenario_rig::the_rig();
+	mass::Box[2] boxes = scenario_rig::the_boxes();
 	obstacle::Step step = the_step();
-	return obstacle::ending(&spec, &probes, trace.array_view(), 60, &step, APPROACH);
+	return obstacle::ending(&rg, &boxes, trace.array_view(), 60, &step, APPROACH);
 }
 
 fn void a_car_on_top_of_the_step_has_climbed() @test
@@ -423,8 +416,8 @@ fn void a_car_still_moving_thrown_back_hard_rolled_far_or_lying_sideways_stands_
 		assert(end_of(&thrown).rebounded, "a car thrown back at 1.1 m/s, within MAX_REBOUND, does not stand");
 		// Rolled back further than a rebound at MAX_REBOUND coasts.
 		List{harness::Sample} rolled = ended(10.0f, 0.375f, 11.0f, 0.375f, 8.0f);
-		spec::Spec spec = documents::the_spec();
-		float bound = theory::coast_distance(&spec, obstacle::MAX_REBOUND * APPROACH);
+		rig::Rig rg = scenario_rig::the_rig();
+		float bound = theory::coast_distance(&rg, obstacle::MAX_REBOUND * APPROACH);
 		rolled[10].chassis.p.z = 10.0f + bound + 1.0f;
 		obstacle::Ending far = end_of(&rolled);
 		assert(near(far.rollback, bound), "the bound is %g, not %g", far.rollback, bound);
@@ -449,22 +442,4 @@ fn void an_ending_is_not_read_from_a_run_too_short_to_settle_in() @test
 		long_run[100].time = zero / zero;
 		assert(!motion::reaches_at_least(long_run.array_view(), 60, obstacle::SETTLE_SECONDS), "a run with a NaN timestamp reaches the settle");
 	};
-}
-
-// ---- the obstacle in the world ----
-
-fn void an_obstacle_is_pressed_on_by_a_body_that_rests_on_it() @test
-{
-	car::Rig rig = { .spec = documents::the_spec(), .tyre_friction = 0.9f };
-	harness::Scenario scenario = harness::create(&rig, harness::defaults());
-	defer scenario.destroy();
-	BodyId slab = scenario.add_slab({ 0.0f, 0.5f, 30.0f }, { 1.0f, 0.5f, 1.0f }, 1.0f);
-	assert(!obstacle::pressed_on(slab), "a slab nothing touches is pressed on");
-	assert(!obstacle::pressed_on(scenario.ground), "a ground nothing but a resting car's wheels touch is pressed on before the first step");
-	obstacle::Run run = obstacle::drive(&scenario, scenario.ground, 0.5f);
-	assert(run.pressed, "the ground the car stands on is not pressed on over half a second");
-	assert(run.trace.len() == 31, "a run of half a second at 60 Hz has %d samples, not 31 (the start and 30 steps)", (int)run.trace.len());
-	assert(near(run.trace[0].time, 0.0f) && near(run.trace[30].time, 0.5f), "the run goes from %g to %g s", run.trace[0].time, run.trace[30].time);
-	obstacle::Run apart = obstacle::drive(&scenario, slab, 0.2f);
-	assert(!apart.pressed, "a slab the car never reaches is pressed on");
 }

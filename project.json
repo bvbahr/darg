@@ -26,11 +26,11 @@
     },
     "sources-tests": {
       "type": "test",
-      "sources": [ "src/sources/**", "src/sources_tests/**", "src/box_car/**", "src/scenario/**", "src/tests/fixtures.c3", "src/tests/pinned_car.c3", "src/tests/sim_scene.c3" ]
+      "sources": [ "src/sources/**", "src/sources_tests/**", "src/scenario/**", "src/tests/fixtures.c3", "src/tests/pinned_car.c3", "src/tests/sim_scene.c3" ]
     },
     "tests": {
       "type": "test",
-      "sources": [ "src/tests/*", "src/app/files.c3", "src/app/picture.c3", "src/app/reload.c3", "src/box_car/**", "src/scenario/**", "src/sources/**" ],
+      "sources": [ "src/tests/*", "src/app/files.c3", "src/app/picture.c3", "src/app/reload.c3", "src/scenario/**", "src/sources/**" ],
       "c-sources": [ "physics/probe/**" ],
       "c-include-dirs": [ "physics/box3d/include" ]
     },

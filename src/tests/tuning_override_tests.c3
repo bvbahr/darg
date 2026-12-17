@@ -120,6 +120,24 @@ fn void a_key_longer_than_the_refusal_is_refused_and_not_an_abort() @test
 	};
 }
 
+// The cut falls where a two byte character starts at byte 508 and ends at 509: the character is dropped whole, not halved.
+fn void a_cut_does_not_halve_a_character() @test
+{
+	@pool()
+	{
+		// "tuning override: vehicle." is 25 bytes, so the character's first byte is the 509th.
+		String key = string::tformat("%sé%s", letters(483), letters(100));
+		tuning::Tuning loaded;
+		content::Refusal refusal;
+		assert(!tuning::load_over(fixtures::tuning_text(), string::tformat("{ \"vehicle\": { \"%s\": 1 } }", key), &loaded, &refusal));
+		String message = refusal.message();
+		assert(message.len == content::MESSAGE_CAPACITY - 1 && message[message.len - 4] == key[482] && message.ends_with(
+			"..."
+		), "the message is %d bytes and ends '%s'", message.len, message[message.len - 4..]);
+		foreach (b : message) assert(b != 0xc3, "the character was kept in part");
+	};
+}
+
 fn void a_key_given_twice_is_refused_by_its_path() @test
 {
 	refused("a top-level key", "{ \"step_hz\": 30, \"step_hz\": 120 }", "tuning override: step_hz is given 2 times");

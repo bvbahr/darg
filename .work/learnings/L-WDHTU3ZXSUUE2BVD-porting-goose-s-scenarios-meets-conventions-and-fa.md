@@ -4,7 +4,7 @@ read_if:
   - you port a Goose scenario or test to C3
   - you move the W scenarios onto the 4x4
 refs:
-  - src/box_car/driver.c3
+  - src/scenario/fixture.c3#Fixture.commands
   - src/scenario/tilt.c3#first_over
   - src/scenario/motion.c3#contiguous
   - src/sources_tests/steering_tests.c3#a_partial_steer_scales_the_lock_tangent

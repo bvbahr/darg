@@ -10,13 +10,12 @@
 // runs it and the gate matrix places no W12 gate elsewhere.
 //
 // The claims it confirms or contradicts are the ones in Goose's file, as no learning names W12: that the angle is the mass's, the
-// centre's and the track's with no tyre in it (the first angle over against the static angle worked from the spec, and the
+// centre's and the track's with no tyre in it (the first angle over against the static angle worked from the rig, and the
 // stable angles' drift), that a ground of GRIP leaves the tyres no room to slide, and that a lean past OVER is a car that is over
 // for good.
 module darg::sources_tests::tilt_tests;
 
-import darg::box_car::car;
-import darg::box_car::driver;
+import darg::scenario::fixture;
 import darg::scenario::ground;
 import darg::scenario::harness;
 import darg::scenario::motion;
@@ -24,8 +23,8 @@ import darg::scenario::theory;
 import darg::scenario::tilt;
 import darg::sim::command;
 import darg::sim::maths;
-import darg::sources_tests::box_car_tests;
 import darg::sources_tests::drive_tests;
+import darg::sources_tests::rig_tests;
 import std::collections::list;
 import std::math;
 
@@ -46,22 +45,22 @@ const float BISECTED = 0.2f;
 const command::Command HANDBRAKE = { .handbrake = 1.0f };
 
 // The car held by its handbrake on ground banked by `degrees`, for SECONDS, the starting state first.
-fn tilt::Reading run_bank(car::Rig* rig, float degrees)
+fn tilt::Reading run_bank(fixture::Fixture* fixture, float degrees)
 {
 	harness::Config config = harness::defaults();
 	config.bank = degrees * (float)math::PI / 180.0f;
 	config.ground_friction = GRIP;
-	harness::Scenario scenario = harness::create(rig, config);
+	harness::Scenario scenario = harness::create_on(fixture, config);
 	defer scenario.destroy();
 	float[<3>] normal = maths::rotate(harness::ground_frame(&config), motion::UP);
-	List{harness::Sample} trace = ground::run_from_start(&scenario, scenario.steps_for(SECONDS), driver::commands(&rig.spec, HANDBRAKE));
+	List{harness::Sample} trace = ground::run_from_start(&scenario, scenario.steps_for(SECONDS), scenario.commands(HANDBRAKE));
 	return tilt::read(&trace, normal, config.world.step_hz, SECONDS, SETTLE);
 }
 
 // The same, gated: the run must reach its end and stay finite, and what it read is printed.
-fn tilt::Reading bank(car::Rig* rig, float degrees, String name)
+fn tilt::Reading bank(fixture::Fixture* fixture, float degrees, String name)
 {
-	tilt::Reading reading = run_bank(rig, degrees);
+	tilt::Reading reading = run_bank(fixture, degrees);
 	harness::check(string::tformat("%s: the run reaches its %g s", name, SECONDS), reading.complete);
 	harness::check(string::tformat("%s: every state stays finite", name), reading.finite);
 	harness::measure(string::tformat("%s: lean in degrees", name), reading.lean);
@@ -78,19 +77,19 @@ fn void the_car_tips_over_at_the_geometrys_angle() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture fixture = pinned.fixture();
 		harness::Config config = harness::defaults();
 		config.ground_friction = GRIP;
-		harness::measure("W12 the tyre's friction", rig.tyre_friction);
-		harness::measure("W12 the friction the world mixes", drive_tests::mixed_friction(&rig, &config));
+		harness::measure("W12 the tyre's friction", theory::tyre_of(&fixture.rig).friction);
+		harness::measure("W12 the friction the world mixes", drive_tests::mixed_friction(&fixture.rig, &config));
 		float[TOP_DEGREES / STEP_DEGREES + 1] leans;
 		for (int step = 0; step < leans.len; step++)
 		{
 			int degrees = step * STEP_DEGREES;
-			tilt::Reading reading = bank(&rig, (float)degrees, named((float)degrees));
+			tilt::Reading reading = bank(&fixture, (float)degrees, named((float)degrees));
 			leans[step] = reading.lean;
 			if (degrees == STABLE_AT)
 			{
@@ -100,7 +99,7 @@ fn void the_car_tips_over_at_the_geometrys_angle() @test
 		}
 		int step_over = tilt::first_over(&leans, OVER);
 		int first_over = step_over == tilt::NONE ? tilt::NONE : step_over * STEP_DEGREES;
-		float predicted = motion::degrees(theory::tipping_bank(&rig.spec));
+		float predicted = motion::degrees(theory::tipping_bank(&fixture.rig));
 		harness::measure("W12 static tipping angle in degrees", predicted);
 		harness::within("W12 the car tips over by 55 degrees, first angle over in degrees", (float)first_over, 1.0f, (float)TOP_DEGREES);
 		harness::within("W12 first angle over, as a share of the static angle", (float)first_over / predicted, 0.8f, 1.0f);
@@ -113,19 +112,19 @@ fn void the_tipping_angle_narrowed_below_the_step() @test
 {
 	@pool()
 	{
-		box_car_tests::Pinned pinned;
+		rig_tests::Pinned pinned;
 		pinned.open();
 		defer pinned.close();
-		car::Rig rig = pinned.rig();
+		fixture::Fixture fixture = pinned.fixture();
 		float stable;
 		float over = (float)STEP_DEGREES;
 		// The bracket's stable end is measured and not assumed: level ground must itself leave the car stable.
-		tilt::Reading level = run_bank(&rig, 0.0f);
+		tilt::Reading level = run_bank(&fixture, 0.0f);
 		bool available = level.complete && level.finite && level.lean <= OVER;
 		// A run that is short or not finite gives no bracket: what is measured says so and nothing is asserted.
 		while (available && over <= (float)TOP_DEGREES)
 		{
-			tilt::Reading reading = run_bank(&rig, over);
+			tilt::Reading reading = run_bank(&fixture, over);
 			available = reading.complete && reading.finite;
 			if (!available || reading.lean > OVER) break;
 			stable = over;
@@ -135,7 +134,7 @@ fn void the_tipping_angle_narrowed_below_the_step() @test
 		while (available && over - stable > BISECTED)
 		{
 			float middle = 0.5f * (stable + over);
-			tilt::Reading reading = run_bank(&rig, middle);
+			tilt::Reading reading = run_bank(&fixture, middle);
 			available = reading.complete && reading.finite;
 			if (!available) break;
 			if (reading.lean > OVER)
@@ -154,6 +153,6 @@ fn void the_tipping_angle_narrowed_below_the_step() @test
 		}
 		harness::measure("W12 measured, pomar's bisection: the car is stable at, degrees", stable);
 		harness::measure("W12 measured, pomar's bisection: the car is over at, degrees", over);
-		harness::measure("W12 measured, pomar's bisection: the angle over as a share of the static angle", over / motion::degrees(theory::tipping_bank(&rig.spec)));
+		harness::measure("W12 measured, pomar's bisection: the angle over as a share of the static angle", over / motion::degrees(theory::tipping_bank(&fixture.rig)));
 	};
 }

@@ -50,9 +50,11 @@ fn fault Refusal.refuse(&self, String format, args...)
 		else
 		{
 			usz kept = MESSAGE_CAPACITY - ELLIPSIS.len;
+			// Not in the middle of a character: a byte of the form 10xxxxxx continues the one before it.
+			while (kept > 0 && (text[kept] & 0xC0) == 0x80) kept--;
 			self.buffer[:kept] = text[:kept];
 			self.buffer[kept:ELLIPSIS.len] = ELLIPSIS[..];
-			self.len = MESSAGE_CAPACITY;
+			self.len = kept + ELLIPSIS.len;
 		}
 	};
 	return REFUSED;

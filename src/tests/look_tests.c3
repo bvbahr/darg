@@ -62,6 +62,8 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the field of view is flat", "\"fov_degrees\": 60.0", "\"fov_degrees\": 180.0", "camera.fov_degrees");
 	refuses("the camera's far is its near", "\"far\": 300.0", "\"far\": 0.1", "camera.far must be beyond camera.near");
 	refuses("the camera keeps further than it rests", "\"min_distance\": 2.0", "\"min_distance\": 7.0", "camera.min_distance");
+	refuses("the camera zooms out short of its resting distance", "\"max_distance\": 30.0", "\"max_distance\": 5.0", "camera.max_distance must not be short of camera.distance");
+	refuses("a zoom step closes the whole distance", "\"zoom_per_step\": 0.1", "\"zoom_per_step\": 1.0", "camera.zoom_per_step");
 	refuses("the camera key is unknown", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"damping\": 1.0", "camera.damping is not a known key");
 	refuses("a camera key is given twice", "\"smoothing\": 0.25", "\"smoothing\": 0.25, \"smoothing\": 0.5", "camera.smoothing is given 2 times");
 	refuses("the highlight has no power", "\"specular_power\": 32.0", "\"specular_power\": 0.0", "light.specular_power");
