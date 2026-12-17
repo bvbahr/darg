@@ -174,7 +174,7 @@ fn deepest_into(parts: Array[chassis_overlap_fixture::BoxOverlap], owners: Array
 
 // ---- the car as it drives ---------------------------------------------------------------------------------------------------
 
-// A ridge as high as the stroke above rest, met at a walking pace with full lock commanded and held, takes the wheels into
+// A ridge higher than the stroke above rest (0.25 m against 0.20 m from rest to the upper stop), met at a walking pace with full lock commanded and held, takes the wheels into
 // their stroke and their lock together, short of the stops and of the full lock (the run records how far); no wheel touches
 // the chassis in any step of it.
 let RIDGE_HEIGHT: f32 = 0.25
