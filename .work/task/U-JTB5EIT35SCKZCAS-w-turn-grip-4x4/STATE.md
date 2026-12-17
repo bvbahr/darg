@@ -1,5 +1,6 @@
 ---
 phase: execute
+awaiting: owner
 parent: U-CZPIW4VEQATBJEAG
 owner:
   - claude
@@ -29,8 +30,7 @@ The 4x4 is `classic_fixture::w_4x4`, judged at 60/4, no pin (P9). The box car's 
 Build and scratch: /scratch/agent1/darg/U-JTB5EIT35SCKZCAS (baseline.txt is P5's baseline: 997 passed at 01fd0d60).
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Awaiting the owner on sheet /opt/coding/share/darg/pomar-w-turn-grip/pomar-w-turn-grip.ask.json (t4-patch, t4-w53-rate); apply the answers, then turn draft #123 ready
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
