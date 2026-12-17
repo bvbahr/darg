@@ -102,7 +102,7 @@ fn reads_its_acceleration(t: tuning::Tuning, c: const course::Course&, start: i6
     harness::check("acceleration: none before the first step", sim::acceleration(s) == 0.0);
     harness::check("readout: a car at rest reads 1st at idle", readout::gear_line(s.car) == str("gear 1   ", readout::fixed(s.car.rig.drive.idle, 0), " rpm"));
     harness::check("readout: and no acceleration", readout::accel_line(s) == "accel 0.00 m/s2 (0.00 g)");
-    let window = (sim::ACCELERATION_SECONDS * t.step_hz + 0.5) as i64;
+    let window = floor(sim::ACCELERATION_SECONDS * t.step_hz + 0.5) as i64;
     hold(s, FULL_THROTTLE, t.step_hz);
     let before = car::speed(s.car);
     hold(s, FULL_THROTTLE, window);
@@ -157,7 +157,7 @@ fn reads_a_shift_in_the_gear_line(t: tuning::Tuning, c: const course::Course&, s
     harness::near("readout: the revs through the shift are the free revs of the throttle, rpm", s.car.box.revs, engine::free_revs(s.car.rig.drive, 1.0), 0.001);
     harness::check("readout: the gear line names the gear, the free revs and the shift's time left",
                    readout::gear_line(s.car) == str("gear 2   ", readout::fixed(s.car.box.revs, 0), " rpm   shifting ", readout::fixed(car::shift_left(s.car) * 1000.0, 0), " ms"));
-    for _ in (s.car.rig.drive.shift_seconds * t.step_hz) as i64 + 2 { sim::step(s, FULL_THROTTLE); }
+    for _ in floor(s.car.rig.drive.shift_seconds * t.step_hz) as i64 + 2 { sim::step(s, FULL_THROTTLE); }
     harness::check("readout: the shift over, the line has the gear and the revs alone",
                    readout::gear_line(s.car) == str("gear ", car::gear(s.car) + 1, "   ", readout::fixed(s.car.box.revs, 0), " rpm"));
 }
@@ -570,7 +570,7 @@ fn target_turns_with_its_path(t: tuning::Tuning) {
     harness::check("the turns fixture has the tuning's start", start != course::NO_START);
     var s = create(t, c, start);
     defer sim::destroy(s);
-    let steps = (target::period(c.targets[0].path, t.step_hz) * t.step_hz) as i64 + 1;
+    let steps = floor(target::period(c.targets[0].path, t.step_hz) * t.step_hz) as i64 + 1;
     var apart:  f32 = 0.0;
     var turned: f32 = 0.0;
     for _ in steps {

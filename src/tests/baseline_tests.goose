@@ -137,7 +137,7 @@ fn scrubs_the_front_at_half_lock(r: rig::Rig) {
     var s = scenario::rolling(r, dry(), CORNER_SPEED);
     defer scenario::destroy(s);
     var last = scenario::sample(s);
-    for _ in (CORNER_SECONDS / s.config.step) as i64 {
+    for _ in round(CORNER_SECONDS / s.config.step) as i64 {
         let err = CORNER_SPEED - motion::speed(last);
         scenario::step(s, car::Controls { throttle: clamp(scenario::SPEED_GAIN * err, 0.0, 1.0), brake: 0.0, handbrake: 0.0, steer: 0.5 });
         last = scenario::sample(s);
@@ -158,7 +158,7 @@ fn scrubs_the_front_on_a_held_key(r: rig::Rig) {
     var held = bindings::centred();
     var reversing = false;
     var last = scenario::sample(s);
-    for _ in (CORNER_SECONDS / s.config.step) as i64 {
+    for _ in round(CORNER_SECONDS / s.config.step) as i64 {
         var cmd = bindings::to_command(bindings::Readings { right: true, .. }, t.input, held, car::feedback(s.car), s.config.step);
         cmd.throttle = clamp(scenario::SPEED_GAIN * (CORNER_SPEED - motion::speed(last)), 0.0, 1.0);
         let driven = sim::controls(cmd, scenario::planar_speed(s), reversing, t.vehicle.reverse_below);

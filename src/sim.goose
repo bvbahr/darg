@@ -154,7 +154,7 @@ fn record_acceleration(s: Sim&, seconds: f32) {
     let speed = car::speed(s.car);
     let a = (speed - s.last_speed) / seconds;
     s.last_speed = speed;
-    let kept = clamp((ACCELERATION_SECONDS / seconds + 0.5) as i64, 1, MAX_ACCELERATIONS);
+    let kept = clamp(floor(ACCELERATION_SECONDS / seconds + 0.5) as i64, 1, MAX_ACCELERATIONS);
     if s.accelerations.len < kept {
         s.accelerations.push(a);
     } else {
