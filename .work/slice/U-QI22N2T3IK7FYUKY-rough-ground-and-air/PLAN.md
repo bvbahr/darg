@@ -4,7 +4,7 @@
 - [ ] Review of this design, plan and the owner questions, independent of their author.
 - [ ] The six questions on a dert sheet; each answer recorded as a decision, or as a revision of the one it touches (D-FPHPJDPBSYO2GXX2 under question 2 (a), made by S5a), before the PR it shapes starts.
 - [ ] Move to execute once the review is through and every question is answered.
-- [ ] PR 1: helpers (the swept depth test among them, held by its own cases on either side of its band), theory and the joint failure (R9).
+- [ ] PR 1: helpers (the depth test among them: SAT, the sphere's closed form and the interpolated poses, held by hand-worked cases, the 45 degree tilt among them), theory and the joint failure (R9).
 - [ ] PR 2: kerbs, bumps and crossed ground (R2, R3, R10), the slow 0.19 m kerb as question 4 rules (R2.3).
 - [ ] PR 3: landings (R4); B-EA6ZAZUCLD7INNAF's note met.
 - [ ] PR 4: trips and the recovery (R6.3, R6.4, R7).
