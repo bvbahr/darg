@@ -20,4 +20,4 @@ The program caps each at room_for(formula), a quarter over the formula. The test
 An arena's cap only reserves address space, so room costs nothing until touched. With the tests at the formula and the program a quarter over, a formula that undercounts fails a test while the program still runs, and a use right at the formula stands at the report's 80 percent flag rather than over it. A quarter over the formula, not over a dry-run measure, because a hull's exact triangle count needs the hull built; pomar's runtime recommends the same quarter over reach.
 
 ## Consequences
-A change to what Stage.build allocates that the formulas do not count fails the formula-capped tests first.
+A change to what Stage.build allocates that the formulas do not count fails the formula-capped tests once it takes a tested load past its formula; one small enough to fit the formulas' slack passes unseen, and the program's quarter of room is what then holds it.
