@@ -106,9 +106,17 @@ P5 asks every box car figure to equal the baseline. The lead approves one except
 
 ### P3 and P7 (review round 1)
 
-New tests' wall times, as information. They are the time to the end of the oracle's read, which stops the test in a run with an `assert(false)` after it (the rest of a test is a few float operations); logs `H_peak_debug.log` and `I_peak_release.log`.
-- The nine `classic_theory_test` tests: 0.80 to 0.83 s in debug, 0.42 s in release, each.
-- `test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock`: 0.00 s in debug and in release (`J_cartest_release.log`).
+New tests' wall times, as information. Each `classic_theory_test` figure is an approximation: the time to the end of the oracle's read, where a run with an `assert(false)` after it stops the test (the rest of a test is a few float operations); logs `H_peak_debug.log` (debug) and `I_peak_release.log` (release). The car_test figure is to the end of the test.
+- `test_the_4x4s_whole_centre_stands_at_the_height_golden_and_the_placement_give`: 0.82 s debug, 0.43 s release.
+- `test_the_4x4s_whole_centre_lies_where_golden_puts_the_chassis_and_the_wheels_balance_it`: 0.80 s debug, 0.42 s release.
+- `test_the_4x4_tips_toward_each_side_at_the_angle_its_own_distance_to_the_centre_gives`: 0.80 s debug, 0.42 s release.
+- `test_the_4x4s_axles_are_as_stiff_as_golden_s_shares_of_the_chassis_weight`: 0.81 s debug, 0.42 s release.
+- `test_the_4x4s_front_axle_gives_its_springs_share_of_the_roll_stiffness`: 0.80 s debug, 0.42 s release.
+- `test_the_4x4_squats_as_much_as_its_springs_and_golden_s_centre_say`: 0.81 s debug, 0.42 s release.
+- `test_each_rear_wheels_margin_under_its_grip_is_the_oracles_at_both_pedals`: 0.81 s debug, 0.42 s release.
+- `test_each_rear_tyres_grip_torque_at_four_fifths_of_the_pedal_is_the_oracles`: 0.80 s debug, 0.42 s release.
+- `test_each_rear_wheel_locked_alone_holds_by_the_oracles_figure_at_the_full_pedal`: 0.80 s debug, 0.42 s release.
+- `test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock`: 0.00 s debug and release, stopped by an `assert(false)` after its last assertion (car_test.pmr:39; `J2_cartest_debug_end.log`, `J2_cartest_release_end.log`). The earlier `J_cartest_release.log` stopped at line 33, before the steering calculations, and is superseded.
 
 Arena peaks: every one of the nine tests makes one 256 MB arena (268435456 bytes) and the oracle's read, which builds the 4x4's vehicle from the fetched sources, peaks at 107436584 bytes (40 %) in debug and in release alike. No arena fails, so none is resized. `car_test` makes no arena.
 
@@ -796,3 +804,4 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 - 2026-12-17 mutations done (12 defects, each fails its intended assertion, all reverted); full run 997 passed, box car figures equal baseline but W3.2's last digits
 - 2026-12-17 review round 1: braking comment direction fixed, rear_lock_hold rejects a front place, centreline allowance derived
 - 2026-12-17 review round 1: per-assertion mutations, P3/P7 measured in debug and release, W3.2 exception and P8 exceptions recorded
+- 2026-12-17 round 2: P3 times recorded per test, car_test timed to its end
