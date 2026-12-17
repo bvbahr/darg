@@ -1,5 +1,5 @@
 ---
-phase: execute
+phase: finalize
 parent: U-VZCXZTHN4IJ3PDPF
 owner:
   - lead + sonnet worker
@@ -53,10 +53,12 @@ This matters because a smoke check that fails at random teaches people to rerun 
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
-- [ ] learning: xvfb-run (Debian 13) replaces the wrapped program's exit status with 5 when it cannot remove its temp dir, so a status read from xvfb-run is not the program's; the smoke records it in a file from inside the wrapper (mise-tasks/smoke, `STATUS_WRAPPER`). Chosen over running Xvfb directly, which would re-own display numbering, auth and cleanup that xvfb-run already does.
-- [ ] backlog: the smoke's `timeout=120` kills xvfb-run only, which may leave Xvfb running; and the cause of the failed cleanup on CI's runner is unknown.
+- [x] learning (L-5H3APEEZHMUS7JLS): xvfb-run (Debian 13) replaces the wrapped program's exit status with 5 when it cannot remove its temp dir, so a status read from xvfb-run is not the program's; the smoke records it in a file from inside the wrapper (mise-tasks/smoke, `STATUS_WRAPPER`). Chosen over running Xvfb directly, which would re-own display numbering, auth and cleanup that xvfb-run already does.
+- [x] backlog (B-VFTMXSG2DH4LD5C2): the smoke's `timeout=120` kills xvfb-run only, which may leave Xvfb running; and the cause of the failed cleanup on CI's runner is unknown.
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 smoke reads the program's exit status from a file written inside the xvfb-run wrapper; proven against a failing cleanup and a refusal turned success
+- 2026-12-17 2026-12-17 merged into c3 (#99) after one Astra round (ready, three lows); smoke passes on c3 after a build
+- 2026-12-17 phase execute → finalize
