@@ -43,6 +43,8 @@ This matters because a smoke check that fails at random teaches people to rerun 
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+- criterion 1: `mise-tasks/smoke` runs each program under `sh -c` inside xvfb-run, which writes the program's status to a file, and reads that file. A copy of xvfb-run whose cleanup always fails (`rm -r` replaced by `false`) exits 5 on a raw showroom refusal (the CI symptom); `mise run smoke` with that copy first on PATH logged 7 "problem while cleaning up temporary directory" errors and passed. With that copy also turning the no-part showroom into one that shows its vehicle, smoke failed with "showroom with no part exited 0, not 3", so a refusal is still told from a success.
+- criterion 2: `mise run smoke` three times in a row on the real xvfb-run, all exit 0; `mise run check` and `dp check` pass.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -51,7 +53,10 @@ This matters because a smoke check that fails at random teaches people to rerun 
      - [ ] backlog: …    → record backlog
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
+- [ ] learning: xvfb-run (Debian 13) replaces the wrapped program's exit status with 5 when it cannot remove its temp dir, so a status read from xvfb-run is not the program's; the smoke records it in a file from inside the wrapper (mise-tasks/smoke, `STATUS_WRAPPER`). Chosen over running Xvfb directly, which would re-own display numbering, auth and cleanup that xvfb-run already does.
+- [ ] backlog: the smoke's `timeout=120` kills xvfb-run only, which may leave Xvfb running; and the cause of the failed cleanup on CI's runner is unknown.
 
 ## Log
 - 2026-12-17 initialized
 - 2026-12-17 phase initialize → execute
+- 2026-12-17 smoke reads the program's exit status from a file written inside the xvfb-run wrapper; proven against a failing cleanup and a refusal turned success
