@@ -16,6 +16,8 @@ import darg::scenario::harness;
 import darg::sim::car;
 import darg::sim::controls;
 import darg::sim::course;
+import darg::sim::drivetrain;
+import darg::sim::rig;
 import darg::sim::frame;
 import darg::sim::maths;
 import darg::sim::pose;
@@ -83,8 +85,7 @@ fn float mean(List{float}* samples)
 fn bool presses(ManifoldPoint* point) => point.separation < 0.0f || point.normal_impulse > 0.0f || point.total_normal_impulse > 0.0f;
 
 // How many of the car's bodies touch something they should not at this step, as Pomar counts them: a tyre pressing on anything
-// but `road`, and the chassis touching anything but its own wheels (the chassis touching a tyre is the tyre's own, which is
-// not counted).
+// but `road`, and the chassis touching anything at all.
 fn int strays(car::Car* driven, BodyId road)
 {
 	int found;
@@ -113,24 +114,13 @@ fn int strays(car::Car* driven, BodyId road)
 			if (elsewhere) found++;
 		};
 	}
+	// Pomar refuses any chassis contact, a tyre's included: nothing of the car's own is exempt.
 	CInt capacity = physics::body_get_contact_capacity(driven.chassis);
 	if (capacity <= 0) return found;
 	@pool()
 	{
 		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
-		CInt count = physics::body_get_contact_data(driven.chassis, contacts.ptr, capacity);
-		for (int c = 0; c < count; c++)
-		{
-			bool chassis_is_a = wheel::same_body(physics::shape_get_body(contacts[c].shape_id_a), driven.chassis);
-			BodyId partner = physics::shape_get_body(chassis_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
-			bool own;
-			foreach (&wheel : driven.wheels) own = own || wheel::same_body(partner, wheel.body);
-			if (!own)
-			{
-				found++;
-				break;
-			}
-		}
+		if (physics::body_get_contact_data(driven.chassis, contacts.ptr, capacity) > 0) found++;
 	};
 	return found;
 }
@@ -223,26 +213,44 @@ fn void pomar_workload_on_the_shipped_course() @test
 			if (element.id.str() == POMAR_RUNUP) runup = (usz)i;
 		}
 		BodyId road = sim.course.elements[(sz)runup].body;
-		int elsewhere;
+		// Pomar prepares the commands before its loop and times only their application: the drivetrain's answer for no controls
+		// at rest, which a coasting car is given at every step, is worked out here, once.
+		float[rig::CORNERS] still;
+		wheel::Command[rig::CORNERS] prepared = drivetrain::answer(&driven.rig, coasting, still).commands;
+		int elsewhere; // steps in which anything of the car touched what it should not
+		float sink; // what the collected poses add to, so that reading them is not dropped as dead
 		for (int i = 0; i < warm_up + measured; i++)
 		{
-			// Pomar times the wheels' application and the course world's step, which sets each target, steps and collects the
-			// poses; the contacts are read outside it.
+			// Pomar times the wheels' application and the course world's step, and nothing else: each target set to where its
+			// path has it at the end of the step (by its target transform where it collides, by its transform where it does
+			// not), the world's step, then every element's pose and every target's taken. The contacts are read outside it.
+			// Not matched: the C3 world also holds the course's props, which Pomar's has none of, and steps them with the
+			// rest; their poses are not collected here. The game's own `Sim.step` sets every target by its target transform,
+			// colliding or not; this loop follows Pomar's so that the figures compare.
 			Clock started = clock::now();
-			driven.apply(coasting);
+			foreach (corner, &wheel : driven.wheels) wheel.apply(prepared[corner]);
 			foreach (&t : sim.course.targets)
 			{
 				pose::Transform next = target::pose_at(&t.path, sim.tick + 1, sim.tuning.step_hz);
-				physics::body_set_target_transform(t.solid.body, solid::to_box3d(next), dt, true);
+				physics::Transform there = solid::to_box3d(next);
+				if (t.collides)
+				{
+					physics::body_set_target_transform(t.solid.body, there, dt, true);
+				}
+				else
+				{
+					physics::body_set_transform(t.solid.body, there.p, there.q);
+				}
 			}
 			world::step(sim.world, &sim.settings);
+			foreach (&element : sim.course.elements) sink += element.transform().position.x;
 			foreach (&t : sim.course.targets) t.pose.advance(t.solid.transform());
-			foreach (&p : sim.course.props) p.pose.advance(p.solid.transform());
 			sim.tick++;
 			float took = (float)((double)started.to_now() / 1_000_000.0);
 			if (i >= warm_up) walled.push(took);
-			elsewhere += strays(&driven, road);
+			if (strays(&driven, road) > 0) elsewhere++;
 		}
+		harness::measure("cost: Pomar's workload, poses collected, a sum kept so they are read", sink);
 		// The route, as Pomar accepts it: no chassis contact and no tyre contact outside the run-up at any step, and the car ends
 		// within a metre of the centre line and short of the seam.
 		float[<3>] at = maths::vector(physics::body_get_position(driven.chassis));
@@ -250,7 +258,7 @@ fn void pomar_workload_on_the_shipped_course() @test
 		harness::measure("cost: Pomar's workload, steps with a stray contact", (float)elsewhere);
 		harness::measure("cost: Pomar's workload, ended at x", at.x);
 		harness::measure("cost: Pomar's workload, ended at z", at.z);
-		assert(elsewhere == 0, "the workload left the run-up: %d stray contacts, ended at %g, %g", elsewhere, at.x, at.z);
+		assert(elsewhere == 0, "the workload left the run-up: %d steps with a stray contact, ended at %g, %g", elsewhere, at.x, at.z);
 		assert(math::abs(at.x) < POMAR_CENTRE_LINE_WITHIN, "the car ended %g m from the run-up's centre line", at.x);
 		assert(at.z < POMAR_ENDS_BEFORE, "the car ended at z %g, past the end of its route", at.z);
 		harness::measure("cost: Pomar's workload, wall time of the step, p95 ms", percentile_95(&walled));
