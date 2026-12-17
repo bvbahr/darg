@@ -844,8 +844,8 @@ fn matched(coarse: Setting) -> [2]Setting {
     #alloc Measured.attributed(&mut allocator, shape, Setting.baseline(RATES[0]).with_sub_steps(1), SPEEDS[1])
 }
 
-// The world as content/world_settings.json ships it: 240 Hz and its sub-steps, at the speeds. Their slip is the one the
-// vehicle meets at that step.
+// The world as content/world_settings.json ships it: 240 Hz and its sub-steps, at the speeds: the rig's driven corner at
+// the shipped step, not the whole vehicle with its drivetrain.
 #alloc fn attribute_shipped(shape: WheelShape) {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "rows")
     let mut allocator = mut arena.allocator()
