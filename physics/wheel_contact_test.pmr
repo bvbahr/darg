@@ -775,11 +775,9 @@ fn print_attribution(allocator: *mut mem::Allocator, setting: Setting, speed: f3
 // speed is the lever's: the spin over it is the wheel's radius over the lever, to this much. At one sub-step the spin balance
 // closes to this share of the torque impulse the motor gave.
 let IDLE_SHARE: f32 = 0.01
-// LEVER_SOURCE is an allowance, not a derived bound: geometry makes the lever exactly the radius less half the sink (the contact
-// point lies midway in the overlap of a sphere and a plane), so the difference is only the anchors' age and float rounding
-// (an ulp near the hub's 0.4 m is 3e-8 m). The 1 mm (0.27 % of the radius) came from the slip attribution (task
-// U-SOLMUJWCZS46F464, commit 78e84a5) and is kept for the traction task's lever check. It tells the sink's half (11.5 mm at 60 Hz) from the radius, but at 240 Hz
-// (1.6 mm) it is loose, and the share check carries the claim there.
+// LEVER_SOURCE is an inherited 1 mm allowance (slip attribution, task U-SOLMUJWCZS46F464, commit 78e84a5) that was not
+// derived, and this check still rests on it. The traction check derives its own bound (`ANCHOR_ROUNDING` and the anchors'
+// age in `drift_of`).
 let LEVER_SOURCE: f32    = 0.001
 let LEVER_TOLERANCE: f32 = 0.005
 let CLOSURE_SHARE: f32   = 0.005
@@ -2426,13 +2424,69 @@ struct Sequence {
     before: Carried,
     reads:  [MAX_SUB_STEPS]Carried,
     count:  int,
+    drift:  f32,   // how far the hub's sink has moved from the step's start over the steps its contact's anchors can date from, m
 }
 
-// The corner just before the step that is read.
-#alloc fn arrive(case: Case) -> Corner {
-    if case.run == Run.Locked {
-        return #alloc rolled(Rig(setting = case.setting, speed = case.speed, body_hertz = BODY_HERTZ, spin = Spin.Locked))
+// Box3D keeps a touching contact's anchors, and updates only their separation, while the wheel's pose relative to the
+// ground's moves less than its recycle distance (10 linear slops: physics_world.c, b3_contactRecycleFlag; the turn must also
+// be under 10 degrees, which only narrows it). So the anchors the step reads were made at a pose whose hub lies within that
+// distance of the hub now. The trail keeps the hub's position along the road and its sink at the end of each of the last
+// TRAIL steps (the start of the next), so the longest age the anchors can have is read from the rig.
+//
+// The lever the solver reads is the anchor's depth below the hub: the contact lies midway in the sphere's overlap with the
+// ground, so it is the radius less half the sink at the pose the anchor was made at. Against the radius less half the sink at
+// the step's start the difference is half the sink's change since then, which `drift_of` bounds by what the trail shows over
+// the anchors' possible age, plus rounding. An anchor, the hub's height and the radius less half the sink are f32 values of
+// 0.25 to 0.5 m, each rounded to at most half an ulp (2^-26 m); eight such roundings are allowed (the anchor, the sink, its
+// half, the difference and the manifold's own construction): an engineering allowance, which is 1.2e-7 m.
+let ANCHOR_ROUNDING: f32  = 8.0 * 1.4901161e-8
+let RECYCLE_DISTANCE: f32 = 10.0 * 0.005   // B3_CONTACT_RECYCLE_DISTANCE, the world's default, at B3_LINEAR_SLOP of 0.005 m
+let TRAIL: int            = 64
+
+struct Trail {
+    z:     [TRAIL]f32,
+    sink:  [TRAIL]f32,
+    taken: int,
+}
+
+fn record(trail: *mut Trail, corner: Corner) {
+    let hub                             = #unsafe body_get_position(corner.wheel)
+    set trail.z[trail.taken % TRAIL]    = hub.z
+    set trail.sink[trail.taken % TRAIL] = WHEEL_RADIUS - hub.y
+    set trail.taken                     = trail.taken + 1
+}
+
+// The most the sink at the end of a recorded step differs from the newest, over the steps whose hub lies within the recycle
+// distance of the newest: where the anchors may have been made. The trail must reach back past that distance.
+fn drift_of(trail: Trail) -> f32 {
+    let newest   = trail.taken - 1
+    let now_z    = trail.z[newest % TRAIL]
+    let now_sink = trail.sink[newest % TRAIL]
+    let mut drift: f32 = 0.0
+    let mut bounded    = false
+    for back in 0..min(trail.taken, TRAIL) {
+        let slot = (newest - back) % TRAIL
+        if abs(now_z - trail.z[slot]) >= RECYCLE_DISTANCE {
+            set bounded = true
+            break
+        }
+        set drift = max(drift, abs(trail.sink[slot] - now_sink))
     }
+    assert(bounded, "the last ${min(trail.taken, TRAIL)} steps of the trail do not reach back ${RECYCLE_DISTANCE} m along the road")
+    return drift
+}
+
+// The corner just before the step that is read, and the drift of its sink over the age its contact's anchors can have.
+struct Arrival {
+    corner: Corner,
+    drift:  f32,
+}
+
+#alloc fn arrive(case: Case) -> Arrival {
+    if case.run == Run.Locked {
+        return Arrival(corner = #alloc rolled(Rig(setting = case.setting, speed = case.speed, body_hertz = BODY_HERTZ, spin = Spin.Locked)), drift = 0.0)
+    }
+    let mut trail = Trail(z = [TRAIL]f32(fill = 0.0), sink = [TRAIL]f32(fill = 0.0), taken = 0)
     let steady = case.run == Run.Steady
     let corner = #alloc Corner.build(WheelShape.Sphere, case.setting, Drive.Driven, Layout.flat())
     #alloc settle_and_launch(corner, if steady then case.speed else ASKED_SPEED)
@@ -2440,6 +2494,7 @@ struct Sequence {
     let mut arrived = false
     for _ in 0..int(GATHER_SECONDS * f32(case.setting.rate)) {
         #alloc step(corner)
+        record(&mut trail, corner)
         if steady {
             set arrived = (#unsafe body_get_angular_velocity(corner.wheel)).x >= (SPEED_REACHED * case.speed / WHEEL_RADIUS)
         } else {
@@ -2453,18 +2508,21 @@ struct Sequence {
     if steady {
         for _ in 0..int(RUN_UP_SECONDS * f32(case.setting.rate)) {
             #alloc step(corner)
+            record(&mut trail, corner)
         }
     }
-    return corner
+    return Arrival(corner = corner, drift = drift_of(trail))
 }
 
 // Every sub-step of the step after the corner arrives: each run rebuilds the corner, which arrives the same way (one worker,
 // so the world is deterministic), and steps its first k sub-steps.
 #alloc fn replay(case: Case) -> Sequence {
     let blank = Carried(normal = 0.0, tangent = 0.0, along = 0.0, rising = 0.0, spin = 0.0, sink = 0.0, lever = 0.0)
-    let mut found = Sequence(before = blank, reads = [MAX_SUB_STEPS]Carried(fill = blank), count = int(case.setting.sub_steps))
+    let mut found = Sequence(before = blank, reads = [MAX_SUB_STEPS]Carried(fill = blank), count = int(case.setting.sub_steps), drift = 0.0)
     for index in 0..found.count {
-        let corner = #alloc arrive(case)
+        let arrival     = #alloc arrive(case)
+        let corner      = arrival.corner
+        set found.drift = arrival.drift
         if case.run == Run.Locked {
             #alloc hold_speed(corner, case.speed)
         }
@@ -2584,8 +2642,9 @@ fn check_traction(case: Case, found: Sequence) -> f32 {
     // checked against the radius less half the hub's sink at the step's start, which is where L-DLDEIM7MAO5ODURB has it.
     let mut share: f32 = 0.0
     if case.run == Run.Gathering and case.torque == DRIVE_TORQUE {
-        let lever = found.reads[0].lever
-        assert(abs(lever - (WHEEL_RADIUS - (0.5 * found.before.sink))) <= LEVER_SOURCE, "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the contact's anchor lies ${lever} m below the hub, the sink at the step's start ${found.before.sink} m makes it ${WHEEL_RADIUS - (0.5 * found.before.sink)} m")
+        let lever   = found.reads[0].lever
+        let allowed = (0.5 * found.drift) + ANCHOR_ROUNDING
+        assert(abs(lever - (WHEEL_RADIUS - (0.5 * found.before.sink))) <= allowed, "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the contact's anchor lies ${lever} m below the hub, the sink at the step's start ${found.before.sink} m makes it ${WHEEL_RADIUS - (0.5 * found.before.sink)} m, allowed ${allowed} m")
         let ideal  = ideal_push(case.setting, lever)
         let thrust = found.reads[found.count - 1].along - found.before.along
         assert(abs(thrust - ideal) <= (LOAD_SHARE * ideal), "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the step pushed the corner ${thrust} N s, the drive's geometry gives ${ideal} N s")
