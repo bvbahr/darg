@@ -548,6 +548,10 @@ def refusal_of_the_trace():
     run("a step that opens a file its inputs do not name is refused, with the file", "named", root / "docs" / "d", 1, "named opens what its inputs in toolchain/checks.json do not name: docs/d")
     run("a step that opens a record is refused, since the key leaves records out", "named", root / ".work" / "records.md", 1, ".work/records.md")
     run("a step that opens a file outside the tree passes", "named", Path("/etc/hostname"), 0)
+    # mise's own configuration is read whenever a step runs mise; a host's settings reach a step as DARG_ variables.
+    run("a step that opens mise.local.toml passes", "named", root / "mise.local.toml", 0)
+    run("a step that opens a mise.<environment>.local.toml passes", "named", root / "mise.dev.local.toml", 0)
+    run("a step that opens a file of .mise other than the locks is refused", "named", root / ".mise" / "other", 1, ".mise/other")
     run("a step that fails says nothing of what it opened", "failing", root / "docs" / "d", 1, STUB_FAIL="1")
     run("a step with `.` among its inputs opens any file but a record", "everything", root / "docs" / "d", 0)
     run("a step with `.` among its inputs is refused for a record, which its key leaves out", "everything", root / ".work" / "records.md", 1, "everything opens what its inputs in toolchain/checks.json do not name: .work/records.md")

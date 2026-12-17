@@ -39,7 +39,10 @@ What the trace does not see, and so what a step may still read without naming: a
 directory only listed; anything outside the tree (the host's tools and configuration are the environment's part);
 a symbolic link that leads into the tree from outside it, which is a path the tree's name does not give; a process
 that outlives the step; and a process that unshares its directory from the one it cloned with. The
-`.git` of the tree is the one directory a step may open unnamed: the hook's copy has none.
+`.git` of the tree is the one directory a step may open unnamed: the hook's copy has none. So are the files mise
+loads as its own configuration at the top of the tree (`mise.toml`, `.mise.toml`, `mise.local.toml`,
+`mise.<environment>.local.toml`), which every step that runs `mise` reads: a host's `mise.local.toml` is untracked, so a
+copy of what is staged lacks it, and the `DARG_` values it sets reach the step as environment, which the key covers.
 
 A step does not inherit DARG_CHECK_SNAPSHOT: a step that ran the driver in another tree would otherwise skip and
 record there.
@@ -70,6 +73,10 @@ HOST_VARIABLES = {"DARG_OUT", "DARG_BUILD", "DARG_CACHE", "DARG_CHECK_FRESH", "D
 FILE_VARIABLES = {"DARG_VEHICLE_SOURCES"}
 # What a step may open without naming it: the repository, which the copy the hook checks does not have and the key skips.
 UNKEYED = {".git"}
+# What mise loads as its own configuration whenever a step runs `mise ...`, at the top of the tree: a host's settings,
+# which a copy of what is staged lacks. The `DARG_` values they set reach a step through the environment, which the key
+# covers, so they are not a step's input; `.mise/` in general is, and `.mise/locks` is named as a global input.
+MISE_CONFIG = re.compile(r"^(?:mise\.toml|\.mise\.toml|mise\.local\.toml|mise\.[^/.]+\.local\.toml)$")
 # The calls that open or run a file, and the ones that decide which directory a relative path is read from.
 OPENING = {"open", "openat", "openat2", "execve", "execveat"}
 SPAWNING = {"clone", "clone3", "fork", "vfork"}
@@ -107,8 +114,9 @@ def box3d_revision():
 
 
 def digests(root: Path, config: dict) -> dict:
-    """Path to the digest of its content and executable bit, for every file a step could name; a symbolic link, whose
-    target is not in the tree, maps to None, including one under `excluded` or the pinned Box3D, whose files are not hashed."""
+    """Path to the digest of its content and executable bit, for every file a step could name; a symbolic link,
+    whose target the key does not hold, maps to None, including one under `excluded` or the pinned Box3D, whose files are
+    not hashed."""
     revision = box3d_revision()
     found = {}
     for directory, names, files in os.walk(root):
@@ -316,7 +324,7 @@ def undeclared(paths: set, root: Path, step: dict, config: dict) -> list:
         if not Path(path).is_relative_to(root) or os.path.isdir(path):
             continue
         relative = os.path.relpath(path, root)
-        if relative.split("/")[0] in UNKEYED:
+        if relative.split("/")[0] in UNKEYED or MISE_CONFIG.match(relative):
             continue
         if any(covers(prefix, relative) for prefix in config["excluded"]) or not any(covers(prefix, relative) for prefix in named):
             unnamed.add(relative)

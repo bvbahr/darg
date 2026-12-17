@@ -63,3 +63,4 @@ Both review findings were low in round 3 of the faster-precommit task (U-ZEKIULM
 - 2026-12-17 phase initialize → execute
 - 2026-12-17 check traces each step under strace and refuses an undeclared open; the snapshot flag is dropped from the steps' environment; check-test's docstring names its sections
 - 2026-12-17 a symlink anywhere in the tree leaves every step with no key, instead of being followed by the trace; check-test adds a link no input names and retargets it, and every step runs with none recorded; a link under `.work` or under the pinned `physics/box3d` counts too, as the exclusions decide what is hashed and not whether a link counts
+- 2026-12-17 mise's own configuration files at the top of the tree are not step inputs for the trace (a host's untracked mise.local.toml); merged origin/c3 and its smoke-test step
