@@ -168,6 +168,56 @@ fn void a_run_with_a_number_that_is_not_finite_is_not_finite() @test
 	};
 }
 
+fn void a_trace_that_lacks_what_the_reading_needs_is_incomplete() @test
+{
+	@pool()
+	{
+		// The last sample alone, upright and at the run's end: its drift would be read from itself.
+		List{harness::Sample} last_only;
+		last_only.tinit();
+		last_only.push(sample_at(3.0f, 0.0f, 0.0f));
+		assert(!tilt::read(&last_only, LEVEL, 3.0f, 1.0f).complete, "a trace of one sample at 3 s reads as complete");
+		float zero = 0.0f;
+		List{harness::Sample} not_a_time = run_of(3.0f, 2.0f, 0.4f);
+		not_a_time[not_a_time.len() - 1].time = zero / zero;
+		assert(!tilt::read(&not_a_time, LEVEL, 3.0f, 1.0f).complete, "a trace whose last time is not a number reads as complete");
+		List{harness::Sample} middle = run_of(3.0f, 2.0f, 0.4f);
+		middle[3].time = zero / zero;
+		assert(!tilt::read(&middle, LEVEL, 3.0f, 1.0f).complete, "a trace with a time in it that is not a number reads as complete");
+		List{harness::Sample} no_settle;
+		no_settle.tinit();
+		foreach (&sample : run_of(3.0f, 2.0f, 0.4f))
+		{
+			if (math::abs(sample.time - 1.0f) > 0.01f) no_settle.push(*sample);
+		}
+		assert(no_settle.len() > 2, "the trace without its sample at 1 s is nearly empty");
+		assert(!tilt::read(&no_settle, LEVEL, 3.0f, 1.0f).complete, "a trace with no sample at 1 s reads as complete");
+		List{harness::Sample} no_start;
+		no_start.tinit();
+		foreach (&sample : run_of(3.0f, 2.0f, 0.4f))
+		{
+			if (sample.time > 0.01f) no_start.push(*sample);
+		}
+		assert(!tilt::read(&no_start, LEVEL, 3.0f, 1.0f).complete, "a trace with no starting state reads as complete");
+	};
+}
+
+// ---- the first angle over ----
+
+fn void the_first_angle_over_is_the_first_and_none_is_none() @test
+{
+	// A car over on level ground, stable through 40 degrees, over again at 45: the first is the level ground's.
+	float[10] over_at_the_start = { 90.0f, 0.4f, 0.8f, 1.3f, 1.6f, 2.0f, 2.4f, 2.7f, 2.9f, 97.3f };
+	assert(tilt::first_over(&over_at_the_start, 60.0f) == 0, "a car over at the first step reads as step %d", tilt::first_over(&over_at_the_start, 60.0f));
+	float[10] over_at_the_end = { 0.0f, 0.4f, 0.8f, 1.3f, 1.6f, 2.0f, 2.4f, 2.7f, 2.9f, 97.3f };
+	assert(tilt::first_over(&over_at_the_end, 60.0f) == 9, "a car over at the last step reads as step %d", tilt::first_over(&over_at_the_end, 60.0f));
+	float[3] none = { 0.0f, 3.0f, 60.0f };
+	assert(tilt::first_over(&none, 60.0f) == tilt::NONE, "a lean of exactly the limit reads as over");
+	assert(tilt::NONE != 0, "none is a step");
+	float[3] twice = { 0.0f, 70.0f, 80.0f };
+	assert(tilt::first_over(&twice, 60.0f) == 1, "the second over read as the first");
+}
+
 // ---- the tipping angle's theory ----
 
 fn void a_centred_car_tips_where_half_its_track_over_its_height_says() @test
