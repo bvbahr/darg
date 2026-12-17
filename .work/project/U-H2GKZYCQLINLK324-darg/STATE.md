@@ -67,3 +67,4 @@ TODO: what is already true, what must stay true, resources available.
 - 2026-12-17 drive: S5a step 4 approved by astra after three rounds (Sonnet subagent coder); owner ruled the rig refuses unevenly geared axles; step 5 (gearbox, engine braking, overlay) started
 - 2026-12-17 drive: merged PR #89 (selective checks, U-QLOTYMI24FME5K76): commits run dp check only, pushes run mise run check on the tip, mise run test takes module names; owner answered the s5a-bounds sheet (all four as recommended)
 - 2026-12-17 drive: S5a step 5 approved after five astra rounds; owner answered s5a-bounds and s5a-shift-end; step 6 (reverse latch) started
+- 2026-12-17 drive: S5a step 6 (reverse latch) approved after three astra rounds; step 7 (grip-patch fixtures, G6 G7 G9 G10) started
