@@ -35,6 +35,7 @@ render-text's screen layer, glyph atlas and font.json are on pomar; overlay uses
 - review fixes: Pilot.told kept through a zero-step frame (pilot_test), Standing.after carries F1 and the kept reload (overlay_test, 2 tests), first/holds_at_most walk to the cut (overlay_test), font's own refusal per density case, forward-gear assertion, wording 'no override'; each rule's removal fails its test
 - round 2: first/holds_at_most advance by utf8::decode(...).size as chars_count and the renderer do; test_malformed_bytes_count_one_character_each_as_the_renderer_does (70000 stray 0x80, truncated sequence, overlong lead, lines held to COLUMNS); skipping continuation bytes again fails it
 - astra review: round 1 ready after 6 fixes, round 2 ready after the malformed-UTF-8 walk and a backlog path; both in dcedade, checked by the lead against them
+- CI green on 3e3f7fe (pomar merged); merged (#78)
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
