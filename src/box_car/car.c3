@@ -6,10 +6,10 @@
 // inertia as given, set after the shape so that nothing recomputes it, which is what gives the car its off-centre mass.
 module darg::box_car::car;
 
-import darg::box_car::maths;
 import darg::box_car::spec;
-import darg::box_car::wheel;
 import darg::physics;
+import darg::sim::maths;
+import darg::sim::wheel;
 
 // What a car is made of: the spec, and the friction of its tyres, which the simulation does not read from a file and so is
 // handed as data (D-G56RCNKVLOCELJNC).
@@ -59,7 +59,11 @@ fn Car build(WorldId world, Rig* rig, float[<3>] origin, Quat orientation = math
 	);
 
 	Car car = { .chassis = chassis };
-	foreach (corner, &slot : car.wheels) *slot = wheel::build(world, chassis, spec, corner, origin, orientation, hang, rig.tyre_friction, rig.tyre_sides);
+	foreach (corner, &slot : car.wheels)
+	{
+		wheel::Def def = spec.wheel_def(corner, rig.tyre_friction, rig.tyre_sides);
+		*slot = wheel::build(world, chassis, &def, origin, orientation, hang);
+	}
 	return car;
 }
 

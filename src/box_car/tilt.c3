@@ -7,8 +7,8 @@
 module darg::box_car::tilt;
 
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::motion;
+import darg::sim::maths;
 import std::collections::list;
 import std::math;
 

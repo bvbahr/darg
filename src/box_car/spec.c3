@@ -17,6 +17,7 @@ import darg::sim::content;
 import darg::sim::mass;
 import darg::sim::tuning;
 import darg::sim::vehicle_tuning;
+import darg::sim::wheel;
 import std::math;
 
 const sz WHEELS = 4;
@@ -280,11 +281,7 @@ fn Spec Spec.with_chassis_centre_x(&self, float x)
 fn float Spec.sprung_mass(&self, sz corner) => self.chassis_mass * self.corner_shares()[corner];
 
 // How far the spring is compressed at rest, the same at every corner: the body frequency's own, g / w^2.
-fn float Spec.rest(&self)
-{
-	float omega = 2.0f * (float)math::PI * self.body_hertz;
-	return self.gravity / (omega * omega);
-}
+fn float Spec.rest(&self) => wheel::sag(self.gravity, self.body_hertz);
 
 // Where a corner's joint sits on the chassis, in the vehicle's frame: its spring's free length below the wheel.
 fn float[<3>] Spec.anchor(&self, sz corner)
@@ -293,20 +290,39 @@ fn float[<3>] Spec.anchor(&self, sz corner)
 	return { hub.x, hub.y - self.rest(), hub.z };
 }
 
-// The mass the solver's spring meets at a corner: the chassis, the wheel and the anchor's lever about the chassis's centre,
-// each along the one axis the wheel slides on, which is up.
-fn float Spec.reduced_mass(&self, sz corner)
+// The mass the solver's spring meets at a corner (wheel::reduced_mass).
+fn float Spec.reduced_mass(&self, sz corner) => wheel::reduced_mass(self.chassis_mass, self.chassis_inertia, self.tyre_mass, self.anchor(corner) - self.chassis_centre);
+
+// What a corner's spring must be to carry `sprung_mass` at `body_hertz`, in the solver's terms (wheel::spring).
+fn wheel::Spring Spec.spring(&self, sz corner) => wheel::spring(self.gravity, self.body_hertz, self.body_damping_ratio, self.sprung_mass(corner), self.reduced_mass(corner), self.droop, self.bump);
+
+fn float Spec.joint_hertz(&self, sz corner) => self.spring(corner).hertz;
+
+fn float Spec.joint_damping_ratio(&self, sz corner) => self.spring(corner).damping_ratio;
+
+// What the seam builds corner `corner` from: the tyre of `tyre_friction`, a sphere or the prism of `tyre_sides` sides, on this
+// spec's spring and steering.
+fn wheel::Def Spec.wheel_def(&self, sz corner, float tyre_friction, int tyre_sides = 0)
 {
-	float[<3>] lever = self.anchor(corner) - self.chassis_centre;
-	float turning = lever.z * lever.z / self.chassis_inertia.x + lever.x * lever.x / self.chassis_inertia.z;
-	return 1.0f / (1.0f / self.chassis_mass + 1.0f / self.tyre_mass + turning);
+	return {
+		.site = self.wheels[corner].hub,
+		.tyre = {
+			.mass = self.tyre_mass,
+			.axle_inertia = self.axle_inertia(),
+			.diameter_inertia = self.diameter_inertia(),
+			.radius = self.tyre_radius,
+			.width = self.tyre_width,
+			.friction = tyre_friction,
+			.rolling_resistance = self.rolling_resistance,
+			.sides = tyre_sides,
+		},
+		.spring = self.spring(corner),
+		.steered = self.wheels[corner].steered,
+		.steering_limit = self.steering_limit,
+		.steering = self.steering,
+		.hold = self.hold,
+	};
 }
-
-// What a corner's spring must be to carry `sprung_mass` at `body_hertz`, in the solver's terms: a stiffness of
-// sprung * w^2 is a frequency of that over the reduced mass, and a damping ratio of the body's over the same.
-fn float Spec.joint_hertz(&self, sz corner) => self.body_hertz * math::sqrt(self.sprung_mass(corner) / self.reduced_mass(corner));
-
-fn float Spec.joint_damping_ratio(&self, sz corner) => self.body_damping_ratio * math::sqrt(self.sprung_mass(corner) / self.reduced_mass(corner));
 
 // The inner wheel's angle when the centre-line wheel is at the cited lock, which the steering's stop must not hold short:
 // the turn's radius from the centre-line angle, and each wheel on its own radius.

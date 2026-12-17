@@ -5,7 +5,7 @@ read_if:
   - you build the 4x4 on wheel joints
   - you ask which solver settings matter for a joint-wheeled car
 refs:
-  - src/box_car/wheel.c3#build
+  - src/sim/vehicle/wheel.c3#build
   - src/box_car/harness.c3
   - src/sources_tests/support.c3
 ---

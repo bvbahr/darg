@@ -12,7 +12,7 @@ refs:
   - src/sources_tests/drive_tests.c3#the_wheels_spin_ahead_of_the_road_by_a_bounded_lead
   - src/sources_tests/grip_tests.c3#switching_the_ground_takes_the_corner_to_the_new_limit
   - src/sources_tests/steering_tests.c3#the_car_turns_the_kinematic_corner
-  - src/box_car/wheel.c3#State
+  - src/sim/vehicle/wheel.c3#State
 ---
 
 # L-F5UDW75KMBPHCLHJ The Goose wheel-joint claims through C3's binding: all but the force getter's held, one half untested

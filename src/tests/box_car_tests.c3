@@ -10,14 +10,14 @@ module darg::tests::box_car_tests;
 import darg::box_car::car;
 import darg::box_car::documents;
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::box_car::theory;
-import darg::box_car::wheel;
 import darg::physics;
 import darg::sim::content;
+import darg::sim::maths;
 import darg::sim::tuning;
 import darg::sim::vehicle_tuning;
+import darg::sim::wheel;
 import std::collections::list;
 import std::math;
 

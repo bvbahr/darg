@@ -13,11 +13,11 @@ module darg::sources_tests::rest_tests;
 
 import darg::box_car::car;
 import darg::box_car::harness;
-import darg::box_car::maths;
 import darg::box_car::spec;
 import darg::box_car::theory;
 import darg::physics;
 import darg::sim::command;
+import darg::sim::maths;
 import darg::sim::world;
 import darg::sources_tests::box_car_tests;
 import std::collections::list;

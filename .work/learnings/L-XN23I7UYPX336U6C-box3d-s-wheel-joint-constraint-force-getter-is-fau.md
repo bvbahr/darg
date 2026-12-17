@@ -4,7 +4,7 @@ read_if:
   - you read a wheel joint's force or load
   - you report Box3D's wheel joint bugs upstream
 refs:
-  - src/box_car/wheel.c3#State
+  - src/sim/vehicle/wheel.c3#State
   - src/sources_tests/rest_tests.c3#the_car_stands_on_its_springs
 ---
 

@@ -53,10 +53,16 @@ Out:
 - No cornerstone decisions before the milestone closes (B-5CH27PXD6MLYRGBK).
 
 ## Next
-Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) leads, and the game lane follows from PR 3.
+Execute: PR 1 is merged (#96, two Astra rounds). PR 2 (the drivetrain and W2.4) is coding; then 8 and 3 can run as two lanes.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
+
+### PR 1
+- Criterion 1 (the part the rig reaches: every figure but the engine's torque path, which PR 2 reads): `src/sim/vehicle/rig.c3` derives each from S2's assembly, the typed vehicle and the two tunings, with no figure typed. `rig_tests` compares each with the golden or a hand working: chassis 1580.6 kg, centre and inertia; whole 1687 kg; per corner the site, rolling radius, width, mass, steered, the grip as the mean of the typed pair, brakes 900/0 front and 850/1700 rear, drive share 0.25 and final drive 3.5, the share by the lever rule; the tyre inertia from the wheel model's boxes by hand; the spring's sag g/w^2, hertz and damping ratio through the reduced mass and the travel 0.2 and 0.2 by hand; the lock's inner angle by Ackermann on a wheelbase of 2.54 m and a half track of 0.743 m, both signs, partial and clamped commands; the curve, gears, reverse, idle and redline; standing height 0.007 m. Changing a document moves its figure (spring_hz, damping_ratio, rolling_resistance, steering_lock, chassis_friction, tyre_sides, steering, hold, gravity; brake, grip, mass, final drive, reverse, redline, curve, ratio, articulation of the typed vehicle). The fittings taken in reverse order give the same corners. Each refusal (a fitting out of range, without a body, not spinning, twice, a spinning fitting no road wheel rolls, three or five wheels, a second wheel at a corner, no steered front or a steered rear, no suspension, too long a curve, a wheel not round, a lock inside the track, a sideways gravity, a staggered axle beyond a centimetre, a drive leg the vehicle lacks, more gears than the rig holds) names their fitting or figure.
+- Criterion 4 (built and placed, settling on flat ground at 60 Hz in 4 sub-steps for 4 s, `car_tests`): the chassis has 742 shapes and the rig's mass, centre, inertia and friction; each joint holds the rig's hertz, damping ratio, limits, steering stop and anchor; placed at an origin with a yaw, every body is at origin + R * site, with no velocity or spin left; the car set down at the standing height settled with its frame 1.1 mm below it, lean 0.00075 degrees, the worst spring 0.027 mm off its sag of 62.1 mm, and the worst hub 1.1 mm off its tyre radius, every wheel grounded and none touching the chassis.
+- The seam moved to `src/sim/vehicle/wheel.c3` taking each wheel's figures as plain data (`wheel::Def`); the box car's spec produces them and W runs on it unchanged: `mise run test` 453 + 4 teardown passed, `mise run test-sources` 123 passed (109 before this PR, 14 new), `mise run check` clean, `dp check` clean.
+- Ablations, each made by hand and reverted: a share taken from the next wheel failed `rig_tests` corners and reverse order; the inner Ackermann angle's `length - half * turn` flipped to `+` failed the steering test and the changed-document test; the joint's anchor moved above the site (`+ HANG * rest`) failed the settle test (frame 125 mm low) and the box car's rest test.
 
 ## Harvest
 <!-- Candidates found along the way. Finalize promotes or drops every unchecked item:
@@ -66,6 +72,10 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
      - [ ] process: …    → retrospective (change the process, or drop it)
 -->
 - [ ] backlog: B-FXUNYSXDQU5SM3A2 is this unit's scope; drop it once PR 9 merges, with a note naming this unit
+- [ ] decision: the rig's load shares balance on the chassis's centre, as Goose's rig and the box car do (the springs carry the chassis); skelly's `staticLoadShares` balance the whole build's, so the rig differs from the golden by up to 0.00035 of a share (front_wheel_far 0.244403 against 0.244756), which the rig test holds under 0.001; the 1e-5 check against skelly's holds for `vehicle::static_load_shares` on the whole centre (driving_tests), which DESIGN.md now says, and the rig is held to a hand-worked lever rule on the chassis centre
+- [ ] learning: `maths` (vector, plain, compose, rotate) moved to src/sim/vehicle because the seam in src/sim cannot import the test-only box_car root; the box car's spring sag, reduced mass and joint figures are now `wheel::sag`, `wheel::reduced_mass` and `wheel::spring`, one place for the rig and the spec
+- [ ] backlog: the golden's lowRange and the engine's brakingNm are read by no rig figure yet; PR 2 and S5a decide whether they are
+- [ ] backlog: the staggered-axle test moves a wheel 5 mm and 50 mm, not just either side of the 1 cm bound it documents, so a 2 cm bound would also pass (PR 1 review round 2, low)
 
 ## Log
 - 2026-12-17 initialized
@@ -74,3 +84,7 @@ Execute: PR 1 (the rig and the seam) is coding; the physics lane (1, 2, 8, 9) le
 - 2026-12-17 revised on Astra's second review of fdf316f: scenarios drive the car's controls below the game's reverse-on-brake conversion, W2.1's game-step drift on the constant rig with its whole-torque shares, a stall test that keeps the remainder, and PR 4 shaped by question 2
 - 2026-12-17 owner (sheet c3-s4-questions, 2026-12-17): Q1 to Q6 as recommended; Q7 Nuklear through C3's extern, against the recommendation. Kickoff clause revised to match Q1(a)
 - 2026-12-17 phase initialize → execute
+- PR 1:
+  - 2026-12-17 the wheel seam and maths moved to src/sim/vehicle and take each wheel's figures as `wheel::Def`; the box car's spec produces them, W unchanged; the four learnings' refs moved with the seam
+  - 2026-12-17 review of f8a3418: staggered axles refused; the car sets the rig's mass, centre and inertia, not the assembly's; the final-drive and hanger tests assert each wheel's own leg and hanger; DESIGN's share line corrected; the drive-leg and gear-list refusals tested
+  - 2026-12-17 rig.c3 derives the 4x4 from the assembly, the typed vehicle and the two tunings; car.c3 builds, places and reads it; rig_tests and car_tests added, evidence above
