@@ -412,3 +412,4 @@ The other numbers come from throwaway probes, since removed. Game step (240 Hz Ã
 - 2026-12-17 PLAN step 5 begun: `vehicle.shift_interruption` and `vehicle.anti_hunting` in the validated, partial-overridable tuning, `bench_shift_margin` in the vehicle tuning, and the typed engine braking, margin and shift time carried onto the rig
 - 2026-12-17 PLAN step 5, part 1: the gearbox as the car's own state, engine braking with the (1 - throttle) scale, the sim's acceleration and the overlay's readouts, the host's pause on unfocus; G1 in full; G4b and G5 rerun with them (the hypothesis of the restored 12 rad/s bound not borne out)
 - 2026-12-17 PLAN step 5 done: G2 and G3 gated, the twelve mutations run and recorded
+- 2026-12-17 step 5 review round 2: FIX (inhibit direction, automatic margin, zero-grip window, F/R full drivetrain, records, mutation scope); owner sheet s5a-bounds asks the four open bounds
