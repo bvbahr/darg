@@ -630,6 +630,10 @@ fn row_of(allocator: *mut mem::Allocator, count: int) -> course::Course {
     }
     assert(real == (2 * tiles) - 2, "the region has ${real} corners on the hub's sides")   // the two at the hub's ends are not on its sides
     assert(found.corners == beside_by_scan(grouped.unmarked.plans, 0).corners and found.corners >= real, "the hub has ${found.corners} corners on its sides counted, its region has ${real}")
+    // This is a loose bound and claims no more: paving takes about 107 KB of an estimate of 13.9 MB here, the estimate
+    // charging the sides of the 255 slabs at the hub, each with all the slabs beside it, so it holds with the corners left
+    // out of the estimate as well. What holds the corners is the two comparisons with the scan above, the count against
+    // the region's own and against beside_by_scan, which fail when a corner is not counted.
     let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
     let mut laid   = mut paving.allocator()
     for region in regions_of(&course, &mut laid) {

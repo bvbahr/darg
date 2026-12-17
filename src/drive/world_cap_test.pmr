@@ -1,5 +1,8 @@
+import "std/os"
 import "content/course"
 import "drive/session"
+import "loader/course_files"
+import "loader/tuning_source"
 import "sim/course_build"
 import "sim/course_fixture"
 import "sim/course_world"
@@ -190,24 +193,47 @@ fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
     panic("a course that took a look more than the budget was decided")
 }
 
-// The layouts a course may have that are paved with what is beside each slab as it is, and were decided in the bytes they
-// asked before the budget: stacked decks of several levels, a dense area of ramps and marked slabs, long thin slabs that
-// cross, slabs in a column and in a lattice (the one of the most slabs the format allows, 64000, among them) are decided,
-// not refused as too tangled to check, at the most these ask: 267 looks for each element of the decks, which the budget of
-// 512 gives. The budget is a loss of fit for a course that needs more of them than it gives; none of these does.
-#alloc fn test_the_layouts_a_course_may_have_are_decided_within_the_budget() {
-    let mut fixtures = #alloc mem::Arena.create(2048 * mem::MB, name = "fixtures")
+// The course of `records` as the loader admits it: its documents written as files of a content folder and read by
+// course_files::load_course, which requires the surfaces, holds each document to reader::DOCUMENT_MOST and the parts to
+// course_files::LOAD_MOST, and checks the course whole. `allocator` needs the room the load takes.
+#alloc fn loaded(allocator: *mut mem::Allocator, records: []layout_fixture::Record, name: Str) -> course::Course {
+    let layout = layout_fixture::Layout.of(mut allocator, records)
+    let folder = fmt(mut allocator, "${os::temp_dir(mut allocator)}/darg-${name}-${os::pid()}")
+    os::make_dir_all(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}")) orelse err { panic("${err}") }
+    os::write_file(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}/${course::ROOT_FILE}"), layout.root.as_bytes()) orelse err {
+        panic("${err}")
+    }
+    for k in 0..layout.names.len() {
+        os::write_file(fmt(mut allocator, "${folder}/${course_files::COURSE_FOLDER}/${layout.names[k]}"), layout.texts[k].as_bytes()) orelse err {
+            panic("${err}")
+        }
+    }
+    let made = course_files::load_course(mut allocator, &tuning_source::Source.of(folder), PITCH_LIMIT) orelse err {
+        panic("the loader refuses the layout ${name}: ${err}")
+    }
+    os::remove_all(mut allocator, folder) orelse err { panic("${err}") }
+    assert(made.elements.len() == records.iter().fold(0, { sum, record => sum + record.copies }))
+    return made
+}
+
+// The free camera's own limit, which the fixtures' home has to be inside.
+let PITCH_LIMIT = 85.0
+
+// The layouts that the format allows with the most slabs, and that paving is asked of with what is beside each slab as it
+// is, are decided within the budget: slabs in a column, in a lattice (the one of the most the format allows, 64000, among
+// them) and stacked decks of 8 levels of 100, that this test keeps as a stress of the questions, not as a course that is
+// accepted: its bytes are far over what a generation keeps, so world_fits refuses it, and the test below has the layouts
+// it accepts. Each is read by the loader.
+#alloc fn test_the_layouts_the_format_allows_are_asked_what_is_beside_each_within_the_budget() {
+    let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     for records in [
-        layout_fixture::hubs(&mut scratch, 2),
         layout_fixture::decks(&mut scratch, 8, 100),
-        layout_fixture::ramps(&mut scratch, 8, 100),
-        layout_fixture::crossing(&mut scratch, 200),
         layout_fixture::lattice(&mut scratch, 3000,   1, 0.3,                  paved = false),
         layout_fixture::lattice(&mut scratch,   40, 200, 0.25,                 paved = false),
         layout_fixture::lattice(&mut scratch,  320, 200, layout_fixture::TILE, paved = false),
     ] {
-        let course   = layout_fixture::course_of(&mut scratch, records)
+        let course   = #alloc loaded(&mut scratch, records, "layout")
         let elements = course.elements.len()
         let estimate = paving::paving_estimate(&course, &mut scratch) orelse err {
             panic("${elements} elements: ${err}")
@@ -216,16 +242,53 @@ fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
     }
 }
 
-// Two hubs, each a long slab with 255 slabs a little apart inside it at its height (512 elements, two regions of
-// SLABS_MOST), fit what a generation keeps: the slabs inside a hub are beside it with no corner on its sides, so each
-// is a few corners that paving makes triangles of, and not the most a region may have, which is 13 MB for each hub and
-// more than a generation keeps for the two.
-#alloc fn test_two_hubs_of_255_spaced_slabs_each_fit_what_a_generation_keeps() {
-    let mut fixtures = #alloc mem::Arena.create(64 * mem::MB, name = "fixtures")
+// How many of the bars of `course` that run along x cross one that runs along z, in plan, by what each one covers: a
+// pair of bars crosses if each reaches the other's line.
+fn crossings_of(course: *course::Course) -> int {
+    let mut crossings = 0
+    for along_x in course.elements {
+        let a = paving::Plan.of(along_x) orelse continue
+        for along_z in course.elements {
+            let b      = paving::Plan.of(along_z) orelse continue
+            let long_x = (a.max[0] - a.min[0]) > (a.max[1] - a.min[1])
+            let long_z = (b.max[1] - b.min[1]) > (b.max[0] - b.min[0])
+            if long_x and long_z and (a.min[0] <= b.max[0]) and (b.min[0] <= a.max[0]) and (b.min[1] <= a.max[1]) and (a.min[1] <= b.max[1]) {
+                set crossings += 1
+            }
+        }
+    }
+    return crossings
+}
+
+// What world_fits accepts of the layouts a course may have that paving makes, as the shipped ones are: two hubs (512
+// elements, two regions of SLABS_MOST), six levels of ten decks stacked, a dense area of ramps and marked slabs (8 rows
+// of 80), and 200 long thin slabs that cross, each of 100 of them under all 100 of the others (10000 crossings, counted
+// here by what each covers). Each is accepted by world_fits, in bytes under what a generation keeps (WORLD_MOST) and
+// looks under the budget, which is the policy the budget was chosen by; the looks for an element that each asked, in a
+// debug build, were 39.8 (the hubs), 56 (decks), 72 (ramps) and 166 (crossings), where the budget is 512. The slabs inside
+// a hub are beside it with no corner on its sides, so each is a few corners that paving makes triangles of, and not the
+// most a region may have (13 MB for each hub, more than a generation keeps for the two): a charge of that many corners
+// for a slab with 255 beside it refuses the hubs here. Each course is read by the loader.
+#alloc fn test_the_hubs_the_decks_the_ramps_and_the_crossings_are_accepted_by_world_fits_within_the_budget() {
+    let mut fixtures = #alloc mem::Arena.create(256 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let course = layout_fixture::course_of(&mut scratch, layout_fixture::hubs(&mut scratch, 2))
-    assert(course.elements.len() == 512)
-    session::world_fits(&course, &mut scratch) orelse err { panic("${err}") }
+    let layouts = [
+        layout_fixture::hubs(&mut scratch, 2),
+        layout_fixture::decks(&mut scratch, 6, 10),
+        layout_fixture::ramps(&mut scratch, 8, 80),
+        layout_fixture::crossing(&mut scratch, 200),
+    ]
+    let elements = [512, 60, 1280, 200]
+    for k in 0..4 {
+        let course = #alloc loaded(&mut scratch, layouts[k], "accepted")
+        assert(course.elements.len() == elements[k], "${course.elements.len()} elements")
+        session::world_fits(&course, &mut scratch) orelse err { panic("layout ${k}: ${err}") }
+        let estimate = paving::paving_estimate(&course, &mut scratch) orelse err { panic("layout ${k}: ${err}") }
+        assert(estimate.looked <= paving::looks_budget(elements[k]), "layout ${k} looked at ${estimate.looked}")
+        println("layout ${k}: ${elements[k]} elements, ${estimate.looked} looks, ${estimate.looked / elements[k]} an element")
+    }
+    let bars = #alloc loaded(&mut scratch, layout_fixture::crossing(&mut scratch, 200), "crossing")
+    assert(crossings_of(&bars) == 10000, "${crossings_of(&bars)} crossings")
 }
 
 // The most elements a course has, in the two layouts that are the worst of the two ways it is refused; the arenas for
@@ -236,9 +299,9 @@ fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
 // beside each: the decision is made in the looks the budget gives and the scratch asked for, and the course is refused for
 // the bytes it would take, which are the course's alone, not as too tangled to check. A few thousand slabs of a lattice fit.
 #alloc fn test_a_tower_of_the_most_slabs_is_decided_in_the_scratch_asked_for_and_refused_for_its_bytes() {
-    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let tower = layout_fixture::course_of(&mut scratch, layout_fixture::tower(&mut scratch, ELEMENTS_MOST))
+    let tower = #alloc loaded(&mut scratch, layout_fixture::tower(&mut scratch, ELEMENTS_MOST), "tower")
     assert(tower.elements.len() == ELEMENTS_MOST)
     let mut arena     = #alloc mem::Arena.create(2 * paving::paving_scratch(ELEMENTS_MOST), name = "paving scratch")
     let mut allocator = mut arena.allocator()
@@ -255,9 +318,9 @@ fn assert_tangled(course: *course::Course, allocator: *mut mem::Allocator) {
 // the unmarked ones that covers it: refused as too tangled at the budget and a look, in the scratch asked for with two
 // indexes between all the course's slabs. The refusal comes out of deciding whether a course fits, by the test above.
 #alloc fn test_two_groups_of_the_most_slabs_are_refused_as_too_tangled_in_the_scratch_asked_for() {
-    let mut fixtures = #alloc mem::Arena.create(1024 * mem::MB, name = "fixtures")
+    let mut fixtures = #alloc mem::Arena.create(3072 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
-    let groups = layout_fixture::course_of(&mut scratch, layout_fixture::two_groups(&mut scratch, ELEMENTS_MOST / 2))
+    let groups = #alloc loaded(&mut scratch, layout_fixture::two_groups(&mut scratch, ELEMENTS_MOST / 2), "groups")
     assert(groups.elements.len() == ELEMENTS_MOST)
     let mut arena     = #alloc mem::Arena.create(2 * paving::paving_scratch(ELEMENTS_MOST), name = "paving scratch")
     let mut allocator = mut arena.allocator()

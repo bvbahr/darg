@@ -248,9 +248,11 @@ pub fn paving_bytes(course: *course::Course, allocator: *mut mem::Allocator) -> 
 // Why this number: the most any course the repo has asks is 88 looks for an element on average (the stress course of
 // drive/world_cap_test; the shipped course asks 6), and the budget is the smallest power of two that is four times that
 // (352) and lets through every layout of the acceptance set of drive/world_cap_test, which asks at most 267 (stacked
-// decks), while the largest course, 64000 elements, is decided within 2^27 looks, which is 2048 for each element at
-// most: about 0.7 s in a debug build at 5 ns a look. Past it, a course that would otherwise be paved is refused: a loss
-// of fit that only a course that asks more than the budget has, which no course the program ships nears.
+// decks, ramps and crossings that world_fits accepts), and the largest course, 64000 elements, is held to 2^27 looks, which
+// is 2048 for each element at most. The budget bounds the work, in looks, and not the time: a look that finds a slab takes
+// its corners too, about 190 to 360 ns in a debug build, against about 5 ns for one that finds nothing, so the largest
+// course that is refused takes some seconds there. Past the budget, a course that would otherwise be paved is refused: a
+// loss of fit that only a course that asks more than the budget has, which no course the program ships nears.
 pub let LOOKS_PER_ELEMENT = 512
 
 // What a course of `elements` elements may take in looks.
@@ -259,7 +261,8 @@ pub fn looks_budget(elements: int) -> int {
 }
 
 // What the questions that find what is beside the slabs of a course looked at, more than the budget of looks the
-// course has: it is too tangled to check.
+// course has: the search for what touches each slab did more work than the budget allows, whether in slabs it found or in
+// boxes it looked at and passed over, so the course is not checked.
 pub error Tangled {
     elements: int,
     budget:   int,
@@ -267,7 +270,7 @@ pub error Tangled {
 }
 
 pub #impl(core::fmt) fn format(err: Tangled, w: *mut string::Writer) {
-    write(mut w, "the course is too tangled to check: finding which of its slabs touch took more than ${err.budget} looks for its ${err.elements} elements, far more than any course the program ships needs, because so many of its slabs lie on top of or against each other; a limit of the program (paving::LOOKS_PER_ELEMENT for each element) and not of the content folder")
+    write(mut w, "the course is too tangled to check: finding which of its slabs touch took more than ${err.budget} looks for its ${err.elements} elements, which is far more work than any course the program ships needs; a limit of the program (paving::LOOKS_PER_ELEMENT for each element) and not of the content folder")
 }
 
 // What paving_bytes found, and what it took to: `looked` is the nodes and slabs the indexes looked at to find what is

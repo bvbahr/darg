@@ -31,8 +31,19 @@ pub fn Record.slabs(allocator: *mut mem::Allocator, id: Str, half_x: f32, half_z
 // What a document keeps for what is not its elements: the materials and a start, and the keys round them.
 let DOCUMENT_ROOM = 1024
 
-// A part of `rows`, called `name`, the first of its course if `first` (which holds the materials and the start).
-fn part_of(allocator: *mut mem::Allocator, name: Str, first: bool, rows: []Str) -> course::Part {
+// The name of the part that holds the surfaces, which the loader requires a course to name (loader/course_files::SURFACES_PART,
+// which sim does not import): the first part of a layout.
+pub let SURFACES_PART = "surfaces.json"
+
+// The documents of a course: the text of its root, and the name and text of each part it names, in order.
+pub struct Layout {
+    pub root:  Str,
+    pub names: []Str,
+    pub texts: []Str,
+}
+
+// The text of a part of `rows`, called `name`, the first of its course if `first` (which holds the materials and the start).
+fn part_text(allocator: *mut mem::Allocator, name: Str, first: bool, rows: []Str) -> Str {
     let materials = if first {
         "{ \"id\": \"asphalt\", \"friction\": 1.0, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }"
     } else {
@@ -41,23 +52,21 @@ fn part_of(allocator: *mut mem::Allocator, name: Str, first: bool, rows: []Str) 
     let starts = if first then course_fixture::start(mut allocator, "s", 0.0, 1.0, 0.0, 0.0) else ""
     let text   = fmt(mut allocator, "{ \"materials\": [${materials}], \"elements\": [${str::join(rows, mut allocator, ", ")}], \"markers\": [], \"starts\": [${starts}], \"targets\": [] }")
     assert(text.len() <= reader::DOCUMENT_MOST, "the part ${name} is ${text.len()} bytes, past the ${reader::DOCUMENT_MOST} a document may be")
-    return course::Part.parse(mut allocator, name, text) orelse err { panic("${err}") }
+    return text
 }
 
-// The course the loader makes of `records`, in as few parts as the format allows: a part has at most
-// course::MAX_ELEMENTS elements and reader::DOCUMENT_MOST bytes.
-pub fn course_of(allocator: *mut mem::Allocator, records: []Record) -> course::Course {
-    let mut names = Array[Str].with_cap(mut allocator, records.len())
-    let mut parts = Array[course::Part].with_cap(mut allocator, records.len())
+// The documents of the course of `records`, in as few parts as the format allows: a part has at most
+// course::MAX_ELEMENTS elements and reader::DOCUMENT_MOST bytes, and the first is the surfaces.
+pub fn Layout.of(allocator: *mut mem::Allocator, records: []Record) -> Layout {
+    let mut texts = Array[Str].with_cap(mut allocator, records.len())
     let mut rows  = Array[Str].with_cap(mut allocator, records.len())
     let mut bytes = 0
     let mut here  = 0
     for record in records {
         let full = ((here + record.copies) > course::MAX_ELEMENTS) or ((bytes + record.text.len() + 2) > (reader::DOCUMENT_MOST - DOCUMENT_ROOM))
         if rows.len() > 0 and full {
-            let name = fmt(mut allocator, "part${parts.len()}.json")
-            mut names.push(mut allocator, fmt(mut allocator, "\"${name}\""))
-            mut parts.push(mut allocator, part_of(mut allocator, name, parts.len() == 0, rows.slice(0, rows.len())))
+            let name = part_name(mut allocator, texts.len())
+            mut texts.push(mut allocator, part_text(mut allocator, name, texts.len() == 0, rows.slice(0, rows.len())))
             set rows  = Array[Str].with_cap(mut allocator, records.len())
             set bytes = 0
             set here  = 0
@@ -66,11 +75,34 @@ pub fn course_of(allocator: *mut mem::Allocator, records: []Record) -> course::C
         set bytes += record.text.len() + 2
         set here  += record.copies
     }
-    let name = fmt(mut allocator, "part${parts.len()}.json")
-    mut names.push(mut allocator, fmt(mut allocator, "\"${name}\""))
-    mut parts.push(mut allocator, part_of(mut allocator, name, parts.len() == 0, rows.slice(0, rows.len())))
-    let root = course::Root.parse(mut allocator, course_fixture::ROOT.replace(mut allocator, "\"slabs.json\"", str::join(names.slice(0, names.len()), mut allocator, ", "))) orelse err {
-        panic("${err}")
+    let name = part_name(mut allocator, texts.len())
+    mut texts.push(mut allocator, part_text(mut allocator, name, texts.len() == 0, rows.slice(0, rows.len())))
+    let made = texts.slice(0, texts.len())
+    let mut names  = Array[Str].with_cap(mut allocator, made.len())
+    let mut quoted = Array[Str].with_cap(mut allocator, made.len())
+    for number in 0..made.len() {
+        let each = part_name(mut allocator, number)
+        mut names.push(mut allocator, each)
+        mut quoted.push(mut allocator, fmt(mut allocator, "\"${each}\""))
+    }
+    let root = course_fixture::ROOT.replace(mut allocator, "\"slabs.json\"", str::join(quoted.slice(0, quoted.len()), mut allocator, ", "))
+    return Layout(root = root, names = names.slice(0, names.len()), texts = made)
+}
+
+fn part_name(allocator: *mut mem::Allocator, number: int) -> Str {
+    return if number == 0 then SURFACES_PART else fmt(mut allocator, "part${number}.json")
+}
+
+// The course of `records` assembled from its documents (Layout.of), without the loader's admission of them: what a test
+// that takes no interest in it asks. The ones that do (drive/world_cap_test) load the documents as files.
+pub fn course_of(allocator: *mut mem::Allocator, records: []Record) -> course::Course {
+    let layout = Layout.of(mut allocator, records)
+    let root   = course::Root.parse(mut allocator, layout.root) orelse err { panic("${err}") }
+    let mut parts = Array[course::Part].with_cap(mut allocator, layout.names.len())
+    for k in 0..layout.names.len() {
+        mut parts.push(mut allocator, course::Part.parse(mut allocator, layout.names[k], layout.texts[k]) orelse err {
+            panic("${err}")
+        })
     }
     let made = course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse err { panic("${err}") }
     assert(made.elements.len() == records.iter().fold(0, { sum, record => sum + record.copies }))
@@ -187,13 +219,19 @@ pub fn decks(allocator: *mut mem::Allocator, levels: int, decks: int) -> []Recor
     return records.slice(0, records.len())
 }
 
-// `count` long thin slabs, half of them 100 metres long across x, half across z, a metre apart, all at one height: each
-// crosses all those of the other half.
+// The most bars of one direction that `crossing` lays, so that every one of them is under all of the other direction's:
+// they are a metre apart about the origin, and 100 metres long.
+pub let CROSSING_HALF_MOST = 100
+
+// `count` long thin slabs, half of them 100 metres long across x, half across z, a metre apart about the origin, all at one
+// height: each crosses all those of the other half, so (count / 2) squared crossings in all.
 pub fn crossing(allocator: *mut mem::Allocator, count: int) -> []Record {
     let half = count / 2
+    assert(half <= CROSSING_HALF_MOST, "${half} bars each way are not all under the others")
+    let first = -f32(half - 1) / 2.0
     let mut records = Array[Record].with_cap(mut allocator, 2)
-    mut records.push(mut allocator, Record.slabs(mut allocator, "x", 50.0, 0.25, vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(0.0, 0.0, 1.0), half, paved = false))
-    mut records.push(mut allocator, Record.slabs(mut allocator, "z", 0.25, 50.0, vecmath::Vec3(0.0, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), half, paved = false))
+    mut records.push(mut allocator, Record.slabs(mut allocator, "x", 50.0, 0.25, vecmath::Vec3(0.0, 0.0, first), vecmath::Vec3(0.0, 0.0, 1.0), half, paved = false))
+    mut records.push(mut allocator, Record.slabs(mut allocator, "z", 0.25, 50.0, vecmath::Vec3(first, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), half, paved = false))
     return records.slice(0, records.len())
 }
 
