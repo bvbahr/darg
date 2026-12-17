@@ -62,16 +62,30 @@ struct Grid
 	float line_width;
 }
 
+// The overlay's panel, in window pixels (src/ui/panel.c3 draws it, src/view/overlay.c3 words it): the pixel height the font is
+// baked at, the height of a row of text, the gap between the panel and the window's top left, the panel's width and how many
+// characters of the font a line of the overlay may hold, the longest the overlay's text is wrapped to.
+struct Overlay
+{
+	float font_pixels;
+	float row_pixels;
+	float margin_pixels;
+	float width_pixels;
+	int columns;
+}
+
 struct Look
 {
 	CameraTuning camera;
 	FreeCameraTuning free_camera;
 	Light light;
 	Grid grid;
+	Overlay overlay;
 }
 
 const String DOCUMENT = "look";
-const String[] KEYS = { "camera", "free_camera", "light", "grid" };
+const String[] KEYS = { "camera", "free_camera", "light", "grid", "overlay" };
+const String[] OVERLAY_KEYS = { "font_pixels", "row_pixels", "margin_pixels", "width_pixels", "columns" };
 const String[] CAMERA_KEYS = {
 	"distance", "min_distance", "max_distance", "height", "fov_degrees", "smoothing", "near", "far",
 	"degrees_per_pixel", "stick_degrees_per_second", "zoom_per_step", "stick_steps_per_second"
@@ -120,6 +134,24 @@ fn void? parse(content::Reader* reader, String text, Look* look)
 	look.grid.line_width = reader.positive(grid, "grid.", "line_width")!;
 	// Lines as wide as the spacing would cover every surface whole.
 	if (look.grid.line_width >= look.grid.spacing) return reader.refuse("grid.line_width must be under grid.spacing")~;
+
+	parse_overlay(reader, reader.object(root, "", "overlay")!, &look.overlay)!;
+}
+
+const int OVERLAY_LEAST_COLUMNS = 16;
+const int OVERLAY_MOST_COLUMNS = 120;
+
+fn void? parse_overlay(content::Reader* reader, content::Node* node, Overlay* overlay)
+{
+	String scope = "overlay.";
+	reader.only_keys(node, scope, OVERLAY_KEYS)!;
+	overlay.font_pixels = reader.between(node, scope, "font_pixels", 6.0, 64.0)!;
+	overlay.row_pixels = reader.positive(node, scope, "row_pixels")!;
+	overlay.margin_pixels = reader.non_negative(node, scope, "margin_pixels")!;
+	overlay.width_pixels = reader.positive(node, scope, "width_pixels")!;
+	overlay.columns = (int)reader.whole(node, scope, "columns", OVERLAY_LEAST_COLUMNS, OVERLAY_MOST_COLUMNS)!;
+	// A row shorter than its text would draw the text over the row above.
+	if (overlay.row_pixels < overlay.font_pixels) return reader.refuse("overlay.row_pixels must not be short of overlay.font_pixels")~;
 }
 
 fn void? parse_camera(content::Reader* reader, content::Node* node, CameraTuning* camera)

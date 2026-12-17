@@ -77,5 +77,20 @@ fn void a_bad_look_is_refused_naming_the_key() @test
 	refuses("the grid's lines cover its spacing", "\"line_width\": 0.05", "\"line_width\": 1.0", "grid.line_width must be under grid.spacing");
 	refuses("the grid key is unknown", "\"spacing\": 1.0", "\"spacing\": 1.0, \"fade\": 1.0", "grid.fade is not a known key");
 	refuses("the free camera's far is its near", "\"far\": 1000.0", "\"far\": 0.1", "free_camera.far must be beyond free_camera.near");
+	refuses("the overlay's rows are shorter than its text", "\"row_pixels\": 16.0", "\"row_pixels\": 12.0", "overlay.row_pixels must not be short of overlay.font_pixels");
+	refuses("the overlay's font is a speck", "\"font_pixels\": 13.0", "\"font_pixels\": 1.0", "overlay.font_pixels");
+	refuses("the overlay's lines hold no characters", "\"columns\": 52", "\"columns\": 0", "overlay.columns");
+	refuses("the overlay's lines are a whole screen wide", "\"columns\": 52", "\"columns\": 5000", "overlay.columns");
+	refuses("the overlay's margin is behind the window", "\"margin_pixels\": 10.0", "\"margin_pixels\": -1.0", "overlay.margin_pixels");
+	refuses("the overlay key is unknown", "\"columns\": 52", "\"columns\": 52, \"opacity\": 1.0", "overlay.opacity is not a known key");
+	refuses("an overlay key is missing", "    \"width_pixels\": 380.0,\n", "", "overlay.width_pixels is missing");
 	refuses("a top-level key is unknown", "\"light\": {", "\"lamp\": {", "lamp is not a known key");
+}
+
+fn void the_overlay_section_is_read() @test
+{
+	look::Look loaded = fixtures::read_look();
+	assert(loaded.overlay.font_pixels == 13.0f && loaded.overlay.row_pixels == 16.0f, "the font is %g and its row %g", loaded.overlay.font_pixels, loaded.overlay.row_pixels);
+	assert(loaded.overlay.margin_pixels == 10.0f && loaded.overlay.width_pixels == 380.0f
+		&& loaded.overlay.columns == 52, "margin %g, width %g, columns %d", loaded.overlay.margin_pixels, loaded.overlay.width_pixels, loaded.overlay.columns);
 }

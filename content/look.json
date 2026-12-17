@@ -39,5 +39,12 @@
     "color": [0.25, 0.25, 0.25],
     "spacing": 1.0,
     "line_width": 0.02
+  },
+  "overlay": {
+    "font_pixels": 13.0,
+    "row_pixels": 16.0,
+    "margin_pixels": 10.0,
+    "width_pixels": 380.0,
+    "columns": 52
   }
 }
