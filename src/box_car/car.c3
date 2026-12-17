@@ -71,6 +71,28 @@ fn float Car.mass(&self)
 	return mass;
 }
 
+// Whether the chassis touches anything but a wheel of its own: the joints turn the wheels' contact off, so what remains is the
+// tub on the road or on something else, whose impulse would be taken for a tyre's.
+fn bool Car.chassis_touched(&self)
+{
+	CInt capacity = physics::body_get_contact_capacity(self.chassis);
+	if (capacity <= 0) return false;
+	@pool()
+	{
+		ContactData[] contacts = mem::talloc_array(ContactData, (usz)capacity);
+		CInt count = physics::body_get_contact_data(self.chassis, contacts.ptr, capacity);
+		for (int c = 0; c < count; c++)
+		{
+			bool chassis_is_a = wheel::same_body(physics::shape_get_body(contacts[c].shape_id_a), self.chassis);
+			BodyId other = physics::shape_get_body(chassis_is_a ? contacts[c].shape_id_b : contacts[c].shape_id_a);
+			bool a_wheel;
+			foreach (&road_wheel : self.wheels) a_wheel = a_wheel || wheel::same_body(other, road_wheel.body);
+			if (!a_wheel) return true;
+		}
+		return false;
+	};
+}
+
 // Where the whole car's mass centres, in the world.
 fn float[<3>] Car.centre(&self)
 {

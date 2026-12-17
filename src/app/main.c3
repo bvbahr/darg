@@ -94,12 +94,15 @@ fn int main(String[] args)
 	}
 	tuning::Tuning tuning;
 	look::Look look;
-	if (!load_content(options.content, &tuning, &look)) return 1;
-	return play(&options, &tuning, &look);
+	course::Course proving_ground;
+	defer proving_ground.free();
+	if (!load_content(options.content, &tuning, &look, &proving_ground)) return 1;
+	return play(&options, &tuning, &look, &proving_ground);
 }
 
-// Reads the tuning and the look from `directory`; false, after saying why, if either is unreadable or refused.
-fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
+// Reads the tuning, the look and the course from `directory`; false, after saying why, if any is unreadable or refused.
+// The course is the caller's to free, whatever this returns.
+fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
 {
 	content::Refusal refusal;
 	@pool()
@@ -128,10 +131,8 @@ fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
 			io::eprintfn("%s", refusal.message());
 			return false;
 		}
-		// Not drawn or driven on yet: a course the loader refuses stops the game as a bad tuning does.
-		course::Course proving_ground;
-		defer proving_ground.free();
-		if (!files::read_course(string::tformat("%s/course", directory), &proving_ground, &refusal))
+		// A course the loader refuses stops the game as a bad tuning does.
+		if (!files::read_course(string::tformat("%s/course", directory), proving_ground, &refusal))
 		{
 			io::eprintfn("%s", refusal.message());
 			return false;
@@ -140,8 +141,18 @@ fn bool load_content(String directory, tuning::Tuning* tuning, look::Look* look)
 	return true;
 }
 
-fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
+fn int play(Options* options, tuning::Tuning* tuning, look::Look* look, course::Course* proving_ground)
 {
+	// Built before the window opens: a course the world refuses (a start off the ground, a hull that is no solid) stops
+	// the game as a bad tuning does.
+	content::Refusal refusal;
+	sim::Sim sim;
+	if (!sim::create(tuning, proving_ground, &sim, &refusal))
+	{
+		io::eprintfn("%s", refusal.message());
+		return 1;
+	}
+	defer sim.destroy();
 	context::Context context;
 	defer context.close();
 	if (catch err = context.open("darg", WINDOW_WIDTH, WINDOW_HEIGHT, { .gamepad = true }))
@@ -162,7 +173,6 @@ fn int play(Options* options, tuning::Tuning* tuning, look::Look* look)
 	devices.rescan();
 	defer devices.close();
 
-	sim::Sim sim = sim::create(tuning);
 	stepper::Stepper stepper = stepper::create(tuning.step_hz);
 	bindings::KeySteer key_steer;
 	camera::Camera camera = camera::create(&look.camera, sim.body.current);

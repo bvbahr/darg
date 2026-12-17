@@ -127,12 +127,7 @@
 	X( b3RayResult, fraction ) X( b3RayResult, triangleIndex ) X( b3RayResult, childIndex )                            \
 	X( b3RayResult, nodeVisits ) X( b3RayResult, leafVisits ) X( b3RayResult, hit )
 
-#define FIELDS_b3ShapeProxy( X ) X( b3ShapeProxy, points ) X( b3ShapeProxy, count ) X( b3ShapeProxy, radius )
-
-#define FIELDS_b3TreeStats( X ) X( b3TreeStats, nodeVisits ) X( b3TreeStats, leafVisits )
-
-#define FIELDS_b3ContactId( X )                                                                                        \
-	X( b3ContactId, index1 ) X( b3ContactId, world0 ) X( b3ContactId, padding ) X( b3ContactId, generation )
+#define FIELDS_b3ContactId( X ) X( b3ContactId, index1 ) X( b3ContactId, world0 ) X( b3ContactId, padding ) X( b3ContactId, generation )
 
 #define FIELDS_b3ManifoldPoint( X )                                                                                    \
 	X( b3ManifoldPoint, anchorA ) X( b3ManifoldPoint, anchorB ) X( b3ManifoldPoint, separation )                       \
@@ -147,6 +142,10 @@
 #define FIELDS_b3ContactData( X )                                                                                      \
 	X( b3ContactData, contactId ) X( b3ContactData, shapeIdA ) X( b3ContactData, shapeIdB )                            \
 	X( b3ContactData, manifolds ) X( b3ContactData, manifoldCount )
+
+#define FIELDS_b3ShapeProxy( X ) X( b3ShapeProxy, points ) X( b3ShapeProxy, count ) X( b3ShapeProxy, radius )
+
+#define FIELDS_b3TreeStats( X ) X( b3TreeStats, nodeVisits ) X( b3TreeStats, leafVisits )
 
 // Every struct the binding mirrors.
 #define TYPES( T )                                                                                                     \

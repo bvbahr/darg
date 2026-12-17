@@ -70,7 +70,8 @@ test, with no C adapter unless a test shows the ABI needs one. Owners, one per e
 | `b3Body_SetName`, `b3Body_GetName`, `b3Body_GetType`, `b3Shape_GetBody`, `b3Shape_GetMeshSurfaceMaterial` | S3 PR 3 | the read-backs the body assertions need: a body named by its record, of the right type, a hit's shape on the right body, and the material of the triangle hit (below) |
 | `b3SetAllocator`, `b3GetByteCount` | S3 PR 3, test-only | the teardown test, in its own process |
 | `b3MakeOffsetBoxHull`, `b3Body_GetShapeCount`, `b3Body_GetShapes`, `b3Shape_SetDensity` | S2 PR 5 | none |
-| `b3Body_GetContactData` and the manifold types, `b3Joint_GetConstraintForce` | W | none |
+| `b3Body_GetContactData`, `b3Body_GetContactCapacity` and the manifold types | S3 PR 4 (W's list did not have them yet) | the stand-in is on the ground when a touching contact of its body presses up; rays could miss a lip and meet a kerb's roof |
+| `b3Joint_GetConstraintForce` | W | none |
 - **A triangle's material is read through the hit, not the shape.** `b3Shape_GetSurfaceMaterial` answers a mesh's
   material zero whatever triangle was hit, so a probe would pass on the wrong material. A probe takes the material
   index from the ray result's `userMaterialId` (the build sets each material's user id to its index in the shape's list) and reads

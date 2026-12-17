@@ -70,6 +70,7 @@ struct Sample
 	Transform chassis;
 	physics::Vec3 velocity;
 	physics::Vec3 angular_velocity;
+	bool chassis_touched; // whether the chassis touches anything but its own wheels: a tub on the road
 	wheel::State[spec::WHEELS] wheels;
 	Transform[spec::WHEELS] bodies;
 	physics::Vec3[spec::WHEELS] body_velocities;
@@ -237,6 +238,7 @@ fn Sample Scenario.sample(&self)
 		.chassis = physics::body_get_transform(self.car.chassis),
 		.velocity = physics::body_get_linear_velocity(self.car.chassis),
 		.angular_velocity = physics::body_get_angular_velocity(self.car.chassis),
+		.chassis_touched = self.car.chassis_touched(),
 	};
 	foreach (i, &wheel : self.car.wheels)
 	{
