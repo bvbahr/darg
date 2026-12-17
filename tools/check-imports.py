@@ -250,13 +250,20 @@ def foreign_sources(toks):
     return [(value, line) for kind, value, line in toks if kind == "directive" and value in FOREIGN_SOURCES]
 
 
+def is_test_file(name):
+    """Whether pomar takes a file of a folder module for a test file: a stem before `_test.pmr` (is_test_name in
+    pomar's src/util.c), so a file named exactly `_test.pmr` is an ordinary file of the module and goes into
+    production builds."""
+    return name.endswith("_test.pmr") and len(name) > len("_test.pmr")
+
+
 def module_files(base):
     """The files of the module at base (a path without .pmr): base.pmr and its OS siblings, or every file of
     the folder base when base/<name>.pmr makes it a folder module. Test files are named by test_siblings."""
     name = os.path.basename(base)
     if os.path.isfile(os.path.join(base, name + ".pmr")):
         return sorted(
-            os.path.join(base, f) for f in os.listdir(base) if f.endswith(".pmr") and not f.endswith("_test.pmr")
+            os.path.join(base, f) for f in os.listdir(base) if f.endswith(".pmr") and not is_test_file(f)
         )
     candidates = [base + ".pmr"] + [f"{base}_{suffix}.pmr" for suffix in OS_SUFFIXES]
     return [f for f in candidates if os.path.isfile(f)]
@@ -267,7 +274,7 @@ def test_siblings(base):
     whether or not their tests run: base_test.pmr and its OS siblings, or every _test file of a folder module."""
     name = os.path.basename(base)
     if os.path.isfile(os.path.join(base, name + ".pmr")):
-        return sorted(os.path.join(base, f) for f in os.listdir(base) if f.endswith("_test.pmr"))
+        return sorted(os.path.join(base, f) for f in os.listdir(base) if is_test_file(f))
     candidates = [f"{base}_test.pmr"] + [f"{base}_{suffix}_test.pmr" for suffix in OS_SUFFIXES]
     return [f for f in candidates if os.path.isfile(f)]
 
