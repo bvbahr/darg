@@ -11,4 +11,4 @@ TODO: the need or problem, and who has it.
 <!-- Optional. Write one observable outcome per line, starting each with "- ". -->
 
 ## Notes
-TODO
+- Answered by D-LVXIOUPFYCJTIBK4: the font is loaded once in main, not in Content; its density case and screen_bytes sizing are done in U-A7AIGN3QQQOSAJD3

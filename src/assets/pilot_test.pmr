@@ -251,6 +251,8 @@ fn test_presses_are_taken_only_by_a_frame_with_a_step_and_never_under_a_script()
     // a frame of no step moves nothing
     let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 0, seconds = 0.0, pressed = bindings::NO_PRESSES, readings = NONE_HELD, scripted = none))
     assert(driven_car::poses_at(&subject.driven, 1.0).chassis.position == away)
+    // and tells it nothing: the command it last had is still the one the pilot holds, not the idle one this frame read
+    assert(subject.told == game_fixture::throttle(1.0, 0.0), "the car was told ${subject.told} by a frame of no step")
     // both pressed in a frame of several steps: launched once at the start's speed, and the steps then take it on
     let _ = #alloc framed(&mut subject, &mut game, shown, chase, Brought(steps = 8, seconds = 0.0, pressed = BOTH, readings = NONE_HELD, scripted = none))
     let went = vecmath::length(driven_car::poses_at(&subject.driven, 1.0).chassis.position - start)

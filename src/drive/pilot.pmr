@@ -65,7 +65,10 @@ pub #alloc fn frame(pilot: *mut Pilot, world: *mut course_world::CourseWorld, vi
     let held             = if placed then 0.0 else pilot.keys_steer
     let driven           = told(seen, turn.scripted, turn.readings, held, turn.seconds, driven_car::speed(&pilot.driven), turn.input)
     set pilot.keys_steer = driven.keys_steer
-    set pilot.told       = driven.command
+    // what the car was last told is what a step gave it: a frame of no step tells it nothing
+    if turn.steps > 0 {
+        set pilot.told = driven.command
+    }
     for _ in 0..turn.steps {
         #alloc driven_car::step(&mut pilot.driven, mut world, driven.command)
     }

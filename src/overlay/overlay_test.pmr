@@ -47,7 +47,7 @@ fn assert_lines(text: Str, want: []Str) {
         "  rear right  ground    0.0 mm",
         "step          240 Hz, 4 sub-steps",
         "start         s5a_cruise_60",
-        "tuning        documents only",
+        "tuning        no override",
         "not modelled  low range, clutch and shift time,",
         "              engine braking and inertia, the",
         "              slip curve, anti-roll bars, solid",
@@ -150,4 +150,51 @@ fn assert_lines(text: Str, want: []Str) {
 
     let tiny = Panel.of(render::Frame(width = 8, height = 8), &font, "ab\ncd")
     assert(tiny.back == none, "a frame the margin fills holds no backing")
+}
+
+// The first characters of a text are cut at a character, never inside one, and a text is held to a count without being
+// walked past it: a multibyte character counts once whatever its bytes.
+fn test_a_cut_falls_between_characters_and_a_count_is_in_characters() {
+    assert(first("aé中z", 0) == "")
+    assert(first("aé中z", 2) == "aé")
+    assert(first("aé中z", 3) == "aé中")
+    assert(first("aé中z", 4) == "aé中z")
+    assert(first("aé中z", 9) == "aé中z")
+    assert(first("", 3) == "")
+    assert(holds_at_most("aé中", 3) and not holds_at_most("aé中", 2))
+    assert(holds_at_most("", 0) and not holds_at_most("a", 0) and not holds_at_most("a", -1))
+}
+
+fn Happened.quiet() -> Happened {
+    return Happened(key = false, scripted = false, reloaded = false, refusal = none)
+}
+
+// F1 toggles the panel for a run played from the devices and for no other, and a frame without the key leaves it as it was.
+fn test_the_key_toggles_the_panel_and_a_script_has_no_key() {
+    let hidden  = Standing(shown = false, reload = Reload.Untried)
+    let pressed = Happened(key = true, scripted = false, reloaded = false, refusal = none)
+    let shown   = Standing.after(hidden, pressed)
+    assert(shown.shown, "the key shows a hidden panel")
+    assert(not Standing.after(shown, pressed).shown, "the key hides a shown one")
+    assert(Standing.after(shown, Happened.quiet()).shown and not Standing.after(hidden, Happened.quiet()).shown)
+    let scripted = Happened(key = true, scripted = true, reloaded = false, refusal = none)
+    assert(Standing.after(shown, scripted).shown and not Standing.after(hidden, scripted).shown, "a script takes no key")
+}
+
+// A refusal stays on the panel through the frames that attempt no reload, and a reload that is taken replaces it; a
+// refusal replaces a taken one.
+#alloc fn test_a_refusal_is_kept_until_a_reload_is_taken() {
+    let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let start   = Standing(shown = true, reload = Reload.Untried)
+    let refused = Standing.after(start, Happened(key = false, scripted = false, reloaded = false, refusal = some("tuning: bad")))
+    assert(reload_text(&mut allocator, refused.reload) == "refused: tuning: bad")
+    let later = Standing.after(Standing.after(refused, Happened.quiet()), Happened.quiet())
+    assert(reload_text(&mut allocator, later.reload) == "refused: tuning: bad", "a frame with no attempt keeps the refusal")
+    let taken = Standing.after(later, Happened(key = false, scripted = false, reloaded = true, refusal = none))
+    assert(reload_text(&mut allocator, taken.reload) == "read again, taken", "a taken reload replaces the refusal")
+    assert(reload_text(&mut allocator, Standing.after(taken, Happened.quiet()).reload) == "read again, taken", "and is kept as well")
+    let again = Standing.after(taken, Happened(key = false, scripted = false, reloaded = false, refusal = some("again")))
+    assert(reload_text(&mut allocator, again.reload) == "refused: again")
+    assert(reload_text(&mut allocator, Standing.after(start, Happened.quiet()).reload) == "none yet", "nothing tried stays untried")
 }

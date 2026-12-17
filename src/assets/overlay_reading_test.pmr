@@ -41,7 +41,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
     course_world::destroy(game.world)
 }
 
-// Under full throttle the speed is the chassis' own along its heading, the gear is above first and the engine turns
+// Under full throttle the speed is the chassis' own along its heading, the gear is a forward one and the engine turns
 // over idle, the car squats on its rear springs, and what the pilot told the car is what shows.
 #alloc fn test_a_car_under_full_throttle_reads_its_chassis_speed_its_gear_and_revs_and_squatting_rear_wheels() {
     let mut arena     = #alloc mem::Arena.create(512 * mem::MB, name = "test")
@@ -59,6 +59,7 @@ fn reading_of(game: *game_fixture::Game, told: command::Command) -> overlay::Rea
     assert(reading.told == told)
     let engine = reading.engine orelse panic("the 4x4 has a train")
     let train  = vehicle.train  orelse panic("the 4x4 has a train")
+    assert(engine.gear != drivetrain::Gear.Reverse, "a car under throttle goes forward, in a forward gear")
     assert(engine.revs > train.drive.idle_revs and engine.revs <= train.drive.redline_revs, "${engine.revs} revs")
     let front = reading.wheels[0].travel_mm + reading.wheels[1].travel_mm
     let rear  = reading.wheels[2].travel_mm + reading.wheels[3].travel_mm

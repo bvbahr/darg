@@ -246,8 +246,7 @@ struct Layer {
     let mut drawn   = 0
     let mut stepped = 0
     let scripted = if let script = options.script then some(script.command) else none
-    let mut panel_shown = options.overlay
-    let mut reload      = overlay::Reload.Untried   // the last reload's result, which the panel says
+    let mut standing = overlay::Standing(shown = options.overlay, reload = overlay::Reload.Untried)
     if options.capture != none {
         println("frame\tticks\talpha\tx\ty\tz\tyaw\tspeed")
     }
@@ -277,16 +276,10 @@ struct Layer {
         }
         if let said = taken.refusal {
             eprintln("darg: the content was not read again: ", said)
-            set reload = overlay::Reload.Refused(said = said)
-        } else if taken.reloaded {
-            set reload = overlay::Reload.Read
         }
-        // a script takes no key, so its panel is as -overlay left it
-        if options.script == none and inputs.overlay_pressed() {
-            set panel_shown = not panel_shown
-        }
-        let content = drive.now.content
-        let turn    = pilot::Turn(
+        set standing = overlay::Standing.after(standing, overlay::Happened(key = inputs.overlay_pressed(), scripted = options.script != none, reloaded = taken.reloaded, refusal = taken.refusal))
+        let content  = drive.now.content
+        let turn     = pilot::Turn(
             steps    = taken.taking,
             pressed  = taken.pressed,
             readings = inputs.readings(),
@@ -311,14 +304,14 @@ struct Layer {
         let size   = sdl3::drawable_size(view)
         let frame  = render::Frame(width = size.w, height = size.h)
         mut layer.screen.clear()
-        if panel_shown {
+        if standing.shown {
             mut layer.words.free_all()
-            let reading = overlay::Reading.of(&drive.pilot.driven.car, drive.pilot.told, content.tuning.step_hz, &content.settings, overlay::Identity.of(drive, options.tuning_override), reload)
+            let reading = overlay::Reading.of(&drive.pilot.driven.car, drive.pilot.told, content.tuning.step_hz, &content.settings, overlay::Identity.of(drive, options.tuning_override), standing.reload)
             let mut room = mut layer.words.allocator()
             let text = overlay::lines(&mut room, reading)
             overlay::draw(mut layer.screen, overlay::Panel.of(frame, layer.font, text), text)
         }
-        let screen = if panel_shown then some(layer.screen) else none
+        let screen = if standing.shown then some(layer.screen) else none
         #alloc shown.draw(mut renderer, frame, camera_of(viewer, shown, content, bodies.chassis, frame), bodies, poses, mut list, screen = screen) orelse return
         if let folder = options.capture {
             if (drawn % options.every) == 0 {

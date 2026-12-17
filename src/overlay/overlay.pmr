@@ -22,6 +22,36 @@ pub enum Reload {
     Refused { said: Str },
 }
 
+// Whether the panel is shown and what the last reload came to, which the panel keeps from frame to frame.
+pub struct Standing {
+    pub shown:  bool,
+    pub reload: Reload,
+}
+
+// What a frame brought the panel: whether its key was pressed, whether the run is scripted, and what the frame's reload
+// came to (taken.reloaded and taken.refusal of drive/session).
+pub struct Happened {
+    pub key:      bool,
+    pub scripted: bool,
+    pub reloaded: bool,
+    pub refusal:  ?Str,
+}
+
+// The panel's standing after a frame. A script takes no key, so its panel stays as it opened. A refusal, which a
+// success of the next reload replaces, is kept through the frames that attempt none; where a frame says both, the
+// refusal stands, as the program reports it.
+pub fn Standing.after(before: Standing, happened: Happened) -> Standing {
+    let shown  = if happened.key and not happened.scripted then not before.shown else before.shown
+    let reload = if let said = happened.refusal {
+        Reload.Refused(said = said)
+    } else if happened.reloaded {
+        Reload.Read
+    } else {
+        before.reload
+    }
+    return Standing(shown = shown, reload = reload)
+}
+
 // The engine's gear and revs, for a car that has a train.
 pub struct Engine {
     pub gear: drivetrain::Gear,
@@ -124,7 +154,7 @@ fn wheel_text(allocator: *mut mem::Allocator, place: int, wheel: WheelReading) -
 }
 
 fn tuning_text(tuning: ?Str) -> Str {
-    return tuning orelse "documents only"
+    return tuning orelse "no override"
 }
 
 fn reload_text(allocator: *mut mem::Allocator, reload: Reload) -> Str {
@@ -157,7 +187,7 @@ fn row(allocator: *mut mem::Allocator, label: Str, value: Str) -> Str {
 
 // A row whose value is cut to FIELD_MOST characters and wrapped under itself.
 fn field(allocator: *mut mem::Allocator, label: Str, value: Str) -> Str {
-    let kept = if value.chars_count() > FIELD_MOST {
+    let kept = if not holds_at_most(value, FIELD_MOST) {
         fmt(mut allocator, "${first(value, FIELD_MOST - CUT.len())}${CUT}")
     } else {
         value
@@ -173,9 +203,9 @@ fn wrapped(allocator: *mut mem::Allocator, text: Str, width: int, indent: Str) -
     for word in text.split_whitespace_collect(mut allocator) {
         let mut rest = word
         loop {
-            let length = rest.chars_count()
-            let gap    = if column == 0 then 0 else 1
-            if column + gap + length <= width {
+            let gap = if column == 0 then 0 else 1
+            if holds_at_most(rest, width - column - gap) {
+                let length = rest.chars_count()   // at most the line's room
                 if gap == 1 {
                     mut out.push(mut allocator, c' ')
                 }
@@ -200,16 +230,26 @@ fn wrapped(allocator: *mut mem::Allocator, text: Str, width: int, indent: Str) -
 }
 
 // The first `count` characters of `text`, or all of it when it is shorter.
+// The walk stops at the cut, so a text of any length costs no more than the count: a character begins at each byte that is
+// not a continuation of one (10xxxxxx), and the cut is before the first byte that begins the character after the count.
 fn first(text: Str, count: int) -> Str {
-    let mut end  = text.len()
+    let bytes = text.as_bytes()
     let mut seen = 0
-    text.chars_indexed({ offset, _ =>
-        if seen == count {
-            set end = min(end, offset)
+    for at in 0..bytes.len() {
+        if (int(bytes[at]) & CONTINUATION_MASK) != CONTINUATION {
+            if seen == count then return text.slice(0, at)
+            set seen += 1
         }
-        set seen += 1
-    })
-    return text.slice(0, end)
+    }
+    return text
+}
+
+let CONTINUATION_MASK = 0xC0
+let CONTINUATION      = 0x80
+
+// Whether `text` is at most `count` characters, which it finds without walking past them.
+fn holds_at_most(text: Str, count: int) -> bool {
+    return first(text, max(count, 0)).len() == text.len()
 }
 
 // How big the panel is made, as pixels at scale 1: the gap between it and the frame's corner and between it and its text.

@@ -39,7 +39,10 @@ import "sim/course_fixture"
 struct Dense {
     text:    Str,
     refusal: [8]Str,
+    font:    Str,   // what the font document refuses it with, which has its own first key (name)
 }
+
+let FONT_NAME_MISSING = "font: name is missing"
 
 // Every loader reads the densest documents at the most a document may be in reader::read_bytes(): many small
 // values, many members of one object, many strings that need their escapes undone, each at the top of the
@@ -50,12 +53,12 @@ struct Dense {
     let mut fixtures = #alloc mem::Arena.create(16 * mem::MB, name = "fixtures")
     let mut scratch  = mut fixtures.allocator()
     let cases = [
-        Dense(text = dense(&mut scratch, "{\"a\":[", "0,", "0]}"), refusal = TOP_MISSING),
-        Dense(text = dense(&mut scratch, "{\"a\":[", "[],", "[]]}"), refusal = TOP_MISSING),
-        Dense(text = dense(&mut scratch, "{\"a\":[", "{},", "{}]}"), refusal = TOP_MISSING),
-        Dense(text = dense(&mut scratch, "{\"a\":[", "[0],", "[0]]}"), refusal = TOP_MISSING),
-        Dense(text = dense(&mut scratch, "{\"a\":[", "\"\\n\",", "0]}"), refusal = TOP_MISSING),
-        Dense(text = dense(&mut scratch, "{", "\"\":0,", "\"\":0}"), refusal = [
+        Dense(text = dense(&mut scratch, "{\"a\":[", "0,", "0]}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[],", "[]]}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "{},", "{}]}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "[0],", "[0]]}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{\"a\":[", "\"\\n\",", "0]}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = dense(&mut scratch, "{", "\"\":0,", "\"\":0}"), font = "font:  appears more than once", refusal = [
             "tuning:  appears more than once",
             "scene:  appears more than once",
             "controls:  appears more than once",
@@ -65,7 +68,7 @@ struct Dense {
             "orbit_camera:  appears more than once",
             "vehicle_tuning:  appears more than once",
         ]),
-        Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), refusal = [
+        Dense(text = dense(&mut scratch, "{\"keys\":{\"forward\":[", "\"\",", "\"\"]}}"), font = FONT_NAME_MISSING, refusal = [
             "tuning: step_hz is missing",
             "scene: window is missing",
             "controls: keys.back is missing",
@@ -75,8 +78,8 @@ struct Dense {
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
-        Dense(text = members(&mut scratch, "{", "}"), refusal = TOP_MISSING),
-        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"input\":{", "}}"), refusal = [
+        Dense(text = members(&mut scratch, "{", "}"), font = FONT_NAME_MISSING, refusal = TOP_MISSING),
+        Dense(text = members(&mut scratch, "{\"step_hz\":60,\"input\":{", "}}"), font = FONT_NAME_MISSING, refusal = [
             "tuning: steering is missing",
             "scene: window is missing",
             "controls: keys is missing",
@@ -86,7 +89,7 @@ struct Dense {
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
-        Dense(text = members(&mut scratch, "{\"window\":{", "}}"), refusal = [
+        Dense(text = members(&mut scratch, "{\"window\":{", "}}"), font = FONT_NAME_MISSING, refusal = [
             "tuning: step_hz is missing",
             "scene: window.width is missing",
             "controls: keys is missing",
@@ -96,7 +99,7 @@ struct Dense {
             "orbit_camera: yaw_deg is missing",
             "vehicle_tuning: steering is missing",
         ]),
-        Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), refusal = [
+        Dense(text = members(&mut scratch, "{\"keys\":{", "}}"), font = FONT_NAME_MISSING, refusal = [
             "tuning: step_hz is missing",
             "scene: window is missing",
             "controls: keys.forward is missing",
@@ -123,16 +126,10 @@ struct Dense {
             if refusal != case.refusal[loader] then panic("loader ${loader}: ${refusal}")
             set densest = max(densest, arena.usage().peak)
         }
-        // the font document has its first key, name, before anything else: it is the one missing, or a key twice
         let mut arena     = #alloc mem::Arena.create(reader::read_bytes(), name = "font")
         let mut allocator = mut arena.allocator()
         let refusal = refusal_of(&mut allocator, &mut scratch, FONT, case.text)
-        let want    = if case.refusal[0].ends_with("appears more than once") {
-            "font:  appears more than once"
-        } else {
-            "font: name is missing"
-        }
-        if refusal != want then panic("font: ${refusal}")
+        if refusal != case.font then panic("font: ${refusal}")
         set densest = max(densest, arena.usage().peak)
     }
     // When this fails, the parser takes less than it did: lower READ_PER_BYTE to what the densest now takes.
