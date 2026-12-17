@@ -8,5 +8,7 @@
 set -euo pipefail
 
 MISE_CONFIG_DIR=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")/toolchain/no-global-mise
-export MISE_CONFIG_DIR
+# A global config file the caller named would be read besides the directory, so it is named here too.
+MISE_GLOBAL_CONFIG_FILE=$MISE_CONFIG_DIR/config.toml
+export MISE_CONFIG_DIR MISE_GLOBAL_CONFIG_FILE
 exec "$@"

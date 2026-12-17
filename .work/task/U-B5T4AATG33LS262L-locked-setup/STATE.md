@@ -83,3 +83,5 @@ fails under the fence; a fresh clone has none.
 - 2026-12-17 phase execute → finalize
 - 2026-12-17 review: the fence is restored for install and check as tools/project-mise (MISE_CONFIG_DIR at an empty
   directory); the setup installs the project's tools only
+- 2026-12-17 review round 2: project-mise also names MISE_GLOBAL_CONFIG_FILE, so a caller's own global config file is
+  not read; test-hooks proves it with one that asks for a tool; README says settings and env are left out too

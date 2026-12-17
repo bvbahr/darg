@@ -79,6 +79,12 @@ cp "$repo/mise.toml" "$work/fence/"
 loaded=$(cd "$work/fence" && MISE_TRUSTED_CONFIG_PATHS=$PWD "$repo/tools/project-mise" "$real_mise" cfg 2>&1 | awk '{ print $1 }')
 [[ $(grep -c . <<<"$loaded") == 2 && $loaded == *toolchain/no-global-mise/config.toml* && $loaded == *fence/mise.toml* ]] \
     || fail "project-mise left more than the project's configuration loaded: ${loaded//$'\n'/ }"
+# Nor does a global config file the caller names: it asks for a tool that is not installed, which the run must not list.
+printf '[tools]\n"aqua:BurntSushi/ripgrep" = "16.0.0"\n' >"$work/other-global.toml"
+wanted=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MISE_TRUSTED_CONFIG_PATHS=$PWD "$real_mise" ls --current 2>&1 || true)
+[[ $wanted == *ripgrep* ]] || fail "mise does not list the tool of the caller's global config, so the check below proves nothing"
+kept=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MISE_TRUSTED_CONFIG_PATHS=$PWD "$repo/tools/project-mise" "$real_mise" ls --current 2>&1 || true)
+[[ $kept != *ripgrep* ]] || fail "project-mise let a global config file of the caller's through: ripgrep is listed"
 checked() {   # checked WHAT MARKER...: the commits dp checked since the last call are those named, in any order
     local what=$1 got want
     shift
