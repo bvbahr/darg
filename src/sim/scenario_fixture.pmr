@@ -477,6 +477,15 @@ pub fn momentum(sample: Sample, spec: *car_spec::CarSpec) -> vecmath::Vec3 {
     return total
 }
 
+// The whole car's centre of mass: the chassis' and the four wheels', each at its mass's place.
+pub fn centre_of_mass(sample: Sample, spec: *car_spec::CarSpec) -> vecmath::Vec3 {
+    let mut sum = (sample.at + vecmath::rotate(sample.turn, spec.chassis.centre)) * spec.chassis.mass_kg
+    for state in sample.wheels {
+        set sum = sum + (state.hub * spec.tyre.mass_kg)
+    }
+    return sum / car_spec::total_mass(spec)
+}
+
 pub fn degrees(radians: f32) -> f32 {
     return radians * 180.0 / math32::PI
 }
