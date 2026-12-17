@@ -212,6 +212,38 @@ fn float handbrake_torque(spec::Spec* spec)
 	return total;
 }
 
+// ---- W11: obstacles thinner than a step's travel (Goose's tests/obstacle_tests.goose) ----
+
+// How far a car at `speed` goes in one of the step's solver sub-steps: a wall thinner than this is jumped by discrete collision.
+fn float sub_step_travel(float speed, int step_hz, int sub_steps) => speed / (float)(step_hz * sub_steps);
+
+// What the tyres' rolling resistance slows a coasting car by: the drag over what a push feels as mass.
+fn float coast_deceleration(spec::Spec* spec) => rolling_drag(spec) / effective_mass(spec);
+
+// How far a car coasting at `speed` goes before the tyres' rolling resistance stops it.
+fn float coast_distance(spec::Spec* spec, float speed) => speed * speed / (2.0f * coast_deceleration(spec));
+
+// The share of `speed` a car coasting on flat ground has after `seconds`.
+fn float coast_share(spec::Spec* spec, float speed, float seconds) => 1.0f - coast_deceleration(spec) * seconds / speed;
+
+// How far ahead of the vehicle's origin the chassis's boxes reach on a level car: the tub's front face (the fender probes stand
+// inside it).
+fn float chassis_front(spec::Spec* spec) => spec.tub_position.z + spec.tub_half.z;
+
+// How far ahead of the origin the tyres reach on a level car: the front axle's hub and the tyre's radius.
+fn float tyre_front(spec::Spec* spec) => math::max(spec.wheels[0].hub.z, spec.wheels[1].hub.z) + spec.tyre_radius;
+
+// How far the tub's front face stands ahead of the front tyres'. A car stopped by a wall with its tub against it has its tyres
+// this far short of it, so a gate on the tyres' reach holds only where the tub does not lead them by more.
+fn float tub_lead(spec::Spec* spec) => chassis_front(spec) - tyre_front(spec);
+
+// How high the tub's underside stands over level ground on a level car standing at its springs' static height: a step lower
+// than this passes under the tub if the tyres carry the car over it.
+fn float tub_height(spec::Spec* spec) => spec.lift() + spec.tub_position.y - spec.tub_half.y;
+
+// The share of a car's kinetic energy at `speed` that lifting it a `height` takes.
+fn float climb_energy_share(float height, float speed, float gravity) => 2.0f * gravity * height / (speed * speed);
+
 // How deep a body of damping ratio `damping` swings below rest the first time, as a share of the height it was released from
 // (a second-order system released at rest: the first minimum is half a damped period on).
 fn float undershoot(float damping) => math::exp(-(float)math::PI * damping / math::sqrt(1.0f - damping * damping));
