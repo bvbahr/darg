@@ -1,0 +1,108 @@
+import "sim/coast_fixture"
+import "sim/scenario_fixture"
+import "sim/shape_fixture"
+import "sim/stability_fixture"
+import "sim/tilt_fixture"
+import "sim/workers_fixture"
+import "assets/classic_fixture"
+
+// W's rows W9 (stability across the step and the workers), W10 (the wheel's shape and its rolling resistance) and W12
+// (the tilt table) on the rig's 4x4 (W-ON-4X4.md, T5b). Every row runs the 4x4 `w_4x4` gives, rolling resistance 0, except
+// W10.2 and its coast, which run the production tyre `the_4x4` gives: the rolling resistance is what they measure. The
+// fixtures are the box car's (src/sim/wheel_*_test.pmr), and the 4x4 is judged by every bound with nothing expected to
+// miss. Where nothing was fetched the tests say so and pass (assets/classic_fixture).
+
+// The arena that holds the rig of the fetched sources and the vehicle it derives, which every test below builds first. Its peak
+// was 107 428 784 bytes under `mise run test` and under `mise run test -- --release` alike (mem::usage, read in every test
+// here); twice that, 214.9 MB, rounded up to the next power of two is 256 MB, the size classic_rig_test's arena has. The arenas
+// the fixtures create (16 MB; 64 MB for W9) peaked at 18.7 MB at most (W9's 1 ms cell) and are not resized.
+let VEHICLE_BYTES = 256 * mem::MB
+
+// W9: one test a step length, each against the same fine reference, so that every one stays inside a test's time.
+#alloc fn stable_at(step_hz: int) {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc stability_fixture::cells_at(vehicle, scenario_fixture::Mode.Judge, step_hz, none)
+}
+
+#alloc fn test_the_4x4_drive_is_stable_at_a_step_of_one_fifteenth() {
+    #alloc stable_at(stability_fixture::STEP_HZS[0])
+}
+
+#alloc fn test_the_4x4_drive_is_stable_at_a_step_of_one_thirtieth() {
+    #alloc stable_at(stability_fixture::STEP_HZS[1])
+}
+
+#alloc fn test_the_4x4_drive_is_stable_at_a_step_of_one_sixtieth() {
+    #alloc stable_at(stability_fixture::STEP_HZS[2])
+}
+
+#alloc fn test_the_4x4_drive_is_stable_at_a_step_of_one_hundred_and_twentieth() {
+    #alloc stable_at(stability_fixture::STEP_HZS[3])
+}
+
+// The shipped rate, 240 Hz in 8 sub-steps, is one of this step length's cells.
+#alloc fn test_the_4x4_drive_is_stable_at_a_step_of_one_two_hundred_and_fortieth() {
+    #alloc stable_at(stability_fixture::STEP_HZS[4])
+}
+
+#alloc fn test_the_4x4_at_a_step_of_one_millisecond_is_stable_and_does_not_creep() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc stability_fixture::fine_step_cell(vehicle, scenario_fixture::Mode.Judge, none)
+}
+
+#alloc fn test_the_4x4_drive_repeats_to_the_bit() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc stability_fixture::repeats_to_the_bit(vehicle, scenario_fixture::Mode.Judge)
+}
+
+// W9's crowd, whose four cars are placed at the 4x4's placement offset (the fixture asserts it before the first step).
+#alloc fn test_a_crowd_of_4x4s_agrees_between_one_worker_and_four_to_the_bit() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc workers_fixture::agree_between_workers(vehicle, scenario_fixture::Mode.Judge)
+}
+
+// W10.1: the sphere coasting at 15 m/s, and the recorded prisms.
+#alloc fn test_the_4x4_sphere_coasts_without_loss_or_shake() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc shape_fixture::coasts(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4_steering_standing_still_is_recorded_per_wheel_shape() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc shape_fixture::steers_standing_still(vehicle)
+}
+
+// W10.2: the production tyre's own rolling resistance, which the fixtures read from the vehicle.
+#alloc fn test_the_4x4_sphere_slows_by_its_rolling_resistance() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
+    #alloc shape_fixture::resists_by_the_spec(vehicle, scenario_fixture::Mode.Judge)
+}
+
+#alloc fn test_the_4x4s_rolling_resistance_slows_a_coasting_car_by_its_share_of_the_weight() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::the_4x4(&mut allocator) orelse return
+    #alloc coast_fixture::slows_by_the_rolling_resistance(vehicle, scenario_fixture::Mode.Judge)
+}
+
+// W12: each side of the 4x4 tips by its own angle, which its whole centre's place gives, and over toward that side.
+#alloc fn test_the_4x4_on_a_grippy_bank_tips_where_its_mass_and_track_say_on_each_side() {
+    let mut arena     = #alloc mem::Arena.create(VEHICLE_BYTES, name = "test")
+    let mut allocator = mut arena.allocator()
+    let vehicle = #alloc classic_fixture::w_4x4(&mut allocator) orelse return
+    #alloc tilt_fixture::tips_where_the_mass_says(vehicle, scenario_fixture::Mode.Judge)
+}

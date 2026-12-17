@@ -126,11 +126,21 @@ fn cell_config(step_hz: int, sub_steps: int) -> scenario_fixture::Config {
     return scenario_fixture::sub_stepped(scenario_fixture::Config.stepped_at(step_hz), sub_steps)
 }
 
-// The one cell the design's travel bound is known to fail: the landing's impulse taken in one go in a 67 ms step throws a wheel
-// further past its upper stop than 0.1 m (the Goose run's cell did too). The bound stays what the design says; the test
-// expects this cell to fail it, so that it fails when the cell starts passing, and fails when any other cell fails.
-fn fails_the_upper_bound(step_hz: int, sub_steps: int) -> bool {
-    return step_hz == 15 and sub_steps == 1
+// One cell of the matrix: a step length and a sub-step count.
+pub struct Cell {
+    pub step_hz:   int,
+    pub sub_steps: int,
+}
+
+// The cell a car is expected to fail the design's travel bound in, which a caller names, or none: the landing's impulse taken in
+// one go in a 67 ms step threw the box car's wheel further past its upper stop than 0.1 m (the Goose run's cell did too). The
+// bound stays what the design says; a car expected to miss it in a cell has the cell fail when it starts passing, and every
+// other cell is judged by the bound. A car with none expected is judged by the bound in every cell.
+pub let BOX_CAR_UPPER_STOP_MISS: ?Cell = some(Cell(step_hz = 15, sub_steps = 1))
+
+fn expects_to_fail_the_upper_bound(expected_miss: ?Cell, step_hz: int, sub_steps: int) -> bool {
+    let cell = expected_miss orelse return false
+    return cell.step_hz == step_hz and cell.sub_steps == sub_steps
 }
 
 // Whether a cell's ride height is judged against the reference, or only recorded.
@@ -141,13 +151,13 @@ fn ride_bound(step_hz: int, sub_steps: int) -> f32 {
     return if sub_steps > 1 then RIDE_COARSE_BOUND else -1.0
 }
 
-fn judge_cell(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, spec: *car_spec::CarSpec, step_hz: int, sub_steps: int, out: Readout, reference_height: f32) {
+fn judge_cell(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Report, spec: *car_spec::CarSpec, expected_miss: ?Cell, step_hz: int, sub_steps: int, out: Readout, reference_height: f32) {
     let name = fmt(mut allocator, "W9 step 1/${step_hz}, ${sub_steps} sub-steps")
     scenario_fixture::check(mut report, fmt(mut allocator, "${name}: every state stays finite"), out.finite)
     scenario_fixture::within(mut report, fmt(mut allocator, "${name}: fastest chassis speed"), out.speed, 0.0, MAX_SPEED)
     scenario_fixture::within(mut report, fmt(mut allocator, "${name}: fastest chassis rotation"), out.spin, 0.0, MAX_SPIN)
     scenario_fixture::within(mut report, fmt(mut allocator, "${name}: travel past the lower stop"), out.below, -100.0, TRAVEL_MARGIN)
-    if fails_the_upper_bound(step_hz, sub_steps) {
+    if expects_to_fail_the_upper_bound(expected_miss, step_hz, sub_steps) {
         scenario_fixture::record(fmt(mut allocator, "${name}: travel past the upper stop, the bound being ${TRAVEL_MARGIN}"), out.above)
         scenario_fixture::check(mut report, fmt(mut allocator, "${name}: known failure, still past the upper stop by more than ${TRAVEL_MARGIN}"), out.above > TRAVEL_MARGIN)
     } else {
@@ -172,7 +182,7 @@ fn judge_cell(allocator: *mut mem::Allocator, report: *mut scenario_fixture::Rep
 }
 
 // The cells at one step length, every sub-step count, against the reference: the fine step at 4 sub-steps.
-pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step_hz: int) {
+pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step_hz: int, expected_miss: ?Cell) {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
@@ -180,19 +190,19 @@ pub #alloc fn cells_at(vehicle: car::Vehicle, mode: scenario_fixture::Mode, step
     scenario_fixture::record("W9 the reference's ride height after the settle", reference.settled_height)
     for sub_steps in SUB_STEPS {
         let out = #alloc readout_at(&mut arena, vehicle, cell_config(step_hz, sub_steps))
-        judge_cell(&mut allocator, &mut report, &vehicle.spec, step_hz, sub_steps, out, reference.settled_height)
+        judge_cell(&mut allocator, &mut report, &vehicle.spec, expected_miss, step_hz, sub_steps, out, reference.settled_height)
     }
     scenario_fixture::finish(&report)
 }
 
 // The finest step, 1/1000 s at one sub-step, is a cell like the rest, and the car at rest after the settle does not creep.
-pub #alloc fn fine_step_cell(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
+pub #alloc fn fine_step_cell(vehicle: car::Vehicle, mode: scenario_fixture::Mode, expected_miss: ?Cell) {
     let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
     let mut report    = scenario_fixture::Report.begin(mode)
     let reference = #alloc readout_at(&mut arena, vehicle, cell_config(REFERENCE_HZ, REFERENCE_SUB))
     let out       = #alloc readout_at(&mut arena, vehicle, cell_config(FINE_HZ, 1))
-    judge_cell(&mut allocator, &mut report, &vehicle.spec, FINE_HZ, 1, out, reference.settled_height)
+    judge_cell(&mut allocator, &mut report, &vehicle.spec, expected_miss, FINE_HZ, 1, out, reference.settled_height)
     scenario_fixture::within(&mut report, "W9 speed at rest after 2 s at a step of 1 ms", out.settled_speed, 0.0, CREEP_BOUND)
     scenario_fixture::finish(&report)
 }

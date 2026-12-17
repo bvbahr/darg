@@ -31,10 +31,9 @@ let VERTICAL_RMS_BOUND: f32 = 0.5
 // The run-up before the ten seconds is a coast too, which the same 3 % lets lose at most that much of the speed it was set
 // rolling at: the measurement starts within it of 15 m/s, so that its loss is a share of the speed the run is named for.
 let START_SPEED_TOLERANCE: f32 = SPEED_LOSS_BOUND
-// The production tyre's rolling resistance of 0.015 slows the car by 0.015 g, within 30 % of it: the figure is the coefficient
-// Box3D's solver applies as a torque against the roll over the contact's load, and the car's mass and wheels' inertia make it
-// a share of that.
-let RESISTANCE: f32         = 0.015
+// A tyre's rolling resistance r slows the car by r g (the production tyre's is 0.015), within 30 % of it: the figure is the
+// coefficient Box3D's solver applies as a torque against the roll over the contact's load, and the car's mass and wheels'
+// inertia make it a share of that.
 let DECELERATION_SHARE: f32 = 0.3
 
 // What a coast came to.
@@ -148,15 +147,18 @@ pub #alloc fn coasts(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     }
 }
 
-// The sphere at the production 0.015 slows the car by 0.015 g.
+// The sphere on the vehicle's own tyre, of rolling resistance r (the spec's, which a caller sets on a car whose spec has none),
+// slows the car by r g.
 pub #alloc fn resists_by_the_spec(vehicle: car::Vehicle, mode: scenario_fixture::Mode) {
     let mut arena  = #alloc mem::Arena.create(16 * mem::MB, name = "test")
     let mut report = scenario_fixture::Report.begin(mode)
-    let run      = #alloc coast(&mut arena, shaped(vehicle, wheel::Contact.Sphere, RESISTANCE))
-    let expected = RESISTANCE * run.gravity
-    scenario_fixture::record("W10.2 the deceleration 0.015 g predicts", expected)
+    let resistance = vehicle.spec.tyre.rolling_resistance
+    assert(resistance > 0.0, "W10.2 needs a tyre with a rolling resistance: the vehicle's is ${resistance}")
+    let run      = #alloc coast(&mut arena, shaped(vehicle, wheel::Contact.Sphere, resistance))
+    let expected = resistance * run.gravity
+    scenario_fixture::record("W10.2 the deceleration r g predicts, r the vehicle's rolling resistance", expected)
     scenario_fixture::record("W10.2 the deceleration of the coast", run.deceleration)
-    scenario_fixture::within(&mut report, "W10.2 the deceleration as a share of 0.015 g", run.deceleration / expected, 1.0 - DECELERATION_SHARE, 1.0 + DECELERATION_SHARE)
+    scenario_fixture::within(&mut report, "W10.2 the deceleration as a share of r g", run.deceleration / expected, 1.0 - DECELERATION_SHARE, 1.0 + DECELERATION_SHARE)
     scenario_fixture::finish(&report)
 }
 
