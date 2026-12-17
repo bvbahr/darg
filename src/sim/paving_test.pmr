@@ -5,6 +5,11 @@ fn course_of(allocator: *mut mem::Allocator, slabs: []Str) -> course::Course {
     return course_fixture::course_of(mut allocator, slabs, [course_fixture::start(mut allocator, "mark", 0.0, 0.0, -5.0, 0.0)])
 }
 
+// What paving takes of `course` at most, which a course that tests pave is never too tangled to say.
+fn bytes_of(course: *course::Course, allocator: *mut mem::Allocator) -> int {
+    return paving_bytes(course, mut allocator) orelse err { panic("${err}") }
+}
+
 #alloc fn test_slabs_that_meet_are_one_region_and_a_slab_alone_is_none() {
     let mut arena     = #alloc mem::Arena.create(mem::MB, name = "test")
     let mut allocator = mut arena.allocator()
@@ -207,12 +212,12 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
         course_fixture::slab(&mut allocator, "beside", "dirt",     6.0,  12.0,  3.0, 12.0),
         course_fixture::slab(&mut allocator, "alone",  "asphalt", 50.0,   0.0,  6.0, 10.0),
     ])
-    let mut paving = #alloc mem::Arena.create(paving_bytes(&course), name = "paving")
+    let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
     let mut laid   = mut paving.allocator()
     for region in regions_of(&course, &mut laid) {
         let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
     }
-    assert(paving.usage().peak <= paving_bytes(&course))
+    assert(paving.usage().peak <= bytes_of(&course, &mut allocator))
 }
 
 // Slabs just under the drivable height, each with four neighbours just over it: the neighbours are paved with no one,
@@ -235,7 +240,7 @@ fn refusal(allocator: *mut mem::Allocator, course: *course::Course, region: *Reg
     let listed   = course_of(&mut allocator, slabs.slice(0, slabs.len()))
     let reversed = course_of(&mut allocator, reversed_of(&mut allocator, slabs))
     for course in [listed, reversed] {
-        let mut paving = #alloc mem::Arena.create(paving_bytes(&course), name = "paving")
+        let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
         let mut laid   = mut paving.allocator()
         let regions = regions_of(&course, &mut laid)
         for region in regions {
@@ -492,4 +497,162 @@ fn unkept(allocator: *mut mem::Allocator, course: *course::Course) -> Str {
         return fmt(mut allocator, "${err}")
     }
     panic("every mark was kept")
+}
+
+// What is beside slab `slab` of `slabs`, found by looking at every one of them in turn, as paving did before it had an
+// index: the reference what Beside.of is held to.
+fn beside_by_scan(slabs: []Plan, slab: int) -> Beside {
+    let plan = slabs[slab]
+    let mut beside = Beside(slabs = 0, corners = 0)
+    for j, other in slabs {
+        let apart = abs(other.top - plan.top) > LEVEL and not (plan.marked or other.marked)
+        if (j == slab) or apart or not touch(plan, other) {
+            continue
+        }
+        set beside.slabs += 1
+        for side_index in 0..SIDES {
+            let side = Side.of(plan, side_index)
+            for corner in corners_of(other) {
+                if along_side(side, corner) != none {
+                    set beside.corners += 1
+                }
+            }
+        }
+    }
+    return beside
+}
+
+// What is beside each slab is what a scan of the slabs finds, in a course that has slabs level and apart in height, ramps
+// and marked slabs, slabs a hair from each other's edges (within LEVEL and not) and slabs on top of each other.
+#alloc fn test_what_is_beside_each_slab_is_what_a_scan_of_the_slabs_finds() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut slabs     = Array[Str].with_cap(&mut allocator, 64)
+    for column in 0..6 {
+        for row in 0..6 {
+            let id = fmt(&mut allocator, "tile${column}_${row}")
+            mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, id, "asphalt", f32(column) * 2.0, (f32(column) + 1.0) * 2.0, f32(row) * 2.0, (f32(row) + 1.0) * 2.0))
+        }
+    }
+    mut slabs.push(&mut allocator, course_fixture::slab_at(&mut allocator, "raised", "dirt", 3.0, 3.0, 2.0, 2.0, 0.05))
+    mut slabs.push(&mut allocator, course_fixture::slab_at(&mut allocator, "level", "dirt", 3.0, 3.0, 2.0, 2.0, 0.0005))
+    mut slabs.push(&mut allocator, course_fixture::slab_at(&mut allocator, "high", "dirt", 5.0, 5.0, 2.0, 2.0, 0.5))
+    mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, "hair", "dirt", 12.0005, 14.0, 0.0, 2.0))
+    mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, "gap", "dirt", 12.002, 14.0, 4.0, 6.0))
+    mut slabs.push(&mut allocator, course_fixture::kicker(&mut allocator, "ramp", "asphalt", 6.0, 4.0, 14.0, 4.0, 1.0, paved = true))
+    mut slabs.push(&mut allocator, course_fixture::kicker(&mut allocator, "unmarked", "asphalt", 2.0, 4.0, 14.0, 4.0, 1.0, paved = false))
+    let course  = course_of(&mut allocator, slabs.slice(0, slabs.len()))
+    let grouped = Slabs.of(&course, &mut allocator)
+    let mut plans = Array[Plan].with_cap(&mut allocator, grouped.unmarked.plans.len() + grouped.marked.plans.len())
+    mut plans.extend(&mut allocator, grouped.unmarked.plans)
+    mut plans.extend(&mut allocator, grouped.marked.plans)
+    let mut looked        = 0
+    let mut touching_some = 0
+    for marked in [false, true] {
+        for at in 0..grouped.group(marked).plans.len() {
+            let slab     = at + (if marked then grouped.unmarked.plans.len() else 0)
+            let found    = Beside.of(&grouped, marked, at, looked = &mut looked, limit = box_index::UNLIMITED)
+            let expected = beside_by_scan(plans, slab)
+            assert((found.slabs == expected.slabs) and (found.corners == expected.corners), "slab ${slab} has ${found.slabs} beside and ${found.corners} corners, a scan finds ${expected.slabs} and ${expected.corners}")
+            if expected.slabs > 0 {
+                set touching_some += 1
+            }
+        }
+    }
+    assert(grouped.marked.plans.len() == 1 and plans.len() >= 40 and touching_some >= 36)
+}
+
+// A row of `count` slabs, each a metre long and two wide, each meeting the next, about the origin.
+fn row_of(allocator: *mut mem::Allocator, count: int) -> course::Course {
+    let mut slabs = Array[Str].with_cap(mut allocator, count)
+    for at in 0..count {
+        let id = fmt(mut allocator, "slab${at}")
+        mut slabs.push(mut allocator, course_fixture::slab_between(mut allocator, id, "asphalt", 0.0, 2.0, f32(at - (count / 2)), f32(at + 1 - (count / 2))))
+    }
+    return course_of(mut allocator, slabs.slice(0, slabs.len()))
+}
+
+// A slab that has more slabs beside it than a region holds has all of them counted, as a scan counts them: the estimate is
+// exact, and a region of more is refused (below) when it is paved.
+#alloc fn test_the_slabs_beside_a_slab_are_all_counted_past_what_a_region_holds() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let mut heap      = Array[Str].with_cap(&mut allocator, 2 * SLABS_MOST)
+    for at in 0..(2 * SLABS_MOST) {
+        mut heap.push(&mut allocator, course_fixture::slab(&mut allocator, fmt(&mut allocator, "heap${at}"), "asphalt", 0.0, 0.0, 1.0, 1.0))
+    }
+    let course  = course_of(&mut allocator, heap.slice(0, heap.len()))
+    let grouped = Slabs.of(&course, &mut allocator)
+    let mut looked = 0
+    assert(beside_by_scan(grouped.unmarked.plans, 0).slabs == (2 * SLABS_MOST) - 1)
+    let found    = Beside.of(&grouped, marked = false, slab = 0, looked = &mut looked, limit = box_index::UNLIMITED)
+    let expected = beside_by_scan(grouped.unmarked.plans, 0)
+    assert((found.slabs == ((2 * SLABS_MOST) - 1)) and (found.corners == expected.corners))
+}
+
+// A slab with SLABS_MOST less its own slabs on top of it that no region joins to it, and a region of as many slabs
+// at its side that it is joined to, takes no more than paving_bytes says, and the slabs beside it are all counted, those at
+// its side with their corners. The slabs at its side are each a SEAM_WIDTH wide or more on its side, and each have two
+// corners on it: 255 of them, 508 corners on its sides, the most that the slab of a region of 256 has.
+#alloc fn test_a_slab_with_slabs_on_top_of_it_and_a_region_at_its_side_takes_no_more_than_paving_bytes() {
+    let mut arena     = #alloc mem::Arena.create(64 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let tiles     = SLABS_MOST - 1
+    let wide: f32 = 0.35
+    let mut slabs = Array[Str].with_cap(&mut allocator, 1 + (2 * tiles))
+    mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, "hub", "asphalt", 0.0, wide * f32(tiles), 2.0, 6.0))
+    for at in 0..tiles {
+        mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, fmt(&mut allocator, "tile${at}"), "asphalt", wide * f32(at), wide * f32(at + 1), 0.0, 2.0))
+    }
+    for at in 0..tiles {
+        mut slabs.push(&mut allocator, course_fixture::slab_between(&mut allocator, fmt(&mut allocator, "inner${at}"), "dirt", 1.0 + (0.34 * f32(at)), 1.25 + (0.34 * f32(at)), 4.0, 4.25))
+    }
+    let course  = course_of(&mut allocator, slabs.slice(0, slabs.len()))
+    let regions = regions_of(&course, &mut allocator)
+    assert(regions.len() == 1 and regions[0].elements.len() == SLABS_MOST)
+    let grouped = Slabs.of(&course, &mut allocator)
+    let mut looked = 0
+    let found = Beside.of(&grouped, marked = false, slab = 0, looked = &mut looked, limit = box_index::UNLIMITED)
+    assert(found.slabs == 2 * tiles)
+    // the corners the slabs of the hub's region have on its sides
+    let mut real = 0
+    for member in regions[0].elements {
+        if member == 0 {
+            continue
+        }
+        for side_index in 0..SIDES {
+            for corner in corners_of(grouped.unmarked.plans[member]) {
+                if along_side(Side.of(grouped.unmarked.plans[0], side_index), corner) != none {
+                    set real += 1
+                }
+            }
+        }
+    }
+    assert(real == (2 * tiles) - 2, "the region has ${real} corners on the hub's sides")   // the two at the hub's ends are not on its sides
+    assert(found.corners == beside_by_scan(grouped.unmarked.plans, 0).corners and found.corners >= real, "the hub has ${found.corners} corners on its sides counted, its region has ${real}")
+    // This is a loose bound and claims no more: paving takes about 107 KB of an estimate of 13.9 MB here, the estimate
+    // charging the sides of the 255 slabs at the hub, each with all the slabs beside it, so it holds with the corners left
+    // out of the estimate as well. What holds the corners is the two comparisons with the scan above, the count against
+    // the region's own and against beside_by_scan, which fail when a corner is not counted.
+    let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
+    let mut laid   = mut paving.allocator()
+    for region in regions_of(&course, &mut laid) {
+        let _ = Triangles.of(&course, &region, &mut laid) orelse err { panic("${err}") }
+    }
+    assert(paving.usage().peak <= bytes_of(&course, &mut allocator), "paving took ${paving.usage().peak} of ${bytes_of(&course, &mut allocator)}")
+}
+
+// A region of more slabs than a mesh holds is refused before its triangles are made, and paving takes no more than
+// paving_bytes counts: which holds the count above to what paving can take.
+#alloc fn test_a_region_of_more_slabs_than_a_mesh_holds_is_refused_within_paving_bytes() {
+    let mut arena     = #alloc mem::Arena.create(8 * mem::MB, name = "test")
+    let mut allocator = mut arena.allocator()
+    let course = row_of(&mut allocator, SLABS_MOST + 1)
+    let mut paving = #alloc mem::Arena.create(bytes_of(&course, &mut allocator), name = "paving")
+    let mut laid   = mut paving.allocator()
+    let regions = regions_of(&course, &mut laid)
+    assert(regions.len() == 1)
+    let said = refusal(&mut laid, &course, &regions[0])
+    assert(said.contains(fmt(&mut allocator, "over the ${SLABS_MOST} one mesh may hold")), said)
+    assert(paving.usage().peak <= bytes_of(&course, &mut allocator))
 }

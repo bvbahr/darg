@@ -24,6 +24,7 @@ import "sim/command"
 import "sim/course_build"
 import "sim/course_world"
 import "sim/driven_car"
+import "sim/paving"
 import "sim/rig"
 import "sim/stepper"
 
@@ -84,7 +85,7 @@ pub #impl(core::fmt) fn format(err: TooBig, w: *mut string::Writer) {
 }
 
 // Why a load was refused.
-pub error Refused = content_files::LoadError | tuning_source::OverrideError | course_files::CourseLoadError | devices::UnknownName | UnknownStart | VehicleChanged | StageChanged | TooBig | rig::Refused | course::Refused | car::Refused
+pub error Refused = content_files::LoadError | tuning_source::OverrideError | course_files::CourseLoadError | devices::UnknownName | UnknownStart | VehicleChanged | StageChanged | TooBig | paving::Tangled | rig::Refused | course::Refused | car::Refused
 
 // What one read of the content holds: the documents, the names they bind, the world the course is built into and the rig
 // the car is derived from, and which of the course's starts the car is put at. All of it is in the arena of its own.
@@ -105,21 +106,30 @@ pub let WORLD_MOST = 16 * mem::MB
 // The bytes the names the content binds take at most.
 let BOUND_MOST = mem::MB
 
+// The bytes finding what the world of a course takes (world_need) takes of a generation at most, for the most elements
+// a course may have: it keeps them, as an arena frees nothing, so they are reserved with the rest.
+let SCRATCH_MOST = paving::paving_scratch(course::MAX_ELEMENTS * course::PARTS_MOST)
+
 // The bytes a generation takes at most from the content folder `folder`: the documents, the override and the course
 // laid on them, the names, and the world.
 pub fn generation_bytes(folder: Str) -> int {
-    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST
+    return content_files::bytes(folder) + (2 * reader::read_bytes()) + course_files::most_bytes(folder.len()) + BOUND_MOST + WORLD_MOST + SCRATCH_MOST
 }
 
-// The bytes the world of `course` and the rig take of a generation, at most.
-pub fn world_need(course: *course::Course) -> int {
-    return course_build::world_bytes(course) + rig::DERIVE_BYTES
+// The bytes the world of `course` and the rig take of a generation, at most. Finding them takes
+// paving::paving_scratch(the course's elements) of `scratch`. A course too tangled to find them for is refused
+// (paving::Tangled), not given a number.
+pub fn world_need(course: *course::Course, scratch: *mut mem::Allocator) -> int | paving::Tangled {
+    let bytes = course_build::world_bytes(course, mut scratch) orelse return
+    return bytes + rig::DERIVE_BYTES
 }
 
-// Whether the world of `course` and the rig fit in what a generation keeps for them: a course that does not is refused
-// before anything is built, as it would fill the arena.
-pub fn world_fits(course: *course::Course) -> Nothing | TooBig {
-    let needs = world_need(course)
+// Whether the world of `course` and the rig fit in what a generation keeps for them: a course that does not, or that is
+// too tangled to find what its world takes for (paving::Tangled), is refused before anything is built, as it would
+// fill the arena. Deciding takes `scratch` in proportion to the course's slabs and time in O(n log n) in them, not
+// their square: the questions are held to a budget of looks for each element (sim/box_index, sim/paving).
+pub fn world_fits(course: *course::Course, scratch: *mut mem::Allocator) -> Nothing | TooBig | paving::Tangled {
+    let needs = world_need(course, mut scratch) orelse return
     if needs > WORLD_MOST then return TooBig(what = "the course's world and the rig", needs = needs, have = WORLD_MOST)
 }
 
@@ -144,7 +154,7 @@ pub #alloc fn Built.build(allocator: *mut mem::Allocator, request: Request, blue
     if let drawn = stage {
         if drawn != course.targets.len() then return StageChanged(was = drawn, now = course.targets.len())
     }
-    world_fits(&course) orelse return
+    world_fits(&course, mut allocator) orelse return
     let made = rig::Rig.derive(mut allocator, blueprint.typed, blueprint.assembled, &content.vehicle_tuning, content.tuning.steering, blueprint.source) orelse return
     let mut world = #alloc course_build::build(mut allocator, content.settings, content.tuning.step_hz, course) orelse return
     let driven = #alloc driven_car::DrivenCar.launched(&mut world, made.vehicle, course.starts[started]) orelse err {

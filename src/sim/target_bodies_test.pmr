@@ -404,21 +404,23 @@ let PUSHED_SECONDS: f32 = 3.0
     }
     let good = course_fixture::course_of(&mut scratch, [ground], starts)
     mut starts.push(&mut scratch, course_fixture::start(&mut scratch, "bad", 0.0, 5.0, 0.0, 0.0))
-    let bad      = course_fixture::course_of(&mut scratch, [ground], starts)
-    let settings = course_fixture::settings(&mut scratch)
-    let mut arena     = #alloc mem::Arena.create(course_build::world_bytes(&good), name = "world")
+    let bad        = course_fixture::course_of(&mut scratch, [ground], starts)
+    let settings   = course_fixture::settings(&mut scratch)
+    let good_bytes = course_build::world_bytes(&good, &mut scratch) orelse err { panic("${err}") }
+    let bad_bytes  = course_build::world_bytes(&bad, &mut scratch)  orelse err { panic("${err}") }
+    let mut arena     = #alloc mem::Arena.create(good_bytes, name = "world")
     let mut allocator = mut arena.allocator()
     let world = #alloc course_build::build(&mut allocator, settings, course_fixture::STEP_HZ, good) orelse err {
         panic("${err}")
     }
-    assert(arena.usage().peak <= course_build::world_bytes(&good))
+    assert(arena.usage().peak <= good_bytes)
     course_world::destroy(world)
-    let mut tight      = #alloc mem::Arena.create(course_build::world_bytes(&bad), name = "refusal")
+    let mut tight      = #alloc mem::Arena.create(bad_bytes, name = "refusal")
     let mut allocator2 = mut tight.allocator()
     let _ = #alloc course_build::build(&mut allocator2, settings, course_fixture::STEP_HZ, bad) orelse err {
         let said = fmt(&mut scratch, "${err}")
         assert(said.contains("bad"), said)
-        assert(tight.usage().peak <= course_build::world_bytes(&bad))
+        assert(tight.usage().peak <= bad_bytes)
         return
     }
     panic("the bad start was accepted")

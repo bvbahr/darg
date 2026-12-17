@@ -369,9 +369,10 @@ let CAR_SHARE_MOST  = 0.15
             panic("${err}")
         }
     }
-    let started  = session::start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
-    let settings = content.settings
-    let mut world_arena = #alloc mem::Arena.create(course_build::world_bytes(&course), name = "world")
+    let started     = session::start_of(&course, none, content.scene.drive) orelse panic("the scene's start is not the course's")
+    let settings    = content.settings
+    let world_bytes = course_build::world_bytes(&course, &mut setup) orelse err { panic("${err}") }
+    let mut world_arena = #alloc mem::Arena.create(world_bytes, name = "world")
     let mut bodies      = mut world_arena.allocator()
     let drove = #alloc Drove.driven(&mut bodies, settings, content.tuning.step_hz, course, made.vehicle, started)
     let world = drove.world

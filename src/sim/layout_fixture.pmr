@@ -1,0 +1,250 @@
+import "content/course"
+import "content/reader"
+import "std/vecmath"
+import "sim/course_fixture"
+
+// Courses of many slabs laid out in the ways a course may be, for the tests of what deciding whether a world fits costs
+// (drive/world_cap_test). Each is a course the loader makes: its documents are read and assembled as files would be, so it
+// is one the format allows, ids, extent, and the bytes of a document (reader::DOCUMENT_MOST) and all.
+
+// One record of a part: the text of an element, which stands for `copies` elements when it repeats.
+pub struct Record {
+    pub text:   Str,
+    pub copies: int,
+}
+
+// The side of the smallest slabs the format allows (course::MIN_ELEMENT_SIZE), in metres.
+pub let TILE = 0.2
+
+// A record of `copies` slabs of `half_x` and `half_z` half the size, the first with its top at `first`, each `along` from
+// the one before it, marked paved if `paved`. A record repeats up to course::REPEAT_MOST times.
+pub fn Record.slabs(allocator: *mut mem::Allocator, id: Str, half_x: f32, half_z: f32, first: vecmath::Vec3, along: vecmath::Vec3, copies: int, paved: bool) -> Record {
+    let repeat = if copies > 1 {
+        fmt(mut allocator, ", \"repeat\": { \"count\": ${copies}, \"step\": [${along.x}, ${along.y}, ${along.z}] }")
+    } else {
+        ""
+    }
+    let mark = if paved then ", \"paved\": true" else ""
+    return Record(text = fmt(mut allocator, "{ \"id\": \"${id}\", \"material\": \"asphalt\", \"shape\": { \"kind\": \"box\", \"half_extents\": [${half_x}, 0.5, ${half_z}] }, \"position\": [${first.x}, ${first.y - 0.5}, ${first.z}]${repeat}${mark} }"), copies = copies)
+}
+
+// What a document keeps for what is not its elements: the materials and a start, and the keys round them.
+let DOCUMENT_ROOM = 1024
+
+// The name of the part that holds the surfaces, which the loader requires a course to name (loader/course_files::SURFACES_PART,
+// which sim does not import): the first part of a layout.
+pub let SURFACES_PART = "surfaces.json"
+
+// The documents of a course: the text of its root, and the name and text of each part it names, in order.
+pub struct Layout {
+    pub root:  Str,
+    pub names: []Str,
+    pub texts: []Str,
+}
+
+// The text of a part of `rows`, called `name`, the first of its course if `first` (which holds the materials and the start).
+fn part_text(allocator: *mut mem::Allocator, name: Str, first: bool, rows: []Str) -> Str {
+    let materials = if first {
+        "{ \"id\": \"asphalt\", \"friction\": 1.0, \"restitution\": 0.0, \"rolling_resistance\": 0.0, \"color\": [0.5, 0.5, 0.5] }"
+    } else {
+        ""
+    }
+    let starts = if first then course_fixture::start(mut allocator, "s", 0.0, 1.0, 0.0, 0.0) else ""
+    let text   = fmt(mut allocator, "{ \"materials\": [${materials}], \"elements\": [${str::join(rows, mut allocator, ", ")}], \"markers\": [], \"starts\": [${starts}], \"targets\": [] }")
+    assert(text.len() <= reader::DOCUMENT_MOST, "the part ${name} is ${text.len()} bytes, past the ${reader::DOCUMENT_MOST} a document may be")
+    return text
+}
+
+// The documents of the course of `records`, in as few parts as the format allows: a part has at most
+// course::MAX_ELEMENTS elements and reader::DOCUMENT_MOST bytes, and the first is the surfaces.
+pub fn Layout.of(allocator: *mut mem::Allocator, records: []Record) -> Layout {
+    let mut texts = Array[Str].with_cap(mut allocator, records.len())
+    let mut rows  = Array[Str].with_cap(mut allocator, records.len())
+    let mut bytes = 0
+    let mut here  = 0
+    for record in records {
+        let full = ((here + record.copies) > course::MAX_ELEMENTS) or ((bytes + record.text.len() + 2) > (reader::DOCUMENT_MOST - DOCUMENT_ROOM))
+        if rows.len() > 0 and full {
+            let name = part_name(mut allocator, texts.len())
+            mut texts.push(mut allocator, part_text(mut allocator, name, texts.len() == 0, rows.slice(0, rows.len())))
+            set rows  = Array[Str].with_cap(mut allocator, records.len())
+            set bytes = 0
+            set here  = 0
+        }
+        mut rows.push(mut allocator, record.text)
+        set bytes += record.text.len() + 2
+        set here  += record.copies
+    }
+    let name = part_name(mut allocator, texts.len())
+    mut texts.push(mut allocator, part_text(mut allocator, name, texts.len() == 0, rows.slice(0, rows.len())))
+    let made = texts.slice(0, texts.len())
+    let mut names  = Array[Str].with_cap(mut allocator, made.len())
+    let mut quoted = Array[Str].with_cap(mut allocator, made.len())
+    for number in 0..made.len() {
+        let each = part_name(mut allocator, number)
+        mut names.push(mut allocator, each)
+        mut quoted.push(mut allocator, fmt(mut allocator, "\"${each}\""))
+    }
+    let root = course_fixture::ROOT.replace(mut allocator, "\"slabs.json\"", str::join(quoted.slice(0, quoted.len()), mut allocator, ", "))
+    return Layout(root = root, names = names.slice(0, names.len()), texts = made)
+}
+
+fn part_name(allocator: *mut mem::Allocator, number: int) -> Str {
+    return if number == 0 then SURFACES_PART else fmt(mut allocator, "part${number}.json")
+}
+
+// The course of `records` assembled from its documents (Layout.of), without the loader's admission of them: what a test
+// that takes no interest in it asks. The ones that do (drive/world_cap_test) load the documents as files.
+pub fn course_of(allocator: *mut mem::Allocator, records: []Record) -> course::Course {
+    let layout = Layout.of(mut allocator, records)
+    let root   = course::Root.parse(mut allocator, layout.root) orelse err { panic("${err}") }
+    let mut parts = Array[course::Part].with_cap(mut allocator, layout.names.len())
+    for k in 0..layout.names.len() {
+        mut parts.push(mut allocator, course::Part.parse(mut allocator, layout.names[k], layout.texts[k]) orelse err {
+            panic("${err}")
+        })
+    }
+    let made = course::Course.assemble(mut allocator, root, parts.slice(0, parts.len())) orelse err { panic("${err}") }
+    assert(made.elements.len() == records.iter().fold(0, { sum, record => sum + record.copies }))
+    return made
+}
+
+// `rows` of `columns` slabs of TILE square `pitch` apart both ways, about the origin, at height 0.
+pub fn lattice(allocator: *mut mem::Allocator, rows: int, columns: int, pitch: f32, paved: bool) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, rows)
+    let first_x = -pitch * f32(columns - 1) / 2.0
+    for row in 0..rows {
+        let at = vecmath::Vec3(first_x, 0.0, (-pitch * f32(rows - 1) / 2.0) + (pitch * f32(row)))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "r${row}"), TILE / 2.0, TILE / 2.0, at, vecmath::Vec3(pitch, 0.0, 0.0), columns, paved))
+    }
+    return records.slice(0, records.len())
+}
+
+// `count` slabs on the same ground, each HEIGHT_STEP higher than the one before it, from `count` steps below 0: no two
+// within LEVEL of one height, so none is beside another that paving could lay with it.
+pub let HEIGHT_STEP: f32 = 0.002
+pub fn tower(allocator: *mut mem::Allocator, count: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, (count / course::REPEAT_MOST) + 1)
+    let mut done    = 0
+    while done < count {
+        let copies = min(course::REPEAT_MOST, count - done)
+        let at     = vecmath::Vec3(0.0, HEIGHT_STEP * f32(done - count), 0.0)
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "t${done}"), TILE / 2.0, TILE / 2.0, at, vecmath::Vec3(0.0, HEIGHT_STEP, 0.0), copies, paved = false))
+        set done += copies
+    }
+    return records.slice(0, records.len())
+}
+
+// `count` slabs on top of each other, a hair apart along x: each within LEVEL of all the others' height and over all of
+// them in plan, marked paved or not.
+pub fn heap(allocator: *mut mem::Allocator, count: int, paved: bool) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, (count / course::REPEAT_MOST) + 1)
+    let mut done    = 0
+    while done < count {
+        let copies = min(course::REPEAT_MOST, count - done)
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "h${done}"), TILE / 2.0, TILE / 2.0, vecmath::ZERO3, vecmath::Vec3(0.0001, 0.0, 0.0), copies, paved))
+        set done += copies
+    }
+    return records.slice(0, records.len())
+}
+
+// Two groups, `count` of each: unmarked slabs 4 by TILE and TILE by 4 metres about (0, 0), in turn up a tower whose
+// tops are 0.002 apart, and `count` marked slabs of TILE square at (1, 1), the same way up. A slab of the unmarked tower
+// has a box of its own that reaches no further than 2 metres, but the runs of the tower that its curve makes are as
+// wide as both of them are long, and the boxes of those cover (1, 1).
+pub fn two_groups(allocator: *mut mem::Allocator, count: int) -> []Record {
+    let each = course::REPEAT_MOST / 2
+    let mut records = Array[Record].with_cap(mut allocator, 3 * ((count / each) + 1))
+    let two = vecmath::Vec3(0.0, 2.0 * HEIGHT_STEP, 0.0)
+    let one = vecmath::Vec3(0.0, HEIGHT_STEP, 0.0)
+    let mut done = 0
+    while done < count {
+        let copies = min(each * 2, count - done)
+        let base   = HEIGHT_STEP * f32(done - count)
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "a${done}"), 2.0, TILE / 2.0, vecmath::Vec3(0.0, base, 0.0), two, (copies + 1) / 2, paved = false))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "b${done}"), TILE / 2.0, 2.0, vecmath::Vec3(0.0, base + HEIGHT_STEP, 0.0), two, copies / 2, paved = false))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "m${done}"), TILE / 2.0, TILE / 2.0, vecmath::Vec3(1.0, base, 1.0), one, copies, paved = true))
+        set done += copies
+    }
+    return records.slice(0, records.len())
+}
+
+// Two groups, in which what the unmarked slabs cost the marked is all that costs: `count` unmarked slabs of 100 by 0.2
+// metres and 0.2 by 100, in turn up a tower (as two_groups'), and a lattice of `side` rows of `side` marked slabs of TILE
+// square a metre apart, about (0, 0), each beside none of the others. A marked slab is at every height, so its question
+// goes to every leaf of the tower, whose boxes all cover the lattice, and finds no slab in it (an odd `side` puts the
+// lattice between the axes the long slabs lie on): all its looks at the slabs are at ones that do not touch it.
+pub fn crossed(allocator: *mut mem::Allocator, count: int, side: int) -> []Record {
+    let each = course::REPEAT_MOST / 2
+    let mut records = Array[Record].with_cap(mut allocator, (2 * ((count / each) + 1)) + side)
+    let two = vecmath::Vec3(0.0, 2.0 * HEIGHT_STEP, 0.0)
+    let mut done = 0
+    while done < count {
+        let copies = min(each * 2, count - done)
+        let base   = HEIGHT_STEP * f32(done - count)
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "a${done}"), 50.0, TILE / 2.0, vecmath::Vec3(0.0, base, 0.0), two, (copies + 1) / 2, paved = false))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "b${done}"), TILE / 2.0, 50.0, vecmath::Vec3(0.0, base + HEIGHT_STEP, 0.0), two, copies / 2, paved = false))
+        set done += copies
+    }
+    let first = -f32(side) / 2.0
+    for row in 0..side {
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "m${row}"), TILE / 2.0, TILE / 2.0, vecmath::Vec3(first, 0.0, first + f32(row)), vecmath::Vec3(1.0, 0.0, 0.0), side, paved = true))
+    }
+    return records.slice(0, records.len())
+}
+
+// `hubs` hubs, 20 metres apart: a long slab and, inside it, at its height, 255 slabs a little apart, so each hub and
+// what is inside it is a region of SLABS_MOST slabs, and the hub has 255 slabs beside it, none of them with a corner on
+// its sides. A hub and what is in it are 256 of the course's elements.
+pub fn hubs(allocator: *mut mem::Allocator, hubs: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, 3 * hubs)
+    for hub in 0..hubs {
+        let z = 20.0 * f32(hub)
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "hub${hub}"), 44.6, 2.0, vecmath::Vec3(44.6, 0.0, z + 4.0), vecmath::ZERO3, 1, paved = false))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "in${hub}a"), 0.125, 0.125, vecmath::Vec3(1.125, 0.0, z + 4.125), vecmath::Vec3(0.34, 0.0, 0.0), 200, paved = false))
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "in${hub}b"), 0.125, 0.125, vecmath::Vec3(69.125, 0.0, z + 4.125), vecmath::Vec3(0.34, 0.0, 0.0), 55, paved = false))
+    }
+    return records.slice(0, records.len())
+}
+
+// Decks stacked: `levels` levels half a metre apart, each of `decks` decks 40 metres long and 4 wide, 3 metres from
+// the one before it along their length, so each overlaps those either side; the ones that are on the ground (the lowest
+// levels, below it) unmarked, and the ones above it marked paved.
+pub fn decks(allocator: *mut mem::Allocator, levels: int, decks: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, levels)
+    for level in 0..levels {
+        let high = f32(level - (levels / 2)) * 0.5
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "d${level}"), 20.0, 2.0, vecmath::Vec3(0.0, high, 0.0), vecmath::Vec3(3.0, 0.0, 0.0), decks, paved = high > 0.0))
+    }
+    return records.slice(0, records.len())
+}
+
+// The most bars of one direction that `crossing` lays, so that every one of them is under all of the other direction's:
+// they are a metre apart about the origin, and 100 metres long.
+pub let CROSSING_HALF_MOST = 100
+
+// `count` long thin slabs, half of them 100 metres long across x, half across z, a metre apart about the origin, all at one
+// height: each crosses all those of the other half, so (count / 2) squared crossings in all.
+pub fn crossing(allocator: *mut mem::Allocator, count: int) -> []Record {
+    let half = count / 2
+    assert(half <= CROSSING_HALF_MOST, "${half} bars each way are not all under the others")
+    let first = -f32(half - 1) / 2.0
+    let mut records = Array[Record].with_cap(mut allocator, 2)
+    mut records.push(mut allocator, Record.slabs(mut allocator, "x", 50.0, 0.25, vecmath::Vec3(0.0, 0.0, first), vecmath::Vec3(0.0, 0.0, 1.0), half, paved = false))
+    mut records.push(mut allocator, Record.slabs(mut allocator, "z", 0.25, 50.0, vecmath::Vec3(first, 0.0, 0.0), vecmath::Vec3(1.0, 0.0, 0.0), half, paved = false))
+    return records.slice(0, records.len())
+}
+
+// A dense area of ramps (marked paved, 16 metres wide, 4 long, a metre high), `columns` columns 3 metres apart along x
+// and `rows` rows 5 metres apart along z, and as many marked slabs of TILE square as ramps, a quarter of a metre apart,
+// among them.
+pub fn ramps(allocator: *mut mem::Allocator, rows: int, columns: int) -> []Record {
+    let mut records = Array[Record].with_cap(mut allocator, (rows * columns) + rows)
+    for row in 0..rows {
+        for column in 0..columns {
+            mut records.push(mut allocator, Record(text = course_fixture::ramp_hull(mut allocator, fmt(mut allocator, "ramp${row}_${column}"), "asphalt", f32(column) * 3.0, f32(row) * 5.0, 4.0, 1.0, 0), copies = 1))
+        }
+        mut records.push(mut allocator, Record.slabs(mut allocator, fmt(mut allocator, "mark${row}"), TILE / 2.0, TILE / 2.0, vecmath::Vec3(0.0, 0.0, (f32(row) * 5.0) + 2.0), vecmath::Vec3(0.25, 0.0, 0.0), columns, paved = true))
+    }
+    return records.slice(0, records.len())
+}
