@@ -24,53 +24,11 @@ import std::math::quaternion;
 const float POSITION_TOLERANCE = 0.001f;
 const float TURN_TOLERANCE = 0.004f;
 
-struct Scene
-{
-	course::Course course;
-	sim::Sim sim;
-	tuning::Tuning tuning;
-}
-
-fn void Scene.open(&self, fixtures::CourseTexts texts)
-{
-	fixtures::read_course(texts, &self.course);
-	// Both fixtures name their one start "start".
-	self.tuning = sim_scene::game_tuning_at("start");
-	self.sim = sim_scene::make(&self.tuning, &self.course);
-}
-
-fn void Scene.close(&self)
-{
-	self.sim.destroy();
-	self.course.free();
-}
-
-// The angle between two rotations, whichever sign of the quaternion each is written with.
-fn float angle_between(quaternion::Quat a, quaternion::Quat b)
-{
-	float dot = math::abs(a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2] + a.v[3] * b.v[3]);
-	return 2.0f * math::acos(math::min(dot, 1.0f));
-}
-
-fn bool same_bits(frame::Vec3 a, frame::Vec3 b) => bitcast(a.x, uint) == bitcast(b.x, uint) && bitcast(a.y, uint) == bitcast(b.y, uint) && bitcast(a.z, uint) == bitcast(b.z, uint);
-
-fn bool same_turn_bits(quaternion::Quat a, quaternion::Quat b)
-{
-	for (int i = 0; i < 4; i++)
-	{
-		if (bitcast(a.v[i], uint) != bitcast(b.v[i], uint)) return false;
-	}
-	return true;
-}
-
-// Position and rotation both, to the bit.
-fn bool same_transform_bits(pose::Transform a, pose::Transform b) => same_bits(a.position, b.position) && same_turn_bits(a.rotation, b.rotation);
-
-// The fixture course with its mover's `collides` key set false, shown to have applied by the test that uses it.
-fn fixtures::CourseTexts without_contact()
-{
-	return fixtures::fixture_course_texts().mutated("ground.json", "\"mode\": \"pingpong\"", "\"collides\": false, \"mode\": \"pingpong\"");
-}
+alias Scene = sim_scene::Scene;
+alias angle_between = sim_scene::angle_between;
+alias same_bits = sim_scene::same_bits;
+alias same_transform_bits = sim_scene::same_transform_bits;
+alias without_contact = sim_scene::without_contact;
 
 fn void the_target_follows_its_path_through_the_turns() @test
 {

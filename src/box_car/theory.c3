@@ -28,6 +28,18 @@ fn float[spec::WHEELS] static_loads(spec::Spec* spec)
 // What the whole car weighs.
 fn float weight(spec::Spec* spec) => spec.whole_mass * spec.gravity;
 
+// ---- W12: the tilt table (Goose's tests/theory.goose, `tipping_bank`) ----
+
+// The bank, in radians, at which a rigid car on ground banked with its left side raised tips over, its tyres unable to slide: the
+// weight's line through the whole car's centre of mass reaches the right wheels' contact, which stand `track / 2` from the midline
+// for a centred car, so the centred car tips at `atan(track / 2h)`. The centre's own distance from the right wheels is used, as
+// the golden's centre is off the midline.
+fn float tipping_bank(spec::Spec* spec)
+{
+	float right = 0.5f * (spec.wheels[0].hub.x + spec.wheels[2].hub.x);
+	return math::atan((spec.whole_centre.x - right) / standing_height(spec));
+}
+
 // ---- W6: the springs over a bump and on crossed ground (Goose's tests/theory.goose and bump_tests.goose) ----
 
 // Where a corner's travel stops at its upper limit, along its joint from the spring's free point: the sag it stands at and the

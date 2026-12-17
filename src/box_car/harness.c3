@@ -36,6 +36,7 @@ struct Config
 	world::Settings world;
 	float ground_friction;
 	float tilt; // rad the ground is turned about the car's left, rising ahead for a positive angle, the car standing on it level
+	float bank; // rad the ground is turned about the car's forward, its left side rising for a positive angle, the car standing on it level
 }
 
 // The scenarios' own step, on the game's gravity and the dry asphalt of the course, a single worker and no sleep: a scenario
@@ -88,12 +89,17 @@ struct Scenario
 }
 
 const float[<3>] LEFT = { 1.0f, 0.0f, 0.0f };
+const float[<3>] AHEAD = { 0.0f, 0.0f, 1.0f };
 
-// The ground's frame: the world's, turned about the car's left so that a tilt rises ahead.
+// The ground's frame: the world's, turned about the car's left so that a tilt rises ahead, then about the car's forward so that a
+// bank raises the left (as Goose's `ground_frame` composes them).
 fn physics::Quat ground_frame(Config* config)
 {
 	float half = -config.tilt * 0.5f;
-	return { maths::plain(LEFT * math::sin(half)), math::cos(half) };
+	physics::Quat slope = { maths::plain(LEFT * math::sin(half)), math::cos(half) };
+	float lean = config.bank * 0.5f;
+	physics::Quat banked = { maths::plain(AHEAD * math::sin(lean)), math::cos(lean) };
+	return maths::compose(banked, slope);
 }
 
 // A world of the config with its ground and the car standing level on it, at rest: the vehicle's origin is the lift above the

@@ -9,10 +9,13 @@ import darg::physics;
 import darg::sim::content;
 import darg::sim::course;
 import darg::sim::frame;
+import darg::sim::pose;
 import darg::sim::sim;
 import darg::sim::solid;
 import darg::sim::tuning;
 import darg::tests::fixtures;
+import std::math;
+import std::math::quaternion;
 
 // The proving ground as shipped, loaded into `loaded`, which the test frees.
 fn void load_shipped(course::Course* loaded) => fixtures::read_course(fixtures::shipped_course_texts(), loaded);
@@ -34,6 +37,56 @@ fn sim::Sim make(tuning::Tuning* tuning, course::Course* course)
 	assert(sim::create(tuning, course, &made, &refusal), "the simulation: %s", refusal.message());
 	return made;
 }
+
+// A course loaded from texts, and a simulation of it standing on one of its starts.
+struct Scene
+{
+	course::Course course;
+	sim::Sim sim;
+	tuning::Tuning tuning;
+}
+
+// Both fixture courses name their one start "start".
+fn void Scene.open(&self, fixtures::CourseTexts texts, String start = "start")
+{
+	fixtures::read_course(texts, &self.course);
+	self.tuning = game_tuning_at(start);
+	self.sim = make(&self.tuning, &self.course);
+}
+
+fn void Scene.close(&self)
+{
+	self.sim.destroy();
+	self.course.free();
+}
+
+// The fixture course with its mover's `collides` key set false, shown to have applied by the test that uses it: the
+// mover runs its path and touches nothing.
+fn fixtures::CourseTexts without_contact()
+{
+	return fixtures::fixture_course_texts().mutated("ground.json", "\"mode\": \"pingpong\"", "\"collides\": false, \"mode\": \"pingpong\"");
+}
+
+// The angle between two rotations, whichever sign of the quaternion each is written with.
+fn float angle_between(quaternion::Quat a, quaternion::Quat b)
+{
+	float dot = math::abs(a.v[0] * b.v[0] + a.v[1] * b.v[1] + a.v[2] * b.v[2] + a.v[3] * b.v[3]);
+	return 2.0f * math::acos(math::min(dot, 1.0f));
+}
+
+fn bool same_bits(frame::Vec3 a, frame::Vec3 b) => bitcast(a.x, uint) == bitcast(b.x, uint) && bitcast(a.y, uint) == bitcast(b.y, uint) && bitcast(a.z, uint) == bitcast(b.z, uint);
+
+fn bool same_turn_bits(quaternion::Quat a, quaternion::Quat b)
+{
+	for (int i = 0; i < 4; i++)
+	{
+		if (bitcast(a.v[i], uint) != bitcast(b.v[i], uint)) return false;
+	}
+	return true;
+}
+
+// Position and rotation both, to the bit.
+fn bool same_transform_bits(pose::Transform a, pose::Transform b) => same_bits(a.position, b.position) && same_turn_bits(a.rotation, b.rotation);
 
 // A loose cube of friction 1.0 (the reference tyre of the friction rule), CUBE_HALF to a side's half, at `at`, moving at `velocity`.
 const float CUBE_HALF = 0.1f;
