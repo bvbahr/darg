@@ -261,11 +261,10 @@ fn road_of(car: Car, spin: f32[rig::CORNERS], free: f32) -> gearbox::Road {
         tread += spin[i] * c.tyre.radius;
         driven += 1.0;
     }
-    let v = physics::linear_velocity(car.chassis);
     return gearbox::Road {
         output:  if ground_share > 0.0 { ground / ground_share } else if all_share > 0.0 { all / all_share } else { 0.0 },
         shaft:   shaft_speed(car),
-        planar:  length(float3 { v.x, 0.0, v.z }),
+        planar:  planar_speed(car),
         rolling: rolling,
         tread:   if driven > 0.0 { tread / driven } else { 0.0 },
         free:    free,
@@ -377,6 +376,12 @@ fn place(car: Car&, position: float3, rotation: physics::Quat) {
 // Speed along the chassis's own forward.
 fn speed(car: Car) -> f32 {
     return dot(physics::linear_velocity(car.chassis), physics::rotate(physics::transform(car.chassis).q, frame::FORWARD));
+}
+
+// How fast the chassis moves over the ground, whichever way it points.
+fn planar_speed(car: Car) -> f32 {
+    let v = physics::linear_velocity(car.chassis);
+    return length(float3 { v.x, 0.0, v.z });
 }
 
 fn read(car: Car, sub_step: f32) -> wheel::State[rig::CORNERS] {

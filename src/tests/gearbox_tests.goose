@@ -141,6 +141,13 @@ fn leaves_reverse_in_first(r: rig::Rig) {
     harness::check("G2: a negative throttle selects reverse and ends a shift", box.gear == gearbox::REVERSE && !gearbox::open(box));
     gearbox::advance(box, r.drive, r.anti_hunting, 0.5, road(0.0, 0.0), DT);
     harness::check("G2: a positive one leaves it for 1st, with no shift pending", box.gear == 0 && !gearbox::open(box) && box.downshift_hold == 0.0);
+
+    var fast = box_in(r, gearbox::REVERSE);
+    let backwards = road(20.0, 20.0);
+    gearbox::advance(fast, r.drive, r.anti_hunting, 0.0, backwards, DT);
+    harness::check("reverse: leaving it at speed takes the gear the rule gives there, past 1st",
+                   fast.gear > 0 && engine::turning(r.drive.ratios[fast.gear], backwards.output) <= r.drive.redline);
+    harness::check("reverse: and it is no shift, the clutch staying closed and no hold set", !gearbox::open(fast) && fast.downshift_hold == 0.0);
 }
 
 // Full throttle at a speed where 2nd pulls harder than 3rd: the downshift waits out the hold after an upshift.

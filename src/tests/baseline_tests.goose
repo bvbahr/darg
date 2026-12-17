@@ -156,11 +156,14 @@ fn scrubs_the_front_on_a_held_key(r: rig::Rig) {
     var s = scenario::rolling(r, dry(), CORNER_SPEED);
     defer scenario::destroy(s);
     var held = bindings::KeySteer { value: 0.0 };
+    var reversing = false;
     var last = scenario::sample(s);
     for _ in (CORNER_SECONDS / s.config.step) as i64 {
         var cmd = bindings::to_command(bindings::Readings { right: true, .. }, t.input, held, car::speed(s.car), s.config.step);
         cmd.throttle = clamp(scenario::SPEED_GAIN * (CORNER_SPEED - motion::speed(last)), 0.0, 1.0);
-        scenario::step(s, sim::controls(cmd, car::speed(s.car), t.vehicle.reverse_below));
+        let driven = sim::controls(cmd, scenario::planar_speed(s), reversing, t.vehicle.reverse_below);
+        reversing = driven.reversing;
+        scenario::step(s, driven.controls);
         last = scenario::sample(s);
     }
     let front = 0.5 * (motion::wheel_slip(last, rig::FRONT_LEFT) + motion::wheel_slip(last, rig::FRONT_RIGHT));

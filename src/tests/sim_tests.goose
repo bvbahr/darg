@@ -11,6 +11,8 @@ import course;
 import course_load;
 import engine;
 import frame;
+import gearbox;
+import host;
 import math;
 import physics;
 import readout;
@@ -62,6 +64,13 @@ fn run() {
     steer_turns_right(t, c, start);
     brakes_then_reverses(t, c, start);
     the_brake_pedal_turns_to_reverse();
+    reverses_from_rest_and_keeps_reversing(t, c, start);
+    does_not_reverse_through_a_spin(t, c, start);
+    enters_reverse_on_the_step_under_the_threshold(t, c, start);
+    enters_reverse_and_clears_a_shift(t, c, start);
+    leaves_reverse_on_release_or_throttle(t, c, start);
+    brakes_again_while_rolling_backwards(t, c, start);
+    reverses_again_on_a_reset_with_the_brake_held(t, c, start);
     out_of_range_commands_are_clamped(t, c, start);
     same_commands_give_the_same_world(t, c, start);
     poses_follow_steps(t, c, start);
@@ -217,17 +226,164 @@ fn brakes_then_reverses(t: tuning::Tuning, c: const course::Course&, start: i64)
                    s.chassis_pose.current.p.z < c.starts[start].position.z - 0.1);
 }
 
-// The pedal brakes above the reversing speed and drives backwards below it, unless the throttle is on.
+// The pedal brakes above the reversing speed and drives backwards below it, unless the throttle is on, and once
+// driving backwards keeps on at any speed while it is held and the throttle stays off (the latch).
 fn the_brake_pedal_turns_to_reverse() {
     let below: f32 = 1.0;
-    let rolling = sim::controls(FULL_BRAKE, 5.0, below);
-    harness::check("the brake at speed brakes", rolling.brake == 1.0 && rolling.throttle == 0.0);
-    let slow = sim::controls(FULL_BRAKE, 0.5, below);
-    harness::check("the brake near a stop drives backwards", slow.brake == 0.0 && slow.throttle == -1.0);
-    let both = sim::controls(command::Command { throttle: 1.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: false }, 0.0, below);
-    harness::check("the brake with the throttle on brakes", both.brake == 1.0 && both.throttle == 1.0);
-    let right = sim::controls(command::Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.25, reset: false }, 0.0, below);
-    harness::check("a steer to the right is the car's steer away from its left", right.steer == -0.25);
+    let rolling = sim::controls(FULL_BRAKE, 5.0, false, below);
+    harness::check("the brake at speed brakes", rolling.controls.brake == 1.0 && rolling.controls.throttle == 0.0 && !rolling.reversing);
+    let slow = sim::controls(FULL_BRAKE, 0.5, false, below);
+    harness::check("the brake near a stop drives backwards and latches", slow.controls.brake == 0.0 && slow.controls.throttle == -1.0 && slow.reversing);
+    let held = sim::controls(FULL_BRAKE, 5.0, true, below);
+    harness::check("a latched brake keeps driving backwards above the threshold", held.controls.brake == 0.0 && held.controls.throttle == -1.0 && held.reversing);
+    let half = sim::controls(command::Command { throttle: 0.0, brake: 0.5, handbrake: 0.0, steer: 0.0, reset: false }, 0.0, true, below);
+    harness::check("the drive backwards is the brake's own travel", half.controls.throttle == -0.5);
+    let released = sim::controls(command::IDLE, 5.0, true, below);
+    harness::check("releasing the brake leaves the latch", !released.reversing && released.controls.throttle == 0.0 && released.controls.brake == 0.0);
+    let touched = sim::controls(command::Command { throttle: 0.2, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: false }, 0.5, true, below);
+    harness::check("touching the throttle leaves the latch, and the brake with it brakes",
+                   !touched.reversing && touched.controls.brake == 1.0 && touched.controls.throttle == 0.2);
+    let both = sim::controls(command::Command { throttle: 1.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: false }, 0.0, false, below);
+    harness::check("the brake with the throttle on brakes", both.controls.brake == 1.0 && both.controls.throttle == 1.0 && !both.reversing);
+    let right = sim::controls(command::Command { throttle: 0.0, brake: 0.0, handbrake: 0.0, steer: 0.25, reset: false }, 0.0, false, below);
+    harness::check("a steer to the right is the car's steer away from its left", right.controls.steer == -0.25);
+}
+
+// Sets the chassis moving at `velocity` m/s in the world, the wheels not turning.
+fn set_moving(s: sim::Sim&, velocity: float3) {
+    physics::set_linear_velocity(s.car.chassis, velocity);
+}
+
+// A speed along the chassis's own forward, which is the car's start heading.
+fn along_forward(s: sim::Sim&, speed: f32) -> float3 {
+    return physics::rotate(physics::transform(s.car.chassis).q, frame::FORWARD) * speed;
+}
+
+fn driving_backwards(s: sim::Sim&) -> bool {
+    return car::gear(s.car) == gearbox::REVERSE;
+}
+
+// The brake held from rest accelerates the car backwards past the reversing speed, and the latch keeps it
+// reversing there, where the threshold alone would brake it back to a hover.
+fn reverses_from_rest_and_keeps_reversing(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    hold(s, FULL_BRAKE, 2 * t.step_hz);
+    let earlier = car::speed(s.car);
+    hold(s, FULL_BRAKE, t.step_hz);
+    harness::measure("reverse: forward speed 2 s and 3 s into the held brake, m/s", earlier);
+    harness::check("reverse: the held brake takes the car backwards past the reversing speed", car::speed(s.car) < -2.0 * t.vehicle.reverse_below);
+    harness::check("reverse: and it is still speeding up backwards a second later, not hovering", car::speed(s.car) < earlier - 0.1);
+    harness::check("reverse: the latch is set and the box is in reverse", s.reversing && driving_backwards(s));
+}
+
+// A car spinning at road speed passes through zero forward speed under the brake; it is not slow over the
+// ground, so it brakes and does not reverse.
+fn does_not_reverse_through_a_spin(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    set_moving(s, float3 { 8.0, 0.0, 0.0 });
+    var reversed = false;
+    var slowest = car::planar_speed(s.car);
+    for _ in t.step_hz / 6 {
+        reversed = reversed || s.reversing || driving_backwards(s);
+        slowest = min(slowest, car::planar_speed(s.car));
+        sim::step(s, FULL_BRAKE);
+    }
+    harness::check("spin: the planar speed stays at or above the reversing speed throughout", slowest >= t.vehicle.reverse_below);
+    harness::check("spin: the forward speed stays under the reversing speed while the planar one is over it", abs(car::speed(s.car)) < t.vehicle.reverse_below);
+    harness::check("spin: the brake held with the car sliding at 8 m/s engages no reverse on any step", !reversed && !s.reversing && !driving_backwards(s));
+}
+
+// Braking to rest enters reverse on the step the planar speed starts under the reversing speed, with no
+// sustained rest, and not a step before.
+fn enters_reverse_on_the_step_under_the_threshold(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    set_moving(s, along_forward(s, 3.0));
+    var entered = false;
+    var early = false;
+    var before = car::planar_speed(s.car);
+    for _ in 2 * t.step_hz {
+        sim::step(s, FULL_BRAKE);
+        if s.reversing && !entered {
+            entered = true;
+            harness::check("entry: the speed the step began at was under the reversing speed", before < t.vehicle.reverse_below);
+            harness::check("entry: the box is in reverse on that same step", driving_backwards(s));
+        }
+        if !entered && (before < t.vehicle.reverse_below || s.reversing) { early = true; }
+        before = car::planar_speed(s.car);
+    }
+    harness::check("entry: no step before it began under the reversing speed", !early);
+    harness::check("entry: braking from 3 m/s enters reverse", entered);
+    harness::check("entry: and goes on to roll backwards", car::speed(s.car) < 0.0);
+}
+
+// Entering reverse is no shift: a shift in progress is cleared and the clutch is closed on the step.
+fn enters_reverse_and_clears_a_shift(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    s.car.box.shift_left = 0.2;
+    sim::step(s, FULL_BRAKE);
+    harness::check("entry: reverse is selected on the first step from rest", driving_backwards(s));
+    harness::check("entry: a shift in progress is cleared, not carried into reverse", car::shift_left(s.car) == 0.0);
+    harness::check("entry: the drive is backwards on that step", s.car.delivered.shaft < 0.0);
+}
+
+// Releasing the brake, or touching the throttle, leaves reverse on that step: the forward gear is taken, the
+// drive's direction turns with it and no shift is begun.
+fn leaves_reverse_on_release_or_throttle(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    hold(s, FULL_BRAKE, 3 * t.step_hz / 2);
+    harness::check("leave: the car is rolling backwards over the reversing speed", car::speed(s.car) < -t.vehicle.reverse_below && s.reversing);
+    var touched = create(t, c, start);
+    defer sim::destroy(touched);
+    hold(touched, FULL_BRAKE, 3 * t.step_hz / 2);
+
+    sim::step(s, command::IDLE);
+    harness::check("leave: releasing the brake clears the latch", !s.reversing);
+    harness::check("leave: and takes the forward gear on that step", !driving_backwards(s));
+    harness::check("leave: with no interruption", car::shift_left(s.car) == 0.0);
+
+    sim::step(touched, FULL_THROTTLE);
+    harness::check("leave: touching the throttle clears the latch", !touched.reversing);
+    harness::check("leave: and takes the forward gear on that step", !driving_backwards(touched));
+    harness::check("leave: with no interruption", car::shift_left(touched.car) == 0.0);
+    harness::check("leave: and the drive is forward on that step, the car still rolling backwards", touched.car.delivered.shaft > 0.0 && car::speed(touched.car) < 0.0);
+}
+
+// Pressing the brake again while rolling backwards faster than the reversing speed brakes, as it does going
+// forwards.
+fn brakes_again_while_rolling_backwards(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    hold(s, FULL_BRAKE, 3 * t.step_hz / 2);
+    sim::step(s, command::IDLE);
+    let rolling = car::planar_speed(s.car);
+    harness::check("rebrake: the car is rolling backwards over the reversing speed", car::speed(s.car) < 0.0 && rolling > 2.0 * t.vehicle.reverse_below);
+    sim::step(s, FULL_BRAKE);
+    harness::check("rebrake: the brake pressed again does not latch reverse", !s.reversing && !driving_backwards(s));
+    hold(s, FULL_BRAKE, t.step_hz / 6);
+    harness::check("rebrake: and slows the car", car::planar_speed(s.car) < rolling);
+}
+
+// A reset puts the car at rest at its start; with the brake still held it enters reverse on the reset step
+// itself, and a frame of several steps takes the reset on its first alone.
+fn reverses_again_on_a_reset_with_the_brake_held(t: tuning::Tuning, c: const course::Course&, start: i64) {
+    var s = create(t, c, start);
+    defer sim::destroy(s);
+    hold(s, FULL_BRAKE, 3 * t.step_hz / 2);
+    let at = c.starts[start].position;
+    harness::check("reset: the car has driven off backwards", length(s.chassis_pose.current.p - at) > 1.0);
+    sim::step(s, command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: true });
+    harness::check("reset: back at its start with the brake held, it drives backwards on the reset step", s.reversing && driving_backwards(s) && length(s.chassis_pose.current.p - at) < 0.1);
+    sim::step(s, RESET);
+    harness::check("reset: without the brake it leaves the latch", !s.reversing && !driving_backwards(s));
+    var frames = host::held();
+    host::run(s, frames, command::Command { throttle: 0.0, brake: 1.0, handbrake: 0.0, steer: 0.0, reset: true }, 4);
+    harness::check("reset: a frame of four steps resets on its first and goes on reversing", s.reversing && driving_backwards(s) && s.tick > 4);
+    harness::check("reset: the car was reset once, not on every step, so it has moved off by the frame's end, backwards", car::speed(s.car) < 0.0);
 }
 
 // The boundary defends the simulation: a bound lies in the command's range, not in the caller.

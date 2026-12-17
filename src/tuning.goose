@@ -40,7 +40,7 @@ struct Vehicle {
     tyre_sides:       i64,   // 0 for a sphere, else the sides of a cylinder hull (wheel::Tyre)
     steering:         Steering,
     hold:             wheel::Hold,
-    reverse_below:    f32,   // m/s: below this forward speed the brake pedal drives backwards
+    reverse_below:    f32,   // m/s: below this speed over the ground the brake pedal starts to drive backwards
     brake_scale:      BrakeScale,
     differential:     Differential,
     // Whether a shift of the automatic box opens the clutch for the vehicle's shift time, as a manual box's

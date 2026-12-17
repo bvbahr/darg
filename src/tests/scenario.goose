@@ -344,8 +344,7 @@ fn with_differential(r: rig::Rig, mode: tuning::Differential) -> rig::Rig {
 
 // How fast the chassis moves over the ground, whichever way it points.
 fn planar_speed(s: Scenario) -> f32 {
-    let v = physics::linear_velocity(s.car.chassis);
-    return length(float3 { v.x, 0.0, v.z });
+    return car::planar_speed(s.car);
 }
 
 // The forward gears legal at road `speed`: those whose revs there lie between idle and redline.
@@ -402,12 +401,15 @@ fn run_bound(s: Scenario&, t: tuning::Tuning, readings: bindings::Readings, hold
     var trace: Sample[>..] = [];
     trace.push(sample(s));
     var keys = bindings::KeySteer { value: 0.0 };
+    var reversing = false;
     var pace = stepper::paced(t.step_hz, frame_hz);
     for _ in (seconds * frame_hz + 0.5) as i64 {
         var cmd = bindings::to_command(readings, t.input, keys, car::speed(s.car), 1.0 / frame_hz);
         for _ in stepper::advance_paced(pace) {
             if hold > 0.0 { cmd.throttle = held_throttle(hold, planar_speed(s)); }
-            step(s, sim::controls(cmd, car::speed(s.car), t.vehicle.reverse_below));
+            let driven = sim::controls(cmd, planar_speed(s), reversing, t.vehicle.reverse_below);
+            reversing = driven.reversing;
+            step(s, driven.controls);
             trace.push(sample(s));
         }
     }

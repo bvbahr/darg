@@ -47,6 +47,8 @@ struct Sim {
     wheel_poses:  pose::Pose[rig::CORNERS],
     prop_poses:   pose::Pose[..course::MAX_PROPS],
     tick:         i64,
+    // Whether the brake pedal is driving the car backwards: the latch `controls` takes and gives back.
+    reversing:    bool,
     // The forward speed the last step ended at and the steps' accelerations over the latest ACCELERATION_SECONDS,
     // a ring written at `accelerated`, which a reset empties.
     last_speed:    f32,
@@ -73,6 +75,7 @@ fn create(t: tuning::Tuning, c: const course::Course&, r: rig::Rig, boxes: const
         wheel_poses:   [default<pose::Pose>(); rig::CORNERS],
         prop_poses:    [],
         tick:          0,
+        reversing:     false,
         last_speed:    0.0,
         accelerations: [],
         accelerated:   0,
@@ -104,6 +107,12 @@ fn destroy(s: Sim&) {
     physics::destroy(s.world);
 }
 
+// The car's controls for a step and the reverse latch it leaves.
+struct Driven {
+    controls:  car::Controls,
+    reversing: bool,
+}
+
 // Advances the world by one fixed step under `cmd`. A reset puts the car back at its start and every
 // prop at its authored pose before the step, still and with no motion to draw from their old places.
 fn step(s: Sim&, cmd: command::Command) {
@@ -119,8 +128,11 @@ fn step(s: Sim&, cmd: command::Command) {
         s.last_speed = car::speed(s.car);
         s.accelerations.clear();
         s.accelerated = 0;
+        s.reversing = false;
     }
-    car::apply(s.car, controls(cmd, car::speed(s.car), s.tuning.vehicle.reverse_below), seconds);
+    let driven = controls(cmd, car::planar_speed(s.car), s.reversing, s.tuning.vehicle.reverse_below);
+    s.reversing = driven.reversing;
+    car::apply(s.car, driven.controls, seconds);
     physics::step(s.world, seconds, SUB_STEPS);
     car::finish(s.car, seconds);
     record_acceleration(s, seconds);
@@ -155,18 +167,25 @@ fn acceleration(s: Sim&) -> f32 {
     return sum / s.accelerations.len;
 }
 
-// What the car's driver does for `cmd` at forward speed `speed`: the commands, each held to its range,
-// with the brake driving backwards once the car is slower than `reverse_below` and the throttle is off,
-// as a game's single brake pedal does.
-fn controls(cmd: command::Command, speed: f32, reverse_below: f32) -> car::Controls {
+// What the car's driver does for `cmd` at planar speed `speed` with the reverse latch `reversing`: the commands,
+// each held to its range, and the latch they leave. The brake pedal drives backwards, as a game's single brake
+// pedal does, from the step the throttle is off and the car is slower over the ground than `reverse_below`, and
+// keeps doing so at any speed while the brake stays held and the throttle off. Planar speed enters it, and
+// the latch holds it, because forward speed alone passes through zero for a car spinning at road speed, and a
+// threshold alone would brake a car that has just begun to reverse back to a hover at it.
+fn controls(cmd: command::Command, speed: f32, reversing: bool, reverse_below: f32) -> Driven {
     let throttle = clamp(cmd.throttle, 0.0, 1.0);
     let brake = clamp(cmd.brake, 0.0, 1.0);
-    let reversing = brake > 0.0 && throttle == 0.0 && speed < reverse_below;
-    return car::Controls {
-        throttle:  if reversing { -brake } else { throttle },
-        brake:     if reversing { 0.0 } else { brake },
-        handbrake: clamp(cmd.handbrake, 0.0, 1.0),
-        steer:     -clamp(cmd.steer, -1.0, 1.0), // the car's steer is towards its left
+    let pedal = brake > 0.0 && throttle == 0.0;
+    let backwards = pedal && (reversing || speed < reverse_below);
+    return Driven {
+        controls: car::Controls {
+            throttle:  if backwards { -brake } else { throttle },
+            brake:     if backwards { 0.0 } else { brake },
+            handbrake: clamp(cmd.handbrake, 0.0, 1.0),
+            steer:     -clamp(cmd.steer, -1.0, 1.0), // the car's steer is towards its left
+        },
+        reversing: backwards,
     };
 }
 
