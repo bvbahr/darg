@@ -474,12 +474,15 @@ fn bool? Reader.flag(&self, Node* parent, String scope, String key)
 	return node.text == "true";
 }
 
-// A number from `low` to `high`, both included.
-fn float? Reader.within(&self, Node* parent, String scope, String key, float low, float high)
+// A number from `low` to `high`, both included. The bounds are held against the number as written: narrowed first,
+// a value just past a bound would round onto it and pass.
+fn float? Reader.within(&self, Node* parent, String scope, String key, double low, double high)
 {
-	float value = self.number(parent, scope, key)!;
-	if (!(value >= low && value <= high)) return self.refuse("%s%s must be from %g to %g, got %g", scope, key, low, high, value)~;
-	return value;
+	Node* node = self.member(parent, scope, key)!;
+	if (node.kind != NUMBER) return self.refuse("%s%s must be a number", scope, key)~;
+	double written = self.held(node, scope, key)!;
+	if (!(written >= low && written <= high)) return self.refuse("%s%s must be from %g to %g, got %g", scope, key, low, high, written)~;
+	return self.narrowed(written, scope, key);
 }
 
 // A whole number from `low` to `high`, both included.

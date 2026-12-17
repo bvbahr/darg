@@ -174,6 +174,14 @@ fn void a_hull_point_that_is_not_a_corner_is_refused() @test
 	refuses("a point 0.05 mm under the apex", under, "start", "course: ground.json: elements[0] \"lump\": shape.points[5] is not a vertex of the hull Box3D makes of them");
 }
 
+// A prop's hull is held to the same rule: an authored point inside it is no corner, and the refusal names the prop.
+fn void a_prop_point_that_is_not_a_corner_is_refused() @test
+{
+	String cone_top = "[-0.1, 0.6, -0.1], [0.1, 0.6, -0.1], [-0.1, 0.6, 0.1], [0.1, 0.6, 0.1]]";
+	fixtures::CourseTexts texts = fixtures::fixture_course_texts().mutated("ground.json", cone_top, "[-0.1, 0.6, -0.1], [0.1, 0.6, -0.1], [-0.1, 0.6, 0.1], [0.1, 0.6, 0.1], [0.0, 0.3, 0.0]]");
+	refuses("an interior point of a prop", texts, "start", "course: ground.json: props[1] \"cone\": shape.points[8] is not a vertex of the hull Box3D makes of them (it lies inside it");
+}
+
 // The apex written twice, exactly, is one point and the hull is the pyramid's.
 fn void a_point_written_twice_is_one_point() @test
 {

@@ -6,8 +6,8 @@
 // is whole, and that every start stands on level ground with its envelope clear. The course builds into any world.
 //
 // The bodies come in a fixed order (D-YSJDWFH3TAOY6YOA): the elements, a paved region as one body made where its first
-// slab is reached, then the targets; the simulation adds the rest. The shapes are drawn from the points that built
-// them, so nothing here is for drawing: what is held is what collides.
+// slab is reached, then the targets, then the props; the simulation adds the rest. The shapes are drawn from the points
+// that built them, so nothing here is for drawing: what is held is what collides.
 module darg::sim::course_world;
 
 import darg::physics;
@@ -49,30 +49,42 @@ struct Target
 	pose::Pose pose;
 }
 
+// A loose body: where it was authored, which a reset restores, and its pose across the latest step.
+struct Prop
+{
+	solid::Solid solid;
+	pose::Transform authored;
+	pose::Pose pose;
+}
+
 // What building a course leaves in the world, by the course's own indices.
 struct Built
 {
 	// One per element; the members of a paved region share their region's, named by its first.
 	List{solid::Solid} elements;
 	List{Target} targets;
+	List{Prop} props;
 }
 
 fn void Built.init(&self)
 {
 	self.elements.init(mem);
 	self.targets.init(mem);
+	self.props.init(mem);
 }
 
 fn void Built.free(&self)
 {
 	self.elements.free();
 	self.targets.free();
+	self.props.free();
 }
 
 // Builds the course into `world`: its elements as static bodies, then its targets as kinematic bodies at their first
-// pose, and checks every start. The meshes it makes are the `meshes`'s, which outlive the world. False, with the
-// reason in `refusal`, if the course is refused; the world then holds whatever was built before, to be destroyed with
-// `meshes` and `built` freed by the caller, and the course is untouched. Nothing is made before the paving is.
+// pose, then its props as dynamic bodies at their authored pose, and checks every start. The meshes it makes are the
+// `meshes`'s, which outlive the world. False, with the reason in `refusal`, if the course is refused; the world then
+// holds whatever was built before, to be destroyed with `meshes` and `built` freed by the caller, and the course is
+// untouched. Nothing is made before the paving is.
 fn bool build(WorldId world, mesh_store::Store* meshes, course::Course* course, int step_hz, Built* built, content::Refusal* refusal)
 {
 	refusal.len = 0;
@@ -124,6 +136,7 @@ fn void? Builder.build(&self)
 		foreach (member : members) self.built.elements[(sz)member] = body;
 	}
 	foreach (&t : self.course.targets) self.target_body(t)!;
+	foreach (&p : self.course.props) self.prop_body(p)!;
 	foreach (&start : self.course.starts) self.check_start(start)!;
 }
 
@@ -152,8 +165,22 @@ fn void? Builder.target_body(&self, course::Target* t)
 	self.built.targets.push({ .solid = body, .path = t.path, .collides = t.collides, .pose = pose::at_rest(first) });
 }
 
-// A body of one convex hull, its points as the course holds them, named by `id`.
-fn solid::Solid? Builder.hull_body(&self, course::Label id, course::Origin origin, course::Shape shape, pose::Transform at, BodyType type, ShapeDef* def)
+// A prop is a dynamic body at its authored pose, weighing what its record says: the mass it gave, or the density it gave
+// over the shape's volume.
+fn void? Builder.prop_body(&self, course::Prop* p)
+{
+	course::Material* material = self.course.materials.get_ref((sz)p.material);
+	ShapeDef def = physics::default_shape_def();
+	def.base_material = surface(material, p.material);
+	def.filter.category_bits = solid::PROP;
+	def.density = p.density;
+	solid::Solid body = self.hull_body(p.id, p.origin, p.shape, p.transform, BodyType.DYNAMIC, &def, p.mass)!;
+	self.built.props.push({ .solid = body, .authored = p.transform, .pose = pose::at_rest(p.transform) });
+}
+
+// A body of one convex hull, its points as the course holds them, named by `id`. A `mass` over zero replaces the density
+// of `def` with the one that gives the hull that mass: Box3D takes the inertia from the shape and the weight from the density.
+fn solid::Solid? Builder.hull_body(&self, course::Label id, course::Origin origin, course::Shape shape, pose::Transform at, BodyType type, ShapeDef* def, float mass = 0.0f)
 {
 	frame::Vec3[] points = self.course.points_of(shape);
 	Vec3[] corners = mem::talloc_array(Vec3, points.len);
@@ -184,6 +211,12 @@ fn solid::Solid? Builder.hull_body(&self, course::Label id, course::Origin origi
 			return self.refuse(origin, "shape.points[%d] is not a vertex of the hull Box3D makes of them (points[%d] is the corner it lies by)", i, taken[by])~;
 		}
 		taken[by] = (int)i;
+	}
+	if (mass > 0.0f)
+	{
+		float per_density = physics::compute_hull_mass(hull, 1.0f).mass;
+		if (!(per_density > 0.0f)) return self.refuse(origin, "the shape has no volume to weigh %g kg over", mass)~;
+		def.density = mass / per_density;
 	}
 	BodyDef body_def = physics::default_body_def();
 	body_def.body_type = type;
