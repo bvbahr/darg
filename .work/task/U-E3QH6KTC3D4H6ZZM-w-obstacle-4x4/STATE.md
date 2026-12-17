@@ -50,7 +50,7 @@ Each patch and log is in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/mut/ (NAME.patc
 - A-nan (last sample's velocity NaN): the finiteness check fails in W11.1, W11.2 (both) and W11.3 (both).
 - B-wall-far (wall at z = 220): "the car reaches the wall" fails, reach -118.1 m past the near face.
 - C-near-face (near face read 0.11 m nearer): the near-face check fails, 0.110098 against 0.05.
-- D-far-face (far face read 100 m on): chassis +99.975 and tyres +99.598 both fail.
+- D-far-face (far face reference moved 100 m nearer, to `WALL_AT - 100`): chassis +99.975 and tyres +99.598 both fail.
 - E, F (the control's own assertion, miss): E (on-run with continuous off, chassis -0.04997) and F (control with continuous on, chassis -0.0499) cannot be shown: the control is already red (Q-O3), so a mutation cannot show its chassis check failing for the intended reason. G (the far-face reference moved 100 m nearer, to WALL_AT - 100, in the control, so the reach reads 100 m more) passes the chassis check (+99.975) and fails the tyres check (+99.598): the tyres assertion is live.
 - H-strip-far-edge (far edge +100 m): both rear checks fail, -36.5 m at 60/4, -22.4 m at the shipped rate.
 - I-strip-cut-short (run 0.5 s): both rear checks fail, -8.79 m and -8.75 m.
@@ -82,7 +82,7 @@ Peaks read through `arena.usage().peak`, the same under `mise run test` and `--r
 - The tests are renamed so that no name contains another (strip at 60 Hz: `..._at_sixty_hertz`; step on: `..._with_continuous_collision`), so each is timed alone below.
 
 ### Timing (P3, information)
-Each passing 4x4 test run alone: invocation wall time, less the compile total `--time` reports, less the start-up of a filter matching nothing (0.16 s in debug and release), each by a filter that matched exactly one test (the tests are named so that no name contains another; every line of the raw files shows "1 passed"). The raw lines are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/timing-debug.txt and timing-release.txt (scratch, not durable). Information, no bound. The control (a miss) is not timed.
+Each passing 4x4 test run alone: invocation wall time, less the compile total `--time` reports, less the start-up of a filter matching nothing (0.16 s in debug and release), each by a filter that matched exactly one test (the tests are named so that no name contains another; each passing test's line in the raw files shows "1 passed"; the files also hold two zero-match calibration rows and the failing control). The raw lines are in /scratch/agent1/darg/U-E3QH6KTC3D4H6ZZM/timing-debug.txt and timing-release.txt (scratch, not durable). Information, no bound. The control (a miss) is excluded from the reported timings.
 - debug, seconds: wall on 0.96; strip at 60 Hz 0.88; strip at the shipped rate 1.05; strip off 0.87; step on 1.27; step off 1.29; classifier table 0.00.
 - release, seconds: wall on 0.50; strip at 60 Hz 0.49; strip at the shipped rate 0.67; strip off 0.48; step on 0.65; step off 0.65; classifier table 0.00.
 
