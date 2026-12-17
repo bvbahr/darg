@@ -5,6 +5,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - 'Slopes, bumps and kerbs on the proving ground have gates on the 4x4 at the game''s step: it climbs, holds and descends within stated bounds, and kerbs strike without tunnelling or launch'
   - Jumps and landings, level, tilted and on three wheels or one side, stay within sink, finiteness and settle bounds
@@ -39,8 +40,7 @@ For S5b. W's landings were all level, four wheels at once. Drop the 4x4 rolled a
 
 
 ## Next
-<!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
-     Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held: the Goose line pauses once S5a is delivered (D-2KI4ZHH34JFLZM2U), so no code starts here. The design stays on the slice's branch; only the owner's word to resume the line lifts this.
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -56,3 +56,4 @@ For S5b. W's landings were all level, four wheels at once. Drop the 4x4 rolled a
 ## Log
 - 2026-12-16 initialized
 - 2026-12-16 phase initialize → execute
+- 2026-12-17 held by the pause of the Goose line

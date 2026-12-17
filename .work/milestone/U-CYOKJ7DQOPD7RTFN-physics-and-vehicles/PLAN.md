@@ -1,6 +1,6 @@
 # Milestone 1 (physics and vehicles): slice plan
 
-Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, S5b and S5c; then S6. Each slice ends with a PR, green CI, an astra review and a Goose learning for the evaluation.
+Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, after which the line pauses (D-2KI4ZHH34JFLZM2U); if it resumes, S5b and S5c, then S6. Each slice ends with a PR, green CI, an astra review and a Goose learning for the evaluation.
 
 ## S1: toolchain, loop, checks and CI
 - Pin Goose and resolve every package to a commit (gfx's `v5` tag included). Lock Ubuntu deps and configure flags. CI uses runner-writable paths.
@@ -30,7 +30,7 @@ Order: S1; then wave A (S2, S3 and W in parallel); then S4; then S5a, S5b and S5
 
 ## S6: sign-off and close
 - Tune on the full route, with both inputs, until you sign off "weighty and forgiving".
-- Then close: the Goose evaluation goes to you; cornerstones and go/no-go are recorded as separate decisions.
+- At milestone close, the owner decides on cornerstones. The Goose evaluation and go/no-go no longer wait for S6 (D-2KI4ZHH34JFLZM2U).
 
 ## Settled
 - The box-car spike is in, as W: diagnostic only.

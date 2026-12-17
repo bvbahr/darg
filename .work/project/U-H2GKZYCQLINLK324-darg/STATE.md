@@ -5,24 +5,26 @@ owner:
   - claude
 created: 2026-12-16
 success_criteria:
-  - Milestone physics-and-vehicles is delivered
-  - A written evaluation of Goose, drawn from the project's learnings, is in the owner's hands for the go/no-go on a game
-  - The owner has decided whether darg becomes a game
+  - Slice road-and-surfaces is delivered, after which the Goose line pauses (D-2KI4ZHH34JFLZM2U)
+  - A written evaluation of Goose, drawn from the project's learnings up to the pause, is in the owner's hands for the go/no-go on a game
+  - The owner has decided whether darg becomes a game, and whether the Goose line resumes or ends
 ---
 
 # project/darg
 
 ## Purpose
-A vehicle-physics playground in Goose that also evaluates Goose as a whole. After milestone 1 the owner decides whether darg becomes a game. It is a variant of skelly and mork that deliberately does not follow their path.
+A vehicle-physics playground in Goose that also evaluates Goose as a whole. The owner then decides whether darg becomes a game. It is a variant of skelly and mork that deliberately does not follow their path.
 
 ## Scope
 In: TODO
 Out: TODO
 
+The milestone stays open during the pause. If Goose ends, scrap its unfinished slices and milestone before closing the project; if it resumes, revisit the project's scope and criteria.
+
 ## Context & constraints
 Three lines build the same game, so the go/no-go also compares languages. The written evaluation has a preliminary one to start from, at S4: gpc21:/opt/coding/share/darg/language-comparison/report.md.
 
-The owner's weights for it (2026-12-17): two-way calls with C, a fast and informative edit and build loop, and mistakes caught before the program runs. Measure those three most closely. The owner finds pomar nicest to work with, Goose least nice and C3 nicest to read, and worries less about pomar's age than about its closed development (one commit per release).
+The owner's weights for it (2026-12-17): two-way calls with C, a fast and informative edit and build loop, and mistakes caught before the program runs. Measure those three most closely, and test per-frame memory with them, which the preliminary comparison did not. The owner finds pomar nicest to work with, Goose least nice and C3 nicest to read, and worries less about pomar's age than about its closed development (one commit per release).
 
 
 ## Next
@@ -72,3 +74,4 @@ The owner's weights for it (2026-12-17): two-way calls with C, a fast and inform
 - 2026-12-17 drive: S5a step 6 (reverse latch) approved after three astra rounds; step 7 (grip-patch fixtures, G6 G7 G9 G10) started
 - 2026-12-17 drive: S5a step 7 (G6 G7 G9 G10) approved by astra after four rounds; five gate calls wait on the owner (sheet s5a-step7)
 - 2026-12-17 drive: S5a step 8 (steering aid) approved by astra after two rounds, apart from three G8 design calls (sheet s5a-step8); S5a held on the owner
+- 2026-12-17 owner: the Goose line pauses after S5a (D-2KI4ZHH34JFLZM2U); the first criterion is now that slice, not the milestone
