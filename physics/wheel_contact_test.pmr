@@ -170,6 +170,7 @@ struct Corner {
     sideways:    Sideways,
     body_hertz:  f32,   // the ride the spring was derived for
     sag:         f32,   // how far the wheel sits above the spring's free position under the chassis's weight at that ride
+    reach:       f32,   // how far along the axle the shape's contact points lie from the hub, the capsule's half length: 0 where the contact has one point on the vertical through the hub (the sphere's) or is not attributed (the hull's)
 }
 
 // What a driven corner's steps of the measured window add up to, for the balance that attributes its slip: sums in a
@@ -179,10 +180,10 @@ struct Balance {
     implied:      f32,   // the torque the motor must have given over the step for the wheel's spin to change as it did, given the ground's: from the spin's change and the contact's torque, whatever the joint reads (summed in N m s in a `Tally`, a mean in N m in a `Measured`)
     thrust:       f32,   // the ground's push along the road on the corner, from its momentum change over the step: summed over the sub-steps
     manifold:     f32,   // the manifolds' tangent impulse along the road over the sub-step's length: the last sub-step's, not summed
-    slip:         f32,   // the wheel's slip speed v - w R at the step's end: negative where the spin leads the road
-    radius:       f32,   // how far below the hub the contact's anchor on the wheel lies: the lever its tangent speed is read at
+    radius:       f64,   // how far below the hub the contact's anchor on the wheel lies: the lever its tangent speed is read at (f64: thousands of near-equal f32 addends round the same way and their mean drifts)
     radius_steps: int,   // the steps that had a contact point to read it from
-    sink:         f32,   // how far the hub lies below the wheel's radius over the ground, in metres
+    sink:         f64,   // how far the hub lies below the wheel's radius over the ground, in metres (f64 as the radius is)
+    rise:         f64,   // the axle's tilt times the loaded points' mean end offset: what the lever's model adds to the sink, twice over (`lift_of`)
 }
 
 // The wheel's spin balance over the whole roll from the launch, gathering included, in N m s: what the motor gave the wheel,
@@ -212,6 +213,10 @@ struct Tally {
     highest:      f32,
     hub_lowest:   f32,
     hub_highest:  f32,
+    anchor_gap:   f32,
+    peak_sink:    f32,
+    peak_axle:    f32,
+    peak_tilt:    f32,
 }
 
 // What one roll measured over the distance.
@@ -228,6 +233,10 @@ struct Measured {
     spin_road:     f32,           // the wheel's mean spin over the measured road speed over its radius: 1 is rolling without slip
     balance:       Balance,       // a driven corner's window means
     spin_impulse:  SpinImpulse,   // a driven corner's whole roll
+    anchor_gap:    f32,           // a driven corner's most a step's end sink differs from the sink where its anchors may have been made, in metres (`gap_of`)
+    peak_sink:     f32,           // the greatest sink over the window and the poses its anchors may date from, in metres
+    peak_axle:     f32,           // the greatest magnitude of the axle's height per metre over the same
+    peak_tilt:     f32,           // the greatest horizontal part of the loaded contacts' normals over the window
 }
 
 // ---- the corner's numbers, computed from the spec ---------------------------------------------------------------------------
@@ -437,7 +446,11 @@ fn with_body_hertz(self: Layout, body_hertz: f32) -> Layout {
     if drive == Drive.Driven {
         straighten(joint)
     }
-    return Corner(world = world, chassis = chassis, wheel = wheel, wheel_shape = wheel_shape, joint = joint, rate = setting.rate, sub_steps = setting.sub_steps, drive = drive, lean = lean, sideways = layout.sideways, body_hertz = layout.body_hertz, sag = sag)
+    return Corner(world = world, chassis = chassis, wheel = wheel, wheel_shape = wheel_shape, joint = joint, rate = setting.rate, sub_steps = setting.sub_steps, drive = drive, lean = lean, sideways = layout.sideways, body_hertz = layout.body_hertz, sag = sag, reach = if shape == WheelShape.Capsule {
+        0.5 * WHEEL_WIDTH
+    } else {
+        0.0
+    })
 }
 
 // Steering on and held at zero, so the spin motor is warm-started once.
@@ -536,20 +549,17 @@ fn contact_torque(corner: Corner, before: vecmath::Vec3) -> f32 {
 // Adds the step just taken to a driven corner's window balance: the spin motor's torque as the joint reads it (the last
 // sub-step's) and the torque it must have given for the spin to change as it did against the contact's (`implied`: the
 // joint's read does not stand for the step's sub-steps, this does), the ground's push along the road, the manifolds' tangent
-// push, the slip speed (the hub's less the rim's, negative where the spin leads the road), the contact's lever below the hub
-// (friction reads the tangent speed at the contact's anchor, so it is the radius the wheel rolls on, whatever its own) and
-// the hub's sink.
-fn add_balance(balance: *mut Balance, corner: Corner, before: vecmath::Vec3, spin_before: f32, spin: f32) {
-    let slip             = (#unsafe body_get_linear_velocity(corner.wheel)).z - (spin * WHEEL_RADIUS)
-    let reading          = read_contacts(corner, wheel_frame(corner))
+// push, the contact's lever below the hub (friction reads the tangent speed at the contact's anchor, so it is the radius the
+// wheel rolls on, whatever its own), the hub's sink and what the axle's tilt adds to the lever's model (`lift_of`).
+fn add_balance(balance: *mut Balance, corner: Corner, frame: WheelFrame, reading: Reading, before: vecmath::Vec3, spin_before: f32, spin: f32) {
     set balance.torque   = balance.torque + #unsafe wheel_joint_get_spin_torque(corner.joint)
     set balance.implied  = balance.implied + ((WHEEL_SPIN_INERTIA * (spin - spin_before)) + (contact_torque(corner, before) / f32(corner.rate)))
     set balance.thrust   = balance.thrust + ground_force(corner, before).z
     set balance.manifold = balance.manifold + manifold_thrust(corner)
-    set balance.slip     = balance.slip + slip
-    set balance.sink     = balance.sink + (WHEEL_RADIUS - (#unsafe body_get_position(corner.wheel)).y)
+    set balance.sink     = balance.sink + f64(WHEEL_RADIUS - (#unsafe body_get_position(corner.wheel)).y)
     if reading.loaded > 0 {
-        set balance.radius       = balance.radius + reading.down
+        set balance.radius       = balance.radius + f64(reading.down)
+        set balance.rise         = balance.rise + f64(reading.ends * frame.axle.y)
         set balance.radius_steps = balance.radius_steps + 1
     }
 }
@@ -614,6 +624,135 @@ fn travel(corner: Corner) -> f32 {
     #alloc #unsafe body_set_linear_velocity(corner.chassis, vecmath::Vec3(0.0, rising.y, speed))
 }
 
+// Box3D keeps a touching contact's anchors, and updates only their separation, while the wheel's pose relative to the
+// ground's moves less than its recycle distance (10 linear slops: physics_world.c, b3_contactRecycleFlag; the turn must also
+// be under 10 degrees, which only narrows it). So the anchors a step reads were made at a pose whose hub lies within that
+// distance of the hub at the step's start. The trail keeps the hub's position along the road and its sink at the end of each of
+// the last TRAIL steps (the start of the next), so the longest age the anchors can have is read from the rig.
+//
+// The lever the solver reads is the anchor's depth below the hub: the contact lies midway in the sphere's overlap with the
+// ground, so it is the radius less half the sink at the pose the anchor was made at. Against the radius less half the sink at
+// another pose the difference is half the sink's change between them, which `gap_of` bounds by what the trail shows over the
+// anchors' possible age, plus rounding. An anchor, the hub's height and the radius less half the sink are f32 values of
+// 0.25 to 0.5 m, each rounded to at most half an ulp (2^-26 m); eight such roundings are allowed (the anchor, the sink, its
+// half, the difference and the manifold's own construction): an engineering allowance, which is 1.2e-7 m. The traction check
+// has this budget; the slip attribution's is `lever_rounding`.
+let ANCHOR_ROUNDING: f32 = 8.0 * 1.4901161e-8
+// The slip attribution's lever is read from the manifold of a capsule or a sphere against the ground box, whose origin is at
+// y = -1 (`build_ground`), so Box3D builds the anchors from ground-frame heights of up to 1.375 m before it takes the hub's
+// away (contact.c:575-577). An operation's error is at most u times its result, u = 2^-24 m, e = 2^-24 relative. The ground's
+// rotation is the identity (its products and the relative rotation exact), its face at y = 1, the hub at 1.37, the box 10 m by
+// 700 m (`GROUND_HALF_LENGTH`), the sink under 0.075 m. In Box3D, the y of the point, for both shapes:
+//   - the relative transform's translation `(float)(B.p - A.p)` (math_functions.h:732-738), at 1.37 m: 1.375 u;
+//   - `xfA.p - xfB.p` 1.375 u, anchorB the sum of the two, 0.375 u (the lever): 1.75 u; the wheel's centre of mass is its
+//     origin: no further term;
+//   - `read_contacts`: the impulse times the offset, the sum, the sum of the weights, its reciprocal and the product with it,
+//     five roundings relative to a lever of 0.375 m: 1.875 u;
+//   - the model and the window: the means are f64 sums of f32 values; the sink R - y is exact (a difference within a factor
+//     of 2); the f32 of the mean sink (at most 0.075 m: 0.075 u), of the mean rise (at most 0.094 x 0.1 m: 0.01 u), their sum
+//     (0.085 u) and the `ends` of `read_contacts` (five roundings of at most 0.094 m, times a tilt of at most 0.1: 0.05 u) make
+//     0.22 u in the lift, 0.11 u in half of it; R less half of it 0.375 u, the f32 of the mean lever 0.375 u: 0.86 u, taken
+//     as 0.9 u. The limits it rests on are asserted by `check_attribution`: `SINK_CEILING`, `AXLE_CEILING`.
+// The capsule (convex_manifold.c:894-941; both ends inside the face, unclipped; the face's normal (0, 1, 0), its offset 1: the
+// separation exact): the end, the translation 1.375 u, the rotation's four operations at 0.1 m 0.4 u, the sum 1.375 u: 3.15 u;
+// the depth (d + R) / 2 0.75 u; the point, the end less the depth along the normal, 1 u. With the above, 9.425 u: 10 u.
+let LEVER_ROUNDING_CAPSULE: f32 = 10.0 * 5.9604645e-8
+// The sphere (convex_manifold.c:553-570) is the midpoint of the projection of its centre on the face and its deepest point,
+// from the normalised GJK witness pair. The witness `pointA.y` is the sum of the triangle's weights (distance.c
+// b3SolveSimplex3): N_i Y / Y^2, N_i = b.z c.x - b.x c.z of the centre less the corners (10 m by 700 m: products of up to
+// 7000 m^2, errors 28000 e), Y = twice the area, 7000 m^2, (0, Y, 0) the cross of the edges exactly. A weight has at most 13 e
+// of error (N_i 4, Y 6, the quotient 3) and they sum to 1 + eta, |eta| <= 21 e (an edge's weights, a dot product over |ab|^2,
+// sum to 1 with no more error, a vertex's exactly). So `cA.y`: eta and two adds, 23 u. Which simplex GJK ends on is not
+// derived: Box3D may stop on an earlier one (distance.c:831, :893, :977), and then the witness points' horizontal gap, and the
+// normal's tilt, need not be rounding. The derivation holds under a precondition the rig asserts on every step it reads: the
+// manifold normals' tilt (the horizontal part, `Reading.tilt`) is at most `TILT_CEILING` = 6.3e-3 (what a face triangle's
+// weights give, a gap of 1.9e-3 m over the distance of at least 0.3 m that `SINK_CEILING` allows). With it, the product of the
+// tilt and the sum's error at 350 m (5.4e-4 m) is 57 u in `cA.y`, the evaluation of the projection (the normal's relative error
+// 4.5 e, `b3Normalize`'s squared length, root, reciprocal and product; twice, as the dot's and the product's; the dot's five
+// roundings, the product) 6.6 u, a first-order remainder 1 u: 87.6 u. `cB.y = c.y - R n.y`: the centre 1.4 u, R x tilt^2 / 2 =
+// 125 u, the normalisation and the subtraction 3.1 u: 129.5 u, taken as 130.5 u. The midpoint, half of each and its own
+// rounding: 110.05 u; with the above 4.525 u, 114.575 u, taken as 115 u. It is a worst case of a 700 m box's conditioning, not
+// what a run reads.
+let LEVER_ROUNDING_SPHERE: f32 = 115.0 * 5.9604645e-8
+// The preconditions of the budgets, asserted by `check_attribution` over the window and the trail's poses: the sink the
+// anchors were made at (the distance from the face at least 0.3 m), the axle's height per metre (the capsule's tilt term), the
+// manifold normals' tilt.
+let SINK_CEILING: f32 = 0.075
+let AXLE_CEILING: f32 = 0.1
+let TILT_CEILING: f32 = 6.3e-3
+
+fn lever_rounding(shape: WheelShape) -> f32 {
+    return if shape == WheelShape.Capsule then LEVER_ROUNDING_CAPSULE else LEVER_ROUNDING_SPHERE
+}
+let RECYCLE_DISTANCE: f32 = 10.0 * 0.005   // B3_CONTACT_RECYCLE_DISTANCE, the world's default, at B3_LINEAR_SLOP of 0.005 m
+let TRAIL: int            = 64
+
+struct Trail {
+    z:     [TRAIL]f32,
+    sink:  [TRAIL]f32,
+    tilt:  [TRAIL]f32,   // the axle's height per metre along it
+    taken: int,
+}
+
+fn Trail.blank() -> Trail {
+    return Trail(z = [TRAIL]f32(fill = 0.0), sink = [TRAIL]f32(fill = 0.0), tilt = [TRAIL]f32(fill = 0.0), taken = 0)
+}
+
+fn record(trail: *mut Trail, corner: Corner) {
+    let hub                             = #unsafe body_get_position(corner.wheel)
+    set trail.z[trail.taken % TRAIL]    = hub.z
+    set trail.sink[trail.taken % TRAIL] = WHEEL_RADIUS - hub.y
+    set trail.tilt[trail.taken % TRAIL] = wheel_frame(corner).axle.y
+    set trail.taken                     = trail.taken + 1
+}
+
+// A capsule's contact point is its axis end less the midpoint depth along the vertical (convex_manifold.c:894-941). The end
+// is `x` along the axle from the hub, so at `x * tilt` above it (the tilt the axle's height per metre along it), and the
+// depth is half the end's height and the radius: the point's lever below the hub is the radius less half of the sink and of
+// `x * tilt`, exactly, to rounding. That sum is the pose's lift; a sphere's point is on the vertical through the hub, its `x`
+// is 0, and its lift is the sink. `ends` is the loaded points' mean `x` (`Reading.ends`): the weights of the step, the ends
+// the shape's own, so the anchors' pose enters only through the sink and the tilt.
+fn lift_of(sink: f32, tilt: f32, ends: f32) -> f32 {
+    return sink + (ends * tilt)
+}
+
+// The most the lift of a step differs from the lift at the end of a recorded step, over the steps whose hub lies within the
+// recycle distance of the newest: where the anchors of the step after the newest may have been made. Half the lift is how far
+// the anchors' lever falls short of the radius. With `ends` 0 (a sphere; the traction check) the lift is the sink at every
+// pose, the product with the tilt being an exact 0. The trail must reach back past that distance.
+fn gap_of(trail: Trail, sink: f32, tilt: f32, ends: f32) -> f32 {
+    let newest = trail.taken - 1
+    let now_z  = trail.z[newest % TRAIL]
+    let lift   = lift_of(sink, tilt, ends)
+    let mut gap: f32 = 0.0
+    let mut bounded  = false
+    for back in 0..min(trail.taken, TRAIL) {
+        let slot = (newest - back) % TRAIL
+        if abs(now_z - trail.z[slot]) >= RECYCLE_DISTANCE {
+            set bounded = true
+            break
+        }
+        set gap = max(gap, abs(lift_of(trail.sink[slot], trail.tilt[slot], ends) - lift))
+    }
+    assert(bounded, "the last ${min(trail.taken, TRAIL)} steps of the trail do not reach back ${RECYCLE_DISTANCE} m along the road")
+    return gap
+}
+
+// The gap of the newest step's own sink alone (the traction check's sphere, no ends): how far the sink moves over the
+// anchors' possible age.
+fn drift_of(trail: Trail) -> f32 {
+    return gap_of(trail, trail.sink[(trail.taken - 1) % TRAIL], 0.0, 0.0)
+}
+
+// The greatest magnitude among the trail's recorded values: the poses the anchors may have been made at.
+fn peak_of(values: [TRAIL]f32, taken: int) -> f32 {
+    let mut peak: f32 = 0.0
+    for slot in 0..min(taken, TRAIL) {
+        set peak = max(peak, abs(values[slot]))
+    }
+    return peak
+}
+
 // Rolls the corner for a run-up of `RUN_UP_SECONDS` times the nominal speed in metres and then `DISTANCE` metres more, and
 // measures the second stretch. A held corner is at its speed from the launch; a driven one gathers it first, and the run-up
 // begins when its wheel's spin has reached the motor's target.
@@ -633,7 +772,10 @@ fn travel(corner: Corner) -> f32 {
     }
     let step_cap = int((gather + RUN_UP_SECONDS + (DISTANCE / speed)) * f32(corner.rate) * 1.5)
     let mut taken = 0
-    let mut tally = Tally(balance = Balance(torque = 0.0, implied = 0.0, thrust = 0.0, manifold = 0.0, slip = 0.0, radius = 0.0, radius_steps = 0, sink = 0.0), spin_impulse = SpinImpulse(motor = 0.0, contact = 0.0, gained = 0.0), steps = 0, lost = 0, spin = 0.0, first_z = 0.0, last_z = 0.0, in_sum = 0.0, in_count = 0, out_sum = 0.0, out_count = 0, trail = 0.0, lowest = math32::INF, highest = math32::NEG_INF, hub_lowest = math32::INF, hub_highest = math32::NEG_INF)
+    let mut tally = Tally(balance = Balance(torque = 0.0, implied = 0.0, thrust = 0.0, manifold = 0.0, radius = 0.0, radius_steps = 0, sink = 0.0, rise = 0.0), spin_impulse = SpinImpulse(motor = 0.0, contact = 0.0, gained = 0.0), steps = 0, lost = 0, spin = 0.0, first_z = 0.0, last_z = 0.0, in_sum = 0.0, in_count = 0, out_sum = 0.0, out_count = 0, trail = 0.0, lowest = math32::INF, highest = math32::NEG_INF, hub_lowest = math32::INF, hub_highest = math32::NEG_INF, anchor_gap = 0.0, peak_sink = 0.0, peak_axle = 0.0, peak_tilt = 0.0)
+    // A driven corner's trail, from the launch: the window's steps read their anchors' age from it.
+    let mut trail = Trail.blank()
+    record(&mut trail, corner)
     for _ in 0..step_cap {
         if held {
             #alloc hold_speed(corner, speed)
@@ -667,7 +809,13 @@ fn travel(corner: Corner) -> f32 {
                 set tally.first_z = chassis.z
             }
             if not held {
-                add_balance(&mut tally.balance, corner, before, spin_before, spinning)
+                let frame   = wheel_frame(corner)
+                let reading = read_contacts(corner, frame)
+                add_balance(&mut tally.balance, corner, frame, reading, before, spin_before, spinning)
+                set tally.anchor_gap = max(tally.anchor_gap, gap_of(trail, WHEEL_RADIUS - hub.y, frame.axle.y, reading.ends))
+                set tally.peak_sink  = max(tally.peak_sink, max(abs(WHEEL_RADIUS - hub.y), peak_of(trail.sink, trail.taken)))
+                set tally.peak_axle  = max(tally.peak_axle, max(abs(frame.axle.y), peak_of(trail.tilt, trail.taken)))
+                set tally.peak_tilt  = max(tally.peak_tilt, reading.tilt)
             }
             set tally.last_z = chassis.z
             let along        = (#unsafe body_get_linear_velocity(corner.chassis)).z
@@ -690,6 +838,10 @@ fn travel(corner: Corner) -> f32 {
                 set tally.lost = tally.lost + 1
             }
         }
+        // After the window's read: the gap is against the pose the step began at.
+        if not held {
+            record(&mut trail, corner)
+        }
     }
     assert(chassis_position(corner).z >= start + DISTANCE, "the roll covered ${chassis_position(corner).z - START_Z} m and did not finish the ${DISTANCE} m window")
     return measured_of(tally, corner.rate, speed)
@@ -708,8 +860,8 @@ fn measured_of(self: Tally, rate: int, speed: f32) -> Measured {
     let spin_road    = mean_spin * (WHEEL_RADIUS / road_speed)
     assert(math32::is_finite(spin_nominal) and math32::is_finite(spin_road), "the spin ratios ${spin_nominal} and ${spin_road} are not finite")
     let count   = f32(self.steps)
-    let balance = Balance(torque = self.balance.torque / count, implied = self.balance.implied * f32(rate) / count, thrust = self.balance.thrust / count, manifold = self.balance.manifold / count, slip = self.balance.slip / count, radius = self.balance.radius / f32(max(self.balance.radius_steps, 1)), radius_steps = self.balance.radius_steps, sink = self.balance.sink / count)
-    return Measured(balance = balance, spin_impulse = self.spin_impulse, steps = self.steps, chassis_swing = self.highest - self.lowest, hub_swing = self.hub_highest - self.hub_lowest, lost_steps = self.lost, hub_trail = self.trail, road_speed = road_speed, speed_in = self.in_sum / f32(self.in_count), speed_out = self.out_sum / f32(self.out_count), spin_nominal = spin_nominal, spin_road = spin_road)
+    let balance = Balance(torque = self.balance.torque / count, implied = self.balance.implied * f32(rate) / count, thrust = self.balance.thrust / count, manifold = self.balance.manifold / count, radius = self.balance.radius / f64(max(self.balance.radius_steps, 1)), radius_steps = self.balance.radius_steps, sink = self.balance.sink / f64(self.steps), rise = self.balance.rise / f64(max(self.balance.radius_steps, 1)))
+    return Measured(balance = balance, spin_impulse = self.spin_impulse, steps = self.steps, chassis_swing = self.highest - self.lowest, hub_swing = self.hub_highest - self.hub_lowest, lost_steps = self.lost, hub_trail = self.trail, road_speed = road_speed, speed_in = self.in_sum / f32(self.in_count), speed_out = self.out_sum / f32(self.out_count), spin_nominal = spin_nominal, spin_road = spin_road, anchor_gap = self.anchor_gap, peak_sink = self.peak_sink, peak_axle = self.peak_axle, peak_tilt = self.peak_tilt)
 }
 
 // ---- the table ---------------------------------------------------------------------------------------------------------------
@@ -764,32 +916,40 @@ fn print_attribution_header(shape: WheelShape) {
 fn print_attribution(allocator: *mut mem::Allocator, setting: Setting, speed: f32, measured: Measured) {
     let b     = measured.balance
     let setup = fmt(mut allocator, "| ${setting.rate} | ${setting.sub_steps} | ${Fixed.from(f64(setting.contact_hertz), 0)} | ${Fixed.from(f64(setting.contact_speed), 0)} | ${Fixed.from(f64(setting.friction), 3)} | ${Fixed.from(f64(speed), 0)}")
-    println("${setup} | ${Fixed.from(f64((measured.spin_road - 1.0) * 100.0), 2)} | ${millimetres(b.radius)} | ${millimetres(b.sink)} | ${Fixed.from(f64(b.torque), 3)} | ${Fixed.from(f64(b.implied), 3)} | ${Fixed.from(f64(b.thrust), 3)} | ${Fixed.from(f64(b.manifold), 3)} | ${Fixed.from(f64(measured.spin_impulse.motor), 2)} | ${Fixed.from(f64(measured.spin_impulse.contact), 2)} | ${Fixed.from(f64(measured.spin_impulse.gained), 2)} |")
+    println("${setup} | ${Fixed.from(f64((measured.spin_road - 1.0) * 100.0), 2)} | ${millimetres(f32(b.radius))} | ${millimetres(f32(b.sink))} | ${Fixed.from(f64(b.torque), 3)} | ${Fixed.from(f64(b.implied), 3)} | ${Fixed.from(f64(b.thrust), 3)} | ${Fixed.from(f64(b.manifold), 3)} | ${Fixed.from(f64(measured.spin_impulse.motor), 2)} | ${Fixed.from(f64(measured.spin_impulse.contact), 2)} | ${Fixed.from(f64(measured.spin_impulse.gained), 2)} |")
 }
 
 // What a run must show for the attribution to stand: limits a run is accepted within, which are not the figures the tables
 // show. The motor's implied torque and the push are idle: under this share of the drive torque (4.9 N m; the push at the
 // wheel's radius, 13 N); a resistance that held the slip would be of the drive's own order. The worst the sphere and the
 // capsule read are 4.1 N m and 11.9 N (60 Hz at 30 m/s, where the sink is deepest), so the share is the tightest round one. The lever the contact's anchors give
-// is the wheel's radius less half the sink, to LEVER_SOURCE metres (the anchors are the step's own and may be older). The road
-// speed is the lever's: the spin over it is the wheel's radius over the lever, to this much. At one sub-step the spin balance
-// closes to this share of the torque impulse the motor gave.
-let IDLE_SHARE: f32 = 0.01
-// LEVER_SOURCE is an inherited 1 mm allowance (slip attribution, task U-SOLMUJWCZS46F464, commit 78e84a5) that was not
-// derived, and this check still rests on it. The traction check derives its own bound (`ANCHOR_ROUNDING` and the anchors'
-// age in `drift_of`).
-let LEVER_SOURCE: f32    = 0.001
+// is the wheel's radius less half the lift (the sink and the axle's tilt, `rise_of`), to half the lift's largest gap over the
+// anchors' possible age plus rounding (the anchors may be older than the step: `gap_of`, as the traction check bounds its
+// own). The road speed is the lever's: the spin over it is the wheel's radius over the lever, to this much. At one sub-step the spin balance closes to this share of
+// the torque impulse the motor gave.
+let IDLE_SHARE: f32      = 0.01
 let LEVER_TOLERANCE: f32 = 0.005
 let CLOSURE_SHARE: f32   = 0.005
 
-fn check_attribution(setting: Setting, speed: f32, measured: Measured) {
+fn check_attribution(shape: WheelShape, setting: Setting, speed: f32, measured: Measured) {
     let b = measured.balance
     assert(b.radius_steps == measured.steps, "${measured.steps - b.radius_steps} of ${measured.steps} steps had no contact point to read the lever from")
     assert(abs(b.implied) <= (IDLE_SHARE * DRIVE_TORQUE), "the motor's implied mean torque is ${b.implied} N m at ${speed} m/s, ${setting.rate} Hz")
     assert(abs(b.thrust * WHEEL_RADIUS) <= (IDLE_SHARE * DRIVE_TORQUE), "the ground's mean push is ${b.thrust} N at ${speed} m/s, ${setting.rate} Hz")
-    let from_sink = WHEEL_RADIUS - (0.5 * b.sink)
-    assert(abs(b.radius - from_sink) <= LEVER_SOURCE, "the contact's anchors put the lever ${b.radius} m below the hub, the sink ${b.sink} m makes it ${from_sink} m, at ${speed} m/s, ${setting.rate} Hz")
-    let predicted = WHEEL_RADIUS / b.radius
+    // The preconditions of `lever_rounding`'s budgets, which are derived under them.
+    assert(measured.peak_sink <= SINK_CEILING, "the sink reached ${measured.peak_sink} m, the budget holds to ${SINK_CEILING} m, at ${speed} m/s, ${setting.rate} Hz")
+    assert(measured.peak_axle <= AXLE_CEILING, "the axle's height per metre reached ${measured.peak_axle}, the budget holds to ${AXLE_CEILING}, at ${speed} m/s, ${setting.rate} Hz")
+    assert(measured.peak_tilt <= TILT_CEILING, "a contact's normal leaned ${measured.peak_tilt} from the vertical, the budget holds to ${TILT_CEILING}, at ${speed} m/s, ${setting.rate} Hz")
+    let lever     = f32(b.radius)
+    let sink      = f32(b.sink)
+    let from_sink = WHEEL_RADIUS - (0.5 * (sink + f32(b.rise)))
+    // The lever is half the lift from the radius at the pose the anchors were made at, the step's own lift at most the anchors'
+    // possible age away (`gap_of`): the window's mean lever and mean lift differ by at most the largest per-step gap, halved.
+    // The means are summed in f64: thousands of near-equal f32 addends round the same way and drift by up to 2^-24 times
+    // their sum, 1e-4 m over a window.
+    let allowed = (0.5 * measured.anchor_gap) + lever_rounding(shape)
+    assert(abs(lever - from_sink) <= allowed, "the contact's anchors put the lever ${lever} m below the hub, the sink ${sink} m and the axle's rise make it ${from_sink} m, allowed ${allowed} m, at ${speed} m/s, ${setting.rate} Hz")
+    let predicted = WHEEL_RADIUS / lever
     assert(abs(measured.spin_road - predicted) <= LEVER_TOLERANCE, "the spin leads the road by ${measured.spin_road}, the lever makes it ${predicted}, at ${speed} m/s, ${setting.rate} Hz")
     let motor = measured.spin_impulse.motor
     assert(motor > 0.0, "the motor gave the wheel ${motor} N m s")
@@ -807,7 +967,7 @@ fn check_attribution(setting: Setting, speed: f32, measured: Measured) {
     // The faceted hull's motor reading differs from the round wheels' (its rows are in the table), and attributing its slip is
     // deferred: its rows are recorded, not judged.
     if shape != WheelShape.Cylinder {
-        check_attribution(setting, speed, measured)
+        check_attribution(shape, setting, speed, measured)
     }
     return measured
 }
@@ -1055,9 +1215,11 @@ struct Reading {
     fore:     f32,   // the loaded points' mean offset from the hub along the heading, weighted by normal impulse
     down:     f32,   // below the hub
     axial:    f32,   // along the axle, toward the lower shoulder
+    ends:     f32,   // the loaded points' mean of the offset along the axle of the shape's end each lies under (the corner's reach, signed by the side its point is on), by normal impulse: 0 where the shape has no ends
     low:      f32,   // the loaded points' least axial offset: INF when none is loaded
     high:     f32,   // and greatest: NEG_INF
     impulse:  f32,   // the loaded points' total normal impulses summed, Box3D's own figure the force is not taken from
+    tilt:     f32,   // the greatest horizontal part of the loaded points' manifold normals: 0 for a normal straight up
 }
 
 // The wheel's axle and its heading (the axle's horizontal normal), in the world.
@@ -1086,8 +1248,10 @@ fn read_contacts(corner: Corner, frame: WheelFrame) -> Reading {
     let mut fore: f32   = 0.0
     let mut down: f32   = 0.0
     let mut axial: f32  = 0.0
+    let mut ends: f32   = 0.0
     let mut low         = math32::INF
     let mut high        = math32::NEG_INF
+    let mut tilt: f32   = 0.0
     for i in 0..touching.count {
         let data = touching.data[i]
         let on_a = data.shape_id_a.index1 == corner.wheel_shape.index1
@@ -1110,8 +1274,12 @@ fn read_contacts(corner: Corner, frame: WheelFrame) -> Reading {
                 set fore   = fore + (point.total_normal_impulse * vecmath::dot(offset, heading))
                 set down   = down - (point.total_normal_impulse * offset.y)
                 set axial  = axial + (point.total_normal_impulse * across)
-                set low    = min(low, across)
-                set high   = max(high, across)
+                // The point lies under an end of the shape's axis, a half length either side of the hub: told by which side it is
+                // on (the end's offset is 0.09 m, the point's shift from it under 3e-3 m).
+                set ends = ends + (point.total_normal_impulse * (if across > 0.0 then corner.reach else -corner.reach))
+                set low  = min(low, across)
+                set high = max(high, across)
+                set tilt = max(tilt, vecmath::length(vecmath::Vec3(manifold.normal.x, 0.0, manifold.normal.z)))
             }
         }
     }
@@ -1120,7 +1288,7 @@ fn read_contacts(corner: Corner, frame: WheelFrame) -> Reading {
     } else {
         0.0
     }
-    return Reading(loaded = loaded, touching = count, fore = fore * mean, down = down * mean, axial = axial * mean, low = low, high = high, impulse = weight)
+    return Reading(loaded = loaded, touching = count, fore = fore * mean, down = down * mean, axial = axial * mean, ends = ends * mean, low = low, high = high, impulse = weight, tilt = tilt)
 }
 
 // The momentum of the corner, the chassis point's and the wheel's.
@@ -2427,55 +2595,6 @@ struct Sequence {
     drift:  f32,   // how far the hub's sink has moved from the step's start over the steps its contact's anchors can date from, m
 }
 
-// Box3D keeps a touching contact's anchors, and updates only their separation, while the wheel's pose relative to the
-// ground's moves less than its recycle distance (10 linear slops: physics_world.c, b3_contactRecycleFlag; the turn must also
-// be under 10 degrees, which only narrows it). So the anchors the step reads were made at a pose whose hub lies within that
-// distance of the hub now. The trail keeps the hub's position along the road and its sink at the end of each of the last
-// TRAIL steps (the start of the next), so the longest age the anchors can have is read from the rig.
-//
-// The lever the solver reads is the anchor's depth below the hub: the contact lies midway in the sphere's overlap with the
-// ground, so it is the radius less half the sink at the pose the anchor was made at. Against the radius less half the sink at
-// the step's start the difference is half the sink's change since then, which `drift_of` bounds by what the trail shows over
-// the anchors' possible age, plus rounding. An anchor, the hub's height and the radius less half the sink are f32 values of
-// 0.25 to 0.5 m, each rounded to at most half an ulp (2^-26 m); eight such roundings are allowed (the anchor, the sink, its
-// half, the difference and the manifold's own construction): an engineering allowance, which is 1.2e-7 m.
-let ANCHOR_ROUNDING: f32  = 8.0 * 1.4901161e-8
-let RECYCLE_DISTANCE: f32 = 10.0 * 0.005   // B3_CONTACT_RECYCLE_DISTANCE, the world's default, at B3_LINEAR_SLOP of 0.005 m
-let TRAIL: int            = 64
-
-struct Trail {
-    z:     [TRAIL]f32,
-    sink:  [TRAIL]f32,
-    taken: int,
-}
-
-fn record(trail: *mut Trail, corner: Corner) {
-    let hub                             = #unsafe body_get_position(corner.wheel)
-    set trail.z[trail.taken % TRAIL]    = hub.z
-    set trail.sink[trail.taken % TRAIL] = WHEEL_RADIUS - hub.y
-    set trail.taken                     = trail.taken + 1
-}
-
-// The most the sink at the end of a recorded step differs from the newest, over the steps whose hub lies within the recycle
-// distance of the newest: where the anchors may have been made. The trail must reach back past that distance.
-fn drift_of(trail: Trail) -> f32 {
-    let newest   = trail.taken - 1
-    let now_z    = trail.z[newest % TRAIL]
-    let now_sink = trail.sink[newest % TRAIL]
-    let mut drift: f32 = 0.0
-    let mut bounded    = false
-    for back in 0..min(trail.taken, TRAIL) {
-        let slot = (newest - back) % TRAIL
-        if abs(now_z - trail.z[slot]) >= RECYCLE_DISTANCE {
-            set bounded = true
-            break
-        }
-        set drift = max(drift, abs(trail.sink[slot] - now_sink))
-    }
-    assert(bounded, "the last ${min(trail.taken, TRAIL)} steps of the trail do not reach back ${RECYCLE_DISTANCE} m along the road")
-    return drift
-}
-
 // The corner just before the step that is read, and the drift of its sink over the age its contact's anchors can have.
 struct Arrival {
     corner: Corner,
@@ -2486,7 +2605,7 @@ struct Arrival {
     if case.run == Run.Locked {
         return Arrival(corner = #alloc rolled(Rig(setting = case.setting, speed = case.speed, body_hertz = BODY_HERTZ, spin = Spin.Locked)), drift = 0.0)
     }
-    let mut trail = Trail(z = [TRAIL]f32(fill = 0.0), sink = [TRAIL]f32(fill = 0.0), taken = 0)
+    let mut trail = Trail.blank()
     let steady = case.run == Run.Steady
     let corner = #alloc Corner.build(WheelShape.Sphere, case.setting, Drive.Driven, Layout.flat())
     #alloc settle_and_launch(corner, if steady then case.speed else ASKED_SPEED)
