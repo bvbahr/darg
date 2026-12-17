@@ -24,7 +24,11 @@ fn spec_locking(lock_radians: f32, lock_at: car_spec::LockAt) -> car_spec::CarSp
 
 // The spec's lock names the angle of the wheel on the inside of the turn when it says so: at full command that wheel turns
 // by exactly it (the Goose line's box car locked 35 degrees on its inner wheel, the one car that did). The inner wheel of a
-// right turn is the right one, and a lock at the centreline is the bicycle's, so the inner wheel turns more than it.
+// right turn is the right one, and a lock at the centreline is the bicycle's, so the inner wheel turns more than it. By how
+// much follows from the geometry alone: with t = tan(35 degrees) = 0.7002, wheelbase L = 2.54 m and half track h = 0.743 m,
+// the inner wheel turns atan(L t / (L - h t)) = 0.7220 rad against the lock's 0.6109, 0.1111 rad more. The centreline's
+// allowance of 0.01 rad is under a ninth of that and over the f32 arithmetic's 1e-6 by four orders, so it separates the two
+// readings without leaning on the figure found.
 fn test_a_lock_at_the_inner_wheel_turns_the_inner_wheel_by_the_lock() {
     let lock   = 35.0 * math32::PI / 180.0
     let inner  = spec_locking(lock, car_spec::LockAt.InnerWheel)

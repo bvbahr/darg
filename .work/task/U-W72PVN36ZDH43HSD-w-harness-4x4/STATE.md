@@ -761,3 +761,4 @@ W7 variant: the greatest roll in degrees = 2.0433257   [0.0, 12.0] recorded
 - 2026-12-17 goose_parity capture verified whole: 22 ids, each with run and ok lines, every label prefix present, 22 passed; /scratch/agent1/darg/w-harness-4x4/goose_parity.txt
 - 2026-12-17 fixtures moved off Corner.derive, theory takes the vehicle; classic_theory_test passes (9 tests)
 - 2026-12-17 mutations done (12 defects, each fails its intended assertion, all reverted); full run 997 passed, box car figures equal baseline but W3.2's last digits
+- 2026-12-17 review round 1: braking comment direction fixed, rear_lock_hold rejects a front place, centreline allowance derived

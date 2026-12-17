@@ -174,7 +174,8 @@ pub fn diagonal_lift_load_share(sag: f32, lift: f32) -> f32 {
 
 // The load on a rolling wheel's tyre while the car brakes at `pedal` of its pedal torques, in newtons, and the deceleration
 // that gives: the corner's static load, the sprung mass its spring carries and the wheel's own, less its spring's share of
-// the axle's transfer, `M h a / L`, which the pedal's deceleration `a` moves from the front axle to the rear.
+// the axle's transfer, `M h a / L`, which the pedal's deceleration `a` moves from the rear axle to the front: braking unloads
+// the rear wheels. The wheel is a rear one, whose load the figures below ask for.
 struct Rolling {
     deceleration: f32,
     load:         f32,
@@ -215,13 +216,14 @@ pub fn rear_grip_torque(vehicle: *car::Vehicle, place: suspension::Place, pedal:
 // wheel's static load, and the load is `N0 - f M h a / L`. It is solved for the wheel asked for, never carried over from
 // another's: each rear wheel has its own share and its own load.
 pub fn rear_lock_hold(vehicle: *car::Vehicle, place: suspension::Place, pedal: f32, gravity: f32) -> f32 {
+    assert(not suspension::is_front(place), "a rear wheel's lock is solved here: its transfer is the rear's")
     let spec     = &vehicle.spec
     let mu       = car_spec::tyre_friction(spec)
     let radius   = spec.tyre.radius
     let share    = axle_stiffness_share(vehicle, place, gravity)
     let transfer = load_transfer_per_acceleration(vehicle)
     let static_n = (car::corner(vehicle, place, gravity).sprung_kg + spec.tyre.mass_kg) * gravity
-    let own_nm = if suspension::is_front(place) then spec.axles.front.pedal_brake_nm else spec.axles.rear.pedal_brake_nm
+    let own_nm   = spec.axles.rear.pedal_brake_nm
     // Of the four wheels' pedal torques, the three that roll: both fronts' and the rear's other wheel.
     let rolling_nm = (pedal * 2.0 * (spec.axles.front.pedal_brake_nm + spec.axles.rear.pedal_brake_nm)) - (pedal * own_nm)
     let a          = ((rolling_nm / radius) + (mu * static_n)) / (total_mass(spec) + (3.0 * spec.tyre.spin_inertia / (radius * radius)) + (mu * share * transfer))
