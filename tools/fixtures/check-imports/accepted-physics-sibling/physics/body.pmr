@@ -1,0 +1,7 @@
+#library("physics/lib/libbody.a")
+
+#link("b3Made") extern fn raw_made() -> i32
+
+pub fn made() -> i32 {
+    return #unsafe raw_made()
+}

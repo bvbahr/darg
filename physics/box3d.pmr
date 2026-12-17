@@ -699,10 +699,9 @@ fn body_takes_mass(body: BodyId, density: f32, added: MassData) -> bool {
 
 // The mass, centre of mass and inertia tensor `b3Body_GetMassData` gives once a shape of density `density` and mass data
 // `added` is attached with the mass update on, as `body_takes_mass` replays them, or none when the replay meets a number
-// that is not finite (or a body with more shapes than it reads). It is the replay's own result, public only so that a test
-// can compare it bitwise with what Box3D installs, which no yes or no can show (physics/mass_readback_test.pmr); the
-// simulation has no use for it.
-pub fn replayed_mass(body: BodyId, density: f32, added: MassData) -> ?MassData {
+// that is not finite (or a body with more shapes than it reads). It is the replay's own result, which physics/box3d_test.pmr
+// compares bitwise with what Box3D installs, as no yes or no can show.
+fn replayed_mass(body: BodyId, density: f32, added: MassData) -> ?MassData {
     if not mass_data_is_finite(added) {
         return none
     }

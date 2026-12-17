@@ -18,8 +18,10 @@ it declares and each library it links in toolchain/sim-physics.txt. Only files u
 relative path that reaches it, spelled as pomar opens it from the importing file and no other way. It is checked as a module of the simulation is, but it may declare the foreign
 functions and link the libraries the list names, so what the simulation reaches through it is closed too: it
 may import only the std modules on the reviewed list and the other modules the physics list names (in the spelling
-pomar opens them by from it), and a Box3D call that reads a clock or a file is a line on the list someone had to write. It has no test sibling, which pomar would load into every test build that
-reaches it.
+pomar opens them by from it), and a Box3D call that reads a clock or a file is a line on the list someone had to write. A module of it may have
+a test sibling, which pomar loads into every test build that reaches it and which is how a test reads the module's private
+names: it is read like the module, may import the same reviewed modules, and declares no foreign function, links no library
+and brings in no C source of its own (a test that needs those lives in a module beside it).
 
 What this defends against: a convention would not survive a pomar bump or a hurried edit (D-UNQS4ACRPKGABQ33),
 so this guards against accidental reach (an import, a foreign declaration or a library the simulation was not
@@ -384,12 +386,10 @@ def check_physics(entries, list_name, project, allowed):
         files = [os.path.normpath(path) for path in module_files(os.path.join(project, module))]
         if not files:
             refusals.append(f"{where}: {module}: no such module")
-        refusals += [
-            f"{os.path.normpath(path)}: a test file of an imported module: pomar loads it into every test build "
-            "that reaches the module, so tests of the binding belong in a module of their own"
-            for path in test_siblings(os.path.join(project, module))
-        ]
-        for path in files:
+        # A test sibling is read as the module is, and pomar loads it into every test build that reaches the module,
+        # so it may bring in nothing foreign: no extern, no library, no C source (the module's own are the list's).
+        tests = [os.path.normpath(path) for path in test_siblings(os.path.join(project, module))]
+        for path in files + tests:
             if os.path.islink(path):
                 refusals.append(f"{path}: a symbolic link: the physics binding's files must be its own")
                 continue
@@ -407,13 +407,18 @@ def check_physics(entries, list_name, project, allowed):
                         "and the physics modules the list names, spelled as pomar opens them from the importing file"
                     )
             for symbol, line in foreign_functions(toks):
+                if path in tests:
+                    refusals.append(f"{path}:{line}: extern: a test file of a physics module declares no foreign function")
+                    continue
                 declared.add(symbol)
                 if symbol is None:
                     refusals.append(f"{path}:{line}: extern: a foreign function this check cannot name")
                 elif symbol not in entries["extern"]:
                     refusals.append(f"{path}:{line}: extern {symbol}: not on {list_name}")
             for at, (kind, value, line) in enumerate(toks):
-                if (kind, value) == ("directive", "#library"):
+                if path in tests and (kind, value) == ("directive", "#library"):
+                    refusals.append(f"{path}:{line}: #library: a test file of a physics module links no library")
+                elif (kind, value) == ("directive", "#library"):
                     following = toks[at + 1] if at + 1 < len(toks) else None
                     name = following[1] if following is not None and following[0] == "string" else None
                     linked.add(name)
@@ -529,7 +534,7 @@ def stage_program(stage, project, files, physics, entries, std_modules, std):
             if module_of(relative, project):
                 modules.add(module_of(relative, project))
     for module in physics:
-        for path in module_files(os.path.join(project, module)):
+        for path in module_files(os.path.join(project, module)) + test_siblings(os.path.join(project, module)):
             relative = os.path.normpath(os.path.relpath(path, os.path.join(project, PHYSICS_ROOT)))
             os.makedirs(os.path.join(stage, "physics", os.path.dirname(relative)), exist_ok=True)
             shutil.copyfile(path, os.path.join(stage, "physics", relative))
