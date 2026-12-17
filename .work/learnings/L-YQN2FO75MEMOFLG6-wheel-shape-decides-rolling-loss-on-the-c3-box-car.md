@@ -18,7 +18,7 @@ Each claim of L-4PMAVJAW3V3UP36J that W carries, tested through C3's binding on 
 - Hulls make steering noise: a standstill steering error of 3.4 to 3.5 degrees on a hull against 0.001 on a sphere, and a coast wandering 3.4 to 10.4 degrees against 0.13.
 - Material rolling resistance is a clean drag on a sphere: 0.015 slows the coast at 1.0027 of 0.015 g (Goose 1.004), 1.040 of the figure with the wheels' spin as inertia. On a 32-gon it adds 0.108 m/s^2 to the facets' 1.090, so drag and facets do not add.
 - Not tested here: the 16- and 8-gon on the slope, and the 32-gon under drive torque.
-- A vertical-acceleration gate is isolated from the speed gate only by a small bump: a 0.02 m ridge across the coast fails the ride's RMS alone, a 0.05 m ridge fails the speed share first.
+- A vertical-acceleration gate was isolated from the speed gate by a small bump and not a large one: a 0.02 m ridge across the coast fails the ride's RMS alone, a 0.05 m ridge fails the speed share first.
 
 ## Why it matters
 The sphere's choice (D-LSGJGT7RDXZBPSIH) holds on this line, and skelly's rolling resistance carries over as a drag knob on a sphere only. S4's choice of a wheel shape for the 4x4 starts from these figures.

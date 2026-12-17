@@ -17,7 +17,7 @@ The tyre's friction is read from skelly's pinned content (D-G56RCNKVLOCELJNC), w
 A scenario whose gate depends on the tyre's friction runs among the sources' tests, on the pinned tyre: W1 (the slope's hold), W2, W3, W5, W7, W10, W11 and W12. W6, W8 and W9 run there too, so the car they judge is the car the other drive scenarios judge, though the landing's gates read no friction. W0 runs in the tests target, as nothing in it depends on the tyre.
 
 ## Why
-A friction typed into a test would be a copy that drifts from skelly's; reading it from the verified cache keeps one source. One car for every drive scenario means a fixture change shows in all of them at once.
+A friction typed into a test would be a copy that drifts from skelly's; reading it from the verified cache keeps one source. One car for W1 to W12 means a fixture change shows in all of them at once.
 
 ## Consequences
 The sources' tests need the verified vehicle cache; CI runs them as their own step.

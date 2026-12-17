@@ -25,7 +25,7 @@ The box car is a source root of its own, shared by the tests and the sources' te
 ## Why
 Two scenarios need a faceted tyre: Goose's W1.4 gates a 32-sided tyre's slope roll, and W10 compares hulls against the sphere. Every other scenario, and the shipped tuning, stands on spheres; a rig option that only a scenario sets gives those two their facets without risking the rest.
 
-Every figure is read from a cited source, so a test fails if one drifts and no figure of the box car's own stands in for the 4x4's. A uniform disc's inertia put W3.2's rolling rear right under its gate (0.732 against Goose's 0.807) and W3.1's speed after the stop below zero; the fitted boxes give 0.808 and a positive residual with the gates as written. Without the rolling resistance W3.2's predicted deceleration moves by about 3 %. A stop short of the Ackermann angle would hold a wheel short of its target.
+Every figure of the car's makeup above is read from a cited source, so a test fails if one drifts and no figure of the box car's own stands in for the 4x4's. A uniform disc's inertia put W3.2's rolling rear right under its gate (0.732 against Goose's 0.807) and W3.1's speed after the stop below zero; the fitted boxes give 0.808 and a positive residual with the gates as written. Without the rolling resistance W3.2's predicted deceleration moves by about 3 %. A stop short of the Ackermann angle would hold a wheel short of its target.
 
 ## Consequences
 - S4 swaps the box car for the 4x4 behind the wheel seam and recomputes the predictions, with the gates unchanged; the box car is then deleted.
