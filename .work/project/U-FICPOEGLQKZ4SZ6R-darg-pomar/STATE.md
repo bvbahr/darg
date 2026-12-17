@@ -4,6 +4,7 @@ owner:
   - BR
   - claude
 created: 2026-12-16
+awaiting: owner
 success_criteria:
   - darg's milestone 1 (physics and vehicles) runs in pomar on Linux
   - A written evaluation of pomar, drawn from this project's learnings and set against the Goose line's, is in the owner's hands
@@ -25,6 +26,13 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 ## Next
 <!-- The cursor of the unit being worked: what is about to happen, and for a held unit the reason first.
      Rewrite it freely. A unit with open children keeps none: its present is its children. -->
+Held since 2026-12-17: the owner set darg aside, all three lines ("we're abandoning darg for now - might revisit later"). It is a pause: units, branches and draft PRs are kept. Release this hold to resume. Every task branch below is pushed to origin; the worktrees are removed, so check a branch out again to resume it.
+- task/paving-build-linear (U-GAM3N5T52YJBLXSR), c79d643d: astra's first-round findings are fixed. Next, one verification of those fixes by astra, then PR, CI, merge, harvest. Untested still: a generation built in exactly generation_bytes with a many-regions course, and a mutation that drops temp_end.
+- task/fixture-arenas-to-peaks (U-Y7BYPACDBDZWEMHL), 6630e88b: astra's first-round findings are fixed. Next, one verification of those fixes by astra, then PR, CI, merge, harvest. Its Harvest carries a decision that fixture caps follow measured peaks beside P7.
+- task/w-bump-landing-4x4 (U-SPFHEO3CQLWDTCJF), d3c33d08, draft #124, and task/w-obstacle-4x4 (U-E3QH6KTC3D4H6ZZM), 2cee8e90, draft #126: wait on the owner's sheet pomar-w-misses (Q-O1, Q-O2 for #124; Q-O3 for #126). Apply the answers, then astra, CI, merge.
+- task/w-turn-grip-4x4 (U-JTB5EIT35SCKZCAS), 43ca1cde, draft #123: waits on sheet pomar-w-turn-grip; record pomar's decision against main's precedent, then astra, CI, merge.
+- task/slope-transitions (U-NRINFE6DL44ML6Q2), 6ed4f750: waits on sheet drive-calls/pomar-slope-scope.
+- After the W tasks merge: T6 of the drivable-4x4 slice (.work/slice/U-CZPIW4VEQATBJEAG-drivable-4x4/W-ON-4X4.md).
 
 ## Evidence
 <!-- Proof against success_criteria: test runs, commits, measurements. -->
@@ -123,3 +131,4 @@ Out: a browser build and other platforms (D-DZYKDUKDU4SMWJHG); anything past the
 - 2026-12-17 drive: merged #127 (world-fits-linear) and closed it
 - 2026-12-17 drive: started paving-build-linear (U-GAM3N5T52YJBLXSR) and fixture-arenas-to-peaks (U-Y7BYPACDBDZWEMHL) from the backlog while the W tasks wait on the owner
 - 2026-12-17 drive: held by the owner; paving-build-linear (c79d643d) and fixture-arenas-to-peaks (6630e88b) pushed to their task branches, review fixes done, re-review pending
+- 2026-12-17 held: the owner set darg aside (pause, not scrap); all task branches pushed, worktrees removed, next steps in Next
