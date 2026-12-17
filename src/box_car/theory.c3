@@ -250,3 +250,11 @@ fn float undershoot(float damping) => math::exp(-(float)math::PI * damping / mat
 
 // When it first reaches that depth, for a body of `hertz` undamped.
 fn float first_minimum_time(float hertz, float damping) => 1.0f / (2.0f * hertz * math::sqrt(1.0f - damping * damping));
+
+// ---- a drop (W8) ----
+
+// The speed a body has fallen `height` metres from rest at: no landing hands the car more than this back.
+fn float fall_speed(spec::Spec* spec, float height) => math::sqrt(2.0f * spec.gravity * height);
+
+// How far below its loaded rest a hanging wheel is held, so that its spring is at its free length: the spring's whole sag.
+fn float free_hang(spec::Spec* spec) => spec.rest();
