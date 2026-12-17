@@ -30,13 +30,14 @@ cat marker >>"$work/dp.log"
 EOF
 cat >"$work/bin/mise" <<'EOF'
 #!/usr/bin/env bash
-# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, with an empty
-# global config of the hook's own; the install logs what it installs from (the marker, the last line of mise.toml and
-# a sum of mise.lock and the pipx lock) and the check that it ran in the same copy.
+# In a copy a hook made, an install and the check after it must each be trusted for that copy alone, and read no
+# configuration of the user's (the empty directory tools/project-mise points mise at); the install logs what it
+# installs from (the marker, the last line of mise.toml and a sum of mise.lock and the pipx lock) and the check that
+# it ran in the same copy.
 in_copy() {
     [[ ${MISE_TRUSTED_CONFIG_PATHS:-} == "$PWD" && $PWD == "$TMPDIR"/hook.*/pre-* ]] \
-        && [[ ${MISE_GLOBAL_CONFIG_FILE:-} == "$TMPDIR"/hook.*/no-global-config.toml && -f $MISE_GLOBAL_CONFIG_FILE && ! -s $MISE_GLOBAL_CONFIG_FILE ]] \
-        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}, global config ${MISE_GLOBAL_CONFIG_FILE:-none}" >&2; exit 1; }
+        && [[ ${MISE_CONFIG_DIR:-} == */toolchain/no-global-mise && -f $MISE_CONFIG_DIR/config.toml && ! -e $MISE_CONFIG_DIR/conf.d ]] \
+        || { echo "mise stand-in: in $PWD, trusting ${MISE_TRUSTED_CONFIG_PATHS:-nothing}, config directory ${MISE_CONFIG_DIR:-none}" >&2; exit 1; }
 }
 if [[ $* == "install --locked" ]]; then
     in_copy
@@ -53,6 +54,7 @@ exec "$@"
 EOF
 export STUB_LOG=$work/mise.log
 chmod +x "$work/bin/dp" "$work/bin/mise"
+real_mise=$(command -v mise)
 export PATH=$work/bin:$PATH
 touch "$work/dp.log"
 
@@ -70,6 +72,19 @@ expect() {   # expect WHAT ok|fails COMMAND...: runs COMMAND and notes a failure
         cat "$work/out" >&2
     fi
 }
+# tools/project-mise is what keeps the user's global tools out of an install and a check, and a stand-in cannot say
+# it does: the real mise, run through it in a folder of its own, loads the folder's mise.toml and nothing else.
+mkdir "$work/fence"
+cp "$repo/mise.toml" "$work/fence/"
+loaded=$(cd "$work/fence" && MISE_TRUSTED_CONFIG_PATHS=$PWD "$repo/tools/project-mise" "$real_mise" cfg 2>&1 | awk '{ print $1 }')
+[[ $(grep -c . <<<"$loaded") == 2 && $loaded == *toolchain/no-global-mise/config.toml* && $loaded == *fence/mise.toml* ]] \
+    || fail "project-mise left more than the project's configuration loaded: ${loaded//$'\n'/ }"
+# Nor does a global config file the caller names: it asks for a tool that is not installed, which the run must not list.
+printf '[tools]\n"aqua:BurntSushi/ripgrep" = "16.0.0"\n' >"$work/other-global.toml"
+wanted=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MISE_TRUSTED_CONFIG_PATHS=$PWD "$real_mise" ls --current 2>&1 || true)
+[[ $wanted == *ripgrep* ]] || fail "mise does not list the tool of the caller's global config, so the check below proves nothing"
+kept=$(cd "$work/fence" && MISE_GLOBAL_CONFIG_FILE=$work/other-global.toml MISE_TRUSTED_CONFIG_PATHS=$PWD "$repo/tools/project-mise" "$real_mise" ls --current 2>&1 || true)
+[[ $kept != *ripgrep* ]] || fail "project-mise let a global config file of the caller's through: ripgrep is listed"
 checked() {   # checked WHAT MARKER...: the commits dp checked since the last call are those named, in any order
     local what=$1 got want
     shift

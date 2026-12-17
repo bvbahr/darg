@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs a command with mise reading no configuration of the user's own, only the project's: `tools/project-mise mise
+# install --locked`, from the folder whose mise.toml is meant. The one fence of the user's global tools, which the
+# README's first step, the hooks and CI all use. Under --locked a global tool, which no project lock lists, would
+# fail the install; unlocked, a global tool not yet installed would be installed by a project's setup. An empty
+# directory is the fence (toolchain/no-global-mise), as MISE_GLOBAL_CONFIG_FILE alone leaves the user's config
+# directory (config.toml and conf.d) loaded.
+set -euo pipefail
+
+MISE_CONFIG_DIR=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")/toolchain/no-global-mise
+# A global config file the caller named would be read besides the directory, so it is named here too.
+MISE_GLOBAL_CONFIG_FILE=$MISE_CONFIG_DIR/config.toml
+export MISE_CONFIG_DIR MISE_GLOBAL_CONFIG_FILE
+exec "$@"
