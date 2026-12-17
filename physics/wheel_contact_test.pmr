@@ -1398,23 +1398,27 @@ fn check_scene(shape: WheelShape, scene: Scene, probe: Probe) {
 
 // Box3D's contact solver prepares a step's contact points once and keeps their anchors, the lever arms it applies its
 // impulses at, where the step began; the separation it reads in each sub-step it works out from the bodies' accumulated move,
-// the anchor turned with the body included (b3SolveContactsTask in contact_solver.c). A wheel that turns in a step lifts the
+// the anchor turned with the body included (b3SolveContacts_Convex in contact_solver.c). A wheel that turns in a step lifts the
 // anchor off the ground as far as the solver reads it, with nothing of the wheel's having left it: the point then reads as
-// speculative, the relax pass lets the wheel approach at the separation over the sub-step's length and takes the impulse
-// off, down to zero when that is all it held. The probe reads that out one sub-step at a time: its separation is worked out
-// the way the solver does and held against what the solver did, which is the relax pass's (`check_law`): where the point
-// is loaded the wheel's speed at the anchor into the ground is left at exactly the separation over the sub-step's length
-// (nothing where the solver reads it on the ground or in it), and where it is not, at no more.
+// speculative, and the relax pass can let the wheel approach at the separation over the sub-step's length and take the
+// impulse off, down to zero when that is all it held (a positive separation alone does not force a zero: the clamp depends
+// on the approach speed and the accumulated impulse). The probe reads that out one sub-step at a time: its separation is
+// worked out the way the solver does and held against what the solver did, which is the relax pass's (`check_law`): where
+// the point is loaded the wheel's speed at the anchor into the ground is left at exactly the separation over the sub-step's
+// length (nothing where the solver reads it on the ground or in it), and where it is not, at no more. A wheel on static
+// ground has its contact in the later graph colours, so it is the last constraint the relax pass solves.
 // The sub-steps of a step are not exposed between them, so a step is run with only its first k sub-steps, at the length they
-// have in the whole step: the contact is prepared the same and the first k sub-steps are the whole step's own, and what the
-// manifold and the bodies hold after the run is their state at the end of sub-step k. Each run rolls the same corner the same
-// way from the same settle (one worker, so the world is deterministic), which `trace` checks.
+// have in the whole step. That is a numerical reconstruction, not an exact replay: Box3D's inverse sub-step length is the
+// sub-step count times the step's inverse, which rounds apart from the whole step's by about 1e-7 relative, and the
+// whole-step caps on rotation, restitution and continuous collision are not run (the wheel allows fast rotation and the
+// materials have no restitution). `test_wheel_contact_last_impulse_replay` bounds the rounding's effect. Each run rolls the
+// same corner the same way from the same settle (one worker, so the world is deterministic), which `trace` checks.
 
 // The most sub-steps a step of the probe has.
 let MAX_SUB_STEPS: int = 8
 // How far a separation worked out from the bodies' reads may lie from the solver's, in metres: their floats near the hub's
 // height (0.4 m, an ulp of 3e-8) and the turn's quaternion (1e-7 of the 0.4 m lever) carry some 1e-7 of that size; this is
-// 20 times it.
+// 20 times it, a safety factor and not a measured error bound.
 let SEPARATION_RESOLUTION: f32 = 2.0e-6
 
 // What the sphere wheel's one contact point shows after a sub-step of a step.
@@ -1428,14 +1432,15 @@ struct SubStep {
     start:    f32,   // the separation the manifold held when the step began
 }
 
-// The world's step with only its first `sub_steps` sub-steps, at the length they have in the whole step at `setting`.
-#alloc fn step_first(world: WorldId, setting: Setting, sub_steps: i32) {
-    #alloc #unsafe world_step(world, f32(sub_steps) / (f32(setting.rate) * f32(setting.sub_steps)), sub_steps)
+// The world's step with only its first `sub_steps` sub-steps, at the length they have in the whole step at `setting`, the
+// step's time scaled by `scale` (1 for the reconstruction itself; a little off 1 to see how far rounding of it matters).
+#alloc fn step_first(world: WorldId, setting: Setting, sub_steps: i32, scale: f32) {
+    #alloc #unsafe world_step(world, scale * f32(sub_steps) / (f32(setting.rate) * f32(setting.sub_steps)), sub_steps)
 }
 
 // The sphere wheel's contact point after the first `sub_steps` sub-steps of the step at `setting`, the rig's corner rolled
-// at `speed` with the wheel's spin as a roll gives it.
-#alloc fn read_corner(setting: Setting, speed: f32, sub_steps: i32) -> SubStep {
+// at `speed` with the wheel's spin as a roll gives it, the step's time scaled by `scale`.
+#alloc fn read_corner(setting: Setting, speed: f32, sub_steps: i32, scale: f32) -> SubStep {
     let corner = #alloc Corner.build(WheelShape.Sphere, setting, Drive.Held, Layout.flat())
     #alloc settle_and_launch(corner, speed)
     for _ in 0..(2 * setting.rate) {
@@ -1445,7 +1450,7 @@ struct SubStep {
     #alloc hold_speed(corner, speed)
     let hub_before  = #unsafe body_get_position(corner.wheel)
     let turn_before = #unsafe body_get_rotation(corner.wheel)
-    #alloc step_first(corner.world, setting, sub_steps)
+    #alloc step_first(corner.world, setting, sub_steps, scale)
     let read = point_of(corner.wheel, corner.wheel_shape, hub_before, turn_before)
     #unsafe destroy_world(corner.world)
     return read
@@ -1475,7 +1480,7 @@ struct SubStep {
     #alloc #unsafe body_set_angular_velocity(body, spin)
     let hub_before  = #unsafe body_get_position(body)
     let turn_before = #unsafe body_get_rotation(body)
-    #alloc step_first(world, setting, setting.sub_steps)
+    #alloc step_first(world, setting, setting.sub_steps, 1.0)
     let read = point_of(body, shape, hub_before, turn_before)
     #unsafe destroy_world(world)
     return read
@@ -1487,7 +1492,8 @@ fn point_of(body: BodyId, shape: ShapeId, hub_before: vecmath::Vec3, turn_before
     let delta    = (#unsafe body_get_rotation(body)) * vecmath::conjugate(turn_before)
     let touching = contacts_of(body)
     assert(touching.count == 1, "the sphere had ${touching.count} contacts")
-    let data     = touching.data[0]
+    let data = touching.data[0]
+    assert(data.manifold_count == 1, "the contact had ${data.manifold_count} manifolds")
     let manifold = #unsafe manifold_at(data, 0)
     assert(manifold.point_count == 1, "the contact had ${manifold.point_count} points")
     let point = manifold.points[0]
@@ -1548,6 +1554,12 @@ fn weight_impulse(setting: Setting) -> f32 {
     return (CHASSIS_MASS + WHEEL_MASS) * -GRAVITY * sub_step_length(setting)
 }
 
+// The point's impulse after the sub-step is the weight impulse, within the load budget.
+fn check_load(read: SubStep, at: Where) {
+    let weight = weight_impulse(at.setting)
+    assert(abs(read.impulse - weight) <= (LOAD_SHARE * weight), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the point carried ${read.impulse} N s, the weight is ${weight} N s")
+}
+
 // The probe's runs of every sub-step count of one step: the point after sub-step 1, 2 and so on.
 struct Trace {
     reads: [MAX_SUB_STEPS]SubStep,
@@ -1556,11 +1568,11 @@ struct Trace {
 
 // The contact point after each sub-step of one step of the rolling corner. Every run settles and rolls the same, so each
 // begins the step at the same manifold: the separation it started from agrees to the bit.
-#alloc fn trace(setting: Setting, speed: f32) -> Trace {
+#alloc fn trace(setting: Setting, speed: f32, scale: f32) -> Trace {
     let blank = SubStep(impulse = 0.0, total = 0.0, solver = 0.0, truth = 0.0, approach = 0.0, turn = 0.0, start = 0.0)
     let mut found = Trace(reads = [MAX_SUB_STEPS]SubStep(fill = blank), count = int(setting.sub_steps))
     for index in 0..found.count {
-        set found.reads[index] = #alloc read_corner(setting, speed, i32(index + 1))
+        set found.reads[index] = #alloc read_corner(setting, speed, i32(index + 1), scale)
         assert(found.reads[index].start == found.reads[0].start, "the runs began the step from different manifolds: ${found.reads[index].start} m and ${found.reads[0].start} m")
     }
     return found
@@ -1595,7 +1607,8 @@ fn print_free(what: Str, setting: Setting, read: SubStep) {
 let LAST_IMPULSE_SPEEDS: [4]f32 = [1.0, 5.0, 15.0, 30.0]
 // The load a point carried must match the weight impulse to this share: the 1 % the flat ground's mean force is held to.
 let LOAD_SHARE: f32 = 0.01
-// The speed from which a wheel's turn over a step lifts its anchor past the sink at the end of the step in the rig's settings.
+// A speed at which a wheel's turn over a step lifts its anchor past the sink in the rig's settings measured: one of four
+// sampled speeds, not a threshold.
 let LIFTING_SPEED: f32 = 15.0
 
 // The rig's step rates and sub-step counts: its baseline, the one sub-step at 240 Hz that L-RYTTODLW7RUPMK4I reads the load at,
@@ -1608,22 +1621,19 @@ fn last_impulse_settings() -> [3]Setting {
     print_trace_header()
     for speed in LAST_IMPULSE_SPEEDS {
         for setting in last_impulse_settings() {
-            let found = #alloc trace(setting, speed)
+            let found = #alloc trace(setting, speed, 1.0)
             print_trace(setting, speed, found)
             for index in 0..found.count {
                 let at = Where(what = "the rig's corner", speed = speed, setting = setting, sub_step = index + 1)
                 check_law(found.reads[index], at)
+                // With one sub-step the sub-step's impulse is the step's whole, which holds the corner up. A wheel turning
+                // slowly (1 m/s) does not lift its anchor past the sink in any setting measured, so each sub-step's does.
+                if setting.sub_steps == 1 or speed == LAST_IMPULSE_SPEEDS[0] {
+                    check_load(found.reads[index], at)
+                }
             }
             let last = found.reads[found.count - 1]
             let at   = Where(what = "the rig's corner", speed = speed, setting = setting, sub_step = found.count)
-            // With one sub-step the last sub-step's impulse is the step's whole, which holds the corner up.
-            if setting.sub_steps == 1 {
-                assert(abs(last.impulse - weight_impulse(setting)) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz: the point carried ${last.impulse} N s, the weight is ${weight_impulse(setting)} N s")
-            }
-            // A wheel turning slowly does not lift its anchor past the sink: each sub-step's impulse holds the corner up.
-            if speed == LAST_IMPULSE_SPEEDS[0] {
-                assert(abs(last.impulse - weight_impulse(setting)) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps: the last sub-step's point carried ${last.impulse} N s, the weight is ${weight_impulse(setting)} N s")
-            }
             // A wheel turning fast lifts it: the solver reads the point above the ground, with the wheel on it, and takes the
             // last sub-step's impulse off.
             if speed >= LIFTING_SPEED and setting.sub_steps > 1 {
@@ -1651,6 +1661,30 @@ fn last_impulse_settings() -> [3]Setting {
         check_law(turned, at_turned)
         assert(rolled.impulse == 0.0, "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the rolled sphere's last sub-step impulse is ${rolled.impulse} N s")
         assert(abs(turned.impulse - sphere_weight) <= (LOAD_SHARE * sphere_weight), "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the turned sphere's last sub-step impulse is ${turned.impulse} N s, its weight's is ${sphere_weight} N s")
-        assert((turned.solver - turned.truth) <= (LOAD_SHARE * (rolled.solver - rolled.truth)), "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the turned sphere's anchor lifted ${turned.solver - turned.truth} m, the rolled one's ${rolled.solver - rolled.truth} m")
+        // The turn about the vertical leaves the point where the solver reads it on the ground, and lifts it at most a hundredth
+        // of what the roll does (the anchor is on the axis: what remains is the axis's tilt).
+        assert(turned.solver <= 0.0, "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the solver reads the turned sphere ${turned.solver} m from the ground")
+        assert(abs(turned.solver - turned.truth) <= (LOAD_SHARE * abs(rolled.solver - rolled.truth)), "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the turned sphere's anchor lifted ${turned.solver - turned.truth} m, the rolled one's ${rolled.solver - rolled.truth} m")
+    }
+}
+
+// The reconstruction against a nudge of the prefix's time step, ten times the rounding that sets it apart from the whole step:
+// no impulse moves by more than the load budget or turns from zero to loaded or back, and no separation by more than the
+// law's resolution.
+#alloc fn test_wheel_contact_last_impulse_replay() {
+    let nudge: f32 = 1.000001
+    for speed in [LAST_IMPULSE_SPEEDS[0], LIFTING_SPEED] {
+        for setting in [last_impulse_settings()[0], last_impulse_settings()[2]] {
+            let plain  = #alloc trace(setting, speed, 1.0)
+            let nudged = #alloc trace(setting, speed, nudge)
+            for index in 0..plain.count {
+                let a  = plain.reads[index]
+                let b  = nudged.reads[index]
+                let at = Where(what = "the nudged replay", speed = speed, setting = setting, sub_step = index + 1)
+                assert((a.impulse == 0.0) == (b.impulse == 0.0), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the impulse is ${a.impulse} N s and ${b.impulse} N s")
+                assert(abs(a.impulse - b.impulse) <= (LOAD_SHARE * weight_impulse(setting)), "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the impulse moved from ${a.impulse} to ${b.impulse} N s")
+                assert(abs(a.solver - b.solver) <= SEPARATION_RESOLUTION, "${at.what} at ${at.speed} m/s, ${setting.rate} Hz, ${setting.sub_steps} sub-steps, sub-step ${at.sub_step}: the separation moved from ${a.solver} to ${b.solver} m")
+            }
+        }
     }
 }
