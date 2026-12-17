@@ -504,6 +504,11 @@ fn contacts_of(body: BodyId) -> WheelContacts {
 // The stored impulse is applied positively to the manifold's shape B and negatively to A, so it is read as the wheel's by
 // the side the wheel is on, as `read_contacts` finds it.
 fn manifold_thrust(corner: Corner) -> f32 {
+    return manifold_impulse(corner) * f32(corner.rate * int(corner.sub_steps))
+}
+
+// The same impulse as the manifolds hold it, in N s: what the sub-step the solver ran last applied along the road.
+fn manifold_impulse(corner: Corner) -> f32 {
     let touching = wheel_contacts(corner)
     let mut impulse: f32 = 0.0
     for i in 0..touching.count {
@@ -517,7 +522,7 @@ fn manifold_thrust(corner: Corner) -> f32 {
             set impulse = impulse + (sign * (#unsafe manifold_at(touching.data[i], manifold_index)).friction_impulse.z)
         }
     }
-    return impulse * f32(corner.rate * int(corner.sub_steps))
+    return impulse
 }
 
 // The torque the ground's force puts on the wheel about its axle at its contact: the push at the lever below the hub and the
@@ -769,7 +774,10 @@ fn print_attribution(allocator: *mut mem::Allocator, setting: Setting, speed: f3
 // is the wheel's radius less half the sink, to LEVER_SOURCE metres (the anchors are the step's own and may be older). The road
 // speed is the lever's: the spin over it is the wheel's radius over the lever, to this much. At one sub-step the spin balance
 // closes to this share of the torque impulse the motor gave.
-let IDLE_SHARE: f32      = 0.01
+let IDLE_SHARE: f32 = 0.01
+// LEVER_SOURCE is an inherited 1 mm allowance (slip attribution, task U-SOLMUJWCZS46F464, commit 78e84a5) that was not
+// derived, and this check still rests on it. The traction check derives its own bound (`ANCHOR_ROUNDING` and the anchors'
+// age in `drift_of`).
 let LEVER_SOURCE: f32    = 0.001
 let LEVER_TOLERANCE: f32 = 0.005
 let CLOSURE_SHARE: f32   = 0.005
@@ -2354,4 +2362,314 @@ fn wide_settings() -> [7]Setting {
             }
         }
     }
+}
+
+// ---- whether the anchor's lift costs a rolling wheel its traction (task U-OXZ3Z4TPPZOLRQUF, from B-RQXNALUINBUGZYJY) ----------
+//
+// Box3D applies friction in the relax pass only, and clamps it by the friction coefficient times that pass's summed normal
+// impulse (b3SolveContacts_Convex, contact_solver.c: "No friction when applying bias", maxImpulse = friction times
+// totalNormalImpulse). A sub-step whose relax pass reads zero normal impulse, because the anchor's lift has the solver read
+// the point above the ground (L-AVTHOATPZEICXE2S), therefore carries no friction at all, and the next warm starts from none.
+// The wheel's sub-steps are read with the world stepped by its first k sub-steps (L-XA6NABPWJOD6DP7I): the point's normal and
+// tangent impulses, the corner's momentum along the road, the wheel's spin and its sink. A sub-step's tangent impulse is
+// what friction applied to the corner over it (warm start, then the relax pass's change to the accumulated impulse, net
+// the accumulated impulse's end value), so it must equal the corner's momentum change over the sub-step: the read's closure.
+// Where the rig is: a driven corner (the roll's) gathering at the torque cap towards the speed DESIGN asks of it, so the
+// ground has to give the push; the same corner at 1 m/s, where no sub-step lifts, as the control; the corner at its steady
+// spin target, where the push is nil; and the held corner with its spin held at 0 (L-RMADK4UZQE2FMWVR's locked wheel), which
+// slides at the road's speed and does not lift.
+
+// The speed DESIGN's driven spin target is at least (40 m/s): the motor stays on its torque cap while the corner gathers.
+let ASKED_SPEED: f32 = 40.0
+
+// How the corner arrives at the step that is read: gathering at the cap and reaching the speed, steady at its spin target
+// (reached, and the run-up rolled), or held with its spin held at 0, rolled at the speed.
+enum Run { Gathering, Steady, Locked }
+
+fn name_of(run: Run) -> Str {
+    return if run == {
+        Run.Gathering => "gathering"
+        Run.Steady    => "steady"
+        Run.Locked    => "locked"
+    }
+}
+
+// `torque` is the spin motor's cap: the drive's, or a multiple of it for a corner the road cannot hold (a driven run only; the
+// locked run's motor holds the spin at 0, and its cap is 0 here).
+struct Case {
+    setting: Setting,
+    speed:   f32,
+    run:     Run,
+    torque:  f32,
+}
+
+// What the corner and its contact show at a moment of the step.
+struct Carried {
+    normal:  f32,   // the contact point's normal impulse the sub-step ended with, N s
+    tangent: f32,   // its friction impulse along the road, on the wheel, N s
+    along:   f32,   // the corner's momentum along the road, N s
+    rising:  f32,   // and up, N s
+    spin:    f32,   // the wheel's spin, rad/s
+    sink:    f32,   // how far the hub lies below the wheel's radius over the ground, m
+    lever:   f32,   // how far below the hub the loaded contact's anchor lies, m: the lever the solver reads friction at (0 where no point is loaded)
+}
+
+fn carried_of(corner: Corner) -> Carried {
+    let held = momentum(corner)
+    return Carried(normal = normal_impulse_of(corner.wheel), tangent = manifold_impulse(corner), along = held.z, rising = held.y, spin = (#unsafe body_get_angular_velocity(corner.wheel)).x, sink = WHEEL_RADIUS - (#unsafe body_get_position(corner.wheel)).y, lever = read_contacts(corner, wheel_frame(corner)).down)
+}
+
+// The step as it began, and as each of its first sub-steps left it.
+struct Sequence {
+    before: Carried,
+    reads:  [MAX_SUB_STEPS]Carried,
+    count:  int,
+    drift:  f32,   // how far the hub's sink has moved from the step's start over the steps its contact's anchors can date from, m
+}
+
+// Box3D keeps a touching contact's anchors, and updates only their separation, while the wheel's pose relative to the
+// ground's moves less than its recycle distance (10 linear slops: physics_world.c, b3_contactRecycleFlag; the turn must also
+// be under 10 degrees, which only narrows it). So the anchors the step reads were made at a pose whose hub lies within that
+// distance of the hub now. The trail keeps the hub's position along the road and its sink at the end of each of the last
+// TRAIL steps (the start of the next), so the longest age the anchors can have is read from the rig.
+//
+// The lever the solver reads is the anchor's depth below the hub: the contact lies midway in the sphere's overlap with the
+// ground, so it is the radius less half the sink at the pose the anchor was made at. Against the radius less half the sink at
+// the step's start the difference is half the sink's change since then, which `drift_of` bounds by what the trail shows over
+// the anchors' possible age, plus rounding. An anchor, the hub's height and the radius less half the sink are f32 values of
+// 0.25 to 0.5 m, each rounded to at most half an ulp (2^-26 m); eight such roundings are allowed (the anchor, the sink, its
+// half, the difference and the manifold's own construction): an engineering allowance, which is 1.2e-7 m.
+let ANCHOR_ROUNDING: f32  = 8.0 * 1.4901161e-8
+let RECYCLE_DISTANCE: f32 = 10.0 * 0.005   // B3_CONTACT_RECYCLE_DISTANCE, the world's default, at B3_LINEAR_SLOP of 0.005 m
+let TRAIL: int            = 64
+
+struct Trail {
+    z:     [TRAIL]f32,
+    sink:  [TRAIL]f32,
+    taken: int,
+}
+
+fn record(trail: *mut Trail, corner: Corner) {
+    let hub                             = #unsafe body_get_position(corner.wheel)
+    set trail.z[trail.taken % TRAIL]    = hub.z
+    set trail.sink[trail.taken % TRAIL] = WHEEL_RADIUS - hub.y
+    set trail.taken                     = trail.taken + 1
+}
+
+// The most the sink at the end of a recorded step differs from the newest, over the steps whose hub lies within the recycle
+// distance of the newest: where the anchors may have been made. The trail must reach back past that distance.
+fn drift_of(trail: Trail) -> f32 {
+    let newest   = trail.taken - 1
+    let now_z    = trail.z[newest % TRAIL]
+    let now_sink = trail.sink[newest % TRAIL]
+    let mut drift: f32 = 0.0
+    let mut bounded    = false
+    for back in 0..min(trail.taken, TRAIL) {
+        let slot = (newest - back) % TRAIL
+        if abs(now_z - trail.z[slot]) >= RECYCLE_DISTANCE {
+            set bounded = true
+            break
+        }
+        set drift = max(drift, abs(trail.sink[slot] - now_sink))
+    }
+    assert(bounded, "the last ${min(trail.taken, TRAIL)} steps of the trail do not reach back ${RECYCLE_DISTANCE} m along the road")
+    return drift
+}
+
+// The corner just before the step that is read, and the drift of its sink over the age its contact's anchors can have.
+struct Arrival {
+    corner: Corner,
+    drift:  f32,
+}
+
+#alloc fn arrive(case: Case) -> Arrival {
+    if case.run == Run.Locked {
+        return Arrival(corner = #alloc rolled(Rig(setting = case.setting, speed = case.speed, body_hertz = BODY_HERTZ, spin = Spin.Locked)), drift = 0.0)
+    }
+    let mut trail = Trail(z = [TRAIL]f32(fill = 0.0), sink = [TRAIL]f32(fill = 0.0), taken = 0)
+    let steady = case.run == Run.Steady
+    let corner = #alloc Corner.build(WheelShape.Sphere, case.setting, Drive.Driven, Layout.flat())
+    #alloc settle_and_launch(corner, if steady then case.speed else ASKED_SPEED)
+    #alloc #unsafe wheel_joint_set_max_spin_torque(corner.joint, case.torque)
+    let mut arrived = false
+    for _ in 0..int(GATHER_SECONDS * f32(case.setting.rate)) {
+        #alloc step(corner)
+        record(&mut trail, corner)
+        if steady {
+            set arrived = (#unsafe body_get_angular_velocity(corner.wheel)).x >= (SPEED_REACHED * case.speed / WHEEL_RADIUS)
+        } else {
+            set arrived = (#unsafe body_get_linear_velocity(corner.chassis)).z >= case.speed
+        }
+        if arrived {
+            break
+        }
+    }
+    assert(arrived, "the driven corner did not reach ${case.speed} m/s, ${name_of(case.run)}, in ${GATHER_SECONDS} s")
+    if steady {
+        for _ in 0..int(RUN_UP_SECONDS * f32(case.setting.rate)) {
+            #alloc step(corner)
+            record(&mut trail, corner)
+        }
+    }
+    return Arrival(corner = corner, drift = drift_of(trail))
+}
+
+// Every sub-step of the step after the corner arrives: each run rebuilds the corner, which arrives the same way (one worker,
+// so the world is deterministic), and steps its first k sub-steps.
+#alloc fn replay(case: Case) -> Sequence {
+    let blank = Carried(normal = 0.0, tangent = 0.0, along = 0.0, rising = 0.0, spin = 0.0, sink = 0.0, lever = 0.0)
+    let mut found = Sequence(before = blank, reads = [MAX_SUB_STEPS]Carried(fill = blank), count = int(case.setting.sub_steps), drift = 0.0)
+    for index in 0..found.count {
+        let arrival     = #alloc arrive(case)
+        let corner      = arrival.corner
+        set found.drift = arrival.drift
+        if case.run == Run.Locked {
+            #alloc hold_speed(corner, case.speed)
+        }
+        let before = carried_of(corner)
+        if index == 0 {
+            set found.before = before
+        }
+        assert(before.along == found.before.along and before.spin == found.before.spin, "the runs began the step from different states: ${before.along} N s and ${found.before.along} N s")
+        #alloc step_first(corner.world, case.setting, i32(index + 1), 1.0)
+        set found.reads[index] = carried_of(corner)
+        #unsafe destroy_world(corner.world)
+    }
+    return found
+}
+
+fn print_traction_header() {
+    println("| run | m/s | cap N m | rate | sub-steps | k | normal N s | tangent N s | momentum gained N s | spin rad/s | sink mm |")
+    println("|---|---|---|---|---|---|---|---|---|---|---|")
+}
+
+fn print_traction(case: Case, found: Sequence) {
+    // Row 0 is the step as it began: its contact is the previous step's, so only the spin and the sink are of the step.
+    println("| ${name_of(case.run)} | ${Fixed.from(f64(case.speed), 0)} | ${Fixed.from(f64(case.torque), 0)} | ${case.setting.rate} | ${case.setting.sub_steps} | 0 | | | | ${Fixed.from(f64(found.before.spin), 3)} | ${millimetres(found.before.sink)} |")
+    for index in 0..found.count {
+        let read   = found.reads[index]
+        let before = if index == 0 then found.before else found.reads[index - 1]
+        println("| ${name_of(case.run)} | ${Fixed.from(f64(case.speed), 0)} | ${Fixed.from(f64(case.torque), 0)} | ${case.setting.rate} | ${case.setting.sub_steps} | ${index + 1} | ${Fixed.from(f64(read.normal), 3)} | ${Fixed.from(f64(read.tangent), 3)} | ${Fixed.from(f64(read.along - before.along), 3)} | ${Fixed.from(f64(read.spin), 3)} | ${millimetres(read.sink)} |")
+    }
+}
+
+fn traction_cases() -> [12]Case {
+    let coarse  = Setting.baseline(RATES[0])
+    let shipped = Setting.baseline(RATES[2]).with_sub_steps(SHIPPED_SUB_STEPS)
+    let strong  = 3.0 * DRIVE_TORQUE
+    return [
+        Case(setting = coarse,  speed = 1.0,           run = Run.Gathering, torque = DRIVE_TORQUE),
+        Case(setting = coarse,  speed = LIFTING_SPEED, run = Run.Gathering, torque = DRIVE_TORQUE),
+        Case(setting = coarse,  speed = LIFTING_SPEED, run = Run.Steady,    torque = DRIVE_TORQUE),
+        Case(setting = coarse,  speed = LIFTING_SPEED, run = Run.Locked,    torque = 0.0),
+        Case(setting = coarse,  speed = 1.0,           run = Run.Gathering, torque = strong),
+        Case(setting = coarse,  speed = LIFTING_SPEED, run = Run.Gathering, torque = strong),
+        Case(setting = shipped, speed = 1.0,           run = Run.Gathering, torque = DRIVE_TORQUE),
+        Case(setting = shipped, speed = LIFTING_SPEED, run = Run.Gathering, torque = DRIVE_TORQUE),
+        Case(setting = shipped, speed = LIFTING_SPEED, run = Run.Steady,    torque = DRIVE_TORQUE),
+        Case(setting = shipped, speed = LIFTING_SPEED, run = Run.Locked,    torque = 0.0),
+        Case(setting = shipped, speed = 1.0,           run = Run.Gathering, torque = strong),
+        Case(setting = shipped, speed = LIFTING_SPEED, run = Run.Gathering, torque = strong),
+    ]
+}
+
+fn before_of(found: Sequence, index: int) -> Carried {
+    return if index == 0 then found.before else found.reads[index - 1]
+}
+
+// One unit of rounding of an f32 (2^-24): a product or a sum is off by up to this share of its value.
+let ROUNDING: f32 = 5.9604645e-8
+// The clamp's own roundings (the product with the friction, the length, the quotient and the scale) and the read's: the share
+// of a bound that its two sides may differ by.
+let CLAMP_ROUNDINGS: f32 = 8.0 * ROUNDING
+// What a read of the corner's momentum may be off by, as a count of roundings of the larger of its two ends: the momentum is a
+// sum of two products, and the velocities it reads were updated by about a dozen impulses in the sub-step (the warm start, the
+// solve and relax passes of the contact and the joint, the integration), each rounding at that share of the velocity.
+let MOMENTUM_ROUNDINGS: f32 = 16.0 * ROUNDING
+
+// The push the drive gives the corner over one step when the wheel rolls without slip on a lever `lever` below its hub, the
+// motor at its torque cap: the motor's torque less what the corner's push takes off it at the lever turns the wheel's spin,
+// tau - F L = I a / L, and F = M a on the corner's mass M, so a = tau / (M L + I / L). Box3D prepares friction's lever once,
+// from the manifold's anchors at the step's start (contact_solver.c, the constraint's centre), so that is the lever, not the
+// sinks the sub-steps pass through.
+fn ideal_push(setting: Setting, lever: f32) -> f32 {
+    let mass  = CHASSIS_MASS + WHEEL_MASS
+    let accel = DRIVE_TORQUE / ((mass * lever) + (WHEEL_SPIN_INERTIA / lever))
+    return mass * accel / f32(setting.rate)
+}
+
+// What the step must show, by the law of the solver and the rig's geometry alone. A gathering corner at the drive's torque
+// returns its step's push as a share of the geometry's ideal, others return 0.
+fn check_traction(case: Case, found: Sequence) -> f32 {
+    let length = sub_step_length(case.setting)
+    let grip   = TYRE_FRICTION * GROUND_FRICTION
+    let slides = case.run == Run.Locked or case.torque > DRIVE_TORQUE
+    let mut lifted = 0
+    for index in 0..found.count {
+        let read   = found.reads[index]
+        let before = before_of(found, index)
+        let at     = Where(what = name_of(case.run), speed = case.speed, setting = case.setting, sub_step = index + 1)
+        // Friction is clamped by the relax pass's normal impulse: none where the point is lifted, no more than the tyre's grip
+        // times it where it is not, and the whole of it where the wheel slides (the demand then far exceeds the clamp).
+        if read.normal == 0.0 {
+            set lifted = lifted + 1
+            assert(read.tangent == 0.0, "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the lifted sub-step carried ${read.tangent} N s of friction")
+        }
+        assert(abs(read.tangent) <= (grip * read.normal * (1.0 + CLAMP_ROUNDINGS)), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: friction ${read.tangent} N s exceeds ${grip} times the normal impulse ${read.normal} N s")
+        if slides and read.normal > 0.0 {
+            assert(abs(read.tangent) >= (grip * read.normal * (1.0 - CLAMP_ROUNDINGS)), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the sliding wheel's friction ${read.tangent} N s is under ${grip} times the normal impulse ${read.normal} N s")
+        }
+        // The sub-step's friction is the push the corner got over it, and its normal impulse less the weight's the change of
+        // its vertical momentum: gravity, the ground's normal and its friction are all that act on the corner from outside.
+        let push = read.along - before.along
+        assert(abs(read.tangent - push) <= (MOMENTUM_ROUNDINGS * max(abs(read.along), abs(before.along))), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the manifold's friction ${read.tangent} N s is not the corner's push ${push} N s")
+        let weight = (CHASSIS_MASS + WHEEL_MASS) * -GRAVITY * length
+        let rise   = read.rising - before.rising
+        assert(abs(read.normal - weight - rise) <= (MOMENTUM_ROUNDINGS * (max(abs(read.rising), abs(before.rising)) + read.normal + weight)), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the normal impulse ${read.normal} N s less the weight's ${weight} N s is not the corner's vertical momentum change ${rise} N s")
+        if case.run == Run.Steady {
+            assert(abs(read.tangent) <= (IDLE_SHARE * DRIVE_TORQUE / WHEEL_RADIUS * length), "${at.what} at ${at.speed} m/s, ${at.setting.rate} Hz, ${at.setting.sub_steps} sub-steps, cap ${case.torque} N m, sub-step ${at.sub_step}: the steady corner's sub-step carried ${read.tangent} N s of friction")
+        }
+    }
+    // The control and the case: a corner that does not turn, and one that rolls slowly, lift nothing; a drive-torque corner
+    // rolling at 15 m/s lifts some sub-steps (L-AVTHOATPZEICXE2S).
+    if case.run == Run.Locked or case.speed < LIFTING_SPEED {
+        assert(lifted == 0 or case.torque > DRIVE_TORQUE, "${name_of(case.run)} at ${case.speed} m/s, ${case.setting.rate} Hz: ${lifted} sub-steps lifted, the control has none")
+    } else {
+        assert(lifted > 0, "${name_of(case.run)} at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: no sub-step lifted")
+    }
+    // The drive's push: at its torque cap the corner gathers speed at what the geometry gives, lifted sub-steps or none.
+    // The lever is the prepared manifold's, read after the first sub-step (every read of the step shows the same anchors), and
+    // checked against the radius less half the hub's sink at the step's start, which is where L-DLDEIM7MAO5ODURB has it.
+    let mut share: f32 = 0.0
+    if case.run == Run.Gathering and case.torque == DRIVE_TORQUE {
+        let lever   = found.reads[0].lever
+        let allowed = (0.5 * found.drift) + ANCHOR_ROUNDING
+        assert(abs(lever - (WHEEL_RADIUS - (0.5 * found.before.sink))) <= allowed, "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the contact's anchor lies ${lever} m below the hub, the sink at the step's start ${found.before.sink} m makes it ${WHEEL_RADIUS - (0.5 * found.before.sink)} m, allowed ${allowed} m")
+        let ideal  = ideal_push(case.setting, lever)
+        let thrust = found.reads[found.count - 1].along - found.before.along
+        assert(abs(thrust - ideal) <= (LOAD_SHARE * ideal), "gathering at ${case.speed} m/s, ${case.setting.rate} Hz, ${case.setting.sub_steps} sub-steps: the step pushed the corner ${thrust} N s, the drive's geometry gives ${ideal} N s")
+        set share = thrust / ideal
+    }
+    return share
+}
+
+// The share the lifting corner gets against the slow one's, at one setting: the comparison the disproof names. The slow one
+// lifts no sub-step, so a difference above the budget would be the lift's cost.
+fn check_paired(slow: f32, fast: f32, setting: Setting) {
+    assert(abs(fast - slow) <= LOAD_SHARE, "${setting.rate} Hz, ${setting.sub_steps} sub-steps: the 15 m/s step gets ${fast} of the ideal push, the 1 m/s step ${slow}")
+}
+
+#alloc fn test_wheel_contact_traction() {
+    print_traction_header()
+    let cases = traction_cases()
+    let mut shares = [12]f32(fill = 0.0)
+    for index in 0..cases.len() {
+        let found = #alloc replay(cases[index])
+        print_traction(cases[index], found)
+        set shares[index] = check_traction(cases[index], found)
+    }
+    // The rows are laid out slow then fast at each setting's drive-torque gathering: 0 and 1 at 60x4, 6 and 7 at 240x8.
+    check_paired(shares[0], shares[1], cases[1].setting)
+    check_paired(shares[6], shares[7], cases[7].setting)
+    println("shares of the ideal push, 60x4: ${Fixed.from(f64(shares[0]), 4)} at 1 m/s, ${Fixed.from(f64(shares[1]), 4)} at 15; 240x8: ${Fixed.from(f64(shares[6]), 4)} and ${Fixed.from(f64(shares[7]), 4)}")
 }
