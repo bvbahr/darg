@@ -787,8 +787,8 @@ fn reference_of(trace: Array[scenario_fixture::Sample]) -> int {
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the second of the first of them"), contacts.first)
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the wheel off the ground the most (0 front left, 1 front right, 2 rear left, 3 rear right)"), f32(int(contacts.worst_place)))
     scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: 60/4 step, the samples it was off the ground"), f32(contacts.worst))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
-    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: one sub-step, the car's speed at the end in m/s"), scenario_fixture::speed(scenario_fixture::last(trace)))
+    scenario_fixture::record(fmt(mut allocator, "W6.3 ${height} m: one sub-step, the chassis' distance along the road at the end in metres"), scenario_fixture::last(trace).at.z)
     if asserted {
         scenario_fixture::check(mut report, "W6.3 the reference run is the diagonal crossing, on the steps' own contacts", is_clean(counted))
         scenario_fixture::check(mut report, "W6.3 the 60/4 run is the same crossing", is_clean(seen))

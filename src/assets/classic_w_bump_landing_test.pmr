@@ -13,7 +13,7 @@ import "assets/classic_fixture"
 // step_rate_test, and T3 owns only its comparison.
 
 // The arena a test loads the 4x4 in, which holds what loading the pack takes: before any fixture call it peaked at 107,428,784
-// bytes in the eight tests that load the rig, and at 107,439,280 bytes (102.46 MiB) in the static-load test, which also reads the
+// bytes in the nine tests that load the rig, and at 107,439,280 bytes (102.46 MiB) in the static-load test, which also reads the
 // golden, the same in `mise run test` and in `mise run test -- --release`. 128 MiB (134,217,728 bytes) leaves 26,778,448 bytes,
 // 24.9 % of the largest peak, for the pack growing a little. The fixtures' own arenas (16 to 64 MiB) peaked at under 3.3 MB and are left as they are.
 let LOADING_ARENA = 128 * mem::MB
